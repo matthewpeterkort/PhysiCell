@@ -930,7 +930,7 @@ __global__ void k_secretion(double* soa, unsigned int nv, unsigned int ns,
     for (auto cell = offsets[group]; cell < offsets[group + 1]; ++cell)
     {
         const auto index = static_cast<size_t>(cell) * ns + substrate;
-        value = (value + t1[index]) / t2[index] + ex[index];
+        value = (value + t1[index]) / t2[index] + (ex ? ex[index] : 0.0);
     }
     density = value;
 }
@@ -944,29 +944,47 @@ static void ensure_sec_capacity( gpu_field* g, unsigned int n, unsigned int ns )
     CUDA_CHECK( cudaMalloc( &g->d_sec_offsets, (static_cast<size_t>(n) + 1)*sizeof(unsigned int) ) );
     CUDA_CHECK( cudaMalloc( &g->d_sec_t1, (size_t)n*ns*sizeof(double) ) );
     CUDA_CHECK( cudaMalloc( &g->d_sec_t2, (size_t)n*ns*sizeof(double) ) );
-    CUDA_CHECK( cudaMalloc( &g->d_sec_ex, (size_t)n*ns*sizeof(double) ) );
+    g->d_sec_ex = nullptr;
     g->sec_capacity = n;
     g->secretion_uploaded = false;
 }
 
 static void upload_secretion_rows(gpu_field* g, const gpu_secretion_batch& batch,
-                                  std::size_t first, std::size_t last)
+                                  std::size_t first, std::size_t last, bool copy_export)
 {
     const auto offset = first * g->p.ns;
     const auto bytes = (last - first) * g->p.ns * sizeof(double);
     CUDA_CHECK(cudaMemcpy(g->d_sec_t1 + offset, batch.temp1.data() + offset, bytes, cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(g->d_sec_t2 + offset, batch.temp2.data() + offset, bytes, cudaMemcpyHostToDevice));
-    CUDA_CHECK(cudaMemcpy(g->d_sec_ex + offset, batch.temp_export2.data() + offset, bytes, cudaMemcpyHostToDevice));
-    g_secretion_bytes += 3 * bytes;
+    g_secretion_bytes += 2 * bytes;
+    if (copy_export)
+    {
+        CUDA_CHECK(cudaMemcpy(g->d_sec_ex + offset, batch.temp_export2.data() + offset, bytes, cudaMemcpyHostToDevice));
+        g_secretion_bytes += bytes;
+    }
 }
 
 void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool layout_changed)
 {
+    if (!batch.has_export && g->d_sec_ex)
+    {
+        CUDA_CHECK(cudaFree(g->d_sec_ex));
+        g->d_sec_ex = nullptr;
+    }
     if (batch.voxels.empty())
         return;
     const auto ns = g->p.ns;
     const auto rows = batch.offsets.back();
     ensure_sec_capacity(g, rows, ns);
+    const bool new_export_column = batch.has_export && !g->d_sec_ex;
+    if (new_export_column)
+    {
+        CUDA_CHECK(cudaMalloc(&g->d_sec_ex, static_cast<std::size_t>(g->sec_capacity) * ns * sizeof(double)));
+        const auto bytes = batch.temp_export2.size() * sizeof(double);
+        CUDA_CHECK(cudaMemcpy(g->d_sec_ex, batch.temp_export2.data(), bytes, cudaMemcpyHostToDevice));
+        g_secretion_bytes += bytes;
+    }
+    const bool copy_export_rows = batch.has_export && !new_export_column;
     if (layout_changed || !g->secretion_uploaded)
     {
         const auto voxel_bytes = batch.voxels.size() * sizeof(int);
@@ -1000,10 +1018,10 @@ void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool la
         }
     }
     if (full_upload)
-        upload_secretion_rows(g, batch, 0, rows);
+        upload_secretion_rows(g, batch, 0, rows, copy_export_rows);
     else
         for (std::size_t i = 0; i < range_count; ++i)
-            upload_secretion_rows(g, batch, ranges[i].first, ranges[i].second);
+            upload_secretion_rows(g, batch, ranges[i].first, ranges[i].second, copy_export_rows);
     g->secretion_uploaded = true;
     const auto work = batch.voxels.size() * ns;
     const unsigned int block = 128;
@@ -1283,7 +1301,8 @@ void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool)
             {
                 auto& value = g->soa[static_cast<size_t>(substrate) * nv + voxel];
                 const auto index = static_cast<size_t>(cell) * ns + substrate;
-                value = (value + batch.temp1[index]) / batch.temp2[index] + batch.temp_export2[index];
+                value = (value + batch.temp1[index]) / batch.temp2[index] +
+                        (batch.has_export ? batch.temp_export2[index] : 0.0);
             }
         }
     }

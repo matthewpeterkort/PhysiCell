@@ -415,7 +415,8 @@ bool Basic_Agent::pack_secretion_row( double dt,
 	return true;
 }
 
-bool Basic_Agent::refresh_packed_secretion_row(double dt, double* source, double* denominator, double* export_density)
+bool Basic_Agent::refresh_packed_secretion_row(double dt, double* source, double* denominator,
+                                              double* export_density, bool& has_export)
 {
 	if (volume_is_changed)
 	{
@@ -423,6 +424,7 @@ bool Basic_Agent::refresh_packed_secretion_row(double dt, double* source, double
 		volume_is_changed = false;
 	}
 	const auto* exports = export_coefficients ? export_coefficients->data() : nullptr;
+	has_export = exports != nullptr;
 	bool changed = false;
 	const auto update = [&changed](double& stored, double value) {
 		// Compare the representation so signed zero and stable NaNs are handled.
@@ -436,7 +438,8 @@ bool Basic_Agent::refresh_packed_secretion_row(double dt, double* source, double
 	{
 		update(source[s], uptake_coefficients[s].source);
 		update(denominator[s], uptake_coefficients[s].denominator);
-		update(export_density[s], exports ? exports[s].density : 0.0);
+		if (export_density)
+			update(export_density[s], exports ? exports[s].density : 0.0);
 	}
 	return changed;
 }

@@ -1063,16 +1063,37 @@ void Microenvironment::simulate_diffusion_and_secretion_gpu(const std::vector<Ba
 	const auto old_count = batch.updated_rows.size();
 	batch.temp1.resize(count * ns);
 	batch.temp2.resize(count * ns);
-	batch.temp_export2.resize(count * ns);
+	const bool had_export = batch.has_export;
+	if (had_export)
+		batch.temp_export2.resize(count * ns);
 	batch.updated_rows.resize(count);
-	#pragma omp parallel for
+	int has_export = 0;
+	#pragma omp parallel for reduction(|:has_export)
 	for (std::size_t i = 0; i < count; ++i)
 	{
 		const auto first = i * ns;
+		bool cell_exports = false;
+		auto* export_density = had_export ? batch.temp_export2.data() + first : nullptr;
 		const auto changed = agents[secretion_order[i].second]->refresh_packed_secretion_row(
-		    dt, batch.temp1.data() + first, batch.temp2.data() + first, batch.temp_export2.data() + first);
+		    dt, batch.temp1.data() + first, batch.temp2.data() + first, export_density, cell_exports);
 		batch.updated_rows[i] = changed || i >= old_count;
+		has_export |= cell_exports;
 	}
+	batch.has_export = has_export != 0;
+	if (batch.has_export && !had_export)
+	{
+		batch.temp_export2.resize(count * ns);
+		#pragma omp parallel for
+		for (std::size_t i = 0; i < count; ++i)
+		{
+			const auto first = i * ns;
+			int voxel;
+			agents[secretion_order[i].second]->pack_secretion_row(dt, voxel,
+			    batch.temp1.data() + first, batch.temp2.data() + first, batch.temp_export2.data() + first);
+		}
+	}
+	else if (!batch.has_export && had_export)
+		std::vector<double>().swap(batch.temp_export2);
 	gpu_apply_secretion(g, batch, layout_changed);
 	gpu_resident = true;
 	soa_is_authoritative = true;

@@ -142,7 +142,8 @@ class Basic_Agent
 	// Recomputes the temp constants if the cell's volume changed (mirrors the lazy
 	// recompute in simulate_secretion_and_uptake). Returns false if the cell is
 	// inactive (caller should mark the voxel slot as -1 / skip it).
-	bool refresh_packed_secretion_row(double dt, double* source, double* denominator, double* export_density);
+	bool refresh_packed_secretion_row(double dt, double* source, double* denominator, double* export_density,
+	                                 bool& has_export);
 	bool pack_secretion_row( double dt,
 		int& voxel_out, double* temp1_out, double* temp2_out, double* export2_out );
 

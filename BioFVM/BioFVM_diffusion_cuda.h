@@ -257,6 +257,7 @@ struct gpu_secretion_batch
     std::vector<double> temp2;        // length n_cells*ns
     std::vector<double> temp_export2; // length n_cells*ns
     std::vector<unsigned char> updated_rows;
+    bool has_export = false;
 };
 
 // Reuse device rows across timesteps. A newly allocated device always receives the full batch.

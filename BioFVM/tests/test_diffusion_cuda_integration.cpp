@@ -274,7 +274,8 @@ static int test_export_cache_refresh()
 
 static int test_resident_secretion_updates()
 {
-    constexpr auto row_bytes = 3 * N_SUBSTRATES * sizeof(double);
+    constexpr auto export_bytes = N_SUBSTRATES * sizeof(double);
+    constexpr auto row_bytes = 2 * export_bytes;
     bool ok = true;
     const auto run = [&](bool gpu) {
         Microenvironment field;
@@ -311,6 +312,17 @@ static int test_resident_secretion_updates()
         step(0); // The rate edit waits for the existing coefficient refresh.
         second->set_total_volume(1.0);
         step(row_bytes);
+        auto& export_rate = (*first->net_export_rates)[0];
+        export_rate = 4.0;
+        first->set_total_volume(1.0);
+        step(2 * export_bytes);
+        step(0);
+        export_rate = -0.0;
+        first->set_total_volume(1.0);
+        step(row_bytes + export_bytes);
+        export_rate = 0.0;
+        first->set_total_volume(1.0);
+        step(row_bytes);
         second->assign_position(3, 1, 1);
         step(2 * sizeof(int) + 3 * sizeof(unsigned int));
         first->is_active = false;
@@ -331,7 +343,7 @@ static int test_resident_secretion_updates()
     const auto gpu = run(true);
     double relative;
     ok &= compare(cpu, gpu, relative) <= 1e-9;
-    std::printf("[Resident secretion reuse, row refresh and voxel changes] %s\n", ok ? "PASS" : "FAIL");
+    std::printf("[Resident secretion reuse, optional export and voxel changes] %s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
 }
 
