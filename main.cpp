@@ -34,6 +34,13 @@ int main(int argc, char** argv)
     try
     {
         const char* config = argc == 2 ? argv[1] : "config/PhysiCell_settings.xml";
+        const auto* resident = std::getenv("PHYSICELL_GPU_RESIDENT");
+        const bool use_resident_cuda = resident && std::strcmp(resident, "1") == 0;
+        if (use_resident_cuda && gpu_backend_is_cuda())
+        {
+            microenvironment.defer_host_gradient_storage();
+            microenvironment.mesh.skip_neighbor_lists();
+        }
         if (!load_PhysiCell_config_file(config))
             return 1;
 
@@ -70,8 +77,7 @@ int main(int argc, char** argv)
         };
         if (settings.enable_full_saves)
             save_snapshot("initial");
-        const auto* resident = std::getenv("PHYSICELL_GPU_RESIDENT");
-        if (resident && std::strcmp(resident, "1") == 0)
+        if (use_resident_cuda)
             cells.start_resident_cells();
 
         const auto started = std::chrono::steady_clock::now();

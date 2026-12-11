@@ -149,24 +149,15 @@ Microenvironment::Microenvironment()
 	zero.resize( 1 , 0.0 );
 	
 	temporary_density_vectors1.resize( mesh.voxels.size() , zero );
-	temporary_density_vectors2.resize( mesh.voxels.size() , zero );
 	p_density_vectors = &temporary_density_vectors1;
 
 	soa_density1.assign( mesh.voxels.size() * zero.size(), 0.0 );
-	soa_density2.assign( mesh.voxels.size() * zero.size(), 0.0 );
 	soa_p   = soa_density1.data();
-	soa_old = soa_density2.data();
 	soa_is_authoritative = false;
 	aos_dirty = false;
 	soa_dirty = false;
 
-	gradient_vectors.resize( mesh.voxels.size() );
-	for( unsigned int k=0 ; k < mesh.voxels.size() ; k++ )
-	{
-		gradient_vectors[k].resize( 1 ); 
-		(gradient_vectors[k])[0].resize( 3, 0.0 );
-	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 
+	resize_host_gradient_storage(1);
 
 	bulk_supply_rate_function = zero_function; 
 	bulk_supply_target_densities_function = zero_function; 
@@ -356,18 +347,8 @@ void Microenvironment::resize_voxels( int new_number_of_voxes )
 	mesh.voxels.resize( new_number_of_voxes ); 
 	
 	temporary_density_vectors1.resize( mesh.voxels.size() , zero ); 
-	temporary_density_vectors2.resize( mesh.voxels.size() , zero ); 
 		
-	gradient_vectors.resize( mesh.voxels.size() ); 
-	for( unsigned int k=0 ; k < mesh.voxels.size() ; k++ )
-	{
-		gradient_vectors[k].resize( number_of_densities() ); 
-		for( unsigned int i=0 ; i < number_of_densities() ; i++ )
-		{
-			(gradient_vectors[k])[i].resize( 3, 0.0 );
-		}
-	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
+	resize_host_gradient_storage(number_of_densities());
 	
 	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
 
@@ -392,9 +373,7 @@ void Microenvironment::resize_soa_buffers( void )
 	diffusion_solver_setup_done = false;
 	const unsigned int n = mesh.voxels.size() * number_of_densities();
 	soa_density1.assign( n, 0.0 );
-	soa_density2.assign( n, 0.0 );
 	soa_p   = soa_density1.data();
-	soa_old = soa_density2.data();
 	soa_is_authoritative = false;
 	// SoA was just re-zeroed but AoS may hold real densities (resize preserves AoS);
 	// treat AoS as the source of truth so the next solve re-packs it.
@@ -408,19 +387,9 @@ void Microenvironment::resize_space( int x_nodes, int y_nodes, int z_nodes )
 	mesh.resize( x_nodes, y_nodes , z_nodes );
 
 	temporary_density_vectors1.assign( mesh.voxels.size() , zero );
-	temporary_density_vectors2.assign( mesh.voxels.size() , zero );
 	resize_soa_buffers();
 		
-	gradient_vectors.resize( mesh.voxels.size() ); 
-	for( unsigned int k=0 ; k < mesh.voxels.size() ; k++ )
-	{
-		gradient_vectors[k].resize( number_of_densities() ); 
-		for( unsigned int i=0 ; i < number_of_densities() ; i++ )
-		{
-			(gradient_vectors[k])[i].resize( 3, 0.0 );
-		}
-	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
+	resize_host_gradient_storage(number_of_densities());
 	
 	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
 	
@@ -435,19 +404,9 @@ void Microenvironment::resize_space( double x_start, double x_end, double y_star
 	mesh.resize( x_start, x_end, y_start, y_end, z_start, z_end, x_nodes, y_nodes , z_nodes  );
 
 	temporary_density_vectors1.assign( mesh.voxels.size() , zero );
-	temporary_density_vectors2.assign( mesh.voxels.size() , zero );
 	resize_soa_buffers();
 	
-	gradient_vectors.resize( mesh.voxels.size() ); 
-	for( unsigned int k=0 ; k < mesh.voxels.size() ; k++ )
-	{
-		gradient_vectors[k].resize( number_of_densities() ); 
-		for( unsigned int i=0 ; i < number_of_densities() ; i++ )
-		{
-			(gradient_vectors[k])[i].resize( 3, 0.0 );
-		}
-	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
+	resize_host_gradient_storage(number_of_densities());
 
 	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
 	
@@ -462,19 +421,9 @@ void Microenvironment::resize_space( double x_start, double x_end, double y_star
 	mesh.resize( x_start, x_end, y_start, y_end, z_start, z_end,  dx_new , dy_new , dz_new );
 
 	temporary_density_vectors1.assign( mesh.voxels.size() , zero );
-	temporary_density_vectors2.assign( mesh.voxels.size() , zero );
 	resize_soa_buffers();
 	
-	gradient_vectors.resize( mesh.voxels.size() ); 
-	for( unsigned int k=0 ; k < mesh.voxels.size() ; k++ )
-	{
-		gradient_vectors[k].resize( number_of_densities() ); 
-		for( unsigned int i=0 ; i < number_of_densities() ; i++ )
-		{
-			(gradient_vectors[k])[i].resize( 3, 0.0 );
-		}
-	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
+	resize_host_gradient_storage(number_of_densities());
 	
 	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
 
@@ -494,18 +443,9 @@ void Microenvironment::resize_densities( int new_size )
 	one.assign( new_size , 1.0 );
 
 	temporary_density_vectors1.assign( mesh.voxels.size() , zero );
-	temporary_density_vectors2.assign( mesh.voxels.size() , zero );
 	resize_soa_buffers();
 
-	for( unsigned int k=0 ; k < mesh.voxels.size() ; k++ )
-	{
-		gradient_vectors[k].resize( number_of_densities() );
-		for( unsigned int i=0 ; i < number_of_densities() ; i++ )
-		{
-			(gradient_vectors[k])[i].resize( 3, 0.0 );
-		}
-	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false );
+	resize_host_gradient_storage(new_size);
 
 	diffusion_coefficients.assign( new_size , 0.0 ); 
 	decay_rates.assign( new_size , 0.0 ); 
@@ -587,19 +527,10 @@ void Microenvironment::add_density( std::string name , std::string units, double
 	for( unsigned int i=0; i < temporary_density_vectors1.size() ; i++ )
 	{
 		temporary_density_vectors1[i].push_back( 0.0 ); 
-		temporary_density_vectors2[i].push_back( 0.0 ); 
 	}
 
 	// resize the gradient data structures 
-	for( unsigned int k=0 ; k < mesh.voxels.size() ; k++ )
-	{
-		gradient_vectors[k].resize( number_of_densities() ); 
-		for( unsigned int i=0 ; i < number_of_densities() ; i++ )
-		{
-			(gradient_vectors[k])[i].resize( 3, 0.0 );
-		}
-	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
+	resize_host_gradient_storage(number_of_densities());
 
 	one_half = one; 
 	one_half *= 0.5; 
@@ -1180,57 +1111,63 @@ void Microenvironment::update_rates( void )
 	return; 
 }
 
+void Microenvironment::defer_host_gradient_storage()
+{
+	host_gradient_storage_deferred = true;
+	decltype(gradient_vectors){}.swap(gradient_vectors);
+	decltype(gradient_vector_computed){}.swap(gradient_vector_computed);
+	gradient_lazy_active = false;
+	gradient_device_snapshot = false;
+}
+
+void Microenvironment::resize_host_gradient_storage(unsigned int substrates, bool requested)
+{
+	if (host_gradient_storage_deferred && gradient_vectors.empty() && !requested)
+		return;
+	gradient_vectors.resize(number_of_voxels());
+	for (auto& voxel : gradient_vectors)
+	{
+		voxel.resize(substrates);
+		for (auto& value : voxel)
+			value.resize(3, 0.0);
+	}
+	gradient_vector_computed.resize(number_of_voxels(), false);
+}
+
+void Microenvironment::ensure_host_gradient_storage()
+{
+	if (!host_gradient_storage_deferred)
+		return;
+	#pragma omp critical(biofvm_host_gradient_storage)
+	{
+		if (gradient_vectors.empty())
+			resize_host_gradient_storage(number_of_densities(), true);
+	}
+}
+
 std::vector<gradient>& Microenvironment::gradient_vector(int i, int j, int k)
 {
-	int n = voxel_index(i,j,k);
-	if( gradient_lazy_active )
-	{ ensure_gradient_filled( n ); }
-	else if( gradient_vector_computed[n] == false )
-	{
-		compute_gradient_vector( n );
-	}
-	
+	return gradient_vector(voxel_index(i, j, k));
+}
+
+std::vector<gradient>& Microenvironment::gradient_vector(int i, int j)
+{
+	return gradient_vector(voxel_index(i, j, 0));
+}
+
+std::vector<gradient>& Microenvironment::gradient_vector(int n)
+{
+	ensure_host_gradient_storage();
+	if (gradient_lazy_active)
+		ensure_gradient_filled(n);
+	else if (!gradient_vector_computed[n])
+		compute_gradient_vector(n);
 	return gradient_vectors[n];
 }
 
-std::vector<gradient>& Microenvironment::gradient_vector(int i, int j )
+std::vector<gradient>& Microenvironment::nearest_gradient_vector(std::vector<double>& position)
 {
-	int n = voxel_index(i,j,0);
-	if( gradient_lazy_active )
-	{ ensure_gradient_filled( n ); }
-	else if( gradient_vector_computed[n] == false )
-	{
-		compute_gradient_vector( n );
-	}
-	
-	return gradient_vectors[n];
-}
-
-std::vector<gradient>& Microenvironment::gradient_vector(int n )
-{
-	// if the gradient has not yet been computed, then do it!
-	if( gradient_lazy_active )
-	{ ensure_gradient_filled( n ); }
-	else if( gradient_vector_computed[n] == false )
-	{
-		compute_gradient_vector( n );
-	}
-	
-	
-	return gradient_vectors[n];
-}
-	
-std::vector<gradient>& Microenvironment::nearest_gradient_vector( std::vector<double>& position )
-{
-	int n = nearest_voxel_index( position );
-	if( gradient_lazy_active )
-	{ ensure_gradient_filled( n ); }
-	else if( gradient_vector_computed[n] == false )
-	{
-		compute_gradient_vector( n );
-	}
-	
-	return gradient_vectors[n];
+	return gradient_vector(nearest_voxel_index(position));
 }
 
 void Microenvironment::compute_all_gradient_vectors( void )
@@ -1272,6 +1209,8 @@ bool Microenvironment::compute_sparse_gradients(const std::vector<unsigned int>&
 	gradient_snapshot.clear();
 	gradient_device_snapshot = true;
 	start_gradient_epoch();
+	if (!voxels.empty())
+		ensure_host_gradient_storage();
 	const auto ns = number_of_densities();
 	for (std::size_t i = 0; i < voxels.size(); ++i)
 	{
@@ -1359,6 +1298,7 @@ void Microenvironment::fill_gradient_from_snapshot( unsigned int n )
 
 void Microenvironment::compute_gradient_vector( int n )
 {
+	ensure_host_gradient_storage();
 	static double inv_two_dx = 0.0;
 	static double inv_two_dy = 0.0;
 	static double inv_two_dz = 0.0;
@@ -1417,13 +1357,9 @@ void Microenvironment::compute_gradient_vector( int n )
 
 void Microenvironment::reset_all_gradient_vectors( void )
 {
-	for( unsigned int k=0 ; k < mesh.voxels.size() ; k++ )
-	{
-		for( unsigned int i=0 ; i < number_of_densities() ; i++ )
-		{
-			(gradient_vectors[k])[i].resize( 3, 0.0 );
-		}
-	}
+	for (auto& voxel : gradient_vectors)
+		for (auto& value : voxel)
+			value.resize(3, 0.0);
 	gradient_vector_computed.assign( mesh.voxels.size() , false ); 	
 	gradient_lazy_active = false;
 	gradient_device_snapshot = false;

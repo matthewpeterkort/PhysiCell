@@ -84,17 +84,13 @@ class Microenvironment
 
 	/*! For internal use and accelerations in solvers */
 	std::vector< std::vector<double> > temporary_density_vectors1;
-	/*! For internal use and accelerations in solvers */
-	std::vector< std::vector<double> > temporary_density_vectors2;
 
 	// SoA flat buffer: layout [substrate * n_voxels + voxel]
 	// Eliminates pointer indirection and moves working set into L1 cache
 	// for the Thomas solver passes. Packed from AoS before diffusion,
 	// unpacked back to AoS after.
 	std::vector<double> soa_density1;
-	std::vector<double> soa_density2;
 	double* soa_p;   // points to current SoA buffer (authoritative after first diffusion step)
-	double* soa_old; // points to previous SoA buffer (used by explicit solver)
 	bool soa_is_authoritative; // true: soa_p is up-to-date; p_density_vectors may be stale
 
 	// Lazy-sync dirty flags to eliminate the per-step AoS<->SoA transpose.
@@ -129,7 +125,10 @@ class Microenvironment
 	std::vector< std::vector<double> >* p_density_vectors; 
 	
 	std::vector< std::vector<gradient> > gradient_vectors; 
-	std::vector<bool> gradient_vector_computed; 
+	std::vector<bool> gradient_vector_computed;
+	bool host_gradient_storage_deferred = false;
+	void resize_host_gradient_storage(unsigned int substrates, bool requested = false);
+	void ensure_host_gradient_storage();
 
 	// Lazy gradients: compute_all_gradient_vectors() copies the field into
 	// gradient_snapshot and starts a new epoch; a voxel is filled from the snapshot on
@@ -302,6 +301,8 @@ class Microenvironment
 	
 	std::vector<gradient>& nearest_gradient_vector( std::vector<double>& position ); 
 
+	// Defer allocating the host gradient cache until a host gradient is requested.
+	void defer_host_gradient_storage();
 	void compute_all_gradient_vectors( void ); 
 	bool has_resident_field() const { return gpu_resident; }
 	bool compute_sparse_gradients(const std::vector<unsigned int>& voxels);

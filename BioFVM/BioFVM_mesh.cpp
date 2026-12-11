@@ -618,6 +618,14 @@ std::vector<unsigned int> Cartesian_Mesh::cartesian_indices( unsigned int n )
 	return out; 
 }
 
+void Cartesian_Mesh::skip_neighbor_lists()
+{
+	build_neighbor_lists = false;
+	decltype(connected_voxel_indices){}.swap(connected_voxel_indices);
+	decltype(moore_connected_voxel_indices){}.swap(moore_connected_voxel_indices);
+	decltype(voxel_faces){}.swap(voxel_faces);
+}
+
 void Cartesian_Mesh::resize( double x_start, double x_end, double y_start, double y_end, double z_start, double z_end , int x_nodes, int y_nodes, int z_nodes )
 {
 	x_coordinates.assign( x_nodes , 0.0 ); 
@@ -689,10 +697,12 @@ void Cartesian_Mesh::resize( double x_start, double x_end, double y_start, doubl
 		}
 	}
 	
-	// make connections 
-	
-	connected_voxel_indices.resize( voxels.size() ); 
-	voxel_faces.clear(); 
+	if (!build_neighbor_lists)
+		return;
+
+	// make connections
+	connected_voxel_indices.resize( voxels.size() );
+	voxel_faces.clear();
 	
 	for( unsigned int i=0; i < connected_voxel_indices.size() ; i++ )
 	{ connected_voxel_indices[i].clear(); }
@@ -811,10 +821,12 @@ void Cartesian_Mesh::resize( double x_start, double x_end, double y_start, doubl
 		}
 	}
 	
-	// make connections 
-	
-	connected_voxel_indices.resize( voxels.size() ); 
-	voxel_faces.clear(); 
+	if (!build_neighbor_lists)
+		return;
+
+	// make connections
+	connected_voxel_indices.resize( voxels.size() );
+	voxel_faces.clear();
 	
 	for( unsigned int i=0; i < connected_voxel_indices.size() ; i++ )
 	{ connected_voxel_indices[i].clear(); }

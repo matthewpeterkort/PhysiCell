@@ -166,6 +166,7 @@ class General_Mesh
 class Cartesian_Mesh : public General_Mesh
 {
  private:
+    bool build_neighbor_lists = true;
  
  public:
 	std::vector<double> x_coordinates; 
@@ -190,6 +191,8 @@ class Cartesian_Mesh : public General_Mesh
 	Cartesian_Mesh(); // done 
 	
 	Cartesian_Mesh( int , int , int );  
+	// Keep voxel geometry and derive stencil neighbors from Cartesian indices.
+	void skip_neighbor_lists();
 	
 	void create_voxel_faces( void ); 
 
