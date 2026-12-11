@@ -772,7 +772,17 @@ static int test_lifecycle_decisions()
     gpu_evaluate_transformations(field.get(), 1.0, 1729, 3, transformations);
     const bool transforms_ok = transformations.targets == std::vector<int>({1, -1, 0});
     std::printf("[Device transformations preserve configured target order] %s\n", transforms_ok ? "PASS" : "FAIL");
-    return ok && transforms_ok ? 0 : 1;
+
+    const std::vector<gpu_division_input> parents{{{0, 0, 1}, 4, 0, 7}, {{0, 0, 1}, 4, 1, 7}};
+    std::vector<gpu_division_output> placements;
+    gpu_compute_division_displacements(field.get(), 1729, 3, parents, placements);
+    const auto& full = placements[0].displacement;
+    const auto& planar = placements[1].displacement;
+    const auto norm_squared = full[0] * full[0] + full[1] * full[1] + full[2] * full[2];
+    const bool division_ok = std::abs(norm_squared - 16.0) < 1e-12 &&
+                             full[0] == planar[0] && full[1] == planar[1] && planar[2] == 0.0;
+    std::printf("[Device daughter placement respects radius and polarity] %s\n", division_ok ? "PASS" : "FAIL");
+    return ok && transforms_ok && division_ok ? 0 : 1;
 }
 
 static int test_interaction_claims()

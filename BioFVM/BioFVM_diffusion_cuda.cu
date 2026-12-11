@@ -61,6 +61,14 @@ static unsigned long long g_pair_forces = 0;
 static unsigned long long g_rule_evaluations = 0;
 static unsigned long long g_pair_bytes = 0;
 static unsigned long long g_rule_bytes = 0;
+static unsigned long long g_interaction_bytes = 0;
+static unsigned long long g_spring_bytes = 0;
+static unsigned long long g_phenotype_bytes = 0;
+static unsigned long long g_lifecycle_bytes = 0;
+unsigned long long gpu_interaction_transfer_bytes() { return g_interaction_bytes; }
+unsigned long long gpu_spring_transfer_bytes() { return g_spring_bytes; }
+unsigned long long gpu_phenotype_transfer_bytes() { return g_phenotype_bytes; }
+unsigned long long gpu_lifecycle_transfer_bytes() { return g_lifecycle_bytes; }
 unsigned long long gpu_field_upload_count()   { return g_upload_count; }
 unsigned long long gpu_field_download_count() { return g_download_count; }
 unsigned long long gpu_field_transfer_bytes() { return g_transfer_bytes; }
@@ -83,6 +91,7 @@ void gpu_reset_transfer_counters()
     g_gradient_bytes = g_gradient_snapshot_downloads = 0;
     g_motility_updates = g_motility_bytes = 0;
     g_shared_motion_updates = g_shared_motion_bytes = 0;
+    g_interaction_bytes = g_spring_bytes = g_phenotype_bytes = g_lifecycle_bytes = 0;
     g_motion_updates = g_motion_bytes = g_pair_forces = g_rule_evaluations = g_pair_bytes = g_rule_bytes = 0;
 }
 
@@ -152,6 +161,38 @@ static double cell_random(unsigned int seed, std::uint64_t step, unsigned int ce
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 __host__ __device__
 #endif
+static void random_unit_direction(double z_draw, double angle_draw, bool flat, double (&direction)[3])
+{
+    constexpr double two_pi = 6.283185307179586476925286766559;
+    const auto z = flat ? 0.0 : 2.0 * z_draw - 1.0;
+    const auto theta = two_pi * angle_draw;
+    const auto radius = sqrt(1.0 - z * z);
+    direction[0] = radius * cos(theta);
+    direction[1] = radius * sin(theta);
+    direction[2] = z;
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static gpu_division_output compute_division_displacement(const gpu_division_input& input,
+                                                          unsigned int seed, std::uint64_t step)
+{
+    gpu_division_output result{};
+    random_unit_direction(cell_random(seed, step, input.id, 11, 0),
+                           cell_random(seed, step, input.id, 11, 1), false, result.displacement);
+    const auto& orientation = input.orientation;
+    const auto& draw = result.displacement;
+    const auto projection = input.polarity * (draw[0] * orientation[0] + draw[1] * orientation[1] +
+                                               draw[2] * orientation[2]);
+    for (int axis = 0; axis < 3; ++axis)
+        result.displacement[axis] = (draw[axis] - projection * orientation[axis]) * input.radius;
+    return result;
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
 static void compute_motility(const double* field, unsigned int nx, unsigned int ny, unsigned int nz,
                              unsigned int nv, gpu_gradient_spacing spacing,
                              const gpu_motility_input& input, const double* weights,
@@ -171,13 +212,7 @@ static void compute_motility(const double* field, unsigned int nx, unsigned int 
             output = {};
             return;
         }
-        constexpr double two_pi = 6.283185307179586476925286766559;
-        const auto z = draw.restrict_to_2D ? 0.0 : 2.0 * uniform(1) - 1.0;
-        const auto theta = two_pi * uniform(2);
-        const auto radius = sqrt(1.0 - z * z);
-        generated[0] = radius * cos(theta);
-        generated[1] = radius * sin(theta);
-        generated[2] = z;
+        random_unit_direction(uniform(1), uniform(2), draw.restrict_to_2D, generated);
         random_direction = generated;
     }
     else
@@ -859,6 +894,8 @@ struct gpu_field
     device_buffer<gpu_transformation_cell> transformation_cells;
     device_buffer<double> transformation_rates;
     device_buffer<int> transformation_targets;
+    device_buffer<gpu_division_input> division_inputs;
+    device_buffer<gpu_division_output> division_results;
     device_buffer<gpu_interaction_cell> interaction_cells;
     device_buffer<gpu_interaction_rates> interaction_rates;
     device_buffer<gpu_interaction_result> interaction_results;
@@ -967,6 +1004,33 @@ void gpu_update_phenotype(gpu_field* g, double dt, const std::vector<gpu_phenoty
     update_phenotype_rows<<<(count + threads - 1) / threads, threads>>>(rows, g->phenotype_results.data, count, dt);
     CUDA_CHECK(cudaGetLastError());
     g->phenotype_results.download(results);
+    g_phenotype_bytes += count * (sizeof(gpu_phenotype_input) + sizeof(gpu_phenotype_output));
+}
+
+static __global__ void compute_division_rows(const gpu_division_input* inputs, gpu_division_output* results,
+                                              std::size_t count, unsigned int seed, std::uint64_t step)
+{
+    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < count)
+        results[i] = compute_division_displacement(inputs[i], seed, step);
+}
+
+void gpu_compute_division_displacements(gpu_field* g, unsigned int seed, std::uint64_t step,
+                                         const std::vector<gpu_division_input>& inputs,
+                                         std::vector<gpu_division_output>& results)
+{
+    const auto count = inputs.size();
+    results.resize(count);
+    if (count == 0)
+        return;
+    const auto* rows = g->division_inputs.upload(inputs);
+    g->division_results.reserve(count);
+    constexpr unsigned int threads = 128;
+    compute_division_rows<<<(count + threads - 1) / threads, threads>>>(
+        rows, g->division_results.data, count, seed, step);
+    CUDA_CHECK(cudaGetLastError());
+    g->division_results.download(results);
+    g_lifecycle_bytes += count * (sizeof(gpu_division_input) + sizeof(gpu_division_output));
 }
 
 static __global__ void select_transformation_rows(const gpu_transformation_cell* cells, const double* rates,
@@ -993,6 +1057,7 @@ void gpu_evaluate_transformations(gpu_field* g, double dt, unsigned int seed, st
         cells, rates, g->transformation_targets.data, count, dt, seed, step);
     CUDA_CHECK(cudaGetLastError());
     g->transformation_targets.download(batch.targets);
+    g_lifecycle_bytes += count * (sizeof(gpu_transformation_cell) + sizeof(int)) + batch.rates.size() * sizeof(double);
 }
 
 static __global__ void evaluate_lifecycle_rows(const gpu_lifecycle_cell* cells, const gpu_cycle_link* links,
@@ -1020,6 +1085,8 @@ void gpu_evaluate_lifecycle(gpu_field* g, double dt, unsigned int seed, std::uin
         cells, links, deaths, g->lifecycle_results.data, count, dt, seed, step);
     CUDA_CHECK(cudaGetLastError());
     g->lifecycle_results.download(batch.results);
+    g_lifecycle_bytes += count * (sizeof(gpu_lifecycle_cell) + sizeof(gpu_lifecycle_result)) +
+        batch.links.size() * sizeof(gpu_cycle_link) + batch.deaths.size() * sizeof(gpu_death_choice);
 }
 
 static __global__ void evaluate_rule_jobs(const double* density, unsigned int voxels,
@@ -1221,6 +1288,10 @@ void gpu_resolve_interactions(gpu_field* g, const gpu_pair_batch& pairs, gpu_int
     resolve_interaction_rows<<<blocks, threads>>>(cells, g->interaction_claims.data, g->interaction_results.data, count);
     CUDA_CHECK(cudaGetLastError());
     g->interaction_results.download(batch.results);
+    g_interaction_bytes += count * (sizeof(gpu_interaction_cell) + sizeof(gpu_interaction_result)) +
+        batch.rates.size() * sizeof(gpu_interaction_rates);
+    if (pairs.contact_cells.empty())
+        g_interaction_bytes += pairs.contact_offsets.size() * sizeof(unsigned int);
 }
 
 static __global__ void evaluate_attachment_rows(pair_view view, const gpu_attachment_rates* rates,
@@ -1259,10 +1330,10 @@ void gpu_propose_attachments(gpu_field* g, const gpu_pair_batch& pairs, gpu_atta
     CUDA_CHECK(cudaGetLastError());
     g->attachment_proposals.download(springs.attach);
     g->detachment_proposals.download(springs.detach);
-    g_pair_bytes += springs.rates.size() * sizeof(gpu_attachment_rates) +
+    g_spring_bytes += springs.rates.size() * sizeof(gpu_attachment_rates) +
                     springs.offsets.size() * sizeof(unsigned int) + springs.attach.size() + springs.detach.size();
     if (pairs.contact_cells.empty())
-        g_pair_bytes += pairs.contact_offsets.size() * sizeof(unsigned int);
+        g_spring_bytes += pairs.contact_offsets.size() * sizeof(unsigned int);
 }
 
 static __global__ void update_pair_springs(pair_view view, gpu_pair_result* pairs, const gpu_pair_motion_input* motion,
@@ -1299,7 +1370,7 @@ void gpu_apply_pair_springs(gpu_field* g, gpu_pair_batch& pairs, gpu_spring_batc
     for (std::size_t i = 0; i < count; ++i)
         std::copy_n(springs.velocities[i].components, 3, pairs.results[i].velocity);
     pairs.velocity_includes_motility = true;
-    g_pair_bytes += count * (sizeof(gpu_pair_motion_input) + sizeof(gpu_spring_velocity) + sizeof(double)) +
+    g_spring_bytes += count * (sizeof(gpu_pair_motion_input) + sizeof(gpu_spring_velocity) + sizeof(double)) +
                     (springs.offsets.size() + springs.targets.size()) * sizeof(unsigned int);
 }
 
@@ -1790,6 +1861,15 @@ void gpu_update_phenotype(gpu_field*, double dt, const std::vector<gpu_phenotype
     results.resize(inputs.size());
     for (std::size_t i = 0; i < inputs.size(); ++i)
         results[i] = update_phenotype_values(inputs[i], dt);
+}
+
+void gpu_compute_division_displacements(gpu_field*, unsigned int seed, std::uint64_t step,
+                                         const std::vector<gpu_division_input>& inputs,
+                                         std::vector<gpu_division_output>& results)
+{
+    results.resize(inputs.size());
+    for (std::size_t i = 0; i < inputs.size(); ++i)
+        results[i] = compute_division_displacement(inputs[i], seed, step);
 }
 
 void gpu_evaluate_transformations(gpu_field*, double dt, unsigned int seed, std::uint64_t step,

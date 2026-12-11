@@ -514,6 +514,11 @@ void Cell::assign_orientation()
 
 Cell* Cell::divide( )
 {
+	return divide_with_displacement(nullptr);
+}
+
+Cell* Cell::divide_with_displacement(const double* displacement)
+{
 	// phenotype.flagged_for_division = false; 
 	// phenotype.flagged_for_removal = false; 
 	
@@ -548,41 +553,20 @@ Cell* Cell::divide( )
 	// The following is already performed by create_cell(). JULY 2017 ***
 	// child->register_microenvironment( get_microenvironment() );
 	
-	// randomly place the new agent close to me, accounting for orientation and 
-	// polarity (if assigned)
-		
-	// May 30, 2020: 
-	// Set cell_division_orientation = LegacyRandomOnUnitSphere to 
-	// reproduce this code 
-	/*
-	double temp_angle = 6.28318530717959*UniformRandom();
-	double temp_phi = 3.1415926535897932384626433832795*UniformRandom();
-	
-	double radius= phenotype.geometry.radius;
-	std::vector<double> rand_vec (3, 0.0);
-	
-	rand_vec[0]= cos( temp_angle ) * sin( temp_phi );
-	rand_vec[1]= sin( temp_angle ) * sin( temp_phi );
-	rand_vec[2]= cos( temp_phi );
-	
-	rand_vec = rand_vec- phenotype.geometry.polarity*(rand_vec[0]*state.orientation[0]+ 
-		rand_vec[1]*state.orientation[1]+rand_vec[2]*state.orientation[2])*state.orientation;
-	
-	if( norm(rand_vec) < 1e-16 )
+	std::array<double, 3> rand_vec{};
+	if (displacement)
+		std::copy_n(displacement, 3, rand_vec.begin());
+	else
 	{
-		std::cout<<"************ERROR********************"<<std::endl;
+		const auto direction = cell_division_orientation();
+		std::copy_n(direction.begin(), 3, rand_vec.begin());
+		auto projection = state.orientation;
+		projection *= phenotype.geometry.polarity *
+		    (rand_vec[0] * projection[0] + rand_vec[1] * projection[1] + rand_vec[2] * projection[2]);
+		for (std::size_t axis = 0; axis < projection.size(); ++axis)
+			rand_vec[axis] -= projection[axis];
+		rand_vec *= phenotype.geometry.radius;
 	}
-	normalize( &rand_vec ); 
-	rand_vec *= radius; // multiply direction times the displacement 
-	*/
-	
-	std::vector<double> rand_vec = cell_division_orientation();
-	auto projection = state.orientation;
-	projection *= phenotype.geometry.polarity*(rand_vec[0]*projection[0]+
-		rand_vec[1]*projection[1]+rand_vec[2]*projection[2]);
-	for (std::size_t axis = 0; axis < projection.size(); ++axis)
-		rand_vec[axis] -= projection[axis];
-	rand_vec *= phenotype.geometry.radius;
 
 	child->assign_position(position[0] + rand_vec[0],
 						   position[1] + rand_vec[1],

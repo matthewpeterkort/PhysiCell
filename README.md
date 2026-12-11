@@ -40,7 +40,7 @@ The resident 3D path also has experimental CUDA stages. These send results back 
 - With pair forces enabled, `PHYSICELL_GPU_INTERACTIONS=1` proposes phagocytosis, fusion, and attacks from the device contact graph. Competing destructive claims use the lowest stable cell ID and the host applies winners in stable-ID order. This event ordering and the seeded stream need ensemble validation against the CPU model before use in production runs.
 - `PHYSICELL_GPU_MOTILITY_RANDOM=1` moves the persistence decision and random direction draw to CUDA. It uses a separate seeded stream, so a matched seed under the OpenMP reference produces a different trajectory.
 - `PHYSICELL_GPU_DENSITY_RULES=1` evaluates extracellular concentration rules and computes standard volume, geometry, and damage updates. The CPU applies the results.
-- `PHYSICELL_GPU_LIFECYCLE=1` selects cell transformations before rule evaluation. With density rules enabled, it also evaluates standard live, apoptosis, and necrosis transitions using device random draws. The CPU applies type and phase changes, allocates daughters, and removes cells.
+- `PHYSICELL_GPU_LIFECYCLE=1` selects cell transformations before rule evaluation. With density rules enabled, it also evaluates standard live, apoptosis, and necrosis transitions and computes standard daughter placement using device random draws. The CPU applies type and phase changes, allocates daughters, and removes cells.
 
 Secretion applies each voxel's cells in the same order as the serial reference. The integration tests exercise multiple cells sharing a voxel. Use one OpenMP thread for trajectory comparisons because other stochastic cell phases still depend on thread scheduling. `make bench` runs the BioFVM benchmark with the CPU fallback.
 

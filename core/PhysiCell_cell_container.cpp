@@ -386,6 +386,20 @@ bool Cell_Container::advance_shared_gpu_positions(double dt)
 	                           scales[0], scales[1]};
 	gpu_integrate_pair_motion(microenvironment.gpu_field_handle.get(), step, batch);
 
+	// The host removes cells by moving the last live row into the hole. A
+	// surviving row that changed slots must have come from the old tail.
+	std::vector<std::pair<int, std::size_t>> moved_from_tail;
+	for (auto slot = cells.size(); slot < batch.cells.size(); ++slot)
+		moved_from_tail.emplace_back(batch.cells[slot].id, slot);
+	std::sort(moved_from_tail.begin(), moved_from_tail.end());
+	const auto prediction_slot = [&](std::size_t current, int id) {
+		if (current < batch.cells.size() && batch.cells[current].id == id)
+			return current;
+		const auto match = std::lower_bound(moved_from_tail.begin(), moved_from_tail.end(),
+		                                    std::make_pair(id, std::size_t{0}));
+		return match != moved_from_tail.end() && match->first == id ? match->second : batch.cells.size();
+	};
+
 	reuse_pair_motion.resize(cells.size());
 	unsigned long long cpu_updates = 0;
 	#pragma omp parallel for reduction(+:cpu_updates)
@@ -398,24 +412,25 @@ bool Cell_Container::advance_shared_gpu_positions(double dt)
 
 		// CPU interactions can move a cell, change its velocity, or swap a
 		// surviving cell into a removed cell's slot. Verify all motion inputs.
-		bool reuse = i < batch.cells.size() && batch.cells[i].id == cell.ID &&
+		const auto slot = prediction_slot(i, cell.ID);
+		bool reuse = slot < batch.cells.size() &&
 		             cell.get_microenvironment() == &microenvironment;
 		if (reuse)
 		{
-			const auto& pair = batch.cells[i];
-			const auto& input = batch.motion_inputs[i];
+			const auto& pair = batch.cells[slot];
+			const auto& input = batch.motion_inputs[slot];
 			double velocity[3];
 			for (int axis = 0; axis < 3; ++axis)
-				velocity[axis] = batch.velocity_includes_motility ? batch.results[i].velocity[axis]
-				    : pair.evaluate ? batch.results[i].velocity[axis] + input.motility[axis] : pair.velocity[axis];
-			const auto& position = batch.positions[i].coordinates;
+				velocity[axis] = batch.velocity_includes_motility ? batch.results[slot].velocity[axis]
+				    : pair.evaluate ? batch.results[slot].velocity[axis] + input.motility[axis] : pair.velocity[axis];
+			const auto& position = batch.positions[slot].coordinates;
 			reuse = std::memcmp(cell.position.data(), position, sizeof(position)) == 0 &&
 			        std::memcmp(cell.previous_velocity.data(), input.previous_velocity, sizeof(input.previous_velocity)) == 0 &&
 			        std::memcmp(cell.velocity.data(), velocity, sizeof(velocity)) == 0;
 		}
 		if (reuse)
 		{
-			const auto& result = batch.motion_outputs[i];
+			const auto& result = batch.motion_outputs[slot];
 			cell.apply_gpu_position(result.position, result.mechanics_voxel);
 			reuse_pair_motion[i] = true;
 		}
@@ -432,7 +447,7 @@ bool Cell_Container::advance_shared_gpu_positions(double dt)
 		if (cell.is_out_of_domain || !cell.is_movable)
 			continue;
 		if (reuse_pair_motion[i])
-			cell.commit_gpu_voxels(batch.motion_outputs[i].diffusion_voxel);
+			cell.commit_gpu_voxels(batch.motion_outputs[prediction_slot(i, cell.ID)].diffusion_voxel);
 		else
 			cell.update_voxel_in_container();
 	}
@@ -1071,11 +1086,26 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 		if (defer_lifecycle)
 			advance_gpu_lifecycle(time_since_last_cycle);
 
-		// process divides / removes 
-		for( int i=0; i < cells_ready_to_divide.size(); i++ )
+		// Preserve custom division direction callbacks on the reference path.
+		if (defer_lifecycle && !cells_ready_to_divide.empty() && cell_division_orientation == UniformOnUnitSphere)
 		{
-			cells_ready_to_divide[i]->divide();
+			division_inputs.resize(cells_ready_to_divide.size());
+			for (std::size_t i = 0; i < cells_ready_to_divide.size(); ++i)
+			{
+				const auto& parent = *cells_ready_to_divide[i];
+				const auto& orientation = parent.state.orientation;
+				division_inputs[i] = {{orientation[0], orientation[1], orientation[2]},
+				                      parent.phenotype.geometry.radius, parent.phenotype.geometry.polarity,
+				                      static_cast<unsigned int>(parent.ID)};
+			}
+			gpu_compute_division_displacements(microenvironment.gpu_field_handle.get(), physicell_random_seed,
+			                                    phenotype_epoch, division_inputs, division_results);
+			for (std::size_t i = 0; i < cells_ready_to_divide.size(); ++i)
+				cells_ready_to_divide[i]->divide_with_displacement(division_results[i].displacement);
 		}
+		else
+			for (auto* parent : cells_ready_to_divide)
+				parent->divide();
 		num_divisions_in_current_step += cells_ready_to_divide.size();
 		num_deaths_in_current_step += cells_ready_to_die.size();
 		commit_removals();

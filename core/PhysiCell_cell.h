@@ -186,6 +186,7 @@ class Cell : public Basic_Agent
 	void enter_current_death_model(double dt);
 	void queue_phenotype_events();
 	void apply_gpu_lifecycle(double dt, const BioFVM::gpu_lifecycle_result& result);
+	Cell* divide_with_displacement(const double* displacement);
 	const Cell_Definition* definition_;
 	Cell_Container * container;
 	int current_mechanics_voxel_index;

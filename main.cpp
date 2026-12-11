@@ -118,6 +118,10 @@ int main(int argc, char** argv)
                       << ", pair force batch bytes " << gpu_pair_force_transfer_bytes() << '\n';
             std::cout << "CUDA density rule evaluations " << gpu_rule_evaluation_count()
                       << ", density rule batch bytes " << gpu_rule_transfer_bytes() << '\n';
+            std::cout << "CUDA spring batch bytes " << gpu_spring_transfer_bytes()
+                      << ", interaction batch bytes " << gpu_interaction_transfer_bytes()
+                      << ", phenotype batch bytes " << gpu_phenotype_transfer_bytes()
+                      << ", lifecycle batch bytes " << gpu_lifecycle_transfer_bytes() << '\n';
         }
         return 0;
     }

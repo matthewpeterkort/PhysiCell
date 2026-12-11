@@ -304,6 +304,11 @@ struct gpu_interaction_batch
 void gpu_resolve_interactions(gpu_field* g, const gpu_pair_batch& pairs, gpu_interaction_batch& batch,
                               double dt, unsigned int seed, std::uint64_t step);
 
+unsigned long long gpu_interaction_transfer_bytes();
+unsigned long long gpu_spring_transfer_bytes();
+unsigned long long gpu_phenotype_transfer_bytes();
+unsigned long long gpu_lifecycle_transfer_bytes();
+
 struct gpu_phenotype_input
 {
     double total, nuclear, fluid, nuclear_solid, cytoplasmic_solid, calcified;
@@ -336,6 +341,21 @@ struct gpu_transformation_batch
 
 void gpu_evaluate_transformations(gpu_field* g, double dt, unsigned int seed, std::uint64_t step,
                                   gpu_transformation_batch& batch);
+
+struct gpu_division_input
+{
+    double orientation[3], radius, polarity;
+    unsigned int id;
+};
+
+struct gpu_division_output
+{
+    double displacement[3];
+};
+
+void gpu_compute_division_displacements(gpu_field* g, unsigned int seed, std::uint64_t step,
+                                         const std::vector<gpu_division_input>& inputs,
+                                         std::vector<gpu_division_output>& results);
 
 struct gpu_cycle_link
 {

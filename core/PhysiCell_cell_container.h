@@ -116,6 +116,8 @@ class Cell_Container : public BioFVM::Agent_Container
 	std::vector<BioFVM::gpu_phenotype_output> phenotype_results;
 	BioFVM::gpu_lifecycle_batch lifecycle_batch;
 	std::vector<std::size_t> lifecycle_slots;
+	std::vector<BioFVM::gpu_division_input> division_inputs;
+	std::vector<BioFVM::gpu_division_output> division_results;
 	void advance_gpu_lifecycle(double dt);
 	bool advance_gpu_transformations(double dt);
 	BioFVM::gpu_transformation_batch transformation_batch;
