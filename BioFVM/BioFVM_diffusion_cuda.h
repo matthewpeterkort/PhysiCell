@@ -227,8 +227,23 @@ struct gpu_pair_batch
     std::vector<gpu_pair_motion_input> motion_inputs;
     std::vector<gpu_pair_motion_output> motion_outputs;
     std::size_t motion_epoch = 0;
+    bool velocity_includes_motility = false;
     std::vector<unsigned int> contact_offsets, contact_cells;
 };
+
+struct gpu_spring_velocity
+{
+    double components[3];
+};
+
+struct gpu_spring_batch
+{
+    std::vector<double> elasticity;
+    std::vector<unsigned int> offsets, targets;
+    std::vector<gpu_spring_velocity> velocities;
+};
+
+void gpu_apply_pair_springs(gpu_field* g, gpu_pair_batch& pairs, gpu_spring_batch& springs);
 
 void gpu_compute_pair_forces(gpu_field* g, gpu_pair_batch& batch);
 // Continue from the cell rows and force results of the immediately preceding batch.
@@ -237,6 +252,41 @@ unsigned long long gpu_shared_motion_update_count();
 unsigned long long gpu_shared_motion_transfer_bytes();
 unsigned long long gpu_pair_force_count();
 unsigned long long gpu_pair_force_transfer_bytes();
+
+enum class gpu_contact_death : unsigned char { live, apoptotic, necrotic, other };
+
+constexpr unsigned int gpu_no_contact = ~0u;
+
+struct gpu_interaction_cell
+{
+    double volume, apoptotic_phagocytosis, necrotic_phagocytosis, other_phagocytosis;
+    double attack_duration;
+    unsigned int id, type, attack_target;
+    gpu_contact_death death;
+    bool eligible;
+};
+
+struct gpu_interaction_rates
+{
+    double phagocytosis, attack, fusion, immunogenicity;
+};
+
+struct gpu_interaction_result
+{
+    unsigned int ingest, fuse, attack;
+    bool stop_attack;
+};
+
+struct gpu_interaction_batch
+{
+    unsigned int types = 0;
+    std::vector<gpu_interaction_cell> cells;
+    std::vector<gpu_interaction_rates> rates;
+    std::vector<gpu_interaction_result> results;
+};
+
+void gpu_resolve_interactions(gpu_field* g, const gpu_pair_batch& pairs, gpu_interaction_batch& batch,
+                              double dt, unsigned int seed, std::uint64_t step);
 
 struct gpu_phenotype_input
 {

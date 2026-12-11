@@ -36,6 +36,8 @@ The resident 3D path also has experimental CUDA stages. These send results back 
 - `PHYSICELL_GPU_MOTION=1` runs position integration and looks up the new voxels in both grids.
 - `PHYSICELL_GPU_PAIR_FORCES=1` runs built-in domain wall forces, pair forces, pressure, and ordered contact collection.
 - With both motion and pair forces enabled, CUDA reuses the pair-force rows for motion. Cells whose motion inputs change during CPU interactions use the CPU position update.
+- With motion and pair forces enabled, `PHYSICELL_GPU_SPRINGS=1` computes elastic forces from the ordered spring lists. The CPU handles attachment and detachment.
+- With pair forces enabled, `PHYSICELL_GPU_INTERACTIONS=1` proposes phagocytosis, fusion, and attacks from the device contact graph. Competing destructive claims use the lowest stable cell ID and the host applies winners in stable-ID order. This event ordering and the seeded stream need ensemble validation against the CPU model before use in production runs.
 - `PHYSICELL_GPU_MOTILITY_RANDOM=1` moves the persistence decision and random direction draw to CUDA. It uses a separate seeded stream, so a matched seed under the OpenMP reference produces a different trajectory.
 - `PHYSICELL_GPU_DENSITY_RULES=1` evaluates extracellular concentration rules and computes standard volume, geometry, and damage updates. The CPU applies the results.
 - With density rules enabled, `PHYSICELL_GPU_LIFECYCLE=1` evaluates the standard live, apoptosis, and necrosis transitions using device random draws. The CPU applies phase entry effects, allocates daughters, and removes cells.

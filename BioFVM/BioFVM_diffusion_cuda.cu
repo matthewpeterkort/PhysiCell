@@ -256,13 +256,14 @@ __host__ __device__
 #endif
 static gpu_pair_motion_output integrate_pair_motion(const gpu_motion_step& step, const gpu_pair_cell& cell,
                                                     const gpu_pair_position& position, const gpu_pair_result& pair,
-                                                    const gpu_pair_motion_input& input)
+                                                    const gpu_pair_motion_input& input, bool velocity_includes_motility)
 {
     gpu_motion_row row{};
     for (int axis = 0; axis < 3; ++axis)
     {
         row.position[axis] = position.coordinates[axis];
-        row.velocity[axis] = cell.evaluate ? pair.velocity[axis] + input.motility[axis] : cell.velocity[axis];
+        row.velocity[axis] = velocity_includes_motility ? pair.velocity[axis]
+            : cell.evaluate ? pair.velocity[axis] + input.motility[axis] : cell.velocity[axis];
         row.previous_velocity[axis] = input.previous_velocity[axis];
     }
     integrate_motion(step, row);
@@ -367,6 +368,72 @@ static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, c
     return result;
 }
 
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static gpu_interaction_result propose_interactions(unsigned int slot, const gpu_interaction_cell* cells,
+                                                   const gpu_interaction_rates* rates, unsigned int types,
+                                                   const unsigned int* offsets, const unsigned int* contacts,
+                                                   double dt, unsigned int seed, std::uint64_t step)
+{
+    const auto& actor = cells[slot];
+    gpu_interaction_result result{gpu_no_contact, gpu_no_contact, gpu_no_contact, false};
+    if (!actor.eligible || actor.death != gpu_contact_death::live)
+        return result;
+    result.attack = actor.attack_target;
+    for (auto edge = offsets[slot]; edge < offsets[slot + 1]; ++edge)
+    {
+        const auto target_slot = contacts[edge];
+        const auto& target = cells[target_slot];
+        if (target.volume < 1e-15)
+            break;
+        const auto draw = edge - offsets[slot];
+        const auto& rate = rates[static_cast<std::size_t>(slot) * types + target.type];
+        auto phagocytosis = rate.phagocytosis;
+        if (target.death == gpu_contact_death::apoptotic)
+            phagocytosis = actor.apoptotic_phagocytosis;
+        else if (target.death == gpu_contact_death::necrotic)
+            phagocytosis = actor.necrotic_phagocytosis;
+        else if (target.death == gpu_contact_death::other)
+            phagocytosis = actor.other_phagocytosis;
+        if (result.ingest == gpu_no_contact && cell_random(seed, step, actor.id, 4, draw) < phagocytosis * dt)
+            result.ingest = target_slot;
+        if (target.death != gpu_contact_death::live)
+            continue;
+
+        const auto immunogenicity = rates[static_cast<std::size_t>(target_slot) * types + actor.type].immunogenicity;
+        if (result.attack == gpu_no_contact &&
+            cell_random(seed, step, actor.id, 5, draw) < rate.attack * immunogenicity * dt)
+            result.attack = target_slot;
+        if (result.fuse == gpu_no_contact && cell_random(seed, step, actor.id, 6, draw) < rate.fusion * dt)
+            result.fuse = target_slot;
+    }
+    if (result.attack != gpu_no_contact)
+        result.stop_attack = cells[result.attack].death != gpu_contact_death::live ||
+            cell_random(seed, step, actor.id, 7, 0) < dt / (1e-15 + actor.attack_duration);
+    return result;
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static unsigned long long claim_key(unsigned int id, bool fusion)
+{
+    return 2ULL * id + static_cast<unsigned int>(fusion);
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static void filter_interaction_claims(gpu_interaction_result& result, unsigned int id,
+                                       const unsigned long long* claimed)
+{
+    if (result.ingest != gpu_no_contact && claimed[result.ingest] != claim_key(id, false))
+        result.ingest = gpu_no_contact;
+    if (result.fuse != gpu_no_contact && claimed[result.fuse] != claim_key(id, true))
+        result.fuse = gpu_no_contact;
+}
+
 struct pair_view
 {
     gpu_motion_grid domain;
@@ -465,6 +532,34 @@ static double pair_affinity(const pair_view& view, unsigned int slot, int target
     const auto override_row = view.affinity_overrides ? view.affinity_overrides[slot] : 0;
     const auto row = override_row ? override_row - 1 : static_cast<unsigned int>(view.cells[slot].type);
     return view.affinities[static_cast<std::size_t>(row) * view.types + target_type];
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static gpu_spring_velocity apply_pair_springs(const pair_view& view, unsigned int slot, gpu_pair_result& pair,
+                                               const gpu_pair_motion_input& motion, const double* elasticity,
+                                               const unsigned int* offsets, const unsigned int* targets)
+{
+    const auto& cell = view.cells[slot];
+    auto& velocity = pair.velocity;
+    if (cell.evaluate)
+        for (int axis = 0; axis < 3; ++axis)
+            velocity[axis] += motion.motility[axis];
+
+    for (auto edge = offsets[slot]; edge < offsets[slot + 1]; ++edge)
+    {
+        const auto other = targets[edge];
+        const auto own = elasticity[slot] * pair_affinity(view, slot, view.cells[other].type);
+        const auto their = elasticity[other] * pair_affinity(view, other, cell.type);
+        const auto strength = sqrt(own * their);
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const auto displacement = view.positions[other].coordinates[axis] - view.positions[slot].coordinates[axis];
+            velocity[axis] += strength * displacement;
+        }
+    }
+    return {{velocity[0], velocity[1], velocity[2]}};
 }
 
 template<bool write_contacts>
@@ -710,6 +805,9 @@ struct gpu_field
     device_buffer<gpu_pair_result> pair_results;
     device_buffer<gpu_pair_motion_input> pair_motion_inputs;
     device_buffer<gpu_pair_motion_output> pair_motion_outputs;
+    device_buffer<double> spring_elasticity;
+    device_buffer<unsigned int> spring_offsets, spring_targets;
+    device_buffer<gpu_spring_velocity> spring_velocities;
     device_buffer<unsigned int> pair_contact_offsets, pair_contacts;
     device_buffer<gpu_rule_signal> rule_signals;
     device_buffer<gpu_rule> rules;
@@ -721,6 +819,10 @@ struct gpu_field
     device_buffer<gpu_cycle_link> lifecycle_links;
     device_buffer<gpu_death_choice> lifecycle_deaths;
     device_buffer<gpu_lifecycle_result> lifecycle_results;
+    device_buffer<gpu_interaction_cell> interaction_cells;
+    device_buffer<gpu_interaction_rates> interaction_rates;
+    device_buffer<gpu_interaction_result> interaction_results;
+    device_buffer<unsigned long long> interaction_claims;
 };
 
 static double* dev_alloc_copy( const std::vector<double>& v )
@@ -949,6 +1051,7 @@ static const gpu_pair_position* sync_pair_positions(gpu_field* g, const gpu_pair
 
 void gpu_compute_pair_forces(gpu_field* g, gpu_pair_batch& batch)
 {
+    batch.velocity_includes_motility = false;
     const auto count = batch.cells.size();
     batch.results.resize(count);
     if (count == 0)
@@ -1005,15 +1108,102 @@ void gpu_compute_pair_forces(gpu_field* g, gpu_pair_batch& batch)
         g_pair_bytes += (batch.contact_offsets.size() + batch.contact_cells.size()) * sizeof(unsigned int);
 }
 
+static __global__ void propose_interaction_rows(const gpu_interaction_cell* cells, const gpu_interaction_rates* rates,
+                                                 unsigned int types, const unsigned int* offsets, const unsigned int* contacts,
+                                                 gpu_interaction_result* results, unsigned long long* claims, std::size_t count,
+                                                 double dt, unsigned int seed, std::uint64_t step)
+{
+    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= count)
+        return;
+    const auto result = propose_interactions(i, cells, rates, types, offsets, contacts, dt, seed, step);
+    results[i] = result;
+    if (result.ingest != gpu_no_contact)
+        atomicMin(claims + result.ingest, claim_key(cells[i].id, false));
+    if (result.fuse != gpu_no_contact)
+        atomicMin(claims + result.fuse, claim_key(cells[i].id, true));
+}
+
+static __global__ void resolve_interaction_rows(const gpu_interaction_cell* cells, const unsigned long long* claims,
+                                                 gpu_interaction_result* results, std::size_t count)
+{
+    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < count)
+        filter_interaction_claims(results[i], cells[i].id, claims);
+}
+
+void gpu_resolve_interactions(gpu_field* g, const gpu_pair_batch& pairs, gpu_interaction_batch& batch,
+                              double dt, unsigned int seed, std::uint64_t step)
+{
+    const auto count = batch.cells.size();
+    batch.results.resize(count);
+    if (count == 0)
+        return;
+    const auto* cells = g->interaction_cells.upload(batch.cells);
+    const auto* rates = g->interaction_rates.upload(batch.rates);
+    // Empty graphs still have valid offsets and can contain continuing attacks.
+    const auto* offsets = pairs.contact_cells.empty() ? g->pair_contact_offsets.upload(pairs.contact_offsets)
+                                                     : g->pair_contact_offsets.data;
+    g->interaction_results.reserve(count);
+    g->interaction_claims.reserve(count);
+    CUDA_CHECK(cudaMemsetAsync(g->interaction_claims.data, 0xff, count * sizeof(unsigned long long)));
+    constexpr unsigned int threads = 128;
+    const auto blocks = (count + threads - 1) / threads;
+    propose_interaction_rows<<<blocks, threads>>>(cells, rates, batch.types, offsets, g->pair_contacts.data,
+        g->interaction_results.data, g->interaction_claims.data, count, dt, seed, step);
+    CUDA_CHECK(cudaGetLastError());
+    resolve_interaction_rows<<<blocks, threads>>>(cells, g->interaction_claims.data, g->interaction_results.data, count);
+    CUDA_CHECK(cudaGetLastError());
+    g->interaction_results.download(batch.results);
+}
+
+static __global__ void update_pair_springs(pair_view view, gpu_pair_result* pairs, const gpu_pair_motion_input* motion,
+                                            const double* elasticity, const unsigned int* offsets,
+                                            const unsigned int* targets, gpu_spring_velocity* velocities, std::size_t count)
+{
+    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < count)
+        velocities[i] = apply_pair_springs(view, i, pairs[i], motion[i], elasticity, offsets, targets);
+}
+
+void gpu_apply_pair_springs(gpu_field* g, gpu_pair_batch& pairs, gpu_spring_batch& springs)
+{
+    const auto count = pairs.cells.size();
+    if (count == 0 || springs.targets.empty())
+        return;
+    pair_view view{};
+    view.cells = g->pair_cells.data;
+    view.positions = g->pair_positions.data;
+    view.affinities = g->pair_affinities.data;
+    view.affinity_overrides = pairs.affinity_overrides.empty() ? nullptr : g->pair_affinity_overrides.data;
+    view.types = pairs.types;
+    const auto* motion = g->pair_motion_inputs.upload(pairs.motion_inputs);
+    const auto* elasticity = g->spring_elasticity.upload(springs.elasticity);
+    const auto* offsets = g->spring_offsets.upload(springs.offsets);
+    const auto* targets = g->spring_targets.upload(springs.targets);
+    springs.velocities.resize(count);
+    g->spring_velocities.reserve(count);
+    constexpr unsigned int threads = 128;
+    update_pair_springs<<<(count + threads - 1) / threads, threads>>>(
+        view, g->pair_results.data, motion, elasticity, offsets, targets, g->spring_velocities.data, count);
+    CUDA_CHECK(cudaGetLastError());
+    g->spring_velocities.download(springs.velocities);
+    for (std::size_t i = 0; i < count; ++i)
+        std::copy_n(springs.velocities[i].components, 3, pairs.results[i].velocity);
+    pairs.velocity_includes_motility = true;
+    g_pair_bytes += count * (sizeof(gpu_pair_motion_input) + sizeof(gpu_spring_velocity) + sizeof(double)) +
+                    (springs.offsets.size() + springs.targets.size()) * sizeof(unsigned int);
+}
+
 static __global__ void integrate_pair_motion_rows(gpu_motion_step step, const gpu_pair_cell* cells,
                                                    gpu_pair_position* positions, const gpu_pair_result* pairs,
                                                    const gpu_pair_motion_input* inputs,
-                                                   gpu_pair_motion_output* outputs, std::size_t count)
+                                                   gpu_pair_motion_output* outputs, std::size_t count, bool velocity_includes_motility)
 {
     const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (i < count)
     {
-        const auto next = integrate_pair_motion(step, cells[i], positions[i], pairs[i], inputs[i]);
+        const auto next = integrate_pair_motion(step, cells[i], positions[i], pairs[i], inputs[i], velocity_includes_motility);
         outputs[i] = next;
         for (int axis = 0; axis < 3; ++axis)
             positions[i].coordinates[axis] = next.position[axis];
@@ -1026,16 +1216,18 @@ void gpu_integrate_pair_motion(gpu_field* g, const gpu_motion_step& step, gpu_pa
     batch.motion_outputs.resize(count);
     if (count == 0)
         return;
-    const auto* inputs = g->pair_motion_inputs.upload(batch.motion_inputs);
+    const auto* inputs = batch.velocity_includes_motility ? g->pair_motion_inputs.data
+        : g->pair_motion_inputs.upload(batch.motion_inputs);
     g->pair_motion_outputs.reserve(count);
     constexpr unsigned int threads = 128;
     integrate_pair_motion_rows<<<(count + threads - 1) / threads, threads>>>(
-        step, g->pair_cells.data, g->pair_positions.data, g->pair_results.data, inputs, g->pair_motion_outputs.data, count);
+        step, g->pair_cells.data, g->pair_positions.data, g->pair_results.data, inputs, g->pair_motion_outputs.data, count, batch.velocity_includes_motility);
     CUDA_CHECK(cudaGetLastError());
     g->pair_motion_outputs.download(batch.motion_outputs);
     g->pair_motion_owner = &batch;
     batch.motion_epoch = ++g->pair_motion_epoch;
-    const auto bytes = count * (sizeof(gpu_pair_motion_input) + sizeof(gpu_pair_motion_output));
+    const auto bytes = count * (sizeof(gpu_pair_motion_output) +
+        (batch.velocity_includes_motility ? 0 : sizeof(gpu_pair_motion_input)));
     g_shared_motion_updates += count;
     g_shared_motion_bytes += bytes;
     g_motion_updates += count;
@@ -1510,6 +1702,7 @@ void gpu_evaluate_rules(gpu_field* g, gpu_rule_batch& batch)
 
 void gpu_compute_pair_forces(gpu_field*, gpu_pair_batch& batch)
 {
+    batch.velocity_includes_motility = false;
     if (batch.cells.empty())
     {
         batch.results.clear();
@@ -1531,11 +1724,50 @@ void gpu_compute_pair_forces(gpu_field*, gpu_pair_batch& batch)
             visit_pairs<true>(view, i, batch.results[i], batch.contact_cells.data() + batch.contact_offsets[i]);
 }
 
+void gpu_resolve_interactions(gpu_field*, const gpu_pair_batch& pairs, gpu_interaction_batch& batch,
+                              double dt, unsigned int seed, std::uint64_t step)
+{
+    const auto count = batch.cells.size();
+    batch.results.resize(count);
+    std::vector<unsigned long long> claims(count, ~0ULL);
+    for (std::size_t i = 0; i < count; ++i)
+    {
+        const auto result = propose_interactions(i, batch.cells.data(), batch.rates.data(), batch.types,
+                                                  pairs.contact_offsets.data(), pairs.contact_cells.data(), dt, seed, step);
+        batch.results[i] = result;
+        const auto id = batch.cells[i].id;
+        if (result.ingest != gpu_no_contact)
+            claims[result.ingest] = std::min(claims[result.ingest], claim_key(id, false));
+        if (result.fuse != gpu_no_contact)
+            claims[result.fuse] = std::min(claims[result.fuse], claim_key(id, true));
+    }
+    for (std::size_t i = 0; i < count; ++i)
+        filter_interaction_claims(batch.results[i], batch.cells[i].id, claims.data());
+}
+
+void gpu_apply_pair_springs(gpu_field*, gpu_pair_batch& pairs, gpu_spring_batch& springs)
+{
+    if (pairs.cells.empty() || springs.targets.empty())
+        return;
+    pair_view view{};
+    view.cells = pairs.cells.data();
+    view.positions = pairs.positions.data();
+    view.affinities = pairs.affinities.data();
+    view.affinity_overrides = pairs.affinity_overrides.empty() ? nullptr : pairs.affinity_overrides.data();
+    view.types = pairs.types;
+    springs.velocities.resize(pairs.cells.size());
+    for (std::size_t i = 0; i < pairs.cells.size(); ++i)
+        springs.velocities[i] = apply_pair_springs(view, i, pairs.results[i], pairs.motion_inputs[i],
+                                                   springs.elasticity.data(), springs.offsets.data(), springs.targets.data());
+    pairs.velocity_includes_motility = true;
+}
+
 void gpu_integrate_pair_motion(gpu_field*, const gpu_motion_step& step, gpu_pair_batch& batch)
 {
     batch.motion_outputs.resize(batch.motion_inputs.size());
     for (std::size_t i = 0; i < batch.motion_inputs.size(); ++i)
-        batch.motion_outputs[i] = integrate_pair_motion(step, batch.cells[i], batch.positions[i], batch.results[i], batch.motion_inputs[i]);
+        batch.motion_outputs[i] = integrate_pair_motion(step, batch.cells[i], batch.positions[i], batch.results[i],
+                                                          batch.motion_inputs[i], batch.velocity_includes_motility);
 }
 
 void gpu_integrate_motion(gpu_field*, const gpu_motion_step& step, std::vector<gpu_motion_row>& rows)

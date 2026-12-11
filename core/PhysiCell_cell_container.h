@@ -93,6 +93,11 @@ class Cell_Container : public BioFVM::Agent_Container
 	bool advance_shared_gpu_positions(double dt);
 	std::vector<unsigned char> reuse_pair_motion;
 	bool advance_gpu_pair_forces();
+	bool advance_gpu_springs();
+	BioFVM::gpu_spring_batch spring_batch;
+	bool advance_gpu_interactions(double dt);
+	BioFVM::gpu_interaction_batch interaction_batch;
+	std::vector<std::size_t> interaction_order;
 	BioFVM::gpu_pair_batch pair_batch;
 	bool prepare_gpu_rules();
 	struct Rule_Range

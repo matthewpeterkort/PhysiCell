@@ -600,6 +600,17 @@ static int test_pair_forces()
                              batch.contact_cells == std::vector<unsigned int>({2, 1, 0, 1});
     std::printf("[Shared type affinities and per-cell overrides] %s\n", affinity_ok ? "PASS" : "FAIL");
 
+    gpu_spring_batch springs;
+    springs.elasticity = {2, 2, 2};
+    springs.offsets = {0, 2, 2, 3};
+    springs.targets = {1, 2, 0};
+    gpu_apply_pair_springs(field.get(), batch, springs);
+    gpu_integrate_pair_motion(field.get(), step, batch);
+    const bool springs_ok = batch.velocity_includes_motility && springs.velocities[0].components[0] == 1.078125 &&
+                            springs.velocities[1].components[0] == 0.0 &&
+                            batch.motion_outputs[0].position[0] == 1.2890625;
+    std::printf("[Ordered springs share device pair data with motion] %s\n", springs_ok ? "PASS" : "FAIL");
+
     batch.domain = {{-4, -4, -4}, {4, 4, 4}, {8, 8, 8}, {1, 1, 1}};
     batch.positions = {{{3.75, 0, 0}}};
     batch.cells = {{{}, {}, 1, 2, 1, 0, 0, 0, true, true, 10}};
@@ -615,7 +626,7 @@ static int test_pair_forces()
     const auto diagonal = -56.25 * 0.57735026919;
     const auto diagonal_ok = batch.results[0].velocity[0] == diagonal && batch.results[0].velocity[2] == diagonal;
     std::printf("[Domain wall face and diagonal forces] %s\n", face_ok && diagonal_ok ? "PASS" : "FAIL");
-    return ok && layout_ok && shared_ok && positions_ok && affinity_ok && face_ok && diagonal_ok ? 0 : 1;
+    return ok && layout_ok && shared_ok && positions_ok && affinity_ok && springs_ok && face_ok && diagonal_ok ? 0 : 1;
 }
 
 static int test_density_rules()
@@ -751,6 +762,43 @@ static int test_lifecycle_decisions()
     return ok ? 0 : 1;
 }
 
+static int test_interaction_claims()
+{
+    gpu_solver_params params;
+    params.nx = params.ny = params.nz = params.ns = params.nv = 1;
+    const std::unique_ptr<gpu_field, decltype(&gpu_field_free)> field(gpu_field_alloc(params), gpu_field_free);
+    gpu_pair_batch pair;
+    pair.types = 1;
+    pair.affinities = {1};
+    pair.topology = std::make_shared<gpu_pair_topology>(gpu_pair_topology{{0, 1}, {0}, {{{1, 0, 0}}}});
+    pair.membership = std::make_shared<gpu_pair_membership>(gpu_pair_membership{{0, 3}, {0, 1, 2}});
+    pair.voxel_reach = {0.75};
+    pair.positions = {{{0, 0, 0}}, {{1, 0, 0}}, {{2, 0, 0}}};
+    pair.cells = {
+        {{}, {}, 0.5, 0.75, 0, 0, 0, 0, true, false, 99},
+        {{}, {}, 0.5, 0.75, 0, 0, 0, 0, false, false, 23},
+        {{}, {}, 0.5, 0.75, 0, 0, 0, 0, true, false, 42}
+    };
+    gpu_compute_pair_forces(field.get(), pair);
+    gpu_interaction_batch batch;
+    batch.types = 1;
+    batch.cells = {
+        {100, 0, 0, 0, 0, 99, 0, gpu_no_contact, gpu_contact_death::live, true},
+        {100, 0, 0, 0, 0, 23, 0, gpu_no_contact, gpu_contact_death::live, false},
+        {100, 2, 0, 0, 0, 42, 0, gpu_no_contact, gpu_contact_death::live, true}
+    };
+    batch.rates = {{0, 2, 2, 1}, {0, 0, 0, 1}, {2, 0, 0, 1}};
+    gpu_resolve_interactions(field.get(), pair, batch, 1.0, 1729, 2);
+    bool ok = batch.results[0].fuse == gpu_no_contact && batch.results[0].attack == 1 &&
+              batch.results[0].stop_attack && batch.results[2].ingest == 1;
+    batch.cells[1].death = gpu_contact_death::apoptotic;
+    gpu_resolve_interactions(field.get(), pair, batch, 1.0, 1729, 2);
+    ok &= batch.results[0].attack == gpu_no_contact && batch.results[0].fuse == gpu_no_contact &&
+          batch.results[2].ingest == 1;
+    std::printf("[Device contact claims resolve by stable cell ID] %s\n", ok ? "PASS" : "FAIL");
+    return ok ? 0 : 1;
+}
+
 int main()
 {
     std::printf( "backend            : %s\n", gpu_backend_is_cuda() ? "CUDA" : "CPU-fallback" );
@@ -772,6 +820,7 @@ int main()
     rc |= test_device_motility_randomness();
     rc |= test_standard_phenotype_update();
     rc |= test_lifecycle_decisions();
+    rc |= test_interaction_claims();
     std::printf( "RESULT: %s\n", rc==0 ? "PASS" : "FAIL" );
     return rc;
 }

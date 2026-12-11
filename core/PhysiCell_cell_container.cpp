@@ -406,7 +406,8 @@ bool Cell_Container::advance_shared_gpu_positions(double dt)
 			const auto& input = batch.motion_inputs[i];
 			double velocity[3];
 			for (int axis = 0; axis < 3; ++axis)
-				velocity[axis] = pair.evaluate ? batch.results[i].velocity[axis] + input.motility[axis] : pair.velocity[axis];
+				velocity[axis] = batch.velocity_includes_motility ? batch.results[i].velocity[axis]
+				    : pair.evaluate ? batch.results[i].velocity[axis] + input.motility[axis] : pair.velocity[axis];
 			const auto& position = batch.positions[i].coordinates;
 			reuse = std::memcmp(cell.position.data(), position, sizeof(position)) == 0 &&
 			        std::memcmp(cell.previous_velocity.data(), input.previous_velocity, sizeof(input.previous_velocity)) == 0 &&
@@ -585,6 +586,135 @@ bool Cell_Container::advance_gpu_pair_forces()
 		contacts.reserve(row.contacts);
 		for (auto edge = batch.contact_offsets[i]; edge < batch.contact_offsets[i + 1]; ++edge)
 			contacts.push_back(cells[batch.contact_cells[edge]].get());
+	}
+	return true;
+}
+
+bool Cell_Container::advance_gpu_springs()
+{
+	static const bool enabled = [] {
+		const auto* value = std::getenv("PHYSICELL_GPU_SPRINGS");
+		return value && std::strcmp(value, "1") == 0;
+	}();
+	const auto& cells = all_cells();
+	if (!enabled || pair_batch.motion_inputs.empty() || pair_batch.cells.size() != cells.size())
+		return false;
+
+	auto& springs = spring_batch;
+	springs.targets.clear();
+	springs.offsets.resize(cells.size() + 1);
+	springs.elasticity.resize(cells.size());
+	for (std::size_t i = 0; i < cells.size(); ++i)
+	{
+		const auto& cell = *cells[i];
+		springs.elasticity[i] = cell.phenotype.mechanics.attachment_elastic_constant;
+		springs.offsets[i] = static_cast<unsigned int>(springs.targets.size());
+		if (!cell.is_out_of_domain && cell.is_movable)
+			for (const auto* other : cell.state.spring_attachments)
+				springs.targets.push_back(static_cast<unsigned int>(other->index));
+	}
+	springs.offsets.back() = static_cast<unsigned int>(springs.targets.size());
+	if (springs.targets.empty())
+		return true;
+
+	gpu_apply_pair_springs(microenvironment.gpu_field_handle.get(), pair_batch, springs);
+	#pragma omp parallel for
+	for (std::size_t i = 0; i < cells.size(); ++i)
+		std::copy_n(springs.velocities[i].components, 3, cells[i]->velocity.begin());
+	return true;
+}
+
+bool Cell_Container::advance_gpu_interactions(double dt)
+{
+	static const bool enabled = [] {
+		const auto* value = std::getenv("PHYSICELL_GPU_INTERACTIONS");
+		return value && std::strcmp(value, "1") == 0;
+	}();
+	if (!enabled)
+		return false;
+
+	const auto& cells = all_cells();
+	auto& batch = interaction_batch;
+	batch.types = pair_batch.types;
+	batch.cells.resize(cells.size());
+	batch.rates.resize(cells.size() * batch.types);
+	for (std::size_t i = 0; i < cells.size(); ++i)
+	{
+		auto& cell = *cells[i];
+		const auto& interaction = cell.phenotype.cell_interactions;
+		const bool enabled_actor = !cell.is_out_of_domain && !cell.phenotype.death.dead;
+		if (enabled_actor && !pair_batch.cells[i].evaluate && !cell.state.neighbors.empty())
+			return false;
+		if (interaction.live_phagocytosis_rates.size() < batch.types ||
+		    interaction.attack_rates.size() < batch.types ||
+		    interaction.fusion_rates.size() < batch.types ||
+		    interaction.immunogenicities.size() < batch.types)
+			return false;
+		auto attack_target = gpu_no_contact;
+		if (const auto* target = interaction.pAttackTarget)
+		{
+			const auto index = static_cast<std::size_t>(target->index);
+			if (index >= cells.size() || cells[index].get() != target)
+				return false;
+			attack_target = static_cast<unsigned int>(index);
+		}
+		auto death = gpu_contact_death::live;
+		if (cell.phenotype.death.dead)
+		{
+			death = get_single_signal(&cell, "apoptotic") ? gpu_contact_death::apoptotic :
+			        get_single_signal(&cell, "necrotic") ? gpu_contact_death::necrotic : gpu_contact_death::other;
+		}
+		batch.cells[i] = {cell.phenotype.volume.total, interaction.apoptotic_phagocytosis_rate,
+		                  interaction.necrotic_phagocytosis_rate, interaction.other_dead_phagocytosis_rate,
+		                  interaction.attack_duration, static_cast<unsigned int>(cell.ID),
+		                  static_cast<unsigned int>(pair_batch.cells[i].type), attack_target, death, enabled_actor};
+		for (unsigned int type = 0; type < batch.types; ++type)
+			batch.rates[i * batch.types + type] = {interaction.live_phagocytosis_rates[type],
+			                                     interaction.attack_rates[type], interaction.fusion_rates[type],
+			                                     interaction.immunogenicities[type]};
+	}
+
+	gpu_resolve_interactions(microenvironment.gpu_field_handle.get(), pair_batch, batch,
+	                         dt, physicell_random_seed, mechanics_epoch);
+	interaction_order.clear();
+	for (std::size_t i = 0; i < batch.results.size(); ++i)
+	{
+		const auto& event = batch.results[i];
+		if (event.ingest != gpu_no_contact || event.fuse != gpu_no_contact || event.attack != gpu_no_contact)
+			interaction_order.push_back(i);
+	}
+	std::sort(interaction_order.begin(), interaction_order.end(), [&](std::size_t a, std::size_t b) {
+		return batch.cells[a].id < batch.cells[b].id;
+	});
+	for (const auto slot : interaction_order)
+	{
+		auto& cell = *cells[slot];
+		if (cell.phenotype.death.dead || cell.phenotype.volume.total < 1e-15)
+			continue;
+		const auto& event = batch.results[slot];
+		if (event.ingest != gpu_no_contact)
+			cell.ingest_cell(cells[event.ingest].get());
+		auto& attack = cell.phenotype.cell_interactions.pAttackTarget;
+		if (event.attack != gpu_no_contact && !attack)
+		{
+			auto* target = cells[event.attack].get();
+			if (!target->phenotype.death.dead && target->phenotype.volume.total >= 1e-15)
+			{
+				attack = target;
+				attach_cells_as_spring(&cell, target);
+			}
+		}
+		if (event.fuse != gpu_no_contact)
+			cell.fuse_cell(cells[event.fuse].get());
+		if (attack)
+		{
+			cell.attack_cell(attack, dt);
+			if (event.stop_attack || attack->phenotype.death.dead)
+			{
+				detach_cells_as_spring(&cell, attack);
+				attack = nullptr;
+			}
+		}
 	}
 	return true;
 }
@@ -917,29 +1047,33 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 				if( pC->is_out_of_domain == false )
 				{ dynamic_spring_attachments(pC,pC->phenotype,time_since_last_mechanics); }
 			}
-			#pragma omp parallel for
-			for( int i=0; i < all_cells().size(); i++ )
+			if (!pair_forces_prepared || !advance_gpu_springs())
 			{
-				Cell* pC = all_cells()[i].get();
-				if( pC->is_movable && pC->is_out_of_domain == false )
+				#pragma omp parallel for
+				for( int i=0; i < all_cells().size(); i++ )
 				{
-					for( int j=0; j < pC->state.spring_attachments.size(); j++ )
+					Cell* pC = all_cells()[i].get();
+					if( pC->is_movable && pC->is_out_of_domain == false )
 					{
-						Cell* pC1 = pC->state.spring_attachments[j]; 
-						standard_elastic_contact_function(pC,pC->phenotype,pC1,pC1->phenotype,time_since_last_mechanics);  
+						for( int j=0; j < pC->state.spring_attachments.size(); j++ )
+						{
+							Cell* pC1 = pC->state.spring_attachments[j];
+							standard_elastic_contact_function(pC,pC->phenotype,pC1,pC1->phenotype,time_since_last_mechanics);
+						}
 					}
 				}
-			}	
+			}
 		}
 
-		// new March 2022: 
-		// run standard interactions (phagocytosis, attack, fusion) here 
-		#pragma omp parallel for 
-		for( int i=0; i < all_cells().size(); i++ )
+		if (!pair_forces_prepared || !advance_gpu_interactions(time_since_last_mechanics))
 		{
-			Cell* pC = all_cells()[i].get();
-			if( pC->is_out_of_domain == false )
-			{ standard_cell_cell_interactions(pC,pC->phenotype,time_since_last_mechanics); }
+			#pragma omp parallel for
+			for (std::size_t i = 0; i < cells.size(); ++i)
+			{
+				auto& cell = *cells[i];
+				if (!cell.is_out_of_domain)
+					standard_cell_cell_interactions(&cell, cell.phenotype, time_since_last_mechanics);
+			}
 		}
 		// Interactions queue removals before movement and voxel reassignment.
 		commit_removals();
