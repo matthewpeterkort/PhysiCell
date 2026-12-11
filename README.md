@@ -31,6 +31,8 @@ make bench-gpu ARGS="80 80 40 5000 100"
 
 Set `BIOFVM_REPORT_TRANSFERS=1` to print field transfer counts and bytes.
 
+See the [90-million-cell scale benchmark](docs/scale-benchmark.md) for the exact workload configuration and ARC results.
+
 CUDA owns cell slots, stable IDs, both voxel indexes, secretion, built-in motility and forces, standard rules and lifecycle, and built-in spring and cell interactions. Generated populations without CSV positions or initial parameter distributions are seeded in their final device slots. Their positions and orientations use the CUDA random stream keyed by seed and stable cell ID. CSV positions and initial parameter distributions use the host loader. MultiCellDS snapshots read those records or the downloaded device state directly. The snapshots-off path has one initial field upload and a final population-count read.
 
 The resident mode supports regular 3D grids without fixed-concentration nodes or intracellular substrate tracking. It supports up to eight substrates, the standard live, apoptosis, and necrosis cycles, and extracellular rules targeting secretion, migration speed, or a death rate. Configuration errors identify unsupported models or state. `PHYSICELL_GPU_CELL_CAPACITY` sets the maximum live population. The default reserves 50% growth and at least 64 slots. `PHYSICELL_GPU_SPRING_DEGREE` can raise the adjacency budget for attack links. Capacity exhaustion terminates the run with a diagnostic. Run `make check-gpu` for snapshot and forced event checks. Set `PHYSICELL_CPU_REFERENCE` to a prior CPU executable to include historical trajectory parity.
