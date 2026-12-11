@@ -141,9 +141,14 @@ unsigned long long gpu_motion_update_count();
 unsigned long long gpu_motion_transfer_bytes();
 
 // The host supplies voxel membership in mechanics traversal order.
+struct gpu_pair_position
+{
+    double coordinates[3];
+};
+
 struct gpu_pair_cell
 {
-    double position[3], velocity[3], displacement[3];
+    double velocity[3], displacement[3];
     double radius, reach, repulsion, adhesion;
     int voxel, type;
     bool evaluate, domain_wall;
@@ -187,6 +192,7 @@ struct gpu_pair_batch
 {
     gpu_motion_grid domain{};
     std::vector<gpu_pair_cell> cells;
+    std::vector<gpu_pair_position> positions;
     std::vector<double> voxel_reach;
     std::shared_ptr<const gpu_pair_membership> membership;
     std::shared_ptr<const gpu_pair_topology> topology;
@@ -198,6 +204,7 @@ struct gpu_pair_batch
     std::vector<gpu_pair_result> results;
     std::vector<gpu_pair_motion_input> motion_inputs;
     std::vector<gpu_pair_motion_output> motion_outputs;
+    std::size_t motion_epoch = 0;
     std::vector<unsigned int> contact_offsets, contact_cells;
 };
 

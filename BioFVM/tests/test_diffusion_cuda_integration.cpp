@@ -537,10 +537,11 @@ static int test_pair_forces()
     batch.voxel_reach = {2, 2};
     batch.membership = std::make_shared<gpu_pair_membership>(gpu_pair_membership{{0, 2, 3}, {2, 0, 1}});
     batch.topology = std::make_shared<gpu_pair_topology>(gpu_pair_topology{{0, 2, 4}, {0, 1, 1, 0}, {{{1, 1, 1}}, {{3, 1, 1}}}});
+    batch.positions = {{{1, 1, 1}}, {{2, 1, 1}}, {{1.5, 1, 1}}};
     batch.cells = {
-        {{1, 1, 1}, {}, {}, 1, 2, 1, 0, 0, 0, true},
-        {{2, 1, 1}, {}, {}, 1, 2, 1, 0, 1, 0, false},
-        {{1.5, 1, 1}, {}, {}, 1, 2, 1, 0, 0, 0, true}
+        {{}, {}, 1, 2, 1, 0, 0, 0, true, false, 10},
+        {{}, {}, 1, 2, 1, 0, 1, 0, false, false, 11},
+        {{}, {}, 1, 2, 1, 0, 0, 0, true, false, 12}
     };
     const auto calls = gpu_pair_force_count();
     const auto initial_bytes = gpu_pair_force_transfer_bytes();
@@ -578,6 +579,14 @@ static int test_pair_forces()
         gpu_shared_motion_transfer_bytes() - shared_bytes == (gpu_backend_is_cuda() ? expected_bytes : 0);
     std::printf("[Motion reuses pair inputs and forces on the device] %s\n", shared_ok ? "PASS" : "FAIL");
 
+    const auto before_reconcile = gpu_pair_force_transfer_bytes();
+    gpu_compute_pair_forces(field.get(), batch);
+    const auto reconciled_bytes = gpu_pair_force_transfer_bytes() - before_reconcile;
+    const bool positions_ok = batch.results[0].velocity[0] == -0.8125 &&
+        initial_upload - reconciled_bytes ==
+            (gpu_backend_is_cuda() ? reusable_bytes + 2 * sizeof(gpu_pair_position) : 0);
+    std::printf("[Resident positions patch only changed rows] %s\n", positions_ok ? "PASS" : "FAIL");
+
     batch.affinities = {1.0};
     for (auto& cell : batch.cells)
         cell.adhesion = 1.0;
@@ -592,7 +601,8 @@ static int test_pair_forces()
     std::printf("[Shared type affinities and per-cell overrides] %s\n", affinity_ok ? "PASS" : "FAIL");
 
     batch.domain = {{-4, -4, -4}, {4, 4, 4}, {8, 8, 8}, {1, 1, 1}};
-    batch.cells = {{{3.75, 0, 0}, {}, {}, 1, 2, 1, 0, 0, 0, true, true}};
+    batch.positions = {{{3.75, 0, 0}}};
+    batch.cells = {{{}, {}, 1, 2, 1, 0, 0, 0, true, true, 10}};
     batch.voxel_reach = {2};
     batch.membership = std::make_shared<gpu_pair_membership>(gpu_pair_membership{{0, 1}, {0}});
     batch.topology = std::make_shared<gpu_pair_topology>(gpu_pair_topology{{0, 1}, {0}, {{{0, 0, 0}}}});
@@ -600,12 +610,12 @@ static int test_pair_forces()
     batch.affinity_overrides.clear();
     gpu_compute_pair_forces(field.get(), batch);
     const auto face_ok = batch.results[0].velocity[0] == -56.25 && batch.results[0].velocity[1] == 0;
-    batch.cells[0].position[1] = batch.cells[0].position[2] = 3.75;
+    batch.positions[0].coordinates[1] = batch.positions[0].coordinates[2] = 3.75;
     gpu_compute_pair_forces(field.get(), batch);
     const auto diagonal = -56.25 * 0.57735026919;
     const auto diagonal_ok = batch.results[0].velocity[0] == diagonal && batch.results[0].velocity[2] == diagonal;
     std::printf("[Domain wall face and diagonal forces] %s\n", face_ok && diagonal_ok ? "PASS" : "FAIL");
-    return ok && layout_ok && shared_ok && affinity_ok && face_ok && diagonal_ok ? 0 : 1;
+    return ok && layout_ok && shared_ok && positions_ok && affinity_ok && face_ok && diagonal_ok ? 0 : 1;
 }
 
 static int test_density_rules()

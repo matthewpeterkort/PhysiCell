@@ -205,12 +205,13 @@ static void integrate_motion(const gpu_motion_step& step, gpu_motion_row& row)
 __host__ __device__
 #endif
 static gpu_pair_motion_output integrate_pair_motion(const gpu_motion_step& step, const gpu_pair_cell& cell,
-                                                    const gpu_pair_result& pair, const gpu_pair_motion_input& input)
+                                                    const gpu_pair_position& position, const gpu_pair_result& pair,
+                                                    const gpu_pair_motion_input& input)
 {
     gpu_motion_row row{};
     for (int axis = 0; axis < 3; ++axis)
     {
-        row.position[axis] = cell.position[axis];
+        row.position[axis] = position.coordinates[axis];
         row.velocity[axis] = cell.evaluate ? pair.velocity[axis] + input.motility[axis] : cell.velocity[axis];
         row.previous_velocity[axis] = input.previous_velocity[axis];
     }
@@ -241,6 +242,7 @@ struct pair_view
 {
     gpu_motion_grid domain;
     const gpu_pair_cell* cells;
+    const gpu_pair_position* positions;
     const gpu_pair_voxel_center* centers;
     const double* voxel_reach;
     const unsigned int *voxel_offsets, *voxel_cells, *neighbor_offsets, *neighboring_voxels;
@@ -252,8 +254,9 @@ struct pair_view
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 __host__ __device__
 #endif
-static bool pair_neighbor_voxel(const gpu_pair_cell& cell, const gpu_pair_voxel_center& home,
-                                const gpu_pair_voxel_center& other, double other_reach)
+static bool pair_neighbor_voxel(const gpu_pair_position& position, double reach,
+                                const gpu_pair_voxel_center& home, const gpu_pair_voxel_center& other,
+                                double other_reach)
 {
     double squared = 0.0;
     double delta = 0.0;
@@ -262,25 +265,26 @@ static bool pair_neighbor_voxel(const gpu_pair_cell& cell, const gpu_pair_voxel_
     {
         if (home.center[axis] == other.center[axis])
             continue;
-        delta = cell.position[axis] - 0.5 * (home.center[axis] + other.center[axis]);
+        delta = position.coordinates[axis] - 0.5 * (home.center[axis] + other.center[axis]);
         squared += delta * delta;
         ++dimensions;
     }
-    const double limit = cell.reach + other_reach;
+    const double limit = reach + other_reach;
     return dimensions == 1 ? !(fabs(delta) > limit) : !(squared > limit * limit);
 }
 
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 __host__ __device__
 #endif
-static void apply_domain_wall(const gpu_motion_grid& domain, const gpu_pair_cell& cell, gpu_pair_result& result)
+static void apply_domain_wall(const gpu_motion_grid& domain, const gpu_pair_position& position,
+                              double radius, gpu_pair_result& result)
 {
     double distance = 9e99;
     int face = -1;
     for (int axis = 0; axis < 3; ++axis)
     {
-        const double lower = cell.position[axis] - domain.minimum[axis];
-        const double upper = domain.maximum[axis] - cell.position[axis];
+        const double lower = position.coordinates[axis] - domain.minimum[axis];
+        const double upper = domain.maximum[axis] - position.coordinates[axis];
         if (lower < distance)
         {
             distance = lower;
@@ -293,7 +297,7 @@ static void apply_domain_wall(const gpu_motion_grid& domain, const gpu_pair_cell
         }
     }
 
-    const double x = cell.position[0], y = cell.position[1], z = cell.position[2];
+    const double x = position.coordinates[0], y = position.coordinates[1], z = position.coordinates[2];
     constexpr double tolerance = 1e-7;
     constexpr double one_over_sqrt_3 = 0.57735026919;
     if (fabs(x - y) < tolerance && fabs(y - z) < tolerance && fabs(x - z) < tolerance)
@@ -313,9 +317,9 @@ static void apply_domain_wall(const gpu_motion_grid& domain, const gpu_pair_cell
         if (face >= 0)
             result.displacement[face / 2] = face % 2 == 0 ? 1.0 : -1.0;
     }
-    if (distance < cell.radius)
+    if (distance < radius)
     {
-        double force = 1.0 - distance / cell.radius;
+        double force = 1.0 - distance / radius;
         force *= force;
         force *= 100.0;
         if (!(fabs(force) < 1e-16))
@@ -352,8 +356,9 @@ static void visit_pairs(const pair_view& view, unsigned int i, gpu_pair_result& 
     }
     if (!cell.evaluate)
         return;
+    const auto& position = view.positions[i];
     if (!write_contacts && cell.domain_wall)
-        apply_domain_wall(view.domain, cell, result);
+        apply_domain_wall(view.domain, position, cell.radius, result);
 
     unsigned int count = 0;
     const auto home = static_cast<unsigned int>(cell.voxel);
@@ -362,7 +367,7 @@ static void visit_pairs(const pair_view& view, unsigned int i, gpu_pair_result& 
         const auto voxel = view.neighboring_voxels[bin];
         if (view.voxel_offsets[voxel] == view.voxel_offsets[voxel + 1])
             continue;
-        if (voxel != home && !pair_neighbor_voxel(cell, view.centers[home], view.centers[voxel], view.voxel_reach[voxel]))
+        if (voxel != home && !pair_neighbor_voxel(position, cell.reach, view.centers[home], view.centers[voxel], view.voxel_reach[voxel]))
             continue;
         for (auto j = view.voxel_offsets[voxel]; j < view.voxel_offsets[voxel + 1]; ++j)
         {
@@ -374,7 +379,7 @@ static void visit_pairs(const pair_view& view, unsigned int i, gpu_pair_result& 
             double distance_squared = 0.0;
             for (int axis = 0; axis < 3; ++axis)
             {
-                displacement[axis] = cell.position[axis] - other.position[axis];
+                displacement[axis] = position.coordinates[axis] - view.positions[other_index].coordinates[axis];
                 distance_squared += displacement[axis] * displacement[axis];
                 if (!write_contacts)
                     result.displacement[axis] = displacement[axis];
@@ -563,6 +568,9 @@ struct gpu_field
     gpu_motion_row* d_motion_rows = nullptr;
     std::size_t motion_capacity = 0;
     device_buffer<gpu_pair_cell> pair_cells;
+    device_buffer<gpu_pair_position> pair_positions;
+    const gpu_pair_batch* pair_motion_owner = nullptr;
+    std::size_t pair_motion_epoch = 0;
     device_buffer<gpu_pair_voxel_center> pair_centers;
     device_buffer<double> pair_voxel_reach;
     device_buffer<unsigned int> pair_voxel_offsets, pair_voxel_cells, pair_neighbor_offsets, pair_neighbors;
@@ -705,12 +713,62 @@ static __global__ void write_pair_contacts(pair_view view, gpu_pair_result* resu
         visit_pairs<true>(view, i, results[i], contacts + offsets[i]);
 }
 
+static const gpu_pair_position* sync_pair_positions(gpu_field* g, const gpu_pair_batch& batch)
+{
+    const auto count = batch.positions.size();
+    const bool can_reuse = g->pair_motion_owner == &batch && g->pair_motion_epoch == batch.motion_epoch &&
+                           g->pair_positions.capacity >= count;
+    g->pair_motion_owner = nullptr;
+    if (can_reuse)
+    {
+        // Only rows actually applied by the host are guaranteed to match the
+        // previous device prediction. Births, deaths, and interactions may edit them.
+        const auto matches = [&](std::size_t row) {
+            return row < batch.motion_outputs.size() &&
+                std::memcmp(batch.motion_outputs[row].position, batch.positions[row].coordinates,
+                            sizeof(batch.positions[row].coordinates)) == 0;
+        };
+        std::array<std::pair<std::size_t, std::size_t>, 16> ranges{};
+        std::size_t range_count = 0;
+        std::size_t slot = 0;
+        while (slot < count)
+        {
+            if (matches(slot))
+            {
+                ++slot;
+                continue;
+            }
+            if (range_count == ranges.size())
+                break;
+            const auto first = slot++;
+            while (slot < count && !matches(slot))
+                ++slot;
+            ranges[range_count++] = {first, slot};
+        }
+        if (slot == count)
+        {
+            for (std::size_t i = 0; i < range_count; ++i)
+            {
+                const auto first = ranges[i].first;
+                const auto bytes = (ranges[i].second - first) * sizeof(gpu_pair_position);
+                CUDA_CHECK(cudaMemcpy(g->pair_positions.data + first, batch.positions.data() + first,
+                                      bytes, cudaMemcpyHostToDevice));
+                g_pair_bytes += bytes;
+            }
+            return g->pair_positions.data;
+        }
+    }
+    g_pair_bytes += count * sizeof(gpu_pair_position);
+    return g->pair_positions.upload(batch.positions);
+}
+
 void gpu_compute_pair_forces(gpu_field* g, gpu_pair_batch& batch)
 {
     const auto count = batch.cells.size();
     batch.results.resize(count);
     if (count == 0)
     {
+        g->pair_motion_owner = nullptr;
         prepare_contact_offsets(batch);
         return;
     }
@@ -731,7 +789,7 @@ void gpu_compute_pair_forces(gpu_field* g, gpu_pair_batch& batch)
         g->pair_membership = batch.membership;
     }
     const pair_view view{
-        batch.domain, g->pair_cells.upload(batch.cells), g->pair_centers.data,
+        batch.domain, g->pair_cells.upload(batch.cells), sync_pair_positions(g, batch), g->pair_centers.data,
         g->pair_voxel_reach.upload(batch.voxel_reach),
         g->pair_voxel_offsets.data, g->pair_voxel_cells.data,
         g->pair_neighbor_offsets.data, g->pair_neighbors.data,
@@ -763,12 +821,18 @@ void gpu_compute_pair_forces(gpu_field* g, gpu_pair_batch& batch)
 }
 
 static __global__ void integrate_pair_motion_rows(gpu_motion_step step, const gpu_pair_cell* cells,
-                                                   const gpu_pair_result* pairs, const gpu_pair_motion_input* inputs,
+                                                   gpu_pair_position* positions, const gpu_pair_result* pairs,
+                                                   const gpu_pair_motion_input* inputs,
                                                    gpu_pair_motion_output* outputs, std::size_t count)
 {
     const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (i < count)
-        outputs[i] = integrate_pair_motion(step, cells[i], pairs[i], inputs[i]);
+    {
+        const auto next = integrate_pair_motion(step, cells[i], positions[i], pairs[i], inputs[i]);
+        outputs[i] = next;
+        for (int axis = 0; axis < 3; ++axis)
+            positions[i].coordinates[axis] = next.position[axis];
+    }
 }
 
 void gpu_integrate_pair_motion(gpu_field* g, const gpu_motion_step& step, gpu_pair_batch& batch)
@@ -781,9 +845,11 @@ void gpu_integrate_pair_motion(gpu_field* g, const gpu_motion_step& step, gpu_pa
     g->pair_motion_outputs.reserve(count);
     constexpr unsigned int threads = 128;
     integrate_pair_motion_rows<<<(count + threads - 1) / threads, threads>>>(
-        step, g->pair_cells.data, g->pair_results.data, inputs, g->pair_motion_outputs.data, count);
+        step, g->pair_cells.data, g->pair_positions.data, g->pair_results.data, inputs, g->pair_motion_outputs.data, count);
     CUDA_CHECK(cudaGetLastError());
     g->pair_motion_outputs.download(batch.motion_outputs);
+    g->pair_motion_owner = &batch;
+    batch.motion_epoch = ++g->pair_motion_epoch;
     const auto bytes = count * (sizeof(gpu_pair_motion_input) + sizeof(gpu_pair_motion_output));
     g_shared_motion_updates += count;
     g_shared_motion_bytes += bytes;
@@ -1249,7 +1315,8 @@ void gpu_compute_pair_forces(gpu_field*, gpu_pair_batch& batch)
         prepare_contact_offsets(batch);
         return;
     }
-    const pair_view view{batch.domain, batch.cells.data(), batch.topology->centers.data(), batch.voxel_reach.data(),
+    const pair_view view{batch.domain, batch.cells.data(), batch.positions.data(),
+                         batch.topology->centers.data(), batch.voxel_reach.data(),
                          batch.membership->offsets.data(), batch.membership->cells.data(),
                          batch.topology->offsets.data(), batch.topology->voxels.data(),
                          batch.affinities.data(), batch.affinity_overrides.empty() ? nullptr : batch.affinity_overrides.data(),
@@ -1267,7 +1334,7 @@ void gpu_integrate_pair_motion(gpu_field*, const gpu_motion_step& step, gpu_pair
 {
     batch.motion_outputs.resize(batch.motion_inputs.size());
     for (std::size_t i = 0; i < batch.motion_inputs.size(); ++i)
-        batch.motion_outputs[i] = integrate_pair_motion(step, batch.cells[i], batch.results[i], batch.motion_inputs[i]);
+        batch.motion_outputs[i] = integrate_pair_motion(step, batch.cells[i], batch.positions[i], batch.results[i], batch.motion_inputs[i]);
 }
 
 void gpu_integrate_motion(gpu_field*, const gpu_motion_step& step, std::vector<gpu_motion_row>& rows)

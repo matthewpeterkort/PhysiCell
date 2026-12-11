@@ -387,7 +387,8 @@ bool Cell_Container::advance_shared_gpu_positions(double dt)
 			double velocity[3];
 			for (int axis = 0; axis < 3; ++axis)
 				velocity[axis] = pair.evaluate ? batch.results[i].velocity[axis] + input.motility[axis] : pair.velocity[axis];
-			reuse = std::memcmp(cell.position.data(), pair.position, sizeof(pair.position)) == 0 &&
+			const auto& position = batch.positions[i].coordinates;
+			reuse = std::memcmp(cell.position.data(), position, sizeof(position)) == 0 &&
 			        std::memcmp(cell.previous_velocity.data(), input.previous_velocity, sizeof(input.previous_velocity)) == 0 &&
 			        std::memcmp(cell.velocity.data(), velocity, sizeof(velocity)) == 0;
 		}
@@ -495,6 +496,7 @@ bool Cell_Container::advance_gpu_pair_forces()
 	batch.domain = pack_motion_grid(microenvironment.mesh);
 	batch.types = static_cast<unsigned int>(cell_definitions_by_index.size());
 	batch.cells.resize(cells.size());
+	batch.positions.resize(cells.size());
 	const bool share_motion = can_advance_gpu_positions();
 	batch.motion_inputs.resize(share_motion ? cells.size() : 0);
 	batch.affinity_overrides.clear();
@@ -524,7 +526,7 @@ bool Cell_Container::advance_gpu_pair_forces()
 		row.reach = row.radius * mechanics.relative_maximum_adhesion_distance;
 		row.repulsion = mechanics.cell_cell_repulsion_strength;
 		row.adhesion = mechanics.cell_cell_adhesion_strength;
-		std::copy(cell.position.begin(), cell.position.end(), row.position);
+		std::copy(cell.position.begin(), cell.position.end(), batch.positions[i].coordinates);
 		std::copy(cell.velocity.begin(), cell.velocity.end(), row.velocity);
 		std::copy(cell.displacement.begin(), cell.displacement.end(), row.displacement);
 		if (share_motion)
