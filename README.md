@@ -35,7 +35,7 @@ For the fully resident standalone model, build with `make gpu` and run `PHYSICEL
 
 The resident mode supports regular 3D grids, up to eight substrates, the standard live, apoptosis, and necrosis cycles, and extracellular rules targeting secretion, migration speed, or a death rate. Configuration errors identify unsupported callbacks or state. `PHYSICELL_GPU_CELL_CAPACITY` sets the maximum live population. The default reserves 50% growth and at least 64 slots. `PHYSICELL_GPU_SPRING_DEGREE` can raise the adjacency budget for attack links. Capacity exhaustion terminates the run with a diagnostic. The CPU and hybrid modes remain available for other models. Run `make check-gpu` for snapshot parity and forced resident event fixtures.
 
-The resident 3D path also has experimental CUDA stages. These send results back to the CPU for the remaining timestep phases.
+The hybrid 3D path exposes individual CUDA stages that send results back to the CPU for the remaining timestep phases.
 
 - `PHYSICELL_GPU_MOTION=1` runs position integration and looks up the new voxels in both grids.
 - `PHYSICELL_GPU_PAIR_FORCES=1` runs built-in domain wall forces, pair forces, pressure, and ordered contact collection.
