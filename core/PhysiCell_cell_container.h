@@ -89,7 +89,6 @@ class Cell_Container : public BioFVM::Agent_Container
 	bool can_advance_gpu_positions() const;
 	bool advance_gpu_positions(double dt);
 	bool advance_shared_gpu_positions(double dt);
-	std::vector<int> pair_motion_ids;
 	std::vector<unsigned char> reuse_pair_motion;
 	bool advance_gpu_pair_forces();
 	BioFVM::gpu_pair_batch pair_batch;

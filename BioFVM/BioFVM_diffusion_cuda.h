@@ -28,6 +28,7 @@
 
 #include <vector>
 #include <cstddef>
+#include <memory>
 
 namespace BioFVM {
 
@@ -146,11 +147,12 @@ struct gpu_pair_cell
     double radius, reach, repulsion, adhesion;
     int voxel, type;
     bool evaluate, domain_wall;
+    int id;
 };
 
-struct gpu_pair_voxel
+struct gpu_pair_voxel_center
 {
-    double center[3], reach;
+    double center[3];
 };
 
 struct gpu_pair_result
@@ -170,15 +172,29 @@ struct gpu_pair_motion_output
     int mechanics_voxel, diffusion_voxel;
 };
 
+struct gpu_pair_topology
+{
+    std::vector<unsigned int> offsets, voxels;
+    std::vector<gpu_pair_voxel_center> centers;
+};
+
+struct gpu_pair_membership
+{
+    std::vector<unsigned int> offsets, cells;
+};
+
 struct gpu_pair_batch
 {
     gpu_motion_grid domain{};
     std::vector<gpu_pair_cell> cells;
-    std::vector<gpu_pair_voxel> voxels;
-    std::vector<unsigned int> voxel_offsets, voxel_cells;
-    std::vector<unsigned int> neighbor_offsets, neighboring_voxels;
+    std::vector<double> voxel_reach;
+    std::shared_ptr<const gpu_pair_membership> membership;
+    std::shared_ptr<const gpu_pair_topology> topology;
+    // Type rows come first. An optional per-slot index selects overrides.
     std::vector<double> affinities;
+    std::vector<unsigned int> affinity_overrides;
     unsigned int types = 0;
+    bool append_affinity_override(std::size_t slot, const std::vector<double>& cell_affinities);
     std::vector<gpu_pair_result> results;
     std::vector<gpu_pair_motion_input> motion_inputs;
     std::vector<gpu_pair_motion_output> motion_outputs;

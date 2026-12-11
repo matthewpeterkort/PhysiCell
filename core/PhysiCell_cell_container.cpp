@@ -378,7 +378,7 @@ bool Cell_Container::advance_shared_gpu_positions(double dt)
 
 		// CPU interactions can move a cell, change its velocity, or swap a
 		// surviving cell into a removed cell's slot. Verify all motion inputs.
-		bool reuse = i < pair_motion_ids.size() && pair_motion_ids[i] == cell.ID &&
+		bool reuse = i < batch.cells.size() && batch.cells[i].id == cell.ID &&
 		             cell.get_microenvironment() == &microenvironment;
 		if (reuse)
 		{
@@ -417,6 +417,70 @@ bool Cell_Container::advance_shared_gpu_positions(double dt)
 	return true;
 }
 
+static std::shared_ptr<const gpu_pair_topology> update_pair_topology(
+    const std::shared_ptr<const gpu_pair_topology>& previous, const Cartesian_Mesh& mesh)
+{
+	const auto& neighbors = mesh.moore_connected_voxel_indices;
+	if (previous && previous->offsets.size() == neighbors.size() + 1)
+	{
+		bool matches = true;
+		for (std::size_t voxel = 0; matches && voxel < neighbors.size(); ++voxel)
+		{
+			const auto first = previous->offsets[voxel];
+			const auto last = previous->offsets[voxel + 1];
+			matches = last - first == neighbors[voxel].size() + 1 &&
+			          std::memcmp(previous->centers[voxel].center, mesh.voxels[voxel].center.data(),
+			                      sizeof(gpu_pair_voxel_center)) == 0 &&
+			          std::equal(neighbors[voxel].begin(), neighbors[voxel].end(), previous->voxels.begin() + first + 1);
+		}
+		if (matches)
+			return previous;
+	}
+
+	auto topology = std::make_shared<gpu_pair_topology>();
+	topology->offsets.reserve(neighbors.size() + 1);
+	topology->centers.resize(neighbors.size());
+	for (std::size_t voxel = 0; voxel < neighbors.size(); ++voxel)
+	{
+		std::copy_n(mesh.voxels[voxel].center.begin(), 3, topology->centers[voxel].center);
+		topology->offsets.push_back(static_cast<unsigned int>(topology->voxels.size()));
+		topology->voxels.push_back(static_cast<unsigned int>(voxel));
+		topology->voxels.insert(topology->voxels.end(), neighbors[voxel].begin(), neighbors[voxel].end());
+	}
+	topology->offsets.push_back(static_cast<unsigned int>(topology->voxels.size()));
+	return topology;
+}
+
+static std::shared_ptr<const gpu_pair_membership> update_pair_membership(
+    const std::shared_ptr<const gpu_pair_membership>& previous, const std::vector<std::vector<Cell*>>& bins)
+{
+	if (previous && previous->offsets.size() == bins.size() + 1)
+	{
+		bool matches = true;
+		for (std::size_t voxel = 0; matches && voxel < bins.size(); ++voxel)
+		{
+			const auto first = previous->offsets[voxel];
+			const auto last = previous->offsets[voxel + 1];
+			matches = last - first == bins[voxel].size() &&
+			          std::equal(bins[voxel].begin(), bins[voxel].end(), previous->cells.begin() + first,
+			                     [](const Cell* cell, unsigned int slot) { return cell->index == slot; });
+		}
+		if (matches)
+			return previous;
+	}
+
+	auto membership = std::make_shared<gpu_pair_membership>();
+	membership->offsets.reserve(bins.size() + 1);
+	for (const auto& bin : bins)
+	{
+		membership->offsets.push_back(static_cast<unsigned int>(membership->cells.size()));
+		for (const auto* cell : bin)
+			membership->cells.push_back(static_cast<unsigned int>(cell->index));
+	}
+	membership->offsets.push_back(static_cast<unsigned int>(membership->cells.size()));
+	return membership;
+}
+
 bool Cell_Container::advance_gpu_pair_forces()
 {
 	static const bool enabled = [] {
@@ -433,17 +497,24 @@ bool Cell_Container::advance_gpu_pair_forces()
 	batch.cells.resize(cells.size());
 	const bool share_motion = can_advance_gpu_positions();
 	batch.motion_inputs.resize(share_motion ? cells.size() : 0);
-	pair_motion_ids.resize(batch.motion_inputs.size());
-	batch.affinities.resize(cells.size() * batch.types);
+	batch.affinity_overrides.clear();
+	batch.affinities.clear();
+	for (const auto* definition : cell_definitions_by_index)
+	{
+		const auto& defaults = definition->phenotype.mechanics.cell_adhesion_affinities;
+		if (defaults.size() < batch.types)
+			return false;
+		batch.affinities.insert(batch.affinities.end(), defaults.begin(), defaults.begin() + batch.types);
+	}
 	for (std::size_t i = 0; i < cells.size(); ++i)
 	{
 		auto& cell = *cells[i];
 		auto& row = batch.cells[i];
 		const auto& mechanics = cell.phenotype.mechanics;
 		row.type = find_cell_definition_index(cell.type);
-		if (row.type < 0 || static_cast<unsigned int>(row.type) >= batch.types ||
-		    mechanics.cell_adhesion_affinities.size() < batch.types)
+		if (!batch.append_affinity_override(i, mechanics.cell_adhesion_affinities))
 			return false;
+		row.id = cell.ID;
 		row.voxel = cell.get_current_mechanics_voxel_index();
 		row.evaluate = !cell.is_out_of_domain && cell.is_movable && cell.functions.update_velocity;
 		row.domain_wall = cell.functions.add_cell_basement_membrane_interactions != nullptr;
@@ -459,36 +530,15 @@ bool Cell_Container::advance_gpu_pair_forces()
 		if (share_motion)
 		{
 			auto& motion = batch.motion_inputs[i];
-			pair_motion_ids[i] = cell.ID;
 			std::copy(cell.previous_velocity.begin(), cell.previous_velocity.end(), motion.previous_velocity);
 			const auto& motility = cell.phenotype.motility.motility_vector;
 			std::copy(motility.begin(), motility.end(), motion.motility);
 		}
-		std::copy_n(mechanics.cell_adhesion_affinities.begin(), batch.types,
-		            batch.affinities.begin() + i * batch.types);
 	}
 
-	const auto bins = agent_grid.size();
-	batch.voxels.resize(bins);
-	batch.voxel_offsets.resize(bins + 1);
-	batch.neighbor_offsets.resize(bins + 1);
-	batch.voxel_cells.clear();
-	batch.neighboring_voxels.clear();
-	for (std::size_t bin = 0; bin < bins; ++bin)
-	{
-		const auto& center = underlying_mesh.voxels[bin].center;
-		std::copy_n(center.begin(), 3, batch.voxels[bin].center);
-		batch.voxels[bin].reach = max_cell_interactive_distance_in_voxel[bin];
-		batch.voxel_offsets[bin] = static_cast<unsigned int>(batch.voxel_cells.size());
-		for (const auto* cell : agent_grid[bin])
-			batch.voxel_cells.push_back(static_cast<unsigned int>(cell->index));
-		batch.neighbor_offsets[bin] = static_cast<unsigned int>(batch.neighboring_voxels.size());
-		batch.neighboring_voxels.push_back(static_cast<unsigned int>(bin));
-		const auto& neighbors = underlying_mesh.moore_connected_voxel_indices[bin];
-		batch.neighboring_voxels.insert(batch.neighboring_voxels.end(), neighbors.begin(), neighbors.end());
-	}
-	batch.voxel_offsets[bins] = static_cast<unsigned int>(batch.voxel_cells.size());
-	batch.neighbor_offsets[bins] = static_cast<unsigned int>(batch.neighboring_voxels.size());
+	batch.voxel_reach = max_cell_interactive_distance_in_voxel;
+	batch.topology = update_pair_topology(batch.topology, underlying_mesh);
+	batch.membership = update_pair_membership(batch.membership, agent_grid);
 
 	gpu_compute_pair_forces(microenvironment.gpu_field_handle.get(), batch);
 

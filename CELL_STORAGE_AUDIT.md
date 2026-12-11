@@ -289,3 +289,11 @@ On the resident CUDA path, the mechanics phase deduplicates the voxel requests f
 ARC job `11661995` compared the previous hybrid build with sparse sensing on one A100. Each side ran five alternating trials with eight CPU threads, a 20,000-cell input, 1,048,576 voxels, five substrates, 200 diffusion ticks, and snapshots disabled. The median simulation loop fell from 2.774 s to 2.182 s. The whole process fell from 8.88 s to 8.15 s. Field plus gradient traffic fell from 1,560 MiB to 70 MiB, with zero full-field downloads on this workload. Secretion still moved about 486 MiB on each side. A separate CUDA fixture matched 71 snapshot and graph files byte-for-byte.
 
 This slice uses one extra device copy of the field per gradient epoch to preserve late reads. The snapshot occupies 40 MiB on this fixture, plus request and result buffers. These are allocation sizes for the sensing path. Peak VRAM was outside this measurement.
+
+## Mechanics storage and indexing review
+
+The pair-force rows carry the existing stable cell ID. Shared motion uses it to validate that a dense slot still represents the same cell after CPU interactions. This removes the separate host identity vector for shared motion. The CPU still assigns IDs and owns the population.
+
+CUDA pairs share adhesion affinity rows by cell type. A cell with a different value gets an override row. This retains exact FP64 values, including values changed by rules. For three types and no overrides, the affinity payload is 72 bytes per batch instead of 24 bytes per cell.
+
+CUDA retains the mechanics voxel centers, ordered neighbor bins, and ordered cell membership between batches. The host compares the actual lists in order and sends a replacement when they change. Empty bins skip the distance check because they contribute no pair forces or contacts. Voxel reach remains a dynamic input. Local integration fixtures check force values and contact order with shared and overridden affinities. The CUDA fixture also checks expected transfer bytes when the layout is reused. A100 timing and peak VRAM measurements are scheduled for the integrated port.

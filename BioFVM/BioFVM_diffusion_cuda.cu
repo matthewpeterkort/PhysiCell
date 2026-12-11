@@ -31,6 +31,7 @@
 #include <array>
 #include <algorithm>
 #include <stdexcept>
+#include <limits>
 
 // CUDA runtime must be included at global scope (not inside namespace BioFVM),
 // otherwise <cstdio>/<cuda_runtime.h> names land under BioFVM::std::* and the
@@ -217,20 +218,42 @@ static gpu_pair_motion_output integrate_pair_motion(const gpu_motion_step& step,
     return {{row.position[0], row.position[1], row.position[2]}, row.mechanics_voxel, row.diffusion_voxel};
 }
 
+bool gpu_pair_batch::append_affinity_override(std::size_t slot, const std::vector<double>& cell_affinities)
+{
+    if (types == 0 || cell_affinities.size() < types || cells[slot].type < 0 ||
+        static_cast<unsigned int>(cells[slot].type) >= types)
+        return false;
+
+    const auto offset = static_cast<std::size_t>(cells[slot].type) * types;
+    if (std::memcmp(affinities.data() + offset, cell_affinities.data(), types * sizeof(double)) == 0)
+        return true;
+    const auto row = affinities.size() / types;
+    if (row >= std::numeric_limits<unsigned int>::max())
+        return false;
+    if (affinity_overrides.empty())
+        affinity_overrides.resize(cells.size(), 0);
+    affinity_overrides[slot] = static_cast<unsigned int>(row) + 1;
+    affinities.insert(affinities.end(), cell_affinities.begin(), cell_affinities.begin() + types);
+    return true;
+}
+
 struct pair_view
 {
     gpu_motion_grid domain;
     const gpu_pair_cell* cells;
-    const gpu_pair_voxel* voxels;
+    const gpu_pair_voxel_center* centers;
+    const double* voxel_reach;
     const unsigned int *voxel_offsets, *voxel_cells, *neighbor_offsets, *neighboring_voxels;
     const double* affinities;
+    const unsigned int* affinity_overrides;
     unsigned int types;
 };
 
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 __host__ __device__
 #endif
-static bool pair_neighbor_voxel(const gpu_pair_cell& cell, const gpu_pair_voxel& home, const gpu_pair_voxel& other)
+static bool pair_neighbor_voxel(const gpu_pair_cell& cell, const gpu_pair_voxel_center& home,
+                                const gpu_pair_voxel_center& other, double other_reach)
 {
     double squared = 0.0;
     double delta = 0.0;
@@ -243,7 +266,7 @@ static bool pair_neighbor_voxel(const gpu_pair_cell& cell, const gpu_pair_voxel&
         squared += delta * delta;
         ++dimensions;
     }
-    const double limit = cell.reach + other.reach;
+    const double limit = cell.reach + other_reach;
     return dimensions == 1 ? !(fabs(delta) > limit) : !(squared > limit * limit);
 }
 
@@ -301,6 +324,16 @@ static void apply_domain_wall(const gpu_motion_grid& domain, const gpu_pair_cell
     }
 }
 
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static double pair_affinity(const pair_view& view, unsigned int slot, int target_type)
+{
+    const auto override_row = view.affinity_overrides ? view.affinity_overrides[slot] : 0;
+    const auto row = override_row ? override_row - 1 : static_cast<unsigned int>(view.cells[slot].type);
+    return view.affinities[static_cast<std::size_t>(row) * view.types + target_type];
+}
+
 template<bool write_contacts>
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 __host__ __device__
@@ -327,7 +360,9 @@ static void visit_pairs(const pair_view& view, unsigned int i, gpu_pair_result& 
     for (auto bin = view.neighbor_offsets[home]; bin < view.neighbor_offsets[home + 1]; ++bin)
     {
         const auto voxel = view.neighboring_voxels[bin];
-        if (voxel != home && !pair_neighbor_voxel(cell, view.voxels[home], view.voxels[voxel]))
+        if (view.voxel_offsets[voxel] == view.voxel_offsets[voxel + 1])
+            continue;
+        if (voxel != home && !pair_neighbor_voxel(cell, view.centers[home], view.centers[voxel], view.voxel_reach[voxel]))
             continue;
         for (auto j = view.voxel_offsets[voxel]; j < view.voxel_offsets[voxel + 1]; ++j)
         {
@@ -374,8 +409,8 @@ static void visit_pairs(const pair_view& view, unsigned int i, gpu_pair_result& 
             {
                 double adhesion = -distance / reach + 1.0;
                 adhesion *= adhesion;
-                const auto my_affinity = view.affinities[static_cast<std::size_t>(i) * view.types + other.type];
-                const auto their_affinity = view.affinities[static_cast<std::size_t>(other_index) * view.types + cell.type];
+                const auto my_affinity = pair_affinity(view, i, other.type);
+                const auto their_affinity = pair_affinity(view, other_index, cell.type);
                 adhesion *= sqrt((cell.adhesion * my_affinity) * (other.adhesion * their_affinity));
                 force -= adhesion;
                 ++count;
@@ -528,9 +563,13 @@ struct gpu_field
     gpu_motion_row* d_motion_rows = nullptr;
     std::size_t motion_capacity = 0;
     device_buffer<gpu_pair_cell> pair_cells;
-    device_buffer<gpu_pair_voxel> pair_voxels;
+    device_buffer<gpu_pair_voxel_center> pair_centers;
+    device_buffer<double> pair_voxel_reach;
     device_buffer<unsigned int> pair_voxel_offsets, pair_voxel_cells, pair_neighbor_offsets, pair_neighbors;
+    std::shared_ptr<const gpu_pair_topology> pair_topology;
+    std::shared_ptr<const gpu_pair_membership> pair_membership;
     device_buffer<double> pair_affinities;
+    device_buffer<unsigned int> pair_affinity_overrides;
     device_buffer<gpu_pair_result> pair_results;
     device_buffer<gpu_pair_motion_input> pair_motion_inputs;
     device_buffer<gpu_pair_motion_output> pair_motion_outputs;
@@ -675,11 +714,30 @@ void gpu_compute_pair_forces(gpu_field* g, gpu_pair_batch& batch)
         prepare_contact_offsets(batch);
         return;
     }
+    if (g->pair_topology != batch.topology)
+    {
+        g->pair_neighbor_offsets.upload(batch.topology->offsets);
+        g->pair_neighbors.upload(batch.topology->voxels);
+        g->pair_centers.upload(batch.topology->centers);
+        g_pair_bytes += (batch.topology->offsets.size() + batch.topology->voxels.size()) * sizeof(unsigned int) +
+                        batch.topology->centers.size() * sizeof(gpu_pair_voxel_center);
+        g->pair_topology = batch.topology;
+    }
+    if (g->pair_membership != batch.membership)
+    {
+        g->pair_voxel_offsets.upload(batch.membership->offsets);
+        g->pair_voxel_cells.upload(batch.membership->cells);
+        g_pair_bytes += (batch.membership->offsets.size() + batch.membership->cells.size()) * sizeof(unsigned int);
+        g->pair_membership = batch.membership;
+    }
     const pair_view view{
-        batch.domain, g->pair_cells.upload(batch.cells), g->pair_voxels.upload(batch.voxels),
-        g->pair_voxel_offsets.upload(batch.voxel_offsets), g->pair_voxel_cells.upload(batch.voxel_cells),
-        g->pair_neighbor_offsets.upload(batch.neighbor_offsets), g->pair_neighbors.upload(batch.neighboring_voxels),
-        g->pair_affinities.upload(batch.affinities), batch.types
+        batch.domain, g->pair_cells.upload(batch.cells), g->pair_centers.data,
+        g->pair_voxel_reach.upload(batch.voxel_reach),
+        g->pair_voxel_offsets.data, g->pair_voxel_cells.data,
+        g->pair_neighbor_offsets.data, g->pair_neighbors.data,
+        g->pair_affinities.upload(batch.affinities),
+        batch.affinity_overrides.empty() ? nullptr : g->pair_affinity_overrides.upload(batch.affinity_overrides),
+        batch.types
     };
     g->pair_results.reserve(count);
     constexpr unsigned int threads = 128;
@@ -698,9 +756,8 @@ void gpu_compute_pair_forces(gpu_field* g, gpu_pair_batch& batch)
     }
     g_pair_forces += count;
     g_pair_bytes += count * (sizeof(gpu_pair_cell) + sizeof(gpu_pair_result)) +
-                    batch.voxels.size() * sizeof(gpu_pair_voxel) + batch.affinities.size() * sizeof(double) +
-                    (batch.voxel_offsets.size() + batch.voxel_cells.size() + batch.neighbor_offsets.size() +
-                     batch.neighboring_voxels.size()) * sizeof(unsigned int);
+                    (batch.voxel_reach.size() + batch.affinities.size()) * sizeof(double) +
+                    batch.affinity_overrides.size() * sizeof(unsigned int);
     if (!batch.contact_cells.empty())
         g_pair_bytes += (batch.contact_offsets.size() + batch.contact_cells.size()) * sizeof(unsigned int);
 }
@@ -1168,9 +1225,17 @@ void gpu_evaluate_rules(gpu_field* g, gpu_rule_batch& batch)
 
 void gpu_compute_pair_forces(gpu_field*, gpu_pair_batch& batch)
 {
-    const pair_view view{batch.domain, batch.cells.data(), batch.voxels.data(), batch.voxel_offsets.data(),
-                         batch.voxel_cells.data(), batch.neighbor_offsets.data(), batch.neighboring_voxels.data(),
-                         batch.affinities.data(), batch.types};
+    if (batch.cells.empty())
+    {
+        batch.results.clear();
+        prepare_contact_offsets(batch);
+        return;
+    }
+    const pair_view view{batch.domain, batch.cells.data(), batch.topology->centers.data(), batch.voxel_reach.data(),
+                         batch.membership->offsets.data(), batch.membership->cells.data(),
+                         batch.topology->offsets.data(), batch.topology->voxels.data(),
+                         batch.affinities.data(), batch.affinity_overrides.empty() ? nullptr : batch.affinity_overrides.data(),
+                         batch.types};
     batch.results.resize(batch.cells.size());
     for (std::size_t i = 0; i < batch.cells.size(); ++i)
         visit_pairs<false>(view, i, batch.results[i], nullptr);
