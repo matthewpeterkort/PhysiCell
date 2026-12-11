@@ -20,7 +20,7 @@ endif
 CXXFLAGS ?= -O3 -march=native -std=c++11
 CORE_FLAGS = $(filter-out -O%,$(CXXFLAGS)) -O2
 NVCC ?= nvcc
-NVCC_FLAGS ?= -O3 -std=c++14
+NVCC_FLAGS ?= -O3 -std=c++17
 BUILD := build
 BIO := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard BioFVM/*.cpp))
 CORE := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard core/*.cpp modules/*.cpp custom_modules/*.cpp))

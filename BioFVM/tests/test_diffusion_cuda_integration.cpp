@@ -306,7 +306,7 @@ static int test_resident_secretion_updates()
                 ok &= gpu_secretion_transfer_bytes() - before == expected_bytes;
         };
         step(0); // CPU solver setup.
-        step(2 * row_bytes + sizeof(int) + 2 * sizeof(unsigned int));
+        step(2 * row_bytes + 2 * sizeof(std::uint64_t));
         step(0);
         (*second->uptake_rates)[0] = 1.0;
         step(0); // The rate edit waits for the existing coefficient refresh.
@@ -324,12 +324,15 @@ static int test_resident_secretion_updates()
         first->set_total_volume(1.0);
         step(row_bytes);
         second->assign_position(3, 1, 1);
-        step(2 * sizeof(int) + 3 * sizeof(unsigned int));
+        step(2 * sizeof(std::uint64_t));
+        first->assign_position(3, 1, 1);
+        second->assign_position(1, 1, 1);
+        step(2 * sizeof(std::uint64_t));
         first->is_active = false;
         second->is_active = false;
         step(0);
         second->is_active = true;
-        step(row_bytes + sizeof(int) + 2 * sizeof(unsigned int));
+        step(row_bytes + sizeof(std::uint64_t));
         step(0);
 
         std::vector<double> result;

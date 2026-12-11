@@ -76,6 +76,7 @@ class Microenvironment
 	void group_secretion_agents(const std::vector<Basic_Agent*>& agents);
 	std::vector<int> secretion_voxels;
 	gpu_secretion_batch device_secretion_batch;
+	std::vector<std::size_t> device_secretion_slots;
 	std::vector<std::pair<int, std::size_t>> secretion_order;
 	std::vector<std::size_t> secretion_groups;
 

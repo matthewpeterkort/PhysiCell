@@ -38,6 +38,8 @@
 // CUDA_CHECK macro's std::fprintf/std::abort fail to resolve.
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 #include <cuda_runtime.h>
+#include <thrust/device_ptr.h>
+#include <thrust/sort.h>
 #endif
 
 namespace BioFVM {
@@ -772,8 +774,7 @@ struct gpu_field
     char* d_dirichlet = nullptr; // length nv, or null if none
 
     // Secretion batch scratch (grown on demand; capacity in cells).
-    int* d_sec_voxel = nullptr;
-    unsigned int* d_sec_offsets = nullptr;
+    std::uint64_t* d_sec_keys = nullptr;
     double* d_sec_t1 = nullptr;
     double* d_sec_t2 = nullptr;
     double* d_sec_ex = nullptr;
@@ -871,7 +872,7 @@ void gpu_field_free( gpu_field* g )
     cudaFree( g->d_denom_z ); cudaFree( g->d_cz );
     cudaFree( g->d_diff_subs ); cudaFree( g->d_nodiff_subs ); cudaFree( g->d_nodiff_decay );
     cudaFree( g->d_dirichlet );
-    cudaFree( g->d_sec_voxel ); cudaFree( g->d_sec_offsets ); cudaFree( g->d_sec_t1 ); cudaFree( g->d_sec_t2 ); cudaFree( g->d_sec_ex );
+    cudaFree( g->d_sec_keys ); cudaFree( g->d_sec_t1 ); cudaFree( g->d_sec_t2 ); cudaFree( g->d_sec_ex );
     cudaFree(g->d_gradient_snapshot);
     cudaFree(g->d_gradient_voxels);
     cudaFree(g->d_gradient_values);
@@ -1359,20 +1360,23 @@ void gpu_set_dirichlet( gpu_field* g, const char* host_mask )
 // One thread per occupied voxel and substrate. Apply each voxel's cells in
 // the same order as the CPU path, including when uptake makes updates noncommutative.
 __global__ void k_secretion(double* soa, unsigned int nv, unsigned int ns,
-                            const int* voxels, const unsigned int* offsets,
-                            const double* t1, const double* t2, const double* ex,
-                            size_t work)
+                           const std::uint64_t* keys, std::size_t rows, const double* t1,
+                           const double* t2, const double* ex)
 {
-    const size_t thread = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (thread >= work)
+    const auto thread = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const auto first = thread / ns;
+    if (first >= rows)
         return;
-    const auto group = thread / ns;
+    const auto voxel = static_cast<unsigned int>(keys[first] >> 32);
+    if (first != 0 && (keys[first - 1] >> 32) == voxel)
+        return;
     const auto substrate = thread % ns;
-    auto& density = soa[substrate * nv + voxels[group]];
+    auto& density = soa[static_cast<std::size_t>(substrate) * nv + voxel];
     double value = density;
-    for (auto cell = offsets[group]; cell < offsets[group + 1]; ++cell)
+    for (auto cell = first; cell < rows && (keys[cell] >> 32) == voxel; ++cell)
     {
-        const auto index = static_cast<size_t>(cell) * ns + substrate;
+        const auto row = static_cast<unsigned int>(keys[cell]);
+        const auto index = static_cast<std::size_t>(row) * ns + substrate;
         value = (value + t1[index]) / t2[index] + (ex ? ex[index] : 0.0);
     }
     density = value;
@@ -1381,10 +1385,9 @@ __global__ void k_secretion(double* soa, unsigned int nv, unsigned int ns,
 static void ensure_sec_capacity( gpu_field* g, unsigned int n, unsigned int ns )
 {
     if( n <= g->sec_capacity ) return;
-    cudaFree( g->d_sec_voxel ); cudaFree( g->d_sec_offsets ); cudaFree( g->d_sec_t1 );
+    cudaFree( g->d_sec_keys ); cudaFree( g->d_sec_t1 );
     cudaFree( g->d_sec_t2 );    cudaFree( g->d_sec_ex );
-    CUDA_CHECK( cudaMalloc( &g->d_sec_voxel, (size_t)n*sizeof(int) ) );
-    CUDA_CHECK( cudaMalloc( &g->d_sec_offsets, (static_cast<size_t>(n) + 1)*sizeof(unsigned int) ) );
+    CUDA_CHECK(cudaMalloc(&g->d_sec_keys, static_cast<std::size_t>(n) * sizeof(std::uint64_t)));
     CUDA_CHECK( cudaMalloc( &g->d_sec_t1, (size_t)n*ns*sizeof(double) ) );
     CUDA_CHECK( cudaMalloc( &g->d_sec_t2, (size_t)n*ns*sizeof(double) ) );
     g->d_sec_ex = nullptr;
@@ -1414,10 +1417,10 @@ void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool la
         CUDA_CHECK(cudaFree(g->d_sec_ex));
         g->d_sec_ex = nullptr;
     }
-    if (batch.voxels.empty())
+    if (batch.keys.empty())
         return;
     const auto ns = g->p.ns;
-    const auto rows = batch.offsets.back();
+    const auto rows = static_cast<unsigned int>(batch.keys.size());
     ensure_sec_capacity(g, rows, ns);
     const bool new_export_column = batch.has_export && !g->d_sec_ex;
     if (new_export_column)
@@ -1430,11 +1433,11 @@ void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool la
     const bool copy_export_rows = batch.has_export && !new_export_column;
     if (layout_changed || !g->secretion_uploaded)
     {
-        const auto voxel_bytes = batch.voxels.size() * sizeof(int);
-        const auto offset_bytes = batch.offsets.size() * sizeof(unsigned int);
-        CUDA_CHECK(cudaMemcpy(g->d_sec_voxel, batch.voxels.data(), voxel_bytes, cudaMemcpyHostToDevice));
-        CUDA_CHECK(cudaMemcpy(g->d_sec_offsets, batch.offsets.data(), offset_bytes, cudaMemcpyHostToDevice));
-        g_secretion_bytes += voxel_bytes + offset_bytes;
+        const auto key_bytes = batch.keys.size() * sizeof(std::uint64_t);
+        CUDA_CHECK(cudaMemcpy(g->d_sec_keys, batch.keys.data(), key_bytes, cudaMemcpyHostToDevice));
+        const auto begin = thrust::device_pointer_cast(g->d_sec_keys);
+        thrust::sort(begin, begin + rows);
+        g_secretion_bytes += key_bytes;
     }
 
     // Cap synchronous copy calls when changed rows are heavily fragmented.
@@ -1466,10 +1469,10 @@ void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool la
         for (std::size_t i = 0; i < range_count; ++i)
             upload_secretion_rows(g, batch, ranges[i].first, ranges[i].second, copy_export_rows);
     g->secretion_uploaded = true;
-    const auto work = batch.voxels.size() * ns;
+    const auto work = batch.keys.size() * ns;
     const unsigned int block = 128;
     k_secretion<<<(work + block - 1) / block, block>>>(g->d_soa, g->p.nv, ns,
-        g->d_sec_voxel, g->d_sec_offsets, g->d_sec_t1, g->d_sec_t2, g->d_sec_ex, work);
+        g->d_sec_keys, rows, g->d_sec_t1, g->d_sec_t2, g->d_sec_ex);
     CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1627,6 +1630,7 @@ struct gpu_field
     std::vector<double> soa;   // length nv*ns, SoA [s*nv+v]
     std::vector<char>   dirichlet; // length nv (or empty)
     std::vector<double> gradient_snapshot;
+    std::vector<std::uint64_t> secretion_keys;
 };
 
 gpu_field* gpu_field_alloc( const gpu_solver_params& params )
@@ -1787,23 +1791,25 @@ void gpu_compute_motility(gpu_field* g, gpu_gradient_spacing spacing,
                          spacing, inputs[i], weights.data(), results[i], random);
 }
 
-void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool)
+void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool layout_changed)
 {
+    if (layout_changed || g->secretion_keys.size() != batch.keys.size())
+    {
+        g->secretion_keys = batch.keys;
+        std::sort(g->secretion_keys.begin(), g->secretion_keys.end());
+    }
     const auto ns = g->p.ns;
     const auto nv = g->p.nv;
-    #pragma omp parallel for
-    for (std::size_t group = 0; group < batch.voxels.size(); ++group)
+    for (const auto key : g->secretion_keys)
     {
-        const auto voxel = batch.voxels[group];
-        for (auto cell = batch.offsets[group]; cell < batch.offsets[group + 1]; ++cell)
+        const auto voxel = static_cast<unsigned int>(key >> 32);
+        const auto row = static_cast<unsigned int>(key);
+        for (unsigned int substrate = 0; substrate < ns; ++substrate)
         {
-            for (unsigned int substrate = 0; substrate < ns; ++substrate)
-            {
-                auto& value = g->soa[static_cast<size_t>(substrate) * nv + voxel];
-                const auto index = static_cast<size_t>(cell) * ns + substrate;
-                value = (value + batch.temp1[index]) / batch.temp2[index] +
-                        (batch.has_export ? batch.temp_export2[index] : 0.0);
-            }
+            auto& value = g->soa[static_cast<std::size_t>(substrate) * nv + voxel];
+            const auto index = static_cast<std::size_t>(row) * ns + substrate;
+            value = (value + batch.temp1[index]) / batch.temp2[index] +
+                    (batch.has_export ? batch.temp_export2[index] : 0.0);
         }
     }
 }

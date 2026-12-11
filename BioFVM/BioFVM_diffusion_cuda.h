@@ -391,10 +391,15 @@ unsigned long long gpu_rule_transfer_bytes();
 // (non-internalized-tracking path).
 //
 // Rows are ordered by voxel, then by the simulation's agent order.
+// Sorting these keys groups by voxel and preserves the original order within a voxel.
+constexpr std::uint64_t gpu_secretion_key(unsigned int voxel, unsigned int row)
+{
+    return (static_cast<std::uint64_t>(voxel) << 32) | row;
+}
+
 struct gpu_secretion_batch
 {
-    std::vector<int> voxels;
-    std::vector<unsigned int> offsets; // one cell range per occupied voxel
+    std::vector<std::uint64_t> keys; // active rows in simulation order
     std::vector<double> temp1;        // length n_cells*ns
     std::vector<double> temp2;        // length n_cells*ns
     std::vector<double> temp_export2; // length n_cells*ns

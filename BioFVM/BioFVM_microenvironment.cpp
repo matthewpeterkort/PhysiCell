@@ -945,6 +945,14 @@ void Microenvironment::simulate_bulk_sources_and_sinks( double dt )
 	return; 
 }
 
+static int active_secretion_voxel(Basic_Agent* agent, unsigned int voxel_count)
+{
+	if (!agent || !agent->is_active)
+		return -1;
+	const auto voxel = agent->get_current_voxel_index();
+	return voxel >= 0 && static_cast<unsigned int>(voxel) < voxel_count ? voxel : -1;
+}
+
 void Microenvironment::group_secretion_agents(const std::vector<Basic_Agent*>& agents)
 {
 	bool changed = secretion_voxels.size() != agents.size();
@@ -952,10 +960,7 @@ void Microenvironment::group_secretion_agents(const std::vector<Basic_Agent*>& a
 	const auto voxel_count = number_of_voxels();
 	for (std::size_t i = 0; i < agents.size(); ++i)
 	{
-		auto* agent = agents[i];
-		int voxel = agent && agent->is_active ? agent->get_current_voxel_index() : -1;
-		if (voxel >= 0 && static_cast<unsigned int>(voxel) >= voxel_count)
-			voxel = -1;
+		const auto voxel = active_secretion_voxel(agents[i], voxel_count);
 		changed |= secretion_voxels[i] != voxel;
 		secretion_voxels[i] = voxel;
 	}
@@ -1039,27 +1044,36 @@ void Microenvironment::simulate_diffusion_and_secretion_gpu(const std::vector<Ba
 		gpu_upload(g, get_soa_p());
 	gpu_solve_3D_LOD(g);
 
-	group_secretion_agents(agents);
-	if (secretion_order.size() > std::numeric_limits<unsigned int>::max())
-		throw std::length_error("Too many cells for one CUDA secretion batch");
 	const auto ns = number_of_densities();
+	const auto voxel_count = number_of_voxels();
 	auto& batch = device_secretion_batch;
-	bool layout_changed = batch.offsets.size() != secretion_groups.size() ||
-	    !std::equal(secretion_groups.begin(), secretion_groups.end(), batch.offsets.begin());
-	if (layout_changed)
-		batch.offsets.assign(secretion_groups.begin(), secretion_groups.end());
-
-	const auto groups = secretion_groups.size() - 1;
-	layout_changed |= batch.voxels.size() != groups;
-	batch.voxels.resize(groups);
-	for (std::size_t group = 0; group < groups; ++group)
+	const auto previous_size = batch.keys.size();
+	bool layout_changed = false;
+	device_secretion_slots.clear();
+	for (std::size_t slot = 0; slot < agents.size(); ++slot)
 	{
-		const auto voxel = secretion_order[secretion_groups[group]].first;
-		layout_changed |= batch.voxels[group] != voxel;
-		batch.voxels[group] = voxel;
+		const auto voxel = active_secretion_voxel(agents[slot], voxel_count);
+		if (voxel < 0)
+			continue;
+		const auto row = device_secretion_slots.size();
+		if (row >= std::numeric_limits<unsigned int>::max())
+			throw std::length_error("Too many cells for one CUDA secretion batch");
+		const auto key = gpu_secretion_key(static_cast<unsigned int>(voxel), static_cast<unsigned int>(row));
+		if (row >= previous_size)
+		{
+			batch.keys.push_back(key);
+			layout_changed = true;
+		}
+		else if (batch.keys[row] != key)
+		{
+			batch.keys[row] = key;
+			layout_changed = true;
+		}
+		device_secretion_slots.push_back(slot);
 	}
-
-	const auto count = secretion_order.size();
+	const auto count = device_secretion_slots.size();
+	layout_changed |= count != previous_size;
+	batch.keys.resize(count);
 	const auto old_count = batch.updated_rows.size();
 	batch.temp1.resize(count * ns);
 	batch.temp2.resize(count * ns);
@@ -1074,7 +1088,7 @@ void Microenvironment::simulate_diffusion_and_secretion_gpu(const std::vector<Ba
 		const auto first = i * ns;
 		bool cell_exports = false;
 		auto* export_density = had_export ? batch.temp_export2.data() + first : nullptr;
-		const auto changed = agents[secretion_order[i].second]->refresh_packed_secretion_row(
+		const auto changed = agents[device_secretion_slots[i]]->refresh_packed_secretion_row(
 		    dt, batch.temp1.data() + first, batch.temp2.data() + first, export_density, cell_exports);
 		batch.updated_rows[i] = changed || i >= old_count;
 		has_export |= cell_exports;
@@ -1088,7 +1102,7 @@ void Microenvironment::simulate_diffusion_and_secretion_gpu(const std::vector<Ba
 		{
 			const auto first = i * ns;
 			int voxel;
-			agents[secretion_order[i].second]->pack_secretion_row(dt, voxel,
+			agents[device_secretion_slots[i]]->pack_secretion_row(dt, voxel,
 			    batch.temp1.data() + first, batch.temp2.data() + first, batch.temp_export2.data() + first);
 		}
 	}
