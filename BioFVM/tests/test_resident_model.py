@@ -77,6 +77,8 @@ def configure(directory, case, *, cpu=False):
         interactions.find("attack_duration").text = "100"
     if case == "transformation":
         tumor.find("cell_transformations/transformation_rates/transformation_rate[@name='t_cell']").text = "10"
+        tumor.find("volume/fluid_change_rate").text = "0.123"
+        config.find("cell_definitions/cell_definition[@name='t_cell']/phenotype/volume/fluid_change_rate").text = "0.456"
     if case == "necrosis":
         config.find("overall/dt_phenotype").text = "0.1"
         config.find("overall/max_time").text = "0.25"
@@ -84,6 +86,7 @@ def configure(directory, case, *, cpu=False):
         model.find("death_rate").text = "100"
         model.find("parameters/relative_rupture_volume").text = "1.01"
         model.find("parameters/unlysed_fluid_change_rate").text = "10"
+        model.find("parameters/lysed_fluid_change_rate").text = "0.08"
     if case in ("seed-v1", "seed-v2"):
         config.find("user_parameters/number_of_cells").text = "2"
         positions = config.find("initial_conditions/cell_positions")
@@ -452,7 +455,10 @@ def main():
                     _, reference = run(directory, case, cpu=True)
                     assert read_column(output, "ID") == read_column(reference, "ID")
             if case == "necrosis":
-                assert read_column(output, "current_phase").count(102.0) == 16
+                phases = read_column(output, "current_phase")
+                assert phases.count(102.0) == 16
+                assert all(rate == 0.08 for phase, rate in zip(phases, read_column(output, "fluid_change_rate"))
+                           if phase == 102.0)
             if case in ("fusion", "ingest"):
                 assert count < 48
                 # The reference transfers custom mass in phagocytosis. Fusion
@@ -472,12 +478,29 @@ def main():
                 assert max(read_column(output, "damage")) > 0.0
             if case == "transformation":
                 assert read_column(output, "cell_type").count(0.0) == 0
+                assert read_column(output, "fluid_change_rate") == read_column(
+                    output, "fluid_change_rate", snapshot="initial")
             if case == "empty":
                 assert count == 0
             if case == "ingest-chain":
                 assert count == 2
                 assert read_column(output, "ID") == (0.0, 2.0)
             print(f"Resident CUDA {case} passed ({count} cells)")
+
+        filename, _ = configure(directory, "division")
+        tree = ET.parse(filename)
+        tree.find("save/full_data/enable").text = "false"
+        tree.write(filename)
+        env = os.environ.copy()
+        env.pop("PHYSICELL_GPU_CELL_CAPACITY", None)
+        result = subprocess.run([str(ROOT / "project_gpu"), str(filename)], cwd=ROOT,
+                                env=env, capture_output=True, text=True, check=True)
+        assert re.search(r"Simulated [\d.]+ min with 64 cells", result.stdout), result.stdout
+
+        env["PHYSICELL_GPU_CELL_CAPACITY"] = "48"
+        result = subprocess.run([str(ROOT / "project_gpu"), str(filename)], cwd=ROOT,
+                                env=env, capture_output=True, text=True)
+        assert result.returncode != 0 and "slot or spring degree capacity exhausted" in result.stderr, result
 
 
 if __name__ == "__main__":

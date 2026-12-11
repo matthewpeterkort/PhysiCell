@@ -3,6 +3,8 @@
 
 #include "BioFVM_diffusion_cuda.h"
 
+#include <cmath>
+
 namespace BioFVM {
 
 constexpr unsigned int resident_max_substrates = 8;
@@ -22,6 +24,7 @@ struct resident_death
     unsigned int first_phase;
     double relative_rupture;
     double fluid_rate, lysed_fluid_rate, nuclear_rate, cytoplasmic_rate, calcification_rate;
+    unsigned int volume_profile, lysed_volume_profile;
 };
 
 struct resident_type
@@ -38,6 +41,7 @@ struct resident_type
     double dead_phagocytosis[resident_death_models];
     double attach_rate, detach_rate, elasticity, attack_damage, attack_duration;
     unsigned int attachment_limit;
+    unsigned int integrity_profile;
     bool motile, wall, asymmetric;
 };
 
@@ -53,18 +57,32 @@ struct resident_rule
     unsigned int index;
 };
 
-struct resident_cell_state
+struct resident_cell_attributes
 {
-    gpu_phenotype_input phenotype;
-    double orientation[3], previous_velocity[3], motility[3], bias_direction[3];
-    double radius, rupture_volume, elapsed, speed, pressure, cytoplasmic_target;
+    double previous_velocity[3], motility[3], bias_direction[3];
+    double radius, rupture_volume, elapsed, speed, cytoplasmic_target;
     unsigned int id, type, geometry_type, phase, nuclei, removal;
     int death;
     bool active, movable, outside, divide;
 };
 
-struct resident_cell : resident_cell_state
+struct resident_phenotype_state
 {
+    double total, nuclear, fluid, nuclear_solid, cytoplasmic_solid, calcified;
+    double target_fluid, target_nuclear, target_ratio, damage;
+    unsigned int volume_profile, integrity_profile;
+};
+
+struct resident_cell_state : resident_cell_attributes
+{
+    resident_phenotype_state phenotype;
+};
+
+struct resident_cell : resident_cell_attributes
+{
+    gpu_phenotype_input phenotype;
+    double orientation[3];
+    double pressure;
     double secretion[resident_max_substrates];
     double death_rates[resident_death_models];
 };
@@ -92,11 +110,29 @@ struct resident_population
     std::vector<double> custom_defaults, custom_values;
     std::vector<unsigned char> conserved_custom;
     bool capture_contacts;
+    bool capture_pressure = true;
+    bool capture_orientation = true;
     bool interactions_enabled;
     bool transformations_enabled, asymmetric_enabled;
     bool springs_enabled, attacks_enabled;
     unsigned int spring_degree;
 };
+
+inline bool resident_division_possible(const resident_population& population)
+{
+    for (const auto& phase : population.phases)
+    {
+        const auto& cycle = phase.cycle;
+        if (!cycle.divide) continue;
+        for (auto row = cycle.first_link; row < cycle.end_link; ++row)
+        {
+            const auto& link = population.links[row];
+            if (link.fixed_duration ? (link.rate != 0.0 || std::signbit(link.rate)) : link.rate > 0.0)
+                return true;
+        }
+    }
+    return false;
+}
 
 struct resident_attack_state
 {

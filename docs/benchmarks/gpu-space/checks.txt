@@ -1,0 +1,20 @@
+NVIDIA A100-SXM4-80GB, 81920 MiB, 615.71.10
+RESULT: PASS
+RESULT: PASS
+Wide-contact all-pairs oracle passed
+Resident CUDA division passed (64 cells)
+Resident CUDA asymmetric passed (64 cells)
+Resident CUDA death passed (48 cells)
+Resident CUDA removal passed (32 cells)
+Resident CUDA necrosis passed (48 cells)
+Resident CUDA fusion passed (39 cells)
+Resident CUDA ingest passed (39 cells)
+Resident CUDA springs passed (48 cells)
+Resident CUDA attack passed (48 cells)
+Resident CUDA transformation passed (48 cells)
+Resident CUDA empty passed (0 cells)
+Resident CUDA ingest-chain passed (2 cells)
+Verified linked reference SHA-256 6dad2f506afc5e0ee0d3107f66692c639ddd70a3d0cf8c1cd9e583b38a6c6ae8
+Verified linked reference SHA-256 6dad2f506afc5e0ee0d3107f66692c639ddd70a3d0cf8c1cd9e583b38a6c6ae8
+Candidate SHA-256 99c8f600eb9c25c551fe55c59fd0d2ff12f0d7341d3b2d311aa0366cb533ec45
+Linked GPU reference comparison passed after voxel crossings

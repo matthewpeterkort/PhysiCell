@@ -31,16 +31,30 @@ make bench-gpu ARGS="80 80 40 5000 100"
 
 Set `BIOFVM_REPORT_TRANSFERS=1` to print field transfer counts and bytes.
 
-See the [90-million-cell scale benchmark](docs/scale-benchmark.md) for the exact workload configuration and ARC results.
+## 90M-cell benchmark
 
-CUDA owns cell slots, stable IDs, both voxel indexes, secretion, built-in motility and forces, standard rules and lifecycle, and built-in spring and cell interactions. Generated populations without CSV positions or initial parameter distributions are seeded in their final device slots. Their positions and orientations use the CUDA random stream keyed by seed and stable cell ID. CSV positions and initial parameter distributions use the host loader. MultiCellDS snapshots read those records or the downloaded device state directly. The snapshots-off path has one initial field upload and a final population-count read.
+One A100 advanced 90 million cells through 7.2 simulated seconds in **2.04 s end to end**, about **1,511×** faster than the upstream CPU benchmark on ARC. Both runs used the same starting positions, model configuration, five substrates, and timestep schedule. Snapshots were disabled.
 
-The resident mode supports regular 3D grids without fixed-concentration nodes or intracellular substrate tracking. It supports up to eight substrates, the standard live, apoptosis, and necrosis cycles, and extracellular rules targeting secretion, migration speed, or a death rate. Configuration errors identify unsupported models or state. `PHYSICELL_GPU_CELL_CAPACITY` sets the maximum live population. The default reserves 50% growth and at least 64 slots. `PHYSICELL_GPU_SPRING_DEGREE` can raise the adjacency budget for attack links. Capacity exhaustion terminates the run with a diagnostic. Run `make check-gpu` for snapshot and forced event checks. Set `PHYSICELL_CPU_REFERENCE` to a prior CPU executable to include historical trajectory parity.
+| Metric | Upstream PhysiCell 1.14.2 CPU | CUDA |
+|---|---:|---:|
+| Hardware | 12 Xeon Gold 6132 cores | 1 A100-SXM4-80GB |
+| Simulation loop | 39.78 min | 1.046 s |
+| Whole process | 51.48 min | 2.044 s |
+| Peak host RAM | 453.99 GiB | 203 MiB |
+| Peak device VRAM | 0 | 28.65 GiB |
 
-CUDA mechanics defaults to 10 µm bins. The spatial pass reads compact geometry in bin order, evaluates forces, and moves each cell in the same kernel. Models with enabled cell interactions or automated springs that can attach use the ordered 30 µm path. For performance comparisons on compatible models, set `PHYSICELL_GPU_MECHANICS_BIN_WIDTH=15` for the lower-memory fine grid or `30` for the coarse baseline.
+The CPU adapter runs upstream mechanics and diffusion and serializes secretion to preserve updates within shared voxels. The engines use different random streams after initialization. The CPU column is one completed 90M run. CUDA timings are medians of five runs. [Effective XML, hardware, raw logs, and reproduction](docs/benchmarks/upstream-cpu/README.md) · [Scale test history](docs/scale-benchmark.md)
+
+## Model support
+
+CUDA owns cell slots, stable IDs, both voxel indexes, secretion, built-in motility and forces, standard rules and lifecycle, and built-in spring and cell interactions. Generated populations without CSV positions or initial parameter distributions are seeded in their final device slots. Positions and any needed orientations use the CUDA random stream keyed by seed and stable cell ID. CSV positions and initial parameter distributions use the host loader. MultiCellDS snapshots read those records or the downloaded device state directly. CUDA initializes uniform fields on-device. A snapshots-off run with generated cells and a uniform field reads back only the final population summary.
+
+The resident mode supports regular 3D grids without fixed-concentration nodes or intracellular substrate tracking. It supports up to eight substrates, the standard live, apoptosis, and necrosis cycles, and extracellular rules targeting secretion, migration speed, or a death rate. Configuration errors identify unsupported models or state. `PHYSICELL_GPU_CELL_CAPACITY` sets the maximum live population. The default reserves at least 64 slots and adds 50% growth when the model permits division. `PHYSICELL_GPU_SPRING_DEGREE` can raise the adjacency budget for attack links. Capacity exhaustion terminates the run with a diagnostic. Run `make check-gpu` for snapshot and forced event checks. Set `PHYSICELL_CPU_REFERENCE` to a prior CPU executable to include historical trajectory parity.
+
+CUDA mechanics defaults to 10 µm bins. The spatial pass reads compact geometry in bin order, evaluates forces, and moves each cell in the same kernel. Models with enabled contact events or automated springs with a nonzero attachment budget use the ordered 30 µm path. For performance comparisons on compatible models, set `PHYSICELL_GPU_MECHANICS_BIN_WIDTH=15` for the lower-memory fine grid or `30` for the coarse baseline.
 
 Secretion applies each voxel's cells in the same order as the serial reference. The integration tests exercise multiple cells sharing a voxel. `make bench` runs the CPU version of the BioFVM component benchmark.
 
 The mechanics timestep uses compact voxel ranges when contact events and automated springs are disabled. Within each range, cells are visited in dense slot order. This keeps the same force law and can change floating-point accumulation order. Contact events and automated springs use the ordered linked bins because the order can affect which interactions occur.
 
-See the [CUDA port plan](CUDA_PORT_PLAN.md), the [removal ledger](REMOVALS.md) for retired code and reference revisions, and the [TODO](TODO.md) for the deferred PhysiMeSS decision. Original license and citation notices are in the source headers.
+See the [TODO](TODO.md) for remaining model coverage, validation, and scaling work, and the [removal ledger](REMOVALS.md) for retired code and reference revisions. Original license and citation notices are in the source headers.

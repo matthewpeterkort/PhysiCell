@@ -2,6 +2,8 @@
 
 The [benchmark XML](../config/scale_a100_90m.xml) reproduces the configuration generated for ARC job `11665675` with the CUDA runtime at `9215fa0`. The saved XML uses a repo-relative output path in place of the job’s temporary path. Snapshots are disabled in both.
 
+See the [GPU space decision record](gpu-space-decisions.md) for newer A100 measurements and the [upstream CPU comparison](benchmarks/upstream-cpu/README.md) for the matching workload on MathCancer PhysiCell 1.14.2.
+
 ## Workload
 
 | Parameter | Value |
@@ -400,4 +402,4 @@ The measured RSS scales to **roughly 230 GiB** of peak host RAM at 90M live cell
 
 At one OpenMP thread, the same linear projection gives **28–33 minutes**. At 16 OpenMP threads, multiplying the measured whole-process times by 100 and 30 gives **9.7 and 10.1 minutes**, respectively. Use **10–15 minutes** as a planning estimate with room for memory bandwidth and cache effects, about **30–45×** the A100 wall time. The 16-thread CPU measurements also project to about **50 CPU core-minutes**, compared with **0.32 CPU core-minutes plus one A100** for the CUDA run. Thread count alone cannot fix the serial startup. At 3M cells and 16 threads, about half of wall time was outside the simulation loop.
 
-These are projections from smaller runs. Peak RSS, hardware scaling, and runtime at 90M on the CPU have yet to be measured. Raw calibration logs are in `~/physicell-cpu-scale.SZ9BxB/calibration.log`.
+These projections apply to the historical CPU build at `44570c1`. Raw calibration logs are in `~/physicell-cpu-scale.SZ9BxB/calibration.log`. The [measured 90M reference](benchmarks/upstream-cpu/README.md) uses upstream PhysiCell 1.14.2 with the benchmark adapter.

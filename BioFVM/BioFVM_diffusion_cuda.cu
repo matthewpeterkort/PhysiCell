@@ -26,6 +26,7 @@
 #include <vector>
 #include <cstddef>
 #include <cstring>
+#include <unordered_map>
 #include <cstdlib>
 #include <cstdio>
 #include <cmath>
@@ -597,21 +598,21 @@ struct type_pair_strength
     double repulsion, adhesion;
 };
 
-template<class Cell, class Position = gpu_cell_location>
+template<class Cell, class Position = gpu_cell_location, class Reach = double>
 struct pair_geometry
 {
     gpu_motion_grid domain;
     const Cell* cells;
     const Position* positions;
     const gpu_pair_voxel_center* centers;
-    const double* voxel_reach;
+    const Reach* voxel_reach;
     const unsigned int *voxel_offsets, *voxel_cells, *neighbor_offsets, *neighboring_voxels;
     const double* affinities;
     const unsigned int* affinity_overrides;
     unsigned int types;
     const unsigned int* voxel_heads;
     const mechanics_membership_link* linked_members;
-    const double* maximum_extent = nullptr;
+    const Reach* maximum_extent = nullptr;
     const resident_type* mechanical_types = nullptr;
     const type_pair_strength* type_pair_strengths = nullptr;
 };
@@ -695,11 +696,11 @@ static void apply_domain_wall(const gpu_motion_grid& domain, const double* posit
     }
 }
 
-template<class Cell, class Position>
+template<class Cell, class Position, class Reach>
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 __host__ __device__
 #endif
-static double pair_affinity(const pair_geometry<Cell, Position>& view, unsigned int slot, int target_type)
+static double pair_affinity(const pair_geometry<Cell, Position, Reach>& view, unsigned int slot, int target_type)
 {
     const auto override_row = view.affinity_overrides ? view.affinity_overrides[slot] : 0;
     const auto row = override_row ? override_row - 1 : static_cast<unsigned int>(view.cells[slot].type);
@@ -763,11 +764,11 @@ struct ignore_pair_contact
     void operator()(unsigned int, unsigned int) const {}
 };
 
-template<bool write_contacts, bool compact_ranges = false, class Cell, class Position, class Contact>
+template<bool write_contacts, bool compact_ranges = false, class Cell, class Position, class Reach, class Contact>
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 __host__ __device__
 #endif
-static void visit_pair_bin(const pair_geometry<Cell, Position>& view, unsigned int i, unsigned int voxel,
+static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, unsigned int i, unsigned int voxel,
                            gpu_pair_result& result, unsigned int* contacts, Contact& contact, unsigned int& count)
 {
     const auto& cell = view.cells[i];
@@ -873,11 +874,11 @@ static double bin_axis_distance_squared(double origin, double spacing, unsigned 
     return delta * delta;
 }
 
-template<bool write_contacts, class Cell, class Position, class Contact>
+template<bool write_contacts, class Cell, class Position, class Reach, class Contact>
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 __host__ __device__
 #endif
-static unsigned int visit_implicit_bins(const pair_geometry<Cell, Position>& view, unsigned int i,
+static unsigned int visit_implicit_bins(const pair_geometry<Cell, Position, Reach>& view, unsigned int i,
     gpu_pair_result& result, unsigned int* contacts, Contact& contact)
 {
     const auto& cell = view.cells[i];
@@ -892,6 +893,8 @@ static unsigned int visit_implicit_bins(const pair_geometry<Cell, Position>& vie
         lower[axis] = clamped_bin((origin[axis] - reach) / grid.spacing[axis], grid.extent[axis]);
         upper[axis] = clamped_bin((origin[axis] + reach) / grid.spacing[axis], grid.extent[axis]);
     }
+    const auto tiles_x = (grid.extent[0] + 1) / 2;
+    const auto tiles_y = (grid.extent[1] + 1) / 2;
     unsigned int count = 0;
     for (auto z = lower[2]; z <= upper[2]; ++z)
     {
@@ -900,12 +903,17 @@ static unsigned int visit_implicit_bins(const pair_geometry<Cell, Position>& vie
         {
             const auto dyz2 = dz2 + bin_axis_distance_squared(origin[1], grid.spacing[1], y);
             const auto offset = (z * grid.extent[1] + y) * grid.extent[0];
+            const auto tile_offset = ((z / 2) * tiles_y + y / 2) * tiles_x;
             for (auto x = lower[0]; x <= upper[0]; ++x)
             {
                 const auto voxel = offset + x;
                 if (view.voxel_offsets[voxel] == view.voxel_offsets[voxel + 1])
                     continue;
-                const auto limit = extent + view.voxel_reach[voxel];
+                auto extent_row = voxel;
+                // The compact path stores one conservative extent per 2×2×2 bins.
+                if constexpr (std::is_same_v<Reach, float>)
+                    extent_row = tile_offset + x / 2;
+                const auto limit = extent + view.voxel_reach[extent_row];
                 const auto distance2 = dyz2 + bin_axis_distance_squared(origin[0], grid.spacing[0], x);
                 if (distance2 <= limit * limit * (1.0 + 1e-12))
                     visit_pair_bin<write_contacts, true>(view, i, voxel, result, contacts, contact, count);
@@ -915,11 +923,11 @@ static unsigned int visit_implicit_bins(const pair_geometry<Cell, Position>& vie
     return count;
 }
 
-template<bool write_contacts, bool implicit_bins = false, class Cell, class Position, class Contact = ignore_pair_contact>
+template<bool write_contacts, bool implicit_bins = false, class Cell, class Position, class Reach, class Contact = ignore_pair_contact>
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 __host__ __device__
 #endif
-static void visit_pairs(const pair_geometry<Cell, Position>& view, unsigned int i, gpu_pair_result& result, unsigned int* contacts,
+static void visit_pairs(const pair_geometry<Cell, Position, Reach>& view, unsigned int i, gpu_pair_result& result, unsigned int* contacts,
                         Contact contact = {})
 {
     const auto& cell = view.cells[i];
@@ -1460,8 +1468,8 @@ static __global__ void evaluate_pair_forces(pair_view view, gpu_pair_result* res
         visit_pairs<false>(view, i, results[i], nullptr);
 }
 
-template<bool implicit_bins = false, class Cell, class Position>
-static __global__ void write_pair_contacts(pair_geometry<Cell, Position> view, std::size_t count,
+template<bool implicit_bins = false, class Cell, class Position, class Reach>
+static __global__ void write_pair_contacts(pair_geometry<Cell, Position, Reach> view, std::size_t count,
                                            const unsigned int* offsets, unsigned int* contacts)
 {
     const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;

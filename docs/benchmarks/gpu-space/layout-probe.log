@@ -1,0 +1,12 @@
+Graph dense degree 2 bytes 398458880 traversal-ms 0.13952 checksum 13499995500000
+Graph CSR degree 2 bytes 62914560 traversal-ms 0.0472747 checksum 13499995500000
+Graph dense degree 8 bytes 398458880 traversal-ms 0.145408 checksum 161999946000000
+Graph CSR degree 8 bytes 205520896 traversal-ms 0.0868693 checksum 161999946000000
+Graph dense degree 16 bytes 398458880 traversal-ms 0.214101 checksum 611999796000000
+Graph CSR degree 16 bytes 398458880 traversal-ms 0.213931 checksum 611999796000000
+Growth contiguous slots 10000000 steady-bytes 3521118208 peak-bytes 3521118208
+Growth contiguous slots 12000000 steady-bytes 4225761280 peak-bytes 7746879488
+Growth contiguous slots 15000000 steady-bytes 5280628736 peak-bytes 9506390016
+Growth chunks slots 10000000 steady-bytes 3523215360 peak-bytes 3523215360
+Growth chunks slots 12000000 steady-bytes 4227858432 peak-bytes 4227858432
+Growth chunks slots 15000000 steady-bytes 5284823040 peak-bytes 5284823040

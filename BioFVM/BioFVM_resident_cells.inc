@@ -16,6 +16,32 @@ struct resident_rates
     unsigned int width = 0;
 };
 
+struct resident_volume_profile
+{
+    double fluid, nuclear, cytoplasmic, calcification;
+};
+
+struct resident_integrity_profile
+{
+    double damage, repair;
+};
+
+struct resident_orientation
+{
+    double axes[3];
+};
+
+struct resident_seed
+{
+    resident_cell_state state;
+    double pressure;
+    resident_orientation orientation;
+    double secretion[resident_max_substrates];
+    double death_rates[resident_death_models];
+};
+
+static_assert(sizeof(resident_cell_state) == 232);
+
 struct resident_view
 {
     resident_cell_state* cells;
@@ -43,6 +69,10 @@ struct resident_view
     const gpu_rule_signal* signals;
     const resident_phase* phases;
     const gpu_cycle_link* links;
+    const resident_volume_profile* volume_profiles;
+    const resident_integrity_profile* integrity_profiles;
+    double* pressure;
+    resident_orientation* orientation;
     unsigned int substrates_count, capacity, seed;
     resident_rates rates;
 };
@@ -56,7 +86,8 @@ struct resident_pair_cell
 
 static_assert(sizeof(resident_pair_cell) == 24);
 using resident_pair_view = pair_geometry<resident_pair_cell>;
-using sorted_pair_view = pair_geometry<resident_pair_cell, spatial_xyz>;
+template<class Position>
+using fine_pair_view = pair_geometry<resident_pair_cell, Position, float>;
 
 struct resident_velocity
 {
@@ -66,7 +97,7 @@ struct resident_velocity
 struct resident_bin_index
 {
     device_buffer<unsigned int> offsets;
-    std::array<device_buffer<unsigned int>, 2> slots;
+    std::array<unsigned int*, 2> slots{};
     const unsigned int* sorted_slots = nullptr;
     std::size_t sort_bytes = 0, scan_bytes = 0;
     int key_bits = 0;
@@ -82,10 +113,13 @@ struct gpu_resident_cells
     std::uint64_t phenotype_epoch = 0, mechanics_epoch = 0;
 
     device_buffer<resident_cell_state> cells;
-    device_buffer<double> rate_values;
+    device_buffer<double> rate_values, pressure;
+    device_buffer<resident_orientation> orientation;
     device_buffer<gpu_cell_location> locations;
     device_buffer<resident_control> control;
     device_buffer<resident_type> types;
+    device_buffer<resident_volume_profile> volume_profiles;
+    device_buffer<resident_integrity_profile> integrity_profiles;
     device_buffer<type_pair_strength> type_pair_strengths;
     device_buffer<resident_substrate> substrates;
     device_buffer<gpu_interaction_rates> interaction_rates;
@@ -95,6 +129,8 @@ struct gpu_resident_cells
     std::size_t interaction_sort_bytes = 0, interaction_select_bytes = 0;
     device_buffer<double> affinities, chemotaxis, voxel_reach, transformations, asymmetric_probabilities;
     device_buffer<double> maximum_extent;
+    device_buffer<float> compact_voxel_reach, compact_maximum_extent;
+    unsigned int reach_tiles = 0;
     std::size_t maximum_extent_bytes = 0;
     device_buffer<resident_rule> rules;
     device_buffer<gpu_rule_signal> signals;
@@ -108,6 +144,7 @@ struct gpu_resident_cells
     device_buffer<unsigned int> neighbor_offsets, neighbors, heads, tails, moved_slots, moved_count;
     device_buffer<mechanics_membership_link> members;
     device_buffer<unsigned int> bin_keys;
+    std::array<device_buffer<unsigned int>, 2> bin_rows, snapshot_bin_rows;
     resident_bin_index mechanics_index, diffusion_index;
     bool diffusion_index_dirty = true;
     device_buffer<unsigned char> select_scratch;
@@ -203,6 +240,17 @@ static __global__ void resident_secretion(resident_view view,
     destination = value;
 }
 
+static __device__ gpu_phenotype_input resident_phenotype_input(
+    resident_view view, const resident_phenotype_state& state)
+{
+    const auto& rates = view.volume_profiles[state.volume_profile];
+    const auto& integrity = view.integrity_profiles[state.integrity_profile];
+    return {state.total, state.nuclear, state.fluid, state.nuclear_solid, state.cytoplasmic_solid,
+        state.calcified, state.target_fluid, state.target_nuclear, state.target_ratio,
+        rates.fluid, rates.nuclear, rates.cytoplasmic, rates.calcification,
+        state.damage, integrity.damage, integrity.repair};
+}
+
 static __device__ void resident_enter(resident_cell_state& cell, const resident_type& type, resident_entry entry)
 {
     auto& volume = cell.phenotype;
@@ -221,10 +269,7 @@ static __device__ void resident_enter(resident_cell_state& cell, const resident_
     cell.cytoplasmic_target = 0.0;
     if (!lysis)
         volume.target_ratio = 0.0;
-    volume.fluid_rate = lysis ? death.lysed_fluid_rate : death.fluid_rate;
-    volume.nuclear_rate = death.nuclear_rate;
-    volume.cytoplasmic_rate = death.cytoplasmic_rate;
-    volume.calcification_rate = death.calcification_rate;
+    volume.volume_profile = lysis ? death.lysed_volume_profile : death.volume_profile;
     cell.rupture_volume = volume.total * (lysis ? 9e99 : death.relative_rupture);
 }
 
@@ -252,8 +297,7 @@ static __device__ void resident_change_type(resident_view view, unsigned int slo
     cell.phenotype.target_nuclear = type.transform_target_nuclear;
     cell.phenotype.target_ratio = type.transform_target_ratio;
     cell.phenotype.damage = type.damage;
-    cell.phenotype.damage_rate = type.damage_rate;
-    cell.phenotype.repair_rate = type.repair_rate;
+    cell.phenotype.integrity_profile = type.integrity_profile;
     cell.speed = type.motility.speed;
     for (int axis = 0; axis < 3; ++axis)
     {
@@ -303,7 +347,7 @@ static __global__ void resident_phenotype(resident_view view, const double* dens
     }
 
     auto& volume = cell.phenotype;
-    const auto updated = update_phenotype_values(volume, dt);
+    const auto updated = update_phenotype_values(resident_phenotype_input(view, volume), dt);
     volume.total = updated.total;
     volume.nuclear = updated.nuclear;
     volume.fluid = updated.fluid;
@@ -515,7 +559,8 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
     parent.divide = false;
     resident_disconnect(view, slot);
     auto& volume = parent.phenotype;
-    const gpu_division_input input{{parent.orientation[0], parent.orientation[1], parent.orientation[2]},
+    const auto& orientation = view.orientation[slot].axes;
+    const gpu_division_input input{{orientation[0], orientation[1], orientation[2]},
         parent.radius, view.types[parent.geometry_type].polarity, parent.id};
     const auto split = compute_division_displacement(input, view.seed, epoch);
     volume.total *= 0.5;
@@ -550,7 +595,8 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
         view.attacks[slot].time = 0.0;
         view.attacks[daughter_slot] = view.attacks[slot];
     }
-    daughter.pressure = 0.0;
+    if (view.pressure)
+        view.pressure[daughter_slot] = 0.0;
     daughter.nuclei = 1;
     daughter.removal = gpu_no_contact;
     if (view.types[parent.type].asymmetric)
@@ -575,7 +621,8 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
     for (auto& velocity : daughter.previous_velocity)
         velocity = 0.0;
     random_unit_direction(cell_random(view.seed, epoch, daughter.id, 12, 0),
-                          cell_random(view.seed, epoch, daughter.id, 12, 1), false, daughter.orientation);
+                          cell_random(view.seed, epoch, daughter.id, 12, 1), false,
+                          view.orientation[daughter_slot].axes);
     auto& parent_location = view.locations[slot];
     auto& daughter_location = view.locations[daughter_slot];
     daughter_location = parent_location;
@@ -678,6 +725,10 @@ static __global__ void resident_commit_population(resident_view view, gpu_motion
                     values[i] = tail_values[i];
             }
             view.cells[slot] = view.cells[tail];
+            if (view.pressure)
+                view.pressure[slot] = view.pressure[tail];
+            if (view.orientation)
+                view.orientation[slot] = view.orientation[tail];
             resident_copy_rates(view, tail, slot);
             view.locations[slot] = view.locations[tail];
             if (view.members)
@@ -701,6 +752,7 @@ struct resident_contact_geometry
 };
 
 static __global__ void resident_pack_mechanics(resident_view view, resident_pair_cell* pairs, double* voxel_reach,
+                                               float* compact_voxel_reach, gpu_motion_grid grid,
                                                resident_contact_geometry contacts,
                                                unsigned int* keys, unsigned int* slots)
 {
@@ -737,8 +789,24 @@ static __global__ void resident_pack_mechanics(resident_view view, resident_pair
     const auto reach = radius * type.relative_reach;
     const auto extent = fmax(radius, reach);
     if (voxel >= 0 && extent > 0.0)
-        atomicMax(reinterpret_cast<unsigned long long*>(voxel_reach + voxel),
-                  static_cast<unsigned long long>(__double_as_longlong(extent)));
+    {
+        if (compact_voxel_reach)
+        {
+            const auto row = static_cast<unsigned int>(voxel);
+            const auto x = row % grid.extent[0];
+            const auto yz = row / grid.extent[0];
+            const auto y = yz % grid.extent[1];
+            const auto z = yz / grid.extent[1];
+            const auto tiles_x = (grid.extent[0] + 1) / 2;
+            const auto tiles_y = (grid.extent[1] + 1) / 2;
+            const auto tile = ((z / 2) * tiles_y + y / 2) * tiles_x + x / 2;
+            atomicMax(reinterpret_cast<unsigned int*>(compact_voxel_reach + tile),
+                __float_as_uint(__double2float_ru(extent)));
+        }
+        else
+            atomicMax(reinterpret_cast<unsigned long long*>(voxel_reach + voxel),
+                static_cast<unsigned long long>(__double_as_longlong(extent)));
+    }
     if (pairs)
         pairs[row] = {radius, reach, static_cast<int>(cell.type), cell.movable && !cell.outside, type.wall};
 }
@@ -775,17 +843,21 @@ static __global__ void resident_pack_diffusion_keys(resident_view view, unsigned
     slots[row] = row;
 }
 
-static void resident_prepare_index(gpu_resident_cells& p, resident_bin_index& index, unsigned int voxels)
+static void resident_prepare_index(gpu_resident_cells& p, resident_bin_index& index,
+    std::array<device_buffer<unsigned int>, 2>& row_buffers, unsigned int voxels)
 {
     const auto slots = p.view.capacity;
     const auto offset_count = static_cast<std::size_t>(voxels) + 1;
     index.offsets.reserve(offset_count, false);
-    for (auto& rows : index.slots)
-        rows.reserve(slots, false);
+    for (std::size_t i = 0; i < row_buffers.size(); ++i)
+    {
+        row_buffers[i].reserve(slots, false);
+        index.slots[i] = row_buffers[i].data;
+    }
     for (auto key = voxels; key; key >>= 1)
         ++index.key_bits;
     cub::DoubleBuffer<unsigned int> keys(p.moved_slots.data, p.bin_keys.data);
-    cub::DoubleBuffer<unsigned int> rows(index.slots[0].data, index.slots[1].data);
+    cub::DoubleBuffer<unsigned int> rows(index.slots[0], index.slots[1]);
     CUDA_CHECK(cub::DeviceRadixSort::SortPairs(nullptr, index.sort_bytes, keys, rows, slots, 0, index.key_bits));
     const auto reverse = thrust::make_reverse_iterator(index.offsets.data + offset_count);
     CUDA_CHECK(cub::DeviceScan::InclusiveScan(nullptr, index.scan_bytes, reverse, reverse,
@@ -799,7 +871,7 @@ static void resident_build_index(gpu_resident_cells& p, resident_bin_index& inde
     auto* offsets = index.offsets.data;
     const auto offset_count = static_cast<std::size_t>(voxels) + 1;
     cub::DoubleBuffer<unsigned int> keys(p.moved_slots.data, p.bin_keys.data);
-    cub::DoubleBuffer<unsigned int> rows(index.slots[0].data, index.slots[1].data);
+    cub::DoubleBuffer<unsigned int> rows(index.slots[0], index.slots[1]);
     // Stable sort preserves dense simulation row order within each voxel.
     CUDA_CHECK(cub::DeviceRadixSort::SortPairs(p.select_scratch.data, index.sort_bytes,
         keys, rows, slots, 0, index.key_bits));
@@ -1015,14 +1087,18 @@ static cudaError_t select_interaction_removals(gpu_resident_cells& population, v
         static_cast<std::size_t>(population.view.capacity) * 2, resident_has_target{});
 }
 
-static __global__ void resident_load_cells(resident_view view, const resident_cell* input,
+static __global__ void resident_load_cells(resident_view view, const resident_seed* input,
     unsigned int offset, unsigned int count, gpu_motion_grid mechanics_grid, bool reindex)
 {
     const auto row = blockIdx.x * blockDim.x + threadIdx.x;
     if (row >= count)
         return;
     const auto slot = offset + row;
-    view.cells[slot] = input[row];
+    view.cells[slot] = input[row].state;
+    if (view.pressure)
+        view.pressure[slot] = input[row].pressure;
+    if (view.orientation)
+        view.orientation[slot] = input[row].orientation;
     resident_store_rates(view, slot, input[row].secretion, input[row].death_rates);
     if (reindex)
     {
@@ -1039,7 +1115,12 @@ static __global__ void resident_read_cells(resident_view view, resident_cell* ou
         return;
     const auto slot = offset + row;
     auto& cell = output[row];
-    static_cast<resident_cell_state&>(cell) = view.cells[slot];
+    const auto& state = view.cells[slot];
+    static_cast<resident_cell_attributes&>(cell) = state;
+    cell.phenotype = resident_phenotype_input(view, state.phenotype);
+    cell.pressure = view.pressure ? view.pressure[slot] : 0.0;
+    for (int axis = 0; axis < 3; ++axis)
+        cell.orientation[axis] = view.orientation ? view.orientation[slot].axes[axis] : 0.0;
     for (unsigned int s = 0; s < resident_max_substrates; ++s)
         cell.secretion[s] = s < view.substrates_count ? resident_secretion_rate(view, slot, s) : 0.0;
     for (unsigned int d = 0; d < resident_death_models; ++d)
@@ -1078,8 +1159,8 @@ static __device__ void resident_integrate_motion(resident_view view, unsigned in
     resident_rebin(location, cell, motion);
 }
 
-template<bool implicit_bins, class Position>
-static __global__ void resident_mechanics(resident_view view, pair_geometry<resident_pair_cell, Position> pairs,
+template<bool implicit_bins, class Position, class Reach>
+static __global__ void resident_mechanics(resident_view view, pair_geometry<resident_pair_cell, Position, Reach> pairs,
                                           resident_velocity* velocities, unsigned int* contact_counts,
                                           const double* density, unsigned int nx, unsigned int ny, unsigned int nz,
                                           unsigned int voxels, gpu_gradient_spacing spacing,
@@ -1149,7 +1230,8 @@ static __global__ void resident_mechanics(resident_view view, pair_geometry<resi
     }
     else
         visit_pairs<false, implicit_bins>(pairs, geometry_row, result, nullptr);
-    cell.pressure = result.pressure;
+    if (view.pressure)
+        view.pressure[row] = result.pressure;
     if constexpr (spatial_geometry)
         resident_integrate_motion(view, row, result.velocity, motion, false);
     else
@@ -1278,14 +1360,16 @@ static bool independent_interaction_types(const resident_population& initial)
 }
 
 static __global__ void resident_generate_cells(resident_view view, gpu_motion_step grids,
-    const resident_cell* seeds, unsigned int per_type)
+    const resident_seed* seeds, unsigned int per_type)
 {
     const auto slot = blockIdx.x * blockDim.x + threadIdx.x;
     if (slot >= view.control->count)
         return;
     const auto type = slot / per_type;
     auto& cell = view.cells[slot];
-    cell = seeds[type];
+    cell = seeds[type].state;
+    if (view.pressure)
+        view.pressure[slot] = seeds[type].pressure;
     resident_store_rates(view, slot, seeds[type].secretion, seeds[type].death_rates);
     cell.id = slot;
     auto& location = view.locations[slot];
@@ -1293,8 +1377,9 @@ static __global__ void resident_generate_cells(resident_view view, gpu_motion_st
     for (unsigned int axis = 0; axis < 3; ++axis)
         location.position[axis] = bounds.minimum[axis] + (bounds.maximum[axis] - bounds.minimum[axis]) *
             cell_random(view.seed, 0, slot, 15, axis);
-    random_unit_direction(cell_random(view.seed, 0, slot, 15, 3),
-                          cell_random(view.seed, 0, slot, 15, 4), false, cell.orientation);
+    if (view.orientation)
+        random_unit_direction(cell_random(view.seed, 0, slot, 15, 3),
+                              cell_random(view.seed, 0, slot, 15, 4), false, view.orientation[slot].axes);
     resident_rebin(location, cell, grids);
 
     if (view.members)
@@ -1486,6 +1571,66 @@ static bool resident_configure_mechanics_bins(gpu_motion_grid& grid, bool linked
     return true;
 }
 
+template<class Profile>
+struct resident_profile_table
+{
+    using key_type = std::array<std::uint64_t, sizeof(Profile) / sizeof(std::uint64_t)>;
+    struct key_hash
+    {
+        std::size_t operator()(const key_type& key) const noexcept
+        {
+            std::uint64_t hash = 0;
+            for (const auto bits : key)
+                hash = mix_random_bits(hash ^ bits);
+            return static_cast<std::size_t>(hash);
+        }
+    };
+    std::unordered_map<key_type, unsigned int, key_hash> indices;
+    std::vector<Profile> values;
+
+    static key_type key(const Profile& profile)
+    {
+        static_assert(sizeof(key_type) == sizeof(Profile));
+        key_type bits{};
+        std::memcpy(bits.data(), &profile, sizeof(profile));
+        return bits;
+    }
+
+    unsigned int intern(const Profile& profile)
+    {
+        const auto [entry, inserted] = indices.try_emplace(key(profile), values.size());
+        if (inserted)
+            values.push_back(profile);
+        return entry->second;
+    }
+};
+
+static resident_volume_profile volume_profile(const gpu_phenotype_input& input)
+{
+    return {input.fluid_rate, input.nuclear_rate, input.cytoplasmic_rate, input.calcification_rate};
+}
+
+struct resident_profile_tables
+{
+    resident_profile_table<resident_volume_profile> volume;
+    resident_profile_table<resident_integrity_profile> integrity;
+
+    resident_seed pack(const resident_cell& cell)
+    {
+        resident_seed result{};
+        static_cast<resident_cell_attributes&>(result.state) = cell;
+        const auto& p = cell.phenotype;
+        result.state.phenotype = {p.total, p.nuclear, p.fluid, p.nuclear_solid, p.cytoplasmic_solid,
+            p.calcified, p.target_fluid, p.target_nuclear, p.target_ratio, p.damage,
+            volume.intern(volume_profile(p)), integrity.intern({p.damage_rate, p.repair_rate})};
+        result.pressure = cell.pressure;
+        std::copy_n(cell.orientation, 3, result.orientation.axes);
+        std::copy_n(cell.secretion, resident_max_substrates, result.secretion);
+        std::copy_n(cell.death_rates, resident_death_models, result.death_rates);
+        return result;
+    }
+};
+
 static bool resident_configure_spatial_work(bool implicit_bins)
 {
     const auto* setting = std::getenv("PHYSICELL_GPU_MECHANICS_WORK");
@@ -1508,17 +1653,21 @@ gpu_resident_cells* gpu_resident_cells_start(gpu_field* field, const resident_po
     p->voxel_volume = initial.voxel_volume;
     p->types_count = static_cast<unsigned int>(initial.types.size());
     p->capture_contacts = initial.capture_contacts;
-    p->automated_springs = initial.springs_enabled;
+    p->automated_springs = initial.springs_enabled && (initial.attacks_enabled ||
+        std::any_of(initial.types.begin(), initial.types.end(), [](const resident_type& type) {
+            return type.attachment_limit != 0 && type.attach_rate > 0.0;
+        }));
+    const auto spring_degree = (p->automated_springs || initial.attacks_enabled) ? initial.spring_degree : 0u;
     // Contact events and spring limits observe the old bucket traversal order.
     const bool linked_mechanics = initial.interactions_enabled || (initial.springs_enabled && initial.spring_degree);
     p->implicit_mechanics_bins = resident_configure_mechanics_bins(p->motion.mechanics_grid, linked_mechanics);
     p->spatial_work = resident_configure_spatial_work(p->implicit_mechanics_bins);
     p->mechanics_voxels = resident_grid_size(p->motion.mechanics_grid, false);
-    if (initial.spring_degree)
+    if (spring_degree)
     {
         p->spring_counts.reserve(capacity, false);
         CUDA_CHECK(cudaMemset(p->spring_counts.data, 0, capacity * sizeof(unsigned int)));
-        const auto edges = static_cast<std::size_t>(capacity) * initial.spring_degree;
+        const auto edges = static_cast<std::size_t>(capacity) * spring_degree;
         p->spring_targets.reserve(edges, false);
         if (p->automated_springs)
             p->detachments.reserve(edges, false);
@@ -1546,6 +1695,10 @@ gpu_resident_cells* gpu_resident_cells_start(gpu_field* field, const resident_po
         p->contact_population.reserve(1, false);
     }
     p->cells.reserve(capacity, false);
+    if (initial.capture_pressure)
+        p->pressure.reserve(capacity, false);
+    if (initial.capture_orientation || resident_division_possible(initial))
+        p->orientation.reserve(capacity, false);
     p->locations.reserve(capacity, false);
     p->locations.upload(initial.locations);
     unsigned int next_id = generated ? count : 0;
@@ -1593,27 +1746,48 @@ gpu_resident_cells* gpu_resident_cells_start(gpu_field* field, const resident_po
         p->custom_values.reserve(static_cast<std::size_t>(capacity) * initial.conserved_custom.size(), false);
         p->custom_values.upload(initial.custom_values);
     }
+    resident_profile_tables profiles;
+    auto types = initial.types;
+    for (auto& type : types)
+    {
+        type.integrity_profile = profiles.integrity.intern({type.damage_rate, type.repair_rate});
+        for (auto& death : type.deaths)
+        {
+            death.volume_profile = profiles.volume.intern({
+                death.fluid_rate, death.nuclear_rate, death.cytoplasmic_rate, death.calcification_rate});
+            death.lysed_volume_profile = profiles.volume.intern({
+                death.lysed_fluid_rate, death.nuclear_rate, death.cytoplasmic_rate, death.calcification_rate});
+        }
+    }
+    std::vector<resident_seed> generated_seeds;
+    generated_seeds.reserve(initial.seed_types.size());
+    for (const auto& cell : initial.seed_types)
+        generated_seeds.push_back(profiles.pack(cell));
     p->view = {p->cells.data, p->locations.data, p->heads.data, p->tails.data, p->members.data,
-        p->control.data, p->spring_counts.data, p->spring_targets.data, p->attacks.data, initial.spring_degree,
+        p->control.data, p->spring_counts.data, p->spring_targets.data, p->attacks.data, spring_degree,
         p->custom_values.data, p->custom_defaults.upload(initial.custom_defaults),
         p->conserved_custom.upload(initial.conserved_custom), static_cast<unsigned int>(initial.conserved_custom.size()),
-        p->types.upload(initial.types),
+        p->types.upload(types),
         p->substrates.upload(initial.substrates),
         initial.interactions_enabled ? p->interaction_rates.upload(initial.interaction_rates) : nullptr,
         p->types_count, p->chemotaxis.upload(initial.chemotaxis),
         initial.transformations_enabled ? p->transformations.upload(initial.transformations) : nullptr,
         initial.asymmetric_enabled ? p->asymmetric_probabilities.upload(initial.asymmetric_probabilities) : nullptr,
         p->rules.upload(initial.rules), p->signals.upload(initial.signals), p->phases.upload(initial.phases),
-        p->links.upload(initial.links), field->p.ns, capacity, initial.seed, {}};
+        p->links.upload(initial.links), nullptr, nullptr, p->pressure.data, p->orientation.data,
+        field->p.ns, capacity, initial.seed, {}};
     p->view.rates = prepare_resident_rates(*p, initial);
     if (!generated && count)
     {
-        device_buffer<resident_cell> staging;
-        staging.reserve(std::min(count, resident_transfer_rows), false);
+        std::vector<resident_seed> packed(std::min(count, resident_transfer_rows));
+        device_buffer<resident_seed> staging;
+        staging.reserve(packed.size(), false);
         for (unsigned int offset = 0; offset < count; )
         {
             const auto rows = std::min(resident_transfer_rows, count - offset);
-            CUDA_CHECK(cudaMemcpy(staging.data, initial.cells.data() + offset, rows * sizeof(resident_cell),
+            for (unsigned int row = 0; row < rows; ++row)
+                packed[row] = profiles.pack(initial.cells[offset + row]);
+            CUDA_CHECK(cudaMemcpy(staging.data, packed.data(), rows * sizeof(resident_seed),
                 cudaMemcpyHostToDevice));
             resident_load_cells<<<resident_blocks(rows), resident_block>>>(p->view, staging.data, offset, rows,
                 p->motion.mechanics_grid, p->implicit_mechanics_bins);
@@ -1621,6 +1795,9 @@ gpu_resident_cells* gpu_resident_cells_start(gpu_field* field, const resident_po
             offset += rows;
         }
     }
+    // Imports intern coefficients while packing their rows, before any phenotype updates.
+    p->view.volume_profiles = p->volume_profiles.upload(profiles.volume.values);
+    p->view.integrity_profiles = p->integrity_profiles.upload(profiles.integrity.values);
     p->affinities.upload(initial.affinities);
     if (p->spatial_work)
     {
@@ -1644,16 +1821,25 @@ gpu_resident_cells* gpu_resident_cells_start(gpu_field* field, const resident_po
         if (valid)
             p->type_pair_strengths.upload(table);
     }
-    p->voxel_reach.reserve(p->mechanics_voxels, false);
-    if (p->implicit_mechanics_bins || initial.voxel_reach.empty())
-        CUDA_CHECK(cudaMemsetAsync(p->voxel_reach.data, 0, p->mechanics_voxels * sizeof(double)));
-    else
-        p->voxel_reach.upload(initial.voxel_reach);
-    p->maximum_extent.reserve(1, false);
-    CUDA_CHECK(cub::DeviceReduce::Max(nullptr, p->maximum_extent_bytes, p->voxel_reach.data,
-        p->maximum_extent.data, p->mechanics_voxels));
-    if (!p->implicit_mechanics_bins)
+    if (p->implicit_mechanics_bins)
     {
+        const auto& grid = p->motion.mechanics_grid;
+        p->reach_tiles = ((grid.extent[0] + 1) / 2) * ((grid.extent[1] + 1) / 2) * ((grid.extent[2] + 1) / 2);
+        p->compact_voxel_reach.reserve(p->reach_tiles, false);
+        p->compact_maximum_extent.reserve(1, false);
+        CUDA_CHECK(cub::DeviceReduce::Max(nullptr, p->maximum_extent_bytes, p->compact_voxel_reach.data,
+            p->compact_maximum_extent.data, p->reach_tiles));
+    }
+    else
+    {
+        p->voxel_reach.reserve(p->mechanics_voxels, false);
+        if (initial.voxel_reach.empty())
+            CUDA_CHECK(cudaMemsetAsync(p->voxel_reach.data, 0, p->mechanics_voxels * sizeof(double)));
+        else
+            p->voxel_reach.upload(initial.voxel_reach);
+        p->maximum_extent.reserve(1, false);
+        CUDA_CHECK(cub::DeviceReduce::Max(nullptr, p->maximum_extent_bytes, p->voxel_reach.data,
+            p->maximum_extent.data, p->mechanics_voxels));
         const auto stencil_size = resident_grid_size(p->motion.mechanics_grid, true);
         p->centers.reserve(p->mechanics_voxels, false);
         p->neighbor_offsets.reserve(static_cast<std::size_t>(p->mechanics_voxels) + 1, false);
@@ -1670,12 +1856,15 @@ gpu_resident_cells* gpu_resident_cells_start(gpu_field* field, const resident_po
     else
         p->velocities.reserve(capacity, false);
     p->bin_keys.reserve(capacity, false);
-    resident_prepare_index(*p, p->diffusion_index, field->p.nv);
+    resident_prepare_index(*p, p->diffusion_index, p->bin_rows, field->p.nv);
     if (linked_mechanics)
         CUDA_CHECK(cub::DeviceSelect::If(nullptr, p->select_bytes, thrust::make_counting_iterator(0u),
             p->moved_slots.data, p->moved_count.data, capacity, resident_moved_voxel{p->view}));
     else
-        resident_prepare_index(*p, p->mechanics_index, p->mechanics_voxels);
+        // Mechanics consumes secretion's last rows only after secretion finishes.
+        // Snapshots can still read the old mechanics rows on a later diffusion step.
+        resident_prepare_index(*p, p->mechanics_index,
+            p->capture_contacts ? p->snapshot_bin_rows : p->bin_rows, p->mechanics_voxels);
     if (initial.interactions_enabled)
     {
         p->interaction_events.reserve(capacity, false);
@@ -1693,8 +1882,8 @@ gpu_resident_cells* gpu_resident_cells_start(gpu_field* field, const resident_po
         p->diffusion_index.scan_bytes, p->maximum_extent_bytes}), false);
     if (generated)
     {
-        device_buffer<resident_cell> seeds;
-        const auto* templates = seeds.upload(initial.seed_types);
+        device_buffer<resident_seed> seeds;
+        const auto* templates = seeds.upload(generated_seeds);
         resident_generate_cells<<<resident_blocks(count), resident_block>>>(
             p->view, p->motion, templates, initial.generated_per_type);
         CUDA_CHECK(cudaGetLastError());
@@ -1713,11 +1902,12 @@ void gpu_resident_cells_free(gpu_resident_cells* cells)
     delete cells;
 }
 
-static sorted_pair_view resident_spatial_pairs(const gpu_resident_cells& p)
+template<class Position>
+static fine_pair_view<Position> resident_fine_pairs(const gpu_resident_cells& p, const Position* positions)
 {
-    return {p.motion.mechanics_grid, p.pairs.data, p.sorted_positions.data, nullptr, p.voxel_reach.data,
+    return {p.motion.mechanics_grid, p.pairs.data, positions, nullptr, p.compact_voxel_reach.data,
         p.mechanics_index.offsets.data, p.mechanics_index.sorted_slots, nullptr, nullptr,
-        p.affinities.data, nullptr, p.types_count, nullptr, nullptr, p.maximum_extent.data,
+        p.affinities.data, nullptr, p.types_count, nullptr, nullptr, p.compact_maximum_extent.data,
         p.view.types, p.type_pair_strengths.data};
 }
 
@@ -1732,7 +1922,7 @@ void gpu_resident_cells_step(gpu_resident_cells* population, double diffusion_dt
     if (p.diffusion_index_dirty)
     {
         resident_pack_diffusion_keys<<<blocks, resident_block>>>(
-            p.view, field.p.nv, p.moved_slots.data, diffusion.slots[0].data);
+            p.view, field.p.nv, p.moved_slots.data, diffusion.slots[0]);
         CUDA_CHECK(cudaGetLastError());
         resident_build_index(p, diffusion, field.p.nv, blocks);
         p.diffusion_index_dirty = false;
@@ -1764,12 +1954,17 @@ void gpu_resident_cells_step(gpu_resident_cells* population, double diffusion_dt
             p.contact_heads.data, p.contact_population.data, p.contact_ids.data, p.mechanics_voxels};
         const auto compact = !p.view.members;
         if (p.implicit_mechanics_bins)
-            CUDA_CHECK(cudaMemsetAsync(p.voxel_reach.data, 0, p.mechanics_voxels * sizeof(double)));
-        resident_pack_mechanics<<<blocks, resident_block>>>(p.view, p.spatial_work ? nullptr : p.pairs.data, p.voxel_reach.data, contacts,
-            compact ? p.moved_slots.data : nullptr, p.mechanics_index.slots[0].data);
+            CUDA_CHECK(cudaMemsetAsync(p.compact_voxel_reach.data, 0, p.reach_tiles * sizeof(float)));
+        resident_pack_mechanics<<<blocks, resident_block>>>(p.view, p.spatial_work ? nullptr : p.pairs.data,
+            p.voxel_reach.data, p.compact_voxel_reach.data, motion.mechanics_grid, contacts,
+            compact ? p.moved_slots.data : nullptr, p.mechanics_index.slots[0]);
         CUDA_CHECK(cudaGetLastError());
-        CUDA_CHECK(cub::DeviceReduce::Max(p.select_scratch.data, p.maximum_extent_bytes, p.voxel_reach.data,
-            p.maximum_extent.data, p.mechanics_voxels));
+        if (p.implicit_mechanics_bins)
+            CUDA_CHECK(cub::DeviceReduce::Max(p.select_scratch.data, p.maximum_extent_bytes, p.compact_voxel_reach.data,
+                p.compact_maximum_extent.data, p.reach_tiles));
+        else
+            CUDA_CHECK(cub::DeviceReduce::Max(p.select_scratch.data, p.maximum_extent_bytes, p.voxel_reach.data,
+                p.maximum_extent.data, p.mechanics_voxels));
         if (compact)
             resident_build_index(p, p.mechanics_index, p.mechanics_voxels, blocks);
         const resident_pair_view view{p.motion.mechanics_grid, p.pairs.data, p.locations.data, p.centers.data, p.voxel_reach.data,
@@ -1791,10 +1986,10 @@ void gpu_resident_cells_step(gpu_resident_cells* population, double diffusion_dt
             resident_pack_sorted_geometry<<<blocks, resident_block>>>(p.view,
                 p.mechanics_index.sorted_slots, p.pairs.data, p.sorted_positions.data);
             CUDA_CHECK(cudaGetLastError());
-            launch_mechanics(std::true_type{}, resident_spatial_pairs(p));
+            launch_mechanics(std::true_type{}, resident_fine_pairs(p, p.sorted_positions.data));
         }
         else if (p.implicit_mechanics_bins)
-            launch_mechanics(std::true_type{}, view);
+            launch_mechanics(std::true_type{}, resident_fine_pairs(p, p.locations.data));
         else
             launch_mechanics(std::false_type{}, view);
         CUDA_CHECK(cudaGetLastError());
@@ -1929,11 +2124,11 @@ void gpu_resident_cells_snapshot(gpu_resident_cells* population, resident_snapsh
         p.voxel_reach.data, p.mechanics_index.offsets.data, p.mechanics_index.sorted_slots, p.neighbor_offsets.data, p.neighbors.data, p.affinities.data, nullptr,
         p.types_count, p.contact_heads.data, p.contact_members.data, p.maximum_extent.data, p.view.types, p.type_pair_strengths.data};
     if (p.spatial_work)
-        write_pair_contacts<true><<<resident_blocks(previous_count), resident_block>>>(resident_spatial_pairs(p),
+        write_pair_contacts<true><<<resident_blocks(previous_count), resident_block>>>(resident_fine_pairs(p, p.sorted_positions.data),
             previous_count, offsets, field.pair_contacts.data);
     else if (p.implicit_mechanics_bins)
-        write_pair_contacts<true><<<resident_blocks(previous_count), resident_block>>>(view,
-            previous_count, offsets, field.pair_contacts.data);
+        write_pair_contacts<true><<<resident_blocks(previous_count), resident_block>>>(
+            resident_fine_pairs(p, p.contact_locations.data), previous_count, offsets, field.pair_contacts.data);
     else
         write_pair_contacts<<<resident_blocks(previous_count), resident_block>>>(view,
             previous_count, offsets, field.pair_contacts.data);

@@ -1,0 +1,16 @@
+{"fixture": "saved", "trial": 0, "mode": "control", "loop_s": 1.43262, "wall_s": 2.497382463887334, "host_kib": 207904, "vram_mib": 39002}
+{"fixture": "saved", "trial": 0, "mode": "release", "loop_s": 1.15022, "wall_s": 2.2372536747716367, "host_kib": 208156, "vram_mib": 36942}
+{"fixture": "saved", "trial": 1, "mode": "release", "loop_s": 1.15072, "wall_s": 2.2357307597994804, "host_kib": 208140, "vram_mib": 36942}
+{"fixture": "saved", "trial": 1, "mode": "control", "loop_s": 1.43165, "wall_s": 2.533363878261298, "host_kib": 207460, "vram_mib": 39002}
+{"fixture": "saved", "trial": 2, "mode": "control", "loop_s": 1.43256, "wall_s": 2.524550455622375, "host_kib": 207932, "vram_mib": 39002}
+{"fixture": "saved", "trial": 2, "mode": "release", "loop_s": 1.14978, "wall_s": 2.248758303001523, "host_kib": 207872, "vram_mib": 36942}
+{"fixture": "saved", "trial": 3, "mode": "release", "loop_s": 1.15169, "wall_s": 2.2421731539070606, "host_kib": 207912, "vram_mib": 36942}
+{"fixture": "saved", "trial": 3, "mode": "control", "loop_s": 1.43152, "wall_s": 2.5203635608777404, "host_kib": 207460, "vram_mib": 39002}
+{"fixture": "saved", "trial": 4, "mode": "control", "loop_s": 1.4326, "wall_s": 2.522850996814668, "host_kib": 207900, "vram_mib": 39002}
+{"fixture": "saved", "trial": 4, "mode": "release", "loop_s": 1.14968, "wall_s": 2.2564376099035144, "host_kib": 207716, "vram_mib": 36942}
+{"fixture": "dense", "trial": 0, "mode": "control", "loop_s": 1.65173, "wall_s": 2.7502747029066086, "host_kib": 208068, "vram_mib": 38378}
+{"fixture": "dense", "trial": 0, "mode": "release", "loop_s": 1.17002, "wall_s": 2.260336599778384, "host_kib": 207716, "vram_mib": 36318}
+{"fixture": "dense", "trial": 1, "mode": "release", "loop_s": 1.16954, "wall_s": 2.251573345158249, "host_kib": 207612, "vram_mib": 36318}
+{"fixture": "dense", "trial": 1, "mode": "control", "loop_s": 1.65144, "wall_s": 2.7380744270049036, "host_kib": 207612, "vram_mib": 38378}
+{"fixture": "dense", "trial": 2, "mode": "control", "loop_s": 1.65176, "wall_s": 2.792088130954653, "host_kib": 208084, "vram_mib": 38378}
+{"fixture": "dense", "trial": 2, "mode": "release", "loop_s": 1.1693, "wall_s": 2.266718077007681, "host_kib": 207612, "vram_mib": 36318}

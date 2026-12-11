@@ -315,6 +315,7 @@ void Cell_Container::start_resident_cells(
 	initial.voxel_volume = microenvironment.mesh.voxel_volume(0);
 	initial.seed = physicell_random_seed;
 	initial.capture_contacts = PhysiCell_settings.enable_full_saves;
+	initial.capture_pressure = PhysiCell_settings.enable_full_saves;
 	initial.springs_enabled = !PhysiCell_settings.disable_automated_spring_adhesions;
 	const auto types = cell_definitions_by_index.size();
 	std::vector<Phenotype> seed_defaults;
@@ -611,7 +612,9 @@ void Cell_Container::start_resident_cells(
 			initial.spring_degree = static_cast<unsigned int>(degree);
 		}
 	const auto count = initial.generated_per_type ? generated : initial.cells.size();
-	std::size_t capacity = std::max<std::size_t>(64, count + count / 2);
+	const bool division_enabled = resident_division_possible(initial);
+	initial.capture_orientation = PhysiCell_settings.enable_full_saves;
+	std::size_t capacity = std::max<std::size_t>(64, division_enabled ? count + count / 2 : count);
 	if (const auto* requested = std::getenv("PHYSICELL_GPU_CELL_CAPACITY"))
 	{
 		std::size_t parsed = 0;
