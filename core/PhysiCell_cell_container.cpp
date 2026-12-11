@@ -839,6 +839,36 @@ static gpu_phenotype_input pack_phenotype_input(const Phenotype& phenotype)
 	        rates.calcification_rate, integrity.damage, integrity.damage_rate, integrity.damage_repair_rate};
 }
 
+bool Cell_Container::advance_gpu_transformations(double dt)
+{
+	if (!gpu_backend_is_cuda() || !microenvironment.has_resident_field())
+		return false;
+
+	auto& batch = transformation_batch;
+	const auto& cells = all_cells();
+	batch.cells.resize(cells.size());
+	batch.rates.clear();
+	for (std::size_t i = 0; i < cells.size(); ++i)
+	{
+		const auto& cell = *cells[i];
+		const auto first = static_cast<unsigned int>(batch.rates.size());
+		if (!cell.is_out_of_domain && !cell.phenotype.death.dead)
+		{
+			const auto& rates = cell.phenotype.cell_transformations.transformation_rates;
+			if (rates.size() > cell_definitions_by_index.size())
+				return false;
+			batch.rates.insert(batch.rates.end(), rates.begin(), rates.end());
+		}
+		batch.cells[i] = {static_cast<unsigned int>(cell.ID), first, static_cast<unsigned int>(batch.rates.size())};
+	}
+	gpu_evaluate_transformations(microenvironment.gpu_field_handle.get(), dt, physicell_random_seed,
+	                             phenotype_epoch, batch);
+	for (std::size_t i = 0; i < cells.size(); ++i)
+		if (batch.targets[i] >= 0)
+			cells[i]->convert_to_cell_definition(*cell_definitions_by_index[batch.targets[i]]);
+	return true;
+}
+
 void Cell_Container::advance_gpu_lifecycle(double dt)
 {
 	const auto& cells = all_cells();
@@ -914,23 +944,18 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 	if( time_since_last_cycle > phenotype_dt_ - 0.5 * diffusion_dt_ || !initialzed )
 	{
 		++phenotype_epoch;
-		const bool rules_prepared = prepare_gpu_rules();
 		static const bool device_lifecycle = [] {
 			const auto* value = std::getenv("PHYSICELL_GPU_LIFECYCLE");
 			return value && std::strcmp(value, "1") == 0;
 		}();
-		const bool defer_lifecycle = rules_prepared && device_lifecycle;
+		if (!initialzed)
+			time_since_last_cycle = phenotype_dt_;
+		const bool transformed_on_device = device_lifecycle && advance_gpu_transformations(time_since_last_cycle);
+		const bool rules_prepared = prepare_gpu_rules();
+		const bool defer_lifecycle = rules_prepared && device_lifecycle && transformed_on_device;
 		if (!rules_prepared)
 			microenvironment.prepare_host_field_read();
-		// Reset the max_radius in each voxel. It will be filled in set_total_volume
-		// It might be better if we calculate it before mechanics each time 
-		// std::fill(max_cell_interactive_distance_in_voxel.begin(), max_cell_interactive_distance_in_voxel.end(), 0.0);
-		
-		if(!initialzed)
-		{
-			time_since_last_cycle = phenotype_dt_;
-		}
-		
+
 		if (rules_prepared)
 		{
 			phenotype_inputs.resize(cells.size());
@@ -951,10 +976,18 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 				continue;
 			if (!rules_prepared)
 			{
-				cell.advance_bundled_phenotype_functions(time_since_last_cycle);
+				if (transformed_on_device)
+				{
+					if (PhysiCell_settings.rules_enabled)
+						apply_ruleset(&cell);
+					cell.advance_phenotype_after_rules(time_since_last_cycle);
+				}
+				else
+					cell.advance_bundled_phenotype_functions(time_since_last_cycle);
 				continue;
 			}
-			standard_cell_transformations(&cell, cell.phenotype, time_since_last_cycle);
+			if (!transformed_on_device)
+				standard_cell_transformations(&cell, cell.phenotype, time_since_last_cycle);
 			const auto& range = cell_rules[i];
 			if (range.definition != cell.definition_ || range.voxel != cell.get_current_voxel_index() ||
 			    range.dead != static_cast<bool>(get_single_signal(&cell, "dead")))

@@ -115,6 +115,8 @@ class Cell_Container : public BioFVM::Agent_Container
 	BioFVM::gpu_lifecycle_batch lifecycle_batch;
 	std::vector<std::size_t> lifecycle_slots;
 	void advance_gpu_lifecycle(double dt);
+	bool advance_gpu_transformations(double dt);
+	BioFVM::gpu_transformation_batch transformation_batch;
 	std::vector<BioFVM::gpu_motion_row> motion_rows;
 	std::vector<Cell*> motion_cells;
 	struct Motility_Draw

@@ -762,7 +762,14 @@ static int test_lifecycle_decisions()
                     ruptured.destination == 1 && ruptured.elapsed == 0.0 &&
                     removed.remove && removed.destination == -1 && removed.elapsed == 3.0;
     std::printf("[Device lifecycle decisions for division, rupture and removal] %s\n", ok ? "PASS" : "FAIL");
-    return ok ? 0 : 1;
+
+    gpu_transformation_batch transformations;
+    transformations.cells = {{1, 0, 3}, {2, 3, 3}, {3, 3, 6}};
+    transformations.rates = {-1, 2, 2, 2, 2, 2};
+    gpu_evaluate_transformations(field.get(), 1.0, 1729, 3, transformations);
+    const bool transforms_ok = transformations.targets == std::vector<int>({1, -1, 0});
+    std::printf("[Device transformations preserve configured target order] %s\n", transforms_ok ? "PASS" : "FAIL");
+    return ok && transforms_ok ? 0 : 1;
 }
 
 static int test_interaction_claims()

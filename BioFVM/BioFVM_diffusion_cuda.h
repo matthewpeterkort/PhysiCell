@@ -306,6 +306,21 @@ struct gpu_phenotype_output
 void gpu_update_phenotype(gpu_field* g, double dt, const std::vector<gpu_phenotype_input>& inputs,
                           std::vector<gpu_phenotype_output>& results);
 
+struct gpu_transformation_cell
+{
+    unsigned int id, first_rate, end_rate;
+};
+
+struct gpu_transformation_batch
+{
+    std::vector<gpu_transformation_cell> cells;
+    std::vector<double> rates;
+    std::vector<int> targets;
+};
+
+void gpu_evaluate_transformations(gpu_field* g, double dt, unsigned int seed, std::uint64_t step,
+                                  gpu_transformation_batch& batch);
+
 struct gpu_cycle_link
 {
     double rate;

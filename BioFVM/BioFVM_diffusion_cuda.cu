@@ -329,6 +329,21 @@ static gpu_phenotype_output update_phenotype_values(const gpu_phenotype_input& i
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 __host__ __device__
 #endif
+static int select_transformation(const gpu_transformation_cell& cell, const double* rates,
+                                 double dt, unsigned int seed, std::uint64_t step)
+{
+    for (auto rate = cell.first_rate; rate < cell.end_rate; ++rate)
+    {
+        const auto type = rate - cell.first_rate;
+        if (cell_random(seed, step, cell.id, 8, type) <= rates[rate] * dt)
+            return static_cast<int>(type);
+    }
+    return -1;
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
 static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, const gpu_cycle_link* links,
                                                const gpu_death_choice* deaths, double dt, unsigned int seed,
                                                std::uint64_t step)
@@ -820,6 +835,9 @@ struct gpu_field
     device_buffer<gpu_cycle_link> lifecycle_links;
     device_buffer<gpu_death_choice> lifecycle_deaths;
     device_buffer<gpu_lifecycle_result> lifecycle_results;
+    device_buffer<gpu_transformation_cell> transformation_cells;
+    device_buffer<double> transformation_rates;
+    device_buffer<int> transformation_targets;
     device_buffer<gpu_interaction_cell> interaction_cells;
     device_buffer<gpu_interaction_rates> interaction_rates;
     device_buffer<gpu_interaction_result> interaction_results;
@@ -928,6 +946,32 @@ void gpu_update_phenotype(gpu_field* g, double dt, const std::vector<gpu_phenoty
     update_phenotype_rows<<<(count + threads - 1) / threads, threads>>>(rows, g->phenotype_results.data, count, dt);
     CUDA_CHECK(cudaGetLastError());
     g->phenotype_results.download(results);
+}
+
+static __global__ void select_transformation_rows(const gpu_transformation_cell* cells, const double* rates,
+                                                   int* targets, std::size_t count, double dt,
+                                                   unsigned int seed, std::uint64_t step)
+{
+    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < count)
+        targets[i] = select_transformation(cells[i], rates, dt, seed, step);
+}
+
+void gpu_evaluate_transformations(gpu_field* g, double dt, unsigned int seed, std::uint64_t step,
+                                  gpu_transformation_batch& batch)
+{
+    const auto count = batch.cells.size();
+    batch.targets.resize(count);
+    if (count == 0)
+        return;
+    const auto* cells = g->transformation_cells.upload(batch.cells);
+    const auto* rates = g->transformation_rates.upload(batch.rates);
+    g->transformation_targets.reserve(count);
+    constexpr unsigned int threads = 128;
+    select_transformation_rows<<<(count + threads - 1) / threads, threads>>>(
+        cells, rates, g->transformation_targets.data, count, dt, seed, step);
+    CUDA_CHECK(cudaGetLastError());
+    g->transformation_targets.download(batch.targets);
 }
 
 static __global__ void evaluate_lifecycle_rows(const gpu_lifecycle_cell* cells, const gpu_cycle_link* links,
@@ -1683,6 +1727,14 @@ void gpu_update_phenotype(gpu_field*, double dt, const std::vector<gpu_phenotype
     results.resize(inputs.size());
     for (std::size_t i = 0; i < inputs.size(); ++i)
         results[i] = update_phenotype_values(inputs[i], dt);
+}
+
+void gpu_evaluate_transformations(gpu_field*, double dt, unsigned int seed, std::uint64_t step,
+                                  gpu_transformation_batch& batch)
+{
+    batch.targets.resize(batch.cells.size());
+    for (std::size_t i = 0; i < batch.cells.size(); ++i)
+        batch.targets[i] = select_transformation(batch.cells[i], batch.rates.data(), dt, seed, step);
 }
 
 void gpu_evaluate_lifecycle(gpu_field*, double dt, unsigned int seed, std::uint64_t step,
