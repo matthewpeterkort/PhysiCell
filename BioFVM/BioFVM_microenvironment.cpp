@@ -1015,7 +1015,8 @@ void Microenvironment::simulate_diffusion_and_secretion_gpu(double dt)
 	simulate_diffusion_and_secretion_gpu(all_basic_agents, dt);
 }
 
-void Microenvironment::simulate_diffusion_and_secretion_gpu(const std::vector<Basic_Agent*>& agents, double dt)
+void Microenvironment::simulate_diffusion_and_secretion_gpu(const std::vector<Basic_Agent*>& agents, double dt,
+                                                            const gpu_pair_batch* motion)
 {
 	if (!can_run_resident_secretion())
 	{
@@ -1048,7 +1049,21 @@ void Microenvironment::simulate_diffusion_and_secretion_gpu(const std::vector<Ba
 	const auto voxel_count = number_of_voxels();
 	auto& batch = device_secretion_batch;
 	const auto previous_size = batch.keys.size();
-	bool layout_changed = false;
+	const auto change_limit = gpu_secretion_patch_limit(agents.size());
+	batch.changed_voxels.clear();
+	batch.rebuild_layout = false;
+	const auto record_voxel = [&](std::uint64_t key) {
+		if (batch.rebuild_layout)
+			return;
+		if (batch.changed_voxels.size() == change_limit)
+		{
+			batch.rebuild_layout = true;
+			batch.changed_voxels.clear();
+			return;
+		}
+		batch.changed_voxels.push_back(static_cast<unsigned int>(key >> 32));
+	};
+
 	device_secretion_slots.clear();
 	for (std::size_t slot = 0; slot < agents.size(); ++slot)
 	{
@@ -1062,17 +1077,20 @@ void Microenvironment::simulate_diffusion_and_secretion_gpu(const std::vector<Ba
 		if (row >= previous_size)
 		{
 			batch.keys.push_back(key);
-			layout_changed = true;
+			record_voxel(key);
 		}
 		else if (batch.keys[row] != key)
 		{
+			record_voxel(batch.keys[row]);
+			record_voxel(key);
 			batch.keys[row] = key;
-			layout_changed = true;
 		}
 		device_secretion_slots.push_back(slot);
 	}
 	const auto count = device_secretion_slots.size();
-	layout_changed |= count != previous_size;
+	for (auto row = count; row < previous_size && !batch.rebuild_layout; ++row)
+		record_voxel(batch.keys[row]);
+	const bool layout_changed = batch.rebuild_layout || !batch.changed_voxels.empty();
 	batch.keys.resize(count);
 	const auto old_count = batch.updated_rows.size();
 	batch.temp1.resize(count * ns);
@@ -1108,7 +1126,7 @@ void Microenvironment::simulate_diffusion_and_secretion_gpu(const std::vector<Ba
 	}
 	else if (!batch.has_export && had_export)
 		std::vector<double>().swap(batch.temp_export2);
-	gpu_apply_secretion(g, batch, layout_changed);
+	gpu_apply_secretion(g, batch, layout_changed, motion);
 	gpu_resident = true;
 	soa_is_authoritative = true;
 	soa_dirty = true;

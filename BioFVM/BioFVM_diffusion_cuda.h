@@ -162,17 +162,18 @@ void gpu_integrate_motion(gpu_field* g, const gpu_motion_step& step, std::vector
 unsigned long long gpu_motion_update_count();
 unsigned long long gpu_motion_transfer_bytes();
 
-// The host supplies voxel membership in mechanics traversal order.
-struct gpu_pair_position
+// Shared by pair forces, position integration and secretion key generation.
+struct gpu_cell_location
 {
-    double coordinates[3];
+    double position[3];
+    int mechanics_voxel, diffusion_voxel;
 };
 
 struct gpu_pair_cell
 {
     double velocity[3], displacement[3];
     double radius, reach, repulsion, adhesion;
-    int voxel, type;
+    int type;
     bool evaluate, domain_wall;
     int id;
 };
@@ -193,12 +194,6 @@ struct gpu_pair_motion_input
     double previous_velocity[3], motility[3];
 };
 
-struct gpu_pair_motion_output
-{
-    double position[3];
-    int mechanics_voxel, diffusion_voxel;
-};
-
 struct gpu_pair_topology
 {
     std::vector<unsigned int> offsets, voxels;
@@ -214,7 +209,7 @@ struct gpu_pair_batch
 {
     gpu_motion_grid domain{};
     std::vector<gpu_pair_cell> cells;
-    std::vector<gpu_pair_position> positions;
+    std::vector<gpu_cell_location> positions;
     std::vector<double> voxel_reach;
     std::shared_ptr<const gpu_pair_membership> membership;
     std::shared_ptr<const gpu_pair_topology> topology;
@@ -225,7 +220,7 @@ struct gpu_pair_batch
     bool append_affinity_override(std::size_t slot, const std::vector<double>& cell_affinities);
     std::vector<gpu_pair_result> results;
     std::vector<gpu_pair_motion_input> motion_inputs;
-    std::vector<gpu_pair_motion_output> motion_outputs;
+    std::vector<gpu_cell_location> motion_outputs;
     std::size_t motion_epoch = 0;
     bool velocity_includes_motility = false;
     std::vector<unsigned int> contact_offsets, contact_cells;
@@ -443,6 +438,9 @@ unsigned long long gpu_rule_transfer_bytes();
 //
 // Rows are ordered by voxel, then by the simulation's agent order.
 // Sorting these keys groups by voxel and preserves the original order within a voxel.
+#if defined(__CUDACC__)
+__host__ __device__
+#endif
 constexpr std::uint64_t gpu_secretion_key(unsigned int voxel, unsigned int row)
 {
     return (static_cast<std::uint64_t>(voxel) << 32) | row;
@@ -451,6 +449,8 @@ constexpr std::uint64_t gpu_secretion_key(unsigned int voxel, unsigned int row)
 struct gpu_secretion_batch
 {
     std::vector<std::uint64_t> keys; // active rows in simulation order
+    std::vector<unsigned int> changed_voxels;
+    bool rebuild_layout = false;
     std::vector<double> temp1;        // length n_cells*ns
     std::vector<double> temp2;        // length n_cells*ns
     std::vector<double> temp_export2; // length n_cells*ns
@@ -458,8 +458,16 @@ struct gpu_secretion_batch
     bool has_export = false;
 };
 
+// Limit accumulated patch work and memory relative to a full rebuild.
+inline std::size_t gpu_secretion_patch_limit(std::size_t rows)
+{
+    const auto fraction = rows / 8;
+    return fraction < 4096 ? fraction : 4096;
+}
+
 // Reuse device rows across timesteps. A newly allocated device always receives the full batch.
-void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool layout_changed);
+void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool layout_changed,
+                         const gpu_pair_batch* motion = nullptr);
 
 // ---- solve ------------------------------------------------------------------
 
@@ -479,6 +487,9 @@ unsigned long long gpu_field_upload_count();
 unsigned long long gpu_field_download_count();
 unsigned long long gpu_field_transfer_bytes();
 unsigned long long gpu_secretion_transfer_bytes();
+unsigned long long gpu_secretion_layout_rebuild_count();
+unsigned long long gpu_secretion_layout_patch_count();
+unsigned long long gpu_secretion_motion_rebuild_count();
 void gpu_finish_pending_work();
 void gpu_reset_transfer_counters();
 

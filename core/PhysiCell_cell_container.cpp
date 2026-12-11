@@ -423,7 +423,7 @@ bool Cell_Container::advance_shared_gpu_positions(double dt)
 			for (int axis = 0; axis < 3; ++axis)
 				velocity[axis] = batch.velocity_includes_motility ? batch.results[slot].velocity[axis]
 				    : pair.evaluate ? batch.results[slot].velocity[axis] + input.motility[axis] : pair.velocity[axis];
-			const auto& position = batch.positions[slot].coordinates;
+			const auto& position = batch.positions[slot].position;
 			reuse = std::memcmp(cell.position.data(), position, sizeof(position)) == 0 &&
 			        std::memcmp(cell.previous_velocity.data(), input.previous_velocity, sizeof(input.previous_velocity)) == 0 &&
 			        std::memcmp(cell.velocity.data(), velocity, sizeof(velocity)) == 0;
@@ -553,16 +553,19 @@ bool Cell_Container::advance_gpu_pair_forces()
 		if (!batch.append_affinity_override(i, mechanics.cell_adhesion_affinities))
 			return false;
 		row.id = cell.ID;
-		row.voxel = cell.get_current_mechanics_voxel_index();
+		auto& location = batch.positions[i];
+		location.mechanics_voxel = cell.get_current_mechanics_voxel_index();
+		location.diffusion_voxel = cell.get_current_voxel_index();
 		row.evaluate = !cell.is_out_of_domain && cell.is_movable && cell.functions.update_velocity;
 		row.domain_wall = cell.functions.add_cell_basement_membrane_interactions != nullptr;
-		if (row.evaluate && (row.voxel < 0 || static_cast<std::size_t>(row.voxel) >= agent_grid.size()))
+		if (row.evaluate && (location.mechanics_voxel < 0 ||
+		                    static_cast<std::size_t>(location.mechanics_voxel) >= agent_grid.size()))
 			return false;
 		row.radius = cell.phenotype.geometry.radius;
 		row.reach = row.radius * mechanics.relative_maximum_adhesion_distance;
 		row.repulsion = mechanics.cell_cell_repulsion_strength;
 		row.adhesion = mechanics.cell_cell_adhesion_strength;
-		std::copy(cell.position.begin(), cell.position.end(), batch.positions[i].coordinates);
+		std::copy(cell.position.begin(), cell.position.end(), location.position);
 		std::copy(cell.velocity.begin(), cell.velocity.end(), row.velocity);
 		std::copy(cell.displacement.begin(), cell.displacement.end(), row.displacement);
 		if (share_motion)
@@ -1001,7 +1004,7 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 	}
 
 	if (resident_diffusion_step)
-		microenvironment.simulate_diffusion_and_secretion_gpu(secretion_agents, diffusion_dt_);
+		microenvironment.simulate_diffusion_and_secretion_gpu(secretion_agents, diffusion_dt_, &pair_batch);
 	else
 		microenvironment.simulate_cell_sources_and_sinks(secretion_agents, diffusion_dt_);
 

@@ -339,7 +339,8 @@ class Microenvironment
 	    Numerically identical to simulate_diffusion_decay(dt) followed by
 	    simulate_cell_sources_and_sinks(dt). */
 	void simulate_diffusion_and_secretion_gpu( double dt );
-	void simulate_diffusion_and_secretion_gpu(const std::vector<Basic_Agent*>& agents, double dt);
+	void simulate_diffusion_and_secretion_gpu(const std::vector<Basic_Agent*>& agents, double dt,
+	                                         const gpu_pair_batch* motion = nullptr);
 	bool can_run_resident_secretion();
 	// Opaque device-field handle (BioFVM::gpu_field*), owned by the GPU solver;
 	// shared between the diffusion solve and the secretion kernel. null = none.

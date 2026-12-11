@@ -43,6 +43,13 @@ static constexpr double DT = 0.01;
 static constexpr int    N_STEPS = 40;
 static constexpr int    N_AGENTS = 150;
 
+static void set_agent_test_environment(Microenvironment& field)
+{
+    static Agent_Container container;
+    field.agent_container = &container;
+    set_default_microenvironment(&field);
+}
+
 static void config_densities( Microenvironment& M )
 {
     M.set_density( 0, "s0", "dimensionless" );
@@ -146,7 +153,7 @@ static int test_diffusion_and_secretion(bool fixed_boundary = false, bool track_
         all_basic_agents.clear(); reset_max_basic_agent_ID();
         Microenvironment M; M.name="t2"; config_densities(M);
         M.resize_space_uniform( 0,(double)NX, 0,(double)NY, 0,(double)NZ, 1.0 );
-        set_default_microenvironment( &M );
+        set_agent_test_environment(M);
         init_field(M);
         place_agents(M);
         if (fixed_boundary)
@@ -204,7 +211,7 @@ static int test_interleaved_reads()
         all_basic_agents.clear(); reset_max_basic_agent_ID();
         Microenvironment M; M.name="t3"; config_densities(M);
         M.resize_space_uniform( 0,(double)NX, 0,(double)NY, 0,(double)NZ, 1.0 );
-        set_default_microenvironment( &M );
+        set_agent_test_environment(M);
         init_field(M);
         place_agents(M);
         M.diffusion_decay_solver = use_gpu_combined
@@ -240,7 +247,7 @@ static int test_export_cache_refresh()
     Microenvironment field;
     config_densities(field);
     field.resize_space_uniform(0.0, 4.0, 0.0, 4.0, 0.0, 4.0, 2.0);
-    set_default_microenvironment(&field);
+    set_agent_test_environment(field);
     Basic_Agent* agent = create_basic_agent();
     agent->assign_position(1.0, 1.0, 1.0);
     constexpr double step = 0.5;
@@ -284,7 +291,7 @@ static int test_resident_secretion_updates()
         Microenvironment field;
         config_densities(field);
         field.resize_space_uniform(0, 4, 0, 4, 0, 4, 2.0);
-        set_default_microenvironment(&field);
+        set_agent_test_environment(field);
         field.diffusion_decay_solver = gpu ? diffusion_decay_solver__constant_coefficients_LOD_3D_GPU
                                           : diffusion_decay_solver__constant_coefficients_LOD_3D;
         auto* first = create_basic_agent();
@@ -350,6 +357,88 @@ static int test_resident_secretion_updates()
     double relative;
     ok &= compare(cpu, gpu, relative) <= 1e-9;
     std::printf("[Resident secretion reuse, optional export and voxel changes] %s\n", ok ? "PASS" : "FAIL");
+    return ok ? 0 : 1;
+}
+
+static int test_sparse_secretion_membership()
+{
+    constexpr int side = 8;
+    constexpr int cells = side * side;
+    constexpr auto key_bytes = sizeof(std::uint64_t);
+    constexpr auto voxel_bytes = sizeof(unsigned int);
+    bool ok = true;
+    const auto run = [&](bool gpu) {
+        Microenvironment field;
+        config_densities(field);
+        field.resize_space_uniform(0, side, 0, side, 0, 2, 1.0);
+        init_field(field);
+        set_agent_test_environment(field);
+        field.diffusion_decay_solver = gpu ? diffusion_decay_solver__constant_coefficients_LOD_3D_GPU
+                                          : diffusion_decay_solver__constant_coefficients_LOD_3D;
+        std::vector<Basic_Agent*> agents;
+        for (int row = 0; row < cells; ++row)
+        {
+            auto* agent = create_basic_agent();
+            agent->assign_position(row % side + 0.5, row / side + 0.5, 0.5);
+            (*agent->secretion_rates)[0] = row % 2 ? 0.5 : 0.0;
+            (*agent->saturation_densities)[0] = 2.0;
+            (*agent->uptake_rates)[0] = row % 2 ? 0.0 : 0.5;
+            agent->set_total_volume(1.0);
+            agents.push_back(agent);
+        }
+
+        std::vector<std::vector<double>> results;
+        const auto step = [&](unsigned int rebuilds, unsigned int patches, std::size_t bytes) {
+            const auto before_rebuilds = gpu_secretion_layout_rebuild_count();
+            const auto before_patches = gpu_secretion_layout_patch_count();
+            const auto before_bytes = gpu_secretion_transfer_bytes();
+            if (gpu)
+            {
+                field.simulate_diffusion_and_secretion_gpu(DT);
+                ok &= gpu_secretion_layout_rebuild_count() - before_rebuilds == rebuilds;
+                ok &= gpu_secretion_layout_patch_count() - before_patches == patches;
+                if (gpu_backend_is_cuda())
+                    ok &= gpu_secretion_transfer_bytes() - before_bytes == bytes;
+            }
+            else
+            {
+                field.simulate_diffusion_decay(DT);
+                field.simulate_cell_sources_and_sinks(DT);
+            }
+            results.emplace_back();
+            extract(field, results.back());
+        };
+
+        constexpr auto row_bytes = 2 * N_SUBSTRATES * sizeof(double);
+        step(0, 0, 0); // CPU solver setup.
+        step(1, 0, cells * (key_bytes + row_bytes));
+        agents[1]->assign_position(2.5, 0.5, 0.5);
+        step(0, 1, 2 * voxel_bytes + 2 * key_bytes); // Two rows share a voxel and one voxel empties.
+        step(0, 0, 0);
+        agents[2]->assign_position(1.5, 0.5, 0.5);
+        step(0, 1, 2 * voxel_bytes + 2 * key_bytes); // Reuse already overridden voxels.
+        agents.back()->is_active = false;
+        step(0, 1, voxel_bytes + 2 * key_bytes); // Suppress the removed row in the base.
+        agents.back()->is_active = true;
+        step(0, 1, voxel_bytes + 3 * key_bytes + row_bytes);
+        for (int row = 0; row < 16; ++row)
+            agents[row]->assign_position(row % side + 0.5, row / side + 0.5, 1.5);
+        step(1, 0, cells * key_bytes);
+        step(0, 0, 0);
+
+        for (auto it = agents.rbegin(); it != agents.rend(); ++it)
+            delete_basic_agent(*it);
+        set_default_microenvironment(nullptr);
+        return results;
+    };
+    const auto cpu = run(false);
+    const auto gpu = run(true);
+    for (std::size_t i = 0; i < cpu.size(); ++i)
+    {
+        double relative;
+        ok &= compare(cpu[i], gpu[i], relative) <= 1e-9;
+    }
+    std::printf("[Sparse secretion patches, row order and full rebuild] %s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
 }
 
@@ -533,8 +622,8 @@ static int test_motion_integration()
 static int test_pair_forces()
 {
     gpu_solver_params params;
-    params.nx = params.ny = params.nz = 2;
-    params.nv = 8;
+    params.nx = params.ny = params.nz = 4;
+    params.nv = 64;
     params.ns = 1;
     const std::unique_ptr<gpu_field, decltype(&gpu_field_free)> field(gpu_field_alloc(params), gpu_field_free);
     gpu_pair_batch batch;
@@ -543,11 +632,11 @@ static int test_pair_forces()
     batch.voxel_reach = {2, 2};
     batch.membership = std::make_shared<gpu_pair_membership>(gpu_pair_membership{{0, 2, 3}, {2, 0, 1}});
     batch.topology = std::make_shared<gpu_pair_topology>(gpu_pair_topology{{0, 2, 4}, {0, 1, 1, 0}, {{{1, 1, 1}}, {{3, 1, 1}}}});
-    batch.positions = {{{1, 1, 1}}, {{2, 1, 1}}, {{1.5, 1, 1}}};
+    batch.positions = {{{1, 1, 1}, 0, 21}, {{2, 1, 1}, 1, 22}, {{1.5, 1, 1}, 0, 21}};
     batch.cells = {
-        {{}, {}, 1, 2, 1, 0, 0, 0, true, false, 10},
-        {{}, {}, 1, 2, 1, 0, 1, 0, false, false, 11},
-        {{}, {}, 1, 2, 1, 0, 0, 0, true, false, 12}
+        {{}, {}, 1, 2, 1, 0, 0, true, false, 10},
+        {{}, {}, 1, 2, 1, 0, 0, false, false, 11},
+        {{}, {}, 1, 2, 1, 0, 0, true, false, 12}
     };
     const auto calls = gpu_pair_force_count();
     const auto initial_bytes = gpu_pair_force_transfer_bytes();
@@ -579,19 +668,54 @@ static int test_pair_forces()
     gpu_integrate_pair_motion(field.get(), step, batch);
     const auto& moved = batch.motion_outputs[0];
     const auto expected_bytes = batch.cells.size() *
-        (sizeof(gpu_pair_motion_input) + sizeof(gpu_pair_motion_output));
+        (sizeof(gpu_pair_motion_input) + sizeof(gpu_cell_location));
     const bool shared_ok = moved.position[0] == 0.40625 && moved.mechanics_voxel == 0 && moved.diffusion_voxel == 20 &&
         batch.motion_outputs[1].position[0] == 2.0 &&
         gpu_shared_motion_transfer_bytes() - shared_bytes == (gpu_backend_is_cuda() ? expected_bytes : 0);
     std::printf("[Motion reuses pair inputs and forces on the device] %s\n", shared_ok ? "PASS" : "FAIL");
+
+    gpu_secretion_batch secretion;
+    for (std::size_t row = 0; row < batch.motion_outputs.size(); ++row)
+        secretion.keys.push_back(gpu_secretion_key(batch.motion_outputs[row].diffusion_voxel,
+                                                  static_cast<unsigned int>(row)));
+    secretion.temp1 = {1, 4, 16};
+    secretion.temp2 = {2, 2, 2};
+    secretion.updated_rows.resize(secretion.keys.size(), 0);
+    const std::vector<double> empty_field(params.nv, 0.0);
+    std::vector<double> actual_field(params.nv);
+    const auto check_secretion = [&](bool from_motion, std::size_t expected_upload) {
+        gpu_upload(field.get(), empty_field.data());
+        const auto previous = gpu_secretion_motion_rebuild_count();
+        const auto bytes = gpu_secretion_transfer_bytes();
+        gpu_apply_secretion(field.get(), secretion, true, &batch);
+        gpu_download(field.get(), actual_field.data());
+        auto expected = empty_field;
+        for (std::size_t row = 0; row < secretion.keys.size(); ++row)
+        {
+            auto& value = expected[secretion.keys[row] >> 32];
+            value = (value + secretion.temp1[row]) / secretion.temp2[row];
+        }
+        return expected == actual_field && gpu_secretion_motion_rebuild_count() - previous == from_motion &&
+            gpu_secretion_transfer_bytes() - bytes == (gpu_backend_is_cuda() ? expected_upload : 0);
+    };
+    const auto full_key_bytes = secretion.keys.size() * sizeof(std::uint64_t);
+    const bool motion_secretion_ok = check_secretion(true, 2 * secretion.keys.size() * sizeof(double));
+    const auto predicted_key = secretion.keys[0];
+    secretion.keys[0] = gpu_secretion_key(secretion.keys[1] >> 32, 0);
+    const bool edited_secretion_ok = check_secretion(false, full_key_bytes);
+    secretion.keys[0] = predicted_key;
 
     const auto before_reconcile = gpu_pair_force_transfer_bytes();
     gpu_compute_pair_forces(field.get(), batch);
     const auto reconciled_bytes = gpu_pair_force_transfer_bytes() - before_reconcile;
     const bool positions_ok = batch.results[0].velocity[0] == -0.8125 &&
         initial_upload - reconciled_bytes ==
-            (gpu_backend_is_cuda() ? reusable_bytes + 2 * sizeof(gpu_pair_position) : 0);
+            (gpu_backend_is_cuda() ? reusable_bytes + 2 * sizeof(gpu_cell_location) : 0);
     std::printf("[Resident positions patch only changed rows] %s\n", positions_ok ? "PASS" : "FAIL");
+    const bool stale_secretion_ok = check_secretion(false, full_key_bytes);
+    const bool handoff_ok = motion_secretion_ok && edited_secretion_ok && stale_secretion_ok;
+    std::printf("[Secretion builds keys from resident motion and rejects edited or stale rows] %s\n",
+                handoff_ok ? "PASS" : "FAIL");
 
     batch.affinities = {1.0};
     for (auto& cell : batch.cells)
@@ -619,7 +743,7 @@ static int test_pair_forces()
 
     batch.domain = {{-4, -4, -4}, {4, 4, 4}, {8, 8, 8}, {1, 1, 1}};
     batch.positions = {{{3.75, 0, 0}}};
-    batch.cells = {{{}, {}, 1, 2, 1, 0, 0, 0, true, true, 10}};
+    batch.cells = {{{}, {}, 1, 2, 1, 0, 0, true, true, 10}};
     batch.voxel_reach = {2};
     batch.membership = std::make_shared<gpu_pair_membership>(gpu_pair_membership{{0, 1}, {0}});
     batch.topology = std::make_shared<gpu_pair_topology>(gpu_pair_topology{{0, 1}, {0}, {{{0, 0, 0}}}});
@@ -627,12 +751,12 @@ static int test_pair_forces()
     batch.affinity_overrides.clear();
     gpu_compute_pair_forces(field.get(), batch);
     const auto face_ok = batch.results[0].velocity[0] == -56.25 && batch.results[0].velocity[1] == 0;
-    batch.positions[0].coordinates[1] = batch.positions[0].coordinates[2] = 3.75;
+    batch.positions[0].position[1] = batch.positions[0].position[2] = 3.75;
     gpu_compute_pair_forces(field.get(), batch);
     const auto diagonal = -56.25 * 0.57735026919;
     const auto diagonal_ok = batch.results[0].velocity[0] == diagonal && batch.results[0].velocity[2] == diagonal;
     std::printf("[Domain wall face and diagonal forces] %s\n", face_ok && diagonal_ok ? "PASS" : "FAIL");
-    return ok && layout_ok && shared_ok && positions_ok && affinity_ok && springs_ok && face_ok && diagonal_ok ? 0 : 1;
+    return ok && layout_ok && shared_ok && positions_ok && handoff_ok && affinity_ok && springs_ok && face_ok && diagonal_ok ? 0 : 1;
 }
 
 static int test_density_rules()
@@ -798,9 +922,9 @@ static int test_interaction_claims()
     pair.voxel_reach = {0.75};
     pair.positions = {{{0, 0, 0}}, {{1, 0, 0}}, {{2, 0, 0}}};
     pair.cells = {
-        {{}, {}, 0.5, 0.75, 0, 0, 0, 0, true, false, 99},
-        {{}, {}, 0.5, 0.75, 0, 0, 0, 0, false, false, 23},
-        {{}, {}, 0.5, 0.75, 0, 0, 0, 0, true, false, 42}
+        {{}, {}, 0.5, 0.75, 0, 0, 0, true, false, 99},
+        {{}, {}, 0.5, 0.75, 0, 0, 0, false, false, 23},
+        {{}, {}, 0.5, 0.75, 0, 0, 0, true, false, 42}
     };
     gpu_compute_pair_forces(field.get(), pair);
     gpu_interaction_batch batch;
@@ -829,6 +953,19 @@ static int test_interaction_claims()
                                   springs.detach == std::vector<unsigned char>({1, 0});
     std::printf("[Device attachment and detachment proposals] %s\n", spring_proposals ? "PASS" : "FAIL");
     ok &= spring_proposals;
+
+    for (auto& cell : pair.cells)
+        cell.evaluate = false;
+    gpu_compute_pair_forces(field.get(), pair);
+    batch.cells[0].attack_target = 1;
+    gpu_resolve_interactions(field.get(), pair, batch, 1.0, 1729, 2);
+    gpu_propose_attachments(field.get(), pair, springs, 1.0, 1729, 2);
+    const bool empty_graph = pair.contact_cells.empty() && batch.results[0].attack == 1 &&
+        batch.results[0].stop_attack && batch.results[2].ingest == gpu_no_contact &&
+        springs.attach.empty() && springs.detach == std::vector<unsigned char>({1, 0});
+    std::printf("[An empty contact graph still permits ongoing attacks and detachments] %s\n",
+                empty_graph ? "PASS" : "FAIL");
+    ok &= empty_graph;
     return ok ? 0 : 1;
 }
 
@@ -845,6 +982,7 @@ int main()
     rc |= test_interleaved_reads();
     rc |= test_export_cache_refresh();
     rc |= test_resident_secretion_updates();
+    rc |= test_sparse_secretion_membership();
     rc |= test_sparse_gradients();
     rc |= test_motility();
     rc |= test_motion_integration();
