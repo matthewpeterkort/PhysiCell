@@ -102,53 +102,26 @@ Phase_Link::Phase_Link()
 
 Cycle_Data::Cycle_Data()
 {
-	inverse_index_maps.resize(0); 
-	
 	pCycle_Model = NULL; 
-
-	time_units = "min"; 
 	
-	transition_rates.resize( 0 );
-
 	current_phase_index = 0; 
 	elapsed_time_in_phase = 0.0; 
 	return; 
 }
 
-void Cycle_Data::sync_to_cycle_model( void )
+double& Cycle_Data::rate_by_link(int phase, int link)
 {
-	// make sure the inverse map is the right size 
-	int n = pCycle_Model->phases.size(); 
-	inverse_index_maps.resize( n );
-	
-	// sync the inverse map to the cell cycle model by 
-	// querying the phase_links 
-
-	transition_rates.resize( n );
-	
-	// also make sure the transition_rates[] are the right size 
-	
-	for( int i=0 ; i < pCycle_Model->phase_links.size() ; i++ )
-	{
-		inverse_index_maps[i].clear(); 
-		for( int j=0 ; j < pCycle_Model->phase_links[i].size() ; j++ )
-		{
-			inverse_index_maps[i][ pCycle_Model->phase_links[i][j].end_phase_index ] = j;
-			transition_rates[i].resize( pCycle_Model->phase_links[i].size() ); 
-		}
-	}
-
-	return; 
+	return transition_rates[pCycle_Model->transition_offsets[phase] + link];
 }
 
 double& Cycle_Data::transition_rate( int start_phase_index , int end_phase_index )
 {
-	return transition_rates[ start_phase_index ][ inverse_index_maps[start_phase_index][end_phase_index] ]; 
+	return rate_by_link(start_phase_index, pCycle_Model->phase_link_index(start_phase_index, end_phase_index));
 }
 
 double& Cycle_Data::exit_rate(int phase_index )
 {
-	return transition_rates[phase_index][0]; 
+	return rate_by_link(phase_index, 0);
 }
 	
 Cycle_Model::Cycle_Model()
@@ -186,10 +159,8 @@ int Cycle_Model::add_phase( int code, std::string name )
 	
 	phases[n].name.assign( name ); 
 	
-	// make sure the cycle_data is also correctly sized 
-	
-	data.sync_to_cycle_model();
-	
+	transition_offsets.push_back(transition_offsets.back());
+
 	return n; 
 }
 	
@@ -208,9 +179,11 @@ int Cycle_Model::add_phase_link( int start_index, int end_index ,
 	// now, update the inverse index map 
 	inverse_index_maps[start_index][end_index] = n; 
 	
-	// lastly, make sure the transition rates are the right size;
-	
-	data.sync_to_cycle_model(); 
+	// Insert before later phases so their rates remain associated with the same links.
+	const auto next_phase = static_cast<std::size_t>(start_index) + 1;
+	data.transition_rates.insert(data.transition_rates.begin() + transition_offsets[next_phase], 0.0);
+	for (std::size_t phase = next_phase; phase < transition_offsets.size(); ++phase)
+		++transition_offsets[phase];
 
 	return n; 
 }
@@ -257,7 +230,7 @@ std::ostream& Cycle_Model::display( std::ostream& os )
 		for( int k=0 ; k < phase_links[i].size() ; k++ )
 		{
 			int j = phase_links[i][k].end_phase_index; 
-			os << "\tPhase " << j << " (" << phases[j].name << ") with rate " << data.transition_rate(i,j) << " " << data.time_units << "^-1; " << std::endl; 
+			os << "\tPhase " << j << " (" << phases[j].name << ") with rate " << data.transition_rate(i,j) << " " << time_units << "^-1; " << std::endl;
 		}
 		os << std::endl; 
 	}
@@ -272,7 +245,14 @@ double& Cycle_Model::transition_rate( int start_index , int end_index )
 
 Phase_Link& Cycle_Model::phase_link( int start_index, int end_index )
 {
-	return phase_links[start_index][ inverse_index_maps[start_index][end_index] ]; 
+	return phase_links[start_index][phase_link_index(start_index, end_index)];
+}
+
+int Cycle_Model::phase_link_index(int start_index, int end_index) const
+{
+	const auto& links = inverse_index_maps[start_index];
+	const auto link = links.find(end_index);
+	return link == links.end() ? 0 : link->second;
 }
 	
 void Cycle_Model::advance_model( Cell* pCell, Phenotype& phenotype, double dt )
@@ -302,14 +282,14 @@ void Cycle_Model::advance_model( Cell* pCell, Phenotype& phenotype, double dt )
 			bool continue_transition = false; 
 			if( phase_links[i][k].fixed_duration )
 			{
-				if( phenotype.cycle.data.elapsed_time_in_phase > ((1.0/phenotype.cycle.data.transition_rates[i][k]) - 0.5 * dt) )
+				if( phenotype.cycle.data.elapsed_time_in_phase > ((1.0/phenotype.cycle.data.rate_by_link(i, k)) - 0.5 * dt) )
 				{
 					continue_transition = true; 
 				}
 			}
 			else
 			{
-				double prob = phenotype.cycle.data.transition_rates[i][k]*dt; 
+				double prob = phenotype.cycle.data.rate_by_link(i, k)*dt;
 				if( UniformRandom() < prob )
 				{
 					continue_transition = true; 
@@ -381,57 +361,67 @@ Death_Parameters::Death_Parameters()
 	return; 
 }
 	
-Death::Death()
+int Death::add_death_model(double rate, Cycle_Model* model)
 {
-	rates.resize( 0 ); 
-	models.resize( 0 ); 
-	parameters.resize( 0 ); 
-	
-	dead = false; 
-	current_death_model_index = 0;
-	
-	return; 
+	return add_death_model(rate, model, Death_Parameters{});
 }
 
-int Death::add_death_model( double rate , Cycle_Model* pModel )
+Death::Model_Configuration::Model_Configuration(Cycle_Model* model, const Death_Parameters& parameters)
+	: model(model), parameters(parameters),
+	  unlysed_rates{parameters.cytoplasmic_biomass_change_rate, parameters.nuclear_biomass_change_rate,
+	                parameters.unlysed_fluid_change_rate, parameters.calcification_rate},
+	  lysed_rates{parameters.cytoplasmic_biomass_change_rate, parameters.nuclear_biomass_change_rate,
+	              parameters.lysed_fluid_change_rate, parameters.calcification_rate}
 {
-	rates.push_back( rate );
-	models.push_back( pModel ); 
-	
-	parameters.resize( rates.size() ); 
-	
-	return rates.size() - 1; 
 }
 
-int Death::add_death_model( double rate, Cycle_Model* pModel, Death_Parameters& death_parameters)
+int Death::add_death_model(double rate, Cycle_Model* model, const Death_Parameters& parameters)
 {
-	rates.push_back( rate );
-	models.push_back( pModel ); 
-	parameters.push_back( death_parameters ); 
-	
-	return rates.size() - 1; 
+	auto updated = configurations
+	    ? std::make_shared<std::vector<Model_Configuration>>(*configurations)
+	    : std::make_shared<std::vector<Model_Configuration>>();
+	updated->emplace_back(model, parameters);
+	rates.push_back(rate);
+	configurations = std::move(updated);
+	return static_cast<int>(rates.size() - 1);
 }
 
-int Death::find_death_model_index( int code )
+Cycle_Model& Death::model(int index) const
 {
-	for( int i=0 ; i < models.size() ; i++ )
-	{
-		if( models[i]->code == code )
-		{ return i; }
-	}
-	return 0; 
+	return *(*configurations)[index].model;
 }
 
-int Death::find_death_model_index( std::string name )
+const Death_Parameters& Death::parameters(int index) const
 {
-	for( int i=0 ; i < models.size() ; i++ )
-	{
-		if( models[i]->name == name )
-		{ return i; }
-	}
-	return 0; 
+	return (*configurations)[index].parameters;
 }
-	
+
+void Death::set_parameters(int index, const Death_Parameters& parameters)
+{
+	auto updated = std::make_shared<std::vector<Model_Configuration>>(*configurations);
+	auto& configuration = (*updated)[index];
+	configuration = Model_Configuration(configuration.model, parameters);
+	configurations = std::move(updated);
+}
+
+int Death::find_death_model_index(int code)
+{
+	if (configurations)
+		for (std::size_t i = 0; i < configurations->size(); ++i)
+			if ((*configurations)[i].model->code == code)
+				return static_cast<int>(i);
+	return 0;
+}
+
+int Death::find_death_model_index(std::string name)
+{
+	if (configurations)
+		for (std::size_t i = 0; i < configurations->size(); ++i)
+			if ((*configurations)[i].model->name == name)
+				return static_cast<int>(i);
+	return 0;
+}
+
 bool Death::check_for_death( double dt )
 {
 	// If the cell is already dead, exit. 
@@ -473,7 +463,7 @@ void Death::trigger_death( int death_model_index )
 	// also, turn off motility.
 	
 	phenotype.motility.is_motile = false; 
-	phenotype.motility.motility_vector.assign( 3, 0.0 ); 
+	phenotype.motility.motility_vector.fill(0.0);
 	functions.update_migration_bias = NULL;
 	
 	// turn off secretion, and reduce uptake by a factor of 10 
@@ -492,7 +482,7 @@ void Death::trigger_death( int death_model_index )
 
 Cycle_Model& Death::current_model( void )
 {
-	return *models[current_death_model_index]; 
+	return model(current_death_model_index);
 }
 
 double& Death::apoptosis_rate(void)
@@ -542,9 +532,27 @@ void Cycle::sync_to_cycle_model( Cycle_Model& cm )
 	return; 
 }	
 
-Death_Parameters& Death::current_parameters( void )
+const Death_Parameters& Death::current_parameters() const
 {
-	return parameters[ current_death_model_index ]; 
+	return parameters(current_death_model_index);
+}
+
+std::shared_ptr<const Volume_Rates> Death::current_volume_rates(bool lysed) const
+{
+	const auto& configuration = (*configurations)[current_death_model_index];
+	const auto& rates = lysed ? configuration.lysed_rates : configuration.unlysed_rates;
+	return std::shared_ptr<const Volume_Rates>(configurations, &rates);
+}
+
+const Volume_Rates& Volume::rates() const
+{
+	static constexpr Volume_Rates defaults{0.27 / 60.0, 0.33 / 60.0, 3.0 / 60.0, 0.0};
+	return configured_rates ? *configured_rates : defaults;
+}
+
+void Volume::set_rates(std::shared_ptr<const Volume_Rates> rates)
+{
+	configured_rates = std::move(rates);
 }
 	
 Volume::Volume()
@@ -554,7 +562,6 @@ Volume::Volume()
 
 	total = 2494; 
 	fluid = fluid_fraction * total; 
-	solid = total-fluid; 
 	
 	nuclear = 540.0;
 
@@ -566,26 +573,18 @@ Volume::Volume()
 	cytoplasmic_fluid = fluid_fraction*cytoplasmic; 
 	cytoplasmic_solid = cytoplasmic - cytoplasmic_fluid; 
 	
-	// rates are in units of 1/min 
-	cytoplasmic_biomass_change_rate = 0.27 / 60.0; 
-	nuclear_biomass_change_rate = 0.33 / 60.0; 
-	fluid_change_rate = 3.0 / 60.0;
-
 	calcified_fraction = 0.0;
 	
-	calcification_rate = 0.0; 
 	
 	target_solid_cytoplasmic = cytoplasmic_solid;
 	target_solid_nuclear = nuclear_solid;
 	target_fluid_fraction = fluid_fraction;
 	
-	cytoplasmic_to_nuclear_ratio = cytoplasmic / ( 1e-16 + nuclear);
-	target_cytoplasmic_to_nuclear_ratio = cytoplasmic_to_nuclear_ratio; 
+	target_cytoplasmic_to_nuclear_ratio = cytoplasmic / ( 1e-16 + nuclear);
 	
 	// the cell bursts at these volumes 
-	relative_rupture_volume = 2.0; 
 		// as fraction of volume at entry to the current phase
-	rupture_volume = relative_rupture_volume * total; // in volume units 
+	rupture_volume = default_relative_rupture_volume * total; // in volume units
 	
 	return; 
 };
@@ -594,7 +593,6 @@ Volume::Volume()
 void Volume::multiply_by_ratio( double ratio )
 {
 	total *= ratio;
-	solid *= ratio;
 	fluid *= ratio;
 	
 	nuclear *= ratio;
@@ -693,12 +691,6 @@ Mechanics::Mechanics()
 	attachment_rate = 0; // 10.0 prior ot March 2023
 	detachment_rate = 0; 
 
-	/* to be deprecated */ 
-	relative_maximum_attachment_distance = relative_maximum_adhesion_distance;
-	relative_detachment_distance = relative_maximum_adhesion_distance;
-
-	maximum_attachment_rate = 1.0; 
-		
 	return; 
 }
 
@@ -845,14 +837,12 @@ Motility::Motility()
 	persistence_time = 1.0;
 	migration_speed = 1.0;
 	
-	migration_bias_direction.resize( 3 , 0.0 ); 
 	migration_bias = 0.0; 
 		
 	restrict_to_2D = false; 
 	
 	// update_migration_bias_direction = NULL; 
 	
-	motility_vector.resize( 3 , 0.0 ); 
 	
 	chemotaxis_index = 0; 
 	chemotaxis_direction = 1; 
@@ -921,11 +911,11 @@ void Secretion::sync_to_microenvironment( Microenvironment* pNew_Microenvironmen
 	return; 
 }
 
-void Secretion::advance( Basic_Agent* pCell, Phenotype& phenotype , double dt )
+bool Secretion::prepare_secretion( Basic_Agent* pCell, Phenotype& phenotype , double dt )
 {
 	// if this phenotype is not associated with a cell, exit 
 	if( pCell == NULL )
-	{ return; }
+	{ return false; }
 
 	// if there is no microenvironment, attempt to sync. 
 	if( pMicroenvironment == NULL )
@@ -944,32 +934,20 @@ void Secretion::advance( Basic_Agent* pCell, Phenotype& phenotype , double dt )
 		// if we've still failed, return. 
 		if( pMicroenvironment == NULL ) 
 		{
-			return; 
+			return false;
 		}
 	}
 
 	// make sure the associated cell has the correct rate vectors 
 	if( pCell->secretion_rates != &secretion_rates )
 	{
-		delete pCell->secretion_rates; 
-		delete pCell->uptake_rates; 
-		delete pCell->saturation_densities; 
-		delete pCell->net_export_rates; 
-		
-		pCell->secretion_rates = &secretion_rates; 
-		pCell->uptake_rates = &uptake_rates; 
-		pCell->saturation_densities = &saturation_densities; 
-		pCell->net_export_rates = &net_export_rates; 
-		
+		pCell->bind_secretion_rates(secretion_rates, uptake_rates, saturation_densities, net_export_rates);
+
 		pCell->set_total_volume( phenotype.volume.total ); 
 		pCell->set_internal_uptake_constants( dt );
 	}
 
-	// now, call the BioFVM secretion/uptake function 
-	
-	pCell->simulate_secretion_and_uptake( pMicroenvironment , dt ); 
-	
-	return; 
+	return true;
 }
 
 void Secretion::set_all_secretion_to_zero( void )
@@ -1069,16 +1047,8 @@ void Molecular::sync_to_microenvironment( Microenvironment* pNew_Microenvironmen
 
 void Molecular::sync_to_cell( Basic_Agent* pCell )
 {
-	delete pCell->internalized_substrates;
-	pCell->internalized_substrates = &internalized_total_substrates;
-	
-	delete pCell->fraction_released_at_death;
-	pCell->fraction_released_at_death = &fraction_released_at_death; 
-	
-	delete pCell->fraction_transferred_when_ingested; 
-	pCell->fraction_transferred_when_ingested = &fraction_transferred_when_ingested; 
-
-	return; 
+	pCell->bind_internalized_substrates(internalized_total_substrates, fraction_released_at_death,
+	                                  fraction_transferred_when_ingested);
 }
 
 // ease of access 
@@ -1147,10 +1117,7 @@ Cell_Functions::Cell_Functions()
 	update_migration_bias = NULL; 
 	
 	update_phenotype = NULL; 
-	custom_cell_rule = NULL; 
 	
-	pre_update_intracellular = NULL;
-	post_update_intracellular = NULL;
 
 	update_velocity = NULL; 
 	add_cell_basement_membrane_interactions = NULL; 
@@ -1158,7 +1125,6 @@ Cell_Functions::Cell_Functions()
 	
 	set_orientation = NULL; 
 	
-	contact_function = NULL; 
 
 /*	
 	internal_substrate_function = NULL; 
@@ -1167,64 +1133,15 @@ Cell_Functions::Cell_Functions()
 	return; 
 }
 
-void Phenotype::sync_to_functions( Cell_Functions& functions )
-{
-	cycle.sync_to_cycle_model( functions.cycle_model );  
-	
-	return; 
-}
-
 Phenotype::Phenotype()
 {
 	flagged_for_division = false;
 	flagged_for_removal = false; 
-	
-	// sync the molecular stuff here automatically? 
-	intracellular = NULL;
+
 	
 	return; 
 }
 
-Phenotype::Phenotype(const Phenotype &p) {
-	intracellular = NULL;
-	*this = p;
-}
-
-Phenotype::~Phenotype() 
-{
-	if (intracellular != NULL)
-		delete intracellular;
-}
-
-Phenotype& Phenotype::operator=(const Phenotype &p ) { 
-		
-	flagged_for_division = p.flagged_for_division;
-	flagged_for_removal = p.flagged_for_removal;
-	
-	cycle = p.cycle;
-	death = p.death;
-	volume = p.volume;
-	geometry = p.geometry;
-	mechanics = p.mechanics;
-	motility = p.motility;
-	secretion = p.secretion;
-	
-	molecular = p.molecular;
-
-	cell_integrity = p.cell_integrity; 
-	
-	delete intracellular;
-	
-	if (p.intracellular != NULL)
-	{ intracellular = p.intracellular->clone(); }
-	else
-	{ intracellular = NULL; }
-	
-	cell_interactions = p.cell_interactions; 
-	cell_transformations = p.cell_transformations; 
-	
-	return *this;
-}
 /*
 class Bools
 {

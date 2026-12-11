@@ -130,11 +130,6 @@ class Hypothesis_Rule
     void reduced_display( std::ostream& os ); // done 
     void display( std::ostream& os ); // done 
     void detailed_display( std::ostream& os ); // done 
-
-    void English_display( std::ostream& os ); 
-    void English_display_HTML( std::ostream& os ); 
-    void English_detailed_display( std::ostream& os ); 
-    void English_detailed_display_HTML( std::ostream& os ); 
 }; 
 
 class Hypothesis_Ruleset
@@ -193,9 +188,6 @@ void set_behavior_max_value( std::string cell_type, std::string behavior, double
 
 // display 
 
-void display_hypothesis_rulesets( std::ostream& os ); 
-void detailed_display_hypothesis_rulesets( std::ostream& os ); 
-
 // applying to a cell 
 
 void apply_ruleset( Cell* pCell ); 
@@ -210,14 +202,6 @@ void split_csv( std::string input , std::vector<std::string>& output , char deli
 void spaces_to_underscore( std::string& str );
 std::string convert_bool_to_response( bool input ); 
 
-void parse_csv_rule_v0( std::vector<std::string> input ); // parse a tokenized string (vector of strings)
-void parse_csv_rule_v0( std::string input ); // parse a single string (a single line from CSV)
-void parse_csv_rules_v0( std::string filename ); // parse all rules in a CSV file 
-
-void parse_csv_rule_v1( std::vector<std::string> input ); // parse a tokenized string (vector of strings)
-void parse_csv_rule_v1( std::string input ); // parse a single string (a single line from CSV)
-void parse_csv_rules_v1( std::string filename ); // parse all rules in a CSV file 
-
 void parse_csv_rule_v3( std::vector<std::string> input ); // parse a tokenized string (vector of strings)
 void parse_csv_rule_v3( std::string input ); // parse a single string (a single line from CSV)
 void parse_csv_rules_v3( std::string filename ); // parse all rules in a CSV file 
@@ -225,30 +209,10 @@ void parse_csv_rules_v3( std::string filename ); // parse all rules in a CSV fil
 void parse_rules_from_pugixml( void );
 
 // needs fixing March 2023 // probably deprecate
-void parse_rules_from_parameters_v0( void ); 
-
-std::string csv_strings_to_English( std::vector<std::string> strings , bool include_cell_header ); 
-std::string csv_strings_to_English_v1( std::vector<std::string> strings , bool include_cell_header );
-std::string csv_strings_to_English_v3( std::vector<std::string> strings , bool include_cell_header );
-
-std::string csv_strings_to_English_HTML( std::vector<std::string> strings , bool include_cell_header ); 
 
 // v1, v2, and v0? 
-void export_rules_csv_v0( std::string filename ); 
-void export_rules_csv_v1( std::string filename ); 
-void export_rules_csv_v3( std::string filename ); 
 
 // streamed outputs in human-readable format
-
-void stream_annotated_English_rules( std::ostream& os ); 
-void stream_annotated_detailed_English_rules( std::ostream& os ); 
-void save_annotated_English_rules( void );
-void save_annotated_English_rules_HTML( void );
-
-void stream_annotated_English_rules_HTML( std::ostream& os ); 
-void stream_annotated_detailed_English_rules_HTML( std::ostream& os ); 
-void save_annotated_detailed_English_rules( void ); 
-void save_annotated_detailed_English_rules_HTML( void ); 
 
 // add these to PhysiCell_utilities.cpp 
 
@@ -278,4 +242,4 @@ void setup_cell_rules( void );
 
 }; 
 
-#endif 
+#endif

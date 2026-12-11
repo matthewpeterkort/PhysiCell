@@ -71,10 +71,7 @@
 #include <iostream>
 #include <fstream>
 
-#include "./PhysiCell_SVG.h"
-#include "./PhysiCell_pathology.h"
 #include "./PhysiCell_MultiCellDS.h"
-#include "./PhysiCell_various_outputs.h"
 
 #include "./PhysiCell_pugixml.h"
 #include "./PhysiCell_settings.h" 

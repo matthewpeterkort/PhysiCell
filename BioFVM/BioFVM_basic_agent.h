@@ -49,6 +49,8 @@
 #ifndef __BioFVM_basic_agent_h__
 #define __BioFVM_basic_agent_h__
 
+#include <array>
+#include <memory>
 #include <vector>
 #include "BioFVM_microenvironment.h"
 #include "BioFVM_matlab.h"
@@ -62,22 +64,34 @@ class Basic_Agent
 {
  private:
 	Microenvironment* microenvironment; 
-	int selected_microenvironment; 
-	
-	int current_microenvironment_voxel_index;
 	double volume;
-	bool volume_is_changed;
-	int current_voxel_index;	
+	bool volume_is_changed = true;
+	int current_voxel_index = -1;
 	
+	using Buffers = std::vector<double>[];
+	std::unique_ptr<Buffers> owned_rates;
+	std::unique_ptr<Buffers> owned_internalized;
+
+	struct Uptake_Coefficients
+	{
+		double source = 0.0;
+		double denominator = 1.0;
+	};
+	struct Export_Coefficients
+	{
+		double amount;
+		double density;
+	};
+	std::vector<Uptake_Coefficients> uptake_coefficients;
+	std::unique_ptr<std::vector<Export_Coefficients>> export_coefficients;
+
  protected:
-	std::vector<double> cell_source_sink_solver_temp1;
-	std::vector<double> cell_source_sink_solver_temp2;
-	std::vector<double> cell_source_sink_solver_temp_export1; 
-	std::vector<double> cell_source_sink_solver_temp_export2; 	
-	std::vector<double> previous_velocity; 
+	enum class Internalized_Storage { owned, bound_by_cell };
+	explicit Basic_Agent(Internalized_Storage storage);
+	void copy_uptake_constants(const Basic_Agent& other);
+	std::array<double, 3> previous_velocity{};
+	void set_diffusion_voxel(int voxel);
 //	bool is_active;
-	
-	std::vector<double> total_extracellular_substrate_change; 
 	
  public:
 	bool is_active;
@@ -108,12 +122,17 @@ class Basic_Agent
 	bool assign_position(double x, double y, double z);
 	bool assign_position(std::vector<double> new_position);
 	
-	std::vector<double> position;  
-	std::vector<double> velocity; 
+	std::array<double, 3> position{};
+	std::array<double, 3> velocity{};
 	void update_position( double dt );
 	
 	Basic_Agent(); 
-	virtual ~Basic_Agent(){};
+	virtual ~Basic_Agent() = default;
+
+	void bind_secretion_rates(std::vector<double>& secretion, std::vector<double>& uptake,
+	                          std::vector<double>& saturation, std::vector<double>& export_rates);
+	void bind_internalized_substrates(std::vector<double>& substrates, std::vector<double>& released,
+	                                  std::vector<double>& transferred);
 	// simulate secretion and uptake at the nearest voxel at the indicated microenvironment.
 	// if no microenvironment indicated, use the currently selected microenvironment. 
 	void simulate_secretion_and_uptake( Microenvironment* M, double dt );
@@ -123,6 +142,7 @@ class Basic_Agent
 	// Recomputes the temp constants if the cell's volume changed (mirrors the lazy
 	// recompute in simulate_secretion_and_uptake). Returns false if the cell is
 	// inactive (caller should mark the voxel slot as -1 / skip it).
+	bool refresh_packed_secretion_row(double dt, double* source, double* denominator, double* export_density);
 	bool pack_secretion_row( double dt,
 		int& voxel_out, double* temp1_out, double* temp2_out, double* export2_out );
 
@@ -130,13 +150,14 @@ class Basic_Agent
 	// directly access the substrate vector at the nearest voxel at the indicated microenvironment 
 	std::vector<double>& nearest_density_vector( int microenvironment_index ); // not implemented!
 	std::vector<double>& nearest_density_vector( void );
+	const std::vector<double>& read_local_densities();
 	
 	// directly access the gradient of substrate n nearest to the cell 
 	std::vector<double>& nearest_gradient( int substrate_index );
 	// directly access a vector of gradients, one gradient per substrate 
 	std::vector<gradient>& nearest_gradient_vector( void ); 
 	
-	const std::vector<double>& get_previous_velocity( void );
+	const std::array<double, 3>& get_previous_velocity( void );
 };
 
 extern std::vector<Basic_Agent*> all_basic_agents; 

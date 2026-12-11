@@ -117,8 +117,6 @@ bool load_PhysiCell_config_file( std::string filename )
 	// now read user parameters
 	parameters.read_from_pugixml( physicell_config_root );
 
-	create_output_directory( PhysiCell_settings.folder );
-
 	return true; 	
 }
 
@@ -132,22 +130,9 @@ PhysiCell_Settings::PhysiCell_Settings()
 	folder = "."; 
 	max_time = 60*24*45;   
 
-	full_save_interval = 60;  
-	enable_full_saves = true; 
-	enable_legacy_saves = false; 
-	
-	SVG_save_interval = 60; 
-	enable_SVG_saves = true; 
-	enable_substrate_plot = false;
-	substrate_to_monitor = "oxygen"; 
-	limits_substrate_plot = false;
-	min_concentration = -1.0;
-	max_concentration = -1.0;
-	svg_substrate_colormap = "YlOrRd";
+	full_save_interval = 60;
+	enable_full_saves = false;
 
-	intracellular_save_interval = 60;  
-	enable_intracellular_saves = false; 
-	
 	// parallel options 
 	
 	omp_num_threads = 4; 
@@ -187,9 +172,6 @@ void PhysiCell_Settings::read_from_pugixml( void )
 	if( search_result )
 	{ phenotype_dt = xml_get_my_double_value( search_result ); }
 
-	search_result = xml_find_node( node , "dt_intracellular" ); 
-	if( search_result )
-	{ intracellular_dt = xml_get_my_double_value( search_result ); }
 	
 	node = node.parent(); 
 	
@@ -197,45 +179,13 @@ void PhysiCell_Settings::read_from_pugixml( void )
 	
 	node = xml_find_node( physicell_config_root , "save" ); 
 	
-	folder = xml_get_string_value( node, "folder" ) ;
+	folder = node.child("folder").text().as_string("output");
 	
-	node = xml_find_node( node , "full_data" ); 
-	full_save_interval = xml_get_double_value( node , "interval" );
-	enable_full_saves = xml_get_bool_value( node , "enable" ); 
-	node = node.parent(); 
-	
-	node = xml_find_node( node , "SVG" ); 
-	SVG_save_interval = xml_get_double_value( node , "interval" );
-	enable_SVG_saves = xml_get_bool_value( node , "enable" ); 
-
-	pugi::xml_node node_plot_substrate; 
-	node_plot_substrate = xml_find_node( node , "plot_substrate" );
-	enable_substrate_plot = node_plot_substrate.attribute("enabled").as_bool();
-	limits_substrate_plot = node_plot_substrate.attribute("limits").as_bool();
-
-	if(enable_substrate_plot){
-		substrate_to_monitor = xml_get_string_value(node_plot_substrate, "substrate");
-		if (limits_substrate_plot) {
-			min_concentration = xml_get_double_value(node_plot_substrate, "min_conc");
-			max_concentration = xml_get_double_value(node_plot_substrate, "max_conc");
-		}
-		pugi::xml_node colormap_node = xml_find_node( node_plot_substrate, "colormap");
-		if (colormap_node)
-		{
-			svg_substrate_colormap = xml_get_my_string_value(colormap_node);
-		}
+	if (auto full_data = node.child("full_data"))
+	{
+		full_save_interval = full_data.child("interval").text().as_double(full_save_interval);
+		enable_full_saves = full_data.child("enable").text().as_bool();
 	}
-
-	node = node.parent(); 
-
-	node = xml_find_node( node , "intracellular_data" ); 
-	intracellular_save_interval = xml_get_double_value( node , "interval" );
-	enable_intracellular_saves = xml_get_bool_value( node , "enable" ); 
-	node = node.parent(); 
-	
-	node = xml_find_node( node , "legacy_data" ); 
-	enable_legacy_saves = xml_get_bool_value( node , "enable" );
-	node = node.parent(); 
 
 	// parallel options 
 
@@ -961,7 +911,6 @@ bool setup_microenvironment_from_XML( pugi::xml_node root_node )
 			default_microenvironment_options.initial_condition_file_type = node.attribute("type").as_string();
 			default_microenvironment_options.initial_condition_file = xml_get_string_value(node, "filename");
 
-			copy_file_to_output(default_microenvironment_options.initial_condition_file);
 		}
 	}
 
@@ -994,4 +943,4 @@ bool setup_microenvironment_from_XML( pugi::xml_node root_node )
 bool setup_microenvironment_from_XML( void )
 { return setup_microenvironment_from_XML( physicell_config_root ); }
 
-}; 
+};

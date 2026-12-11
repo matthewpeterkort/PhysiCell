@@ -67,7 +67,7 @@
 
 #include "PhysiCell_standard_models.h" 
 #include "PhysiCell_cell.h" 
-#include "../modules/PhysiCell_pathology.h"
+#include <algorithm>
 
 namespace PhysiCell{
 	
@@ -132,23 +132,9 @@ void standard_apoptosis_entry_function( Cell* pCell, Phenotype& phenotype, doubl
 	
 	phenotype.volume.target_cytoplasmic_to_nuclear_ratio = 0.0; 
 	
-	// change the rate parameters 
-	
-	phenotype.volume.cytoplasmic_biomass_change_rate = 
-		phenotype.death.current_parameters().cytoplasmic_biomass_change_rate; 
-	phenotype.volume.nuclear_biomass_change_rate = 
-		phenotype.death.current_parameters().nuclear_biomass_change_rate; 
-	phenotype.volume.fluid_change_rate = 
-		phenotype.death.current_parameters().unlysed_fluid_change_rate; 
-	
-	phenotype.volume.calcification_rate = 
-		phenotype.death.current_parameters().calcification_rate;
-	
-	phenotype.volume.relative_rupture_volume = 
-		phenotype.death.current_parameters().relative_rupture_volume;  
-	phenotype.volume.rupture_volume = 
-		phenotype.volume.total * phenotype.volume.relative_rupture_volume; 
-		
+	phenotype.volume.set_rates(phenotype.death.current_volume_rates(false));
+	phenotype.volume.rupture_volume = phenotype.volume.total * phenotype.death.current_parameters().relative_rupture_volume;
+
 	return; 
 }
 
@@ -161,23 +147,9 @@ void standard_necrosis_entry_function( Cell* pCell, Phenotype& phenotype, double
 
 	phenotype.volume.target_cytoplasmic_to_nuclear_ratio = 0.0; 
 	
-	// change the rate parameters 	
-	phenotype.volume.cytoplasmic_biomass_change_rate = 
-		phenotype.death.current_parameters().cytoplasmic_biomass_change_rate; 
-	phenotype.volume.nuclear_biomass_change_rate = 
-		phenotype.death.current_parameters().nuclear_biomass_change_rate; 
-	phenotype.volume.fluid_change_rate = 
-		phenotype.death.current_parameters().unlysed_fluid_change_rate; 
-	
-	phenotype.volume.calcification_rate = 
-		phenotype.death.current_parameters().calcification_rate;
-	
-	// set the bursting volume 
-	phenotype.volume.relative_rupture_volume = 
-		phenotype.death.current_parameters().relative_rupture_volume;  
-	phenotype.volume.rupture_volume = 
-		phenotype.volume.total * phenotype.volume.relative_rupture_volume; 
-		
+	phenotype.volume.set_rates(phenotype.death.current_volume_rates(false));
+	phenotype.volume.rupture_volume = phenotype.volume.total * phenotype.death.current_parameters().relative_rupture_volume;
+
 	return; 
 }
 
@@ -188,23 +160,9 @@ void standard_lysis_entry_function( Cell* pCell, Phenotype& phenotype, double dt
 	phenotype.volume.target_solid_cytoplasmic = 0.0;
 	phenotype.volume.target_solid_nuclear = 0.0;
 	
-	// change the rate parameters 
-	
-	phenotype.volume.cytoplasmic_biomass_change_rate = 
-		phenotype.death.current_parameters().cytoplasmic_biomass_change_rate; 
-	phenotype.volume.nuclear_biomass_change_rate = 
-		phenotype.death.current_parameters().nuclear_biomass_change_rate; 
-	phenotype.volume.fluid_change_rate = 
-		phenotype.death.current_parameters().lysed_fluid_change_rate; 
-	
-	phenotype.volume.calcification_rate = 
-		phenotype.death.current_parameters().calcification_rate;
-		
-	// set the bursting volume 
-	phenotype.volume.relative_rupture_volume = 9e99; 
-	phenotype.volume.rupture_volume = 
-		phenotype.volume.total * phenotype.volume.relative_rupture_volume; 
-		
+	phenotype.volume.set_rates(phenotype.death.current_volume_rates(true));
+	phenotype.volume.rupture_volume = phenotype.volume.total * 9e99;
+
 	return; 
 }
 
@@ -227,7 +185,6 @@ void create_ki67_models( void )
 	Ki67_basic.code = PhysiCell_constants::basic_Ki67_cycle_model; 
 	Ki67_basic.name = "Ki67 (basic)"; 
 	
-	Ki67_basic.data.time_units = "min"; 
 	
 	Ki67_basic.add_phase( PhysiCell_constants::Ki67_negative , "Ki67-" ); 
 	Ki67_basic.add_phase( PhysiCell_constants::Ki67_positive , "Ki67+" ); 
@@ -249,7 +206,6 @@ void create_ki67_models( void )
 	Ki67_advanced.code = PhysiCell_constants::advanced_Ki67_cycle_model; 
 	Ki67_advanced.name = "Ki67 (advanced)"; 
 
-	Ki67_advanced.data.time_units = "min"; 
 	
 	Ki67_advanced.add_phase( PhysiCell_constants::Ki67_negative , "Ki67-" ); 
 	Ki67_advanced.add_phase( PhysiCell_constants::Ki67_positive_premitotic , "Ki67+ (premitotic)" ); 
@@ -279,7 +235,6 @@ void create_live_model( void )
 	live.code = PhysiCell_constants::live_cells_cycle_model; 
 	live.name = "Live"; 
 	
-	live.data.time_units = "min"; 
 	
 	live.add_phase( PhysiCell_constants::live , "Live" ); 
 	
@@ -300,7 +255,6 @@ bool create_cytometry_cycle_models( void )
 	flow_cytometry_cycle_model.code = PhysiCell_constants::flow_cytometry_cycle_model; 
 	flow_cytometry_cycle_model.name = "Flow cytometry model (basic)"; 
 	
-	flow_cytometry_cycle_model.data.time_units = "min"; 
 	
 	flow_cytometry_cycle_model.add_phase( PhysiCell_constants::G0G1_phase , "G0/G1" ); 
 	flow_cytometry_cycle_model.add_phase( PhysiCell_constants::S_phase , "S" ); 
@@ -328,7 +282,6 @@ bool create_cytometry_cycle_models( void )
 	flow_cytometry_separated_cycle_model.code = PhysiCell_constants::flow_cytometry_separated_cycle_model; 
 	flow_cytometry_separated_cycle_model.name = "Flow cytometry model (separated)"; 
 	
-	flow_cytometry_separated_cycle_model.data.time_units = "min"; 
 	
 	flow_cytometry_separated_cycle_model.add_phase( PhysiCell_constants::G0G1_phase , "G0/G1" ); 
 	flow_cytometry_separated_cycle_model.add_phase( PhysiCell_constants::S_phase , "S" ); 
@@ -364,7 +317,6 @@ void create_cycling_quiescent_model( void )
 	cycling_quiescent.code = PhysiCell_constants::cycling_quiescent_model; 
 	cycling_quiescent.name = "Cycling-Quiescent model"; 
 	
-	cycling_quiescent.data.time_units = "min"; 
 	
 	cycling_quiescent.add_phase( PhysiCell_constants::quiescent , "Quiescent" ); 
 	cycling_quiescent.add_phase( PhysiCell_constants::cycling , "Cycling" ); 
@@ -408,7 +360,6 @@ bool create_standard_cell_cycle_models( void )
 void create_standard_apoptosis_model( void )
 {
 	// set default parameters for apoptosis
-	apoptosis_parameters.time_units = "min"; 
 	
 	apoptosis_parameters.cytoplasmic_biomass_change_rate = 1.0 / 60.0; 
 	apoptosis_parameters.nuclear_biomass_change_rate = 0.35 / 60.0; 
@@ -448,7 +399,6 @@ void create_standard_apoptosis_model( void )
 void create_standard_necrosis_model( void )
 {
 	// set default parameters for necrosis
-	necrosis_parameters.time_units = "min"; 
 	
 	necrosis_parameters.cytoplasmic_biomass_change_rate = 0.0032 / 60.0; 
 	necrosis_parameters.nuclear_biomass_change_rate = 0.013 / 60.0; 
@@ -517,7 +467,8 @@ bool create_standard_cycle_and_death_models( void )
 
 void standard_volume_update_function( Cell* pCell, Phenotype& phenotype, double dt )
 {
-	phenotype.volume.fluid += dt * phenotype.volume.fluid_change_rate * 
+	const auto& rates = phenotype.volume.rates();
+	phenotype.volume.fluid += dt * rates.fluid_change_rate *
 		( phenotype.volume.target_fluid_fraction * phenotype.volume.total - phenotype.volume.fluid );
 		
 	// if the fluid volume is negative, set to zero
@@ -528,7 +479,7 @@ void standard_volume_update_function( Cell* pCell, Phenotype& phenotype, double 
 		( phenotype.volume.fluid );
 	phenotype.volume.cytoplasmic_fluid = phenotype.volume.fluid - phenotype.volume.nuclear_fluid; 
 
-	phenotype.volume.nuclear_solid  += dt * phenotype.volume.nuclear_biomass_change_rate * 
+	phenotype.volume.nuclear_solid  += dt * rates.nuclear_biomass_change_rate *
 		(phenotype.volume.target_solid_nuclear - phenotype.volume.nuclear_solid );    
 	if( phenotype.volume.nuclear_solid < 0.0 )
 	{ phenotype.volume.nuclear_solid = 0.0; }
@@ -536,17 +487,16 @@ void standard_volume_update_function( Cell* pCell, Phenotype& phenotype, double 
 	phenotype.volume.target_solid_cytoplasmic = phenotype.volume.target_cytoplasmic_to_nuclear_ratio * // phenotype.volume.cytoplasmic_to_nuclear_fraction * 
 		phenotype.volume.target_solid_nuclear;
 
-	phenotype.volume.cytoplasmic_solid += dt * phenotype.volume.cytoplasmic_biomass_change_rate * 
+	phenotype.volume.cytoplasmic_solid += dt * rates.cytoplasmic_biomass_change_rate *
 		( phenotype.volume.target_solid_cytoplasmic - phenotype.volume.cytoplasmic_solid );	
 	if( phenotype.volume.cytoplasmic_solid < 0.0 )
 	{ phenotype.volume.cytoplasmic_solid = 0.0; }
 	
-	phenotype.volume.solid = phenotype.volume.nuclear_solid + phenotype.volume.cytoplasmic_solid;
 	
 	phenotype.volume.nuclear = phenotype.volume.nuclear_solid + phenotype.volume.nuclear_fluid; 
 	phenotype.volume.cytoplasmic = phenotype.volume.cytoplasmic_solid + phenotype.volume.cytoplasmic_fluid; 
 	
-	phenotype.volume.calcified_fraction += dt * phenotype.volume.calcification_rate 
+	phenotype.volume.calcified_fraction += dt * rates.calcification_rate
 		* (1- phenotype.volume.calcified_fraction);
    
 	phenotype.volume.total = phenotype.volume.cytoplasmic + phenotype.volume.nuclear; 
@@ -561,11 +511,12 @@ void standard_volume_update_function( Cell* pCell, Phenotype& phenotype, double 
 
 void basic_volume_model( Cell* pCell, Phenotype& phenotype, double dt )
 {
+	const auto& rates = phenotype.volume.rates();
 	// This model does not simulate a nucleus, and sets all nuclear volumes to zero. 
 	// The total volume is most relevant. Use the cytoplasmic volume if you must. 
 	
 	// update fluid volume 
-	phenotype.volume.fluid += dt * phenotype.volume.fluid_change_rate * 
+	phenotype.volume.fluid += dt * rates.fluid_change_rate *
 	( phenotype.volume.target_fluid_fraction * phenotype.volume.total - phenotype.volume.fluid );
 		
 	// if the fluid volume is negative, set to zero
@@ -584,20 +535,18 @@ void basic_volume_model( Cell* pCell, Phenotype& phenotype, double dt )
 	phenotype.volume.nuclear_solid = 0; 
 	
 	// don't overwrite target_solid_cytoplasmic. 
-	phenotype.volume.cytoplasmic_solid += dt * phenotype.volume.cytoplasmic_biomass_change_rate * 
+	phenotype.volume.cytoplasmic_solid += dt * rates.cytoplasmic_biomass_change_rate *
 		( phenotype.volume.target_solid_cytoplasmic - phenotype.volume.cytoplasmic_solid );	
 	if( phenotype.volume.cytoplasmic_solid < 0.0 )
 	{ phenotype.volume.cytoplasmic_solid = 0.0; }
 
 	// bookkeeping 
 	
-	// phenotype.volume.solid = phenotype.volume.nuclear_solid + phenotype.volume.cytoplasmic_solid;
-	phenotype.volume.solid = phenotype.volume.cytoplasmic_solid;
 	
 	phenotype.volume.nuclear = 0.0; // phenotype.volume.nuclear_solid + phenotype.volume.nuclear_fluid; 
 	phenotype.volume.cytoplasmic = phenotype.volume.cytoplasmic_solid + phenotype.volume.cytoplasmic_fluid; 
 	
-	phenotype.volume.calcified_fraction = dt * phenotype.volume.calcification_rate 
+	phenotype.volume.calcified_fraction = dt * rates.calcification_rate
 		* (1- phenotype.volume.calcified_fraction);
    
 	phenotype.volume.total = phenotype.volume.cytoplasmic; //  + phenotype.volume.nuclear; 
@@ -635,7 +584,7 @@ static inline bool potentials_have_no_effect( const double* p, double my_r, doub
 	return rep >= 0.0 && rep <= 1.7976931348623157e308;
 }
 
-void standard_update_cell_velocity( Cell* pCell, Phenotype& phenotype, double dt)
+static void update_standard_velocity(Cell* pCell, Phenotype& phenotype, double dt, bool motility_prepared)
 {
 	if( pCell->functions.add_cell_basement_membrane_interactions )
 	{
@@ -726,10 +675,22 @@ void standard_update_cell_velocity( Cell* pCell, Phenotype& phenotype, double dt
 		{ pCell->displacement[i] = pCell->position[i] - skipped_last->position[i]; }
 	}
 
-	pCell->update_motility_vector(dt); 
-	pCell->velocity += phenotype.motility.motility_vector; 
+	if (!motility_prepared)
+		pCell->update_motility_vector(dt);
+	for (unsigned int axis = 0; axis < 3; ++axis)
+		pCell->velocity[axis] += phenotype.motility.motility_vector[axis];
 	
 	return; 
+}
+
+void standard_update_cell_velocity(Cell* cell, Phenotype& phenotype, double dt)
+{
+	update_standard_velocity(cell, phenotype, dt, false);
+}
+
+void standard_update_cell_velocity_with_prepared_motility(Cell* cell, Phenotype& phenotype, double dt)
+{
+	update_standard_velocity(cell, phenotype, dt, true);
 }
 
 void standard_add_basement_membrane_interactions( Cell* pCell, Phenotype& phenotype, double dt )
@@ -826,13 +787,12 @@ void initialize_default_cell_definition( void )
 		// the default Custom_Cell_Data constructor should take care of this
 		
 	// set up the default functions 
-	cell_defaults.functions.cycle_model = Ki67_advanced; 
+	cell_defaults.cycle_model = Ki67_advanced;
 	
 	cell_defaults.functions.volume_update_function = standard_volume_update_function;
 	cell_defaults.functions.update_migration_bias = NULL; 
 	
 	cell_defaults.functions.update_phenotype = update_cell_and_death_parameters_O2_based; // NULL; 
-	cell_defaults.functions.custom_cell_rule = NULL; 
 	
 	cell_defaults.functions.update_velocity = standard_update_cell_velocity;
 	cell_defaults.functions.add_cell_basement_membrane_interactions = NULL; 
@@ -840,8 +800,6 @@ void initialize_default_cell_definition( void )
 	
 	cell_defaults.functions.set_orientation = NULL;
 	
-	cell_defaults.functions.plot_agent_SVG = standard_agent_SVG;
-	cell_defaults.functions.plot_agent_legend = standard_agent_legend;
 	
 	// add the standard death models to the default phenotype. 
 	cell_defaults.phenotype.death.add_death_model( 0.00319/60.0 , &apoptosis , apoptosis_parameters );
@@ -849,7 +807,7 @@ void initialize_default_cell_definition( void )
 	cell_defaults.phenotype.death.add_death_model( 0.0 , &necrosis , necrosis_parameters );
 	
 	// set up the default phenotype (to be consistent with the default functions)
-	cell_defaults.phenotype.cycle.sync_to_cycle_model( cell_defaults.functions.cycle_model ); 
+	cell_defaults.phenotype.cycle.sync_to_cycle_model( cell_defaults.cycle_model );
 	
 	// set molecular defaults 
 	
@@ -952,12 +910,12 @@ void update_cell_and_death_parameters_O2_based( Cell* pCell, Phenotype& phenotyp
 	
 	// this multiplier is for linear interpolation of the oxygen value 
 	double multiplier = 1.0;
-	if( pO2 < pCell->parameters.o2_proliferation_saturation )
+	if( pO2 < pCell->parameters().o2_proliferation_saturation )
 	{
-		multiplier = ( pO2 - pCell->parameters.o2_proliferation_threshold ) 
-			/ ( pCell->parameters.o2_proliferation_saturation - pCell->parameters.o2_proliferation_threshold );
+		multiplier = ( pO2 - pCell->parameters().o2_proliferation_threshold )
+			/ ( pCell->parameters().o2_proliferation_saturation - pCell->parameters().o2_proliferation_threshold );
 	}
-	if( pO2 < pCell->parameters.o2_proliferation_threshold )
+	if( pO2 < pCell->parameters().o2_proliferation_threshold )
 	{ 
 		multiplier = 0.0; 
 	}
@@ -965,27 +923,27 @@ void update_cell_and_death_parameters_O2_based( Cell* pCell, Phenotype& phenotyp
 	// now, update the appropriate cycle transition rate 
 	
 	phenotype.cycle.data.transition_rate(start_phase_index,end_phase_index) = multiplier * 
-		pCell->parameters.pReference_live_phenotype->cycle.data.transition_rate(start_phase_index,end_phase_index);
+		pCell->parameters().pReference_live_phenotype->cycle.data.transition_rate(start_phase_index,end_phase_index);
 	
 	// Update necrosis rate
 	multiplier = 0.0;
-	if( pO2 < pCell->parameters.o2_necrosis_threshold )
+	if( pO2 < pCell->parameters().o2_necrosis_threshold )
 	{
-		multiplier = ( pCell->parameters.o2_necrosis_threshold - pO2 ) 
-			/ ( pCell->parameters.o2_necrosis_threshold - pCell->parameters.o2_necrosis_max );
+		multiplier = ( pCell->parameters().o2_necrosis_threshold - pO2 )
+			/ ( pCell->parameters().o2_necrosis_threshold - pCell->parameters().o2_necrosis_max );
 	}
-	if( pO2 < pCell->parameters.o2_necrosis_max )
+	if( pO2 < pCell->parameters().o2_necrosis_max )
 	{ 
 		multiplier = 1.0; 
 	}	
 	
 	// now, update the necrosis rate 
 	
-	pCell->phenotype.death.rates[necrosis_index] = multiplier * pCell->parameters.max_necrosis_rate; 
+	pCell->phenotype.death.rates[necrosis_index] = multiplier * pCell->parameters().max_necrosis_rate;
 	
 	// check for deterministic necrosis 
 	
-	if( pCell->parameters.necrosis_type == PhysiCell_constants::deterministic_necrosis && multiplier > 1e-16 )
+	if( pCell->parameters().necrosis_type == PhysiCell_constants::deterministic_necrosis && multiplier > 1e-16 )
 	{ pCell->phenotype.death.rates[necrosis_index] = 9e99; } 
 	
 	return; 
@@ -994,7 +952,8 @@ void update_cell_and_death_parameters_O2_based( Cell* pCell, Phenotype& phenotyp
 void chemotaxis_function( Cell* pCell, Phenotype& phenotype , double dt )
 {
 	// bias direction is gradient for the indicated substrate 
-	phenotype.motility.migration_bias_direction = pCell->nearest_gradient(phenotype.motility.chemotaxis_index);
+	const auto& gradient = pCell->nearest_gradient(phenotype.motility.chemotaxis_index);
+	std::copy_n(gradient.begin(), 3, phenotype.motility.migration_bias_direction.begin());
 	// move up or down gradient based on this direction 
 	phenotype.motility.migration_bias_direction *= phenotype.motility.chemotaxis_direction; 
 
@@ -1007,18 +966,19 @@ void chemotaxis_function( Cell* pCell, Phenotype& phenotype , double dt )
 void advanced_chemotaxis_function_normalized( Cell* pCell, Phenotype& phenotype , double dt )
 {
 	// We'll work directly on the migration bias direction 
-	std::vector<double>* pVec = &(phenotype.motility.migration_bias_direction);  
+	auto* pVec = &phenotype.motility.migration_bias_direction;
 	// reset to zero. use memset to be faster??
-	pVec->assign( 3, 0.0 ); 
+	pVec->fill(0.0);
 	
 	// a place to put each gradient prior to normalizing it 
-	std::vector<double> temp(3,0.0); 
+	std::array<double, 3> temp{};
 
 	// weighted combination of the gradients 
 	for( int i=0; i < phenotype.motility.chemotactic_sensitivities.size(); i++ )
 	{
 		// get and normalize ith gradient 
-		temp = pCell->nearest_gradient(i); 
+		const auto& gradient = pCell->nearest_gradient(i);
+		std::copy_n(gradient.begin(), temp.size(), temp.begin());
 		normalize( &temp ); 
 		axpy( pVec , phenotype.motility.chemotactic_sensitivities[i] , temp ); 
 	}
@@ -1031,9 +991,9 @@ void advanced_chemotaxis_function_normalized( Cell* pCell, Phenotype& phenotype 
 void advanced_chemotaxis_function( Cell* pCell, Phenotype& phenotype , double dt )
 {
 	// We'll work directly on the migration bias direction 
-	std::vector<double>* pVec = &(phenotype.motility.migration_bias_direction);  
+	auto* pVec = &phenotype.motility.migration_bias_direction;
 	// reset to zero. use memset to be faster??
-	pVec->assign( 3, 0.0 ); 
+	pVec->fill(0.0);
 
 	// weighted combination of the gradients 
 	for( int i=0; i < phenotype.motility.chemotactic_sensitivities.size(); i++ )
@@ -1047,7 +1007,7 @@ void advanced_chemotaxis_function( Cell* pCell, Phenotype& phenotype , double dt
 /*
  #pragma omp critical
  {
-	std::cout << "\t\ttype: " << pCell->type_name 
+	std::cout << "\t\ttype: " << pCell->type_name()
 	<< " bias: " << phenotype.motility.migration_bias 
 	<< " speed: " << phenotype.motility.migration_speed 
 	<< " direction: " << phenotype.motility.migration_bias_direction << std::endl; 
@@ -1059,11 +1019,9 @@ void advanced_chemotaxis_function( Cell* pCell, Phenotype& phenotype , double dt
 
 void standard_elastic_contact_function( Cell* pC1, Phenotype& p1, Cell* pC2, Phenotype& p2 , double dt )
 {
-	if( pC1->position.size() != 3 || pC2->position.size() != 3 )
-	{ return; }
-	
-	std::vector<double> displacement = pC2->position;
-	displacement -= pC1->position; 
+	auto displacement = pC2->position;
+	for (unsigned int axis = 0; axis < 3; ++axis)
+		displacement[axis] -= pC1->position[axis];
 
 	// update May 2022 - effective adhesion 
 	int ii = find_cell_definition_index( pC1->type ); 
@@ -1076,51 +1034,6 @@ void standard_elastic_contact_function( Cell* pC1, Phenotype& p1, Cell* pC2, Phe
 
 	// axpy( &(pC1->velocity) , p1.mechanics.attachment_elastic_constant , displacement ); 
 	axpy( &(pC1->velocity) , effective_attachment_elastic_constant , displacement ); 
-	return; 
-}
-
-void standard_elastic_contact_function_confluent_rest_length( Cell* pC1, Phenotype& p1, Cell* pC2, Phenotype& p2 , double dt )
-{
-	if( pC1->position.size() != 3 || pC2->position.size() != 3 )
-	{ return; }
-	
-	std::vector<double> displacement = pC2->position;
-	displacement -= pC1->position; 
-
-	// update May 2022 - effective adhesion 
-	int ii = find_cell_definition_index( pC1->type ); 
-	int jj = find_cell_definition_index( pC2->type ); 
-
-	double adhesion_ii = pC1->phenotype.mechanics.attachment_elastic_constant * pC1->phenotype.mechanics.cell_adhesion_affinities[jj]; 
-	double adhesion_jj = pC2->phenotype.mechanics.attachment_elastic_constant * pC2->phenotype.mechanics.cell_adhesion_affinities[ii]; 
-
-	double effective_attachment_elastic_constant = sqrt( adhesion_ii*adhesion_jj ); 
-	// axpy( &(pC1->velocity) , effective_attachment_elastic_constant , displacement ); 
-
-	// have the adhesion strength taper away at this rest lenght
-	// set the rest length = confluent cell-cell spacing 
-	// 
-	double rest_length = ( p1.geometry.radius + p2.geometry.radius ) * 0.9523809523809523;  
-
-	double strength = ( norm(displacement) - rest_length )*effective_attachment_elastic_constant;
-	normalize( &displacement );
-	axpy( &(pC1->velocity) , strength , displacement ); 
-
-	return; 
-}
-
-
-void evaluate_interactions( Cell* pCell, Phenotype& phenotype, double dt )
-{
-	if( pCell->functions.contact_function == NULL )
-	{ return; }
-	
-	for( int n = 0; n < pCell->state.attached_cells.size() ; n++ )
-	{
-		pCell->functions.contact_function( pCell, phenotype , 
-			pCell->state.attached_cells[n] , pCell->state.attached_cells[n]->phenotype , dt ); 
-	}
-	
 	return; 
 }
 
@@ -1277,13 +1190,13 @@ void standard_cell_cell_interactions( Cell* pCell, Phenotype& phenotype, double 
 	bool attacked = false; 
 	bool phagocytosed = false; 
 	bool fused = false; 
-	int n_self = -1; // cell_definition_indices_by_name[pCell->type_name], looked up once
+	int n_self = -1; // cell_definition_indices_by_name[pCell->type_name()], looked up once
 	
 	for( int n=0; n < pCell->state.neighbors.size(); n++ )
 	{
 		pTarget = pCell->state.neighbors[n]; 
 		type = pTarget->type; 
-		const std::string& type_name = pTarget->type_name; // reference: was a string copy per neighbour
+		const std::string& type_name = pTarget->type_name(); // reference: was a string copy per neighbour
 		
 		if( pTarget->phenotype.volume.total < 1e-15 )
 		{ break; } 
@@ -1330,7 +1243,7 @@ void standard_cell_cell_interactions( Cell* pCell, Phenotype& phenotype, double 
 			// one name lookup per neighbour instead of three (the rate accessors each
 			// hash type_name); same unordered_map::operator[] semantics
 			const int n_target = cell_definition_indices_by_name[type_name];
-			if( n_self < 0 ) { n_self = cell_definition_indices_by_name[pCell->type_name]; }
+			if( n_self < 0 ) { n_self = cell_definition_indices_by_name[pCell->type_name()]; }
 			probability = phenotype.cell_interactions.live_phagocytosis_rates[n_target] * dt; // s[type] * dt;  
 			if( UniformRandom() < probability && phagocytosed == false ) 
 			{
@@ -1450,7 +1363,7 @@ void standard_cell_transformations( Cell* pCell, Phenotype& phenotype, double dt
 		probability = phenotype.cell_transformations.transformation_rates[i] * dt;  
 		if( UniformRandom() <= probability ) 
 		{
-			// std::cout << "Transforming from " << pCell->type_name << " to " << cell_definitions_by_index[i]->name << std::endl; 
+			// std::cout << "Transforming from " << pCell->type_name() << " to " << cell_definitions_by_index[i]->name << std::endl;
 			pCell->convert_to_cell_definition( *cell_definitions_by_index[i] ); 
 			return; 
 		} 
@@ -1460,7 +1373,7 @@ void standard_cell_transformations( Cell* pCell, Phenotype& phenotype, double dt
 
 void standard_asymmetric_division_function( Cell* pCell_parent, Cell* pCell_daughter )
 {
-	Cell_Definition* pCD_parent = cell_definitions_by_name[pCell_parent->type_name];
+	Cell_Definition* pCD_parent = cell_definitions_by_name[pCell_parent->type_name()];
 	double total = pCell_parent->phenotype.cycle.asymmetric_division.probabilities_total();
 	if (total > 1.0)
 	{
@@ -1508,15 +1421,14 @@ void dynamic_attachments( Cell* pCell , Phenotype& phenotype, double dt )
 {
     // check for detachments 
     double detachment_probability = phenotype.mechanics.detachment_rate * dt; 
-    for( int j=0; j < pCell->state.attached_cells.size(); j++ )
+    for( std::size_t j = 0; auto* pTest = pCell->state.attachment_at(j); ++j )
     {
-        Cell* pTest = pCell->state.attached_cells[j]; 
         if( UniformRandom() <= detachment_probability )
         { detach_cells( pCell , pTest ); }
     }
 
     // check if I have max number of attachments 
-    if( pCell->state.attached_cells.size() >= phenotype.mechanics.maximum_number_of_attachments )
+    if( pCell->state.number_of_attached_cells() >= phenotype.mechanics.maximum_number_of_attachments )
     { return; }
 
     // check for new attachments; 
@@ -1530,16 +1442,16 @@ void dynamic_attachments( Cell* pCell , Phenotype& phenotype, double dt )
 		{ continue; }
         if( pTest->state.number_of_attached_cells() < pTest->phenotype.mechanics.maximum_number_of_attachments )
         {
-            // std::string search_string = "adhesive affinity to " + pTest->type_name; 
+            // std::string search_string = "adhesive affinity to " + pTest->type_name();
             // double affinity = get_single_behavior( pCell , search_string );
-			double affinity = phenotype.mechanics.cell_adhesion_affinity(pTest->type_name); 
+			double affinity = phenotype.mechanics.cell_adhesion_affinity(pTest->type_name());
 
             double prob = attachment_probability * affinity; 
             if( UniformRandom() <= prob )
             {
                 // attempt the attachment. testing for prior connection is already automated 
                 attach_cells( pCell, pTest ); 
-                if( pCell->state.attached_cells.size() >= phenotype.mechanics.maximum_number_of_attachments )
+                if( pCell->state.number_of_attached_cells() >= phenotype.mechanics.maximum_number_of_attachments )
                 { done = true; }
             }
         }
@@ -1572,9 +1484,9 @@ void dynamic_spring_attachments( Cell* pCell , Phenotype& phenotype, double dt )
         Cell* pTest = pCell->state.neighbors[j]; 
         if( pTest->state.spring_attachments.size() < pTest->phenotype.mechanics.maximum_number_of_attachments )
         {
-            // std::string search_string = "adhesive affinity to " + pTest->type_name; 
+            // std::string search_string = "adhesive affinity to " + pTest->type_name();
             // double affinity = get_single_behavior( pCell , search_string );
-			double affinity = phenotype.mechanics.cell_adhesion_affinity(pTest->type_name); 
+			double affinity = phenotype.mechanics.cell_adhesion_affinity(pTest->type_name());
 
             double prob = attachment_probability * affinity; 
             if( UniformRandom() <= prob )

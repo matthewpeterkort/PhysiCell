@@ -108,6 +108,7 @@ void basic_volume_model( Cell* pCell, Phenotype& phenotype, double dt ); // done
 // standard mechanics functions 
 
 void standard_update_cell_velocity( Cell* pCell, Phenotype& phenotype, double dt); // done 
+void standard_update_cell_velocity_with_prepared_motility(Cell* cell, Phenotype& phenotype, double dt);
 void standard_add_basement_membrane_interactions( Cell* pCell, Phenotype& phenotype, double dt );
 
 // bounary avoidance functions 
@@ -135,8 +136,6 @@ void initialize_default_cell_definition( void ); // done
 void chemotaxis_function( Cell* pCell, Phenotype& phenotype , double dt ); 
 
 void standard_elastic_contact_function( Cell* pC1, Phenotype& p1, Cell* pC2, Phenotype& p2 , double dt );
-void standard_elastic_contact_function_confluent_rest_length( Cell* pC1, Phenotype& p1, Cell* pC2, Phenotype& p2 , double dt );
-void evaluate_interactions( Cell* pCell, Phenotype& phenotype, double dt );
 
 // new in 1.10.0 
 	
@@ -154,4 +153,4 @@ void dynamic_spring_attachments( Cell* pCell , Phenotype& phenotype, double dt )
 	
 };
 
-#endif 
+#endif

@@ -72,19 +72,17 @@
 
 #include <algorithm>
 #include <iterator> 
+#include <omp.h>
+#include <cstdlib>
+#include <cstring>
 
 using namespace BioFVM;
 
 namespace PhysiCell{
 
-std::vector<Cell*> *all_cells;
-
 Cell_Container::Cell_Container()
 {
-	all_cells = (std::vector<Cell*> *) &all_basic_agents;	
 	boundary_condition_for_pushed_out_agents= PhysiCell_constants::default_boundary_condition_for_pushed_out_agents;
-	std::vector<Cell*> cells_ready_to_divide;
-	std::vector<Cell*> cells_ready_to_die;
 	
 	return; 
 }	
@@ -98,10 +96,7 @@ void Cell_Container::initialize(double x_start, double x_end, double y_start, do
 
 void Cell_Container::initialize(double x_start, double x_end, double y_start, double y_end, double z_start, double z_end , double dx, double dy, double dz)
 {
-	all_cells = (std::vector<Cell*> *) &all_basic_agents;	
 	boundary_condition_for_pushed_out_agents= PhysiCell_constants::default_boundary_condition_for_pushed_out_agents;
-	std::vector<Cell*> cells_ready_to_divide;
-	std::vector<Cell*> cells_ready_to_die;
 
 	underlying_mesh.resize(x_start, x_end, y_start, y_end, z_start, z_end , dx, dy, dz);
 	agent_grid.resize(underlying_mesh.voxels.size());
@@ -118,6 +113,14 @@ void Cell_Container::update_all_cells(double t)
 	update_all_cells(t, phenotype_dt, mechanics_dt , diffusion_dt );
 	
 	return; 
+}
+
+void Cell_Container::advance_diffusion_and_cells(double t)
+{
+	const bool resident = microenvironment.can_run_resident_secretion();
+	if (!resident)
+		microenvironment.simulate_diffusion_decay(diffusion_dt);
+	update_all_cells(t, phenotype_dt, mechanics_dt, diffusion_dt, resident);
 }
 
 void Cell_Container::build_mechanics_probe( void )
@@ -143,49 +146,512 @@ void Cell_Container::build_mechanics_probe( void )
 	m.valid = true;
 }
 
-void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double mechanics_dt_ , double diffusion_dt_ )
+static gpu_motility_bias built_in_motility_bias(const Cell_Functions& callbacks)
 {
-	// secretions and uptakes. Syncing with BioFVM is automated. 
-	// Flush pending AoS writes once here, so no thread packs the field inside the loop.
-	microenvironment.sync_soa_before_soa_write();
+	const auto bias = callbacks.update_migration_bias;
+	if (bias == chemotaxis_function)
+		return gpu_motility_bias::single;
+	if (bias == advanced_chemotaxis_function)
+		return gpu_motility_bias::weighted;
+	if (bias == advanced_chemotaxis_function_normalized)
+		return gpu_motility_bias::normalized_weighted;
+	return gpu_motility_bias::none;
+}
 
-	#pragma omp parallel for 
-	for( int i=0; i < (*all_cells).size(); i++ )
-	{
-		if( (*all_cells)[i]->is_out_of_domain == false )
+bool Cell_Container::prepare_gpu_motility(double dt)
+{
+	if (!microenvironment.has_resident_field() || !gpu_backend_is_cuda() ||
+	    !default_microenvironment_options.calculate_gradients)
+		return false;
+
+	const auto& cells = all_cells();
+	const auto fallback = [&](Cell& cell, const char* reason) {
+		if (!reported_unsupported_motility)
 		{
-			(*all_cells)[i]->phenotype.secretion.advance( (*all_cells)[i], (*all_cells)[i]->phenotype , diffusion_dt_ );
+			std::cerr << "CUDA motility uses CPU fallback for " << cell.type_name()
+			          << " (" << reason << ")\n";
+			reported_unsupported_motility = true;
+		}
+		return false;
+	};
+	// Validate the whole phase before consuming random numbers or changing cells.
+	for (const auto& entry : cells)
+	{
+		auto& cell = *entry;
+		const auto& callbacks = cell.functions;
+		if (cell.is_out_of_domain || !cell.is_movable || !callbacks.update_velocity)
+			continue;
+		if (callbacks.update_velocity != standard_update_cell_velocity)
+			return fallback(cell, "custom velocity callback");
+		const auto boundary = callbacks.add_cell_basement_membrane_interactions;
+		if (boundary && (boundary != standard_domain_edge_avoidance_interactions ||
+		    (callbacks.calculate_distance_to_membrane && callbacks.calculate_distance_to_membrane != distance_to_domain_edge)))
+			return fallback(cell, "custom boundary callback");
+
+		if (!cell.phenotype.motility.is_motile || !callbacks.update_migration_bias)
+			continue;
+		const auto mode = built_in_motility_bias(callbacks);
+		if (mode == gpu_motility_bias::none)
+			return fallback(cell, "custom migration bias callback");
+
+		const auto voxel = cell.get_current_voxel_index();
+		const auto& motility = cell.phenotype.motility;
+		const auto substrates = microenvironment.number_of_densities();
+		if (cell.get_microenvironment() != &microenvironment || voxel < 0 ||
+		    static_cast<unsigned int>(voxel) >= microenvironment.number_of_voxels())
+			return fallback(cell, "chemotaxis outside the resident field");
+		if ((mode == gpu_motility_bias::single &&
+		     (motility.chemotaxis_index < 0 || static_cast<unsigned int>(motility.chemotaxis_index) >= substrates)) ||
+		    (mode != gpu_motility_bias::single && motility.chemotactic_sensitivities.size() > substrates))
+			return fallback(cell, "chemotaxis substrate outside the resident field");
+	}
+	// Preserve the epoch for later host readers without gathering any gradients.
+	if (!microenvironment.compute_sparse_gradients({}))
+		return false;
+
+	// Keep the existing per-thread RNG and draw order. Scratch only tracks redraws.
+	motility_draws.resize(omp_get_max_threads());
+	for (auto& draws : motility_draws)
+		draws.clear();
+	#pragma omp parallel
+	{
+		auto& draws = motility_draws[omp_get_thread_num()];
+		#pragma omp for
+		for (int i = 0; i < cells.size(); ++i)
+		{
+			auto& cell = *cells[i];
+			if (cell.is_out_of_domain || !cell.is_movable || !cell.functions.update_velocity)
+				continue;
+			if (!cell.phenotype.motility.is_motile)
+			{
+				cell.phenotype.motility.motility_vector.fill(0.0);
+				continue;
+			}
+			Motility_Draw draw{static_cast<std::size_t>(i), {}};
+			if (cell.draw_motility_direction(dt, draw.direction))
+				draws.push_back(draw);
 		}
 	}
-	
+
+	motility_cells.clear();
+	motility_inputs.clear();
+	motility_weights.clear();
+	for (const auto& draws : motility_draws)
+	{
+		for (const auto& draw : draws)
+		{
+			auto& cell = *cells[draw.cell_index];
+			const auto& motility = cell.phenotype.motility;
+			gpu_motility_input input{};
+			input.mode = built_in_motility_bias(cell.functions);
+			input.voxel = static_cast<unsigned int>(cell.get_current_voxel_index());
+			input.bias = motility.migration_bias;
+			input.speed = motility.migration_speed;
+			std::copy(draw.direction.begin(), draw.direction.end(), input.random_direction);
+			if (input.mode == gpu_motility_bias::none)
+				std::copy(motility.migration_bias_direction.begin(), motility.migration_bias_direction.end(), input.bias_direction);
+			else if (input.mode == gpu_motility_bias::single)
+			{
+				input.substrate = static_cast<unsigned int>(motility.chemotaxis_index);
+				input.direction = motility.chemotaxis_direction;
+			}
+			else
+			{
+				const auto& weights = motility.chemotactic_sensitivities;
+				input.weight_count = static_cast<unsigned int>(weights.size());
+				input.weight_offset = motility_weights.size();
+				motility_weights.insert(motility_weights.end(), weights.begin(), weights.end());
+			}
+			motility_cells.push_back(draw.cell_index);
+			motility_inputs.push_back(input);
+		}
+	}
+	microenvironment.compute_gpu_motility(motility_inputs, motility_weights, motility_results);
+	for (std::size_t i = 0; i < motility_cells.size(); ++i)
+	{
+		auto& motility = cells[motility_cells[i]]->phenotype.motility;
+		const auto& result = motility_results[i];
+		std::copy_n(result.bias_direction, 3, motility.migration_bias_direction.begin());
+		std::copy_n(result.velocity, 3, motility.motility_vector.begin());
+	}
+	return true;
+}
+
+static gpu_motion_grid pack_motion_grid(const Cartesian_Mesh& mesh)
+{
+	gpu_motion_grid grid{};
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		grid.minimum[axis] = mesh.bounding_box[axis];
+		grid.maximum[axis] = mesh.bounding_box[axis + 3];
+	}
+	grid.spacing[0] = mesh.dx;
+	grid.spacing[1] = mesh.dy;
+	grid.spacing[2] = mesh.dz;
+	grid.extent[0] = static_cast<unsigned int>(mesh.x_coordinates.size());
+	grid.extent[1] = static_cast<unsigned int>(mesh.y_coordinates.size());
+	grid.extent[2] = static_cast<unsigned int>(mesh.z_coordinates.size());
+	return grid;
+}
+
+bool Cell_Container::can_advance_gpu_positions() const
+{
+	static const bool enabled = [] {
+		const auto* value = std::getenv("PHYSICELL_GPU_MOTION");
+		return value && std::strcmp(value, "1") == 0;
+	}();
+	return enabled && gpu_backend_is_cuda() && microenvironment.has_resident_field() &&
+	       underlying_mesh.regular_mesh && microenvironment.mesh.regular_mesh &&
+	       !default_microenvironment_options.simulate_2D;
+}
+
+bool Cell_Container::advance_gpu_positions(double dt)
+{
+	if (!can_advance_gpu_positions())
+		return false;
+
+	motion_cells.clear();
+	for (const auto& cell : all_cells())
+	{
+		if (!cell->is_out_of_domain && cell->is_movable)
+		{
+			if (cell->get_microenvironment() != &microenvironment)
+				return false;
+			motion_cells.push_back(cell.get());
+		}
+	}
+	if (motion_cells.empty())
+		return true;
+
+	motion_rows.resize(motion_cells.size());
+	#pragma omp parallel for
+	for (std::size_t i = 0; i < motion_cells.size(); ++i)
+	{
+		const auto& cell = *motion_cells[i];
+		auto& row = motion_rows[i];
+		std::copy(cell.position.begin(), cell.position.end(), row.position);
+		std::copy(cell.velocity.begin(), cell.velocity.end(), row.velocity);
+		std::copy(cell.previous_velocity.begin(), cell.previous_velocity.end(), row.previous_velocity);
+	}
+	const auto& scales = Cell::position_integration_scales(dt);
+	const gpu_motion_step step{pack_motion_grid(underlying_mesh), pack_motion_grid(microenvironment.mesh),
+	                           scales[0], scales[1]};
+	gpu_integrate_motion(microenvironment.gpu_field_handle.get(), step, motion_rows);
+	// Reconcile CPU voxel lists in the original population order.
+	for (std::size_t i = 0; i < motion_cells.size(); ++i)
+	{
+		auto& cell = *motion_cells[i];
+		const auto& row = motion_rows[i];
+		cell.apply_gpu_position(row.position, row.mechanics_voxel);
+		if (!cell.is_out_of_domain)
+			cell.commit_gpu_voxels(row.diffusion_voxel);
+	}
+	return true;
+}
+
+bool Cell_Container::advance_shared_gpu_positions(double dt)
+{
+	auto& batch = pair_batch;
+	if (batch.motion_inputs.empty() || !microenvironment.gpu_field_handle)
+		return false;
+
+	const auto& cells = all_cells();
+	if (std::none_of(cells.begin(), cells.end(), [](const std::unique_ptr<Cell>& cell) {
+		return !cell->is_out_of_domain && cell->is_movable;
+	}))
+		return true;
+
+	const auto& scales = Cell::position_integration_scales(dt);
+	const gpu_motion_step step{pack_motion_grid(underlying_mesh), pack_motion_grid(microenvironment.mesh),
+	                           scales[0], scales[1]};
+	gpu_integrate_pair_motion(microenvironment.gpu_field_handle.get(), step, batch);
+
+	reuse_pair_motion.resize(cells.size());
+	unsigned long long cpu_updates = 0;
+	#pragma omp parallel for reduction(+:cpu_updates)
+	for (std::size_t i = 0; i < cells.size(); ++i)
+	{
+		auto& cell = *cells[i];
+		reuse_pair_motion[i] = false;
+		if (cell.is_out_of_domain || !cell.is_movable)
+			continue;
+
+		// CPU interactions can move a cell, change its velocity, or swap a
+		// surviving cell into a removed cell's slot. Verify all motion inputs.
+		bool reuse = i < pair_motion_ids.size() && pair_motion_ids[i] == cell.ID &&
+		             cell.get_microenvironment() == &microenvironment;
+		if (reuse)
+		{
+			const auto& pair = batch.cells[i];
+			const auto& input = batch.motion_inputs[i];
+			double velocity[3];
+			for (int axis = 0; axis < 3; ++axis)
+				velocity[axis] = pair.evaluate ? batch.results[i].velocity[axis] + input.motility[axis] : pair.velocity[axis];
+			reuse = std::memcmp(cell.position.data(), pair.position, sizeof(pair.position)) == 0 &&
+			        std::memcmp(cell.previous_velocity.data(), input.previous_velocity, sizeof(input.previous_velocity)) == 0 &&
+			        std::memcmp(cell.velocity.data(), velocity, sizeof(velocity)) == 0;
+		}
+		if (reuse)
+		{
+			const auto& result = batch.motion_outputs[i];
+			cell.apply_gpu_position(result.position, result.mechanics_voxel);
+			reuse_pair_motion[i] = true;
+		}
+		else
+		{
+			cell.update_position(dt);
+			++cpu_updates;
+		}
+	}
+	shared_motion_cpu_updates += cpu_updates;
+	for (std::size_t i = 0; i < cells.size(); ++i)
+	{
+		auto& cell = *cells[i];
+		if (cell.is_out_of_domain || !cell.is_movable)
+			continue;
+		if (reuse_pair_motion[i])
+			cell.commit_gpu_voxels(batch.motion_outputs[i].diffusion_voxel);
+		else
+			cell.update_voxel_in_container();
+	}
+	return true;
+}
+
+bool Cell_Container::advance_gpu_pair_forces()
+{
+	static const bool enabled = [] {
+		const auto* value = std::getenv("PHYSICELL_GPU_PAIR_FORCES");
+		return value && std::strcmp(value, "1") == 0;
+	}();
+	if (!enabled || default_microenvironment_options.simulate_2D)
+		return false;
+
+	const auto& cells = all_cells();
+	auto& batch = pair_batch;
+	batch.domain = pack_motion_grid(microenvironment.mesh);
+	batch.types = static_cast<unsigned int>(cell_definitions_by_index.size());
+	batch.cells.resize(cells.size());
+	const bool share_motion = can_advance_gpu_positions();
+	batch.motion_inputs.resize(share_motion ? cells.size() : 0);
+	pair_motion_ids.resize(batch.motion_inputs.size());
+	batch.affinities.resize(cells.size() * batch.types);
+	for (std::size_t i = 0; i < cells.size(); ++i)
+	{
+		auto& cell = *cells[i];
+		auto& row = batch.cells[i];
+		const auto& mechanics = cell.phenotype.mechanics;
+		row.type = find_cell_definition_index(cell.type);
+		if (row.type < 0 || static_cast<unsigned int>(row.type) >= batch.types ||
+		    mechanics.cell_adhesion_affinities.size() < batch.types)
+			return false;
+		row.voxel = cell.get_current_mechanics_voxel_index();
+		row.evaluate = !cell.is_out_of_domain && cell.is_movable && cell.functions.update_velocity;
+		row.domain_wall = cell.functions.add_cell_basement_membrane_interactions != nullptr;
+		if (row.evaluate && (row.voxel < 0 || static_cast<std::size_t>(row.voxel) >= agent_grid.size()))
+			return false;
+		row.radius = cell.phenotype.geometry.radius;
+		row.reach = row.radius * mechanics.relative_maximum_adhesion_distance;
+		row.repulsion = mechanics.cell_cell_repulsion_strength;
+		row.adhesion = mechanics.cell_cell_adhesion_strength;
+		std::copy(cell.position.begin(), cell.position.end(), row.position);
+		std::copy(cell.velocity.begin(), cell.velocity.end(), row.velocity);
+		std::copy(cell.displacement.begin(), cell.displacement.end(), row.displacement);
+		if (share_motion)
+		{
+			auto& motion = batch.motion_inputs[i];
+			pair_motion_ids[i] = cell.ID;
+			std::copy(cell.previous_velocity.begin(), cell.previous_velocity.end(), motion.previous_velocity);
+			const auto& motility = cell.phenotype.motility.motility_vector;
+			std::copy(motility.begin(), motility.end(), motion.motility);
+		}
+		std::copy_n(mechanics.cell_adhesion_affinities.begin(), batch.types,
+		            batch.affinities.begin() + i * batch.types);
+	}
+
+	const auto bins = agent_grid.size();
+	batch.voxels.resize(bins);
+	batch.voxel_offsets.resize(bins + 1);
+	batch.neighbor_offsets.resize(bins + 1);
+	batch.voxel_cells.clear();
+	batch.neighboring_voxels.clear();
+	for (std::size_t bin = 0; bin < bins; ++bin)
+	{
+		const auto& center = underlying_mesh.voxels[bin].center;
+		std::copy_n(center.begin(), 3, batch.voxels[bin].center);
+		batch.voxels[bin].reach = max_cell_interactive_distance_in_voxel[bin];
+		batch.voxel_offsets[bin] = static_cast<unsigned int>(batch.voxel_cells.size());
+		for (const auto* cell : agent_grid[bin])
+			batch.voxel_cells.push_back(static_cast<unsigned int>(cell->index));
+		batch.neighbor_offsets[bin] = static_cast<unsigned int>(batch.neighboring_voxels.size());
+		batch.neighboring_voxels.push_back(static_cast<unsigned int>(bin));
+		const auto& neighbors = underlying_mesh.moore_connected_voxel_indices[bin];
+		batch.neighboring_voxels.insert(batch.neighboring_voxels.end(), neighbors.begin(), neighbors.end());
+	}
+	batch.voxel_offsets[bins] = static_cast<unsigned int>(batch.voxel_cells.size());
+	batch.neighbor_offsets[bins] = static_cast<unsigned int>(batch.neighboring_voxels.size());
+
+	gpu_compute_pair_forces(microenvironment.gpu_field_handle.get(), batch);
+
+	#pragma omp parallel for
+	for (std::size_t i = 0; i < cells.size(); ++i)
+	{
+		if (!batch.cells[i].evaluate)
+			continue;
+		auto& cell = *cells[i];
+		const auto& row = batch.results[i];
+		if (batch.cells[i].domain_wall)
+		{
+			cell.phenotype.mechanics.cell_BM_repulsion_strength = 100;
+			cell.functions.calculate_distance_to_membrane = distance_to_domain_edge;
+		}
+		cell.state.simple_pressure = row.pressure;
+		std::copy_n(row.displacement, 3, cell.displacement.begin());
+		for (int axis = 0; axis < 3; ++axis)
+			cell.velocity[axis] = row.velocity[axis] + cell.phenotype.motility.motility_vector[axis];
+		auto& contacts = cell.state.neighbors;
+		contacts.clear();
+		contacts.reserve(row.contacts);
+		for (auto edge = batch.contact_offsets[i]; edge < batch.contact_offsets[i + 1]; ++edge)
+			contacts.push_back(cells[batch.contact_cells[edge]].get());
+	}
+	return true;
+}
+
+static bool phenotype_uses_only_cell_state(const Cell_Functions& functions, const Phenotype& phenotype)
+{
+	if (functions.update_phenotype ||
+	    (functions.volume_update_function && functions.volume_update_function != standard_volume_update_function))
+		return false;
+	const auto local_cycle = [](const Cycle_Model* model) {
+		if (!model || (model->code != live.code && model->code != apoptosis.code && model->code != necrosis.code))
+			return false;
+		for (const auto& phase : model->phases)
+			if (phase.entry_function && phase.entry_function != standard_live_phase_entry_function &&
+			    phase.entry_function != standard_apoptosis_entry_function &&
+			    phase.entry_function != standard_necrosis_entry_function &&
+			    phase.entry_function != standard_lysis_entry_function)
+				return false;
+		for (const auto& links : model->phase_links)
+			for (const auto& link : links)
+				if (link.exit_function ||
+				    (link.arrest_function && link.arrest_function != standard_necrosis_arrest_function))
+					return false;
+		return true;
+	};
+	if (!local_cycle(phenotype.cycle.pCycle_Model))
+		return false;
+	for (std::size_t model = 0; model < phenotype.death.rates.size(); ++model)
+		if (!local_cycle(&phenotype.death.model(static_cast<int>(model))))
+			return false;
+	return true;
+}
+
+bool Cell_Container::prepare_gpu_rules()
+{
+	static const bool enabled = [] {
+		const auto* value = std::getenv("PHYSICELL_GPU_DENSITY_RULES");
+		return value && std::strcmp(value, "1") == 0;
+	}();
+	if (!enabled || !PhysiCell_settings.rules_enabled || !gpu_backend_is_cuda() ||
+	    !microenvironment.has_resident_field())
+		return false;
+
+	auto& batch = rule_batch;
+	batch.signals.clear();
+	batch.rules.clear();
+	batch.jobs.clear();
+	rule_behavior.clear();
+	std::vector<std::size_t> type_offsets;
+	type_offsets.reserve(cell_definitions_by_index.size() + 1);
+	for (auto* definition : cell_definitions_by_index)
+	{
+		if (!phenotype_uses_only_cell_state(definition->functions, definition->phenotype))
+			return false;
+		type_offsets.push_back(batch.rules.size());
+		for (const auto* rule : find_ruleset(definition)->rules)
+		{
+			const auto behavior = find_behavior_index(rule->behavior);
+			if (behavior < 0)
+				return false;
+			const auto start = static_cast<unsigned int>(batch.signals.size());
+			std::size_t up = 0, down = 0;
+			for (std::size_t i = 0; i < rule->signals.size(); ++i)
+			{
+				const auto substrate = microenvironment.find_density_index(rule->signals[i]);
+				const auto signal = find_signal_index(rule->signals[i]);
+				if (substrate < 0 || signal < 0)
+					return false;
+				const bool increases = rule->responses[i];
+				const auto order = increases ? up++ : down++;
+				const auto& halves = increases ? rule->up_half_maxes : rule->down_half_maxes;
+				const auto& powers = increases ? rule->up_hill_powers : rule->down_hill_powers;
+				batch.signals.push_back({signal_scale(signal), halves[order], powers[order],
+				                         static_cast<unsigned int>(substrate), increases, rule->applies_to_dead_cells[i]});
+			}
+			batch.rules.push_back({rule->base_value, rule->min_value, rule->max_value, start,
+			                       static_cast<unsigned int>(batch.signals.size())});
+			rule_behavior.push_back(behavior);
+		}
+	}
+	type_offsets.push_back(batch.rules.size());
+
+	const auto& cells = all_cells();
+	cell_rules.resize(cells.size());
+	for (std::size_t i = 0; i < cells.size(); ++i)
+	{
+		auto& cell = *cells[i];
+		auto& range = cell_rules[i];
+		if (cell.is_out_of_domain)
+			continue;
+		if (!phenotype_uses_only_cell_state(cell.functions, cell.phenotype))
+			return false;
+		const auto type = find_cell_definition_index(cell.type);
+		if (type < 0 || static_cast<std::size_t>(type) >= cell_definitions_by_index.size() ||
+		    cell.definition_ != cell_definitions_by_index[type])
+			return false;
+		const auto voxel = cell.get_current_voxel_index();
+		const bool dead = static_cast<bool>(get_single_signal(&cell, "dead"));
+		range = {cell.definition_, batch.jobs.size(), batch.jobs.size(), voxel, dead};
+		if (type_offsets[type] == type_offsets[type + 1])
+			continue;
+		if (cell.get_microenvironment() != &microenvironment || voxel < 0 ||
+		    static_cast<unsigned int>(voxel) >= microenvironment.number_of_voxels())
+			return false;
+		for (auto rule = type_offsets[type]; rule < type_offsets[type + 1]; ++rule)
+			batch.jobs.push_back({static_cast<unsigned int>(voxel), static_cast<unsigned int>(rule), dead});
+		range.end = batch.jobs.size();
+	}
+	gpu_evaluate_rules(microenvironment.gpu_field_handle.get(), batch);
+	return true;
+}
+
+void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double mechanics_dt_ , double diffusion_dt_, bool resident_diffusion_step )
+{
+	const auto& cells = all_cells();
+	secretion_agents.resize(cells.size());
+	#pragma omp parallel for
+	for (std::size_t i = 0; i < cells.size(); ++i)
+	{
+		auto* cell = cells[i].get();
+		secretion_agents[i] = !cell->is_out_of_domain && cell->is_active &&
+		    cell->get_current_voxel_index() >= 0 &&
+		    cell->phenotype.secretion.prepare_secretion(cell, cell->phenotype, diffusion_dt_)
+		    ? cell : nullptr;
+	}
+
+	if (resident_diffusion_step)
+		microenvironment.simulate_diffusion_and_secretion_gpu(secretion_agents, diffusion_dt_);
+	else
+		microenvironment.simulate_cell_sources_and_sinks(secretion_agents, diffusion_dt_);
+
 	//if it is the time for running cell cycle, do it!
 	double time_since_last_cycle= t- last_cell_cycle_time;
 
-	static double phenotype_dt_tolerance = 0.001 * phenotype_dt_; 
-	static double mechanics_dt_tolerance = 0.001 * mechanics_dt_; 
-
-	// intracellular update. called for every diffusion_dt, but actually depends on the intracellular_dt of each cell (as it can be noisy)
-
-	#pragma omp parallel for 
-	for( int i=0; i < (*all_cells).size(); i++ )
-	{
-		if( (*all_cells)[i]->is_out_of_domain == false && initialzed ) {
-
-			if( (*all_cells)[i]->phenotype.intracellular != NULL  && (*all_cells)[i]->phenotype.intracellular->need_update())
-			{
-				if ((*all_cells)[i]->functions.pre_update_intracellular != NULL)
-					(*all_cells)[i]->functions.pre_update_intracellular( (*all_cells)[i], (*all_cells)[i]->phenotype , diffusion_dt_ );
-
-				(*all_cells)[i]->phenotype.intracellular->update( (*all_cells)[i], (*all_cells)[i]->phenotype , diffusion_dt_ );
-
-				if ((*all_cells)[i]->functions.post_update_intracellular != NULL)
-					(*all_cells)[i]->functions.post_update_intracellular( (*all_cells)[i], (*all_cells)[i]->phenotype , diffusion_dt_ );
-			}
-		}
-	}
-	
 	if( time_since_last_cycle > phenotype_dt_ - 0.5 * diffusion_dt_ || !initialzed )
 	{
+		const bool rules_prepared = prepare_gpu_rules();
+		if (!rules_prepared)
+			microenvironment.prepare_host_field_read();
 		// Reset the max_radius in each voxel. It will be filled in set_total_volume
 		// It might be better if we calculate it before mechanics each time 
 		// std::fill(max_cell_interactive_distance_in_voxel.begin(), max_cell_interactive_distance_in_voxel.end(), 0.0);
@@ -197,28 +663,50 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 		
 		// new as of 1.2.1 -- bundles cell phenotype parameter update, volume update, geometry update, 
 		// checking for death, and advancing the cell cycle. Not motility, though. (that's in mechanics)
-		#pragma omp parallel for 
-		for( int i=0; i < (*all_cells).size(); i++ )
+		#pragma omp parallel for
+		for (std::size_t i = 0; i < cells.size(); ++i)
 		{
-			if( (*all_cells)[i]->is_out_of_domain == false )
+			auto& cell = *cells[i];
+			if (cell.is_out_of_domain)
+				continue;
+			if (!rules_prepared)
 			{
-				(*all_cells)[i]->advance_bundled_phenotype_functions( time_since_last_cycle ); 
+				cell.advance_bundled_phenotype_functions(time_since_last_cycle);
+				continue;
 			}
+			standard_cell_transformations(&cell, cell.phenotype, time_since_last_cycle);
+			const auto& range = cell_rules[i];
+			if (range.definition != cell.definition_ || range.voxel != cell.get_current_voxel_index() ||
+			    range.dead != static_cast<bool>(get_single_signal(&cell, "dead")))
+			{
+				// Only a transformation can invalidate a prepared row. Serialize
+				// the exceptional host read while the other cells use device results.
+				#pragma omp critical(physicell_density_rules_host_read)
+				{
+					microenvironment.prepare_host_field_read();
+					apply_ruleset(&cell);
+				}
+			}
+			else
+			{
+				for (auto job = range.first; job < range.end; ++job)
+				{
+					const auto behavior = rule_behavior[rule_batch.jobs[job].rule];
+					const auto value = rule_batch.values[job];
+					set_single_behavior(&cell, behavior, value < -9e90 ? get_single_behavior(&cell, behavior) : value);
+				}
+			}
+			cell.advance_phenotype_after_rules(time_since_last_cycle);
 		}
-		
+
 		// process divides / removes 
 		for( int i=0; i < cells_ready_to_divide.size(); i++ )
 		{
 			cells_ready_to_divide[i]->divide();
 		}
-		for( int i=0; i < cells_ready_to_die.size(); i++ )
-		{	
-			cells_ready_to_die[i]->die();	
-		}
-		num_divisions_in_current_step+=  cells_ready_to_divide.size();
-		num_deaths_in_current_step+=  cells_ready_to_die.size();
-		
-		cells_ready_to_die.clear();
+		num_divisions_in_current_step += cells_ready_to_divide.size();
+		num_deaths_in_current_step += cells_ready_to_die.size();
+		commit_removals();
 		cells_ready_to_divide.clear();
 		last_cell_cycle_time= t;
 	}
@@ -228,48 +716,36 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 	// if( time_since_last_mechanics>= mechanics_dt || !initialzed)
 	if( time_since_last_mechanics > mechanics_dt_ - 0.5 * diffusion_dt_ || !initialzed )
 	{
-		if(!initialzed)
+		if (!initialzed)
 		{
 			time_since_last_mechanics = mechanics_dt_;
 		}
-		
-		// new February 2018 
-		// if we need gradients, compute them
-		if( default_microenvironment_options.calculate_gradients ) 
-		{ microenvironment.compute_all_gradient_vectors();  }
-		// end of new in Feb 2018 
-		
-		// perform interactions -- new in June 2020 
-		#pragma omp parallel for 
-		for( int i=0; i < (*all_cells).size(); i++ )
+		const bool motility_prepared = prepare_gpu_motility(time_since_last_mechanics);
+		if (!motility_prepared)
 		{
-			Cell* pC = (*all_cells)[i]; 
-			if( pC->functions.contact_function && pC->is_out_of_domain == false )
-			{ evaluate_interactions( pC,pC->phenotype,time_since_last_mechanics ); }
+			microenvironment.prepare_host_field_read();
+			if (default_microenvironment_options.calculate_gradients)
+				microenvironment.compute_all_gradient_vectors();
 		}
-		
-		// perform custom computations 
 
-		#pragma omp parallel for 
-		for( int i=0; i < (*all_cells).size(); i++ )
+		const bool pair_forces_prepared = motility_prepared && advance_gpu_pair_forces();
+		if (!pair_forces_prepared)
 		{
-			Cell* pC = (*all_cells)[i]; 
-						
-			if( pC->functions.custom_cell_rule && pC->is_out_of_domain == false )
-			{ pC->functions.custom_cell_rule( pC,pC->phenotype,time_since_last_mechanics ); }
+			build_mechanics_probe();
+			#pragma omp parallel for
+			for( int i=0; i < all_cells().size(); i++ )
+			{
+				Cell* pC = all_cells()[i].get();
+				if (pC->functions.update_velocity && !pC->is_out_of_domain && pC->is_movable)
+				{
+					if (motility_prepared)
+						standard_update_cell_velocity_with_prepared_motility(pC, pC->phenotype, time_since_last_mechanics);
+					else
+						pC->functions.update_velocity(pC, pC->phenotype, time_since_last_mechanics);
+				}
+			}
+			mechanics_probe.valid = false;
 		}
-		
-		// update velocities 
-		
-		build_mechanics_probe();
-		#pragma omp parallel for 
-		for( int i=0; i < (*all_cells).size(); i++ )
-		{
-			Cell* pC = (*all_cells)[i]; 
-			if( pC->functions.update_velocity && pC->is_out_of_domain == false && pC->is_movable )
-			{ pC->functions.update_velocity( pC,pC->phenotype,time_since_last_mechanics ); }
-		}
-		mechanics_probe.valid = false;
 
 		// new March 2023: 
 		// dynamic spring attachments, followed by built-in springs
@@ -277,22 +753,21 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 		if( PhysiCell_settings.disable_automated_spring_adhesions == false )
 		{
 			#pragma omp parallel for 
-			for( int i=0; i < (*all_cells).size(); i++ )
+			for( int i=0; i < all_cells().size(); i++ )
 			{
-				Cell* pC = (*all_cells)[i];
+				Cell* pC = all_cells()[i].get();
 				if( pC->is_out_of_domain == false )
 				{ dynamic_spring_attachments(pC,pC->phenotype,time_since_last_mechanics); }
 			}
 			#pragma omp parallel for
-			for( int i=0; i < (*all_cells).size(); i++ )
+			for( int i=0; i < all_cells().size(); i++ )
 			{
-				Cell* pC = (*all_cells)[i];
+				Cell* pC = all_cells()[i].get();
 				if( pC->is_movable && pC->is_out_of_domain == false )
 				{
 					for( int j=0; j < pC->state.spring_attachments.size(); j++ )
 					{
 						Cell* pC1 = pC->state.spring_attachments[j]; 
-						// standard_elastic_contact_function_confluent_rest_length(pC,pC->phenotype,pC1,pC1->phenotype,time_since_last_mechanics);  
 						standard_elastic_contact_function(pC,pC->phenotype,pC1,pC1->phenotype,time_since_last_mechanics);  
 					}
 				}
@@ -302,44 +777,26 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 		// new March 2022: 
 		// run standard interactions (phagocytosis, attack, fusion) here 
 		#pragma omp parallel for 
-		for( int i=0; i < (*all_cells).size(); i++ )
+		for( int i=0; i < all_cells().size(); i++ )
 		{
-			Cell* pC = (*all_cells)[i];
+			Cell* pC = all_cells()[i].get();
 			if( pC->is_out_of_domain == false )
 			{ standard_cell_cell_interactions(pC,pC->phenotype,time_since_last_mechanics); }
 		}
-		// super-critical to performance! clear the "dummy" cells from phagocytosis / fusion
-		// otherwise, comptuational cost increases at polynomial rate VERY fast, as O(10,000) 
-		// dummy cells of size zero are left ot interact mechanically, etc. 
-		if( cells_ready_to_die.size() > 0 )
-		{
-			/*
-			std::cout << "\tClearing dummy cells from phagocytosis and fusion events ... " << std::endl; 
-			std::cout << "\t\tClearing " << cells_ready_to_die.size() << " cells ... " << std::endl; 
-			// there might be a lot of "dummy" cells ready for removal. Let's do it. 		
-			*/
-			for( int i=0; i < cells_ready_to_die.size(); i++ )
-			{ cells_ready_to_die[i]->die(); }
-			cells_ready_to_die.clear();
-		}
-		
+		// Interactions queue removals before movement and voxel reassignment.
+		commit_removals();
 
-		// update positions 
-		
-		#pragma omp parallel for 
-		for( int i=0; i < (*all_cells).size(); i++ )
+		if (!(pair_forces_prepared && advance_shared_gpu_positions(time_since_last_mechanics)) &&
+		    !advance_gpu_positions(time_since_last_mechanics))
 		{
-			Cell* pC = (*all_cells)[i]; 
-			if( pC->is_out_of_domain == false && pC->is_movable)
-			{ pC->update_position(time_since_last_mechanics); }
+			#pragma omp parallel for
+			for (std::size_t i = 0; i < cells.size(); ++i)
+				if (!cells[i]->is_out_of_domain && cells[i]->is_movable)
+					cells[i]->update_position(time_since_last_mechanics);
+			for (const auto& cell : cells)
+				if (!cell->is_out_of_domain && cell->is_movable)
+					cell->update_voxel_in_container();
 		}
-		
-		// When somebody reviews this code, let's add proper braces for clarity!!! 
-		
-		// Update cell indices in the container
-		for( int i=0; i < (*all_cells).size(); i++ )
-			if(!(*all_cells)[i]->is_out_of_domain && (*all_cells)[i]->is_movable)
-				(*all_cells)[i]->update_voxel_in_container();
 		last_mechanics_time=t;
 	}
 	
@@ -436,55 +893,6 @@ void Cell_Container::flag_cell_for_removal( Cell* pCell )
 		{ cells_ready_to_die.push_back( pCell ); }		
 	} 
 	return; 
-}
-
-// Track the container this function handed out last, so the next call can
-// reclaim it. Repeated calls happen on every episode reset in the embedded
-// (physigym) build, and without this each reset leaked a Cell_Container --
-// including its agent_grid, sized to the mechanics voxel count.
-//
-// We remember it as a Cell_Container* rather than deleting m.agent_container:
-// Agent_Container has no virtual destructor, so deleting a Cell_Container
-// through an Agent_Container* is undefined behavior. Tracking the derived
-// pointer also guarantees we never free a container this function did not
-// allocate.
-//
-// NOTE: this assumes one live cell container at a time, which is what the rest
-// of PhysiCell assumes anyway (all_cells is a single global). If per-
-// microenvironment containers are ever needed, this must move into
-// Microenvironment and Agent_Container needs a virtual destructor.
-static Cell_Container* previously_created_cell_container = NULL;
-
-Cell_Container* create_cell_container_for_microenvironment( BioFVM::Microenvironment& m , double mechanics_voxel_size )
-{
-	Cell_Container* cell_container = new Cell_Container;
-	cell_container->initialize( m.mesh.bounding_box[0], m.mesh.bounding_box[3],
-		m.mesh.bounding_box[1], m.mesh.bounding_box[4],
-		m.mesh.bounding_box[2], m.mesh.bounding_box[5],  mechanics_voxel_size );
-	m.agent_container = (Agent_Container*) cell_container;
-
-	// Any cell that outlived the previous container cached a pointer to it in
-	// Cell::get_container(), which never re-checks. Drop those caches so they
-	// re-resolve to the new container; otherwise a surviving cell would keep
-	// indexing the old agent_grid and underlying_mesh. Normally the reset path
-	// has already deleted every cell and this loop is empty.
-	if( all_cells != NULL )
-	{
-		for( int i=0 ; i < (*all_cells).size() ; i++ )
-		{ (*all_cells)[i]->invalidate_container_cache(); }
-	}
-
-	// Nothing points at the old container now, so it is safe to reclaim.
-	if( previously_created_cell_container != NULL && previously_created_cell_container != cell_container )
-	{ delete previously_created_cell_container; }
-	previously_created_cell_container = cell_container;
-
-	if( BioFVM::get_default_microenvironment() == NULL )
-	{
-		BioFVM::set_default_microenvironment( &m );
-	}
-
-	return cell_container;
 }
 
 };

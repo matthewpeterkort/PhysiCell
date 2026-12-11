@@ -65,6 +65,7 @@
 ###############################################################################
 */
 
+#include <stdexcept>
 #include "./PhysiCell_geometry.h"
 
 namespace PhysiCell{
@@ -323,8 +324,7 @@ void load_cells_csv_v1( std::string filename )
 		Cell_Definition* pCD = find_cell_definition( my_type );
 		if( pCD != NULL )
 		{
-			std::cout << "Creating " << pCD->name << " (type=" << pCD->type << ") at " 
-			<< position << std::endl; 
+
 			Cell* pCell = create_cell( *pCD ); 
 			pCell->assign_position( position ); 
 		}
@@ -367,37 +367,11 @@ bool load_cells_from_pugixml( pugi::xml_node root )
 
 	std::string filetype = node.attribute("type").value() ; 
 
-	// what kind? 
-	if( filetype == "csv" || filetype == "CSV" )
-	{
-		std::cout << "Loading cells from CSV file " << input_filename << " ... " << std::endl; 
-		load_cells_csv( input_filename );
-		// upstream paused here with system("sleep 1") so the console output could be read.
-		// It changes no state, but cost 1 s of wall time on every physigym reset, and in a
-		// synchronous vec-env that second stalls all the other envs too.
-	}
-	else if( filetype == "matlab" || filetype == "mat" || filetype == "MAT" )
-	{
-		std::cout << "Error: Load cell positions from matlab not yet supported. Try CSV." << std::endl; 
-		exit(-1); 
-	}
-	else if( filetype == "scene" )
-	{
-		std::cout << "Error: load cell positions from scene not yet supported. Try CSV." << std::endl; 
-		exit(-1); 
-	}
-	else if( filetype == "physicell" || filetype == "PhysiCell" )
-	{
-		std::cout << "Error: load cell positions from PhysiCell snapshot not yet supported. Try CSV." << std::endl; 
-		exit(-1); 
-	}
-	else
-	{
-		std::cout << "Error: Unknown cell position filetype " << filetype << " in XML. Try CSV." << std::endl; 
-		exit(-1);
-	}
+	if (filetype != "csv" && filetype != "CSV")
+		throw std::runtime_error("Unsupported cell position format: " + filetype);
 
-	copy_file_to_output(input_filename);
+	load_cells_csv(input_filename);
+
 	return true; 
 }
 
@@ -508,14 +482,14 @@ void set_distributed_parameter(Cell_Definition *pCD, std::string behavior, std::
 					  << "\tmin = " << min << ", max = " << max << std::endl;
 			exit(-1);
 		}
-		for (unsigned int i = 0; i < (*all_cells).size(); i++)
+		for (unsigned int i = 0; i < all_cells().size(); i++)
 		{
-			if ((*all_cells)[i]->type_name != pCD->name)
+			if (all_cells()[i]->type_name() != pCD->name)
 			{
 				continue;
 			}
 			double val = min + dv * UniformRandom();
-			set_distributed_parameter((*all_cells)[i], behavior, val);
+			set_distributed_parameter(all_cells()[i].get(), behavior, val);
 		}
 	}
 	else if (strcmpi(type,"loguniform"))
@@ -547,14 +521,14 @@ void set_distributed_parameter(Cell_Definition *pCD, std::string behavior, std::
 					  << "\tmin = " << min << ", max = " << max << std::endl;
 			exit(-1);
 		}
-		for (unsigned int i = 0; i < (*all_cells).size(); i++)
+		for (unsigned int i = 0; i < all_cells().size(); i++)
 		{
-			if ((*all_cells)[i]->type_name != pCD->name)
+			if (all_cells()[i]->type_name() != pCD->name)
 			{
 				continue;
 			}
 			double val = exp(min + dv * UniformRandom());
-			set_distributed_parameter((*all_cells)[i], behavior, val);
+			set_distributed_parameter(all_cells()[i].get(), behavior, val);
 		}
 	}
 	else if (strcmpi(type,"normal"))
@@ -581,17 +555,17 @@ void set_distributed_parameter(Cell_Definition *pCD, std::string behavior, std::
 					  << "\tIf you want to allow the base value to be outside the range, set check_base to false." << std::endl;
 			exit(-1);
 		}
-		print_drawing_expectations(mu, sigma, lb, ub, (*all_cells).size());
-		for (unsigned int i = 0; i < (*all_cells).size(); i++)
+		print_drawing_expectations(mu, sigma, lb, ub, all_cells().size());
+		for (unsigned int i = 0; i < all_cells().size(); i++)
 		{
-			if ((*all_cells)[i]->type_name != pCD->name)
+			if (all_cells()[i]->type_name() != pCD->name)
 			{
 				continue;
 			}
 			double val=lb;
 			while (val<=lb || val>=ub)
 			{ val = NormalRandom(mu, sigma); }
-			set_distributed_parameter((*all_cells)[i], behavior, val);
+			set_distributed_parameter(all_cells()[i].get(), behavior, val);
 		}
 	}
 	else if (strcmpi(type,"lognormal"))
@@ -601,17 +575,17 @@ void set_distributed_parameter(Cell_Definition *pCD, std::string behavior, std::
 		double lb = 0;
 		double ub = 9e99;
 		get_log_normal_bounds(node_dist, behavior, pCD, lb, ub, base_value, check_base);
-		print_drawing_expectations(mu, sigma, log(lb), log(ub), (*all_cells).size());
-		for (unsigned int i = 0; i < (*all_cells).size(); i++)
+		print_drawing_expectations(mu, sigma, log(lb), log(ub), all_cells().size());
+		for (unsigned int i = 0; i < all_cells().size(); i++)
 		{
-			if ((*all_cells)[i]->type_name != pCD->name)
+			if (all_cells()[i]->type_name() != pCD->name)
 			{
 				continue;
 			}
 			double val=lb;
 			while (val<=lb || val>=ub)
 			{ val = exp(NormalRandom(mu, sigma)); }
-			set_distributed_parameter((*all_cells)[i], behavior, val);
+			set_distributed_parameter(all_cells()[i].get(), behavior, val);
 		}
 	}
 	else if (strcmpi(type,"log10normal"))
@@ -622,17 +596,17 @@ void set_distributed_parameter(Cell_Definition *pCD, std::string behavior, std::
 		double lb = -9e99;
 		double ub = 9e99;
 		get_log_normal_bounds(node_dist, behavior, pCD, lb, ub, base_value, check_base);
-		print_drawing_expectations(mu, sigma, log(lb), log(ub), (*all_cells).size());
-		for (unsigned int i = 0; i < (*all_cells).size(); i++)
+		print_drawing_expectations(mu, sigma, log(lb), log(ub), all_cells().size());
+		for (unsigned int i = 0; i < all_cells().size(); i++)
 		{
-			if ((*all_cells)[i]->type_name != pCD->name)
+			if (all_cells()[i]->type_name() != pCD->name)
 			{
 				continue;
 			}
 			double val=lb;
 			while (val<=lb || val>=ub)
 			{ val = exp(log10_ * NormalRandom(mu, sigma)); }
-			set_distributed_parameter((*all_cells)[i], behavior, val);
+			set_distributed_parameter(all_cells()[i].get(), behavior, val);
 		}
 	}
 	return;
@@ -758,8 +732,6 @@ Cell* process_csv_v2_line( std::string line , std::vector<std::string> labels )
 	}
 
 	// create the cell IF the definition was found 
-	std::cout << "Creating " << pCD->name << " (type=" << pCD->type << ") at " 
-		<< position << std::endl; 
 
 	Cell* pCell = create_cell( *pCD ); 
 	pCell->assign_position( position ); 
@@ -841,7 +813,9 @@ void load_cells_csv_v2( std::string filename )
 	// get the first line (labels)
 
 	std::string line; 
-	std::getline( file , line ); 
+	std::getline(file, line);
+	if (!line.empty() && line.back() == '\r')
+		line.pop_back();
 
 	// tokenize the labels 
 
@@ -850,7 +824,12 @@ void load_cells_csv_v2( std::string filename )
 	// process all remaining lines 
 
 	while (std::getline(file, line))
-	{ process_csv_v2_line(line,labels); }	
+	{
+		if (!line.empty() && line.back() == '\r')
+			line.pop_back();
+		if (!line.empty())
+			process_csv_v2_line(line, labels);
+	}
 
 	// close the file 
 
@@ -892,4 +871,4 @@ void load_cells_csv( std::string filename )
 }
 
 
-}; 
+};

@@ -248,17 +248,17 @@ void setup_signal_behavior_dictionaries( void )
 	signal_to_int["global time"] = map_index; 
 
 	// custom signals
-	for( int nc=0 ; nc < cell_defaults.custom_data.variables.size() ; nc++ )
+	for( int nc=0 ; nc < cell_defaults.custom_data.scalar_count() ; nc++ )
 	{
 		map_index++; 
 		std::string custom_signal_name = "custom:" ; 
-		custom_signal_name += cell_defaults.custom_data.variables[nc].name; 
+		custom_signal_name += cell_defaults.custom_data.scalar_metadata(nc).name;
 		signal_to_int[custom_signal_name] = map_index; 
 		int_to_signal[map_index] = custom_signal_name; 
 
 		// synonyms  
 		custom_signal_name = "custom: " ; 
-		custom_signal_name += cell_defaults.custom_data.variables[nc].name; 
+		custom_signal_name += cell_defaults.custom_data.scalar_metadata(nc).name;
 		signal_to_int[custom_signal_name] = map_index; 
 
 		custom_signal_name = "custom " ; 
@@ -549,17 +549,17 @@ void setup_signal_behavior_dictionaries( void )
 	}
 
 	// custom behaviors
-	for( int nc=0 ; nc < cell_defaults.custom_data.variables.size() ; nc++ )
+	for( int nc=0 ; nc < cell_defaults.custom_data.scalar_count() ; nc++ )
 	{
 		map_index++; 
 		std::string custom_behavior_name = "custom:" ; 
-		custom_behavior_name += cell_defaults.custom_data.variables[nc].name; 
+		custom_behavior_name += cell_defaults.custom_data.scalar_metadata(nc).name;
 		behavior_to_int[custom_behavior_name] = map_index; 
 		int_to_behavior[map_index] = custom_behavior_name; 
 
 		// synonyms  
 		custom_behavior_name = "custom: " ; 
-		custom_behavior_name += cell_defaults.custom_data.variables[nc].name; 
+		custom_behavior_name += cell_defaults.custom_data.scalar_metadata(nc).name;
 		behavior_to_int[custom_behavior_name] = map_index; 
 
 		custom_behavior_name = "custom " ; 
@@ -629,14 +629,6 @@ void setup_signal_behavior_dictionaries( void )
     // resize scales; 
     signal_scales.resize( int_to_signal.size() , 1.0 ); 
 
-    display_signal_dictionary(); 
-    display_behavior_dictionary(); 
-/*
-	// now create empty SR models for each cell definition 
-
-	for( int i=0 ; i < cell_definitions_by_index.size() ; i++ )
-	{ create_SR_model( *cell_definitions_by_index[i] ); }
-*/    
 
 	return;
 }
@@ -646,79 +638,6 @@ double& signal_scale( std::string signal_name )
 
 double& signal_scale( int signal_index  )
 { return signal_scales[signal_index]; }
-
-void display_signal_dictionary( std::ostream& os )
-{
-	os << "Signals: " << std::endl 
-	   << "=======" << std::endl; 
-	for( int i=0; i < int_to_signal.size() ; i++ )
-	{ os << i << " : " << int_to_signal[i] << std::endl; }
-	os << std::endl;  
-    return; 
-}
-
-void display_signal_dictionary( void )
-{ display_signal_dictionary( std::cout); std::cout << std::endl; }
-
-
-void display_signal_dictionary_with_synonyms( void )
-{ display_signal_dictionary_with_synonyms( std::cout ); }
-/*
-	std::cout << "Signals (with synonyms): " << std::endl 
-			  << "=======================" << std::endl; 
-	for( auto it = signal_to_int.begin() ; it != signal_to_int.end() ; it++ )
-	{ std::cout << it->second << " : " << it->first << std::endl; }
-	std::cout << std::endl << std::endl;  	
-    return; 
-*/
-
-void display_signal_dictionary_with_synonyms( std::ostream& os )
-{
-	os << "Signals (with synonyms): " << std::endl 
-	   << "=======================" << std::endl; 
-	for( auto it = signal_to_int.begin() ; it != signal_to_int.end() ; it++ )
-	{ os << it->second << " : " << it->first << std::endl; }
-	os << std::endl << std::endl;  	
-    return; 
-}
-
-void display_behavior_dictionary( std::ostream& os )
-{
-	os << "Behaviors: " << std::endl 
-	   << "=========" << std::endl; 
-	for( int i=0; i < int_to_behavior.size() ; i++ )
-	{ os << i << " : " << int_to_behavior[i] << std::endl; }
-	os << std::endl; 
-    return; 
-}
-
-void display_behavior_dictionary( void )
-{
-	display_behavior_dictionary( std::cout );
-	std::cout << std::endl; 
-	return; 
-}
-
-void display_behavior_dictionary_with_synonyms( std::ostream& os )
-{
-	os << "Behaviors (with synonyms): " << std::endl 
-  	   << "=========================" << std::endl; 
-	for( auto it = behavior_to_int.begin() ; it != behavior_to_int.end() ; it++ )
-	{ os << it->second << " : " << it->first << std::endl; }
-	os << std::endl << std::endl;  	
-    return; 
-}
-
-void display_behavior_dictionary_with_synonyms( void )
-{ display_behavior_dictionary_with_synonyms( std::cout ); return; }
-/*
-	std::cout << "Behaviors (with synonyms): " << std::endl 
-			  << "=========================" << std::endl; 
-	for( auto it = behavior_to_int.begin() ; it != behavior_to_int.end() ; it++ )
-	{ std::cout << it->second << " : " << it->first << std::endl; }
-	std::cout << std::endl << std::endl;  	
-    return; 
-*/	
 
 int find_signal_index( std::string signal_name )
 {
@@ -778,9 +697,8 @@ std::vector<double> get_signals( Cell* pCell )
 	// substrate densities 
     // copy efficiently; 
 	static int start_substrate_ind = find_signal_index( microenvironment.density_names[0] ); 
-    std::copy( pCell->nearest_density_vector().begin() , 
-			   pCell->nearest_density_vector().end(), 
-			   signals.begin()+start_substrate_ind ); 
+    const auto& densities = pCell->read_local_densities();
+    std::copy(densities.begin(), densities.end(), signals.begin() + start_substrate_ind);
 
     // internalized substrates 
 	static int start_int_substrate_ind = find_signal_index( "intracellular " + microenvironment.density_names[0] ); 
@@ -887,8 +805,8 @@ std::vector<double> get_signals( Cell* pCell )
 	static int first_custom_ind = find_signal_index( "custom 0" ); 
 	if( first_custom_ind > -1 )
 	{
-		for( int nc=0 ; nc < pCell->custom_data.variables.size() ; nc++ )
-		{ signals[first_custom_ind+nc] = pCell->custom_data.variables[nc].value; }
+		for( int nc=0 ; nc < pCell->custom_data.scalar_count() ; nc++ )
+		{ signals[first_custom_ind+nc] = pCell->custom_data[nc]; }
 	}
 
 	static int apoptotic_ind = find_signal_index( "apoptotic" ); 
@@ -1020,7 +938,7 @@ double get_single_signal( Cell* pCell, int index )
 	static int start_substrate_ind = find_signal_index( microenvironment.density_names[0] ); 
 	if( start_substrate_ind <= index && index < start_substrate_ind + m )
 	{
-		out = pCell->nearest_density_vector()[index-start_substrate_ind];
+		out = pCell->read_local_densities()[index-start_substrate_ind];
 		out /= signal_scales[index]; 
 		return out; 
 	}
@@ -1210,10 +1128,10 @@ double get_single_signal( Cell* pCell, int index )
 
 	// custom signals 
 	static int first_custom_ind = find_signal_index( "custom 0" ); 
-	static int max_custom_ind = first_custom_ind+pCell->custom_data.variables.size(); 
+	static int max_custom_ind = first_custom_ind+pCell->custom_data.scalar_count();
 	if( first_custom_ind > -1 && index >= first_custom_ind && index < max_custom_ind )
 	{
-		out = pCell->custom_data.variables[ index-first_custom_ind ].value; 
+		out = pCell->custom_data[ index-first_custom_ind ];
 		out /= signal_scales[index];
 		return out; 
 	}
@@ -1425,8 +1343,8 @@ void set_behaviors( Cell* pCell , std::vector<double> parameters )
 	static int first_custom_ind = find_behavior_index( "custom 0"); 
 	if( first_custom_ind >= 0 )
 	{
-		for( int nc=0 ; nc < pCell->custom_data.variables.size() ; nc++ )
-		{ pCell->custom_data.variables[nc].value = parameters[first_custom_ind+nc]; }
+		for( int nc=0 ; nc < pCell->custom_data.scalar_count() ; nc++ )
+		{ pCell->custom_data[nc] = parameters[first_custom_ind+nc]; }
 	}
 
 	// set cell to movable / not movable 
@@ -1630,9 +1548,9 @@ void set_single_behavior( Cell* pCell, int index , double parameter )
 
 	// custom behavior
 	static int first_custom_ind = find_behavior_index( "custom 0"); 
-	static int max_custom_ind = first_custom_ind + pCell->custom_data.variables.size();  
+	static int max_custom_ind = first_custom_ind + pCell->custom_data.scalar_count();
 	if( first_custom_ind >= 0 && index >= first_custom_ind && index < max_custom_ind )
-	{ pCell->custom_data.variables[index-first_custom_ind].value = parameter; }
+	{ pCell->custom_data[index-first_custom_ind] = parameter; }
 
 	// set cell to movable / not movable 
 	static int movable_ind = find_behavior_index( "is_movable"); 
@@ -1843,11 +1761,11 @@ std::vector<double> get_behaviors( Cell* pCell )
 
 	// custom behavior
 	static int first_custom_ind = find_behavior_index( "custom 0"); 
-	static int max_custom_ind = first_custom_ind + pCell->custom_data.variables.size();  
+	static int max_custom_ind = first_custom_ind + pCell->custom_data.scalar_count();
 	if( first_custom_ind >= 0 )
 	{
-		for( int nc=0; nc < pCell->custom_data.variables.size(); nc++ )
-		{ parameters[first_custom_ind+nc] = pCell->custom_data.variables[nc].value; }	 
+		for( int nc=0; nc < pCell->custom_data.scalar_count(); nc++ )
+		{ parameters[first_custom_ind+nc] = pCell->custom_data[nc]; }
 	}
 
 	// is the cell movable / not movable 
@@ -2056,9 +1974,9 @@ double get_single_behavior( Cell* pCell , int index )
 
 	// custom behavior
 	static int first_custom_ind = find_behavior_index( "custom 0"); 
-	static int max_custom_ind = first_custom_ind + pCell->custom_data.variables.size();  
+	static int max_custom_ind = first_custom_ind + pCell->custom_data.scalar_count();
 	if( first_custom_ind >= 0 && index >= first_custom_ind && index < max_custom_ind )
-	{ return pCell->custom_data.variables[index-first_custom_ind].value; }
+	{ return pCell->custom_data[index-first_custom_ind]; }
 
 	// is the cell movable / not movable 
 	static int movable_ind = find_behavior_index( "is_movable"); 
@@ -2150,7 +2068,7 @@ void set_selected_behaviors( Cell* pCell , std::vector<std::string> names , std:
 
 std::vector<double> get_base_behaviors( Cell* pCell )
 {
-	Cell_Definition* pCD = find_cell_definition( pCell->type_name ); 
+	Cell_Definition* pCD = find_cell_definition( pCell->type_name() );
 
 	static int m = microenvironment.number_of_densities(); 
 	static int n = cell_definition_indices_by_name.size(); 
@@ -2299,11 +2217,11 @@ std::vector<double> get_base_behaviors( Cell* pCell )
 
 	// custom behavior
 	static int first_custom_ind = find_behavior_index( "custom 0"); 
-	static int max_custom_ind = first_custom_ind + pCell->custom_data.variables.size();  
+	static int max_custom_ind = first_custom_ind + pCell->custom_data.scalar_count();
 	if( first_custom_ind >= 0 )
 	{
-		for( int nc=0; nc < pCell->custom_data.variables.size(); nc++ )
-		{ parameters[first_custom_ind+nc] = pCD->custom_data.variables[nc].value; }	 
+		for( int nc=0; nc < pCell->custom_data.scalar_count(); nc++ )
+		{ parameters[first_custom_ind+nc] = pCD->custom_data[nc]; }
 	}
 
 	// is the cell movable / not movable 
@@ -2356,7 +2274,7 @@ double get_single_base_behavior( Cell* pCell , int index )
 	static int m = microenvironment.number_of_densities(); 
 	static int n = cell_definition_indices_by_name.size(); 
 
-	Cell_Definition* pCD = find_cell_definition( pCell->type_name ); 	
+	Cell_Definition* pCD = find_cell_definition( pCell->type_name() );
 
 	if( index < 0 )
 	{
@@ -2515,9 +2433,9 @@ double get_single_base_behavior( Cell* pCell , int index )
 
 	// custom behavior
 	static int first_custom_ind = find_behavior_index( "custom 0"); 
-	static int max_custom_ind = first_custom_ind + pCell->custom_data.variables.size();  
+	static int max_custom_ind = first_custom_ind + pCell->custom_data.scalar_count();
 	if( first_custom_ind >= 0 && index >= first_custom_ind && index < max_custom_ind )
-	{ return pCD->custom_data.variables[index-first_custom_ind].value; }
+	{ return pCD->custom_data[index-first_custom_ind]; }
 
 	// is the cell movable / not movable 
 	static int movable_ind = find_behavior_index( "is_movable"); 
@@ -2578,7 +2496,7 @@ double get_single_base_behavior( Cell_Definition* pCD , int index )
 	static int m = microenvironment.number_of_densities(); 
 	static int n = cell_definition_indices_by_name.size(); 
 
-	// Cell_Definition* pCD = find_cell_definition( pCell->type_name ); 	
+	// Cell_Definition* pCD = find_cell_definition( pCell->type_name() );
 
 	if( index < 0 )
 	{
@@ -2737,9 +2655,9 @@ double get_single_base_behavior( Cell_Definition* pCD , int index )
 
 	// custom behavior
 	static int first_custom_ind = find_behavior_index( "custom 0"); 
-	static int max_custom_ind = first_custom_ind + pCD->custom_data.variables.size();  
+	static int max_custom_ind = first_custom_ind + pCD->custom_data.scalar_count();
 	if( first_custom_ind >= 0 && index >= first_custom_ind && index < max_custom_ind )
-	{ return pCD->custom_data.variables[index-first_custom_ind].value; }
+	{ return pCD->custom_data[index-first_custom_ind]; }
 
 	// is the cell movable / not movable 
 	static int movable_ind = find_behavior_index( "is_movable"); 

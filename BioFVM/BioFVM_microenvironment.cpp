@@ -49,9 +49,11 @@
 #include "BioFVM_microenvironment.h"
 #include "BioFVM_solvers.h"
 #include "BioFVM_diffusion_cuda.h"
-#include "BioFVM_diffusion_spectral.h"
 #include "BioFVM_vector.h"
+#include <algorithm>
 #include <cmath>
+#include <limits>
+#include <stdexcept>
 #include <cstdlib>
 #ifdef BIOFVM_PROFILE_PACK
 #include <chrono>
@@ -68,6 +70,12 @@ namespace { struct _PackProfReport { ~_PackProfReport() {
 #include "BioFVM_basic_agent.h"
 
 namespace BioFVM{
+
+void Gpu_Field_Deleter::operator()(gpu_field* field) const
+{
+	gpu_field_free(field);
+}
+
 
 extern std::string BioFVM_version; 
 extern std::string BioFVM_URL; 
@@ -294,20 +302,8 @@ bool Microenvironment::get_substrate_dirichlet_activation( int substrate_index, 
 { return dirichlet_activation_vectors[index][substrate_index]; }
 
 
-void Microenvironment::apply_dirichlet_conditions( void )
+void Microenvironment::refresh_dirichlet_voxel_list()
 {
-	/*
-	#pragma omp parallel for 
-	for( unsigned int i=0 ; i < dirichlet_indices.size() ; i++ )
-	{ density_vector( dirichlet_indices[i] ) = dirichlet_value_vectors[i]; }
-	*/
-
-	// Visit only the Dirichlet voxels. The list is rebuilt after any call that can change
-	// which voxels are Dirichlet (add/update/remove/is_dirichlet_node, mesh resize).
-	// Before, every call scanned all mesh.voxels (a ~56-byte struct each), three times per
-	// LOD_2D step: ~6.6% of all instructions on a 63x63 grid with NO Dirichlet node at all.
-	// Activation flags and values are still read live, as before. Not thread-safe to
-	// rebuild concurrently: called from serial code only (between parallel regions).
 	const unsigned int nv_d = mesh.voxels.size();
 	if( dirichlet_list_dirty || dirichlet_list_nv != nv_d )
 	{
@@ -317,6 +313,12 @@ void Microenvironment::apply_dirichlet_conditions( void )
 		dirichlet_list_dirty = false;
 		dirichlet_list_nv = nv_d;
 	}
+}
+
+void Microenvironment::apply_dirichlet_conditions( void )
+{
+	refresh_dirichlet_voxel_list();
+	const auto nv_d = number_of_voxels();
 	const unsigned int nd_d = dirichlet_voxel_list.size();
 	if( nd_d == 0 ) { return; }
 
@@ -379,6 +381,15 @@ void Microenvironment::resize_voxels( int new_number_of_voxes )
 
 void Microenvironment::resize_soa_buffers( void )
 {
+	if (gradient_device_snapshot)
+	{
+		gradient_device_snapshot = false;
+		gradient_lazy_active = false;
+		gradient_vector_computed.assign(mesh.voxels.size(), false);
+	}
+	gpu_field_handle.reset();
+	gpu_resident = false;
+	diffusion_solver_setup_done = false;
 	const unsigned int n = mesh.voxels.size() * number_of_densities();
 	soa_density1.assign( n, 0.0 );
 	soa_density2.assign( n, 0.0 );
@@ -707,6 +718,12 @@ std::vector<double>& Microenvironment::density_vector( int i, int j, int k )
 std::vector<double>& Microenvironment::density_vector( int i, int j )
 { sync_aos_from_soa_if_dirty(); aos_dirty = true; return (*p_density_vectors)[ voxel_index(i,j,0) ]; }
 
+const std::vector<double>& Microenvironment::read_density_vector(int voxel)
+{
+	sync_aos_from_soa_if_dirty();
+	return (*p_density_vectors)[voxel];
+}
+
 std::vector<double>& Microenvironment::density_vector( int n )
 { sync_aos_from_soa_if_dirty(); aos_dirty = true; return (*p_density_vectors)[ n ]; }
 
@@ -720,7 +737,7 @@ void Microenvironment::sync_soa_from_gpu_if_resident( void )
 	if( !gpu_resident )
 		return;
 	if( gpu_field_handle != nullptr )
-		gpu_download( (gpu_field*)gpu_field_handle, soa_p );
+		gpu_download(gpu_field_handle.get(), soa_p);
 	gpu_resident = false;
 }
 
@@ -803,6 +820,7 @@ void Microenvironment::sync_aos_from_soa_if_dirty( void )
 
 void Microenvironment::simulate_diffusion_decay( double dt )
 {
+	sync_soa_from_gpu_if_resident();
 	if( diffusion_decay_solver )
 	{
 #ifdef BIOFVM_PROFILE_PACK
@@ -831,25 +849,10 @@ void Microenvironment::simulate_diffusion_decay( double dt )
 	else
 	{
 		std::cout << "Warning: diffusion-reaction-source/sink solver not set for Microenvironment object at " << this << ". Nothing happened!" << std::endl;
-		std::cout << "   Consider using Microenvironment::auto_choose_diffusion_decay_solver(void) ... " << std::endl
-		<< std::endl;
 	}
 	return;
 }
 
-void Microenvironment::auto_choose_diffusion_decay_solver( void )
-{
-	// set the safest choice 
-	diffusion_decay_solver = diffusion_decay_solver__constant_coefficients_explicit; 
-
-	std::cout << "Warning: auto-selection of diffusion-decay-source/sink solver not fully implemented!" << std::endl;
-
- // eventual logic: if non-Cartesian, use explicit
- // if Cartesian, if non-variable, use the constant coefficient super-fast code
- // otherwise, use the variable coefficient code 
-
-}
- 
 void Microenvironment::display_information( std::ostream& os )
 {
 	os << std::endl << "Microenvironment summary: " << name << ": " << std::endl; 
@@ -942,31 +945,78 @@ void Microenvironment::simulate_bulk_sources_and_sinks( double dt )
 	return; 
 }
 
-void Microenvironment::simulate_cell_sources_and_sinks( std::vector<Basic_Agent*>& basic_agent_list , double dt )
+void Microenvironment::group_secretion_agents(const std::vector<Basic_Agent*>& agents)
 {
-	#pragma omp parallel for
-	for( unsigned int i=0 ; i < basic_agent_list.size() ; i++ )
-	{		
-		basic_agent_list[i]->simulate_secretion_and_uptake( this , dt ); 
+	bool changed = secretion_voxels.size() != agents.size();
+	secretion_voxels.resize(agents.size());
+	const auto voxel_count = number_of_voxels();
+	for (std::size_t i = 0; i < agents.size(); ++i)
+	{
+		auto* agent = agents[i];
+		int voxel = agent && agent->is_active ? agent->get_current_voxel_index() : -1;
+		if (voxel >= 0 && static_cast<unsigned int>(voxel) >= voxel_count)
+			voxel = -1;
+		changed |= secretion_voxels[i] != voxel;
+		secretion_voxels[i] = voxel;
 	}
-	
-	return; 
+	if (!changed && !secretion_groups.empty())
+		return;
+
+	secretion_order.clear();
+	for (std::size_t i = 0; i < secretion_voxels.size(); ++i)
+		if (secretion_voxels[i] >= 0)
+			secretion_order.emplace_back(secretion_voxels[i], i);
+	// Pair ordering preserves the original serial agent order within each voxel.
+	std::sort(secretion_order.begin(), secretion_order.end());
+	secretion_groups.clear();
+	for (std::size_t i = 0; i < secretion_order.size(); ++i)
+		if (i == 0 || secretion_order[i - 1].first != secretion_order[i].first)
+			secretion_groups.push_back(i);
+	secretion_groups.push_back(secretion_order.size());
 }
 
-void Microenvironment::simulate_cell_sources_and_sinks( double dt )
+void Microenvironment::simulate_cell_sources_and_sinks(const std::vector<Basic_Agent*>& agents, double dt)
+{
+	sync_soa_from_gpu_if_resident();
+	sync_soa_before_soa_write();
+	group_secretion_agents(agents);
+
+	#pragma omp parallel for
+	for (std::size_t group = 0; group < secretion_groups.size() - 1; ++group)
+	{
+		for (auto i = secretion_groups[group]; i < secretion_groups[group + 1]; ++i)
+			agents[secretion_order[i].second]->simulate_secretion_and_uptake(this, dt);
+	}
+	soa_is_authoritative = true;
+	soa_dirty = true;
+}
+
+void Microenvironment::simulate_cell_sources_and_sinks(double dt)
 {
 	simulate_cell_sources_and_sinks(all_basic_agents, dt);
 }
 
-void Microenvironment::simulate_diffusion_and_secretion_gpu( double dt )
+bool Microenvironment::can_run_resident_secretion()
 {
-	// This combined step is only valid with the GPU LOD solver selected.
-	if( diffusion_decay_solver != diffusion_decay_solver__constant_coefficients_LOD_3D_GPU )
+	if (diffusion_decay_solver != diffusion_decay_solver__constant_coefficients_LOD_3D_GPU ||
+	    default_microenvironment_options.track_internalized_substrates_in_each_agent)
+		return false;
+	refresh_dirichlet_voxel_list();
+	return dirichlet_voxel_list.empty();
+}
+
+void Microenvironment::simulate_diffusion_and_secretion_gpu(double dt)
+{
+	simulate_diffusion_and_secretion_gpu(all_basic_agents, dt);
+}
+
+void Microenvironment::simulate_diffusion_and_secretion_gpu(const std::vector<Basic_Agent*>& agents, double dt)
+{
+	if (!can_run_resident_secretion())
 	{
-		// Not in GPU mode: fall back to the standard two-call sequence so the method
-		// is always safe to call.
-		simulate_diffusion_decay( dt );
-		simulate_cell_sources_and_sinks( dt );
+		sync_soa_from_gpu_if_resident();
+		simulate_diffusion_decay(dt);
+		simulate_cell_sources_and_sinks(agents, dt);
 		return;
 	}
 
@@ -975,88 +1025,58 @@ void Microenvironment::simulate_diffusion_and_secretion_gpu( double dt )
 	// build the device field. Subsequent calls take the resident fast path below.
 	if( !diffusion_solver_setup_done )
 	{
+		gpu_field_handle.reset();
 		simulate_diffusion_decay( dt );          // CPU setup + first solve, leaves soa_p current
-		simulate_cell_sources_and_sinks( dt );
+		simulate_cell_sources_and_sinks(agents, dt);
 		return;
 	}
 
 	gpu_field* g = gpu_ensure_field( *this );
 
-	// Detect whether any Dirichlet nodes exist (no precomputed index list in BioFVM).
-	// Cheap O(nv) scan with early-out; negligible vs. the diffusion solve. When present,
-	// we route the field through the host to re-impose them (see below).
-	bool has_dirichlet = false;
+	if (aos_dirty)
+		sync_soa_from_aos_if_dirty();
+	if (!gpu_resident)
+		gpu_upload(g, get_soa_p());
+	gpu_solve_3D_LOD(g);
+
+	group_secretion_agents(agents);
+	if (secretion_order.size() > std::numeric_limits<unsigned int>::max())
+		throw std::length_error("Too many cells for one CUDA secretion batch");
+	const auto ns = number_of_densities();
+	auto& batch = device_secretion_batch;
+	bool layout_changed = batch.offsets.size() != secretion_groups.size() ||
+	    !std::equal(secretion_groups.begin(), secretion_groups.end(), batch.offsets.begin());
+	if (layout_changed)
+		batch.offsets.assign(secretion_groups.begin(), secretion_groups.end());
+
+	const auto groups = secretion_groups.size() - 1;
+	layout_changed |= batch.voxels.size() != groups;
+	batch.voxels.resize(groups);
+	for (std::size_t group = 0; group < groups; ++group)
 	{
-		const unsigned int nvox = mesh.voxels.size();
-		for( unsigned int i = 0; i < nvox; i++ )
-			if( mesh.voxels[i].is_Dirichlet ) { has_dirichlet = true; break; }
+		const auto voxel = secretion_order[secretion_groups[group]].first;
+		layout_changed |= batch.voxels[group] != voxel;
+		batch.voxels[group] = voxel;
 	}
 
-	// ---- get the field onto the device, uploading only when necessary ----
-	// If we are already resident (device authoritative, soa_p stale) AND there are no
-	// external host writes pending AND no Dirichlet nodes to re-impose on the host, the
-	// device field is already current from the previous step: skip the upload entirely.
-	// This is what makes the steady-state per-step field transfer ZERO.
-	const bool host_wrote = aos_dirty;          // external AoS write (dose/init) pending
-	if( host_wrote )
-		sync_soa_from_aos_if_dirty();           // pack AoS -> soa_p
-
-	if( !gpu_resident || host_wrote || has_dirichlet )
-	{
-		// Need the current field in soa_p, then upload. When resident, first pull the
-		// device's authoritative copy down (so dirichlet/host edits compose correctly).
-		sync_soa_from_gpu_if_resident();        // device -> soa_p (clears gpu_resident)
-		if( has_dirichlet )
-			apply_dirichlet_conditions();        // writes both AoS and soa_p
-		gpu_upload( g, get_soa_p() );
-	}
-	// else: device already holds the up-to-date field; nothing to upload.
-
-	gpu_solve_3D_LOD( g );
-
-	// ---- pack per-cell secretion batch from all active cells (small transfer) ----
-	// Reuse a persistent batch buffer across steps to avoid per-step (re)allocation of
-	// the n*ns coefficient arrays (these dominated the fallback step time otherwise).
-	const unsigned int ns = number_of_densities();
-	const unsigned int n  = (unsigned int)all_basic_agents.size();
-	static gpu_secretion_batch batch; // persistent across steps (serial stepping)
-	batch.n_cells = n;
-	if( batch.voxel.size() != n )        batch.voxel.resize( n );
-	if( batch.temp1.size() != (size_t)n*ns )
-	{
-		batch.temp1.resize( (size_t)n*ns );
-		batch.temp2.resize( (size_t)n*ns );
-		batch.temp_export2.resize( (size_t)n*ns );
-	}
+	const auto count = secretion_order.size();
+	const auto old_count = batch.updated_rows.size();
+	batch.temp1.resize(count * ns);
+	batch.temp2.resize(count * ns);
+	batch.temp_export2.resize(count * ns);
+	batch.updated_rows.resize(count);
 	#pragma omp parallel for
-	for( unsigned int c = 0; c < n; c++ )
+	for (std::size_t i = 0; i < count; ++i)
 	{
-		all_basic_agents[c]->pack_secretion_row( dt, batch.voxel[c],
-			&batch.temp1[(size_t)c*ns], &batch.temp2[(size_t)c*ns],
-			&batch.temp_export2[(size_t)c*ns] );
+		const auto first = i * ns;
+		const auto changed = agents[secretion_order[i].second]->refresh_packed_secretion_row(
+		    dt, batch.temp1.data() + first, batch.temp2.data() + first, batch.temp_export2.data() + first);
+		batch.updated_rows[i] = changed || i >= old_count;
 	}
-	gpu_apply_secretion( g, batch );
-
-	// ---- leave the field resident on the device; do NOT download ----
-	// The authoritative field now lives on the device. soa_p is stale. The next genuine
-	// host read (sensing / I/O via unpack_from_soa) will trigger exactly one download
-	// through sync_soa_from_gpu_if_resident(). Between consecutive GPU steps there is no
-	// host read, so no field transfer occurs.
+	gpu_apply_secretion(g, batch, layout_changed);
 	gpu_resident = true;
 	soa_is_authoritative = true;
-	// soa_dirty stays false: the up-to-date data is on the device, not in soa_p. The
-	// download path (gpu_resident) is what refreshes AoS, via unpack_from_soa.
-
-	if( has_dirichlet )
-	{
-		// Re-impose Dirichlet on the device-backed field by routing through the host:
-		// pull down, apply, push back. Only when Dirichlet nodes exist.
-		sync_soa_from_gpu_if_resident();
-		apply_dirichlet_conditions();
-		gpu_upload( g, get_soa_p() );
-		gpu_resident = true;
-	}
-	return;
+	soa_dirty = true;
 }
 
 void Microenvironment::update_rates( void )
@@ -1137,6 +1157,7 @@ std::vector<gradient>& Microenvironment::nearest_gradient_vector( std::vector<do
 
 void Microenvironment::compute_all_gradient_vectors( void )
 {
+	sync_soa_from_gpu_if_resident();
 	// Flush pending AoS writes (a cell sensed the field this step) so the snapshot is
 	// the authoritative field, as the reference reads the live AoS.
 	sync_soa_from_aos_if_dirty();
@@ -1144,10 +1165,51 @@ void Microenvironment::compute_all_gradient_vectors( void )
 	const unsigned int nv_g = mesh.voxels.size();
 	const size_t n_field = (size_t)number_of_densities() * nv_g;
 	gradient_snapshot.assign( soa_p, soa_p + n_field );
-	if( gradient_stamp.size != nv_g ) { gradient_stamp.resize( nv_g ); }
+	gradient_device_snapshot = false;
+	start_gradient_epoch();
+}
+
+void Microenvironment::start_gradient_epoch()
+{
+	const auto nv = number_of_voxels();
+	if (gradient_stamp.size != nv)
+		gradient_stamp.resize(nv);
 	gradient_epoch++;
 	gradient_lazy_active = true;
-	gradient_vector_computed.assign( nv_g, true );
+	gradient_vector_computed.assign(nv, true);
+}
+
+bool Microenvironment::compute_sparse_gradients(const std::vector<unsigned int>& voxels)
+{
+	if (!gpu_resident || aos_dirty || !gpu_field_handle || !mesh.Cartesian_mesh || !mesh.regular_mesh ||
+	    mesh.x_coordinates.size() < 2 || mesh.y_coordinates.size() < 2 || mesh.z_coordinates.size() < 2)
+		return false;
+
+	const auto nv = number_of_voxels();
+	for (const auto voxel : voxels)
+		if (voxel >= nv)
+			return false;
+
+	gpu_capture_gradients(gpu_field_handle.get(), {mesh.dx, mesh.dy, mesh.dz}, voxels, gathered_gradients);
+	gradient_snapshot.clear();
+	gradient_device_snapshot = true;
+	start_gradient_epoch();
+	const auto ns = number_of_densities();
+	for (std::size_t i = 0; i < voxels.size(); ++i)
+	{
+		auto& dst = gradient_vectors[voxels[i]];
+		for (unsigned int s = 0; s < ns; ++s)
+			std::copy_n(gathered_gradients.data() + 3 * (i * ns + s), 3, dst[s].data());
+		gradient_stamp.p[voxels[i]].store(2 * gradient_epoch, std::memory_order_release);
+	}
+	return true;
+}
+
+void Microenvironment::compute_gpu_motility(const std::vector<gpu_motility_input>& inputs,
+                                            const std::vector<double>& weights,
+                                            std::vector<gpu_motility_output>& results)
+{
+	gpu_compute_motility(gpu_field_handle.get(), {mesh.dx, mesh.dy, mesh.dz}, inputs, weights, results);
 }
 
 void Microenvironment::ensure_gradient_filled( unsigned int n )
@@ -1160,6 +1222,19 @@ void Microenvironment::ensure_gradient_filled( unsigned int n )
 	{
 		if( seen != busy && stamp.compare_exchange_weak( seen, busy, std::memory_order_acquire ) )
 		{
+			if (gradient_device_snapshot)
+			{
+				// A later reader can ask for a voxel outside the batch. It still
+				// needs the mechanics epoch, even after diffusion has advanced.
+				#pragma omp critical(biofvm_gradient_snapshot)
+				{
+					if (gradient_snapshot.empty())
+					{
+						gradient_snapshot.resize(static_cast<std::size_t>(number_of_voxels()) * number_of_densities());
+						gpu_download_gradient_snapshot(gpu_field_handle.get(), gradient_snapshot.data());
+					}
+				}
+			}
 			fill_gradient_from_snapshot( n );
 			stamp.store( done, std::memory_order_release );
 			return;
@@ -1273,6 +1348,7 @@ void Microenvironment::reset_all_gradient_vectors( void )
 	}
 	gradient_vector_computed.assign( mesh.voxels.size() , false ); 	
 	gradient_lazy_active = false;
+	gradient_device_snapshot = false;
 }
 
 
@@ -1352,9 +1428,6 @@ void initialize_microenvironment( void )
 	if( default_microenvironment_options.simulate_2D == true )
 	{
 		microenvironment.diffusion_decay_solver = diffusion_decay_solver__constant_coefficients_LOD_2D; 
-		// opt-in exact spectral step: BIOFVM_SOLVER=spectral (default stays LOD)
-		if( spectral_solver_requested() )
-		{ microenvironment.diffusion_decay_solver = diffusion_decay_solver__constant_coefficients_spectral_2D; }
 	}
 	else
 	{

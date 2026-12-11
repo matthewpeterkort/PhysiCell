@@ -255,34 +255,45 @@ std::vector<double> normalize( std::vector<double>& v )
  return output; 
 }
 
-// this one normalizes v
-void normalize( std::vector<double>* v )
+namespace
 {
- double norm = 1e-32; 
+void normalize_components(double* values, std::size_t size)
+{
+ double norm = 1e-32;
+ for (std::size_t i = 0; i < size; ++i)
+  norm += values[i] * values[i];
+ norm = sqrt(norm);
 
- for( unsigned int i=0; i < v->size(); i++ )
- { norm += ( (*v)[i] * (*v)[i] ); }
- norm = sqrt( norm ); 
+ for (std::size_t i = 0; i < size; ++i)
+  values[i] /= norm;
 
- for( unsigned int i=0; i < v->size(); i++ )
- { (*v)[i] /=  norm ; }
-
- // If the norm is small, normalizing doens't make sense. 
- // Just set the entire vector to zero. 
- static bool I_warned_you = false; 
- if( norm <= 1e-16 )
- { 
-  if( I_warned_you == false )
-  {
-   std::cout << "Warning and FYI: Very small vectors are normalized to 0 vector" << std::endl << std::endl; 
-   I_warned_you = true; 
-  }
-
-  for( unsigned int i=0; i < v->size(); i++ )
-  { (*v)[i] = 0.0; }
+ if (norm <= 1e-16)
+ {
+  static const bool warned = [] {
+   std::cout << "Warning and FYI: Very small vectors are normalized to 0 vector" << std::endl << std::endl;
+   return true;
+  }();
+  (void)warned;
+  for (std::size_t i = 0; i < size; ++i)
+   values[i] = 0.0;
  }
+}
+}
 
- return; 
+void normalize(std::vector<double>* values)
+{
+ normalize_components(values->data(), values->size());
+}
+
+void normalize(std::array<double, 3>* values)
+{
+ normalize_components(values->data(), values->size());
+}
+
+void operator*=(std::array<double, 3>& values, double scale)
+{
+ for (auto& coordinate : values)
+  coordinate *= scale;
 }
 
 double norm_squared( const std::vector<double>& v )

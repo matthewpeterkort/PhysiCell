@@ -59,7 +59,7 @@ void diffusion_decay_solver__constant_coefficients_LOD_3D( Microenvironment& M, 
 // /*! GPU-resident variant of the 3D LOD solver. Same numerics; keeps the SoA field
 //     resident on the device across steps (dual-backend: CUDA when built with nvcc,
 //     identical CPU fallback otherwise). Drop-in: same signature, selectable via
-//     Microenvironment::auto_choose_diffusion_decay_solver or by assigning directly. */
+//     initialize_microenvironment or by assigning directly. */
 void diffusion_decay_solver__constant_coefficients_LOD_3D_GPU( Microenvironment& M, double dt );
 // Build/return the resident device field for M (cached on M.gpu_field_handle).
 // Declared here so Microenvironment::simulate_diffusion_and_secretion_gpu can
@@ -68,17 +68,6 @@ struct gpu_field;
 gpu_field* gpu_ensure_field( Microenvironment& M );
 // /*! diffusion-decay solver: 2D LOD implicit (stable method). D and r uniform */  
 void diffusion_decay_solver__constant_coefficients_LOD_2D( Microenvironment& M, double dt ); // done
-void diffusion_decay_solver__constant_coefficients_LOD_1D( Microenvironment& M, double dt ); // done
-
-/*! This solves for constant diffusion coefficients on a general mesh using the 
-    explicit stepping for the diffusion operator, and implicit stepping for all 
-    other terms to increase stability. It is suitable for a general mesh. */ 
-
-// /*! diffusion-decay solver: 3D explicit method -- suitable to a general mesh if necessary */  
-void diffusion_decay_explicit_uniform_rates( Microenvironment& M , double dt );  // it exists 
-
-void diffusion_decay_solver__constant_coefficients_explicit( Microenvironment& M, double dt ); 
-void diffusion_decay_solver__constant_coefficients_explicit_uniform_mesh( Microenvironment& M, double dt ); 
 };
 
-#endif 
+#endif

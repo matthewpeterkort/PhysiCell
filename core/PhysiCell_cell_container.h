@@ -68,6 +68,7 @@
 #ifndef __PhysiCell_cell_container_h__
 #define __PhysiCell_cell_container_h__
 
+#include <memory>
 #include <vector>
 #include "PhysiCell_cell.h"
 #include "../BioFVM/BioFVM_agent_container.h"
@@ -83,6 +84,39 @@ class Cell_Container : public BioFVM::Agent_Container
  private:	
 	std::vector<Cell*> cells_ready_to_divide; // the index of agents ready to divide
 	std::vector<Cell*> cells_ready_to_die;
+	void commit_removals();
+	bool prepare_gpu_motility(double dt);
+	bool can_advance_gpu_positions() const;
+	bool advance_gpu_positions(double dt);
+	bool advance_shared_gpu_positions(double dt);
+	std::vector<int> pair_motion_ids;
+	std::vector<unsigned char> reuse_pair_motion;
+	bool advance_gpu_pair_forces();
+	BioFVM::gpu_pair_batch pair_batch;
+	bool prepare_gpu_rules();
+	struct Rule_Range
+	{
+		const Cell_Definition* definition;
+		std::size_t first, end;
+		int voxel;
+		bool dead;
+	};
+	std::vector<Rule_Range> cell_rules;
+	BioFVM::gpu_rule_batch rule_batch;
+	std::vector<int> rule_behavior;
+	std::vector<BioFVM::gpu_motion_row> motion_rows;
+	std::vector<Cell*> motion_cells;
+	struct Motility_Draw
+	{
+		std::size_t cell_index;
+		std::array<double, 3> direction;
+	};
+	std::vector<std::vector<Motility_Draw>> motility_draws;
+	std::vector<std::size_t> motility_cells;
+	std::vector<BioFVM::gpu_motility_input> motility_inputs;
+	std::vector<BioFVM::gpu_motility_output> motility_results;
+	std::vector<double> motility_weights;
+	bool reported_unsupported_motility = false;
 	int boundary_condition_for_pushed_out_agents; 	// what to do with pushed out cells
 	bool initialzed = false;
 	
@@ -91,6 +125,7 @@ class Cell_Container : public BioFVM::Agent_Container
 	std::vector<double> max_cell_interactive_distance_in_voxel;
 	int num_divisions_in_current_step = 0;
 	int num_deaths_in_current_step = 0;
+	unsigned long long shared_motion_cpu_updates = 0;
 
 	double last_diffusion_time  = 0.0; 
 	double last_cell_cycle_time = 0.0;
@@ -113,11 +148,13 @@ class Cell_Container : public BioFVM::Agent_Container
 	};
 	Mechanics_Probe mechanics_probe;
 	void build_mechanics_probe( void );
+	void advance_diffusion_and_cells(double t);
+	std::vector<BioFVM::Basic_Agent*> secretion_agents;
 	
 	void update_all_cells(double t);
 	void update_all_cells(double t, double dt);
 	void update_all_cells(double t, double phenotype_dt, double mechanics_dt);
-	void update_all_cells(double t, double phenotype_dt, double mechanics_dt, double diffusion_dt ); 
+	void update_all_cells(double t, double phenotype_dt, double mechanics_dt, double diffusion_dt, bool resident_diffusion_step = false );
 
 	void register_agent( Cell* agent );
 	void add_agent_to_outer_voxel(Cell* agent);
@@ -131,9 +168,8 @@ class Cell_Container : public BioFVM::Agent_Container
 };
 
 int find_escaping_face_index(Cell* agent);
-extern std::vector<Cell*> *all_cells; 
+const std::vector<std::unique_ptr<Cell>>& all_cells();
 
-Cell_Container* create_cell_container_for_microenvironment( BioFVM::Microenvironment& m , double mechanics_voxel_size );
 
 
 

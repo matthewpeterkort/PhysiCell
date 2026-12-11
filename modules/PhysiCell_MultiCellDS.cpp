@@ -66,44 +66,9 @@
 */
  
 #include "PhysiCell_MultiCellDS.h"
-#ifdef ADDON_PHYSIBOSS
-#include "../addons/PhysiBoSS/src/maboss_intracellular.h"	
-#endif
 namespace PhysiCell{
 
-void add_PhysiCell_cell_to_open_xml_pugi(  pugi::xml_document& xml_dom, Cell& C ); // not implemented -- future edition 
-
-void add_PhysiCell_cells_to_open_xml_pugi( pugi::xml_document& xml_dom, std::string filename_base, Microenvironment& M  )
-{
-	std::cout << "Warning: " << __FUNCTION__ << " is deprecated and has been removed." << std::endl; 
-		
-	return; 
-}
-
-void add_PhysiCell_to_open_xml_pugi( pugi::xml_document& xml_dom , std::string filename_base, double current_simulation_time , Microenvironment& M );
-
-void save_PhysiCell_to_MultiCellDS_xml_pugi( std::string filename_base , Microenvironment& M , double current_simulation_time)
-{
-	std::cout << __LINE__ << " " << __FUNCTION__ << std::endl; 
-
-	// start with a standard BioFVM save
-	
-	add_BioFVM_to_open_xml_pugi( BioFVM::biofvm_doc , filename_base , current_simulation_time , M ); 
-	
-	// now, add the PhysiCell data 
-
-	add_PhysiCell_cells_to_open_xml_pugi( BioFVM::biofvm_doc , filename_base , M  ); 
-	// add_PhysiCell_cells_to_open_xml_pugi_v2( BioFVM::biofvm_doc , filename_base , M  ); 
-		
-	// Lastly, save to the indicated filename 
-
-	char filename[1024]; 
-	sprintf( filename , "%s.xml" , filename_base.c_str() ); 
-	BioFVM::biofvm_doc.save_file( filename );
-
-	return; 
-}
-
+static void add_PhysiCell_cells_to_open_xml_pugi_v2(pugi::xml_document&, std::string, Microenvironment&);
 
 void save_PhysiCell_to_MultiCellDS_v2( std::string filename_base , Microenvironment& M , double current_simulation_time)
 {
@@ -140,11 +105,9 @@ void save_PhysiCell_to_MultiCellDS_v2( std::string filename_base , Microenvironm
 		// save diffusing substrates 
 	add_BioFVM_substrates_to_open_xml_pugi( BioFVM::biofvm_doc , filename_base, M  ); 
 
-		// add_BioFVM_agents_to_open_xml_pugi( xml_dom , filename_base, M); 
 	
 	// now, add the PhysiCell data 
 
-	// add_PhysiCell_cells_to_open_xml_pugi( BioFVM::biofvm_doc , filename_base , M  ); 
 	add_PhysiCell_cells_to_open_xml_pugi_v2( BioFVM::biofvm_doc , filename_base , M  ); 
 
 	// Lastly, save to the indicated filename 
@@ -190,7 +153,7 @@ void add_variable_to_labels( std::vector<std::string>& data_names ,
 	return; 
 }
 
-void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom, std::string filename_base, Microenvironment& M  ) 
+static void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom, std::string filename_base, Microenvironment& M  )
 {
 	// std::cout << __LINE__ << " " << __FUNCTION__ << std::endl; // we use this one July 2024
 
@@ -199,7 +162,7 @@ void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom, std::
 	// get number of cell types
 	static int n = cell_definition_indices_by_name.size(); // number_of_cell_types
 	// get number of death models 
-	static int nd = (*all_cells)[0]->phenotype.death.rates.size(); // 
+	static int nd = all_cells()[0]->phenotype.death.rates.size(); //
 	// get number of custom data 
 	static int nc = 0; // 
 	static int nc_scalar = 0; 
@@ -587,20 +550,20 @@ void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom, std::
 			"damage_repair_rate" , "1/min" , 1 ); 
 
 // custom 
-		for( int j=0 ; j < (*all_cells)[0]->custom_data.variables.size(); j++ )
+		for( int j=0 ; j < all_cells()[0]->custom_data.scalar_count(); j++ )
 		{		
-			name = (*all_cells)[0]->custom_data.variables[j].name; 
-			units = (*all_cells)[0]->custom_data.variables[j].units; 
+			name = all_cells()[0]->custom_data.scalar_metadata(j).name;
+			units = all_cells()[0]->custom_data.scalar_metadata(j).units;
 			add_variable_to_labels( data_names,data_units,data_start_indices,data_sizes, 
 				name,units,1 ); 
 		}
 		
 		// custom vector variables 
-		for( int j=0 ; j < (*all_cells)[0]->custom_data.vector_variables.size(); j++ )
+		for( int j=0 ; j < all_cells()[0]->custom_data.vector_count(); j++ )
 		{
-			name = (*all_cells)[0]->custom_data.vector_variables[j].name; 
-			units = (*all_cells)[0]->custom_data.vector_variables[j].units; 
-			size = (*all_cells)[0]->custom_data.vector_variables[j].value.size(); 
+			name = all_cells()[0]->custom_data.vector_metadata(j).name;
+			units = all_cells()[0]->custom_data.vector_metadata(j).units;
+			size = all_cells()[0]->custom_data.vector_value(j).size();
 			add_variable_to_labels( data_names,data_units,data_start_indices,data_sizes, 
 				name,units,size ); 
 		}
@@ -755,7 +718,7 @@ void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom, std::
 	// now write the actual data 
 
 	int size_of_each_datum = cell_data_size;
-	int number_of_data_entries = (*all_cells).size();  
+	int number_of_data_entries = all_cells().size();
 
 	FILE* fp = write_matlab_header( size_of_each_datum, number_of_data_entries,  filename, "cells" );  
 	if( fp == NULL )
@@ -775,13 +738,13 @@ void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom, std::
 	// storing data as cols (each column is a cell)
 	for( int i=0; i < number_of_data_entries ; i++ )
 	{
-		pCell = (*all_cells)[i]; 
+		pCell = all_cells()[i].get();
 
 		int writes = 0; 
 
 		// compatibilty : first 17 entries 
 		// ID 					<label index="0" size="1">ID</label>
-		// double ID_temp = (double) (*all_cells)[i]->ID;
+		// double ID_temp = (double) all_cells()[i]->ID;
 		// fwrite( (char*) &( ID_temp ) , sizeof(double) , 1 , fp ); 
 
 		// name = "ID"; 
@@ -853,14 +816,15 @@ void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom, std::
 		std::fwrite( pCell->phenotype.death.rates.data() , sizeof(double) , nd , fp ); 
 		
 	// volume ()
+		const auto& volume_rates = pCell->phenotype.volume.rates();
 		// name = "cytoplasmic_biomass_change_rate"; 
-		std::fwrite( &( pCell->phenotype.volume.cytoplasmic_biomass_change_rate ) , sizeof(double) , 1 , fp ); 
+		std::fwrite( &( volume_rates.cytoplasmic_biomass_change_rate ) , sizeof(double) , 1 , fp );
 		// name = "nuclear_biomass_change_rate"; 
-		std::fwrite( &( pCell->phenotype.volume.nuclear_biomass_change_rate ) , sizeof(double) , 1 , fp ); 
+		std::fwrite( &( volume_rates.nuclear_biomass_change_rate ) , sizeof(double) , 1 , fp );
 		// name = "fluid_change_rate"; 
-		std::fwrite( &( pCell->phenotype.volume.fluid_change_rate ) , sizeof(double) , 1 , fp ); 
+		std::fwrite( &( volume_rates.fluid_change_rate ) , sizeof(double) , 1 , fp );
 		// name = "calcification_rate"; 
-		std::fwrite( &( pCell->phenotype.volume.calcification_rate ) , sizeof(double) , 1 , fp ); 
+		std::fwrite( &( volume_rates.calcification_rate ) , sizeof(double) , 1 , fp );
 		// name = "target_solid_cytoplasmic"; 
 		std::fwrite( &( pCell->phenotype.volume.target_solid_cytoplasmic ) , sizeof(double) , 1 , fp ); 
 		// name = "target_solid_nuclear"; 
@@ -995,72 +959,19 @@ void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom, std::
 
 // custom 
 		// custom scalar variables 
-		for( int j=0 ; j < (*all_cells)[0]->custom_data.variables.size(); j++ )
-		{ std::fwrite( &( pCell->custom_data.variables[j].value ) , sizeof(double) , 1 , fp ); }
+		for( int j=0 ; j < all_cells()[0]->custom_data.scalar_count(); j++ )
+		{ std::fwrite( &( pCell->custom_data[j] ) , sizeof(double) , 1 , fp ); }
 
 		// custom vector variables 
-		for( int j=0 ; j < (*all_cells)[0]->custom_data.vector_variables.size(); j++ )
+		for( int j=0 ; j < all_cells()[0]->custom_data.vector_count(); j++ )
 		{
-			int size_temp = pCell->custom_data.vector_variables[j].value.size(); 
-			std::fwrite( pCell->custom_data.vector_variables[j].value.data() , sizeof(double) , size_temp , fp );
+			int size_temp = pCell->custom_data.vector_value(j).size();
+			std::fwrite( pCell->custom_data.vector_value(j).data() , sizeof(double) , size_temp , fp );
 		}
 	}
 
 	fclose( fp ); 
 
-#ifdef ADDON_PHYSIBOSS
-
-	// PhysiBoSS Intracellular Data
-	node = node.parent().parent();  // custom 
-
-	root = node; 
-	node = node.child( "boolean_intracellular_data" );  
-	if( !node )
-	{
-		node = root.append_child( "boolean_intracellular_data" ); 
-
-		pugi::xml_attribute attrib = node.append_attribute( "type" ); 
-		attrib.set_value( "text" ); 		
-
-		attrib = node.append_attribute( "source" ); 
-		attrib.set_value( "PhysiBoSS" ); 		
-
-		attrib = node.append_attribute( "data_version" ); 
-		attrib.set_value( "2" ); 	
-	}
-	root = node; // root = cellular_information.cell_populations.cell_population.custom.intracellular_data
-	node = root.child( "filename"); 
-	if( !node )
-	{
-		node = root.append_child( "filename" ); 
-
-	}
-	root = node; // root = cellular_information.cell_populations.cell_population.custom.intracellular_data.filename
-
-
-	// next, filename 
-	sprintf( filename , "%s_boolean_intracellular.csv" , filename_base.c_str() ); 
-		
-	/* store filename without the relative pathing (if any) */ 
-	filename_start = strrchr( filename , '/' ); 
-	if( filename_start == NULL )
-	{ filename_start = filename; }
-	else	
-	{ filename_start++; } 
-	strcpy( filename_without_pathing , filename_start );  
-	
-	if( !node.first_child() )
-	{
-		node.append_child( pugi::node_pcdata ).set_value( filename_without_pathing ); // filename ); 
-	}
-	else
-	{
-		node.first_child().set_value( filename_without_pathing ); // filename ); 
-	}	
-
-	MaBoSSIntracellular::save( filename );
-
-#endif
 
 	// neighbor graph 
 	node = node.parent().parent();  // custom 
@@ -1223,17 +1134,17 @@ void write_neighbor_graph( std::string filename )
 	std::ofstream of( filename , std::ios::out ); 
 	std::stringstream buffer; 
 
-	for( int i=0 ; i < (*all_cells).size(); i++ )
+	for( int i=0 ; i < all_cells().size(); i++ )
 	{
-		buffer << (*all_cells)[i]->ID << ": " ; 
-		int size = (*all_cells)[i]->state.neighbors.size(); 
+		buffer << all_cells()[i]->ID << ": " ;
+		int size = all_cells()[i]->state.neighbors.size();
 		for( int j=0 ; j < size; j++ )
 		{
-			buffer << (*all_cells)[i]->state.neighbors[j]->ID; 
+			buffer << all_cells()[i]->state.neighbors[j]->ID;
 			if( j != size-1 )
 			{ buffer << ","; }
 		}
-		if( i != (*all_cells).size()-1 )
+		if( i != all_cells().size()-1 )
 		{ buffer << std::endl; }
 		of << buffer.rdbuf(); 
 	}
@@ -1250,17 +1161,17 @@ void write_attached_cells_graph( std::string filename )
 	std::ofstream of( filename , std::ios::out ); 
 	std::stringstream buffer; 
 
-	for( int i=0 ; i < (*all_cells).size(); i++ )
+	for( int i=0 ; i < all_cells().size(); i++ )
 	{
-		buffer << (*all_cells)[i]->ID << ": " ; 
-		int size = (*all_cells)[i]->state.attached_cells.size(); 
+		buffer << all_cells()[i]->ID << ": " ;
+		int size = all_cells()[i]->state.attachments().size();
 		for( int j=0 ; j < size; j++ )
 		{
-			buffer << (*all_cells)[i]->state.attached_cells[j]->ID; 
+			buffer << all_cells()[i]->state.attachments()[j]->ID;
 			if( j != size-1 )
 			{ buffer << ","; }
 		}
-		if( i != (*all_cells).size()-1 )
+		if( i != all_cells().size()-1 )
 		{ buffer << std::endl; }
 		of << buffer.rdbuf(); 
 	}
@@ -1276,17 +1187,17 @@ void write_spring_attached_cells_graph( std::string filename )
 	std::ofstream of( filename , std::ios::out ); 
 	std::stringstream buffer; 
 
-	for( int i=0 ; i < (*all_cells).size(); i++ )
+	for( int i=0 ; i < all_cells().size(); i++ )
 	{
-		buffer << (*all_cells)[i]->ID << ": " ; 
-		int size = (*all_cells)[i]->state.spring_attachments.size();
+		buffer << all_cells()[i]->ID << ": " ;
+		int size = all_cells()[i]->state.spring_attachments.size();
 		for( int j=0 ; j < size; j++ )
 		{
-			buffer << (*all_cells)[i]->state.spring_attachments[j]->ID; 
+			buffer << all_cells()[i]->state.spring_attachments[j]->ID;
 			if( j != size-1 )
 			{ buffer << ","; }
 		}
-		if( i != (*all_cells).size()-1 )
+		if( i != all_cells().size()-1 )
 		{ buffer << std::endl; }
 		of << buffer.rdbuf(); 
 	}

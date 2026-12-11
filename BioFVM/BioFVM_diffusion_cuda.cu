@@ -23,9 +23,14 @@
 #include "BioFVM_diffusion_cuda.h"
 
 #include <vector>
+#include <cstddef>
 #include <cstring>
 #include <cstdlib>
 #include <cstdio>
+#include <cmath>
+#include <array>
+#include <algorithm>
+#include <stdexcept>
 
 // CUDA runtime must be included at global scope (not inside namespace BioFVM),
 // otherwise <cstdio>/<cuda_runtime.h> names land under BioFVM::std::* and the
@@ -40,11 +45,393 @@ namespace BioFVM {
 static unsigned long long g_upload_count = 0;
 static unsigned long long g_download_count = 0;
 static unsigned long long g_transfer_bytes = 0;
+static unsigned long long g_secretion_bytes = 0;
+static unsigned long long g_gradient_bytes = 0;
+static unsigned long long g_gradient_snapshot_downloads = 0;
+static unsigned long long g_motility_updates = 0;
+static unsigned long long g_motility_bytes = 0;
+static unsigned long long g_motion_updates = 0;
+static unsigned long long g_motion_bytes = 0;
+static unsigned long long g_shared_motion_updates = 0;
+static unsigned long long g_shared_motion_bytes = 0;
+static unsigned long long g_pair_forces = 0;
+static unsigned long long g_rule_evaluations = 0;
+static unsigned long long g_pair_bytes = 0;
+static unsigned long long g_rule_bytes = 0;
 unsigned long long gpu_field_upload_count()   { return g_upload_count; }
 unsigned long long gpu_field_download_count() { return g_download_count; }
 unsigned long long gpu_field_transfer_bytes() { return g_transfer_bytes; }
+unsigned long long gpu_secretion_transfer_bytes() { return g_secretion_bytes; }
+unsigned long long gpu_gradient_transfer_bytes() { return g_gradient_bytes; }
+unsigned long long gpu_gradient_snapshot_download_count() { return g_gradient_snapshot_downloads; }
+unsigned long long gpu_motility_update_count() { return g_motility_updates; }
+unsigned long long gpu_motility_transfer_bytes() { return g_motility_bytes; }
+unsigned long long gpu_rule_transfer_bytes() { return g_rule_bytes; }
+unsigned long long gpu_pair_force_transfer_bytes() { return g_pair_bytes; }
+unsigned long long gpu_rule_evaluation_count() { return g_rule_evaluations; }
+unsigned long long gpu_pair_force_count() { return g_pair_forces; }
+unsigned long long gpu_shared_motion_update_count() { return g_shared_motion_updates; }
+unsigned long long gpu_shared_motion_transfer_bytes() { return g_shared_motion_bytes; }
+unsigned long long gpu_motion_update_count() { return g_motion_updates; }
+unsigned long long gpu_motion_transfer_bytes() { return g_motion_bytes; }
 void gpu_reset_transfer_counters()
-{ g_upload_count = g_download_count = g_transfer_bytes = 0; }
+{
+    g_upload_count = g_download_count = g_transfer_bytes = g_secretion_bytes = 0;
+    g_gradient_bytes = g_gradient_snapshot_downloads = 0;
+    g_motility_updates = g_motility_bytes = 0;
+    g_shared_motion_updates = g_shared_motion_bytes = 0;
+    g_motion_updates = g_motion_bytes = g_pair_forces = g_rule_evaluations = g_pair_bytes = g_rule_bytes = 0;
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static double axis_gradient(const double* center, unsigned int coordinate, unsigned int extent,
+                             std::ptrdiff_t stride, double spacing)
+{
+    const bool low = coordinate == 0;
+    const bool high = coordinate == extent - 1;
+    const double scale = 1.0 / ((low || high) ? spacing : (2.0 * spacing));
+    return (center[high ? 0 : stride] - center[low ? 0 : -stride]) * scale;
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static void sample_gradient(const double* field, unsigned int nx, unsigned int ny, unsigned int nz,
+                            unsigned int nv, unsigned int voxel, unsigned int substrate,
+                            gpu_gradient_spacing spacing, double* values)
+{
+    const auto plane = static_cast<std::size_t>(nx) * ny;
+    const auto* center = field + static_cast<std::size_t>(substrate) * nv + voxel;
+    values[0] = axis_gradient(center, voxel % nx, nx, 1, spacing.dx);
+    values[1] = axis_gradient(center, (voxel / nx) % ny, ny, nx, spacing.dy);
+    values[2] = axis_gradient(center, voxel / plane, nz, plane, spacing.dz);
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static void normalize_motility(double (&vector)[3])
+{
+    double squared = 1e-32;
+    for (const double v : vector)
+        squared += v * v;
+    const double magnitude = sqrt(squared);
+    for (double& v : vector)
+        v = magnitude <= 1e-16 ? 0.0 : v / magnitude;
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static void compute_motility(const double* field, unsigned int nx, unsigned int ny, unsigned int nz,
+                             unsigned int nv, gpu_gradient_spacing spacing,
+                             const gpu_motility_input& input, const double* weights,
+                             gpu_motility_output& output)
+{
+    auto& direction = output.bias_direction;
+    if (input.mode == gpu_motility_bias::none)
+    {
+        for (int axis = 0; axis < 3; ++axis)
+            direction[axis] = input.bias_direction[axis];
+    }
+    else if (input.mode == gpu_motility_bias::single)
+    {
+        sample_gradient(field, nx, ny, nz, nv, input.voxel, input.substrate, spacing, direction);
+        for (double& v : direction)
+            v *= input.direction;
+        normalize_motility(direction);
+    }
+    else
+    {
+        for (double& v : direction)
+            v = 0.0;
+        for (unsigned int s = 0; s < input.weight_count; ++s)
+        {
+            double gradient[3];
+            sample_gradient(field, nx, ny, nz, nv, input.voxel, s, spacing, gradient);
+            if (input.mode == gpu_motility_bias::normalized_weighted)
+                normalize_motility(gradient);
+            for (int axis = 0; axis < 3; ++axis)
+                direction[axis] += weights[input.weight_offset + s] * gradient[axis];
+        }
+        normalize_motility(direction);
+    }
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        output.velocity[axis] = input.bias * direction[axis];
+        output.velocity[axis] += (1.0 - input.bias) * input.random_direction[axis];
+    }
+    normalize_motility(output.velocity);
+    for (double& v : output.velocity)
+        v *= input.speed;
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static int motion_voxel(const gpu_motion_grid& grid, const double (&position)[3])
+{
+    unsigned int coordinates[3];
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        if (!(position[axis] >= grid.minimum[axis] && position[axis] <= grid.maximum[axis]))
+            return -1;
+        const auto coordinate = floor((position[axis] - grid.minimum[axis]) / grid.spacing[axis]);
+        coordinates[axis] = coordinate >= grid.extent[axis]
+            ? grid.extent[axis] - 1 : static_cast<unsigned int>(coordinate);
+    }
+    return static_cast<int>((coordinates[2] * grid.extent[1] + coordinates[1]) *
+                            grid.extent[0] + coordinates[0]);
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static void integrate_motion(const gpu_motion_step& step, gpu_motion_row& row)
+{
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        row.position[axis] += step.current_scale * row.velocity[axis];
+        row.position[axis] += step.previous_scale * row.previous_velocity[axis];
+    }
+    row.mechanics_voxel = motion_voxel(step.mechanics_grid, row.position);
+    row.diffusion_voxel = motion_voxel(step.diffusion_grid, row.position);
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static gpu_pair_motion_output integrate_pair_motion(const gpu_motion_step& step, const gpu_pair_cell& cell,
+                                                    const gpu_pair_result& pair, const gpu_pair_motion_input& input)
+{
+    gpu_motion_row row{};
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        row.position[axis] = cell.position[axis];
+        row.velocity[axis] = cell.evaluate ? pair.velocity[axis] + input.motility[axis] : cell.velocity[axis];
+        row.previous_velocity[axis] = input.previous_velocity[axis];
+    }
+    integrate_motion(step, row);
+    return {{row.position[0], row.position[1], row.position[2]}, row.mechanics_voxel, row.diffusion_voxel};
+}
+
+struct pair_view
+{
+    gpu_motion_grid domain;
+    const gpu_pair_cell* cells;
+    const gpu_pair_voxel* voxels;
+    const unsigned int *voxel_offsets, *voxel_cells, *neighbor_offsets, *neighboring_voxels;
+    const double* affinities;
+    unsigned int types;
+};
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static bool pair_neighbor_voxel(const gpu_pair_cell& cell, const gpu_pair_voxel& home, const gpu_pair_voxel& other)
+{
+    double squared = 0.0;
+    double delta = 0.0;
+    int dimensions = 0;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        if (home.center[axis] == other.center[axis])
+            continue;
+        delta = cell.position[axis] - 0.5 * (home.center[axis] + other.center[axis]);
+        squared += delta * delta;
+        ++dimensions;
+    }
+    const double limit = cell.reach + other.reach;
+    return dimensions == 1 ? !(fabs(delta) > limit) : !(squared > limit * limit);
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static void apply_domain_wall(const gpu_motion_grid& domain, const gpu_pair_cell& cell, gpu_pair_result& result)
+{
+    double distance = 9e99;
+    int face = -1;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const double lower = cell.position[axis] - domain.minimum[axis];
+        const double upper = domain.maximum[axis] - cell.position[axis];
+        if (lower < distance)
+        {
+            distance = lower;
+            face = 2 * axis;
+        }
+        if (upper < distance)
+        {
+            distance = upper;
+            face = 2 * axis + 1;
+        }
+    }
+
+    const double x = cell.position[0], y = cell.position[1], z = cell.position[2];
+    constexpr double tolerance = 1e-7;
+    constexpr double one_over_sqrt_3 = 0.57735026919;
+    if (fabs(x - y) < tolerance && fabs(y - z) < tolerance && fabs(x - z) < tolerance)
+    {
+        // Preserve the 3D diagonal direction used by distance_to_domain_edge.
+        if (x != 0 && y != 0)
+        {
+            result.displacement[0] = x > 0 ? -one_over_sqrt_3 : one_over_sqrt_3;
+            result.displacement[1] = y > 0 ? -one_over_sqrt_3 : one_over_sqrt_3;
+            result.displacement[2] = result.displacement[0];
+        }
+    }
+    else
+    {
+        for (double& value : result.displacement)
+            value = 0.0;
+        if (face >= 0)
+            result.displacement[face / 2] = face % 2 == 0 ? 1.0 : -1.0;
+    }
+    if (distance < cell.radius)
+    {
+        double force = 1.0 - distance / cell.radius;
+        force *= force;
+        force *= 100.0;
+        if (!(fabs(force) < 1e-16))
+            for (int axis = 0; axis < 3; ++axis)
+                result.velocity[axis] += force * result.displacement[axis];
+    }
+}
+
+template<bool write_contacts>
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static void visit_pairs(const pair_view& view, unsigned int i, gpu_pair_result& result, unsigned int* contacts)
+{
+    const auto& cell = view.cells[i];
+    if (!write_contacts)
+    {
+        result = {};
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            result.velocity[axis] = cell.velocity[axis];
+            result.displacement[axis] = cell.displacement[axis];
+        }
+    }
+    if (!cell.evaluate)
+        return;
+    if (!write_contacts && cell.domain_wall)
+        apply_domain_wall(view.domain, cell, result);
+
+    unsigned int count = 0;
+    const auto home = static_cast<unsigned int>(cell.voxel);
+    for (auto bin = view.neighbor_offsets[home]; bin < view.neighbor_offsets[home + 1]; ++bin)
+    {
+        const auto voxel = view.neighboring_voxels[bin];
+        if (voxel != home && !pair_neighbor_voxel(cell, view.voxels[home], view.voxels[voxel]))
+            continue;
+        for (auto j = view.voxel_offsets[voxel]; j < view.voxel_offsets[voxel + 1]; ++j)
+        {
+            const auto other_index = view.voxel_cells[j];
+            if (i == other_index)
+                continue;
+            const auto& other = view.cells[other_index];
+            double displacement[3];
+            double distance_squared = 0.0;
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                displacement[axis] = cell.position[axis] - other.position[axis];
+                distance_squared += displacement[axis] * displacement[axis];
+                if (!write_contacts)
+                    result.displacement[axis] = displacement[axis];
+            }
+            const double reach = cell.reach + other.reach;
+            const double radius = cell.radius + other.radius;
+            const double repulsion = cell.repulsion * other.repulsion;
+            const double limit = radius > reach ? radius : reach;
+            if (distance_squared > limit * limit * (1.0 + 1e-12) &&
+                repulsion >= 0.0 && repulsion <= 1.7976931348623157e308)
+                continue;
+
+            double distance = sqrt(distance_squared);
+            if (distance < 0.00001)
+                distance = 0.00001;
+            const bool adjacent = distance < reach;
+            if (write_contacts)
+            {
+                if (adjacent)
+                    contacts[count++] = other_index;
+                continue;
+            }
+            double force = 0.0;
+            if (!(distance > radius))
+            {
+                force = -distance / radius + 1.0;
+                force *= force;
+                result.pressure += force / 0.027288820670331;
+            }
+            force *= sqrt(repulsion);
+            if (adjacent)
+            {
+                double adhesion = -distance / reach + 1.0;
+                adhesion *= adhesion;
+                const auto my_affinity = view.affinities[static_cast<std::size_t>(i) * view.types + other.type];
+                const auto their_affinity = view.affinities[static_cast<std::size_t>(other_index) * view.types + cell.type];
+                adhesion *= sqrt((cell.adhesion * my_affinity) * (other.adhesion * their_affinity));
+                force -= adhesion;
+                ++count;
+            }
+            if (fabs(force) < 1e-16)
+                continue;
+            force /= distance;
+            for (int axis = 0; axis < 3; ++axis)
+                result.velocity[axis] += displacement[axis] * force;
+        }
+    }
+    if (!write_contacts)
+        result.contacts = count;
+}
+
+static void prepare_contact_offsets(gpu_pair_batch& batch)
+{
+    batch.contact_offsets.resize(batch.cells.size() + 1);
+    batch.contact_offsets[0] = 0;
+    for (std::size_t i = 0; i < batch.results.size(); ++i)
+    {
+        const auto total = static_cast<unsigned long long>(batch.contact_offsets[i]) + batch.results[i].contacts;
+        if (total > 0xffffffffULL)
+            throw std::length_error("Too many mechanics contacts for one CUDA batch");
+        batch.contact_offsets[i + 1] = static_cast<unsigned int>(total);
+    }
+    batch.contact_cells.resize(batch.contact_offsets.back());
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static double evaluate_density_rule(const double* density, unsigned int voxels,
+                                    const gpu_rule_signal* signals, const gpu_rule& rule,
+                                    const gpu_rule_job& job)
+{
+    double up = 0.0, down = 0.0;
+    bool applies = false;
+    for (auto i = rule.first_signal; i < rule.end_signal; ++i)
+    {
+        const auto& input = signals[i];
+        const bool use_signal = !job.dead || input.applies_to_dead;
+        const auto offset = static_cast<std::size_t>(input.substrate) * voxels + job.voxel;
+        const double signal = use_signal ? density[offset] / input.scale : 0.0;
+        const double term = pow(signal / input.half, input.power);
+        if (input.increases)
+            up += term;
+        else
+            down += term;
+        applies |= use_signal;
+    }
+    if (!applies)
+        return -9e99;
+    const double raised = rule.base + (rule.maximum - rule.base) * (up / (1.0 + up));
+    return raised + (rule.minimum - raised) * (down / (1.0 + down));
+}
 
 // =============================================================================
 //  CUDA BACKEND
@@ -60,6 +447,44 @@ void gpu_reset_transfer_counters()
             std::abort();                                                     \
         }                                                                      \
     } while(0)
+
+void gpu_finish_pending_work()
+{
+    CUDA_CHECK(cudaDeviceSynchronize());
+}
+
+template<class T>
+struct device_buffer
+{
+    T* data = nullptr;
+    std::size_t capacity = 0;
+
+    ~device_buffer() { cudaFree(data); }
+
+    void reserve(std::size_t count)
+    {
+        if (count > capacity)
+        {
+            CUDA_CHECK(cudaFree(data));
+            capacity = count + count / 2;
+            CUDA_CHECK(cudaMalloc(&data, capacity * sizeof(T)));
+        }
+    }
+
+    const T* upload(const std::vector<T>& values)
+    {
+        reserve(values.size());
+        if (!values.empty())
+            CUDA_CHECK(cudaMemcpy(data, values.data(), values.size() * sizeof(T), cudaMemcpyHostToDevice));
+        return data;
+    }
+
+    void download(std::vector<T>& values) const
+    {
+        if (!values.empty())
+            CUDA_CHECK(cudaMemcpy(values.data(), data, values.size() * sizeof(T), cudaMemcpyDeviceToHost));
+    }
+};
 
 struct gpu_field
 {
@@ -83,11 +508,37 @@ struct gpu_field
     char* d_dirichlet = nullptr; // length nv, or null if none
 
     // Secretion batch scratch (grown on demand; capacity in cells).
-    int*    d_sec_voxel = nullptr;
+    int* d_sec_voxel = nullptr;
+    unsigned int* d_sec_offsets = nullptr;
     double* d_sec_t1 = nullptr;
     double* d_sec_t2 = nullptr;
     double* d_sec_ex = nullptr;
     unsigned int sec_capacity = 0;
+    bool secretion_uploaded = false;
+
+    double* d_gradient_snapshot = nullptr;
+    unsigned int* d_gradient_voxels = nullptr;
+    double* d_gradient_values = nullptr;
+    std::size_t gradient_capacity = 0;
+    gpu_motility_input* d_motility_inputs = nullptr;
+    gpu_motility_output* d_motility_outputs = nullptr;
+    double* d_motility_weights = nullptr;
+    std::size_t motility_capacity = 0;
+    std::size_t motility_weight_capacity = 0;
+    gpu_motion_row* d_motion_rows = nullptr;
+    std::size_t motion_capacity = 0;
+    device_buffer<gpu_pair_cell> pair_cells;
+    device_buffer<gpu_pair_voxel> pair_voxels;
+    device_buffer<unsigned int> pair_voxel_offsets, pair_voxel_cells, pair_neighbor_offsets, pair_neighbors;
+    device_buffer<double> pair_affinities;
+    device_buffer<gpu_pair_result> pair_results;
+    device_buffer<gpu_pair_motion_input> pair_motion_inputs;
+    device_buffer<gpu_pair_motion_output> pair_motion_outputs;
+    device_buffer<unsigned int> pair_contact_offsets, pair_contacts;
+    device_buffer<gpu_rule_signal> rule_signals;
+    device_buffer<gpu_rule> rules;
+    device_buffer<gpu_rule_job> rule_jobs;
+    device_buffer<double> rule_values;
 };
 
 static double* dev_alloc_copy( const std::vector<double>& v )
@@ -136,7 +587,14 @@ void gpu_field_free( gpu_field* g )
     cudaFree( g->d_denom_z ); cudaFree( g->d_cz );
     cudaFree( g->d_diff_subs ); cudaFree( g->d_nodiff_subs ); cudaFree( g->d_nodiff_decay );
     cudaFree( g->d_dirichlet );
-    cudaFree( g->d_sec_voxel ); cudaFree( g->d_sec_t1 ); cudaFree( g->d_sec_t2 ); cudaFree( g->d_sec_ex );
+    cudaFree( g->d_sec_voxel ); cudaFree( g->d_sec_offsets ); cudaFree( g->d_sec_t1 ); cudaFree( g->d_sec_t2 ); cudaFree( g->d_sec_ex );
+    cudaFree(g->d_gradient_snapshot);
+    cudaFree(g->d_gradient_voxels);
+    cudaFree(g->d_gradient_values);
+    cudaFree(g->d_motility_inputs);
+    cudaFree(g->d_motility_outputs);
+    cudaFree(g->d_motility_weights);
+    cudaFree(g->d_motion_rows);
     delete g;
 }
 
@@ -152,6 +610,243 @@ void gpu_download( gpu_field* g, double* host_soa )
     CUDA_CHECK( cudaMemcpy( host_soa, g->d_soa, bytes, cudaMemcpyDeviceToHost ) );
     g_download_count++; g_transfer_bytes += bytes;
 }
+
+static __global__ void gather_gradients(const double* field, unsigned int nx, unsigned int ny,
+                                        unsigned int nz, unsigned int nv, unsigned int ns,
+                                        const unsigned int* voxels, std::size_t count,
+                                        gpu_gradient_spacing spacing, double* values)
+{
+    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i >= count)
+        return;
+    sample_gradient(field, nx, ny, nz, nv, voxels[i / ns], i % ns, spacing, values + 3 * i);
+}
+
+static __global__ void evaluate_rule_jobs(const double* density, unsigned int voxels,
+                                           const gpu_rule_signal* signals, const gpu_rule* rules,
+                                           const gpu_rule_job* jobs, double* values, std::size_t count)
+{
+    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < count)
+        values[i] = evaluate_density_rule(density, voxels, signals, rules[jobs[i].rule], jobs[i]);
+}
+
+void gpu_evaluate_rules(gpu_field* g, gpu_rule_batch& batch)
+{
+    const auto count = batch.jobs.size();
+    batch.values.resize(count);
+    if (count == 0)
+        return;
+    const auto* signals = g->rule_signals.upload(batch.signals);
+    const auto* rules = g->rules.upload(batch.rules);
+    const auto* jobs = g->rule_jobs.upload(batch.jobs);
+    g->rule_values.reserve(count);
+    constexpr unsigned int threads = 128;
+    evaluate_rule_jobs<<<(count + threads - 1) / threads, threads>>>(
+        g->d_soa, g->p.nv, signals, rules, jobs, g->rule_values.data, count);
+    CUDA_CHECK(cudaGetLastError());
+    g->rule_values.download(batch.values);
+    g_rule_evaluations += count;
+    g_rule_bytes += batch.signals.size() * sizeof(gpu_rule_signal) + batch.rules.size() * sizeof(gpu_rule) +
+                    count * (sizeof(gpu_rule_job) + sizeof(double));
+}
+
+static __global__ void evaluate_pair_forces(pair_view view, gpu_pair_result* results, std::size_t count)
+{
+    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < count)
+        visit_pairs<false>(view, i, results[i], nullptr);
+}
+
+static __global__ void write_pair_contacts(pair_view view, gpu_pair_result* results, std::size_t count,
+                                           const unsigned int* offsets, unsigned int* contacts)
+{
+    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < count && offsets[i] != offsets[i + 1])
+        visit_pairs<true>(view, i, results[i], contacts + offsets[i]);
+}
+
+void gpu_compute_pair_forces(gpu_field* g, gpu_pair_batch& batch)
+{
+    const auto count = batch.cells.size();
+    batch.results.resize(count);
+    if (count == 0)
+    {
+        prepare_contact_offsets(batch);
+        return;
+    }
+    const pair_view view{
+        batch.domain, g->pair_cells.upload(batch.cells), g->pair_voxels.upload(batch.voxels),
+        g->pair_voxel_offsets.upload(batch.voxel_offsets), g->pair_voxel_cells.upload(batch.voxel_cells),
+        g->pair_neighbor_offsets.upload(batch.neighbor_offsets), g->pair_neighbors.upload(batch.neighboring_voxels),
+        g->pair_affinities.upload(batch.affinities), batch.types
+    };
+    g->pair_results.reserve(count);
+    constexpr unsigned int threads = 128;
+    const auto blocks = (count + threads - 1) / threads;
+    evaluate_pair_forces<<<blocks, threads>>>(view, g->pair_results.data, count);
+    CUDA_CHECK(cudaGetLastError());
+    g->pair_results.download(batch.results);
+    prepare_contact_offsets(batch);
+    if (!batch.contact_cells.empty())
+    {
+        const auto* offsets = g->pair_contact_offsets.upload(batch.contact_offsets);
+        g->pair_contacts.reserve(batch.contact_cells.size());
+        write_pair_contacts<<<blocks, threads>>>(view, g->pair_results.data, count, offsets, g->pair_contacts.data);
+        CUDA_CHECK(cudaGetLastError());
+        g->pair_contacts.download(batch.contact_cells);
+    }
+    g_pair_forces += count;
+    g_pair_bytes += count * (sizeof(gpu_pair_cell) + sizeof(gpu_pair_result)) +
+                    batch.voxels.size() * sizeof(gpu_pair_voxel) + batch.affinities.size() * sizeof(double) +
+                    (batch.voxel_offsets.size() + batch.voxel_cells.size() + batch.neighbor_offsets.size() +
+                     batch.neighboring_voxels.size()) * sizeof(unsigned int);
+    if (!batch.contact_cells.empty())
+        g_pair_bytes += (batch.contact_offsets.size() + batch.contact_cells.size()) * sizeof(unsigned int);
+}
+
+static __global__ void integrate_pair_motion_rows(gpu_motion_step step, const gpu_pair_cell* cells,
+                                                   const gpu_pair_result* pairs, const gpu_pair_motion_input* inputs,
+                                                   gpu_pair_motion_output* outputs, std::size_t count)
+{
+    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < count)
+        outputs[i] = integrate_pair_motion(step, cells[i], pairs[i], inputs[i]);
+}
+
+void gpu_integrate_pair_motion(gpu_field* g, const gpu_motion_step& step, gpu_pair_batch& batch)
+{
+    const auto count = batch.motion_inputs.size();
+    batch.motion_outputs.resize(count);
+    if (count == 0)
+        return;
+    const auto* inputs = g->pair_motion_inputs.upload(batch.motion_inputs);
+    g->pair_motion_outputs.reserve(count);
+    constexpr unsigned int threads = 128;
+    integrate_pair_motion_rows<<<(count + threads - 1) / threads, threads>>>(
+        step, g->pair_cells.data, g->pair_results.data, inputs, g->pair_motion_outputs.data, count);
+    CUDA_CHECK(cudaGetLastError());
+    g->pair_motion_outputs.download(batch.motion_outputs);
+    const auto bytes = count * (sizeof(gpu_pair_motion_input) + sizeof(gpu_pair_motion_output));
+    g_shared_motion_updates += count;
+    g_shared_motion_bytes += bytes;
+    g_motion_updates += count;
+    g_motion_bytes += bytes;
+}
+
+static __global__ void integrate_cell_motion(gpu_motion_step step, gpu_motion_row* rows, std::size_t count)
+{
+    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < count)
+        integrate_motion(step, rows[i]);
+}
+
+void gpu_integrate_motion(gpu_field* g, const gpu_motion_step& step, std::vector<gpu_motion_row>& rows)
+{
+    if (rows.empty())
+        return;
+    if (rows.size() > g->motion_capacity)
+    {
+        g->motion_capacity = rows.size() + rows.size() / 2;
+        CUDA_CHECK(cudaFree(g->d_motion_rows));
+        CUDA_CHECK(cudaMalloc(&g->d_motion_rows, g->motion_capacity * sizeof(gpu_motion_row)));
+    }
+    const auto bytes = rows.size() * sizeof(gpu_motion_row);
+    CUDA_CHECK(cudaMemcpy(g->d_motion_rows, rows.data(), bytes, cudaMemcpyHostToDevice));
+    constexpr unsigned int threads = 128;
+    integrate_cell_motion<<<(rows.size() + threads - 1) / threads, threads>>>(step, g->d_motion_rows, rows.size());
+    CUDA_CHECK(cudaGetLastError());
+    CUDA_CHECK(cudaMemcpy(rows.data(), g->d_motion_rows, bytes, cudaMemcpyDeviceToHost));
+    g_motion_updates += rows.size();
+    g_motion_bytes += 2 * bytes;
+}
+
+static __global__ void update_motility(const double* field, unsigned int nx, unsigned int ny,
+                                       unsigned int nz, unsigned int nv, gpu_gradient_spacing spacing,
+                                       const gpu_motility_input* inputs, const double* weights,
+                                       gpu_motility_output* outputs, std::size_t count)
+{
+    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < count)
+        compute_motility(field, nx, ny, nz, nv, spacing, inputs[i], weights, outputs[i]);
+}
+
+void gpu_compute_motility(gpu_field* g, gpu_gradient_spacing spacing,
+                          const std::vector<gpu_motility_input>& inputs,
+                          const std::vector<double>& weights,
+                          std::vector<gpu_motility_output>& results)
+{
+    results.resize(inputs.size());
+    if (inputs.empty())
+        return;
+    if (inputs.size() > g->motility_capacity)
+    {
+        g->motility_capacity = inputs.size() + inputs.size() / 2;
+        CUDA_CHECK(cudaFree(g->d_motility_inputs));
+        CUDA_CHECK(cudaFree(g->d_motility_outputs));
+        CUDA_CHECK(cudaMalloc(&g->d_motility_inputs, g->motility_capacity * sizeof(gpu_motility_input)));
+        CUDA_CHECK(cudaMalloc(&g->d_motility_outputs, g->motility_capacity * sizeof(gpu_motility_output)));
+    }
+    if (weights.size() > g->motility_weight_capacity)
+    {
+        g->motility_weight_capacity = weights.size() + weights.size() / 2;
+        CUDA_CHECK(cudaFree(g->d_motility_weights));
+        CUDA_CHECK(cudaMalloc(&g->d_motility_weights, g->motility_weight_capacity * sizeof(double)));
+    }
+    const auto input_bytes = inputs.size() * sizeof(gpu_motility_input);
+    const auto weight_bytes = weights.size() * sizeof(double);
+    const auto output_bytes = results.size() * sizeof(gpu_motility_output);
+    CUDA_CHECK(cudaMemcpy(g->d_motility_inputs, inputs.data(), input_bytes, cudaMemcpyHostToDevice));
+    if (weight_bytes)
+        CUDA_CHECK(cudaMemcpy(g->d_motility_weights, weights.data(), weight_bytes, cudaMemcpyHostToDevice));
+    constexpr unsigned int threads = 128;
+    update_motility<<<(inputs.size() + threads - 1) / threads, threads>>>(
+        g->d_gradient_snapshot, g->p.nx, g->p.ny, g->p.nz, g->p.nv, spacing,
+        g->d_motility_inputs, g->d_motility_weights, g->d_motility_outputs, inputs.size());
+    CUDA_CHECK(cudaGetLastError());
+    CUDA_CHECK(cudaMemcpy(results.data(), g->d_motility_outputs, output_bytes, cudaMemcpyDeviceToHost));
+    g_motility_updates += inputs.size();
+    g_motility_bytes += input_bytes + weight_bytes + output_bytes;
+}
+
+void gpu_capture_gradients(gpu_field* g, gpu_gradient_spacing spacing,
+                           const std::vector<unsigned int>& voxels, std::vector<double>& values)
+{
+    const auto field_bytes = static_cast<std::size_t>(g->p.nv) * g->p.ns * sizeof(double);
+    if (!g->d_gradient_snapshot)
+        CUDA_CHECK(cudaMalloc(&g->d_gradient_snapshot, field_bytes));
+    const auto count = voxels.size() * g->p.ns;
+    values.resize(3 * count);
+    if (voxels.size() > g->gradient_capacity)
+    {
+        CUDA_CHECK(cudaFree(g->d_gradient_voxels));
+        CUDA_CHECK(cudaFree(g->d_gradient_values));
+        CUDA_CHECK(cudaMalloc(&g->d_gradient_voxels, voxels.size() * sizeof(unsigned int)));
+        CUDA_CHECK(cudaMalloc(&g->d_gradient_values, values.size() * sizeof(double)));
+        g->gradient_capacity = voxels.size();
+    }
+    CUDA_CHECK(cudaMemcpyAsync(g->d_gradient_snapshot, g->d_soa, field_bytes, cudaMemcpyDeviceToDevice));
+    if (!count)
+        return;
+    const auto request_bytes = voxels.size() * sizeof(unsigned int);
+    CUDA_CHECK(cudaMemcpy(g->d_gradient_voxels, voxels.data(), request_bytes, cudaMemcpyHostToDevice));
+    constexpr unsigned int threads = 128;
+    gather_gradients<<<(count + threads - 1) / threads, threads>>>(
+        g->d_gradient_snapshot, g->p.nx, g->p.ny, g->p.nz, g->p.nv, g->p.ns,
+        g->d_gradient_voxels, count, spacing, g->d_gradient_values);
+    CUDA_CHECK(cudaGetLastError());
+    const auto result_bytes = values.size() * sizeof(double);
+    CUDA_CHECK(cudaMemcpy(values.data(), g->d_gradient_values, result_bytes, cudaMemcpyDeviceToHost));
+    g_gradient_bytes += request_bytes + result_bytes;
+}
+
+void gpu_download_gradient_snapshot(gpu_field* g, double* host_soa)
+{
+    const auto bytes = static_cast<std::size_t>(g->p.nv) * g->p.ns * sizeof(double);
+    CUDA_CHECK(cudaMemcpy(host_soa, g->d_gradient_snapshot, bytes, cudaMemcpyDeviceToHost));
+    g_gradient_bytes += bytes;
+    ++g_gradient_snapshot_downloads;
+}
 void gpu_set_dirichlet( gpu_field* g, const char* host_mask )
 {
     if( !host_mask ) { if(g->d_dirichlet){cudaFree(g->d_dirichlet); g->d_dirichlet=nullptr;} return; }
@@ -161,62 +856,103 @@ void gpu_set_dirichlet( gpu_field* g, const char* host_mask )
 
 // --- secretion / uptake -----------------------------------------------------
 
-// One thread per cell. Applies rho=(rho+t1)/t2+ex at the cell's voxel for every
-// substrate, directly on the resident SoA field. Mirrors the CPU agent loop,
-// which is itself an unordered omp-parallel-for over cells (so cells sharing a
-// voxel race identically here — matching existing BioFVM semantics).
-__global__ void k_secretion( double* soa, unsigned int nv, unsigned int ns,
-                             const int* voxel, const double* t1,
-                             const double* t2, const double* ex,
-                             unsigned int n_cells )
+// One thread per occupied voxel and substrate. Apply each voxel's cells in
+// the same order as the CPU path, including when uptake makes updates noncommutative.
+__global__ void k_secretion(double* soa, unsigned int nv, unsigned int ns,
+                            const int* voxels, const unsigned int* offsets,
+                            const double* t1, const double* t2, const double* ex,
+                            size_t work)
 {
-    unsigned int c = blockIdx.x*blockDim.x + threadIdx.x;
-    if( c >= n_cells ) return;
-    int v = voxel[c];
-    if( v < 0 ) return;                 // inactive / out-of-domain cell
-    double* base = soa + (unsigned int)v;
-    const double* c1 = t1 + (size_t)c*ns;
-    const double* c2 = t2 + (size_t)c*ns;
-    const double* ce = ex + (size_t)c*ns;
-    for( unsigned int s=0; s<ns; ++s )
-        base[(size_t)s*nv] = ( base[(size_t)s*nv] + c1[s] ) / c2[s] + ce[s];
+    const size_t thread = static_cast<size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (thread >= work)
+        return;
+    const auto group = thread / ns;
+    const auto substrate = thread % ns;
+    auto& density = soa[substrate * nv + voxels[group]];
+    double value = density;
+    for (auto cell = offsets[group]; cell < offsets[group + 1]; ++cell)
+    {
+        const auto index = static_cast<size_t>(cell) * ns + substrate;
+        value = (value + t1[index]) / t2[index] + ex[index];
+    }
+    density = value;
 }
 
 static void ensure_sec_capacity( gpu_field* g, unsigned int n, unsigned int ns )
 {
     if( n <= g->sec_capacity ) return;
-    cudaFree( g->d_sec_voxel ); cudaFree( g->d_sec_t1 );
+    cudaFree( g->d_sec_voxel ); cudaFree( g->d_sec_offsets ); cudaFree( g->d_sec_t1 );
     cudaFree( g->d_sec_t2 );    cudaFree( g->d_sec_ex );
     CUDA_CHECK( cudaMalloc( &g->d_sec_voxel, (size_t)n*sizeof(int) ) );
+    CUDA_CHECK( cudaMalloc( &g->d_sec_offsets, (static_cast<size_t>(n) + 1)*sizeof(unsigned int) ) );
     CUDA_CHECK( cudaMalloc( &g->d_sec_t1, (size_t)n*ns*sizeof(double) ) );
     CUDA_CHECK( cudaMalloc( &g->d_sec_t2, (size_t)n*ns*sizeof(double) ) );
     CUDA_CHECK( cudaMalloc( &g->d_sec_ex, (size_t)n*ns*sizeof(double) ) );
     g->sec_capacity = n;
+    g->secretion_uploaded = false;
 }
 
-void gpu_apply_secretion( gpu_field* g, const gpu_secretion_batch& b )
+static void upload_secretion_rows(gpu_field* g, const gpu_secretion_batch& batch,
+                                  std::size_t first, std::size_t last)
 {
-    const unsigned int n = b.n_cells, ns = g->p.ns;
-    if( n == 0 ) return;
-    ensure_sec_capacity( g, n, ns );
-    // Async H2D on the default stream: the kernel below and any later download all
-    // run on stream 0, so they serialize after these copies without a host-side wait.
-    const size_t dn = (size_t)n*ns*sizeof(double);
-    CUDA_CHECK( cudaMemcpyAsync( g->d_sec_voxel, b.voxel.data(), (size_t)n*sizeof(int), cudaMemcpyHostToDevice ) );
-    CUDA_CHECK( cudaMemcpyAsync( g->d_sec_t1, b.temp1.data(), dn, cudaMemcpyHostToDevice ) );
-    CUDA_CHECK( cudaMemcpyAsync( g->d_sec_t2, b.temp2.data(), dn, cudaMemcpyHostToDevice ) );
-    CUDA_CHECK( cudaMemcpyAsync( g->d_sec_ex, b.temp_export2.data(), dn, cudaMemcpyHostToDevice ) );
-    const unsigned int B = 128;
-    k_secretion<<< (n+B-1)/B, B >>>( g->d_soa, g->p.nv, ns,
-        g->d_sec_voxel, g->d_sec_t1, g->d_sec_t2, g->d_sec_ex, n );
-    CUDA_CHECK( cudaGetLastError() );
-#ifdef BIOFVM_SEC_SYNC
-    CUDA_CHECK( cudaDeviceSynchronize() );
-#endif
-    // No cudaDeviceSynchronize here (unless BIOFVM_SEC_SYNC, for A/B): secretion is the
-    // last device op of the resident step and its result is consumed only by the next
-    // same-stream solve or by a syncing gpu_download before a host read. Returning lets
-    // the host pack the next batch while the kernel runs.
+    const auto offset = first * g->p.ns;
+    const auto bytes = (last - first) * g->p.ns * sizeof(double);
+    CUDA_CHECK(cudaMemcpy(g->d_sec_t1 + offset, batch.temp1.data() + offset, bytes, cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy(g->d_sec_t2 + offset, batch.temp2.data() + offset, bytes, cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy(g->d_sec_ex + offset, batch.temp_export2.data() + offset, bytes, cudaMemcpyHostToDevice));
+    g_secretion_bytes += 3 * bytes;
+}
+
+void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool layout_changed)
+{
+    if (batch.voxels.empty())
+        return;
+    const auto ns = g->p.ns;
+    const auto rows = batch.offsets.back();
+    ensure_sec_capacity(g, rows, ns);
+    if (layout_changed || !g->secretion_uploaded)
+    {
+        const auto voxel_bytes = batch.voxels.size() * sizeof(int);
+        const auto offset_bytes = batch.offsets.size() * sizeof(unsigned int);
+        CUDA_CHECK(cudaMemcpy(g->d_sec_voxel, batch.voxels.data(), voxel_bytes, cudaMemcpyHostToDevice));
+        CUDA_CHECK(cudaMemcpy(g->d_sec_offsets, batch.offsets.data(), offset_bytes, cudaMemcpyHostToDevice));
+        g_secretion_bytes += voxel_bytes + offset_bytes;
+    }
+
+    // Cap synchronous copy calls when changed rows are heavily fragmented.
+    std::array<std::pair<std::size_t, std::size_t>, 16> ranges{};
+    std::size_t range_count = 0;
+    bool full_upload = !g->secretion_uploaded;
+    if (!full_upload)
+    {
+        auto pos = batch.updated_rows.begin();
+        const auto end = batch.updated_rows.end();
+        while ((pos = std::find(pos, end, 1)) != end)
+        {
+            if (range_count == ranges.size())
+            {
+                full_upload = true;
+                break;
+            }
+            const auto first = pos;
+            pos = std::find(pos, end, 0);
+            ranges[range_count++] = {
+                static_cast<std::size_t>(first - batch.updated_rows.begin()),
+                static_cast<std::size_t>(pos - batch.updated_rows.begin())
+            };
+        }
+    }
+    if (full_upload)
+        upload_secretion_rows(g, batch, 0, rows);
+    else
+        for (std::size_t i = 0; i < range_count; ++i)
+            upload_secretion_rows(g, batch, ranges[i].first, ranges[i].second);
+    g->secretion_uploaded = true;
+    const auto work = batch.voxels.size() * ns;
+    const unsigned int block = 128;
+    k_secretion<<<(work + block - 1) / block, block>>>(g->d_soa, g->p.nv, ns,
+        g->d_sec_voxel, g->d_sec_offsets, g->d_sec_t1, g->d_sec_t2, g->d_sec_ex, work);
+    CUDA_CHECK(cudaGetLastError());
 }
 
 // --- kernels ----------------------------------------------------------------
@@ -365,11 +1101,14 @@ bool gpu_backend_is_cuda() { return true; }
 // in BioFVM_solvers.cpp so that results are bit-for-bit identical. No transpose
 // is performed (CPU caches make strided access acceptable); the transpose is a
 // pure GPU-coalescing optimization and does not change the math.
+void gpu_finish_pending_work() {}
+
 struct gpu_field
 {
     gpu_solver_params p;
     std::vector<double> soa;   // length nv*ns, SoA [s*nv+v]
     std::vector<char>   dirichlet; // length nv (or empty)
+    std::vector<double> gradient_snapshot;
 };
 
 gpu_field* gpu_field_alloc( const gpu_solver_params& params )
@@ -399,27 +1138,89 @@ void gpu_set_dirichlet( gpu_field* g, const char* host_mask )
     g->dirichlet.assign( host_mask, host_mask + g->p.nv );
 }
 
-void gpu_apply_secretion( gpu_field* g, const gpu_secretion_batch& b )
+void gpu_capture_gradients(gpu_field* g, gpu_gradient_spacing spacing,
+                           const std::vector<unsigned int>& voxels, std::vector<double>& values)
 {
-    const unsigned int n = b.n_cells, ns = g->p.ns, nv = g->p.nv;
-    if( n == 0 ) return;
-    double* __restrict__ soa = g->soa.data();
-    const int*    __restrict__ vox = b.voxel.data();
-    const double* __restrict__ t1  = b.temp1.data();
-    const double* __restrict__ t2  = b.temp2.data();
-    const double* __restrict__ ex  = b.temp_export2.data();
-    // Same unordered parallelism over cells as the production loop.
-    #pragma omp parallel for
-    for( unsigned int c=0; c<n; ++c )
+    g->gradient_snapshot = g->soa;
+    const auto ns = g->p.ns;
+    values.resize(3 * voxels.size() * ns);
+    for (std::size_t i = 0; i < voxels.size(); ++i)
+        for (unsigned int s = 0; s < ns; ++s)
+            sample_gradient(g->gradient_snapshot.data(), g->p.nx, g->p.ny, g->p.nz,
+                            g->p.nv, voxels[i], s, spacing, values.data() + 3 * (i * ns + s));
+}
+
+void gpu_download_gradient_snapshot(gpu_field* g, double* host_soa)
+{
+    std::memcpy(host_soa, g->gradient_snapshot.data(), g->gradient_snapshot.size() * sizeof(double));
+}
+
+void gpu_evaluate_rules(gpu_field* g, gpu_rule_batch& batch)
+{
+    batch.values.resize(batch.jobs.size());
+    for (std::size_t i = 0; i < batch.jobs.size(); ++i)
     {
-        int v = vox[c];
-        if( v < 0 ) continue;
-        double* base = soa + (unsigned int)v;
-        const double* c1 = t1 + (size_t)c*ns;
-        const double* c2 = t2 + (size_t)c*ns;
-        const double* ce = ex + (size_t)c*ns;
-        for( unsigned int s=0; s<ns; ++s )
-            base[(size_t)s*nv] = ( base[(size_t)s*nv] + c1[s] ) / c2[s] + ce[s];
+        const auto& job = batch.jobs[i];
+        batch.values[i] = evaluate_density_rule(g->soa.data(), g->p.nv, batch.signals.data(),
+                                                 batch.rules[job.rule], job);
+    }
+}
+
+void gpu_compute_pair_forces(gpu_field*, gpu_pair_batch& batch)
+{
+    const pair_view view{batch.domain, batch.cells.data(), batch.voxels.data(), batch.voxel_offsets.data(),
+                         batch.voxel_cells.data(), batch.neighbor_offsets.data(), batch.neighboring_voxels.data(),
+                         batch.affinities.data(), batch.types};
+    batch.results.resize(batch.cells.size());
+    for (std::size_t i = 0; i < batch.cells.size(); ++i)
+        visit_pairs<false>(view, i, batch.results[i], nullptr);
+    prepare_contact_offsets(batch);
+    for (std::size_t i = 0; i < batch.cells.size(); ++i)
+        if (batch.contact_offsets[i] != batch.contact_offsets[i + 1])
+            visit_pairs<true>(view, i, batch.results[i], batch.contact_cells.data() + batch.contact_offsets[i]);
+}
+
+void gpu_integrate_pair_motion(gpu_field*, const gpu_motion_step& step, gpu_pair_batch& batch)
+{
+    batch.motion_outputs.resize(batch.motion_inputs.size());
+    for (std::size_t i = 0; i < batch.motion_inputs.size(); ++i)
+        batch.motion_outputs[i] = integrate_pair_motion(step, batch.cells[i], batch.results[i], batch.motion_inputs[i]);
+}
+
+void gpu_integrate_motion(gpu_field*, const gpu_motion_step& step, std::vector<gpu_motion_row>& rows)
+{
+    for (auto& row : rows)
+        integrate_motion(step, row);
+}
+
+void gpu_compute_motility(gpu_field* g, gpu_gradient_spacing spacing,
+                          const std::vector<gpu_motility_input>& inputs,
+                          const std::vector<double>& weights,
+                          std::vector<gpu_motility_output>& results)
+{
+    results.resize(inputs.size());
+    for (std::size_t i = 0; i < inputs.size(); ++i)
+        compute_motility(g->gradient_snapshot.data(), g->p.nx, g->p.ny, g->p.nz, g->p.nv,
+                         spacing, inputs[i], weights.data(), results[i]);
+}
+
+void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool)
+{
+    const auto ns = g->p.ns;
+    const auto nv = g->p.nv;
+    #pragma omp parallel for
+    for (std::size_t group = 0; group < batch.voxels.size(); ++group)
+    {
+        const auto voxel = batch.voxels[group];
+        for (auto cell = batch.offsets[group]; cell < batch.offsets[group + 1]; ++cell)
+        {
+            for (unsigned int substrate = 0; substrate < ns; ++substrate)
+            {
+                auto& value = g->soa[static_cast<size_t>(substrate) * nv + voxel];
+                const auto index = static_cast<size_t>(cell) * ns + substrate;
+                value = (value + batch.temp1[index]) / batch.temp2[index] + batch.temp_export2[index];
+            }
+        }
     }
 }
 

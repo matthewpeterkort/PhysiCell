@@ -70,6 +70,7 @@
 
 #include <iostream>
 #include <ctime>
+#include <array>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -95,6 +96,8 @@ double LogNormalRandom( double mean, double standard_deviation );
 
 std::vector<double> UniformOnUnitSphere( void ); 
 std::vector<double> UniformOnUnitCircle( void ); 
+std::array<double, 3> sample_unit_sphere();
+std::array<double, 3> sample_unit_circle();
 
 std::vector<double> LegacyRandomOnUnitSphere( void ); 
 
@@ -111,7 +114,6 @@ void add_software_citation( std::string name , std::string version, std::string 
 
 int choose_event( std::vector<double>& probabilities ); 
 
-void copy_file_to_output( std::string filename );
 };
 
 #endif

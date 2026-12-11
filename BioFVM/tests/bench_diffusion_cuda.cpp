@@ -100,9 +100,14 @@ static double time_run( bool gpu, int n_steps )
         if( gpu ) M.simulate_diffusion_and_secretion_gpu( DT );
         else { M.simulate_diffusion_decay( DT ); M.simulate_cell_sources_and_sinks( DT ); }
     }
+    if (gpu && gpu_backend_is_cuda())
+        gpu_finish_pending_work();
     auto t1 = std::chrono::high_resolution_clock::now();
     // one host read at the end (like writing output) — triggers a single download in GPU mode
     volatile double sink=0; for( int v=0; v<(int)M.mesh.voxels.size(); v+=101 ) sink += M(v)[0]; (void)sink;
+    while (!all_basic_agents.empty())
+        delete_basic_agent(all_basic_agents.back());
+    set_default_microenvironment(nullptr);
     return std::chrono::duration<double>( t1 - t0 ).count();
 }
 

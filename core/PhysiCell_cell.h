@@ -68,6 +68,10 @@
 #ifndef __PhysiCell_cell_h__
 #define __PhysiCell_cell_h__
 
+#include <array>
+#include <cstddef>
+#include <memory>
+
 #include "./PhysiCell_custom.h" 
 
 #include "../BioFVM/BioFVM.h"
@@ -129,6 +133,8 @@ class Cell_Definition
 	Cell_Parameters parameters; 
 	Custom_Cell_Data custom_data; 
 	Cell_Functions functions; 
+	Cycle_Model cycle_model;
+	double relative_rupture_volume = default_relative_rupture_volume;
 	Phenotype phenotype; 
 
 	Cell_Definition();  // done 
@@ -141,16 +147,20 @@ extern Cell_Definition cell_defaults;
 class Cell_State
 {
  private:
+	friend class Cell;
+	std::unique_ptr<std::vector<Cell*>> attached_cells;
  public:
-	std::vector<Cell*> attached_cells; 
 	std::vector<Cell*> spring_attachments; 
 
 	std::vector<Cell*> neighbors; 
-	std::vector<double> orientation;
+	std::array<double, 3> orientation{};
 	
 	double simple_pressure; 
 	
-	int number_of_attached_cells( void ); 
+	// Snapshot readers use this view after attachment writes have finished.
+	const std::vector<Cell*>& attachments() const;
+	int number_of_attached_cells() const;
+	Cell* attachment_at(std::size_t index) const;
 
 	int number_of_nuclei; 
 	
@@ -161,24 +171,33 @@ class Cell_State
 	Cell_State(); 
 };
 
-class Cell : public Basic_Agent 
+class Cell : public Basic_Agent
 {
- private: 
+ private:
+	friend Cell* create_cell(Cell_Definition&);
+	friend class Cell_Container;
+	static const std::array<double, 2>& position_integration_scales(double dt);
+	void apply_gpu_position(const double* next_position, int mechanics_voxel);
+	void commit_gpu_voxels(int diffusion_voxel);
+	void commit_mechanics_voxel();
+	void advance_phenotype_after_rules(double dt);
+	const Cell_Definition* definition_;
 	Cell_Container * container;
 	int current_mechanics_voxel_index;
 	int updated_current_mechanics_voxel_index; // keeps the updated voxel index for later adjusting of current voxel index
 		
  public:
-	std::string type_name; 
+	const std::string& type_name() const { return definition_->name; }
+	const Cell_Parameters& parameters() const { return definition_->parameters; }
  
 	Custom_Cell_Data custom_data;
-	Cell_Parameters parameters;
 	Cell_Functions functions; 
 
 	Cell_State state; 
 	Phenotype phenotype; 
 	
 	void update_motility_vector( double dt_ );
+	bool draw_motility_direction(double dt, std::array<double, 3>& direction) const;
 	void advance_bundled_phenotype_functions( double dt_ ); 
 	
 	void add_potentials(Cell*);       // Add repulsive and adhesive forces.
@@ -200,7 +219,7 @@ class Cell : public Basic_Agent
 	void step(double dt);
 	Cell();
 	
-	virtual ~Cell(); 
+	~Cell() override = default;
 	
 	bool assign_position(std::vector<double> new_position);
 	bool assign_position(double, double, double);
@@ -214,7 +233,7 @@ class Cell : public Basic_Agent
 	
 	// mechanics 
 	void update_position( double dt ); //
-	std::vector<double> displacement; // this should be moved to state, or made private  
+	std::array<double, 3> displacement{};
 
 	
 	void assign_orientation();  // if set_orientaion is defined, uses it to assign the orientation
@@ -245,10 +264,6 @@ class Cell : public Basic_Agent
 	void set_phenotype( Phenotype& phenotype ); // no longer needed?
 	void update_radius();
 	Cell_Container * get_container();
-	// get_container() caches the container on first use and never re-checks it.
-	// Call this when the microenvironment's container is replaced, so the next
-	// get_container() re-resolves instead of using the stale (replaced) one.
-	void invalidate_container_cache( void );
 
 	std::vector<Cell*>& cells_in_my_container( void );
 	std::vector<Cell*> nearby_cells( void ); // new in 1.8.0 
@@ -275,7 +290,6 @@ extern std::vector<Cell_Definition*> cell_definitions_by_index; // works
 extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
 extern std::unordered_map<int,int> cell_definition_indices_by_type; 
 
-void display_cell_definitions( std::ostream& os ); // done 
 void build_cell_definitions_maps( void ); // done 
 void prebuild_cell_definition_index_maps( void ); // done 
 

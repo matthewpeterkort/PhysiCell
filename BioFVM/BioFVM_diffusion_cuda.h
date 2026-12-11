@@ -27,6 +27,7 @@
 #define __BioFVM_diffusion_cuda_h__
 
 #include <vector>
+#include <cstddef>
 
 namespace BioFVM {
 
@@ -75,30 +76,175 @@ void       gpu_field_free( gpu_field* g );
 void gpu_upload( gpu_field* g, const double* host_soa );
 void gpu_download( gpu_field* g, double* host_soa );
 
+struct gpu_gradient_spacing
+{
+    double dx, dy, dz;
+};
+
+// Capture the current field for one gradient epoch and gather [voxel][substrate][axis].
+void gpu_capture_gradients(gpu_field* g, gpu_gradient_spacing spacing,
+                           const std::vector<unsigned int>& voxels, std::vector<double>& values);
+void gpu_download_gradient_snapshot(gpu_field* g, double* host_soa);
+unsigned long long gpu_gradient_transfer_bytes();
+unsigned long long gpu_gradient_snapshot_download_count();
+
+enum class gpu_motility_bias : unsigned char { none, single, weighted, normalized_weighted };
+
+struct gpu_motility_input
+{
+    gpu_motility_bias mode;
+    unsigned int voxel;
+    unsigned int substrate;
+    unsigned int weight_count;
+    std::size_t weight_offset;
+    double direction, bias, speed;
+    double random_direction[3];
+    double bias_direction[3];
+};
+
+struct gpu_motility_output
+{
+    double bias_direction[3];
+    double velocity[3];
+};
+
+// Evaluate only cells redrawing motility, using the captured gradient epoch.
+void gpu_compute_motility(gpu_field* g, gpu_gradient_spacing spacing,
+                          const std::vector<gpu_motility_input>& inputs,
+                          const std::vector<double>& weights,
+                          std::vector<gpu_motility_output>& results);
+unsigned long long gpu_motility_update_count();
+unsigned long long gpu_motility_transfer_bytes();
+
+struct gpu_motion_grid
+{
+    double minimum[3], maximum[3], spacing[3];
+    unsigned int extent[3];
+};
+
+struct gpu_motion_row
+{
+    double position[3], velocity[3], previous_velocity[3];
+    int mechanics_voxel, diffusion_voxel;
+};
+
+struct gpu_motion_step
+{
+    gpu_motion_grid mechanics_grid, diffusion_grid;
+    double current_scale, previous_scale;
+};
+
+// In-place position integration and voxel lookup on packed cell rows.
+void gpu_integrate_motion(gpu_field* g, const gpu_motion_step& step, std::vector<gpu_motion_row>& rows);
+unsigned long long gpu_motion_update_count();
+unsigned long long gpu_motion_transfer_bytes();
+
+// The host supplies voxel membership in mechanics traversal order.
+struct gpu_pair_cell
+{
+    double position[3], velocity[3], displacement[3];
+    double radius, reach, repulsion, adhesion;
+    int voxel, type;
+    bool evaluate, domain_wall;
+};
+
+struct gpu_pair_voxel
+{
+    double center[3], reach;
+};
+
+struct gpu_pair_result
+{
+    double velocity[3], displacement[3], pressure;
+    unsigned int contacts;
+};
+
+struct gpu_pair_motion_input
+{
+    double previous_velocity[3], motility[3];
+};
+
+struct gpu_pair_motion_output
+{
+    double position[3];
+    int mechanics_voxel, diffusion_voxel;
+};
+
+struct gpu_pair_batch
+{
+    gpu_motion_grid domain{};
+    std::vector<gpu_pair_cell> cells;
+    std::vector<gpu_pair_voxel> voxels;
+    std::vector<unsigned int> voxel_offsets, voxel_cells;
+    std::vector<unsigned int> neighbor_offsets, neighboring_voxels;
+    std::vector<double> affinities;
+    unsigned int types = 0;
+    std::vector<gpu_pair_result> results;
+    std::vector<gpu_pair_motion_input> motion_inputs;
+    std::vector<gpu_pair_motion_output> motion_outputs;
+    std::vector<unsigned int> contact_offsets, contact_cells;
+};
+
+void gpu_compute_pair_forces(gpu_field* g, gpu_pair_batch& batch);
+// Continue from the cell rows and force results of the immediately preceding batch.
+void gpu_integrate_pair_motion(gpu_field* g, const gpu_motion_step& step, gpu_pair_batch& batch);
+unsigned long long gpu_shared_motion_update_count();
+unsigned long long gpu_shared_motion_transfer_bytes();
+unsigned long long gpu_pair_force_count();
+unsigned long long gpu_pair_force_transfer_bytes();
+
+struct gpu_rule_signal
+{
+    double scale, half, power;
+    unsigned int substrate;
+    bool increases, applies_to_dead;
+};
+
+struct gpu_rule
+{
+    double base, minimum, maximum;
+    unsigned int first_signal, end_signal;
+};
+
+struct gpu_rule_job
+{
+    unsigned int voxel, rule;
+    bool dead;
+};
+
+struct gpu_rule_batch
+{
+    std::vector<gpu_rule_signal> signals;
+    std::vector<gpu_rule> rules;
+    std::vector<gpu_rule_job> jobs;
+    std::vector<double> values;
+};
+
+void gpu_evaluate_rules(gpu_field* g, gpu_rule_batch& batch);
+unsigned long long gpu_rule_evaluation_count();
+unsigned long long gpu_rule_transfer_bytes();
+
 // ---- secretion / uptake (field stays resident) ------------------------------
 
 // Per-cell secretion/uptake data, packed Structure-of-Arrays for the device.
 // For cell c and substrate s the update applied at the cell's voxel is:
 //     rho = (rho + temp1[c*ns+s]) / temp2[c*ns+s] + temp_export2[c*ns+s]
 // which is exactly Basic_Agent::simulate_secretion_and_uptake on the SoA buffer
-// (non-internalized-tracking path). `voxel[c]` is the cell's current_voxel_index.
+// (non-internalized-tracking path).
 //
-// The arrays are sized by the *current* number of active cells, which changes
-// every step; the host re-packs and re-uploads them each step. This transfer is
-// O(cells * ns), independent of the (typically far larger) field size, so the
-// field itself never has to leave the device.
+// Rows are ordered by voxel, then by the simulation's agent order.
 struct gpu_secretion_batch
 {
-    unsigned int n_cells = 0;
-    std::vector<int>    voxel;        // length n_cells
+    std::vector<int> voxels;
+    std::vector<unsigned int> offsets; // one cell range per occupied voxel
     std::vector<double> temp1;        // length n_cells*ns
     std::vector<double> temp2;        // length n_cells*ns
     std::vector<double> temp_export2; // length n_cells*ns
+    std::vector<unsigned char> updated_rows;
 };
 
-// Apply one secretion/uptake step on the device, in place, on the resident field.
-// No field transfer occurs; only the (small) per-cell batch is uploaded.
-void gpu_apply_secretion( gpu_field* g, const gpu_secretion_batch& batch );
+// Reuse device rows across timesteps. A newly allocated device always receives the full batch.
+void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool layout_changed);
 
 // ---- solve ------------------------------------------------------------------
 
@@ -117,6 +263,8 @@ bool gpu_backend_is_cuda();
 unsigned long long gpu_field_upload_count();
 unsigned long long gpu_field_download_count();
 unsigned long long gpu_field_transfer_bytes();
+unsigned long long gpu_secretion_transfer_bytes();
+void gpu_finish_pending_work();
 void gpu_reset_transfer_counters();
 
 }; // namespace BioFVM

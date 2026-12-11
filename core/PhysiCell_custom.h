@@ -74,65 +74,68 @@
 #ifndef __PhysiCell_custom__
 #define __PhysiCell_custom__
 
+#include <cstddef>
+#include <iosfwd>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
 namespace PhysiCell
 {
 	
-class Variable
+class Variable_Metadata
 {
- private:
-	friend std::ostream& operator<<(std::ostream& os, const Variable& v); // done 
  public:
-	std::string name; 
-	double value; 
-	std::string units; 
-	bool conserved_quantity; 
-	
-	Variable(); 
-};
-
-class Vector_Variable
-{
- private:
-	friend std::ostream& operator<<(std::ostream& os, const Vector_Variable& v); // done 
-	
- public:
-	std::string name; 
-	std::vector<double> value; 
-	std::string units; 
-	bool conserved_quantity; 
-	
-	Vector_Variable(); 
+	std::string name;
+	std::string units;
+	bool conserved_quantity;
 };
 
 class Custom_Cell_Data
 {
  private:
-	std::unordered_map<std::string,int> name_to_index_map; 
-//	std::unordered_map<std::string,int> vector_name_to_index_map; 
-	
-	friend std::ostream& operator<<(std::ostream& os, const Custom_Cell_Data& ccd); // done 
+	struct Schema
+	{
+		std::vector<Variable_Metadata> scalars;
+		std::vector<Variable_Metadata> vectors;
+		std::unordered_map<std::string, int> scalar_indices;
+	};
+	using Vector_Values = std::vector<std::vector<double>>;
+	std::shared_ptr<const Schema> schema;
+	std::vector<double> scalar_values;
+	std::unique_ptr<Vector_Values> vector_values;
+
+	friend std::ostream& operator<<(std::ostream& os, const Custom_Cell_Data& data);
+
  public:
-	std::vector<Variable> variables; 
-	std::vector<Vector_Variable> vector_variables; 
-	
-	int add_variable( Variable& v ); // done 
-	int add_variable( std::string name , std::string units , double value ); // done 
-	int add_variable( std::string name , double value ); // done 
+	Custom_Cell_Data() = default;
+	Custom_Cell_Data(const Custom_Cell_Data& other);
+	Custom_Cell_Data(Custom_Cell_Data&&) noexcept = default;
+	Custom_Cell_Data& operator=(const Custom_Cell_Data& other);
+	Custom_Cell_Data& operator=(Custom_Cell_Data&&) noexcept = default;
 
-	int add_vector_variable( Vector_Variable& v ); // done 
-	int add_vector_variable( std::string name , std::string units , std::vector<double>& value ); // done 
-	int add_vector_variable( std::string name , std::vector<double>& value ); // done 
+	std::size_t scalar_count() const { return scalar_values.size(); }
+	std::size_t vector_count() const { return vector_values ? vector_values->size() : 0; }
+	const Variable_Metadata& scalar_metadata(std::size_t index) const { return schema->scalars[index]; }
+	const Variable_Metadata& vector_metadata(std::size_t index) const { return schema->vectors[index]; }
+	const std::vector<double>& vector_value(std::size_t index) const { return (*vector_values)[index]; }
+	std::vector<double>& vector_value(std::size_t index) { return (*vector_values)[index]; }
 
-	int find_variable_index( std::string name ); // done 
-	int find_vector_variable_index( std::string name ); // done 
+	int add_variable(const std::string& name, const std::string& units, double value,
+	                 bool conserved = false);
+	int add_variable(const std::string& name, double value);
+	int add_vector_variable(const std::string& name, const std::string& units,
+	                        const std::vector<double>& value, bool conserved = false);
+	int add_vector_variable(const std::string& name, const std::vector<double>& value);
+	void set_scalar_conserved(std::size_t index, bool conserved);
+	void set_vector_conserved(std::size_t index, bool conserved);
 
-	// these access the scalar variables 
-	double& operator[]( int i ); // done
-	double& operator[]( std::string name ); // done 
-	
-	
-	Custom_Cell_Data(); // done 
-	Custom_Cell_Data( const Custom_Cell_Data& ccd ); 
+	int find_variable_index(const std::string& name) const;
+	int find_vector_variable_index(const std::string& name) const;
+	double& operator[](std::size_t index) { return scalar_values[index]; }
+	const double& operator[](std::size_t index) const { return scalar_values[index]; }
+	double& operator[](const std::string& name);
 };
 
 }; 

@@ -877,11 +877,16 @@ void Cartesian_Mesh::resize( int x_nodes, int y_nodes, int z_nodes )
 void Cartesian_Mesh::resize_uniform( double x_start, double x_end, double y_start, double y_end, double z_start, double z_end , double dx_new )
 { return resize( x_start, x_end, y_start, y_end, z_start, z_end , dx_new, dx_new , dx_new ); }
 
-int Cartesian_Mesh::nearest_voxel_index( std::vector<double>& position )
+int Cartesian_Mesh::nearest_voxel_index(std::vector<double>& position)
 {
-	unsigned int i = (unsigned int) floor( (position[0]-bounding_box[0])/dx ); 
-	unsigned int j = (unsigned int) floor( (position[1]-bounding_box[1])/dy ); 
-	unsigned int k = (unsigned int) floor( (position[2]-bounding_box[2])/dz ); 
+	return nearest_voxel_index(position[0], position[1], position[2]);
+}
+
+int Cartesian_Mesh::nearest_voxel_index( double x, double y, double z)
+{
+	unsigned int i = (unsigned int) floor( (x-bounding_box[0])/dx );
+	unsigned int j = (unsigned int) floor( (y-bounding_box[1])/dy );
+	unsigned int k = (unsigned int) floor( (z-bounding_box[2])/dz );
 
 	//  add some bounds checking -- truncate to inside the computational domain   
 
