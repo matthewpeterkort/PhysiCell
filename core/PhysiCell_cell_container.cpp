@@ -590,14 +590,66 @@ bool Cell_Container::advance_gpu_pair_forces()
 	return true;
 }
 
-bool Cell_Container::advance_gpu_springs()
+static bool device_springs_enabled()
 {
 	static const bool enabled = [] {
 		const auto* value = std::getenv("PHYSICELL_GPU_SPRINGS");
 		return value && std::strcmp(value, "1") == 0;
 	}();
+	return enabled;
+}
+
+bool Cell_Container::advance_gpu_attachments(double dt)
+{
+	if (!device_springs_enabled())
+		return false;
 	const auto& cells = all_cells();
-	if (!enabled || pair_batch.motion_inputs.empty() || pair_batch.cells.size() != cells.size())
+	auto& batch = attachment_batch;
+	batch.rates.resize(cells.size());
+	batch.offsets.resize(cells.size() + 1);
+	batch.targets.clear();
+	for (std::size_t slot = 0; slot < cells.size(); ++slot)
+	{
+		const auto& cell = *cells[slot];
+		const auto& mechanics = cell.phenotype.mechanics;
+		const bool active = !cell.is_out_of_domain;
+		if (active && !pair_batch.cells[slot].evaluate && !cell.state.neighbors.empty())
+			return false;
+		batch.rates[slot] = {mechanics.attachment_rate, mechanics.detachment_rate, active};
+		batch.offsets[slot] = static_cast<unsigned int>(batch.targets.size());
+		for (const auto* target : cell.state.spring_attachments)
+			batch.targets.push_back(static_cast<unsigned int>(target->index));
+	}
+	batch.offsets.back() = static_cast<unsigned int>(batch.targets.size());
+
+	gpu_propose_attachments(microenvironment.gpu_field_handle.get(), pair_batch, batch,
+	                        dt, physicell_random_seed, mechanics_epoch);
+	for (std::size_t slot = 0; slot < cells.size(); ++slot)
+		for (auto edge = batch.offsets[slot]; edge < batch.offsets[slot + 1]; ++edge)
+			if (batch.detach[edge])
+				detach_cells_as_spring(cells[slot].get(), cells[batch.targets[edge]].get());
+
+	for (std::size_t slot = 0; slot < cells.size(); ++slot)
+	{
+		auto* actor = cells[slot].get();
+		const auto capacity = actor->phenotype.mechanics.maximum_number_of_attachments;
+		for (auto edge = pair_batch.contact_offsets[slot];
+		     edge < pair_batch.contact_offsets[slot + 1] && actor->state.spring_attachments.size() < capacity;
+		     ++edge)
+		{
+			auto* target = cells[pair_batch.contact_cells[edge]].get();
+			if (batch.attach[edge] &&
+			    target->state.spring_attachments.size() < target->phenotype.mechanics.maximum_number_of_attachments)
+				attach_cells_as_spring(actor, target);
+		}
+	}
+	return true;
+}
+
+bool Cell_Container::advance_gpu_springs()
+{
+	const auto& cells = all_cells();
+	if (!device_springs_enabled() || pair_batch.motion_inputs.empty() || pair_batch.cells.size() != cells.size())
 		return false;
 
 	auto& springs = spring_batch;
@@ -1073,13 +1125,17 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 
 		if( PhysiCell_settings.disable_automated_spring_adhesions == false )
 		{
-			#pragma omp parallel for 
-			for( int i=0; i < all_cells().size(); i++ )
+			if (!pair_forces_prepared || !advance_gpu_attachments(time_since_last_mechanics))
 			{
-				Cell* pC = all_cells()[i].get();
-				if( pC->is_out_of_domain == false )
-				{ dynamic_spring_attachments(pC,pC->phenotype,time_since_last_mechanics); }
+				#pragma omp parallel for
+				for( int i=0; i < all_cells().size(); i++ )
+				{
+					Cell* pC = all_cells()[i].get();
+					if( pC->is_out_of_domain == false )
+					{ dynamic_spring_attachments(pC,pC->phenotype,time_since_last_mechanics); }
+				}
 			}
+
 			if (!pair_forces_prepared || !advance_gpu_springs())
 			{
 				#pragma omp parallel for

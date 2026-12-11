@@ -94,6 +94,8 @@ class Cell_Container : public BioFVM::Agent_Container
 	std::vector<unsigned char> reuse_pair_motion;
 	bool advance_gpu_pair_forces();
 	bool advance_gpu_springs();
+	bool advance_gpu_attachments(double dt);
+	BioFVM::gpu_attachment_batch attachment_batch;
 	BioFVM::gpu_spring_batch spring_batch;
 	bool advance_gpu_interactions(double dt);
 	BioFVM::gpu_interaction_batch interaction_batch;

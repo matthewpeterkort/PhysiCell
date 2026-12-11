@@ -243,6 +243,22 @@ struct gpu_spring_batch
     std::vector<gpu_spring_velocity> velocities;
 };
 
+struct gpu_attachment_rates
+{
+    double attach, detach;
+    bool eligible;
+};
+
+struct gpu_attachment_batch
+{
+    std::vector<gpu_attachment_rates> rates;
+    std::vector<unsigned int> offsets, targets;
+    std::vector<unsigned char> attach, detach;
+};
+
+void gpu_propose_attachments(gpu_field* g, const gpu_pair_batch& pairs, gpu_attachment_batch& springs,
+                             double dt, unsigned int seed, std::uint64_t step);
+
 void gpu_apply_pair_springs(gpu_field* g, gpu_pair_batch& pairs, gpu_spring_batch& springs);
 
 void gpu_compute_pair_forces(gpu_field* g, gpu_pair_batch& batch);

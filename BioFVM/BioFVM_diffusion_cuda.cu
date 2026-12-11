@@ -554,6 +554,25 @@ static double pair_affinity(const pair_view& view, unsigned int slot, int target
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 __host__ __device__
 #endif
+static void propose_attachments(const pair_view& view, unsigned int slot, const gpu_attachment_rates* rates,
+                                const unsigned int* offsets, const unsigned int* contact_offsets,
+                                const unsigned int* contacts, unsigned char* attach, unsigned char* detach,
+                                double dt, unsigned int seed, std::uint64_t step)
+{
+    const auto& rate = rates[slot];
+    const auto id = static_cast<unsigned int>(view.cells[slot].id);
+    for (auto edge = offsets[slot]; edge < offsets[slot + 1]; ++edge)
+        detach[edge] = rate.eligible && cell_random(seed, step, id, 9, edge - offsets[slot]) <= rate.detach * dt;
+    for (auto edge = contact_offsets[slot]; edge < contact_offsets[slot + 1]; ++edge)
+    {
+        const auto affinity = pair_affinity(view, slot, view.cells[contacts[edge]].type);
+        attach[edge] = rate.eligible && cell_random(seed, step, id, 10, edge - contact_offsets[slot]) <= rate.attach * dt * affinity;
+    }
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
 static gpu_spring_velocity apply_pair_springs(const pair_view& view, unsigned int slot, gpu_pair_result& pair,
                                                const gpu_pair_motion_input& motion, const double* elasticity,
                                                const unsigned int* offsets, const unsigned int* targets)
@@ -824,6 +843,8 @@ struct gpu_field
     device_buffer<double> spring_elasticity;
     device_buffer<unsigned int> spring_offsets, spring_targets;
     device_buffer<gpu_spring_velocity> spring_velocities;
+    device_buffer<gpu_attachment_rates> attachment_rates;
+    device_buffer<unsigned char> attachment_proposals, detachment_proposals;
     device_buffer<unsigned int> pair_contact_offsets, pair_contacts;
     device_buffer<gpu_rule_signal> rule_signals;
     device_buffer<gpu_rule> rules;
@@ -1200,6 +1221,48 @@ void gpu_resolve_interactions(gpu_field* g, const gpu_pair_batch& pairs, gpu_int
     resolve_interaction_rows<<<blocks, threads>>>(cells, g->interaction_claims.data, g->interaction_results.data, count);
     CUDA_CHECK(cudaGetLastError());
     g->interaction_results.download(batch.results);
+}
+
+static __global__ void evaluate_attachment_rows(pair_view view, const gpu_attachment_rates* rates,
+                                                 const unsigned int* offsets, const unsigned int* contact_offsets,
+                                                 const unsigned int* contacts, unsigned char* attach, unsigned char* detach,
+                                                 std::size_t count, double dt, unsigned int seed, std::uint64_t step)
+{
+    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < count)
+        propose_attachments(view, i, rates, offsets, contact_offsets, contacts, attach, detach, dt, seed, step);
+}
+
+void gpu_propose_attachments(gpu_field* g, const gpu_pair_batch& pairs, gpu_attachment_batch& springs,
+                             double dt, unsigned int seed, std::uint64_t step)
+{
+    const auto count = pairs.cells.size();
+    springs.attach.resize(pairs.contact_cells.size());
+    springs.detach.resize(springs.targets.size());
+    if (count == 0 || (springs.attach.empty() && springs.detach.empty()))
+        return;
+    pair_view view{};
+    view.cells = g->pair_cells.data;
+    view.affinities = g->pair_affinities.data;
+    view.affinity_overrides = pairs.affinity_overrides.empty() ? nullptr : g->pair_affinity_overrides.data;
+    view.types = pairs.types;
+    const auto* rates = g->attachment_rates.upload(springs.rates);
+    const auto* offsets = g->spring_offsets.upload(springs.offsets);
+    const auto* contacts = pairs.contact_cells.empty() ? g->pair_contact_offsets.upload(pairs.contact_offsets)
+                                                      : g->pair_contact_offsets.data;
+    g->attachment_proposals.reserve(springs.attach.size());
+    g->detachment_proposals.reserve(springs.detach.size());
+    constexpr unsigned int threads = 128;
+    evaluate_attachment_rows<<<(count + threads - 1) / threads, threads>>>(
+        view, rates, offsets, contacts, g->pair_contacts.data, g->attachment_proposals.data,
+        g->detachment_proposals.data, count, dt, seed, step);
+    CUDA_CHECK(cudaGetLastError());
+    g->attachment_proposals.download(springs.attach);
+    g->detachment_proposals.download(springs.detach);
+    g_pair_bytes += springs.rates.size() * sizeof(gpu_attachment_rates) +
+                    springs.offsets.size() * sizeof(unsigned int) + springs.attach.size() + springs.detach.size();
+    if (pairs.contact_cells.empty())
+        g_pair_bytes += pairs.contact_offsets.size() * sizeof(unsigned int);
 }
 
 static __global__ void update_pair_springs(pair_view view, gpu_pair_result* pairs, const gpu_pair_motion_input* motion,
@@ -1799,6 +1862,21 @@ void gpu_resolve_interactions(gpu_field*, const gpu_pair_batch& pairs, gpu_inter
     }
     for (std::size_t i = 0; i < count; ++i)
         filter_interaction_claims(batch.results[i], batch.cells[i].id, claims.data());
+}
+
+void gpu_propose_attachments(gpu_field*, const gpu_pair_batch& pairs, gpu_attachment_batch& springs,
+                             double dt, unsigned int seed, std::uint64_t step)
+{
+    springs.attach.resize(pairs.contact_cells.size());
+    springs.detach.resize(springs.targets.size());
+    pair_view view{};
+    view.cells = pairs.cells.data();
+    view.affinities = pairs.affinities.data();
+    view.affinity_overrides = pairs.affinity_overrides.empty() ? nullptr : pairs.affinity_overrides.data();
+    view.types = pairs.types;
+    for (std::size_t i = 0; i < pairs.cells.size(); ++i)
+        propose_attachments(view, i, springs.rates.data(), springs.offsets.data(), pairs.contact_offsets.data(),
+                            pairs.contact_cells.data(), springs.attach.data(), springs.detach.data(), dt, seed, step);
 }
 
 void gpu_apply_pair_springs(gpu_field*, gpu_pair_batch& pairs, gpu_spring_batch& springs)

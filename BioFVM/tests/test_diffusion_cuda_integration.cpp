@@ -24,9 +24,12 @@
 #include "../BioFVM_solvers.h"
 #include "../BioFVM_diffusion_cuda.h"
 
+#include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
+#include <memory>
 #include <vector>
 #ifdef _OPENMP
 #include <omp.h>
@@ -806,6 +809,16 @@ static int test_interaction_claims()
     ok &= batch.results[0].attack == gpu_no_contact && batch.results[0].fuse == gpu_no_contact &&
           batch.results[2].ingest == 1;
     std::printf("[Device contact claims resolve by stable cell ID] %s\n", ok ? "PASS" : "FAIL");
+
+    gpu_attachment_batch springs;
+    springs.rates = {{2, 2, true}, {2, 2, false}, {-1, -1, true}};
+    springs.offsets = {0, 1, 1, 2};
+    springs.targets = {1, 1};
+    gpu_propose_attachments(field.get(), pair, springs, 1.0, 1729, 2);
+    const bool spring_proposals = springs.attach == std::vector<unsigned char>({1, 0}) &&
+                                  springs.detach == std::vector<unsigned char>({1, 0});
+    std::printf("[Device attachment and detachment proposals] %s\n", spring_proposals ? "PASS" : "FAIL");
+    ok &= spring_proposals;
     return ok ? 0 : 1;
 }
 
