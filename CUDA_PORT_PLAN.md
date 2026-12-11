@@ -4,12 +4,14 @@ The target is a single-GPU run of the bundled 3D model with live cell state and 
 
 ## Review before porting
 
-Start each phase by answering two questions.
+Start each phase by answering four questions.
 
 1. **Does this need to exist?** Trace every field, cache, callback, and pass to its readers and writers. Delete dead work. Keep optional state only for features that use it. Record what was removed, why, and where to recover it in the [removal ledger](REMOVALS.md).
-2. **Is this the simplest efficient representation?** Count bytes per live cell, per contact, and per voxel. Include capacity slack and temporary buffers. Share immutable type defaults. Keep per-cell values wherever rules or events can change them. Derive cheap values when their lifetime permits it. Remove duplicate packing and full-population passes before carrying the design over to CUDA. Record what reads a cached value and when it becomes observable before changing its refresh schedule. Use the [storage audit](CELL_STORAGE_AUDIT.md) as the starting point.
+2. **Can we make the work itself cheaper?** Trace the hot path and estimate how its work grows with cells, contacts, and voxels. Look for fewer operations, better access patterns, and less packing. Record when each reader observes a cached value before changing its refresh schedule.
+3. **Can we combine this with another part of the code and save work while preserving the science?** Look for phases that can share a traversal or spatial index, reuse an intermediate already in VRAM, or run in one kernel. Identify the passes, transfers, launches, or synchronization points the change would remove. Check that combining the work preserves the state each phase observes, the order of dependent events, and the timing of random draws where it matters.
+4. **Can we shrink this component’s memory footprint while preserving the science?** Count bytes per live cell, contact, and voxel. Include capacity slack and temporary buffers in the peak memory estimate. Share immutable defaults, store rare state sparsely, and derive cheap values when their lifetime permits it. Keep mutable values where rules and events can change them. Narrow types or precision only after checking their ranges and the effect on scientific outcomes. Use the [storage audit](CELL_STORAGE_AUDIT.md) as the starting point.
 
-Then port the retained behavior through the normal timestep. Preserve the CPU reference and make small commits at phase boundaries so an end-to-end regression can be bisected. Compare deterministic behavior exactly where practical. Document any intentional changes to event order, precision, or randomness and the checks that justify them.
+Record the expected savings and the scientific checks for each change. Compare deterministic behavior exactly where practical. Where numerical or stochastic differences are expected, define tolerances and compare relevant outputs such as substrate mass balance, event counts, or population trajectories across seeds. Then port the retained behavior through the normal timestep. Preserve the CPU reference and make small commits at phase boundaries so an end-to-end regression can be bisected.
 
 ## Implementation order
 
