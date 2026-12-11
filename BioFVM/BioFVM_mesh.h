@@ -49,6 +49,7 @@
 #ifndef __BioFVM_mesh_h__
 #define __BioFVM_mesh_h__
 
+#include <array>
 #include <iostream>
 #include <vector> 
 
@@ -167,6 +168,7 @@ class Cartesian_Mesh : public General_Mesh
 {
  private:
     bool build_neighbor_lists = true;
+    bool store_voxels = true;
  
  public:
 	std::vector<double> x_coordinates; 
@@ -193,6 +195,11 @@ class Cartesian_Mesh : public General_Mesh
 	Cartesian_Mesh( int , int , int );  
 	// Keep voxel geometry and derive stencil neighbors from Cartesian indices.
 	void skip_neighbor_lists();
+	void use_implicit_voxels();
+	unsigned int voxel_count() const;
+	std::array<double, 3> voxel_center(unsigned int index) const;
+	double voxel_volume(unsigned int index) const;
+	void write_to_matlab(std::string filename);
 	
 	void create_voxel_faces( void ); 
 

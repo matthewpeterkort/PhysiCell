@@ -581,24 +581,25 @@ void add_BioFVM_substrates_to_open_xml_pugi( pugi::xml_document& xml_dom , std::
 			attrib = node.append_attribute("type");
 			attrib.set_value( "xml" ); 
 			char temp [1024]; 
-			for( unsigned int k=0; k < M.mesh.voxels.size() ; k++ )
+			for( unsigned int k=0; k < M.number_of_voxels(); k++ )
 			{
+				const auto center = M.mesh.voxel_center(k);
 				node = node.append_child( "voxel" );
 				
 				attrib = node.append_attribute( "ID" ); 
-				attrib.set_value( M.mesh.voxels[k].mesh_index ); 
+				attrib.set_value( M.mesh.voxels.empty() ? k : static_cast<unsigned int>(M.mesh.voxels[k].mesh_index) );
 				attrib = node.append_attribute( "type" ); 
 				attrib.set_value( "cube" ); // allowed: cube or unknown 
 
 				node = node.append_child( "center" );
 				attrib = node.append_attribute( "delimiter" );
 				attrib.set_value( " " );
-				sprintf( temp , "%f %f %f" , M.mesh.voxels[k].center[0] , M.mesh.voxels[k].center[1], M.mesh.voxels[k].center[2] );
+				sprintf( temp , "%f %f %f" , center[0], center[1], center[2] );
 				node.append_child( pugi::node_pcdata ).set_value( temp ); 
 				node = node.parent(); 
 				
 				node = node.append_child( "volume" );
-				sprintf( temp , "%f" , M.mesh.voxels[k].volume );
+				sprintf( temp , "%f" , M.mesh.voxel_volume(k) );
 				node.append_child( pugi::node_pcdata ).set_value( temp ); 
 				node = node.parent(); 
 

@@ -76,6 +76,7 @@ void       gpu_field_free( gpu_field* g );
 // Host SoA <-> device transfers. `host_soa` is the contiguous SoA buffer
 // (soa[s*nv + v]) already maintained by Microenvironment.
 void gpu_upload( gpu_field* g, const double* host_soa );
+void gpu_fill_field(gpu_field* g, const std::vector<double>& values);
 void gpu_download( gpu_field* g, double* host_soa );
 // Sequential slices form one logical field readback, counted at its first voxel.
 void gpu_download_field_slice(gpu_field* g, unsigned int first, unsigned int count, double* host_soa);

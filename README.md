@@ -37,6 +37,10 @@ CUDA owns cell slots, stable IDs, both voxel indexes, secretion, built-in motili
 
 The resident mode supports regular 3D grids without fixed-concentration nodes or intracellular substrate tracking. It supports up to eight substrates, the standard live, apoptosis, and necrosis cycles, and extracellular rules targeting secretion, migration speed, or a death rate. Configuration errors identify unsupported models or state. `PHYSICELL_GPU_CELL_CAPACITY` sets the maximum live population. The default reserves 50% growth and at least 64 slots. `PHYSICELL_GPU_SPRING_DEGREE` can raise the adjacency budget for attack links. Capacity exhaustion terminates the run with a diagnostic. Run `make check-gpu` for snapshot and forced event checks. Set `PHYSICELL_CPU_REFERENCE` to a prior CPU executable to include historical trajectory parity.
 
+CUDA mechanics defaults to 10 µm bins. The spatial pass reads compact geometry in bin order, evaluates forces, and moves each cell in the same kernel. Models with enabled cell interactions or automated springs that can attach use the ordered 30 µm path. For performance comparisons on compatible models, set `PHYSICELL_GPU_MECHANICS_BIN_WIDTH=15` for the lower-memory fine grid or `30` for the coarse baseline.
+
 Secretion applies each voxel's cells in the same order as the serial reference. The integration tests exercise multiple cells sharing a voxel. `make bench` runs the CPU version of the BioFVM component benchmark.
+
+The mechanics timestep uses compact voxel ranges when contact events and automated springs are disabled. Within each range, cells are visited in dense slot order. This keeps the same force law and can change floating-point accumulation order. Contact events and automated springs use the ordered linked bins because the order can affect which interactions occur.
 
 See the [CUDA port plan](CUDA_PORT_PLAN.md), the [removal ledger](REMOVALS.md) for retired code and reference revisions, and the [TODO](TODO.md) for the deferred PhysiMeSS decision. Original license and citation notices are in the source headers.

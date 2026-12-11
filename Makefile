@@ -30,7 +30,7 @@ CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_gradients
 CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration
 CUDALIBS ?= -Xcompiler=-fopenmp
 
-.PHONY: all gpu check check-gpu bench bench-gpu clean
+.PHONY: all gpu check check-gpu check-gpu-parity bench bench-gpu clean
 all: project_gpu
 gpu: project_gpu
 
@@ -64,6 +64,11 @@ check-gpu: project_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
 	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do OMP_NUM_THREADS=1 "$$test"; done
 	./project_gpu
 	python3 BioFVM/tests/test_resident_model.py
+
+check-gpu-parity:
+	python3 BioFVM/tests/test_resident_model.py --check-linked-reference
+	$(MAKE) project_gpu
+	python3 BioFVM/tests/test_resident_model.py --compare-linked
 
 bench: $(BUILD)/bench_diffusion_cuda
 	"$<" $(ARGS)

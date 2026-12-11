@@ -32,6 +32,17 @@ int main(int argc, char** argv)
 
     try
     {
+        using clock = std::chrono::steady_clock;
+        const bool report_phases = std::getenv("PHYSICELL_REPORT_PHASE_TIMES") != nullptr;
+        auto phase_start = clock::now();
+        const auto finish_phase = [&](const char* name) {
+            if (!report_phases)
+                return;
+            const auto now = clock::now();
+            std::clog << "Phase wall time " << name << ' '
+                      << std::chrono::duration<double>(now - phase_start).count() << " s\n";
+            phase_start = now;
+        };
         const char* config = argc == 2 ? argv[1] : "config/PhysiCell_settings.xml";
         microenvironment.use_resident_host_storage();
         if (!load_PhysiCell_config_file(config))
@@ -56,14 +67,18 @@ int main(int argc, char** argv)
         }
 
         omp_set_num_threads(settings.omp_num_threads);
+        finish_phase("configuration");
         setup_microenvironment();
+        finish_phase("host_field");
         Cell_Container cells;
         create_cell_types();
+        finish_phase("cell_types");
         auto& time = PhysiCell_globals.current_time;
         const auto save_snapshot = [&](const std::string& name) {
             cells.save_resident_snapshot(settings.folder + "/" + name, time);
         };
         cells.start_resident_cells(setup_tissue, settings.enable_full_saves ? settings.folder + "/initial" : "", time);
+        finish_phase("resident_start");
 
         const auto started = std::chrono::steady_clock::now();
         double until_snapshot = settings.full_save_interval;
@@ -86,8 +101,7 @@ int main(int argc, char** argv)
             }
         }
 
-        if (gpu_field_upload_count())
-            gpu_finish_pending_work();
+        gpu_finish_pending_work();
         if (settings.enable_full_saves)
             save_snapshot("final");
         std::cout << "Simulated " << time << ' ' << settings.time_units

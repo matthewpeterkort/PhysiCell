@@ -71,6 +71,7 @@
 #include "PhysiCell_cell.h"
 
 #include <algorithm>
+#include <chrono>
 #include <limits>
 #include <stdexcept>
 #include "../modules/PhysiCell_MultiCellDS.h"
@@ -121,32 +122,18 @@ static gpu_motion_grid pack_motion_grid(const Cartesian_Mesh& mesh)
 	return grid;
 }
 
-static gpu_pair_topology pack_mechanics_topology(Cartesian_Mesh& mesh)
+static gpu_motion_grid pack_mechanics_grid(const std::vector<double>& bounds)
 {
-	const auto nx = static_cast<int>(mesh.x_coordinates.size());
-	const auto ny = static_cast<int>(mesh.y_coordinates.size());
-	const auto nz = static_cast<int>(mesh.z_coordinates.size());
-	const auto voxels = mesh.voxels.size();
-	gpu_pair_topology topology;
-	topology.offsets.reserve(voxels + 1);
-	topology.centers.resize(voxels);
-	for (int z = 0; z < nz; ++z)
-		for (int y = 0; y < ny; ++y)
-			for (int x = 0; x < nx; ++x)
-			{
-				const auto voxel = mesh.voxel_index(x, y, z);
-				std::copy_n(mesh.voxels[voxel].center.begin(), 3, topology.centers[voxel].center);
-				topology.offsets.push_back(static_cast<unsigned int>(topology.voxels.size()));
-				topology.voxels.push_back(voxel);
-				// Preserve the Moore traversal used for ordered force and interaction accumulation.
-				for (int i = std::max(0, x - 1); i <= std::min(nx - 1, x + 1); ++i)
-					for (int j = std::max(0, y - 1); j <= std::min(ny - 1, y + 1); ++j)
-						for (int k = std::max(0, z - 1); k <= std::min(nz - 1, z + 1); ++k)
-							if (i != x || j != y || k != z)
-								topology.voxels.push_back(mesh.voxel_index(i, j, k));
-			}
-	topology.offsets.push_back(static_cast<unsigned int>(topology.voxels.size()));
-	return topology;
+	gpu_motion_grid grid{};
+	for (int axis = 0; axis < 3; ++axis)
+	{
+		grid.minimum[axis] = bounds[axis];
+		grid.maximum[axis] = bounds[axis + 3];
+		grid.spacing[axis] = 30.0;
+		grid.extent[axis] = static_cast<unsigned int>(std::ceil(
+		    1e-16 + (grid.maximum[axis] - grid.minimum[axis]) / grid.spacing[axis]));
+	}
+	return grid;
 }
 
 static gpu_pair_membership pack_mechanics_membership(
@@ -310,29 +297,25 @@ static bool needs_host_cell_loader()
 void Cell_Container::start_resident_cells(
     const std::function<void(const Initial_Cell_Loader&)>& load_tissue, const std::string& initial_path, double time)
 {
+	const auto started = std::chrono::steady_clock::now();
 	if (!gpu_backend_is_cuda())
 		throw std::invalid_argument("Resident CUDA cells require the native CUDA build");
 	if (default_microenvironment_options.simulate_2D || !microenvironment.mesh.regular_mesh)
 		throw std::invalid_argument("Resident CUDA cells require a regular 3D mesh and standard division");
 
-	Cartesian_Mesh underlying_mesh;
-	underlying_mesh.skip_neighbor_lists();
 	const auto& bounds = microenvironment.mesh.bounding_box;
-	underlying_mesh.resize(bounds[0], bounds[3], bounds[1], bounds[4], bounds[2], bounds[5], 30.0, 30.0, 30.0);
 
 	resident_population initial{};
 	const unsigned int substrates = microenvironment.number_of_densities();
 	if (!substrates || substrates > resident_max_substrates)
 		throw std::invalid_argument("Unsupported substrate count for resident CUDA cells");
-	initial.motion.mechanics_grid = pack_motion_grid(underlying_mesh);
+	initial.motion.mechanics_grid = pack_mechanics_grid(bounds);
 	initial.motion.diffusion_grid = pack_motion_grid(microenvironment.mesh);
 	initial.spacing = {microenvironment.mesh.dx, microenvironment.mesh.dy, microenvironment.mesh.dz};
-	initial.voxel_volume = microenvironment.voxels(0).volume;
+	initial.voxel_volume = microenvironment.mesh.voxel_volume(0);
 	initial.seed = physicell_random_seed;
 	initial.capture_contacts = PhysiCell_settings.enable_full_saves;
 	initial.springs_enabled = !PhysiCell_settings.disable_automated_spring_adhesions;
-	initial.topology = pack_mechanics_topology(underlying_mesh);
-	initial.voxel_reach.resize(underlying_mesh.voxels.size());
 	const auto types = cell_definitions_by_index.size();
 	std::vector<Phenotype> seed_defaults;
 	seed_defaults.reserve(types);
@@ -486,6 +469,10 @@ void Cell_Container::start_resident_cells(
 	}
 	else
 	{
+		Cartesian_Mesh underlying_mesh;
+		underlying_mesh.use_implicit_voxels();
+		underlying_mesh.resize(bounds[0], bounds[3], bounds[1], bounds[4], bounds[2], bounds[5], 30.0, 30.0, 30.0);
+		initial.voxel_reach.resize(underlying_mesh.voxel_count());
 		initial.cells.reserve(generated);
 		initial.locations.reserve(generated);
 		using Behavior_Override = std::pair<int, double>;
@@ -524,7 +511,8 @@ void Cell_Container::start_resident_cells(
 		    [&] { return initial.cells.size(); },
 		    [&](std::size_t slot) { return cell_definitions_by_index[initial.cells[slot].type]->type; },
 		    [&](std::size_t slot, int behavior, double value) { overrides[slot].emplace_back(behavior, value); }});
-		initial.membership = pack_mechanics_membership(underlying_mesh.voxels.size(), initial.locations);
+		if (initial.interactions_enabled || (initial.springs_enabled && initial.spring_degree))
+			initial.membership = pack_mechanics_membership(underlying_mesh.voxel_count(), initial.locations);
 
 		Phenotype seed_phenotype;
 		Custom_Cell_Data seed_custom;
@@ -633,8 +621,17 @@ void Cell_Container::start_resident_cells(
 	}
 	if (capacity < count || capacity == 0 || capacity > std::numeric_limits<int>::max())
 		throw std::invalid_argument("Resident CUDA cell capacity must cover the initial population");
+	const auto prepared = std::chrono::steady_clock::now();
 	auto* field = microenvironment.initialize_resident_cell_field(diffusion_dt);
+	const auto field_ready = std::chrono::steady_clock::now();
 	resident_cells.reset(gpu_resident_cells_start(field, initial, static_cast<unsigned int>(capacity)));
+	if (std::getenv("PHYSICELL_REPORT_PHASE_TIMES"))
+	{
+		const auto cells_ready = std::chrono::steady_clock::now();
+		std::clog << "Phase wall time host_model " << std::chrono::duration<double>(prepared - started).count() << " s\n"
+		          << "Phase wall time cuda_field " << std::chrono::duration<double>(field_ready - prepared).count() << " s\n"
+		          << "Phase wall time cuda_cells " << std::chrono::duration<double>(cells_ready - field_ready).count() << " s\n";
+	}
 	if (initial.generated_per_type && !initial_path.empty())
 	{
 		resident_snapshot snapshot;

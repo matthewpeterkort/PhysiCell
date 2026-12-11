@@ -53,16 +53,20 @@ struct resident_rule
     unsigned int index;
 };
 
-struct resident_cell
+struct resident_cell_state
 {
     gpu_phenotype_input phenotype;
     double orientation[3], previous_velocity[3], motility[3], bias_direction[3];
-    double secretion[resident_max_substrates];
-    double death_rates[resident_death_models];
     double radius, rupture_volume, elapsed, speed, pressure, cytoplasmic_target;
     unsigned int id, type, geometry_type, phase, nuclei, removal;
     int death;
     bool active, movable, outside, divide;
+};
+
+struct resident_cell : resident_cell_state
+{
+    double secretion[resident_max_substrates];
+    double death_rates[resident_death_models];
 };
 
 struct resident_population
@@ -78,7 +82,6 @@ struct resident_population
     std::vector<resident_type> types;
     std::vector<resident_substrate> substrates;
     std::vector<double> chemotaxis, affinities, voxel_reach;
-    gpu_pair_topology topology;
     gpu_pair_membership membership;
     std::vector<resident_rule> rules;
     std::vector<gpu_rule_signal> signals;

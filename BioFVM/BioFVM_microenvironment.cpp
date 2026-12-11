@@ -51,9 +51,11 @@
 #include "BioFVM_diffusion_cuda.h"
 #include "BioFVM_vector.h"
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <numeric>
 #include <stdexcept>
 #include <cstdlib>
 #ifdef BIOFVM_PROFILE_PACK
@@ -227,6 +229,8 @@ void Microenvironment::add_dirichlet_node( int voxel_index, std::vector<double>&
 
 void Microenvironment::update_dirichlet_node( int voxel_index , std::vector<double>& new_value )
 {
+	if (resident_host_storage)
+		throw std::invalid_argument("Resident CUDA cells require a field without fixed boundaries");
 	mesh.voxels[voxel_index].is_Dirichlet = true;  dirichlet_list_dirty = true;
 	dirichlet_value_vectors[voxel_index] = new_value; 
 	
@@ -235,6 +239,8 @@ void Microenvironment::update_dirichlet_node( int voxel_index , std::vector<doub
 
 void Microenvironment::update_dirichlet_node( int voxel_index , int substrate_index , double new_value )
 {
+	if (resident_host_storage)
+		throw std::invalid_argument("Resident CUDA cells require a field without fixed boundaries");
 	mesh.voxels[voxel_index].is_Dirichlet = true;  dirichlet_list_dirty = true;
 	dirichlet_value_vectors[voxel_index][substrate_index] = new_value; 
 	
@@ -245,6 +251,8 @@ void Microenvironment::update_dirichlet_node( int voxel_index , int substrate_in
 
 void Microenvironment::remove_dirichlet_node( int voxel_index )
 {
+	if (resident_host_storage)
+		return;
 	mesh.voxels[voxel_index].is_Dirichlet = false;  dirichlet_list_dirty = true;
 	
 	return; 
@@ -252,6 +260,8 @@ void Microenvironment::remove_dirichlet_node( int voxel_index )
 
 bool& Microenvironment::is_dirichlet_node( int voxel_index )
 {
+	if (resident_host_storage)
+		throw std::logic_error("Resident CUDA cells do not expose mutable fixed boundaries");
 	dirichlet_list_dirty = true; // returns a writable reference: assume the caller may flip it
 	return mesh.voxels[voxel_index].is_Dirichlet; 
 }
@@ -341,7 +351,9 @@ void Microenvironment::use_resident_host_storage()
 {
 	resident_host_storage = true;
 	defer_host_gradient_storage();
-	mesh.skip_neighbor_lists();
+	mesh.use_implicit_voxels();
+	decltype(soa_density1){}.swap(soa_density1);
+	soa_p = nullptr;
 	decltype(temporary_density_vectors1){}.swap(temporary_density_vectors1);
 	decltype(dirichlet_value_vectors){}.swap(dirichlet_value_vectors);
 	decltype(dirichlet_activation_vectors){}.swap(dirichlet_activation_vectors);
@@ -392,8 +404,13 @@ void Microenvironment::resize_soa_buffers( void )
 	gpu_field_handle.reset();
 	gpu_resident = false;
 	diffusion_solver_setup_done = false;
-	const auto n = mesh.voxels.size() * number_of_densities();
-	soa_density1.assign( n, 0.0 );
+	if (resident_host_storage)
+	{
+		uniform_initial_density.clear();
+		decltype(soa_density1){}.swap(soa_density1);
+	}
+	else
+		soa_density1.assign(static_cast<std::size_t>(number_of_voxels()) * number_of_densities(), 0.0);
 	soa_p   = soa_density1.data();
 	soa_is_authoritative = false;
 	// SoA was just re-zeroed but AoS may hold real densities (resize preserves AoS);
@@ -848,13 +865,17 @@ void Microenvironment::write_to_matlab( std::string filename )
 				gpu_download_field_slice(gpu_field_handle.get(), first, count, staging.data());
 			for (unsigned int i = 0; i < count; ++i)
 			{
-				const auto& voxel = mesh.voxels[first + i];
+				const auto center = mesh.voxel_center(first + i);
 				auto* row = rows.data() + static_cast<std::size_t>(i) * columns;
-				std::copy_n(voxel.center.begin(), 3, row);
-				row[3] = voxel.volume;
+				std::copy(center.begin(), center.end(), row);
+				row[3] = mesh.voxel_volume(first + i);
 				for (unsigned int substrate = 0; substrate < substrates; ++substrate)
-					row[4 + substrate] = gpu_resident ? staging[static_cast<std::size_t>(substrate) * count + i] :
-					    soa_p[static_cast<std::size_t>(substrate) * voxels + first + i];
+					if (gpu_resident)
+						row[4 + substrate] = staging[static_cast<std::size_t>(substrate) * count + i];
+					else if (soa_p)
+						row[4 + substrate] = soa_p[static_cast<std::size_t>(substrate) * voxels + first + i];
+					else
+						row[4 + substrate] = uniform_initial_density.empty() ? 0.0 : uniform_initial_density[substrate];
 			}
 			const auto elements = static_cast<std::size_t>(count) * columns;
 			if (std::fwrite(rows.data(), sizeof(double), elements, file.get()) != elements)
@@ -983,6 +1004,8 @@ bool Microenvironment::can_run_resident_secretion()
 	if (diffusion_decay_solver != diffusion_decay_solver__constant_coefficients_LOD_3D_GPU ||
 	    default_microenvironment_options.track_internalized_substrates_in_each_agent)
 		return false;
+	if (resident_host_storage)
+		return true;
 	refresh_dirichlet_voxel_list();
 	return dirichlet_voxel_list.empty();
 }
@@ -996,11 +1019,15 @@ gpu_field* Microenvironment::initialize_resident_cell_field(double dt)
 		throw std::logic_error("Resident CUDA cells must start before the first timestep");
 	setup_3d_lod_coefficients(*this, dt);
 	auto* field = gpu_ensure_field(*this);
-	gpu_upload(field, get_soa_p());
+	if (resident_host_storage && !soa_p)
+		gpu_fill_field(field, uniform_initial_density.empty() ? zero : uniform_initial_density);
+	else
+		gpu_upload(field, get_soa_p());
 	if (resident_host_storage)
 	{
 		decltype(soa_density1){}.swap(soa_density1);
 		soa_p = nullptr;
+		uniform_initial_density.clear();
 		for (auto* axis : {&thomas_denomx, &thomas_denomy, &thomas_denomz, &thomas_cx, &thomas_cy, &thomas_cz})
 			std::vector<std::vector<double>>{}.swap(*axis);
 	}
@@ -1010,10 +1037,40 @@ gpu_field* Microenvironment::initialize_resident_cell_field(double dt)
 	return field;
 }
 
+void Microenvironment::set_uniform_initial_density(const std::vector<double>& values)
+{
+	if (values.size() != number_of_densities())
+		throw std::invalid_argument("Initial field needs one value per substrate");
+	if (resident_host_storage)
+	{
+		if (gpu_resident)
+			throw std::logic_error("Initial field must be set before resident diffusion starts");
+		uniform_initial_density = values;
+		decltype(soa_density1){}.swap(soa_density1);
+		soa_p = nullptr;
+		return;
+	}
+	for (unsigned int voxel = 0; voxel < number_of_voxels(); ++voxel)
+		for (unsigned int substrate = 0; substrate < values.size(); ++substrate)
+			set_initial_density(voxel, substrate, values[substrate]);
+}
+
 void Microenvironment::set_initial_density(unsigned int voxel, unsigned int substrate, double value)
 {
 	if (resident_host_storage)
-		soa_p[static_cast<std::size_t>(substrate) * number_of_voxels() + voxel] = value;
+	{
+		if (gpu_resident)
+			throw std::logic_error("Initial field must be set before resident diffusion starts");
+		const auto voxels = number_of_voxels();
+		if (!soa_p)
+		{
+			soa_density1.resize(static_cast<std::size_t>(voxels) * number_of_densities());
+			soa_p = soa_density1.data();
+			for (unsigned int s = 0; s < uniform_initial_density.size(); ++s)
+				std::fill_n(soa_p + static_cast<std::size_t>(s) * voxels, voxels, uniform_initial_density[s]);
+		}
+		soa_p[static_cast<std::size_t>(substrate) * voxels + voxel] = value;
+	}
 	else
 		density_vector(voxel)[substrate] = value;
 }
@@ -1561,9 +1618,7 @@ void set_microenvironment_initial_condition( void )
 	}
 	else // do what was done before
 	{
-		for (unsigned int n = 0; n < microenvironment.number_of_voxels(); n++)
-					for (unsigned int s = 0; s < microenvironment.number_of_densities(); ++s)
-				microenvironment.set_initial_density(n, s, default_microenvironment_options.initial_condition_vector[s]);
+		microenvironment.set_uniform_initial_density(default_microenvironment_options.initial_condition_vector);
 	}
 
 	// now, figure out which sides have BCs (for at least one substrate): 
@@ -1739,178 +1794,111 @@ void set_microenvironment_initial_condition( void )
 	return;
 }
 
+static unsigned int record_initial_field_voxel(std::vector<bool>& seen, double x, double y, double z)
+{
+	if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+		throw std::invalid_argument("Initial field requires finite voxel coordinates");
+	const auto voxel = microenvironment.mesh.nearest_voxel_index(x, y, z);
+	if (seen[voxel])
+		throw std::invalid_argument("Initial field repeats the same voxel at (" +
+		    std::to_string(x) + ", " + std::to_string(y) + ", " + std::to_string(z) + ")");
+	seen[voxel] = true;
+	return voxel;
+}
+
+static void read_initial_csv_row(const std::string& line, std::vector<double>& data)
+{
+	data.clear();
+	const char* cursor = line.c_str();
+	for (;;)
+	{
+		char* after = nullptr;
+		const auto value = std::strtod(cursor, &after);
+		if (after == cursor)
+			throw std::invalid_argument("Expected a number in initial CSV field");
+		data.push_back(value);
+		while (std::isspace(static_cast<unsigned char>(*after)))
+			++after;
+		if (*after == '\0')
+			return;
+		if (*after != ',')
+			throw std::invalid_argument("Expected a comma in initial CSV field");
+		cursor = after + 1;
+	}
+}
+
 void load_initial_conditions_from_matlab(std::string filename)
 {
-	// The .mat file needs to contain exactly one matrix where each row corresponds to a single voxel.
-	// Each row is a vector of values as follows: [x coord, y coord, z coord, substrate id 0 value, substrate id 1 value, ...]
-	// Thus, your matrix should be of size #voxels x (3 + #densities) (rows x columns)
-	// M will be read in such that each element of M is one of these rows
-	std::vector< std::vector<double> > M = read_matlab( filename );
-	int num_mat_voxels = M.size();
-	int num_mat_features = M[1].size();
-	if (num_mat_voxels != microenvironment.number_of_voxels())
-	{
-		std::cout << "ERROR : Wrong number of voxels supplied in the .mat file specifying BioFVM initial conditions." << std::endl
-				  << "\tExpected: " << microenvironment.number_of_voxels() << std::endl
-				  << "\tFound: " << num_mat_voxels << std::endl
-				  << "\tRemember, save your matrix as a #voxels x (3 + #densities) matrix." << std::endl;
-		exit(-1);
-	}
-	if (num_mat_features != (microenvironment.number_of_densities() + 3))
-	{
-		std::cout << "ERROR : Wrong number of density values supplied in the .mat file specifying BioFVM initial conditions." << std::endl
-				  << "\tExpected: " << microenvironment.number_of_densities() << std::endl
-				  << "\tFound: " << num_mat_features - 3 << std::endl
-				  << "\tRemember, save your matrix as a #voxels x (3 + #densities) matrix." << std::endl;
-		exit(-1);
-	}
-	std::vector<int> voxel_set = {}; // set to check that no voxel value is set twice
-	int voxel_ind;
-	std::vector<double> position;
-	for (unsigned int i = 0; i < num_mat_voxels; i++)
-	{
-		position = {M[i][0], M[i][1], M[i][2]};
-		voxel_ind = microenvironment.mesh.nearest_voxel_index(position);
-		for (unsigned int ci = 0; ci < microenvironment.number_of_densities(); ci++)
-		{
-			microenvironment.set_initial_density(voxel_ind, ci, M[i][ci+3]);
-		}
-		for (unsigned int j = 0; j < i; j++)
-		{
-			if (voxel_ind==voxel_set[j])
-			{
-				std::cout << "ERROR : the matlab-supplied initial conditions for BioFVM repeat the same voxel. Fix the .mat file and try again." << std::endl
-						  << "\tPosition that was repeated: " << position << std::endl;
-				exit(-1);
-			}
-		}
-		voxel_set.push_back(voxel_ind);
-	}
+	// One row per voxel, with x, y, z followed by the concentrations in substrate order.
+	const auto data = read_matlab(filename);
+	const auto voxels = microenvironment.number_of_voxels();
+	const auto substrates = microenvironment.number_of_densities();
+	if (data.size() != voxels)
+		throw std::invalid_argument("Wrong number of voxels in initial MATLAB field " + filename);
+	if (!data.empty() && data.front().size() != 3 + substrates)
+		throw std::invalid_argument("Wrong number of substrate columns in initial MATLAB field " + filename);
 
-	return;
+	std::vector<bool> seen(voxels);
+	for (const auto& row : data)
+	{
+		const auto voxel = record_initial_field_voxel(seen, row[0], row[1], row[2]);
+		for (unsigned int s = 0; s < substrates; ++s)
+			microenvironment.set_initial_density(voxel, s, row[3 + s]);
+	}
 }
 
 void load_initial_conditions_from_csv(std::string filename)
 {
-	// The .csv file needs to contain one row per voxel.
-	// Each row is a vector of values as follows: [x coord, y coord, z coord, substrate id 0 value, substrate id 1 value, ...]
-	// Thus, your table should be of size #voxels x (3 + #densities) (rows x columns)
-	// Do not include a header row.
+	std::ifstream file(filename);
+	std::string line;
+	if (!std::getline(file, line))
+		throw std::invalid_argument("Cannot read initial CSV field " + filename);
 
-	// open file 
-	std::ifstream file( filename, std::ios::in );
-	if( !file )
-	{ 
-		std::cout << "ERROR: " << filename << " not found during cell loading. Quitting." << std::endl; 
-		exit(-1);
-	}
-
-	// determine if header row exists 
-	std::string line; 
-	std::getline( file , line );
-	char c = line.c_str()[0];
-	std::vector<int> substrate_indices;
-	bool header_provided = false;
-	if( c == 'X' || c == 'x' )
-	{ 
-		// do not support this with a header yet
-		if ((line.c_str()[2] != 'Y' && line.c_str()[2] != 'y') || (line.c_str()[4] != 'Z' && line.c_str()[4] != 'z'))
-		{
-			std::cout << "ERROR: Header row starts with x but then not y,z? What is this? Exiting now." << std::endl;
-			file.close();
-			exit(-1);
-		}
-		std::vector< std::string> column_names; // this will include x,y,z (so make sure to skip those below)
-		std::stringstream stream(line);
-		std::string field;
-
-		while (std::getline(stream, field, ','))
-		{
-			column_names.push_back(field);
-		}
-		for (int i = 3; i<column_names.size(); i++) // skip x,y,z by starting at 3, not 0
-		{
-			int substrate_index = microenvironment.find_density_index(column_names[i]);
-			if (substrate_index == -1)
-			{
-				std::cout << "ERROR: Substrate " << column_names[i] << " not found in the BioFVM microenvironment. Exiting now." << std::endl;
-				file.close();
-				exit(-1);
-			}
-			substrate_indices.push_back(microenvironment.find_density_index(column_names[i]));
-		}
-		header_provided = true;
-	}
-	else // no column labels given; just assume that the first n substrates are supplied (n = # columns after x,y,z)
+	std::vector<unsigned int> substrate_indices;
+	std::vector<double> data;
+	if (!line.empty() && (line.front() == 'X' || line.front() == 'x'))
 	{
-		std::stringstream stream(line);
-		std::string field;
-		int i = 0;
-		while (std::getline(stream, field, ','))
+		std::stringstream header(line);
+		std::string column;
+		for (const auto axis : {'x', 'y', 'z'})
+			if (!std::getline(header, column, ',') || column.size() != 1 ||
+			    (column[0] != axis && column[0] != axis - ('a' - 'A')))
+				throw std::invalid_argument("Expected x,y,z columns in initial CSV field " + filename);
+		while (std::getline(header, column, ','))
 		{
-			if (i<3) {continue;} // skip (x,y,z)
-			substrate_indices.push_back(i-3); // the substrate index is the column index - 3 (since x,y,z are the first 3 columns)
-			i++;
+			if (!column.empty() && column.back() == '\r')
+				column.pop_back();
+			const auto substrate = microenvironment.find_density_index(column);
+			if (substrate < 0)
+				throw std::invalid_argument("Unknown substrate " + column + " in initial CSV field " + filename);
+			substrate_indices.push_back(static_cast<unsigned int>(substrate));
 		}
-		// in this case, we want to read this first line, so close the file and re-open so that we start with this line
-		file.close();
-		std::ifstream file(filename, std::ios::in);
-		std::getline(file, line);
+	}
+	else
+	{
+		read_initial_csv_row(line, data);
+		if (data.size() < 3 || data.size() > 3 + microenvironment.number_of_densities())
+			throw std::invalid_argument("Wrong number of substrate columns in initial CSV field " + filename);
+		substrate_indices.resize(data.size() - 3);
+		std::iota(substrate_indices.begin(), substrate_indices.end(), 0u);
+		file.seekg(0);
 	}
 
-	std::cout << "Loading substrate initial conditions from CSV file " << filename << " ... " << std::endl;
-	std::vector<int> voxel_set = {}; // set to check that no voxel value is set twice
-	
+	const auto voxels = microenvironment.number_of_voxels();
+	std::vector<bool> seen(voxels);
+	unsigned int rows = 0;
 	while (std::getline(file, line))
 	{
-		get_row_from_substrate_initial_condition_csv(voxel_set, line, substrate_indices, header_provided);
+		read_initial_csv_row(line, data);
+		if (data.size() != 3 + substrate_indices.size())
+			throw std::invalid_argument("Wrong number of substrate columns in initial CSV field " + filename);
+		const auto voxel = record_initial_field_voxel(seen, data[0], data[1], data[2]);
+		for (std::size_t s = 0; s < substrate_indices.size(); ++s)
+			microenvironment.set_initial_density(voxel, substrate_indices[s], data[3 + s]);
+		++rows;
 	}
-	
-	if (voxel_set.size() != microenvironment.number_of_voxels())
-	{
-		std::cout << "ERROR : Wrong number of voxels supplied in the .csv file specifying BioFVM initial conditions." << std::endl
-				  << "\tExpected: " << microenvironment.number_of_voxels() << std::endl
-				  << "\tFound: " << voxel_set.size() << std::endl
-				  << "\tRemember, your table should have dimensions #voxels x (3 + #densities)." << std::endl;
-		exit(-1);
-	}
-
-	file.close(); 	
-	
-	return;
+	if (rows != voxels)
+		throw std::invalid_argument("Wrong number of voxels in initial CSV field " + filename);
 }
 
-void get_row_from_substrate_initial_condition_csv(std::vector<int> &voxel_set, const std::string line, const std::vector<int> substrate_indices, const bool header_provided)
-{
-	static bool warning_issued = false;
-	std::vector<double> data;
-	csv_to_vector(line.c_str(), data);
-
-	if (!(warning_issued) && !(header_provided) && (data.size() != (microenvironment.number_of_densities() + 3)))
-	{
-		std::cout << "WARNING: Wrong number of density values supplied in the .csv file specifying BioFVM initial conditions." << std::endl
-				  << "\tExpected: " << microenvironment.number_of_voxels() << std::endl
-				  << "\tFound: " << data.size() - 3 << std::endl
-				  << "\tRemember, save your csv with columns as: x, y, z, substrate_0, substrate_1,...." << std::endl
-				  << "\tThis could also be resolved by including a header row \"x,y,z,[substrate_i0,substrate_i1]\"" << std::endl;
-		warning_issued = true;
-	}
-
-	std::vector<double> position = {data[0], data[1], data[2]};
-	int voxel_ind = microenvironment.mesh.nearest_voxel_index(position);
-	for (unsigned int ci = 0; ci < substrate_indices.size(); ci++) // column index, counting from the first substrate (or just the index of the vector substrate_indices)
-	{
-		microenvironment.set_initial_density(voxel_ind, substrate_indices[ci], data[ci + 3]);
-	}
-	for (unsigned int j = 0; j < voxel_set.size(); j++)
-	{
-		if (voxel_ind == voxel_set[j])
-		{
-			std::cout << "ERROR : the csv-supplied initial conditions for BioFVM repeat the same voxel. Fix the .csv file and try again." << std::endl
-					  << "\tPosition that was repeated: " << position << std::endl;
-			exit(-1);
-		}
-	}
-	voxel_set.push_back(voxel_ind);
-}
 };

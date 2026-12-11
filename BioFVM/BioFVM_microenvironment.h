@@ -73,6 +73,7 @@ class Microenvironment
 {
  private:
 	bool resident_host_storage = false;
+	std::vector<double> uniform_initial_density;
 	void resize_dense_host_storage();
 	void refresh_dirichlet_voxel_list();
 	void group_secretion_agents(const std::vector<Basic_Agent*>& agents);
@@ -252,7 +253,7 @@ class Microenvironment
 	/*! functions to simplify size queries */ 
 	
 	unsigned int number_of_densities() const { return zero.size(); }
-	unsigned int number_of_voxels( void ) { return mesh.voxels.size(); }
+	unsigned int number_of_voxels() const { return mesh.voxel_count(); }
 	unsigned int number_of_voxel_faces( void ); 
 	
 	// Only use this on non-Cartesian meshes. It's a fail-safe. 
@@ -347,6 +348,7 @@ class Microenvironment
 	bool can_run_resident_secretion();
 	gpu_field* initialize_resident_cell_field(double dt);
 	void use_resident_host_storage();
+	void set_uniform_initial_density(const std::vector<double>& values);
 	void set_initial_density(unsigned int voxel, unsigned int substrate, double value);
 	// Opaque device-field handle (BioFVM::gpu_field*), owned by the GPU solver;
 	// shared between the diffusion solve and the secretion kernel. null = none.
@@ -473,7 +475,6 @@ void set_microenvironment_initial_condition( void );
 
 void load_initial_conditions_from_matlab( std::string filename );
 void load_initial_conditions_from_csv( std::string filename );
-void get_row_from_substrate_initial_condition_csv(std::vector<int> &voxel_set, const std::string line, const std::vector<int> substrate_indices, const bool header_provided);
 };
 
 #endif

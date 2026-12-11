@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Exercise the standalone resident CUDA timestep against CPU snapshots and forced events."""
+import hashlib
 import math
 import os
 from pathlib import Path
 import re
 import struct
 import subprocess
+import sys
 import tempfile
 import xml.etree.ElementTree as ET
 
@@ -91,9 +93,9 @@ def configure(directory, case, *, cpu=False):
             (directory / (case + ".csv")).write_text("1,2,3,0\n4,5,6,1\n")
         else:
             (directory / (case + ".csv")).write_text(
-                "x,y,z,type,volume,custom:sample,migration speed,migration bias\n"
-                "1,2,3,tumor,3000,8,0.31,0.8\n"
-                "4,5,6,t_cell,skip,,0.41,skip\n")
+                "x,y,z,type,volume,custom:sample,migration speed,migration bias,anti_tumoral_factor secretion,apoptosis\n"
+                "1,2,3,tumor,3000,8,0.31,0.8,3.125,0.0007\n"
+                "4,5,6,t_cell,skip,,0.41,skip,skip,skip\n")
             definition = config.find("cell_definitions/cell_definition[@name='tumor']")
             distributions = definition.find("initial_parameter_distributions")
             distributions.set("enabled", "true")
@@ -113,10 +115,43 @@ def configure(directory, case, *, cpu=False):
     if case == "generated":
         config.find("initial_conditions/cell_positions").set("enabled", "false")
         config.find("user_parameters/number_of_cells").text = "64"
+        for index, variable in enumerate(config.findall("microenvironment_setup/variable")):
+            variable.find("initial_condition").text = str((index + 1) / 8)
         for axis in "xyz":
             config.find(f"domain/{axis}_min").text = "0"
-            config.find(f"domain/{axis}_max").text = "12"
-    if case == "field-csv":
+            config.find(f"domain/{axis}_max").text = "8"
+    if case in ("compact-bins", "wide-contacts"):
+        for axis, extent in zip("xyz", (150, 90, 90)):
+            config.find(f"domain/{axis}_min").text = "0"
+            config.find(f"domain/{axis}_max").text = str(extent)
+            config.find(f"domain/d{axis}").text = "30"
+        positions = config.find("initial_conditions/cell_positions")
+        positions.find("folder").text = str(directory)
+        positions.find("filename").text = case + ".csv"
+        if case == "wide-contacts":
+            tumor.find("volume/total").text = str(4 * math.pi * 20**3 / 3)
+            rows = "29,44,44,tumor\n61,44,44,tumor\n135,75,75,tumor\n"
+        else:
+            rows = "59,44,44,tumor\n61,44,44,tumor\n135,75,75,tumor\n"
+        (directory / (case + ".csv")).write_text("x,y,z,type\n" + rows)
+    if case == "transport-order":
+        for axis, extent in zip("xyz", (2, 1, 1)):
+            config.find(f"domain/{axis}_min").text = "0"
+            config.find(f"domain/{axis}_max").text = str(extent)
+            config.find(f"domain/d{axis}").text = "1"
+        positions = config.find("initial_conditions/cell_positions")
+        positions.find("folder").text = str(directory)
+        positions.find("filename").text = "transport-order.csv"
+        (directory / "transport-order.csv").write_text("x,y,z,type\n0.5,0.5,0.5,tumor\n")
+        tumor.find("volume/total").text = "1"
+        tumor.find("volume/nuclear").text = "0.3"
+        variable = config.find("microenvironment_setup/variable[@name='anti_tumoral_factor']")
+        variable.find("physical_parameter_set/diffusion_coefficient").text = "100"
+        variable.find("physical_parameter_set/decay_rate").text = "0"
+        rates = tumor.find("secretion/substrate[@name='anti_tumoral_factor']")
+        rates.find("secretion_rate").text = "100"
+        rates.find("secretion_target").text = "2"
+    if case.startswith("field-"):
         config.find("initial_conditions/cell_positions").set("enabled", "false")
         for axis in "xyz":
             config.find(f"domain/{axis}_min").text = "0"
@@ -126,19 +161,25 @@ def configure(directory, case, *, cpu=False):
             params.find("diffusion_coefficient").text = "0"
             params.find("decay_rate").text = "0"
         field = config.find("microenvironment_setup/options/initial_condition")
-        field.set("type", "csv")
+        matlab = case.startswith("field-matlab")
+        field.set("type", "matlab" if matlab else "csv")
         field.set("enabled", "true")
-        source = directory / "field-csv.csv"
+        source = directory / (case + (".mat" if matlab else ".csv"))
         field.find("filename").text = str(source)
-        with source.open("w") as stream:
+        rows = [(x + .5, y + .5, z + .5, *(x + 3 * y + 9 * z + s / 8 for s in range(5)))
+                for z in range(3) for y in range(3) for x in range(3)]
+        if case.endswith("-duplicate"):
+            rows[-1] = rows[0]
+        if matlab:
+            name = b"initial\0"
+            source.write_bytes(struct.pack("<5i", 0, len(rows), 8, 0, len(name)) + name +
+                               b"".join(struct.pack(f"<{len(rows)}d", *column) for column in zip(*rows)))
+        else:
             substrates = [node.get("name") for node in config.findall("microenvironment_setup/variable")]
-            stream.write(",".join(["x", "y", "z", *substrates]) + "\n")
-            for z in range(3):
-                for y in range(3):
-                    for x in range(3):
-                        index = x + 3 * y + 9 * z
-                        stream.write(",".join(map(str, (x + .5, y + .5, z + .5,
-                                                         *(index + s / 8 for s in range(5))))) + "\n")
+            unlabeled = case == "field-csv-unlabeled"
+            header = "" if unlabeled else ",".join(["x", "y", "z", *substrates]) + "\n"
+            contents = header + "".join(",".join(map(str, row)) + "\n" for row in rows)
+            source.write_bytes((contents.replace("\n", "\r\n") if unlabeled else contents).encode())
     if case == "empty":
         config.find("initial_conditions/cell_positions").set("enabled", "false")
     filename = output.with_suffix(".xml")
@@ -162,12 +203,10 @@ def read_column(output, key, *, snapshot="final"):
     return values[index::width]
 
 
-def run(directory, case, *, cpu=False):
-    filename, output = configure(directory, case, cpu=cpu)
+def run_model(executable, filename):
     env = os.environ.copy()
     env.pop("PHYSICELL_GPU_RESIDENT", None)
     env["BIOFVM_REPORT_TRANSFERS"] = "1"
-    executable = Path(CPU_REFERENCE).resolve() if cpu else ROOT / "project_gpu"
     completed = subprocess.run([str(executable), str(filename)], cwd=ROOT,
                                env=env, capture_output=True, text=True)
     if completed.returncode:
@@ -175,7 +214,75 @@ def run(directory, case, *, cpu=False):
     count = re.search(r"Simulated .* with (\d+) cells", completed.stdout)
     if not count:
         raise AssertionError(completed.stdout)
-    return int(count[1]), output
+    return int(count[1])
+
+
+def run(directory, case, *, cpu=False):
+    filename, output = configure(directory, case, cpu=cpu)
+    executable = Path(CPU_REFERENCE).resolve() if cpu else ROOT / "project_gpu"
+    return run_model(executable, filename), output
+
+
+def contact_sets(path):
+    return {int(row): {int(target) for target in targets.strip().split(",") if target}
+            for row, _, targets in (line.partition(":") for line in path.read_text().splitlines())}
+
+
+def linked_reference():
+    binary = os.environ.get("PHYSICELL_LINKED_REFERENCE")
+    expected = os.environ.get("PHYSICELL_LINKED_REFERENCE_SHA256")
+    if not binary or not expected:
+        raise SystemExit("Set PHYSICELL_LINKED_REFERENCE and PHYSICELL_LINKED_REFERENCE_SHA256")
+    path = Path(binary).resolve()
+    if not path.is_file() or not os.access(path, os.X_OK):
+        raise SystemExit(f"Linked reference is not executable: {path}")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest != expected.lower():
+        raise SystemExit(f"Linked reference hash mismatch: {digest}")
+    print(f"Verified linked reference SHA-256 {digest}", flush=True)
+    return path
+
+
+def compare_linked(reference):
+    candidate = ROOT / "project_gpu"
+    candidate_hash = hashlib.sha256(candidate.read_bytes()).hexdigest()
+    assert candidate_hash != hashlib.sha256(reference.read_bytes()).hexdigest(), "The two binaries are identical"
+    print(f"Candidate SHA-256 {candidate_hash}", flush=True)
+    with tempfile.TemporaryDirectory(prefix="physicell-linked-parity-") as temporary:
+        scratch = Path(temporary)
+        tree = ET.parse(ROOT / "config/scale_a100_90m.xml")
+        for axis in "xyz":
+            tree.find(f"domain/{axis}_max").text = "150"
+        tree.find("user_parameters/number_of_cells").text = "2000"
+        tree.find("overall/max_time").text = "0.30"
+        tree.find("save/full_data/enable").text = "true"
+        tree.find("save/full_data/interval").text = "0.10"
+        old, new = scratch / "linked", scratch / "candidate"
+        for executable, output in ((reference, old), (candidate, new)):
+            tree.find("save/folder").text = str(output)
+            model = output.with_suffix(".xml")
+            tree.write(model)
+            assert run_model(executable, model) == 6000
+        check_initial_snapshot(old, new)
+        nodes = ET.parse(new / "initial.xml").findall(".//label")
+        position = int(next(node.get("index") for node in nodes if node.text == "position"))
+        width, _, initial = load_mat(new / "initial_cells.mat")
+        _, _, final = load_mat(new / "final_cells.mat")
+        assert any(math.floor(x / 30) != math.floor(y / 30)
+                   for x, y in zip(initial[position::width], final[position::width])), "No x voxel crossing"
+        mat_files = sorted(path.name for path in old.glob("*.mat"))
+        assert mat_files == sorted(path.name for path in new.glob("*.mat"))
+        for name in mat_files:
+            left, right = load_mat(old / name), load_mat(new / name)
+            assert left[:2] == right[:2], name
+            assert all(math.isclose(a, b, rel_tol=1e-10, abs_tol=1e-10)
+                       for a, b in zip(left[2], right[2])), name
+        graphs = sorted(path.name for path in old.glob("*graph.txt"))
+        assert graphs == sorted(path.name for path in new.glob("*graph.txt"))
+        assert "final_cell_neighbor_graph.txt" in graphs
+        for name in graphs:
+            assert contact_sets(old / name) == contact_sets(new / name), name
+    print("Linked GPU reference comparison passed after voxel crossings")
 
 
 def check_initial_snapshot(cpu, gpu):
@@ -186,6 +293,40 @@ def check_initial_snapshot(cpu, gpu):
     for graph in ("cell_neighbor_graph", "attached_cells_graph", "spring_attached_cells_graph"):
         filename = f"initial_{graph}.txt"
         assert (cpu / filename).read_text() == (gpu / filename).read_text(), filename
+
+
+def check_rate_columns_during_population_changes(directory):
+    for case in ("division", "removal"):
+        filename, output = configure(directory, case)
+        tree = ET.parse(filename)
+        tree.find("user_parameters/number_of_cells").text = "0"
+        output = output.with_name("rate-" + output.name)
+        tree.find("save/folder").text = str(output)
+        for axis in "xyz":
+            tree.find(f"domain/{axis}_min").text = "0"
+            tree.find(f"domain/{axis}_max").text = "180"
+            tree.find(f"domain/d{axis}").text = "30"
+        positions = tree.find("initial_conditions/cell_positions")
+        positions.find("folder").text = str(directory)
+        positions.find("filename").text = "rate-cells.csv"
+        (directory / "rate-cells.csv").write_text(
+            "x,y,z,type,anti_tumoral_factor secretion,apoptosis\n"
+            "45,45,45,tumor,3.125,skip\n"
+            "90,90,90,t_cell,2.25,0.0007\n"
+            "135,135,135,macrophage,5.25,0.0009\n"
+        )
+        tumor = tree.find("cell_definitions/cell_definition[@name='tumor']/phenotype")
+        if case == "division":
+            tumor.find("cycle/phase_transition_rates/rate").text = "100"
+        tree.write(filename)
+        assert run_model(ROOT / "project_gpu", filename) == (4 if case == "division" else 2)
+        actual = dict(zip(read_column(output, "ID"), zip(read_column(output, "secretion_rates"),
+                                                        read_column(output, "death_rates"))))
+        expected = {1: (2.25, 0.0007), 2: (5.25, 0.0009)}
+        if case == "division":
+            expected.update({0: (3.125, 0.0), 3: (3.125, 0.0)})
+        assert actual == expected, (case, actual)
+    print("Mutable rate columns passed daughter inheritance and swap-removal")
 
 
 def main():
@@ -203,6 +344,8 @@ def main():
             if case == "seed-v2":
                 assert read_column(initial_gpu, "sample")[6] == 8.0
                 assert read_column(initial_gpu, "migration_speed")[-2:] == (0.31, 0.41)
+                assert read_column(initial_gpu, "secretion_rates")[6] == 3.125
+                assert read_column(initial_gpu, "death_rates")[6] == 0.0007
                 assert all(2800 <= value <= 2900 for cell_type, value in zip(
                     read_column(initial_gpu, "cell_type", snapshot="initial"),
                     read_column(initial_gpu, "total_volume", snapshot="initial")) if cell_type == 0)
@@ -222,22 +365,32 @@ def main():
                            for a, b in zip(reference[2], result[2])), filename
                 error = max(abs(a - b) for a, b in zip(reference[2], result[2]))
                 print(f"CPU parity for {filename}, max error {error:g}")
-            assert (cpu / "final_cell_neighbor_graph.txt").read_text() == (gpu / "final_cell_neighbor_graph.txt").read_text()
+            assert contact_sets(cpu / "final_cell_neighbor_graph.txt") == contact_sets(gpu / "final_cell_neighbor_graph.txt")
 
-        count, field = run(directory, "field-csv")
-        assert count == 0
-        width, voxels, values = load_mat(field / "initial_microenvironment0.mat")
-        assert (width, voxels) == (9, 27)
-        assert load_mat(field / "final_microenvironment0.mat") == (width, voxels, values)
-        assert all(values[width * i + 4 + s] == i + s / 8
-                   for i in range(voxels) for s in range(5))
-        if CPU_REFERENCE:
-            _, reference = run(directory, "field-csv", cpu=True)
-            check_initial_snapshot(reference, field)
-        print("File-backed initial field snapshot passed")
+        for case in ("field-csv", "field-matlab", "field-csv-unlabeled"):
+            count, field = run(directory, case)
+            assert count == 0
+            width, voxels, values = load_mat(field / "initial_microenvironment0.mat")
+            assert (width, voxels) == (9, 27)
+            assert load_mat(field / "final_microenvironment0.mat") == (width, voxels, values)
+            assert all(values[width * i + 4 + s] == i + s / 8
+                       for i in range(voxels) for s in range(5))
+            if CPU_REFERENCE and case != "field-csv-unlabeled":
+                _, reference = run(directory, case, cpu=True)
+                check_initial_snapshot(reference, field)
+            print(f"Initial {case} snapshot passed")
+
+        for case in ("field-csv-duplicate", "field-matlab-duplicate"):
+            filename, _ = configure(directory, case)
+            result = subprocess.run([str(ROOT / "project_gpu"), str(filename)], cwd=ROOT,
+                                    capture_output=True, text=True)
+            assert result.returncode != 0 and "repeats the same voxel" in result.stderr, result
 
         count, generated = run(directory, "generated")
         assert count == 192
+        width, voxels, values = load_mat(generated / "initial_microenvironment0.mat")
+        assert all(values[width * i + 4 + s] == (s + 1) / 8
+                   for i in range(voxels) for s in range(5))
         assert read_column(generated, "ID", snapshot="initial") == tuple(range(192))
         assert read_column(generated, "cell_type", snapshot="initial") == (0.,) * 64 + (1.,) * 64 + (2.,) * 64
         reference = {f.name: f.read_bytes() for f in generated.iterdir() if f.suffix in (".mat", ".txt")}
@@ -247,6 +400,35 @@ def main():
             links = [int(target) for target in line.partition(":")[2].strip().split(",") if target]
             assert links == sorted(links)
         print("Device-generated seeding, ordered voxel membership, and replay passed")
+
+        count, sparse = run(directory, "compact-bins")
+        assert count == 3
+        graph = contact_sets(sparse / "final_cell_neighbor_graph.txt")
+        assert graph[0] == {1} and graph[1] == {0}
+        assert not graph.get(2)
+        print("Compact mechanics contacts across a voxel boundary and empty bins passed")
+
+        count, wide = run(directory, "wide-contacts")
+        assert count == 3
+        graph = contact_sets(wide / "final_cell_neighbor_graph.txt")
+        positions = ((29, 44, 44), (61, 44, 44), (135, 75, 75))
+        for actor, position in enumerate(positions):
+            expected = {target for target, other in enumerate(positions)
+                        if target != actor and math.dist(position, other) < 50}
+            assert graph.get(actor, set()) == expected, (actor, expected, graph)
+        expected_pressure = (1 - 32 / 40)**2 / 0.027288820670331
+        pressure = read_column(wide, "pressure")
+        assert all(math.isclose(value, expected_pressure, rel_tol=1e-10) for value in pressure[:2])
+        assert pressure[2] == 0
+        print("Wide-contact all-pairs oracle passed")
+
+        count, transport = run(directory, "transport-order")
+        width, voxels, field = load_mat(transport / "final_microenvironment0.mat")
+        assert count == 1 and voxels == 2
+        assert math.isclose(field[4], 1.0, rel_tol=1e-10) and field[width + 4] == 0.0
+        print("Two-voxel diffusion-before-secretion contract passed")
+
+        check_rate_columns_during_population_changes(directory)
 
         cases = ("division", "asymmetric", "death", "removal", "necrosis", "fusion", "ingest",
                  "springs", "attack", "transformation", "empty", "ingest-chain")
@@ -299,4 +481,11 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--check-linked-reference"]:
+        linked_reference()
+    elif sys.argv[1:] == ["--compare-linked"]:
+        compare_linked(linked_reference())
+    elif len(sys.argv) == 1:
+        main()
+    else:
+        raise SystemExit(f"Unknown arguments: {sys.argv[1:]}")
