@@ -11,6 +11,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <exception>
 #include <iomanip>
 #include <iostream>
@@ -62,13 +63,16 @@ int main(int argc, char** argv)
         microenvironment.agent_container = &cells;
         create_cell_types();
         setup_tissue();
-
         auto& time = PhysiCell_globals.current_time;
         const auto save_snapshot = [&](const std::string& name) {
+            cells.prepare_resident_snapshot();
             save_PhysiCell_to_MultiCellDS_v2(settings.folder + "/" + name, microenvironment, time);
         };
         if (settings.enable_full_saves)
             save_snapshot("initial");
+        const auto* resident = std::getenv("PHYSICELL_GPU_RESIDENT");
+        if (resident && std::strcmp(resident, "1") == 0)
+            cells.start_resident_cells();
 
         const auto started = std::chrono::steady_clock::now();
         double until_snapshot = settings.full_save_interval;
@@ -96,7 +100,7 @@ int main(int argc, char** argv)
         if (settings.enable_full_saves)
             save_snapshot("final");
         std::cout << "Simulated " << time << ' ' << settings.time_units
-                  << " with " << all_cells().size() << " cells\n";
+                  << " with " << cells.simulation_cell_count() << " cells\n";
         const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
         std::cout << "Simulation wall time: " << elapsed.count() << " s\n";
         if (std::getenv("BIOFVM_REPORT_TRANSFERS"))

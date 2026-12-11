@@ -50,7 +50,7 @@ $(HOST): BioFVM/BioFVM_diffusion_cuda.cu
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) -I. $(CXXFLAGS) $(OMP_FLAGS) -MMD -MP -x c++ -c $< -o $@
 
-$(CUDA): BioFVM/BioFVM_diffusion_cuda.cu BioFVM/BioFVM_diffusion_cuda.h
+$(CUDA): BioFVM/BioFVM_diffusion_cuda.cu BioFVM/BioFVM_diffusion_cuda.h BioFVM/BioFVM_resident_cells.h BioFVM/BioFVM_resident_cells.inc
 	@mkdir -p $(@D)
 	$(NVCC) $(NVCC_FLAGS) -D BioFVM_USE_CUDA -c $< -o $@
 
@@ -64,9 +64,10 @@ check: project $(addprefix $(BUILD)/,$(CHECKS))
 	@set -e; for test in $(addprefix $(BUILD)/,$(CHECKS)); do OMP_NUM_THREADS=1 "$$test"; done
 	./project
 
-check-gpu: project_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
+check-gpu: project project_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
 	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do OMP_NUM_THREADS=1 "$$test"; done
 	BIOFVM_GPU_MIN_VOXELS=1 ./project_gpu
+	python3 BioFVM/tests/test_resident_model.py
 
 bench: $(BUILD)/bench_diffusion_cuda
 	"$<" $(ARGS)

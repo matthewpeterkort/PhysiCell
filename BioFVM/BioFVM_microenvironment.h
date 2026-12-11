@@ -342,6 +342,8 @@ class Microenvironment
 	void simulate_diffusion_and_secretion_gpu(const std::vector<Basic_Agent*>& agents, double dt,
 	                                         const gpu_pair_batch* motion = nullptr);
 	bool can_run_resident_secretion();
+	gpu_field* initialize_resident_cell_field(double dt);
+	void prepare_resident_cell_snapshot();
 	// Opaque device-field handle (BioFVM::gpu_field*), owned by the GPU solver;
 	// shared between the diffusion solve and the secretion kernel. null = none.
 	std::unique_ptr<gpu_field, Gpu_Field_Deleter> gpu_field_handle;

@@ -1,0 +1,123 @@
+#ifndef BIOFVM_RESIDENT_CELLS_H
+#define BIOFVM_RESIDENT_CELLS_H
+
+#include "BioFVM_diffusion_cuda.h"
+
+namespace BioFVM {
+
+constexpr unsigned int resident_max_substrates = 8;
+constexpr unsigned int resident_death_models = 2;
+
+enum class resident_entry : unsigned char { none, live, apoptosis, necrosis, lysis };
+enum class resident_behavior : unsigned char { secretion, migration_speed, death_rate };
+
+struct resident_phase
+{
+    gpu_cycle_phase cycle;
+    resident_entry entry;
+};
+
+struct resident_death
+{
+    unsigned int first_phase;
+    double relative_rupture;
+    double fluid_rate, lysed_fluid_rate, nuclear_rate, cytoplasmic_rate, calcification_rate;
+};
+
+struct resident_type
+{
+    gpu_motility_input motility;
+    double polarity, adhesion, repulsion, relative_reach;
+    double transform_target_fluid, transform_target_nuclear, transform_target_ratio;
+    double damage, damage_rate, repair_rate, default_elapsed;
+    double secretion[resident_max_substrates];
+    double death_rates[resident_death_models];
+    unsigned int first_rule, last_rule;
+    unsigned int live_phase;
+    resident_death deaths[resident_death_models];
+    double dead_phagocytosis[resident_death_models];
+    double attach_rate, detach_rate, elasticity, attack_damage, attack_duration;
+    unsigned int attachment_limit;
+    bool motile, wall, asymmetric;
+};
+
+struct resident_substrate
+{
+    double uptake, saturation, export_rate;
+};
+
+struct resident_rule
+{
+    gpu_rule rule;
+    resident_behavior target;
+    unsigned int index;
+};
+
+struct resident_cell
+{
+    gpu_phenotype_input phenotype;
+    double orientation[3], previous_velocity[3], motility[3], bias_direction[3];
+    double secretion[resident_max_substrates];
+    double death_rates[resident_death_models];
+    double radius, rupture_volume, elapsed, speed, pressure, cytoplasmic_target;
+    unsigned int id, type, geometry_type, phase, nuclei, removal;
+    int death;
+    bool active, movable, outside, divide;
+};
+
+struct resident_population
+{
+    gpu_motion_step motion;
+    gpu_gradient_spacing spacing;
+    double voxel_volume;
+    unsigned int seed;
+    std::vector<resident_cell> cells;
+    std::vector<gpu_cell_location> locations;
+    std::vector<resident_type> types;
+    std::vector<resident_substrate> substrates;
+    std::vector<double> chemotaxis, affinities, voxel_reach;
+    gpu_pair_topology topology;
+    gpu_pair_membership membership;
+    std::vector<resident_rule> rules;
+    std::vector<gpu_rule_signal> signals;
+    std::vector<resident_phase> phases;
+    std::vector<gpu_cycle_link> links;
+    std::vector<gpu_interaction_rates> interaction_rates;
+    std::vector<double> transformations, asymmetric_probabilities;
+    std::vector<double> custom_defaults, custom_values;
+    std::vector<unsigned char> conserved_custom;
+    bool capture_contacts;
+    bool interactions_enabled;
+    bool transformations_enabled, asymmetric_enabled;
+    bool springs_enabled, attacks_enabled;
+    unsigned int spring_degree;
+};
+
+struct resident_attack_state
+{
+    double time, delivered;
+    unsigned int target;
+};
+
+struct resident_snapshot
+{
+    std::vector<resident_cell> cells;
+    std::vector<gpu_cell_location> locations;
+    std::vector<unsigned int> contact_ids, contact_offsets, contacts;
+    std::vector<unsigned int> spring_offsets, springs;
+    std::vector<resident_attack_state> attacks;
+    std::vector<double> custom_values;
+};
+
+struct gpu_resident_cells;
+
+gpu_resident_cells* gpu_resident_cells_start(gpu_field*, const resident_population&, unsigned int capacity);
+void gpu_resident_cells_free(gpu_resident_cells*);
+void gpu_resident_cells_step(gpu_resident_cells*, double diffusion_dt, double phenotype_dt,
+                             double mechanics_dt, bool diffuse);
+unsigned int gpu_resident_cells_count(gpu_resident_cells*);
+void gpu_resident_cells_snapshot(gpu_resident_cells*, resident_snapshot&);
+
+} // namespace BioFVM
+
+#endif

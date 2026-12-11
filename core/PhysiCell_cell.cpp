@@ -1140,6 +1140,15 @@ void delete_cell(int index)
 	erase_cell(index, true);
 }
 
+void Cell_Container::clear_resident_host_cells()
+{
+	for (auto& bin : agent_grid)
+		bin.clear();
+	for (auto& face : agents_in_outer_voxels)
+		face.clear();
+	cell_storage.clear();
+}
+
 void Cell_Container::commit_removals()
 {
 	if (cells_ready_to_die.empty())

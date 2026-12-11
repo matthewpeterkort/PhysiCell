@@ -1010,6 +1010,31 @@ bool Microenvironment::can_run_resident_secretion()
 	return dirichlet_voxel_list.empty();
 }
 
+gpu_field* Microenvironment::initialize_resident_cell_field(double dt)
+{
+	diffusion_decay_solver = diffusion_decay_solver__constant_coefficients_LOD_3D_GPU;
+	if (!can_run_resident_secretion())
+		throw std::invalid_argument("Resident CUDA cells require a field without fixed boundaries or intracellular tracking");
+	if (diffusion_solver_setup_done)
+		throw std::logic_error("Resident CUDA cells must start before the first timestep");
+	simulate_diffusion_decay(dt);
+	auto* field = gpu_ensure_field(*this);
+	gpu_upload(field, get_soa_p());
+	gpu_resident = true;
+	soa_is_authoritative = true;
+	soa_dirty = true;
+	return field;
+}
+
+void Microenvironment::prepare_resident_cell_snapshot()
+{
+	gpu_resident = true;
+	soa_is_authoritative = true;
+	soa_dirty = true;
+	aos_dirty = false;
+	sync_soa_from_gpu_if_resident();
+}
+
 void Microenvironment::simulate_diffusion_and_secretion_gpu(double dt)
 {
 	simulate_diffusion_and_secretion_gpu(all_basic_agents, dt);

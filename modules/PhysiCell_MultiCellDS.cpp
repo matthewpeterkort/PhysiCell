@@ -162,7 +162,10 @@ static void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom
 	// get number of cell types
 	static int n = cell_definition_indices_by_name.size(); // number_of_cell_types
 	// get number of death models 
-	static int nd = all_cells()[0]->phenotype.death.rates.size(); //
+	const auto& definitions = cell_definitions_by_index;
+	const auto& schema = definitions.empty() ? cell_defaults : *definitions.front();
+	static int nd = all_cells().empty() ? schema.phenotype.death.rates.size()
+	                                  : all_cells().front()->phenotype.death.rates.size();
 	// get number of custom data 
 	static int nc = 0; // 
 	static int nc_scalar = 0; 
@@ -549,21 +552,22 @@ static void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom
 		add_variable_to_labels( data_names,data_units,data_start_indices,data_sizes, 
 			"damage_repair_rate" , "1/min" , 1 ); 
 
-// custom 
-		for( int j=0 ; j < all_cells()[0]->custom_data.scalar_count(); j++ )
+// custom
+		const auto& custom = all_cells().empty() ? schema.custom_data : all_cells().front()->custom_data;
+		for( int j=0 ; j < custom.scalar_count(); j++ )
 		{		
-			name = all_cells()[0]->custom_data.scalar_metadata(j).name;
-			units = all_cells()[0]->custom_data.scalar_metadata(j).units;
+			name = custom.scalar_metadata(j).name;
+			units = custom.scalar_metadata(j).units;
 			add_variable_to_labels( data_names,data_units,data_start_indices,data_sizes, 
 				name,units,1 ); 
 		}
 		
 		// custom vector variables 
-		for( int j=0 ; j < all_cells()[0]->custom_data.vector_count(); j++ )
+		for( int j=0 ; j < custom.vector_count(); j++ )
 		{
-			name = all_cells()[0]->custom_data.vector_metadata(j).name;
-			units = all_cells()[0]->custom_data.vector_metadata(j).units;
-			size = all_cells()[0]->custom_data.vector_value(j).size();
+			name = custom.vector_metadata(j).name;
+			units = custom.vector_metadata(j).units;
+			size = custom.vector_value(j).size();
 			add_variable_to_labels( data_names,data_units,data_start_indices,data_sizes, 
 				name,units,size ); 
 		}

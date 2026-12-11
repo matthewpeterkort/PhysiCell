@@ -21,6 +21,7 @@
 */
 
 #include "BioFVM_diffusion_cuda.h"
+#include "BioFVM_resident_cells.h"
 
 #include <vector>
 #include <cstddef>
@@ -40,6 +41,9 @@
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 #include <cuda_runtime.h>
 #include <cub/device/device_scan.cuh>
+#include <cub/device/device_radix_sort.cuh>
+#include <cub/device/device_select.cuh>
+#include <thrust/iterator/counting_iterator.h>
 #include <thrust/device_ptr.h>
 #include <thrust/iterator/transform_iterator.h>
 #include <thrust/sort.h>
@@ -572,6 +576,12 @@ static void filter_interaction_claims(gpu_interaction_result& result, unsigned i
         result.fuse = gpu_no_contact;
 }
 
+struct mechanics_membership_link
+{
+    unsigned int next, previous;
+    int voxel;
+};
+
 struct pair_view
 {
     gpu_motion_grid domain;
@@ -583,6 +593,8 @@ struct pair_view
     const double* affinities;
     const unsigned int* affinity_overrides;
     unsigned int types;
+    const unsigned int* voxel_heads;
+    const mechanics_membership_link* linked_members;
 };
 
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
@@ -721,11 +733,20 @@ static gpu_spring_velocity apply_pair_springs(const pair_view& view, unsigned in
     return {{velocity[0], velocity[1], velocity[2]}};
 }
 
-template<bool write_contacts>
+struct ignore_pair_contact
+{
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+    __host__ __device__
+#endif
+    void operator()(unsigned int, unsigned int) const {}
+};
+
+template<bool write_contacts, class Contact = ignore_pair_contact>
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 __host__ __device__
 #endif
-static void visit_pairs(const pair_view& view, unsigned int i, gpu_pair_result& result, unsigned int* contacts)
+static void visit_pairs(const pair_view& view, unsigned int i, gpu_pair_result& result, unsigned int* contacts,
+                        Contact contact = {})
 {
     const auto& cell = view.cells[i];
     if (!write_contacts)
@@ -748,13 +769,15 @@ static void visit_pairs(const pair_view& view, unsigned int i, gpu_pair_result& 
     for (auto bin = view.neighbor_offsets[home]; bin < view.neighbor_offsets[home + 1]; ++bin)
     {
         const auto voxel = view.neighboring_voxels[bin];
-        if (view.voxel_offsets[voxel] == view.voxel_offsets[voxel + 1])
+        const auto first = view.linked_members ? view.voxel_heads[voxel] : view.voxel_offsets[voxel];
+        const auto end = view.linked_members ? gpu_no_contact : view.voxel_offsets[voxel + 1];
+        if (first == end)
             continue;
         if (voxel != home && !pair_neighbor_voxel(position, cell.reach, view.centers[home], view.centers[voxel], view.voxel_reach[voxel]))
             continue;
-        for (auto j = view.voxel_offsets[voxel]; j < view.voxel_offsets[voxel + 1]; ++j)
+        for (auto j = first; j != end; j = view.linked_members ? view.linked_members[j].next : j + 1)
         {
-            const auto other_index = view.voxel_cells[j];
+            const auto other_index = view.linked_members ? j : view.voxel_cells[j];
             if (i == other_index)
                 continue;
             const auto& other = view.cells[other_index];
@@ -782,7 +805,11 @@ static void visit_pairs(const pair_view& view, unsigned int i, gpu_pair_result& 
             if (write_contacts)
             {
                 if (adjacent)
-                    contacts[count++] = other_index;
+                {
+                    if (contacts)
+                        contacts[count] = other_index;
+                    contact(other_index, count++);
+                }
                 continue;
             }
             double force = 0.0;
@@ -801,7 +828,7 @@ static void visit_pairs(const pair_view& view, unsigned int i, gpu_pair_result& 
                 const auto their_affinity = pair_affinity(view, other_index, cell.type);
                 adhesion *= sqrt((cell.adhesion * my_affinity) * (other.adhesion * their_affinity));
                 force -= adhesion;
-                ++count;
+                contact(other_index, count++);
             }
             if (fabs(force) < 1e-16)
                 continue;
@@ -884,12 +911,12 @@ struct device_buffer
 
     ~device_buffer() { cudaFree(data); }
 
-    void reserve(std::size_t count)
+    void reserve(std::size_t count, bool grow = true)
     {
         if (count > capacity)
         {
             CUDA_CHECK(cudaFree(data));
-            capacity = count + count / 2;
+            capacity = count + (grow ? count / 2 : 0);
             CUDA_CHECK(cudaMalloc(&data, capacity * sizeof(T)));
         }
     }
@@ -2305,5 +2332,7 @@ void gpu_solve_3D_LOD( gpu_field* g )
 bool gpu_backend_is_cuda() { return false; }
 
 #endif // backend select
+
+#include "BioFVM_resident_cells.inc"
 
 }; // namespace BioFVM

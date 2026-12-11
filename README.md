@@ -31,6 +31,10 @@ make bench-gpu ARGS="80 80 40 5000 100"
 
 The CUDA executable auto-selects GPU diffusion on 3D grids of at least one million voxels. Set `BIOFVM_GPU_MIN_VOXELS=1` to exercise CUDA with the small fixture. CUDA runs diffusion and secretion together for grids without fixed-value boundary nodes or intracellular substrate tracking. The field stays on the device until a CPU phase or snapshot needs it. CUDA also computes built-in motility. Set `BIOFVM_REPORT_TRANSFERS=1` to print transfer counts and bytes.
 
+For the fully resident standalone model, build with `make gpu` and run `PHYSICELL_GPU_RESIDENT=1 ./project_gpu`. CUDA owns cell slots, stable IDs, both voxel indexes, secretion, built-in motility and forces, standard rules and lifecycle, and built-in spring and cell interactions. Snapshot output reconstructs the requested state for MultiCellDS. The snapshots-off path has one initial field upload and a final population-count read.
+
+The resident mode supports regular 3D grids, up to eight substrates, the standard live, apoptosis, and necrosis cycles, and extracellular rules targeting secretion, migration speed, or a death rate. Configuration errors identify unsupported callbacks or state. `PHYSICELL_GPU_CELL_CAPACITY` sets the maximum live population. The default reserves 50% growth and at least 64 slots. `PHYSICELL_GPU_SPRING_DEGREE` can raise the adjacency budget for attack links. Capacity exhaustion terminates the run with a diagnostic. The CPU and hybrid modes remain available for other models. Run `make check-gpu` for snapshot parity and forced resident event fixtures.
+
 The resident 3D path also has experimental CUDA stages. These send results back to the CPU for the remaining timestep phases.
 
 - `PHYSICELL_GPU_MOTION=1` runs position integration and looks up the new voxels in both grids.

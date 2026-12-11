@@ -74,6 +74,7 @@
 #include "../BioFVM/BioFVM_agent_container.h"
 #include "../BioFVM/BioFVM_mesh.h"
 #include "../BioFVM/BioFVM_microenvironment.h"
+#include "../BioFVM/BioFVM_resident_cells.h"
 
 namespace PhysiCell{
 
@@ -82,6 +83,10 @@ class Cell;
 class Cell_Container : public BioFVM::Agent_Container
 {
  private:	
+	std::unique_ptr<BioFVM::gpu_resident_cells, decltype(&BioFVM::gpu_resident_cells_free)>
+	    resident_cells{nullptr, BioFVM::gpu_resident_cells_free};
+	std::vector<BioFVM::resident_type> resident_snapshot_types;
+	void clear_resident_host_cells();
 	std::vector<Cell*> cells_ready_to_divide; // the index of agents ready to divide
 	std::vector<Cell*> cells_ready_to_die;
 	void commit_removals();
@@ -166,6 +171,9 @@ class Cell_Container : public BioFVM::Agent_Container
 	Mechanics_Probe mechanics_probe;
 	void build_mechanics_probe( void );
 	void advance_diffusion_and_cells(double t);
+	void start_resident_cells();
+	void prepare_resident_snapshot();
+	std::size_t simulation_cell_count();
 	std::vector<BioFVM::Basic_Agent*> secretion_agents;
 	
 	void update_all_cells(double t);
