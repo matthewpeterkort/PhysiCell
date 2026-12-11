@@ -177,16 +177,11 @@ class Cell : public Basic_Agent
 	friend Cell* create_cell(Cell_Definition&);
 	friend class Cell_Container;
 	static const std::array<double, 2>& position_integration_scales(double dt);
-	void apply_gpu_position(const double* next_position, int mechanics_voxel);
-	void commit_gpu_voxels(int diffusion_voxel);
 	void commit_mechanics_voxel();
 	void update_mechanics_voxel_reach();
-	void advance_phenotype_after_rules(double dt, const BioFVM::gpu_phenotype_output* prepared = nullptr,
-	                                  bool defer_lifecycle = false);
+	void advance_phenotype_after_rules(double dt);
 	void enter_current_death_model(double dt);
 	void queue_phenotype_events();
-	void apply_gpu_lifecycle(double dt, const BioFVM::gpu_lifecycle_result& result);
-	Cell* divide_with_displacement(const double* displacement);
 	const Cell_Definition* definition_;
 	Cell_Container * container;
 	int current_mechanics_voxel_index;

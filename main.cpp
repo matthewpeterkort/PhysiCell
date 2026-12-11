@@ -113,28 +113,7 @@ int main(int argc, char** argv)
         {
             std::cout << "CUDA field uploads " << gpu_field_upload_count()
                       << ", downloads " << gpu_field_download_count()
-                      << ", field bytes " << gpu_field_transfer_bytes()
-                      << ", secretion batch bytes " << gpu_secretion_transfer_bytes()
-                      << ", secretion layout rebuilds " << gpu_secretion_layout_rebuild_count()
-                      << ", secretion layout patches " << gpu_secretion_layout_patch_count()
-                      << ", secretion layouts built from resident motion " << gpu_secretion_motion_rebuild_count()
-                      << ", gradient bytes " << gpu_gradient_transfer_bytes()
-                      << ", gradient snapshot downloads " << gpu_gradient_snapshot_download_count() << '\n';
-            std::cout << "CUDA motility updates " << gpu_motility_update_count()
-                      << ", motility batch bytes " << gpu_motility_transfer_bytes() << '\n';
-            std::cout << "CUDA position updates " << gpu_motion_update_count()
-                      << ", motion batch bytes " << gpu_motion_transfer_bytes() << '\n';
-            std::cout << "CUDA shared motion updates " << gpu_shared_motion_update_count()
-                      << ", shared motion batch bytes " << gpu_shared_motion_transfer_bytes()
-                      << ", changed cells integrated on CPU " << cells.shared_motion_cpu_updates << '\n';
-            std::cout << "CUDA pair force evaluations " << gpu_pair_force_count()
-                      << ", pair force batch bytes " << gpu_pair_force_transfer_bytes() << '\n';
-            std::cout << "CUDA density rule evaluations " << gpu_rule_evaluation_count()
-                      << ", density rule batch bytes " << gpu_rule_transfer_bytes() << '\n';
-            std::cout << "CUDA spring batch bytes " << gpu_spring_transfer_bytes()
-                      << ", interaction batch bytes " << gpu_interaction_transfer_bytes()
-                      << ", phenotype batch bytes " << gpu_phenotype_transfer_bytes()
-                      << ", lifecycle batch bytes " << gpu_lifecycle_transfer_bytes() << '\n';
+                      << ", field bytes " << gpu_field_transfer_bytes() << '\n';
         }
         return 0;
     }

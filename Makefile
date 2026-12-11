@@ -26,8 +26,8 @@ BIO := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard BioFVM/*.cpp))
 CORE := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard core/*.cpp modules/*.cpp custom_modules/*.cpp))
 HOST := $(BUILD)/BioFVM/BioFVM_diffusion_cpu.o
 CUDA := $(BUILD)/BioFVM/BioFVM_diffusion_cuda.o
-CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_gpu_autoselect test_gradients
-CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_gpu_autoselect
+CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_gradients
+CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration
 CUDALIBS ?= -Xcompiler=-fopenmp
 
 .PHONY: all classic gpu check check-gpu bench bench-gpu clean
@@ -66,7 +66,7 @@ check: project $(addprefix $(BUILD)/,$(CHECKS))
 
 check-gpu: project project_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
 	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do OMP_NUM_THREADS=1 "$$test"; done
-	BIOFVM_GPU_MIN_VOXELS=1 ./project_gpu
+	PHYSICELL_GPU_RESIDENT=1 ./project_gpu
 	python3 BioFVM/tests/test_resident_model.py
 
 bench: $(BUILD)/bench_diffusion_cuda

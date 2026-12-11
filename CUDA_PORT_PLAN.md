@@ -1,6 +1,6 @@
 # CUDA port plan
 
-The single-GPU standalone path is selected with `PHYSICELL_GPU_RESIDENT=1`. It uploads the initial cell and field state once, then keeps the population, both voxel indexes, and the concentration field in VRAM. The host schedules phase launches and reconstructs CPU objects for requested MultiCellDS snapshots. The classic and hybrid paths are available for models outside the resident configuration checks.
+The single-GPU standalone path is selected with `PHYSICELL_GPU_RESIDENT=1`. It uploads the initial cell and field state once, then keeps the population, both voxel indexes, and the concentration field in VRAM. The host schedules phase launches and reconstructs CPU objects for requested MultiCellDS snapshots. The classic CPU path covers models outside the resident configuration checks and provides the parity reference.
 
 ## Review before porting
 

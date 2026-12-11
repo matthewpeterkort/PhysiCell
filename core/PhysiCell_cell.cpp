@@ -313,7 +313,7 @@ void Cell::advance_bundled_phenotype_functions( double dt_ )
 	advance_phenotype_after_rules(dt_);
 }
 
-void Cell::advance_phenotype_after_rules(double dt_, const BioFVM::gpu_phenotype_output* prepared, bool defer_lifecycle)
+void Cell::advance_phenotype_after_rules(double dt_)
 {
 	if( get_single_signal(this,"necrotic") > 0.5 )
 	{
@@ -336,40 +336,13 @@ void Cell::advance_phenotype_after_rules(double dt_, const BioFVM::gpu_phenotype
 	if( functions.update_phenotype )
 	{ functions.update_phenotype( this , phenotype , dt_ ); }
 	
-	if (prepared)
+	if (functions.volume_update_function)
 	{
-		auto& volume = phenotype.volume;
-		volume.total = prepared->total;
-		volume.fluid = prepared->fluid;
-		volume.fluid_fraction = prepared->fluid_fraction;
-		volume.nuclear = prepared->nuclear;
-		volume.nuclear_fluid = prepared->nuclear_fluid;
-		volume.nuclear_solid = prepared->nuclear_solid;
-		volume.cytoplasmic = prepared->cytoplasmic;
-		volume.cytoplasmic_fluid = prepared->cytoplasmic_fluid;
-		volume.cytoplasmic_solid = prepared->cytoplasmic_solid;
-		volume.calcified_fraction = prepared->calcified;
-		volume.target_solid_cytoplasmic = prepared->target_cytoplasmic;
-		phenotype.geometry.radius = prepared->radius;
-		phenotype.geometry.nuclear_radius = prepared->nuclear_radius;
-		phenotype.geometry.surface_area = prepared->surface_area;
-		Basic_Agent::set_total_volume(volume.total);
-		update_mechanics_voxel_reach();
-		phenotype.cell_integrity.damage = prepared->damage;
+		functions.volume_update_function(this, phenotype, dt_);
+		set_total_volume(phenotype.volume.total);
 	}
-	else
-	{
-		if (functions.volume_update_function)
-		{
-			functions.volume_update_function(this, phenotype, dt_);
-			set_total_volume(phenotype.volume.total);
-		}
-		phenotype.geometry.update(this, phenotype, dt_);
-		phenotype.cell_integrity.advance_damage(dt_);
-	}
-
-	if (defer_lifecycle)
-		return;
+	phenotype.geometry.update(this, phenotype, dt_);
+	phenotype.cell_integrity.advance_damage(dt_);
 
 	if (phenotype.death.check_for_death(dt_))
 		enter_current_death_model(dt_);
@@ -401,26 +374,6 @@ void Cell::queue_phenotype_events()
 		flag_for_division();
 		phenotype.flagged_for_division = false;
 	}
-}
-
-void Cell::apply_gpu_lifecycle(double dt, const BioFVM::gpu_lifecycle_result& result)
-{
-	if (result.death_model >= 0)
-	{
-		phenotype.death.trigger_death(result.death_model);
-		enter_current_death_model(dt);
-	}
-	auto& cycle = phenotype.cycle;
-	cycle.data.elapsed_time_in_phase = result.elapsed;
-	phenotype.flagged_for_division |= result.divide;
-	phenotype.flagged_for_removal |= result.remove;
-	if (result.destination >= 0)
-	{
-		cycle.data.current_phase_index = result.destination;
-		if (const auto enter = cycle.current_phase().entry_function)
-			enter(this, phenotype, dt);
-	}
-	queue_phenotype_events();
 }
 
 Cell::Cell() : Basic_Agent(Internalized_Storage::bound_by_cell), definition_(&cell_defaults)
@@ -512,12 +465,7 @@ void Cell::assign_orientation()
 
 
 
-Cell* Cell::divide( )
-{
-	return divide_with_displacement(nullptr);
-}
-
-Cell* Cell::divide_with_displacement(const double* displacement)
+Cell* Cell::divide()
 {
 	// phenotype.flagged_for_division = false; 
 	// phenotype.flagged_for_removal = false; 
@@ -554,19 +502,14 @@ Cell* Cell::divide_with_displacement(const double* displacement)
 	// child->register_microenvironment( get_microenvironment() );
 	
 	std::array<double, 3> rand_vec{};
-	if (displacement)
-		std::copy_n(displacement, 3, rand_vec.begin());
-	else
-	{
-		const auto direction = cell_division_orientation();
-		std::copy_n(direction.begin(), 3, rand_vec.begin());
-		auto projection = state.orientation;
-		projection *= phenotype.geometry.polarity *
-		    (rand_vec[0] * projection[0] + rand_vec[1] * projection[1] + rand_vec[2] * projection[2]);
-		for (std::size_t axis = 0; axis < projection.size(); ++axis)
-			rand_vec[axis] -= projection[axis];
-		rand_vec *= phenotype.geometry.radius;
-	}
+	const auto direction = cell_division_orientation();
+	std::copy_n(direction.begin(), 3, rand_vec.begin());
+	auto projection = state.orientation;
+	projection *= phenotype.geometry.polarity *
+	    (rand_vec[0] * projection[0] + rand_vec[1] * projection[1] + rand_vec[2] * projection[2]);
+	for (std::size_t axis = 0; axis < projection.size(); ++axis)
+		rand_vec[axis] -= projection[axis];
+	rand_vec *= phenotype.geometry.radius;
 
 	child->assign_position(position[0] + rand_vec[0],
 						   position[1] + rand_vec[1],
@@ -817,26 +760,6 @@ void Cell::update_position( double dt )
 		is_movable = false; 
 	}
 	return; 
-}
-
-void Cell::apply_gpu_position(const double* next_position, int mechanics_voxel)
-{
-	std::copy_n(next_position, 3, position.begin());
-	previous_velocity = velocity;
-	velocity.fill(0.0);
-	updated_current_mechanics_voxel_index = mechanics_voxel;
-	if (mechanics_voxel < 0)
-	{
-		is_out_of_domain = true;
-		is_active = false;
-		is_movable = false;
-	}
-}
-
-void Cell::commit_gpu_voxels(int diffusion_voxel)
-{
-	set_diffusion_voxel(diffusion_voxel);
-	commit_mechanics_voxel();
 }
 
 int Cell::get_current_mechanics_voxel_index()

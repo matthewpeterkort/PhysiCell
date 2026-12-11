@@ -584,7 +584,7 @@ static inline bool potentials_have_no_effect( const double* p, double my_r, doub
 	return rep >= 0.0 && rep <= 1.7976931348623157e308;
 }
 
-static void update_standard_velocity(Cell* pCell, Phenotype& phenotype, double dt, bool motility_prepared)
+void standard_update_cell_velocity(Cell* pCell, Phenotype& phenotype, double dt)
 {
 	if( pCell->functions.add_cell_basement_membrane_interactions )
 	{
@@ -675,22 +675,11 @@ static void update_standard_velocity(Cell* pCell, Phenotype& phenotype, double d
 		{ pCell->displacement[i] = pCell->position[i] - skipped_last->position[i]; }
 	}
 
-	if (!motility_prepared)
-		pCell->update_motility_vector(dt);
+	pCell->update_motility_vector(dt);
 	for (unsigned int axis = 0; axis < 3; ++axis)
 		pCell->velocity[axis] += phenotype.motility.motility_vector[axis];
 	
 	return; 
-}
-
-void standard_update_cell_velocity(Cell* cell, Phenotype& phenotype, double dt)
-{
-	update_standard_velocity(cell, phenotype, dt, false);
-}
-
-void standard_update_cell_velocity_with_prepared_motility(Cell* cell, Phenotype& phenotype, double dt)
-{
-	update_standard_velocity(cell, phenotype, dt, true);
 }
 
 void standard_add_basement_membrane_interactions( Cell* pCell, Phenotype& phenotype, double dt )
