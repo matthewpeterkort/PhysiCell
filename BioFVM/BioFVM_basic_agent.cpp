@@ -46,9 +46,12 @@
 #############################################################################
 */
 
+#include <cstring>
 #include "BioFVM_basic_agent.h"
 #include "BioFVM_agent_container.h"
-#include "BioFVM_vector.h" 
+#include "BioFVM_vector.h"
+
+#include <cmath>
 
 namespace BioFVM{
 
@@ -62,6 +65,13 @@ void reset_max_basic_agent_ID( void )
 }
 
 Basic_Agent::Basic_Agent()
+	: Basic_Agent(Internalized_Storage::owned)
+{
+}
+
+Basic_Agent::Basic_Agent(Internalized_Storage storage)
+	: owned_rates(new std::vector<double>[4]),
+	  owned_internalized(storage == Internalized_Storage::owned ? new std::vector<double>[3] : nullptr)
 {
 	//give the agent a unique ID  
 	ID = max_basic_agent_ID; // 
@@ -71,26 +81,39 @@ Basic_Agent::Basic_Agent()
 	
 	volume = 1.0; 
 	
-	position.assign( 3 , 0.0 ); 
-	velocity.assign( 3 , 0.0 );
-	previous_velocity.assign( 3 , 0.0 ); 
 	// link into the microenvironment, if one is defined 
-	secretion_rates= new std::vector<double>(0);
-	uptake_rates= new std::vector<double>(0);
-	saturation_densities= new std::vector<double>(0);
-	net_export_rates = new std::vector<double>(0); 
-	// extern Microenvironment* default_microenvironment;
-	// register_microenvironment( default_microenvironment ); 
-
-	internalized_substrates = new std::vector<double>(0); // 
-	fraction_released_at_death = new std::vector<double>(0); 
-	fraction_transferred_when_ingested = new std::vector<double>(1.0); 
+	secretion_rates = &owned_rates[0];
+	uptake_rates = &owned_rates[1];
+	saturation_densities = &owned_rates[2];
+	net_export_rates = &owned_rates[3];
+	internalized_substrates = owned_internalized.get();
+	fraction_released_at_death = owned_internalized ? &owned_internalized[1] : nullptr;
+	fraction_transferred_when_ingested = owned_internalized ? &owned_internalized[2] : nullptr;
 	register_microenvironment( get_default_microenvironment() );
 	
 	// these are done in register_microenvironment
 	// internalized_substrates.assign( get_default_microenvironment()->number_of_densities() , 0.0 ); 
 	
 	return;	
+}
+
+void Basic_Agent::bind_secretion_rates(std::vector<double>& secretion, std::vector<double>& uptake,
+                                      std::vector<double>& saturation, std::vector<double>& export_rates)
+{
+	owned_rates.reset();
+	secretion_rates = &secretion;
+	uptake_rates = &uptake;
+	saturation_densities = &saturation;
+	net_export_rates = &export_rates;
+}
+
+void Basic_Agent::bind_internalized_substrates(std::vector<double>& substrates, std::vector<double>& released,
+                                               std::vector<double>& transferred)
+{
+	owned_internalized.reset();
+	internalized_substrates = &substrates;
+	fraction_released_at_death = &released;
+	fraction_transferred_when_ingested = &transferred;
 }
 
 void Basic_Agent::update_position(double dt){ 
@@ -120,83 +143,85 @@ bool Basic_Agent::assign_position(double x, double y, double z)
 
 void Basic_Agent::update_voxel_index()
 {
-	if( !get_microenvironment()->mesh.is_position_valid(position[0],position[1],position[2]))
-	{	
-		current_voxel_index=-1;
-		is_active=false;
-		return;
-	}
-	current_voxel_index= microenvironment->nearest_voxel_index( position );
+	auto& mesh = microenvironment->mesh;
+	const bool inside = mesh.is_position_valid(position[0], position[1], position[2]);
+	set_diffusion_voxel(inside ? mesh.nearest_voxel_index(position[0], position[1], position[2]) : -1);
+}
+
+void Basic_Agent::set_diffusion_voxel(int voxel)
+{
+	current_voxel_index = voxel;
+	if (voxel < 0)
+		is_active = false;
 }
 
 int mycount = 0; 
 
-void Basic_Agent::set_internal_uptake_constants( double dt )
+void Basic_Agent::copy_uptake_constants(const Basic_Agent& other)
 {
-	// overall form: dp/dt = S*(T-p) - U*p 
-	//   p(n+1) - p(n) = dt*S(n)*T(n) - dt*( S(n) + U(n))*p(n+1)
-	//   p(n+1)*temp2 =  p(n) + temp1
-	//   p(n+1) = (  p(n) + temp1 )/temp2
-	//int nearest_voxel= current_voxel_index;
-	
-/*	
-	// new for tracking internal densities
-	if( use_internal_densities_as_targets == true )
-	{
-		*saturation_densities = *internalized_substrates;
-		*saturation_densities /= ( 1e-15 + volume ); 
-	}
-*/
-	
-	double internal_constant_to_discretize_the_delta_approximation = dt * volume / ( (microenvironment->voxels(current_voxel_index)).volume ) ; // needs a fix 
-	
-	// temp1 = dt*(V_cell/V_voxel)*S*T 
-	cell_source_sink_solver_temp1.assign( (*secretion_rates).size() , 0.0 ); 
-	cell_source_sink_solver_temp1 += *secretion_rates; 
-	cell_source_sink_solver_temp1 *= *saturation_densities; 
-	cell_source_sink_solver_temp1 *= internal_constant_to_discretize_the_delta_approximation; 
-	
-//	total_extracellular_substrate_change.assign( (*secretion_rates).size() , 1.0 ); 
+	uptake_coefficients = other.uptake_coefficients;
+}
 
-	// temp2 = 1 + dt*(V_cell/V_voxel)*( S + U )
-	cell_source_sink_solver_temp2.assign( (*secretion_rates).size() , 1.0 ); 
-	axpy( &(cell_source_sink_solver_temp2) , internal_constant_to_discretize_the_delta_approximation , *secretion_rates );
-	axpy( &(cell_source_sink_solver_temp2) , internal_constant_to_discretize_the_delta_approximation , *uptake_rates );	
-	
-	// temp for net export 
-	cell_source_sink_solver_temp_export1 = *net_export_rates; 
-	cell_source_sink_solver_temp_export1 *= dt; // amount exported in dt of time 
-		
-	cell_source_sink_solver_temp_export2 = cell_source_sink_solver_temp_export1;
-	cell_source_sink_solver_temp_export2 /= ( (microenvironment->voxels(current_voxel_index)).volume ) ; 
-	// change in surrounding density 
-	
-	volume_is_changed = false; 
-	
-	return; 
+void Basic_Agent::set_internal_uptake_constants(double dt)
+{
+	const double voxel_volume = microenvironment->voxels(current_voxel_index).volume;
+	const double weight = dt * volume / voxel_volume;
+	const auto& secretion = *secretion_rates;
+	const auto& uptake = *uptake_rates;
+	const auto& saturation = *saturation_densities;
+	uptake_coefficients.resize(secretion.size());
+	for (std::size_t substrate = 0; substrate < secretion.size(); ++substrate)
+	{
+		auto& coefficients = uptake_coefficients[substrate];
+		// Keep the operation order of the original vector updates.
+		coefficients.source = ((0.0 + secretion[substrate]) * saturation[substrate]) * weight;
+		double denominator = 1.0 + weight * secretion[substrate];
+		denominator += weight * uptake[substrate];
+		coefficients.denominator = denominator;
+	}
+
+	const auto& rates = *net_export_rates;
+	const double inverse_voxel_volume = 1.0 / voxel_volume;
+	bool has_export = false;
+	if (export_coefficients)
+		export_coefficients->resize(rates.size());
+	for (std::size_t substrate = 0; substrate < rates.size(); ++substrate)
+	{
+		const double amount = rates[substrate] * dt;
+		const double density = amount * inverse_voxel_volume;
+		const bool needs_storage = amount != 0.0 || density != 0.0 ||
+		                           std::signbit(amount) || std::signbit(density);
+		has_export |= needs_storage;
+		if (!export_coefficients && needs_storage)
+			export_coefficients.reset(new std::vector<Export_Coefficients>(rates.size()));
+		if (export_coefficients)
+			(*export_coefficients)[substrate] = {amount, density};
+	}
+	if (!has_export)
+		export_coefficients.reset();
+
+	volume_is_changed = false;
 }
 
 void Basic_Agent::register_microenvironment( Microenvironment* microenvironment_in )
 {
-	microenvironment = microenvironment_in; 	
-	secretion_rates->resize( microenvironment->density_vector(0).size() , 0.0 );
-	saturation_densities->resize( microenvironment->density_vector(0).size() , 0.0 );
-	uptake_rates->resize( microenvironment->density_vector(0).size() , 0.0 );	
-	net_export_rates->resize( microenvironment->density_vector(0).size() , 0.0 ); 
+	microenvironment = microenvironment_in;
+	const auto density_count = microenvironment->number_of_densities();
+	secretion_rates->resize( density_count , 0.0 );
+	saturation_densities->resize( density_count , 0.0 );
+	uptake_rates->resize( density_count , 0.0 );
+	net_export_rates->resize( density_count , 0.0 );
 
-	// some solver temporary variables 
-	cell_source_sink_solver_temp1.resize( microenvironment->density_vector(0).size() , 0.0 );
-	cell_source_sink_solver_temp2.resize( microenvironment->density_vector(0).size() , 1.0 );
-	
-	cell_source_sink_solver_temp_export1.resize( microenvironment->density_vector(0).size() , 0.0 );
-	cell_source_sink_solver_temp_export2.resize( microenvironment->density_vector(0).size() , 0.0 );
+	uptake_coefficients.resize(density_count);
+	if (export_coefficients)
+		export_coefficients->resize(density_count);
 
-	// new for internalized substrate tracking 
-	internalized_substrates->resize( microenvironment->density_vector(0).size() , 0.0 );
-	total_extracellular_substrate_change.resize( microenvironment->density_vector(0).size() , 1.0 );
-	
-	fraction_released_at_death->resize( microenvironment->density_vector(0).size() , 0.0 ); 
-	fraction_transferred_when_ingested->resize( microenvironment->density_vector(0).size() , 1.0 ); 
+	if (internalized_substrates)
+	{
+		internalized_substrates->resize(density_count, 0.0);
+		fraction_released_at_death->resize(density_count, 0.0);
+		fraction_transferred_when_ingested->resize(density_count, 1.0);
+	}
 
 	return; 
 }
@@ -249,25 +274,12 @@ Basic_Agent* create_basic_agent( void )
 
 void delete_basic_agent( int index )
 {
-	// deregister agent in microenvironment
-	all_basic_agents[index]->get_microenvironment()->agent_container->remove_agent(all_basic_agents[index]);
-	// de-allocate (delete) the Basic_Agent; 
-	
-	delete all_basic_agents[index]; 
-
-	// next goal: remove this memory address. 
-
-	// performance goal: don't delete in the middle -- very expensive reallocation
-	// alternative: copy last element to index position, then shrink vector by 1 at the end O(constant)
-
-	// move last item to index location  
-	all_basic_agents[ all_basic_agents.size()-1 ]->index=index;
-	all_basic_agents[index] = all_basic_agents[ all_basic_agents.size()-1 ];
-
-	// shrink the vector
+	auto* removed = all_basic_agents.at(index);
+	removed->get_microenvironment()->agent_container->remove_agent(removed);
+	all_basic_agents.back()->index = index;
+	all_basic_agents[index] = all_basic_agents.back();
 	all_basic_agents.pop_back();
-	
-	return; 
+	delete removed;
 }
 
 void delete_basic_agent( Basic_Agent* pDelete )
@@ -285,6 +297,11 @@ void delete_basic_agent( Basic_Agent* pDelete )
 int Basic_Agent::get_current_voxel_index( void )
 {
 	return current_voxel_index;
+}
+
+const std::vector<double>& Basic_Agent::read_local_densities()
+{
+	return microenvironment->read_density_vector(current_voxel_index);
 }
 
 std::vector<double>& Basic_Agent::nearest_density_vector( void ) 
@@ -316,7 +333,7 @@ double Basic_Agent::get_total_volume()
 	return volume;
 }
 
-const std::vector<double>& Basic_Agent::get_previous_velocity( void ) {
+const std::array<double, 3>& Basic_Agent::get_previous_velocity( void ) {
 	return previous_velocity;
 }
 
@@ -347,31 +364,30 @@ void Basic_Agent::simulate_secretion_and_uptake( Microenvironment* pS, double dt
 		const unsigned int ns  = pS->number_of_densities();
 		const unsigned int nv  = pS->number_of_voxels();
 		double* __restrict__ base = pS->get_soa_p() + (unsigned int)current_voxel_index;
-		const double* __restrict__ pt1  = cell_source_sink_solver_temp1.data();
-		const double* __restrict__ pt2  = cell_source_sink_solver_temp2.data();
-		const double* __restrict__ pex  = cell_source_sink_solver_temp_export2.data();
+		const auto* coefficients = uptake_coefficients.data();
+		const auto* exports = export_coefficients ? export_coefficients->data() : nullptr;
 
-		if( default_microenvironment_options.track_internalized_substrates_in_each_agent == true )
+		if (default_microenvironment_options.track_internalized_substrates_in_each_agent)
 		{
 			const double voxel_vol = pS->voxels(current_voxel_index).volume;
-			double* __restrict__ pint  = internalized_substrates->data();
-			const double* __restrict__ pex1 = cell_source_sink_solver_temp_export1.data();
-			for( unsigned int s = 0; s < ns; s++ )
+			double* __restrict__ pint = internalized_substrates->data();
+			for (unsigned int s = 0; s < ns; ++s)
 			{
 				double& rho = base[s * nv];
 				const double rho_old = rho;
-				const double rho_mid = (rho_old + pt1[s]) / pt2[s];
+				const double rho_mid = (rho_old + coefficients[s].source) / coefficients[s].denominator;
 				pint[s] -= (rho_mid - rho_old) * voxel_vol;
-				pint[s] -= pex1[s];
-				rho = rho_mid + pex[s];
+				pint[s] -= exports ? exports[s].amount : 0.0;
+				rho = rho_mid + (exports ? exports[s].density : 0.0);
 			}
 		}
 		else
 		{
-			for( unsigned int s = 0; s < ns; s++ )
+			for (unsigned int s = 0; s < ns; ++s)
 			{
 				double& rho = base[s * nv];
-				rho = (rho + pt1[s]) / pt2[s] + pex[s];
+				rho = (rho + coefficients[s].source) / coefficients[s].denominator
+				      + (exports ? exports[s].density : 0.0);
 			}
 		}
 	}
@@ -389,14 +405,43 @@ bool Basic_Agent::pack_secretion_row( double dt,
 		volume_is_changed = false;
 	}
 	voxel_out = current_voxel_index;
-	const unsigned int ns = (unsigned int)cell_source_sink_solver_temp1.size();
-	for( unsigned int s = 0; s < ns; s++ )
+	const auto* exports = export_coefficients ? export_coefficients->data() : nullptr;
+	for (std::size_t s = 0; s < uptake_coefficients.size(); ++s)
 	{
-		temp1_out[s]   = cell_source_sink_solver_temp1[s];
-		temp2_out[s]   = cell_source_sink_solver_temp2[s];
-		export2_out[s] = cell_source_sink_solver_temp_export2[s];
+		temp1_out[s] = uptake_coefficients[s].source;
+		temp2_out[s] = uptake_coefficients[s].denominator;
+		export2_out[s] = exports ? exports[s].density : 0.0;
 	}
 	return true;
+}
+
+bool Basic_Agent::refresh_packed_secretion_row(double dt, double* source, double* denominator,
+                                              double* export_density, bool& has_export)
+{
+	if (volume_is_changed)
+	{
+		set_internal_uptake_constants(dt);
+		volume_is_changed = false;
+	}
+	const auto* exports = export_coefficients ? export_coefficients->data() : nullptr;
+	has_export = exports != nullptr;
+	bool changed = false;
+	const auto update = [&changed](double& stored, double value) {
+		// Compare the representation so signed zero and stable NaNs are handled.
+		if (std::memcmp(&stored, &value, sizeof(double)) != 0)
+		{
+			stored = value;
+			changed = true;
+		}
+	};
+	for (std::size_t s = 0; s < uptake_coefficients.size(); ++s)
+	{
+		update(source[s], uptake_coefficients[s].source);
+		update(denominator[s], uptake_coefficients[s].denominator);
+		if (export_density)
+			update(export_density[s], exports ? exports[s].density : 0.0);
+	}
+	return changed;
 }
 
 };

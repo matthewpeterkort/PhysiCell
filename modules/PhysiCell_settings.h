@@ -110,24 +110,10 @@ class PhysiCell_Settings
 	std::string folder = "."; 
 
 	double full_save_interval = 60;  
-	bool enable_full_saves = true; 
-	bool enable_legacy_saves = false; 
+	bool enable_full_saves = false;
 
 	bool disable_automated_spring_adhesions = false; 
 	
-	double SVG_save_interval = 60; 
-	bool enable_SVG_saves = true; 
-
-	bool enable_substrate_plot = false;
-	std::string substrate_to_monitor = "oxygen"; 
-	bool limits_substrate_plot = false;
-	double min_concentration = -1.0;
-	double max_concentration = -1.0;
-	std::string svg_substrate_colormap = "YlOrRd";
-
-	double intracellular_save_interval = 60; 
-	bool enable_intracellular_saves = false; 
-
 	// cell rules option
 	bool rules_enabled = false; 
 	std::string rules_protocol = "Cell Behavior Hypothesis Grammar (CBHG)"; 
@@ -149,12 +135,7 @@ class PhysiCell_Globals
  private:
  public:
 	double current_time = 0.0; 
-	double next_full_save_time = 0.0; 
-	double next_SVG_save_time = 0.0; 
-	double next_intracellular_save_time = 0.0; 
 	int full_output_index = 0; 
-	int SVG_output_index = 0; 
-	int intracellular_output_index = 0; 
 };
 
 template <class T> 
@@ -237,5 +218,4 @@ bool setup_microenvironment_from_XML( void );
 
 }
 
-#endif 
-
+#endif

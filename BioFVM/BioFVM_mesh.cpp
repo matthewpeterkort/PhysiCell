@@ -48,6 +48,8 @@
 
 #include "BioFVM_vector.h" 
 #include "BioFVM_mesh.h" 
+#include <memory>
+#include <stdexcept>
 
 namespace BioFVM{
 	
@@ -618,6 +620,66 @@ std::vector<unsigned int> Cartesian_Mesh::cartesian_indices( unsigned int n )
 	return out; 
 }
 
+void Cartesian_Mesh::skip_neighbor_lists()
+{
+	build_neighbor_lists = false;
+	decltype(connected_voxel_indices){}.swap(connected_voxel_indices);
+	decltype(moore_connected_voxel_indices){}.swap(moore_connected_voxel_indices);
+	decltype(voxel_faces){}.swap(voxel_faces);
+}
+
+void Cartesian_Mesh::use_implicit_voxels()
+{
+	store_voxels = false;
+	skip_neighbor_lists();
+	decltype(voxels){}.swap(voxels);
+}
+
+unsigned int Cartesian_Mesh::voxel_count() const
+{
+	if (store_voxels)
+		return voxels.size();
+	return x_coordinates.size() * y_coordinates.size() * z_coordinates.size();
+}
+
+std::array<double, 3> Cartesian_Mesh::voxel_center(unsigned int index) const
+{
+	if (store_voxels)
+	{
+		const auto& center = voxels[index].center;
+		return {center[0], center[1], center[2]};
+	}
+	const auto nx = x_coordinates.size(), ny = y_coordinates.size();
+	return {x_coordinates[index % nx], y_coordinates[index / nx % ny], z_coordinates[index / nx / ny]};
+}
+
+double Cartesian_Mesh::voxel_volume(unsigned int index) const
+{
+	return store_voxels ? voxels[index].volume : dV;
+}
+
+void Cartesian_Mesh::write_to_matlab(std::string filename)
+{
+	if (store_voxels)
+	{
+		General_Mesh::write_to_matlab(std::move(filename));
+		return;
+	}
+	std::unique_ptr<FILE, decltype(&std::fclose)> file(
+	    write_matlab_header(4, voxel_count(), filename, "mesh"), std::fclose);
+	if (!file)
+		throw std::runtime_error("Cannot open mesh snapshot " + filename);
+	for (unsigned int voxel = 0; voxel < voxel_count(); ++voxel)
+	{
+		const auto center = voxel_center(voxel);
+		const std::array<double, 4> row{center[0], center[1], center[2], dV};
+		if (std::fwrite(row.data(), sizeof(double), row.size(), file.get()) != row.size())
+			throw std::runtime_error("Cannot write mesh snapshot " + filename);
+	}
+	if (std::fflush(file.get()) != 0)
+		throw std::runtime_error("Cannot flush mesh snapshot " + filename);
+}
+
 void Cartesian_Mesh::resize( double x_start, double x_end, double y_start, double y_end, double z_start, double z_end , int x_nodes, int y_nodes, int z_nodes )
 {
 	x_coordinates.assign( x_nodes , 0.0 ); 
@@ -666,6 +728,9 @@ void Cartesian_Mesh::resize( double x_start, double x_end, double y_start, doubl
 	dS_yz = dy*dz; 
 	dS_xz = dx*dz; 
 
+	if (!store_voxels)
+		return;
+
 	Voxel template_voxel;
 	template_voxel.volume = dV; 
 
@@ -689,10 +754,12 @@ void Cartesian_Mesh::resize( double x_start, double x_end, double y_start, doubl
 		}
 	}
 	
-	// make connections 
-	
-	connected_voxel_indices.resize( voxels.size() ); 
-	voxel_faces.clear(); 
+	if (!build_neighbor_lists)
+		return;
+
+	// make connections
+	connected_voxel_indices.resize( voxels.size() );
+	voxel_faces.clear();
 	
 	for( unsigned int i=0; i < connected_voxel_indices.size() ; i++ )
 	{ connected_voxel_indices[i].clear(); }
@@ -788,6 +855,9 @@ void Cartesian_Mesh::resize( double x_start, double x_end, double y_start, doubl
 	dS_yz = dy*dz; 
 	dS_xz = dx*dz; 
 	
+	if (!store_voxels)
+		return;
+
 	Voxel template_voxel;
 	template_voxel.volume = dV; 
 
@@ -811,10 +881,12 @@ void Cartesian_Mesh::resize( double x_start, double x_end, double y_start, doubl
 		}
 	}
 	
-	// make connections 
-	
-	connected_voxel_indices.resize( voxels.size() ); 
-	voxel_faces.clear(); 
+	if (!build_neighbor_lists)
+		return;
+
+	// make connections
+	connected_voxel_indices.resize( voxels.size() );
+	voxel_faces.clear();
 	
 	for( unsigned int i=0; i < connected_voxel_indices.size() ; i++ )
 	{ connected_voxel_indices[i].clear(); }
@@ -877,11 +949,16 @@ void Cartesian_Mesh::resize( int x_nodes, int y_nodes, int z_nodes )
 void Cartesian_Mesh::resize_uniform( double x_start, double x_end, double y_start, double y_end, double z_start, double z_end , double dx_new )
 { return resize( x_start, x_end, y_start, y_end, z_start, z_end , dx_new, dx_new , dx_new ); }
 
-int Cartesian_Mesh::nearest_voxel_index( std::vector<double>& position )
+int Cartesian_Mesh::nearest_voxel_index(std::vector<double>& position)
 {
-	unsigned int i = (unsigned int) floor( (position[0]-bounding_box[0])/dx ); 
-	unsigned int j = (unsigned int) floor( (position[1]-bounding_box[1])/dy ); 
-	unsigned int k = (unsigned int) floor( (position[2]-bounding_box[2])/dz ); 
+	return nearest_voxel_index(position[0], position[1], position[2]);
+}
+
+int Cartesian_Mesh::nearest_voxel_index( double x, double y, double z)
+{
+	unsigned int i = (unsigned int) floor( (x-bounding_box[0])/dx );
+	unsigned int j = (unsigned int) floor( (y-bounding_box[1])/dy );
+	unsigned int k = (unsigned int) floor( (z-bounding_box[2])/dz );
 
 	//  add some bounds checking -- truncate to inside the computational domain   
 
@@ -945,7 +1022,7 @@ void Cartesian_Mesh::display_information( std::ostream& os )
 			<< ", dz = " << dz << " " << units ; 
 	}
 	os << std::endl 
-	<< "   voxels: " << voxels.size() << std::endl
+	<< "   voxels: " << voxel_count() << std::endl
 	<< "   voxel faces: " << voxel_faces.size() << std::endl
 	<< "   volume: " << ( bounding_box[3]-bounding_box[0] )*( bounding_box[4]-bounding_box[1] )*( bounding_box[5]-bounding_box[2] ) 
 		<< " cubic " << units << std::endl; 	

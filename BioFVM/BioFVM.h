@@ -58,8 +58,7 @@ extern std::string BioFVM_URL;
 };
 
 #include "BioFVM_utilities.h" 
-#include "BioFVM_vector.h" 
-#include "BioFVM_vector.h" 
+#include "BioFVM_vector.h"
 #include "BioFVM_mesh.h"
 #include "BioFVM_microenvironment.h"
 #include "BioFVM_solvers.h"

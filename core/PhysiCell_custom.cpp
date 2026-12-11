@@ -65,194 +65,137 @@
 ###############################################################################
 */
 
-#include "./PhysiCell_custom.h" 
-#include <vector>
-#include <cstdio>
-#include <iostream>
-#include <cstring>
+#include "./PhysiCell_custom.h"
+
+#include <ostream>
+#include <stdexcept>
+#include <utility>
 
 namespace PhysiCell
 {
-	
-Variable::Variable()
+
+Custom_Cell_Data::Custom_Cell_Data(const Custom_Cell_Data& other)
+	: schema(other.schema), scalar_values(other.scalar_values),
+	  vector_values(other.vector_values ? new Vector_Values(*other.vector_values) : nullptr)
 {
-	name = "unnamed"; 
-	units = "dimensionless"; 
-	value = 0.0; 
-	conserved_quantity = false; 
-	return; 
 }
 
-std::ostream& operator<<(std::ostream& os, const Variable& v)
+Custom_Cell_Data& Custom_Cell_Data::operator=(const Custom_Cell_Data& other)
 {
-	os << v.name << ": " << v.value << " " << v.units; 
-	return os; 
+	if (this != &other)
+		*this = Custom_Cell_Data(other);
+	return *this;
 }
 
-
-Vector_Variable::Vector_Variable()
+int Custom_Cell_Data::add_variable(const std::string& name, const std::string& units,
+                                   double value, bool conserved)
 {
-	name = "unnamed"; 
-	units = "dimensionless"; 
-	value.resize(3, 0.0 );
-	conserved_quantity = false; 
-	return; 
+	auto updated = schema ? std::make_shared<Schema>(*schema) : std::make_shared<Schema>();
+	const auto index = static_cast<int>(scalar_count());
+	updated->scalars.push_back({name, units, conserved});
+	updated->scalar_indices[name] = index;
+	scalar_values.push_back(value);
+	schema = std::move(updated);
+	return index;
 }
 
-std::ostream& operator<<(std::ostream& os, const Vector_Variable& v)
+int Custom_Cell_Data::add_variable(const std::string& name, double value)
 {
- 	os << v.name << ": ";
-	if( v.value.size() == 0 )
-	{ os << "[empty]"; return os; }
-/*
-	if( v.value.size() == 1 )
-	{ os << v.value[0] << " (" << v.units << ")"; return os;  }
-*/
-	for( int i=0; i < v.value.size()-1 ; i++ )
-	{ os << v.value[i] << ","; }
-	os << v.value[v.value.size()-1] << " (" << v.units << ")"; 
-	return os; 
+	return add_variable(name, "dimensionless", value);
 }
 
-	
-Custom_Cell_Data::Custom_Cell_Data()
+int Custom_Cell_Data::add_vector_variable(const std::string& name, const std::string& units,
+                                          const std::vector<double>& value, bool conserved)
 {
-//	std::cout << __FUNCTION__ << "(default)" << std::endl; 
-	variables.resize(0); 
-	vector_variables.resize(0); 
-	
-	name_to_index_map.clear(); 
-//	vector_name_to_index_map.clear();
-	
-	return;
+	auto updated = schema ? std::make_shared<Schema>(*schema) : std::make_shared<Schema>();
+	const auto index = static_cast<int>(vector_count());
+	updated->vectors.push_back({name, units, conserved});
+	if (vector_values)
+		vector_values->push_back(value);
+	else
+		vector_values.reset(new Vector_Values{value});
+	schema = std::move(updated);
+	return index;
 }
 
-Custom_Cell_Data::Custom_Cell_Data( const Custom_Cell_Data& ccd )
+int Custom_Cell_Data::add_vector_variable(const std::string& name, const std::vector<double>& value)
 {
-//	std::cout << __FUNCTION__ << "(copy)" << std::endl; 
-	variables = ccd.variables; 
-	vector_variables = ccd.vector_variables; 
-	
-	name_to_index_map= ccd.name_to_index_map; 
-	
-	return; 
+	return add_vector_variable(name, "dimensionless", value);
 }
 
-int Custom_Cell_Data::add_variable( Variable& v )
+void Custom_Cell_Data::set_scalar_conserved(std::size_t index, bool conserved)
 {
-	int n = variables.size(); 
-	variables.push_back( v ); 
-	name_to_index_map[ v.name ] = n; 
-	return n; 
-}
-
-int Custom_Cell_Data::add_variable( std::string name , std::string units , double value )
-{
-	int n = variables.size(); 
-	variables.resize( n+1 ); 
-	variables[n].name = name; 
-	variables[n].units = units; 
-	variables[n].value = value; 
-	name_to_index_map[ name ] = n; 
-	return n; 
-}
-
-int Custom_Cell_Data::add_variable( std::string name , double value )
-{
-	int n = variables.size(); 
-	variables.resize( n+1 ); 
-	variables[n].name = name; 
-	variables[n].units = "dimensionless"; 
-	variables[n].value = value; 
-	name_to_index_map[ name ] = n; 
-	return n; 
-}
-
-int Custom_Cell_Data::add_vector_variable( Vector_Variable& v )
-{
-	int n = vector_variables.size(); 
-	vector_variables.push_back( v ); 
-//	vector_name_to_index_map[ v.name ] = n; 
-	return n; 
-}
-
-int Custom_Cell_Data::add_vector_variable( std::string name , std::string units , std::vector<double>& value )
-{
-	int n = vector_variables.size(); 
-	vector_variables.resize( n+1 ); 
-	vector_variables[n].name = name; 
-	vector_variables[n].units = units; 
-	vector_variables[n].value = value; 
-//	vector_name_to_index_map[ name ] = n; 
-	return n; 
-}
-
-int Custom_Cell_Data::add_vector_variable( std::string name , std::vector<double>& value )
-{
-	int n = vector_variables.size(); 
-	vector_variables.resize( n+1 ); 
-	vector_variables[n].name = name; 
-	vector_variables[n].units = "dimensionless"; 
-	vector_variables[n].value = value; 
-//	vector_name_to_index_map[ name ] = n; 
-	return n; 
-}
-
-int Custom_Cell_Data::find_variable_index( std::string name )
-{
-	// this should return -1 if not found, not zero 
-	auto out = name_to_index_map.find( name ); 
-	if( out != name_to_index_map.end() )
-	{ return out->second; }
-	return -1; 
-}
-
-/*
-int Custom_Cell_Data::find_vector_variable_index( std::string name )
-{
-	return vector_name_to_index_map[ name ]; 
-}
-*/
-
-int Custom_Cell_Data::find_vector_variable_index( std::string name )
-{
-	int n = 0; 
-	while( n < vector_variables.size() )
+	if (scalar_metadata(index).conserved_quantity != conserved)
 	{
-		if( std::strcmp( vector_variables[n].name.c_str() , name.c_str() ) == 0 )
-		{ return n; } 
-		n++; 
+		auto updated = std::make_shared<Schema>(*schema);
+		updated->scalars[index].conserved_quantity = conserved;
+		schema = std::move(updated);
 	}
-	
-	return -1; 
 }
 
-
-double& Custom_Cell_Data::operator[](int i)
+void Custom_Cell_Data::set_vector_conserved(std::size_t index, bool conserved)
 {
-	return variables[i].value; 
-}
-
-double& Custom_Cell_Data::operator[]( std::string name )
-{
-	return variables[ name_to_index_map[name] ].value; 
-}
-
-std::ostream& operator<<(std::ostream& os, const Custom_Cell_Data& ccd)
-{
-	os << "Custom data (scalar): " << std::endl; 
-	for( int i=0 ; i < ccd.variables.size() ; i++ )
+	if (vector_metadata(index).conserved_quantity != conserved)
 	{
-		os << i << ": " << ccd.variables[i] << std::endl; 
+		auto updated = std::make_shared<Schema>(*schema);
+		updated->vectors[index].conserved_quantity = conserved;
+		schema = std::move(updated);
 	}
+}
 
-	os << "Custom data (vector): " << std::endl; 
-	for( int i=0 ; i < ccd.vector_variables.size() ; i++ )
+int Custom_Cell_Data::find_variable_index(const std::string& name) const
+{
+	if (schema)
 	{
-		os << i << ": " << ccd.vector_variables[i] << std::endl; 
+		const auto index = schema->scalar_indices.find(name);
+		if (index != schema->scalar_indices.end())
+			return index->second;
 	}
-	
+	return -1;
+}
+
+int Custom_Cell_Data::find_vector_variable_index(const std::string& name) const
+{
+	for (std::size_t index = 0; index < vector_count(); ++index)
+		if (vector_metadata(index).name == name)
+			return static_cast<int>(index);
+	return -1;
+}
+
+double& Custom_Cell_Data::operator[](const std::string& name)
+{
+	const int index = find_variable_index(name);
+	if (index < 0)
+		throw std::out_of_range("Unknown custom scalar: " + name);
+	return scalar_values[index];
+}
+
+std::ostream& operator<<(std::ostream& os, const Custom_Cell_Data& data)
+{
+	os << "Custom data (scalar): " << std::endl;
+	for (std::size_t index = 0; index < data.scalar_count(); ++index)
+	{
+		const auto& meta = data.scalar_metadata(index);
+		os << index << ": " << meta.name << ": " << data[index] << " " << meta.units << std::endl;
+	}
+	os << "Custom data (vector): " << std::endl;
+	for (std::size_t index = 0; index < data.vector_count(); ++index)
+	{
+		const auto& meta = data.vector_metadata(index);
+		const auto& values = data.vector_value(index);
+		os << index << ": " << meta.name << ": ";
+		if (values.empty())
+			os << "[empty]";
+		else
+		{
+			os << values.front();
+			for (std::size_t coordinate = 1; coordinate < values.size(); ++coordinate)
+				os << "," << values[coordinate];
+			os << " (" << meta.units << ")";
+		}
+		os << std::endl;
+	}
 	return os;
 }
 
-};
+}

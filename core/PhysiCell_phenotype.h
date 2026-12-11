@@ -68,8 +68,10 @@
 #ifndef __PhysiCell_phenotype_h__
 #define __PhysiCell_phenotype_h__
 
+#include <array>
 #include <vector>
 #include <string>
+#include <memory>
 #include <unordered_map>
 #include <map> 
 
@@ -79,8 +81,10 @@
 
 using namespace BioFVM; 
 
+#include "../BioFVM/BioFVM_resident_cells.h"
+
 namespace PhysiCell{
-class Cell;
+
 class Cycle_Model; 
 class Phenotype; 
 
@@ -112,7 +116,7 @@ class Phase
 	bool division_at_phase_exit; // does this phase trigger division? 
 	bool removal_at_phase_exit; // does this phase trigger removal? 
 	
-	void (*entry_function)( Cell* pCell, Phenotype& phenotype, double dt ); 
+	BioFVM::resident_entry entry = BioFVM::resident_entry::none;
 	
 	Phase(); // done
 };
@@ -125,32 +129,20 @@ class Phase_Link
 	
 	bool fixed_duration; 
 	
-	bool (*arrest_function)( Cell* pCell, Phenotype& phenotype, double dt ); 
-		// return true if arrested, false if not 
-		
-	void (*exit_function)( Cell* pCell, Phenotype& phenotype, double dt );
-		// function to be excecuted when completing the phase transition 
-	
+	bool arrest_until_rupture = false;
+
 	Phase_Link(); // done
 };
 
 class Cycle_Data
 {
  private:
- 
-	// this maps the end_phase_index to the link index in each 
-	// phase_links[i]
-	// So, index_inverse_map[i][j] = k, corresponds to 
-	// phases[i], phase_links[i][k] (which links from phase i to phase j)
-	// transition_rates[i][k] (the transition rate from phase i to phase j) 
-	std::vector< std::unordered_map<int,int> > inverse_index_maps; 
-	
+	friend class Cycle_Model;
+	std::vector<double> transition_rates;
+	double& rate_by_link(int phase, int link);
+
  public:
 	Cycle_Model* pCycle_Model; 
-
-	std::string time_units; 
-	
-	std::vector< std::vector<double> > transition_rates; 
 	
 	int current_phase_index; 
 	double elapsed_time_in_phase; 
@@ -158,11 +150,7 @@ class Cycle_Data
 	Cycle_Data(); // done 
 	
 	// return current phase (by reference)
-	Phase& current_phase( void ); // done 
 	
-	// make the data structures consistent with the corresponding cell cycle model
-	void sync_to_cycle_model( void ); // done 
-
 	// access the transition rate from phase i to phase j (by reference)
 	double& transition_rate(int start_phase_index, int end_phase_index ); // done
 
@@ -174,6 +162,9 @@ class Cycle_Data
 class Cycle_Model
 {
  private:
+	friend class Cycle_Data;
+	int phase_link_index(int start_index, int end_index) const;
+	std::vector<std::size_t> transition_offsets{0};
  
 	// this maps the end_phase_index to the link index in each 
 	// phase_links[i]
@@ -184,6 +175,7 @@ class Cycle_Model
  
  public:
 	std::string name; 
+	std::string time_units = "min";
 	int code; 
 
 	std::vector<Phase> phases; 
@@ -195,14 +187,11 @@ class Cycle_Model
 
 	Cycle_Model(); 
 	
-	void advance_model( Cell* pCell, Phenotype& phenotype, double dt ); // done 
 	
 	int add_phase( int code, std::string name ); // done 
 	
-	int add_phase_link( int start_index, int end_index , 
-		bool (*arrest_function)( Cell* pCell, Phenotype& phenotype, double dt ) ); // done 
-	int add_phase_link( int start_index, int end_index , double rate , 
-		bool (*arrest_function)( Cell* pCell, Phenotype& phenotype, double dte ) ); // done 
+	int add_phase_link(int start_index, int end_index, bool arrest_until_rupture = false); // done
+	int add_phase_link(int start_index, int end_index, double rate, bool arrest_until_rupture = false); // done
 	
 	int find_phase_index( int code ); // done 
 	int find_phase_index( std::string name ); // done 
@@ -240,11 +229,8 @@ class Cycle
 	
 	Cycle();// done 
 	
-	void advance_cycle( Cell* pCell, Phenotype& phenotype, double dt ); // done 
 	
 	Cycle_Model& model( void ); // done 
-	Phase& current_phase( void ); // done 
-	int& current_phase_index( void ); // done 
 	
 	void sync_to_cycle_model( Cycle_Model& cm ); // done 
 
@@ -269,44 +255,60 @@ class Death_Parameters
 	Death_Parameters(); // done 
 };
 
+struct Volume_Rates
+{
+	double cytoplasmic_biomass_change_rate;
+	double nuclear_biomass_change_rate;
+	double fluid_change_rate;
+	double calcification_rate;
+};
+
+constexpr double default_relative_rupture_volume = 2.0;
+
 class Death
 {
  private:
+	struct Model_Configuration
+	{
+		Cycle_Model* model;
+		Death_Parameters parameters;
+		Volume_Rates unlysed_rates;
+		Volume_Rates lysed_rates;
+
+		Model_Configuration(Cycle_Model* model, const Death_Parameters& parameters);
+	};
+	std::shared_ptr<const std::vector<Model_Configuration>> configurations;
+
  public:
 	std::vector<double> rates; 
-	std::vector<Cycle_Model*> models; 
-	std::vector<Death_Parameters> parameters; 
 	
-	bool dead; 
-	int current_death_model_index;
-	
-	Death(); // done 
+	bool dead = false;
+	int current_death_model_index = 0;
 	
 	int add_death_model( double rate, Cycle_Model* pModel );  // done
-	int add_death_model( double rate, Cycle_Model* pModel, Death_Parameters& death_parameters); // done 
+	int add_death_model(double rate, Cycle_Model* model, const Death_Parameters& parameters);
+	Cycle_Model& model(int index) const;
+	const Death_Parameters& parameters(int index) const;
+	void set_parameters(int index, const Death_Parameters& parameters);
 	
 	int find_death_model_index( int code ); // done 
 	int find_death_model_index( std::string name ); // done 
 	
-	bool check_for_death( double dt ); // done
-	void trigger_death( int death_model_index ); // done 
 	
-	Cycle_Model& current_model( void ); // done
-	Death_Parameters& current_parameters( void ); // done '
 
 	// ease of access
-	double& apoptosis_rate(void); 
-	double& necrosis_rate(void); 
 };
 
 class Volume
 {
+ private:
+	std::shared_ptr<const Volume_Rates> configured_rates;
+
  public:
 	//
 	// state variables 
 	//
 	double total;
-	double solid;
 	double fluid;
 	double fluid_fraction; 
 	
@@ -320,40 +322,28 @@ class Volume
 	
 	double calcified_fraction;
 	
-	double cytoplasmic_to_nuclear_ratio;
-	
 	double rupture_volume; // in volume units 
 	
 	//
 	// a function that can be set by the user. 
 	//
-	// void (*volume_update_function)( Cell* pCell, Phenotype& phenotype, double dt ); 
 	
 	//
 	// parameters that can be set by users 
 	//
-	double cytoplasmic_biomass_change_rate; 
-	double nuclear_biomass_change_rate; 
-	double fluid_change_rate;
-
-	double calcification_rate; 
-	
 	double target_solid_cytoplasmic;
 	double target_solid_nuclear;
 	double target_fluid_fraction;
 	
 	double target_cytoplasmic_to_nuclear_ratio;
 
-	double relative_rupture_volume; 
-	// the volume ratio (compared to initial volume at time of death) 
-	// at which a cell ruptures / lyses / bursts. 
-
 	//
 	// functions 
 	//
 	Volume(); // done 
+	const Volume_Rates& rates() const;
+	void set_rates(std::shared_ptr<const Volume_Rates> rates);
 	
-	void divide( void ); // done 
 	void multiply_by_ratio(double); // done 
 };
 
@@ -366,13 +356,11 @@ class Geometry
 	
 	double polarity; 
 	
+	void update(const Volume& volume);
+
 	Geometry(); // done 
 	
-	void update_radius( Cell* pCell, Phenotype& phenotype, double dt ); // done 
-	void update_nuclear_radius( Cell* pCell, Phenotype& phenotype, double dt ); // done 
-	void update_surface_area( Cell* pCell, Phenotype& phenotype, double dt ); // done 
 	
-	void update( Cell* pCell, Phenotype& phenotype, double dt ); // done 
 };
 
 class Mechanics
@@ -389,7 +377,6 @@ class Mechanics
 	double& cell_adhesion_affinity( std::string type_name ); // done 
 	void sync_to_cell_definitions(); // done 
 	void set_fully_heterotypic( void ); // done 
-	void set_fully_homotypic( Cell* pCell ); // done 
 
 	// this is a multiple of the cell (equivalent) radius
 	double relative_maximum_adhesion_distance; 
@@ -403,12 +390,6 @@ class Mechanics
 	double attachment_rate; 
 	double detachment_rate; 
 
-	/* to be deprecated */ 
-
-	double relative_maximum_attachment_distance; 
-	double relative_detachment_distance; 
-	double maximum_attachment_rate; 
-	
 	Mechanics(); // done 
 	
 	void set_relative_maximum_adhesion_distance( double new_value ); // done 
@@ -429,7 +410,7 @@ class Motility
 	double migration_speed; // migration speed along chosen direction, 
 		// in absence of all other adhesive / repulsive forces 
 	
-	std::vector<double> migration_bias_direction; // a unit vector
+	std::array<double, 3> migration_bias_direction{};
 		// random motility is biased in this direction (e.g., chemotaxis)
 	double migration_bias; // how biased is motility
 		// if 0, completely random. if 1, deterministic along the bias vector 
@@ -437,7 +418,7 @@ class Motility
 	bool restrict_to_2D; 
 		// if true, set random motility to 2D only. 
 		
-	std::vector<double> motility_vector; 
+	std::array<double, 3> motility_vector{};
 	
 	int chemotaxis_index; 
 	int chemotaxis_direction; 
@@ -472,82 +453,16 @@ class Secretion
 	// pMicroenvironment
 	void sync_to_current_microenvironment( void ); // done 
 	
-	void advance( Basic_Agent* pCell, Phenotype& phenotype , double dt ); 
 	
 	// use this to properly size the secretion parameters to the microenvironment 
 	void sync_to_microenvironment( Microenvironment* pNew_Microenvironment ); // done 
 	
-	void set_all_secretion_to_zero( void ); // NEW
-	void set_all_uptake_to_zero( void ); // NEW
-	void scale_all_secretion_by_factor( double factor ); // NEW
-	void scale_all_uptake_by_factor( double factor ); // NEW
 
 	// ease of access
 	double& secretion_rate( std::string name ); 
 	double& uptake_rate( std::string name ); 
 	double& saturation_density( std::string name ); 
 	double& net_export_rate( std::string name );  	
-};
-
-class Cell_Functions
-{
- private:
- public:
-	Cell* (*instantiate_cell)(); 
-
-	Cycle_Model cycle_model; 
-
-	void (*volume_update_function)( Cell* pCell, Phenotype& phenotype , double dt ); // used in cell 
-	void (*update_migration_bias)( Cell* pCell, Phenotype& phenotype, double dt ); 
-	
-	void (*custom_cell_rule)( Cell* pCell, Phenotype& phenotype, double dt ); 
-	void (*update_phenotype)( Cell* pCell, Phenotype& phenotype, double dt ); // used in celll
-	
-	void (*pre_update_intracellular) ( Cell* pCell, Phenotype& phenotype, double dt );
-	void (*post_update_intracellular) ( Cell* pCell, Phenotype& phenotype, double dt );
-
-	void (*update_velocity)( Cell* pCell, Phenotype& phenotype, double dt ); 
-	
-	void (*add_cell_basement_membrane_interactions)(Cell* pCell, Phenotype& phenotype, double dt );
-	double (*calculate_distance_to_membrane)( Cell* pCell, Phenotype& phenotype, double dt );
-	
-	void (*set_orientation)(Cell* pCell, Phenotype& phenotype, double dt );
-	
-	void (*contact_function)(Cell* pMyself, Phenotype& my_phenotype, 
-		Cell* pOther, Phenotype& other_phenotype, double dt ); 
-
-    void (*cell_division_function)(Cell* pCell1, Cell* pCell2 );
-		
-	/* prototyping / beta in 1.5.0 */ 
-/*	
-	void (*internal_substrate_function)(Cell* pCell, Phenotype& phenotype , double dt ); 
-	void (*molecular_model_function)(Cell* pCell, Phenotype& phenotype , double dt ); 
-*/
-	
-	
-	void (*plot_agent_SVG)(std::ofstream& os, Cell* pCell, double z_slice, std::vector<std::string> (*cell_coloring_function)(Cell*), double X_lower, double Y_lower);
-	void (*plot_agent_legend)(std::ofstream& os, Cell_Definition* cell_def, double& cursor_x, double& cursor_y, std::vector<std::string> (*cell_coloring_function)(Cell*), double temp_cell_radius);
-
-	
-	Cell_Functions(); // done 
-};
-
-class Bools
-{
-	public:
-		std::vector<bool> values; 
-		std::unordered_map<std::string,int> name_map; 
-		std::string& name( int i ); 
-		std::vector<std::string> units; 
-		
-		int size( void ); 
-		void resize( int n ); 
-		int add( std::string name , std::string units , bool value ); 
-		
-		bool& operator[]( int i ); 
-		bool& operator[]( std::string name ); 
-		
-		Bools(); 
 };
 
 class Molecular
@@ -607,70 +522,10 @@ class Molecular
 		void sync_to_microenvironment( Microenvironment* pNew_Microenvironment ); // done 
 		
 		// use this 
-		void sync_to_cell( Basic_Agent* pCell ); 
 
 		// ease of access 
 		double&  internalized_total_substrate( std::string name ); 
 		
-};
-
-class Intracellular
-{
- private:
- public:
-    std::string intracellular_type;  // specified in XML <intracellular type="...">:  "maboss", "sbml", ...
-	// bool enabled; 
-
-    // ==========  specific to SBML ==============
-    // std::string sbml_filename;
-
-	
-    // ================  generic  ================
-	// This function parse the xml cell definition
-	virtual void initialize_intracellular_from_pugixml(pugi::xml_node& node) = 0;
-	
-	// This function initialize the model, needs to be called on each cell once created
-	virtual void start() = 0;
-	
-	// This function checks if it's time to update the model
-	virtual bool need_update() = 0;
-
-	// This function update the model for the time_step defined in the xml definition
-	virtual void update() = 0;
-	virtual void update(Cell* cell, Phenotype& phenotype, double dt) = 0;
-
-	// This function deals with inheritance from mother to daughter cells
-	virtual void inherit(Cell* cell) = 0;
-
-	// Get value for model parameter
-	virtual double get_parameter_value(std::string name) = 0;
-	
-	// Set value for model parameter
-	virtual void set_parameter_value(std::string name, double value) = 0;
-
-	virtual std::string get_state() = 0;  
-	
-	virtual void display(std::ostream& os) = 0;
-
-	virtual Intracellular* clone() = 0;
-	
-	virtual ~Intracellular(){};
-	
-
-    // ================  specific to "maboss" ================
-	virtual bool has_variable(std::string name) = 0; 
-	virtual bool get_boolean_variable_value(std::string name) = 0;
-	virtual void set_boolean_variable_value(std::string name, bool value) = 0;
-	// virtual bool get_double_variable_value(std::string name) = 0;
-	// virtual void set_double_variable_value(std::string name, bool value) = 0;
-	virtual void print_current_nodes() = 0;
-	
-
-    // ================  specific to "roadrunner" ================
-    virtual int update_phenotype_parameters(PhysiCell::Phenotype& phenotype) = 0;
-    virtual int validate_PhysiCell_tokens(PhysiCell::Phenotype& phenotype) = 0;
-    virtual int validate_SBML_species() = 0;
-    virtual int create_custom_data_for_SBML(PhysiCell::Phenotype& phenotype) = 0;
 };
 
 class Cell_Interactions
@@ -697,7 +552,6 @@ class Cell_Interactions
 
 	double attack_damage_rate;  
 
-	Cell* pAttackTarget; 
 	double total_damage_delivered; 
 
 	double attack_duration; 
@@ -716,7 +570,6 @@ class Cell_Interactions
 	double& immunogenicity( const std::string& type_name ); // done 
 	
 	// automated cell phagocytosis, attack, and fusion 
-//	void perform_interactions( Cell* pCell, Phenotype& phenotype, double dt ); 
 };
 
 class Cell_Transformations
@@ -734,7 +587,6 @@ class Cell_Transformations
 	double& transformation_rate( std::string type_name ); // done
 	
 	// automated cell transformations
-	// void perform_transformations( Cell* pCell, Phenotype& phenotype, double dt ); 
 };
 
 // pre-beta functionality in 1.10.3 
@@ -765,15 +617,12 @@ class Cell_Integrity
 
 	Cell_Integrity(); 
 
-	void advance_damage( double dt ); 
 };
 
 class Phenotype
 {
  private:
  public:
-	bool flagged_for_division; 
-	bool flagged_for_removal; 
  
 	Cycle cycle; 
 	Death death; 
@@ -787,20 +636,12 @@ class Phenotype
 
 	Cell_Integrity cell_integrity; 
 
-    // We need it to be a pointer to allow polymorphism
-	// then this object could be a MaBoSSIntracellular, or a RoadRunnerIntracellular
-	Intracellular* intracellular;
 	
 	Cell_Interactions cell_interactions; 
 	Cell_Transformations cell_transformations; 
 	
 	Phenotype(); // done 
-	Phenotype(const Phenotype &p);
-	~Phenotype();
-	Phenotype& operator=(const Phenotype &p );
 
-	void sync_to_functions( Cell_Functions& functions ); // done 
-	
 	void sync_to_microenvironment( Microenvironment* pMicroenvironment ); 
 	
 	// make sure cycle, death, etc. are synced to the defaults. 

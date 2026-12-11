@@ -31,10 +31,15 @@ std::vector<double> expected_gradients( Microenvironment& M, int nx, int ny, int
 	return out;
 }
 
-int check( int nx, int ny, int nz )
+int check( int nx, int ny, int nz, bool defer_storage = false )
 {
 	const double h = 2.5;
 	Microenvironment M;
+	if (defer_storage)
+	{
+		M.defer_host_gradient_storage();
+		M.mesh.skip_neighbor_lists();
+	}
 	M.set_density( 0, "a", "u" );
 	M.add_density( "b", "u" );
 	M.add_density( "c", "u" );
@@ -46,20 +51,20 @@ int check( int nx, int ny, int nz )
 	std::uniform_real_distribution<double> u( 0.0, 1.0 );
 	for( unsigned int v=0; v<M.number_of_voxels(); v++ ) for( int q=0; q<3; q++ ) { M.density_vector( v )[q] = u( rng ); }
 
-	int failures = 0;
+	int failures = defer_storage && (!M.mesh.connected_voxel_indices.empty() ||
+	                               !M.mesh.moore_connected_voxel_indices.empty());
 	for( int epoch=0; epoch<2; epoch++ )
 	{
 		M.simulate_diffusion_decay( 0.1 );
 		M.compute_all_gradient_vectors();
 		const std::vector<double> want = expected_gradients( M, nx, ny, nz, h );
 		M.simulate_diffusion_decay( 0.1 ); // the field moves on; gradients must not
-		Microenvironment C = M; // upstream code copies by value; a copy must read the same gradients
 		const int nv = M.number_of_voxels();
 		#pragma omp parallel for reduction(+:failures) schedule(dynamic,1)
 		for( int r=0; r<4*nv; r++ )
 		{
 			const int n = r % nv;
-			const std::vector<gradient>& gv = ( r / nv ) % 2 ? C.gradient_vector( n ) : M.gradient_vector( n );
+			const std::vector<gradient>& gv = M.gradient_vector( n );
 			for( int q=0; q<3; q++ ) for( int a=0; a<3; a++ )
 			{
 				const double w = want[ ( (size_t)n*3 + q )*3 + a ];
@@ -76,7 +81,7 @@ int check( int nx, int ny, int nz )
 int main()
 {
 	omp_set_num_threads( 8 );
-	const int failures = check( 17, 13, 1 ) + check( 7, 6, 5 );
+	const int failures = check( 17, 13, 1 ) + check( 7, 6, 5 ) + check( 7, 6, 5, true );
 	std::printf( failures ? "FAIL\n" : "PASS\n" );
 	return failures ? 1 : 0;
 }

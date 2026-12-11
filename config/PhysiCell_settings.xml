@@ -14,16 +14,16 @@
         <x_max>63.0</x_max>
         <y_min>0.0</y_min>
         <y_max>63.0</y_max>
-        <z_min>0.0</z_min>
-        <z_max>1.0</z_max>
+        <z_min>-4.0</z_min>
+        <z_max>4.0</z_max>
         <dx>1.0</dx>
         <dy>1.0</dy>
         <dz>1.0</dz>
-        <use_2D>true</use_2D>
+        <use_2D>false</use_2D>
     </domain>
 
     <overall>
-        <max_time units="min">7200.0</max_time>
+        <max_time units="min">0.5</max_time>
         <time_units>min</time_units>
         <space_units>micron</space_units>
         <dt_diffusion units="min">0.01</dt_diffusion>
@@ -36,30 +36,17 @@
     </parallel>
 
     <save>
-        <folder>data/random_baseline_img_mc_cells_m1m2_w_cell=0.3_w_dose=2.0_w_smooth=0.0_seed5_mode_train_network_field_mode_test_rectangle_5_img_mc_cells_substrates_targeted_1785815727/env0/train/episodes/run_000055</folder>
+        <folder>output</folder>
         <full_data>
-            <interval units="min">15</interval>
+            <interval units="min">0.25</interval>
             <enable>false</enable>
         </full_data>
-        <SVG>
-            <interval units="min">15</interval>
-            <enable>false</enable>
-            <plot_substrate enabled="false" limits="false">
-                <substrate>anti_tumoral_factor</substrate>
-                <min_conc>0</min_conc>
-                <max_conc>38</max_conc>
-                <colormap>viridis_r</colormap>
-            </plot_substrate>
-        </SVG>
-        <legacy_data>
-            <enable>false</enable>
-        </legacy_data>
     </save>
 
     <options>
         <legacy_random_points_on_sphere_in_divide>false</legacy_random_points_on_sphere_in_divide>
         <virtual_wall_at_domain_edge>true</virtual_wall_at_domain_edge>
-        <random_seed>42</random_seed>
+        <random_seed>5</random_seed>
         <disable_automated_spring_adhesions>true</disable_automated_spring_adhesions>
     </options>
 
@@ -72,12 +59,12 @@
             <initial_condition units="dimensionless">0.0</initial_condition>
             <Dirichlet_boundary_condition units="dimensionless" enabled="False">0.0</Dirichlet_boundary_condition>
             <Dirichlet_options>
-                <boundary_value ID="xmin" enabled="False"/>
-                <boundary_value ID="xmax" enabled="False"/>
-                <boundary_value ID="ymin" enabled="False"/>
-                <boundary_value ID="ymax" enabled="False"/>
-                <boundary_value ID="zmin" enabled="False"/>
-                <boundary_value ID="zmax" enabled="False"/>
+                <boundary_value ID="xmin" enabled="False" />
+                <boundary_value ID="xmax" enabled="False" />
+                <boundary_value ID="ymin" enabled="False" />
+                <boundary_value ID="ymax" enabled="False" />
+                <boundary_value ID="zmin" enabled="False" />
+                <boundary_value ID="zmax" enabled="False" />
             </Dirichlet_options>
         </variable>
         <variable name="pro_tumoral_factor" units="dimensionless" ID="1">
@@ -136,12 +123,12 @@
             <initial_condition units="dimensionless">0.0</initial_condition>
             <Dirichlet_boundary_condition units="dimensionless" enabled="False">0.0</Dirichlet_boundary_condition>
             <Dirichlet_options>
-                <boundary_value ID="xmin" enabled="False"/>
-                <boundary_value ID="xmax" enabled="False"/>
-                <boundary_value ID="ymin" enabled="False"/>
-                <boundary_value ID="ymax" enabled="False"/>
-                <boundary_value ID="zmin" enabled="False"/>
-                <boundary_value ID="zmax" enabled="False"/>
+                <boundary_value ID="xmin" enabled="False" />
+                <boundary_value ID="xmax" enabled="False" />
+                <boundary_value ID="ymin" enabled="False" />
+                <boundary_value ID="ymax" enabled="False" />
+                <boundary_value ID="zmin" enabled="False" />
+                <boundary_value ID="zmax" enabled="False" />
             </Dirichlet_options>
         </variable>
         <options>
@@ -235,7 +222,7 @@
                     <migration_bias units="dimensionless">0.0</migration_bias>
                     <options>
                         <enabled>false</enabled>
-                        <use_2D>true</use_2D>
+                        <use_2D>false</use_2D>
                         <chemotaxis>
                             <enabled>false</enabled>
                             <substrate>anti_tumoral_factor</substrate>
@@ -404,7 +391,7 @@
                     <migration_bias units="dimensionless">0.6</migration_bias>
                     <options>
                         <enabled>true</enabled>
-                        <use_2D>true</use_2D>
+                        <use_2D>false</use_2D>
                         <chemotaxis>
                             <enabled>false</enabled>
                             <substrate>anti_tumoral_factor</substrate>
@@ -573,7 +560,7 @@
                     <migration_bias units="dimensionless">0.6</migration_bias>
                     <options>
                         <enabled>true</enabled>
-                        <use_2D>true</use_2D>
+                        <use_2D>false</use_2D>
                         <chemotaxis>
                             <enabled>true</enabled>
                             <substrate>tumor_molecule</substrate>
@@ -668,21 +655,19 @@
 
     <initial_conditions>
         <cell_positions type="csv" enabled="true">
-            <folder>data/random_baseline_img_mc_cells_m1m2_w_cell=0.3_w_dose=2.0_w_smooth=0.0_seed5_mode_train_network_field_mode_test_rectangle_5_img_mc_cells_substrates_targeted_1785815727/env0/train/initial_conditions/generated</folder>
-            <filename>ic_000055.csv</filename>
+            <folder>./config</folder>
+            <filename>cells.csv</filename>
         </cell_positions>
     </initial_conditions>
 
     <user_parameters>
         <number_of_cells type="int" units="none" description="initial number of cells (for each cell type)">0</number_of_cells>
-        <dt_gym type="double" units="min" description="necessary for PhysiGym, never delete!">15</dt_gym>
-        <time type="double" units="min" description="necessary for PhysiGym, never delete!">0.0</time>
-        <drug_1 type="double" units="" description="">0</drug_1>
-        <growth_rate type="double" units="0" description="">2.99e-4</growth_rate>
-        <drug_1_x type="double" units="" description="">0</drug_1_x>
-        <drug_1_y type="double" units="" description="">0</drug_1_y>
-        <drug_1_radius type="double" units="" description="">0</drug_1_radius>
-        <drug_1_dose type="double" units="" description="">0</drug_1_dose>
-        <drug_1_amount_used type="double" units="" description="">0</drug_1_amount_used>
+
+
+
+
+
+
+
     </user_parameters>
 </PhysiCell_settings>

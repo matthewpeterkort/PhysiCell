@@ -85,16 +85,8 @@ void create_cell_types( void )
 	initialize_default_cell_definition(); 
 	cell_defaults.phenotype.secretion.sync_to_microenvironment( &microenvironment ); 
 	
-	cell_defaults.functions.volume_update_function = standard_volume_update_function;
-	cell_defaults.functions.update_velocity = standard_update_cell_velocity;
 
-	cell_defaults.functions.update_migration_bias = NULL; 
-	cell_defaults.functions.update_phenotype = NULL; // update_cell_and_death_parameters_O2_based; 
-	cell_defaults.functions.custom_cell_rule = NULL; 
-	cell_defaults.functions.contact_function = NULL; 
 	
-	cell_defaults.functions.add_cell_basement_membrane_interactions = NULL; 
-	cell_defaults.functions.calculate_distance_to_membrane = NULL; 
 	
 	/*
 	   This parses the cell definitions in the XML config file. 
@@ -119,22 +111,6 @@ void create_cell_types( void )
 	*/
 
 	setup_cell_rules(); 
-
-	/* 
-	   Put any modifications to individual cell definitions here. 
-	   
-	   This is a good place to set custom functions. 
-	*/ 
-	
-	cell_defaults.functions.update_phenotype = phenotype_function; 
-	cell_defaults.functions.custom_cell_rule = custom_function; 
-	cell_defaults.functions.contact_function = contact_function; 
-	
-	/*
-	   This builds the map of cell definitions and summarizes the setup. 
-	*/
-		
-	display_cell_definitions( std::cout ); 
 	
 	return; 
 }
@@ -153,7 +129,7 @@ void setup_microenvironment( void )
 	return; 
 }
 
-void setup_tissue( void )
+void setup_tissue(const Initial_Cell_Loader& loader)
 {
 	double Xmin = microenvironment.mesh.bounding_box[0]; 
 	double Ymin = microenvironment.mesh.bounding_box[1]; 
@@ -175,7 +151,6 @@ void setup_tissue( void )
 	
 	// create some of each type of cell 
 	
-	Cell* pC;
 	
 	for( int k=0; k < cell_definitions_by_index.size() ; k++ )
 	{
@@ -183,103 +158,19 @@ void setup_tissue( void )
 		std::cout << "Placing cells of type " << pCD->name << " ... " << std::endl; 
 		for( int n = 0 ; n < parameters.ints("number_of_cells") ; n++ )
 		{
-			std::vector<double> position = {0,0,0}; 
+			std::array<double, 3> position{};
 			position[0] = Xmin + UniformRandom()*Xrange; 
 			position[1] = Ymin + UniformRandom()*Yrange; 
 			position[2] = Zmin + UniformRandom()*Zrange; 
 			
-			pC = create_cell( *pCD ); 
-			pC->assign_position( position );
+			loader.append(*pCD, position);
 		}
 	}
 	std::cout << std::endl; 
 	
 	// load cells from your CSV file (if enabled)
-	load_cells_from_pugixml();
-	set_parameters_from_distributions();
+	load_cells_from_pugixml(physicell_config_root, loader);
+	set_parameters_from_distributions(physicell_config_root, loader);
 	
 	return; 
-}
-
-std::vector<std::string> my_coloring_function( Cell* pCell )
-{ return paint_by_number_cell_coloring(pCell); }
-
-void phenotype_function( Cell* pCell, Phenotype& phenotype, double dt )
-{ return; }
-
-void custom_function( Cell* pCell, Phenotype& phenotype , double dt )
-{ return; } 
-
-void contact_function( Cell* pMe, Phenotype& phenoMe , Cell* pOther, Phenotype& phenoOther , double dt )
-{ return; }
-
-int add_substrate(std::string s_substrate, double r_dose) {
-    // update substrate concentration
-    int k = microenvironment.find_density_index(s_substrate);
-    for (unsigned int n=0; n < microenvironment.number_of_voxels(); n++) {
-        microenvironment(n)[k] += r_dose;
-    }
-    return 0;
-}
-// C13: one-sided influx. Clamps s_substrate to r_value on the x_min wall (a Dirichlet
-// condition, applied by BioFVM on every diffusion step until the next call), so the drug
-// enters from one side and decays with distance from it. The action has no position.
-// r_value <= 0 switches the wall OFF rather than clamping it to 0: a zero-valued
-// Dirichlet wall is a sink that drains the domain.
-// Returns r_value * domain volume, so that get_dose_spent (amount / total_volume)
-// charges exactly the commanded wall value, the same scale as a full-coverage disc.
-double set_wall_influx(std::string s_substrate, double r_value) {
-    int k = microenvironment.find_density_index(s_substrate);
-    bool on = r_value > 0.0;
-    int n_sub = microenvironment.number_of_densities();
-    for (unsigned int kz = 0; kz < microenvironment.mesh.z_coordinates.size(); kz++) {
-        for (unsigned int j = 0; j < microenvironment.mesh.y_coordinates.size(); j++) {
-            int n = microenvironment.voxel_index(0, j, kz);
-            if (on) {
-                // only this substrate is clamped; the others stay free on the wall
-                for (int s = 0; s < n_sub; s++) {
-                    microenvironment.set_substrate_dirichlet_activation(s, n, false);
-                }
-                microenvironment.update_dirichlet_node(n, k, r_value);
-            } else {
-                microenvironment.set_substrate_dirichlet_activation(k, n, false);
-                microenvironment.remove_dirichlet_node(n);
-            }
-        }
-    }
-    if (!on) { return 0.0; }
-    double volume = 0.0;
-    for (unsigned int n = 0; n < microenvironment.number_of_voxels(); n++) {
-        volume += microenvironment.mesh.voxels[n].volume;
-    }
-    return r_value * volume;
-}
-
-double add_local_substrate(std::string s_substrate, double center_x, double center_y, double radius, double r_dose) {
-    int k = microenvironment.find_density_index(s_substrate);
-    double total_drug_added = 0.0;
-    double radius_sq = radius * radius;
-    
-    // Safety check: if dose or radius is 0, do nothing
-    if (r_dose <= 0.0 || radius <= 0.0) {
-        return 0.0;
-    }
-
-    for (unsigned int n=0; n < microenvironment.number_of_voxels(); n++) {
-        // Get the geometric center of the current voxel
-        std::vector<double> voxel_center = microenvironment.mesh.voxels[n].center;
-        
-        double dx = voxel_center[0] - center_x;
-        double dy = voxel_center[1] - center_y;
-        
-        // If the voxel is within our sniper radius (2D cylinder logic)
-        if ( (dx*dx + dy*dy) <= radius_sq ) {
-            microenvironment(n)[k] += r_dose;
-            
-            // PhysiCell densities are amount/volume. 
-            // Total amount added = density_change * voxel_volume
-            total_drug_added += (r_dose * microenvironment.mesh.voxels[n].volume);
-        }
-    }
-    return total_drug_added;
 }

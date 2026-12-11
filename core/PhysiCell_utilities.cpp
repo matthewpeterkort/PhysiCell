@@ -93,11 +93,6 @@ void setup_rng( void )
 	}
 	std::cout << "Setting up RNG with seed " << physicell_random_seed << std::endl;
 
-	// save the seed to random_seed.txt
-	std::ofstream out(PhysiCell_settings.folder + "/random_seed.txt");
-	out << physicell_random_seed << std::endl;
-	out.close();
-
 	physicell_PRNG_generator.seed( physicell_random_seed );
 
 	// now get number of threads and set up a seed for each thread 
@@ -194,9 +189,9 @@ double LogNormalRandom( double mean, double standard_deviation )
 	return exp(NormalRandom(log(mean), standard_deviation));
 }
 
-std::vector<double> UniformOnUnitSphere( void )
+std::array<double, 3> sample_unit_sphere()
 {
-	std::vector<double> output = {0,0,0}; 
+	std::array<double, 3> output{};
 
 	double z = UniformRandom();
 	z *= 2.0; 
@@ -220,9 +215,15 @@ std::vector<double> UniformOnUnitSphere( void )
 	return output; 
 }
 
-std::vector<double> UniformOnUnitCircle( void )
+std::vector<double> UniformOnUnitSphere()
 {
-	std::vector<double> output = {0,0,0}; 
+	const auto sample = sample_unit_sphere();
+	return std::vector<double>(sample.begin(), sample.end());
+}
+
+std::array<double, 3> sample_unit_circle()
+{
+	std::array<double, 3> output{};
 
 	static long double two_pi = 6.283185307179586476925286766559;  
 	                       
@@ -233,6 +234,12 @@ std::vector<double> UniformOnUnitCircle( void )
 	output[1] = sin(theta); // (cos(t) , sin(t) , 0 )
 
 	return output; 
+}
+
+std::vector<double> UniformOnUnitCircle()
+{
+	const auto sample = sample_unit_circle();
+	return std::vector<double>(sample.begin(), sample.end());
 }
 
 std::vector<double> LegacyRandomOnUnitSphere( void )
@@ -363,26 +370,6 @@ int choose_event( std::vector<double>& probabilities )
 	}
 	
 	return probabilities.size(); 
-}
-
-void copy_file_to_output(std::string filename)
-{
-	std::cout << "Copying " << filename << " to output folder." << std::endl;
-	// copy the file to the output folder
-	std::string basename = filename;
-	size_t found = basename.find_last_of("/"); // find the end of the path
-	if (found != std::string::npos)
-	{
-		basename = basename.substr(found + 1);
-	}
-
-	std::string output_filename = PhysiCell_settings.folder + "/" + basename;
-
-	// copy filename to output_filename
-	char copy_command[1024];
-	sprintf(copy_command, "cp %s %s", filename.c_str(), output_filename.c_str());
-	std::cout << "Copy command: " << copy_command << std::endl;
-	(void)system(copy_command); // make it explicit that we are ignoring the return value
 }
 
 };

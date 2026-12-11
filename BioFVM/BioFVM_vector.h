@@ -49,6 +49,7 @@
 #ifndef __BioFVM_vector_h__
 #define __BioFVM_vector_h__
 
+#include <array>
 #include <iostream>
 #include <cstdlib>
 #include <vector> 
@@ -74,6 +75,7 @@ void operator+=( std::vector<double>& v1, const std::vector<double>& v2 );
 void operator-=( std::vector<double>& v1, const std::vector<double>& v2 ); 
 void operator/=( std::vector<double>& v1, const std::vector<double>& v2 ); 
 void operator*=( std::vector<double>& v1, const double& a );
+void operator*=(std::array<double, 3>& values, double scale);
 void operator*=( std::vector<double>& v1, const std::vector<double>& v2 ); 
 void operator/=( std::vector<double>& v1, const double& a );
 
@@ -88,6 +90,7 @@ std::vector<double> normalize( std::vector<double>& v );
 
 // this one normalizes v
 void normalize( std::vector<double>* v ); 
+void normalize(std::array<double, 3>* values);
 
 double norm_squared( const std::vector<double>& v ); 
 double norm( const std::vector<double>& v ); 
@@ -104,6 +107,14 @@ void randomize( std::vector<double>* v );
 
 // y = y + a*x 
 void axpy( std::vector<double>* y, const double& a , const std::vector<double>& x );
+
+template<class Coordinates>
+void axpy(std::array<double, 3>* y, double a, const Coordinates& x)
+{
+ for (unsigned int axis = 0; axis < 3; ++axis)
+  (*y)[axis] += a * x[axis];
+}
+
 // y = y + a.*x
 void axpy( std::vector<double>* y, const std::vector<double>& a , const std::vector<double>& x ); 
 

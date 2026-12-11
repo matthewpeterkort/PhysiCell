@@ -66,46 +66,15 @@
 */
  
 #include "PhysiCell_MultiCellDS.h"
-#ifdef ADDON_PHYSIBOSS
-#include "../addons/PhysiBoSS/src/maboss_intracellular.h"	
-#endif
+#include <unordered_map>
 namespace PhysiCell{
 
-void add_PhysiCell_cell_to_open_xml_pugi(  pugi::xml_document& xml_dom, Cell& C ); // not implemented -- future edition 
+static void add_PhysiCell_cells_to_open_xml_pugi_v2(
+	pugi::xml_document&, std::string, Microenvironment&, const resident_snapshot&, const std::vector<resident_type>&, const Initial_Snapshot_Phenotype&);
 
-void add_PhysiCell_cells_to_open_xml_pugi( pugi::xml_document& xml_dom, std::string filename_base, Microenvironment& M  )
-{
-	std::cout << "Warning: " << __FUNCTION__ << " is deprecated and has been removed." << std::endl; 
-		
-	return; 
-}
-
-void add_PhysiCell_to_open_xml_pugi( pugi::xml_document& xml_dom , std::string filename_base, double current_simulation_time , Microenvironment& M );
-
-void save_PhysiCell_to_MultiCellDS_xml_pugi( std::string filename_base , Microenvironment& M , double current_simulation_time)
-{
-	std::cout << __LINE__ << " " << __FUNCTION__ << std::endl; 
-
-	// start with a standard BioFVM save
-	
-	add_BioFVM_to_open_xml_pugi( BioFVM::biofvm_doc , filename_base , current_simulation_time , M ); 
-	
-	// now, add the PhysiCell data 
-
-	add_PhysiCell_cells_to_open_xml_pugi( BioFVM::biofvm_doc , filename_base , M  ); 
-	// add_PhysiCell_cells_to_open_xml_pugi_v2( BioFVM::biofvm_doc , filename_base , M  ); 
-		
-	// Lastly, save to the indicated filename 
-
-	char filename[1024]; 
-	sprintf( filename , "%s.xml" , filename_base.c_str() ); 
-	BioFVM::biofvm_doc.save_file( filename );
-
-	return; 
-}
-
-
-void save_PhysiCell_to_MultiCellDS_v2( std::string filename_base , Microenvironment& M , double current_simulation_time)
+void save_PhysiCell_to_MultiCellDS_v2( std::string filename_base , Microenvironment& M , double current_simulation_time,
+    const resident_snapshot& snapshot, const std::vector<resident_type>& types,
+    const Initial_Snapshot_Phenotype& initial_phenotype)
 {
 	// std::cout << __LINE__ << " " << __FUNCTION__ << std::endl; // we use this one July 2024
 
@@ -140,12 +109,10 @@ void save_PhysiCell_to_MultiCellDS_v2( std::string filename_base , Microenvironm
 		// save diffusing substrates 
 	add_BioFVM_substrates_to_open_xml_pugi( BioFVM::biofvm_doc , filename_base, M  ); 
 
-		// add_BioFVM_agents_to_open_xml_pugi( xml_dom , filename_base, M); 
 	
 	// now, add the PhysiCell data 
 
-	// add_PhysiCell_cells_to_open_xml_pugi( BioFVM::biofvm_doc , filename_base , M  ); 
-	add_PhysiCell_cells_to_open_xml_pugi_v2( BioFVM::biofvm_doc , filename_base , M  ); 
+	add_PhysiCell_cells_to_open_xml_pugi_v2( BioFVM::biofvm_doc , filename_base, M, snapshot, types, initial_phenotype);
 
 	// Lastly, save to the indicated filename 
 
@@ -190,7 +157,202 @@ void add_variable_to_labels( std::vector<std::string>& data_names ,
 	return; 
 }
 
-void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom, std::string filename_base, Microenvironment& M  ) 
+static void write_cell_column(FILE* file, int substrates, int type_count, int death_count, int slot,
+    const resident_snapshot& snapshot, const std::vector<resident_type>& types,
+    const Initial_Snapshot_Phenotype& initial_phenotype)
+{
+	const auto& row = snapshot.cells[slot];
+	auto* definition = cell_definitions_by_index[row.type];
+	auto& phenotype = initial_phenotype ? *initial_phenotype(slot) : definition->phenotype;
+	const auto& custom = definition->custom_data;
+	const auto& volume = phenotype.volume;
+	const auto& motility = phenotype.motility;
+	const auto& mechanics = phenotype.mechanics;
+	const auto& secretion = phenotype.secretion;
+	const auto& interactions = phenotype.cell_interactions;
+	const auto dead = row.death >= 0;
+	const auto death_index = dead ? row.death : phenotype.death.current_death_model_index;
+	auto& model = dead ? phenotype.death.model(death_index) : phenotype.cycle.model();
+	auto& cycle = dead ? model.data : phenotype.cycle.data;
+	const auto phase = row.phase - (dead ? types[row.type].deaths[death_index].first_phase :
+	    types[row.type].live_phase);
+	const auto elapsed = row.elapsed;
+	const auto total = row.phenotype.total;
+	const auto nuclear = row.phenotype.nuclear;
+	const resident_attack_state no_attack{0.0, interactions.total_damage_delivered, gpu_no_contact};
+	const auto& attack = !snapshot.attacks.empty() ? snapshot.attacks[slot] : no_attack;
+	const double zeros[3]{};
+	const auto file_array = [file](const double* values, int count) {
+		std::fwrite(values, sizeof(double), count, file);
+	};
+	const auto value = [file_array](double datum) { file_array(&datum, 1); };
+
+	// Cell identity, geometry, and state
+	value(static_cast<double>(row.id));
+	file_array(snapshot.locations[slot].position, 3);
+	value(total);
+	value(definition->type);
+	value(model.code);
+	value(model.phases[phase].code);
+	value(elapsed);
+	value(nuclear);
+	value(!initial_phenotype ? total - nuclear : volume.cytoplasmic);
+	value(!initial_phenotype ? row.phenotype.fluid / (total + 1e-16) : volume.fluid_fraction);
+	value(row.phenotype.calcified);
+	file_array(row.orientation, 3);
+	value(types[row.geometry_type].polarity);
+	file_array(zeros, 3);
+	value(row.pressure);
+	value(static_cast<double>(row.nuclei));
+	value(attack.time);
+	value(false);
+
+	// Cycle, death, and volume
+	value(model.phase_links[phase].empty() ? 0.0 : cycle.exit_rate(phase));
+	value(elapsed);
+	value(dead);
+	value(death_index);
+	file_array(row.death_rates, death_count);
+	value(row.phenotype.cytoplasmic_rate);
+	value(row.phenotype.nuclear_rate);
+	value(row.phenotype.fluid_rate);
+	value(row.phenotype.calcification_rate);
+	value(row.cytoplasmic_target);
+	value(row.phenotype.target_nuclear);
+	value(row.phenotype.target_fluid);
+	value(row.radius);
+	const auto radius_from_volume = [](double v) { return std::pow(v / 4.188790204786391, 1.0 / 3.0); };
+	value(radius_from_volume(nuclear));
+	value(total / radius_from_volume(total) * 3.0);
+
+	// Mechanics
+	value(mechanics.cell_cell_adhesion_strength);
+	value(mechanics.cell_BM_adhesion_strength);
+	value(mechanics.cell_cell_repulsion_strength);
+	value(mechanics.cell_BM_repulsion_strength);
+	file_array(mechanics.cell_adhesion_affinities.data(), type_count);
+	value(mechanics.relative_maximum_adhesion_distance);
+	value(mechanics.maximum_number_of_attachments);
+	value(mechanics.attachment_elastic_constant);
+	value(mechanics.attachment_rate);
+	value(mechanics.detachment_rate);
+
+	// Motility, secretion, and molecular state
+	value(motility.is_motile && !dead);
+	value(motility.persistence_time);
+	value(row.speed);
+	file_array(row.bias_direction, 3);
+	value(motility.migration_bias);
+	file_array(row.motility, 3);
+	value(motility.chemotaxis_index);
+	value(motility.chemotaxis_direction);
+	file_array(motility.chemotactic_sensitivities.data(), substrates);
+	file_array(row.secretion, substrates);
+	for (int s = 0; s < substrates; ++s)
+		value(dead ? secretion.uptake_rates[s] * 0.10 : secretion.uptake_rates[s]);
+	file_array(secretion.saturation_densities.data(), substrates);
+	for (int s = 0; s < substrates; ++s)
+		value(dead ? 0.0 : secretion.net_export_rates[s]);
+	file_array(phenotype.molecular.internalized_total_substrates.data(), substrates);
+	file_array(phenotype.molecular.fraction_released_at_death.data(), substrates);
+	file_array(phenotype.molecular.fraction_transferred_when_ingested.data(), substrates);
+
+	// Interactions, transitions, and integrity
+	value(interactions.apoptotic_phagocytosis_rate);
+	value(interactions.necrotic_phagocytosis_rate);
+	value(interactions.other_dead_phagocytosis_rate);
+	file_array(interactions.live_phagocytosis_rates.data(), type_count);
+	file_array(interactions.attack_rates.data(), type_count);
+	file_array(interactions.immunogenicities.data(), type_count);
+	double attack_id = -1.0;
+	if (attack.target != gpu_no_contact)
+		attack_id = snapshot.cells[attack.target].id;
+	value(attack_id);
+	value(interactions.attack_damage_rate);
+	value(interactions.attack_duration);
+	value(attack.delivered);
+	file_array(interactions.fusion_rates.data(), type_count);
+	file_array(phenotype.cell_transformations.transformation_rates.data(), type_count);
+	file_array(phenotype.cycle.asymmetric_division.asymmetric_division_probabilities.data(), type_count);
+	value(row.phenotype.damage);
+	value(phenotype.cell_integrity.damage_rate);
+	value(phenotype.cell_integrity.damage_repair_rate);
+
+	if (!snapshot.custom_values.empty())
+	{
+		const auto width = snapshot.custom_values.size() / snapshot.cells.size();
+		file_array(snapshot.custom_values.data() + slot * width, width);
+	}
+	else
+	{
+		const auto& schema = cell_definitions_by_index[snapshot.cells.front().type]->custom_data;
+		for (int k = 0; k < schema.scalar_count(); ++k)
+			value(custom[k]);
+		for (int k = 0; k < schema.vector_count(); ++k)
+		{
+			const auto& entry = custom.vector_value(k);
+			file_array(entry.data(), entry.size());
+		}
+	}
+}
+
+enum class Snapshot_Graph { neighbors, attached, springs };
+
+static void write_resident_graph(const std::string& path, const resident_snapshot& snapshot, Snapshot_Graph graph)
+{
+	std::unordered_map<unsigned int, unsigned int> contacts;
+	if (graph == Snapshot_Graph::neighbors && !snapshot.contact_ids.empty())
+	{
+		for (const auto& cell : snapshot.cells)
+			contacts.emplace(cell.id, gpu_no_contact);
+		for (unsigned int i = 0; i < snapshot.contact_ids.size(); ++i)
+		{
+			const auto cell = contacts.find(snapshot.contact_ids[i]);
+			if (cell != contacts.end())
+				cell->second = i;
+		}
+	}
+	std::ofstream file(path);
+	for (std::size_t slot = 0; slot < snapshot.cells.size(); ++slot)
+	{
+		const auto id = snapshot.cells[slot].id;
+		if (slot)
+			file << '\n';
+		file << id << ": ";
+		if (graph == Snapshot_Graph::neighbors && !contacts.empty())
+		{
+			const auto i = contacts.at(id);
+			if (i == gpu_no_contact)
+				continue;
+			bool first = true;
+			for (auto edge = snapshot.contact_offsets[i]; edge < snapshot.contact_offsets[i + 1]; ++edge)
+			{
+				const auto neighbor = snapshot.contact_ids[snapshot.contacts[edge]];
+				if (contacts.find(neighbor) != contacts.end())
+				{
+					if (!first)
+						file << ',';
+					file << neighbor;
+					first = false;
+				}
+			}
+		}
+		if (graph == Snapshot_Graph::springs && !snapshot.spring_offsets.empty())
+		{
+			const auto first = snapshot.spring_offsets[slot];
+			for (auto edge = first; edge < snapshot.spring_offsets[slot + 1]; ++edge)
+			{
+				if (edge != first)
+					file << ',';
+				file << snapshot.cells[snapshot.springs[edge]].id;
+			}
+		}
+	}
+}
+
+static void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom, std::string filename_base, Microenvironment& M,
+    const resident_snapshot& snapshot, const std::vector<resident_type>& types,
+    const Initial_Snapshot_Phenotype& initial_phenotype)
 {
 	// std::cout << __LINE__ << " " << __FUNCTION__ << std::endl; // we use this one July 2024
 
@@ -199,7 +361,10 @@ void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom, std::
 	// get number of cell types
 	static int n = cell_definition_indices_by_name.size(); // number_of_cell_types
 	// get number of death models 
-	static int nd = (*all_cells)[0]->phenotype.death.rates.size(); // 
+	const auto& definitions = cell_definitions_by_index;
+	const auto& schema = definitions.empty() ? cell_defaults :
+	    *definitions[!snapshot.cells.empty() ? snapshot.cells.front().type : 0];
+	static int nd = schema.phenotype.death.rates.size();
 	// get number of custom data 
 	static int nc = 0; // 
 	static int nc_scalar = 0; 
@@ -586,21 +751,22 @@ void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom, std::
 		add_variable_to_labels( data_names,data_units,data_start_indices,data_sizes, 
 			"damage_repair_rate" , "1/min" , 1 ); 
 
-// custom 
-		for( int j=0 ; j < (*all_cells)[0]->custom_data.variables.size(); j++ )
+// custom
+		const auto& custom = schema.custom_data;
+		for( int j=0 ; j < custom.scalar_count(); j++ )
 		{		
-			name = (*all_cells)[0]->custom_data.variables[j].name; 
-			units = (*all_cells)[0]->custom_data.variables[j].units; 
+			name = custom.scalar_metadata(j).name;
+			units = custom.scalar_metadata(j).units;
 			add_variable_to_labels( data_names,data_units,data_start_indices,data_sizes, 
 				name,units,1 ); 
 		}
 		
 		// custom vector variables 
-		for( int j=0 ; j < (*all_cells)[0]->custom_data.vector_variables.size(); j++ )
+		for( int j=0 ; j < custom.vector_count(); j++ )
 		{
-			name = (*all_cells)[0]->custom_data.vector_variables[j].name; 
-			units = (*all_cells)[0]->custom_data.vector_variables[j].units; 
-			size = (*all_cells)[0]->custom_data.vector_variables[j].value.size(); 
+			name = custom.vector_metadata(j).name;
+			units = custom.vector_metadata(j).units;
+			size = custom.vector_value(j).size();
 			add_variable_to_labels( data_names,data_units,data_start_indices,data_sizes, 
 				name,units,size ); 
 		}
@@ -755,7 +921,7 @@ void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom, std::
 	// now write the actual data 
 
 	int size_of_each_datum = cell_data_size;
-	int number_of_data_entries = (*all_cells).size();  
+	int number_of_data_entries = snapshot.cells.size();
 
 	FILE* fp = write_matlab_header( size_of_each_datum, number_of_data_entries,  filename, "cells" );  
 	if( fp == NULL )
@@ -769,298 +935,11 @@ void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom, std::
 		exit(-1); 
 	} 
 
-	Cell* pCell; 
-	
-	double dTemp; 
-	// storing data as cols (each column is a cell)
-	for( int i=0; i < number_of_data_entries ; i++ )
-	{
-		pCell = (*all_cells)[i]; 
-
-		int writes = 0; 
-
-		// compatibilty : first 17 entries 
-		// ID 					<label index="0" size="1">ID</label>
-		// double ID_temp = (double) (*all_cells)[i]->ID;
-		// fwrite( (char*) &( ID_temp ) , sizeof(double) , 1 , fp ); 
-
-		// name = "ID"; 
-		dTemp = (double) pCell->ID;
-		std::fwrite( &( dTemp ) , sizeof(double) , 1 , fp ); 
-		// name = "position";    NOTE very different syntax for writing vectors!
-        std::fwrite( pCell->position.data() , sizeof(double) , 3 , fp );
-		// name = "total_volume"; 
-		std::fwrite( &( pCell->phenotype.volume.total ) , sizeof(double) , 1 , fp ); 
-		// name = "cell_type"; 
-		dTemp = (double) pCell->type;
-		std::fwrite( &( dTemp ) , sizeof(double) , 1 , fp ); 
-		// name = "cycle_model"; 
-		dTemp = (double) pCell->phenotype.cycle.model().code; 
-		std::fwrite( &( dTemp ) , sizeof(double) , 1 , fp ); // cycle model 
-		// name = "current_phase"; 
-		dTemp = (double) pCell->phenotype.cycle.current_phase().code; 
-		std::fwrite( &( dTemp ) , sizeof(double) , 1 , fp ); // cycle model 
-		// name = "elapsed_time_in_phase"; 
-		std::fwrite( &( pCell->phenotype.cycle.data.elapsed_time_in_phase ) , sizeof(double) , 1 , fp ); 
-		// name = "nuclear_volume"; 
-		std::fwrite( &( pCell->phenotype.volume.nuclear ) , sizeof(double) , 1 , fp );   
-		// name = "cytoplasmic_volume"; 
-		std::fwrite( &( pCell->phenotype.volume.cytoplasmic ) , sizeof(double) , 1 , fp );
-		// name = "fluid_fraction"; 
-		std::fwrite( &( pCell->phenotype.volume.fluid_fraction ) , sizeof(double) , 1 , fp );
-		// name = "calcified_fraction"; 
-		std::fwrite( &( pCell->phenotype.volume.calcified_fraction ) , sizeof(double) , 1 , fp ); 
-		// name = "orientation"; 
-		std::fwrite( pCell->state.orientation.data() , sizeof(double) , 3 , fp ); 
-		// name = "polarity"; 
-		std::fwrite( &( pCell->phenotype.geometry.polarity ) , sizeof(double) , 1 , fp ); 
-
- /* state variables to save */ 
-// state
-		// name = "velocity"; 
-		std::fwrite( pCell->velocity.data() , sizeof(double) , 3 , fp ); 
-		// name = "pressure"; 
-		std::fwrite( &( pCell->state.simple_pressure ) , sizeof(double) , 1 , fp ); 
-		// name = "number_of_nuclei"; 
-		dTemp = (double) pCell->state.number_of_nuclei; 
-		std::fwrite( &( dTemp ) , sizeof(double) , 1 , fp ); 
-		// // name = "damage"; 
-		// std::fwrite( &( pCell->phenotype.integrity.damage ) , sizeof(double) , 1 , fp ); 
-		// name = "total_attack_time"; 
-		std::fwrite( &( pCell->state.total_attack_time ) , sizeof(double) , 1 , fp ); 
-		// name = "contact_with_basement_membrane"; 
-		dTemp = (double) pCell->state.contact_with_basement_membrane; 
-		std::fwrite( &( dTemp ) , sizeof(double) , 1 , fp ); 
-
-/* now go through phenotype and state */ 
-// cycle 
-  // current exit rate // 1 
-		// name = "current_cycle_phase_exit_rate"; 
-		int phase_index = pCell->phenotype.cycle.data.current_phase_index; 
-		std::fwrite( &( pCell->phenotype.cycle.data.exit_rate(phase_index) ) , sizeof(double) , 1 , fp ); 
-		// name = "elapsed_time_in_phase"; 
-		std::fwrite( &( pCell->phenotype.cycle.data.elapsed_time_in_phase ) , sizeof(double) , 1 , fp ); 
-
-// death 
-  // live or dead state // 1 
-		// name = "dead"; 
-		dTemp = (double) pCell->phenotype.death.dead; 
-		std::fwrite( &( dTemp ) , sizeof(double) , 1 , fp ); 
-		// name = "current_death_model"; // 
-		dTemp = (double) pCell->phenotype.death.current_death_model_index; 
-		std::fwrite( &( dTemp ) , sizeof(double) , 1 , fp ); 
-		// name = "death_rates"; 
-		std::fwrite( pCell->phenotype.death.rates.data() , sizeof(double) , nd , fp ); 
-		
-	// volume ()
-		// name = "cytoplasmic_biomass_change_rate"; 
-		std::fwrite( &( pCell->phenotype.volume.cytoplasmic_biomass_change_rate ) , sizeof(double) , 1 , fp ); 
-		// name = "nuclear_biomass_change_rate"; 
-		std::fwrite( &( pCell->phenotype.volume.nuclear_biomass_change_rate ) , sizeof(double) , 1 , fp ); 
-		// name = "fluid_change_rate"; 
-		std::fwrite( &( pCell->phenotype.volume.fluid_change_rate ) , sizeof(double) , 1 , fp ); 
-		// name = "calcification_rate"; 
-		std::fwrite( &( pCell->phenotype.volume.calcification_rate ) , sizeof(double) , 1 , fp ); 
-		// name = "target_solid_cytoplasmic"; 
-		std::fwrite( &( pCell->phenotype.volume.target_solid_cytoplasmic ) , sizeof(double) , 1 , fp ); 
-		// name = "target_solid_nuclear"; 
-		std::fwrite( &( pCell->phenotype.volume.target_solid_nuclear ) , sizeof(double) , 1 , fp ); 
-		// name = "target_fluid_fraction"; 
-		std::fwrite( &( pCell->phenotype.volume.target_fluid_fraction ) , sizeof(double) , 1 , fp ); 
-
-  // geometry 
-     // radius //1 
-		// name = "radius"; 
-		std::fwrite( &( pCell->phenotype.geometry.radius ) , sizeof(double) , 1 , fp ); 
-		// name = "nuclear_radius"; 
-		std::fwrite( &( pCell->phenotype.geometry.nuclear_radius ) , sizeof(double) , 1 , fp ); 
-		// name = "surface_area"; 
-		std::fwrite( &( pCell->phenotype.geometry.surface_area ) , sizeof(double) , 1 , fp ); 
-
-  // mechanics 
-	// cell_cell_adhesion_strength; // 1
-		// name = "cell_cell_adhesion_strength"; 
-		std::fwrite( &( pCell->phenotype.mechanics.cell_cell_adhesion_strength ) , sizeof(double) , 1 , fp ); 
-		// name = "cell_BM_adhesion_strength"; 
-		std::fwrite( &( pCell->phenotype.mechanics.cell_BM_adhesion_strength ) , sizeof(double) , 1 , fp ); 
-		// name = "cell_cell_repulsion_strength"; 
-		std::fwrite( &( pCell->phenotype.mechanics.cell_cell_repulsion_strength ) , sizeof(double) , 1 , fp ); 
-		// name = "cell_BM_repulsion_strength"; 
-		std::fwrite( &( pCell->phenotype.mechanics.cell_BM_repulsion_strength ) , sizeof(double) , 1 , fp ); 
-		// name = "cell_adhesion_affinities"; 
-		std::fwrite( pCell->phenotype.mechanics.cell_adhesion_affinities.data() , sizeof(double) , n , fp ); 
-		// name = "relative_maximum_adhesion_distance"; 
-		std::fwrite( &( pCell->phenotype.mechanics.relative_maximum_adhesion_distance ) , sizeof(double) , 1 , fp ); 
-		// name = "maximum_number_of_attachments"; 
-		dTemp = (double) pCell->phenotype.mechanics.maximum_number_of_attachments; 
-		std::fwrite( &( dTemp ) , sizeof(double) , 1 , fp ); 
-		// name = "attachment_elastic_constant"; 
-		std::fwrite( &( pCell->phenotype.mechanics.attachment_elastic_constant ) , sizeof(double) , 1 , fp ); 
-		// name = "attachment_rate"; 
-		std::fwrite( &( pCell->phenotype.mechanics.attachment_rate ) , sizeof(double) , 1 , fp ); 
- 		// name = "detachment_rate"; 
-		std::fwrite( &( pCell->phenotype.mechanics.detachment_rate ) , sizeof(double) , 1 , fp ); 
-
- // Motility
- 		// name = "is_motile"; 
-		dTemp = (double) pCell->phenotype.motility.is_motile; 
-		std::fwrite( &( dTemp ) , sizeof(double) , 1 , fp ); 
- 		// name = "persistence_time"; 
-		std::fwrite( &( pCell->phenotype.motility.persistence_time ) , sizeof(double) , 1 , fp ); 
- 		// name = "migration_speed"; 
-		std::fwrite( &( pCell->phenotype.motility.migration_speed ) , sizeof(double) , 1 , fp ); 
- 		// name = "migration_bias_direction"; 
-		std::fwrite( pCell->phenotype.motility.migration_bias_direction.data() , sizeof(double) , 3 , fp ); 
- 		// name = "migration_bias"; 
-		std::fwrite( &( pCell->phenotype.motility.migration_bias ) , sizeof(double) , 1 , fp ); 
- 		// name = "motility_vector"; 
-		std::fwrite( pCell->phenotype.motility.motility_vector.data() , sizeof(double) , 3 , fp ); 
- 		// name = "chemotaxis_index"; 
-		dTemp = (double) pCell->phenotype.motility.chemotaxis_index; 
-		std::fwrite( &( dTemp ) , sizeof(double) , 1 , fp ); 
- 		// name = "chemotaxis_direction"; 
-		dTemp = (double) pCell->phenotype.motility.chemotaxis_direction; 
-		std::fwrite( &( dTemp ) , sizeof(double) , 1 , fp ); 
- 		// name = "chemotactic_sensitivities"; 
-		std::fwrite( pCell->phenotype.motility.chemotactic_sensitivities.data() , sizeof(double) , m , fp ); 
-
-// secretion 
- 		// name = "secretion_rates"; 
-		std::fwrite( pCell->phenotype.secretion.secretion_rates.data() , sizeof(double) , m , fp ); 
-	 	// name = "uptake_rates"; 
-		std::fwrite( pCell->phenotype.secretion.uptake_rates.data() , sizeof(double) , m , fp ); 
- 		// name = "saturation_densities"; 
-		std::fwrite( pCell->phenotype.secretion.saturation_densities.data() , sizeof(double) , m , fp ); 
- 		// name = "net_export_rates"; 
-		std::fwrite( pCell->phenotype.secretion.net_export_rates.data() , sizeof(double) , m , fp ); 
-
-// molecular 
- 		// name = "internalized_total_substrates"; 
-		std::fwrite( pCell->phenotype.molecular.internalized_total_substrates.data() , sizeof(double) , m , fp ); 
- 		// name = "fraction_released_at_death"; 
-		std::fwrite( pCell->phenotype.molecular.fraction_released_at_death.data() , sizeof(double) , m , fp ); 
- 		// name = "fraction_transferred_when_ingested"; 
-		std::fwrite( pCell->phenotype.molecular.fraction_transferred_when_ingested.data() , sizeof(double) , m , fp ); 
-
-// interactions 
-	/*
- 		// name = "dead_phagocytosis_rate"; 
-		std::fwrite( &( pCell->phenotype.cell_interactions.dead_phagocytosis_rate ) , sizeof(double) , 1 , fp ); 
-	*/
- 		// name = "apoptotic_phagocytosis_rate"; 
-		std::fwrite( &( pCell->phenotype.cell_interactions.apoptotic_phagocytosis_rate ) , sizeof(double) , 1 , fp ); 
- 		// name = "necrotic_phagocytosis_rate"; 
-		std::fwrite( &( pCell->phenotype.cell_interactions.necrotic_phagocytosis_rate ) , sizeof(double) , 1 , fp ); 
- 		// name = "other_dead_phagocytosis_rate"; 
-		std::fwrite( &( pCell->phenotype.cell_interactions.other_dead_phagocytosis_rate ) , sizeof(double) , 1 , fp ); 
- 		// name = "live_phagocytosis_rates"; 
-		std::fwrite( pCell->phenotype.cell_interactions.live_phagocytosis_rates.data() , sizeof(double) , n , fp ); 
-
- 		// name = "attack_rates"; 
-		std::fwrite( pCell->phenotype.cell_interactions.attack_rates.data() , sizeof(double) , n , fp ); 
- 		// name = "immunogenicities"; 
-		std::fwrite( pCell->phenotype.cell_interactions.immunogenicities.data() , sizeof(double) , n , fp ); 
- 		// name = "attack_target"; 
-		Cell* pTarget = pCell->phenotype.cell_interactions.pAttackTarget; 
-		int AttackID = -1; 
-		if( pTarget )
-		{ AttackID = pTarget->ID; }
-		dTemp = (double) AttackID; 
-		std::fwrite( &(dTemp) , sizeof(double) , 1 , fp ); 
- 		// name = "attack_damage_rate"; 
-		std::fwrite( &( pCell->phenotype.cell_interactions.attack_damage_rate ) , sizeof(double) , 1 , fp ); 
- 		// name = "attack_duration"; 
-		std::fwrite( &( pCell->phenotype.cell_interactions.attack_duration ) , sizeof(double) , 1 , fp ); 
- 		// name = "total_damage_delivered"; 
-		std::fwrite( &( pCell->phenotype.cell_interactions.total_damage_delivered ) , sizeof(double) , 1 , fp ); 
-
- 		// name = "fusion_rates"; 
-		std::fwrite( pCell->phenotype.cell_interactions.fusion_rates.data() , sizeof(double) , n , fp ); 
-
-// transformations 
-  		// name = "transformation_rates"; 
-		std::fwrite( pCell->phenotype.cell_transformations.transformation_rates.data() , sizeof(double) , n , fp ); 
-
-// asymmetric division
-		// name = "asymmetric_division_rate"; 
-		std::fwrite( pCell->phenotype.cycle.asymmetric_division.asymmetric_division_probabilities.data() , sizeof(double) , n, fp );
-
-	// cell integrity 
- 		// name = "damage"; 
-		std::fwrite( &( pCell->phenotype.cell_integrity.damage ) , sizeof(double) , 1 , fp ); 
- 		// name = "damage_rate"; 
-		std::fwrite( &( pCell->phenotype.cell_integrity.damage_rate ) , sizeof(double) , 1 , fp ); 
- 		// name = "damage_repair_rate"; 
-		std::fwrite( &( pCell->phenotype.cell_integrity.damage_repair_rate ) , sizeof(double) , 1 , fp ); 
-
-// custom 
-		// custom scalar variables 
-		for( int j=0 ; j < (*all_cells)[0]->custom_data.variables.size(); j++ )
-		{ std::fwrite( &( pCell->custom_data.variables[j].value ) , sizeof(double) , 1 , fp ); }
-
-		// custom vector variables 
-		for( int j=0 ; j < (*all_cells)[0]->custom_data.vector_variables.size(); j++ )
-		{
-			int size_temp = pCell->custom_data.vector_variables[j].value.size(); 
-			std::fwrite( pCell->custom_data.vector_variables[j].value.data() , sizeof(double) , size_temp , fp );
-		}
-	}
+	for (int i = 0; i < number_of_data_entries; ++i)
+		write_cell_column(fp, m, n, nd, i, snapshot, types, initial_phenotype);
 
 	fclose( fp ); 
 
-#ifdef ADDON_PHYSIBOSS
-
-	// PhysiBoSS Intracellular Data
-	node = node.parent().parent();  // custom 
-
-	root = node; 
-	node = node.child( "boolean_intracellular_data" );  
-	if( !node )
-	{
-		node = root.append_child( "boolean_intracellular_data" ); 
-
-		pugi::xml_attribute attrib = node.append_attribute( "type" ); 
-		attrib.set_value( "text" ); 		
-
-		attrib = node.append_attribute( "source" ); 
-		attrib.set_value( "PhysiBoSS" ); 		
-
-		attrib = node.append_attribute( "data_version" ); 
-		attrib.set_value( "2" ); 	
-	}
-	root = node; // root = cellular_information.cell_populations.cell_population.custom.intracellular_data
-	node = root.child( "filename"); 
-	if( !node )
-	{
-		node = root.append_child( "filename" ); 
-
-	}
-	root = node; // root = cellular_information.cell_populations.cell_population.custom.intracellular_data.filename
-
-
-	// next, filename 
-	sprintf( filename , "%s_boolean_intracellular.csv" , filename_base.c_str() ); 
-		
-	/* store filename without the relative pathing (if any) */ 
-	filename_start = strrchr( filename , '/' ); 
-	if( filename_start == NULL )
-	{ filename_start = filename; }
-	else	
-	{ filename_start++; } 
-	strcpy( filename_without_pathing , filename_start );  
-	
-	if( !node.first_child() )
-	{
-		node.append_child( pugi::node_pcdata ).set_value( filename_without_pathing ); // filename ); 
-	}
-	else
-	{
-		node.first_child().set_value( filename_without_pathing ); // filename ); 
-	}	
-
-	MaBoSSIntracellular::save( filename );
-
-#endif
 
 	// neighbor graph 
 	node = node.parent().parent();  // custom 
@@ -1110,7 +989,7 @@ void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom, std::
 		node.first_child().set_value( filename_without_pathing ); // filename ); 
 	}	
 
-	write_neighbor_graph( filename ); 
+	write_resident_graph(filename, snapshot, Snapshot_Graph::neighbors);
 
 
 	// attached cell graph 
@@ -1159,7 +1038,7 @@ void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom, std::
 		node.first_child().set_value( filename_without_pathing ); // filename ); 
 	}	
 
-	write_attached_cells_graph( filename );	
+	write_resident_graph(filename, snapshot, Snapshot_Graph::attached);
 
 	// spring attached cell graph 
 	node = root; 
@@ -1207,91 +1086,10 @@ void add_PhysiCell_cells_to_open_xml_pugi_v2( pugi::xml_document& xml_dom, std::
 		node.first_child().set_value( filename_without_pathing ); // filename ); 
 	}	
 
-	write_spring_attached_cells_graph( filename ); 
+	write_resident_graph(filename, snapshot, Snapshot_Graph::springs);
 
 	return; 
 }
 
 
-/* end of new stuff July 2024*/
-
-
-void write_neighbor_graph( std::string filename )
-{
-	// std::cout << __LINE__ << " " << __FUNCTION__ << std::endl; // We use this July 2024
-
-	std::ofstream of( filename , std::ios::out ); 
-	std::stringstream buffer; 
-
-	for( int i=0 ; i < (*all_cells).size(); i++ )
-	{
-		buffer << (*all_cells)[i]->ID << ": " ; 
-		int size = (*all_cells)[i]->state.neighbors.size(); 
-		for( int j=0 ; j < size; j++ )
-		{
-			buffer << (*all_cells)[i]->state.neighbors[j]->ID; 
-			if( j != size-1 )
-			{ buffer << ","; }
-		}
-		if( i != (*all_cells).size()-1 )
-		{ buffer << std::endl; }
-		of << buffer.rdbuf(); 
-	}
-	of.close(); 
-
-	return; 
 }
-
-
-void write_attached_cells_graph( std::string filename ) 
-{
-	// std::cout << __LINE__ << " " << __FUNCTION__ << std::endl; // we use this July 2024
-
-	std::ofstream of( filename , std::ios::out ); 
-	std::stringstream buffer; 
-
-	for( int i=0 ; i < (*all_cells).size(); i++ )
-	{
-		buffer << (*all_cells)[i]->ID << ": " ; 
-		int size = (*all_cells)[i]->state.attached_cells.size(); 
-		for( int j=0 ; j < size; j++ )
-		{
-			buffer << (*all_cells)[i]->state.attached_cells[j]->ID; 
-			if( j != size-1 )
-			{ buffer << ","; }
-		}
-		if( i != (*all_cells).size()-1 )
-		{ buffer << std::endl; }
-		of << buffer.rdbuf(); 
-	}
-	of.close(); 
-
-	return; 
-}
- 
-void write_spring_attached_cells_graph( std::string filename ) 
-{
-	// std::cout << __LINE__ << " " << __FUNCTION__ << std::endl; // we use this July 2024 
-
-	std::ofstream of( filename , std::ios::out ); 
-	std::stringstream buffer; 
-
-	for( int i=0 ; i < (*all_cells).size(); i++ )
-	{
-		buffer << (*all_cells)[i]->ID << ": " ; 
-		int size = (*all_cells)[i]->state.spring_attachments.size();
-		for( int j=0 ; j < size; j++ )
-		{
-			buffer << (*all_cells)[i]->state.spring_attachments[j]->ID; 
-			if( j != size-1 )
-			{ buffer << ","; }
-		}
-		if( i != (*all_cells).size()-1 )
-		{ buffer << std::endl; }
-		of << buffer.rdbuf(); 
-	}
-	of.close(); 
-
-	return; 
-}
-};

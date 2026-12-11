@@ -87,16 +87,8 @@ double& signal_scale( int signal_index ); // done
 void setup_signal_behavior_dictionaries( void ); // done 
 
 // display dictionaries 
-void display_signal_dictionary( void ); // done 
-void display_behavior_dictionary( void ); // done 
 
-void display_signal_dictionary( std::ostream& os ); // done 
-void display_behavior_dictionary( std::ostream& os ); // done 
 
-void display_signal_dictionary_with_synonyms( void ); // done 
-void display_behavior_dictionary_with_synonyms( void ); // done 
-void display_signal_dictionary_with_synonyms( std::ostream& os ); // done 
-void display_behavior_dictionary_with_synonyms( std::ostream& os ); // done 
 
 
 
@@ -112,18 +104,12 @@ std::vector<int> find_signal_indices( std::vector<std::string> signal_names ); /
 std::string signal_name( int i ); // done 
 
 // create a full signal vector 
-std::vector<double> get_signals( Cell* pCell ); // done 
 
 // create a signal vector of only the cell contacts 
-std::vector<double> get_cell_contact_signals( Cell* pCell ); // done 
 
 // create a subset of the signal vector with the supplied indicies 
-std::vector<double> get_selected_signals( Cell* pCell , std::vector<int> indices ); // done 
-std::vector<double> get_selected_signals( Cell* pCell , std::vector<std::string> names );  // done 
 
 // grab a single signal by its index or name 
-double get_single_signal( Cell* pCell, int index ); // done 
-double get_single_signal( Cell* pCell, std::string name ); // done 
 
 /* behavior functions */ 
 
@@ -140,41 +126,27 @@ std::string behavior_name( int i ); // done
 std::vector<double> create_empty_behavior_vector(); // done 
 
 // write a full behavior vector (phenotype parameters) to the cell 
-void set_behaviors( Cell* pCell , std::vector<double> parameters ); // done 
 
 // write a selected set of behavior parameters to the cell 
-void set_selected_behaviors( Cell* pCell , std::vector<int> indices , std::vector<double> parameters ); // done 
-void set_selected_behaviors( Cell* pCell , std::vector<std::string> names , std::vector<double> parameters ); // done 
 
 // write a single behavior parameter 
-void set_single_behavior( Cell* pCell, int index , double parameter ); // done  
-void set_single_behavior( Cell* pCell, std::string name , double parameter ); // done 
+void set_initial_behavior(Phenotype& phenotype, Custom_Cell_Data& custom, bool& movable, int index, double parameter);
 
 /* get current behaviors */ 
 
 // get all current behavior
-std::vector<double> get_behaviors( Cell* pCell ); // done 
 
 // get selected current behavior
-std::vector<double> get_behaviors( Cell* pCell , std::vector<int> indices ); // doen 
-std::vector<double> get_behaviors( Cell* pCell , std::vector<std::string> names ); // done 
 
 // get single current behavior 
-double get_single_behavior( Cell* pCell , int index ); // done 
-double get_single_behavior( Cell* pCell , std::string name ); // done 
 
 /* get base behaviors (from cell definition) */ 
 
 // get all base behaviors (from cell's definition) 
-std::vector<double> get_base_behaviors( Cell* pCell );  // done 
 
 // get selected base behaviors (from cell's definition)
-std::vector<double> get_base_behaviors( Cell* pCell , std::vector<int> indices ); // done 
-std::vector<double> get_base_behaviors( Cell* pCell , std::vector<std::string> names ); // done 
 
 // get single base behavior (from cell's definition)
-double get_single_base_behavior( Cell* pCell , int index ); // done 
-double get_single_base_behavior( Cell* pCell , std::string name ); // done 
 
 double get_single_base_behavior( Cell_Definition* pCD , std::string name ); 
 

@@ -49,9 +49,14 @@
 #include "BioFVM_microenvironment.h"
 #include "BioFVM_solvers.h"
 #include "BioFVM_diffusion_cuda.h"
-#include "BioFVM_diffusion_spectral.h"
 #include "BioFVM_vector.h"
+#include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <limits>
+#include <memory>
+#include <numeric>
+#include <stdexcept>
 #include <cstdlib>
 #ifdef BIOFVM_PROFILE_PACK
 #include <chrono>
@@ -68,6 +73,12 @@ namespace { struct _PackProfReport { ~_PackProfReport() {
 #include "BioFVM_basic_agent.h"
 
 namespace BioFVM{
+
+void Gpu_Field_Deleter::operator()(gpu_field* field) const
+{
+	gpu_field_free(field);
+}
+
 
 extern std::string BioFVM_version; 
 extern std::string BioFVM_URL; 
@@ -141,24 +152,15 @@ Microenvironment::Microenvironment()
 	zero.resize( 1 , 0.0 );
 	
 	temporary_density_vectors1.resize( mesh.voxels.size() , zero );
-	temporary_density_vectors2.resize( mesh.voxels.size() , zero );
 	p_density_vectors = &temporary_density_vectors1;
 
 	soa_density1.assign( mesh.voxels.size() * zero.size(), 0.0 );
-	soa_density2.assign( mesh.voxels.size() * zero.size(), 0.0 );
 	soa_p   = soa_density1.data();
-	soa_old = soa_density2.data();
 	soa_is_authoritative = false;
 	aos_dirty = false;
 	soa_dirty = false;
 
-	gradient_vectors.resize( mesh.voxels.size() );
-	for( unsigned int k=0 ; k < mesh.voxels.size() ; k++ )
-	{
-		gradient_vectors[k].resize( 1 ); 
-		(gradient_vectors[k])[0].resize( 3, 0.0 );
-	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 
+	resize_host_gradient_storage(1);
 
 	bulk_supply_rate_function = zero_function; 
 	bulk_supply_target_densities_function = zero_function; 
@@ -212,6 +214,8 @@ Microenvironment::Microenvironment(std::string name)
 
 void Microenvironment::add_dirichlet_node( int voxel_index, std::vector<double>& value )
 {
+	if (resident_host_storage)
+		throw std::invalid_argument("Resident CUDA cells require a field without fixed boundaries");
 	mesh.voxels[voxel_index].is_Dirichlet=true; dirichlet_list_dirty = true;
 	/*
 	dirichlet_indices.push_back( voxel_index );
@@ -225,6 +229,8 @@ void Microenvironment::add_dirichlet_node( int voxel_index, std::vector<double>&
 
 void Microenvironment::update_dirichlet_node( int voxel_index , std::vector<double>& new_value )
 {
+	if (resident_host_storage)
+		throw std::invalid_argument("Resident CUDA cells require a field without fixed boundaries");
 	mesh.voxels[voxel_index].is_Dirichlet = true;  dirichlet_list_dirty = true;
 	dirichlet_value_vectors[voxel_index] = new_value; 
 	
@@ -233,6 +239,8 @@ void Microenvironment::update_dirichlet_node( int voxel_index , std::vector<doub
 
 void Microenvironment::update_dirichlet_node( int voxel_index , int substrate_index , double new_value )
 {
+	if (resident_host_storage)
+		throw std::invalid_argument("Resident CUDA cells require a field without fixed boundaries");
 	mesh.voxels[voxel_index].is_Dirichlet = true;  dirichlet_list_dirty = true;
 	dirichlet_value_vectors[voxel_index][substrate_index] = new_value; 
 	
@@ -243,6 +251,8 @@ void Microenvironment::update_dirichlet_node( int voxel_index , int substrate_in
 
 void Microenvironment::remove_dirichlet_node( int voxel_index )
 {
+	if (resident_host_storage)
+		return;
 	mesh.voxels[voxel_index].is_Dirichlet = false;  dirichlet_list_dirty = true;
 	
 	return; 
@@ -250,6 +260,8 @@ void Microenvironment::remove_dirichlet_node( int voxel_index )
 
 bool& Microenvironment::is_dirichlet_node( int voxel_index )
 {
+	if (resident_host_storage)
+		throw std::logic_error("Resident CUDA cells do not expose mutable fixed boundaries");
 	dirichlet_list_dirty = true; // returns a writable reference: assume the caller may flip it
 	return mesh.voxels[voxel_index].is_Dirichlet; 
 }
@@ -294,20 +306,8 @@ bool Microenvironment::get_substrate_dirichlet_activation( int substrate_index, 
 { return dirichlet_activation_vectors[index][substrate_index]; }
 
 
-void Microenvironment::apply_dirichlet_conditions( void )
+void Microenvironment::refresh_dirichlet_voxel_list()
 {
-	/*
-	#pragma omp parallel for 
-	for( unsigned int i=0 ; i < dirichlet_indices.size() ; i++ )
-	{ density_vector( dirichlet_indices[i] ) = dirichlet_value_vectors[i]; }
-	*/
-
-	// Visit only the Dirichlet voxels. The list is rebuilt after any call that can change
-	// which voxels are Dirichlet (add/update/remove/is_dirichlet_node, mesh resize).
-	// Before, every call scanned all mesh.voxels (a ~56-byte struct each), three times per
-	// LOD_2D step: ~6.6% of all instructions on a 63x63 grid with NO Dirichlet node at all.
-	// Activation flags and values are still read live, as before. Not thread-safe to
-	// rebuild concurrently: called from serial code only (between parallel regions).
 	const unsigned int nv_d = mesh.voxels.size();
 	if( dirichlet_list_dirty || dirichlet_list_nv != nv_d )
 	{
@@ -317,6 +317,12 @@ void Microenvironment::apply_dirichlet_conditions( void )
 		dirichlet_list_dirty = false;
 		dirichlet_list_nv = nv_d;
 	}
+}
+
+void Microenvironment::apply_dirichlet_conditions( void )
+{
+	refresh_dirichlet_voxel_list();
+	const auto nv_d = number_of_voxels();
 	const unsigned int nd_d = dirichlet_voxel_list.size();
 	if( nd_d == 0 ) { return; }
 
@@ -341,6 +347,28 @@ void Microenvironment::apply_dirichlet_conditions( void )
 	return; 
 }
 
+void Microenvironment::use_resident_host_storage()
+{
+	resident_host_storage = true;
+	defer_host_gradient_storage();
+	mesh.use_implicit_voxels();
+	decltype(soa_density1){}.swap(soa_density1);
+	soa_p = nullptr;
+	decltype(temporary_density_vectors1){}.swap(temporary_density_vectors1);
+	decltype(dirichlet_value_vectors){}.swap(dirichlet_value_vectors);
+	decltype(dirichlet_activation_vectors){}.swap(dirichlet_activation_vectors);
+	aos_dirty = false;
+}
+
+void Microenvironment::resize_dense_host_storage()
+{
+	if (resident_host_storage)
+		return;
+	temporary_density_vectors1.assign(mesh.voxels.size(), zero);
+	dirichlet_value_vectors.assign(mesh.voxels.size(), one);
+	dirichlet_activation_vectors.assign(mesh.voxels.size(), dirichlet_activation_vector);
+}
+
 void Microenvironment::resize_voxels( int new_number_of_voxes )
 {
 	if( mesh.Cartesian_mesh == true )
@@ -351,26 +379,14 @@ void Microenvironment::resize_voxels( int new_number_of_voxes )
 	}
 	
 	dirichlet_list_dirty = true;
-	mesh.voxels.resize( new_number_of_voxes ); 
-	
-	temporary_density_vectors1.resize( mesh.voxels.size() , zero ); 
-	temporary_density_vectors2.resize( mesh.voxels.size() , zero ); 
-		
-	gradient_vectors.resize( mesh.voxels.size() ); 
-	for( unsigned int k=0 ; k < mesh.voxels.size() ; k++ )
+	mesh.voxels.resize( new_number_of_voxes );
+	if (!resident_host_storage)
 	{
-		gradient_vectors[k].resize( number_of_densities() ); 
-		for( unsigned int i=0 ; i < number_of_densities() ; i++ )
-		{
-			(gradient_vectors[k])[i].resize( 3, 0.0 );
-		}
+		temporary_density_vectors1.resize(mesh.voxels.size(), zero);
+		dirichlet_value_vectors.assign(mesh.voxels.size(), one);
+		dirichlet_activation_vectors.assign(mesh.voxels.size(), dirichlet_activation_vector);
 	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
-	
-	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
-
-	dirichlet_activation_vectors.assign( mesh.voxels.size() , dirichlet_activation_vector );
-
+	resize_host_gradient_storage(number_of_densities());
 	resize_soa_buffers();
 
 	return;
@@ -379,15 +395,27 @@ void Microenvironment::resize_voxels( int new_number_of_voxes )
 
 void Microenvironment::resize_soa_buffers( void )
 {
-	const unsigned int n = mesh.voxels.size() * number_of_densities();
-	soa_density1.assign( n, 0.0 );
-	soa_density2.assign( n, 0.0 );
+	if (gradient_device_snapshot)
+	{
+		gradient_device_snapshot = false;
+		gradient_lazy_active = false;
+		gradient_vector_computed.assign(mesh.voxels.size(), false);
+	}
+	gpu_field_handle.reset();
+	gpu_resident = false;
+	diffusion_solver_setup_done = false;
+	if (resident_host_storage)
+	{
+		uniform_initial_density.clear();
+		decltype(soa_density1){}.swap(soa_density1);
+	}
+	else
+		soa_density1.assign(static_cast<std::size_t>(number_of_voxels()) * number_of_densities(), 0.0);
 	soa_p   = soa_density1.data();
-	soa_old = soa_density2.data();
 	soa_is_authoritative = false;
 	// SoA was just re-zeroed but AoS may hold real densities (resize preserves AoS);
 	// treat AoS as the source of truth so the next solve re-packs it.
-	aos_dirty = true;
+	aos_dirty = !resident_host_storage;
 	soa_dirty = false;
 }
 
@@ -395,26 +423,11 @@ void Microenvironment::resize_space( int x_nodes, int y_nodes, int z_nodes )
 {
 	dirichlet_list_dirty = true;
 	mesh.resize( x_nodes, y_nodes , z_nodes );
-
-	temporary_density_vectors1.assign( mesh.voxels.size() , zero );
-	temporary_density_vectors2.assign( mesh.voxels.size() , zero );
+	resize_dense_host_storage();
 	resize_soa_buffers();
 		
-	gradient_vectors.resize( mesh.voxels.size() ); 
-	for( unsigned int k=0 ; k < mesh.voxels.size() ; k++ )
-	{
-		gradient_vectors[k].resize( number_of_densities() ); 
-		for( unsigned int i=0 ; i < number_of_densities() ; i++ )
-		{
-			(gradient_vectors[k])[i].resize( 3, 0.0 );
-		}
-	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
-	
-	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
-	
-	dirichlet_activation_vectors.assign( mesh.voxels.size() , dirichlet_activation_vector ); 
-	
+	resize_host_gradient_storage(number_of_densities());
+
 	return;  
 }
 
@@ -422,26 +435,11 @@ void Microenvironment::resize_space( double x_start, double x_end, double y_star
 {
 	dirichlet_list_dirty = true;
 	mesh.resize( x_start, x_end, y_start, y_end, z_start, z_end, x_nodes, y_nodes , z_nodes  );
-
-	temporary_density_vectors1.assign( mesh.voxels.size() , zero );
-	temporary_density_vectors2.assign( mesh.voxels.size() , zero );
+	resize_dense_host_storage();
 	resize_soa_buffers();
 	
-	gradient_vectors.resize( mesh.voxels.size() ); 
-	for( unsigned int k=0 ; k < mesh.voxels.size() ; k++ )
-	{
-		gradient_vectors[k].resize( number_of_densities() ); 
-		for( unsigned int i=0 ; i < number_of_densities() ; i++ )
-		{
-			(gradient_vectors[k])[i].resize( 3, 0.0 );
-		}
-	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
+	resize_host_gradient_storage(number_of_densities());
 
-	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
-	
-	dirichlet_activation_vectors.assign( mesh.voxels.size() , dirichlet_activation_vector ); 	
-	
 	return;  
 }
 
@@ -449,26 +447,11 @@ void Microenvironment::resize_space( double x_start, double x_end, double y_star
 {
 	dirichlet_list_dirty = true;
 	mesh.resize( x_start, x_end, y_start, y_end, z_start, z_end,  dx_new , dy_new , dz_new );
-
-	temporary_density_vectors1.assign( mesh.voxels.size() , zero );
-	temporary_density_vectors2.assign( mesh.voxels.size() , zero );
+	resize_dense_host_storage();
 	resize_soa_buffers();
 	
-	gradient_vectors.resize( mesh.voxels.size() ); 
-	for( unsigned int k=0 ; k < mesh.voxels.size() ; k++ )
-	{
-		gradient_vectors[k].resize( number_of_densities() ); 
-		for( unsigned int i=0 ; i < number_of_densities() ; i++ )
-		{
-			(gradient_vectors[k])[i].resize( 3, 0.0 );
-		}
-	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
-	
-	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
+	resize_host_gradient_storage(number_of_densities());
 
-	dirichlet_activation_vectors.assign( mesh.voxels.size() , dirichlet_activation_vector ); 
-	
 	return;  
 }
 
@@ -481,20 +464,12 @@ void Microenvironment::resize_densities( int new_size )
 {
 	zero.assign( new_size, 0.0 ); 
 	one.assign( new_size , 1.0 );
+	dirichlet_activation_vector.assign(new_size, false);
+	resize_dense_host_storage();
 
-	temporary_density_vectors1.assign( mesh.voxels.size() , zero );
-	temporary_density_vectors2.assign( mesh.voxels.size() , zero );
 	resize_soa_buffers();
 
-	for( unsigned int k=0 ; k < mesh.voxels.size() ; k++ )
-	{
-		gradient_vectors[k].resize( number_of_densities() );
-		for( unsigned int i=0 ; i < number_of_densities() ; i++ )
-		{
-			(gradient_vectors[k])[i].resize( 3, 0.0 );
-		}
-	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false );
+	resize_host_gradient_storage(new_size);
 
 	diffusion_coefficients.assign( new_size , 0.0 ); 
 	decay_rates.assign( new_size , 0.0 ); 
@@ -507,11 +482,6 @@ void Microenvironment::resize_densities( int new_size )
 	
 	one_third = one; 
 	one_third /= 3.0; 
-	
-	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
-	dirichlet_activation_vector.assign( new_size, false );
-
-	dirichlet_activation_vectors.assign( mesh.voxels.size(), dirichlet_activation_vector ); 
 
 	default_microenvironment_options.Dirichlet_condition_vector.assign( new_size , 1.0 );  
 	default_microenvironment_options.Dirichlet_activation_vector.assign( new_size, false );
@@ -576,19 +546,10 @@ void Microenvironment::add_density( std::string name , std::string units, double
 	for( unsigned int i=0; i < temporary_density_vectors1.size() ; i++ )
 	{
 		temporary_density_vectors1[i].push_back( 0.0 ); 
-		temporary_density_vectors2[i].push_back( 0.0 ); 
 	}
 
 	// resize the gradient data structures 
-	for( unsigned int k=0 ; k < mesh.voxels.size() ; k++ )
-	{
-		gradient_vectors[k].resize( number_of_densities() ); 
-		for( unsigned int i=0 ; i < number_of_densities() ; i++ )
-		{
-			(gradient_vectors[k])[i].resize( 3, 0.0 );
-		}
-	}
-	gradient_vector_computed.resize( mesh.voxels.size() , false ); 	
+	resize_host_gradient_storage(number_of_densities());
 
 	one_half = one; 
 	one_half *= 0.5; 
@@ -596,10 +557,13 @@ void Microenvironment::add_density( std::string name , std::string units, double
 	one_third = one; 
 	one_third /= 3.0; 
 	
-	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
-	dirichlet_activation_vector.push_back( false ); 
-	dirichlet_activation_vectors.assign( mesh.voxels.size(), dirichlet_activation_vector ); 
-	
+	dirichlet_activation_vector.push_back(false);
+	if (!resident_host_storage)
+	{
+		dirichlet_value_vectors.assign(mesh.voxels.size(), one);
+		dirichlet_activation_vectors.assign(mesh.voxels.size(), dirichlet_activation_vector);
+	}
+
 	// fix in PhysiCell preview November 2017 
 	default_microenvironment_options.Dirichlet_condition_vector.push_back( 1.0 ); // = one; 
 	default_microenvironment_options.Dirichlet_activation_vector.push_back( false ); // assign( number_of_densities(), false ); 
@@ -707,6 +671,12 @@ std::vector<double>& Microenvironment::density_vector( int i, int j, int k )
 std::vector<double>& Microenvironment::density_vector( int i, int j )
 { sync_aos_from_soa_if_dirty(); aos_dirty = true; return (*p_density_vectors)[ voxel_index(i,j,0) ]; }
 
+const std::vector<double>& Microenvironment::read_density_vector(int voxel)
+{
+	sync_aos_from_soa_if_dirty();
+	return (*p_density_vectors)[voxel];
+}
+
 std::vector<double>& Microenvironment::density_vector( int n )
 { sync_aos_from_soa_if_dirty(); aos_dirty = true; return (*p_density_vectors)[ n ]; }
 
@@ -719,8 +689,10 @@ void Microenvironment::sync_soa_from_gpu_if_resident( void )
 {
 	if( !gpu_resident )
 		return;
+	if (resident_host_storage)
+		throw std::logic_error("Use bounded MAT output to read the resident CUDA field");
 	if( gpu_field_handle != nullptr )
-		gpu_download( (gpu_field*)gpu_field_handle, soa_p );
+		gpu_download(gpu_field_handle.get(), soa_p);
 	gpu_resident = false;
 }
 
@@ -794,6 +766,8 @@ void Microenvironment::sync_soa_from_aos_if_dirty( void )
 // pulls it down first via sync_soa_from_gpu_if_resident().
 void Microenvironment::sync_aos_from_soa_if_dirty( void )
 {
+	if (resident_host_storage)
+		throw std::logic_error("Per-voxel host concentration vectors are disabled in resident CUDA mode");
 	if( soa_dirty || gpu_resident )
 	{
 		unpack_from_soa();
@@ -803,6 +777,7 @@ void Microenvironment::sync_aos_from_soa_if_dirty( void )
 
 void Microenvironment::simulate_diffusion_decay( double dt )
 {
+	sync_soa_from_gpu_if_resident();
 	if( diffusion_decay_solver )
 	{
 #ifdef BIOFVM_PROFILE_PACK
@@ -831,25 +806,10 @@ void Microenvironment::simulate_diffusion_decay( double dt )
 	else
 	{
 		std::cout << "Warning: diffusion-reaction-source/sink solver not set for Microenvironment object at " << this << ". Nothing happened!" << std::endl;
-		std::cout << "   Consider using Microenvironment::auto_choose_diffusion_decay_solver(void) ... " << std::endl
-		<< std::endl;
 	}
 	return;
 }
 
-void Microenvironment::auto_choose_diffusion_decay_solver( void )
-{
-	// set the safest choice 
-	diffusion_decay_solver = diffusion_decay_solver__constant_coefficients_explicit; 
-
-	std::cout << "Warning: auto-selection of diffusion-decay-source/sink solver not fully implemented!" << std::endl;
-
- // eventual logic: if non-Cartesian, use explicit
- // if Cartesian, if non-variable, use the constant coefficient super-fast code
- // otherwise, use the variable coefficient code 
-
-}
- 
 void Microenvironment::display_information( std::ostream& os )
 {
 	os << std::endl << "Microenvironment summary: " << name << ": " << std::endl; 
@@ -885,6 +845,47 @@ unsigned int Microenvironment::number_of_voxel_faces( void )
 
 void Microenvironment::write_to_matlab( std::string filename )
 {
+	if (resident_host_storage)
+	{
+		const auto voxels = number_of_voxels();
+		const auto substrates = number_of_densities();
+		const auto columns = 4 + substrates;
+		std::unique_ptr<FILE, decltype(&std::fclose)> file(
+		    write_matlab_header(columns, voxels, filename, "multiscale_microenvironment"), std::fclose);
+		if (!file)
+			throw std::runtime_error("Cannot open field snapshot " + filename);
+		constexpr unsigned int block_voxels = 16384;
+		const auto block = std::min(voxels, block_voxels);
+		std::vector<double> staging(gpu_resident ? static_cast<std::size_t>(block) * substrates : 0);
+		std::vector<double> rows(static_cast<std::size_t>(block) * columns);
+		for (unsigned int first = 0; first < voxels; first += block)
+		{
+			const auto count = std::min(block, voxels - first);
+			if (gpu_resident)
+				gpu_download_field_slice(gpu_field_handle.get(), first, count, staging.data());
+			for (unsigned int i = 0; i < count; ++i)
+			{
+				const auto center = mesh.voxel_center(first + i);
+				auto* row = rows.data() + static_cast<std::size_t>(i) * columns;
+				std::copy(center.begin(), center.end(), row);
+				row[3] = mesh.voxel_volume(first + i);
+				for (unsigned int substrate = 0; substrate < substrates; ++substrate)
+					if (gpu_resident)
+						row[4 + substrate] = staging[static_cast<std::size_t>(substrate) * count + i];
+					else if (soa_p)
+						row[4 + substrate] = soa_p[static_cast<std::size_t>(substrate) * voxels + first + i];
+					else
+						row[4 + substrate] = uniform_initial_density.empty() ? 0.0 : uniform_initial_density[substrate];
+			}
+			const auto elements = static_cast<std::size_t>(count) * columns;
+			if (std::fwrite(rows.data(), sizeof(double), elements, file.get()) != elements)
+				throw std::runtime_error("Cannot write field snapshot " + filename);
+		}
+		if (std::fflush(file.get()) != 0)
+			throw std::runtime_error("Cannot flush field snapshot " + filename);
+		return;
+	}
+
 	sync_aos_from_soa_if_dirty(); // flush diffusion results to AoS before reading it for output
 	int number_of_data_entries = mesh.voxels.size();
 	int size_of_each_datum = 3 + 1 + (*p_density_vectors)[0].size();
@@ -942,31 +943,151 @@ void Microenvironment::simulate_bulk_sources_and_sinks( double dt )
 	return; 
 }
 
-void Microenvironment::simulate_cell_sources_and_sinks( std::vector<Basic_Agent*>& basic_agent_list , double dt )
+static int active_secretion_voxel(Basic_Agent* agent, unsigned int voxel_count)
 {
-	#pragma omp parallel for
-	for( unsigned int i=0 ; i < basic_agent_list.size() ; i++ )
-	{		
-		basic_agent_list[i]->simulate_secretion_and_uptake( this , dt ); 
-	}
-	
-	return; 
+	if (!agent || !agent->is_active)
+		return -1;
+	const auto voxel = agent->get_current_voxel_index();
+	return voxel >= 0 && static_cast<unsigned int>(voxel) < voxel_count ? voxel : -1;
 }
 
-void Microenvironment::simulate_cell_sources_and_sinks( double dt )
+void Microenvironment::group_secretion_agents(const std::vector<Basic_Agent*>& agents)
+{
+	bool changed = secretion_voxels.size() != agents.size();
+	secretion_voxels.resize(agents.size());
+	const auto voxel_count = number_of_voxels();
+	for (std::size_t i = 0; i < agents.size(); ++i)
+	{
+		const auto voxel = active_secretion_voxel(agents[i], voxel_count);
+		changed |= secretion_voxels[i] != voxel;
+		secretion_voxels[i] = voxel;
+	}
+	if (!changed && !secretion_groups.empty())
+		return;
+
+	secretion_order.clear();
+	for (std::size_t i = 0; i < secretion_voxels.size(); ++i)
+		if (secretion_voxels[i] >= 0)
+			secretion_order.emplace_back(secretion_voxels[i], i);
+	// Pair ordering preserves the original serial agent order within each voxel.
+	std::sort(secretion_order.begin(), secretion_order.end());
+	secretion_groups.clear();
+	for (std::size_t i = 0; i < secretion_order.size(); ++i)
+		if (i == 0 || secretion_order[i - 1].first != secretion_order[i].first)
+			secretion_groups.push_back(i);
+	secretion_groups.push_back(secretion_order.size());
+}
+
+void Microenvironment::simulate_cell_sources_and_sinks(const std::vector<Basic_Agent*>& agents, double dt)
+{
+	sync_soa_from_gpu_if_resident();
+	sync_soa_before_soa_write();
+	group_secretion_agents(agents);
+
+	#pragma omp parallel for
+	for (std::size_t group = 0; group < secretion_groups.size() - 1; ++group)
+	{
+		for (auto i = secretion_groups[group]; i < secretion_groups[group + 1]; ++i)
+			agents[secretion_order[i].second]->simulate_secretion_and_uptake(this, dt);
+	}
+	soa_is_authoritative = true;
+	soa_dirty = true;
+}
+
+void Microenvironment::simulate_cell_sources_and_sinks(double dt)
 {
 	simulate_cell_sources_and_sinks(all_basic_agents, dt);
 }
 
-void Microenvironment::simulate_diffusion_and_secretion_gpu( double dt )
+bool Microenvironment::can_run_resident_secretion()
 {
-	// This combined step is only valid with the GPU LOD solver selected.
-	if( diffusion_decay_solver != diffusion_decay_solver__constant_coefficients_LOD_3D_GPU )
+	if (diffusion_decay_solver != diffusion_decay_solver__constant_coefficients_LOD_3D_GPU ||
+	    default_microenvironment_options.track_internalized_substrates_in_each_agent)
+		return false;
+	if (resident_host_storage)
+		return true;
+	refresh_dirichlet_voxel_list();
+	return dirichlet_voxel_list.empty();
+}
+
+gpu_field* Microenvironment::initialize_resident_cell_field(double dt)
+{
+	diffusion_decay_solver = diffusion_decay_solver__constant_coefficients_LOD_3D_GPU;
+	if (!can_run_resident_secretion())
+		throw std::invalid_argument("Resident CUDA cells require a field without fixed boundaries or intracellular tracking");
+	if (diffusion_solver_setup_done)
+		throw std::logic_error("Resident CUDA cells must start before the first timestep");
+	setup_3d_lod_coefficients(*this, dt);
+	auto* field = gpu_ensure_field(*this);
+	if (resident_host_storage && !soa_p)
+		gpu_fill_field(field, uniform_initial_density.empty() ? zero : uniform_initial_density);
+	else
+		gpu_upload(field, get_soa_p());
+	if (resident_host_storage)
 	{
-		// Not in GPU mode: fall back to the standard two-call sequence so the method
-		// is always safe to call.
-		simulate_diffusion_decay( dt );
-		simulate_cell_sources_and_sinks( dt );
+		decltype(soa_density1){}.swap(soa_density1);
+		soa_p = nullptr;
+		uniform_initial_density.clear();
+		for (auto* axis : {&thomas_denomx, &thomas_denomy, &thomas_denomz, &thomas_cx, &thomas_cy, &thomas_cz})
+			std::vector<std::vector<double>>{}.swap(*axis);
+	}
+	gpu_resident = true;
+	soa_is_authoritative = true;
+	soa_dirty = true;
+	return field;
+}
+
+void Microenvironment::set_uniform_initial_density(const std::vector<double>& values)
+{
+	if (values.size() != number_of_densities())
+		throw std::invalid_argument("Initial field needs one value per substrate");
+	if (resident_host_storage)
+	{
+		if (gpu_resident)
+			throw std::logic_error("Initial field must be set before resident diffusion starts");
+		uniform_initial_density = values;
+		decltype(soa_density1){}.swap(soa_density1);
+		soa_p = nullptr;
+		return;
+	}
+	for (unsigned int voxel = 0; voxel < number_of_voxels(); ++voxel)
+		for (unsigned int substrate = 0; substrate < values.size(); ++substrate)
+			set_initial_density(voxel, substrate, values[substrate]);
+}
+
+void Microenvironment::set_initial_density(unsigned int voxel, unsigned int substrate, double value)
+{
+	if (resident_host_storage)
+	{
+		if (gpu_resident)
+			throw std::logic_error("Initial field must be set before resident diffusion starts");
+		const auto voxels = number_of_voxels();
+		if (!soa_p)
+		{
+			soa_density1.resize(static_cast<std::size_t>(voxels) * number_of_densities());
+			soa_p = soa_density1.data();
+			for (unsigned int s = 0; s < uniform_initial_density.size(); ++s)
+				std::fill_n(soa_p + static_cast<std::size_t>(s) * voxels, voxels, uniform_initial_density[s]);
+		}
+		soa_p[static_cast<std::size_t>(substrate) * voxels + voxel] = value;
+	}
+	else
+		density_vector(voxel)[substrate] = value;
+}
+
+void Microenvironment::simulate_diffusion_and_secretion_gpu(double dt)
+{
+	simulate_diffusion_and_secretion_gpu(all_basic_agents, dt);
+}
+
+void Microenvironment::simulate_diffusion_and_secretion_gpu(const std::vector<Basic_Agent*>& agents, double dt,
+                                                            const gpu_pair_batch* motion)
+{
+	if (!can_run_resident_secretion())
+	{
+		sync_soa_from_gpu_if_resident();
+		simulate_diffusion_decay(dt);
+		simulate_cell_sources_and_sinks(agents, dt);
 		return;
 	}
 
@@ -975,88 +1096,105 @@ void Microenvironment::simulate_diffusion_and_secretion_gpu( double dt )
 	// build the device field. Subsequent calls take the resident fast path below.
 	if( !diffusion_solver_setup_done )
 	{
+		gpu_field_handle.reset();
 		simulate_diffusion_decay( dt );          // CPU setup + first solve, leaves soa_p current
-		simulate_cell_sources_and_sinks( dt );
+		simulate_cell_sources_and_sinks(agents, dt);
 		return;
 	}
 
 	gpu_field* g = gpu_ensure_field( *this );
 
-	// Detect whether any Dirichlet nodes exist (no precomputed index list in BioFVM).
-	// Cheap O(nv) scan with early-out; negligible vs. the diffusion solve. When present,
-	// we route the field through the host to re-impose them (see below).
-	bool has_dirichlet = false;
+	if (aos_dirty)
+		sync_soa_from_aos_if_dirty();
+	if (!gpu_resident)
+		gpu_upload(g, get_soa_p());
+	gpu_solve_3D_LOD(g);
+
+	const auto ns = number_of_densities();
+	const auto voxel_count = number_of_voxels();
+	auto& batch = device_secretion_batch;
+	const auto previous_size = batch.keys.size();
+	const auto change_limit = gpu_secretion_patch_limit(agents.size());
+	batch.changed_voxels.clear();
+	batch.rebuild_layout = false;
+	const auto record_voxel = [&](std::uint64_t key) {
+		if (batch.rebuild_layout)
+			return;
+		if (batch.changed_voxels.size() == change_limit)
+		{
+			batch.rebuild_layout = true;
+			batch.changed_voxels.clear();
+			return;
+		}
+		batch.changed_voxels.push_back(static_cast<unsigned int>(key >> 32));
+	};
+
+	device_secretion_slots.clear();
+	for (std::size_t slot = 0; slot < agents.size(); ++slot)
 	{
-		const unsigned int nvox = mesh.voxels.size();
-		for( unsigned int i = 0; i < nvox; i++ )
-			if( mesh.voxels[i].is_Dirichlet ) { has_dirichlet = true; break; }
+		const auto voxel = active_secretion_voxel(agents[slot], voxel_count);
+		if (voxel < 0)
+			continue;
+		const auto row = device_secretion_slots.size();
+		if (row >= std::numeric_limits<unsigned int>::max())
+			throw std::length_error("Too many cells for one CUDA secretion batch");
+		const auto key = gpu_secretion_key(static_cast<unsigned int>(voxel), static_cast<unsigned int>(row));
+		if (row >= previous_size)
+		{
+			batch.keys.push_back(key);
+			record_voxel(key);
+		}
+		else if (batch.keys[row] != key)
+		{
+			record_voxel(batch.keys[row]);
+			record_voxel(key);
+			batch.keys[row] = key;
+		}
+		device_secretion_slots.push_back(slot);
 	}
-
-	// ---- get the field onto the device, uploading only when necessary ----
-	// If we are already resident (device authoritative, soa_p stale) AND there are no
-	// external host writes pending AND no Dirichlet nodes to re-impose on the host, the
-	// device field is already current from the previous step: skip the upload entirely.
-	// This is what makes the steady-state per-step field transfer ZERO.
-	const bool host_wrote = aos_dirty;          // external AoS write (dose/init) pending
-	if( host_wrote )
-		sync_soa_from_aos_if_dirty();           // pack AoS -> soa_p
-
-	if( !gpu_resident || host_wrote || has_dirichlet )
+	const auto count = device_secretion_slots.size();
+	for (auto row = count; row < previous_size && !batch.rebuild_layout; ++row)
+		record_voxel(batch.keys[row]);
+	const bool layout_changed = batch.rebuild_layout || !batch.changed_voxels.empty();
+	batch.keys.resize(count);
+	const auto old_count = batch.updated_rows.size();
+	batch.temp1.resize(count * ns);
+	batch.temp2.resize(count * ns);
+	const bool had_export = batch.has_export;
+	if (had_export)
+		batch.temp_export2.resize(count * ns);
+	batch.updated_rows.resize(count);
+	int has_export = 0;
+	#pragma omp parallel for reduction(|:has_export)
+	for (std::size_t i = 0; i < count; ++i)
 	{
-		// Need the current field in soa_p, then upload. When resident, first pull the
-		// device's authoritative copy down (so dirichlet/host edits compose correctly).
-		sync_soa_from_gpu_if_resident();        // device -> soa_p (clears gpu_resident)
-		if( has_dirichlet )
-			apply_dirichlet_conditions();        // writes both AoS and soa_p
-		gpu_upload( g, get_soa_p() );
+		const auto first = i * ns;
+		bool cell_exports = false;
+		auto* export_density = had_export ? batch.temp_export2.data() + first : nullptr;
+		const auto changed = agents[device_secretion_slots[i]]->refresh_packed_secretion_row(
+		    dt, batch.temp1.data() + first, batch.temp2.data() + first, export_density, cell_exports);
+		batch.updated_rows[i] = changed || i >= old_count;
+		has_export |= cell_exports;
 	}
-	// else: device already holds the up-to-date field; nothing to upload.
-
-	gpu_solve_3D_LOD( g );
-
-	// ---- pack per-cell secretion batch from all active cells (small transfer) ----
-	// Reuse a persistent batch buffer across steps to avoid per-step (re)allocation of
-	// the n*ns coefficient arrays (these dominated the fallback step time otherwise).
-	const unsigned int ns = number_of_densities();
-	const unsigned int n  = (unsigned int)all_basic_agents.size();
-	static gpu_secretion_batch batch; // persistent across steps (serial stepping)
-	batch.n_cells = n;
-	if( batch.voxel.size() != n )        batch.voxel.resize( n );
-	if( batch.temp1.size() != (size_t)n*ns )
+	batch.has_export = has_export != 0;
+	if (batch.has_export && !had_export)
 	{
-		batch.temp1.resize( (size_t)n*ns );
-		batch.temp2.resize( (size_t)n*ns );
-		batch.temp_export2.resize( (size_t)n*ns );
+		batch.temp_export2.resize(count * ns);
+		#pragma omp parallel for
+		for (std::size_t i = 0; i < count; ++i)
+		{
+			const auto first = i * ns;
+			int voxel;
+			agents[device_secretion_slots[i]]->pack_secretion_row(dt, voxel,
+			    batch.temp1.data() + first, batch.temp2.data() + first, batch.temp_export2.data() + first);
+		}
 	}
-	#pragma omp parallel for
-	for( unsigned int c = 0; c < n; c++ )
-	{
-		all_basic_agents[c]->pack_secretion_row( dt, batch.voxel[c],
-			&batch.temp1[(size_t)c*ns], &batch.temp2[(size_t)c*ns],
-			&batch.temp_export2[(size_t)c*ns] );
-	}
-	gpu_apply_secretion( g, batch );
-
-	// ---- leave the field resident on the device; do NOT download ----
-	// The authoritative field now lives on the device. soa_p is stale. The next genuine
-	// host read (sensing / I/O via unpack_from_soa) will trigger exactly one download
-	// through sync_soa_from_gpu_if_resident(). Between consecutive GPU steps there is no
-	// host read, so no field transfer occurs.
+	else if (!batch.has_export && had_export)
+		std::vector<double>().swap(batch.temp_export2);
+	gpu_apply_secretion(g, batch, layout_changed, motion);
 	gpu_resident = true;
 	soa_is_authoritative = true;
-	// soa_dirty stays false: the up-to-date data is on the device, not in soa_p. The
-	// download path (gpu_resident) is what refreshes AoS, via unpack_from_soa.
-
-	if( has_dirichlet )
-	{
-		// Re-impose Dirichlet on the device-backed field by routing through the host:
-		// pull down, apply, push back. Only when Dirichlet nodes exist.
-		sync_soa_from_gpu_if_resident();
-		apply_dirichlet_conditions();
-		gpu_upload( g, get_soa_p() );
-		gpu_resident = true;
-	}
-	return;
+	soa_dirty = true;
 }
 
 void Microenvironment::update_rates( void )
@@ -1082,61 +1220,68 @@ void Microenvironment::update_rates( void )
 	return; 
 }
 
+void Microenvironment::defer_host_gradient_storage()
+{
+	host_gradient_storage_deferred = true;
+	decltype(gradient_vectors){}.swap(gradient_vectors);
+	decltype(gradient_vector_computed){}.swap(gradient_vector_computed);
+	gradient_lazy_active = false;
+	gradient_device_snapshot = false;
+}
+
+void Microenvironment::resize_host_gradient_storage(unsigned int substrates, bool requested)
+{
+	if (host_gradient_storage_deferred && gradient_vectors.empty() && !requested)
+		return;
+	gradient_vectors.resize(number_of_voxels());
+	for (auto& voxel : gradient_vectors)
+	{
+		voxel.resize(substrates);
+		for (auto& value : voxel)
+			value.resize(3, 0.0);
+	}
+	gradient_vector_computed.resize(number_of_voxels(), false);
+}
+
+void Microenvironment::ensure_host_gradient_storage()
+{
+	if (!host_gradient_storage_deferred)
+		return;
+	#pragma omp critical(biofvm_host_gradient_storage)
+	{
+		if (gradient_vectors.empty())
+			resize_host_gradient_storage(number_of_densities(), true);
+	}
+}
+
 std::vector<gradient>& Microenvironment::gradient_vector(int i, int j, int k)
 {
-	int n = voxel_index(i,j,k);
-	if( gradient_lazy_active )
-	{ ensure_gradient_filled( n ); }
-	else if( gradient_vector_computed[n] == false )
-	{
-		compute_gradient_vector( n );
-	}
-	
+	return gradient_vector(voxel_index(i, j, k));
+}
+
+std::vector<gradient>& Microenvironment::gradient_vector(int i, int j)
+{
+	return gradient_vector(voxel_index(i, j, 0));
+}
+
+std::vector<gradient>& Microenvironment::gradient_vector(int n)
+{
+	ensure_host_gradient_storage();
+	if (gradient_lazy_active)
+		ensure_gradient_filled(n);
+	else if (!gradient_vector_computed[n])
+		compute_gradient_vector(n);
 	return gradient_vectors[n];
 }
 
-std::vector<gradient>& Microenvironment::gradient_vector(int i, int j )
+std::vector<gradient>& Microenvironment::nearest_gradient_vector(std::vector<double>& position)
 {
-	int n = voxel_index(i,j,0);
-	if( gradient_lazy_active )
-	{ ensure_gradient_filled( n ); }
-	else if( gradient_vector_computed[n] == false )
-	{
-		compute_gradient_vector( n );
-	}
-	
-	return gradient_vectors[n];
-}
-
-std::vector<gradient>& Microenvironment::gradient_vector(int n )
-{
-	// if the gradient has not yet been computed, then do it!
-	if( gradient_lazy_active )
-	{ ensure_gradient_filled( n ); }
-	else if( gradient_vector_computed[n] == false )
-	{
-		compute_gradient_vector( n );
-	}
-	
-	
-	return gradient_vectors[n];
-}
-	
-std::vector<gradient>& Microenvironment::nearest_gradient_vector( std::vector<double>& position )
-{
-	int n = nearest_voxel_index( position );
-	if( gradient_lazy_active )
-	{ ensure_gradient_filled( n ); }
-	else if( gradient_vector_computed[n] == false )
-	{
-		compute_gradient_vector( n );
-	}
-	
-	return gradient_vectors[n];
+	return gradient_vector(nearest_voxel_index(position));
 }
 
 void Microenvironment::compute_all_gradient_vectors( void )
 {
+	sync_soa_from_gpu_if_resident();
 	// Flush pending AoS writes (a cell sensed the field this step) so the snapshot is
 	// the authoritative field, as the reference reads the live AoS.
 	sync_soa_from_aos_if_dirty();
@@ -1144,10 +1289,53 @@ void Microenvironment::compute_all_gradient_vectors( void )
 	const unsigned int nv_g = mesh.voxels.size();
 	const size_t n_field = (size_t)number_of_densities() * nv_g;
 	gradient_snapshot.assign( soa_p, soa_p + n_field );
-	if( gradient_stamp.size != nv_g ) { gradient_stamp.resize( nv_g ); }
+	gradient_device_snapshot = false;
+	start_gradient_epoch();
+}
+
+void Microenvironment::start_gradient_epoch()
+{
+	const auto nv = number_of_voxels();
+	if (gradient_stamp.size != nv)
+		gradient_stamp.resize(nv);
 	gradient_epoch++;
 	gradient_lazy_active = true;
-	gradient_vector_computed.assign( nv_g, true );
+	gradient_vector_computed.assign(nv, true);
+}
+
+bool Microenvironment::compute_sparse_gradients(const std::vector<unsigned int>& voxels)
+{
+	if (!gpu_resident || aos_dirty || !gpu_field_handle || !mesh.Cartesian_mesh || !mesh.regular_mesh ||
+	    mesh.x_coordinates.size() < 2 || mesh.y_coordinates.size() < 2 || mesh.z_coordinates.size() < 2)
+		return false;
+
+	const auto nv = number_of_voxels();
+	for (const auto voxel : voxels)
+		if (voxel >= nv)
+			return false;
+
+	gpu_capture_gradients(gpu_field_handle.get(), {mesh.dx, mesh.dy, mesh.dz}, voxels, gathered_gradients);
+	gradient_snapshot.clear();
+	gradient_device_snapshot = true;
+	start_gradient_epoch();
+	if (!voxels.empty())
+		ensure_host_gradient_storage();
+	const auto ns = number_of_densities();
+	for (std::size_t i = 0; i < voxels.size(); ++i)
+	{
+		auto& dst = gradient_vectors[voxels[i]];
+		for (unsigned int s = 0; s < ns; ++s)
+			std::copy_n(gathered_gradients.data() + 3 * (i * ns + s), 3, dst[s].data());
+		gradient_stamp.p[voxels[i]].store(2 * gradient_epoch, std::memory_order_release);
+	}
+	return true;
+}
+
+void Microenvironment::compute_gpu_motility(const std::vector<gpu_motility_input>& inputs,
+                                            const std::vector<double>& weights,
+                                            std::vector<gpu_motility_output>& results, gpu_motility_random random)
+{
+	gpu_compute_motility(gpu_field_handle.get(), {mesh.dx, mesh.dy, mesh.dz}, inputs, weights, results, random);
 }
 
 void Microenvironment::ensure_gradient_filled( unsigned int n )
@@ -1160,6 +1348,19 @@ void Microenvironment::ensure_gradient_filled( unsigned int n )
 	{
 		if( seen != busy && stamp.compare_exchange_weak( seen, busy, std::memory_order_acquire ) )
 		{
+			if (gradient_device_snapshot)
+			{
+				// A later reader can ask for a voxel outside the batch. It still
+				// needs the mechanics epoch, even after diffusion has advanced.
+				#pragma omp critical(biofvm_gradient_snapshot)
+				{
+					if (gradient_snapshot.empty())
+					{
+						gradient_snapshot.resize(static_cast<std::size_t>(number_of_voxels()) * number_of_densities());
+						gpu_download_gradient_snapshot(gpu_field_handle.get(), gradient_snapshot.data());
+					}
+				}
+			}
 			fill_gradient_from_snapshot( n );
 			stamp.store( done, std::memory_order_release );
 			return;
@@ -1206,6 +1407,7 @@ void Microenvironment::fill_gradient_from_snapshot( unsigned int n )
 
 void Microenvironment::compute_gradient_vector( int n )
 {
+	ensure_host_gradient_storage();
 	static double inv_two_dx = 0.0;
 	static double inv_two_dy = 0.0;
 	static double inv_two_dz = 0.0;
@@ -1264,15 +1466,12 @@ void Microenvironment::compute_gradient_vector( int n )
 
 void Microenvironment::reset_all_gradient_vectors( void )
 {
-	for( unsigned int k=0 ; k < mesh.voxels.size() ; k++ )
-	{
-		for( unsigned int i=0 ; i < number_of_densities() ; i++ )
-		{
-			(gradient_vectors[k])[i].resize( 3, 0.0 );
-		}
-	}
+	for (auto& voxel : gradient_vectors)
+		for (auto& value : voxel)
+			value.resize(3, 0.0);
 	gradient_vector_computed.assign( mesh.voxels.size() , false ); 	
 	gradient_lazy_active = false;
+	gradient_device_snapshot = false;
 }
 
 
@@ -1352,9 +1551,6 @@ void initialize_microenvironment( void )
 	if( default_microenvironment_options.simulate_2D == true )
 	{
 		microenvironment.diffusion_decay_solver = diffusion_decay_solver__constant_coefficients_LOD_2D; 
-		// opt-in exact spectral step: BIOFVM_SOLVER=spectral (default stays LOD)
-		if( spectral_solver_requested() )
-		{ microenvironment.diffusion_decay_solver = diffusion_decay_solver__constant_coefficients_spectral_2D; }
 	}
 	else
 	{
@@ -1379,29 +1575,6 @@ void initialize_microenvironment( void )
 		default_microenvironment_options.Y_range[0], default_microenvironment_options.Y_range[1],
 		default_microenvironment_options.Z_range[0], default_microenvironment_options.Z_range[1],
 		default_microenvironment_options.dx,default_microenvironment_options.dy,default_microenvironment_options.dz );
-
-	// Size-based GPU solver selection (3D only). The GPU-resident LOD solver only wins
-	// on large grids; on small grids the CPU SoA solver is faster (kernel-launch +
-	// transpose overhead dominates). Benchmarks (RTX 4090): GPU loses to CPU-opt at
-	// 256K voxels, wins ~1.7x at 4M. So we switch to the GPU solver only when (a) this
-	// build actually has a CUDA backend and (b) the grid is at/above a voxel threshold.
-	// In a CPU-only build gpu_backend_is_cuda() is false, so this never triggers.
-	// Threshold default 1,000,000 voxels; override with BIOFVM_GPU_MIN_VOXELS.
-	if( default_microenvironment_options.simulate_2D == false && gpu_backend_is_cuda() )
-	{
-		unsigned long long min_voxels = 1000000ULL;
-		if( const char* env = std::getenv( "BIOFVM_GPU_MIN_VOXELS" ) )
-		{
-			unsigned long long v = std::strtoull( env, nullptr, 10 );
-			if( v > 0 ) min_voxels = v;
-		}
-		if( (unsigned long long)microenvironment.number_of_voxels() >= min_voxels )
-		{
-			microenvironment.diffusion_decay_solver = diffusion_decay_solver__constant_coefficients_LOD_3D_GPU;
-			std::cout << "BioFVM: grid has " << microenvironment.number_of_voxels()
-				<< " voxels (>= " << min_voxels << "); using GPU-resident LOD 3D solver." << std::endl;
-		}
-	}
 
 	// set units
 	microenvironment.spatial_units = default_microenvironment_options.spatial_units;
@@ -1445,8 +1618,7 @@ void set_microenvironment_initial_condition( void )
 	}
 	else // do what was done before
 	{
-		for (unsigned int n = 0; n < microenvironment.number_of_voxels(); n++)
-		{ microenvironment.density_vector(n) = default_microenvironment_options.initial_condition_vector; }
+		microenvironment.set_uniform_initial_density(default_microenvironment_options.initial_condition_vector);
 	}
 
 	// now, figure out which sides have BCs (for at least one substrate): 
@@ -1622,178 +1794,111 @@ void set_microenvironment_initial_condition( void )
 	return;
 }
 
+static unsigned int record_initial_field_voxel(std::vector<bool>& seen, double x, double y, double z)
+{
+	if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
+		throw std::invalid_argument("Initial field requires finite voxel coordinates");
+	const auto voxel = microenvironment.mesh.nearest_voxel_index(x, y, z);
+	if (seen[voxel])
+		throw std::invalid_argument("Initial field repeats the same voxel at (" +
+		    std::to_string(x) + ", " + std::to_string(y) + ", " + std::to_string(z) + ")");
+	seen[voxel] = true;
+	return voxel;
+}
+
+static void read_initial_csv_row(const std::string& line, std::vector<double>& data)
+{
+	data.clear();
+	const char* cursor = line.c_str();
+	for (;;)
+	{
+		char* after = nullptr;
+		const auto value = std::strtod(cursor, &after);
+		if (after == cursor)
+			throw std::invalid_argument("Expected a number in initial CSV field");
+		data.push_back(value);
+		while (std::isspace(static_cast<unsigned char>(*after)))
+			++after;
+		if (*after == '\0')
+			return;
+		if (*after != ',')
+			throw std::invalid_argument("Expected a comma in initial CSV field");
+		cursor = after + 1;
+	}
+}
+
 void load_initial_conditions_from_matlab(std::string filename)
 {
-	// The .mat file needs to contain exactly one matrix where each row corresponds to a single voxel.
-	// Each row is a vector of values as follows: [x coord, y coord, z coord, substrate id 0 value, substrate id 1 value, ...]
-	// Thus, your matrix should be of size #voxels x (3 + #densities) (rows x columns)
-	// M will be read in such that each element of M is one of these rows
-	std::vector< std::vector<double> > M = read_matlab( filename );
-	int num_mat_voxels = M.size();
-	int num_mat_features = M[1].size();
-	if (num_mat_voxels != microenvironment.number_of_voxels())
-	{
-		std::cout << "ERROR : Wrong number of voxels supplied in the .mat file specifying BioFVM initial conditions." << std::endl
-				  << "\tExpected: " << microenvironment.number_of_voxels() << std::endl
-				  << "\tFound: " << num_mat_voxels << std::endl
-				  << "\tRemember, save your matrix as a #voxels x (3 + #densities) matrix." << std::endl;
-		exit(-1);
-	}
-	if (num_mat_features != (microenvironment.number_of_densities() + 3))
-	{
-		std::cout << "ERROR : Wrong number of density values supplied in the .mat file specifying BioFVM initial conditions." << std::endl
-				  << "\tExpected: " << microenvironment.number_of_densities() << std::endl
-				  << "\tFound: " << num_mat_features - 3 << std::endl
-				  << "\tRemember, save your matrix as a #voxels x (3 + #densities) matrix." << std::endl;
-		exit(-1);
-	}
-	std::vector<int> voxel_set = {}; // set to check that no voxel value is set twice
-	int voxel_ind;
-	std::vector<double> position;
-	for (unsigned int i = 0; i < num_mat_voxels; i++)
-	{
-		position = {M[i][0], M[i][1], M[i][2]};
-		voxel_ind = microenvironment.mesh.nearest_voxel_index(position);
-		for (unsigned int ci = 0; ci < microenvironment.number_of_densities(); ci++)
-		{
-			microenvironment.density_vector(voxel_ind)[ci] = M[i][ci+3];
-		}
-		for (unsigned int j = 0; j < i; j++)
-		{
-			if (voxel_ind==voxel_set[j])
-			{
-				std::cout << "ERROR : the matlab-supplied initial conditions for BioFVM repeat the same voxel. Fix the .mat file and try again." << std::endl
-						  << "\tPosition that was repeated: " << position << std::endl;
-				exit(-1);
-			}
-		}
-		voxel_set.push_back(voxel_ind);
-	}
+	// One row per voxel, with x, y, z followed by the concentrations in substrate order.
+	const auto data = read_matlab(filename);
+	const auto voxels = microenvironment.number_of_voxels();
+	const auto substrates = microenvironment.number_of_densities();
+	if (data.size() != voxels)
+		throw std::invalid_argument("Wrong number of voxels in initial MATLAB field " + filename);
+	if (!data.empty() && data.front().size() != 3 + substrates)
+		throw std::invalid_argument("Wrong number of substrate columns in initial MATLAB field " + filename);
 
-	return;
+	std::vector<bool> seen(voxels);
+	for (const auto& row : data)
+	{
+		const auto voxel = record_initial_field_voxel(seen, row[0], row[1], row[2]);
+		for (unsigned int s = 0; s < substrates; ++s)
+			microenvironment.set_initial_density(voxel, s, row[3 + s]);
+	}
 }
 
 void load_initial_conditions_from_csv(std::string filename)
 {
-	// The .csv file needs to contain one row per voxel.
-	// Each row is a vector of values as follows: [x coord, y coord, z coord, substrate id 0 value, substrate id 1 value, ...]
-	// Thus, your table should be of size #voxels x (3 + #densities) (rows x columns)
-	// Do not include a header row.
+	std::ifstream file(filename);
+	std::string line;
+	if (!std::getline(file, line))
+		throw std::invalid_argument("Cannot read initial CSV field " + filename);
 
-	// open file 
-	std::ifstream file( filename, std::ios::in );
-	if( !file )
-	{ 
-		std::cout << "ERROR: " << filename << " not found during cell loading. Quitting." << std::endl; 
-		exit(-1);
-	}
-
-	// determine if header row exists 
-	std::string line; 
-	std::getline( file , line );
-	char c = line.c_str()[0];
-	std::vector<int> substrate_indices;
-	bool header_provided = false;
-	if( c == 'X' || c == 'x' )
-	{ 
-		// do not support this with a header yet
-		if ((line.c_str()[2] != 'Y' && line.c_str()[2] != 'y') || (line.c_str()[4] != 'Z' && line.c_str()[4] != 'z'))
-		{
-			std::cout << "ERROR: Header row starts with x but then not y,z? What is this? Exiting now." << std::endl;
-			file.close();
-			exit(-1);
-		}
-		std::vector< std::string> column_names; // this will include x,y,z (so make sure to skip those below)
-		std::stringstream stream(line);
-		std::string field;
-
-		while (std::getline(stream, field, ','))
-		{
-			column_names.push_back(field);
-		}
-		for (int i = 3; i<column_names.size(); i++) // skip x,y,z by starting at 3, not 0
-		{
-			int substrate_index = microenvironment.find_density_index(column_names[i]);
-			if (substrate_index == -1)
-			{
-				std::cout << "ERROR: Substrate " << column_names[i] << " not found in the BioFVM microenvironment. Exiting now." << std::endl;
-				file.close();
-				exit(-1);
-			}
-			substrate_indices.push_back(microenvironment.find_density_index(column_names[i]));
-		}
-		header_provided = true;
-	}
-	else // no column labels given; just assume that the first n substrates are supplied (n = # columns after x,y,z)
+	std::vector<unsigned int> substrate_indices;
+	std::vector<double> data;
+	if (!line.empty() && (line.front() == 'X' || line.front() == 'x'))
 	{
-		std::stringstream stream(line);
-		std::string field;
-		int i = 0;
-		while (std::getline(stream, field, ','))
+		std::stringstream header(line);
+		std::string column;
+		for (const auto axis : {'x', 'y', 'z'})
+			if (!std::getline(header, column, ',') || column.size() != 1 ||
+			    (column[0] != axis && column[0] != axis - ('a' - 'A')))
+				throw std::invalid_argument("Expected x,y,z columns in initial CSV field " + filename);
+		while (std::getline(header, column, ','))
 		{
-			if (i<3) {continue;} // skip (x,y,z)
-			substrate_indices.push_back(i-3); // the substrate index is the column index - 3 (since x,y,z are the first 3 columns)
-			i++;
+			if (!column.empty() && column.back() == '\r')
+				column.pop_back();
+			const auto substrate = microenvironment.find_density_index(column);
+			if (substrate < 0)
+				throw std::invalid_argument("Unknown substrate " + column + " in initial CSV field " + filename);
+			substrate_indices.push_back(static_cast<unsigned int>(substrate));
 		}
-		// in this case, we want to read this first line, so close the file and re-open so that we start with this line
-		file.close();
-		std::ifstream file(filename, std::ios::in);
-		std::getline(file, line);
+	}
+	else
+	{
+		read_initial_csv_row(line, data);
+		if (data.size() < 3 || data.size() > 3 + microenvironment.number_of_densities())
+			throw std::invalid_argument("Wrong number of substrate columns in initial CSV field " + filename);
+		substrate_indices.resize(data.size() - 3);
+		std::iota(substrate_indices.begin(), substrate_indices.end(), 0u);
+		file.seekg(0);
 	}
 
-	std::cout << "Loading substrate initial conditions from CSV file " << filename << " ... " << std::endl;
-	std::vector<int> voxel_set = {}; // set to check that no voxel value is set twice
-	
+	const auto voxels = microenvironment.number_of_voxels();
+	std::vector<bool> seen(voxels);
+	unsigned int rows = 0;
 	while (std::getline(file, line))
 	{
-		get_row_from_substrate_initial_condition_csv(voxel_set, line, substrate_indices, header_provided);
+		read_initial_csv_row(line, data);
+		if (data.size() != 3 + substrate_indices.size())
+			throw std::invalid_argument("Wrong number of substrate columns in initial CSV field " + filename);
+		const auto voxel = record_initial_field_voxel(seen, data[0], data[1], data[2]);
+		for (std::size_t s = 0; s < substrate_indices.size(); ++s)
+			microenvironment.set_initial_density(voxel, substrate_indices[s], data[3 + s]);
+		++rows;
 	}
-	
-	if (voxel_set.size() != microenvironment.number_of_voxels())
-	{
-		std::cout << "ERROR : Wrong number of voxels supplied in the .csv file specifying BioFVM initial conditions." << std::endl
-				  << "\tExpected: " << microenvironment.number_of_voxels() << std::endl
-				  << "\tFound: " << voxel_set.size() << std::endl
-				  << "\tRemember, your table should have dimensions #voxels x (3 + #densities)." << std::endl;
-		exit(-1);
-	}
-
-	file.close(); 	
-	
-	return;
+	if (rows != voxels)
+		throw std::invalid_argument("Wrong number of voxels in initial CSV field " + filename);
 }
 
-void get_row_from_substrate_initial_condition_csv(std::vector<int> &voxel_set, const std::string line, const std::vector<int> substrate_indices, const bool header_provided)
-{
-	static bool warning_issued = false;
-	std::vector<double> data;
-	csv_to_vector(line.c_str(), data);
-
-	if (!(warning_issued) && !(header_provided) && (data.size() != (microenvironment.number_of_densities() + 3)))
-	{
-		std::cout << "WARNING: Wrong number of density values supplied in the .csv file specifying BioFVM initial conditions." << std::endl
-				  << "\tExpected: " << microenvironment.number_of_voxels() << std::endl
-				  << "\tFound: " << data.size() - 3 << std::endl
-				  << "\tRemember, save your csv with columns as: x, y, z, substrate_0, substrate_1,...." << std::endl
-				  << "\tThis could also be resolved by including a header row \"x,y,z,[substrate_i0,substrate_i1]\"" << std::endl;
-		warning_issued = true;
-	}
-
-	std::vector<double> position = {data[0], data[1], data[2]};
-	int voxel_ind = microenvironment.mesh.nearest_voxel_index(position);
-	for (unsigned int ci = 0; ci < substrate_indices.size(); ci++) // column index, counting from the first substrate (or just the index of the vector substrate_indices)
-	{
-		microenvironment.density_vector(voxel_ind)[substrate_indices[ci]] = data[ci + 3];
-	}
-	for (unsigned int j = 0; j < voxel_set.size(); j++)
-	{
-		if (voxel_ind == voxel_set[j])
-		{
-			std::cout << "ERROR : the csv-supplied initial conditions for BioFVM repeat the same voxel. Fix the .csv file and try again." << std::endl
-					  << "\tPosition that was repeated: " << position << std::endl;
-			exit(-1);
-		}
-	}
-	voxel_set.push_back(voxel_ind);
-}
 };

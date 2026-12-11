@@ -68,6 +68,10 @@
 #ifndef __PhysiCell_cell_h__
 #define __PhysiCell_cell_h__
 
+#include <array>
+#include <cstddef>
+#include <memory>
+
 #include "./PhysiCell_custom.h" 
 
 #include "../BioFVM/BioFVM.h"
@@ -83,37 +87,13 @@
 using namespace BioFVM; 
 
 namespace PhysiCell{
-class Cell_Container;
 
-class Cell_Parameters
+struct Cell_Behavior
 {
- private:
- public:
-	// oxygen values (in mmHg) for critical phenotype changes
-	double o2_hypoxic_threshold; // value at which hypoxic signaling starts
-	double o2_hypoxic_response; // value at which omics changes are observed 
-	double o2_hypoxic_saturation; // value at which hypoxic signalign saturates 
-	// o2_hypoxic_saturation < o2_hypoxic_threshold
-	
-	double o2_proliferation_saturation; // value at which extra o2 does not increase proliferation
-	double o2_proliferation_threshold; // value at which o2 is sufficient for proliferation
-
-	double o2_reference; // physioxic reference value, in the linked reference Phenotype
-	// o2_proliferation_threshold < o2_reference < o2_proliferation_saturation; 
-	
-	double o2_necrosis_threshold; // value at which cells start experiencing necrotic death 
-	double o2_necrosis_max; // value at which necrosis reaches its maximum rate 
-	// o2_necrosis_max < o2_necrosis_threshold
-	
-	Phenotype* pReference_live_phenotype; // reference live phenotype (typically physioxic) 
-	// Phenotype* pReference_necrotic_phenotype; // reference live phenotype (typically physioxic) 
-
-	// necrosis parameters (may evenually be moved into a reference necrotic phenotype 
-	double max_necrosis_rate; // deprecate
-	int necrosis_type; // deprecate 
-	
-	Cell_Parameters(); 
-}; 
+	BioFVM::gpu_motility_bias motility_bias = BioFVM::gpu_motility_bias::none;
+	bool asymmetric_division = false;
+	bool virtual_wall = false;
+};
 
 class Cell_Definition
 {
@@ -126,9 +106,10 @@ class Cell_Definition
  
 	Microenvironment* pMicroenvironment; 
 	
-	Cell_Parameters parameters; 
 	Custom_Cell_Data custom_data; 
-	Cell_Functions functions; 
+	Cell_Behavior behavior;
+	Cycle_Model cycle_model;
+	double relative_rupture_volume = default_relative_rupture_volume;
 	Phenotype phenotype; 
 
 	Cell_Definition();  // done 
@@ -138,136 +119,6 @@ class Cell_Definition
 
 extern Cell_Definition cell_defaults; 
 
-class Cell_State
-{
- private:
- public:
-	std::vector<Cell*> attached_cells; 
-	std::vector<Cell*> spring_attachments; 
-
-	std::vector<Cell*> neighbors; 
-	std::vector<double> orientation;
-	
-	double simple_pressure; 
-	
-	int number_of_attached_cells( void ); 
-
-	int number_of_nuclei; 
-	
-	// double damage; 
-	double total_attack_time; // now in interactions
-	bool contact_with_basement_membrane; // not implemented yet 
-	
-	Cell_State(); 
-};
-
-class Cell : public Basic_Agent 
-{
- private: 
-	Cell_Container * container;
-	int current_mechanics_voxel_index;
-	int updated_current_mechanics_voxel_index; // keeps the updated voxel index for later adjusting of current voxel index
-		
- public:
-	std::string type_name; 
- 
-	Custom_Cell_Data custom_data;
-	Cell_Parameters parameters;
-	Cell_Functions functions; 
-
-	Cell_State state; 
-	Phenotype phenotype; 
-	
-	void update_motility_vector( double dt_ );
-	void advance_bundled_phenotype_functions( double dt_ ); 
-	
-	void add_potentials(Cell*);       // Add repulsive and adhesive forces.
-	void set_previous_velocity(double xV, double yV, double zV);
-	int get_current_mechanics_voxel_index();
-	void turn_off_reactions(double); 		  // Turn off all the reactions of the cell
-	
-	bool is_out_of_domain;
-	bool is_movable;
-
-	void flag_for_division( void ); // done 
-	void flag_for_removal( void ); // done 
-	
-	void start_death( int death_model_index ); 
-	void lyse_cell( void ); 
-
-	Cell* divide( void );
-	void die( void ); 
-	void step(double dt);
-	Cell();
-	
-	virtual ~Cell(); 
-	
-	bool assign_position(std::vector<double> new_position);
-	bool assign_position(double, double, double);
-	void set_total_volume(double);
-	
-	double& get_total_volume(void); // NEW
-	
-	void set_target_volume(double); 
-	void set_target_radius(double); 
-	void set_radius(double); 
-	
-	// mechanics 
-	void update_position( double dt ); //
-	std::vector<double> displacement; // this should be moved to state, or made private  
-
-	
-	void assign_orientation();  // if set_orientaion is defined, uses it to assign the orientation
-								// otherwise, it assigns a random orientation to the cell.
-	
-	void copy_function_pointers(Cell*);
-	
-	void update_voxel_in_container(void);
-	void copy_data(Cell *);
-	
-	void ingest_cell( Cell* pCell_to_eat ); // for use in predation, e.g., immune cells 
-	void attack_cell( Cell* pCell_to_attack , double dt ); 
-	void fuse_cell( Cell* pCell_to_fuse ); // done 
-
-	void attach_cell( Cell* pAddMe ); // done 
-	void detach_cell( Cell* pRemoveMe ); // done 
-
-	void remove_self_from_all_neighbors( void ); 
-	void remove_all_attached_cells( void ); // done 
-
-	void attach_cell_as_spring( Cell* pAddMe ); // done 
-	void detach_cell_as_spring( Cell* pRemoveMe ); // done 
-	void remove_all_spring_attachments( void ); // done 
-
-	// I want to eventually deprecate this, by ensuring that 
-	// critical BioFVM and PhysiCell data elements are synced when they are needed 
-	
-	void set_phenotype( Phenotype& phenotype ); // no longer needed?
-	void update_radius();
-	Cell_Container * get_container();
-	// get_container() caches the container on first use and never re-checks it.
-	// Call this when the microenvironment's container is replaced, so the next
-	// get_container() re-resolves instead of using the stale (replaced) one.
-	void invalidate_container_cache( void );
-
-	std::vector<Cell*>& cells_in_my_container( void );
-	std::vector<Cell*> nearby_cells( void ); // new in 1.8.0 
-	std::vector<Cell*> nearby_interacting_cells( void ); // new in 1.8.0 
-	
-	void convert_to_cell_definition( Cell_Definition& cd ); 
-};
-
-Cell* create_cell( Cell* (*custom_instantiate)() = NULL );  
-Cell* create_cell( Cell_Definition& cd );  
-
-void delete_cell( int ); 
-void delete_cell( Cell* ); 
-void save_all_cells_to_matlab( std::string filename ); 
-
-//function to check if a neighbor voxel contains any cell that can interact with me
-bool is_neighbor_voxel(Cell* pCell, const std::vector<double>& myVoxelCenter, const std::vector<double>& otherVoxelCenter, int otherVoxelIndex);  
-
-
 extern std::unordered_map<std::string,Cell_Definition*> cell_definitions_by_name; 
 extern std::unordered_map<int,Cell_Definition*> cell_definitions_by_type; 
 extern std::vector<Cell_Definition*> cell_definitions_by_index; // works 
@@ -275,7 +126,6 @@ extern std::vector<Cell_Definition*> cell_definitions_by_index; // works
 extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
 extern std::unordered_map<int,int> cell_definition_indices_by_type; 
 
-void display_cell_definitions( std::ostream& os ); // done 
 void build_cell_definitions_maps( void ); // done 
 void prebuild_cell_definition_index_maps( void ); // done 
 
@@ -291,18 +141,6 @@ Cell_Definition& get_cell_definition( int search_type );
 Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node ); 
 void initialize_cell_definitions_from_pugixml( pugi::xml_node root ); 
 void initialize_cell_definitions_from_pugixml( void );
-
-extern std::vector<double> (*cell_division_orientation)(void);
-
-void attach_cells( Cell* pCell_1, Cell* pCell_2 );
-void detach_cells( Cell* pCell_1 , Cell* pCell_2 );
-
-void attach_cells_as_spring( Cell* pCell_1, Cell* pCell_2 );
-void detach_cells_as_spring( Cell* pCell_1 , Cell* pCell_2 );
-
-
-std::vector<Cell*> find_nearby_cells( Cell* pCell ); // new in 1.8.0
-std::vector<Cell*> find_nearby_interacting_cells( Cell* pCell ); // new in 1.8.0
 
 };
 
