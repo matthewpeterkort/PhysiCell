@@ -85,14 +85,8 @@ void create_cell_types( void )
 	initialize_default_cell_definition(); 
 	cell_defaults.phenotype.secretion.sync_to_microenvironment( &microenvironment ); 
 	
-	cell_defaults.functions.volume_update_function = standard_volume_update_function;
-	cell_defaults.functions.update_velocity = standard_update_cell_velocity;
 
-	cell_defaults.functions.update_migration_bias = NULL; 
-	cell_defaults.functions.update_phenotype = NULL; // update_cell_and_death_parameters_O2_based; 
 	
-	cell_defaults.functions.add_cell_basement_membrane_interactions = NULL; 
-	cell_defaults.functions.calculate_distance_to_membrane = NULL; 
 	
 	/*
 	   This parses the cell definitions in the XML config file. 
@@ -135,7 +129,7 @@ void setup_microenvironment( void )
 	return; 
 }
 
-void setup_tissue( void )
+void setup_tissue(const Initial_Cell_Loader& loader)
 {
 	double Xmin = microenvironment.mesh.bounding_box[0]; 
 	double Ymin = microenvironment.mesh.bounding_box[1]; 
@@ -157,7 +151,6 @@ void setup_tissue( void )
 	
 	// create some of each type of cell 
 	
-	Cell* pC;
 	
 	for( int k=0; k < cell_definitions_by_index.size() ; k++ )
 	{
@@ -165,20 +158,19 @@ void setup_tissue( void )
 		std::cout << "Placing cells of type " << pCD->name << " ... " << std::endl; 
 		for( int n = 0 ; n < parameters.ints("number_of_cells") ; n++ )
 		{
-			std::vector<double> position = {0,0,0}; 
+			std::array<double, 3> position{};
 			position[0] = Xmin + UniformRandom()*Xrange; 
 			position[1] = Ymin + UniformRandom()*Yrange; 
 			position[2] = Zmin + UniformRandom()*Zrange; 
 			
-			pC = create_cell( *pCD ); 
-			pC->assign_position( position );
+			loader.append(*pCD, position);
 		}
 	}
 	std::cout << std::endl; 
 	
 	// load cells from your CSV file (if enabled)
-	load_cells_from_pugixml();
-	set_parameters_from_distributions();
+	load_cells_from_pugixml(physicell_config_root, loader);
+	set_parameters_from_distributions(physicell_config_root, loader);
 	
 	return; 
 }

@@ -34,6 +34,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <limits>
+#include <utility>
 
 // CUDA runtime must be included at global scope (not inside namespace BioFVM),
 // otherwise <cstdio>/<cuda_runtime.h> names land under BioFVM::std::* and the
@@ -909,6 +910,25 @@ struct device_buffer
     T* data = nullptr;
     std::size_t capacity = 0;
 
+    device_buffer() = default;
+    device_buffer(const device_buffer&) = delete;
+    device_buffer& operator=(const device_buffer&) = delete;
+
+    device_buffer(device_buffer&& other) noexcept
+        : data(std::exchange(other.data, nullptr)), capacity(std::exchange(other.capacity, 0))
+    {}
+
+    device_buffer& operator=(device_buffer&& other) noexcept
+    {
+        if (this != &other)
+        {
+            cudaFree(data);
+            data = std::exchange(other.data, nullptr);
+            capacity = std::exchange(other.capacity, 0);
+        }
+        return *this;
+    }
+
     ~device_buffer() { cudaFree(data); }
 
     void reserve(std::size_t count, bool grow = true)
@@ -938,7 +958,7 @@ struct device_buffer
 
 struct gpu_field
 {
-    gpu_solver_params p;
+    struct { unsigned int nx, ny, nz, ns, nv; } p{};
 
     // Authoritative density buffer on device, SoA: d_soa[s*nv + v].
     double* d_soa = nullptr;
@@ -1041,10 +1061,11 @@ static unsigned int* dev_alloc_copy_u( const std::vector<unsigned int>& v )
 gpu_field* gpu_field_alloc( const gpu_solver_params& params )
 {
     gpu_field* g = new gpu_field();
-    g->p = params;
+    g->p = {params.nx, params.ny, params.nz, params.ns, params.nv};
     const size_t bytes = (size_t)params.nv * params.ns * sizeof(double);
     CUDA_CHECK( cudaMalloc( &g->d_soa, bytes ) );
-    CUDA_CHECK( cudaMalloc( &g->d_tmp, bytes ) );
+    if (!params.diff_subs.empty())
+        CUDA_CHECK(cudaMalloc(&g->d_tmp, bytes));
 
     g->d_c1      = dev_alloc_copy( params.c1 );
     g->d_denom_x = dev_alloc_copy( params.denom_x ); g->d_cx = dev_alloc_copy( params.cx );
@@ -1089,6 +1110,19 @@ void gpu_download( gpu_field* g, double* host_soa )
     const size_t bytes = (size_t)g->p.nv * g->p.ns * sizeof(double);
     CUDA_CHECK( cudaMemcpy( host_soa, g->d_soa, bytes, cudaMemcpyDeviceToHost ) );
     g_download_count++; g_transfer_bytes += bytes;
+}
+
+void gpu_download_field_slice(gpu_field* g, unsigned int first, unsigned int count, double* host_soa)
+{
+    const auto width = static_cast<std::size_t>(count) * sizeof(double);
+    for (unsigned int substrate = 0; substrate < g->p.ns; ++substrate)
+    {
+        const auto* src = g->d_soa + static_cast<std::size_t>(substrate) * g->p.nv + first;
+        CUDA_CHECK(cudaMemcpy(host_soa + static_cast<std::size_t>(substrate) * count, src,
+                              width, cudaMemcpyDeviceToHost));
+    }
+    g_download_count += first == 0;
+    g_transfer_bytes += width * g->p.ns;
 }
 
 static __global__ void gather_gradients(const double* field, unsigned int nx, unsigned int ny,
@@ -1946,7 +1980,7 @@ __global__ void k_apply_dirichlet( double* /*soa*/, const char* /*mask*/, unsign
 static inline unsigned int grid_for( unsigned int total, unsigned int block )
 { return (total + block - 1) / block; }
 
-void gpu_solve_3D_LOD( gpu_field* g )
+static void enqueue_3D_LOD(gpu_field* g)
 {
     const unsigned int nx=g->p.nx, ny=g->p.ny, nz=g->p.nz, ns=g->p.ns, nv=g->p.nv;
     const unsigned int B = 128;
@@ -1985,6 +2019,11 @@ void gpu_solve_3D_LOD( gpu_field* g )
             nz,nx,ny, 2,0,1,   nx,ny,nz, 0,1,2 );
     }
     CUDA_CHECK( cudaGetLastError() );
+}
+
+void gpu_solve_3D_LOD(gpu_field* g)
+{
+    enqueue_3D_LOD(g);
     CUDA_CHECK( cudaDeviceSynchronize() );
 }
 
@@ -2039,6 +2078,15 @@ void gpu_download( gpu_field* g, double* host_soa )
     std::memcpy( host_soa, g->soa.data(), bytes );
     g_download_count++; g_transfer_bytes += bytes;
 }
+void gpu_download_field_slice(gpu_field* g, unsigned int first, unsigned int count, double* host_soa)
+{
+    for (unsigned int substrate = 0; substrate < g->p.ns; ++substrate)
+        std::copy_n(g->soa.data() + static_cast<std::size_t>(substrate) * g->p.nv + first, count,
+                    host_soa + static_cast<std::size_t>(substrate) * count);
+    g_download_count += first == 0;
+    g_transfer_bytes += static_cast<std::size_t>(count) * sizeof(double) * g->p.ns;
+}
+
 void gpu_set_dirichlet( gpu_field* g, const char* host_mask )
 {
     if( !host_mask ) { g->dirichlet.clear(); return; }

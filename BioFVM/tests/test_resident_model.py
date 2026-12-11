@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "config" / "PhysiCell_settings.xml"
+CPU_REFERENCE = os.environ.get("PHYSICELL_CPU_REFERENCE")
 
 
 def configure(directory, case, *, cpu=False):
@@ -81,6 +82,63 @@ def configure(directory, case, *, cpu=False):
         model.find("death_rate").text = "100"
         model.find("parameters/relative_rupture_volume").text = "1.01"
         model.find("parameters/unlysed_fluid_change_rate").text = "10"
+    if case in ("seed-v1", "seed-v2"):
+        config.find("user_parameters/number_of_cells").text = "2"
+        positions = config.find("initial_conditions/cell_positions")
+        positions.find("folder").text = str(directory)
+        positions.find("filename").text = case + ".csv"
+        if case == "seed-v1":
+            (directory / (case + ".csv")).write_text("1,2,3,0\n4,5,6,1\n")
+        else:
+            (directory / (case + ".csv")).write_text(
+                "x,y,z,type,volume,custom:sample,migration speed,migration bias\n"
+                "1,2,3,tumor,3000,8,0.31,0.8\n"
+                "4,5,6,t_cell,skip,,0.41,skip\n")
+            definition = config.find("cell_definitions/cell_definition[@name='tumor']")
+            distributions = definition.find("initial_parameter_distributions")
+            distributions.set("enabled", "true")
+            distribution = ET.SubElement(distributions, "distribution", type="Uniform", check_base="false")
+            ET.SubElement(distribution, "behavior").text = "volume"
+            ET.SubElement(distribution, "min").text = "2800"
+            ET.SubElement(distribution, "max").text = "2900"
+    if case == "ingest-chain":
+        t_cell = config.find("cell_definitions/cell_definition[@name='t_cell']/phenotype")
+        tumor.find("cell_interactions/live_phagocytosis_rates/phagocytosis_rate[@name='t_cell']").text = "100"
+        t_cell.find("cell_interactions/live_phagocytosis_rates/phagocytosis_rate[@name='macrophage']").text = "100"
+        positions = config.find("initial_conditions/cell_positions")
+        positions.find("folder").text = str(directory)
+        positions.find("filename").text = "ingest-chain.csv"
+        (directory / "ingest-chain.csv").write_text(
+            "x,y,z,type\n28,28,0,tumor\n28.1,28,0,t_cell\n28.2,28,0,macrophage\n")
+    if case == "generated":
+        config.find("initial_conditions/cell_positions").set("enabled", "false")
+        config.find("user_parameters/number_of_cells").text = "64"
+        for axis in "xyz":
+            config.find(f"domain/{axis}_min").text = "0"
+            config.find(f"domain/{axis}_max").text = "12"
+    if case == "field-csv":
+        config.find("initial_conditions/cell_positions").set("enabled", "false")
+        for axis in "xyz":
+            config.find(f"domain/{axis}_min").text = "0"
+            config.find(f"domain/{axis}_max").text = "3"
+        for variable in config.findall("microenvironment_setup/variable"):
+            params = variable.find("physical_parameter_set")
+            params.find("diffusion_coefficient").text = "0"
+            params.find("decay_rate").text = "0"
+        field = config.find("microenvironment_setup/options/initial_condition")
+        field.set("type", "csv")
+        field.set("enabled", "true")
+        source = directory / "field-csv.csv"
+        field.find("filename").text = str(source)
+        with source.open("w") as stream:
+            substrates = [node.get("name") for node in config.findall("microenvironment_setup/variable")]
+            stream.write(",".join(["x", "y", "z", *substrates]) + "\n")
+            for z in range(3):
+                for y in range(3):
+                    for x in range(3):
+                        index = x + 3 * y + 9 * z
+                        stream.write(",".join(map(str, (x + .5, y + .5, z + .5,
+                                                         *(index + s / 8 for s in range(5))))) + "\n")
     if case == "empty":
         config.find("initial_conditions/cell_positions").set("enabled", "false")
     filename = output.with_suffix(".xml")
@@ -97,19 +155,19 @@ def load_mat(path):
         return fields, cells, struct.unpack(f"<{fields * cells}d", stream.read())
 
 
-def read_column(output, key):
-    labels = ET.parse(output / "final.xml").findall(".//label")
+def read_column(output, key, *, snapshot="final"):
+    labels = ET.parse(output / (snapshot + ".xml")).findall(".//label")
     index = next(int(label.attrib["index"]) for label in labels if label.text == key)
-    width, _, values = load_mat(output / "final_cells.mat")
+    width, _, values = load_mat(output / (snapshot + "_cells.mat"))
     return values[index::width]
 
 
 def run(directory, case, *, cpu=False):
     filename, output = configure(directory, case, cpu=cpu)
     env = os.environ.copy()
-    env["PHYSICELL_GPU_RESIDENT"] = "0" if cpu else "1"
+    env.pop("PHYSICELL_GPU_RESIDENT", None)
     env["BIOFVM_REPORT_TRANSFERS"] = "1"
-    executable = ROOT / ("project" if cpu else "project_gpu")
+    executable = Path(CPU_REFERENCE).resolve() if cpu else ROOT / "project_gpu"
     completed = subprocess.run([str(executable), str(filename)], cwd=ROOT,
                                env=env, capture_output=True, text=True)
     if completed.returncode:
@@ -120,29 +178,78 @@ def run(directory, case, *, cpu=False):
     return int(count[1]), output
 
 
+def check_initial_snapshot(cpu, gpu):
+    for filename in ("initial_microenvironment0.mat", "initial_cells.mat"):
+        reference = load_mat(cpu / filename)
+        result = load_mat(gpu / filename)
+        assert reference == result, filename
+    for graph in ("cell_neighbor_graph", "attached_cells_graph", "spring_attached_cells_graph"):
+        filename = f"initial_{graph}.txt"
+        assert (cpu / filename).read_text() == (gpu / filename).read_text(), filename
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="physicell-resident-") as temporary:
         directory = Path(temporary)
-        _, cpu = run(directory, "parity", cpu=True)
-        _, gpu = run(directory, "parity")
-        field_error = None
-        cell_error = None
-        for filename in ("final_microenvironment0.mat", "final_cells.mat"):
-            reference = load_mat(cpu / filename)
-            result = load_mat(gpu / filename)
-            assert reference[:2] == result[:2]
-            assert all(math.isclose(a, b, rel_tol=1e-10, abs_tol=1e-11)
-                       for a, b in zip(reference[2], result[2])), filename
-            error = max(abs(a - b) for a, b in zip(reference[2], result[2]))
-            if filename == "final_cells.mat":
-                cell_error = error
-            else:
-                field_error = error
-        assert (cpu / "final_cell_neighbor_graph.txt").read_text() == (gpu / "final_cell_neighbor_graph.txt").read_text()
-        print(f"CPU snapshot parity passed (field max error {field_error:g}, cell max error {cell_error:g})")
+        count, gpu = run(directory, "parity")
+        assert count == 48
+        assert read_column(gpu, "ID") == tuple(range(48))
+        _, _, field = load_mat(gpu / "final_microenvironment0.mat")
+        assert all(math.isfinite(value) for value in field)
+        for case in ("seed-v1", "seed-v2"):
+            count, initial_gpu = run(directory, case)
+            assert count == 8
+            assert read_column(initial_gpu, "ID", snapshot="initial") == tuple(range(8))
+            if case == "seed-v2":
+                assert read_column(initial_gpu, "sample")[6] == 8.0
+                assert read_column(initial_gpu, "migration_speed")[-2:] == (0.31, 0.41)
+                assert all(2800 <= value <= 2900 for cell_type, value in zip(
+                    read_column(initial_gpu, "cell_type", snapshot="initial"),
+                    read_column(initial_gpu, "total_volume", snapshot="initial")) if cell_type == 0)
+            if CPU_REFERENCE:
+                _, initial_cpu = run(directory, case, cpu=True)
+                check_initial_snapshot(initial_cpu, initial_gpu)
+        print("Initial snapshot checks passed for both CSV versions, random placement and distributions")
+
+        if CPU_REFERENCE:
+            _, cpu = run(directory, "parity", cpu=True)
+            check_initial_snapshot(cpu, gpu)
+            for filename in ("final_microenvironment0.mat", "final_cells.mat"):
+                reference = load_mat(cpu / filename)
+                result = load_mat(gpu / filename)
+                assert reference[:2] == result[:2]
+                assert all(math.isclose(a, b, rel_tol=1e-10, abs_tol=1e-11)
+                           for a, b in zip(reference[2], result[2])), filename
+                error = max(abs(a - b) for a, b in zip(reference[2], result[2]))
+                print(f"CPU parity for {filename}, max error {error:g}")
+            assert (cpu / "final_cell_neighbor_graph.txt").read_text() == (gpu / "final_cell_neighbor_graph.txt").read_text()
+
+        count, field = run(directory, "field-csv")
+        assert count == 0
+        width, voxels, values = load_mat(field / "initial_microenvironment0.mat")
+        assert (width, voxels) == (9, 27)
+        assert load_mat(field / "final_microenvironment0.mat") == (width, voxels, values)
+        assert all(values[width * i + 4 + s] == i + s / 8
+                   for i in range(voxels) for s in range(5))
+        if CPU_REFERENCE:
+            _, reference = run(directory, "field-csv", cpu=True)
+            check_initial_snapshot(reference, field)
+        print("File-backed initial field snapshot passed")
+
+        count, generated = run(directory, "generated")
+        assert count == 192
+        assert read_column(generated, "ID", snapshot="initial") == tuple(range(192))
+        assert read_column(generated, "cell_type", snapshot="initial") == (0.,) * 64 + (1.,) * 64 + (2.,) * 64
+        reference = {f.name: f.read_bytes() for f in generated.iterdir() if f.suffix in (".mat", ".txt")}
+        _, replay = run(directory, "generated")
+        assert all((replay / name).read_bytes() == data for name, data in reference.items())
+        for line in (generated / "final_cell_neighbor_graph.txt").read_text().splitlines():
+            links = [int(target) for target in line.partition(":")[2].strip().split(",") if target]
+            assert links == sorted(links)
+        print("Device-generated seeding, ordered voxel membership, and replay passed")
 
         cases = ("division", "asymmetric", "death", "removal", "necrosis", "fusion", "ingest",
-                 "springs", "attack", "transformation", "empty")
+                 "springs", "attack", "transformation", "empty", "ingest-chain")
         for case in cases:
             count, output = run(directory, case)
             if case in ("division", "asymmetric"):
@@ -155,8 +262,13 @@ def main():
                 assert sum(read_column(output, "dead")) == 16
             if case == "removal":
                 assert count == 32
-                _, reference = run(directory, case, cpu=True)
-                assert read_column(output, "ID") == read_column(reference, "ID")
+                survivors = {cell_id for cell_id, cell_type in zip(
+                    read_column(output, "ID", snapshot="initial"),
+                    read_column(output, "cell_type", snapshot="initial")) if cell_type != 0}
+                assert set(read_column(output, "ID")) == survivors
+                if CPU_REFERENCE:
+                    _, reference = run(directory, case, cpu=True)
+                    assert read_column(output, "ID") == read_column(reference, "ID")
             if case == "necrosis":
                 assert read_column(output, "current_phase").count(102.0) == 16
             if case in ("fusion", "ingest"):
@@ -180,6 +292,9 @@ def main():
                 assert read_column(output, "cell_type").count(0.0) == 0
             if case == "empty":
                 assert count == 0
+            if case == "ingest-chain":
+                assert count == 2
+                assert read_column(output, "ID") == (0.0, 2.0)
             print(f"Resident CUDA {case} passed ({count} cells)")
 
 

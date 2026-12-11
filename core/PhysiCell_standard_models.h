@@ -86,43 +86,24 @@ extern bool PhysiCell_standard_cycle_models_initialized;
 
 // standard entry function for the cycle models 
 
-void standard_Ki67_positive_phase_entry_function( Cell* pCell, Phenotype& phenotype, double dt ); // done 
-void standard_Ki67_negative_phase_entry_function( Cell* pCell, Phenotype& phenotype, double dt ); // done 
-void standard_live_phase_entry_function( Cell* pCell, Phenotype& phenotype, double dt ); // done 
 
-void G1_phase_entry_function( Cell* pCell, Phenotype& phenotype, double dt ); 
-void G0_phase_entry_function( Cell* pCell, Phenotype& phenotype, double dt ); 
-void S_phase_entry_function( Cell* pCell, Phenotype& phenotype, double dt ); // done 
 
-void standard_apoptosis_entry_function( Cell* pCell, Phenotype& phenotype, double dt ); // done 
-void standard_necrosis_entry_function( Cell* pCell, Phenotype& phenotype, double dt );  // done 
-void standard_lysis_entry_function( Cell* pCell, Phenotype& phenotype, double dt ); // done 
 
-bool standard_necrosis_arrest_function( Cell* pCell, Phenotype& phenotype, double dt ); // done 
 
 // standard volume functions 
 
-void standard_volume_update_function( Cell* pCell, Phenotype& phenotype, double dt ); // done 
-void basic_volume_model( Cell* pCell, Phenotype& phenotype, double dt ); // done 
 
 // standard mechanics functions 
 
-void standard_update_cell_velocity( Cell* pCell, Phenotype& phenotype, double dt); // done 
-void standard_add_basement_membrane_interactions( Cell* pCell, Phenotype& phenotype, double dt );
 
 // bounary avoidance functions 
 
-void standard_domain_edge_avoidance_interactions( Cell* pCell, Phenotype& phenotype, double dt ); 
-double distance_to_domain_edge(Cell* pCell, Phenotype& phenotype, double dt); 
 
 // other standard functions 
 
-void empty_function( Cell* pCell, Phenotype& phenotype, double dt ); // done 
-void up_orientation( Cell* pCell, Phenotype& phenotype, double dt ); // done
 
 // standard o2-based phenotype changes 
 
-void update_cell_and_death_parameters_O2_based( Cell* pCell, Phenotype& phenotype, double dt ); 
 
 // create standard models 
 
@@ -132,22 +113,13 @@ bool create_standard_cycle_and_death_models( void ); // done
 
 void initialize_default_cell_definition( void ); // done 
 
-void chemotaxis_function( Cell* pCell, Phenotype& phenotype , double dt ); 
 
-void standard_elastic_contact_function( Cell* pC1, Phenotype& p1, Cell* pC2, Phenotype& p2 , double dt );
 
 // new in 1.10.0 
 	
 // automated cell phagocytosis, attack, and fusion 
-void standard_cell_cell_interactions( Cell* pCell, Phenotype& phenotype, double dt ); 
-void standard_cell_transformations( Cell* pCell, Phenotype& phenotype, double dt ); 
-void standard_asymmetric_division_function( Cell* pCell_parent, Cell* pCell_daughter );
 
-void advanced_chemotaxis_function_normalized( Cell* pCell, Phenotype& phenotype , double dt ); 
-void advanced_chemotaxis_function( Cell* pCell, Phenotype& phenotype , double dt ); 
 
-void dynamic_attachments( Cell* pCell , Phenotype& phenotype, double dt ); 
-void dynamic_spring_attachments( Cell* pCell , Phenotype& phenotype, double dt ); 
 
 	
 };

@@ -81,8 +81,10 @@
 
 using namespace BioFVM; 
 
+#include "../BioFVM/BioFVM_resident_cells.h"
+
 namespace PhysiCell{
-class Cell;
+
 class Cycle_Model; 
 class Phenotype; 
 
@@ -114,7 +116,7 @@ class Phase
 	bool division_at_phase_exit; // does this phase trigger division? 
 	bool removal_at_phase_exit; // does this phase trigger removal? 
 	
-	void (*entry_function)( Cell* pCell, Phenotype& phenotype, double dt ); 
+	BioFVM::resident_entry entry = BioFVM::resident_entry::none;
 	
 	Phase(); // done
 };
@@ -127,12 +129,8 @@ class Phase_Link
 	
 	bool fixed_duration; 
 	
-	bool (*arrest_function)( Cell* pCell, Phenotype& phenotype, double dt ); 
-		// return true if arrested, false if not 
-		
-	void (*exit_function)( Cell* pCell, Phenotype& phenotype, double dt );
-		// function to be excecuted when completing the phase transition 
-	
+	bool arrest_until_rupture = false;
+
 	Phase_Link(); // done
 };
 
@@ -152,7 +150,6 @@ class Cycle_Data
 	Cycle_Data(); // done 
 	
 	// return current phase (by reference)
-	Phase& current_phase( void ); // done 
 	
 	// access the transition rate from phase i to phase j (by reference)
 	double& transition_rate(int start_phase_index, int end_phase_index ); // done
@@ -190,14 +187,11 @@ class Cycle_Model
 
 	Cycle_Model(); 
 	
-	void advance_model( Cell* pCell, Phenotype& phenotype, double dt ); // done 
 	
 	int add_phase( int code, std::string name ); // done 
 	
-	int add_phase_link( int start_index, int end_index , 
-		bool (*arrest_function)( Cell* pCell, Phenotype& phenotype, double dt ) ); // done 
-	int add_phase_link( int start_index, int end_index , double rate , 
-		bool (*arrest_function)( Cell* pCell, Phenotype& phenotype, double dte ) ); // done 
+	int add_phase_link(int start_index, int end_index, bool arrest_until_rupture = false); // done
+	int add_phase_link(int start_index, int end_index, double rate, bool arrest_until_rupture = false); // done
 	
 	int find_phase_index( int code ); // done 
 	int find_phase_index( std::string name ); // done 
@@ -235,11 +229,8 @@ class Cycle
 	
 	Cycle();// done 
 	
-	void advance_cycle( Cell* pCell, Phenotype& phenotype, double dt ); // done 
 	
 	Cycle_Model& model( void ); // done 
-	Phase& current_phase( void ); // done 
-	int& current_phase_index( void ); // done 
 	
 	void sync_to_cycle_model( Cycle_Model& cm ); // done 
 
@@ -303,16 +294,9 @@ class Death
 	int find_death_model_index( int code ); // done 
 	int find_death_model_index( std::string name ); // done 
 	
-	bool check_for_death( double dt ); // done
-	void trigger_death( int death_model_index ); // done 
 	
-	Cycle_Model& current_model( void ); // done
-	const Death_Parameters& current_parameters() const;
-	std::shared_ptr<const Volume_Rates> current_volume_rates(bool lysed) const;
 
 	// ease of access
-	double& apoptosis_rate(void); 
-	double& necrosis_rate(void); 
 };
 
 class Volume
@@ -343,7 +327,6 @@ class Volume
 	//
 	// a function that can be set by the user. 
 	//
-	// void (*volume_update_function)( Cell* pCell, Phenotype& phenotype, double dt ); 
 	
 	//
 	// parameters that can be set by users 
@@ -361,7 +344,6 @@ class Volume
 	const Volume_Rates& rates() const;
 	void set_rates(std::shared_ptr<const Volume_Rates> rates);
 	
-	void divide( void ); // done 
 	void multiply_by_ratio(double); // done 
 };
 
@@ -374,13 +356,11 @@ class Geometry
 	
 	double polarity; 
 	
+	void update(const Volume& volume);
+
 	Geometry(); // done 
 	
-	void update_radius( Cell* pCell, Phenotype& phenotype, double dt ); // done 
-	void update_nuclear_radius( Cell* pCell, Phenotype& phenotype, double dt ); // done 
-	void update_surface_area( Cell* pCell, Phenotype& phenotype, double dt ); // done 
 	
-	void update( Cell* pCell, Phenotype& phenotype, double dt ); // done 
 };
 
 class Mechanics
@@ -397,7 +377,6 @@ class Mechanics
 	double& cell_adhesion_affinity( std::string type_name ); // done 
 	void sync_to_cell_definitions(); // done 
 	void set_fully_heterotypic( void ); // done 
-	void set_fully_homotypic( Cell* pCell ); // done 
 
 	// this is a multiple of the cell (equivalent) radius
 	double relative_maximum_adhesion_distance; 
@@ -474,74 +453,16 @@ class Secretion
 	// pMicroenvironment
 	void sync_to_current_microenvironment( void ); // done 
 	
-	bool prepare_secretion( Basic_Agent* pCell, Phenotype& phenotype, double dt );
 	
 	// use this to properly size the secretion parameters to the microenvironment 
 	void sync_to_microenvironment( Microenvironment* pNew_Microenvironment ); // done 
 	
-	void set_all_secretion_to_zero( void ); // NEW
-	void set_all_uptake_to_zero( void ); // NEW
-	void scale_all_secretion_by_factor( double factor ); // NEW
-	void scale_all_uptake_by_factor( double factor ); // NEW
 
 	// ease of access
 	double& secretion_rate( std::string name ); 
 	double& uptake_rate( std::string name ); 
 	double& saturation_density( std::string name ); 
 	double& net_export_rate( std::string name );  	
-};
-
-class Cell_Functions
-{
- private:
- public:
-	Cell* (*instantiate_cell)(); 
-
-	void (*volume_update_function)( Cell* pCell, Phenotype& phenotype , double dt ); // used in cell 
-	void (*update_migration_bias)( Cell* pCell, Phenotype& phenotype, double dt ); 
-	
-	void (*update_phenotype)( Cell* pCell, Phenotype& phenotype, double dt ); // used in celll
-
-
-
-	void (*update_velocity)( Cell* pCell, Phenotype& phenotype, double dt ); 
-	
-	void (*add_cell_basement_membrane_interactions)(Cell* pCell, Phenotype& phenotype, double dt );
-	double (*calculate_distance_to_membrane)( Cell* pCell, Phenotype& phenotype, double dt );
-	
-	void (*set_orientation)(Cell* pCell, Phenotype& phenotype, double dt );
-	
-
-    void (*cell_division_function)(Cell* pCell1, Cell* pCell2 );
-		
-	/* prototyping / beta in 1.5.0 */ 
-/*	
-	void (*internal_substrate_function)(Cell* pCell, Phenotype& phenotype , double dt ); 
-	void (*molecular_model_function)(Cell* pCell, Phenotype& phenotype , double dt ); 
-*/
-
-
-
-	
-	Cell_Functions(); // done 
-};
-
-class Bools
-{
-	public:
-		std::vector<bool> values; 
-		std::unordered_map<std::string,int> name_map; 
-		std::string& name( int i ); 
-		std::vector<std::string> units; 
-		
-		int size( void ); 
-		void resize( int n ); 
-		int add( std::string name , std::string units , bool value ); 
-		
-		bool& operator[]( int i ); 
-		bool& operator[]( std::string name ); 
-		
-		Bools(); 
 };
 
 class Molecular
@@ -601,7 +522,6 @@ class Molecular
 		void sync_to_microenvironment( Microenvironment* pNew_Microenvironment ); // done 
 		
 		// use this 
-		void sync_to_cell( Basic_Agent* pCell ); 
 
 		// ease of access 
 		double&  internalized_total_substrate( std::string name ); 
@@ -632,7 +552,6 @@ class Cell_Interactions
 
 	double attack_damage_rate;  
 
-	Cell* pAttackTarget; 
 	double total_damage_delivered; 
 
 	double attack_duration; 
@@ -651,7 +570,6 @@ class Cell_Interactions
 	double& immunogenicity( const std::string& type_name ); // done 
 	
 	// automated cell phagocytosis, attack, and fusion 
-//	void perform_interactions( Cell* pCell, Phenotype& phenotype, double dt ); 
 };
 
 class Cell_Transformations
@@ -669,7 +587,6 @@ class Cell_Transformations
 	double& transformation_rate( std::string type_name ); // done
 	
 	// automated cell transformations
-	// void perform_transformations( Cell* pCell, Phenotype& phenotype, double dt ); 
 };
 
 // pre-beta functionality in 1.10.3 
@@ -700,15 +617,12 @@ class Cell_Integrity
 
 	Cell_Integrity(); 
 
-	void advance_damage( double dt ); 
 };
 
 class Phenotype
 {
  private:
  public:
-	bool flagged_for_division; 
-	bool flagged_for_removal; 
  
 	Cycle cycle; 
 	Death death; 

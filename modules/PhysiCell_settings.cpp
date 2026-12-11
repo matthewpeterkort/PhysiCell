@@ -65,6 +65,7 @@
 ###############################################################################
 */
  
+#include <stdexcept>
 #include <sys/stat.h>
 #include "./PhysiCell_settings.h"
 
@@ -203,14 +204,8 @@ void PhysiCell_Settings::read_from_pugixml( void )
 	{
 		bool settings;
 
-		// look for legacy_random_points_on_sphere_in_divide
-		settings = xml_get_bool_value(node_options, "legacy_random_points_on_sphere_in_divide");
-		if (settings)
-		{
-			std::cout << "setting legacy unif" << std::endl;
-			extern std::vector<double> (*cell_division_orientation)(void);
-			cell_division_orientation = LegacyRandomOnUnitSphere;
-		}
+		if (xml_get_bool_value(node_options, "legacy_random_points_on_sphere_in_divide"))
+			throw std::invalid_argument("Legacy random division orientation is unsupported in resident CUDA mode");
 
 		settings = xml_get_bool_value(node_options, "disable_automated_spring_adhesions");
 		if (settings)

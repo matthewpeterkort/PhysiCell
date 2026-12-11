@@ -68,102 +68,98 @@ static void lod2d_x_block_fused( double* plane, unsigned int nr, unsigned int nx
 
 namespace BioFVM{
 
+void setup_3d_lod_coefficients(Microenvironment& M, double dt)
+{
+	M.thomas_i_jump = 1;
+	M.thomas_j_jump = M.mesh.x_coordinates.size();
+	M.thomas_k_jump = M.thomas_j_jump * M.mesh.y_coordinates.size();
+
+	M.thomas_constant1 =  M.diffusion_coefficients; // dt*D/dx^2
+	M.thomas_constant1a = M.zero; // -dt*D/dx^2;
+	M.thomas_constant2 =  M.decay_rates; // (1/3)* dt*lambda
+	M.thomas_constant3 = M.one; // 1 + 2*constant1 + constant2;
+	M.thomas_constant3a = M.one; // 1 + constant1 + constant2;
+
+	M.thomas_constant1 *= dt;
+	M.thomas_constant1 /= M.mesh.dx;
+	M.thomas_constant1 /= M.mesh.dx;
+
+	M.thomas_constant1a = M.thomas_constant1;
+	M.thomas_constant1a *= -1.0;
+
+	M.thomas_constant2 *= dt;
+	M.thomas_constant2 /= 3.0; // for the LOD splitting of the source
+
+	M.thomas_constant3 += M.thomas_constant1;
+	M.thomas_constant3 += M.thomas_constant1;
+	M.thomas_constant3 += M.thomas_constant2;
+
+	M.thomas_constant3a += M.thomas_constant1;
+	M.thomas_constant3a += M.thomas_constant2;
+
+	// Thomas solver coefficients
+
+	M.thomas_cx.assign( M.mesh.x_coordinates.size() , M.thomas_constant1a );
+	M.thomas_denomx.assign( M.mesh.x_coordinates.size()  , M.thomas_constant3 );
+	M.thomas_denomx[0] = M.thomas_constant3a;
+	M.thomas_denomx[ M.mesh.x_coordinates.size()-1 ] = M.thomas_constant3a;
+	if( M.mesh.x_coordinates.size() == 1 )
+	{ M.thomas_denomx[0] = M.one; M.thomas_denomx[0] += M.thomas_constant2; }
+
+	M.thomas_cx[0] /= M.thomas_denomx[0];
+	for( unsigned int i=1 ; i <= M.mesh.x_coordinates.size()-1 ; i++ )
+	{
+		axpy( &M.thomas_denomx[i] , M.thomas_constant1 , M.thomas_cx[i-1] );
+		M.thomas_cx[i] /= M.thomas_denomx[i]; // the value at  size-1 is not actually used
+	}
+
+	M.thomas_cy.assign( M.mesh.y_coordinates.size() , M.thomas_constant1a );
+	M.thomas_denomy.assign( M.mesh.y_coordinates.size()  , M.thomas_constant3 );
+	M.thomas_denomy[0] = M.thomas_constant3a;
+	M.thomas_denomy[ M.mesh.y_coordinates.size()-1 ] = M.thomas_constant3a;
+	if( M.mesh.y_coordinates.size() == 1 )
+	{ M.thomas_denomy[0] = M.one; M.thomas_denomy[0] += M.thomas_constant2; }
+
+	M.thomas_cy[0] /= M.thomas_denomy[0];
+	for( unsigned int i=1 ; i <= M.mesh.y_coordinates.size()-1 ; i++ )
+	{
+		axpy( &M.thomas_denomy[i] , M.thomas_constant1 , M.thomas_cy[i-1] );
+		M.thomas_cy[i] /= M.thomas_denomy[i]; // the value at  size-1 is not actually used
+	}
+
+	M.thomas_cz.assign( M.mesh.z_coordinates.size() , M.thomas_constant1a );
+	M.thomas_denomz.assign( M.mesh.z_coordinates.size()  , M.thomas_constant3 );
+	M.thomas_denomz[0] = M.thomas_constant3a;
+	M.thomas_denomz[ M.mesh.z_coordinates.size()-1 ] = M.thomas_constant3a;
+	if( M.mesh.z_coordinates.size() == 1 )
+	{ M.thomas_denomz[0] = M.one; M.thomas_denomz[0] += M.thomas_constant2; }
+
+	M.thomas_cz[0] /= M.thomas_denomz[0];
+	for( unsigned int i=1 ; i <= M.mesh.z_coordinates.size()-1 ; i++ )
+	{
+		axpy( &M.thomas_denomz[i] , M.thomas_constant1 , M.thomas_cz[i-1] );
+		M.thomas_cz[i] /= M.thomas_denomz[i]; // the value at  size-1 is not actually used
+	}
+
+	M.diffusion_solver_setup_done = true;
+}
+
 void diffusion_decay_solver__constant_coefficients_LOD_3D( Microenvironment& M, double dt )
 {
 	if( M.mesh.regular_mesh == false || M.mesh.Cartesian_mesh == false )
 	{
-		std::cout << "Error: This algorithm is written for regular Cartesian meshes. Try: other solvers!" << std::endl << std::endl; 
-	return; 
+		std::cout << "Error: This algorithm is written for regular Cartesian meshes. Try: other solvers!" << std::endl << std::endl;
+	return;
 	}
 
-	// define constants and pre-computed quantities 
-	
+	// define constants and pre-computed quantities
+
 	if( !M.diffusion_solver_setup_done )
 	{
-		std::cout << std::endl << "Using method " << __FUNCTION__ << " (implicit 3-D LOD with Thomas Algorithm) ... " 
-		<< std::endl << std::endl;  
-		
-		M.thomas_denomx.resize( M.mesh.x_coordinates.size() , M.zero );
-		M.thomas_cx.resize( M.mesh.x_coordinates.size() , M.zero );
+		std::cout << std::endl << "Using method " << __FUNCTION__ << " (implicit 3-D LOD with Thomas Algorithm) ... "
+		<< std::endl << std::endl;
 
-		M.thomas_denomy.resize( M.mesh.y_coordinates.size() , M.zero );
-		M.thomas_cy.resize( M.mesh.y_coordinates.size() , M.zero );
-		
-		M.thomas_denomz.resize( M.mesh.z_coordinates.size() , M.zero );
-		M.thomas_cz.resize( M.mesh.z_coordinates.size() , M.zero );
-
-		M.thomas_i_jump = 1; 
-		M.thomas_j_jump = M.mesh.x_coordinates.size(); 
-		M.thomas_k_jump = M.thomas_j_jump * M.mesh.y_coordinates.size(); 
-
-		M.thomas_constant1 =  M.diffusion_coefficients; // dt*D/dx^2 
-		M.thomas_constant1a = M.zero; // -dt*D/dx^2; 
-		M.thomas_constant2 =  M.decay_rates; // (1/3)* dt*lambda 
-		M.thomas_constant3 = M.one; // 1 + 2*constant1 + constant2; 
-		M.thomas_constant3a = M.one; // 1 + constant1 + constant2; 		
-			
-		M.thomas_constant1 *= dt; 
-		M.thomas_constant1 /= M.mesh.dx; 
-		M.thomas_constant1 /= M.mesh.dx; 
-
-		M.thomas_constant1a = M.thomas_constant1; 
-		M.thomas_constant1a *= -1.0; 
-
-		M.thomas_constant2 *= dt; 
-		M.thomas_constant2 /= 3.0; // for the LOD splitting of the source 
-
-		M.thomas_constant3 += M.thomas_constant1; 
-		M.thomas_constant3 += M.thomas_constant1; 
-		M.thomas_constant3 += M.thomas_constant2; 
-
-		M.thomas_constant3a += M.thomas_constant1; 
-		M.thomas_constant3a += M.thomas_constant2; 
-
-		// Thomas solver coefficients 
-
-		M.thomas_cx.assign( M.mesh.x_coordinates.size() , M.thomas_constant1a ); 
-		M.thomas_denomx.assign( M.mesh.x_coordinates.size()  , M.thomas_constant3 ); 
-		M.thomas_denomx[0] = M.thomas_constant3a; 
-		M.thomas_denomx[ M.mesh.x_coordinates.size()-1 ] = M.thomas_constant3a; 
-		if( M.mesh.x_coordinates.size() == 1 )
-		{ M.thomas_denomx[0] = M.one; M.thomas_denomx[0] += M.thomas_constant2; } 
-
-		M.thomas_cx[0] /= M.thomas_denomx[0]; 
-		for( unsigned int i=1 ; i <= M.mesh.x_coordinates.size()-1 ; i++ )
-		{ 
-			axpy( &M.thomas_denomx[i] , M.thomas_constant1 , M.thomas_cx[i-1] ); 
-			M.thomas_cx[i] /= M.thomas_denomx[i]; // the value at  size-1 is not actually used  
-		}
-
-		M.thomas_cy.assign( M.mesh.y_coordinates.size() , M.thomas_constant1a ); 
-		M.thomas_denomy.assign( M.mesh.y_coordinates.size()  , M.thomas_constant3 ); 
-		M.thomas_denomy[0] = M.thomas_constant3a; 
-		M.thomas_denomy[ M.mesh.y_coordinates.size()-1 ] = M.thomas_constant3a; 
-		if( M.mesh.y_coordinates.size() == 1 )
-		{ M.thomas_denomy[0] = M.one; M.thomas_denomy[0] += M.thomas_constant2; } 
-
-		M.thomas_cy[0] /= M.thomas_denomy[0]; 
-		for( unsigned int i=1 ; i <= M.mesh.y_coordinates.size()-1 ; i++ )
-		{ 
-			axpy( &M.thomas_denomy[i] , M.thomas_constant1 , M.thomas_cy[i-1] ); 
-			M.thomas_cy[i] /= M.thomas_denomy[i]; // the value at  size-1 is not actually used  
-		}
-
-		M.thomas_cz.assign( M.mesh.z_coordinates.size() , M.thomas_constant1a ); 
-		M.thomas_denomz.assign( M.mesh.z_coordinates.size()  , M.thomas_constant3 ); 
-		M.thomas_denomz[0] = M.thomas_constant3a; 
-		M.thomas_denomz[ M.mesh.z_coordinates.size()-1 ] = M.thomas_constant3a; 
-		if( M.mesh.z_coordinates.size() == 1 )
-		{ M.thomas_denomz[0] = M.one; M.thomas_denomz[0] += M.thomas_constant2; } 
-
-		M.thomas_cz[0] /= M.thomas_denomz[0]; 
-		for( unsigned int i=1 ; i <= M.mesh.z_coordinates.size()-1 ; i++ )
-		{ 
-			axpy( &M.thomas_denomz[i] , M.thomas_constant1 , M.thomas_cz[i-1] ); 
-			M.thomas_cz[i] /= M.thomas_denomz[i]; // the value at  size-1 is not actually used  
-		}	
-
-		M.diffusion_solver_setup_done = true; 
+		setup_3d_lod_coefficients(M, dt);
 	}
 
 	// Precompute raw pointers and sizes for the inlined SoA Thomas passes

@@ -74,7 +74,7 @@ using namespace PhysiCell;
 // setup functions to help us along 
 
 void create_cell_types( void );
-void setup_tissue( void ); 
+void setup_tissue(const PhysiCell::Initial_Cell_Loader& loader);
 
 // set up the BioFVM microenvironment 
 void setup_microenvironment( void );

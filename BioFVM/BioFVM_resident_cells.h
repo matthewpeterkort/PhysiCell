@@ -71,6 +71,8 @@ struct resident_population
     gpu_gradient_spacing spacing;
     double voxel_volume;
     unsigned int seed;
+    unsigned int generated_per_type;
+    std::vector<resident_cell> seed_types;
     std::vector<resident_cell> cells;
     std::vector<gpu_cell_location> locations;
     std::vector<resident_type> types;
@@ -114,7 +116,7 @@ struct gpu_resident_cells;
 gpu_resident_cells* gpu_resident_cells_start(gpu_field*, const resident_population&, unsigned int capacity);
 void gpu_resident_cells_free(gpu_resident_cells*);
 void gpu_resident_cells_step(gpu_resident_cells*, double diffusion_dt, double phenotype_dt,
-                             double mechanics_dt, bool diffuse);
+                             double mechanics_dt);
 unsigned int gpu_resident_cells_count(gpu_resident_cells*);
 void gpu_resident_cells_snapshot(gpu_resident_cells*, resident_snapshot&);
 

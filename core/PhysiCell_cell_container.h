@@ -68,6 +68,7 @@
 #ifndef __PhysiCell_cell_container_h__
 #define __PhysiCell_cell_container_h__
 
+#include <functional>
 #include <memory>
 #include <vector>
 #include "PhysiCell_cell.h"
@@ -78,75 +79,24 @@
 
 namespace PhysiCell{
 
-class Cell; 
+struct Initial_Cell_Loader;
 
-class Cell_Container : public BioFVM::Agent_Container
+class Cell_Container
 {
- private:	
 	std::unique_ptr<BioFVM::gpu_resident_cells, decltype(&BioFVM::gpu_resident_cells_free)>
 	    resident_cells{nullptr, BioFVM::gpu_resident_cells_free};
 	std::vector<BioFVM::resident_type> resident_snapshot_types;
-	void clear_resident_host_cells();
-	std::vector<Cell*> cells_ready_to_divide; // the index of agents ready to divide
-	std::vector<Cell*> cells_ready_to_die;
-	void commit_removals();
-	int boundary_condition_for_pushed_out_agents; 	// what to do with pushed out cells
-	bool initialzed = false;
-	
- public:
-	BioFVM::Cartesian_Mesh underlying_mesh;
-	std::vector<double> max_cell_interactive_distance_in_voxel;
-	int num_divisions_in_current_step = 0;
-	int num_deaths_in_current_step = 0;
-
-	double last_diffusion_time  = 0.0; 
 	double last_cell_cycle_time = 0.0;
-	double last_mechanics_time  = 0.0;
-	Cell_Container();
- 	void initialize(double x_start, double x_end, double y_start, double y_end, double z_start, double z_end , double voxel_size);
-	void initialize(double x_start, double x_end, double y_start, double y_end, double z_start, double z_end , double dx, double dy, double dz);
-	std::vector<std::vector<Cell*> > agent_grid;
-	std::vector<std::vector<Cell*> > agents_in_outer_voxels;
+	double last_mechanics_time = 0.0;
+	bool initialized = false;
 
-	// Packed copy of agent_grid for the mechanics pre-filter (see standard_update_cell_velocity).
-	// Valid only during the velocity loop of update_all_cells: positions, radii and
-	// mechanics parameters do not change there. Voxel v holds entries [start[v], start[v+1]).
-	struct Mechanics_Probe
-	{
-		std::vector<int> start;
-		std::vector<Cell*> cell;
-		std::vector<double> x, y, z, r, s, rep; // s = relative max adhesion distance * r
-		bool valid = false;
-	};
-	Mechanics_Probe mechanics_probe;
-	void build_mechanics_probe( void );
+public:
 	void advance_diffusion_and_cells(double t);
-	void start_resident_cells();
-	void prepare_resident_snapshot();
+	void start_resident_cells(const std::function<void(const Initial_Cell_Loader&)>& load_tissue,
+	    const std::string& initial_path, double time);
+	void save_resident_snapshot(const std::string& path, double time);
 	std::size_t simulation_cell_count();
-	std::vector<BioFVM::Basic_Agent*> secretion_agents;
-	
-	void update_all_cells(double t);
-	void update_all_cells(double t, double dt);
-	void update_all_cells(double t, double phenotype_dt, double mechanics_dt);
-	void update_all_cells(double t, double phenotype_dt, double mechanics_dt, double diffusion_dt );
-
-	void register_agent( Cell* agent );
-	void add_agent_to_outer_voxel(Cell* agent);
-	void remove_agent(Cell* agent );
-	void remove_agent_from_voxel(Cell* agent, int voxel_index);
-	void add_agent_to_voxel(Cell* agent, int voxel_index);
-	
-	void flag_cell_for_division( Cell* pCell ); 
-	void flag_cell_for_removal( Cell* pCell ); 
-	bool contain_any_cell(int voxel_index);
 };
 
-int find_escaping_face_index(Cell* agent);
-const std::vector<std::unique_ptr<Cell>>& all_cells();
-
-
-
-
-};
+}
 #endif

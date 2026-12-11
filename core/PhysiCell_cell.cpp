@@ -82,1423 +82,100 @@
 
 namespace PhysiCell{
 
-namespace {
-std::vector<std::unique_ptr<Cell>> cell_storage;
-}
-
-const std::vector<std::unique_ptr<Cell>>& all_cells()
-{
-	return cell_storage;
-}
-
-
-std::unordered_map<std::string,Cell_Definition*> cell_definitions_by_name; 
-std::unordered_map<int,Cell_Definition*> cell_definitions_by_type; 
+std::unordered_map<std::string,Cell_Definition*> cell_definitions_by_name;
+std::unordered_map<int,Cell_Definition*> cell_definitions_by_type;
 std::vector<Cell_Definition*> cell_definitions_by_index;
 
-std::unordered_map<std::string,int> cell_definition_indices_by_name; 
-std::unordered_map<int,int> cell_definition_indices_by_type; 
-
-// function pointer on how to choose cell orientation at division
-// in case you want the legacy method 
-std::vector<double> (*cell_division_orientation)(void) = UniformOnUnitSphere; // LegacyRandomOnUnitSphere; 
-
-Cell* standard_instantiate_cell()
-{ return new Cell; }
-
-Cell_Parameters::Cell_Parameters()
-{
-	o2_hypoxic_threshold = 15.0; // HIF-1alpha at half-max around 1.5-2%, and tumors often are below 2%
-	o2_hypoxic_response = 8.0; // genomic / proteomic changes observed at 7-8 mmHg 
-	o2_hypoxic_saturation = 4.0; // maximum HIF-1alpha at 0.5% o2 (McKeown)
-	
-	o2_necrosis_threshold = 5.0; 
-	o2_necrosis_max = 2.5; 
-	
-	o2_proliferation_threshold = 5.0; // assume no proliferation at same level as starting necrosis 
-	o2_proliferation_saturation = 160.0; // 5% = 38, 21% = 160 mmHg 
-	o2_reference = 160.0; // assume all was measured in normoxic 21% o2 
-	
-	pReference_live_phenotype = NULL; // reference live (usually physioxic) phenotype 
-	
-	// necrosis parameters 
-	
-	max_necrosis_rate = 1.0 / (6.0 * 60.0); // assume cells survive 6 hours in very low oxygen 
-	necrosis_type = PhysiCell_constants::deterministic_necrosis;;
-
-	return; 
-}
+std::unordered_map<std::string,int> cell_definition_indices_by_name;
+std::unordered_map<int,int> cell_definition_indices_by_type;
 
 Cell_Definition::Cell_Definition()
 {
-	// set the microenvironment pointer 
+	// set the microenvironment pointer
 	pMicroenvironment = NULL;
 	if( BioFVM::get_default_microenvironment() != NULL )
 	{ pMicroenvironment = BioFVM::get_default_microenvironment(); }
 
-//	extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
-//	int number_of_cell_defs = cell_definition_indices_by_name.size(); 
+//	extern std::unordered_map<std::string,int> cell_definition_indices_by_name;
+//	int number_of_cell_defs = cell_definition_indices_by_name.size();
 
-	// set up the default parameters 
+	// set up the default parameters
 		// the default Cell_Parameters constructor should take care of this
 		
-	type = 0; 
-	name = "unnamed"; 
+	type = 0;
+	name = "unnamed";
 
 	is_movable = true;
 
-	parameters.pReference_live_phenotype = &phenotype; 
 		
-	// set up the default custom data 
+	// set up the default custom data
 		// the default Custom_Cell_Data constructor should take care of this
 		
-	// set up the default functions 
-	functions.instantiate_cell = NULL;
-	functions.volume_update_function = NULL; // standard_volume_update_function;
-	functions.update_migration_bias = NULL; 
-	
-	functions.update_phenotype = NULL; 
-	
-	functions.update_velocity = NULL; // standard_update_cell_velocity;
-	functions.add_cell_basement_membrane_interactions = NULL; 
-	functions.calculate_distance_to_membrane = NULL; 
-
-	// bug fix July 31 2023
-
-
-	// bug fix July 31 2023
-	
-	functions.set_orientation = NULL;
-	
-	// new March 2022 : make sure Cell_Interactions and Cell_Transformations 
-	// 					are appropriately sized. Same on motiltiy. 
-	phenotype.cell_interactions.sync_to_cell_definitions(); 
-	phenotype.cell_transformations.sync_to_cell_definitions(); 
+	// new March 2022 : make sure Cell_Interactions and Cell_Transformations
+	// 					are appropriately sized. Same on motiltiy.
+	phenotype.cell_interactions.sync_to_cell_definitions();
+	phenotype.cell_transformations.sync_to_cell_definitions();
 	phenotype.cycle.asymmetric_division.sync_to_cell_definitions();
-	phenotype.motility.sync_to_current_microenvironment(); 
-	phenotype.mechanics.sync_to_cell_definitions(); 
-	
-	cell_definitions_by_index.push_back( this ); 
+	phenotype.motility.sync_to_current_microenvironment();
+	phenotype.mechanics.sync_to_cell_definitions();
 
-	return; 
+	cell_definitions_by_index.push_back( this );
+
+	return;
 }
 
 Cell_Definition::Cell_Definition( Cell_Definition& cd )
 {
-	// set the microenvironment pointer 
+	// set the microenvironment pointer
 	pMicroenvironment = cd.pMicroenvironment;
 
-	// set up the default parameters 
+	// set up the default parameters
 		// the default Cell_Parameters constructor should take care of this
 		
-	type = cd.type; 
-	name = cd.name; 
-	 
-	parameters = cd.parameters;
-	custom_data = cd.custom_data; 
-	functions = cd.functions; 
+	type = cd.type;
+	name = cd.name;
+
+	custom_data = cd.custom_data;
+	behavior = cd.behavior;
 	cycle_model = cd.cycle_model;
 	relative_rupture_volume = cd.relative_rupture_volume;
-	phenotype = cd.phenotype; 
+	phenotype = cd.phenotype;
 	
-	// this is the whole reason we need ot make a copy constructor 
-	parameters.pReference_live_phenotype = &phenotype; 
+	// this is the whole reason we need ot make a copy constructor
 	
-	cell_definitions_by_index.push_back( this ); 
+	cell_definitions_by_index.push_back( this );
 	
 	return; 
 }
 
 Cell_Definition& Cell_Definition::operator=( const Cell_Definition& cd )
 {
-	// set the microenvironment pointer 
+	// set the microenvironment pointer
 	pMicroenvironment = cd.pMicroenvironment;
 
-	// set up the default parameters 
+	// set up the default parameters
 		// the default Cell_Parameters constructor should take care of this
 		
-	type = cd.type; 
-	name = cd.name; 
-	 
-	parameters = cd.parameters;
-	custom_data = cd.custom_data; 
-	functions = cd.functions; 
+	type = cd.type;
+	name = cd.name;
+
+	custom_data = cd.custom_data;
+	behavior = cd.behavior;
 	cycle_model = cd.cycle_model;
 	relative_rupture_volume = cd.relative_rupture_volume;
-	phenotype = cd.phenotype; 
+	phenotype = cd.phenotype;
 	
-	// this is the whole reason we need ot make a copy constructor 
-	parameters.pReference_live_phenotype = &phenotype; 
+	// this is the whole reason we need ot make a copy constructor
 	
-	// commented out on March 10, 2020 
-	// cell_definitions_by_index.push_back( this ); 
+	// commented out on March 10, 2020
+	// cell_definitions_by_index.push_back( this );
 	
-	return *this; 
+	return *this;
 }
 
-Cell_Definition cell_defaults; 
+Cell_Definition cell_defaults;
 
-Cell_State::Cell_State()
-{
-	neighbors.resize(0); 
-	spring_attachments.resize(0); 
-
-	
-	simple_pressure = 0.0; 
-	
-	spring_attachments.clear(); 
-	
-	number_of_nuclei = 1; 
-	
-	// damage = 0.0; 
-	total_attack_time = 0.0;
-	
-	contact_with_basement_membrane = false; 
-
-	return; 
-}
-
-bool Cell::draw_motility_direction(double dt, std::array<double, 3>& direction) const
-{
-	const auto& motility = phenotype.motility;
-	if (UniformRandom() < dt / motility.persistence_time || motility.persistence_time < dt)
-	{
-		direction = motility.restrict_to_2D ? sample_unit_circle() : sample_unit_sphere();
-		return true;
-	}
-	return false;
-}
-
-void Cell::update_motility_vector( double dt_ )
-{
-	if( phenotype.motility.is_motile == false )
-	{
-		phenotype.motility.motility_vector.fill(0.0);
-		return; 
-	}
-	
-	std::array<double, 3> randvec;
-	if (draw_motility_direction(dt_, randvec))
-	{
-		// if the update_bias_vector function is set, use it  
-		if( functions.update_migration_bias )
-		{
-			functions.update_migration_bias( this,phenotype,dt_ ); 
-		}
-		
-		phenotype.motility.motility_vector = phenotype.motility.migration_bias_direction; // motiltiy = bias_vector
-		phenotype.motility.motility_vector *= phenotype.motility.migration_bias; // motility = bias*bias_vector 
-		
-		double one_minus_bias = 1.0 - phenotype.motility.migration_bias; 
-		
-		axpy( &(phenotype.motility.motility_vector), one_minus_bias, randvec ); // motility = (1-bias)*randvec + bias*bias_vector
-		
-		normalize( &(phenotype.motility.motility_vector) ); 
-		
-		phenotype.motility.motility_vector *= phenotype.motility.migration_speed; 
-	}	
-	return; 
-} 
-
-void Cell::advance_bundled_phenotype_functions( double dt_ )
-{
-	// New March 2022
-	// perform transformations 
-	standard_cell_transformations( this,this->phenotype,dt_ ); 
-
-	// New March 2023 in Version 1.12.0 
-	// call the rules-based code to update the phenotype 
-	if( PhysiCell_settings.rules_enabled )
-	{ apply_ruleset( this ); }
-	advance_phenotype_after_rules(dt_);
-}
-
-void Cell::advance_phenotype_after_rules(double dt_)
-{
-	if( get_single_signal(this,"necrotic") > 0.5 )
-	{
-		double rupture = this->phenotype.volume.rupture_volume; 
-		double volume = this->phenotype.volume.total; 
-		if( volume > rupture )
-		{
-			std::cout << this->phenotype.volume.total << " vs " << this->phenotype.volume.rupture_volume << 
-			" dead: " << get_single_signal( this, "dead") << 	std::endl; 
-			std::cout << this->phenotype.cycle.current_phase_index() << " " 
-			<< this->phenotype.cycle.pCycle_Model->name << std::endl; 
-		}
-
-	}
-
-//	if( functions.update_phenotype )
-//	{ functions.update_phenotype( this , phenotype , dt_ ); }
-
-	// call the custom code to update the phenotype 
-	if( functions.update_phenotype )
-	{ functions.update_phenotype( this , phenotype , dt_ ); }
-	
-	if (functions.volume_update_function)
-	{
-		functions.volume_update_function(this, phenotype, dt_);
-		set_total_volume(phenotype.volume.total);
-	}
-	phenotype.geometry.update(this, phenotype, dt_);
-	phenotype.cell_integrity.advance_damage(dt_);
-
-	if (phenotype.death.check_for_death(dt_))
-		enter_current_death_model(dt_);
-	phenotype.cycle.advance_cycle(this, phenotype, dt_);
-	queue_phenotype_events();
-}
-
-void Cell::enter_current_death_model(double dt)
-{
-	phenotype.cycle.sync_to_cycle_model(phenotype.death.current_model());
-	phenotype.motility.is_motile = false;
-	phenotype.motility.motility_vector.fill(0.0);
-	functions.update_migration_bias = nullptr;
-	phenotype.secretion.set_all_secretion_to_zero();
-	phenotype.secretion.scale_all_uptake_by_factor(0.10);
-	if (const auto enter = phenotype.cycle.current_phase().entry_function)
-		enter(this, phenotype, dt);
-}
-
-void Cell::queue_phenotype_events()
-{
-	if (phenotype.flagged_for_removal)
-	{
-		flag_for_removal();
-		phenotype.flagged_for_removal = false;
-	}
-	if (phenotype.flagged_for_division)
-	{
-		flag_for_division();
-		phenotype.flagged_for_division = false;
-	}
-}
-
-Cell::Cell() : Basic_Agent(Internalized_Storage::bound_by_cell), definition_(&cell_defaults)
-{
-	// use the cell defaults; 
-	
-	type = cell_defaults.type; 
-	
-	custom_data = cell_defaults.custom_data; 
-	functions = cell_defaults.functions; 
-	
-	phenotype = cell_defaults.phenotype; 
-	
-	phenotype.molecular.sync_to_cell( this ); 
-	
-	// cell state should be fine by the default constructor 
-	
-	current_mechanics_voxel_index=-1;
-	
-	updated_current_mechanics_voxel_index = 0;
-	
-	is_movable = true;
-	is_out_of_domain = false;
-	
-	assign_orientation();
-	container = NULL;
-	
-	set_total_volume( phenotype.volume.total ); 
-	
-	return; 
-}
-
-void Cell::flag_for_division( void )
-{
-	get_container()->flag_cell_for_division( this );
-	return; 
-}
-
-void Cell::flag_for_removal( void )
-{
-	get_container()->flag_cell_for_removal( this );
-	return;
-}
-
-void Cell::start_death( int death_model_index )
-{
-	// set the death data struture to the indicated death model 
-	phenotype.death.trigger_death( death_model_index ); 
-	// change the cycle model to the current death model 
-	phenotype.cycle.sync_to_cycle_model( phenotype.death.current_model() ); 
-		
-	// turn off secretion, and reduce uptake by a factor of 10 
-	phenotype.secretion.set_all_secretion_to_zero();
-	phenotype.secretion.scale_all_uptake_by_factor( 0.10 );
-		
-	// turn off motility.
-	phenotype.motility.is_motile = false; 
-	phenotype.motility.motility_vector.fill(0.0);
-	functions.update_migration_bias = NULL;
-		
-	// make sure to run the death entry function 
-	if( phenotype.cycle.current_phase().entry_function )
-	{
-		phenotype.cycle.current_phase().entry_function( this, phenotype, 0.0 ); 
-	}
-
-	return; 
-}
-
-void Cell::assign_orientation()
-{
-	if( functions.set_orientation != NULL )
-	{
-		functions.set_orientation(this, phenotype, 0.0 );
-	}
-	else
-	{
-		//assign a random unit vector
-		double theta= UniformRandom()*6.28318530717959; //rand*2*pi
-		double z= 2* UniformRandom()-1;
-		double temp= sqrt(1-z*z);
-		state.orientation[0]= temp * cos(theta);
-		state.orientation[1]= temp * sin(theta);
-		state.orientation[2]= z;
-	}
-	
-	return; 
-}
-
-
-
-Cell* Cell::divide()
-{
-	// phenotype.flagged_for_division = false; 
-	// phenotype.flagged_for_removal = false; 
-	
-	// make sure ot remove adhesions 
-	remove_all_attached_cells(); 
-	remove_all_spring_attachments(); 
-
-	// version 1.10.3: 
-	// conserved quantitites in custom data aer divided in half
-	// so that each daughter cell gets half of the original ;
-	for( int nn = 0 ; nn < custom_data.scalar_count() ; nn++ )
-	{
-		if( custom_data.scalar_metadata(nn).conserved_quantity == true )
-		{ custom_data[nn] *= 0.5; }
-	}
-	for( int nn = 0 ; nn < custom_data.vector_count() ; nn++ )
-	{
-		if( custom_data.vector_metadata(nn).conserved_quantity == true )
-		{ custom_data.vector_value(nn) *= 0.5; }
-	}
-
-	
-	Cell* child = create_cell(functions.instantiate_cell);
-	child->copy_data( this );	
-	child->copy_function_pointers(this);
-	
-	// evenly divide internalized substrates 
-	// if these are not actively tracked, they are zero anyway 
-	*internalized_substrates *= 0.5; 
-	*(child->internalized_substrates) = *internalized_substrates ; 
-	
-	// The following is already performed by create_cell(). JULY 2017 ***
-	// child->register_microenvironment( get_microenvironment() );
-	
-	std::array<double, 3> rand_vec{};
-	const auto direction = cell_division_orientation();
-	std::copy_n(direction.begin(), 3, rand_vec.begin());
-	auto projection = state.orientation;
-	projection *= phenotype.geometry.polarity *
-	    (rand_vec[0] * projection[0] + rand_vec[1] * projection[1] + rand_vec[2] * projection[2]);
-	for (std::size_t axis = 0; axis < projection.size(); ++axis)
-		rand_vec[axis] -= projection[axis];
-	rand_vec *= phenotype.geometry.radius;
-
-	child->assign_position(position[0] + rand_vec[0],
-						   position[1] + rand_vec[1],
-						   position[2] + rand_vec[2]);
-						 
-	//change my position to keep the center of mass intact 
-	// and then see if I need to update my voxel index
-	static double negative_one_half = -0.5; 
-	axpy( &position, negative_one_half , rand_vec ); // position = position - 0.5*rand_vec; 
-
-	//If this cell has been moved outside of the boundaries, mark it as such.
-	//(If the child cell is outside of the boundaries, that has been taken care of in the assign_position function.)
-	if( !get_container()->underlying_mesh.is_position_valid(position[0], position[1], position[2]))
-	{
-		is_out_of_domain = true;
-		is_active = false;
-		is_movable = false;
-	}	
-	 
-	update_voxel_in_container();
-	phenotype.volume.divide(); 
-	child->phenotype.volume.divide();
-	child->set_total_volume(child->phenotype.volume.total);
-	set_total_volume(phenotype.volume.total);
-	
-	// child->set_phenotype( phenotype ); 
-	child->phenotype = phenotype; 
-
-
-
-	// changes for new phenotyp March 2022
-	// state.damage = 0.0; 
-	// phenotype.integrity.damage = 0.0; // leave alone - damage is heritable
-	state.total_attack_time = 0; 
-	// child->state.damage = 0.0; 
-	// child->phenotype.integrity.damage = 0.0; // leave alone - damage is heritable 
-	child->state.total_attack_time = 0.0; 
-
-	if( this->functions.cell_division_function )
-	{ this->functions.cell_division_function( this, child); }
-
-	return child;
-}
-
-bool Cell::assign_position(std::vector<double> new_position)
-{
-	return assign_position(new_position[0], new_position[1], new_position[2]);
-}
-
-void Cell::set_previous_velocity(double xV, double yV, double zV)
-{
-	previous_velocity[0] = xV;
-	previous_velocity[1] = yV;
-	previous_velocity[2] = zV;
-
-	return; 
-}
-
-bool Cell::assign_position(double x, double y, double z)
-{
-	position[0]=x;
-	position[1]=y;
-	position[2]=z;
-	
-	// update microenvironment current voxel index
-	update_voxel_index();
-	// update current_mechanics_voxel_index
-	current_mechanics_voxel_index= get_container()->underlying_mesh.nearest_voxel_index(position[0], position[1], position[2]);
-
-    // Since it is most likely our first position, we update the max_cell_interactive_distance_in_voxel
-	// which was not initialized at cell creation
-	if( get_container()->max_cell_interactive_distance_in_voxel[get_current_mechanics_voxel_index()] < 
-		phenotype.geometry.radius * phenotype.mechanics.relative_maximum_adhesion_distance )
-	{
-		// get_container()->max_cell_interactive_distance_in_voxel[get_current_mechanics_voxel_index()]= phenotype.geometry.radius*parameters.max_interaction_distance_factor;
-		get_container()->max_cell_interactive_distance_in_voxel[get_current_mechanics_voxel_index()] = phenotype.geometry.radius
-			* phenotype.mechanics.relative_maximum_adhesion_distance;
-	}
-
-	get_container()->register_agent(this);
-	
-	if( !get_container()->underlying_mesh.is_position_valid(x,y,z) )
-	{	
-		is_out_of_domain = true; 
-		is_active = false; 
-		is_movable = false; 
-		
-		return false;
-	}
-	
-	return true;
-}
-
-void Cell::set_total_volume(double volume)
-{
-	Basic_Agent::set_total_volume(volume);
-	
-	// If the new volume is significantly different than the 
-	// current total volume, adjust all the sub-volumes 
-	// proportionally. 
-	
-	// if( fabs( phenotype.volume.total - volume ) < 1e-16 )
-	if( fabs( phenotype.volume.total - volume ) > 1e-16 )
-	{
-		double ratio= volume/ (phenotype.volume.total + 1e-16);  
-		phenotype.volume.multiply_by_ratio(ratio);
-	}
-	
-	phenotype.geometry.update(this, phenotype, 0.0);
-	update_mechanics_voxel_reach();
-}
-
-void Cell::update_mechanics_voxel_reach()
-{
-	const auto voxel = get_current_mechanics_voxel_index();
-	if (voxel >= 0)
-	{
-		auto& maximum = get_container()->max_cell_interactive_distance_in_voxel[voxel];
-		const auto reach = phenotype.geometry.radius * phenotype.mechanics.relative_maximum_adhesion_distance;
-		if (maximum < reach)
-			maximum = reach;
-	}
-}
-
-void Cell::set_target_volume( double new_volume )
-{
-	
-	// this function will keep the prior ratios (from targets)
-	
-	// first compute the actual raw totals on all these things 
-	double old_target_solid = phenotype.volume.target_solid_nuclear + 
-		phenotype.volume.target_solid_cytoplasmic; 
-	double old_target_total = old_target_solid / ( 1.0 - phenotype.volume.target_fluid_fraction ); 
-	double old_target_fluid = phenotype.volume.target_fluid_fraction * old_target_total; 
-	
-	// next whats the relative new size? 
-	double ratio = new_volume / (1e-16 + old_target_total ); 
-	
-	// scale the target solid cyto and target solid nuclear by this ratio 
-	phenotype.volume.target_solid_cytoplasmic *= ratio; 
-	phenotype.volume.target_solid_nuclear *= ratio; 
-	
-	return; 
-}
-
-void Cell::set_target_radius(double new_radius )
-{
-	static double four_thirds_pi =  4.188790204786391;
-
-	// calculate the new target volume 
-	double new_volume = four_thirds_pi; 
-	new_volume *= new_radius; 
-	new_volume *= new_radius; 
-	new_volume *= new_radius; 
-	
-	// now call the set_target_volume funciton 
-	this->set_target_volume( new_volume ); 
-	return; 
-}
-
-void Cell::set_radius(double new_radius )
-{
-	static double four_thirds_pi =  4.188790204786391;
-
-	// calculate the new target volume 
-	double new_volume = four_thirds_pi; 
-	new_volume *= new_radius; 
-	new_volume *= new_radius; 
-	new_volume *= new_radius; 
-	
-	this->set_total_volume( new_volume ); 
-	return; 
-}
-
-double& Cell::get_total_volume(void)
-{
-	static bool I_warned_you = false; 
-	if( I_warned_you == false )
-	{
-		std::cout << "Warning! Do not use " << __FUNCTION__ << "!" << std::endl 
-			<< "Use (some_cell).phenotype.volume.total instead!" << std::endl; 
-		I_warned_you = true; 
-	}
-	return phenotype.volume.total; 
-}
-
-void Cell::turn_off_reactions(double dt)
-{	
-	is_active = false;  
-	
-	for(int i=0;i< phenotype.secretion.uptake_rates.size();i++)
-	{
-		phenotype.secretion.uptake_rates[i] = 0.0;  
-		phenotype.secretion.secretion_rates[i] = 0.0; 
-		phenotype.secretion.net_export_rates[i] = 0.0; 
-	}
-	set_internal_uptake_constants(dt);
-	
-	return; 
-}
-
-Cell_Container * Cell::get_container()
-{
-	if(container == NULL)
-	{
-		container = (Cell_Container *)get_microenvironment()->agent_container;
-	}
-	
-	return container;
-}
-
-void Cell::die()
-{
-	delete_cell(this);
-	return; 
-} 
-
-const std::array<double, 2>& Cell::position_integration_scales(double dt)
-{
-	static const std::array<double, 2> scales{{dt * 1.5, dt * -0.5}};
-	return scales;
-}
-
-void Cell::update_position( double dt )
-{
-	const auto& scales = position_integration_scales(dt);
-	// new AUgust 2017
-	if( default_microenvironment_options.simulate_2D == true )
-	{ velocity[2] = 0.0; }
-	
-	axpy( &position , scales[0] , velocity );
-	axpy( &position , scales[1] , previous_velocity );
-	// overwrite previous_velocity for future use 
-	
-	previous_velocity = velocity; 
-	
-	velocity[0]=0; velocity[1]=0; velocity[2]=0;
-	if(get_container()->underlying_mesh.is_position_valid(position[0],position[1],position[2]))
-	{
-		updated_current_mechanics_voxel_index=get_container()->underlying_mesh.nearest_voxel_index(position[0], position[1], position[2]);
-	}
-	else
-	{
-		updated_current_mechanics_voxel_index=-1;
-		
-		is_out_of_domain = true; 
-		is_active = false; 
-		is_movable = false; 
-	}
-	return; 
-}
-
-int Cell::get_current_mechanics_voxel_index()
-{
-	return current_mechanics_voxel_index;
-}
-
-void Cell::update_voxel_in_container()
-{
-	// call the method from BioFVM_basic_agent to update microenvironment's voxel index
-	update_voxel_index();
-	commit_mechanics_voxel();
-}
-
-void Cell::commit_mechanics_voxel()
-{
-	if(updated_current_mechanics_voxel_index==-1)// updated_current_mechanics_voxel_index is updated in update_position
-	{
-		// check if this agent has a valid voxel index, if so, remove it from previous voxel
-		if( get_current_mechanics_voxel_index() >= 0)
-		{
-			{get_container()->remove_agent_from_voxel(this, get_current_mechanics_voxel_index());}
-		}
-		{get_container()->add_agent_to_outer_voxel(this);}
-		// std::cout<<"cell out of boundary..."<< __LINE__<<" "<<ID<<std::endl;
-		current_mechanics_voxel_index=-1;
-		is_out_of_domain=true;
-		is_active=false;
-		return;
-	}
-	
-	// temp_current_voxel_index= get_current_mechanics_voxel_index();
-	// updated_current_mechanics_voxel_index=get_container()->underlying_mesh.nearest_voxel_index(position[0], position[1], position[2]);
-	
-	// update mesh indices (if needed)
-	if(updated_current_mechanics_voxel_index!= get_current_mechanics_voxel_index())
-	{
-		{
-			container->remove_agent_from_voxel(this, get_current_mechanics_voxel_index());
-			container->add_agent_to_voxel(this, updated_current_mechanics_voxel_index);
-		}
-		current_mechanics_voxel_index=updated_current_mechanics_voxel_index;
-	}
-	
-	return; 
-}
-
-void Cell::copy_data(Cell* copy_me)
-{
-	// phenotype=copyMe->phenotype; //it is taken care in set_phenotype
-	type = copy_me->type; 
-	definition_ = copy_me->definition_;
-	
-	custom_data = copy_me->custom_data; 
-	
-	velocity = copy_me->velocity;
-	copy_uptake_constants(*copy_me);
-	// expected_phenotype = copy_me-> expected_phenotype; //it is taken care in set_phenotype
-	
-	return; 
-}
-
-void Cell::copy_function_pointers(Cell* copy_me)
-{
-	functions = copy_me->functions; 
-	return; 
-}
-
-void Cell::add_potentials(Cell* other_agent)
-{
-	// if( this->ID == other_agent->ID )
-	if( this == other_agent )
-	{ return; }
-/*
-	// new April 2022: don't interact with cells with 0 volume 
-	// does not seem to really help 
-	if( other_agent->phenotype.volume.total < 1e-15 )
-	{ std::cout << "zero size cell in mechanics!" << std::endl; return; }
-*/
-	// 12 uniform neighbors at a close packing distance, after dividing out all constants
-	static double simple_pressure_scale = 0.027288820670331; // 12 * (1 - sqrt(pi/(2*sqrt(3))))^2 
-	// 9.820170012151277; // 12 * ( 1 - sqrt(2*pi/sqrt(3)))^2
-
-	double distance = 0; 
-	for( int i = 0 ; i < 3 ; i++ ) 
-	{ 
-		displacement[i] = position[i] - (*other_agent).position[i]; 
-		distance += displacement[i] * displacement[i]; 
-	}
-	// Make sure that the distance is not zero
-	
-	distance = std::max(sqrt(distance), 0.00001); 
-	
-	//Repulsive
-	double R = phenotype.geometry.radius+ (*other_agent).phenotype.geometry.radius; 
-	
-	// double RN = phenotype.geometry.nuclear_radius + (*other_agent).phenotype.geometry.nuclear_radius;	
-	double temp_r, c;
-	if( distance > R ) 
-	{
-		temp_r=0;
-	}
-	// else if( distance < RN ) 
-	// {
-		// double M = 1.0; 
-		// c = 1.0 - RN/R; 
-		// c *= c; 
-		// c -= M; 
-		// temp_r = ( c*distance/RN  + M  ); 
-	// }
-	else
-	{
-		// temp_r = 1 - distance/R;
-		temp_r = -distance; // -d
-		temp_r /= R; // -d/R
-		temp_r += 1.0; // 1-d/R
-		temp_r *= temp_r; // (1-d/R)^2 
-		
-		// add the relative pressure contribution 
-		state.simple_pressure += ( temp_r / simple_pressure_scale ); // New July 2017 
-	}
-	
-	// August 2017 - back to the original if both have same coefficient 
-
-	double effective_repulsion = sqrt( phenotype.mechanics.cell_cell_repulsion_strength * other_agent->phenotype.mechanics.cell_cell_repulsion_strength ); 
-	temp_r *= effective_repulsion; 
-	
-	// temp_r *= phenotype.mechanics.cell_cell_repulsion_strength; // original 
-	//////////////////////////////////////////////////////////////////
-	
-	// Adhesive
-	//double max_interactive_distance = parameters.max_interaction_distance_factor * phenotype.geometry.radius + 
-	//	(*other_agent).parameters.max_interaction_distance_factor * (*other_agent).phenotype.geometry.radius;
-		
-	double max_interactive_distance = phenotype.mechanics.relative_maximum_adhesion_distance * phenotype.geometry.radius + 
-		(*other_agent).phenotype.mechanics.relative_maximum_adhesion_distance * (*other_agent).phenotype.geometry.radius;
-		
-	if(distance < max_interactive_distance ) 
-	{	
-		// double temp_a = 1 - distance/max_interactive_distance; 
-		double temp_a = -distance; // -d
-		temp_a /= max_interactive_distance; // -d/S
-		temp_a += 1.0; // 1 - d/S 
-		temp_a *= temp_a; // (1-d/S)^2 
-		// temp_a *= phenotype.mechanics.cell_cell_adhesion_strength; // original 
-		
-		// August 2017 - back to the original if both have same coefficient 
-		// May 2022 - back to oriinal if both affinities are 1
-		int ii = find_cell_definition_index( this->type ); 
-		int jj = find_cell_definition_index( other_agent->type ); 
-
-		double adhesion_ii = phenotype.mechanics.cell_cell_adhesion_strength * phenotype.mechanics.cell_adhesion_affinities[jj]; 
-		double adhesion_jj = other_agent->phenotype.mechanics.cell_cell_adhesion_strength * other_agent->phenotype.mechanics.cell_adhesion_affinities[ii]; 
-
-		// double effective_adhesion = sqrt( phenotype.mechanics.cell_cell_adhesion_strength * other_agent->phenotype.mechanics.cell_cell_adhesion_strength ); 
-		double effective_adhesion = sqrt( adhesion_ii*adhesion_jj ); 
-		temp_a *= effective_adhesion; 
-		
-		temp_r -= temp_a;
-
-		state.neighbors.push_back(other_agent); // move here in 1.10.2 so non-adhesive cells also added. 
-	}
-	/////////////////////////////////////////////////////////////////
-	if( fabs(temp_r) < 1e-16 )
-	{ return; }
-	temp_r /= distance;
-	// for( int i = 0 ; i < 3 ; i++ ) 
-	// {
-	//	velocity[i] += displacement[i] * temp_r; 
-	// }
-	axpy( &velocity , temp_r , displacement ); 
-	
-	
-	// state.neighbors.push_back(other_agent); // new 1.8.0
-	
-	return;
-}
-
-Cell* create_cell( Cell* (*custom_instantiate)())
-{
-	std::unique_ptr<Cell> cell(custom_instantiate ? custom_instantiate() : standard_instantiate_cell());
-	if (auto* environment = BioFVM::get_default_microenvironment())
-		cell->register_microenvironment(environment);
-	cell->set_total_volume(cell->phenotype.volume.total);
-	cell->index = cell_storage.size();
-	Cell* result = cell.get();
-	cell_storage.push_back(std::move(cell));
-	return result;
-}
-
-// in the future, I might swap this with create_cell(): 
-// In that "create_cell()" uses "create_cell( cell_defaults )" 
-Cell* create_cell( Cell_Definition& cd )
-{
-	Cell* pNew = create_cell(cd.functions.instantiate_cell); 
-	
-	// use the cell defaults; 
-	pNew->type = cd.type; 
-	pNew->definition_ = &cd;
-	
-	pNew->custom_data = cd.custom_data; 
-	pNew->functions = cd.functions; 
-	
-	pNew->phenotype = cd.phenotype; 
-
-	pNew->is_movable = cd.is_movable; //  true;
-	pNew->is_out_of_domain = false;
-	
-	pNew->assign_orientation();
-	
-	pNew->set_total_volume( pNew->phenotype.volume.total ); 
-	
-	return pNew; 
-}
-
-void Cell::convert_to_cell_definition( Cell_Definition& cd )
-{	
-	Volume cell_volume = phenotype.volume;
-	Geometry cell_geometry = phenotype.geometry;
-	Molecular cell_molecular = phenotype.molecular;
-	Custom_Cell_Data cell_custom_data = custom_data;
-	// use the cell defaults; 
-	type = cd.type; 
-	definition_ = &cd;
-	
-	custom_data = cd.custom_data; // this is kinda risky since users may want to be updating custom_data throughout
-	functions = cd.functions; 
-	
-	phenotype = cd.phenotype; 
-	phenotype.volume = cell_volume; // leave the cell volume alone..
-	// ..except for the following target values
-	// phenotype.volume.target_solid_cytoplasmic = cd.phenotype.volume.target_solid_cytoplasmic; // gets set by standard_volume_update_function anyways
-	phenotype.volume.target_solid_nuclear = cd.phenotype.volume.target_solid_nuclear;
-	phenotype.volume.target_fluid_fraction = cd.phenotype.volume.target_fluid_fraction;
-	phenotype.volume.target_cytoplasmic_to_nuclear_ratio = cd.phenotype.volume.target_cytoplasmic_to_nuclear_ratio;
-
-	
-	phenotype.geometry = cell_geometry; // leave the geometry alone
-	phenotype.molecular.internalized_total_substrates = cell_molecular.internalized_total_substrates;
-	
-	for( int nn = 0 ; nn < custom_data.scalar_count() ; nn++ )
-	{
-		if( custom_data.scalar_metadata(nn).conserved_quantity == true )
-		{ custom_data[nn] = cell_custom_data[nn]; }
-	}
-	for( int nn = 0 ; nn < custom_data.vector_count() ; nn++ )
-	{
-		if( custom_data.vector_metadata(nn).conserved_quantity == true )
-		{ custom_data.vector_value(nn) = cell_custom_data.vector_value(nn); }
-	}
-	/* things no longer done here:
-	// assign_orientation(); // not necesary since the this->state is unchanged
-	// Basic_Agent::set_total_volume(volume); // not necessary since the volume is unchanged
-	
-	// not necessary since the volume is unchanged
-	// if( fabs( phenotype.volume.total - volume ) > 1e-16 )
-	// {
-	// 	double ratio= volume/ (phenotype.volume.total + 1e-16);  
-	// 	phenotype.volume.multiply_by_ratio(ratio);
-	// }
-
-	// phenotype.geometry.update( this, phenotype, 0.0 ); // not necessary since we copy geometry above
-	*/
-
-	// Here the current mechanics voxel index may not be initialized, when position is still unknown. 
-	if (get_current_mechanics_voxel_index() >= 0)
-    {
-        if( get_container()->max_cell_interactive_distance_in_voxel[get_current_mechanics_voxel_index()] < 
-            phenotype.geometry.radius * phenotype.mechanics.relative_maximum_adhesion_distance )
-        {
-            get_container()->max_cell_interactive_distance_in_voxel[get_current_mechanics_voxel_index()] = phenotype.geometry.radius
-                * phenotype.mechanics.relative_maximum_adhesion_distance;
-        }
-	}
-	return; 
-}
-
-namespace
-{
-void erase_cell(int index, bool unlink_neighbors)
-{
-	auto& cell = cell_storage.at(index);
-	cell->remove_all_attached_cells();
-	cell->remove_all_spring_attachments();
-	if (unlink_neighbors)
-		cell->remove_self_from_all_neighbors();
-	cell->release_internalized_substrates();
-	cell->get_container()->remove_agent(cell.get());
-
-	if (&cell != &cell_storage.back())
-	{
-		cell = std::move(cell_storage.back());
-		cell->index = index;
-	}
-	cell_storage.pop_back();
-}
-}
-
-void delete_cell(int index)
-{
-	erase_cell(index, true);
-}
-
-void Cell_Container::clear_resident_host_cells()
-{
-	for (auto& bin : agent_grid)
-		bin.clear();
-	for (auto& face : agents_in_outer_voxels)
-		face.clear();
-	cell_storage.clear();
-}
-
-void Cell_Container::commit_removals()
-{
-	if (cells_ready_to_die.empty())
-		return;
-
-	if (cells_ready_to_die.size() == 1)
-	{
-		delete_cell(cells_ready_to_die.front());
-		cells_ready_to_die.clear();
-		return;
-	}
-
-	// Neighbor lists are directed. Remove all references before freeing any cell.
-	const std::unordered_set<Cell*> removing(cells_ready_to_die.begin(), cells_ready_to_die.end());
-	for (const auto& cell : cell_storage)
-	{
-		auto& neighbors = cell->state.neighbors;
-		neighbors.erase(std::remove_if(neighbors.begin(), neighbors.end(), [&](Cell* neighbor) {
-			return removing.count(neighbor) != 0;
-		}), neighbors.end());
-	}
-
-	for (auto* cell : cells_ready_to_die)
-		erase_cell(cell->index, false);
-	cells_ready_to_die.clear();
-}
-
-void delete_cell( Cell* pDelete )
-{
-	delete_cell(pDelete->index);
-	return; 
-}
-
-bool is_neighbor_voxel(Cell* pCell, const std::vector<double>& my_voxel_center, const std::vector<double>& other_voxel_center, int other_voxel_index)
-{
-	double max_interactive_distance = pCell->phenotype.mechanics.relative_maximum_adhesion_distance * pCell->phenotype.geometry.radius 
-		+ pCell->get_container()->max_cell_interactive_distance_in_voxel[other_voxel_index];
-	
-	int comparing_dimension = -1, comparing_dimension2 = -1;
-	if(my_voxel_center[0] == other_voxel_center[0] && my_voxel_center[1] == other_voxel_center[1])
-	{
-		comparing_dimension = 2;
-	}
-	else if(my_voxel_center[0] == other_voxel_center[0] && my_voxel_center[2] == other_voxel_center[2])
-	{
-		comparing_dimension = 1;
-	}
-	else if(my_voxel_center[1] == other_voxel_center[1] && my_voxel_center[2] == other_voxel_center[2])
-	{
-		comparing_dimension = 0;
-	}
-	
-	if(comparing_dimension != -1) 
-	{ //then it is an immediate neighbor (through side faces)
-		double surface_coord= 0.5*(my_voxel_center[comparing_dimension] + other_voxel_center[comparing_dimension]);
-		if(std::fabs(pCell->position[comparing_dimension] - surface_coord) > max_interactive_distance)
-		{ return false; }
-		return true;
-	}
-	comparing_dimension=-1;
-	
-	if(my_voxel_center[0] == other_voxel_center[0])
-	{
-		comparing_dimension = 1; comparing_dimension2 = 2;
-	}
-	else if(my_voxel_center[1] == other_voxel_center[1])
-	{
-		comparing_dimension=0; comparing_dimension2 = 2;
-	}
-	else if(my_voxel_center[2] == other_voxel_center[2])
-	{
-		comparing_dimension = 0; comparing_dimension2=1;
-	}
-	if(comparing_dimension != -1)
-	{
-		double line_coord1= 0.5*(my_voxel_center[comparing_dimension] + other_voxel_center[comparing_dimension]);
-		double line_coord2= 0.5*(my_voxel_center[comparing_dimension2] + other_voxel_center[comparing_dimension2]);
-		double distance_squared= std::pow( pCell->position[comparing_dimension] - line_coord1,2)+ std::pow( pCell->position[comparing_dimension2] - line_coord2,2);
-		if(distance_squared > max_interactive_distance * max_interactive_distance)
-		{ return false; }
-		return true;
-	}
-	std::vector<double> corner_point= 0.5*(my_voxel_center+other_voxel_center);
-	double distance_squared= (corner_point[0]-pCell->position[0])*(corner_point[0]-pCell->position[0])
-		+(corner_point[1]-pCell->position[1])*(corner_point[1]-pCell->position[1]) 
-		+(corner_point[2]-pCell->position[2]) * (corner_point[2]-pCell->position[2]);
-	if(distance_squared > max_interactive_distance * max_interactive_distance)
-	{ return false; }
-	return true;
-}
-
-std::vector<Cell*>& Cell::cells_in_my_container( void )
-{
-	return get_container()->agent_grid[get_current_mechanics_voxel_index()];
-}
-
-std::vector<Cell*> Cell::nearby_cells( void )
-{ return find_nearby_cells( this ); }
-
-std::vector<Cell*> Cell::nearby_interacting_cells( void )
-{ return find_nearby_interacting_cells( this ); }
-
-void Cell::ingest_cell( Cell* pCell_to_eat )
-{
-	// don't ingest self 
-	if( pCell_to_eat == this )
-	{ return; } 
-	
-	// don't ingest a cell that's already ingested 
-	if( pCell_to_eat->phenotype.volume.total < 1e-15 )
-	{ return; } 
-		
-	// make this thread safe 
-	#pragma omp critical
-	{
-		/*
-		if( pCell_to_eat->phenotype.death.dead == true )
-		{ std::cout << this->type_name() << " (" << this << ")" << " eats dead " << pCell_to_eat->type_name() << " (" << pCell_to_eat
-			<< ") of size " << pCell_to_eat->phenotype.volume.total << std::endl; }
-		else
-		{ std::cout << this->type_name() << " (" << this << ")" << " eats live " << pCell_to_eat->type_name() << " (" << pCell_to_eat
-			<< ") of size " << pCell_to_eat->phenotype.volume.total << std::endl; }
-		*/
-
-		// mark it as dead 
-		pCell_to_eat->phenotype.death.dead = true; 
-		// set secretion and uptake to zero 
-		pCell_to_eat->phenotype.secretion.set_all_secretion_to_zero( );  
-		pCell_to_eat->phenotype.secretion.set_all_uptake_to_zero( ); 
-		
-		// deactivate all custom function 
-		pCell_to_eat->functions.update_phenotype = NULL; 
-		pCell_to_eat->functions.cell_division_function = NULL; 
-		
-		// should set volume fuction to NULL too! 
-		pCell_to_eat->functions.volume_update_function = NULL; 
-
-		// set cell as unmovable and non-secreting 
-		pCell_to_eat->is_movable = false; 
-		pCell_to_eat->is_active = false; 
-
-		// absorb all the volume(s)
-
-		// absorb fluid volume (all into the cytoplasm) 
-		phenotype.volume.cytoplasmic_fluid += pCell_to_eat->phenotype.volume.fluid; 
-		pCell_to_eat->phenotype.volume.cytoplasmic_fluid = 0.0; 
-		
-		// absorb nuclear and cyto solid volume (into the cytoplasm) 
-		phenotype.volume.cytoplasmic_solid += pCell_to_eat->phenotype.volume.cytoplasmic_solid; 
-		pCell_to_eat->phenotype.volume.cytoplasmic_solid = 0.0; 
-		
-		phenotype.volume.cytoplasmic_solid += pCell_to_eat->phenotype.volume.nuclear_solid; 
-		pCell_to_eat->phenotype.volume.nuclear_solid = 0.0; 
-		
-		// consistency calculations 
-		
-		phenotype.volume.fluid = phenotype.volume.nuclear_fluid + 
-			phenotype.volume.cytoplasmic_fluid; 
-		pCell_to_eat->phenotype.volume.fluid = 0.0; 
-
-		
-		// no change to nuclear volume (initially) 
-		pCell_to_eat->phenotype.volume.nuclear = 0.0; 
-		pCell_to_eat->phenotype.volume.nuclear_fluid = 0.0; 
-		
-		phenotype.volume.cytoplasmic = phenotype.volume.cytoplasmic_solid + 
-			phenotype.volume.cytoplasmic_fluid; 
-		pCell_to_eat->phenotype.volume.cytoplasmic = 0.0; 
-		
-		phenotype.volume.total = phenotype.volume.nuclear + 
-			phenotype.volume.cytoplasmic; 
-		pCell_to_eat->phenotype.volume.total = 0.0; 
-
-		phenotype.volume.fluid_fraction = phenotype.volume.fluid / 
-			(  phenotype.volume.total + 1e-16 ); 
-		pCell_to_eat->phenotype.volume.fluid_fraction = 0.0; 
-
-			
-		// update corresponding BioFVM parameters (self-consistency) 
-		set_total_volume( phenotype.volume.total ); 
-		pCell_to_eat->set_total_volume( 0.0 ); 
-		
-		// absorb the internalized substrates 
-		
-		// multiply by the fraction that is supposed to be ingested (for each substrate) 
-
-		*(pCell_to_eat->internalized_substrates) *= 
-			*(pCell_to_eat->fraction_transferred_when_ingested); // 
-
-		*internalized_substrates += *(pCell_to_eat->internalized_substrates); 
-		static int n_substrates = internalized_substrates->size(); 
-		pCell_to_eat->internalized_substrates->assign( n_substrates , 0.0 ); 	
-
-		// conserved quantitites in custom data during phagocytosis
-		// so that phagocyte cell absorbs the full amount from the engulfed cell;
-		for( int nn = 0 ; nn < custom_data.scalar_count() ; nn++ )
-		{
-			if( custom_data.scalar_metadata(nn).conserved_quantity == true )
-			{
-				custom_data[nn] +=
-				pCell_to_eat->custom_data[nn];
-			}
-		}
-		for( int nn = 0 ; nn < custom_data.vector_count() ; nn++ )
-		{
-			if( custom_data.vector_metadata(nn).conserved_quantity == true )
-			{
-				custom_data.vector_value(nn) +=
-				pCell_to_eat->custom_data.vector_value(nn);
-			}
-		}
-		
-		// trigger removal from the simulation 
-		// pCell_to_eat->die(); // I don't think this is safe if it's in an OpenMP loop 
-		
-		// flag it for removal 
-		// pCell_to_eat->flag_for_removal(); 
-
-		// remove all adhesions 
-		// pCell_to_eat->remove_all_attached_cells();
-		
-	}
-
-	// things that have their own thread safety 
-	pCell_to_eat->flag_for_removal();
-	pCell_to_eat->remove_all_attached_cells();
-	pCell_to_eat->remove_all_spring_attachments();
-	
-	return; 
-}
-
-void Cell::attack_cell( Cell* pCell_to_attack , double dt )
-{
-	// don't attack self 
-	if( pCell_to_attack == this )
-	{ return; } 
-	
-	// don't attack a dead or tiny cell 
-	if( pCell_to_attack->phenotype.death.dead == true || pCell_to_attack->phenotype.volume.total < 1e-15 )
-	{ return; } 
-	
-	// make this thread safe 
-	// WORK HERE June 2024 
-	#pragma omp critical
-	{ 
-		// std::cout << this->type_name() << " attacks " << pCell_to_attack->type_name() << std::endl;
-		// 
-		double new_damage = phenotype.cell_interactions.attack_damage_rate * dt; 
-
-		pCell_to_attack->phenotype.cell_integrity.damage += new_damage; 
-		pCell_to_attack->state.total_attack_time += dt; 
-
-		phenotype.cell_interactions.total_damage_delivered += new_damage; 
-	}
-	return; 
-}
-
-
-
-void Cell::fuse_cell( Cell* pCell_to_fuse )
-{
-	// don't ingest a cell that's already fused or fuse self 
-	if( pCell_to_fuse->phenotype.volume.total < 1e-15 || this == pCell_to_fuse )
-	{ return; } 
-		
-	// make this thread safe 
-	#pragma omp critical
-	{
-
-		// set new position at center of volume 
-			// x_new = (vol_B * x_B + vol_S * x_S ) / (vol_B + vol_S )
-		
-		auto new_position = position;
-		for (auto& coordinate : new_position)
-			coordinate *= phenotype.volume.total;
-		const double inverse_total_volume =
-		    1.0 / (phenotype.volume.total + pCell_to_fuse->phenotype.volume.total);
-		axpy(&new_position, pCell_to_fuse->phenotype.volume.total, pCell_to_fuse->position);
-		for (auto& coordinate : new_position)
-			coordinate *= inverse_total_volume;
-
-		static double xL = get_default_microenvironment()->mesh.bounding_box[0];		 
-		static double xU = get_default_microenvironment()->mesh.bounding_box[3]; 
-
-		static double yL = get_default_microenvironment()->mesh.bounding_box[1];		 
-		static double yU = get_default_microenvironment()->mesh.bounding_box[4]; 
-
-		static double zL = get_default_microenvironment()->mesh.bounding_box[2];		 
-		static double zU = get_default_microenvironment()->mesh.bounding_box[5]; 
-
-		if( new_position[0] < xL || new_position[0] > xU || 
-		    new_position[1] < yL || new_position[1] > yU || 
-			new_position[2] < zL || new_position[2] > zU )
-		{
-			std::cout << "cell fusion at " << new_position[0] << ", " << new_position[1] << ", " << new_position[2] << " violates domain bounds" << std::endl;
-			std::cout << get_default_microenvironment()->mesh.bounding_box << std::endl << std::endl; 
-		}
-		position = new_position; 
-		update_voxel_in_container();
-
-		// set number of nuclei 
-
-		state.number_of_nuclei += pCell_to_fuse->state.number_of_nuclei; 
-
-		// absorb all the volume(s)
-
-		// absorb fluid volume (all into the cytoplasm) 
-		phenotype.volume.cytoplasmic_fluid += pCell_to_fuse->phenotype.volume.cytoplasmic_fluid; 
-		pCell_to_fuse->phenotype.volume.cytoplasmic_fluid = 0.0; 
-
-		phenotype.volume.nuclear_fluid += pCell_to_fuse->phenotype.volume.nuclear_fluid; 
-		pCell_to_fuse->phenotype.volume.nuclear_fluid = 0.0; 
-
-		// absorb nuclear and cyto solid volume (into the cytoplasm) 
-		phenotype.volume.cytoplasmic_solid += pCell_to_fuse->phenotype.volume.cytoplasmic_solid; 
-		pCell_to_fuse->phenotype.volume.cytoplasmic_solid = 0.0; 
-		
-		phenotype.volume.nuclear_solid += pCell_to_fuse->phenotype.volume.nuclear_solid; 
-		pCell_to_fuse->phenotype.volume.nuclear_solid = 0.0; 
-
-		// consistency calculations 
-		
-		phenotype.volume.fluid = phenotype.volume.nuclear_fluid + 
-			phenotype.volume.cytoplasmic_fluid; 
-		pCell_to_fuse->phenotype.volume.fluid = 0.0; 
-
-		
-		phenotype.volume.nuclear = phenotype.volume.nuclear_fluid + 
-			phenotype.volume.nuclear_solid; 
-		pCell_to_fuse->phenotype.volume.nuclear = 0.0; 
-
-		phenotype.volume.cytoplasmic = phenotype.volume.cytoplasmic_fluid + 
-			phenotype.volume.cytoplasmic_solid; 
-		pCell_to_fuse->phenotype.volume.cytoplasmic = 0.0; 
-		
-		phenotype.volume.total = phenotype.volume.nuclear + 
-			phenotype.volume.cytoplasmic; 
-		pCell_to_fuse->phenotype.volume.total = 0.0; 
-
-		phenotype.volume.fluid_fraction = phenotype.volume.fluid / 
-			(  phenotype.volume.total + 1e-16 ); 
-		pCell_to_fuse->phenotype.volume.fluid_fraction = 0.0; 
-
-			
-		// update corresponding BioFVM parameters (self-consistency) 
-		set_total_volume( phenotype.volume.total ); 
-		pCell_to_fuse->set_total_volume( 0.0 ); 
-
-		// absorb the internalized substrates 
-		
-		*internalized_substrates += *(pCell_to_fuse->internalized_substrates); 
-		static int n_substrates = internalized_substrates->size(); 
-		pCell_to_fuse->internalized_substrates->assign( n_substrates , 0.0 ); 	
-
-		// set target volume(s)
-
-		phenotype.volume.target_solid_cytoplasmic += pCell_to_fuse->phenotype.volume.target_solid_cytoplasmic;
-		phenotype.volume.target_solid_nuclear += pCell_to_fuse->phenotype.volume.target_solid_nuclear;
-		
-		// trigger removal from the simulation 
-		// pCell_to_eat->die(); // I don't think this is safe if it's in an OpenMP loop 
-		
-		// flag it for removal 
-		// pCell_to_eat->flag_for_removal(); 
-		// mark it as dead 
-		pCell_to_fuse->phenotype.death.dead = true; 
-		// set secretion and uptake to zero 
-		pCell_to_fuse->phenotype.secretion.set_all_secretion_to_zero( );  
-		pCell_to_fuse->phenotype.secretion.set_all_uptake_to_zero( ); 
-		
-		// deactivate all custom function 
-		pCell_to_fuse->functions.update_phenotype = NULL; 
-		pCell_to_fuse->functions.cell_division_function = NULL; 
-		pCell_to_fuse->functions.volume_update_function = NULL; 
-
-		// remove all adhesions 
-		// pCell_to_eat->remove_all_attached_cells();
-		
-		// set cell as unmovable and non-secreting 
-		pCell_to_fuse->is_movable = false; 
-		pCell_to_fuse->is_active = false; 
-
-	}
-
-	// things that have their own thread safety 
-	pCell_to_fuse->flag_for_removal();
-	pCell_to_fuse->remove_all_attached_cells();
-	pCell_to_fuse->remove_all_spring_attachments();
-
-	return; 
-}
-
-void Cell::lyse_cell( void )
-{
-	// don't lyse a cell that's already lysed 
-	if( phenotype.volume.total < 1e-15 )
-	{ return; } 	
-	
-	// flag for removal 
-	flag_for_removal(); // should be safe now 
-	
-	// mark it as dead 
-	phenotype.death.dead = true; 
-	
-	// set secretion and uptake to zero 
-	phenotype.secretion.set_all_secretion_to_zero( );  
-	phenotype.secretion.set_all_uptake_to_zero( ); 
-	
-	// deactivate all custom function 
-	functions.update_phenotype = NULL; 
-	functions.cell_division_function = NULL; 
-	
-	// remove all adhesions 
-	
-	remove_all_attached_cells(); 
-	
-	// set volume to zero 
-	set_total_volume( 0.0 ); 
-
-	// set cell as unmovable and non-secreting 
-	is_movable = false; 
-	is_active = false; 	
-
-	return; 
-}
-
-bool cell_definitions_by_name_constructed = false; 
+static bool cell_definitions_by_name_constructed = false;
 
 void prebuild_cell_definition_index_maps( void )
 {
@@ -1703,7 +380,7 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 			// motility 
 			pCD->phenotype.motility.is_motile = false; 
 			pCD->phenotype.motility.chemotactic_sensitivities.assign(number_of_substrates,0.0); 
-			pCD->functions.update_migration_bias = NULL; 
+			pCD->behavior.motility_bias = gpu_motility_bias::none;
 
 			// secretion  
 			pCD->phenotype.secretion.secretion_rates.assign(number_of_substrates,0.0); 
@@ -1747,7 +424,6 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 	{
 		std::cout << "Note: setting cell definition to 2D based on microenvironment domain settings ... "
 		<< std::endl; 
-		pCD->functions.set_orientation = up_orientation; 
 		pCD->phenotype.geometry.polarity = 1.0; 
 		pCD->phenotype.motility.restrict_to_2D = true; 
 	}
@@ -1766,7 +442,6 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 	pCD->phenotype.mechanics.sync_to_cell_definitions(); 
 	
 	// set the reference phenotype 
-	pCD->parameters.pReference_live_phenotype = &(pCD->phenotype); 
 	pugi::xml_node node = cd_node.child( "phenotype" ); 
 
 	// set up the cell cycle 
@@ -1952,7 +627,7 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 				std::cout << pAD->asymmetric_division_probabilities[i] << " ";
 			}
 			std::cout << std::endl;
-			pCD->functions.cell_division_function = standard_asymmetric_division_function;
+			pCD->behavior.asymmetric_division = true;
 		}
 	}
 	
@@ -2244,7 +919,7 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 
         // update the geometry (radius, etc.) for consistency 
 
-        pCD->phenotype.geometry.update( NULL, pCD->phenotype, 0.0 ); 
+        pCD->phenotype.geometry.update(pCD->phenotype.volume);
 	}
 	
 	// mechanics 
@@ -2388,7 +1063,7 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 				// enabled? if so, set the standard chemotaxis function
 				if( xml_get_bool_value( node_mot1, "enabled" ) )
 				{
-					pCD->functions.update_migration_bias = chemotaxis_function;
+					pCD->behavior.motility_bias = gpu_motility_bias::single;
 				}	
 				
 				// search for the right chemo index 
@@ -2428,15 +1103,15 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 				// enabled? if so, set the standard chemotaxis function
 				if( xml_get_bool_value( node_mot1, "enabled" ) )
 				{
-					if( pCD->functions.update_migration_bias == chemotaxis_function )
+					if( pCD->behavior.motility_bias == gpu_motility_bias::single )
 					{
 						std::cout << "Warning: when processing motility for " << pCD->name << " cells: " << std::endl 
 								 << "\tBoth chemotaxis and advanced_chemotaxis are enabled." << std::endl
 						          << "\tThe settings for advanced_chemotaxis override those of chemotaxis." << std::endl; 
 					}
-					pCD->functions.update_migration_bias = advanced_chemotaxis_function;
+					pCD->behavior.motility_bias = gpu_motility_bias::weighted;
 					if( xml_get_bool_value( node_mot1, "normalize_each_gradient" ) )
-					{ pCD->functions.update_migration_bias = advanced_chemotaxis_function_normalized; }
+					{ pCD->behavior.motility_bias = gpu_motility_bias::normalized_weighted; }
 				}	
 
 				// now process the chemotactic sensitivities 
@@ -2481,14 +1156,14 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 		}
 
 		// display summary for diagnostic help 
-		if( pCD->functions.update_migration_bias == chemotaxis_function && pMot->is_motile == true )
+		if( pCD->behavior.motility_bias == gpu_motility_bias::single && pMot->is_motile == true )
 		{
 			std::cout << "Cells of type " << pCD->name << " use standard chemotaxis: " << std::endl 
 			<< "\t d_bias (before normalization) = " << pMot->chemotaxis_direction << " * grad(" 
 			<< microenvironment.density_names[pMot->chemotaxis_index] << ")" << std::endl; 
 		}
 
-		if( pCD->functions.update_migration_bias == advanced_chemotaxis_function && pMot->is_motile == true )
+		if( pCD->behavior.motility_bias == gpu_motility_bias::weighted && pMot->is_motile == true )
 		{
 			int number_of_substrates = microenvironment.density_names.size(); 
 
@@ -2501,7 +1176,7 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 			std::cout << std::endl; 
 		}		
 
-		if( pCD->functions.update_migration_bias == advanced_chemotaxis_function_normalized && pMot->is_motile == true )
+		if( pCD->behavior.motility_bias == gpu_motility_bias::normalized_weighted && pMot->is_motile == true )
 		{
 			int number_of_substrates = microenvironment.density_names.size(); 
 
@@ -2839,7 +1514,7 @@ void initialize_cell_definitions_from_pugixml( pugi::xml_node root )
 		if( settings )
 		{
 			std::cout << "virtual_wall_at_domain_edge: enabled" << std::endl; 
-			cell_defaults.functions.add_cell_basement_membrane_interactions = standard_domain_edge_avoidance_interactions;
+			cell_defaults.behavior.virtual_wall = true;
 		}
 
 	}
@@ -2879,268 +1554,6 @@ void initialize_cell_definitions_from_pugixml( void )
 	initialize_cell_definitions_from_pugixml( physicell_config_root );
 	return; 
 }
-
-const std::vector<Cell*>& Cell_State::attachments() const
-{
-	static const std::vector<Cell*> empty;
-	return attached_cells ? *attached_cells : empty;
-}
-
-int Cell_State::number_of_attached_cells() const
-{
-	int count;
-	#pragma omp critical
-	{
-		count = static_cast<int>(attachments().size());
-	}
-	return count;
-}
-
-Cell* Cell_State::attachment_at(std::size_t index) const
-{
-	Cell* result = nullptr;
-	#pragma omp critical
-	{
-		const auto& list = attachments();
-		if (index < list.size())
-			result = list[index];
-	}
-	return result;
-}
-
-void Cell::attach_cell(Cell* other)
-{
-	#pragma omp critical
-	{
-		if (!state.attached_cells)
-			state.attached_cells.reset(new std::vector<Cell*>{other});
-		else
-		{
-			auto& attachments = *state.attached_cells;
-			if (std::find(attachments.begin(), attachments.end(), other) == attachments.end())
-				attachments.push_back(other);
-		}
-	}
-}
-
-void Cell::attach_cell_as_spring( Cell* pAddMe )
-{
-	#pragma omp critical
-	{
-		bool already_attached = false; 
-		for( int i=0 ; i < state.spring_attachments.size() ; i++ )
-		{
-			if( state.spring_attachments[i] == pAddMe )
-			{ already_attached = true; }
-		}
-		if( already_attached == false )
-		{ state.spring_attachments.push_back( pAddMe ); }
-	}
-	// pAddMe->attach_cell( this ); 
-	return; 
-}
-
-void Cell::detach_cell(Cell* other)
-{
-	#pragma omp critical
-	{
-		if (state.attached_cells)
-		{
-			auto& attachments = *state.attached_cells;
-			const auto found = std::find(attachments.begin(), attachments.end(), other);
-			if (found != attachments.end())
-			{
-				*found = attachments.back();
-				attachments.pop_back();
-				if (attachments.empty())
-					state.attached_cells.reset();
-			}
-		}
-	}
-}
-
-void Cell::detach_cell_as_spring( Cell* pRemoveMe )
-{
-	#pragma omp critical
-	{
-		bool found = false; 
-		int i = 0; 
-		while( !found && i < state.spring_attachments.size() )
-		{
-			// if pRemoveMe is in the cell's list, remove it
-			if( state.spring_attachments[i] == pRemoveMe )
-			{
-				int n = state.spring_attachments.size(); 
-				// copy last entry to current position 
-				state.spring_attachments[i] = state.spring_attachments[n-1]; 
-				// shrink by one 
-				state.spring_attachments.pop_back(); 
-				found = true; 
-			}
-			i++; 
-		}
-	}
-	return; 
-}
-
-void Cell::remove_self_from_all_neighbors( void )
-{
-	// Neighbour lists are not symmetric: a cell lists the cells inside its own
-	// interaction range, which depends on its radius and type (is_neighbor_voxel,
-	// add_potentials). So a cell X can list this cell while this cell does not list X.
-	// Upstream only cleaned the lists of this cell's own neighbours, which left a
-	// dangling pointer in X until X's next velocity update. Anything that read X's list
-	// before that (cell-cell interactions, contact signals, or deleting X, which
-	// dereferences every pointer in X's list) touched freed memory and could segfault.
-	// Removing this cell from every list keeps all lists free of deleted cells, so the
-	// pointers in this->state.neighbors are never dangling either.
-	// Cost: one pass over all neighbour lists per deleted cell.
-	Cell* pCell = this;
-	for( size_t n = 0; n < all_cells().size(); n++ )
-	{
-		std::vector<Cell*>& nb = all_cells()[n]->state.neighbors;
-		nb.erase( std::remove( nb.begin(), nb.end(), pCell ), nb.end() );
-	}
-
-	return;
-}
-
-void Cell::remove_all_attached_cells()
-{
-	auto attachments = std::move(state.attached_cells);
-	if (attachments)
-		for (auto* other : *attachments)
-			other->detach_cell(this);
-}
-
-void Cell::remove_all_spring_attachments( void )
-{
-	{
-		// remove self from any attached cell's list. 
-		for( int i = 0; i < state.spring_attachments.size() ; i++ )
-		{
-			state.spring_attachments[i]->detach_cell_as_spring( this ); 
-		}
-		// clear my list 
-		state.spring_attachments.clear(); 
-	}
-	return; 
-}
-
-
-void attach_cells( Cell* pCell_1, Cell* pCell_2 )
-{
-	pCell_1->attach_cell( pCell_2 );
-	pCell_2->attach_cell( pCell_1 );
-	return; 
-}
-
-void attach_cells_as_spring( Cell* pCell_1, Cell* pCell_2 )
-{
-	pCell_1->attach_cell_as_spring( pCell_2 );
-	pCell_2->attach_cell_as_spring( pCell_1 );
-	return; 
-}
-
-void detach_cells( Cell* pCell_1 , Cell* pCell_2 )
-{
-	pCell_1->detach_cell( pCell_2 );
-	pCell_2->detach_cell( pCell_1 );
-	return; 
-}
-
-void detach_cells_as_spring( Cell* pCell_1 , Cell* pCell_2 )
-{
-	pCell_1->detach_cell_as_spring( pCell_2 );
-	pCell_2->detach_cell_as_spring( pCell_1 );
-	return; 
-}
-
-std::vector<Cell*> find_nearby_cells( Cell* pCell )
-{
-	std::vector<Cell*> neighbors = {};
-
-	// out-of-domain cells have voxel index -1; indexing agent_grid[-1] is UB
-	if( pCell->get_current_mechanics_voxel_index() < 0 )
-	{ return neighbors; }
-
-	// First check the neighbors in my current voxel
-	std::vector<Cell*>::iterator neighbor;
-	std::vector<Cell*>::iterator end =
-		pCell->get_container()->agent_grid[pCell->get_current_mechanics_voxel_index()].end();
-	for( neighbor = pCell->get_container()->agent_grid[pCell->get_current_mechanics_voxel_index()].begin(); neighbor != end; ++neighbor)
-	{ neighbors.push_back( *neighbor ); }
-
-	std::vector<int>::iterator neighbor_voxel_index;
-	std::vector<int>::iterator neighbor_voxel_index_end = 
-		pCell->get_container()->underlying_mesh.moore_connected_voxel_indices[pCell->get_current_mechanics_voxel_index()].end();
-	
-	for( neighbor_voxel_index = 
-		pCell->get_container()->underlying_mesh.moore_connected_voxel_indices[pCell->get_current_mechanics_voxel_index()].begin();
-		neighbor_voxel_index != neighbor_voxel_index_end; 
-		++neighbor_voxel_index )
-	{
-		if(!is_neighbor_voxel(pCell, pCell->get_container()->underlying_mesh.voxels[pCell->get_current_mechanics_voxel_index()].center, pCell->get_container()->underlying_mesh.voxels[*neighbor_voxel_index].center, *neighbor_voxel_index))
-			continue;
-		end = pCell->get_container()->agent_grid[*neighbor_voxel_index].end();
-		for(neighbor = pCell->get_container()->agent_grid[*neighbor_voxel_index].begin();neighbor != end; ++neighbor)
-		{ neighbors.push_back( *neighbor ); }
-	}
-	
-	return neighbors; 
-}
-
-std::vector<Cell*> find_nearby_interacting_cells( Cell* pCell )
-{
-	std::vector<Cell*> neighbors = {};
-
-	// out-of-domain cells have voxel index -1; indexing agent_grid[-1] is UB
-	if( pCell->get_current_mechanics_voxel_index() < 0 )
-	{ return neighbors; }
-
-	// First check the neighbors in my current voxel
-	std::vector<Cell*>::iterator neighbor;
-	std::vector<Cell*>::iterator end = pCell->get_container()->agent_grid[pCell->get_current_mechanics_voxel_index()].end();
-	for( neighbor = pCell->get_container()->agent_grid[pCell->get_current_mechanics_voxel_index()].begin(); neighbor != end; ++neighbor)
-	{
-		const double dx = (*neighbor)->position[0] - pCell->position[0];
-		const double dy = (*neighbor)->position[1] - pCell->position[1];
-		const double dz = (*neighbor)->position[2] - pCell->position[2];
-		const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-		if( distance <= pCell->phenotype.mechanics.relative_maximum_adhesion_distance * pCell->phenotype.geometry.radius 
-			+ (*neighbor)->phenotype.mechanics.relative_maximum_adhesion_distance * (*neighbor)->phenotype.geometry.radius 
-			&& (*neighbor) != pCell )
-		{ neighbors.push_back( *neighbor ); }
-	}
-
-	std::vector<int>::iterator neighbor_voxel_index;
-	std::vector<int>::iterator neighbor_voxel_index_end = 
-		pCell->get_container()->underlying_mesh.moore_connected_voxel_indices[pCell->get_current_mechanics_voxel_index()].end();
-	
-	for( neighbor_voxel_index = 
-		pCell->get_container()->underlying_mesh.moore_connected_voxel_indices[pCell->get_current_mechanics_voxel_index()].begin();
-		neighbor_voxel_index != neighbor_voxel_index_end; 
-		++neighbor_voxel_index )
-	{
-		if(!is_neighbor_voxel(pCell, pCell->get_container()->underlying_mesh.voxels[pCell->get_current_mechanics_voxel_index()].center, pCell->get_container()->underlying_mesh.voxels[*neighbor_voxel_index].center, *neighbor_voxel_index))
-			continue;
-		end = pCell->get_container()->agent_grid[*neighbor_voxel_index].end();
-		for(neighbor = pCell->get_container()->agent_grid[*neighbor_voxel_index].begin();neighbor != end; ++neighbor)
-		{
-			const double dx = (*neighbor)->position[0] - pCell->position[0];
-			const double dy = (*neighbor)->position[1] - pCell->position[1];
-			const double dz = (*neighbor)->position[2] - pCell->position[2];
-			const double distance = std::sqrt(dx * dx + dy * dy + dz * dz);
-			if( distance <= pCell->phenotype.mechanics.relative_maximum_adhesion_distance * pCell->phenotype.geometry.radius 
-				+ (*neighbor)->phenotype.mechanics.relative_maximum_adhesion_distance * (*neighbor)->phenotype.geometry.radius
-				&& (*neighbor) != pCell	)
-			{ neighbors.push_back( *neighbor ); }
-		}
-	}
-	
-	return neighbors; 
-}
-
 
 int find_cell_definition_index( std::string search_string )
 {

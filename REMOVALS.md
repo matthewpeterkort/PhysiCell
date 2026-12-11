@@ -28,9 +28,11 @@ The pre-cleanup tree is commit `3e222d2d71db44d0fb128c4963cfcfc73d6f3ea7`. It wa
 | Temporary molecular buffers during PhysiCell cell construction | The cell binds phenotype-owned molecular arrays after construction. Standalone BioFVM agents still allocate and own their molecular arrays. | `BioFVM/BioFVM_basic_agent.*`, `core/PhysiCell_cell.cpp` |
 | Secondary host AoS and SoA concentration buffers | The remaining solvers and snapshot writers use the primary buffers. No code reads the secondary buffers. | `BioFVM/BioFVM_microenvironment.*` at `1264d27` |
 | Standalone hybrid cell timestep and automatic GPU diffusion selection | The resident CUDA timestep owns all live cell updates. The classic CPU timestep provides the parity reference and supports configurations outside the resident CUDA path. Standalone BioFVM tests and benchmarks still exercise individual kernels. | `core/PhysiCell_cell_container.*`, `core/PhysiCell_cell.*`, and `BioFVM/BioFVM_microenvironment.cpp` at `16c7ce7` |
+| Classic CPU simulator and per-cell callback objects | CUDA runs the full standalone timestep, including the first diffusion step. The CPU BioFVM component checks remain. | Build the historical `project` target at `44570c1`. The retired cell engine lived in `core/PhysiCell_cell.*`, `core/PhysiCell_cell_container.*`, and `core/PhysiCell_standard_models.*`. |
+| Dense resident host field mirrors and mechanics mesh caches | Startup writes one flat host concentration field and releases it after upload. Field output uses bounded staging. The host mechanics mesh lives only during setup, and setup generates packed neighbor lists directly. | `BioFVM/BioFVM_microenvironment.*` and `core/PhysiCell_cell_container.cpp` |
 
 The bundled CSV now places 48 valid cells inside the 3D domain. The runner stops after the first step that crosses the configured end time. The old loop performed an additional update after detecting that it was past the end. The duplicate time-zero export is also gone. The old SVG legend created temporary cells, consuming cell IDs and random draws. Removing the legend removes those side effects, so seeded trajectories can diverge from runs that rendered it.
 
-The current CUDA work remains a single-device diffusion backend. The cell-storage redesign and shared-voxel secretion fix are separate work.
+The standalone CUDA simulator currently uses one device.
 
 PhysiBoSS, dFBA, and RoadRunner are available in the reference revision for a future model that requires one. The [TODO](TODO.md) tracks the separate PhysiMeSS and fiber mechanics decision.

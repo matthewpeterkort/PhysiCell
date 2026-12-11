@@ -64,6 +64,8 @@ void diffusion_decay_solver__constant_coefficients_LOD_3D_GPU( Microenvironment&
 // Build/return the resident device field for M (cached on M.gpu_field_handle).
 // Declared here so Microenvironment::simulate_diffusion_and_secretion_gpu can
 // share the same device field between the diffusion solve and secretion kernel.
+void setup_3d_lod_coefficients(Microenvironment& M, double dt);
+
 struct gpu_field;
 gpu_field* gpu_ensure_field( Microenvironment& M );
 // /*! diffusion-decay solver: 2D LOD implicit (stable method). D and r uniform */  

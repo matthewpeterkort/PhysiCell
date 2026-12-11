@@ -118,8 +118,6 @@ class Hypothesis_Rule
 
     double evaluate( std::vector<double> signal_values , bool dead ); // done 
     double evaluate( std::vector<double> signal_values ); // done 
-    double evaluate( Cell* pCell ); // done 
-    void apply( Cell* pCell ); // done 
 
     int find_signal( std::string name ); // done 
 
@@ -152,7 +150,6 @@ class Hypothesis_Ruleset
     Hypothesis_Rule* find_behavior( std::string name ); // done 
     Hypothesis_Rule& operator[]( std::string name ); // done 
 
-    void apply( Cell* pCell ); 
 
     void sync_to_cell_definition( Cell_Definition* pCD ); // done 
     void sync_to_cell_definition( std::string cell_name ); // done 
@@ -190,8 +187,6 @@ void set_behavior_max_value( std::string cell_type, std::string behavior, double
 
 // applying to a cell 
 
-void apply_ruleset( Cell* pCell ); 
-void rule_phenotype_function( Cell* pCell, Phenotype& phenotype, double dt ); 
 
 
 // parsing to / from CSV 

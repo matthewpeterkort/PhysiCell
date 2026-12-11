@@ -17,7 +17,7 @@ OMP_FLAGS ?= -fopenmp
 OMP_LIBS ?= -fopenmp
 endif
 
-CXXFLAGS ?= -O3 -march=native -std=c++11
+CXXFLAGS ?= -O3 -march=native -std=c++20
 CORE_FLAGS = $(filter-out -O%,$(CXXFLAGS)) -O2
 NVCC ?= nvcc
 NVCC_FLAGS ?= -O3 -std=c++17
@@ -30,27 +30,24 @@ CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_gradients
 CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration
 CUDALIBS ?= -Xcompiler=-fopenmp
 
-.PHONY: all classic gpu check check-gpu bench bench-gpu clean
-all classic: project
+.PHONY: all gpu check check-gpu bench bench-gpu clean
+all: project_gpu
 gpu: project_gpu
-
-project: $(BUILD)/main.o $(CORE) $(BIO) $(HOST)
-	$(CXX) $(LDFLAGS) $^ $(OMP_LIBS) -o $@
 
 project_gpu: $(BUILD)/main.o $(CORE) $(BIO) $(CUDA)
 	$(NVCC) $(NVCC_FLAGS) $(CUDALIBS) $^ -o $@
 
 $(CORE) $(BUILD)/BioFVM/BioFVM_mesh.o: CXXFLAGS := $(CORE_FLAGS)
 
-$(BUILD)/%.o: %.cpp
+$(BUILD)/%.o: %.cpp Makefile
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) -I. $(CXXFLAGS) $(OMP_FLAGS) -MMD -MP -c $< -o $@
 
-$(HOST): BioFVM/BioFVM_diffusion_cuda.cu
+$(HOST): BioFVM/BioFVM_diffusion_cuda.cu Makefile
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) -I. $(CXXFLAGS) $(OMP_FLAGS) -MMD -MP -x c++ -c $< -o $@
 
-$(CUDA): BioFVM/BioFVM_diffusion_cuda.cu BioFVM/BioFVM_diffusion_cuda.h BioFVM/BioFVM_resident_cells.h BioFVM/BioFVM_resident_cells.inc
+$(CUDA): BioFVM/BioFVM_diffusion_cuda.cu BioFVM/BioFVM_diffusion_cuda.h BioFVM/BioFVM_resident_cells.h BioFVM/BioFVM_resident_cells.inc Makefile
 	@mkdir -p $(@D)
 	$(NVCC) $(NVCC_FLAGS) -D BioFVM_USE_CUDA -c $< -o $@
 
@@ -60,13 +57,12 @@ $(BUILD)/%: $(BUILD)/BioFVM/tests/%.o $(BIO) $(HOST)
 $(BUILD)/%_gpu: $(BUILD)/BioFVM/tests/%.o $(BIO) $(CUDA)
 	$(NVCC) $(NVCC_FLAGS) $(CUDALIBS) $^ -o $@
 
-check: project $(addprefix $(BUILD)/,$(CHECKS))
+check: $(addprefix $(BUILD)/,$(CHECKS))
 	@set -e; for test in $(addprefix $(BUILD)/,$(CHECKS)); do OMP_NUM_THREADS=1 "$$test"; done
-	./project
 
-check-gpu: project project_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
+check-gpu: project_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
 	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do OMP_NUM_THREADS=1 "$$test"; done
-	PHYSICELL_GPU_RESIDENT=1 ./project_gpu
+	./project_gpu
 	python3 BioFVM/tests/test_resident_model.py
 
 bench: $(BUILD)/bench_diffusion_cuda

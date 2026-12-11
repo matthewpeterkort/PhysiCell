@@ -68,6 +68,7 @@
 #ifndef __PhysiCell_MultiCellDS_h__
 #define __PhysiCell_MultiCellDS_h__
 
+#include <functional>
 #include <iostream>
 #include <sstream>
 #include <ctime>
@@ -82,10 +83,11 @@
 
 namespace PhysiCell{
 
-void save_PhysiCell_to_MultiCellDS_v2( std::string filename_base , Microenvironment& M , double current_simulation_time);
-void write_neighbor_graph( std::string filename ); 
-void write_attached_cells_graph( std::string filename ); 
-void write_spring_attached_cells_graph( std::string filename ); 
+using Initial_Snapshot_Phenotype = std::function<Phenotype*(std::size_t)>;
+
+void save_PhysiCell_to_MultiCellDS_v2( std::string filename_base , Microenvironment& M , double current_simulation_time,
+    const BioFVM::resident_snapshot& snapshot,
+    const std::vector<BioFVM::resident_type>& types, const Initial_Snapshot_Phenotype& initial_phenotype = {});
 
 };
 

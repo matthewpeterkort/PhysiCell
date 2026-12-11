@@ -72,6 +72,8 @@ struct Gpu_Field_Deleter { void operator()(gpu_field*) const; };
 class Microenvironment
 {
  private:
+	bool resident_host_storage = false;
+	void resize_dense_host_storage();
 	void refresh_dirichlet_voxel_list();
 	void group_secretion_agents(const std::vector<Basic_Agent*>& agents);
 	std::vector<int> secretion_voxels;
@@ -249,7 +251,7 @@ class Microenvironment
 		
 	/*! functions to simplify size queries */ 
 	
-	unsigned int number_of_densities( void ) { return (*p_density_vectors)[0].size(); }
+	unsigned int number_of_densities() const { return zero.size(); }
 	unsigned int number_of_voxels( void ) { return mesh.voxels.size(); }
 	unsigned int number_of_voxel_faces( void ); 
 	
@@ -344,7 +346,8 @@ class Microenvironment
 	                                         const gpu_pair_batch* motion = nullptr);
 	bool can_run_resident_secretion();
 	gpu_field* initialize_resident_cell_field(double dt);
-	void prepare_resident_cell_snapshot();
+	void use_resident_host_storage();
+	void set_initial_density(unsigned int voxel, unsigned int substrate, double value);
 	// Opaque device-field handle (BioFVM::gpu_field*), owned by the GPU solver;
 	// shared between the diffusion solve and the secretion kernel. null = none.
 	std::unique_ptr<gpu_field, Gpu_Field_Deleter> gpu_field_handle;
@@ -371,6 +374,7 @@ class Microenvironment
 	
 	bool& is_dirichlet_node( int voxel_index ); 
 
+	friend void setup_3d_lod_coefficients(Microenvironment& M, double dt);
 	friend void diffusion_decay_solver__constant_coefficients_LOD_3D( Microenvironment& S, double dt );
 	friend void diffusion_decay_solver__constant_coefficients_LOD_3D_GPU( Microenvironment& S, double dt );
 	friend gpu_field* gpu_ensure_field( Microenvironment& S );

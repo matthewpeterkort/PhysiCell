@@ -4,8 +4,8 @@ Standalone fork of [PhysiCell 1.14.2](https://github.com/MathCancer/PhysiCell) a
 
 ```sh
 make -j
-./project
-make check
+./project_gpu
+make check-gpu
 ```
 
 The default run uses the small 3D fixture in `config/` with one OpenMP thread. Run from the repository root and pass an XML file to select a different configuration. Relative CSV paths are resolved from the working directory. Set `save/full_data/enable` to `true` to write MultiCellDS snapshots to `save/folder`.
@@ -18,7 +18,7 @@ python3 scripts/render_svg.py output/final.xml --z 0 --substrate cytokine
 
 The renderer writes `output/final.svg` using the XML and its companion MAT files. Omit `--substrate` for a cells-only view or `--z` to use the domain midpoint. Use `-o` to choose a new SVG path. The field overlay uses the nearest voxel layer and scales its colors to the range in that slice. The renderer uses only the Python standard library.
 
-Linux builds use an OpenMP-capable C++ compiler. macOS builds default to Apple Clang with Homebrew's `libomp`. Override `CXX`, `OMP_FLAGS`, or `OMP_LIBS` for a different toolchain.
+The simulator requires an NVIDIA GPU, the CUDA toolkit, and an OpenMP-capable C++20 host compiler. `make check` runs the host BioFVM component tests without building the simulator. On macOS those tests default to Apple Clang with Homebrew's `libomp`.
 
 On an NVIDIA CUDA machine:
 
@@ -29,12 +29,12 @@ make check-gpu
 make bench-gpu ARGS="80 80 40 5000 100"
 ```
 
-The standalone executable uses the classic CPU timestep unless `PHYSICELL_GPU_RESIDENT=1` selects the resident CUDA timestep. Set `BIOFVM_REPORT_TRANSFERS=1` to print field transfer counts and bytes.
+Set `BIOFVM_REPORT_TRANSFERS=1` to print field transfer counts and bytes.
 
-For the fully resident standalone model, build with `make gpu` and run `PHYSICELL_GPU_RESIDENT=1 ./project_gpu`. CUDA owns cell slots, stable IDs, both voxel indexes, secretion, built-in motility and forces, standard rules and lifecycle, and built-in spring and cell interactions. Snapshot output reconstructs the requested state for MultiCellDS. The snapshots-off path has one initial field upload and a final population-count read.
+CUDA owns cell slots, stable IDs, both voxel indexes, secretion, built-in motility and forces, standard rules and lifecycle, and built-in spring and cell interactions. Generated populations without CSV positions or initial parameter distributions are seeded in their final device slots. Their positions and orientations use the CUDA random stream keyed by seed and stable cell ID. CSV positions and initial parameter distributions use the host loader. MultiCellDS snapshots read those records or the downloaded device state directly. The snapshots-off path has one initial field upload and a final population-count read.
 
-The resident mode supports regular 3D grids without fixed-concentration nodes or intracellular substrate tracking. It supports up to eight substrates, the standard live, apoptosis, and necrosis cycles, and extracellular rules targeting secretion, migration speed, or a death rate. Configuration errors identify unsupported callbacks or state. `PHYSICELL_GPU_CELL_CAPACITY` sets the maximum live population. The default reserves 50% growth and at least 64 slots. `PHYSICELL_GPU_SPRING_DEGREE` can raise the adjacency budget for attack links. Capacity exhaustion terminates the run with a diagnostic. Use the classic path for other models. Run `make check-gpu` for snapshot parity and forced resident event fixtures.
+The resident mode supports regular 3D grids without fixed-concentration nodes or intracellular substrate tracking. It supports up to eight substrates, the standard live, apoptosis, and necrosis cycles, and extracellular rules targeting secretion, migration speed, or a death rate. Configuration errors identify unsupported models or state. `PHYSICELL_GPU_CELL_CAPACITY` sets the maximum live population. The default reserves 50% growth and at least 64 slots. `PHYSICELL_GPU_SPRING_DEGREE` can raise the adjacency budget for attack links. Capacity exhaustion terminates the run with a diagnostic. Run `make check-gpu` for snapshot and forced event checks. Set `PHYSICELL_CPU_REFERENCE` to a prior CPU executable to include historical trajectory parity.
 
-Secretion applies each voxel's cells in the same order as the serial reference. The integration tests exercise multiple cells sharing a voxel. Use one OpenMP thread for trajectory comparisons because other stochastic cell phases still depend on thread scheduling. `make bench` runs the BioFVM benchmark with the CPU fallback.
+Secretion applies each voxel's cells in the same order as the serial reference. The integration tests exercise multiple cells sharing a voxel. `make bench` runs the CPU version of the BioFVM component benchmark.
 
 See the [CUDA port plan](CUDA_PORT_PLAN.md), the [removal ledger](REMOVALS.md) for retired code and reference revisions, and the [TODO](TODO.md) for the deferred PhysiMeSS decision. Original license and citation notices are in the source headers.

@@ -53,6 +53,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <memory>
 #include <stdexcept>
 #include <cstdlib>
 #ifdef BIOFVM_PROFILE_PACK
@@ -211,6 +212,8 @@ Microenvironment::Microenvironment(std::string name)
 
 void Microenvironment::add_dirichlet_node( int voxel_index, std::vector<double>& value )
 {
+	if (resident_host_storage)
+		throw std::invalid_argument("Resident CUDA cells require a field without fixed boundaries");
 	mesh.voxels[voxel_index].is_Dirichlet=true; dirichlet_list_dirty = true;
 	/*
 	dirichlet_indices.push_back( voxel_index );
@@ -334,6 +337,26 @@ void Microenvironment::apply_dirichlet_conditions( void )
 	return; 
 }
 
+void Microenvironment::use_resident_host_storage()
+{
+	resident_host_storage = true;
+	defer_host_gradient_storage();
+	mesh.skip_neighbor_lists();
+	decltype(temporary_density_vectors1){}.swap(temporary_density_vectors1);
+	decltype(dirichlet_value_vectors){}.swap(dirichlet_value_vectors);
+	decltype(dirichlet_activation_vectors){}.swap(dirichlet_activation_vectors);
+	aos_dirty = false;
+}
+
+void Microenvironment::resize_dense_host_storage()
+{
+	if (resident_host_storage)
+		return;
+	temporary_density_vectors1.assign(mesh.voxels.size(), zero);
+	dirichlet_value_vectors.assign(mesh.voxels.size(), one);
+	dirichlet_activation_vectors.assign(mesh.voxels.size(), dirichlet_activation_vector);
+}
+
 void Microenvironment::resize_voxels( int new_number_of_voxes )
 {
 	if( mesh.Cartesian_mesh == true )
@@ -344,16 +367,14 @@ void Microenvironment::resize_voxels( int new_number_of_voxes )
 	}
 	
 	dirichlet_list_dirty = true;
-	mesh.voxels.resize( new_number_of_voxes ); 
-	
-	temporary_density_vectors1.resize( mesh.voxels.size() , zero ); 
-		
+	mesh.voxels.resize( new_number_of_voxes );
+	if (!resident_host_storage)
+	{
+		temporary_density_vectors1.resize(mesh.voxels.size(), zero);
+		dirichlet_value_vectors.assign(mesh.voxels.size(), one);
+		dirichlet_activation_vectors.assign(mesh.voxels.size(), dirichlet_activation_vector);
+	}
 	resize_host_gradient_storage(number_of_densities());
-	
-	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
-
-	dirichlet_activation_vectors.assign( mesh.voxels.size() , dirichlet_activation_vector );
-
 	resize_soa_buffers();
 
 	return;
@@ -371,13 +392,13 @@ void Microenvironment::resize_soa_buffers( void )
 	gpu_field_handle.reset();
 	gpu_resident = false;
 	diffusion_solver_setup_done = false;
-	const unsigned int n = mesh.voxels.size() * number_of_densities();
+	const auto n = mesh.voxels.size() * number_of_densities();
 	soa_density1.assign( n, 0.0 );
 	soa_p   = soa_density1.data();
 	soa_is_authoritative = false;
 	// SoA was just re-zeroed but AoS may hold real densities (resize preserves AoS);
 	// treat AoS as the source of truth so the next solve re-packs it.
-	aos_dirty = true;
+	aos_dirty = !resident_host_storage;
 	soa_dirty = false;
 }
 
@@ -385,16 +406,11 @@ void Microenvironment::resize_space( int x_nodes, int y_nodes, int z_nodes )
 {
 	dirichlet_list_dirty = true;
 	mesh.resize( x_nodes, y_nodes , z_nodes );
-
-	temporary_density_vectors1.assign( mesh.voxels.size() , zero );
+	resize_dense_host_storage();
 	resize_soa_buffers();
 		
 	resize_host_gradient_storage(number_of_densities());
-	
-	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
-	
-	dirichlet_activation_vectors.assign( mesh.voxels.size() , dirichlet_activation_vector ); 
-	
+
 	return;  
 }
 
@@ -402,16 +418,11 @@ void Microenvironment::resize_space( double x_start, double x_end, double y_star
 {
 	dirichlet_list_dirty = true;
 	mesh.resize( x_start, x_end, y_start, y_end, z_start, z_end, x_nodes, y_nodes , z_nodes  );
-
-	temporary_density_vectors1.assign( mesh.voxels.size() , zero );
+	resize_dense_host_storage();
 	resize_soa_buffers();
 	
 	resize_host_gradient_storage(number_of_densities());
 
-	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
-	
-	dirichlet_activation_vectors.assign( mesh.voxels.size() , dirichlet_activation_vector ); 	
-	
 	return;  
 }
 
@@ -419,16 +430,11 @@ void Microenvironment::resize_space( double x_start, double x_end, double y_star
 {
 	dirichlet_list_dirty = true;
 	mesh.resize( x_start, x_end, y_start, y_end, z_start, z_end,  dx_new , dy_new , dz_new );
-
-	temporary_density_vectors1.assign( mesh.voxels.size() , zero );
+	resize_dense_host_storage();
 	resize_soa_buffers();
 	
 	resize_host_gradient_storage(number_of_densities());
-	
-	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
 
-	dirichlet_activation_vectors.assign( mesh.voxels.size() , dirichlet_activation_vector ); 
-	
 	return;  
 }
 
@@ -441,8 +447,9 @@ void Microenvironment::resize_densities( int new_size )
 {
 	zero.assign( new_size, 0.0 ); 
 	one.assign( new_size , 1.0 );
+	dirichlet_activation_vector.assign(new_size, false);
+	resize_dense_host_storage();
 
-	temporary_density_vectors1.assign( mesh.voxels.size() , zero );
 	resize_soa_buffers();
 
 	resize_host_gradient_storage(new_size);
@@ -458,11 +465,6 @@ void Microenvironment::resize_densities( int new_size )
 	
 	one_third = one; 
 	one_third /= 3.0; 
-	
-	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
-	dirichlet_activation_vector.assign( new_size, false );
-
-	dirichlet_activation_vectors.assign( mesh.voxels.size(), dirichlet_activation_vector ); 
 
 	default_microenvironment_options.Dirichlet_condition_vector.assign( new_size , 1.0 );  
 	default_microenvironment_options.Dirichlet_activation_vector.assign( new_size, false );
@@ -538,10 +540,13 @@ void Microenvironment::add_density( std::string name , std::string units, double
 	one_third = one; 
 	one_third /= 3.0; 
 	
-	dirichlet_value_vectors.assign( mesh.voxels.size(), one ); 
-	dirichlet_activation_vector.push_back( false ); 
-	dirichlet_activation_vectors.assign( mesh.voxels.size(), dirichlet_activation_vector ); 
-	
+	dirichlet_activation_vector.push_back(false);
+	if (!resident_host_storage)
+	{
+		dirichlet_value_vectors.assign(mesh.voxels.size(), one);
+		dirichlet_activation_vectors.assign(mesh.voxels.size(), dirichlet_activation_vector);
+	}
+
 	// fix in PhysiCell preview November 2017 
 	default_microenvironment_options.Dirichlet_condition_vector.push_back( 1.0 ); // = one; 
 	default_microenvironment_options.Dirichlet_activation_vector.push_back( false ); // assign( number_of_densities(), false ); 
@@ -667,6 +672,8 @@ void Microenvironment::sync_soa_from_gpu_if_resident( void )
 {
 	if( !gpu_resident )
 		return;
+	if (resident_host_storage)
+		throw std::logic_error("Use bounded MAT output to read the resident CUDA field");
 	if( gpu_field_handle != nullptr )
 		gpu_download(gpu_field_handle.get(), soa_p);
 	gpu_resident = false;
@@ -742,6 +749,8 @@ void Microenvironment::sync_soa_from_aos_if_dirty( void )
 // pulls it down first via sync_soa_from_gpu_if_resident().
 void Microenvironment::sync_aos_from_soa_if_dirty( void )
 {
+	if (resident_host_storage)
+		throw std::logic_error("Per-voxel host concentration vectors are disabled in resident CUDA mode");
 	if( soa_dirty || gpu_resident )
 	{
 		unpack_from_soa();
@@ -819,6 +828,43 @@ unsigned int Microenvironment::number_of_voxel_faces( void )
 
 void Microenvironment::write_to_matlab( std::string filename )
 {
+	if (resident_host_storage)
+	{
+		const auto voxels = number_of_voxels();
+		const auto substrates = number_of_densities();
+		const auto columns = 4 + substrates;
+		std::unique_ptr<FILE, decltype(&std::fclose)> file(
+		    write_matlab_header(columns, voxels, filename, "multiscale_microenvironment"), std::fclose);
+		if (!file)
+			throw std::runtime_error("Cannot open field snapshot " + filename);
+		constexpr unsigned int block_voxels = 16384;
+		const auto block = std::min(voxels, block_voxels);
+		std::vector<double> staging(gpu_resident ? static_cast<std::size_t>(block) * substrates : 0);
+		std::vector<double> rows(static_cast<std::size_t>(block) * columns);
+		for (unsigned int first = 0; first < voxels; first += block)
+		{
+			const auto count = std::min(block, voxels - first);
+			if (gpu_resident)
+				gpu_download_field_slice(gpu_field_handle.get(), first, count, staging.data());
+			for (unsigned int i = 0; i < count; ++i)
+			{
+				const auto& voxel = mesh.voxels[first + i];
+				auto* row = rows.data() + static_cast<std::size_t>(i) * columns;
+				std::copy_n(voxel.center.begin(), 3, row);
+				row[3] = voxel.volume;
+				for (unsigned int substrate = 0; substrate < substrates; ++substrate)
+					row[4 + substrate] = gpu_resident ? staging[static_cast<std::size_t>(substrate) * count + i] :
+					    soa_p[static_cast<std::size_t>(substrate) * voxels + first + i];
+			}
+			const auto elements = static_cast<std::size_t>(count) * columns;
+			if (std::fwrite(rows.data(), sizeof(double), elements, file.get()) != elements)
+				throw std::runtime_error("Cannot write field snapshot " + filename);
+		}
+		if (std::fflush(file.get()) != 0)
+			throw std::runtime_error("Cannot flush field snapshot " + filename);
+		return;
+	}
+
 	sync_aos_from_soa_if_dirty(); // flush diffusion results to AoS before reading it for output
 	int number_of_data_entries = mesh.voxels.size();
 	int size_of_each_datum = 3 + 1 + (*p_density_vectors)[0].size();
@@ -948,22 +994,28 @@ gpu_field* Microenvironment::initialize_resident_cell_field(double dt)
 		throw std::invalid_argument("Resident CUDA cells require a field without fixed boundaries or intracellular tracking");
 	if (diffusion_solver_setup_done)
 		throw std::logic_error("Resident CUDA cells must start before the first timestep");
-	simulate_diffusion_decay(dt);
+	setup_3d_lod_coefficients(*this, dt);
 	auto* field = gpu_ensure_field(*this);
 	gpu_upload(field, get_soa_p());
+	if (resident_host_storage)
+	{
+		decltype(soa_density1){}.swap(soa_density1);
+		soa_p = nullptr;
+		for (auto* axis : {&thomas_denomx, &thomas_denomy, &thomas_denomz, &thomas_cx, &thomas_cy, &thomas_cz})
+			std::vector<std::vector<double>>{}.swap(*axis);
+	}
 	gpu_resident = true;
 	soa_is_authoritative = true;
 	soa_dirty = true;
 	return field;
 }
 
-void Microenvironment::prepare_resident_cell_snapshot()
+void Microenvironment::set_initial_density(unsigned int voxel, unsigned int substrate, double value)
 {
-	gpu_resident = true;
-	soa_is_authoritative = true;
-	soa_dirty = true;
-	aos_dirty = false;
-	sync_soa_from_gpu_if_resident();
+	if (resident_host_storage)
+		soa_p[static_cast<std::size_t>(substrate) * number_of_voxels() + voxel] = value;
+	else
+		density_vector(voxel)[substrate] = value;
 }
 
 void Microenvironment::simulate_diffusion_and_secretion_gpu(double dt)
@@ -1510,7 +1562,8 @@ void set_microenvironment_initial_condition( void )
 	else // do what was done before
 	{
 		for (unsigned int n = 0; n < microenvironment.number_of_voxels(); n++)
-		{ microenvironment.density_vector(n) = default_microenvironment_options.initial_condition_vector; }
+					for (unsigned int s = 0; s < microenvironment.number_of_densities(); ++s)
+				microenvironment.set_initial_density(n, s, default_microenvironment_options.initial_condition_vector[s]);
 	}
 
 	// now, figure out which sides have BCs (for at least one substrate): 
@@ -1720,7 +1773,7 @@ void load_initial_conditions_from_matlab(std::string filename)
 		voxel_ind = microenvironment.mesh.nearest_voxel_index(position);
 		for (unsigned int ci = 0; ci < microenvironment.number_of_densities(); ci++)
 		{
-			microenvironment.density_vector(voxel_ind)[ci] = M[i][ci+3];
+			microenvironment.set_initial_density(voxel_ind, ci, M[i][ci+3]);
 		}
 		for (unsigned int j = 0; j < i; j++)
 		{
@@ -1847,7 +1900,7 @@ void get_row_from_substrate_initial_condition_csv(std::vector<int> &voxel_set, c
 	int voxel_ind = microenvironment.mesh.nearest_voxel_index(position);
 	for (unsigned int ci = 0; ci < substrate_indices.size(); ci++) // column index, counting from the first substrate (or just the index of the vector substrate_indices)
 	{
-		microenvironment.density_vector(voxel_ind)[substrate_indices[ci]] = data[ci + 3];
+		microenvironment.set_initial_density(voxel_ind, substrate_indices[ci], data[ci + 3]);
 	}
 	for (unsigned int j = 0; j < voxel_set.size(); j++)
 	{

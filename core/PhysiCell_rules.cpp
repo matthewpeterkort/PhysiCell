@@ -289,39 +289,6 @@ double Hypothesis_Rule::evaluate( std::vector<double> signal_values , bool dead 
 double Hypothesis_Rule::evaluate( std::vector<double> signal_values )
 { return Hypothesis_Rule::evaluate( signal_values , true ); } 
 
-double Hypothesis_Rule::evaluate( Cell* pCell )
-{
-	// construct signal vector 
-	std::vector<double> signal_values( signals.size() , 0.0 ); 
-	for( int i=0; i < signals.size(); i++ )
-	{ signal_values[i] = get_single_signal( pCell , signals[i] ); }
-
-	// now, get live/dead value 
-	bool dead = (bool) get_single_signal( pCell, "dead" ); 
-
-	double out = evaluate( signal_values , dead ); 
-
-	// new March 27, 2023 
-	// if the rule was found to not apply, then just get the prior value 
-	if( out < -9e90 )
-	{ out = get_single_behavior( pCell , this->behavior ); }
-
-	return out; 
-}
-
-void Hypothesis_Rule::apply( Cell* pCell )
-{
-
-
-	// evaluate the rule 
-	double param = evaluate( pCell ); 
-
-	// apply it ot the appropriate behavior 
-	set_single_behavior( pCell , behavior , param ); 
-
-	return; 
-}
-
 void Hypothesis_Rule::sync_to_cell_definition( Cell_Definition* pCD )
 {
 	if( pCD == NULL )
@@ -759,13 +726,6 @@ Hypothesis_Rule& Hypothesis_Ruleset::operator[]( std::string name )
 	return *pHR; 
 } 
 
-void Hypothesis_Ruleset::apply( Cell* pCell )
-{
-	for( int n=0; n < rules.size() ; n++ )
-	{ rules[n]->apply( pCell );  }
-	return; 
-}
-
 std::unordered_map< Cell_Definition* , Hypothesis_Ruleset > hypothesis_rulesets; 
 
 void add_hypothesis_ruleset( Cell_Definition* pCD )
@@ -1088,39 +1048,6 @@ void set_behavior_max_value( std::string cell_type, std::string behavior, double
 }
 
 
-
-void apply_ruleset( Cell* pCell )
-{
-	Cell_Definition* pCD = find_cell_definition( pCell->type_name() );
-	hypothesis_rulesets[pCD].apply( pCell );
-	return; 
-}
-
-void rule_phenotype_function( Cell* pCell, Phenotype& phenotype, double dt )
-{
-	apply_ruleset( pCell );
-
-	// by default, rules only apply to live cells
-	// 
-
-/*
-	// safety checks for dead cells 
-	if( get_single_signal(pCell,"dead") > 0.11 )
-	{
-		// can't die twice
-		set_single_behavior(pCell,"apoptosis",0.0);
-		set_single_behavior(pCell,"necrosis",0.0);
-
-		// can't cycle 
-		set_single_behavior(pCell,"cycle entry",0.0);
-
-		// can't crawl 
-		set_single_behavior(pCell,"migration speed",0.0);
-	}
-*/
-
-	return; 	
-}
 
 /* add these to core */ 
 /*

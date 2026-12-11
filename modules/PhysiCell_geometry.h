@@ -68,6 +68,8 @@
 #ifndef __PhysiCell_geometry_h__
 #define __PhysiCell_geometry_h__
 
+#include <array>
+#include <functional>
 #include <string>
 #include <vector>
 #include <sstream>
@@ -78,88 +80,21 @@
 
 namespace PhysiCell
 {
-// loaders 
-	
-void load_cells_csv_v1( std::string filename ); // done 
+struct Initial_Cell_Loader
+{
+	std::function<void(Cell_Definition&, const std::array<double, 3>&)> append;
+	std::function<std::size_t()> size;
+	std::function<int(std::size_t)> type;
+	std::function<void(std::size_t, int, double)> set;
+};
 
-
-std::vector<std::string> split_csv_labels( std::string labels_line ); // done 
-Cell* process_csv_v2_line( std::string line , std::vector<std::string> labels ); // done 
-void load_cells_csv_v2( std::string filename ); // done 
-
-
-void load_cells_csv( std::string filename ); 
-
-
-
-void load_cells_mat( std::string filename ); 
-void load_cells_physicell( std::string filename ); 
-
-bool load_cells_from_pugixml( pugi::xml_node root ); 
-bool load_cells_from_pugixml( void ); // load cells based on default config XML root
-
-void set_parameters_from_distributions( const pugi::xml_node root );
-void set_parameters_from_distributions(void);
-void set_distributed_parameters(pugi::xml_node node, Cell_Definition *pCD);
-void set_distributed_parameter(pugi::xml_node node_dist, Cell_Definition *pCD);
-void set_distributed_parameter(Cell_Definition *pCD, std::string behavior, std::string type, pugi::xml_node node_dist);
-
-void get_log_normal_bounds(pugi::xml_node node_dist, std::string behavior, Cell_Definition *pCD, double &lb, double &ub, double base_value, bool check_base);
-void set_distributed_parameter(Cell* pCell, std::string behavior, double val);
-void print_drawing_expectations(double mu, double sigma, double lb, double ub, int n);
+constexpr int initial_volume = -1;
+bool load_cells_from_pugixml(pugi::xml_node root, const Initial_Cell_Loader& loader);
+void set_parameters_from_distributions(pugi::xml_node root, const Initial_Cell_Loader& loader);
 
 bool is_in(std::string x, std::vector<std::string> A);
 bool strcmpi(std::string x, std::string y);
 
-//	
-// 2D functions 
-//
-void fill_circle( std::vector<double> center , double radius , Cell_Definition* pCD , double compression ); 
-void fill_circle( std::vector<double> center , double radius , Cell_Definition* pCD ); 
-
-void fill_circle( std::vector<double> center , double radius , int cell_type , double compression );
-void fill_circle( std::vector<double> center , double radius , int cell_type ); 
-
-
-void fill_annulus( std::vector<double> center , double outer_radius , double inner_radius, Cell_Definition* pCD , double compression ); 
-void fill_annulus( std::vector<double> center , double outer_radius , double inner_radius, Cell_Definition* pCD ); 
-
-void fill_annulus( std::vector<double> center , double outer_radius , double inner_radius, int cell_type , double compression );
-void fill_annulus( std::vector<double> center , double outer_radius , double inner_radius, int cell_type ); 
-
-
-// bounds = { xmin, ymin, zmin, xmax, ymax, zmax } 
-void fill_rectangle( std::vector<double> bounds , Cell_Definition* pCD , double compression ); 
-void fill_rectangle( std::vector<double> bounds , Cell_Definition* pCD ); 
-
-void fill_rectangle( std::vector<double> bounds , int cell_type , double compression );  
-void fill_rectangle( std::vector<double> bounds , int cell_type ); 
-
-
-//
-// 3D functions
-//
-void fill_sphere( std::vector<double> center , double radius , Cell_Definition* pCD , double compression ); 
-void fill_sphere( std::vector<double> center , double radius , Cell_Definition* pCD ); 
-
-void fill_sphere( std::vector<double> center , double radius , int cell_type , double compression ); 
-void fill_sphere( std::vector<double> center , double radius , int cell_type ); 
-
-// bounds = { xmin, ymin, zmin, xmax, ymax, zmax } 
-void fill_box( std::vector<double> bounds , Cell_Definition* pCD , double compression ); 
-void fill_box( std::vector<double> bounds , Cell_Definition* pCD ); 
-
-void fill_box( std::vector<double> bounds , int cell_type , double compression ); 
-void fill_box( std::vector<double> bounds , int cell_type ); 
-
-void draw_line( std::vector<double> start , std::vector<double> end , Cell_Definition* pCD , double compression ); 
-void draw_line( std::vector<double> start , std::vector<double> end , Cell_Definition* pCD ); 
-
-void draw_line( std::vector<double> start , std::vector<double> end , int cell_type , double compression ); 
-void draw_line( std::vector<double> start , std::vector<double> end , int cell_type ); 
-
-
-
-};
+}
 
 #endif

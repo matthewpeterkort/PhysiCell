@@ -11,7 +11,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
-#include <cstring>
 #include <exception>
 #include <iomanip>
 #include <iostream>
@@ -34,13 +33,7 @@ int main(int argc, char** argv)
     try
     {
         const char* config = argc == 2 ? argv[1] : "config/PhysiCell_settings.xml";
-        const auto* resident = std::getenv("PHYSICELL_GPU_RESIDENT");
-        const bool use_resident_cuda = resident && std::strcmp(resident, "1") == 0;
-        if (use_resident_cuda && gpu_backend_is_cuda())
-        {
-            microenvironment.defer_host_gradient_storage();
-            microenvironment.mesh.skip_neighbor_lists();
-        }
+        microenvironment.use_resident_host_storage();
         if (!load_PhysiCell_config_file(config))
             return 1;
 
@@ -65,20 +58,12 @@ int main(int argc, char** argv)
         omp_set_num_threads(settings.omp_num_threads);
         setup_microenvironment();
         Cell_Container cells;
-        const auto& bounds = microenvironment.mesh.bounding_box;
-        cells.initialize(bounds[0], bounds[3], bounds[1], bounds[4], bounds[2], bounds[5], 30.0);
-        microenvironment.agent_container = &cells;
         create_cell_types();
-        setup_tissue();
         auto& time = PhysiCell_globals.current_time;
         const auto save_snapshot = [&](const std::string& name) {
-            cells.prepare_resident_snapshot();
-            save_PhysiCell_to_MultiCellDS_v2(settings.folder + "/" + name, microenvironment, time);
+            cells.save_resident_snapshot(settings.folder + "/" + name, time);
         };
-        if (settings.enable_full_saves)
-            save_snapshot("initial");
-        if (use_resident_cuda)
-            cells.start_resident_cells();
+        cells.start_resident_cells(setup_tissue, settings.enable_full_saves ? settings.folder + "/initial" : "", time);
 
         const auto started = std::chrono::steady_clock::now();
         double until_snapshot = settings.full_save_interval;
