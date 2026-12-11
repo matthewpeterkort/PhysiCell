@@ -307,7 +307,7 @@ class Microenvironment
 	// Uses the device epoch established by compute_sparse_gradients.
 	void compute_gpu_motility(const std::vector<gpu_motility_input>& inputs,
 	                          const std::vector<double>& weights,
-	                          std::vector<gpu_motility_output>& results);
+	                          std::vector<gpu_motility_output>& results, gpu_motility_random random = {});
 	void compute_gradient_vector( int n );  
 	void reset_all_gradient_vectors( void ); 
 	

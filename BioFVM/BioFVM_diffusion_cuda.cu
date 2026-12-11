@@ -126,11 +126,61 @@ static void normalize_motility(double (&vector)[3])
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 __host__ __device__
 #endif
+static std::uint64_t mix_random_bits(std::uint64_t value)
+{
+    value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ULL;
+    value = (value ^ (value >> 27)) * 0x94d049bb133111ebULL;
+    return value ^ (value >> 31);
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static double cell_random(unsigned int seed, std::uint64_t step, unsigned int cell,
+                          unsigned int purpose, unsigned int draw)
+{
+    const auto seed_cell = (static_cast<std::uint64_t>(seed) << 32) | cell;
+    const auto purpose_draw = (static_cast<std::uint64_t>(purpose) << 32) | draw;
+    const auto stream = mix_random_bits(seed_cell + 0x9e3779b97f4a7c15ULL);
+    const auto phase = mix_random_bits(step + 0x632be59bd9b4e019ULL);
+    return static_cast<double>(mix_random_bits(stream ^ phase ^ purpose_draw) >> 11) *
+           (1.0 / 9007199254740992.0);
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
 static void compute_motility(const double* field, unsigned int nx, unsigned int ny, unsigned int nz,
                              unsigned int nv, gpu_gradient_spacing spacing,
                              const gpu_motility_input& input, const double* weights,
-                             gpu_motility_output& output)
+                             gpu_motility_output& output, gpu_motility_random random)
 {
+    double generated[3];
+    const double* random_direction;
+    if (random.enabled)
+    {
+        constexpr unsigned int motility_purpose = 1;
+        const auto& draw = input.draw;
+        const auto uniform = [&](unsigned int index) {
+            return cell_random(random.seed, random.step, draw.cell_id, motility_purpose, index);
+        };
+        if (!(uniform(0) < random.dt / draw.persistence_time || draw.persistence_time < random.dt))
+        {
+            output = {};
+            return;
+        }
+        constexpr double two_pi = 6.283185307179586476925286766559;
+        const auto z = draw.restrict_to_2D ? 0.0 : 2.0 * uniform(1) - 1.0;
+        const auto theta = two_pi * uniform(2);
+        const auto radius = sqrt(1.0 - z * z);
+        generated[0] = radius * cos(theta);
+        generated[1] = radius * sin(theta);
+        generated[2] = z;
+        random_direction = generated;
+    }
+    else
+        random_direction = input.random_direction;
+    output.redrawn = true;
     auto& direction = output.bias_direction;
     if (input.mode == gpu_motility_bias::none)
     {
@@ -162,7 +212,7 @@ static void compute_motility(const double* field, unsigned int nx, unsigned int 
     for (int axis = 0; axis < 3; ++axis)
     {
         output.velocity[axis] = input.bias * direction[axis];
-        output.velocity[axis] += (1.0 - input.bias) * input.random_direction[axis];
+        output.velocity[axis] += (1.0 - input.bias) * random_direction[axis];
     }
     normalize_motility(output.velocity);
     for (double& v : output.velocity)
@@ -236,6 +286,41 @@ bool gpu_pair_batch::append_affinity_override(std::size_t slot, const std::vecto
     affinity_overrides[slot] = static_cast<unsigned int>(row) + 1;
     affinities.insert(affinities.end(), cell_affinities.begin(), cell_affinities.begin() + types);
     return true;
+}
+
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static gpu_phenotype_output update_phenotype_values(const gpu_phenotype_input& input, double dt)
+{
+    gpu_phenotype_output result{};
+    result.fluid = input.fluid + dt * input.fluid_rate * (input.target_fluid * input.total - input.fluid);
+    if (result.fluid < 0.0)
+        result.fluid = 0.0;
+    result.nuclear_fluid = (input.nuclear / (input.total + 1e-16)) * result.fluid;
+    result.cytoplasmic_fluid = result.fluid - result.nuclear_fluid;
+    result.nuclear_solid = input.nuclear_solid + dt * input.nuclear_rate * (input.target_nuclear - input.nuclear_solid);
+    if (result.nuclear_solid < 0.0)
+        result.nuclear_solid = 0.0;
+    result.target_cytoplasmic = input.target_ratio * input.target_nuclear;
+    result.cytoplasmic_solid = input.cytoplasmic_solid +
+        dt * input.cytoplasmic_rate * (result.target_cytoplasmic - input.cytoplasmic_solid);
+    if (result.cytoplasmic_solid < 0.0)
+        result.cytoplasmic_solid = 0.0;
+    result.nuclear = result.nuclear_solid + result.nuclear_fluid;
+    result.cytoplasmic = result.cytoplasmic_solid + result.cytoplasmic_fluid;
+    result.calcified = input.calcified + dt * input.calcification_rate * (1.0 - input.calcified);
+    result.total = result.cytoplasmic + result.nuclear;
+    result.fluid_fraction = result.fluid / (1e-16 + result.total);
+    constexpr double four_thirds_pi = 4.188790204786391;
+    constexpr double one_third = 0.333333333333333333333333333333333333333;
+    result.radius = pow(result.total / four_thirds_pi, one_third);
+    result.nuclear_radius = pow(result.nuclear / four_thirds_pi, one_third);
+    result.surface_area = (result.total / result.radius) * 3.0;
+    result.damage = input.damage;
+    if (input.damage_rate > 1e-8 || input.repair_rate > 1e-8)
+        result.damage = (result.damage + dt * input.damage_rate) / (1.0 + dt * input.repair_rate);
+    return result;
 }
 
 struct pair_view
@@ -586,6 +671,8 @@ struct gpu_field
     device_buffer<gpu_rule> rules;
     device_buffer<gpu_rule_job> rule_jobs;
     device_buffer<double> rule_values;
+    device_buffer<gpu_phenotype_input> phenotype_inputs;
+    device_buffer<gpu_phenotype_output> phenotype_results;
 };
 
 static double* dev_alloc_copy( const std::vector<double>& v )
@@ -667,6 +754,29 @@ static __global__ void gather_gradients(const double* field, unsigned int nx, un
     if (i >= count)
         return;
     sample_gradient(field, nx, ny, nz, nv, voxels[i / ns], i % ns, spacing, values + 3 * i);
+}
+
+static __global__ void update_phenotype_rows(const gpu_phenotype_input* inputs, gpu_phenotype_output* results,
+                                              std::size_t count, double dt)
+{
+    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < count)
+        results[i] = update_phenotype_values(inputs[i], dt);
+}
+
+void gpu_update_phenotype(gpu_field* g, double dt, const std::vector<gpu_phenotype_input>& inputs,
+                          std::vector<gpu_phenotype_output>& results)
+{
+    const auto count = inputs.size();
+    results.resize(count);
+    if (count == 0)
+        return;
+    const auto* rows = g->phenotype_inputs.upload(inputs);
+    g->phenotype_results.reserve(count);
+    constexpr unsigned int threads = 128;
+    update_phenotype_rows<<<(count + threads - 1) / threads, threads>>>(rows, g->phenotype_results.data, count, dt);
+    CUDA_CHECK(cudaGetLastError());
+    g->phenotype_results.download(results);
 }
 
 static __global__ void evaluate_rule_jobs(const double* density, unsigned int voxels,
@@ -887,17 +997,17 @@ void gpu_integrate_motion(gpu_field* g, const gpu_motion_step& step, std::vector
 static __global__ void update_motility(const double* field, unsigned int nx, unsigned int ny,
                                        unsigned int nz, unsigned int nv, gpu_gradient_spacing spacing,
                                        const gpu_motility_input* inputs, const double* weights,
-                                       gpu_motility_output* outputs, std::size_t count)
+                                       gpu_motility_output* outputs, std::size_t count, gpu_motility_random random)
 {
     const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (i < count)
-        compute_motility(field, nx, ny, nz, nv, spacing, inputs[i], weights, outputs[i]);
+        compute_motility(field, nx, ny, nz, nv, spacing, inputs[i], weights, outputs[i], random);
 }
 
 void gpu_compute_motility(gpu_field* g, gpu_gradient_spacing spacing,
                           const std::vector<gpu_motility_input>& inputs,
                           const std::vector<double>& weights,
-                          std::vector<gpu_motility_output>& results)
+                          std::vector<gpu_motility_output>& results, gpu_motility_random random)
 {
     results.resize(inputs.size());
     if (inputs.empty())
@@ -925,7 +1035,7 @@ void gpu_compute_motility(gpu_field* g, gpu_gradient_spacing spacing,
     constexpr unsigned int threads = 128;
     update_motility<<<(inputs.size() + threads - 1) / threads, threads>>>(
         g->d_gradient_snapshot, g->p.nx, g->p.ny, g->p.nz, g->p.nv, spacing,
-        g->d_motility_inputs, g->d_motility_weights, g->d_motility_outputs, inputs.size());
+        g->d_motility_inputs, g->d_motility_weights, g->d_motility_outputs, inputs.size(), random);
     CUDA_CHECK(cudaGetLastError());
     CUDA_CHECK(cudaMemcpy(results.data(), g->d_motility_outputs, output_bytes, cudaMemcpyDeviceToHost));
     g_motility_updates += inputs.size();
@@ -1296,6 +1406,14 @@ void gpu_download_gradient_snapshot(gpu_field* g, double* host_soa)
     std::memcpy(host_soa, g->gradient_snapshot.data(), g->gradient_snapshot.size() * sizeof(double));
 }
 
+void gpu_update_phenotype(gpu_field*, double dt, const std::vector<gpu_phenotype_input>& inputs,
+                          std::vector<gpu_phenotype_output>& results)
+{
+    results.resize(inputs.size());
+    for (std::size_t i = 0; i < inputs.size(); ++i)
+        results[i] = update_phenotype_values(inputs[i], dt);
+}
+
 void gpu_evaluate_rules(gpu_field* g, gpu_rule_batch& batch)
 {
     batch.values.resize(batch.jobs.size());
@@ -1346,12 +1464,12 @@ void gpu_integrate_motion(gpu_field*, const gpu_motion_step& step, std::vector<g
 void gpu_compute_motility(gpu_field* g, gpu_gradient_spacing spacing,
                           const std::vector<gpu_motility_input>& inputs,
                           const std::vector<double>& weights,
-                          std::vector<gpu_motility_output>& results)
+                          std::vector<gpu_motility_output>& results, gpu_motility_random random)
 {
     results.resize(inputs.size());
     for (std::size_t i = 0; i < inputs.size(); ++i)
         compute_motility(g->gradient_snapshot.data(), g->p.nx, g->p.ny, g->p.nz, g->p.nv,
-                         spacing, inputs[i], weights.data(), results[i]);
+                         spacing, inputs[i], weights.data(), results[i], random);
 }
 
 void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool)

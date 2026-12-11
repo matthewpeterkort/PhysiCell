@@ -639,6 +639,91 @@ static int test_density_rules()
     return ok ? 0 : 1;
 }
 
+static int test_device_motility_randomness()
+{
+    Microenvironment field;
+    config_densities(field);
+    field.resize_space_uniform(0, 4, 0, 4, 0, 4, 2.0);
+    field.diffusion_decay_solver = diffusion_decay_solver__constant_coefficients_LOD_3D_GPU;
+    field.simulate_diffusion_and_secretion_gpu({}, DT);
+    field.simulate_diffusion_and_secretion_gpu({}, DT);
+    if (!field.compute_sparse_gradients({}))
+        return 1;
+
+    constexpr unsigned int cells = 4096;
+    std::vector<gpu_motility_input> inputs(cells);
+    for (unsigned int id = 0; id < cells; ++id)
+    {
+        auto& input = inputs[id];
+        input.mode = gpu_motility_bias::none;
+        input.speed = 1.0;
+        input.draw.persistence_time = 4.0;
+        input.draw.cell_id = id;
+        input.draw.restrict_to_2D = id % 2 == 0;
+    }
+    gpu_motility_random random;
+    random.enabled = true;
+    random.seed = 1729;
+    random.step = 19;
+    random.dt = 1.0;
+    std::vector<gpu_motility_output> first, reordered, next;
+    field.compute_gpu_motility(inputs, {}, first, random);
+    std::reverse(inputs.begin(), inputs.end());
+    field.compute_gpu_motility(inputs, {}, reordered, random);
+    ++random.step;
+    field.compute_gpu_motility(inputs, {}, next, random);
+
+    bool ok = true;
+    unsigned int redrawn = 0, different = 0;
+    for (unsigned int id = 0; id < cells; ++id)
+    {
+        const auto& forward = first[id];
+        const auto& reverse = reordered[cells - id - 1];
+        const auto& later = next[cells - id - 1];
+        ok &= forward.redrawn == reverse.redrawn;
+        different += forward.redrawn != later.redrawn;
+        if (!forward.redrawn)
+            continue;
+        ++redrawn;
+        double squared = 0.0;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            ok &= forward.velocity[axis] == reverse.velocity[axis];
+            squared += forward.velocity[axis] * forward.velocity[axis];
+        }
+        ok &= std::abs(squared - 1.0) < 1e-12;
+        if (id % 2 == 0)
+            ok &= forward.velocity[2] == 0.0;
+    }
+    ok &= redrawn > 900 && redrawn < 1150 && different > 1000;
+    std::printf("[Counter-based motility draws survive reordering] %s\n", ok ? "PASS" : "FAIL");
+    return ok ? 0 : 1;
+}
+
+static int test_standard_phenotype_update()
+{
+    gpu_solver_params params;
+    params.nx = params.ny = params.nz = params.ns = params.nv = 1;
+    const std::unique_ptr<gpu_field, decltype(&gpu_field_free)> field(gpu_field_alloc(params), gpu_field_free);
+    const std::vector<gpu_phenotype_input> inputs{
+        {100, 20, 60, 8, 32, 0.25, 0.5, 10, 4, 0.2, 0.1, 0.25, 0.4, 2, 0.5, 0.2},
+        {100, 20, 1, 8, 32, 0.25, 0, 10, 4, 10, 0, 0, 0, 2, 0, 0}
+    };
+    std::vector<gpu_phenotype_output> results;
+    gpu_update_phenotype(field.get(), 0.5, inputs, results);
+    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-12; };
+    const auto& grown = results[0];
+    const auto& clamped = results[1];
+    const bool ok = near(grown.fluid, 59) && near(grown.nuclear_fluid, 11.8) &&
+                    near(grown.nuclear_solid, 8.1) && near(grown.cytoplasmic_solid, 33) &&
+                    near(grown.total, 100.1) && near(grown.calcified, 0.4) &&
+                    near(grown.damage, 2.25 / 1.1) &&
+                    near(grown.surface_area, 3.0 * grown.total / grown.radius) &&
+                    clamped.fluid == 0.0 && clamped.damage == 2.0;
+    std::printf("[Standard phenotype volume, geometry and damage] %s\n", ok ? "PASS" : "FAIL");
+    return ok ? 0 : 1;
+}
+
 int main()
 {
     std::printf( "backend            : %s\n", gpu_backend_is_cuda() ? "CUDA" : "CPU-fallback" );
@@ -657,6 +742,8 @@ int main()
     rc |= test_motion_integration();
     rc |= test_pair_forces();
     rc |= test_density_rules();
+    rc |= test_device_motility_randomness();
+    rc |= test_standard_phenotype_update();
     std::printf( "RESULT: %s\n", rc==0 ? "PASS" : "FAIL" );
     return rc;
 }

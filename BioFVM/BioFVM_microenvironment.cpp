@@ -1228,9 +1228,9 @@ bool Microenvironment::compute_sparse_gradients(const std::vector<unsigned int>&
 
 void Microenvironment::compute_gpu_motility(const std::vector<gpu_motility_input>& inputs,
                                             const std::vector<double>& weights,
-                                            std::vector<gpu_motility_output>& results)
+                                            std::vector<gpu_motility_output>& results, gpu_motility_random random)
 {
-	gpu_compute_motility(gpu_field_handle.get(), {mesh.dx, mesh.dy, mesh.dz}, inputs, weights, results);
+	gpu_compute_motility(gpu_field_handle.get(), {mesh.dx, mesh.dy, mesh.dz}, inputs, weights, results, random);
 }
 
 void Microenvironment::ensure_gradient_filled( unsigned int n )

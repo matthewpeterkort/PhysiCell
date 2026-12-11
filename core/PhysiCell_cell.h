@@ -180,7 +180,8 @@ class Cell : public Basic_Agent
 	void apply_gpu_position(const double* next_position, int mechanics_voxel);
 	void commit_gpu_voxels(int diffusion_voxel);
 	void commit_mechanics_voxel();
-	void advance_phenotype_after_rules(double dt);
+	void update_mechanics_voxel_reach();
+	void advance_phenotype_after_rules(double dt, const BioFVM::gpu_phenotype_output* prepared = nullptr);
 	const Cell_Definition* definition_;
 	Cell_Container * container;
 	int current_mechanics_voxel_index;

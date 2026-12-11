@@ -82,7 +82,8 @@
 namespace PhysiCell{
 
 
-	extern std::vector<unsigned int> physicell_random_seeds; 
+	extern std::vector<unsigned int> physicell_random_seeds;
+	extern unsigned int physicell_random_seed;
 
 void setup_rng( void );
 void SeedRandom( unsigned int input );

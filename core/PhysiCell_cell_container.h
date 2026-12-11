@@ -86,6 +86,7 @@ class Cell_Container : public BioFVM::Agent_Container
 	std::vector<Cell*> cells_ready_to_die;
 	void commit_removals();
 	bool prepare_gpu_motility(double dt);
+	std::uint64_t mechanics_epoch = 0;
 	bool can_advance_gpu_positions() const;
 	bool advance_gpu_positions(double dt);
 	bool advance_shared_gpu_positions(double dt);
@@ -103,6 +104,8 @@ class Cell_Container : public BioFVM::Agent_Container
 	std::vector<Rule_Range> cell_rules;
 	BioFVM::gpu_rule_batch rule_batch;
 	std::vector<int> rule_behavior;
+	std::vector<BioFVM::gpu_phenotype_input> phenotype_inputs;
+	std::vector<BioFVM::gpu_phenotype_output> phenotype_results;
 	std::vector<BioFVM::gpu_motion_row> motion_rows;
 	std::vector<Cell*> motion_cells;
 	struct Motility_Draw

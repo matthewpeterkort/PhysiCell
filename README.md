@@ -36,6 +36,7 @@ The resident 3D path also has experimental CUDA stages. These send results back 
 - `PHYSICELL_GPU_MOTION=1` runs position integration and looks up the new voxels in both grids.
 - `PHYSICELL_GPU_PAIR_FORCES=1` runs built-in domain wall forces, pair forces, pressure, and ordered contact collection.
 - With both motion and pair forces enabled, CUDA reuses the pair-force rows for motion. Cells whose motion inputs change during CPU interactions use the CPU position update.
+- `PHYSICELL_GPU_MOTILITY_RANDOM=1` moves the persistence decision and random direction draw to CUDA. It uses a separate seeded stream, so a matched seed under the OpenMP reference produces a different trajectory.
 - `PHYSICELL_GPU_DENSITY_RULES=1` evaluates extracellular concentration rules for the standard live, apoptosis, and necrosis models. The CPU applies the resulting behavior values.
 
 Secretion applies each voxel's cells in the same order as the serial reference. The integration tests exercise multiple cells sharing a voxel. Use one OpenMP thread for trajectory comparisons because other stochastic cell phases still depend on thread scheduling. `make bench` runs the BioFVM benchmark with the CPU fallback.

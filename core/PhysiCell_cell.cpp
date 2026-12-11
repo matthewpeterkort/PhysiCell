@@ -313,7 +313,7 @@ void Cell::advance_bundled_phenotype_functions( double dt_ )
 	advance_phenotype_after_rules(dt_);
 }
 
-void Cell::advance_phenotype_after_rules(double dt_)
+void Cell::advance_phenotype_after_rules(double dt_, const BioFVM::gpu_phenotype_output* prepared)
 {
 	if( get_single_signal(this,"necrotic") > 0.5 )
 	{
@@ -336,23 +336,38 @@ void Cell::advance_phenotype_after_rules(double dt_)
 	if( functions.update_phenotype )
 	{ functions.update_phenotype( this , phenotype , dt_ ); }
 	
-	// update volume 
-	if( functions.volume_update_function )
+	if (prepared)
 	{
-		functions.volume_update_function(this,phenotype,dt_); 
-		
-		// The following line is needed in every volume 
-		// regulation method (it sets BioFVM total_volume)
-		
-		set_total_volume( phenotype.volume.total ); 
+		auto& volume = phenotype.volume;
+		volume.total = prepared->total;
+		volume.fluid = prepared->fluid;
+		volume.fluid_fraction = prepared->fluid_fraction;
+		volume.nuclear = prepared->nuclear;
+		volume.nuclear_fluid = prepared->nuclear_fluid;
+		volume.nuclear_solid = prepared->nuclear_solid;
+		volume.cytoplasmic = prepared->cytoplasmic;
+		volume.cytoplasmic_fluid = prepared->cytoplasmic_fluid;
+		volume.cytoplasmic_solid = prepared->cytoplasmic_solid;
+		volume.calcified_fraction = prepared->calcified;
+		volume.target_solid_cytoplasmic = prepared->target_cytoplasmic;
+		phenotype.geometry.radius = prepared->radius;
+		phenotype.geometry.nuclear_radius = prepared->nuclear_radius;
+		phenotype.geometry.surface_area = prepared->surface_area;
+		Basic_Agent::set_total_volume(volume.total);
+		update_mechanics_voxel_reach();
+		phenotype.cell_integrity.damage = prepared->damage;
 	}
-	
-	// update geometry
-	phenotype.geometry.update( this, phenotype, dt_ );
+	else
+	{
+		if (functions.volume_update_function)
+		{
+			functions.volume_update_function(this, phenotype, dt_);
+			set_total_volume(phenotype.volume.total);
+		}
+		phenotype.geometry.update(this, phenotype, dt_);
+		phenotype.cell_integrity.advance_damage(dt_);
+	}
 
-	// update integrity 
-	phenotype.cell_integrity.advance_damage( dt_ );  
-	
 	// check for new death events 
 	if( phenotype.death.check_for_death( dt_ ) == true )
 	{
@@ -660,27 +675,21 @@ void Cell::set_total_volume(double volume)
 		phenotype.volume.multiply_by_ratio(ratio);
 	}
 	
-	phenotype.geometry.update( this, phenotype, 0.0 ); 
-	// phenotype.update_radius();
-	//if( get_container()->max_cell_interactive_distance_in_voxel[get_current_mechanics_voxel_index()] < 
-	//	phenotype.geometry.radius * parameters.max_interaction_distance_factor )
-
-    	
-	// Here the current mechanics voxel index may not be initialized, when position is still unknown. 
-	if (get_current_mechanics_voxel_index() >= 0)
-    {
-        if( get_container()->max_cell_interactive_distance_in_voxel[get_current_mechanics_voxel_index()] < 
-            phenotype.geometry.radius * phenotype.mechanics.relative_maximum_adhesion_distance )
-        {
-            // get_container()->max_cell_interactive_distance_in_voxel[get_current_mechanics_voxel_index()]= phenotype.geometry.radius*parameters.max_interaction_distance_factor;
-            get_container()->max_cell_interactive_distance_in_voxel[get_current_mechanics_voxel_index()] = phenotype.geometry.radius
-                * phenotype.mechanics.relative_maximum_adhesion_distance;
-        }
-	}
-	
-	return; 
+	phenotype.geometry.update(this, phenotype, 0.0);
+	update_mechanics_voxel_reach();
 }
 
+void Cell::update_mechanics_voxel_reach()
+{
+	const auto voxel = get_current_mechanics_voxel_index();
+	if (voxel >= 0)
+	{
+		auto& maximum = get_container()->max_cell_interactive_distance_in_voxel[voxel];
+		const auto reach = phenotype.geometry.radius * phenotype.mechanics.relative_maximum_adhesion_distance;
+		if (maximum < reach)
+			maximum = reach;
+	}
+}
 
 void Cell::set_target_volume( double new_volume )
 {

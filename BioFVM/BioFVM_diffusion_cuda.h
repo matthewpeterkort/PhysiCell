@@ -28,6 +28,7 @@
 
 #include <vector>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 
 namespace BioFVM {
@@ -91,6 +92,21 @@ unsigned long long gpu_gradient_snapshot_download_count();
 
 enum class gpu_motility_bias : unsigned char { none, single, weighted, normalized_weighted };
 
+struct gpu_motility_random
+{
+    std::uint64_t step = 0;
+    unsigned int seed = 0;
+    double dt = 0.0;
+    bool enabled = false;
+};
+
+struct gpu_motility_draw
+{
+    double persistence_time;
+    unsigned int cell_id;
+    bool restrict_to_2D;
+};
+
 struct gpu_motility_input
 {
     gpu_motility_bias mode;
@@ -99,7 +115,11 @@ struct gpu_motility_input
     unsigned int weight_count;
     std::size_t weight_offset;
     double direction, bias, speed;
-    double random_direction[3];
+    union
+    {
+        double random_direction[3];
+        gpu_motility_draw draw;
+    };
     double bias_direction[3];
 };
 
@@ -107,13 +127,15 @@ struct gpu_motility_output
 {
     double bias_direction[3];
     double velocity[3];
+    bool redrawn;
 };
 
-// Evaluate only cells redrawing motility, using the captured gradient epoch.
+// Evaluate motility using the captured gradient epoch.
 void gpu_compute_motility(gpu_field* g, gpu_gradient_spacing spacing,
                           const std::vector<gpu_motility_input>& inputs,
                           const std::vector<double>& weights,
-                          std::vector<gpu_motility_output>& results);
+                          std::vector<gpu_motility_output>& results,
+                          gpu_motility_random random = {});
 unsigned long long gpu_motility_update_count();
 unsigned long long gpu_motility_transfer_bytes();
 
@@ -215,6 +237,24 @@ unsigned long long gpu_shared_motion_update_count();
 unsigned long long gpu_shared_motion_transfer_bytes();
 unsigned long long gpu_pair_force_count();
 unsigned long long gpu_pair_force_transfer_bytes();
+
+struct gpu_phenotype_input
+{
+    double total, nuclear, fluid, nuclear_solid, cytoplasmic_solid, calcified;
+    double target_fluid, target_nuclear, target_ratio;
+    double fluid_rate, nuclear_rate, cytoplasmic_rate, calcification_rate;
+    double damage, damage_rate, repair_rate;
+};
+
+struct gpu_phenotype_output
+{
+    double total, fluid, fluid_fraction, nuclear, nuclear_fluid, nuclear_solid;
+    double cytoplasmic, cytoplasmic_fluid, cytoplasmic_solid, calcified, target_cytoplasmic;
+    double radius, nuclear_radius, surface_area, damage;
+};
+
+void gpu_update_phenotype(gpu_field* g, double dt, const std::vector<gpu_phenotype_input>& inputs,
+                          std::vector<gpu_phenotype_output>& results);
 
 struct gpu_rule_signal
 {

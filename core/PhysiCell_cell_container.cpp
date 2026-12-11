@@ -209,7 +209,17 @@ bool Cell_Container::prepare_gpu_motility(double dt)
 	if (!microenvironment.compute_sparse_gradients({}))
 		return false;
 
-	// Keep the existing per-thread RNG and draw order. Scratch only tracks redraws.
+	static const bool device_random = [] {
+		const auto* value = std::getenv("PHYSICELL_GPU_MOTILITY_RANDOM");
+		return value && std::strcmp(value, "1") == 0;
+	}();
+	gpu_motility_random random;
+	random.enabled = device_random;
+	random.seed = physicell_random_seed;
+	random.step = mechanics_epoch;
+	random.dt = dt;
+
+	// The reference path stages just redraws. Device randomness makes that decision in the kernel.
 	motility_draws.resize(omp_get_max_threads());
 	for (auto& draws : motility_draws)
 		draws.clear();
@@ -228,7 +238,7 @@ bool Cell_Container::prepare_gpu_motility(double dt)
 				continue;
 			}
 			Motility_Draw draw{static_cast<std::size_t>(i), {}};
-			if (cell.draw_motility_direction(dt, draw.direction))
+			if (device_random || cell.draw_motility_direction(dt, draw.direction))
 				draws.push_back(draw);
 		}
 	}
@@ -247,7 +257,14 @@ bool Cell_Container::prepare_gpu_motility(double dt)
 			input.voxel = static_cast<unsigned int>(cell.get_current_voxel_index());
 			input.bias = motility.migration_bias;
 			input.speed = motility.migration_speed;
-			std::copy(draw.direction.begin(), draw.direction.end(), input.random_direction);
+			if (device_random)
+			{
+				input.draw.persistence_time = motility.persistence_time;
+				input.draw.cell_id = static_cast<unsigned int>(cell.ID);
+				input.draw.restrict_to_2D = motility.restrict_to_2D;
+			}
+			else
+				std::copy(draw.direction.begin(), draw.direction.end(), input.random_direction);
 			if (input.mode == gpu_motility_bias::none)
 				std::copy(motility.migration_bias_direction.begin(), motility.migration_bias_direction.end(), input.bias_direction);
 			else if (input.mode == gpu_motility_bias::single)
@@ -266,11 +283,13 @@ bool Cell_Container::prepare_gpu_motility(double dt)
 			motility_inputs.push_back(input);
 		}
 	}
-	microenvironment.compute_gpu_motility(motility_inputs, motility_weights, motility_results);
+	microenvironment.compute_gpu_motility(motility_inputs, motility_weights, motility_results, random);
 	for (std::size_t i = 0; i < motility_cells.size(); ++i)
 	{
 		auto& motility = cells[motility_cells[i]]->phenotype.motility;
 		const auto& result = motility_results[i];
+		if (!result.redrawn)
+			continue;
 		std::copy_n(result.bias_direction, 3, motility.migration_bias_direction.begin());
 		std::copy_n(result.velocity, 3, motility.motility_vector.begin());
 	}
@@ -677,6 +696,18 @@ bool Cell_Container::prepare_gpu_rules()
 	return true;
 }
 
+static gpu_phenotype_input pack_phenotype_input(const Phenotype& phenotype)
+{
+	const auto& volume = phenotype.volume;
+	const auto& rates = volume.rates();
+	const auto& integrity = phenotype.cell_integrity;
+	return {volume.total, volume.nuclear, volume.fluid, volume.nuclear_solid,
+	        volume.cytoplasmic_solid, volume.calcified_fraction, volume.target_fluid_fraction,
+	        volume.target_solid_nuclear, volume.target_cytoplasmic_to_nuclear_ratio,
+	        rates.fluid_change_rate, rates.nuclear_biomass_change_rate, rates.cytoplasmic_biomass_change_rate,
+	        rates.calcification_rate, integrity.damage, integrity.damage_rate, integrity.damage_repair_rate};
+}
+
 void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double mechanics_dt_ , double diffusion_dt_, bool resident_diffusion_step )
 {
 	const auto& cells = all_cells();
@@ -713,6 +744,16 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 			time_since_last_cycle = phenotype_dt_;
 		}
 		
+		if (rules_prepared)
+		{
+			phenotype_inputs.resize(cells.size());
+			#pragma omp parallel for
+			for (std::size_t i = 0; i < cells.size(); ++i)
+				phenotype_inputs[i] = pack_phenotype_input(cells[i]->phenotype);
+			gpu_update_phenotype(microenvironment.gpu_field_handle.get(), time_since_last_cycle,
+			                     phenotype_inputs, phenotype_results);
+		}
+
 		// new as of 1.2.1 -- bundles cell phenotype parameter update, volume update, geometry update, 
 		// checking for death, and advancing the cell cycle. Not motility, though. (that's in mechanics)
 		#pragma omp parallel for
@@ -748,7 +789,11 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 					set_single_behavior(&cell, behavior, value < -9e90 ? get_single_behavior(&cell, behavior) : value);
 				}
 			}
-			cell.advance_phenotype_after_rules(time_since_last_cycle);
+			const auto updated = pack_phenotype_input(cell.phenotype);
+			const bool reuse = cell.functions.volume_update_function == standard_volume_update_function &&
+			                   !cell.functions.update_phenotype &&
+			                   std::memcmp(&updated, &phenotype_inputs[i], sizeof(updated)) == 0;
+			cell.advance_phenotype_after_rules(time_since_last_cycle, reuse ? &phenotype_results[i] : nullptr);
 		}
 
 		// process divides / removes 
@@ -772,6 +817,7 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 		{
 			time_since_last_mechanics = mechanics_dt_;
 		}
+		++mechanics_epoch;
 		const bool motility_prepared = prepare_gpu_motility(time_since_last_mechanics);
 		if (!motility_prepared)
 		{
