@@ -323,6 +323,50 @@ static gpu_phenotype_output update_phenotype_values(const gpu_phenotype_input& i
     return result;
 }
 
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, const gpu_cycle_link* links,
+                                               const gpu_death_choice* deaths, double dt, unsigned int seed,
+                                               std::uint64_t step)
+{
+    auto phase = cell.current_phase;
+    auto rupture = cell.rupture_volume;
+    gpu_lifecycle_result result{0.0, -1, -1, false, false};
+    for (auto i = cell.first_death; i < cell.end_death; ++i)
+    {
+        const auto model = i - cell.first_death;
+        if (cell_random(seed, step, cell.id, 2, model) < deaths[i].rate * dt)
+        {
+            result.death_model = static_cast<int>(model);
+            phase = deaths[i].initial_phase;
+            rupture = cell.total_volume * deaths[i].relative_rupture;
+            break;
+        }
+    }
+    result.elapsed = phase.elapsed + dt;
+    for (auto i = phase.first_link; i < phase.end_link; ++i)
+    {
+        const auto& link = links[i];
+        if (link.waits_for_rupture && cell.total_volume < rupture)
+            continue;
+        const auto transition = link.fixed_duration
+            ? result.elapsed > (1.0 / link.rate) - 0.5 * dt
+            : cell_random(seed, step, cell.id, 3, i - phase.first_link) < link.rate * dt;
+        if (!transition)
+            continue;
+        result.divide = phase.divide;
+        result.remove = phase.remove;
+        if (!result.remove)
+        {
+            result.destination = link.destination;
+            result.elapsed = 0.0;
+        }
+        break;
+    }
+    return result;
+}
+
 struct pair_view
 {
     gpu_motion_grid domain;
@@ -673,6 +717,10 @@ struct gpu_field
     device_buffer<double> rule_values;
     device_buffer<gpu_phenotype_input> phenotype_inputs;
     device_buffer<gpu_phenotype_output> phenotype_results;
+    device_buffer<gpu_lifecycle_cell> lifecycle_cells;
+    device_buffer<gpu_cycle_link> lifecycle_links;
+    device_buffer<gpu_death_choice> lifecycle_deaths;
+    device_buffer<gpu_lifecycle_result> lifecycle_results;
 };
 
 static double* dev_alloc_copy( const std::vector<double>& v )
@@ -777,6 +825,33 @@ void gpu_update_phenotype(gpu_field* g, double dt, const std::vector<gpu_phenoty
     update_phenotype_rows<<<(count + threads - 1) / threads, threads>>>(rows, g->phenotype_results.data, count, dt);
     CUDA_CHECK(cudaGetLastError());
     g->phenotype_results.download(results);
+}
+
+static __global__ void evaluate_lifecycle_rows(const gpu_lifecycle_cell* cells, const gpu_cycle_link* links,
+                                                const gpu_death_choice* deaths, gpu_lifecycle_result* results,
+                                                std::size_t count, double dt, unsigned int seed, std::uint64_t step)
+{
+    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (i < count)
+        results[i] = evaluate_lifecycle(cells[i], links, deaths, dt, seed, step);
+}
+
+void gpu_evaluate_lifecycle(gpu_field* g, double dt, unsigned int seed, std::uint64_t step,
+                            gpu_lifecycle_batch& batch)
+{
+    const auto count = batch.cells.size();
+    batch.results.resize(count);
+    if (count == 0)
+        return;
+    const auto* cells = g->lifecycle_cells.upload(batch.cells);
+    const auto* links = g->lifecycle_links.upload(batch.links);
+    const auto* deaths = g->lifecycle_deaths.upload(batch.deaths);
+    g->lifecycle_results.reserve(count);
+    constexpr unsigned int threads = 128;
+    evaluate_lifecycle_rows<<<(count + threads - 1) / threads, threads>>>(
+        cells, links, deaths, g->lifecycle_results.data, count, dt, seed, step);
+    CUDA_CHECK(cudaGetLastError());
+    g->lifecycle_results.download(batch.results);
 }
 
 static __global__ void evaluate_rule_jobs(const double* density, unsigned int voxels,
@@ -1412,6 +1487,14 @@ void gpu_update_phenotype(gpu_field*, double dt, const std::vector<gpu_phenotype
     results.resize(inputs.size());
     for (std::size_t i = 0; i < inputs.size(); ++i)
         results[i] = update_phenotype_values(inputs[i], dt);
+}
+
+void gpu_evaluate_lifecycle(gpu_field*, double dt, unsigned int seed, std::uint64_t step,
+                            gpu_lifecycle_batch& batch)
+{
+    batch.results.resize(batch.cells.size());
+    for (std::size_t i = 0; i < batch.cells.size(); ++i)
+        batch.results[i] = evaluate_lifecycle(batch.cells[i], batch.links.data(), batch.deaths.data(), dt, seed, step);
 }
 
 void gpu_evaluate_rules(gpu_field* g, gpu_rule_batch& batch)

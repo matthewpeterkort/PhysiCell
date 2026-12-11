@@ -724,6 +724,33 @@ static int test_standard_phenotype_update()
     return ok ? 0 : 1;
 }
 
+static int test_lifecycle_decisions()
+{
+    gpu_solver_params params;
+    params.nx = params.ny = params.nz = params.ns = params.nv = 1;
+    const std::unique_ptr<gpu_field, decltype(&gpu_field_free)> field(gpu_field_alloc(params), gpu_field_free);
+    gpu_lifecycle_batch batch;
+    batch.links = {{2.0, 0, false, false}, {0.4, 1, true, false}, {2.0, 1, false, true}};
+    batch.deaths = {{2.0, 2.0, {0.0, 2, 3, false, false}}};
+    batch.cells = {
+        {100, 100, {0.0, 0, 1, true, false}, 1, 0, 0},
+        {100, 100, {0.0, 0, 1, true, false}, 2, 0, 1},
+        {210, 200, {0.0, 2, 3, false, false}, 3, 0, 0},
+        {100, 100, {2.0, 1, 2, false, true}, 4, 0, 0}
+    };
+    gpu_evaluate_lifecycle(field.get(), 1.0, 1729, 3, batch);
+    const auto& live = batch.results[0];
+    const auto& swelling = batch.results[1];
+    const auto& ruptured = batch.results[2];
+    const auto& removed = batch.results[3];
+    const bool ok = live.divide && live.death_model == -1 && live.destination == 0 && live.elapsed == 0.0 &&
+                    swelling.death_model == 0 && swelling.destination == -1 && swelling.elapsed == 1.0 &&
+                    ruptured.destination == 1 && ruptured.elapsed == 0.0 &&
+                    removed.remove && removed.destination == -1 && removed.elapsed == 3.0;
+    std::printf("[Device lifecycle decisions for division, rupture and removal] %s\n", ok ? "PASS" : "FAIL");
+    return ok ? 0 : 1;
+}
+
 int main()
 {
     std::printf( "backend            : %s\n", gpu_backend_is_cuda() ? "CUDA" : "CPU-fallback" );
@@ -744,6 +771,7 @@ int main()
     rc |= test_density_rules();
     rc |= test_device_motility_randomness();
     rc |= test_standard_phenotype_update();
+    rc |= test_lifecycle_decisions();
     std::printf( "RESULT: %s\n", rc==0 ? "PASS" : "FAIL" );
     return rc;
 }

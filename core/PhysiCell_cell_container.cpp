@@ -72,6 +72,7 @@
 
 #include <algorithm>
 #include <iterator> 
+#include <unordered_map>
 #include <omp.h>
 #include <cstdlib>
 #include <cstring>
@@ -708,6 +709,56 @@ static gpu_phenotype_input pack_phenotype_input(const Phenotype& phenotype)
 	        rates.calcification_rate, integrity.damage, integrity.damage_rate, integrity.damage_repair_rate};
 }
 
+void Cell_Container::advance_gpu_lifecycle(double dt)
+{
+	const auto& cells = all_cells();
+	auto& batch = lifecycle_batch;
+	lifecycle_slots.clear();
+	batch.cells.clear();
+	batch.links.clear();
+	batch.deaths.clear();
+	std::unordered_map<const Cycle_Model*, gpu_cycle_phase> initial_phases;
+	const auto pack_phase = [&](const Cycle_Model& model, Cycle_Data& data) {
+		const auto phase_index = data.current_phase_index;
+		const auto first = static_cast<unsigned int>(batch.links.size());
+		for (const auto& link : model.phase_links[phase_index])
+			batch.links.push_back({data.transition_rate(phase_index, link.end_phase_index),
+			                        link.end_phase_index, link.fixed_duration, link.arrest_function != nullptr});
+		const auto& phase = model.phases[phase_index];
+		return gpu_cycle_phase{data.elapsed_time_in_phase, first, static_cast<unsigned int>(batch.links.size()),
+		                       phase.division_at_phase_exit, phase.removal_at_phase_exit};
+	};
+	for (std::size_t slot = 0; slot < cells.size(); ++slot)
+	{
+		auto& cell = *cells[slot];
+		if (cell.is_out_of_domain)
+			continue;
+		auto& phenotype = cell.phenotype;
+		auto& death = phenotype.death;
+		const auto first_death = static_cast<unsigned int>(batch.deaths.size());
+		if (!death.dead)
+		{
+			for (std::size_t index = 0; index < death.rates.size(); ++index)
+			{
+				auto& model = death.model(static_cast<int>(index));
+				auto initial = initial_phases.find(&model);
+				if (initial == initial_phases.end())
+					initial = initial_phases.emplace(&model, pack_phase(model, model.data)).first;
+				batch.deaths.push_back({death.rates[index], death.parameters(static_cast<int>(index)).relative_rupture_volume,
+				                        initial->second});
+			}
+		}
+		batch.cells.push_back({phenotype.volume.total, phenotype.volume.rupture_volume,
+		                       pack_phase(phenotype.cycle.model(), phenotype.cycle.data),
+		                       static_cast<unsigned int>(cell.ID), first_death,
+		                       static_cast<unsigned int>(batch.deaths.size())});
+		lifecycle_slots.push_back(slot);
+	}
+	gpu_evaluate_lifecycle(microenvironment.gpu_field_handle.get(), dt, physicell_random_seed, phenotype_epoch, batch);
+	for (std::size_t i = 0; i < lifecycle_slots.size(); ++i)
+		cells[lifecycle_slots[i]]->apply_gpu_lifecycle(dt, batch.results[i]);
+}
+
 void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double mechanics_dt_ , double diffusion_dt_, bool resident_diffusion_step )
 {
 	const auto& cells = all_cells();
@@ -732,7 +783,13 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 
 	if( time_since_last_cycle > phenotype_dt_ - 0.5 * diffusion_dt_ || !initialzed )
 	{
+		++phenotype_epoch;
 		const bool rules_prepared = prepare_gpu_rules();
+		static const bool device_lifecycle = [] {
+			const auto* value = std::getenv("PHYSICELL_GPU_LIFECYCLE");
+			return value && std::strcmp(value, "1") == 0;
+		}();
+		const bool defer_lifecycle = rules_prepared && device_lifecycle;
 		if (!rules_prepared)
 			microenvironment.prepare_host_field_read();
 		// Reset the max_radius in each voxel. It will be filled in set_total_volume
@@ -793,8 +850,11 @@ void Cell_Container::update_all_cells(double t, double phenotype_dt_ , double me
 			const bool reuse = cell.functions.volume_update_function == standard_volume_update_function &&
 			                   !cell.functions.update_phenotype &&
 			                   std::memcmp(&updated, &phenotype_inputs[i], sizeof(updated)) == 0;
-			cell.advance_phenotype_after_rules(time_since_last_cycle, reuse ? &phenotype_results[i] : nullptr);
+			cell.advance_phenotype_after_rules(time_since_last_cycle,
+			                                   reuse ? &phenotype_results[i] : nullptr, defer_lifecycle);
 		}
+		if (defer_lifecycle)
+			advance_gpu_lifecycle(time_since_last_cycle);
 
 		// process divides / removes 
 		for( int i=0; i < cells_ready_to_divide.size(); i++ )

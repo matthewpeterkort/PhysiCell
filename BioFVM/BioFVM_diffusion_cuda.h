@@ -256,6 +256,51 @@ struct gpu_phenotype_output
 void gpu_update_phenotype(gpu_field* g, double dt, const std::vector<gpu_phenotype_input>& inputs,
                           std::vector<gpu_phenotype_output>& results);
 
+struct gpu_cycle_link
+{
+    double rate;
+    int destination;
+    bool fixed_duration, waits_for_rupture;
+};
+
+struct gpu_cycle_phase
+{
+    double elapsed;
+    unsigned int first_link, end_link;
+    bool divide, remove;
+};
+
+struct gpu_death_choice
+{
+    double rate, relative_rupture;
+    gpu_cycle_phase initial_phase;
+};
+
+struct gpu_lifecycle_cell
+{
+    double total_volume, rupture_volume;
+    gpu_cycle_phase current_phase;
+    unsigned int id, first_death, end_death;
+};
+
+struct gpu_lifecycle_result
+{
+    double elapsed;
+    int death_model, destination;
+    bool divide, remove;
+};
+
+struct gpu_lifecycle_batch
+{
+    std::vector<gpu_lifecycle_cell> cells;
+    std::vector<gpu_cycle_link> links;
+    std::vector<gpu_death_choice> deaths;
+    std::vector<gpu_lifecycle_result> results;
+};
+
+void gpu_evaluate_lifecycle(gpu_field* g, double dt, unsigned int seed, std::uint64_t step,
+                            gpu_lifecycle_batch& batch);
+
 struct gpu_rule_signal
 {
     double scale, half, power;

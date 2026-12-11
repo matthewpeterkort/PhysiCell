@@ -181,7 +181,11 @@ class Cell : public Basic_Agent
 	void commit_gpu_voxels(int diffusion_voxel);
 	void commit_mechanics_voxel();
 	void update_mechanics_voxel_reach();
-	void advance_phenotype_after_rules(double dt, const BioFVM::gpu_phenotype_output* prepared = nullptr);
+	void advance_phenotype_after_rules(double dt, const BioFVM::gpu_phenotype_output* prepared = nullptr,
+	                                  bool defer_lifecycle = false);
+	void enter_current_death_model(double dt);
+	void queue_phenotype_events();
+	void apply_gpu_lifecycle(double dt, const BioFVM::gpu_lifecycle_result& result);
 	const Cell_Definition* definition_;
 	Cell_Container * container;
 	int current_mechanics_voxel_index;

@@ -313,7 +313,7 @@ void Cell::advance_bundled_phenotype_functions( double dt_ )
 	advance_phenotype_after_rules(dt_);
 }
 
-void Cell::advance_phenotype_after_rules(double dt_, const BioFVM::gpu_phenotype_output* prepared)
+void Cell::advance_phenotype_after_rules(double dt_, const BioFVM::gpu_phenotype_output* prepared, bool defer_lifecycle)
 {
 	if( get_single_signal(this,"necrotic") > 0.5 )
 	{
@@ -368,43 +368,59 @@ void Cell::advance_phenotype_after_rules(double dt_, const BioFVM::gpu_phenotype
 		phenotype.cell_integrity.advance_damage(dt_);
 	}
 
-	// check for new death events 
-	if( phenotype.death.check_for_death( dt_ ) == true )
+	if (defer_lifecycle)
+		return;
+
+	if (phenotype.death.check_for_death(dt_))
+		enter_current_death_model(dt_);
+	phenotype.cycle.advance_cycle(this, phenotype, dt_);
+	queue_phenotype_events();
+}
+
+void Cell::enter_current_death_model(double dt)
+{
+	phenotype.cycle.sync_to_cycle_model(phenotype.death.current_model());
+	phenotype.motility.is_motile = false;
+	phenotype.motility.motility_vector.fill(0.0);
+	functions.update_migration_bias = nullptr;
+	phenotype.secretion.set_all_secretion_to_zero();
+	phenotype.secretion.scale_all_uptake_by_factor(0.10);
+	if (const auto enter = phenotype.cycle.current_phase().entry_function)
+		enter(this, phenotype, dt);
+}
+
+void Cell::queue_phenotype_events()
+{
+	if (phenotype.flagged_for_removal)
 	{
-		// if so, change the cycle model to the current death model 
-		phenotype.cycle.sync_to_cycle_model( phenotype.death.current_model() ); 
-		
-		// also, turn off motility.
-		
-		phenotype.motility.is_motile = false; 
-		phenotype.motility.motility_vector.fill(0.0);
-		functions.update_migration_bias = NULL;
-		
-		// turn off secretion, and reduce uptake by a factor of 10 
-		phenotype.secretion.set_all_secretion_to_zero();
-		phenotype.secretion.scale_all_uptake_by_factor( 0.10 );
-		
-		// make sure to run the death entry function 
-		if( phenotype.cycle.current_phase().entry_function )
-		{
-			phenotype.cycle.current_phase().entry_function( this, phenotype, dt_ ); 
-		}
+		flag_for_removal();
+		phenotype.flagged_for_removal = false;
 	}
-	
-	// advance cycle model (for both cell cycle and death cycle models)
-	phenotype.cycle.advance_cycle( this, phenotype, dt_ ); 
-	if( phenotype.flagged_for_removal )
+	if (phenotype.flagged_for_division)
 	{
-		flag_for_removal(); 
-		phenotype.flagged_for_removal = false; 
+		flag_for_division();
+		phenotype.flagged_for_division = false;
 	}
-	if( phenotype.flagged_for_division )
+}
+
+void Cell::apply_gpu_lifecycle(double dt, const BioFVM::gpu_lifecycle_result& result)
+{
+	if (result.death_model >= 0)
 	{
-		flag_for_division(); 
-		phenotype.flagged_for_division = false; 
+		phenotype.death.trigger_death(result.death_model);
+		enter_current_death_model(dt);
 	}
-	
-	return; 
+	auto& cycle = phenotype.cycle;
+	cycle.data.elapsed_time_in_phase = result.elapsed;
+	phenotype.flagged_for_division |= result.divide;
+	phenotype.flagged_for_removal |= result.remove;
+	if (result.destination >= 0)
+	{
+		cycle.data.current_phase_index = result.destination;
+		if (const auto enter = cycle.current_phase().entry_function)
+			enter(this, phenotype, dt);
+	}
+	queue_phenotype_events();
 }
 
 Cell::Cell() : Basic_Agent(Internalized_Storage::bound_by_cell), definition_(&cell_defaults)
