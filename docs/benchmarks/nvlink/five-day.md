@@ -25,7 +25,7 @@ ARC job 11678037 alternated five timed trials per GPU count within one allocatio
 | Output including run summary | 65.69 GB | 15.70 GB | 15.70 GB |
 | Final live / dead | 26,432 / 31,269 | 27,503 / 32,397 | 27,503 / 32,397 |
 
-The CPU result is one observation. Each GPU timing and host resource figure is an independent median of five trials. GPU memory and utilization come from a separate 100 ms sampling pass per configuration. Summed peaks bound simultaneous usage from above for the observed samples. A sampler can miss short peaks. Utilization covers the whole board. The [raw timing rows](five-day-runs.csv) include CPU time, RSS, filesystem block accounting, launch counts and hashes. Filesystem counters exclude cached reads and do not measure DRAM or PCIe bandwidth. See [device samples](five-day-gpus.csv) and [build hashes](builds.csv).
+Five timed single-GPU runs ranged from 49.02 to 49.44 s through sync. The seven-GPU range was 98.77 to 99.23 s. The CPU result is one observation. Each GPU timing and host resource figure is an independent median of five trials. GPU memory and utilization come from a separate 100 ms sampling pass per configuration. Summed peaks bound simultaneous usage from above for the observed samples. A sampler can miss short peaks. Utilization covers the whole board. The [raw timing rows](five-day-runs.csv) include CPU time, RSS, filesystem block accounting, launch counts and hashes. Filesystem counters exclude cached reads and do not measure DRAM or PCIe bandwidth. See [device samples](five-day-gpus.csv) and [build hashes](builds.csv).
 
 The CPU writes full matrices and text graphs. CUDA writes compact data and binary graphs. The difference in output size contributes to the end-to-end ratios. See the [one-day format control](../spheroid/README.md#how-much-came-from-changing-the-output-format). The CPU and GPU trajectories differ. One seed cannot establish statistical equivalence.
 
@@ -44,6 +44,39 @@ The CPU writes full matrices and text graphs. CUDA writes compact data and binar
 The residual includes kernel execution, submission, inter-device dependencies and waits. Capture can wait for previously enqueued CUDA work. The writer runs concurrently, including during shutdown. A short queue wait measures how little the previous writer blocked the simulation. It does not measure how long the writer worked. Independent medians need not add to the median total.
 
 The extra seven-GPU [host column](README.md#system-ram-and-growth) resource pass took 107.55 s through sync, used 1,733 MiB of host RSS and peaked at 554 MiB on its busiest card. Its default-placement counterpart took 99.95 s, used 1,642 MiB and peaked at 586 MiB. These two samples favor keeping the columns in VRAM for this workload.
+
+## What actually blocked the seven GPUs
+
+Job 11678086 repeated the five-day run on node-local XFS. These are the first uninstrumented resource passes, with process memory sampled every 100 ms. The timer includes process exit and, for saved runs, an explicit sync of each file and its directory. The check after the timer removed the generated files.
+
+| Output | Frames | Loop | Capture | Prior writer wait | Final sync | Total | Files on disk |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| No snapshots | 0 | 91.20 s | 0 | 0 | none | 94.40 s | Run summary only |
+| Compact endpoints | 2 | 92.30 s | 0.036 s | 0.003 s | 0.001 s | 94.76 s | 0.123 GB |
+| Hourly compact | 122 | 96.35 s | 4.47 s | 0.033 s | 0.035 s | 98.83 s | 15.70 GB |
+| Hourly full MAT and text graphs | 122 | 119.12 s | 15.86 s | 11.67 s | 0.054 s | 122.38 s | 65.91 GB |
+
+Across three trials each, the no-snapshot control took a median 93.66 s through exit with a range of 92.98 to 94.40 s. Endpoints took 94.76 s through sync with a range of 93.92 to 94.87 s. Those ranges overlap. The hourly modes above have one uninstrumented resource pass each. [Raw timings](output-timing.csv) · [GPU measurements](output-devices.csv) · [Bytes by file type](output-sizes.csv)
+
+Separate profiling runs used CUDA events on the primary stream around each stage, including dependent peer launches and joins. The program read the events at hourly boundaries and after the last step. These intervals include gaps between dependent kernels. The host submission timers overlap device execution, especially when the host waits for earlier work. Adding the host and device columns would double count time.
+
+| Stage | Calls | One A100, compact | Seven A100s, compact | Seven A100s, full matrices |
+|---|---:|---:|---:|---:|
+| Diffusion | 57,601 | 21.25 s | 36.83 s | 36.85 s |
+| Secretion index | 14,401 | 1.93 s | 10.52 s | 10.52 s |
+| Secretion and uptake | 57,601 | 3.68 s | 4.17 s | 4.17 s |
+| Phenotype | 3,601 | 0.52 s | 1.40 s | 1.39 s |
+| Division, removal and compaction | 3,601 | 1.34 s | 1.33 s | 1.28 s |
+| Mechanics index | 14,401 | 2.50 s | 18.26 s | 18.16 s |
+| Geometry, forces and fused motion where enabled | 14,401 | 13.58 s | 10.63 s | 10.63 s |
+| Separate movement | 14,401 on seven GPUs | Included above | 9.10 s | 9.10 s |
+| **Sum of measured stages** | | **44.80 s** | **92.25 s** | **92.09 s** |
+
+Diffusion and the two index builds explain 39.94 s of the 47.46 s difference in measured stages. In the seven-GPU compact profile, the residual after the explicit snapshot and shutdown timers was 92.96 s. The stage timers cover 92.25 s of that residual. The other 0.71 s includes work between intervals. [Stage measurements](phase-timing.csv)
+
+The compact writer worked for 7.63 s in the background. Writing cell data accounted for 6.33 s. Full matrices raised these figures to 64.84 s and 56.14 s. The writer overlapped most of that work with timesteps. Even the run with no snapshots took over 90 s. A faster device-to-disk path alone could not remove that baseline. [Readback and writer timers](writer-timing.csv)
+
+The [final fingerprints](output-checks.csv) matched in all three profiles. The compact files passed all 609 hash checks. For both formats we checked counts and times for every manifest and compared decoded cells and nutrient arrays at the initial state, hours 1 and 8, and the final state. This sampled comparison does not cover every graph edge across formats.
 
 ## Verification and reproduction
 

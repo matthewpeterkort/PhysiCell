@@ -116,6 +116,8 @@ The current multi-GPU slab path requires either full velocity storage or enough 
 
 [Job 11678138](window-guard.log) tested the memory limits on two A100s. At 1,150,000,002 cells the full 27.6 GB velocity column did not fit. The checked loop completed in 9.55 s using 69 windows per mechanics pass, with the same three fingerprints as before. In a separate test binary we forced the velocity allocation to fail. At 3M cells the planner narrowed 11 windows to 15 and matched the reference. A concentrated 30,000-cell case stopped before movement with 440,832 bytes required and 240,000 available. The [host tests](../../../tests/test_population_limits.cpp) also check exact fit and one byte short.
 
+[Job 11678164](window-replay.jsonl) replayed the 4.2B input with the new guard on seven A100s. The checked loop took 163.115 s and the maximum process sample was 74,722 MiB per GPU. This improved on the prior 519.321 s checked loop, but the spatial path at 2.7B still took only 6.543 s with the same number of steps and the final scan. The 4.2B run reproduced all three fingerprints and the outside cell. The driver returned a failure and skipped timed repeats. The 2.7B control passed.
+
 ### One outside cell at both 4B and 4.2B
 
 [Four diagnostic runs](wall-probe.csv) generated the original cell IDs and retained those initially within 30 or 90 µm of any face. A single A40 reproduced the same crossing at both thicknesses for each domain size. These reduced populations isolate the boundary behavior. The full-population counter reports how many cells were outside and does not record their IDs.
