@@ -48,6 +48,6 @@ The pre-cleanup tree is commit `3e222d2d71db44d0fb128c4963cfcfc73d6f3ea7`. It wa
 
 The bundled CSV now places 48 valid cells inside the 3D domain. The runner stops after the first step that crosses the configured end time. The old loop performed an additional update after detecting that it was past the end. The duplicate time-zero export is also gone. The old SVG legend created temporary cells, consuming cell IDs and random draws. Removing the legend removes those side effects, so seeded trajectories can diverge from runs that rendered it.
 
-The standalone CUDA simulator currently uses one device.
+The [multi-GPU runtime](docs/engine-architecture.md#one-simulation-across-gpus) distributes CUDA storage and work within one host.
 
 PhysiBoSS, dFBA, RoadRunner and PhysiMeSS remain available in the reference revision. The [TODO](TODO.md) lists the current intracellular model and scaling probes.

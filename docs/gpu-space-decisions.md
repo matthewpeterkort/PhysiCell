@@ -1,14 +1,37 @@
 # GPU space optimization decisions
 
-The resident cell record is **96 bytes**. Each run also allocates positions, optional columns, numerical fields, indexes and temporary storage. Counts below are peak device allocations reported by Nsight Systems. The CUDA context and driver use additional memory. [Measurements by build](benchmarks/spheroid/gpu-allocations.csv) · [Growing workload and checks](benchmarks/spheroid/README.md)
+The [core record](../src/cuda/population/state.cuh) is **64 bytes**. Four FP64 volume components occupy another **32 bytes** for mutable cells. Positions, voxel indexes, optional columns, numerical fields and scratch are separate. Memory figures below distinguish CUDA allocations from process VRAM sampled by the driver.
+
+## Memory placement
+
+Keep the data used by transport and mechanics on the GPUs. The first question for another field is whether two cells can ever need different values. The next is how often the GPU needs those values.
+
+| Data | Placement | Reason |
+|---|---|---|
+| Identity, phase, motion history, total volume, radius, positions and indexes | VRAM | Mechanics, transport and population changes read these repeatedly. |
+| Nuclear volume, fluid volume and the two solid volumes | One FP64 record per type in VRAM when [provably constant](../src/cuda/population/volume_equilibrium.h), otherwise a mutable column | Sharing requires unchanged driving terms and exact reconstruction of the original volumes. Enabled transitions, death, interactions or per-cell overrides keep individual values. |
+| Spare slots on one GPU with independent births | [Back columns as the population grows](../src/cuda/population/column_storage.cuh) | Virtual addresses remain stable. Unused rows beyond the growth reserve need neither device pages nor host memory. |
+| Captured orientation, pressure, contact IDs and counts, plus one mutable death rate | Optional mapped host columns | On the spheroid, `--host-columns on` pins 48 bytes per slot. The model decides which columns exist. |
+| Mutable compartment values for spare capacity | Optional [pinned host column](../src/cuda/population/volume_storage.cuh) | A tail of N slots moves 32 × N bytes off the cards. The first occupied slots remain in VRAM. Large active tails use up to 24 MiB of device staging per GPU. |
+| Volume targets, rule values and optional behavior state | Per-type profiles and model-dependent GPU columns | Preserve independent values whenever an update can write them. |
+| Saved cell matrices | Host buffers and ordinary files | Large compact projections reuse two batches. The remaining host allocations include the field, profile IDs, graph data and individual records when sharing fails. |
+
+For a growing model, measure the default first. Moving an unused tail may save no physical memory when the allocator has already deferred those pages. `--host-volume-slots 50000000` requests 1.49 GiB of page-locked host RAM across the process. It forces a mutable column, so leave it unset on a static model that can share volumes. Pinned memory counts against the host allocation even while those slots are empty. The [transfer schedule](../src/cuda/population/phenotype_transfer.cuh) runs the same phenotype kernel in both placements. No solver runs on the host.
+
+On one A100 the 90M loop took 0.615 s with all 96 bytes of the original record in VRAM. Moving one eighth of those records to mapped RAM increased it to 6.305 s. Isolating the 32-byte column and moving just its last eighth took 0.647 s, compared with 0.600 s for the corresponding device-only layout. These are medians of three short runs. See [placement trials](benchmarks/nvlink/placement.csv).
 
 ## Growing spheroid
 
 The [one-million-cell model](benchmarks/spheroid/model.yaml) reserves two million slots for growth. Its full output adds 56 bytes per reserved slot. The host captures one consistent frame at a time. Both the compact writer and its legacy mode retain all 86 logical cell values and the recorded adjacency lists for this model.
 
+On one A40 the 120-minute model grew from 1,000,000 to 1,179,483 cells. In [job 11678023](benchmarks/nvlink/ram-runs.csv) the default reduced sampled process VRAM from 798 to 632 MiB at the same 415 MiB peak host RSS. Mapping the optional host columns reached 570 MiB and 506 MiB of host RSS. All four snapshots matched by SHA-256 across configurations. See [the larger test and timing controls](benchmarks/nvlink/README.md#system-ram-and-growth).
+
+The table gives the full allocation budget if every slot is backed. The peak row comes from the earlier allocation trace and excludes the CUDA context.
+
 | Device storage per reserved slot | Saves off | Full saves |
 |---|---:|---:|
-| Cell state, including volume, phase, flags, stable ID and previous velocity | 96 B | 96 B |
+| Core state including total volume, phase, flags, stable ID and previous velocity | 64 B | 64 B |
+| Mutable volume components | 32 B | 32 B |
 | Position and both voxel indices | 32 B | 32 B |
 | Retained motility vector | 24 B | 24 B |
 | Orientation for output | 0 | 24 B |
@@ -20,23 +43,29 @@ The [one-million-cell model](benchmarks/spheroid/model.yaml) reserves two millio
 | Separate radix keys | 0 | 8 B |
 | Sort rows and offsets for the two grids | 8 B | 16 B |
 | **Total per slot** | **200 B** | **256 B** |
-| **Peak across the entire run** | **414.0 MiB** | **520.8 MiB** |
+| **Earlier allocation peak** | **414.0 MiB** | **520.8 MiB** |
 
 The field adds 27,000,000 bytes for one FP64 substrate on a 150³ grid. Mechanics uses 6,750,008 bytes of masks and prefixes. The balance covers reduction scratch, the model and control data. The output path retains mechanics membership across transport steps so a later snapshot can recover the previous contact graph. Field readback, profiles and graphs use bounded staging. Host RAM for a captured frame still scales with population and contact count.
 
-In the [one-hour test](benchmarks/spheroid/sustained.md), 156M slots at 256 B accounted for 37.19 GiB. The 620³ field added 1.78 GiB, and the 1,906,624,000 mechanics bins needed about 0.44 GiB for occupancy masks and prefixes. The A100 process used 40,828 MiB at the first simulated minute and 40,830 MiB at one day. The application reserves the slots up front. As the population changes, it adjusts the amount of work launched on the GPU.
+In the [one-hour test](benchmarks/spheroid/sustained.md), 156M slots at 256 B accounted for 37.19 GiB. The 620³ field added 1.78 GiB, and the 1,906,624,000 mechanics bins needed about 0.44 GiB for occupancy masks and prefixes. The A100 process used 40,828 MiB at the first simulated minute and 40,830 MiB at one day. That build backed all slots up front. The current allocator can defer physical pages on eligible single-GPU runs.
 
 ## What changed
 
 - [Column planning](../src/cuda/population/columns.cuh) inspects seeds and configured operations together. The standard live cycle doubles its solid targets on entry and halves them on division. If this returns the original values exactly, the model supplies defaults. Imports, incompatible cycle transitions, asymmetric division and interactions can require independent values. A rupture threshold is stored when a reachable transition checks it. A nonpolar division needs no orientation column unless the run records it.
 - [Coefficient profiles](../src/cuda/population/profiles.cuh) deduplicate FP64 values by bit pattern. The compiler walks death transitions to establish whether phase determines the profile. If two histories disagree or the model needs per-cell state, it allocates an extra eight bytes per slot for the references. Profile sharing preserves the solver's update order.
 - [Mechanics](../src/cuda/population/mechanics.cuh) can store a single radius per neighbor when the population has one type. The owning cell supplies mobility and the type supplies adhesion, repulsion and wall settings. Mixed populations retain explicit geometry records. The search bound rounds outward and the actual pair forces use FP64.
-- [Spatial indexing](../src/cuda/population/spatial_index.cuh) reuses the alternate row array for voxel ranges. Sparse grids can represent occupied bins by masks and prefix counts. The sorted spatial buffer can back radix keys when no contact graph needs its contents. A shorter active prefix reduces work as cells disappear. The allocation and the stride of each optional column remain fixed.
+- [Spatial indexing](../src/cuda/population/spatial_index.cuh) reuses the alternate row array for voxel ranges. Sparse grids can represent occupied bins by masks and prefix counts. The sorted spatial buffer can back radix keys when no contact graph needs its contents. A shorter active prefix reduces work as cells disappear. The virtual addresses and strides stay fixed as new pages become available.
 - [Diffusion](../src/cuda/field/diffusion.cu) uses one concentration field. The X sweep stages adjacent rows in shared memory and preserves each line's arithmetic order. Y and Z sweep the same field directly.
 
 ## Current slab build
 
-The [90M capacity fixture](scale-benchmark.md#active-benchmark-results) reserves one slot per starting cell and disables output and population changes. The 90M run peaked at **15,386,172,211 bytes (14.33 GiB)** or **171 bytes per live cell** including field and scratch. The same workload used 20.04 GiB at the earlier 184-byte layout in job `11677441`. The measured reduction is 28.5%.
+In ARC job `11677924`, the [90M fixture](scale-benchmark.md#active-benchmark-results) used 12,356 MiB of sampled process VRAM with three shared volume records, down from 15,104 MiB with a 32-byte compartment record for each cell. This saved 2.68 GiB (18.2%) with no reduction in floating-point precision. The medians were 0.616 s and 0.620 s respectively for the loop. The [600M breakdown](benchmarks/nvlink/README.md#how-600-million-cells-fit) includes the field and process overhead.
+
+The current [motion layout](benchmarks/nvlink/motion-layout.csv) also omits a retained vector for types whose motion is disabled and whose initial vector is exactly zero. It requires generated, fixed groups with immutable membership. This saves 24 bytes per eligible slot, or eight bytes averaged across the three equally sized types in the fixed fixture. At 90M it reduced sampled A40 VRAM by 686 MiB. Growth, removal and arbitrary imports retain the dense layout.
+
+### Allocation trace before volume sharing
+
+The [earlier 90M trace](benchmarks/spheroid/gpu-allocations.csv) reserved one slot per starting cell and disabled output and population changes. Nsight Systems measured **15,386,172,211 bytes (14.33 GiB)** or **171 bytes per live cell** including field and scratch, excluding driver overhead. The workload used 20.04 GiB at the earlier 184-byte layout in job `11677441`.
 
 | Allocation | Bytes |
 |---|---:|
@@ -137,7 +166,7 @@ With 352 B records growing from 10M to 15M slots, contiguous replacement peaked 
 
 - **Separate the growth limit from committed storage.** A model that permits division reserves 50% headroom by default. For 90M starting cells that is 45M extra slots. At 96 B, the cell records alone account for 4.02 GiB of that reserve. Locations, orientation, sort buffers, and enabled features add to it. Test chunked growth against the current fixed reservations and measure the peak across a growth transition. [Capacity selection](../src/engine/resident_population_setup.cpp) · [Device allocations](../src/cuda/population/setup.cuh)
 - **Measure edge occupancy before switching representations.** With automated springs and a degree limit of 12, counts, neighbor slots, and detachment scratch cost 100 B per reserved slot, or 8.38 GiB at 90M slots. That cost is independent of how many attachments exist. Measure degree and edge churn over time before deciding how to store ordered adjacency and temporary detachment candidates. [Spring allocations](../src/cuda/population/setup.cuh)
-- **Bound the host footprint of a captured frame.** The compact path downloads shared profiles and dense values in batches. The background writer holds the captured frame until it finishes, including the field and contact graph. Streaming smaller chunks to disk would trade host memory against the time the GPU waits for a consistent snapshot. Check every field and ordered edge by stable ID if the capture boundary changes. [Snapshot readback](../src/cuda/population/snapshot.cuh) · [Graph writer](../src/output/snapshot_graphs.cpp) · [Host memory samples](benchmarks/spheroid/host-memory-72m.csv)
+- **Bound the rest of the captured frame.** The [projected row writer](../src/output/projection.cpp) already streams large compact cell matrices. Next measure the [contact graph](../src/output/snapshot_graphs.cpp), the field, imported cells and the full-record path. Preserve ordered edges, frame times and all FP64 values. [Writer comparison](benchmarks/nvlink/writer.csv) · [Earlier 72M host samples](benchmarks/spheroid/host-memory-72m.csv)
 
 ## Historical experiments with optional migration bias
 

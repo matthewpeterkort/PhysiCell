@@ -1,6 +1,6 @@
 # PhysiCell CUDA
 
-A standalone, single-GPU simulator based on [PhysiCell 1.14.2](https://github.com/MathCancer/PhysiCell) and [Dante-Berth’s BioFVM fork](https://github.com/Dante-Berth/PhysiCell_vroom_vroom). It runs 3D multicellular models whose behavior can be expressed in YAML and the supported cell rules. The GPU advances diffusion, secretion and uptake, mechanics, and the cell lifecycle.
+A standalone GPU simulator based on [PhysiCell 1.14.2](https://github.com/MathCancer/PhysiCell) and [Dante-Berth’s BioFVM fork](https://github.com/Dante-Berth/PhysiCell_vroom_vroom). It runs 3D multicellular models whose behavior can be expressed in YAML and the supported cell rules. The GPU advances diffusion, secretion and uptake, mechanics, and the cell lifecycle.
 
 ## Model support
 
@@ -15,18 +15,22 @@ The [XML converter](scripts/convert_model_xml.py) translates configuration for m
 
 ## Build and run
 
-Simulation runs require a Linux host, one NVIDIA GPU, a CUDA toolkit with CUB and C++20 support, a C++20 host compiler, and libyaml development headers available to `pkg-config`.
+Simulation runs require a Linux host with at least one NVIDIA GPU, the CUDA driver library, a CUDA toolkit with CUB and C++20 support, a C++20 host compiler, and libyaml development headers available to `pkg-config`.
 
 ```sh
 make -j8
 ./project_gpu config/settings.yaml
 ```
 
+The default is one GPU. To run a larger simulation across GPUs on one host, add `--gpus 2` or pass `gpus=2` to Python. Every selected pair must support direct peer access and native peer atomics. See [NVLink setup and scaling](docs/benchmarks/nvlink/README.md) for tested sizes, memory limits and guidance on choosing the GPU count.
+
+The simulator can defer GPU allocations for growth and [move selected columns into system RAM](docs/benchmarks/nvlink/README.md#system-ram-and-growth) when capacity matters.
+
 Edit the YAML to change the model. Relative input paths resolve from the working directory. Enable `save.full_data.enable` to write snapshots to `save.folder`.
 
 The default [compact format](docs/python-bindings.md#file-layouts) stores FP64 concentrations, shared cell profiles and binary contact graphs. Use `--snapshot-format legacy` if an existing analysis reads the original MAT matrices directly.
 
-On macOS you can edit models, run the host checks with `make check`, and analyze snapshots with the [Python package](docs/python-bindings.md). After installing NumPy, `make check-analysis` exercises the snapshot reader without a GPU. Run simulations and `make check-gpu` on a Linux CUDA machine. The [SVG renderer](scripts/render_svg.py) makes cross-sections from saved data.
+On macOS you can edit models, run the host checks with `make check`, and analyze snapshots with the [Python package](docs/python-bindings.md). After installing NumPy, `make check-analysis` exercises the snapshot reader without a GPU. Run `make check-gpu` on a Linux CUDA machine and `make check-multi-gpu` with two connected devices. The [SVG renderer](scripts/render_svg.py) makes cross-sections from saved data.
 
 Run `make tidy-unused` with clang-tidy installed to check host C++ sources for unused internal functions, aliases, and using declarations. Set `CLANG_TIDY` to select a specific executable.
 

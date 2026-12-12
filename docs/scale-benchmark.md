@@ -4,6 +4,8 @@ Use the [90M YAML model](../config/scale_a100_90m.yaml) with the current CUDA ex
 
 See the [GPU space decision record](gpu-space-decisions.md) for newer A100 measurements and the [upstream CPU comparison](benchmarks/upstream-cpu/README.md) for the matching workload on MathCancer PhysiCell 1.14.2.
 
+For the same workload at higher population counts on one node, see the [multi-GPU scaling measurements](benchmarks/nvlink/README.md).
+
 ## Workload
 
 | Parameter | Value |
@@ -37,7 +39,11 @@ nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits --
 
 ## Active benchmark results
 
-[ARC job 11677769](benchmarks/spheroid/capacity-90m.csv) ran this YAML five times on one A100-SXM4-80GB. The median loop took **0.6313 s** (0.6309–0.6325 s), and the median whole process took **1.065 s**. Peak host RSS was 207 MiB. A separate Nsight pass measured [14.33 GiB of device allocations](gpu-space-decisions.md#current-slab-build), about 171 bytes per live cell including the field and scratch. Device allocations exclude driver and context memory. A separate [process sample](benchmarks/spheroid/gpu-process.csv) measured 15,102 MiB (14.75 GiB) including that overhead.
+A [paired layout check](benchmarks/nvlink/placement.csv) on one A100 in job `11677924` kept the same 90M inputs. Sharing fixed volume components by type reduced sampled process VRAM from 15,104 to 12,356 MiB. The median loop time was 0.616 s with sharing and 0.620 s without it across three timed runs each. The [longer comparison](benchmarks/nvlink/README.md) also checks the volume values, cell state, and field fingerprints after 500 diffusion steps.
+
+### Before sharing volume components
+
+[ARC job 11677769](benchmarks/spheroid/capacity-90m.csv) ran this YAML five times on one A100-SXM4-80GB. The median loop took **0.6313 s** (0.6309–0.6325 s), and the median whole process took **1.065 s**. Peak host RSS was 207 MiB. A separate Nsight pass measured [14.33 GiB of device allocations](gpu-space-decisions.md#allocation-trace-before-volume-sharing), about 171 bytes per live cell including the field and scratch. Device allocations exclude driver and context memory. A separate [process sample](benchmarks/spheroid/gpu-process.csv) measured 15,102 MiB (14.75 GiB) including that overhead.
 
 The run advanced all 90M cells through 12 diffusion updates and three mechanics updates in each trial. The [GPU trace](benchmarks/spheroid/gpu-trace.csv) includes 90 mechanics kernel launches across the slab windows. The [day-long benchmark](benchmarks/spheroid/README.md) measures growth, death and snapshots with a tuned CPU comparison.
 
