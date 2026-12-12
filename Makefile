@@ -32,7 +32,7 @@ CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_matlab test_p
 CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration
 TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs))
 
-.PHONY: all gpu check check-analysis check-gpu check-multi-gpu check-gpu-parity tidy-unused clean
+.PHONY: all gpu check check-analysis check-gpu check-gpu-memcheck check-multi-gpu check-gpu-parity tidy-unused clean
 all: project_gpu
 gpu: project_gpu
 
@@ -77,7 +77,11 @@ check-gpu: project_gpu $(BUILD)/test_repeated_runs_gpu $(addprefix $(BUILD)/,$(a
 	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do "$$test"; done
 	./project_gpu
 	$(PYTHON) tests/test_resident_model.py
+	$(PYTHON) tests/test_column_storage.py
 	$(PYTHON) tests/test_resident_model.py --compare-repeated $(BUILD)/test_repeated_runs_gpu
+
+check-gpu-memcheck: project_gpu
+	$(PYTHON) tests/test_column_storage.py --memcheck
 
 check-multi-gpu: project_gpu
 	$(PYTHON) tests/test_multi_gpu.py

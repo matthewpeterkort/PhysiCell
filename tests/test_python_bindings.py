@@ -100,9 +100,11 @@ class PythonBindingsTest(unittest.TestCase):
             self.assertFalse((output / "invalid").exists())
             reference = run(MODEL, cwd=ROOT, output_dir=output / "device",
                             cell_capacity=64, snapshots=True)
-            for slots in (33, 64):
-                trial = run(MODEL, cwd=ROOT, output_dir=output / str(slots), cell_capacity=64,
-                            host_volume_slots=slots, snapshots=True)
+            with self.assertRaises(TypeError):
+                run(MODEL, cwd=ROOT, output_dir=output / "invalid", host_columns="off")
+            for slots, host_columns in ((33, False), (64, False), (0, True), (33, True)):
+                trial = run(MODEL, cwd=ROOT, output_dir=output / f"{slots}-{host_columns}",
+                            cell_capacity=64, host_volume_slots=slots, host_columns=host_columns, snapshots=True)
                 self.assertEqual(trial.cell_count, reference.cell_count)
                 for path in reference.directory.iterdir():
                     if path.is_file() and path.suffix in {".bin", ".mat", ".json"} and path.name != "run.json":

@@ -24,6 +24,8 @@ def launch(model, devices, destination, layout="legacy", *, capacity=None, host_
                "--run-dir", str(destination), "--snapshot-format", layout]
     if host_slots:
         command.extend(("--host-volume-slots", str(host_slots)))
+    if devices > 1 and layout == "compact":
+        command.extend(("--host-columns", "on"))
     return subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
 
 
@@ -37,6 +39,8 @@ def compare(model, devices, layout="legacy", *, capacity=None, distributed=False
     records = re.findall(r"CUDA device (\d+) blocks (\d+) mapped bytes (\d+)", result.stderr)
     assert len(records) == devices and len({r[0] for r in records}) == devices, result.stderr
     assert all(int(blocks) > 0 for _, blocks, _ in records), records
+    if layout == "compact":
+        assert re.search(r"CUDA cell columns host_bytes [1-9]\d*", result.stderr), result.stderr
     if distributed:
         assert all(int(size) > 0 for _, _, size in records), records
     names = {p.name for p in one.iterdir()}
