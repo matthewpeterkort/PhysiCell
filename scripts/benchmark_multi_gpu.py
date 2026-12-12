@@ -91,7 +91,12 @@ def measure(model, args, check):
     record.update(shared_types=int(placement[1]), host_volume_bytes=int(placement[3]))
     slab = re.search(r"CUDA slab movement (\w+) keys (\w+)", text)
     if slab:
-        record.update(movement=slab[1], keys=slab[2])
+        movement = slab[1]
+        if movement == "adaptive":
+            windows = text.count("CUDA window forces ")
+            movement = "fused" if not windows else (
+                "window" if windows == text.count("Mechanics slab plan uses ") else "mixed")
+        record.update(movement=movement, keys=slab[2])
     if len(peaks) != args.gpus:
         raise RuntimeError(f"Missing GPU memory samples, got {peaks}")
     if check:

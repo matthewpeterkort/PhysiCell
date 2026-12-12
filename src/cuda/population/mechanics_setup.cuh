@@ -156,7 +156,7 @@ static void reserve_peer_slab_scratch(gpu_resident_cells& p)
         }
     }
     if (p.report_phase_times)
-        std::clog << "CUDA slab movement " << (p.velocities.data() ? "separate" : "fused")
+        std::clog << "CUDA slab movement " << (p.velocities.data() ? "separate" : "adaptive")
                   << " keys " << (p.key_storage.front().data() ? "separate" : "shared") << '\n';
 }
 } // namespace BioFVM

@@ -2,8 +2,7 @@
 
 #include "secretion.cuh"
 #include "phenotype_transfer.cuh"
-#include "slab_plan.cuh"
-#include "../parallel/spatial_forces.cuh"
+#include "../parallel/slab_motion.cuh"
 
 #include <algorithm>
 #include <cub/device/device_radix_sort.cuh>
@@ -175,24 +174,20 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
         }
         else
         {
-            auto* next = p.sorted_positions;
-            auto* previous = next + p.slab_capacity;
-            static_assert(2 * sizeof(spatial_xyz) % alignof(resident_pair_cell) == 0);
-            auto* pairs = reinterpret_cast<resident_pair_cell*>(previous + p.slab_capacity);
+            auto buffers = partition_slab_buffers(p);
             unsigned int previous_first = 0;
             for (const auto slab : p.slab_plan)
             {
-                if (slab.end > slab.first)
-                {
-                    field.devices.dispatch(resident_blocks(slab.end - slab.first), [&](auto first, auto count) {
-                        resident_stage_slab<<<count, resident_block>>>(first, p.view,
-                            p.mechanics_index.sorted_slots, pairs, next, previous, slab, previous_first);
-                    });
-                }
+                stage_slab(p, buffers, slab, previous_first);
                 if (slab.center_end > slab.center)
-                    launch_spatial(resident_fine_pairs(p, next, pairs), slab);
+                {
+                    if (buffers.forces)
+                        move_slab(p, buffers, slab, motion, mechanics_dt);
+                    else
+                        launch_spatial(resident_fine_pairs(p, buffers.next, buffers.pairs), slab);
+                }
                 previous_first = slab.first;
-                std::swap(next, previous);
+                std::swap(buffers.next, buffers.previous);
             }
         }
         if (p.velocities.data())

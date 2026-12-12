@@ -30,6 +30,42 @@ static void with_spatial_cells(gpu_resident_cells& p, Operation operation)
         operation(p.pairs.data());
 }
 
+struct slab_buffers
+{
+    spatial_xyz* next;
+    spatial_xyz* previous;
+    resident_pair_cell* pairs;
+    resident_velocity* forces;
+};
+
+// The sort has finished using the keys. Use the largest actual window
+// to size both copies of geometry, then fit forces in the remaining space.
+static slab_buffers partition_slab_buffers(gpu_resident_cells& p)
+{
+    static_assert(2 * sizeof(spatial_xyz) % alignof(resident_pair_cell) == 0);
+    static_assert(sizeof(resident_pair_cell) % alignof(resident_velocity) == 0);
+    unsigned int span = 0, centers = 0;
+    for (const auto& slab : p.slab_plan)
+    {
+        span = std::max(span, slab.end - slab.first);
+        centers = std::max(centers, slab.center_end - slab.center);
+    }
+    constexpr auto geometry_bytes = 2 * sizeof(spatial_xyz) + sizeof(resident_pair_cell);
+    const auto required = span * geometry_bytes + centers * sizeof(resident_velocity);
+    const bool split = centers && p.field.devices.multiple() && !p.velocities.data() &&
+                       required <= p.spatial_scratch.capacity();
+    // Keep the original page placement for full velocity and fused paths.
+    if (!split)
+        span = p.slab_capacity;
+    auto* next = p.sorted_positions;
+    auto* previous = next + span;
+    auto* pairs = reinterpret_cast<resident_pair_cell*>(previous + span);
+    auto* forces = split ? reinterpret_cast<resident_velocity*>(pairs + span) : nullptr;
+    if (p.report_phase_times && split)
+        std::clog << "CUDA window forces " << centers << " rows, scratch bytes " << required << '\n';
+    return {next, previous, pairs, forces};
+}
+
 static void resident_preflight_slab_plan(gpu_resident_cells& population,
     const fine_pair_view<spatial_xyz>& geometry)
 {

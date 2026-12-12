@@ -6,7 +6,7 @@ namespace BioFVM
 {
 // Spatial rank owns the force calculation. Dense row owns the mutable state.
 // Only the resulting force (and requested observations) crosses between them.
-template<class Cell>
+template<bool window = false, class Cell>
 static __global__ void spatial_forces(unsigned int first, resident_view view,
     pair_geometry<Cell, spatial_xyz, float> pairs, resident_velocity* velocities,
     unsigned int* contact_counts, resident_slab_rows slab)
@@ -36,23 +36,34 @@ static __global__ void spatial_forces(unsigned int first, resident_view view,
     }
     gpu_pair_result result{};
     visit_pairs<false, true>(pairs, rank, result, nullptr);
-    velocities[row] = {{result.velocity[0], result.velocity[1], result.velocity[2]}};
+    const auto destination = window ? rank - slab.center : row;
+    velocities[destination] = {{result.velocity[0], result.velocity[1], result.velocity[2]}};
     if (view.pressure)
         view.pressure[row] = result.pressure;
     if (contact_counts)
         contact_counts[row] = result.contacts;
 }
 
+struct motion_window
+{
+    const unsigned int* slots = nullptr;
+    unsigned int count = 0;
+    slot_interval owned{};
+};
+
 static __global__ void integrate_rows(unsigned int first, resident_view view,
     const resident_velocity* velocities, const double* density, unsigned int nx, unsigned int ny,
     unsigned int nz, unsigned int voxels, gpu_gradient_spacing spacing, double dt,
-    std::uint64_t epoch, gpu_motion_step motion)
+    std::uint64_t epoch, gpu_motion_step motion, motion_window window = {})
 {
-    const auto row = (first + blockIdx.x) * blockDim.x + threadIdx.x;
-    if (row >= view.control->count || view.control->exhausted ||
+    const auto rank = (first + blockIdx.x) * blockDim.x + threadIdx.x;
+    if (window.slots && rank >= window.count)
+        return;
+    const auto row = window.slots ? window.slots[rank] : rank;
+    if (!window.owned.contains(row) || row >= view.control->count || view.control->exhausted ||
         !view.cells[row].movable || view.cells[row].outside)
         return;
     resident_update_motility(view, row, density, nx, ny, nz, voxels, spacing, dt, epoch);
-    resident_integrate_motion(view, row, velocities[row].axes, motion, false);
+    resident_integrate_motion(view, row, velocities[rank].axes, motion, false);
 }
 } // namespace BioFVM

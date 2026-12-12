@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cub/block/block_reduce.cuh>
 #include <cuda/functional>
+#include <limits>
 #include <type_traits>
 
 namespace BioFVM
@@ -143,15 +144,23 @@ static __global__ void resident_read_slab_boundaries(
     }
 }
 
+struct slot_interval
+{
+    unsigned int first = 0, end = std::numeric_limits<unsigned int>::max();
+    __device__ bool contains(unsigned int slot) const { return slot >= first && slot < end; }
+};
+
 static __global__ void resident_stage_slab(unsigned int first, resident_view view, const unsigned int* sorted_slots,
     resident_pair_cell* pairs, spatial_xyz* output, const spatial_xyz* previous,
-    resident_slab_rows window, unsigned int previous_first)
+    resident_slab_rows window, unsigned int previous_first, slot_interval owned = {})
 {
     const auto row = (first + blockIdx.x) * blockDim.x + threadIdx.x;
     if (row >= window.end - window.first)
         return;
     const auto rank = window.first + row;
     const auto slot = sorted_slots[rank];
+    if (!owned.contains(slot))
+        return;
     pairs[row] = resident_force_input(view, slot);
     // Earlier slabs may already have moved. Carry their pre-move positions forward.
     if (rank < window.center)
