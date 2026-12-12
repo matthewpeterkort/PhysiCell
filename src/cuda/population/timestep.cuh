@@ -143,7 +143,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
     if (p.spatial_work)
     {
         const auto launch_spatial = [&](const auto& geometry, resident_slab_rows slab = {}) {
-            if (!field.devices.multiple())
+            if (!p.velocities.data())
                 return launch_mechanics(std::true_type{}, geometry, slab);
             const auto work = slab.center_end ? resident_blocks(slab.center_end - slab.center) : blocks;
             field.devices.dispatch(work, [&](auto first, auto count) {
@@ -188,7 +188,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
                 std::swap(next, previous);
             }
         }
-        if (field.devices.multiple())
+        if (p.velocities.data())
             field.devices.dispatch(blocks, [&](auto first, auto count) {
                 integrate_rows<<<count, resident_block>>>(first, p.view, p.velocities.data(), field.concentrations.data(),
                     field.p.nx, field.p.ny, field.p.nz, field.p.nv, p.spacing, mechanics_dt, p.mechanics_epoch, motion);

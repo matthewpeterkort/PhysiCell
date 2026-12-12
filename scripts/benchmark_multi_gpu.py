@@ -89,6 +89,9 @@ def measure(model, args, check):
     if not placement or int(placement[2]) != args.host_volume_slots or int(placement[3]) != args.host_volume_slots * 32:
         raise RuntimeError("Unexpected volume placement\n" + text[-1500:])
     record.update(shared_types=int(placement[1]), host_volume_bytes=int(placement[3]))
+    slab = re.search(r"CUDA slab movement (\w+) keys (\w+)", text)
+    if slab:
+        record.update(movement=slab[1], keys=slab[2])
     if len(peaks) != args.gpus:
         raise RuntimeError(f"Missing GPU memory samples, got {peaks}")
     if check:

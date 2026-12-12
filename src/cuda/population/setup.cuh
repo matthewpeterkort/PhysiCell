@@ -266,6 +266,7 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
     prepare_interaction_reach(p, initial);
     reserve_mechanics_scratch(p, initial);
     reserve_event_scratch(p, initial);
+    reserve_peer_slab_scratch(p);
     if (initial.generated_per_type)
         generate_population(p, plan.count, initial.generated_per_type, seeds_by_type);
     return population;

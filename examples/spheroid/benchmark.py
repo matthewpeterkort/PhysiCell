@@ -62,6 +62,10 @@ def run_engine(root, args):
         env.update(PHYSICELL_GPU_CELL_CAPACITY=str(args.capacity), PHYSICELL_REPORT_PHASE_TIMES="1",
                    BIOFVM_REPORT_TRANSFERS="1")
         command = [args.executable, root / "model.yaml", "--run-dir", output]
+        if args.gpus:
+            command += ["--gpus", str(args.gpus)]
+        if args.host_volume_slots:
+            command += ["--host-volume-slots", str(args.host_volume_slots)]
         if args.snapshot_format:
             command += ["--snapshot-format", args.snapshot_format]
         if not args.snapshots:
@@ -100,6 +104,8 @@ def run_engine(root, args):
         "executable_sha256": binary_hash(args.executable),
         "cpu_threads": args.threads if args.engine == "cpu" else None,
         "gpu_slots": args.capacity if args.engine == "cuda" else None,
+        "gpus": (args.gpus or int(env.get("PHYSICELL_GPU_COUNT", "1"))) if args.engine == "cuda" else None,
+        "host_volume_slots": args.host_volume_slots if args.engine == "cuda" else None,
         "snapshot_format": (
             ("upstream" if args.engine == "cpu" else args.snapshot_format or "compact")
             if args.snapshots else None
@@ -161,6 +167,8 @@ def main():
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--population", type=int, default=1_000_000)
     parser.add_argument("--capacity", type=int)
+    parser.add_argument("--gpus", type=int)
+    parser.add_argument("--host-volume-slots", type=int, default=0)
     parser.add_argument("--threads", type=int, default=46)
     parser.add_argument("--seed", type=int, default=201)
     parser.add_argument("--minutes", type=float, default=1440.)
@@ -173,6 +181,12 @@ def main():
         args.capacity = 2 * args.population
     if args.threads < 1 or args.population < 1 or args.capacity < args.population:
         parser.error("Use positive thread and cell counts and enough capacity for the initial population")
+    if args.engine != "cuda" and (args.gpus is not None or args.host_volume_slots):
+        parser.error("GPU memory and device options require the CUDA engine")
+    if args.gpus is not None and args.gpus < 1:
+        parser.error("Use at least one GPU")
+    if not 0 <= args.host_volume_slots <= args.capacity:
+        parser.error("Choose a host volume slot count from zero to the reserved capacity")
     if args.snapshot_format and (args.engine != "cuda" or not args.snapshots):
         parser.error("--snapshot-format requires a CUDA run with snapshots enabled")
     if any(not math.isfinite(t) or t <= 0 or not (t * 8).is_integer() for t in (args.minutes, args.interval)):

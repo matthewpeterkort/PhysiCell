@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cub/device/device_reduce.cuh>
+#include <iostream>
 #include <vector>
 
 namespace BioFVM
@@ -94,7 +95,7 @@ static void reserve_mechanics_scratch(gpu_resident_cells& p, const resident_popu
         p.spatial_scratch.reserve(scratch_bytes);
         p.sorted_positions = reinterpret_cast<spatial_xyz*>(p.spatial_scratch.data());
     }
-    if (!p.spatial_work || p.field.devices.multiple())
+    if (!p.spatial_work || (p.field.devices.multiple() && !p.slab_capacity))
         p.velocities.reserve(capacity);
     if (!p.slab_capacity)
     {
@@ -103,11 +104,10 @@ static void reserve_mechanics_scratch(gpu_resident_cells& p, const resident_popu
         else
             p.pairs.reserve(capacity);
     }
-    if (p.spatial_work && !p.capture_contacts && !p.field.devices.multiple())
+    if (p.spatial_work && !p.capture_contacts && (!p.field.devices.multiple() || p.slab_capacity))
     {
-        // These phases run in the same stream. Offset construction consumes the
-        // keys before packing positions, and the next index can reuse the bytes
-        // after mechanics consumes those positions.
+        // The index consumes the keys before the first geometry window.
+        // All devices join before the next index can overwrite it.
         static_assert(sizeof(spatial_xyz) >= 2 * sizeof(unsigned int));
         resident_bind_shared_spatial_scratch(p);
     }
@@ -118,5 +118,38 @@ static void reserve_mechanics_scratch(gpu_resident_cells& p, const resident_popu
         p.moved_slots = p.key_storage[0].data();
         p.bin_keys = p.key_storage[1].data();
     }
+}
+
+// A rolling slab can integrate each cell in place. If there is room after
+// reserving required state, separate the spatial force pass from dense motion
+// to reduce peer traffic. Separate key stripes also improve sort locality.
+static void reserve_peer_slab_scratch(gpu_resident_cells& p)
+{
+    if (!p.slab_capacity || !p.field.devices.multiple())
+        return;
+    const auto slots = static_cast<std::size_t>(p.view.capacity);
+    const auto status = p.velocities.try_reserve(slots);
+    if (status != cudaErrorMemoryAllocation)
+    {
+        CUDA_CHECK(status);
+        for (auto& keys : p.key_storage)
+        {
+            const auto result = keys.try_reserve(slots + 1);
+            if (result == cudaErrorMemoryAllocation)
+            {
+                p.key_storage = {};
+                break;
+            }
+            CUDA_CHECK(result);
+        }
+        if (p.key_storage.front().data())
+        {
+            p.moved_slots = p.key_storage.front().data();
+            p.bin_keys = p.key_storage.back().data();
+        }
+    }
+    if (p.report_phase_times)
+        std::clog << "CUDA slab movement " << (p.velocities.data() ? "separate" : "fused")
+                  << " keys " << (p.key_storage.front().data() ? "separate" : "shared") << '\n';
 }
 } // namespace BioFVM

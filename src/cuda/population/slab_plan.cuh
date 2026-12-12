@@ -73,7 +73,7 @@ static void resident_preflight_slab_plan(gpu_resident_cells& population,
                     " row limit. Full geometry fallback needs " +
                     std::to_string(position_bytes + pair_bytes) + " device bytes.");
             CUDA_CHECK(status);
-            if (population.field.devices.multiple())
+            if (population.key_storage.front().data())
                 population.sorted_positions = reinterpret_cast<spatial_xyz*>(population.spatial_scratch.data());
             else
                 resident_bind_shared_spatial_scratch(population);
