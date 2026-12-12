@@ -1,6 +1,7 @@
 #pragma once
 
 #include "state.cuh"
+#include "volume_equilibrium.h"
 
 #include <algorithm>
 #include <array>
@@ -119,14 +120,35 @@ struct column_requirements
 
 static constexpr unsigned int resident_transfer_rows = 65536;
 
-static resident_rates prepare_columns(gpu_resident_cells& p, const resident_population& initial,
-                                      unsigned int capacity, bool division)
+static volume_column prepare_volumes(gpu_resident_cells& p, const resident_population& initial,
+                                     unsigned int capacity, bool can_die)
 {
-    const column_requirements needs(initial, p.field.p.ns);
+    const auto slots = initial.host_volume_slots;
+    if (slots > capacity)
+        throw std::invalid_argument("Host volume slots exceed cell capacity");
+    if (!slots && share_seed_volumes(initial, can_die))
+    {
+        std::vector<volume_components> shared;
+        for (const auto& seed : initial.seed_types)
+        {
+            const auto& v = seed.phenotype;
+            shared.push_back({v.nuclear, v.fluid, v.nuclear_solid, v.cytoplasmic_solid});
+        }
+        return {.shared = p.volumes.upload(shared)};
+    }
+
+    const auto split = capacity - slots;
+    p.volumes.reserve(split);
+    return {p.volumes.data(), p.volume_staging.allocate(slots), split};
+}
+
+static resident_rates prepare_columns(gpu_resident_cells& p, const resident_population& initial,
+                                      unsigned int capacity, bool division, const column_requirements& needs,
+                                      bool can_die)
+{
     // A count read is useful for large populations with independent changes.
     // Linked interactions can change membership again during mechanics.
     constexpr unsigned int minimum_scheduled_rows = 65'536;
-    const bool can_die = std::any_of(needs.can_die.begin(), needs.can_die.end(), [](bool possible) { return possible; });
     p.work_rows = capacity;
     p.refresh_work_rows = p.independent_events && capacity >= minimum_scheduled_rows && (division || can_die);
     if (needs.rupture)
@@ -237,6 +259,7 @@ static __device__ void resident_seed_columns(resident_view view, unsigned int sl
 // These columns follow their owner both on inheritance and on swap removal.
 static __device__ void resident_copy_columns(resident_view view, unsigned int from, unsigned int to)
 {
+    view.volumes[to] = view.volumes[from];
     if (view.slot_profiles)
         view.slot_profiles[to] = view.slot_profiles[from];
     if (view.migration_speed)

@@ -14,21 +14,24 @@ from test_resident_model import (
 )
 
 
-def launch(model, devices, destination, layout="legacy", *, capacity=None):
-    env = dict(os.environ, PHYSICELL_REPORT_PHASE_TIMES="1")
+def launch(model, devices, destination, layout="legacy", *, capacity=None, host_slots=0):
+    env = dict(os.environ, PHYSICELL_REPORT_PHASE_TIMES="1", PHYSICELL_REPORT_STATE="1")
     for key in ("PHYSICELL_GPU_CELL_CAPACITY", "PHYSICELL_GPU_COUNT", "PHYSICELL_GPU_MECHANICS_WORK"):
         env.pop(key, None)
     if capacity is not None:
         env["PHYSICELL_GPU_CELL_CAPACITY"] = str(capacity)
     command = [str(ROOT / "project_gpu"), str(model), "--gpus", str(devices),
                "--run-dir", str(destination), "--snapshot-format", layout]
+    if host_slots:
+        command.extend(("--host-volume-slots", str(host_slots)))
     return subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
 
 
-def compare(model, devices, layout="legacy", *, capacity=None, distributed=False):
+def compare(model, devices, layout="legacy", *, capacity=None, distributed=False, host_slots=0):
     one, many = (model.with_suffix(f".{layout}.{n}") for n in (1, devices))
     for count, destination in ((1, one), (devices, many)):
-        result = launch(model, count, destination, layout, capacity=capacity)
+        result = launch(model, count, destination, layout, capacity=capacity,
+                        host_slots=host_slots if count > 1 else 0)
         if result.returncode:
             raise AssertionError(result.stdout + result.stderr)
     records = re.findall(r"CUDA device (\d+) blocks (\d+) mapped bytes (\d+)", result.stderr)
@@ -115,7 +118,9 @@ def main(devices):
         check_diffusion(directory, devices)
         for case in ("ingest", "springs", "division", "removal", "crossing"):
             model = boundary_case(directory, case)
-            output = compare(model, devices)
+            # Slot 256 is the first host-backed row. Ingestion, compaction
+            # and division must update the corresponding volume components.
+            output = compare(model, devices, capacity=768, host_slots=512)
             ids = read_column(output, "ID")
             assert len(ids) == len(set(ids))
             if case == "ingest":
@@ -148,6 +153,23 @@ def main(devices):
         compare(model, devices, "compact", distributed=True)
         oversized = launch(model, devices, directory / "oversized", capacity=2**31)
         assert oversized.returncode and "MAT v4 snapshots require" in oversized.stderr, oversized
+        invalid = launch(model, devices, directory / "invalid-host", capacity=100_000 * devices,
+                         host_slots=100_000 * devices + 1)
+        assert invalid.returncode and "Host volume slots" in invalid.stderr, invalid
+        config["save"]["full_data"]["enable"] = "false"
+        config["user_parameters"]["number_of_cells"]["value"] = str(100_001 * devices)
+        for axis in "xyz":
+            config["domain"][axis + "_max"] = "1200"
+        write_model(config, model)
+        # An unaligned split and a partial final batch on every GPU.
+        count = 300_003 * devices
+        observations = []
+        for slots in (0, count - 7, count):
+            trial = launch(model, devices, directory / f"volumes-{slots}", capacity=count, host_slots=slots)
+            assert trial.returncode == 0, trial.stderr
+            assert f"host_slots {slots} host_bytes {32 * slots}" in trial.stderr
+            observations.append(next(line for line in trial.stderr.splitlines() if line.startswith("CUDA state ")))
+        assert len(set(observations)) == 1, observations
         for count in ("0", "-1", "2x", "999999"):
             bad = launch(model, count, directory / ("bad" + count))
             assert bad.returncode and ("--gpus" in bad.stderr or "visible" in bad.stderr), bad

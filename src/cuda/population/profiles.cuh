@@ -95,7 +95,8 @@ struct resident_profile_tables
         std::copy_n(cell.previous_velocity, 3, result.state.previous_velocity);
         result.rupture_volume = cell.rupture_volume;
         const auto& p = cell.phenotype;
-        result.state.phenotype = {p.total, p.nuclear, p.fluid, p.nuclear_solid, p.cytoplasmic_solid};
+        result.state.total_volume = p.total;
+        result.volume = {p.nuclear, p.fluid, p.nuclear_solid, p.cytoplasmic_solid};
         result.profiles = {volume.intern(volume_profile(p)),
             phenotype.intern({p.damage_rate, p.repair_rate, p.target_fluid, p.target_ratio})};
         result.pressure = cell.pressure;

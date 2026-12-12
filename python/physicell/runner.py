@@ -53,6 +53,7 @@ def run(
     snapshot_format: Literal["legacy", "compact"] | None = None,
     cell_capacity: int | None = None,
     gpus: int | None = None,
+    host_volume_slots: int = 0,
     timeout: float | None = None,
 ) -> RunResult:
     """Run a YAML model in a fresh process and write artifacts to a new directory.
@@ -61,6 +62,8 @@ def run(
     directory. The simulator resolves paths inside the YAML relative to cwd.
     cell_capacity overrides the total CUDA slot count across all devices.
     gpus selects how many visible, peer-connected GPUs share this simulation.
+    host_volume_slots puts four FP64 volume components in pinned host memory
+    for the last N reserved slots. The default keeps all state on the GPUs.
     snapshot_format selects the on-disk layout for saved snapshots.
     """
     if snapshot_format is not None and snapshot_format not in ("legacy", "compact"):
@@ -80,6 +83,14 @@ def run(
             raise ValueError("cell_capacity must be between 1 and 4294967295")
         env = {**os.environ, "PHYSICELL_GPU_CELL_CAPACITY": str(capacity)}
 
+    if isinstance(host_volume_slots, bool):
+        raise TypeError("host_volume_slots must be an integer")
+    host_volume_slots = index(host_volume_slots)
+    if not 0 <= host_volume_slots <= 2**32 - 1:
+        raise ValueError("host_volume_slots must be between 0 and 4294967295")
+    if cell_capacity is not None and host_volume_slots > capacity:
+        raise ValueError("host_volume_slots cannot exceed cell_capacity")
+
     work_dir = Path(cwd).resolve(strict=True) if cwd is not None else Path.cwd()
     if not work_dir.is_dir():
         raise NotADirectoryError(work_dir)
@@ -98,6 +109,8 @@ def run(
     command = [str(binary), str(model_path), "--run-dir", str(directory)]
     if gpus is not None:
         command.extend(("--gpus", str(gpus)))
+    if host_volume_slots:
+        command.extend(("--host-volume-slots", str(host_volume_slots)))
     if snapshots is not None:
         command.extend(("--snapshots", "on" if snapshots else "off"))
     if snapshot_format is not None:

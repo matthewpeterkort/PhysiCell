@@ -58,7 +58,7 @@ static __device__ unsigned int snapshot_bucket(const resident_cell_state& cell, 
 {
     auto bits = __double_as_longlong(cell.elapsed);
     if (!dense_volume)
-        bits ^= __double_as_longlong(cell.phenotype.total);
+        bits ^= __double_as_longlong(cell.total_volume);
     return mix_random_bits(static_cast<std::uint64_t>(bits) ^
         (static_cast<std::uint64_t>(cell.type) << 32) ^ cell.phase) & mask;
 }
@@ -103,7 +103,8 @@ struct snapshot_profiles
             !same_snapshot_bits(cell.elapsed, base.elapsed) ||
             (view.slot_profiles && !same_snapshot_bits(view.slot_profiles[slot], view.slot_profiles[first])) ||
             (view.nuclear_target && !same_snapshot_bits(view.nuclear_target[slot], view.nuclear_target[first])) ||
-            (!dense_volume && !same_snapshot_bits(cell.phenotype, base.phenotype)) ||
+            (!dense_volume && (!same_snapshot_bits(cell.total_volume, base.total_volume) ||
+                                !same_snapshot_bits(view.volume(slot), view.volume(first)))) ||
             (view.damage && !same_snapshot_bits(view.damage[slot], view.damage[first])) ||
             (view.calcified && !same_snapshot_bits(view.calcified[slot], view.calcified[first])) ||
             (view.geometry_type && view.geometry_type[slot] != view.geometry_type[first]) ||
@@ -256,8 +257,8 @@ static __global__ void resident_project_volumes(resident_view view, resident_sna
     const auto row = blockIdx.x * blockDim.x + threadIdx.x;
     if (row >= rows)
         return;
-    const auto& v = view.cells[offset + row].phenotype;
-    output[row] = {v.total, v.nuclear, v.fluid};
+    const auto& v = view.volume(offset + row);
+    output[row] = {view.cells[offset + row].total_volume, v.nuclear, v.fluid};
 }
 
 template<class Row>

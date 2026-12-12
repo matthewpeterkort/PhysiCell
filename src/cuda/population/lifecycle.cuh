@@ -170,13 +170,13 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
     auto& parent = view.cells[slot];
     parent.divide = false;
     resident_disconnect(view, slot);
-    auto& volume = parent.phenotype;
+    auto& volume = view.volumes[slot];
     const auto orientation = view.orientation ? view.orientation[slot] : resident_direction{};
     const auto geometry = view.geometry_type ? view.geometry_type[slot] : parent.type;
     const gpu_division_input input{{orientation.axes[0], orientation.axes[1], orientation.axes[2]},
         parent.radius, view.types[geometry].polarity, parent.id};
     const auto split = compute_division_displacement(input, view.seed, epoch);
-    volume.total *= 0.5;
+    parent.total_volume *= 0.5;
     volume.nuclear *= 0.5;
     volume.fluid *= 0.5;
     volume.nuclear_solid *= 0.5;
@@ -185,7 +185,7 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
         view.nuclear_target[slot] *= 0.5;
     if (view.rupture_volume)
         view.rupture_volume[slot] *= 0.5;
-    parent.radius = pow(volume.total / 4.188790204786391, 0.333333333333333333333);
+    parent.radius = pow(parent.total_volume / 4.188790204786391, 0.333333333333333333333);
     auto& daughter = view.cells[daughter_slot];
     daughter = parent;
     if (view.cytoplasmic_target)

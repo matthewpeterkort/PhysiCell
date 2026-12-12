@@ -101,6 +101,7 @@ struct resident_population
     double voxel_volume;
     unsigned int seed;
     unsigned int generated_per_type;
+    unsigned int host_volume_slots = 0;
     std::vector<resident_cell> seed_types;
     std::vector<resident_import> imports;
     std::vector<resident_cell> cells;

@@ -405,6 +405,9 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	if (settings.enable_full_saves && capacity > std::numeric_limits<std::int32_t>::max())
 		throw std::invalid_argument("MAT v4 snapshots require at most 2147483647 cell slots. "
 		                            "Use --snapshots off for larger populations.");
+	if (runtime_options.host_volume_slots > capacity)
+		throw std::invalid_argument("Host volume slots cannot exceed the resident slot capacity");
+	initial.host_volume_slots = runtime_options.host_volume_slots;
 	slot_capacity = static_cast<unsigned int>(capacity);
 	prepared.seed_defaults = std::move(seed_defaults);
 	return prepared;

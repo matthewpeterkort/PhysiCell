@@ -21,7 +21,7 @@ int main(int argc, char** argv)
     {
         std::cerr << "Usage: " << argv[0]
                   << " [settings.yaml [--run-dir DIRECTORY] [--snapshots on|off]"
-                     " [--snapshot-format legacy|compact] [--gpus COUNT]]\n";
+                     " [--snapshot-format legacy|compact] [--gpus COUNT] [--host-volume-slots COUNT]]\n";
         return 1;
     };
 
@@ -40,14 +40,18 @@ int main(int argc, char** argv)
                 options.output_directory = value;
             else if (key == "--snapshots" && !options.snapshots && (value == "on" || value == "off"))
                 options.snapshots = (value == "on");
-            else if (key == "--gpus" && !options.devices)
+            else if ((key == "--gpus" && !options.devices) ||
+                     (key == "--host-volume-slots" && !options.host_volume_slots))
             {
                 unsigned int count{};
                 const auto end = value.data() + value.size();
                 const auto [next, error] = std::from_chars(value.data(), end, count);
                 if (error != std::errc{} || next != end || count == 0)
                     return usage();
-                options.devices = count;
+                if (key == "--gpus")
+                    options.devices = count;
+                else
+                    options.host_volume_slots = count;
             }
             else if (key == "--snapshot-format" && !format_specified && (value == "legacy" || value == "compact"))
             {

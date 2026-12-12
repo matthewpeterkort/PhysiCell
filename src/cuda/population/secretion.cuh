@@ -15,7 +15,7 @@ struct secretion_input
 
 static __device__ secretion_input secretion_state(const resident_cell_state& cell)
 {
-    return {cell.phenotype.total, cell.type, cell.death < 0};
+    return {cell.total_volume, cell.type, cell.death < 0};
 }
 
 static __global__ void gather_secretion(unsigned int first, resident_view view,

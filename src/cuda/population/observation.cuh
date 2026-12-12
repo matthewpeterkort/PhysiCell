@@ -17,7 +17,7 @@ namespace BioFVM
 // regression signal but does not replace comparison of full observations.
 struct state_observation
 {
-    std::uint64_t cells, field, invalid;
+    std::uint64_t cells, field, volumes, invalid;
     unsigned int live, dead, outside, reassigned;
 };
 
@@ -25,7 +25,7 @@ struct combine_observations
 {
     __host__ __device__ state_observation operator()(state_observation a, state_observation b) const
     {
-        return {a.cells ^ b.cells, a.field ^ b.field, a.invalid + b.invalid, a.live + b.live,
+        return {a.cells ^ b.cells, a.field ^ b.field, a.volumes ^ b.volumes, a.invalid + b.invalid, a.live + b.live,
                 a.dead + b.dead, a.outside + b.outside, a.reassigned + b.reassigned};
     }
 };
@@ -56,10 +56,16 @@ static __global__ void observe_state(unsigned int first, unsigned int blocks, re
             observe(x);
         for (const auto v : cell.previous_velocity)
             observe(v);
-        observe(cell.phenotype.total);
+        observe(cell.total_volume);
         observe(cell.radius);
         observe(cell.elapsed);
         result.cells ^= hash;
+        const auto& volume = view.volume(i);
+        observe(volume.nuclear);
+        observe(volume.fluid);
+        observe(volume.nuclear_solid);
+        observe(volume.cytoplasmic_solid);
+        result.volumes ^= hash;
     }
     for (std::size_t i = row; i < elements; i += stride)
     {
@@ -93,7 +99,7 @@ void report_resident_state(const gpu_resident_cells& p)
     std::clog << "CUDA state live " << result.live << " dead " << result.dead
               << " outside " << result.outside << " reassigned " << result.reassigned
               << " nonfinite " << result.invalid << " cells_hash " << result.cells
-              << " field_hash " << result.field << " diffusion_steps " << p.diffusion_epoch
+              << " volumes_hash " << result.volumes << " field_hash " << result.field << " diffusion_steps " << p.diffusion_epoch
               << " mechanics_steps " << p.mechanics_epoch << " phenotype_steps " << p.phenotype_epoch << '\n';
     if (result.invalid)
         throw std::runtime_error("Non-finite value in final CUDA state");

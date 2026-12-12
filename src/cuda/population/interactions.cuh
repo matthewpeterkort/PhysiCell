@@ -52,7 +52,7 @@ struct resident_contact_event
     __host__ __device__ void operator()(unsigned int target_slot, unsigned int draw)
     {
         const auto& target = view.cells[target_slot];
-        if (target.phenotype.total < 1e-15)
+        if (target.total_volume < 1e-15)
             blocked = true;
         if (blocked || actor.death >= 0)
             return;
@@ -80,11 +80,11 @@ static __device__ bool resident_absorb(resident_view view, unsigned int source, 
         return false;
     auto& absorbed = view.cells[target];
     auto& absorber = view.cells[source];
-    auto& volume = absorber.phenotype;
-    auto& other = absorbed.phenotype;
-    if (other.total < 1e-15)
+    auto& volume = view.volumes[source];
+    auto& other = view.volumes[target];
+    if (absorbed.total_volume < 1e-15)
         return false;
-    const auto total = volume.total + other.total;
+    const auto total = absorber.total_volume + absorbed.total_volume;
     if (fuse)
     {
         auto& point = view.locations[source].position;
@@ -92,8 +92,8 @@ static __device__ bool resident_absorb(resident_view view, unsigned int source, 
         const auto inverse = 1.0 / total;
         for (int axis = 0; axis < 3; ++axis)
         {
-            point[axis] *= volume.total;
-            point[axis] += other.total * other_point[axis];
+            point[axis] *= absorber.total_volume;
+            point[axis] += absorbed.total_volume * other_point[axis];
             point[axis] *= inverse;
         }
         if (view.nuclei)
@@ -111,7 +111,7 @@ static __device__ bool resident_absorb(resident_view view, unsigned int source, 
         volume.cytoplasmic_solid += other.nuclear_solid;
     }
     volume.fluid += other.fluid;
-    volume.total = total;
+    absorber.total_volume = total;
     absorber.radius = pow(total / 4.188790204786391, 0.333333333333333333333);
     if (!fuse && view.custom_width)
     {
@@ -124,7 +124,7 @@ static __device__ bool resident_absorb(resident_view view, unsigned int source, 
     resident_disconnect(view, target);
     absorbed.active = false;
     absorbed.movable = false;
-    other.total = 0.0;
+    absorbed.total_volume = 0.0;
     return true;
 }
 
@@ -147,7 +147,7 @@ static __global__ void resident_apply_interactions(resident_view view, const std
     {
         const auto slot = static_cast<unsigned int>(order[i]);
         const auto& cell = view.cells[slot];
-        if (cell.death >= 0 || cell.phenotype.total < 1e-15)
+        if (cell.death >= 0 || cell.total_volume < 1e-15)
             continue;
         auto event = events[slot];
         filter_interaction_claims(event, cell.id, claims);
@@ -155,7 +155,7 @@ static __global__ void resident_apply_interactions(resident_view view, const std
         if (view.attacks && event.attack != gpu_no_contact && view.attacks[slot].target == gpu_no_contact)
         {
             const auto& target = view.cells[event.attack];
-            if (target.death < 0 && target.phenotype.total >= 1e-15)
+            if (target.death < 0 && target.total_volume >= 1e-15)
             {
                 resident_attach(view, slot, event.attack);
                 view.attacks[slot].target = event.attack;
@@ -167,7 +167,7 @@ static __global__ void resident_apply_interactions(resident_view view, const std
         auto& attack = view.attacks[slot];
         auto& target = view.cells[attack.target];
         const auto& type = view.types[cell.type];
-        const bool target_live = target.death < 0 && target.phenotype.total >= 1e-15;
+        const bool target_live = target.death < 0 && target.total_volume >= 1e-15;
         if (target_live)
         {
             const auto damage = type.attack_damage * dt;
@@ -195,7 +195,7 @@ static __global__ void resident_apply_independent_interactions(resident_view vie
 
     const auto slot = static_cast<unsigned int>(order[rank]);
     const auto& cell = view.cells[slot];
-    if (cell.death >= 0 || cell.phenotype.total < 1e-15)
+    if (cell.death >= 0 || cell.total_volume < 1e-15)
         return;
     auto event = events[slot];
     filter_interaction_claims(event, cell.id, claims);

@@ -20,6 +20,7 @@ static __global__ void resident_load_cells(resident_view view, const resident_se
     const auto& seed = input[imports ? imports[row].type : row];
     auto& cell = view.cells[slot];
     cell = seed.state;
+    view.volumes.store(slot, seed.volume);
     cell.id = slot;
     if (imports)
     {
@@ -49,6 +50,7 @@ static __global__ void resident_generate_cells(unsigned int first, resident_view
     const auto type = slot / per_type;
     auto& cell = view.cells[slot];
     cell = seeds[type].state;
+    view.volumes.store(slot, seeds[type].volume);
     resident_seed_columns(view, slot, seeds[type]);
     cell.id = slot;
     auto& location = view.locations[slot];

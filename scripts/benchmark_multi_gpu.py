@@ -54,6 +54,8 @@ def measure(model, args, check):
     if check:
         env["PHYSICELL_REPORT_STATE"] = "1"
     command = [str(ROOT / "project_gpu"), str(model), "--gpus", str(args.gpus), "--snapshots", "off"]
+    if args.host_volume_slots:
+        command.extend(("--host-volume-slots", str(args.host_volume_slots)))
     with tempfile.TemporaryFile(mode="w+") as samples, tempfile.TemporaryFile(mode="w+") as log:
         sampler = subprocess.Popen(
             ["nvidia-smi", "--query-compute-apps=pid,gpu_uuid,used_memory",
@@ -83,6 +85,10 @@ def measure(model, args, check):
                   final_minutes=float(result[1]), peak_mib=peaks,
                   mapped_bytes_each=int(blocks[0][2]) if blocks else None,
                   dispatched_blocks=[int(b) for _, b, _ in blocks])
+    placement = re.search(r"CUDA volumes shared_types (\d+) host_slots (\d+) host_bytes (\d+)", text)
+    if not placement or int(placement[2]) != args.host_volume_slots or int(placement[3]) != args.host_volume_slots * 32:
+        raise RuntimeError("Unexpected volume placement\n" + text[-1500:])
+    record.update(shared_types=int(placement[1]), host_volume_bytes=int(placement[3]))
     if len(peaks) != args.gpus:
         raise RuntimeError(f"Missing GPU memory samples, got {peaks}")
     if check:
@@ -103,6 +109,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gpus", type=int, required=True)
     parser.add_argument("--cells", type=int, default=90_000_000)
+    parser.add_argument("--host-volume-slots", type=int, default=0)
     parser.add_argument("--steps", type=int, default=12)
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--geometry", choices=("slab", "spatial"), default="spatial")
@@ -110,6 +117,8 @@ def main():
     args = parser.parse_args()
     if min(args.steps, args.gpus, args.repeats) <= 0:
         parser.error("steps, gpus, and repeats must be positive")
+    if not 0 <= args.host_volume_slots <= args.cells:
+        parser.error("host-volume-slots must be between zero and the population size")
     with tempfile.TemporaryDirectory(prefix="physicell-scale-") as temporary:
         model = Path(temporary) / "scale.yaml"
         edge = configure(args.cells, args.steps, model)

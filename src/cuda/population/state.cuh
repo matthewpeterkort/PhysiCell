@@ -4,6 +4,7 @@
 #include "../cell/forces.cuh"
 #include "../field/storage.cuh"
 #include "control.h"
+#include "volume_storage.cuh"
 
 #include <array>
 #include <cstddef>
@@ -40,15 +41,10 @@ struct resident_target_transitions
     unsigned int apoptosis, necrosis, lysis;
 };
 
-struct resident_phenotype_state
-{
-    double total, nuclear, fluid, nuclear_solid, cytoplasmic_solid;
-};
-
 struct resident_cell_state : resident_cell_attributes
 {
     // Type, death, radius and total volume share the leading 32 bytes.
-    resident_phenotype_state phenotype;
+    double total_volume;
     double previous_velocity[3], elapsed;
 };
 
@@ -66,6 +62,7 @@ struct resident_seed
 {
     resident_profile_ids profiles;
     resident_cell_state state;
+    volume_components volume;
     double pressure, nuclear_target, cytoplasmic_target, speed, damage, calcified, rupture_volume;
     resident_direction orientation, bias_direction, motility;
     unsigned int geometry_type, nuclei;
@@ -75,11 +72,16 @@ struct resident_seed
 
 static_assert(resident_death_models <= std::numeric_limits<std::int8_t>::max());
 static_assert(sizeof(resident_cell_attributes) == 24);
-static_assert(sizeof(resident_cell_state) == 96);
+static_assert(sizeof(resident_cell_state) == 64);
 
 struct resident_view
 {
     resident_cell_state* cells;
+    volume_column volumes;
+    __device__ const volume_components& volume(unsigned int slot) const
+    {
+        return volumes.read(slot, cells[slot].type);
+    }
     gpu_cell_location* locations;
     unsigned int* heads;
     unsigned int* tails;
@@ -203,6 +205,8 @@ struct gpu_resident_cells
     std::uint64_t diffusion_epoch = 0, phenotype_epoch = 0, mechanics_epoch = 0;
 
     device_buffer<resident_cell_state> cells;
+    device_buffer<volume_components> volumes;
+    host_volumes volume_staging;
     device_buffer<double> rate_values, pressure, nuclear_target, cytoplasmic_target, migration_speed;
     device_buffer<resident_direction> orientation, bias_direction, motility;
     device_buffer<double> damage, calcified, rupture_volume;

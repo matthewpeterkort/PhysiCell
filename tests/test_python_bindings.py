@@ -89,6 +89,25 @@ class PythonBindingsTest(unittest.TestCase):
             result = run(MODEL, cwd=ROOT, output_dir=output / "one", gpus=1)
             self.assertEqual(result.cell_count, 48)
 
+    def test_host_volume_storage(self):
+        with tempfile.TemporaryDirectory(prefix="physicell-volumes-") as temporary:
+            output = Path(temporary)
+            for slots, error in ((True, TypeError), (1.5, TypeError), (-1, ValueError),
+                                 (2**32, ValueError), (65, ValueError)):
+                with self.assertRaises(error):
+                    run(MODEL, cwd=ROOT, output_dir=output / "invalid", cell_capacity=64,
+                        host_volume_slots=slots)
+            self.assertFalse((output / "invalid").exists())
+            reference = run(MODEL, cwd=ROOT, output_dir=output / "device",
+                            cell_capacity=64, snapshots=True)
+            for slots in (33, 64):
+                trial = run(MODEL, cwd=ROOT, output_dir=output / str(slots), cell_capacity=64,
+                            host_volume_slots=slots, snapshots=True)
+                self.assertEqual(trial.cell_count, reference.cell_count)
+                for path in reference.directory.iterdir():
+                    if path.is_file() and path.suffix in {".bin", ".mat", ".json"} and path.name != "run.json":
+                        self.assertEqual(path.read_bytes(), (trial.directory / path.name).read_bytes())
+
     def test_cell_capacity_is_scoped_to_the_child(self):
         key = "PHYSICELL_GPU_CELL_CAPACITY"
         original = os.environ.get(key)

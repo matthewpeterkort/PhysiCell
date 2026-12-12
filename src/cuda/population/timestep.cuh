@@ -1,6 +1,7 @@
 #pragma once
 
 #include "secretion.cuh"
+#include "phenotype_transfer.cuh"
 #include "slab_plan.cuh"
 #include "../parallel/spatial_forces.cuh"
 
@@ -43,13 +44,9 @@ static void advance_transport(gpu_resident_cells& p, double diffusion_dt)
 static void advance_phenotype(gpu_resident_cells& p, double phenotype_dt)
 {
     const auto blocks = resident_blocks(p.work_rows);
-    auto& field = p.field;
     p.diffusion_index_dirty = true;
     ++p.phenotype_epoch;
-    field.devices.dispatch(blocks, [&](auto first, auto count) {
-        resident_phenotype<<<count, resident_block>>>(first, p.view,
-            field.concentrations.data(), field.p.nv, phenotype_dt, p.phenotype_epoch);
-    });
+    update_phenotype_rows(p, phenotype_dt);
     const auto select_events = [&](unsigned int mask) {
         auto available = p.select_scratch.capacity();
         CUDA_CHECK(cub::DeviceSelect::If(p.select_scratch.data(), available,

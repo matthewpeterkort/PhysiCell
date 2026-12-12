@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cub/device/device_radix_sort.cuh>
 #include <cub/device/device_select.cuh>
+#include <iostream>
 #include <limits>
 #include <memory>
 #include <span>
@@ -30,7 +31,7 @@ static void distribute_population(gpu_resident_cells& p)
     if (!devices.multiple())
         return;
     const auto spread = [&](auto&... columns) { (columns.distribute(devices), ...); };
-    spread(p.cells, p.locations, p.rate_values, p.pressure, p.nuclear_target, p.cytoplasmic_target,
+    spread(p.cells, p.volumes, p.locations, p.rate_values, p.pressure, p.nuclear_target, p.cytoplasmic_target,
         p.migration_speed, p.orientation, p.bias_direction, p.motility, p.damage, p.calcified,
         p.rupture_volume, p.geometry_type, p.nuclei, p.profiles, p.custom_values);
     spread(p.pairs, p.radii, p.spatial_scratch, p.velocities, p.voxel_reach, p.block_reach,
@@ -146,7 +147,14 @@ static resident_view initialize_columns(gpu_resident_cells& p, const resident_po
                                         const population_plan& plan, std::span<const resident_type> types)
 {
     p.cells.reserve(plan.capacity);
-    const auto rates = prepare_columns(p, initial, plan.capacity, p.can_divide);
+    const column_requirements needs(initial, p.field.p.ns);
+    const auto can_die = std::any_of(needs.can_die.begin(), needs.can_die.end(), [](bool value) { return value; });
+    const auto volumes = prepare_volumes(p, initial, plan.capacity, can_die);
+    if (initial.report_phase_times)
+        std::clog << "CUDA volumes shared_types " << (volumes.shared ? initial.types.size() : 0)
+                  << " host_slots " << initial.host_volume_slots << " host_bytes "
+                  << initial.host_volume_slots * sizeof(volume_components) << '\n';
+    const auto rates = prepare_columns(p, initial, plan.capacity, p.can_divide, needs, can_die);
     p.locations.reserve(plan.capacity);
     p.locations.upload(initial.locations);
     p.control.upload(std::array{resident_control{.count = plan.count, .next_id = plan.count}});
@@ -157,6 +165,7 @@ static resident_view initialize_columns(gpu_resident_cells& p, const resident_po
     }
     return {
         .cells = p.cells.data(),
+        .volumes = volumes,
         .locations = p.locations.data(),
         .heads = p.heads.data(),
         .tails = p.tails.data(),

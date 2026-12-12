@@ -13,13 +13,13 @@ namespace BioFVM
 static __device__ gpu_phenotype_input resident_phenotype_input(resident_view view, unsigned int slot)
 {
     const auto& cell = view.cells[slot];
-    const auto& state = cell.phenotype;
+    const auto& state = view.volume(slot);
     const auto nuclear_target = view.nuclear_target ? view.nuclear_target[slot] :
         (cell.death < 0 ? view.types[cell.type].transform_target_nuclear : 0.0);
     const auto ids = view.slot_profiles ? view.slot_profiles[slot] : view.phase_profiles[cell.phase];
     const auto& rates = view.volume_profiles[ids.volume];
     const auto& profile = view.phenotype_profiles[ids.phenotype];
-    return {state.total, state.nuclear, state.fluid, state.nuclear_solid, state.cytoplasmic_solid,
+    return {cell.total_volume, state.nuclear, state.fluid, state.nuclear_solid, state.cytoplasmic_solid,
         view.calcified ? view.calcified[slot] : 0.0, profile.target_fluid, nuclear_target, profile.target_ratio,
         rates.fluid, rates.nuclear, rates.cytoplasmic, rates.calcification,
         view.damage ? view.damage[slot] : 0.0, profile.damage, profile.repair};
@@ -29,7 +29,6 @@ static __device__ void resident_enter(resident_view view, unsigned int slot, con
                                       resident_entry entry, double* cytoplasmic_target)
 {
     auto& cell = view.cells[slot];
-    auto& volume = cell.phenotype;
     if (entry == resident_entry::live)
     {
         if (view.nuclear_target)
@@ -52,7 +51,7 @@ static __device__ void resident_enter(resident_view view, unsigned int slot, con
     if (cytoplasmic_target)
         *cytoplasmic_target = 0.0;
     if (view.rupture_volume)
-        view.rupture_volume[slot] = volume.total * (lysis ? 9e99 : death.relative_rupture);
+        view.rupture_volume[slot] = cell.total_volume * (lysis ? 9e99 : death.relative_rupture);
 }
 
 static __device__ double* resident_custom(resident_view view, unsigned int slot)
@@ -91,9 +90,12 @@ static __device__ void resident_change_type(resident_view view, unsigned int slo
 }
 
 static __global__ void resident_phenotype(unsigned int first, resident_view view, const double* density, unsigned int voxels,
-                                         double dt, std::uint64_t epoch)
+                                         double dt, std::uint64_t epoch, unsigned int begin = 0, unsigned int rows = 0)
 {
-    const auto slot = (first + blockIdx.x) * blockDim.x + threadIdx.x;
+    const auto local = (first + blockIdx.x) * blockDim.x + threadIdx.x;
+    if (rows && local >= rows)
+        return;
+    const auto slot = begin + local;
     if (slot >= view.control->count || view.control->exhausted || view.cells[slot].outside)
         return;
     auto& cell = view.cells[slot];
@@ -129,13 +131,9 @@ static __global__ void resident_phenotype(unsigned int first, resident_view view
         }
     }
 
-    auto& volume = cell.phenotype;
     const auto updated = update_phenotype_values(resident_phenotype_input(view, slot), dt);
-    volume.total = updated.total;
-    volume.nuclear = updated.nuclear;
-    volume.fluid = updated.fluid;
-    volume.nuclear_solid = updated.nuclear_solid;
-    volume.cytoplasmic_solid = updated.cytoplasmic_solid;
+    cell.total_volume = updated.total;
+    view.volumes.store(slot, {updated.nuclear, updated.fluid, updated.nuclear_solid, updated.cytoplasmic_solid});
     if (view.calcified)
         view.calcified[slot] = updated.calcified;
     if (view.damage)
@@ -154,7 +152,7 @@ static __global__ void resident_phenotype(unsigned int first, resident_view view
         choices[i] = {resident_death_rate(view, slot, i), death.relative_rupture, view.phases[death.first_phase].cycle};
     }
     const double rupture = view.rupture_volume ? view.rupture_volume[slot] : 0.0;
-    const gpu_lifecycle_cell input{volume.total, rupture, phase, cell.id,
+    const gpu_lifecycle_cell input{cell.total_volume, rupture, phase, cell.id,
         0, cell.death < 0 ? resident_death_models : 0};
     const auto result = evaluate_lifecycle(input, view.links, choices, dt, view.seed, epoch);
     if (result.death_model >= 0)
