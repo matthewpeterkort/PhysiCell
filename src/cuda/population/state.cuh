@@ -186,11 +186,13 @@ struct resident_slab_rows
 
 struct partition_workspace
 {
-    device_buffer<unsigned int> counts;
     device_buffer<unsigned char> radix;
     std::size_t scan_bytes = 0;
     std::size_t stride = 0;
     std::vector<unsigned int> boundaries;
+
+    static constexpr unsigned int minimum_rows = 65'536;
+    bool active(unsigned int rows) const { return !boundaries.empty() && rows >= minimum_rows; }
 };
 
 struct gpu_resident_cells

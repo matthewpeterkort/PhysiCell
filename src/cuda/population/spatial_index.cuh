@@ -133,7 +133,8 @@ static __global__ void resident_pack_diffusion_keys(unsigned int first, resident
         return;
     const auto voxel = row < view.control->count ? resident_secretion_voxel(view, row) : -1;
     keys[row] = voxel < 0 ? voxels : static_cast<unsigned int>(voxel);
-    slots[row] = row;
+    if (slots)
+        slots[row] = row;
 }
 
 static void resident_prepare_index(gpu_resident_cells& p, resident_bin_index& index,
@@ -178,11 +179,14 @@ static void resident_prepare_indices(gpu_resident_cells& p)
     const auto mechanics_rows = !linked && !sparse && voxels < 2 * capacity ?
         std::max(capacity, voxels) : capacity;
     auto& mechanics = p.capture_contacts ? p.snapshot_bin_rows : p.bin_rows;
+    // A full warp can contribute up to 32 destination counts. Pad the
+    // partial warp so even a 32-device partition fits in the input rows.
+    const auto rows = p.field.devices.multiple() ? ((capacity + 31) / 32) * 32 : capacity;
     if (!linked)
         for (auto& buffer : mechanics)
-            buffer.reserve(mechanics_rows + 1);
+            buffer.reserve(std::max(mechanics_rows + 1, rows));
     for (auto& buffer : p.bin_rows)
-        buffer.reserve(capacity + 1);
+        buffer.reserve(std::max(capacity + 1, rows));
     resident_prepare_index(p, p.diffusion_index, p.bin_rows, p.field.p.nv,
         p.field.p.nv > capacity ? bin_layout::sorted_keys : bin_layout::offsets);
     if (!linked)
@@ -200,7 +204,7 @@ static void resident_build_index(gpu_resident_cells& p, resident_bin_index& inde
     cub::DoubleBuffer<unsigned int> rows(index.slots[0], index.slots[1]);
     // Stable sort preserves dense simulation row order within each voxel.
     index.staged = false;
-    if (p.partitions.counts.data() && slots >= 65536)
+    if (p.partitions.active(slots))
         sort_partitions(p, voxels, index, keys, rows);
     else
     {

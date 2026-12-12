@@ -26,7 +26,8 @@ static void advance_transport(gpu_resident_cells& p, double diffusion_dt)
     {
         field.devices.dispatch(blocks, [&](auto first, auto count) {
             resident_pack_diffusion_keys<<<count, resident_block>>>(
-                first, p.view, field.p.nv, p.moved_slots, diffusion.slots[0]);
+                first, p.view, field.p.nv, p.moved_slots,
+                p.partitions.active(p.work_rows) ? nullptr : diffusion.slots.front());
         });
         resident_build_index(p, diffusion, field.p.nv, blocks);
         if (auto* inputs = secretion_buffer(p); inputs && !diffusion.staged)
@@ -110,7 +111,8 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
     field.devices.dispatch(blocks, [&](auto first, auto count) {
         resident_pack_mechanics<<<count, resident_block>>>(first, blocks, p.view,
             p.spatial_work ? nullptr : p.pairs.data(), p.voxel_reach.data(), p.block_reach.data(),
-            contacts, compact ? p.moved_slots : nullptr, p.mechanics_index.slots[0], masks.data());
+            contacts, compact ? p.moved_slots : nullptr,
+            p.partitions.active(p.work_rows) ? nullptr : p.mechanics_index.slots.front(), masks.data());
     });
     if (p.implicit_mechanics_bins)
     {

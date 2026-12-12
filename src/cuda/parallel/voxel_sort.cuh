@@ -61,15 +61,14 @@ static __global__ void partition_rows(unsigned int first, voxel_partitions plan,
 static void prepare_partitions(gpu_resident_cells& p)
 {
     auto& group = p.field.devices;
-    if (!group.multiple() || group.size() > 32 || p.view.capacity < 65536)
+    if (!group.multiple() || group.size() > 32 || p.view.capacity < partition_workspace::minimum_rows)
         return;
     auto& work = p.partitions;
     const auto capacity = p.view.capacity;
     const auto parts = group.size();
     const auto words = ((static_cast<std::size_t>(capacity) + 31) / 32) * parts;
     work.boundaries.resize(parts + 1);
-    work.counts.reserve(words);
-    auto* counts = work.counts.data();
+    auto* counts = p.diffusion_index.slots.front();
     CUDA_CHECK(cub::DeviceScan::ExclusiveSum(nullptr, work.scan_bytes, counts, counts, words));
 
     // Each independent CUB invocation gets local, page-aligned scratch.
@@ -88,7 +87,10 @@ static void sort_partitions(gpu_resident_cells& p, unsigned int voxels, resident
     const auto exchange = prepare_exchange(p, bin);
     const voxel_partitions plan{voxels, devices.size(), p.work_rows};
     const auto warps = plan.warps();
-    auto* counts = work.counts.data();
+    // Source slots are implicit in thread rank. Borrow their distributed
+    // array for one count per destination and warp. Scatter writes the
+    // alternate array, then local sorts can reuse both after the join.
+    auto* counts = rows.Current();
     const auto split = [&](auto scatter) {
         devices.dispatch(resident_blocks(plan.rows), [&](auto first, auto blocks) {
             partition_rows<decltype(scatter)::value><<<blocks, resident_block>>>(

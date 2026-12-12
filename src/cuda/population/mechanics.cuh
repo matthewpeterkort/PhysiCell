@@ -35,7 +35,8 @@ static __global__ void resident_pack_mechanics(unsigned int first, unsigned int 
     if (keys && row < view.capacity)
     {
         keys[row] = voxel < 0 ? contacts.voxels : static_cast<unsigned int>(voxel);
-        slots[row] = row;
+        if (slots)
+            slots[row] = row;
         if (masks && voxel >= 0)
         {
             const auto bin = static_cast<unsigned int>(voxel);
