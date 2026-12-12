@@ -41,6 +41,20 @@ ARC job `11669699` measured the rolling-force slab build on one A100-SXM4-80GB w
 
 After the engine refactor, ARC job `11669757` ran the same fixture once. All 90M cells completed the run in **0.949 s** of loop time. The three mechanics passes each used 30 slab windows. The field counters reported zero concentration transfers. [Engine schedule and counters](engine-architecture.md#timestep-and-snapshots)
 
+## Upstream CPU comparison for the capacity fixture
+
+The upstream 1.14.2 adapter ran this short fixture once on 12 Xeon Gold 6132 cores. It used the same initial positions, five substrates, and timestep schedule. It serialized secretion within the CPU adapter to preserve update order for cells sharing a voxel. Starting orientations were matched and the engines used different subsequent random streams. [Adapter, timing, and effective inputs](benchmarks/upstream-cpu/README.md)
+
+| Metric | Upstream CPU | Rolling-slab CUDA |
+|---|---:|---:|
+| Simulation loop | 2,386.57 s | 0.949 s |
+| End-to-end wall time | 3,088.87 s | 1.858 s |
+| Simulated minutes per end-to-end wall second | 0.0000388 | 0.0646 |
+| Peak host RSS | 453.99 GiB | 204 MiB |
+| Peak sampled device VRAM | 0 | 20.61 GiB |
+
+The CPU run spent 670.03 s in setup. On this fixture the loop ratio was about 2,515× and the end-to-end ratio about 1,662×. A separate 900K-cell preflight measured the runtime cost of serial CPU secretion. Long runs with evolving populations, active rules, and scheduled outputs need their own comparison. [CPU logs and preflight sensitivity](benchmarks/upstream-cpu/README.md#what-the-cpu-adapter-changes)
+
 ## Historical performance measurements
 
 The historical linked trace at 90M live cells and 90M slots took **12.862 s** in the simulation loop and used **51.71 GiB** of Nsight-tracked peak device allocations.

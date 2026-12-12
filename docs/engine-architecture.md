@@ -6,6 +6,8 @@ The engine owns one simulation run, from model setup to the final snapshot. Each
 
 `./project_gpu model.yaml` runs the model and reports simulated time, final population, and wall time. The CLI handles arguments and exit status. It calls [`PhysiCell::run_simulation(path)`](../src/engine/run.h). The integration and parity tests use the same executable.
 
+The runtime targets one NVIDIA GPU on Linux. On macOS, use `make check` for the host checks and the [Python package](python-bindings.md) for analysis. To run a local model on a cluster, copy the YAML and its input files to the CUDA host, keeping their paths relative to the job working directory. Submit the run through the cluster scheduler. Copy the snapshot directory back as a unit so the manifest can still resolve its MAT files and graphs.
+
 ## Ownership and execution
 
 - [Configuration](../src/config) reads YAML once and prepares the model settings, cell definitions, rules, and initial tissue. The YAML document is released before resident population preparation. The run also resolves CUDA environment overrides once. `Time_Steps` stores the diffusion, mechanics, and phenotype intervals.
@@ -28,6 +30,12 @@ The engine owns one simulation run, from model setup to the final snapshot. Each
 5. When the loop ends, the engine waits for pending CUDA work and writes the `final` snapshot if full saves are enabled. It then reports final time and cell count. The reported time is the clock after the last step. The 90M fixture configures `max_time: 0.11` min and reports `0.12` min.
 
 `PHYSICELL_REPORT_PHASE_TIMES=1` prints startup phase times and adaptive slab plan diagnostics. `BIOFVM_REPORT_TRANSFERS=1` reports field uploads and downloads. Adaptive slabs also read back layer offsets, and the final count reads back a population summary. The field counters cover concentration transfers.
+
+## Capacity and mechanics settings
+
+`PHYSICELL_GPU_CELL_CAPACITY` controls resident cell slots. The default reserves at least 64 slots and adds 50% headroom when division is possible. `PHYSICELL_GPU_SPRING_DEGREE` can raise the adjacency budget for attacks and springs. Capacity exhaustion produces a diagnostic.
+
+Compact mechanics uses 10 µm bins by default. `PHYSICELL_GPU_MECHANICS_BIN_WIDTH` can select 15 or 30 µm for comparisons. Contact events and automated springs with a nonzero attachment budget use ordered 30 µm bins because traversal can affect which events fire. `options.gpu_mechanics_work` selects the compact work layout. The 90M fixture uses adaptive slabs, which stage one window of geometry at a time. A window that exceeds the budget falls back to a full position view. [Mechanics layout measurements](gpu-space-decisions.md)
 
 ## Design choice
 

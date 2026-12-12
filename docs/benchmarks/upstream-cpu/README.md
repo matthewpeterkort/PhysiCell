@@ -1,6 +1,6 @@
 # Upstream PhysiCell CPU comparison
 
-This benchmark uses MathCancer PhysiCell 1.14.2 at `dbd3499250141b27600e91e501c54c46f68f2763` and a CUDA build derived from `3e6ad13`. Both use the workload in the [90M-cell fixture](../../../config/scale_a100_90m.yaml). The engines use different random streams after initialization and can accumulate forces in different orders. The table below preserves the original paired results. The [current CUDA comparison](../../../README.md#90m-cell-benchmark) reuses this CPU run and reports the latest A100 measurements. [Upstream release](https://github.com/MathCancer/PhysiCell/releases/tag/1.14.2) · [Historical CUDA build hashes](../gpu-space/sha256.txt)
+This benchmark uses MathCancer PhysiCell 1.14.2 at `dbd3499250141b27600e91e501c54c46f68f2763` and a CUDA build derived from `3e6ad13`. Both use the workload in the [90M-cell fixture](../../../config/scale_a100_90m.yaml). The engines use different random streams after initialization and can accumulate forces in different orders. The table below preserves the original paired results. The [current CUDA comparison](../../scale-benchmark.md#upstream-cpu-comparison-for-the-capacity-fixture) reuses this CPU run and reports the latest A100 measurements. [Upstream release](https://github.com/MathCancer/PhysiCell/releases/tag/1.14.2) · [Historical CUDA build hashes](../gpu-space/sha256.txt)
 
 ## Measured results
 
