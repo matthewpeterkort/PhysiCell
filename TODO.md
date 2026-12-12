@@ -60,6 +60,22 @@ Use the [GPU performance hill-climb plan](docs/gpu-hillclimb.md) for the 90M liv
 
 ### CUDA time and memory audit
 
+#### 90M benchmark baseline
+
+The matched workload starts and finishes with 90M cells, uses five substrates, and advances 7.2 simulated seconds with snapshots disabled. The CUDA runs reserve 90M slots. Both use one A100-SXM4-80GB. CUDA times are medians of five runs per build.
+
+| Metric | Upstream CPU | CUDA baseline from PR #1 | Rolling-slab CUDA in PR #2 |
+|---|---:|---:|---:|
+| Hardware | 12 Xeon Gold 6132 cores | 1 A100-SXM4-80GB | 1 A100-SXM4-80GB |
+| Simulation loop | 2,386.57 s | 1.046 s | 0.949 s |
+| End-to-end wall time | 3,088.87 s | 2.044 s | 1.858 s |
+| Peak host RSS | 453.99 GiB | 203 MiB | 204 MiB |
+| Peak sampled VRAM | 0 | 28.65 GiB | 20.61 GiB |
+
+The CPU baseline used 12 OpenMP threads and serial secretion to preserve update order within each voxel. Setup took 670.03 s. The rolling-slab CUDA build was about 1,660× faster end to end against that measured CPU baseline. [CPU setup and logs](docs/benchmarks/upstream-cpu/README.md) · [Rolling-slab runs and allocation breakdown](https://github.com/matthewpeterkort/PhysiCell/blob/d1a116137e7e09423dfe3e94b4969e1978f6b702/docs/gpu-space-decisions.md#current-slab-build)
+
+ARC job `11669757` repeated the 90M fixture after the engine refactor. This single smoke run took 0.949 s in the simulation loop and logged three mechanics passes of 30 slab windows each. The field counters recorded zero concentration transfers. [Engine smoke run](https://github.com/matthewpeterkort/PhysiCell/blob/d1a116137e7e09423dfe3e94b4969e1978f6b702/docs/scale-benchmark.md#active-benchmark-results)
+
 #### Historical 135M-slot trace
 
 | Phase | Time in the trace |
@@ -107,7 +123,7 @@ For mechanics, compare candidate filtering and rebin costs together. A 5,184-cel
 
 #### Next VRAM targets
 
-The [GPU space decision record](docs/gpu-space-decisions.md) reports the 90M experiments and links to the [benchmark plan](docs/gpu-space-plan.md).
+The [GPU space decision record](docs/gpu-space-decisions.md) reports the 90M experiments. Use the [hill-climb protocol](docs/gpu-hillclimb.md#measure-the-candidates) to compare layout changes.
 
 Estimates use the saved 90M-slot fixture unless the target concerns another workload. Keep configured behaviors and snapshot values observable. Store an override where a cell genuinely differs from its type, and test replacements against the FP64 reference before changing defaults.
 
@@ -117,7 +133,7 @@ Estimates use the saved 90M-slot fixture unless the target concerns another work
 - [x] **Shrink the fine-grid reach bounds.** Share an outward-rounded FP32 bound across eight bins and keep FP64 contact and force calculations.
 - [x] **Skip empty attachment storage and unnecessary growth reserve.** Allocate adjacency when models can attach. Size slots to the initial population when division is unavailable, with a 64-slot floor. Preserve explicit slot limits.
 - [x] **Stage force inputs in the slab window.** Share the existing radix allocation with two position windows and one force record window. Retain the full geometry path for overflow and contact capture. [A100 results and parity checks](docs/gpu-space-decisions.md#current-slab-build)
-- [ ] **Derive compact mechanics voxels and compare scratch sharing.** Measure the cost of recomputing voxel membership from FP64 positions and test lending diffusion's permutation buffer from storage with a disjoint lifetime. [Space plan](docs/gpu-space-plan.md#work-order)
+- [ ] **Derive compact mechanics voxels and compare scratch sharing.** Recomputing mechanics membership from FP64 positions could save up to 4 B per slot, about 0.34 GiB at 90M. Check voxel crossings, domain exits, and ordered-path membership. Reusing scratch for the diffusion permutation buffer could save about 145 MiB. Check its lifetime through slab fallback and snapshot capture.
 - [ ] **Revisit optional rupture, motility, and custom state with phase-specific storage.** Preserve the absolute threshold across phase entry and division, motility history across redraws, and conserved custom state through population events. Compare sparse and dense columns at representative occupancy.
 - [ ] **Size active attachment storage by actual edges.** The layout probe measured compact traversal on sparse and dense graphs. Test a mutable edge pool and compact proposals with endpoint cleanup, attachment limits, and order-preserving traversal under churn.
 - [ ] **Grow dividing populations in chunks.** The allocator probe reduced the high-water mark of growing storage. Combine it with direct indexing and sorting, then validate daughter placement, stable IDs, slot reuse, and configured capacity exhaustion at scale.

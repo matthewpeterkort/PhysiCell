@@ -4,6 +4,7 @@ The pre-cleanup tree is commit `3e222d2d71db44d0fb128c4963cfcfc73d6f3ea7`. It wa
 
 | Removed | Why | Where to recover it |
 |---|---|---|
+| Historical host cell storage audit | The audit describes the retired CPU and hybrid layouts. The [GPU allocation record](docs/gpu-space-decisions.md) describes the resident builds. | [Archived audit](https://github.com/matthewpeterkort/PhysiCell/blob/d1a116137e7e09423dfe3e94b4969e1978f6b702/CELL_STORAGE_AUDIT.md) |
 | XML model loader and global config document | The simulator reads YAML before starting the run. | `87edfc2:modules/PhysiCell_pugixml.cpp`, `87edfc2:modules/PhysiCell_settings.cpp` |
 | MultiCellDS XML writer and vendored pugixml | Snapshot manifests use JSON. Binary cell and field matrices and text graphs keep their existing layout. | `87edfc2:modules/PhysiCell_MultiCellDS.cpp`, `87edfc2:BioFVM/BioFVM_MultiCellDS.cpp`, `87edfc2:BioFVM/pugixml.cpp` |
 | Legacy XML parity adapters | CUDA checks use YAML models and JSON manifests. The upstream CPU benchmark retrieves its original adapter and configs from Git. The standalone [model converter](scripts/convert_model_xml.py) handles user migrations. | `87edfc2:BioFVM/tests/test_resident_model.py`, `87edfc2:docs/benchmarks/upstream-cpu/main.cpp`, `87edfc2:docs/benchmarks/upstream-cpu/prepare.py` |

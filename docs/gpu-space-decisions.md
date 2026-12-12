@@ -1,6 +1,6 @@
 # GPU space optimization decisions
 
-The benchmark holds 90 million live cells in 90 million slots on one A100-SXM4-80GB. It advances 7.2 simulated seconds with five substrates and snapshots disabled. The comparison alternates candidate and control runs on the same GPU. A separate denser fixture checks whether the results depend on the spatial distribution. [Fixture and plan](gpu-space-plan.md)
+The benchmark holds 90 million live cells in 90 million slots on one A100-SXM4-80GB. It advances 7.2 simulated seconds with five substrates and snapshots disabled. The comparison alternates candidate and control runs on the same GPU. A separate denser fixture checks whether the results depend on the spatial distribution. [Fixture](scale-benchmark.md#workload) · [Measurement protocol](gpu-hillclimb.md#measure-the-candidates)
 
 ## Current slab build
 

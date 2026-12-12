@@ -132,7 +132,7 @@ ARC job `11667732` used the same flags, XML and A100 model on `cnode-12-0`. The 
 
 All five pairs finished with 90M cells at 90M slots. The compact secretion path cut loop time by **36.6%** and saved **342 MiB** of sampled VRAM. The successive comparisons reduced loop time from about **11.62 s to 6.55 s** and sampled VRAM from **52.13 GiB to 44.42 GiB**.
 
-The follow-up trace timed four secretion index rebuilds at **0.041 s** total, replacing **3.563 s** of ordered commits on the lean control. Secretion and uptake fell from **0.503 s to 0.275 s**. Mechanics forces and motility still took **5.750 s**, about **88%** of the current loop. Live device allocations peaked at **43.99 GiB** in the trace. The fixture reports **7.2 simulated seconds**, or **1.10 simulated seconds per wall second** in the loop and **0.56** across the whole process.
+The follow-up trace timed four secretion index rebuilds at **0.041 s** total, replacing **3.563 s** of ordered commits on the lean control. Secretion and uptake fell from **0.503 s to 0.275 s**. Mechanics forces and motility still took **5.750 s**, about **88%** of that build’s loop. Live device allocations peaked at **43.99 GiB** in the trace. The fixture reports **7.2 simulated seconds**, or **1.10 simulated seconds per wall second** in the loop and **0.56** across the whole process.
 
 ### Shared cell rates and startup
 
@@ -402,10 +402,8 @@ ARC job `11665794` ran the historical CPU `project` binary used for the parity c
 | 3,000,000 | 1 | 7.73 GiB | 66.09 s | 56.97 s | 65.85 s |
 | 3,000,000 | 16 | 7.73 GiB | 20.23 s | 10.39 s | 99.69 s |
 
-### 90M CPU estimate
+### Historical 90M CPU projection
 
-The measured RSS scales to **roughly 230 GiB** of peak host RAM at 90M live cells, about **165×** the measured A100 run’s host RSS. Reserve **320 GiB** on one node for a first CPU trial to leave room for allocator and working-set growth. CPU-only runs use zero GPU VRAM.
+The 900K- and 3M-cell runs led to a 90M projection of roughly 230 GiB peak host RSS and about 10 minutes end to end at 16 threads. That projection used the historical CPU build at `44570c1`. Calibration logs are in `~/physicell-cpu-scale.SZ9BxB/calibration.log`.
 
-At one OpenMP thread, the same linear projection gives **28–33 minutes**. At 16 OpenMP threads, multiplying the measured whole-process times by 100 and 30 gives **9.7 and 10.1 minutes**, respectively. Use **10–15 minutes** as a planning estimate with room for memory bandwidth and cache effects, about **30–45×** the A100 wall time. The 16-thread CPU measurements also project to about **50 CPU core-minutes**, compared with **0.32 CPU core-minutes plus one A100** for the CUDA run. Thread count alone cannot fix the serial startup. At 3M cells and 16 threads, about half of wall time was outside the simulation loop.
-
-These projections apply to the historical CPU build at `44570c1`. Raw calibration logs are in `~/physicell-cpu-scale.SZ9BxB/calibration.log`. The [measured 90M reference](benchmarks/upstream-cpu/README.md) uses upstream PhysiCell 1.14.2 with the benchmark adapter.
+For the measured 90M comparison, use the [upstream CPU benchmark](benchmarks/upstream-cpu/README.md). The PhysiCell 1.14.2 adapter used 12 OpenMP threads and serial secretion. It measured 51.48 minutes and 453.99 GiB peak host RSS.
