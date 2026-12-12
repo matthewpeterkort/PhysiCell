@@ -65,7 +65,7 @@
 ###############################################################################
 */
 
-#include "PhysiCell_snapshot.h"
+#include "snapshot.h"
 #include "microenvironment/BioFVM_matlab.h"
 #include "cell_model/PhysiCell.h"
 
@@ -89,10 +89,10 @@ namespace
 {
 static void write_cell_column(FILE* file, int substrates, int type_count, int death_count, std::size_t slot,
     const resident_snapshot& snapshot, const std::vector<resident_type>& types,
-    const Initial_Snapshot_Phenotype& initial_phenotype)
+    const Cell_Definitions& definitions, const Initial_Snapshot_Phenotype& initial_phenotype)
 {
 	const auto& row = snapshot.cells[slot];
-	auto* definition = cell_definitions_by_index[row.type];
+	const auto& definition = definitions.ordered[row.type];
 	auto& phenotype = initial_phenotype ? *initial_phenotype(slot) : definition->phenotype;
 	const auto& custom = definition->custom_data;
 	const auto& volume = phenotype.volume;
@@ -215,7 +215,7 @@ static void write_cell_column(FILE* file, int substrates, int type_count, int de
 	}
 	else
 	{
-		const auto& schema = cell_definitions_by_index[snapshot.cells.front().type]->custom_data;
+		const auto& schema = definitions.ordered[snapshot.cells.front().type]->custom_data;
 		for (int k = 0; k < schema.scalar_count(); ++k)
 			value(custom[k]);
 		for (int k = 0; k < schema.vector_count(); ++k)
@@ -228,7 +228,8 @@ static void write_cell_column(FILE* file, int substrates, int type_count, int de
 
 enum class Snapshot_Graph { neighbors, attached, springs };
 
-static void write_resident_graph(const std::string& path, const resident_snapshot& snapshot, Snapshot_Graph graph)
+static void write_resident_graph(const std::string& path, const resident_snapshot& snapshot,
+                                 Snapshot_Graph graph)
 {
 	std::unordered_map<unsigned int, unsigned int> contacts;
 	if (graph == Snapshot_Graph::neighbors && !snapshot.contact_ids.empty())
@@ -381,13 +382,13 @@ void write_run_summary(const std::string& path, const Run_Summary& summary)
 }
 
 void save_snapshot(const std::string& base, const std::string& mesh_path, Microenvironment& field,
-    double time, const resident_snapshot& snapshot, const std::vector<resident_type>& types,
-    const Initial_Snapshot_Phenotype& initial_phenotype)
+    const Cell_Definitions& definitions, double time, const resident_snapshot& snapshot,
+    const std::vector<resident_type>& types, const Initial_Snapshot_Phenotype& initial_phenotype)
 {
     const int m = field.number_of_densities();
-    const int n = cell_definitions_by_index.size();
-    const auto& schema = cell_definitions_by_index.empty() ? cell_defaults :
-        *cell_definitions_by_index[snapshot.cells.empty() ? 0 : snapshot.cells.front().type];
+    const int n = definitions.ordered.size();
+    const auto& schema =
+        *definitions.ordered[snapshot.cells.empty() ? 0 : snapshot.cells.front().type];
     const int nd = schema.phenotype.death.rates.size();
     int width = 0;
     std::vector<Snapshot_Label> labels;
@@ -497,7 +498,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, Microe
         if (!file)
             throw std::runtime_error("Cannot open cell snapshot " + cell_path);
         for (std::size_t slot = 0; slot < snapshot.cells.size(); ++slot)
-            write_cell_column(file.get(), m, n, nd, slot, snapshot, types, initial_phenotype);
+            write_cell_column(file.get(), m, n, nd, slot, snapshot, types, definitions, initial_phenotype);
         if (std::fflush(file.get()) != 0 || std::ferror(file.get()))
             throw std::runtime_error("Cannot write cell snapshot " + cell_path);
     }
@@ -512,7 +513,10 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, Microe
     const auto string = [&](std::string_view value) { write_json_string(output, value); };
     const auto filename = [&](const std::string& path) {
         const auto directory = std::filesystem::absolute(manifest_path).parent_path().lexically_normal();
-        string(std::filesystem::absolute(path).lexically_normal().lexically_relative(directory).generic_string());
+        string(std::filesystem::absolute(path)
+                   .lexically_normal()
+                   .lexically_relative(directory)
+                   .generic_string());
     };
     output << "{\n  \"schema_version\": 1,\n  \"simulation_time\": " << time << ",\n  \"time_units\": ";
     string(field.time_units);
@@ -551,7 +555,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, Microe
     output << ", \"count\": " << snapshot.cells.size() << ", \"width\": " << width << ", \"types\": [";
     for (int i = 0; i < n; ++i)
     {
-        const auto& type = *cell_definitions_by_index[i];
+        const auto& type = *definitions.ordered[i];
         output << (i ? ", " : "") << "{\"index\": " << i << ", \"id\": " << type.type << ", \"name\": ";
         string(type.name);
         output << '}';

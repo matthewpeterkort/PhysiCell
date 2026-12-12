@@ -111,7 +111,7 @@ bool create_standard_cell_cycle_models( void ); // done
 bool create_standard_cell_death_models( void ); // done 
 bool create_standard_cycle_and_death_models( void ); // done 
 
-void initialize_default_cell_definition( void ); // done 
+void initialize_default_cell_definition(BioFVM::Microenvironment& field); // done
 
 
 

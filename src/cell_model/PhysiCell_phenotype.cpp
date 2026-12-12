@@ -66,6 +66,7 @@
 */
 
 #include "PhysiCell_phenotype.h"
+#include "PhysiCell_cell.h"
 
 #include "microenvironment/BioFVM.h"
 #include "PhysiCell_constants.h"
@@ -465,8 +466,8 @@ Mechanics::Mechanics()
 
 void Mechanics::sync_to_cell_definitions()
 {
-	extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
-	int number_of_cell_defs = cell_definition_indices_by_name.size(); 
+
+	int number_of_cell_defs = active_cell_definitions().cell_definition_indices_by_name.size();
 	
 	if( cell_adhesion_affinities.size() != number_of_cell_defs )
 	{ cell_adhesion_affinities.resize( number_of_cell_defs, 1.0); }
@@ -475,15 +476,15 @@ void Mechanics::sync_to_cell_definitions()
 
 double& Mechanics::cell_adhesion_affinity( std::string type_name )
 {
-	extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
-	int n = cell_definition_indices_by_name[type_name]; 
+
+	int n = active_cell_definitions().cell_definition_indices_by_name[type_name];
 	return cell_adhesion_affinities[n]; 
 }
 
 void Mechanics::set_fully_heterotypic( void )
 {
-	extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
-	int number_of_cell_defs = cell_definition_indices_by_name.size(); 	
+
+	int number_of_cell_defs = active_cell_definitions().cell_definition_indices_by_name.size();
 
 	cell_adhesion_affinities.assign( number_of_cell_defs, 1.0);
 	return; 
@@ -624,12 +625,6 @@ void Motility::sync_to_microenvironment( Microenvironment* pNew_Microenvironment
 	return; 
 }
 
-double& Motility::chemotactic_sensitivity( std::string name )
-{
-	int n = microenvironment.find_density_index(name); 
-	return chemotactic_sensitivities[n]; 
-}
-
 Secretion::Secretion()
 {
 	pMicroenvironment = get_default_microenvironment(); 
@@ -669,25 +664,25 @@ void Secretion::sync_to_microenvironment( Microenvironment* pNew_Microenvironmen
 // ease of access
 double& Secretion::secretion_rate( std::string name )
 {
-	int index = microenvironment.find_density_index(name); 
+	int index = pMicroenvironment->find_density_index(name);
 	return secretion_rates[index]; 
 }
 
 double& Secretion::uptake_rate( std::string name ) 
 {
-	int index = microenvironment.find_density_index(name); 
+	int index = pMicroenvironment->find_density_index(name);
 	return uptake_rates[index]; 
 }
 
 double& Secretion::saturation_density( std::string name ) 
 {
-	int index = microenvironment.find_density_index(name); 
+	int index = pMicroenvironment->find_density_index(name);
 	return saturation_densities[index]; 
 }
 
 double& Secretion::net_export_rate( std::string name )  
 {
-	int index = microenvironment.find_density_index(name); 
+	int index = pMicroenvironment->find_density_index(name);
 	return net_export_rates[index]; 
 }
 
@@ -730,7 +725,7 @@ void Molecular::sync_to_microenvironment( Microenvironment* pNew_Microenvironmen
 // ease of access 
 double&  Molecular::internalized_total_substrate( std::string name )
 {
-	int index = microenvironment.find_density_index(name); 
+	int index = pMicroenvironment->find_density_index(name);
 	return internalized_total_substrates[index]; 
 }
 
@@ -777,8 +772,8 @@ Cell_Interactions::Cell_Interactions()
 
 void Cell_Interactions::sync_to_cell_definitions()
 {
-	extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
-	int number_of_cell_defs = cell_definition_indices_by_name.size(); 
+
+	int number_of_cell_defs = active_cell_definitions().cell_definition_indices_by_name.size();
 	
 	if( live_phagocytosis_rates.size() != number_of_cell_defs )
 	{
@@ -794,30 +789,30 @@ void Cell_Interactions::sync_to_cell_definitions()
 // ease of access 
 double& Cell_Interactions::live_phagocytosis_rate( const std::string& type_name )
 {
-	extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
-	int n = cell_definition_indices_by_name[type_name]; 
+
+	int n = active_cell_definitions().cell_definition_indices_by_name[type_name];
 	// std::cout << type_name << " " << n << std::endl; 
 	return live_phagocytosis_rates[n]; 
 }
 
 double& Cell_Interactions::attack_rate( const std::string& type_name ) 
 {
-	extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
-	int n = cell_definition_indices_by_name[type_name]; 
+
+	int n = active_cell_definitions().cell_definition_indices_by_name[type_name];
 	return attack_rates[n]; 
 }
 
 double& Cell_Interactions::fusion_rate( const std::string& type_name )
 {
-	extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
-	int n = cell_definition_indices_by_name[type_name]; 
+
+	int n = active_cell_definitions().cell_definition_indices_by_name[type_name];
 	return fusion_rates[n]; 
 }
 
 double& Cell_Interactions::immunogenicity( const std::string& type_name )
 {
-	extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
-	int n = cell_definition_indices_by_name[type_name]; 
+
+	int n = active_cell_definitions().cell_definition_indices_by_name[type_name];
 	return immunogenicities[n]; 
 }
 
@@ -830,8 +825,8 @@ Cell_Transformations::Cell_Transformations()
 
 void Cell_Transformations::sync_to_cell_definitions()
 {
-	extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 	
-	int number_of_cell_defs = cell_definition_indices_by_name.size();  
+
+	int number_of_cell_defs = active_cell_definitions().cell_definition_indices_by_name.size();
 	
 	if( transformation_rates.size() != number_of_cell_defs )
 	{ transformation_rates.resize( number_of_cell_defs, 0.0); }
@@ -842,8 +837,8 @@ void Cell_Transformations::sync_to_cell_definitions()
 // ease of access 
 double& Cell_Transformations::transformation_rate( std::string type_name )
 {
-	extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
-	int n = cell_definition_indices_by_name[type_name]; 
+
+	int n = active_cell_definitions().cell_definition_indices_by_name[type_name];
 	return transformation_rates[n]; 
 }
 
@@ -854,8 +849,8 @@ Asymmetric_Division::Asymmetric_Division()
 
 void Asymmetric_Division::sync_to_cell_definitions()
 {
-	extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
-	int number_of_cell_defs = cell_definition_indices_by_name.size(); 
+
+	int number_of_cell_defs = active_cell_definitions().cell_definition_indices_by_name.size();
 	
 	if( asymmetric_division_probabilities.size() != number_of_cell_defs )
 	{ asymmetric_division_probabilities.resize( number_of_cell_defs, 0.0); }
@@ -874,8 +869,8 @@ double Asymmetric_Division::probabilities_total( void )
 // ease of access
 double& Asymmetric_Division::asymmetric_division_probability( std::string type_name )
 {
-	extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
-	int n = cell_definition_indices_by_name[type_name]; 
+
+	int n = active_cell_definitions().cell_definition_indices_by_name[type_name];
 	return asymmetric_division_probabilities[n]; 
 }
 

@@ -42,7 +42,7 @@ gpu: project_gpu
 project_gpu: $(MAIN) $(APP) $(FIELD) $(CUDA)
 	$(NVCC) $(NVCC_FLAGS) $(CUDALIBS) $^ $(YAML_LIBS) -o $@
 
-$(BUILD)/src/config/PhysiCell_config.o: CPPFLAGS += $(YAML_CFLAGS)
+$(BUILD)/src/config/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
 
 $(APP) $(BUILD)/src/microenvironment/BioFVM_mesh.o: CXXFLAGS := $(APP_FLAGS)
 

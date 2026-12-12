@@ -76,7 +76,7 @@
 #include <sstream>
 
 #include "cell_model/PhysiCell.h"
-#include "PhysiCell_settings.h"
+#include "settings.h"
 
 
 namespace PhysiCell
@@ -108,8 +108,9 @@ struct Initial_Tissue
 	std::vector<Initial_Distribution> distributions;
 };
 
-Initial_Tissue configure_initial_tissue(Config_Node root);
-void load_initial_tissue(const Initial_Tissue&, const Initial_Cell_Loader& loader);
+Initial_Tissue configure_initial_tissue(Config_Node root, User_Parameters& parameters);
+void load_initial_tissue(const Initial_Tissue&, BioFVM::Microenvironment& field,
+                         const Initial_Cell_Loader& loader);
 
 bool strcmpi(std::string x, std::string y);
 

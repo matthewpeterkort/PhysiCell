@@ -1,4 +1,4 @@
-#include "PhysiCell_config.h"
+#include "yaml_config.h"
 
 #include <yaml.h>
 
@@ -50,7 +50,8 @@ void validate_node(yaml_document_t& document, int index, std::unordered_set<int>
         return;
     auto* node = yaml_document_get_node(&document, index);
     if (depth > 64 || !active.insert(index).second)
-        throw std::invalid_argument(location(node->start_mark) + ": cyclic or excessively nested configuration");
+        throw std::invalid_argument(location(node->start_mark) +
+                                    ": cyclic or excessively nested configuration");
 
     if (node->type == YAML_MAPPING_NODE)
     {
@@ -61,7 +62,8 @@ void validate_node(yaml_document_t& document, int index, std::unordered_set<int>
             if (key->type != YAML_SCALAR_NODE || scalar(*key).empty())
                 throw std::invalid_argument(location(key->start_mark) + ": expected a nonempty mapping key");
             if (!keys.insert(scalar(*key)).second)
-                throw std::invalid_argument(location(key->start_mark) + ": duplicate key " + std::string(scalar(*key)));
+                throw std::invalid_argument(location(key->start_mark) + ": duplicate key " +
+                                            std::string(scalar(*key)));
             validate_node(document, pair->value, active, validated, depth + 1);
         }
     }
@@ -161,7 +163,8 @@ std::vector<std::pair<std::string, Config_Node>> Config_Node::members() const
         throw std::invalid_argument(location() + ": expected a mapping");
     std::vector<std::pair<std::string, Config_Node>> result;
     for (auto* pair = node->data.mapping.pairs.start; pair != node->data.mapping.pairs.top; ++pair)
-        result.emplace_back(scalar(*yaml_document_get_node(document_, pair->key)), Config_Node(document_, pair->value));
+        result.emplace_back(scalar(*yaml_document_get_node(document_, pair->key)),
+                            Config_Node(document_, pair->value));
     return result;
 }
 

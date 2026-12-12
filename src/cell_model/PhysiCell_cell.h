@@ -78,7 +78,7 @@
 #include "PhysiCell_phenotype.h"
 #include "PhysiCell_constants.h"
 
-#include "config/PhysiCell_settings.h"
+#include "config/settings.h"
 
 #include "PhysiCell_standard_models.h"
 #include "PhysiCell_rules.h"
@@ -109,25 +109,38 @@ class Cell_Definition
 	Cell_Behavior behavior;
 	Cycle_Model cycle_model;
 	double relative_rupture_volume = default_relative_rupture_volume;
-	Phenotype phenotype; 
+	Phenotype phenotype;
+	Hypothesis_Ruleset ruleset;
 
-	Cell_Definition();  // done 
-	Cell_Definition( Cell_Definition& cd ); // copy constructor 
+	explicit Cell_Definition(BioFVM::Microenvironment& field);
 	Cell_Definition& operator=( const Cell_Definition& cd ); // copy assignment 
 };
 
-extern Cell_Definition cell_defaults; 
+class Cell_Definitions
+{
+public:
+    Cell_Definition& add(BioFVM::Microenvironment& field);
+    std::vector<std::unique_ptr<Cell_Definition>> ordered;
+    std::unordered_map<std::string, std::size_t> parsed_by_name;
+    std::unordered_map<int, std::size_t> parsed_by_type;
+    std::unordered_map<std::string, int> cell_definition_indices_by_name;
+    std::unordered_map<int, int> cell_definition_indices_by_type;
+};
 
-extern std::unordered_map<std::string,Cell_Definition*> cell_definitions_by_name; 
-extern std::unordered_map<int,Cell_Definition*> cell_definitions_by_type; 
-extern std::vector<Cell_Definition*> cell_definitions_by_index; // works 
+class Scoped_Cell_Definitions
+{
+public:
+    explicit Scoped_Cell_Definitions(Cell_Definitions& definitions);
+    ~Scoped_Cell_Definitions();
+    Scoped_Cell_Definitions(const Scoped_Cell_Definitions&) = delete;
+    Scoped_Cell_Definitions& operator=(const Scoped_Cell_Definitions&) = delete;
+};
 
-extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
-extern std::unordered_map<int,int> cell_definition_indices_by_type; 
+Cell_Definitions& active_cell_definitions();
+Cell_Definition& default_cell_definition();
 
-void build_cell_definitions_maps( void ); // done 
 class Config_Node;
-void configure_cell_definitions(Config_Node root);
+void configure_cell_definitions(Config_Node root, BioFVM::Microenvironment& microenvironment);
 
 Cell_Definition* find_cell_definition( std::string search_string ); // done 
 Cell_Definition* find_cell_definition( int search_type );  
@@ -135,8 +148,6 @@ Cell_Definition* find_cell_definition( int search_type );
 int find_cell_definition_index( std::string search_string ); // done 
 int find_cell_definition_index( int search_type );  // done 
 
-Cell_Definition& get_cell_definition( std::string search_string ); // done 
-Cell_Definition& get_cell_definition( int search_type );  
 
 
 };

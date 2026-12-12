@@ -79,11 +79,11 @@ std::map<std::string,int> behavior_to_int;
 std::map<int,std::string> int_to_signal; 
 std::map<int,std::string> int_to_behavior; 
 
-void setup_signal_behavior_dictionaries( void )
+void setup_signal_behavior_dictionaries(Microenvironment& microenvironment)
 {
-	extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
-	extern std::unordered_map<int,int> cell_definition_indices_by_type; 
-	extern std::unordered_map<int,Cell_Definition*> cell_definitions_by_type; 
+
+
+
 	
 	// set key parameters on number of signals, etc. 
 	// make registry of signals 
@@ -95,7 +95,7 @@ void setup_signal_behavior_dictionaries( void )
 	setup_done = true; 
 
 	int m = microenvironment.number_of_densities(); 
-	int n = cell_definition_indices_by_name.size(); 
+	int n = active_cell_definitions().cell_definition_indices_by_name.size();
 
 	signal_to_int.clear(); 
 	int_to_signal.clear(); 
@@ -157,7 +157,7 @@ void setup_signal_behavior_dictionaries( void )
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++; 
-		Cell_Definition* pCD = cell_definitions_by_type[i]; 
+		Cell_Definition* pCD = find_cell_definition(i);
 		std::string temp =  "contact with " + pCD->name; 
 		signal_to_int[temp] = map_index; 
 		// synonym 
@@ -248,17 +248,17 @@ void setup_signal_behavior_dictionaries( void )
 	signal_to_int["global time"] = map_index; 
 
 	// custom signals
-	for( int nc=0 ; nc < cell_defaults.custom_data.scalar_count() ; nc++ )
+	for( int nc=0 ; nc < default_cell_definition().custom_data.scalar_count() ; nc++ )
 	{
 		map_index++; 
 		std::string custom_signal_name = "custom:" ; 
-		custom_signal_name += cell_defaults.custom_data.scalar_metadata(nc).name;
+		custom_signal_name += default_cell_definition().custom_data.scalar_metadata(nc).name;
 		signal_to_int[custom_signal_name] = map_index; 
 		int_to_signal[map_index] = custom_signal_name; 
 
 		// synonyms  
 		custom_signal_name = "custom: " ; 
-		custom_signal_name += cell_defaults.custom_data.scalar_metadata(nc).name;
+		custom_signal_name += default_cell_definition().custom_data.scalar_metadata(nc).name;
 		signal_to_int[custom_signal_name] = map_index; 
 
 		custom_signal_name = "custom " ; 
@@ -283,7 +283,7 @@ void setup_signal_behavior_dictionaries( void )
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++; 
-		Cell_Definition* pCD = cell_definitions_by_type[i]; 
+		Cell_Definition* pCD = find_cell_definition(i);
 		std::string temp =  "immunogenicity to " + pCD->name; 
 		signal_to_int[temp] = map_index; 
 		int_to_signal[map_index] = temp; 		
@@ -407,7 +407,7 @@ void setup_signal_behavior_dictionaries( void )
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++; 
-		Cell_Definition* pCD = cell_definitions_by_type[i]; 
+		Cell_Definition* pCD = find_cell_definition(i);
 		std::string temp =  "adhesive affinity to " + pCD->name; 
 		behavior_to_int[temp] = map_index; 
 		int_to_behavior[map_index] = temp; 
@@ -474,7 +474,7 @@ void setup_signal_behavior_dictionaries( void )
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++; 
-		Cell_Definition* pCD = cell_definitions_by_type[i]; 
+		Cell_Definition* pCD = find_cell_definition(i);
 		std::string temp =  "phagocytose " + pCD->name; 
 		behavior_to_int[temp] = map_index; 
 		int_to_behavior[map_index] = temp; 
@@ -492,7 +492,7 @@ void setup_signal_behavior_dictionaries( void )
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++; 
-		Cell_Definition* pCD = cell_definitions_by_type[i]; 
+		Cell_Definition* pCD = find_cell_definition(i);
 		std::string temp =  "attack " + pCD->name; 
 		behavior_to_int[temp] = map_index; 
 		int_to_behavior[map_index] = temp; 
@@ -505,7 +505,7 @@ void setup_signal_behavior_dictionaries( void )
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++; 
-		Cell_Definition* pCD = cell_definitions_by_type[i]; 
+		Cell_Definition* pCD = find_cell_definition(i);
 		std::string temp =  "fuse to " + pCD->name; 
 		behavior_to_int[temp] = map_index; 
 		int_to_behavior[map_index] = temp; 
@@ -518,7 +518,7 @@ void setup_signal_behavior_dictionaries( void )
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++; 
-		Cell_Definition* pCD = cell_definitions_by_type[i]; 
+		Cell_Definition* pCD = find_cell_definition(i);
 		// std::string temp =  "transform to " + pCD->name; 
 		std::string temp =  "transition to " + pCD->name; 
 		behavior_to_int[temp] = map_index; 
@@ -542,24 +542,24 @@ void setup_signal_behavior_dictionaries( void )
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++;
-		Cell_Definition* pCD = cell_definitions_by_type[i];
+		Cell_Definition* pCD = find_cell_definition(i);
 		std::string temp =  "asymmetric division to " + pCD->name;
 		behavior_to_int[temp] = map_index;
 		int_to_behavior[map_index] = temp;
 	}
 
 	// custom behaviors
-	for( int nc=0 ; nc < cell_defaults.custom_data.scalar_count() ; nc++ )
+	for( int nc=0 ; nc < default_cell_definition().custom_data.scalar_count() ; nc++ )
 	{
 		map_index++; 
 		std::string custom_behavior_name = "custom:" ; 
-		custom_behavior_name += cell_defaults.custom_data.scalar_metadata(nc).name;
+		custom_behavior_name += default_cell_definition().custom_data.scalar_metadata(nc).name;
 		behavior_to_int[custom_behavior_name] = map_index; 
 		int_to_behavior[map_index] = custom_behavior_name; 
 
 		// synonyms  
 		custom_behavior_name = "custom: " ; 
-		custom_behavior_name += cell_defaults.custom_data.scalar_metadata(nc).name;
+		custom_behavior_name += default_cell_definition().custom_data.scalar_metadata(nc).name;
 		behavior_to_int[custom_behavior_name] = map_index; 
 
 		custom_behavior_name = "custom " ; 
@@ -579,7 +579,7 @@ void setup_signal_behavior_dictionaries( void )
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++; 
-		Cell_Definition* pCD = cell_definitions_by_type[i]; 
+		Cell_Definition* pCD = find_cell_definition(i);
 		std::string map_name =  "immunogenicity to " + pCD->name; 
 		behavior_to_int[map_name ] = map_index;
 		int_to_behavior[map_index] = map_name; 
@@ -702,10 +702,11 @@ std::vector<double> create_empty_behavior_vector()
 	return parameters; 
 }
 
-void set_initial_behavior(Phenotype& phenotype, Custom_Cell_Data& custom, bool& movable, int index, double parameter)
+void set_initial_behavior(Microenvironment& microenvironment, Phenotype& phenotype,
+                          Custom_Cell_Data& custom, bool& movable, int index, double parameter)
 {
 	static int m = microenvironment.number_of_densities(); 
-	static int n = cell_definition_indices_by_name.size(); 
+	static int n = active_cell_definitions().cell_definition_indices_by_name.size();
 
 	if( index < 0 )
 	{
@@ -793,7 +794,7 @@ void set_initial_behavior(Phenotype& phenotype, Custom_Cell_Data& custom, bool& 
 	{ phenotype.mechanics.attachment_elastic_constant = parameter; return; }
 
     // cell adhesion affinities 
-	static int first_affinity_index = find_behavior_index( "adhesive affinity to " + cell_definitions_by_type[0]->name );
+	static int first_affinity_index = find_behavior_index( "adhesive affinity to " + find_cell_definition(0)->name );
 	if( index >= first_affinity_index && index < first_affinity_index + n )
 	{ phenotype.mechanics.cell_adhesion_affinities[index-first_affinity_index] = parameter; return; }
 
@@ -833,27 +834,27 @@ void set_initial_behavior(Phenotype& phenotype, Custom_Cell_Data& custom, bool& 
 	{ phenotype.cell_interactions.other_dead_phagocytosis_rate = parameter; return; }
 
     // phagocytosis of each live cell type 
-	static int first_phagocytosis_index = find_behavior_index( "phagocytose " + cell_definitions_by_type[0]->name ); 
+	static int first_phagocytosis_index = find_behavior_index( "phagocytose " + find_cell_definition(0)->name );
 	if( index >= first_phagocytosis_index && index < first_phagocytosis_index + n )
 	{ phenotype.cell_interactions.live_phagocytosis_rates[index-first_phagocytosis_index] = parameter ; return; }
 
 	// attack of each live cell type 
-	static int first_attack_index = find_behavior_index( "attack " + cell_definitions_by_type[0]->name ); 
+	static int first_attack_index = find_behavior_index( "attack " + find_cell_definition(0)->name );
 	if( index >= first_attack_index && index < first_attack_index + n )
 	{ phenotype.cell_interactions.attack_rates[index-first_attack_index] = parameter; return; }
 
 	// fusion 
-	static int first_fusion_index = find_behavior_index( "fuse to " + cell_definitions_by_type[0]->name ); 
+	static int first_fusion_index = find_behavior_index( "fuse to " + find_cell_definition(0)->name );
 	if( index >= first_fusion_index && index < first_fusion_index + n )
 	{ phenotype.cell_interactions.fusion_rates[index-first_fusion_index] = parameter; return; }
 
  	// transformation 
-	static int first_transformation_index = find_behavior_index( "transform to " + cell_definitions_by_type[0]->name ); 
+	static int first_transformation_index = find_behavior_index( "transform to " + find_cell_definition(0)->name );
 	if( index >= first_transformation_index && index < first_transformation_index + n )
 	{ phenotype.cell_transformations.transformation_rates[index-first_transformation_index] = parameter; return; }
 
 	// asymmetric division
-	static int first_asymmetric_division_index = find_behavior_index( "asymmetric division to " + cell_definitions_by_type[0]->name );
+	static int first_asymmetric_division_index = find_behavior_index( "asymmetric division to " + find_cell_definition(0)->name );
 	if( index >= first_asymmetric_division_index && index < first_asymmetric_division_index + n )
 	{ phenotype.cycle.asymmetric_division.asymmetric_division_probabilities[index-first_asymmetric_division_index] = parameter; return; }
 
@@ -874,7 +875,7 @@ void set_initial_behavior(Phenotype& phenotype, Custom_Cell_Data& custom, bool& 
 	}
 
     // immunogenicity to each cell type
-	static int first_immunogenicity_index = find_behavior_index( "immunogenicity to " + cell_definitions_by_type[0]->name );
+	static int first_immunogenicity_index = find_behavior_index( "immunogenicity to " + find_cell_definition(0)->name );
 	if( index >= first_immunogenicity_index && index < first_immunogenicity_index + n )
 	{ phenotype.cell_interactions.immunogenicities[index-first_immunogenicity_index] = parameter ; return; }
 
@@ -919,8 +920,9 @@ void set_initial_behavior(Phenotype& phenotype, Custom_Cell_Data& custom, bool& 
 
 double get_single_base_behavior( Cell_Definition* pCD , int index )
 {
+	auto& microenvironment = *pCD->pMicroenvironment;
 	static int m = microenvironment.number_of_densities(); 
-	static int n = cell_definition_indices_by_name.size(); 
+	static int n = active_cell_definitions().cell_definition_indices_by_name.size();
 
 	// Cell_Definition* pCD = find_cell_definition( pCell->type_name() );
 
@@ -1015,7 +1017,7 @@ double get_single_base_behavior( Cell_Definition* pCD , int index )
 	{ return pCD->phenotype.mechanics.attachment_elastic_constant; }
 
     // cell adhesion affinities 
-	static int first_affinity_index = find_behavior_index("adhesive affinity to " + cell_definitions_by_type[0]->name ); 
+	static int first_affinity_index = find_behavior_index("adhesive affinity to " + find_cell_definition(0)->name );
 	if( index >= first_affinity_index && index < first_affinity_index + n )
 	{ return pCD->phenotype.mechanics.cell_adhesion_affinities[index-first_affinity_index]; }
 
@@ -1055,27 +1057,27 @@ double get_single_base_behavior( Cell_Definition* pCD , int index )
 	{ return pCD->phenotype.cell_interactions.other_dead_phagocytosis_rate; }
 
     // phagocytosis of each live cell type 
-	static int first_phagocytosis_index = find_behavior_index( "phagocytose " + cell_definitions_by_type[0]->name ); 
+	static int first_phagocytosis_index = find_behavior_index( "phagocytose " + find_cell_definition(0)->name );
 	if( index >= first_phagocytosis_index && index < first_phagocytosis_index + n )
 	{ return pCD->phenotype.cell_interactions.live_phagocytosis_rates[index-first_phagocytosis_index]; } 
 
 	// attack of each live cell type 
-	static int first_attack_index = find_behavior_index( "attack " + cell_definitions_by_type[0]->name ); 
+	static int first_attack_index = find_behavior_index( "attack " + find_cell_definition(0)->name );
 	if( index >= first_attack_index && index < first_attack_index + n )
 	{ return pCD->phenotype.cell_interactions.attack_rates[index-first_attack_index]; } 
 
 	// fusion 
-	static int first_fusion_index = find_behavior_index( "fuse to " + cell_definitions_by_type[0]->name ); 
+	static int first_fusion_index = find_behavior_index( "fuse to " + find_cell_definition(0)->name );
 	if( index >= first_fusion_index && index < first_fusion_index + n )
 	{ return pCD->phenotype.cell_interactions.fusion_rates[index-first_fusion_index]; } 
 
  	// transformation 
-	static int first_transformation_index = find_behavior_index( "transform to " + cell_definitions_by_type[0]->name ); 
+	static int first_transformation_index = find_behavior_index( "transform to " + find_cell_definition(0)->name );
 	if( index >= first_transformation_index && index < first_transformation_index + n )
 	{ return pCD->phenotype.cell_transformations.transformation_rates[index-first_transformation_index]; } 
 
 	// asymmetric division
-	static int first_asymmetric_division_index = find_behavior_index( "asymmetric division to " + cell_definitions_by_type[0]->name );
+	static int first_asymmetric_division_index = find_behavior_index( "asymmetric division to " + find_cell_definition(0)->name );
 	if( index >= first_asymmetric_division_index && index < first_asymmetric_division_index + n )
 	{ return pCD->phenotype.cycle.asymmetric_division.asymmetric_division_probabilities[index-first_asymmetric_division_index]; }
 
@@ -1096,7 +1098,7 @@ double get_single_base_behavior( Cell_Definition* pCD , int index )
 	}
 
 	// vector of immunogenicity behaviors 
-	static int start_immunogenicity_ind = find_behavior_index( "immunogenicity to " + cell_definitions_by_type[0]->name ); 
+	static int start_immunogenicity_ind = find_behavior_index( "immunogenicity to " + find_cell_definition(0)->name );
 	static int max_immunogenicity_ind = start_immunogenicity_ind + n; 
 	if( start_immunogenicity_ind > -1 && index >= start_immunogenicity_ind && index < max_immunogenicity_ind )
 	{ return pCD->phenotype.cell_interactions.immunogenicities[index-start_immunogenicity_ind]; }

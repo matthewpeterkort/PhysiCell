@@ -68,7 +68,7 @@
 #include <filesystem>
 #include "PhysiCell_rules.h"
 #include "PhysiCell.h"
-#include "config/PhysiCell_settings.h"
+#include "config/settings.h"
 
 #include <fstream>
 
@@ -458,8 +458,9 @@ void Hypothesis_Rule::set_response( std::string name , std::string response )
 /*
 double get_single_base_behavior( Cell_Definition* pCD , std::string name )
 {
+	auto& microenvironment = *pCD->pMicroenvironment;
 	static int m = microenvironment.number_of_densities(); 
-	static int n = cell_definition_indices_by_name.size(); 
+	static int n = active_cell_definitions().cell_definition_indices_by_name.size();
 
 	int index = find_behavior_index(name); 
 
@@ -554,7 +555,7 @@ double get_single_base_behavior( Cell_Definition* pCD , std::string name )
 	{ return pCD->phenotype.mechanics.attachment_elastic_constant; }
 
     // cell adhesion affinities 
-	static int first_affinity_index = find_behavior_index("adhesive affinity to " + cell_definitions_by_type[0]->name ); 
+	static int first_affinity_index = find_behavior_index("adhesive affinity to " + active_cell_definitions().cell_definitions_by_type[0]->name );
 	if( index >= first_affinity_index && index < first_affinity_index + n )
 	{ return pCD->phenotype.mechanics.cell_adhesion_affinities[index-first_affinity_index]; }
 
@@ -584,22 +585,22 @@ double get_single_base_behavior( Cell_Definition* pCD , std::string name )
 	{ return pCD->phenotype.cell_interactions.dead_phagocytosis_rate; }
 
     // phagocytosis of each live cell type 
-	static int first_phagocytosis_index = find_behavior_index( "phagocytose " + cell_definitions_by_type[0]->name ); 
+	static int first_phagocytosis_index = find_behavior_index( "phagocytose " + active_cell_definitions().cell_definitions_by_type[0]->name );
 	if( index >= first_phagocytosis_index && index < first_phagocytosis_index + n )
 	{ return pCD->phenotype.cell_interactions.live_phagocytosis_rates[index-first_phagocytosis_index]; } 
 
 	// attack of each live cell type 
-	static int first_attack_index = find_behavior_index( "attack " + cell_definitions_by_type[0]->name ); 
+	static int first_attack_index = find_behavior_index( "attack " + active_cell_definitions().cell_definitions_by_type[0]->name );
 	if( index >= first_attack_index && index < first_attack_index + n )
 	{ return pCD->phenotype.cell_interactions.attack_rates[index-first_attack_index]; } 
 
 	// fusion 
-	static int first_fusion_index = find_behavior_index( "fuse to " + cell_definitions_by_type[0]->name ); 
+	static int first_fusion_index = find_behavior_index( "fuse to " + active_cell_definitions().cell_definitions_by_type[0]->name );
 	if( index >= first_fusion_index && index < first_fusion_index + n )
 	{ return pCD->phenotype.cell_interactions.fusion_rates[index-first_fusion_index]; } 
 
  	// transformation 
-	static int first_transformation_index = find_behavior_index( "transform to " + cell_definitions_by_type[0]->name ); 
+	static int first_transformation_index = find_behavior_index( "transform to " + active_cell_definitions().cell_definitions_by_type[0]->name );
 	if( index >= first_transformation_index && index < first_transformation_index + n )
 	{ return pCD->phenotype.cell_transformations.transformation_rates[index-first_transformation_index]; } 
 
@@ -675,7 +676,8 @@ Hypothesis_Rule* Hypothesis_Ruleset::add_behavior( std::string behavior , double
 		// if not, add it 
 	if( search == rules_map.end() )
 	{
-		Hypothesis_Rule *pHR = new Hypothesis_Rule;
+		auto rule = std::make_unique<Hypothesis_Rule>();
+		auto* pHR = rule.get();
 
 		pHR->behavior = behavior; 
 
@@ -684,7 +686,7 @@ Hypothesis_Rule* Hypothesis_Ruleset::add_behavior( std::string behavior , double
 		pHR->min_value = min_behavior; 
 		pHR->max_value = max_behavior;
 
-		rules.push_back(pHR);
+		rules.push_back(std::move(rule));
 		rules_map[ behavior ] = pHR; 
 
 		return pHR; 
@@ -731,38 +733,22 @@ Hypothesis_Rule& Hypothesis_Ruleset::operator[]( std::string name )
 	return *pHR; 
 } 
 
-std::unordered_map< Cell_Definition* , Hypothesis_Ruleset > hypothesis_rulesets; 
-
-void add_hypothesis_ruleset( Cell_Definition* pCD )
+static void add_hypothesis_ruleset(Cell_Definition* definition)
 {
-	auto search = hypothesis_rulesets.find( pCD );
-	if( search == hypothesis_rulesets.end() )
-	{
-		Hypothesis_Ruleset HRS; 
-		HRS.sync_to_cell_definition( pCD ); 
-		hypothesis_rulesets[pCD] = HRS; 
-	}
-	return; 
+    if (!definition->ruleset.pCell_Definition)
+        definition->ruleset.sync_to_cell_definition(definition);
 }
 
-void intialize_hypothesis_rulesets( void )
+static void initialize_hypothesis_rulesets()
 {
-	hypothesis_rulesets.clear(); // empty(); 
-
-	for( int n; n < cell_definitions_by_index.size() ; n++ )
-	{
-		Cell_Definition* pCD = cell_definitions_by_index[n]; 
-		add_hypothesis_ruleset(pCD); 
-	}
-
-	return; 
+    for (const auto& definition : active_cell_definitions().ordered)
+        add_hypothesis_ruleset(definition.get());
 }
 
-Hypothesis_Ruleset& access_ruleset( Cell_Definition* pCD )
-{ return hypothesis_rulesets[pCD]; }
-
-Hypothesis_Ruleset* find_ruleset( Cell_Definition* pCD )
-{ return &(hypothesis_rulesets[pCD]); }
+Hypothesis_Ruleset* find_ruleset(Cell_Definition* definition)
+{
+    return &definition->ruleset;
+}
 
 void add_rule( std::string cell_type, std::string signal, std::string behavior , std::string response )
 {
@@ -855,7 +841,7 @@ void set_hypothesis_parameters(std::string cell_type, std::string signal, std::s
         exit(-1); 
     }
 
-	if( hypothesis_rulesets[pCD].find_behavior(behavior) == NULL )
+	if( pCD->ruleset.find_behavior(behavior) == NULL )
 	{
         std::cout << "Warning: Attempted to set parameters for " 
           << behavior << " modulated by " << signal 
@@ -866,7 +852,7 @@ void set_hypothesis_parameters(std::string cell_type, std::string signal, std::s
      // std::cout << "Error. No " << behavior << " rules for " << cell_type << ". Ignoring."<< std::endl; return;
     }
 		
-	if( hypothesis_rulesets[pCD][behavior].find_signal(signal) < 0 )
+	if( pCD->ruleset[behavior].find_signal(signal) < 0 )
 	{ 
         std::cout << "Warning: Attempted to set parameters for " 
           << behavior << " modulated by " << signal 
@@ -875,8 +861,8 @@ void set_hypothesis_parameters(std::string cell_type, std::string signal, std::s
         exit(-1); 
     }
 
-	hypothesis_rulesets[pCD][behavior].set_half_max(signal,half_max); 
-	hypothesis_rulesets[pCD][behavior].set_hill_power(signal,hill_power); 
+	pCD->ruleset[behavior].set_half_max(signal,half_max);
+	pCD->ruleset[behavior].set_hill_power(signal,hill_power);
 	
 	return; 
 }
@@ -901,7 +887,7 @@ void set_behavior_parameters( std::string cell_type, std::string behavior,
         exit(-1);              
     }
 
-	if( hypothesis_rulesets[pCD].find_behavior(behavior) == NULL )
+	if( pCD->ruleset.find_behavior(behavior) == NULL )
 	{
         std::cout << "Warning: Attempted to set parameters for " 
           << behavior << " in " << cell_type  
@@ -909,8 +895,8 @@ void set_behavior_parameters( std::string cell_type, std::string behavior,
         exit(-1);              
     }
 	
-	hypothesis_rulesets[pCD][behavior].min_value = min_value; 
-	hypothesis_rulesets[pCD][behavior].max_value = max_value; 
+	pCD->ruleset[behavior].min_value = min_value;
+	pCD->ruleset[behavior].max_value = max_value;
 	
 	return;
 }
@@ -936,7 +922,7 @@ void set_behavior_parameters( std::string cell_type, std::string behavior,
     }
 
 
-	if( hypothesis_rulesets[pCD].find_behavior(behavior) == NULL )
+	if( pCD->ruleset.find_behavior(behavior) == NULL )
 	{
         std::cout << "Warning: Attempted to set parameters for " 
           << behavior << " in " << cell_type  
@@ -944,11 +930,11 @@ void set_behavior_parameters( std::string cell_type, std::string behavior,
         exit(-1);              
     }
 
-	if ( min_value < hypothesis_rulesets[pCD][behavior].min_value )
-	{ hypothesis_rulesets[pCD][behavior].min_value = min_value; }
-	if ( max_value > hypothesis_rulesets[pCD][behavior].max_value )
-	{ hypothesis_rulesets[pCD][behavior].max_value = max_value; } 
-	hypothesis_rulesets[pCD][behavior].base_value = base_value; 
+	if ( min_value < pCD->ruleset[behavior].min_value )
+	{ pCD->ruleset[behavior].min_value = min_value; }
+	if ( max_value > pCD->ruleset[behavior].max_value )
+	{ pCD->ruleset[behavior].max_value = max_value; }
+	pCD->ruleset[behavior].base_value = base_value;
 	
 	return;
 }
@@ -973,7 +959,7 @@ void set_behavior_base_value( std::string cell_type, std::string behavior, doubl
         exit(-1);         
     }
 
-	if( hypothesis_rulesets[pCD].find_behavior(behavior) == NULL )
+	if( pCD->ruleset.find_behavior(behavior) == NULL )
     {
         std::cout << "Warning: Attempted to set base parameter for " 
           << behavior << " in " << cell_type  
@@ -981,7 +967,7 @@ void set_behavior_base_value( std::string cell_type, std::string behavior, doubl
         exit(-1);         
     }
 
-	hypothesis_rulesets[pCD][behavior].base_value = base_value; 
+	pCD->ruleset[behavior].base_value = base_value;
 
 	return;
 }
@@ -1005,7 +991,7 @@ void set_behavior_min_value( std::string cell_type, std::string behavior, double
         exit(-1);         
     }
 
-	if( hypothesis_rulesets[pCD].find_behavior(behavior) == NULL )
+	if( pCD->ruleset.find_behavior(behavior) == NULL )
     {
         std::cout << "Warning: Attempted to set base parameter for " 
           << behavior << " in " << cell_type  
@@ -1013,8 +999,8 @@ void set_behavior_min_value( std::string cell_type, std::string behavior, double
         exit(-1);         
     }
 	
-	if ( min_value < hypothesis_rulesets[pCD][behavior].min_value )
-	{ hypothesis_rulesets[pCD][behavior].min_value = min_value; }
+	if ( min_value < pCD->ruleset[behavior].min_value )
+	{ pCD->ruleset[behavior].min_value = min_value; }
 
 	return;
 }
@@ -1038,7 +1024,7 @@ void set_behavior_max_value( std::string cell_type, std::string behavior, double
         exit(-1);         
     }
 
-	if( hypothesis_rulesets[pCD].find_behavior(behavior) == NULL )
+	if( pCD->ruleset.find_behavior(behavior) == NULL )
     {
         std::cout << "Warning: Attempted to set base parameter for " 
           << behavior << " in " << cell_type  
@@ -1046,8 +1032,8 @@ void set_behavior_max_value( std::string cell_type, std::string behavior, double
         exit(-1);         
     }
 
-	if ( max_value > hypothesis_rulesets[pCD][behavior].max_value )
-	{ hypothesis_rulesets[pCD][behavior].max_value = max_value; }
+	if ( max_value > pCD->ruleset[behavior].max_value )
+	{ pCD->ruleset[behavior].max_value = max_value; }
 	
 	return;
 }
@@ -1219,9 +1205,10 @@ void parse_csv_rules_v3( std::string filename )
 /* end of v2 work */
 
 // needs fixing
-void setup_cell_rules(Config_Node rules)
+bool setup_cell_rules(Config_Node rules)
 {
-	intialize_hypothesis_rulesets();
+	bool enabled = false;
+	initialize_hypothesis_rulesets();
 	for (const auto rule : rules.items())
 	{
 		if (!rule.get("enabled").as_bool())
@@ -1236,8 +1223,9 @@ void setup_cell_rules(Config_Node rules)
 			throw std::invalid_argument("An enabled cell ruleset requires a filename");
 		const std::filesystem::path folder = rule.get("folder").as_string();
 		parse_csv_rules_v3((folder / filename).string());
-		PhysiCell_settings.rules_enabled = true;
+		enabled = true;
 	}
+	return enabled;
 }
 
 void spaces_to_underscore( std::string& str )

@@ -78,7 +78,7 @@
 #include <chrono>
 #include <unordered_map>
 
-#include "PhysiCell_config.h"
+#include "yaml_config.h"
 #include "microenvironment/BioFVM.h"
 
 #include "cell_model/PhysiCell_constants.h"
@@ -88,9 +88,6 @@ using namespace BioFVM;
 
 namespace PhysiCell{
  	
-void configure_run(Config_Node root, const std::optional<std::string>& output_directory,
-                   std::optional<bool> snapshots);
-
 struct Time_Steps
 {
     double diffusion = 0.01;
@@ -129,7 +126,7 @@ class PhysiCell_Settings
 	
 	PhysiCell_Settings();
 	
-	void read_config(Config_Node root);
+	void read_config(Config_Node root, BioFVM::Microenvironment_Options& field_options);
 };
 
 template <class T> 
@@ -202,9 +199,9 @@ class User_Parameters
 }; 
 
 
-extern PhysiCell_Settings PhysiCell_settings; 
-
-extern User_Parameters parameters; 
+void configure_run(Config_Node root, PhysiCell_Settings& settings, User_Parameters& parameters,
+                   BioFVM::Microenvironment& field, const std::optional<std::string>& output_directory,
+                   std::optional<bool> snapshots);
 
 
 

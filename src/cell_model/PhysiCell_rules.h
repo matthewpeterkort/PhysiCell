@@ -68,6 +68,7 @@
 #ifndef __PhysiCell_rules_h__
 #define __PhysiCell_rules_h__
 
+#include <memory>
 #include <iosfwd>
 #include <string>
 #include <unordered_map>
@@ -136,7 +137,7 @@ class Hypothesis_Ruleset
     std::string cell_type; 
     Cell_Definition* pCell_Definition; 
 
-    std::vector< Hypothesis_Rule* > rules; 
+    std::vector<std::unique_ptr<Hypothesis_Rule>> rules;
 
     Hypothesis_Ruleset(); // done 
 
@@ -158,12 +159,10 @@ class Hypothesis_Ruleset
 
 // access 
 
-Hypothesis_Ruleset& access_ruleset( Cell_Definition* pCD ); 
 Hypothesis_Ruleset* find_ruleset( Cell_Definition* pCD ); 
 
 // initializing for all cell definitions 
 
-void intialize_hypothesis_rulesets( void ); 
 
 // adding and editing rules (easy eccess)
 
@@ -232,7 +231,7 @@ std::vector<double> Hill_response_to_linear_parameters( double half_max , double
 */
 
 class Config_Node;
-void setup_cell_rules(Config_Node rules);
+bool setup_cell_rules(Config_Node rules);
 
 }; 
 

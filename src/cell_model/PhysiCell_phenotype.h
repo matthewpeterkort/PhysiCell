@@ -77,7 +77,7 @@
 
 #include "microenvironment/BioFVM.h"
 
-#include "config/PhysiCell_settings.h"
+#include "config/settings.h"
 
 using namespace BioFVM; 
 
@@ -425,7 +425,6 @@ class Motility
 	
 	// advanced chemotaxis 
 	std::vector<double> chemotactic_sensitivities; 
-	double& chemotactic_sensitivity( std::string name ); 
 	
 	void sync_to_current_microenvironment( void ); 
 	void sync_to_microenvironment( Microenvironment* pNew_Microenvironment ); 

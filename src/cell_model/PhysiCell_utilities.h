@@ -86,8 +86,8 @@ namespace PhysiCell{
 	extern unsigned int physicell_random_seed;
 
 void setup_rng( void );
-void SeedRandom( unsigned int input );
-void SeedRandom( void );
+void SeedRandom(unsigned int seed, int num_threads);
+void SeedRandom(int num_threads);
 
 double UniformRandom( void );
 

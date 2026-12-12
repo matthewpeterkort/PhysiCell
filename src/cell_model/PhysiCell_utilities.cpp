@@ -78,7 +78,7 @@ thread_local bool local_pnrg_setup_done = false;
 unsigned int physicell_random_seed = 0; 
 std::vector<unsigned int> physicell_random_seeds; 
 
-void setup_rng( void )
+static void setup_rng(int num_threads)
 {
 	static bool setup_done = false;
 	static bool warned = false;
@@ -96,7 +96,6 @@ void setup_rng( void )
 	physicell_PRNG_generator.seed( physicell_random_seed );
 
 	// now get number of threads and set up a seed for each thread 
-	int num_threads = PhysiCell_settings.omp_num_threads; 
 	physicell_random_seeds.resize( num_threads, 0 ); 
 
 	// use std::seed_seq to create a sequence of seeds 
@@ -123,16 +122,16 @@ void setup_rng( void )
 	return; 
 }
 
-void SeedRandom( unsigned int input )
+void SeedRandom(unsigned int input, int num_threads)
 { 
 	physicell_random_seed = input;
-	return setup_rng();
+	return setup_rng(num_threads);
 }
 
-void SeedRandom( void )
+void SeedRandom(int num_threads)
 { 
 	physicell_random_seed = std::chrono::system_clock::now().time_since_epoch().count();
-	return setup_rng();
+	return setup_rng(num_threads);
 }
 
 double UniformRandom_old_not_thread_safe()

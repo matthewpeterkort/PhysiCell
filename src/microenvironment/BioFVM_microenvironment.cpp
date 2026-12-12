@@ -184,23 +184,21 @@ Microenvironment::Microenvironment()
 	
 	dirichlet_activation_vectors.assign( 1 , dirichlet_activation_vector ); 
 	
-	default_microenvironment_options.Dirichlet_all.assign( 1 , true ); 
-	default_microenvironment_options.Dirichlet_xmin.assign( 1 , false ); 
-	default_microenvironment_options.Dirichlet_xmax.assign( 1 , false ); 
-	default_microenvironment_options.Dirichlet_ymin.assign( 1 , false ); 
-	default_microenvironment_options.Dirichlet_ymax.assign( 1 , false ); 
-	default_microenvironment_options.Dirichlet_zmin.assign( 1 , false ); 
-	default_microenvironment_options.Dirichlet_zmax.assign( 1 , false ); 
+	options.Dirichlet_all.assign( 1 , true );
+	options.Dirichlet_xmin.assign( 1 , false );
+	options.Dirichlet_xmax.assign( 1 , false );
+	options.Dirichlet_ymin.assign( 1 , false );
+	options.Dirichlet_ymax.assign( 1 , false );
+	options.Dirichlet_zmin.assign( 1 , false );
+	options.Dirichlet_zmax.assign( 1 , false );
 	
-	default_microenvironment_options.Dirichlet_xmin_values.assign( 1 , 1.0 ); 
-	default_microenvironment_options.Dirichlet_xmax_values.assign( 1 , 1.0 ); 
-	default_microenvironment_options.Dirichlet_ymin_values.assign( 1 , 1.0 ); 
-	default_microenvironment_options.Dirichlet_ymax_values.assign( 1 , 1.0 ); 
-	default_microenvironment_options.Dirichlet_zmin_values.assign( 1 , 1.0 ); 
-	default_microenvironment_options.Dirichlet_zmax_values.assign( 1 , 1.0 ); 
+	options.Dirichlet_xmin_values.assign( 1 , 1.0 );
+	options.Dirichlet_xmax_values.assign( 1 , 1.0 );
+	options.Dirichlet_ymin_values.assign( 1 , 1.0 );
+	options.Dirichlet_ymax_values.assign( 1 , 1.0 );
+	options.Dirichlet_zmin_values.assign( 1 , 1.0 );
+	options.Dirichlet_zmax_values.assign( 1 , 1.0 );
 	
-	if(default_microenvironment==NULL)
-	{ default_microenvironment=this; }
 
 	return; 
 }
@@ -484,26 +482,26 @@ void Microenvironment::resize_densities( int new_size )
 	one_third = one; 
 	one_third /= 3.0; 
 
-	default_microenvironment_options.Dirichlet_condition_vector.assign( new_size , 1.0 );  
-	default_microenvironment_options.Dirichlet_activation_vector.assign( new_size, false );
+	options.Dirichlet_condition_vector.assign( new_size , 1.0 );
+	options.Dirichlet_activation_vector.assign( new_size, false );
 	
-	default_microenvironment_options.initial_condition_vector.assign( new_size , 1.0 ); 
+	options.initial_condition_vector.assign( new_size , 1.0 );
 	
-	default_microenvironment_options.Dirichlet_all.assign( new_size , true ); 
-//	default_microenvironment_options.Dirichlet_interior.assign( new_size, true );
-	default_microenvironment_options.Dirichlet_xmin.assign( new_size , false ); 
-	default_microenvironment_options.Dirichlet_xmax.assign( new_size , false ); 
-	default_microenvironment_options.Dirichlet_ymin.assign( new_size , false ); 
-	default_microenvironment_options.Dirichlet_ymax.assign( new_size , false ); 
-	default_microenvironment_options.Dirichlet_zmin.assign( new_size , false ); 
-	default_microenvironment_options.Dirichlet_zmax.assign( new_size , false ); 
+	options.Dirichlet_all.assign( new_size , true );
+//	options.Dirichlet_interior.assign( new_size, true );
+	options.Dirichlet_xmin.assign( new_size , false );
+	options.Dirichlet_xmax.assign( new_size , false );
+	options.Dirichlet_ymin.assign( new_size , false );
+	options.Dirichlet_ymax.assign( new_size , false );
+	options.Dirichlet_zmin.assign( new_size , false );
+	options.Dirichlet_zmax.assign( new_size , false );
 	
-	default_microenvironment_options.Dirichlet_xmin_values.assign( new_size , 1.0 ); 
-	default_microenvironment_options.Dirichlet_xmax_values.assign( new_size , 1.0 ); 
-	default_microenvironment_options.Dirichlet_ymin_values.assign( new_size , 1.0 ); 
-	default_microenvironment_options.Dirichlet_ymax_values.assign( new_size , 1.0 ); 
-	default_microenvironment_options.Dirichlet_zmin_values.assign( new_size , 1.0 ); 
-	default_microenvironment_options.Dirichlet_zmax_values.assign( new_size , 1.0 ); 
+	options.Dirichlet_xmin_values.assign( new_size , 1.0 );
+	options.Dirichlet_xmax_values.assign( new_size , 1.0 );
+	options.Dirichlet_ymin_values.assign( new_size , 1.0 );
+	options.Dirichlet_ymax_values.assign( new_size , 1.0 );
+	options.Dirichlet_zmin_values.assign( new_size , 1.0 );
+	options.Dirichlet_zmax_values.assign( new_size , 1.0 );
 
 	return; 
 }
@@ -511,14 +509,14 @@ void Microenvironment::resize_densities( int new_size )
 void Microenvironment::add_density( void )
 {
 	// fix in PhysiCell preview November 2017 
-	// default_microenvironment_options.use_oxygen_as_first_field = false; 
+	// options.use_oxygen_as_first_field = false;
 	return add_density( "unnamed" , "none" );
 }
 
 void Microenvironment::add_density( std::string name , std::string units )
 {
 	// fix in PhysiCell preview November 2017 
-	// default_microenvironment_options.use_oxygen_as_first_field = false; 
+	// options.use_oxygen_as_first_field = false;
 	return add_density( name , units , 0.0 , 0.0 );
 }
 
@@ -566,26 +564,26 @@ void Microenvironment::add_density( std::string name , std::string units, double
 	}
 
 	// fix in PhysiCell preview November 2017 
-	default_microenvironment_options.Dirichlet_condition_vector.push_back( 1.0 ); // = one; 
-	default_microenvironment_options.Dirichlet_activation_vector.push_back( false ); // assign( number_of_densities(), false ); 
+	options.Dirichlet_condition_vector.push_back( 1.0 ); // = one;
+	options.Dirichlet_activation_vector.push_back( false ); // assign( number_of_densities(), false );
 	
-	default_microenvironment_options.initial_condition_vector.push_back( 1.0 ); 
+	options.initial_condition_vector.push_back( 1.0 );
 	
-	default_microenvironment_options.Dirichlet_all.push_back( true ); 
-//	default_microenvironment_options.Dirichlet_interior.push_back( true ); 
-	default_microenvironment_options.Dirichlet_xmin.push_back( false ); 
-	default_microenvironment_options.Dirichlet_xmax.push_back( false ); 
-	default_microenvironment_options.Dirichlet_ymin.push_back( false ); 
-	default_microenvironment_options.Dirichlet_ymax.push_back( false ); 
-	default_microenvironment_options.Dirichlet_zmin.push_back( false ); 
-	default_microenvironment_options.Dirichlet_zmax.push_back( false ); 
+	options.Dirichlet_all.push_back( true );
+//	options.Dirichlet_interior.push_back( true );
+	options.Dirichlet_xmin.push_back( false );
+	options.Dirichlet_xmax.push_back( false );
+	options.Dirichlet_ymin.push_back( false );
+	options.Dirichlet_ymax.push_back( false );
+	options.Dirichlet_zmin.push_back( false );
+	options.Dirichlet_zmax.push_back( false );
 	
-	default_microenvironment_options.Dirichlet_xmin_values.push_back( 1.0 );
-	default_microenvironment_options.Dirichlet_xmax_values.push_back( 1.0 );
-	default_microenvironment_options.Dirichlet_ymin_values.push_back( 1.0 );
-	default_microenvironment_options.Dirichlet_ymax_values.push_back( 1.0 );
-	default_microenvironment_options.Dirichlet_zmin_values.push_back( 1.0 );
-	default_microenvironment_options.Dirichlet_zmax_values.push_back( 1.0 );
+	options.Dirichlet_xmin_values.push_back( 1.0 );
+	options.Dirichlet_xmax_values.push_back( 1.0 );
+	options.Dirichlet_ymin_values.push_back( 1.0 );
+	options.Dirichlet_ymax_values.push_back( 1.0 );
+	options.Dirichlet_zmin_values.push_back( 1.0 );
+	options.Dirichlet_zmax_values.push_back( 1.0 );
 
 	// SoA buffer must grow to match the new substrate count
 	resize_soa_buffers();
@@ -607,7 +605,7 @@ void Microenvironment::set_density( int index , std::string name , std::string u
 {
 	// fix in PhysiCell preview November 2017 
 	if( index == 0 )
-	{ default_microenvironment_options.use_oxygen_as_first_field = false; }
+	{ options.use_oxygen_as_first_field = false; }
 	
 	density_names[index] = name; 
 	density_units[index] = units; 
@@ -618,7 +616,7 @@ void Microenvironment::set_density( int index , std::string name , std::string u
 {
 	// fix in PhysiCell preview November 2017 
 	if( index == 0 )
-	{ default_microenvironment_options.use_oxygen_as_first_field = false; }
+	{ options.use_oxygen_as_first_field = false; }
 	
 	density_names[index] = name; 
 	density_units[index] = units; 
@@ -826,9 +824,9 @@ void Microenvironment::display_information( std::ostream& os )
 			<< " " << time_units << "^-1" << std::endl 
 		<< "     diffusion length scale: " << sqrt( diffusion_coefficients[i] / ( 1e-12 + decay_rates[i] ) ) 
 			<< " " << spatial_units << std::endl 
-		<< "     initial condition: " << default_microenvironment_options.initial_condition_vector[i] 
+		<< "     initial condition: " << options.initial_condition_vector[i]
 			<< " " << density_units[i] << std::endl 
-		<< "     boundary condition: " << default_microenvironment_options.Dirichlet_condition_vector[i] 
+		<< "     boundary condition: " << options.Dirichlet_condition_vector[i]
 			<< " " << density_units[i] << " (enabled: "; 
 		if( dirichlet_activation_vector[i] == true )
 		{ os << "true"; }
@@ -1003,7 +1001,7 @@ void Microenvironment::simulate_cell_sources_and_sinks(double dt)
 bool Microenvironment::can_run_resident_secretion()
 {
 	if (diffusion_decay_solver != diffusion_decay_solver__constant_coefficients_LOD_3D_GPU ||
-	    default_microenvironment_options.track_internalized_substrates_in_each_agent)
+	    options.track_internalized_substrates_in_each_agent)
 		return false;
 	if (resident_host_storage)
 		return true;
@@ -1476,21 +1474,10 @@ void Microenvironment::reset_all_gradient_vectors( void )
 }
 
 
-Microenvironment microenvironment; 
-
 Microenvironment_Options::Microenvironment_Options()
 {
 	use_oxygen_as_first_field = true; 
 	
-	if( get_default_microenvironment() != NULL )
-	{
-		pMicroenvironment = get_default_microenvironment(); 
-	}
-	else
-	{
-		pMicroenvironment = &microenvironment; 
-		set_default_microenvironment( pMicroenvironment ); 
-	}
 	name = "microenvironment"; 
 	
 	time_units = "min"; 
@@ -1500,14 +1487,15 @@ Microenvironment_Options::Microenvironment_Options()
 	dz = 20; 
 	
 	outer_Dirichlet_conditions = false; 
-	Dirichlet_condition_vector.assign( pMicroenvironment->number_of_densities() , 1.0 ); 
-	Dirichlet_activation_vector.assign( pMicroenvironment->number_of_densities() , false ); 
+	Dirichlet_condition_vector.assign( 1 , 1.0 );
+	Dirichlet_activation_vector.assign( 1 , false );
 	
 	initial_condition_vector.resize(0); //  = Dirichlet_condition_vector; 
 	
 	// set a far-field value for oxygen (assumed to be in the first field)
 	Dirichlet_condition_vector[0] = 38.0; 
 	
+	initial_condition_from_file_enabled = false;
 	simulate_2D = false; 
 	
 	X_range.resize(2,500.0); 
@@ -1532,24 +1520,27 @@ Microenvironment_Options::Microenvironment_Options()
 	Dirichlet_zmin.push_back( false ); 
 	Dirichlet_zmax.push_back( false ); 
 
-	default_microenvironment_options.Dirichlet_xmin_values.push_back( 1.0 ); 
-	default_microenvironment_options.Dirichlet_xmax_values.push_back( 1.0 ); 
-	default_microenvironment_options.Dirichlet_ymin_values.push_back( 1.0 ); 
-	default_microenvironment_options.Dirichlet_ymax_values.push_back( 1.0 ); 
-	default_microenvironment_options.Dirichlet_zmin_values.push_back( 1.0 ); 
-	default_microenvironment_options.Dirichlet_zmax_values.push_back( 1.0 ); 
+	Dirichlet_xmin_values.push_back( 1.0 );
+	Dirichlet_xmax_values.push_back( 1.0 );
+	Dirichlet_ymin_values.push_back( 1.0 );
+	Dirichlet_ymax_values.push_back( 1.0 );
+	Dirichlet_zmin_values.push_back( 1.0 );
+	Dirichlet_zmax_values.push_back( 1.0 );
 	
 	return; 
 }
 
-Microenvironment_Options default_microenvironment_options; 
+static void set_microenvironment_initial_condition(Microenvironment& microenvironment);
+static void load_initial_conditions_from_matlab(Microenvironment& microenvironment, std::string filename);
+static void load_initial_conditions_from_csv(Microenvironment& microenvironment, std::string filename);
 
-void initialize_microenvironment( void )
+void initialize_microenvironment(Microenvironment& microenvironment)
 {
+	auto& options = microenvironment.options;
 	// create and name a microenvironment; 
-	microenvironment.name = default_microenvironment_options.name;
+	microenvironment.name = options.name;
 	// register the diffusion solver 
-	if( default_microenvironment_options.simulate_2D == true )
+	if( options.simulate_2D == true )
 	{
 		microenvironment.diffusion_decay_solver = diffusion_decay_solver__constant_coefficients_LOD_2D; 
 	}
@@ -1559,7 +1550,7 @@ void initialize_microenvironment( void )
 	}
 	
 	// set the default substrate to oxygen (with typical units of mmHg)
-	if( default_microenvironment_options.use_oxygen_as_first_field == true )
+	if( options.use_oxygen_as_first_field == true )
 	{
 		microenvironment.set_density(0, "oxygen" , "mmHg" );
 		microenvironment.diffusion_coefficients[0] = 1e5; 
@@ -1567,59 +1558,60 @@ void initialize_microenvironment( void )
 	}
 	
 	// resize the microenvironment  
-	if( default_microenvironment_options.simulate_2D == true )
+	if( options.simulate_2D == true )
 	{
-		default_microenvironment_options.Z_range[0] = -default_microenvironment_options.dz/2.0; 
-		default_microenvironment_options.Z_range[1] = default_microenvironment_options.dz/2.0;
+		options.Z_range[0] = -options.dz/2.0;
+		options.Z_range[1] = options.dz/2.0;
 	}
-	microenvironment.resize_space( default_microenvironment_options.X_range[0], default_microenvironment_options.X_range[1] ,
-		default_microenvironment_options.Y_range[0], default_microenvironment_options.Y_range[1],
-		default_microenvironment_options.Z_range[0], default_microenvironment_options.Z_range[1],
-		default_microenvironment_options.dx,default_microenvironment_options.dy,default_microenvironment_options.dz );
+	microenvironment.resize_space( options.X_range[0], options.X_range[1] ,
+		options.Y_range[0], options.Y_range[1],
+		options.Z_range[0], options.Z_range[1],
+		options.dx,options.dy,options.dz );
 
 	// set units
-	microenvironment.spatial_units = default_microenvironment_options.spatial_units;
-	microenvironment.time_units = default_microenvironment_options.time_units;
-	microenvironment.mesh.units = default_microenvironment_options.spatial_units;
+	microenvironment.spatial_units = options.spatial_units;
+	microenvironment.time_units = options.time_units;
+	microenvironment.mesh.units = options.spatial_units;
 
 	// set the initial densities to the values set in the initial_condition_vector
 	
 	// if the initial condition vector has not been set, use the Dirichlet condition vector 
-	if( default_microenvironment_options.initial_condition_vector.size() != 
+	if( options.initial_condition_vector.size() !=
 		microenvironment.number_of_densities() )
 	{
 		std::cout << "BioFVM Warning: Initial conditions not set. " << std::endl 
 				  << "                Using Dirichlet condition vector to set initial substrate values!" << std::endl 
-				  << "                In the future, set default_microenvironment_options.initial_condition_vector." 
+				  << "                In the future, set options.initial_condition_vector."
 				  << std::endl << std::endl;  
-		default_microenvironment_options.initial_condition_vector = default_microenvironment_options.Dirichlet_condition_vector; 
+		options.initial_condition_vector = options.Dirichlet_condition_vector;
 	}
 
 	// set the initial condition
-	set_microenvironment_initial_condition();
+	set_microenvironment_initial_condition(microenvironment);
 }
 
-void set_microenvironment_initial_condition( void )
+static void set_microenvironment_initial_condition(Microenvironment& microenvironment)
 {
-	if (default_microenvironment_options.initial_condition_from_file_enabled)
+	auto& options = microenvironment.options;
+	if (options.initial_condition_from_file_enabled)
 	{
-		if (default_microenvironment_options.initial_condition_file_type=="matlab")
+		if (options.initial_condition_file_type=="matlab")
 		{
-			load_initial_conditions_from_matlab(default_microenvironment_options.initial_condition_file);
+			load_initial_conditions_from_matlab(microenvironment, options.initial_condition_file);
 		}
-		else if (default_microenvironment_options.initial_condition_file_type=="csv" || default_microenvironment_options.initial_condition_file_type=="CSV")
+		else if (options.initial_condition_file_type=="csv" || options.initial_condition_file_type=="CSV")
 		{
-			load_initial_conditions_from_csv(default_microenvironment_options.initial_condition_file);
+			load_initial_conditions_from_csv(microenvironment, options.initial_condition_file);
 		}
 		else // eventually can add other file types
 		{
-			std::cout << "ERROR : Load BioFVM initial conditions from " << default_microenvironment_options.initial_condition_file_type << " not yet supported." << std::endl;
+			std::cout << "ERROR : Load BioFVM initial conditions from " << options.initial_condition_file_type << " not yet supported." << std::endl;
 			exit(-1);
 		}
 	}
 	else // do what was done before
 	{
-		microenvironment.set_uniform_initial_density(default_microenvironment_options.initial_condition_vector);
+		microenvironment.set_uniform_initial_density(options.initial_condition_vector);
 	}
 
 	// now, figure out which sides have BCs (for at least one substrate): 
@@ -1631,32 +1623,32 @@ void set_microenvironment_initial_condition( void )
 	bool zmin = false; 
 	bool zmax = false; 
 	
-	if( default_microenvironment_options.outer_Dirichlet_conditions == true )
+	if( options.outer_Dirichlet_conditions == true )
 	{
 		for( int n=0 ; n < microenvironment.number_of_densities() ; n++ )
 		{
-			if( default_microenvironment_options.Dirichlet_all[n] || 
-				default_microenvironment_options.Dirichlet_xmin[n] )
+			if( options.Dirichlet_all[n] ||
+				options.Dirichlet_xmin[n] )
 				{ xmin = true; }
 			
-			if( default_microenvironment_options.Dirichlet_all[n] || 
-				default_microenvironment_options.Dirichlet_xmax[n] )
+			if( options.Dirichlet_all[n] ||
+				options.Dirichlet_xmax[n] )
 				{ xmax = true; }
 			
-			if( default_microenvironment_options.Dirichlet_all[n] || 
-				default_microenvironment_options.Dirichlet_ymin[n] )
+			if( options.Dirichlet_all[n] ||
+				options.Dirichlet_ymin[n] )
 				{ ymin = true; }
 			
-			if( default_microenvironment_options.Dirichlet_all[n] || 
-				default_microenvironment_options.Dirichlet_ymax[n] )
+			if( options.Dirichlet_all[n] ||
+				options.Dirichlet_ymax[n] )
 				{ ymax = true; }
 				
-			if( default_microenvironment_options.Dirichlet_all[n] || 
-				default_microenvironment_options.Dirichlet_zmin[n] )
+			if( options.Dirichlet_all[n] ||
+				options.Dirichlet_zmin[n] )
 				{ zmin = true; }
 			
-			if( default_microenvironment_options.Dirichlet_all[n] || 
-				default_microenvironment_options.Dirichlet_zmax[n] )
+			if( options.Dirichlet_all[n] ||
+				options.Dirichlet_zmax[n] )
 				{ zmax = true; }
 		}
 		
@@ -1668,7 +1660,7 @@ void set_microenvironment_initial_condition( void )
 
 	// add the Dirichlet nodes in the right places 
 	// now, go in and set the values 
-	if( default_microenvironment_options.outer_Dirichlet_conditions == true ) 
+	if( options.outer_Dirichlet_conditions == true )
 	{
 		// set xmin if xmin = true or all = true 
 		if( xmin == true )
@@ -1680,11 +1672,11 @@ void set_microenvironment_initial_condition( void )
 				for( unsigned int j=0 ; j < microenvironment.mesh.y_coordinates.size() ; j++ )
 				{
 					// set the value 
-					microenvironment.add_dirichlet_node( microenvironment.voxel_index(I,j,k) , default_microenvironment_options.Dirichlet_xmin_values );
+					microenvironment.add_dirichlet_node( microenvironment.voxel_index(I,j,k) , options.Dirichlet_xmin_values );
 					
 					// set the activation 
 					microenvironment.set_substrate_dirichlet_activation( microenvironment.voxel_index(I,j,k) , 
-					default_microenvironment_options.Dirichlet_xmin ); 
+					options.Dirichlet_xmin );
 					
 				}
 			}
@@ -1700,11 +1692,11 @@ void set_microenvironment_initial_condition( void )
 				for( unsigned int j=0 ; j < microenvironment.mesh.y_coordinates.size() ; j++ )
 				{
 					// set the values 
-					microenvironment.add_dirichlet_node( microenvironment.voxel_index(I,j,k) , default_microenvironment_options.Dirichlet_xmax_values );
+					microenvironment.add_dirichlet_node( microenvironment.voxel_index(I,j,k) , options.Dirichlet_xmax_values );
 					
 					// set the activation 
 					microenvironment.set_substrate_dirichlet_activation( microenvironment.voxel_index(I,j,k) , 
-					default_microenvironment_options.Dirichlet_xmax ); 
+					options.Dirichlet_xmax );
 				}
 			}
 		}			
@@ -1719,11 +1711,11 @@ void set_microenvironment_initial_condition( void )
 				for( unsigned int i=0 ; i < microenvironment.mesh.x_coordinates.size() ; i++ )
 				{
 					// set the values 
-					microenvironment.add_dirichlet_node( microenvironment.voxel_index(i,J,k) , default_microenvironment_options.Dirichlet_ymin_values );
+					microenvironment.add_dirichlet_node( microenvironment.voxel_index(i,J,k) , options.Dirichlet_ymin_values );
 					
 					// set the activation 
 					microenvironment.set_substrate_dirichlet_activation( microenvironment.voxel_index(i,J,k) , 
-					default_microenvironment_options.Dirichlet_ymin ); 
+					options.Dirichlet_ymin );
 				}
 			}
 		}	
@@ -1738,17 +1730,17 @@ void set_microenvironment_initial_condition( void )
 				for( unsigned int i=0 ; i < microenvironment.mesh.x_coordinates.size() ; i++ )
 				{
 					// set the value 
-					microenvironment.add_dirichlet_node( microenvironment.voxel_index(i,J,k) , default_microenvironment_options.Dirichlet_ymax_values );
+					microenvironment.add_dirichlet_node( microenvironment.voxel_index(i,J,k) , options.Dirichlet_ymax_values );
 					
 					// set the activation 
 					microenvironment.set_substrate_dirichlet_activation( microenvironment.voxel_index(i,J,k) , 
-					default_microenvironment_options.Dirichlet_ymax ); 
+					options.Dirichlet_ymax );
 				}
 			}
 		}	
 		
 		// if not 2D:
-		if( default_microenvironment_options.simulate_2D == false )
+		if( options.simulate_2D == false )
 		{
 			// set zmin if zmin = true or all = true 
 			if( zmin == true )
@@ -1760,11 +1752,11 @@ void set_microenvironment_initial_condition( void )
 					for( unsigned int i=0 ; i < microenvironment.mesh.x_coordinates.size() ; i++ )
 					{
 						// set the value 
-						microenvironment.add_dirichlet_node( microenvironment.voxel_index(i,j,K) , default_microenvironment_options.Dirichlet_zmin_values );
+						microenvironment.add_dirichlet_node( microenvironment.voxel_index(i,j,K) , options.Dirichlet_zmin_values );
 					
 						// set the activation 
 						microenvironment.set_substrate_dirichlet_activation( microenvironment.voxel_index(i,j,K) , 
-						default_microenvironment_options.Dirichlet_zmin ); 
+						options.Dirichlet_zmin );
 					}
 				}
 			}				
@@ -1779,11 +1771,11 @@ void set_microenvironment_initial_condition( void )
 					for( unsigned int i=0 ; i < microenvironment.mesh.x_coordinates.size() ; i++ )
 					{
 						// set the value 
-						microenvironment.add_dirichlet_node( microenvironment.voxel_index(i,j,K) , default_microenvironment_options.Dirichlet_zmax_values );
+						microenvironment.add_dirichlet_node( microenvironment.voxel_index(i,j,K) , options.Dirichlet_zmax_values );
 						
 						// set the activation 
 						microenvironment.set_substrate_dirichlet_activation( microenvironment.voxel_index(i,j,K) , 
-						default_microenvironment_options.Dirichlet_zmax ); 						
+						options.Dirichlet_zmax );
 					}
 				}
 			}				
@@ -1795,7 +1787,7 @@ void set_microenvironment_initial_condition( void )
 	return;
 }
 
-static unsigned int record_initial_field_voxel(std::vector<bool>& seen, double x, double y, double z)
+static unsigned int record_initial_field_voxel(Microenvironment& microenvironment, std::vector<bool>& seen, double x, double y, double z)
 {
 	if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z))
 		throw std::invalid_argument("Initial field requires finite voxel coordinates");
@@ -1828,7 +1820,7 @@ static void read_initial_csv_row(const std::string& line, std::vector<double>& d
 	}
 }
 
-void load_initial_conditions_from_matlab(std::string filename)
+static void load_initial_conditions_from_matlab(Microenvironment& microenvironment, std::string filename)
 {
 	// One row per voxel, with x, y, z followed by the concentrations in substrate order.
 	const auto data = read_matlab(filename);
@@ -1842,13 +1834,13 @@ void load_initial_conditions_from_matlab(std::string filename)
 	std::vector<bool> seen(voxels);
 	for (const auto& row : data)
 	{
-		const auto voxel = record_initial_field_voxel(seen, row[0], row[1], row[2]);
+		const auto voxel = record_initial_field_voxel(microenvironment, seen, row[0], row[1], row[2]);
 		for (unsigned int s = 0; s < substrates; ++s)
 			microenvironment.set_initial_density(voxel, s, row[3 + s]);
 	}
 }
 
-void load_initial_conditions_from_csv(std::string filename)
+static void load_initial_conditions_from_csv(Microenvironment& microenvironment, std::string filename)
 {
 	std::ifstream file(filename);
 	std::string line;
@@ -1893,7 +1885,7 @@ void load_initial_conditions_from_csv(std::string filename)
 		read_initial_csv_row(line, data);
 		if (data.size() != 3 + substrate_indices.size())
 			throw std::invalid_argument("Wrong number of substrate columns in initial CSV field " + filename);
-		const auto voxel = record_initial_field_voxel(seen, data[0], data[1], data[2]);
+		const auto voxel = record_initial_field_voxel(microenvironment, seen, data[0], data[1], data[2]);
 		for (std::size_t s = 0; s < substrate_indices.size(); ++s)
 			microenvironment.set_initial_density(voxel, substrate_indices[s], data[3 + s]);
 		++rows;

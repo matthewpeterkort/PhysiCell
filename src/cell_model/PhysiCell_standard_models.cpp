@@ -357,31 +357,29 @@ bool create_standard_cycle_and_death_models( void )
 	return output; 
 }
 
-void initialize_default_cell_definition( void )
+void initialize_default_cell_definition(Microenvironment& field)
 {
 	// If the standard models have not yet been created, do so now. 
 	create_standard_cycle_and_death_models();
 	
 	// set the microenvironment pointer 
-	cell_defaults.pMicroenvironment = NULL;
-	if( BioFVM::get_default_microenvironment() != NULL )
-	{ cell_defaults.pMicroenvironment = BioFVM::get_default_microenvironment(); }
+	default_cell_definition().pMicroenvironment = &field;
 	
 	// make sure phenotype.secretions are correctly sized 
 	
-	cell_defaults.phenotype.secretion.sync_to_current_microenvironment();
+	default_cell_definition().phenotype.secretion.sync_to_microenvironment(&field);
 	
 	// set up the default parameters 
 		
-	cell_defaults.type = 0; 
-	cell_defaults.name = "breast epithelium"; 
+	default_cell_definition().type = 0;
+	default_cell_definition().name = "breast epithelium";
 
 	
 	// set up the default custom data 
 		// the default Custom_Cell_Data constructor should take care of this
 		
 	// set up the default functions 
-	cell_defaults.cycle_model = Ki67_advanced;
+	default_cell_definition().cycle_model = Ki67_advanced;
 	
 	
 	
@@ -389,24 +387,24 @@ void initialize_default_cell_definition( void )
 	
 	
 	// add the standard death models to the default phenotype. 
-	cell_defaults.phenotype.death.add_death_model( 0.00319/60.0 , &apoptosis , apoptosis_parameters );
+	default_cell_definition().phenotype.death.add_death_model( 0.00319/60.0 , &apoptosis , apoptosis_parameters );
 		// MCF10A, to get a 2% apoptotic index 
-	cell_defaults.phenotype.death.add_death_model( 0.0 , &necrosis , necrosis_parameters );
+	default_cell_definition().phenotype.death.add_death_model( 0.0 , &necrosis , necrosis_parameters );
 	
 	// set up the default phenotype (to be consistent with the default functions)
-	cell_defaults.phenotype.cycle.sync_to_cycle_model( cell_defaults.cycle_model );
+	default_cell_definition().phenotype.cycle.sync_to_cycle_model( default_cell_definition().cycle_model );
 	
 	// set molecular defaults 
 	
 	// new March 2022 : make sure Cell_Interactions and Cell_Transformations 
 	// 					are appropriately sized. Same on motiltiy. 
 	//                  The Cell_Definitions constructor doesn't catch 
-	//					these for the cell_defaults 
-	cell_defaults.phenotype.cell_interactions.sync_to_cell_definitions(); 
-	cell_defaults.phenotype.cell_transformations.sync_to_cell_definitions(); 
-	cell_defaults.phenotype.cycle.asymmetric_division.sync_to_cell_definitions();
-	cell_defaults.phenotype.motility.sync_to_current_microenvironment(); 
-	cell_defaults.phenotype.mechanics.sync_to_cell_definitions(); 
+	//					these for the default_cell_definition()
+	default_cell_definition().phenotype.cell_interactions.sync_to_cell_definitions();
+	default_cell_definition().phenotype.cell_transformations.sync_to_cell_definitions();
+	default_cell_definition().phenotype.cycle.asymmetric_division.sync_to_cell_definitions();
+	default_cell_definition().phenotype.motility.sync_to_microenvironment(&field);
+	default_cell_definition().phenotype.mechanics.sync_to_cell_definitions();
 	
 	return; 	
 }

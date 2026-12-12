@@ -121,7 +121,7 @@ static void load_cells_csv_v1(const std::string& filename, const Initial_Cell_Lo
 	file.close(); 	
 }
 
-Initial_Tissue configure_initial_tissue(Config_Node root)
+Initial_Tissue configure_initial_tissue(Config_Node root, User_Parameters& parameters)
 {
 	Initial_Tissue tissue;
 	tissue.cells_per_type = std::max(parameters.ints("number_of_cells"), 0);
@@ -343,14 +343,15 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 	return;
 }
 
-void load_initial_tissue(const Initial_Tissue& tissue, const Initial_Cell_Loader& loader)
+void load_initial_tissue(const Initial_Tissue& tissue, Microenvironment& microenvironment,
+                         const Initial_Cell_Loader& loader)
 {
 	const auto& bounds = microenvironment.mesh.bounding_box;
-	const bool planar = default_microenvironment_options.simulate_2D;
+	const bool planar = microenvironment.options.simulate_2D;
 	const std::array<double, 3> minimum{bounds[0], bounds[1], planar ? 0.0 : bounds[2]};
 	const std::array<double, 3> extent{bounds[3] - bounds[0], bounds[4] - bounds[1],
 	                                  planar ? 0.0 : bounds[5] - bounds[2]};
-	for (auto* type : cell_definitions_by_index)
+	for (const auto& type : active_cell_definitions().ordered)
 	{
 		std::cout << "Placing cells of type " << type->name << " ... " << std::endl;
 		for (int n = 0; n < tissue.cells_per_type; ++n)

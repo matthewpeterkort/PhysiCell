@@ -67,27 +67,24 @@
  
 #include <charconv>
 #include <stdexcept>
-#include "PhysiCell_settings.h"
+#include "settings.h"
 
 using namespace BioFVM; 
 
 namespace PhysiCell{
 	
-PhysiCell_Settings PhysiCell_settings; 
-User_Parameters parameters; 
+static bool configure_microenvironment(Config_Node root, Microenvironment& microenvironment);
 
-static bool configure_microenvironment(Config_Node root);
-
-void configure_run(Config_Node root, const std::optional<std::string>& output_directory,
+void configure_run(Config_Node root, PhysiCell_Settings& settings, User_Parameters& parameters,
+                   BioFVM::Microenvironment& field, const std::optional<std::string>& output_directory,
                    std::optional<bool> snapshots)
 {
-    auto& settings = PhysiCell_settings;
-    settings.read_config(root);
+    settings.read_config(root, field.options);
     if (output_directory)
         settings.folder = *output_directory;
     if (snapshots)
         settings.enable_full_saves = *snapshots;
-	if (!configure_microenvironment(root))
+	if (!configure_microenvironment(root, field))
 		throw std::invalid_argument("Model configuration requires microenvironment_setup");
 	parameters.read_config(root);
     const auto positive = [](double value) { return std::isfinite(value) && value > 0; };
@@ -124,7 +121,7 @@ PhysiCell_Settings::PhysiCell_Settings()
 	return; 
 }
  	
-void PhysiCell_Settings::read_config(Config_Node root)
+void PhysiCell_Settings::read_config(Config_Node root, Microenvironment_Options& field_options)
 {
 	Config_Node node;
 	
@@ -185,13 +182,14 @@ void PhysiCell_Settings::read_config(Config_Node root)
 		bool settings;
 
 		if (node_options.get("legacy_random_points_on_sphere_in_divide").as_bool())
-			throw std::invalid_argument("Legacy random division orientation is unsupported in resident CUDA mode");
+			throw std::invalid_argument(
+			    "Legacy random division orientation is unsupported in resident CUDA mode");
 
 		settings = node_options.get("disable_automated_spring_adhesions").as_bool();
 		if (settings)
 		{
 			std::cout << "Disabling automated spring adhesions and detachments!" << std::endl;
-			PhysiCell_settings.disable_automated_spring_adhesions = true;
+			disable_automated_spring_adhesions = true;
 		}
 
 		Config_Node random_seed_node = node_options.get("random_seed");
@@ -202,15 +200,16 @@ void PhysiCell_Settings::read_config(Config_Node root)
 		if (random_seed == "" || random_seed == "random" || random_seed == "system_clock")
 		{
 			std::cout << "Using system clock for random seed" << std::endl;
-			SeedRandom();
+			SeedRandom(omp_num_threads);
 		}
 		else
 		{
 			unsigned int seed{};
-			const auto [end, error] = std::from_chars(random_seed.data(), random_seed.data() + random_seed.size(), seed);
+			const auto [end, error] =
+			    std::from_chars(random_seed.data(), random_seed.data() + random_seed.size(), seed);
 			if (error != std::errc{} || end != random_seed.data() + random_seed.size())
 				throw std::invalid_argument("options.random_seed must be a nonnegative integer or random");
-			SeedRandom(seed);
+			SeedRandom(seed, omp_num_threads);
 		}
 
 		// other options can go here, eventually
@@ -230,23 +229,24 @@ void PhysiCell_Settings::read_config(Config_Node root)
 	double dy = node.require("dy").as_double();
 	double dz = node.require("dz").as_double();
 	
-	default_microenvironment_options.simulate_2D = node.get("use_2D").as_bool();
+	field_options.simulate_2D = node.get("use_2D").as_bool();
 
-	if( default_microenvironment_options.simulate_2D == true )
+	if( field_options.simulate_2D == true )
 	{
 		zmin = -0.5 * dz; 
 		zmax = 0.5 * dz; 
 	}			
 	if (dx <= 0 || dy <= 0 || dz <= 0 || xmax <= xmin || ymax <= ymin || zmax <= zmin)
-		throw std::invalid_argument("Domain spacing must be positive and each maximum must exceed its minimum");
+		throw std::invalid_argument(
+		    "Domain spacing must be positive and each maximum must exceed its minimum");
 
-	default_microenvironment_options.X_range = {xmin, xmax}; 
-	default_microenvironment_options.Y_range = {ymin, ymax}; 
-	default_microenvironment_options.Z_range = {zmin, zmax}; 
+	field_options.X_range = {xmin, xmax};
+	field_options.Y_range = {ymin, ymax};
+	field_options.Z_range = {zmin, zmax};
 
-	default_microenvironment_options.dx = dx; 
-	default_microenvironment_options.dy = dy; 
-	default_microenvironment_options.dz = dz; 		
+	field_options.dx = dx;
+	field_options.dy = dy;
+	field_options.dz = dz;
 
 
 
@@ -419,20 +419,11 @@ void Parameters<T>::add_parameter( std::string my_name , T my_value )
 template <class T>
 void Parameters<T>::add_parameter( std::string my_name , T my_value , std::string my_units )
 {
-	assert_not_exists(my_name);
-
-	Parameter<T>* pNew; 
-	pNew = new Parameter<T> ;
-	pNew->name = my_name ; 
-	pNew->value = my_value; 
-	pNew->units = my_units; 
-	
-	int n = parameters.size(); 
-	
-	parameters.push_back( *pNew ); 
-	
-	name_to_index_map[ my_name ] = n; 
-	return; 
+    Parameter<T> parameter;
+    parameter.name = std::move(my_name);
+    parameter.value = std::move(my_value);
+    parameter.units = std::move(my_units);
+    add_parameter(std::move(parameter));
 }
 
 template <class T>
@@ -452,7 +443,9 @@ void Parameters<T>::assert_not_exists( std::string search_name )
 	if( find_index( search_name ) == -1 )
 	{ return; }
 
-	std::cout << "ERROR: Parameter " << search_name << " already exists. Make sure all parameters (of a given type) have unique names." << std::endl;
+	std::cout << "ERROR: Parameter " << search_name
+	          << " already exists. Make sure all parameters (of a given type) have unique names."
+	          << std::endl;
 	exit(-1);
 }
 
@@ -527,8 +520,9 @@ template std::ostream& operator<<(std::ostream& os, const Parameter<int>& param)
 template std::ostream& operator<<(std::ostream& os, const Parameter<double>& param);
 template std::ostream& operator<<(std::ostream& os, const Parameter<std::string>& param);
 
-static bool configure_microenvironment(Config_Node root_node)
+static bool configure_microenvironment(Config_Node root_node, Microenvironment& microenvironment)
 {
+	auto& field_options = microenvironment.options;
 	Config_Node node;
 
 	// First, look for the correct YAML node.
@@ -543,7 +537,7 @@ static bool configure_microenvironment(Config_Node root_node)
 	
 	// Don't let BioFVM use oxygen as the default 
 	
-	default_microenvironment_options.use_oxygen_as_first_field = false; 
+	field_options.use_oxygen_as_first_field = false;
 
 	std::vector<double> initial_condition_vector = {}; 
 	std::vector<double> Dirichlet_condition_vector = {}; 
@@ -771,61 +765,61 @@ static bool configure_microenvironment(Config_Node root_node)
 	// now that all the variables and boundary / initial conditions are defined, 
 	// make sure that BioFVM knows about them 
 
-	default_microenvironment_options.Dirichlet_condition_vector = Dirichlet_condition_vector;  
-	default_microenvironment_options.Dirichlet_activation_vector = Dirichlet_activation_vector;
-	default_microenvironment_options.initial_condition_vector = initial_condition_vector; 
+	field_options.Dirichlet_condition_vector = Dirichlet_condition_vector;
+	field_options.Dirichlet_activation_vector = Dirichlet_activation_vector;
+	field_options.initial_condition_vector = initial_condition_vector;
 
-	default_microenvironment_options.Dirichlet_all = Dirichlet_all; 
+	field_options.Dirichlet_all = Dirichlet_all;
 	
-	default_microenvironment_options.Dirichlet_xmin = Dirichlet_xmin; 
-	default_microenvironment_options.Dirichlet_xmax = Dirichlet_xmax; 
-	default_microenvironment_options.Dirichlet_ymin = Dirichlet_ymin; 
-	default_microenvironment_options.Dirichlet_ymax = Dirichlet_ymax; 
-	default_microenvironment_options.Dirichlet_zmin = Dirichlet_zmin; 
-	default_microenvironment_options.Dirichlet_zmax = Dirichlet_zmax; 
+	field_options.Dirichlet_xmin = Dirichlet_xmin;
+	field_options.Dirichlet_xmax = Dirichlet_xmax;
+	field_options.Dirichlet_ymin = Dirichlet_ymin;
+	field_options.Dirichlet_ymax = Dirichlet_ymax;
+	field_options.Dirichlet_zmin = Dirichlet_zmin;
+	field_options.Dirichlet_zmax = Dirichlet_zmax;
 	
-	default_microenvironment_options.Dirichlet_xmin_values = Dirichlet_xmin_values; 
-	default_microenvironment_options.Dirichlet_xmax_values = Dirichlet_xmax_values; 
-	default_microenvironment_options.Dirichlet_ymin_values = Dirichlet_ymin_values; 
-	default_microenvironment_options.Dirichlet_ymax_values = Dirichlet_ymax_values; 
-	default_microenvironment_options.Dirichlet_zmin_values = Dirichlet_zmin_values; 
-	default_microenvironment_options.Dirichlet_zmax_values = Dirichlet_zmax_values; 
+	field_options.Dirichlet_xmin_values = Dirichlet_xmin_values;
+	field_options.Dirichlet_xmax_values = Dirichlet_xmax_values;
+	field_options.Dirichlet_ymin_values = Dirichlet_ymin_values;
+	field_options.Dirichlet_ymax_values = Dirichlet_ymax_values;
+	field_options.Dirichlet_zmin_values = Dirichlet_zmin_values;
+	field_options.Dirichlet_zmax_values = Dirichlet_zmax_values;
 
 	// because outer boundary Dirichlet conditions are defined in the YAML,
 	// make sure we don't accidentally disable them 
 	
-	default_microenvironment_options.outer_Dirichlet_conditions = false;
+	field_options.outer_Dirichlet_conditions = false;
 	
 	// if *any* of the substrates have outer Dirichlet conditions enables, 
 	// then set teh outer_Dirichlet_conditions = true; 
 	
 	if( activated_Dirichlet_boundary_detected ) 
 	{
-		default_microenvironment_options.outer_Dirichlet_conditions = true;
+		field_options.outer_Dirichlet_conditions = true;
 	}
 	
 	std::cout << activated_Dirichlet_boundary_detected << std::endl; 
-	std::cout << "dc? " << default_microenvironment_options.outer_Dirichlet_conditions << std::endl; 
+	std::cout << "dc? " << field_options.outer_Dirichlet_conditions << std::endl;
 	
 	// now, get the options 
 	node = root_node.get("microenvironment_setup");
 	node = node.get("options");
 	
 	// calculate gradients? 
-	default_microenvironment_options.calculate_gradients = node.get("calculate_gradients").as_bool();
+	field_options.calculate_gradients = node.get("calculate_gradients").as_bool();
 	
 	// track internalized substrates in each agent? 
-	default_microenvironment_options.track_internalized_substrates_in_each_agent 
+	field_options.track_internalized_substrates_in_each_agent
 		= node.get("track_internalized_substrates_in_each_agent").as_bool();
 
 	node = node.get("initial_condition");
 	if (node)
 	{
-		default_microenvironment_options.initial_condition_from_file_enabled = node.get("enabled").as_bool();
-		if (default_microenvironment_options.initial_condition_from_file_enabled)
+		field_options.initial_condition_from_file_enabled = node.get("enabled").as_bool();
+		if (field_options.initial_condition_from_file_enabled)
 		{
-			default_microenvironment_options.initial_condition_file_type = node.get("type").as_string();
-			default_microenvironment_options.initial_condition_file = node.get("filename").as_string();
+			field_options.initial_condition_file_type = node.get("type").as_string();
+			field_options.initial_condition_file = node.get("filename").as_string();
 
 		}
 	}
@@ -843,7 +837,7 @@ static bool configure_microenvironment(Config_Node root_node)
 	/*
 	// Read in Dirichlet nodes from an external file.
 	// Note that if they are defined this way, then 
-	// set 	default_microenvironment_options.outer_Dirichlet_conditions = false;
+	// set 	field_options.outer_Dirichlet_conditions = false;
 	// so that the microenvironment initialization in BioFVM does not 
 	// also add Dirichlet nodes at the outer boundary
 

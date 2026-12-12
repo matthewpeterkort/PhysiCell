@@ -84,7 +84,7 @@ double& signal_scale( std::string signal_name ); // done
 double& signal_scale( int signal_index ); // done 
 
 // create the signal and behavior dictionaries 
-void setup_signal_behavior_dictionaries( void ); // done 
+void setup_signal_behavior_dictionaries(BioFVM::Microenvironment& field); // done
 
 // display dictionaries 
 
@@ -130,7 +130,8 @@ std::vector<double> create_empty_behavior_vector(); // done
 // write a selected set of behavior parameters to the cell 
 
 // write a single behavior parameter 
-void set_initial_behavior(Phenotype& phenotype, Custom_Cell_Data& custom, bool& movable, int index, double parameter);
+void set_initial_behavior(BioFVM::Microenvironment& field, Phenotype& phenotype,
+                          Custom_Cell_Data& custom, bool& movable, int index, double parameter);
 
 /* get current behaviors */ 
 

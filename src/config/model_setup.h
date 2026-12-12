@@ -67,10 +67,15 @@
 
 #pragma once
 
+namespace BioFVM { class Microenvironment; }
+
 namespace PhysiCell {
 
 class Config_Node;
+class PhysiCell_Settings;
+class User_Parameters;
 
-void configure_cell_model(Config_Node model);
+void configure_cell_model(Config_Node model, PhysiCell_Settings& settings, User_Parameters& parameters,
+                          BioFVM::Microenvironment& field);
 
 }

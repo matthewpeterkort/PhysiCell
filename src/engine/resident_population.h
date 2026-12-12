@@ -71,12 +71,13 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include "config/PhysiCell_settings.h"
+#include "config/settings.h"
 #include "cuda/resident_cells.h"
 
 namespace PhysiCell{
 
 struct Initial_Tissue;
+class Cell_Definitions;
 
 class Resident_Population
 {
@@ -84,13 +85,17 @@ class Resident_Population
 	    resident_cells{nullptr, BioFVM::gpu_resident_cells_free};
 	std::vector<BioFVM::resident_type> resident_snapshot_types;
 	std::string resident_snapshot_mesh;
+	BioFVM::Microenvironment& microenvironment;
+	const Cell_Definitions& definitions;
 	const Time_Steps steps;
 	double last_cell_cycle_time = 0.0;
 	double last_mechanics_time = 0.0;
 	bool initialized = false;
 
 public:
-    Resident_Population(const Initial_Tissue& tissue, const PhysiCell_Settings& settings,
+    Resident_Population(BioFVM::Microenvironment& field, const Cell_Definitions& definitions,
+                        const Initial_Tissue& tissue,
+                        const PhysiCell_Settings& settings,
                         const std::string& initial_path, double time);
     void advance(double time);
     void write_snapshot(const std::string& path, double time) const;

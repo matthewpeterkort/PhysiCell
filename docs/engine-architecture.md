@@ -1,6 +1,6 @@
 # Engine architecture
 
-The engine owns one simulation run, from model setup to the final snapshot. The simulator runs one model per process because the field and cell model still use process-wide state.
+The engine owns one simulation run, from model setup to the final snapshot. Each run owns its settings, user parameters, cell definitions, and microenvironment. The simulator runs one model per process while the legacy signal and behavior tables and host RNG still use process-wide state.
 
 ## Caller's view
 
@@ -9,9 +9,11 @@ The engine owns one simulation run, from model setup to the final snapshot. The 
 ## Ownership and execution
 
 - [Configuration](../src/config) reads and validates YAML, then builds the cell definitions and initial tissue. `Time_Steps` stores `overall.dt_diffusion`, `overall.dt_mechanics`, and `overall.dt_phenotype`. The engine and field initialization use the same diffusion step.
-- [Cell model](../src/cell_model) owns phenotype, signaling, and behavior rules. [Microenvironment](../src/microenvironment) owns the mesh, substrate definitions, and field handle.
+- The [cell definition registry](../src/cell_model/PhysiCell_cell.h) owns definitions in model order and indexes them by name and ID. Each definition owns its rules. Legacy cell model helpers borrow the registry through a scoped binding during host setup.
+- The [microenvironment](../src/microenvironment) owns its options, mesh, substrate definitions, and field handle.
 - [The run loop](../src/engine/run.cpp) owns simulation time, the stop condition, the snapshot sequence, and final synchronization.
-- [The resident population](../src/engine/resident_population.h) owns the CUDA cell handle and releases it when the run ends. It tracks when phenotype and mechanics last ran.
+- [Population preparation](../src/engine/resident_population.cpp) validates and packs cell definitions and initial tissue for CUDA. It also resolves the slot capacity and writes the initial snapshot for imported cells when requested.
+- [The resident population](../src/engine/resident_population.h) owns the CUDA cell handle and borrows the run's field and cell definitions. The run destroys the population before the field. The population tracks when phenotype and mechanics last ran.
 - [The CUDA timestep](../src/cuda/resident_cells.cuh) owns device state and launches the work for each scheduled phase.
 - [Output](../src/output) writes JSON manifests, MAT payloads, and contact graphs.
 

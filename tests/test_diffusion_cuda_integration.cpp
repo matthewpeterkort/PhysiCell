@@ -148,10 +148,10 @@ static int test_diffusion_and_secretion(bool fixed_boundary = false, bool track_
 #ifdef _OPENMP
     omp_set_num_threads(6);
 #endif
-    default_microenvironment_options.track_internalized_substrates_in_each_agent = track_internalized;
     auto run = [&]( bool use_gpu_combined, std::vector<double>& out ){
         all_basic_agents.clear(); reset_max_basic_agent_ID();
         Microenvironment M; M.name="t2"; config_densities(M);
+        M.options.track_internalized_substrates_in_each_agent = track_internalized;
         M.resize_space_uniform( 0,(double)NX, 0,(double)NY, 0,(double)NZ, 1.0 );
         set_agent_test_environment(M);
         init_field(M);
@@ -189,7 +189,6 @@ static int test_diffusion_and_secretion(bool fixed_boundary = false, bool track_
     std::vector<double> f_cpu, f_gpu;
     run( false, f_cpu );
     run( true,  f_gpu );
-    default_microenvironment_options.track_internalized_substrates_in_each_agent = false;
     double max_rel; double max_abs = compare( f_gpu, f_cpu, max_rel );
     const char* case_name = fixed_boundary ? "fixed boundary" : track_internalized ? "internalized" : "shared voxels";
     std::printf("[Test2 %s] max abs %.3e  max rel %.3e  -> %s\n",

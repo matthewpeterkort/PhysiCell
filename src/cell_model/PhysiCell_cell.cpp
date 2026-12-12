@@ -81,70 +81,14 @@
 
 namespace PhysiCell{
 
-std::unordered_map<std::string,Cell_Definition*> cell_definitions_by_name;
-std::unordered_map<int,Cell_Definition*> cell_definitions_by_type;
-std::vector<Cell_Definition*> cell_definitions_by_index;
-
-std::unordered_map<std::string,int> cell_definition_indices_by_name;
-std::unordered_map<int,int> cell_definition_indices_by_type;
-
-Cell_Definition::Cell_Definition()
+Cell_Definition::Cell_Definition(Microenvironment& field)
+    : type(0), name("unnamed"), is_movable(true), pMicroenvironment(&field)
 {
-	// set the microenvironment pointer
-	pMicroenvironment = NULL;
-	if( BioFVM::get_default_microenvironment() != NULL )
-	{ pMicroenvironment = BioFVM::get_default_microenvironment(); }
-
-//	extern std::unordered_map<std::string,int> cell_definition_indices_by_name;
-//	int number_of_cell_defs = cell_definition_indices_by_name.size();
-
-	// set up the default parameters
-		// the default Cell_Parameters constructor should take care of this
-		
-	type = 0;
-	name = "unnamed";
-
-	is_movable = true;
-
-		
-	// set up the default custom data
-		// the default Custom_Cell_Data constructor should take care of this
-		
-	// new March 2022 : make sure Cell_Interactions and Cell_Transformations
-	// 					are appropriately sized. Same on motiltiy.
-	phenotype.cell_interactions.sync_to_cell_definitions();
-	phenotype.cell_transformations.sync_to_cell_definitions();
-	phenotype.cycle.asymmetric_division.sync_to_cell_definitions();
-	phenotype.motility.sync_to_current_microenvironment();
-	phenotype.mechanics.sync_to_cell_definitions();
-
-	cell_definitions_by_index.push_back( this );
-
-	return;
-}
-
-Cell_Definition::Cell_Definition( Cell_Definition& cd )
-{
-	// set the microenvironment pointer
-	pMicroenvironment = cd.pMicroenvironment;
-
-	// set up the default parameters
-		// the default Cell_Parameters constructor should take care of this
-		
-	type = cd.type;
-	name = cd.name;
-
-	custom_data = cd.custom_data;
-	behavior = cd.behavior;
-	cycle_model = cd.cycle_model;
-	relative_rupture_volume = cd.relative_rupture_volume;
-	phenotype = cd.phenotype;
-	
-	// this is the whole reason we need ot make a copy constructor
-	
-	cell_definitions_by_index.push_back( this );
-	
-	return; 
+    phenotype.cell_interactions.sync_to_cell_definitions();
+    phenotype.cell_transformations.sync_to_cell_definitions();
+    phenotype.cycle.asymmetric_division.sync_to_cell_definitions();
+    phenotype.motility.sync_to_microenvironment(&field);
+    phenotype.mechanics.sync_to_cell_definitions();
 }
 
 Cell_Definition& Cell_Definition::operator=( const Cell_Definition& cd )
@@ -167,14 +111,44 @@ Cell_Definition& Cell_Definition::operator=( const Cell_Definition& cd )
 	// this is the whole reason we need ot make a copy constructor
 	
 	// commented out on March 10, 2020
-	// cell_definitions_by_index.push_back( this );
+	// ordered.push_back( this );
 	
 	return *this;
 }
 
-Cell_Definition cell_defaults;
 
-static bool cell_definitions_by_name_constructed = false;
+
+Cell_Definition& Cell_Definitions::add(Microenvironment& field)
+{
+    ordered.push_back(std::make_unique<Cell_Definition>(field));
+    return *ordered.back();
+}
+
+static thread_local Cell_Definitions* current_definitions = nullptr;
+
+Scoped_Cell_Definitions::Scoped_Cell_Definitions(Cell_Definitions& definitions)
+{
+    if (current_definitions)
+        throw std::logic_error("Cell definitions are already active on this thread");
+    current_definitions = &definitions;
+}
+
+Scoped_Cell_Definitions::~Scoped_Cell_Definitions()
+{
+    current_definitions = nullptr;
+}
+
+Cell_Definitions& active_cell_definitions()
+{
+    if (!current_definitions)
+        throw std::logic_error("Cell definitions require active model setup");
+    return *current_definitions;
+}
+
+Cell_Definition& default_cell_definition()
+{
+    return *active_cell_definitions().ordered.front();
+}
 
 static void prebuild_cell_definition_index_maps(const std::vector<Config_Node>& definitions)
 {
@@ -185,124 +159,56 @@ static void prebuild_cell_definition_index_maps(const std::vector<Config_Node>& 
 		const std::string name = definition.require("name").as_string();
 		if (id < 0 || name.empty())
 			throw std::invalid_argument("Cell definitions require a nonnegative ID and a name");
-		if (!cell_definition_indices_by_name.emplace(name, index).second ||
-		    !cell_definition_indices_by_type.emplace(id, index).second)
+		if (!active_cell_definitions().cell_definition_indices_by_name.emplace(name, index).second ||
+		    !active_cell_definitions().cell_definition_indices_by_type.emplace(id, index).second)
 			throw std::invalid_argument("Duplicate cell definition name or ID for " + name);
 	}
 }
 
-void build_cell_definitions_maps( void )
+static void build_cell_definitions_maps()
 {
-//	cell_definitions_by_name.
-//	cell_definitions_by_index
-
-	for( int n=0; n < cell_definitions_by_index.size() ; n++ )
-	{
-		Cell_Definition* pCD = cell_definitions_by_index[n]; 
-		cell_definitions_by_name[ pCD->name ] = pCD; 
-		cell_definitions_by_type[ pCD->type ] = pCD; 
-		
-		cell_definition_indices_by_name[ pCD->name ] = n; 
-		cell_definition_indices_by_type[ pCD->type ] = n; 
-	}
-
-	cell_definitions_by_name_constructed = true; 
-	
-	return;
+    auto& definitions = active_cell_definitions();
+    for (std::size_t index = 0; index < definitions.ordered.size(); ++index)
+    {
+        const auto& cell = *definitions.ordered[index];
+        definitions.parsed_by_name[cell.name] = index;
+        definitions.parsed_by_type[cell.type] = index;
+        definitions.cell_definition_indices_by_name[cell.name] = index;
+        definitions.cell_definition_indices_by_type[cell.type] = index;
+    }
 }
 
-Cell_Definition* find_cell_definition( std::string search_string )
+Cell_Definition* find_cell_definition(std::string name)
 {
-	// if the registry isn't built yet, then do it! 
-	if( cell_definitions_by_name_constructed == false )
-	{
-		build_cell_definitions_maps(); 
-	}
-	
-	Cell_Definition* output = NULL;
-	if( cell_definitions_by_name.count( search_string ) > 0 )
-	{ 
-		output = cell_definitions_by_name.find( search_string )->second; 
-	} 
-	
-	if( output == NULL )
-	{
-		std::cout << "Warning! Cell_Definition for " << search_string << " not found!" << std::endl; 
-	}
-	
-	return output; 	
+    const auto& definitions = active_cell_definitions();
+    const auto found = definitions.parsed_by_name.find(name);
+    if (found != definitions.parsed_by_name.end())
+        return definitions.ordered[found->second].get();
+    std::cout << "Warning! Cell_Definition for " << name << " not found!" << std::endl;
+    return nullptr;
 }
 
-Cell_Definition* find_cell_definition( int search_type )
+Cell_Definition* find_cell_definition(int type)
 {
-	// if the registry isn't built yet, then do it! 
-	if( cell_definitions_by_name_constructed == false )
-	{
-		build_cell_definitions_maps(); 
-	}
-	
-	Cell_Definition* output = NULL;
-	if( cell_definitions_by_type.count( search_type ) > 0 )
-	{ 
-		output = cell_definitions_by_type.find( search_type )->second; 
-	} 
-	
-	if( output == NULL )
-	{
-		std::cout << "Warning! Cell_Definition for " << search_type << " not found!" << std::endl; 
-	}
-	
-	return output; 	
+    const auto& definitions = active_cell_definitions();
+    const auto found = definitions.parsed_by_type.find(type);
+    if (found != definitions.parsed_by_type.end())
+        return definitions.ordered[found->second].get();
+    std::cout << "Warning! Cell_Definition for " << type << " not found!" << std::endl;
+    return nullptr;
 }
 
-Cell_Definition& get_cell_definition( std::string search_string )
-{
-	// if the registry isn't built yet, then do it! 
-	if( cell_definitions_by_name_constructed == false )
-	{
-		build_cell_definitions_maps(); 
-	}
-	
-	if( cell_definitions_by_name.count( search_string ) > 0 )
-	{ 
-		return *(cell_definitions_by_name.find( search_string )->second ); 
-	} 
-	
-	std::cout << "Warning! Cell_Definition for " << search_string << " not found!" << std::endl; 
-	std::cout << "Returning the default cell definition instead ... " << std::endl; 
-	
-	return cell_defaults; 	
-}
-
-Cell_Definition& get_cell_definition( int search_type )
-{
-	// if the registry isn't built yet, then do it! 
-	if( cell_definitions_by_name_constructed == false )
-	{
-		build_cell_definitions_maps(); 
-	}
-	
-	if( cell_definitions_by_type.count( search_type ) > 0 )
-	{ 
-		return *(cell_definitions_by_type.find( search_type )->second); 
-	} 
-	
-	std::cout << "Warning! Cell_Definition for " << search_type << " not found!" << std::endl; 
-	std::cout << "Returning the default cell definition instead ... " << std::endl; 
-	
-	return cell_defaults; 	
-}
-
-static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool legacy_defaults)
+static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool legacy_defaults,
+                                                   Microenvironment& microenvironment)
 {
 	Cell_Definition* pCD; 
 	
 	// if this is not "default" then create a new one 
 	if( std::strcmp( cd_node.get( "name" ).as_string() , "default" ) != 0
 	    && cd_node.get("ID").as_int() != 0 )
-	{ pCD = new Cell_Definition; }
+	{ pCD = &active_cell_definitions().add(microenvironment); }
 	else
-	{ pCD = &cell_defaults; }
+	{ pCD = &default_cell_definition(); }
 	
 	// set the name 
 	pCD->name = cd_node.get("name").as_string();
@@ -316,12 +222,16 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 	// get the parent definition (if any) 
 	Cell_Definition* pParent = NULL;
 	if( cd_node.get( "parent_type" ) )
-	{ pParent = find_cell_definition( cd_node.get( "parent_type" ).as_string() ); }
+	{
+		if (active_cell_definitions().parsed_by_name.empty())
+			build_cell_definitions_maps();
+		pParent = find_cell_definition( cd_node.get( "parent_type" ).as_string() );
+	}
 	// if it's not the default and no parent stated, inherit from default 
 	bool use_default_as_parent_without_specifying = false; 
-	if( pParent == NULL && pCD != &cell_defaults )
+	if( pParent == NULL && pCD != &default_cell_definition() )
 	{
-		pParent = &cell_defaults; 
+		pParent = &default_cell_definition();
 		use_default_as_parent_without_specifying = true; 
 	} 
 
@@ -337,7 +247,7 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 	} 
 
 	/* bugfix on April 24, 2022 */ 
-	// If we copied from cell_defaults and also wrote 
+	// If we copied from default_cell_definition() and also wrote
 	// more properties to cell defaults, we have messed up 
 	// some of the rates that are assumed to start at zero. 
 	// So, let's overwrite with zeros. 
@@ -349,7 +259,7 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 		if( disable_bugfix == false )
 		{
 			int number_of_substrates = microenvironment.density_names.size(); 
-			int number_of_cell_defs = cell_definition_indices_by_name.size(); 
+			int number_of_cell_defs = active_cell_definitions().cell_definition_indices_by_name.size();
 
 			// motility 
 			pCD->phenotype.motility.is_motile = false; 
@@ -389,12 +299,10 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 	}
 
 	// sync to microenvironment
-	pCD->pMicroenvironment = NULL;
-	if( BioFVM::get_default_microenvironment() != NULL )
-	{ pCD->pMicroenvironment = BioFVM::get_default_microenvironment(); }
+	pCD->pMicroenvironment = &microenvironment;
 
 	// figure out if this ought to be 2D
-	if( default_microenvironment_options.simulate_2D )
+	if( microenvironment.options.simulate_2D )
 	{
 		std::cout << "Note: setting cell definition to 2D based on microenvironment domain settings ... "
 		<< std::endl; 
@@ -562,9 +470,9 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 				// get the name of the target cell type
 				std::string target_name = node_adp.get("name").as_string();
 				// now find its index
-				auto search = cell_definition_indices_by_name.find(target_name);
+				auto search = active_cell_definitions().cell_definition_indices_by_name.find(target_name);
 				// safety first!
-				if( search != cell_definition_indices_by_name.end() )
+				if( search != active_cell_definitions().cell_definition_indices_by_name.end() )
 				{
 					// if the target is found, set the appropriate rate
 					int target_index = search->second;
@@ -986,7 +894,7 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 				pMot->restrict_to_2D = node_mot1.as_bool();
 			}
 			
-			if( default_microenvironment_options.simulate_2D && pMot->restrict_to_2D == false )
+			if( microenvironment.options.simulate_2D && pMot->restrict_to_2D == false )
 			{
 				std::cout << "Note: Overriding to set cell motility for " << pCD->name << " to 2D based on " 
 						  << "microenvironment domain settings ... " << std::endl; 				
@@ -1223,9 +1131,9 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 			// get the name of the target cell type
 			std::string target_name = node_lpcr.get( "name").as_string();
 			// now find its index 
-			auto search = cell_definition_indices_by_name.find( target_name );
+			auto search = active_cell_definitions().cell_definition_indices_by_name.find( target_name );
 			// safety first! 
-			if( search != cell_definition_indices_by_name.end() )
+			if( search != active_cell_definitions().cell_definition_indices_by_name.end() )
 			{
 				// if the target is found, set the appropriate rate 
 				int target_index = search->second; 
@@ -1246,9 +1154,9 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 			// get the name of the target cell type
 			std::string target_name = node_ar.get( "name").as_string();
 			// now find its index 
-			auto search = cell_definition_indices_by_name.find( target_name );
+			auto search = active_cell_definitions().cell_definition_indices_by_name.find( target_name );
 			// safety first! 
-			if( search != cell_definition_indices_by_name.end() )
+			if( search != active_cell_definitions().cell_definition_indices_by_name.end() )
 			{
 				// if the target is found, set the appropriate rate 
 				int target_index = search->second; 
@@ -1277,9 +1185,9 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 			// get the name of the target cell type
 			std::string target_name = node_fr.get( "name").as_string();
 			// now find its index 
-			auto search = cell_definition_indices_by_name.find( target_name );
+			auto search = active_cell_definitions().cell_definition_indices_by_name.find( target_name );
 			// safety first! 
-			if( search != cell_definition_indices_by_name.end() )
+			if( search != active_cell_definitions().cell_definition_indices_by_name.end() )
 			{
 				// if the target is found, set the appropriate rate 
 				int target_index = search->second; 
@@ -1310,9 +1218,9 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 			// get the name of the target cell type
 			std::string target_name = node_tr.get( "name").as_string();
 			// now find its index 
-			auto search = cell_definition_indices_by_name.find( target_name );
+			auto search = active_cell_definitions().cell_definition_indices_by_name.find( target_name );
 			// safety first! 
-			if( search != cell_definition_indices_by_name.end() )
+			if( search != active_cell_definitions().cell_definition_indices_by_name.end() )
 			{
 				// if the target is found, set the appropriate rate 
 				int target_index = search->second; 
@@ -1414,10 +1322,10 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 	return pCD;
 }
 
-void configure_cell_definitions(Config_Node root)
+void configure_cell_definitions(Config_Node root, Microenvironment& microenvironment)
 {
 	const auto options = root.get("options");
-	cell_defaults.behavior.virtual_wall = options.get("virtual_wall_at_domain_edge").as_bool();
+	default_cell_definition().behavior.virtual_wall = options.get("virtual_wall_at_domain_edge").as_bool();
 	const bool legacy_defaults = options.get("legacy_cell_defaults_copy").as_bool();
 	const auto definitions = root.get("cell_definitions").items();
 	if (definitions.empty())
@@ -1426,16 +1334,16 @@ void configure_cell_definitions(Config_Node root)
 	for (const auto definition : definitions)
 	{
 		std::cout << "Processing " << definition.get("name").as_string() << " ... " << std::endl;
-		initialize_cell_definition(definition, legacy_defaults);
+		initialize_cell_definition(definition, legacy_defaults, microenvironment);
 		build_cell_definitions_maps();
 	}
 }
 
 int find_cell_definition_index( std::string search_string )
 {
-	auto search = cell_definition_indices_by_name.find( search_string );
+	auto search = active_cell_definitions().cell_definition_indices_by_name.find( search_string );
 	// safety first! 
-	if( search != cell_definition_indices_by_name.end() )
+	if( search != active_cell_definitions().cell_definition_indices_by_name.end() )
 	{
 		// if the target is found, set the appropriate rate 
 		return search->second; 
@@ -1446,9 +1354,9 @@ int find_cell_definition_index( std::string search_string )
 
 int find_cell_definition_index( int search_type )
 {	
-	auto search = cell_definition_indices_by_type.find( search_type );
+	auto search = active_cell_definitions().cell_definition_indices_by_type.find( search_type );
 	// safety first! 
-	if( search != cell_definition_indices_by_type.end() )
+	if( search != active_cell_definitions().cell_definition_indices_by_type.end() )
 	{
 		// if the target is found, set the appropriate rate 
 		return search->second; 

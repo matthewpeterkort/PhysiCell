@@ -367,7 +367,7 @@ void Basic_Agent::simulate_secretion_and_uptake( Microenvironment* pS, double dt
 		const auto* coefficients = uptake_coefficients.data();
 		const auto* exports = export_coefficients ? export_coefficients->data() : nullptr;
 
-		if (default_microenvironment_options.track_internalized_substrates_in_each_agent)
+		if (pS->options.track_internalized_substrates_in_each_agent)
 		{
 			const double voxel_vol = pS->voxels(current_voxel_index).volume;
 			double* __restrict__ pint = internalized_substrates->data();

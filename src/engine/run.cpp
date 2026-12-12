@@ -10,12 +10,13 @@
 
 #include "run.h"
 
-#include "config/PhysiCell_settings.h"
+#include "cell_model/PhysiCell_cell.h"
+#include "config/settings.h"
 #include "config/initial_tissue.h"
 #include "config/model_setup.h"
 #include "cuda/runtime.h"
 #include "microenvironment/BioFVM_microenvironment.h"
-#include "output/PhysiCell_snapshot.h"
+#include "output/snapshot.h"
 #include "resident_population.h"
 
 #include <chrono>
@@ -41,12 +42,18 @@ void run_simulation(const std::string& path, const Run_Options& options)
                   << std::chrono::duration<double>(now - phase_start).count() << " s\n";
         phase_start = now;
     };
-    microenvironment.use_resident_host_storage();
-    const auto& settings = PhysiCell_settings;
-    const auto tissue = [&] {
+    Microenvironment field;
+    field.use_resident_host_storage();
+    PhysiCell_Settings settings;
+    User_Parameters parameters;
+    Cell_Definitions definitions;
+    double time = 0.0;
+    int snapshot_index = 0;
+    auto cells = [&] {
+        const Scoped_Cell_Definitions active_model(definitions);
         Config_File config(path);
         const auto model = config.root();
-        configure_run(model, options.output_directory, options.snapshots);
+        configure_run(model, settings, parameters, field, options.output_directory, options.snapshots);
         if (settings.enable_full_saves || options.output_directory)
         {
             create_output_directory(settings.folder);
@@ -54,17 +61,15 @@ void run_simulation(const std::string& path, const Run_Options& options)
 
         omp_set_num_threads(settings.omp_num_threads);
         finish_phase("configuration");
-        initialize_microenvironment();
+        initialize_microenvironment(field);
         finish_phase("host_field");
-        configure_cell_model(model);
-        auto initial = configure_initial_tissue(model);
+        definitions.add(field);
+        configure_cell_model(model, settings, parameters, field);
+        auto initial = configure_initial_tissue(model, parameters);
         finish_phase("cell_types");
-        return initial;
+        return Resident_Population(field, definitions, initial, settings,
+            settings.enable_full_saves ? settings.folder + "/initial" : "", time);
     }();
-    double time = 0.0;
-    int snapshot_index = 0;
-    Resident_Population cells(tissue, settings,
-        settings.enable_full_saves ? settings.folder + "/initial" : "", time);
     const auto save_snapshot = [&](const std::string& name) {
         cells.write_snapshot(settings.folder + "/" + name, time);
     };
@@ -106,8 +111,9 @@ void run_simulation(const std::string& path, const Run_Options& options)
                   << ", field bytes " << gpu_field_transfer_bytes() << '\n';
     }
     if (options.output_directory)
-        write_run_summary(settings.folder + "/run.json",
-                          {time, settings.time_units, final_count, elapsed.count(), settings.enable_full_saves});
+        write_run_summary(
+            settings.folder + "/run.json",
+            {time, settings.time_units, final_count, elapsed.count(), settings.enable_full_saves});
 }
 
 }

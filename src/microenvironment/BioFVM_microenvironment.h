@@ -68,6 +68,62 @@ class Basic_Agent;
 struct gpu_field;
 struct Gpu_Field_Deleter { void operator()(gpu_field*) const; };
 
+class Microenvironment_Options
+{
+ private:
+
+ public:
+	std::string name;
+
+	std::string time_units;
+	std::string spatial_units;
+	double dx;
+	double dy;
+	double dz;
+
+	bool outer_Dirichlet_conditions;
+	std::vector<double> Dirichlet_condition_vector;
+	std::vector<bool> Dirichlet_activation_vector;
+
+	/* new in PhysiCell 1.7.0 to enable setting Dirichlet conditions
+	   on a boundary-by-boundary basis */
+	std::vector<bool> Dirichlet_all;
+
+//	std::vector<bool> Dirichlet_interior;
+	std::vector<bool> Dirichlet_xmin;
+	std::vector<bool> Dirichlet_xmax;
+	std::vector<bool> Dirichlet_ymin;
+	std::vector<bool> Dirichlet_ymax;
+	std::vector<bool> Dirichlet_zmin;
+	std::vector<bool> Dirichlet_zmax;
+
+	std::vector<double> Dirichlet_xmin_values;
+	std::vector<double> Dirichlet_xmax_values;
+	std::vector<double> Dirichlet_ymin_values;
+	std::vector<double> Dirichlet_ymax_values;
+	std::vector<double> Dirichlet_zmin_values;
+	std::vector<double> Dirichlet_zmax_values;
+
+	std::vector<double> initial_condition_vector;
+
+	bool initial_condition_from_file_enabled;
+	std::string initial_condition_file_type;
+	std::string initial_condition_file;
+
+	bool simulate_2D;
+	std::vector<double> X_range;
+	std::vector<double> Y_range;
+	std::vector<double> Z_range;
+
+	Microenvironment_Options();
+
+	bool calculate_gradients;
+
+	bool use_oxygen_as_first_field;
+
+	bool track_internalized_substrates_in_each_agent;
+};
+
 class Microenvironment
 {
  private:
@@ -220,6 +276,7 @@ class Microenvironment
 	std::vector< std::vector<bool> > dirichlet_activation_vectors; 
 	
  public:
+	Microenvironment_Options options;
 	
 	/*! The mesh for the diffusing quantities */ 
 	Cartesian_Mesh mesh;
@@ -409,71 +466,7 @@ void one_function( Microenvironment* pMicroenvironment, int voxel_index, std::ve
 void set_default_microenvironment( Microenvironment* M );
 Microenvironment* get_default_microenvironment( void ); 
 
-class Microenvironment_Options
-{
- private:
- 
- public: 
-	Microenvironment* pMicroenvironment;
-	std::string name; 
- 
-	std::string time_units; 
-	std::string spatial_units; 
-	double dx;
-	double dy; 
-	double dz; 
-	
-	bool outer_Dirichlet_conditions; 
-	std::vector<double> Dirichlet_condition_vector; 
-	std::vector<bool> Dirichlet_activation_vector; 
-	
-	/* new in PhysiCell 1.7.0 to enable setting Dirichlet conditions 
-	   on a boundary-by-boundary basis */
-	std::vector<bool> Dirichlet_all; 
-	
-//	std::vector<bool> Dirichlet_interior; 
-	std::vector<bool> Dirichlet_xmin; 
-	std::vector<bool> Dirichlet_xmax; 
-	std::vector<bool> Dirichlet_ymin; 
-	std::vector<bool> Dirichlet_ymax; 
-	std::vector<bool> Dirichlet_zmin; 
-	std::vector<bool> Dirichlet_zmax; 
-
-	std::vector<double> Dirichlet_xmin_values; 
-	std::vector<double> Dirichlet_xmax_values; 
-	std::vector<double> Dirichlet_ymin_values; 
-	std::vector<double> Dirichlet_ymax_values; 
-	std::vector<double> Dirichlet_zmin_values; 
-	std::vector<double> Dirichlet_zmax_values; 
-	
-	std::vector<double> initial_condition_vector; 
-
-	bool initial_condition_from_file_enabled;
-	std::string initial_condition_file_type;
-	std::string initial_condition_file;
-	
-	bool simulate_2D; 
-	std::vector<double> X_range; 
-	std::vector<double> Y_range; 
-	std::vector<double> Z_range; 
-	
-	Microenvironment_Options(); 
-	
-	bool calculate_gradients; 
-	
-	bool use_oxygen_as_first_field;
-	
-	bool track_internalized_substrates_in_each_agent; 	
-};
-
-extern Microenvironment_Options default_microenvironment_options; 
-extern Microenvironment microenvironment;
-
-void initialize_microenvironment( void );
-void set_microenvironment_initial_condition( void );
-
-void load_initial_conditions_from_matlab( std::string filename );
-void load_initial_conditions_from_csv( std::string filename );
+void initialize_microenvironment(Microenvironment& microenvironment);
 };
 
 #endif
