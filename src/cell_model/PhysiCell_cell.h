@@ -94,6 +94,8 @@ struct Cell_Behavior
 	bool virtual_wall = false;
 };
 
+class Cell_Definitions;
+
 class Cell_Definition
 {
  private:
@@ -112,7 +114,7 @@ class Cell_Definition
 	Phenotype phenotype;
 	Hypothesis_Ruleset ruleset;
 
-	explicit Cell_Definition(BioFVM::Microenvironment& field);
+	explicit Cell_Definition(BioFVM::Microenvironment& field, const Cell_Definitions& definitions);
 	Cell_Definition& operator=( const Cell_Definition& cd ); // copy assignment 
 };
 
@@ -127,26 +129,15 @@ public:
     std::unordered_map<int, int> cell_definition_indices_by_type;
 };
 
-class Scoped_Cell_Definitions
-{
-public:
-    explicit Scoped_Cell_Definitions(Cell_Definitions& definitions);
-    ~Scoped_Cell_Definitions();
-    Scoped_Cell_Definitions(const Scoped_Cell_Definitions&) = delete;
-    Scoped_Cell_Definitions& operator=(const Scoped_Cell_Definitions&) = delete;
-};
-
-Cell_Definitions& active_cell_definitions();
-Cell_Definition& default_cell_definition();
-
 class Config_Node;
-void configure_cell_definitions(Config_Node root, BioFVM::Microenvironment& microenvironment);
+void configure_cell_definitions(Config_Node root, BioFVM::Microenvironment& microenvironment,
+                                Cell_Definitions& definitions);
 
-Cell_Definition* find_cell_definition( std::string search_string ); // done 
-Cell_Definition* find_cell_definition( int search_type );  
+Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, std::string search_string);
+Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, int search_type);
 
-int find_cell_definition_index( std::string search_string ); // done 
-int find_cell_definition_index( int search_type );  // done 
+int find_cell_definition_index(const Cell_Definitions& definitions, std::string search_string);
+int find_cell_definition_index(const Cell_Definitions& definitions, int search_type);
 
 
 

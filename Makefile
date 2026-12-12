@@ -29,13 +29,13 @@ APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/
 MAIN := $(BUILD)/src/main.o
 HOST := $(BUILD)/src/cuda/runtime_host.o
 CUDA := $(BUILD)/src/cuda/runtime.o
-CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_gradients
+CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_matlab
 CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration
-TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) bench_diffusion_cuda))
+TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs))
 CUDA_SOURCES := src/cuda/runtime.cu src/cuda/runtime.h src/cuda/resident_cells.h src/cuda/resident_cells.cuh
 CUDALIBS ?= -Xcompiler=-fopenmp
 
-.PHONY: all gpu check check-gpu check-gpu-parity bench bench-gpu clean
+.PHONY: all gpu check check-gpu check-gpu-parity clean
 all: project_gpu
 gpu: project_gpu
 
@@ -58,30 +58,31 @@ $(CUDA): $(CUDA_SOURCES) Makefile
 	@mkdir -p $(@D)
 	$(NVCC) $(NVCC_FLAGS) -D BioFVM_USE_CUDA -c $< -o $@
 
-$(BUILD)/%: $(BUILD)/tests/%.o $(FIELD) $(HOST)
+$(BUILD)/test_diffusion_cuda_integration $(BUILD)/test_diffusion_cuda_integration_gpu: $(BUILD)/src/microenvironment/BioFVM_vector.o
+$(BUILD)/test_matlab: $(BUILD)/src/microenvironment/BioFVM_matlab.o
+
+$(BUILD)/%: $(BUILD)/tests/%.o $(HOST)
 	$(CXX) $(LDFLAGS) $^ $(OMP_LIBS) -o $@
 
-$(BUILD)/%_gpu: $(BUILD)/tests/%.o $(FIELD) $(CUDA)
+$(BUILD)/%_gpu: $(BUILD)/tests/%.o $(CUDA)
 	$(NVCC) $(NVCC_FLAGS) $(CUDALIBS) $^ -o $@
 
 check: $(addprefix $(BUILD)/,$(CHECKS))
 	@set -e; for test in $(addprefix $(BUILD)/,$(CHECKS)); do OMP_NUM_THREADS=1 "$$test"; done
 
-check-gpu: project_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
+$(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/test_repeated_runs.o $(APP) $(FIELD) $(CUDA)
+	$(NVCC) $(NVCC_FLAGS) $(CUDALIBS) $^ $(YAML_LIBS) -o $@
+
+check-gpu: project_gpu $(BUILD)/test_repeated_runs_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
 	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do OMP_NUM_THREADS=1 "$$test"; done
 	./project_gpu
 	python3 tests/test_resident_model.py
+	python3 tests/test_resident_model.py --compare-repeated $(BUILD)/test_repeated_runs_gpu
 
 check-gpu-parity:
 	python3 tests/test_resident_model.py --check-linked-reference
 	$(MAKE) project_gpu
 	python3 tests/test_resident_model.py --compare-linked
-
-bench: $(BUILD)/bench_diffusion_cuda
-	"$<" $(ARGS)
-
-bench-gpu: $(BUILD)/bench_diffusion_cuda_gpu
-	"$<" $(ARGS)
 
 clean:
 	rm -rf $(BUILD) project project_gpu

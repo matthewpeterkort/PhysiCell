@@ -170,6 +170,7 @@ struct gpu_resident_cells
     std::size_t select_bytes = 0;
     unsigned int mechanics_voxels = 0, types_count = 0;
     bool capture_contacts = false, automated_springs = false;
+    bool report_phase_times = false;
     bool implicit_mechanics_bins = false;
     bool spatial_work = false;
     device_buffer<unsigned int> spring_counts, spring_targets, detachments;
@@ -1679,15 +1680,11 @@ static unsigned int resident_grid_size(const gpu_motion_grid& grid, bool stencil
     return result;
 }
 
-static bool resident_configure_mechanics_bins(gpu_motion_grid& grid, bool linked)
+static bool resident_configure_mechanics_bins(gpu_motion_grid& grid, bool linked, unsigned int bin_width)
 {
-    const auto* setting = std::getenv("PHYSICELL_GPU_MECHANICS_BIN_WIDTH");
-    const std::string_view width = setting ? setting : "10";
-    if (width != "10" && width != "15" && width != "30")
-        throw std::invalid_argument("PHYSICELL_GPU_MECHANICS_BIN_WIDTH must be 10, 15, or 30");
-    if (linked || width == "30")
+    if (linked || bin_width == 30)
         return false;
-    const double spacing = width == "10" ? 10.0 : 15.0;
+    const double spacing = static_cast<double>(bin_width);
     for (int axis = 0; axis < 3; ++axis)
     {
         const auto extent = std::ceil(1e-16 + (grid.maximum[axis] - grid.minimum[axis]) / spacing);
@@ -1768,11 +1765,9 @@ struct resident_profile_tables
 
 static std::string_view resident_mechanics_work(std::string_view configured)
 {
-    const auto* setting = std::getenv("PHYSICELL_GPU_MECHANICS_WORK");
-    const std::string_view mode = setting ? setting : configured;
+    const std::string_view mode = configured;
     if (mode != "dense" && mode != "spatial" && mode != "slab")
-        throw std::invalid_argument(std::string(setting ? "PHYSICELL_GPU_MECHANICS_WORK" :
-            "options.gpu_mechanics_work") + " must be dense, spatial, or slab");
+        throw std::invalid_argument("options.gpu_mechanics_work must be dense, spatial, or slab");
     return mode;
 }
 
@@ -1798,6 +1793,7 @@ gpu_resident_cells* gpu_resident_cells_start(gpu_field* field, const resident_po
     p->voxel_volume = initial.voxel_volume;
     p->types_count = static_cast<unsigned int>(initial.types.size());
     p->capture_contacts = initial.capture_contacts;
+    p->report_phase_times = initial.report_phase_times;
     p->automated_springs = initial.springs_enabled && (initial.attacks_enabled ||
         std::any_of(initial.types.begin(), initial.types.end(), [](const resident_type& type) {
             return type.attachment_limit != 0 && type.attach_rate > 0.0;
@@ -1805,7 +1801,8 @@ gpu_resident_cells* gpu_resident_cells_start(gpu_field* field, const resident_po
     const auto spring_degree = (p->automated_springs || initial.attacks_enabled) ? initial.spring_degree : 0u;
     // Contact events and spring limits observe the old bucket traversal order.
     const bool linked_mechanics = initial.interactions_enabled || (initial.springs_enabled && initial.spring_degree);
-    p->implicit_mechanics_bins = resident_configure_mechanics_bins(p->motion.mechanics_grid, linked_mechanics);
+    p->implicit_mechanics_bins = resident_configure_mechanics_bins(
+        p->motion.mechanics_grid, linked_mechanics, initial.mechanics_bin_width);
     const auto work = resident_mechanics_work(initial.mechanics_work);
     p->spatial_work = p->implicit_mechanics_bins && work != "dense";
     p->mechanics_voxels = resident_grid_size(p->motion.mechanics_grid, false);
@@ -2155,14 +2152,14 @@ static void resident_preflight_slab_plan(gpu_resident_cells& population,
             population.pairs.capacity = slots;
             resident_bind_shared_spatial_scratch(population);
             population.slab_capacity = 0;
-            if (std::getenv("PHYSICELL_REPORT_PHASE_TIMES"))
+            if (population.report_phase_times)
                 std::clog << "Mechanics slab plan fell back to full position view\n";
             return;
         }
         plan.push_back({first, center, offsets[end], last});
         start = end;
     }
-    if (std::getenv("PHYSICELL_REPORT_PHASE_TIMES"))
+    if (population.report_phase_times)
         std::clog << "Mechanics slab plan uses " << plan.size() << " windows for " << layers << " layers\n";
 }
 

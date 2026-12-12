@@ -77,6 +77,8 @@
 namespace PhysiCell{
 
 class Cell_Definition;
+class Cell_Definitions;
+class Signal_Behavior;
 
 class Hypothesis_Rule
 {
@@ -109,24 +111,18 @@ class Hypothesis_Rule
 
     Hypothesis_Rule(); // done 
 
-    void sync_to_cell_definition( Cell_Definition* pCD ); // done 
-    void sync_to_cell_definition( std::string cell_name ); // done 
+    void sync_to_cell_definition(const Signal_Behavior& signals, Cell_Definition* pCD ); // done
 
-    void add_signal( std::string signal , double half_max , double hill_power , std::string response ); // done 
-    void add_signal( std::string signal , std::string response ); // done 
 
-    double evaluate( std::vector<double> signal_values , bool dead ); // done 
-    double evaluate( std::vector<double> signal_values ); // done 
+    void add_signal(const Signal_Behavior& signals, std::string signal , double half_max , double hill_power , std::string response ); // done
+    void add_signal(const Signal_Behavior& signals, std::string signal , std::string response ); // done
+
 
     int find_signal( std::string name ); // done 
 
     void set_half_max( std::string , double hm ); // done 
     void set_hill_power( std::string , double hp ); // done 
-    void set_response( std::string , std::string response ); // done 
 
-    void reduced_display( std::ostream& os ); // done 
-    void display( std::ostream& os ); // done 
-    void detailed_display( std::ostream& os ); // done 
 }; 
 
 class Hypothesis_Ruleset
@@ -141,8 +137,8 @@ class Hypothesis_Ruleset
 
     Hypothesis_Ruleset(); // done 
 
-    Hypothesis_Rule* add_behavior( std::string behavior , double min_behavior, double max_behavior ); // done 
-    Hypothesis_Rule* add_behavior( std::string behavior ); // done 
+    Hypothesis_Rule* add_behavior(const Signal_Behavior& signals, std::string behavior , double min_behavior, double max_behavior ); // done
+    Hypothesis_Rule* add_behavior(const Signal_Behavior& signals, std::string behavior ); // done
 
     // ease of access functions 
 
@@ -150,88 +146,13 @@ class Hypothesis_Ruleset
     Hypothesis_Rule& operator[]( std::string name ); // done 
 
 
-    void sync_to_cell_definition( Cell_Definition* pCD ); // done 
-    void sync_to_cell_definition( std::string cell_name ); // done 
-
-    void display( std::ostream& os ); // done 
-    void detailed_display( std::ostream& os ); // done 
-}; 
-
-// access 
-
-Hypothesis_Ruleset* find_ruleset( Cell_Definition* pCD ); 
-
-// initializing for all cell definitions 
+    void sync_to_cell_definition(const Signal_Behavior& signals, Cell_Definition* pCD ); // done
 
 
-// adding and editing rules (easy eccess)
-
-void add_rule( std::string cell_type, std::string signal, std::string behavior , std::string response ); 
-void add_rule( std::string cell_type, std::string signal, std::string behavior , std::string response , bool use_for_dead ); 
-
-void set_hypothesis_parameters(std::string cell_type, std::string signal, std::string behavior , 
-   double half_max, double hill_power ); 
-void set_behavior_parameters( std::string cell_type, std::string behavior, 
-   double min_value, double max_value ); 
-void set_behavior_parameters( std::string cell_type, std::string behavior, 
-   double min_value, double base_value , double max_value ); 
-
-void set_behavior_base_value( std::string cell_type, std::string behavior, double base_value ); 
-void set_behavior_min_value( std::string cell_type, std::string behavior, double min_value ); 
-void set_behavior_max_value( std::string cell_type, std::string behavior, double max_value ); 
-
-// display 
-
-// applying to a cell 
-
-
-
-// parsing to / from CSV 
-
-// split a line of a CSV into a vector of strings based on the delimiter 
-
-void split_csv( std::string input , std::vector<std::string>& output , char delim );
-void spaces_to_underscore( std::string& str );
-std::string convert_bool_to_response( bool input ); 
-
-void parse_csv_rule_v3( std::vector<std::string> input ); // parse a tokenized string (vector of strings)
-void parse_csv_rule_v3( std::string input ); // parse a single string (a single line from CSV)
-void parse_csv_rules_v3( std::string filename ); // parse all rules in a CSV file 
-
-
-
-// needs fixing March 2023 // probably deprecate
-
-// v1, v2, and v0? 
-
-// streamed outputs in human-readable format
-
-// add these to PhysiCell_utilities.cpp 
-
-std::vector<double> UniformInUnitDisc( void );
-std::vector<double> UniformInUnitSphere( void );
-
-std::vector<double> UniformInAnnulus( double r1, double r2 );
-std::vector<double> UniformInShell( double r1, double r2 );
-
-// add this to cell behaviors 
-
-// double get_single_base_behavior( Cell_Definition* pCD , std::string name ); 
-
-
-// add these to basic signaling 
-
-/*
-double multivariate_Hill_response_function( std::vector<double> signals, std::vector<double> half_maxes , std::vector<double> hill_powers ); 
-
-double multivariate_linear_response_function( std::vector<double> signals, std::vector<double> min_thresholds , std::vector<double> max_thresholds ); 
-
-std::vector<double> linear_response_to_Hill_parameters( double s0, double s1 ); 
-std::vector<double> Hill_response_to_linear_parameters( double half_max , double Hill_power ); 
-*/
+};
 
 class Config_Node;
-bool setup_cell_rules(Config_Node rules);
+bool setup_cell_rules(Config_Node rules, const Signal_Behavior& signals, Cell_Definitions& definitions);
 
 }; 
 

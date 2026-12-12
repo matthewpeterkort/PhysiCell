@@ -65,12 +65,43 @@ struct gpu_solver_params
     std::vector<double>       nodiff_decay; // per nodiff substrate: 1/(1+c2)^3
 };
 
+struct gpu_telemetry
+{
+    unsigned long long uploads = 0;
+    unsigned long long downloads = 0;
+    unsigned long long field_bytes = 0;
+    unsigned long long secretion_bytes = 0;
+    unsigned long long secretion_rebuilds = 0;
+    unsigned long long secretion_patches = 0;
+    unsigned long long secretion_motion_rebuilds = 0;
+    unsigned long long gradient_bytes = 0;
+    unsigned long long gradient_snapshot_downloads = 0;
+    unsigned long long motility_updates = 0;
+    unsigned long long motility_bytes = 0;
+    unsigned long long motion_updates = 0;
+    unsigned long long motion_bytes = 0;
+    unsigned long long shared_motion_updates = 0;
+    unsigned long long shared_motion_bytes = 0;
+    unsigned long long pair_forces = 0;
+    unsigned long long rule_evaluations = 0;
+    unsigned long long pair_bytes = 0;
+    unsigned long long rule_bytes = 0;
+    unsigned long long interaction_bytes = 0;
+    unsigned long long spring_bytes = 0;
+    unsigned long long phenotype_bytes = 0;
+    unsigned long long lifecycle_bytes = 0;
+
+    void reset() { *this = {}; }
+};
+
+const gpu_telemetry& gpu_field_telemetry(const gpu_field* g);
+
 // ---- backend lifecycle ------------------------------------------------------
 
 // Allocate device buffers for params.nv * params.ns doubles plus scratch, and
 // copy the (small) coefficient arrays to the device once. Returns an opaque
 // handle owned by the caller; free with gpu_field_free.
-gpu_field* gpu_field_alloc( const gpu_solver_params& params );
+gpu_field* gpu_field_alloc(const gpu_solver_params& params);
 void       gpu_field_free( gpu_field* g );
 
 // Host SoA <-> device transfers. `host_soa` is the contiguous SoA buffer
@@ -90,8 +121,8 @@ struct gpu_gradient_spacing
 void gpu_capture_gradients(gpu_field* g, gpu_gradient_spacing spacing,
                            const std::vector<unsigned int>& voxels, std::vector<double>& values);
 void gpu_download_gradient_snapshot(gpu_field* g, double* host_soa);
-unsigned long long gpu_gradient_transfer_bytes();
-unsigned long long gpu_gradient_snapshot_download_count();
+unsigned long long gpu_gradient_transfer_bytes(const gpu_field* g);
+unsigned long long gpu_gradient_snapshot_download_count(const gpu_field* g);
 
 enum class gpu_motility_bias : unsigned char { none, single, weighted, normalized_weighted };
 
@@ -139,8 +170,8 @@ void gpu_compute_motility(gpu_field* g, gpu_gradient_spacing spacing,
                           const std::vector<double>& weights,
                           std::vector<gpu_motility_output>& results,
                           gpu_motility_random random = {});
-unsigned long long gpu_motility_update_count();
-unsigned long long gpu_motility_transfer_bytes();
+unsigned long long gpu_motility_update_count(const gpu_field* g);
+unsigned long long gpu_motility_transfer_bytes(const gpu_field* g);
 
 struct gpu_motion_grid
 {
@@ -162,8 +193,8 @@ struct gpu_motion_step
 
 // In-place position integration and voxel lookup on packed cell rows.
 void gpu_integrate_motion(gpu_field* g, const gpu_motion_step& step, std::vector<gpu_motion_row>& rows);
-unsigned long long gpu_motion_update_count();
-unsigned long long gpu_motion_transfer_bytes();
+unsigned long long gpu_motion_update_count(const gpu_field* g);
+unsigned long long gpu_motion_transfer_bytes(const gpu_field* g);
 
 // Shared by pair forces, position integration and secretion key generation.
 struct gpu_cell_location
@@ -262,10 +293,10 @@ void gpu_apply_pair_springs(gpu_field* g, gpu_pair_batch& pairs, gpu_spring_batc
 void gpu_compute_pair_forces(gpu_field* g, gpu_pair_batch& batch);
 // Continue from the cell rows and force results of the immediately preceding batch.
 void gpu_integrate_pair_motion(gpu_field* g, const gpu_motion_step& step, gpu_pair_batch& batch);
-unsigned long long gpu_shared_motion_update_count();
-unsigned long long gpu_shared_motion_transfer_bytes();
-unsigned long long gpu_pair_force_count();
-unsigned long long gpu_pair_force_transfer_bytes();
+unsigned long long gpu_shared_motion_update_count(const gpu_field* g);
+unsigned long long gpu_shared_motion_transfer_bytes(const gpu_field* g);
+unsigned long long gpu_pair_force_count(const gpu_field* g);
+unsigned long long gpu_pair_force_transfer_bytes(const gpu_field* g);
 
 enum class gpu_contact_death : unsigned char { live, apoptotic, necrotic, other };
 
@@ -302,10 +333,10 @@ struct gpu_interaction_batch
 void gpu_resolve_interactions(gpu_field* g, const gpu_pair_batch& pairs, gpu_interaction_batch& batch,
                               double dt, unsigned int seed, std::uint64_t step);
 
-unsigned long long gpu_interaction_transfer_bytes();
-unsigned long long gpu_spring_transfer_bytes();
-unsigned long long gpu_phenotype_transfer_bytes();
-unsigned long long gpu_lifecycle_transfer_bytes();
+unsigned long long gpu_interaction_transfer_bytes(const gpu_field* g);
+unsigned long long gpu_spring_transfer_bytes(const gpu_field* g);
+unsigned long long gpu_phenotype_transfer_bytes(const gpu_field* g);
+unsigned long long gpu_lifecycle_transfer_bytes(const gpu_field* g);
 
 struct gpu_phenotype_input
 {
@@ -428,8 +459,8 @@ struct gpu_rule_batch
 };
 
 void gpu_evaluate_rules(gpu_field* g, gpu_rule_batch& batch);
-unsigned long long gpu_rule_evaluation_count();
-unsigned long long gpu_rule_transfer_bytes();
+unsigned long long gpu_rule_evaluation_count(const gpu_field* g);
+unsigned long long gpu_rule_transfer_bytes(const gpu_field* g);
 
 // ---- secretion / uptake (field stays resident) ------------------------------
 
@@ -486,15 +517,15 @@ bool gpu_backend_is_cuda();
 // Lightweight global counters of full-field host<->device transfers, for benchmarking
 // the residency optimization (a resident steady state should show zero per step).
 // gpu_transfer_bytes accumulates field bytes moved (uploads + downloads).
-unsigned long long gpu_field_upload_count();
-unsigned long long gpu_field_download_count();
-unsigned long long gpu_field_transfer_bytes();
-unsigned long long gpu_secretion_transfer_bytes();
-unsigned long long gpu_secretion_layout_rebuild_count();
-unsigned long long gpu_secretion_layout_patch_count();
-unsigned long long gpu_secretion_motion_rebuild_count();
+unsigned long long gpu_field_upload_count(const gpu_field* g);
+unsigned long long gpu_field_download_count(const gpu_field* g);
+unsigned long long gpu_field_transfer_bytes(const gpu_field* g);
+unsigned long long gpu_secretion_transfer_bytes(const gpu_field* g);
+unsigned long long gpu_secretion_layout_rebuild_count(const gpu_field* g);
+unsigned long long gpu_secretion_layout_patch_count(const gpu_field* g);
+unsigned long long gpu_secretion_motion_rebuild_count(const gpu_field* g);
 void gpu_finish_pending_work();
-void gpu_reset_transfer_counters();
+void gpu_reset_transfer_counters(gpu_field* g);
 
 }; // namespace BioFVM
 

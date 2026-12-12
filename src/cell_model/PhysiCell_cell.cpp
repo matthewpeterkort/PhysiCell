@@ -65,6 +65,8 @@
 ###############################################################################
 */
 
+#include <sstream>
+
 #include "PhysiCell_cell.h"
 #include "PhysiCell_utilities.h"
 #include "PhysiCell_constants.h"
@@ -81,14 +83,16 @@
 
 namespace PhysiCell{
 
-Cell_Definition::Cell_Definition(Microenvironment& field)
+Cell_Definition::Cell_Definition(Microenvironment& field, const Cell_Definitions& definitions)
     : type(0), name("unnamed"), is_movable(true), pMicroenvironment(&field)
 {
-    phenotype.cell_interactions.sync_to_cell_definitions();
-    phenotype.cell_transformations.sync_to_cell_definitions();
-    phenotype.cycle.asymmetric_division.sync_to_cell_definitions();
+    phenotype.cell_interactions.sync_to_cell_definitions(definitions);
+    phenotype.cell_transformations.sync_to_cell_definitions(definitions);
+    phenotype.cycle.asymmetric_division.sync_to_cell_definitions(definitions);
     phenotype.motility.sync_to_microenvironment(&field);
-    phenotype.mechanics.sync_to_cell_definitions();
+    phenotype.secretion.sync_to_microenvironment(&field);
+    phenotype.molecular.sync_to_microenvironment(&field);
+    phenotype.mechanics.sync_to_cell_definitions(definitions);
 }
 
 Cell_Definition& Cell_Definition::operator=( const Cell_Definition& cd )
@@ -120,54 +124,34 @@ Cell_Definition& Cell_Definition::operator=( const Cell_Definition& cd )
 
 Cell_Definition& Cell_Definitions::add(Microenvironment& field)
 {
-    ordered.push_back(std::make_unique<Cell_Definition>(field));
+    ordered.push_back(std::make_unique<Cell_Definition>(field, *this));
     return *ordered.back();
 }
 
-static thread_local Cell_Definitions* current_definitions = nullptr;
-
-Scoped_Cell_Definitions::Scoped_Cell_Definitions(Cell_Definitions& definitions)
+Cell_Definition& default_cell_definition(Cell_Definitions& definitions)
 {
-    if (current_definitions)
-        throw std::logic_error("Cell definitions are already active on this thread");
-    current_definitions = &definitions;
+    if (definitions.ordered.empty())
+        throw std::logic_error("Cell definitions require a default definition");
+    return *definitions.ordered.front();
 }
 
-Scoped_Cell_Definitions::~Scoped_Cell_Definitions()
+static void prebuild_cell_definition_index_maps(const std::vector<Config_Node>& config, Cell_Definitions& definitions)
 {
-    current_definitions = nullptr;
-}
-
-Cell_Definitions& active_cell_definitions()
-{
-    if (!current_definitions)
-        throw std::logic_error("Cell definitions require active model setup");
-    return *current_definitions;
-}
-
-Cell_Definition& default_cell_definition()
-{
-    return *active_cell_definitions().ordered.front();
-}
-
-static void prebuild_cell_definition_index_maps(const std::vector<Config_Node>& definitions)
-{
-	for (std::size_t index = 0; index < definitions.size(); ++index)
+	for (std::size_t index = 0; index < config.size(); ++index)
 	{
-		const auto definition = definitions[index];
+		const auto definition = config[index];
 		const int id = definition.require("ID").as_int();
 		const std::string name = definition.require("name").as_string();
 		if (id < 0 || name.empty())
 			throw std::invalid_argument("Cell definitions require a nonnegative ID and a name");
-		if (!active_cell_definitions().cell_definition_indices_by_name.emplace(name, index).second ||
-		    !active_cell_definitions().cell_definition_indices_by_type.emplace(id, index).second)
+		if (!definitions.cell_definition_indices_by_name.emplace(name, index).second ||
+		    !definitions.cell_definition_indices_by_type.emplace(id, index).second)
 			throw std::invalid_argument("Duplicate cell definition name or ID for " + name);
 	}
 }
 
-static void build_cell_definitions_maps()
+static void build_cell_definitions_maps(Cell_Definitions& definitions)
 {
-    auto& definitions = active_cell_definitions();
     for (std::size_t index = 0; index < definitions.ordered.size(); ++index)
     {
         const auto& cell = *definitions.ordered[index];
@@ -178,9 +162,8 @@ static void build_cell_definitions_maps()
     }
 }
 
-Cell_Definition* find_cell_definition(std::string name)
+Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, std::string name)
 {
-    const auto& definitions = active_cell_definitions();
     const auto found = definitions.parsed_by_name.find(name);
     if (found != definitions.parsed_by_name.end())
         return definitions.ordered[found->second].get();
@@ -188,9 +171,8 @@ Cell_Definition* find_cell_definition(std::string name)
     return nullptr;
 }
 
-Cell_Definition* find_cell_definition(int type)
+Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, int type)
 {
-    const auto& definitions = active_cell_definitions();
     const auto found = definitions.parsed_by_type.find(type);
     if (found != definitions.parsed_by_type.end())
         return definitions.ordered[found->second].get();
@@ -199,16 +181,16 @@ Cell_Definition* find_cell_definition(int type)
 }
 
 static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool legacy_defaults,
-                                                   Microenvironment& microenvironment)
+                                                   Microenvironment& microenvironment, Cell_Definitions& definitions)
 {
 	Cell_Definition* pCD; 
 	
 	// if this is not "default" then create a new one 
 	if( std::strcmp( cd_node.get( "name" ).as_string() , "default" ) != 0
 	    && cd_node.get("ID").as_int() != 0 )
-	{ pCD = &active_cell_definitions().add(microenvironment); }
+	{ pCD = &definitions.add(microenvironment); }
 	else
-	{ pCD = &default_cell_definition(); }
+	{ pCD = &default_cell_definition(definitions); }
 	
 	// set the name 
 	pCD->name = cd_node.get("name").as_string();
@@ -223,15 +205,15 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 	Cell_Definition* pParent = NULL;
 	if( cd_node.get( "parent_type" ) )
 	{
-		if (active_cell_definitions().parsed_by_name.empty())
-			build_cell_definitions_maps();
-		pParent = find_cell_definition( cd_node.get( "parent_type" ).as_string() );
+		if (definitions.parsed_by_name.empty())
+			build_cell_definitions_maps(definitions);
+		pParent = find_cell_definition(definitions, cd_node.get("parent_type").as_string());
 	}
 	// if it's not the default and no parent stated, inherit from default 
 	bool use_default_as_parent_without_specifying = false; 
-	if( pParent == NULL && pCD != &default_cell_definition() )
+	if( pParent == NULL && pCD != &default_cell_definition(definitions) )
 	{
-		pParent = &default_cell_definition();
+		pParent = &default_cell_definition(definitions);
 		use_default_as_parent_without_specifying = true; 
 	} 
 
@@ -259,7 +241,7 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 		if( disable_bugfix == false )
 		{
 			int number_of_substrates = microenvironment.density_names.size(); 
-			int number_of_cell_defs = active_cell_definitions().cell_definition_indices_by_name.size();
+			int number_of_cell_defs = definitions.cell_definition_indices_by_name.size();
 
 			// motility 
 			pCD->phenotype.motility.is_motile = false; 
@@ -318,17 +300,16 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 	
 	// make sure that interactions and transfomations are correctly sized 
 	// this requires that prebuild_cell_definition_index_maps was already run 
-	pCD->phenotype.cell_interactions.sync_to_cell_definitions(); 
-	pCD->phenotype.cell_transformations.sync_to_cell_definitions(); 
-	pCD->phenotype.cycle.asymmetric_division.sync_to_cell_definitions();
-	pCD->phenotype.mechanics.sync_to_cell_definitions(); 
+	pCD->phenotype.cell_interactions.sync_to_cell_definitions(definitions);
+	pCD->phenotype.cell_transformations.sync_to_cell_definitions(definitions);
+	pCD->phenotype.cycle.asymmetric_division.sync_to_cell_definitions(definitions);
+	pCD->phenotype.mechanics.sync_to_cell_definitions(definitions);
 	
 	// set the reference phenotype 
 	Config_Node node = cd_node.get( "phenotype" );
 
 	// set up the cell cycle 
 	// make sure the standard cycle models are defined 
-	create_standard_cycle_and_death_models();
 
 	node = node.get( "cycle" );
 	if( node )
@@ -340,10 +321,11 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 		{ model = find_cycle_model_code( node.get("name").as_string() ); }
 		if( model < 0 )
 		{ 
-			std::cout << "Error. Unable to identify cycle model " 
+			std::ostringstream message;
+			message << "Error. Unable to identify cycle model "
 				<< node.get("name").as_string()
-				<< " (" << node.get("code").as_string() << ")" << std::endl;
-			exit(-1);
+				<< " (" << node.get("code").as_string() << ")";
+			throw std::invalid_argument(message.str());
 		}		
 		
 		// Set the model, but only if it was specified. 
@@ -353,44 +335,45 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 			//switch( model )   // do not use a switch stmt to avoid compile errors related to "static const int" on various compilers
 			if (model == PhysiCell_constants::advanced_Ki67_cycle_model)
             {
-                pCD->cycle_model = Ki67_advanced;
+                pCD->cycle_model = standard_models().Ki67_advanced;
             }
 			else if (model == PhysiCell_constants::basic_Ki67_cycle_model)
             {
-                pCD->cycle_model = Ki67_basic;
+                pCD->cycle_model = standard_models().Ki67_basic;
             }
             else if (model == PhysiCell_constants::flow_cytometry_cycle_model) 
             {
-                pCD->cycle_model = flow_cytometry_cycle_model;
+                pCD->cycle_model = standard_models().flow_cytometry_cycle_model;
             }
             else if (model == PhysiCell_constants::live_apoptotic_cycle_model) // ?
             {
-                pCD->cycle_model = live;  // ?
+                pCD->cycle_model = standard_models().live;  // ?
                 std::cout << "Warning: live_apoptotic_cycle_model not directly supported." << std::endl		
-                            << "         Substituting live cells model. Set death rates=0." << std::endl; 
+                            << "         Substituting standard_models().live cells model. Set death rates=0." << std::endl;
             }
             else if (model == PhysiCell_constants::total_cells_cycle_model) 
             {
-                pCD->cycle_model = live;
+                pCD->cycle_model = standard_models().live;
                 std::cout << "Warning: total_cells_cycle_model not directly supported." << std::endl		
-                            << "         Substituting live cells model. Set death rates=0." << std::endl; 
+                            << "         Substituting standard_models().live cells model. Set death rates=0." << std::endl;
             }
             else if (model == PhysiCell_constants::live_cells_cycle_model) 
             {
-                pCD->cycle_model = live;
+                pCD->cycle_model = standard_models().live;
             }
             else if (model == PhysiCell_constants::flow_cytometry_separated_cycle_model) 
             {
-                pCD->cycle_model = flow_cytometry_separated_cycle_model;
+                pCD->cycle_model = standard_models().flow_cytometry_separated_cycle_model;
             }
             else if (model == PhysiCell_constants::cycling_quiescent_model) 
             {
-                pCD->cycle_model = cycling_quiescent;
+                pCD->cycle_model = standard_models().cycling_quiescent;
             }
             else
             {
-                std::cout << "Warning: Unknown cycle model " << std::endl;
-                exit(-1); 
+                std::ostringstream message;
+                message << "Warning: Unknown cycle model ";
+                throw std::invalid_argument(message.str());
             }
 			pCD->phenotype.cycle.sync_to_cycle_model( pCD->cycle_model );
 		}
@@ -470,9 +453,9 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 				// get the name of the target cell type
 				std::string target_name = node_adp.get("name").as_string();
 				// now find its index
-				auto search = active_cell_definitions().cell_definition_indices_by_name.find(target_name);
+				auto search = definitions.cell_definition_indices_by_name.find(target_name);
 				// safety first!
-				if( search != active_cell_definitions().cell_definition_indices_by_name.end() )
+				if( search != definitions.cell_definition_indices_by_name.end() )
 				{
 					// if the target is found, set the appropriate rate
 					int target_index = search->second;
@@ -482,10 +465,11 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 				}
 				else
 				{
-					std::cout << "Error: When processing the " << pCD->name << " cell definition: " << std::endl
+					std::ostringstream message;
+					message << "Error: When processing the " << pCD->name << " cell definition: " << std::endl
 						<< "\tCould not find cell type " << target_name << " for asymmetric division." << std::endl
-						<< "\tRemove this cell type from the asymmetric division probabilities!" << std::endl << std::endl;
-					exit(-1);
+						<< "\tRemove this cell type from the asymmetric division probabilities!" << std::endl;
+					throw std::invalid_argument(message.str());
 				}
 			}
 			std::cout << "Asymmetric division probabilities for " << pCD->name << ": ";
@@ -521,10 +505,11 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 			{ model = find_cycle_model_code( node.get("name").as_string() ); }
 			if( model < 0 )
 			{ 
-				std::cout << "Error. Unable to identify death model " 
+				std::ostringstream message;
+				message << "Error. Unable to identify death model "
 					<< node.get("name").as_string()
-					<< " (" << node.get("code").as_string() << ")" << std::endl;
-				exit(-1);
+					<< " (" << node.get("code").as_string() << ")";
+				throw std::invalid_argument(message.str());
 			}		
 
 			
@@ -600,7 +585,7 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 //					pCD->phenotype.death.add_death_model( rate , &apoptosis , apoptosis_parameters );
                 if( death_model_already_exists == false )
                 {
-                    pCD->phenotype.death.add_death_model( rate , &apoptosis , death_params ); 
+                    pCD->phenotype.death.add_death_model( rate , &standard_models().apoptosis , death_params );
                     death_index = pD->find_death_model_index( model );
                 }
                 else
@@ -615,7 +600,7 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 //					pCD->phenotype.death.add_death_model( rate , &necrosis , necrosis_parameters );
                 if( death_model_already_exists == false )
                 {
-                    pCD->phenotype.death.add_death_model( rate , &necrosis , death_params ); 
+                    pCD->phenotype.death.add_death_model( rate , &standard_models().necrosis , death_params );
                     death_index = pD->find_death_model_index( model );
                 }
                 else
@@ -631,8 +616,9 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
             }
             else 
             {
-                std::cout << "Warning: Unknown death model " << std::endl;
-                exit(-1); 
+                std::ostringstream message;
+                message << "Warning: Unknown death model ";
+                throw std::invalid_argument(message.str());
             }
 			
 			// now get transition rates within the death model 
@@ -665,9 +651,9 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 					double value = node1.get("value").as_double();
 					
 					// set the transition rate 
-					pD->model(death_index).transition_rate(start,end) = value;
+					pD->edit_model(death_index).transition_rate(start,end) = value;
 					// set it to fixed / non-fixed 
-					pD->model(death_index).phase_link(start,end).fixed_duration = fixed;
+					pD->edit_model(death_index).phase_link(start,end).fixed_duration = fixed;
 					
 				}
 			}	
@@ -686,10 +672,10 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 					double value = node.get("value").as_double();
 					
 					// set the transition rate 
-					pD->model(death_index).data.exit_rate(start)
+					pD->edit_model(death_index).data.exit_rate(start)
 						= 1.0 / (value+1e-16); 
 					// set it to fixed / non-fixed 
-					pD->model(death_index).phase_links[start][0].fixed_duration
+					pD->edit_model(death_index).phase_links[start][0].fixed_duration
 						= fixed; 
 					
 				}
@@ -807,7 +793,7 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 
 				// find the target
 				// if found, assign taht affinity 
-				int ind = find_cell_definition_index( target ); 
+				int ind = find_cell_definition_index(definitions, target);
 				if( ind > -1 )
 				{ pM->cell_adhesion_affinities[ind] = value; }
 				else
@@ -917,9 +903,10 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 				pMot->chemotaxis_index = microenvironment.find_density_index( substrate_name ); 
 				if( pMot->chemotaxis_index < 0)
 				{
-					std::cout << __FUNCTION__ << ": Error: parsing phenotype:motility:options:chemotaxis:  invalid substrate" << std::endl; 
-					std::cout << substrate_name << " was not found in the microenvironment. Please check for typos!" << std::endl << std::endl; 
-					exit(-1); 
+					std::ostringstream message;
+					message << __FUNCTION__ << ": Error: parsing phenotype:motility:options:chemotaxis:  invalid substrate" << std::endl;
+					message << substrate_name << " was not found in the microenvironment. Please check for typos!" << std::endl;
+					throw std::invalid_argument(message.str());
 				}
 				
 				std::string actual_name = microenvironment.density_names[ pMot->chemotaxis_index ]; 
@@ -927,10 +914,11 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 				// error check 
 				if( std::strcmp( substrate_name.c_str() , actual_name.c_str() ) != 0 )
 				{
-					std::cout << "Error: attempted to set chemotaxis to \"" 
+					std::ostringstream message;
+					message << "Error: attempted to set chemotaxis to \""
 						<< substrate_name << "\", which was not found in the microenvironment." << std::endl 
-					<< "       Please double-check your substrate name in the config file." << std::endl << std::endl; 
-					exit(-1); 
+					<< "       Please double-check your substrate name in the config file." << std::endl;
+					throw std::invalid_argument(message.str());
 				}
 				
 				// set the direction 
@@ -1056,10 +1044,11 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 			// error check 
 			if( std::strcmp( substrate_name.c_str() , actual_name.c_str() ) != 0 )
 			{
-				std::cout << "Error: attempted to set secretion/uptake/export for \"" 
+				std::ostringstream message;
+				message << "Error: attempted to set secretion/uptake/export for \""
 					<< substrate_name << "\", which was not found in the microenvironment." << std::endl 
-				<< "       Please double-check your substrate name in the config file." << std::endl << std::endl; 
-				exit(-1); 
+				<< "       Please double-check your substrate name in the config file." << std::endl;
+				throw std::invalid_argument(message.str());
 			}			
 	
 			// secretion rate
@@ -1131,9 +1120,9 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 			// get the name of the target cell type
 			std::string target_name = node_lpcr.get( "name").as_string();
 			// now find its index 
-			auto search = active_cell_definitions().cell_definition_indices_by_name.find( target_name );
+			auto search = definitions.cell_definition_indices_by_name.find( target_name );
 			// safety first! 
-			if( search != active_cell_definitions().cell_definition_indices_by_name.end() )
+			if( search != definitions.cell_definition_indices_by_name.end() )
 			{
 				// if the target is found, set the appropriate rate 
 				int target_index = search->second; 
@@ -1144,7 +1133,7 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 			{
 				std::cout << "Warning: When processing the " << pCD->name << " cell definition: " << std::endl 
 				<< "\tCould not find cell type " << target_name << " for phagocytosis." << std::endl
-				<< "\tIgnoring this live phagocytosis rate!" << std::endl << std::endl; 
+				<< "\tIgnoring this standard_models().live phagocytosis rate!" << std::endl << std::endl;
 			}
 		}
 
@@ -1154,9 +1143,9 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 			// get the name of the target cell type
 			std::string target_name = node_ar.get( "name").as_string();
 			// now find its index 
-			auto search = active_cell_definitions().cell_definition_indices_by_name.find( target_name );
+			auto search = definitions.cell_definition_indices_by_name.find( target_name );
 			// safety first! 
-			if( search != active_cell_definitions().cell_definition_indices_by_name.end() )
+			if( search != definitions.cell_definition_indices_by_name.end() )
 			{
 				// if the target is found, set the appropriate rate 
 				int target_index = search->second; 
@@ -1185,9 +1174,9 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 			// get the name of the target cell type
 			std::string target_name = node_fr.get( "name").as_string();
 			// now find its index 
-			auto search = active_cell_definitions().cell_definition_indices_by_name.find( target_name );
+			auto search = definitions.cell_definition_indices_by_name.find( target_name );
 			// safety first! 
-			if( search != active_cell_definitions().cell_definition_indices_by_name.end() )
+			if( search != definitions.cell_definition_indices_by_name.end() )
 			{
 				// if the target is found, set the appropriate rate 
 				int target_index = search->second; 
@@ -1218,9 +1207,9 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 			// get the name of the target cell type
 			std::string target_name = node_tr.get( "name").as_string();
 			// now find its index 
-			auto search = active_cell_definitions().cell_definition_indices_by_name.find( target_name );
+			auto search = definitions.cell_definition_indices_by_name.find( target_name );
 			// safety first! 
-			if( search != active_cell_definitions().cell_definition_indices_by_name.end() )
+			if( search != definitions.cell_definition_indices_by_name.end() )
 			{
 				// if the target is found, set the appropriate rate 
 				int target_index = search->second; 
@@ -1322,28 +1311,28 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 	return pCD;
 }
 
-void configure_cell_definitions(Config_Node root, Microenvironment& microenvironment)
+void configure_cell_definitions(Config_Node root, Microenvironment& microenvironment, Cell_Definitions& definitions)
 {
 	const auto options = root.get("options");
-	default_cell_definition().behavior.virtual_wall = options.get("virtual_wall_at_domain_edge").as_bool();
+	default_cell_definition(definitions).behavior.virtual_wall = options.get("virtual_wall_at_domain_edge").as_bool();
 	const bool legacy_defaults = options.get("legacy_cell_defaults_copy").as_bool();
-	const auto definitions = root.get("cell_definitions").items();
-	if (definitions.empty())
+	const auto definitions_config = root.get("cell_definitions").items();
+	if (definitions_config.empty())
 		throw std::invalid_argument("Model configuration requires at least one cell definition");
-	prebuild_cell_definition_index_maps(definitions);
-	for (const auto definition : definitions)
+	prebuild_cell_definition_index_maps(definitions_config, definitions);
+	for (const auto definition : definitions_config)
 	{
 		std::cout << "Processing " << definition.get("name").as_string() << " ... " << std::endl;
-		initialize_cell_definition(definition, legacy_defaults, microenvironment);
-		build_cell_definitions_maps();
+		initialize_cell_definition(definition, legacy_defaults, microenvironment, definitions);
+		build_cell_definitions_maps(definitions);
 	}
 }
 
-int find_cell_definition_index( std::string search_string )
+int find_cell_definition_index(const Cell_Definitions& definitions, std::string search_string)
 {
-	auto search = active_cell_definitions().cell_definition_indices_by_name.find( search_string );
+	auto search = definitions.cell_definition_indices_by_name.find( search_string );
 	// safety first! 
-	if( search != active_cell_definitions().cell_definition_indices_by_name.end() )
+	if( search != definitions.cell_definition_indices_by_name.end() )
 	{
 		// if the target is found, set the appropriate rate 
 		return search->second; 
@@ -1352,11 +1341,11 @@ int find_cell_definition_index( std::string search_string )
 }
 
 
-int find_cell_definition_index( int search_type )
+int find_cell_definition_index(const Cell_Definitions& definitions, int search_type)
 {	
-	auto search = active_cell_definitions().cell_definition_indices_by_type.find( search_type );
+	auto search = definitions.cell_definition_indices_by_type.find( search_type );
 	// safety first! 
-	if( search != active_cell_definitions().cell_definition_indices_by_type.end() )
+	if( search != definitions.cell_definition_indices_by_type.end() )
 	{
 		// if the target is found, set the appropriate rate 
 		return search->second; 

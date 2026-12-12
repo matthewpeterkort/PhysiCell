@@ -359,10 +359,7 @@ static bool create_directory(const std::string &path)
 void create_output_directory(const std::string& path)
 {
 	if (!create_directories(path))
-	{
-		std::cout << "ERROR: Could not create output directory " << path << " ! Quitting." << std::endl;
-		exit(-1);
-	}
+		throw std::runtime_error("Could not create output directory " + path);
 }
 
 void write_run_summary(const std::string& path, const Run_Summary& summary)

@@ -46,6 +46,9 @@
 #############################################################################
 */
 
+#include <cctype>
+#include <cstdlib>
+#include <stdexcept>
 #include "BioFVM_vector.h" 
 
 /* some global BioFVM strings */ 
@@ -379,188 +382,25 @@ void axpy( std::vector<double>* y, const std::vector<double>& a , const std::vec
  return;
 }
 
-void naxpy( std::vector<double>* y, const double& a , const std::vector<double>& x )
+void csv_to_vector(const char* cursor, std::vector<double>& values)
 {
- const unsigned int n = (*y).size();
- double* __restrict__ py = (*y).data();
- const double* __restrict__ px = x.data();
- #pragma omp simd
- for( unsigned int i=0; i < n ; i++ )
-  py[i] -= a * px[i];
- return ;
+    values.clear();
+    while (*cursor)
+    {
+        const auto character = static_cast<unsigned char>(*cursor);
+        if (!std::isdigit(character) && character != '.' && character != '-' &&
+            character != 'e' && character != 'E')
+        {
+            ++cursor;
+            continue;
+        }
+        char* end = nullptr;
+        const auto value = std::strtod(cursor, &end);
+        if (end == cursor || !std::isfinite(value))
+            throw std::invalid_argument("Invalid numeric value in configuration or CSV");
+        values.push_back(value);
+        cursor = end;
+    }
 }
 
-void naxpy( std::vector<double>* y, const std::vector<double>& a , const std::vector<double>& x )
-{
- const unsigned int n = (*y).size();
- double* __restrict__ py = (*y).data();
- const double* __restrict__ pa = a.data();
- const double* __restrict__ px = x.data();
- #pragma omp simd
- for( unsigned int i=0; i < n ; i++ )
-  py[i] -= pa[i] * px[i];
- return;
 }
-
-// turn a delimited character array (e.g., csv) into a vector of doubles
-
-void csv_to_vector( const char* buffer , std::vector<double>& vect )
-{
-	vect.resize(0); 
-	unsigned int i=0;
-	while( i < strlen( buffer )  )
-	{
-		// churn through delimiters, whitespace, etc. to reach the next numeric term
-		while( isdigit( buffer[i] ) == false && buffer[i] != '.' && buffer[i] != '-' && buffer[i] != 'e' && buffer[i] != 'E' )
-		{ i++; } 
-		char* pEnd; 
-		if( i < strlen(buffer) ) // add this extra check in case of a final character, e.g., ']'
-		{
-			vect.push_back( strtod( buffer+i , &pEnd ) ); 
-			i = pEnd - buffer; 
-		}
-	}			
-	return; 
-}
-
-char* vector_to_csv( const std::vector<double>& vect )
-{ 
-	static int datum_size = 16;  // format = %.7e, 1 (sign) + 1 (lead) + 1 (decimal) + 7 (figs) + 2 (e, sign) + 3 (exponent) + 1 (delimiter) = 16
-	// this is approximately the same at matlab long for single precision. 
-	// If you want better precision, use a binary data format like matlab, or (in the future) HDF 
-
-	char* buffer; 
-	buffer = new char[ datum_size * vect.size() ];
-	
-	int position = 0; 
-	for( unsigned int j=0; j < vect.size()-1 ; j++ )
-	{
-		position += sprintf( buffer+position , "%.7e," , vect[j] ); 
-	}
-	sprintf( buffer + position , "%.7e" , vect[ vect.size()-1 ] ); 
-	
-	return buffer; 
-}
-
-void vector_to_csv_safe( const std::vector<double>& vect , char*& buffer )
-{ 
-	static int datum_size = 16;  // format = %.7e, 1 (sign) + 1 (lead) + 1 (decimal) + 7 (figs) + 2 (e, sign) + 3 (exponent) + 1 (delimiter) = 16
-	// this is approximately the same at matlab long for single precision. 
-	// If you want better precision, use a binary data format like matlab, or (in the future) HDF 
-
-	if( buffer )
-	{ delete [] buffer; } 
-	buffer = new char[ datum_size * vect.size() ];
-	std::cout << __LINE__ << std::endl; 
-	
-	int position = 0; 
-	for( unsigned int j=0; j < vect.size()-1 ; j++ )
-	{
-		position += sprintf( buffer+position , "%.7e," , vect[j] ); 
-	}
-	sprintf( buffer + position , "%.7e" , vect[ vect.size()-1 ] ); 
-	return; 
-}
-
-void vector_to_csv( const std::vector<double>& vect , char*& buffer )
-{ 
-	// %.7e is approximately the same at matlab longe for single precision. 
-	// If you want better precision, use a binary data format like matlab, or (in the future) HDF 
-
-	int position = 0; 
-	for( unsigned int j=0; j < vect.size()-1 ; j++ )
-	{
-		position += sprintf( buffer+position , "%.7e," , vect[j] ); 
-	}
-	sprintf( buffer + position , "%.7e" , vect[ vect.size()-1 ] ); 
-	return; 
-}
-
-// turn a delimited character array (e.g., csv) into a vector of doubles
-
-void list_to_vector( const char* buffer , std::vector<double>& vect , char delim ) //
-{
-	csv_to_vector( buffer , vect ); 
-	return; 
-}
-
-char* vector_to_list( const std::vector<double>& vect , char delim )
-{ 
-	static int datum_size = 16;  // format = %.7e, 1 (sign) + 1 (lead) + 1 (decimal) + 7 (figs) + 2 (e, sign) + 3 (exponent) + 1 (delimiter) = 16
-	// this is approximately the same at matlab long for single precision. 
-	// If you want better precision, use a binary data format like matlab, or (in the future) HDF 
-
-	char* buffer; 
-	buffer = new char[ datum_size * vect.size() ];
-	
-	int position = 0; 
-	for( unsigned int j=0; j < vect.size()-1 ; j++ )
-	{
-		position += sprintf( buffer+position , "%.7e%c" , vect[j] , delim ); 
-	}
-	sprintf( buffer + position , "%.7e" , vect[ vect.size()-1 ] ); 
-	
-	return buffer; 
-}
-
-void vector_to_list_safe( const std::vector<double>& vect , char*& buffer , char delim )
-{ 
-	static int datum_size = 16;  // format = %.7e, 1 (sign) + 1 (lead) + 1 (decimal) + 7 (figs) + 2 (e, sign) + 3 (exponent) + 1 (delimiter) = 16
-	// this is approximately the same at matlab long for single precision. 
-	// If you want better precision, use a binary data format like matlab, or (in the future) HDF 
-
-	if( buffer )
-	{ delete [] buffer; } 
-	buffer = new char[ datum_size * vect.size() ];
-	
-	int position = 0; 
-	for( unsigned int j=0; j < vect.size()-1 ; j++ )
-	{
-		position += sprintf( buffer+position , "%.7e%c" , vect[j] , delim ); 
-	}
-	sprintf( buffer + position , "%.7e" , vect[ vect.size()-1 ] ); 
-	return; 
-}
-
-void vector_to_list( const std::vector<double>& vect , char*& buffer , char delim )
-{ 
-	// %.7e is approximately the same at matlab longe for single precision. 
-	// If you want better precision, use a binary data format like matlab, or (in the future) HDF 
-
-	int position = 0; 
-	for( unsigned int j=0; j < vect.size()-1 ; j++ )
-	{
-		position += sprintf( buffer+position , "%.7e%c" , vect[j] , delim ); 
-	}
-	sprintf( buffer + position , "%.7e" , vect[ vect.size()-1 ] ); 
-	return; 
-}
-
-// faster version if you know there are only 3 components
-void vector3_to_list( const std::vector<double>& vect , char*& buffer , char delim )
-{ 
-	// %.7e is approximately the same at matlab longe for single precision. 
-	// If you want better precision, use a binary data format like matlab, or (in the future) HDF 
-	sprintf( buffer, "%.7e%c%.7e%c%.7e", vect[0] , delim, vect[1] , delim , vect[2] );
-	return; 
-}
-
-double dot_product( const std::vector<double>& a , const std::vector<double>& b )
-{
-	double out = 0.0; 
-	for( unsigned int i=0 ; i < a.size() ; i++ )
-	{ out += ( a[i] * b[i] ); }
-	return out; 
-}
-
-std::vector<double> cross_product( const std::vector<double>& a , const std::vector<double>& b )
-{
-	std::vector<double> out( 3, 0.0 ); 
-	out[0] = a[1]*b[2] - a[2]*b[1]; 
-	out[1] = a[2]*b[0] - a[0]*b[2];
-	out[2] = a[0]*b[1] - a[1]*b[0];
-
-	return out; 
-} 
-
-};

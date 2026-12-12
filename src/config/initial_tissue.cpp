@@ -65,6 +65,8 @@
 ###############################################################################
 */
 
+#include <sstream>
+
 #include <filesystem>
 #include <stdexcept>
 #include "initial_tissue.h"
@@ -74,15 +76,17 @@ namespace PhysiCell{
 
 // square fills 
 
-static void load_cells_csv(const std::string& filename, const Initial_Cell_Loader& loader);
+static void load_cells_csv(const std::string& filename, const Signal_Behavior& signals,
+                           const Cell_Definitions& definitions, const Initial_Cell_Loader& loader);
 
-static void load_cells_csv_v1(const std::string& filename, const Initial_Cell_Loader& loader)
+static void load_cells_csv_v1(const std::string& filename, const Cell_Definitions& definitions, const Initial_Cell_Loader& loader)
 {
 	std::ifstream file( filename, std::ios::in );
 	if( !file )
 	{ 
-		std::cout << "Error: " << filename << " not found during cell loading. Quitting." << std::endl; 
-		exit(-1);
+		std::ostringstream message;
+		message << "Error: " << filename << " not found during cell loading. Quitting.";
+		throw std::invalid_argument(message.str());
 	}
 	else
 	{
@@ -97,14 +101,15 @@ static void load_cells_csv_v1(const std::string& filename, const Initial_Cell_Lo
 
 		if( data.size() != 4 )
 		{
-			std::cout << "Error! Importing cells from a CSV file expects each row to be x,y,z,typeID." << std::endl;
-			exit(-1);
+			std::ostringstream message;
+			message << "Error! Importing cells from a CSV file expects each row to be x,y,z,typeID.";
+			throw std::invalid_argument(message.str());
 		}
 
 		std::vector<double> position = { data[0] , data[1] , data[2] };
 
 		int my_type = (int) data[3]; 
-		Cell_Definition* pCD = find_cell_definition( my_type );
+		Cell_Definition* pCD = find_cell_definition(definitions, my_type);
 		if( pCD != NULL )
 		{
 
@@ -177,11 +182,12 @@ static void get_log_normal_bounds(const Initial_Distribution&, const std::string
 static void print_drawing_expectations(double, double, double, double, int);
 
 static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distribution& distribution,
-    const Initial_Cell_Loader& loader)
+    Host_Random& random, const Signal_Behavior& signals,
+                         const Initial_Cell_Loader& loader)
 {
 	const auto& behavior = distribution.behavior;
 	const auto count = loader.size();
-	const int behavior_index = strcmpi(behavior, "volume") ? initial_volume : find_behavior_index(behavior);
+	const int behavior_index = strcmpi(behavior, "volume") ? initial_volume : signals.find_behavior_index(behavior);
 	if (behavior_index < 0 && !strcmpi(behavior, "volume"))
 		throw std::invalid_argument("Unknown initial distribution behavior " + behavior);
 	double base_value;
@@ -191,7 +197,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 	}
 	else
 	{
-		base_value = get_single_base_behavior(pCD, behavior);
+		base_value = signals.get_single_base_behavior(*pCD, behavior);
 	}
 	const bool check_base = distribution.check_base;
 	if (distribution.kind == Distribution_Kind::uniform)
@@ -200,18 +206,20 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 		double max = distribution.max;
 		if (check_base && (base_value < min || base_value > max))
 		{
-			std::cout << "ERROR: The base value for " << behavior << " in " << pCD->name << " is " << base_value << std::endl
+			std::ostringstream message;
+			message << "ERROR: The base value for " << behavior << " in " << pCD->name << " is " << base_value << std::endl
 					  << "\tThis value is outside the range of the uniform distribution." << std::endl
 					  << "\tmin = " << min << ", max = " << max << "." << std::endl
-					  << "\tIf you want to allow the base value to be outside the range, set check_base to false." << std::endl;
-			exit(-1);
+					  << "\tIf you want to allow the base value to be outside the range, set check_base to false.";
+			throw std::invalid_argument(message.str());
 		}
 		double dv = max - min;
 		if (dv < 0)
 		{
-			std::cout << "ERROR: The min and max values for " << behavior << " in " << pCD->name << " do not satisfy min <= max." << std::endl
-					  << "\tmin = " << min << ", max = " << max << std::endl;
-			exit(-1);
+			std::ostringstream message;
+			message << "ERROR: The min and max values for " << behavior << " in " << pCD->name << " do not satisfy min <= max." << std::endl
+					  << "\tmin = " << min << ", max = " << max;
+			throw std::invalid_argument(message.str());
 		}
 		for (unsigned int i = 0; i < count; i++)
 		{
@@ -219,7 +227,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 			{
 				continue;
 			}
-			double val = min + dv * UniformRandom();
+			double val = min + dv * random.uniform();
 			loader.set(i, behavior_index, val);
 		}
 	}
@@ -228,29 +236,32 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 		double min = distribution.min;
 		if (min <= 0)
 		{
-			std::cout << "ERROR: The log uniform distirbution must be defined on a positive interval." << std::endl
+			std::ostringstream message;
+			message << "ERROR: The log uniform distirbution must be defined on a positive interval." << std::endl
 					  << "\tThe min value for " << behavior << " in " << pCD->name << " is " << min << std::endl
 					  << "\tSet the min and max as the bounds on the value you want, not the bounds on the exponent." << std::endl
-					  << "\tFor example, if you want a value between 0.1 and 10, set min=0.1 and max=10, not min=-1 and max=1." << std::endl;
-			exit(-1);
+					  << "\tFor example, if you want a value between 0.1 and 10, set min=0.1 and max=10, not min=-1 and max=1.";
+			throw std::invalid_argument(message.str());
 		}
 		double max = distribution.max;
 		if (check_base && (base_value < min || base_value > max))
 		{
-			std::cout << "ERROR: The base value for " << behavior << " in " << pCD->name << " is " << base_value << std::endl
+			std::ostringstream message;
+			message << "ERROR: The base value for " << behavior << " in " << pCD->name << " is " << base_value << std::endl
 					  << "\tThis value is outside the range of the loguniform distribution." << std::endl
 					  << "\tmin = " << min << ", max = " << max << "." << std::endl
-					  << "\tIf you want to allow the base value to be outside the range, set check_base to false." << std::endl;
-			exit(-1);
+					  << "\tIf you want to allow the base value to be outside the range, set check_base to false.";
+			throw std::invalid_argument(message.str());
 		}
 		min = log(min);
 		max = log(max);
 		double dv = max - min;
 		if (dv < 0)
 		{
-			std::cout << "ERROR: The min and max values for " << behavior << " in " << pCD->name << " do not satisfy min <= max." << std::endl
-					  << "\tmin = " << min << ", max = " << max << std::endl;
-			exit(-1);
+			std::ostringstream message;
+			message << "ERROR: The min and max values for " << behavior << " in " << pCD->name << " do not satisfy min <= max." << std::endl
+					  << "\tmin = " << min << ", max = " << max;
+			throw std::invalid_argument(message.str());
 		}
 		for (unsigned int i = 0; i < count; i++)
 		{
@@ -258,7 +269,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 			{
 				continue;
 			}
-			double val = exp(min + dv * UniformRandom());
+			double val = exp(min + dv * random.uniform());
 			loader.set(i, behavior_index, val);
 		}
 	}
@@ -274,17 +285,19 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 		{ ub = *distribution.upper; }
 		if (lb > ub)
 		{
-			std::cout << "ERROR: The lower and upper bounds for " << behavior << " in " << pCD->name << " do not satisfy lb <= ub." << std::endl
-					  << "\tlb = " << lb << ", ub = " << ub << std::endl;
-			exit(-1);
+			std::ostringstream message;
+			message << "ERROR: The lower and upper bounds for " << behavior << " in " << pCD->name << " do not satisfy lb <= ub." << std::endl
+					  << "\tlb = " << lb << ", ub = " << ub;
+			throw std::invalid_argument(message.str());
 		}
 		if (check_base && (base_value < lb || base_value > ub))
 		{
-			std::cout << "ERROR: The base value for " << behavior << " in " << pCD->name << " is " << base_value << std::endl
+			std::ostringstream message;
+			message << "ERROR: The base value for " << behavior << " in " << pCD->name << " is " << base_value << std::endl
 					  << "\tThis value is outside the range of the truncated normal distribution." << std::endl
 					  << "\tExpecting values between " << lb << " and " << ub << "." << std::endl
-					  << "\tIf you want to allow the base value to be outside the range, set check_base to false." << std::endl;
-			exit(-1);
+					  << "\tIf you want to allow the base value to be outside the range, set check_base to false.";
+			throw std::invalid_argument(message.str());
 		}
 		print_drawing_expectations(mu, sigma, lb, ub, count);
 		for (unsigned int i = 0; i < count; i++)
@@ -295,7 +308,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 			}
 			double val=lb;
 			while (val<=lb || val>=ub)
-			{ val = NormalRandom(mu, sigma); }
+			{ val = random.normal(mu, sigma); }
 			loader.set(i, behavior_index, val);
 		}
 	}
@@ -315,7 +328,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 			}
 			double val=lb;
 			while (val<=lb || val>=ub)
-			{ val = exp(NormalRandom(mu, sigma)); }
+			{ val = exp(random.normal(mu, sigma)); }
 			loader.set(i, behavior_index, val);
 		}
 	}
@@ -336,14 +349,15 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 			}
 			double val=lb;
 			while (val<=lb || val>=ub)
-			{ val = exp(log10_ * NormalRandom(mu, sigma)); }
+			{ val = exp(log10_ * random.normal(mu, sigma)); }
 			loader.set(i, behavior_index, val);
 		}
 	}
 	return;
 }
 
-void load_initial_tissue(const Initial_Tissue& tissue, Microenvironment& microenvironment,
+void load_initial_tissue(const Initial_Tissue& tissue, const Cell_Definitions& definitions, Microenvironment& microenvironment,
+                         Host_Random& random, const Signal_Behavior& signals,
                          const Initial_Cell_Loader& loader)
 {
 	const auto& bounds = microenvironment.mesh.bounding_box;
@@ -351,22 +365,22 @@ void load_initial_tissue(const Initial_Tissue& tissue, Microenvironment& microen
 	const std::array<double, 3> minimum{bounds[0], bounds[1], planar ? 0.0 : bounds[2]};
 	const std::array<double, 3> extent{bounds[3] - bounds[0], bounds[4] - bounds[1],
 	                                  planar ? 0.0 : bounds[5] - bounds[2]};
-	for (const auto& type : active_cell_definitions().ordered)
+	for (const auto& type : definitions.ordered)
 	{
 		std::cout << "Placing cells of type " << type->name << " ... " << std::endl;
 		for (int n = 0; n < tissue.cells_per_type; ++n)
 		{
 			std::array<double, 3> position;
 			for (std::size_t axis = 0; axis < position.size(); ++axis)
-				position[axis] = minimum[axis] + UniformRandom() * extent[axis];
+				position[axis] = minimum[axis] + random.uniform() * extent[axis];
 			loader.append(*type, position);
 		}
 	}
 
 	if (tissue.positions)
-		load_cells_csv(*tissue.positions, loader);
+		load_cells_csv(*tissue.positions, signals, definitions, loader);
 	for (const auto& distribution : tissue.distributions)
-		set_distributed_parameter(find_cell_definition(distribution.cell_type), distribution, loader);
+		set_distributed_parameter(find_cell_definition(definitions, distribution.cell_type), distribution, random, signals, loader);
 }
 
 static void get_log_normal_bounds(const Initial_Distribution& distribution, const std::string& behavior, Cell_Definition *pCD, double &lb, double &ub, double base_value, bool check_base)
@@ -376,11 +390,12 @@ static void get_log_normal_bounds(const Initial_Distribution& distribution, cons
 		lb = *distribution.lower;
 		if (lb < 0)
 		{
-			std::cout << "ERROR: The lower bound for a lognormal/log10normal distribution only matters if it is non-negative." << std::endl
+			std::ostringstream message;
+			message << "ERROR: The lower bound for a lognormal/log10normal distribution only matters if it is non-negative." << std::endl
 					  << "\tThe lower bound for " << behavior << " in " << pCD->name << " is " << lb << "." << std::endl
 					  << "\tThe lower bound is for the actual assigned value while the mean and standard deviation are for the log/log10 of the value." << std::endl
-					  << "\tSince this seems to imply (understandable!) confusion about the lognormal/log10normal distribution, I'm going to exit." << std::endl;
-			exit(-1);
+					  << "\tSince this seems to imply (understandable!) confusion about the lognormal/log10normal distribution, I'm going to exit.";
+			throw std::invalid_argument(message.str());
 		}
 	}
 	if (distribution.upper)
@@ -389,17 +404,19 @@ static void get_log_normal_bounds(const Initial_Distribution& distribution, cons
 	}
 	if (lb > ub)
 	{
-		std::cout << "ERROR: The lower and upper bounds for " << behavior << " in " << pCD->name << " do not satisfy lb <= ub." << std::endl
-				  << "\tlb = " << lb << ", ub = " << ub << std::endl;
-		exit(-1);
+		std::ostringstream message;
+		message << "ERROR: The lower and upper bounds for " << behavior << " in " << pCD->name << " do not satisfy lb <= ub." << std::endl
+				  << "\tlb = " << lb << ", ub = " << ub;
+		throw std::invalid_argument(message.str());
 	}
 	if (check_base && (base_value < lb || base_value > ub))
 	{
-		std::cout << "ERROR: The base value for " << behavior << " in " << pCD->name << " is " << base_value << std::endl
+		std::ostringstream message;
+		message << "ERROR: The base value for " << behavior << " in " << pCD->name << " is " << base_value << std::endl
 				  << "\tThis value is outside the range of the lognormal/log10normal distribution." << std::endl
 				  << "\tExpecting values between " << lb << " and " << ub << "." << std::endl
-				  << "\tIf you want to allow the base value to be outside the range, set check_base to false." << std::endl;
-		exit(-1);
+				  << "\tIf you want to allow the base value to be outside the range, set check_base to false.";
+		throw std::invalid_argument(message.str());
 	}
 }
 
@@ -447,8 +464,20 @@ static std::vector<std::string> split_csv_labels(const std::string& labels_line)
 	return label_tokens;
 }
 
+static double parse_cell_csv_number(const std::string& value, std::string_view column)
+{
+    const char* start = value.c_str();
+    char* end = nullptr;
+    const double number = std::strtod(start, &end);
+    if (end == start || !std::isfinite(number) ||
+        value.find_first_not_of(" \t\r", end - start) != std::string::npos)
+        throw std::invalid_argument(
+            "Invalid initial cell CSV number '" + value + "' in column " + std::string(column));
+    return number;
+}
+
 static void process_csv_v2_line(const std::string& line, const std::vector<std::string>& labels,
-    const Initial_Cell_Loader& loader)
+    const Signal_Behavior& signals, const Cell_Definitions& definitions, const Initial_Cell_Loader& loader)
 {
 	// split the line into tokens 
 	std::vector< std::string > tokens; 
@@ -462,13 +491,12 @@ static void process_csv_v2_line(const std::string& line, const std::vector<std::
 	if (tokens.size() < 4 || tokens.size() > labels.size())
 		throw std::invalid_argument("Invalid number of columns in initial cell CSV");
 	std::array<double, 3> position{};
-	char* pTemp;
-	for( int i=0; i < 3 ; i++ )
-	{ position[i] = strtod(tokens[i].c_str(), &pTemp); }
+	for (std::size_t axis = 0; axis < position.size(); ++axis)
+		position[axis] = parse_cell_csv_number(tokens[axis], labels[axis]);
 
 	// the cell type 
 	std::string celltype = tokens[3]; 
-	Cell_Definition* pCD = find_cell_definition( celltype ); 
+	Cell_Definition* pCD = find_cell_definition(definitions, celltype);
 	if( pCD == NULL )
 	{
 		std::cout << "Warning! CSV file requests creating cell type " << celltype << std::endl 
@@ -485,7 +513,6 @@ static void process_csv_v2_line(const std::string& line, const std::vector<std::
 
 	for( int k=4 ; k < tokens.size(); k++ )
 	{
-		double dval = strtod(tokens[k].c_str() , &pTemp ); 
 		bool processed = false; 
 		bool skip = false; 
 
@@ -506,7 +533,7 @@ static void process_csv_v2_line(const std::string& line, const std::vector<std::
 			// volume 
 		if( labels[k] == "volume" && skip == false )
 		{ 
-			loader.set(slot, initial_volume, dval);
+			loader.set(slot, initial_volume, parse_cell_csv_number(tokens[k], labels[k]));
 			processed = true; 
 		}
 
@@ -515,10 +542,10 @@ static void process_csv_v2_line(const std::string& line, const std::vector<std::
 		if( processed == false && skip == false )
 		{
 			// if the behavior is found in the dictionary, process it 
-			const auto behavior = find_behavior_index(labels[k]);
+			const auto behavior = signals.find_behavior_index(labels[k]);
 			if (behavior >= 0)
 			{
-				loader.set(slot, behavior, dval);
+				loader.set(slot, behavior, parse_cell_csv_number(tokens[k], labels[k]));
 				processed = true; 
 			}
 		}
@@ -541,14 +568,16 @@ static void process_csv_v2_line(const std::string& line, const std::vector<std::
 
 }
 
-static void load_cells_csv_v2(const std::string& filename, const Initial_Cell_Loader& loader)
+static void load_cells_csv_v2(const std::string& filename, const Signal_Behavior& signals,
+                           const Cell_Definitions& definitions, const Initial_Cell_Loader& loader)
 {
 	// open file 
 	std::ifstream file( filename, std::ios::in );
 	if( !file )
 	{ 
-		std::cout << "Error: " << filename << " not found during cell loading. Quitting." << std::endl; 
-		exit(-1);
+		std::ostringstream message;
+		message << "Error: " << filename << " not found during cell loading. Quitting.";
+		throw std::invalid_argument(message.str());
 	}
 	else
 	{
@@ -573,7 +602,7 @@ static void load_cells_csv_v2(const std::string& filename, const Initial_Cell_Lo
 		if (!line.empty() && line.back() == '\r')
 			line.pop_back();
 		if (!line.empty())
-			process_csv_v2_line(line, labels, loader);
+			process_csv_v2_line(line, labels, signals, definitions, loader);
 	}
 
 	// close the file 
@@ -584,14 +613,16 @@ static void load_cells_csv_v2(const std::string& filename, const Initial_Cell_Lo
 	return; 
 }
 
-static void load_cells_csv(const std::string& filename, const Initial_Cell_Loader& loader)
+static void load_cells_csv(const std::string& filename, const Signal_Behavior& signals,
+                           const Cell_Definitions& definitions, const Initial_Cell_Loader& loader)
 {
 	// open file 
 	std::ifstream file( filename, std::ios::in );
 	if( !file )
 	{ 
-		std::cout << "Error: " << filename << " not found during cell loading. Quitting." << std::endl; 
-		exit(-1);
+		std::ostringstream message;
+		message << "Error: " << filename << " not found during cell loading. Quitting.";
+		throw std::invalid_argument(message.str());
 	}
 
 	// determine version 
@@ -604,12 +635,12 @@ static void load_cells_csv(const std::string& filename, const Initial_Cell_Loade
 	if( c == 'X' || c == 'x' )
 	{ 
 		// v2
-		return load_cells_csv_v2(filename, loader);
+		return load_cells_csv_v2(filename, signals, definitions, loader);
 	}
 	else
 	{
 		// v1
-		return load_cells_csv_v1(filename, loader);
+		return load_cells_csv_v1(filename, definitions, loader);
 	}
 
 	return; 

@@ -35,13 +35,12 @@
 #include <iterator>
 #include <stdexcept>
 #include <limits>
+#include <memory>
 #include <string_view>
 #include <type_traits>
 #include <utility>
 
-// CUDA runtime must be included at global scope (not inside namespace BioFVM),
-// otherwise <cstdio>/<cuda_runtime.h> names land under BioFVM::std::* and the
-// CUDA_CHECK macro's std::fprintf/std::abort fail to resolve.
+// CUDA runtime must be included at global scope, before entering BioFVM.
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 #include <cuda_runtime.h>
 #include <cub/device/device_scan.cuh>
@@ -57,65 +56,6 @@
 
 namespace BioFVM {
 
-// --- shared transfer counters (both backends) -------------------------------
-static unsigned long long g_upload_count = 0;
-static unsigned long long g_download_count = 0;
-static unsigned long long g_transfer_bytes = 0;
-static unsigned long long g_secretion_bytes = 0;
-static unsigned long long g_secretion_rebuilds = 0;
-static unsigned long long g_secretion_patches = 0;
-static unsigned long long g_secretion_motion_rebuilds = 0;
-static unsigned long long g_gradient_bytes = 0;
-static unsigned long long g_gradient_snapshot_downloads = 0;
-static unsigned long long g_motility_updates = 0;
-static unsigned long long g_motility_bytes = 0;
-static unsigned long long g_motion_updates = 0;
-static unsigned long long g_motion_bytes = 0;
-static unsigned long long g_shared_motion_updates = 0;
-static unsigned long long g_shared_motion_bytes = 0;
-static unsigned long long g_pair_forces = 0;
-static unsigned long long g_rule_evaluations = 0;
-static unsigned long long g_pair_bytes = 0;
-static unsigned long long g_rule_bytes = 0;
-static unsigned long long g_interaction_bytes = 0;
-static unsigned long long g_spring_bytes = 0;
-static unsigned long long g_phenotype_bytes = 0;
-static unsigned long long g_lifecycle_bytes = 0;
-unsigned long long gpu_interaction_transfer_bytes() { return g_interaction_bytes; }
-unsigned long long gpu_spring_transfer_bytes() { return g_spring_bytes; }
-unsigned long long gpu_phenotype_transfer_bytes() { return g_phenotype_bytes; }
-unsigned long long gpu_lifecycle_transfer_bytes() { return g_lifecycle_bytes; }
-unsigned long long gpu_field_upload_count()   { return g_upload_count; }
-unsigned long long gpu_field_download_count() { return g_download_count; }
-unsigned long long gpu_field_transfer_bytes() { return g_transfer_bytes; }
-unsigned long long gpu_secretion_transfer_bytes() { return g_secretion_bytes; }
-unsigned long long gpu_secretion_layout_rebuild_count() { return g_secretion_rebuilds; }
-unsigned long long gpu_secretion_layout_patch_count() { return g_secretion_patches; }
-unsigned long long gpu_secretion_motion_rebuild_count() { return g_secretion_motion_rebuilds; }
-unsigned long long gpu_gradient_transfer_bytes() { return g_gradient_bytes; }
-unsigned long long gpu_gradient_snapshot_download_count() { return g_gradient_snapshot_downloads; }
-unsigned long long gpu_motility_update_count() { return g_motility_updates; }
-unsigned long long gpu_motility_transfer_bytes() { return g_motility_bytes; }
-unsigned long long gpu_rule_transfer_bytes() { return g_rule_bytes; }
-unsigned long long gpu_pair_force_transfer_bytes() { return g_pair_bytes; }
-unsigned long long gpu_rule_evaluation_count() { return g_rule_evaluations; }
-unsigned long long gpu_pair_force_count() { return g_pair_forces; }
-unsigned long long gpu_shared_motion_update_count() { return g_shared_motion_updates; }
-unsigned long long gpu_shared_motion_transfer_bytes() { return g_shared_motion_bytes; }
-unsigned long long gpu_motion_update_count() { return g_motion_updates; }
-unsigned long long gpu_motion_transfer_bytes() { return g_motion_bytes; }
-void gpu_reset_transfer_counters()
-{
-    g_upload_count = g_download_count = g_transfer_bytes = g_secretion_bytes = 0;
-    g_secretion_rebuilds = g_secretion_patches = 0;
-    g_secretion_motion_rebuilds = 0;
-    g_gradient_bytes = g_gradient_snapshot_downloads = 0;
-    g_motility_updates = g_motility_bytes = 0;
-    g_shared_motion_updates = g_shared_motion_bytes = 0;
-    g_interaction_bytes = g_spring_bytes = g_phenotype_bytes = g_lifecycle_bytes = 0;
-    g_motion_updates = g_motion_bytes = g_pair_forces = g_rule_evaluations = g_pair_bytes = g_rule_bytes = 0;
-}
-
 struct secretion_layout
 {
     std::size_t base_rows = 0;
@@ -127,7 +67,8 @@ struct secretion_layout
 enum class secretion_layout_update { reuse, rebuild, patch };
 
 static secretion_layout_update prepare_secretion_layout(secretion_layout& layout,
-    const gpu_secretion_batch& batch, bool layout_changed, bool force_rebuild)
+    const gpu_secretion_batch& batch, bool layout_changed, bool force_rebuild,
+    gpu_telemetry& telemetry)
 {
     if (!layout_changed && !force_rebuild)
         return secretion_layout_update::reuse;
@@ -137,7 +78,7 @@ static secretion_layout_update prepare_secretion_layout(secretion_layout& layout
         layout.overridden_voxels.clear();
         layout.changed_voxels.clear();
         layout.replacement_keys.clear();
-        ++g_secretion_rebuilds;
+        ++telemetry.secretion_rebuilds;
         return secretion_layout_update::rebuild;
     };
     if (force_rebuild || batch.rebuild_layout || batch.changed_voxels.empty())
@@ -169,7 +110,7 @@ static secretion_layout_update prepare_secretion_layout(secretion_layout& layout
     }
     std::sort(replacement.begin(), replacement.end());
     layout.overridden_voxels.swap(overridden);
-    ++g_secretion_patches;
+    ++telemetry.secretion_patches;
     return secretion_layout_update::patch;
 }
 
@@ -1080,15 +1021,42 @@ static double evaluate_density_rule(const double* density, unsigned int voxels,
 // =============================================================================
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 
+static void check_cuda(cudaError_t status, const char* operation, const char* file, int line)
+{
+    if (status == cudaSuccess)
+        return;
+    (void)cudaGetLastError();
+    throw std::runtime_error(std::string("[BioFVM-CUDA] ") + operation + " failed at " + file + ":" +
+                             std::to_string(line) + ": " + cudaGetErrorString(status));
+}
+
 #define CUDA_CHECK(call)                                                       \
-    do {                                                                       \
-        cudaError_t _e = (call);                                              \
-        if( _e != cudaSuccess ) {                                             \
-            std::fprintf( stderr, "[BioFVM-CUDA] %s:%d: %s\n",                \
-                __FILE__, __LINE__, cudaGetErrorString(_e) );                \
-            std::abort();                                                     \
-        }                                                                      \
-    } while(0)
+    check_cuda((call), #call, __FILE__, __LINE__)
+
+template<class T>
+static void free_device_allocation(T*& pointer) noexcept
+{
+    if (pointer)
+        cudaFree(pointer);
+    pointer = nullptr;
+}
+
+template<class T>
+static void release_device_allocation(T*& pointer)
+{
+    if (pointer)
+        CUDA_CHECK(cudaFree(pointer));
+    pointer = nullptr;
+}
+
+template<class T>
+static void replace_device_allocation(T*& pointer, std::size_t count)
+{
+    if (count > std::numeric_limits<std::size_t>::max() / sizeof(T))
+        throw std::length_error("CUDA allocation size overflows size_t");
+    release_device_allocation(pointer);
+    CUDA_CHECK(cudaMalloc(&pointer, count * sizeof(T)));
+}
 
 void gpu_finish_pending_work()
 {
@@ -1113,22 +1081,25 @@ struct device_buffer
     {
         if (this != &other)
         {
-            cudaFree(data);
+            free_device_allocation(data);
             data = std::exchange(other.data, nullptr);
             capacity = std::exchange(other.capacity, 0);
         }
         return *this;
     }
 
-    ~device_buffer() { cudaFree(data); }
+    ~device_buffer() { free_device_allocation(data); }
 
     void reserve(std::size_t count, bool grow = true)
     {
         if (count > capacity)
         {
-            CUDA_CHECK(cudaFree(data));
-            capacity = count + (grow ? count / 2 : 0);
-            CUDA_CHECK(cudaMalloc(&data, capacity * sizeof(T)));
+            const auto new_capacity = count + (grow ? count / 2 : 0);
+            if (new_capacity < count || new_capacity > std::numeric_limits<std::size_t>::max() / sizeof(T))
+                throw std::length_error("CUDA buffer capacity overflows size_t");
+            capacity = 0;
+            replace_device_allocation(data, new_capacity);
+            capacity = new_capacity;
         }
     }
 
@@ -1149,6 +1120,39 @@ struct device_buffer
 
 struct gpu_field
 {
+    gpu_field() = default;
+    gpu_field(const gpu_field&) = delete;
+    gpu_field& operator=(const gpu_field&) = delete;
+
+    ~gpu_field() noexcept
+    {
+        free_device_allocation(d_soa);
+        free_device_allocation(d_tmp);
+        free_device_allocation(d_c1);
+        free_device_allocation(d_denom_x);
+        free_device_allocation(d_cx);
+        free_device_allocation(d_denom_y);
+        free_device_allocation(d_cy);
+        free_device_allocation(d_denom_z);
+        free_device_allocation(d_cz);
+        free_device_allocation(d_diff_subs);
+        free_device_allocation(d_nodiff_subs);
+        free_device_allocation(d_nodiff_decay);
+        free_device_allocation(d_dirichlet);
+        free_device_allocation(d_sec_keys);
+        free_device_allocation(d_sec_t1);
+        free_device_allocation(d_sec_t2);
+        free_device_allocation(d_sec_ex);
+        free_device_allocation(d_gradient_snapshot);
+        free_device_allocation(d_gradient_voxels);
+        free_device_allocation(d_gradient_values);
+        free_device_allocation(d_motility_inputs);
+        free_device_allocation(d_motility_outputs);
+        free_device_allocation(d_motility_weights);
+        free_device_allocation(d_motion_rows);
+    }
+
+    gpu_telemetry telemetry;
     struct { unsigned int nx, ny, nz, ns, nv; } p{};
 
     // Authoritative density buffer on device, SoA: d_soa[s*nv + v].
@@ -1236,27 +1240,47 @@ static double* dev_alloc_copy( const std::vector<double>& v )
 {
     if( v.empty() ) return nullptr;
     double* d = nullptr;
-    CUDA_CHECK( cudaMalloc( &d, v.size()*sizeof(double) ) );
-    CUDA_CHECK( cudaMemcpy( d, v.data(), v.size()*sizeof(double), cudaMemcpyHostToDevice ) );
+    replace_device_allocation(d, v.size());
+    try
+    {
+        CUDA_CHECK( cudaMemcpy( d, v.data(), v.size()*sizeof(double), cudaMemcpyHostToDevice ) );
+    }
+    catch (...)
+    {
+        cudaFree(d);
+        throw;
+    }
     return d;
 }
 static unsigned int* dev_alloc_copy_u( const std::vector<unsigned int>& v )
 {
     if( v.empty() ) return nullptr;
     unsigned int* d = nullptr;
-    CUDA_CHECK( cudaMalloc( &d, v.size()*sizeof(unsigned int) ) );
-    CUDA_CHECK( cudaMemcpy( d, v.data(), v.size()*sizeof(unsigned int), cudaMemcpyHostToDevice ) );
+    replace_device_allocation(d, v.size());
+    try
+    {
+        CUDA_CHECK( cudaMemcpy( d, v.data(), v.size()*sizeof(unsigned int), cudaMemcpyHostToDevice ) );
+    }
+    catch (...)
+    {
+        cudaFree(d);
+        throw;
+    }
     return d;
 }
 
 gpu_field* gpu_field_alloc( const gpu_solver_params& params )
 {
-    gpu_field* g = new gpu_field();
+    auto g = std::make_unique<gpu_field>();
     g->p = {params.nx, params.ny, params.nz, params.ns, params.nv};
-    const size_t bytes = (size_t)params.nv * params.ns * sizeof(double);
-    CUDA_CHECK( cudaMalloc( &g->d_soa, bytes ) );
+    if (params.ns && static_cast<std::size_t>(params.nv) > std::numeric_limits<std::size_t>::max() / params.ns)
+        throw std::length_error("CUDA field dimensions overflow size_t");
+    const auto elements = static_cast<std::size_t>(params.nv) * params.ns;
+    if (elements > std::numeric_limits<std::size_t>::max() / sizeof(double))
+        throw std::length_error("CUDA field byte size overflows size_t");
+    replace_device_allocation(g->d_soa, elements);
     if (!params.diff_subs.empty())
-        CUDA_CHECK(cudaMalloc(&g->d_tmp, bytes));
+        replace_device_allocation(g->d_tmp, elements);
 
     g->d_c1      = dev_alloc_copy( params.c1 );
     g->d_denom_x = dev_alloc_copy( params.denom_x ); g->d_cx = dev_alloc_copy( params.cx );
@@ -1266,27 +1290,11 @@ gpu_field* gpu_field_alloc( const gpu_solver_params& params )
     g->d_diff_subs   = dev_alloc_copy_u( params.diff_subs );   g->nd = params.diff_subs.size();
     g->d_nodiff_subs = dev_alloc_copy_u( params.nodiff_subs ); g->nn = params.nodiff_subs.size();
     g->d_nodiff_decay = dev_alloc_copy( params.nodiff_decay );
-    return g;
+    return g.release();
 }
 
 void gpu_field_free( gpu_field* g )
 {
-    if( !g ) return;
-    cudaFree( g->d_soa );  cudaFree( g->d_tmp );
-    cudaFree( g->d_c1 );
-    cudaFree( g->d_denom_x ); cudaFree( g->d_cx );
-    cudaFree( g->d_denom_y ); cudaFree( g->d_cy );
-    cudaFree( g->d_denom_z ); cudaFree( g->d_cz );
-    cudaFree( g->d_diff_subs ); cudaFree( g->d_nodiff_subs ); cudaFree( g->d_nodiff_decay );
-    cudaFree( g->d_dirichlet );
-    cudaFree( g->d_sec_keys ); cudaFree( g->d_sec_t1 ); cudaFree( g->d_sec_t2 ); cudaFree( g->d_sec_ex );
-    cudaFree(g->d_gradient_snapshot);
-    cudaFree(g->d_gradient_voxels);
-    cudaFree(g->d_gradient_values);
-    cudaFree(g->d_motility_inputs);
-    cudaFree(g->d_motility_outputs);
-    cudaFree(g->d_motility_weights);
-    cudaFree(g->d_motion_rows);
     delete g;
 }
 
@@ -1313,13 +1321,13 @@ void gpu_upload( gpu_field* g, const double* host_soa )
 {
     const size_t bytes = (size_t)g->p.nv * g->p.ns * sizeof(double);
     CUDA_CHECK( cudaMemcpy( g->d_soa, host_soa, bytes, cudaMemcpyHostToDevice ) );
-    g_upload_count++; g_transfer_bytes += bytes;
+    g->telemetry.uploads++; g->telemetry.field_bytes += bytes;
 }
 void gpu_download( gpu_field* g, double* host_soa )
 {
     const size_t bytes = (size_t)g->p.nv * g->p.ns * sizeof(double);
     CUDA_CHECK( cudaMemcpy( host_soa, g->d_soa, bytes, cudaMemcpyDeviceToHost ) );
-    g_download_count++; g_transfer_bytes += bytes;
+    g->telemetry.downloads++; g->telemetry.field_bytes += bytes;
 }
 
 void gpu_download_field_slice(gpu_field* g, unsigned int first, unsigned int count, double* host_soa)
@@ -1331,8 +1339,8 @@ void gpu_download_field_slice(gpu_field* g, unsigned int first, unsigned int cou
         CUDA_CHECK(cudaMemcpy(host_soa + static_cast<std::size_t>(substrate) * count, src,
                               width, cudaMemcpyDeviceToHost));
     }
-    g_download_count += first == 0;
-    g_transfer_bytes += width * g->p.ns;
+    g->telemetry.downloads += first == 0;
+    g->telemetry.field_bytes += width * g->p.ns;
 }
 
 static __global__ void gather_gradients(const double* field, unsigned int nx, unsigned int ny,
@@ -1367,7 +1375,7 @@ void gpu_update_phenotype(gpu_field* g, double dt, const std::vector<gpu_phenoty
     update_phenotype_rows<<<(count + threads - 1) / threads, threads>>>(rows, g->phenotype_results.data, count, dt);
     CUDA_CHECK(cudaGetLastError());
     g->phenotype_results.download(results);
-    g_phenotype_bytes += count * (sizeof(gpu_phenotype_input) + sizeof(gpu_phenotype_output));
+    g->telemetry.phenotype_bytes += count * (sizeof(gpu_phenotype_input) + sizeof(gpu_phenotype_output));
 }
 
 static __global__ void compute_division_rows(const gpu_division_input* inputs, gpu_division_output* results,
@@ -1393,7 +1401,7 @@ void gpu_compute_division_displacements(gpu_field* g, unsigned int seed, std::ui
         rows, g->division_results.data, count, seed, step);
     CUDA_CHECK(cudaGetLastError());
     g->division_results.download(results);
-    g_lifecycle_bytes += count * (sizeof(gpu_division_input) + sizeof(gpu_division_output));
+    g->telemetry.lifecycle_bytes += count * (sizeof(gpu_division_input) + sizeof(gpu_division_output));
 }
 
 static __global__ void select_transformation_rows(const gpu_transformation_cell* cells, const double* rates,
@@ -1420,7 +1428,7 @@ void gpu_evaluate_transformations(gpu_field* g, double dt, unsigned int seed, st
         cells, rates, g->transformation_targets.data, count, dt, seed, step);
     CUDA_CHECK(cudaGetLastError());
     g->transformation_targets.download(batch.targets);
-    g_lifecycle_bytes += count * (sizeof(gpu_transformation_cell) + sizeof(int)) + batch.rates.size() * sizeof(double);
+    g->telemetry.lifecycle_bytes += count * (sizeof(gpu_transformation_cell) + sizeof(int)) + batch.rates.size() * sizeof(double);
 }
 
 static __global__ void evaluate_lifecycle_rows(const gpu_lifecycle_cell* cells, const gpu_cycle_link* links,
@@ -1448,7 +1456,7 @@ void gpu_evaluate_lifecycle(gpu_field* g, double dt, unsigned int seed, std::uin
         cells, links, deaths, g->lifecycle_results.data, count, dt, seed, step);
     CUDA_CHECK(cudaGetLastError());
     g->lifecycle_results.download(batch.results);
-    g_lifecycle_bytes += count * (sizeof(gpu_lifecycle_cell) + sizeof(gpu_lifecycle_result)) +
+    g->telemetry.lifecycle_bytes += count * (sizeof(gpu_lifecycle_cell) + sizeof(gpu_lifecycle_result)) +
         batch.links.size() * sizeof(gpu_cycle_link) + batch.deaths.size() * sizeof(gpu_death_choice);
 }
 
@@ -1476,8 +1484,8 @@ void gpu_evaluate_rules(gpu_field* g, gpu_rule_batch& batch)
         g->d_soa, g->p.nv, signals, rules, jobs, g->rule_values.data, count);
     CUDA_CHECK(cudaGetLastError());
     g->rule_values.download(batch.values);
-    g_rule_evaluations += count;
-    g_rule_bytes += batch.signals.size() * sizeof(gpu_rule_signal) + batch.rules.size() * sizeof(gpu_rule) +
+    g->telemetry.rule_evaluations += count;
+    g->telemetry.rule_bytes += batch.signals.size() * sizeof(gpu_rule_signal) + batch.rules.size() * sizeof(gpu_rule) +
                     count * (sizeof(gpu_rule_job) + sizeof(double));
 }
 
@@ -1565,12 +1573,12 @@ static const gpu_cell_location* sync_cell_locations(gpu_field* g, const gpu_pair
                 const auto bytes = (ranges[i].second - first) * sizeof(gpu_cell_location);
                 CUDA_CHECK(cudaMemcpy(g->cell_locations.data + first, batch.positions.data() + first,
                                       bytes, cudaMemcpyHostToDevice));
-                g_pair_bytes += bytes;
+                g->telemetry.pair_bytes += bytes;
             }
             return g->cell_locations.data;
         }
     }
-    g_pair_bytes += count * sizeof(gpu_cell_location);
+    g->telemetry.pair_bytes += count * sizeof(gpu_cell_location);
     return g->cell_locations.upload(batch.positions);
 }
 
@@ -1590,7 +1598,7 @@ void gpu_compute_pair_forces(gpu_field* g, gpu_pair_batch& batch)
         g->pair_neighbor_offsets.upload(batch.topology->offsets);
         g->pair_neighbors.upload(batch.topology->voxels);
         g->pair_centers.upload(batch.topology->centers);
-        g_pair_bytes += (batch.topology->offsets.size() + batch.topology->voxels.size()) * sizeof(unsigned int) +
+        g->telemetry.pair_bytes += (batch.topology->offsets.size() + batch.topology->voxels.size()) * sizeof(unsigned int) +
                         batch.topology->centers.size() * sizeof(gpu_pair_voxel_center);
         g->pair_topology = batch.topology;
     }
@@ -1598,7 +1606,7 @@ void gpu_compute_pair_forces(gpu_field* g, gpu_pair_batch& batch)
     {
         g->pair_voxel_offsets.upload(batch.membership->offsets);
         g->pair_voxel_cells.upload(batch.membership->cells);
-        g_pair_bytes += (batch.membership->offsets.size() + batch.membership->cells.size()) * sizeof(unsigned int);
+        g->telemetry.pair_bytes += (batch.membership->offsets.size() + batch.membership->cells.size()) * sizeof(unsigned int);
         g->pair_membership = batch.membership;
     }
     const pair_view view{
@@ -1625,11 +1633,11 @@ void gpu_compute_pair_forces(gpu_field* g, gpu_pair_batch& batch)
         CUDA_CHECK(cudaGetLastError());
         g->pair_contacts.download(batch.contact_cells);
     }
-    g_pair_forces += count;
-    g_pair_bytes += count * (sizeof(gpu_pair_cell) + sizeof(gpu_pair_result)) +
+    g->telemetry.pair_forces += count;
+    g->telemetry.pair_bytes += count * (sizeof(gpu_pair_cell) + sizeof(gpu_pair_result)) +
                     (batch.voxel_reach.size() + batch.affinities.size()) * sizeof(double) +
                     batch.affinity_overrides.size() * sizeof(unsigned int);
-    g_pair_bytes += batch.contact_cells.size() * sizeof(unsigned int);
+    g->telemetry.pair_bytes += batch.contact_cells.size() * sizeof(unsigned int);
 }
 
 static __global__ void propose_interaction_rows(const gpu_interaction_cell* cells, const gpu_interaction_rates* rates,
@@ -1678,7 +1686,7 @@ void gpu_resolve_interactions(gpu_field* g, const gpu_pair_batch& pairs, gpu_int
     resolve_interaction_rows<<<blocks, threads>>>(cells, g->interaction_claims.data, g->interaction_results.data, count);
     CUDA_CHECK(cudaGetLastError());
     g->interaction_results.download(batch.results);
-    g_interaction_bytes += count * (sizeof(gpu_interaction_cell) + sizeof(gpu_interaction_result)) +
+    g->telemetry.interaction_bytes += count * (sizeof(gpu_interaction_cell) + sizeof(gpu_interaction_result)) +
         batch.rates.size() * sizeof(gpu_interaction_rates);
 }
 
@@ -1717,7 +1725,7 @@ void gpu_propose_attachments(gpu_field* g, const gpu_pair_batch& pairs, gpu_atta
     CUDA_CHECK(cudaGetLastError());
     g->attachment_proposals.download(springs.attach);
     g->detachment_proposals.download(springs.detach);
-    g_spring_bytes += springs.rates.size() * sizeof(gpu_attachment_rates) +
+    g->telemetry.spring_bytes += springs.rates.size() * sizeof(gpu_attachment_rates) +
                     springs.offsets.size() * sizeof(unsigned int) + springs.attach.size() + springs.detach.size();
 }
 
@@ -1755,7 +1763,7 @@ void gpu_apply_pair_springs(gpu_field* g, gpu_pair_batch& pairs, gpu_spring_batc
     for (std::size_t i = 0; i < count; ++i)
         std::copy_n(springs.velocities[i].components, 3, pairs.results[i].velocity);
     pairs.velocity_includes_motility = true;
-    g_spring_bytes += count * (sizeof(gpu_pair_motion_input) + sizeof(gpu_spring_velocity) + sizeof(double)) +
+    g->telemetry.spring_bytes += count * (sizeof(gpu_pair_motion_input) + sizeof(gpu_spring_velocity) + sizeof(double)) +
                     (springs.offsets.size() + springs.targets.size()) * sizeof(unsigned int);
 }
 
@@ -1786,10 +1794,10 @@ void gpu_integrate_pair_motion(gpu_field* g, const gpu_motion_step& step, gpu_pa
     batch.motion_epoch = ++g->pair_motion_epoch;
     const auto bytes = count * (sizeof(gpu_cell_location) +
         (batch.velocity_includes_motility ? 0 : sizeof(gpu_pair_motion_input)));
-    g_shared_motion_updates += count;
-    g_shared_motion_bytes += bytes;
-    g_motion_updates += count;
-    g_motion_bytes += bytes;
+    g->telemetry.shared_motion_updates += count;
+    g->telemetry.shared_motion_bytes += bytes;
+    g->telemetry.motion_updates += count;
+    g->telemetry.motion_bytes += bytes;
 }
 
 static __global__ void integrate_cell_motion(gpu_motion_step step, gpu_motion_row* rows, std::size_t count)
@@ -1805,9 +1813,10 @@ void gpu_integrate_motion(gpu_field* g, const gpu_motion_step& step, std::vector
         return;
     if (rows.size() > g->motion_capacity)
     {
-        g->motion_capacity = rows.size() + rows.size() / 2;
-        CUDA_CHECK(cudaFree(g->d_motion_rows));
-        CUDA_CHECK(cudaMalloc(&g->d_motion_rows, g->motion_capacity * sizeof(gpu_motion_row)));
+        const auto capacity = rows.size() + rows.size() / 2;
+        g->motion_capacity = 0;
+        replace_device_allocation(g->d_motion_rows, capacity);
+        g->motion_capacity = capacity;
     }
     const auto bytes = rows.size() * sizeof(gpu_motion_row);
     CUDA_CHECK(cudaMemcpy(g->d_motion_rows, rows.data(), bytes, cudaMemcpyHostToDevice));
@@ -1815,8 +1824,8 @@ void gpu_integrate_motion(gpu_field* g, const gpu_motion_step& step, std::vector
     integrate_cell_motion<<<(rows.size() + threads - 1) / threads, threads>>>(step, g->d_motion_rows, rows.size());
     CUDA_CHECK(cudaGetLastError());
     CUDA_CHECK(cudaMemcpy(rows.data(), g->d_motion_rows, bytes, cudaMemcpyDeviceToHost));
-    g_motion_updates += rows.size();
-    g_motion_bytes += 2 * bytes;
+    g->telemetry.motion_updates += rows.size();
+    g->telemetry.motion_bytes += 2 * bytes;
 }
 
 static __global__ void update_motility(const double* field, unsigned int nx, unsigned int ny,
@@ -1839,17 +1848,20 @@ void gpu_compute_motility(gpu_field* g, gpu_gradient_spacing spacing,
         return;
     if (inputs.size() > g->motility_capacity)
     {
-        g->motility_capacity = inputs.size() + inputs.size() / 2;
-        CUDA_CHECK(cudaFree(g->d_motility_inputs));
-        CUDA_CHECK(cudaFree(g->d_motility_outputs));
-        CUDA_CHECK(cudaMalloc(&g->d_motility_inputs, g->motility_capacity * sizeof(gpu_motility_input)));
-        CUDA_CHECK(cudaMalloc(&g->d_motility_outputs, g->motility_capacity * sizeof(gpu_motility_output)));
+        const auto capacity = inputs.size() + inputs.size() / 2;
+        g->motility_capacity = 0;
+        release_device_allocation(g->d_motility_inputs);
+        release_device_allocation(g->d_motility_outputs);
+        replace_device_allocation(g->d_motility_inputs, capacity);
+        replace_device_allocation(g->d_motility_outputs, capacity);
+        g->motility_capacity = capacity;
     }
     if (weights.size() > g->motility_weight_capacity)
     {
-        g->motility_weight_capacity = weights.size() + weights.size() / 2;
-        CUDA_CHECK(cudaFree(g->d_motility_weights));
-        CUDA_CHECK(cudaMalloc(&g->d_motility_weights, g->motility_weight_capacity * sizeof(double)));
+        const auto capacity = weights.size() + weights.size() / 2;
+        g->motility_weight_capacity = 0;
+        replace_device_allocation(g->d_motility_weights, capacity);
+        g->motility_weight_capacity = capacity;
     }
     const auto input_bytes = inputs.size() * sizeof(gpu_motility_input);
     const auto weight_bytes = weights.size() * sizeof(double);
@@ -1863,8 +1875,8 @@ void gpu_compute_motility(gpu_field* g, gpu_gradient_spacing spacing,
         g->d_motility_inputs, g->d_motility_weights, g->d_motility_outputs, inputs.size(), random);
     CUDA_CHECK(cudaGetLastError());
     CUDA_CHECK(cudaMemcpy(results.data(), g->d_motility_outputs, output_bytes, cudaMemcpyDeviceToHost));
-    g_motility_updates += inputs.size();
-    g_motility_bytes += input_bytes + weight_bytes + output_bytes;
+    g->telemetry.motility_updates += inputs.size();
+    g->telemetry.motility_bytes += input_bytes + weight_bytes + output_bytes;
 }
 
 void gpu_capture_gradients(gpu_field* g, gpu_gradient_spacing spacing,
@@ -1872,15 +1884,16 @@ void gpu_capture_gradients(gpu_field* g, gpu_gradient_spacing spacing,
 {
     const auto field_bytes = static_cast<std::size_t>(g->p.nv) * g->p.ns * sizeof(double);
     if (!g->d_gradient_snapshot)
-        CUDA_CHECK(cudaMalloc(&g->d_gradient_snapshot, field_bytes));
+        replace_device_allocation(g->d_gradient_snapshot, field_bytes / sizeof(double));
     const auto count = voxels.size() * g->p.ns;
     values.resize(3 * count);
     if (voxels.size() > g->gradient_capacity)
     {
-        CUDA_CHECK(cudaFree(g->d_gradient_voxels));
-        CUDA_CHECK(cudaFree(g->d_gradient_values));
-        CUDA_CHECK(cudaMalloc(&g->d_gradient_voxels, voxels.size() * sizeof(unsigned int)));
-        CUDA_CHECK(cudaMalloc(&g->d_gradient_values, values.size() * sizeof(double)));
+        g->gradient_capacity = 0;
+        release_device_allocation(g->d_gradient_voxels);
+        release_device_allocation(g->d_gradient_values);
+        replace_device_allocation(g->d_gradient_voxels, voxels.size());
+        replace_device_allocation(g->d_gradient_values, values.size());
         g->gradient_capacity = voxels.size();
     }
     CUDA_CHECK(cudaMemcpyAsync(g->d_gradient_snapshot, g->d_soa, field_bytes, cudaMemcpyDeviceToDevice));
@@ -1895,20 +1908,20 @@ void gpu_capture_gradients(gpu_field* g, gpu_gradient_spacing spacing,
     CUDA_CHECK(cudaGetLastError());
     const auto result_bytes = values.size() * sizeof(double);
     CUDA_CHECK(cudaMemcpy(values.data(), g->d_gradient_values, result_bytes, cudaMemcpyDeviceToHost));
-    g_gradient_bytes += request_bytes + result_bytes;
+    g->telemetry.gradient_bytes += request_bytes + result_bytes;
 }
 
 void gpu_download_gradient_snapshot(gpu_field* g, double* host_soa)
 {
     const auto bytes = static_cast<std::size_t>(g->p.nv) * g->p.ns * sizeof(double);
     CUDA_CHECK(cudaMemcpy(host_soa, g->d_gradient_snapshot, bytes, cudaMemcpyDeviceToHost));
-    g_gradient_bytes += bytes;
-    ++g_gradient_snapshot_downloads;
+    g->telemetry.gradient_bytes += bytes;
+    ++g->telemetry.gradient_snapshot_downloads;
 }
 void gpu_set_dirichlet( gpu_field* g, const char* host_mask )
 {
-    if( !host_mask ) { if(g->d_dirichlet){cudaFree(g->d_dirichlet); g->d_dirichlet=nullptr;} return; }
-    if( !g->d_dirichlet ) CUDA_CHECK( cudaMalloc( &g->d_dirichlet, g->p.nv ) );
+    if( !host_mask ) { release_device_allocation(g->d_dirichlet); return; }
+    if( !g->d_dirichlet ) replace_device_allocation(g->d_dirichlet, g->p.nv);
     CUDA_CHECK( cudaMemcpy( g->d_dirichlet, host_mask, g->p.nv, cudaMemcpyHostToDevice ) );
 }
 
@@ -1981,14 +1994,17 @@ __global__ void k_secretion(double* soa, unsigned int nv, unsigned int ns,
 static void ensure_sec_capacity( gpu_field* g, unsigned int n, unsigned int ns )
 {
     if( n <= g->sec_capacity ) return;
-    cudaFree( g->d_sec_keys ); cudaFree( g->d_sec_t1 );
-    cudaFree( g->d_sec_t2 );    cudaFree( g->d_sec_ex );
-    CUDA_CHECK(cudaMalloc(&g->d_sec_keys, static_cast<std::size_t>(n) * sizeof(std::uint64_t)));
-    CUDA_CHECK( cudaMalloc( &g->d_sec_t1, (size_t)n*ns*sizeof(double) ) );
-    CUDA_CHECK( cudaMalloc( &g->d_sec_t2, (size_t)n*ns*sizeof(double) ) );
-    g->d_sec_ex = nullptr;
-    g->sec_capacity = n;
+    g->sec_capacity = 0;
     g->secretion_uploaded = false;
+    release_device_allocation(g->d_sec_keys);
+    release_device_allocation(g->d_sec_t1);
+    release_device_allocation(g->d_sec_t2);
+    release_device_allocation(g->d_sec_ex);
+    replace_device_allocation(g->d_sec_keys, n);
+    const auto elements = static_cast<std::size_t>(n) * ns;
+    replace_device_allocation(g->d_sec_t1, elements);
+    replace_device_allocation(g->d_sec_t2, elements);
+    g->sec_capacity = n;
 }
 
 static void upload_secretion_rows(gpu_field* g, const gpu_secretion_batch& batch,
@@ -1998,11 +2014,11 @@ static void upload_secretion_rows(gpu_field* g, const gpu_secretion_batch& batch
     const auto bytes = (last - first) * g->p.ns * sizeof(double);
     CUDA_CHECK(cudaMemcpy(g->d_sec_t1 + offset, batch.temp1.data() + offset, bytes, cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(g->d_sec_t2 + offset, batch.temp2.data() + offset, bytes, cudaMemcpyHostToDevice));
-    g_secretion_bytes += 2 * bytes;
+    g->telemetry.secretion_bytes += 2 * bytes;
     if (copy_export)
     {
         CUDA_CHECK(cudaMemcpy(g->d_sec_ex + offset, batch.temp_export2.data() + offset, bytes, cudaMemcpyHostToDevice));
-        g_secretion_bytes += bytes;
+        g->telemetry.secretion_bytes += bytes;
     }
 }
 
@@ -2011,8 +2027,7 @@ void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool la
 {
     if (!batch.has_export && g->d_sec_ex)
     {
-        CUDA_CHECK(cudaFree(g->d_sec_ex));
-        g->d_sec_ex = nullptr;
+        release_device_allocation(g->d_sec_ex);
     }
     if (batch.keys.empty())
     {
@@ -2025,14 +2040,14 @@ void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool la
     const bool new_export_column = batch.has_export && !g->d_sec_ex;
     if (new_export_column)
     {
-        CUDA_CHECK(cudaMalloc(&g->d_sec_ex, static_cast<std::size_t>(g->sec_capacity) * ns * sizeof(double)));
+        replace_device_allocation(g->d_sec_ex, static_cast<std::size_t>(g->sec_capacity) * ns);
         const auto bytes = batch.temp_export2.size() * sizeof(double);
         CUDA_CHECK(cudaMemcpy(g->d_sec_ex, batch.temp_export2.data(), bytes, cudaMemcpyHostToDevice));
-        g_secretion_bytes += bytes;
+        g->telemetry.secretion_bytes += bytes;
     }
     const bool copy_export_rows = batch.has_export && !new_export_column;
     auto& layout = g->sec_layout;
-    const auto update = prepare_secretion_layout(layout, batch, layout_changed, !g->secretion_uploaded);
+    const auto update = prepare_secretion_layout(layout, batch, layout_changed, !g->secretion_uploaded, g->telemetry);
     constexpr unsigned int block = 128;
     if (update == secretion_layout_update::rebuild)
     {
@@ -2041,13 +2056,13 @@ void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool la
             build_motion_secretion_keys<<<(batch.keys.size() + block - 1) / block, block>>>(
                 g->cell_locations.data, g->d_sec_keys, batch.keys.size());
             CUDA_CHECK(cudaGetLastError());
-            ++g_secretion_motion_rebuilds;
+            ++g->telemetry.secretion_motion_rebuilds;
         }
         else
         {
             const auto key_bytes = batch.keys.size() * sizeof(std::uint64_t);
             CUDA_CHECK(cudaMemcpy(g->d_sec_keys, batch.keys.data(), key_bytes, cudaMemcpyHostToDevice));
-            g_secretion_bytes += key_bytes;
+            g->telemetry.secretion_bytes += key_bytes;
         }
         const auto begin = thrust::device_pointer_cast(g->d_sec_keys);
         thrust::sort(begin, begin + rows);
@@ -2068,7 +2083,7 @@ void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool la
         k_mask_secretion_voxels<<<(count + block - 1) / block, block>>>(g->d_sec_keys,
             layout.base_rows, changed, count, g->sec_mask.data);
         CUDA_CHECK(cudaGetLastError());
-        g_secretion_bytes += count * sizeof(unsigned int) +
+        g->telemetry.secretion_bytes += count * sizeof(unsigned int) +
                              layout.replacement_keys.size() * sizeof(std::uint64_t);
     }
 
@@ -2264,6 +2279,7 @@ void gpu_finish_pending_work() {}
 
 struct gpu_field
 {
+    gpu_telemetry telemetry;
     gpu_solver_params p;
     std::vector<double> soa;   // length nv*ns, SoA [s*nv+v]
     std::vector<char>   dirichlet; // length nv (or empty)
@@ -2295,21 +2311,21 @@ void gpu_upload( gpu_field* g, const double* host_soa )
 {
     const size_t bytes = g->soa.size()*sizeof(double);
     std::memcpy( g->soa.data(), host_soa, bytes );
-    g_upload_count++; g_transfer_bytes += bytes;
+    g->telemetry.uploads++; g->telemetry.field_bytes += bytes;
 }
 void gpu_download( gpu_field* g, double* host_soa )
 {
     const size_t bytes = g->soa.size()*sizeof(double);
     std::memcpy( host_soa, g->soa.data(), bytes );
-    g_download_count++; g_transfer_bytes += bytes;
+    g->telemetry.downloads++; g->telemetry.field_bytes += bytes;
 }
 void gpu_download_field_slice(gpu_field* g, unsigned int first, unsigned int count, double* host_soa)
 {
     for (unsigned int substrate = 0; substrate < g->p.ns; ++substrate)
         std::copy_n(g->soa.data() + static_cast<std::size_t>(substrate) * g->p.nv + first, count,
                     host_soa + static_cast<std::size_t>(substrate) * count);
-    g_download_count += first == 0;
-    g_transfer_bytes += static_cast<std::size_t>(count) * sizeof(double) * g->p.ns;
+    g->telemetry.downloads += first == 0;
+    g->telemetry.field_bytes += static_cast<std::size_t>(count) * sizeof(double) * g->p.ns;
 }
 
 void gpu_set_dirichlet( gpu_field* g, const char* host_mask )
@@ -2494,7 +2510,7 @@ void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool la
         layout.base_rows = 0;
         return;
     }
-    if (prepare_secretion_layout(layout, batch, layout_changed, layout.base_rows == 0) ==
+    if (prepare_secretion_layout(layout, batch, layout_changed, layout.base_rows == 0, g->telemetry) ==
         secretion_layout_update::rebuild)
     {
         if (motion_keys_match(g->pair_motion_owner, g->pair_motion_epoch, motion, batch.keys))
@@ -2503,7 +2519,7 @@ void gpu_apply_secretion(gpu_field* g, const gpu_secretion_batch& batch, bool la
             for (std::size_t row = 0; row < batch.keys.size(); ++row)
                 g->secretion_keys[row] = gpu_secretion_key(static_cast<unsigned int>(motion->motion_outputs[row].diffusion_voxel),
                                                             static_cast<unsigned int>(row));
-            ++g_secretion_motion_rebuilds;
+            ++g->telemetry.secretion_motion_rebuilds;
         }
         else
             g->secretion_keys = batch.keys;
@@ -2608,5 +2624,41 @@ bool gpu_backend_is_cuda() { return false; }
 
 // The resident timestep shares internal device kernels with this translation unit.
 #include "resident_cells.cuh"
+
+// Telemetry belongs to each allocated field, so independent fields keep independent counts.
+unsigned long long gpu_gradient_transfer_bytes(const gpu_field* g) { return g ? g->telemetry.gradient_bytes : 0; }
+unsigned long long gpu_gradient_snapshot_download_count(const gpu_field* g) { return g ? g->telemetry.gradient_snapshot_downloads : 0; }
+unsigned long long gpu_motility_update_count(const gpu_field* g) { return g ? g->telemetry.motility_updates : 0; }
+unsigned long long gpu_motility_transfer_bytes(const gpu_field* g) { return g ? g->telemetry.motility_bytes : 0; }
+unsigned long long gpu_motion_update_count(const gpu_field* g) { return g ? g->telemetry.motion_updates : 0; }
+unsigned long long gpu_motion_transfer_bytes(const gpu_field* g) { return g ? g->telemetry.motion_bytes : 0; }
+unsigned long long gpu_shared_motion_update_count(const gpu_field* g) { return g ? g->telemetry.shared_motion_updates : 0; }
+unsigned long long gpu_shared_motion_transfer_bytes(const gpu_field* g) { return g ? g->telemetry.shared_motion_bytes : 0; }
+unsigned long long gpu_pair_force_count(const gpu_field* g) { return g ? g->telemetry.pair_forces : 0; }
+unsigned long long gpu_pair_force_transfer_bytes(const gpu_field* g) { return g ? g->telemetry.pair_bytes : 0; }
+unsigned long long gpu_interaction_transfer_bytes(const gpu_field* g) { return g ? g->telemetry.interaction_bytes : 0; }
+unsigned long long gpu_spring_transfer_bytes(const gpu_field* g) { return g ? g->telemetry.spring_bytes : 0; }
+unsigned long long gpu_phenotype_transfer_bytes(const gpu_field* g) { return g ? g->telemetry.phenotype_bytes : 0; }
+unsigned long long gpu_lifecycle_transfer_bytes(const gpu_field* g) { return g ? g->telemetry.lifecycle_bytes : 0; }
+unsigned long long gpu_rule_evaluation_count(const gpu_field* g) { return g ? g->telemetry.rule_evaluations : 0; }
+unsigned long long gpu_rule_transfer_bytes(const gpu_field* g) { return g ? g->telemetry.rule_bytes : 0; }
+unsigned long long gpu_field_upload_count(const gpu_field* g) { return g ? g->telemetry.uploads : 0; }
+unsigned long long gpu_field_download_count(const gpu_field* g) { return g ? g->telemetry.downloads : 0; }
+unsigned long long gpu_field_transfer_bytes(const gpu_field* g) { return g ? g->telemetry.field_bytes : 0; }
+unsigned long long gpu_secretion_transfer_bytes(const gpu_field* g) { return g ? g->telemetry.secretion_bytes : 0; }
+unsigned long long gpu_secretion_layout_rebuild_count(const gpu_field* g) { return g ? g->telemetry.secretion_rebuilds : 0; }
+unsigned long long gpu_secretion_layout_patch_count(const gpu_field* g) { return g ? g->telemetry.secretion_patches : 0; }
+unsigned long long gpu_secretion_motion_rebuild_count(const gpu_field* g) { return g ? g->telemetry.secretion_motion_rebuilds : 0; }
+const gpu_telemetry& gpu_field_telemetry(const gpu_field* g)
+{
+    static const gpu_telemetry empty;
+    return g ? g->telemetry : empty;
+}
+
+void gpu_reset_transfer_counters(gpu_field* g)
+{
+    if (g)
+        g->telemetry.reset();
+}
 
 }; // namespace BioFVM

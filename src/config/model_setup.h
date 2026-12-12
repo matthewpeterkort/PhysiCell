@@ -74,8 +74,11 @@ namespace PhysiCell {
 class Config_Node;
 class PhysiCell_Settings;
 class User_Parameters;
+class Host_Random;
+class Cell_Definitions;
+class Signal_Behavior;
 
-void configure_cell_model(Config_Node model, PhysiCell_Settings& settings, User_Parameters& parameters,
-                          BioFVM::Microenvironment& field);
+Signal_Behavior configure_cell_model(Config_Node model, PhysiCell_Settings& settings, User_Parameters& parameters,
+                          BioFVM::Microenvironment& field, Cell_Definitions& definitions, Host_Random& random);
 
 }

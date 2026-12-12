@@ -123,7 +123,7 @@ const int PhysiCell_constants::necrotic_lysed=102;
 const int PhysiCell_constants::necrotic=103; 
 const int PhysiCell_constants::debris=104; 
 
-std::unordered_map<std::string,int> cycle_model_codes = {
+static const std::unordered_map<std::string,int> cycle_model_codes = {
 
     { "Ki67 (advanced)", PhysiCell_constants::advanced_Ki67_cycle_model}, 
     { "Ki67 (basic)" ,PhysiCell_constants::basic_Ki67_cycle_model},

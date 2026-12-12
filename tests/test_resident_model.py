@@ -82,6 +82,15 @@ def configure(directory, case):
                 apoptosis = named(definition["phenotype"]["death"], "apoptosis")
                 apoptosis.pop("phase_transition_rates", None)
                 apoptosis["phase_durations"] = [{"index": "0", "fixed_duration": "true", "value": "0.05"}]
+    if case == "death-template-isolation":
+        config["overall"]["dt_phenotype"] = "0.1"
+        config["overall"]["max_time"] = "0.25"
+        for cell_type, duration in (("tumor", "0.05"), ("t_cell", "10")):
+            definition = named(definitions, cell_type)
+            death = named(definition["phenotype"]["death"], "apoptosis")
+            death["death_rate"] = "100"
+            death.pop("phase_transition_rates", None)
+            death["phase_durations"] = [{"index": "0", "fixed_duration": "true", "value": duration}]
     if case == "fusion":
         named(tumor["cell_interactions"]["fusion_rates"], "t_cell")["value"] = "100"
     if case == "ingest":
@@ -161,15 +170,15 @@ def configure(directory, case):
         else:
             rows = "59,44,44,tumor\n61,44,44,tumor\n135,75,75,tumor\n"
         (directory / (case + ".csv")).write_text("x,y,z,type\n" + rows)
-    if case == "transport-order":
+    if case in ("transport-order", "transport-shared"):
         for axis, extent in zip("xyz", (2, 1, 1)):
             config["domain"][f"{axis}_min"] = "0"
             config["domain"][f"{axis}_max"] = str(extent)
             config["domain"][f"d{axis}"] = "1"
         positions = config["initial_conditions"]["cell_positions"]
         positions["folder"] = str(directory)
-        positions["filename"] = "transport-order.csv"
-        (directory / "transport-order.csv").write_text("x,y,z,type\n0.5,0.5,0.5,tumor\n")
+        positions["filename"] = case + ".csv"
+        rows = "x,y,z,type\n0.5,0.5,0.5,tumor\n"
         tumor["volume"]["total"] = "1"
         tumor["volume"]["nuclear"] = "0.3"
         variable = named(config["microenvironment_setup"]["substrates"], "anti_tumoral_factor")
@@ -178,6 +187,13 @@ def configure(directory, case):
         rates = named(tumor["secretion"], "anti_tumoral_factor")
         rates["secretion_rate"] = "100"
         rates["secretion_target"] = "2"
+        if case == "transport-shared":
+            rows += "0.6,0.5,0.5,t_cell\n"
+            t_cell = named(definitions, "t_cell")["phenotype"]
+            t_cell["volume"].update(total="1", nuclear="0.3")
+            rates = named(t_cell["secretion"], "anti_tumoral_factor")
+            rates.update(secretion_rate="100", secretion_target="0", uptake_rate="0")
+        (directory / positions["filename"]).write_text(rows)
     if case.startswith("field-"):
         config["initial_conditions"]["cell_positions"]["enabled"] = "false"
         for axis in "xyz":
@@ -197,6 +213,10 @@ def configure(directory, case):
                 for z in range(3) for y in range(3) for x in range(3)]
         if case.endswith("-duplicate"):
             rows[-1] = rows[0]
+        if case.endswith("-outside"):
+            rows[-1] = (4.0, *rows[-1][1:])
+        if case.endswith("-nonfinite"):
+            rows[-1] = (*rows[-1][:-1], math.nan)
         if matlab:
             name = b"initial\0"
             source.write_bytes(struct.pack("<5i", 0, len(rows), 8, 0, len(name)) + name +
@@ -410,6 +430,24 @@ def main():
                                     capture_output=True, text=True)
             assert result.returncode != 0 and "repeats the same voxel" in result.stderr, result
 
+        for case, message in (("field-csv-outside", "outside the configured domain"),
+                              ("field-matlab-nonfinite", "requires finite concentrations")):
+            filename, _ = configure(directory, case)
+            result = subprocess.run([str(ROOT / "project_gpu"), str(filename)], cwd=ROOT,
+                                    capture_output=True, text=True)
+            assert result.returncode == 1 and message in result.stderr, result
+
+        filename, _ = configure(directory, "generated")
+        fixed = read_model(filename)
+        field_config = fixed["microenvironment_setup"]
+        field_config["substrates"][0]["Dirichlet_boundary_condition"]["enabled"] = True
+        field_config["substrates"][0]["Dirichlet_options"] = []
+        fixed_path = directory / "fixed-boundary.yaml"
+        write_model(fixed, fixed_path)
+        result = subprocess.run([str(ROOT / "project_gpu"), str(fixed_path)], cwd=ROOT,
+                                capture_output=True, text=True)
+        assert result.returncode == 1 and "without fixed boundaries" in result.stderr, result
+
         count, generated = run(directory, "generated")
         assert count == 192
         width, voxels, values = load_mat(generated / "initial_microenvironment0.mat")
@@ -452,10 +490,18 @@ def main():
         assert math.isclose(field[4], 1.0, rel_tol=1e-10) and field[width + 4] == 0.0
         print("Two-voxel diffusion-before-secretion contract passed")
 
+        count, transport = run(directory, "transport-shared")
+        width, voxels, field = load_mat(transport / "final_microenvironment0.mat")
+        assert count == 2 and voxels == 2
+        # With dt = 0.01 and unit cell and voxel volumes, the first cell produces 1
+        # and the second divides it by 2. Reversing the order would produce 1.
+        assert math.isclose(field[4], 0.5, rel_tol=1e-10) and field[width + 4] == 0.0
+        print("Shared-voxel resident secretion order passed")
+
         check_rate_columns_during_population_changes(directory)
 
         cases = ("division", "asymmetric", "death", "removal", "necrosis", "fusion", "ingest",
-                 "springs", "attack", "transformation", "empty", "ingest-chain")
+                 "springs", "attack", "transformation", "empty", "ingest-chain", "death-template-isolation")
         for case in cases:
             count, output = run(directory, case)
             if case in ("division", "asymmetric"):
@@ -472,6 +518,11 @@ def main():
                     read_column(output, "ID", snapshot="initial"),
                     read_column(output, "cell_type", snapshot="initial")) if cell_type != 0}
                 assert set(read_column(output, "ID")) == survivors
+            if case == "death-template-isolation":
+                assert count == 32
+                death_by_type = list(zip(read_column(output, "cell_type"), read_column(output, "dead")))
+                assert death_by_type.count((1.0, 1.0)) == 16
+                assert death_by_type.count((2.0, 0.0)) == 16
             if case == "necrosis":
                 phases = read_column(output, "current_phase")
                 assert phases.count(102.0) == 16
@@ -521,11 +572,98 @@ def main():
         assert result.returncode != 0 and "slot or spring degree capacity exhausted" in result.stderr, result
 
 
+def compare_repeated_runs(executable):
+    with tempfile.TemporaryDirectory(prefix="physicell-repeated-") as temporary:
+        root = Path(temporary)
+        first_model, _ = configure(root, "seed-v2")
+
+        example = ROOT / "examples/spheroid"
+        second = read_model(example / "model.yaml")
+        second["options"]["random_seed"] = "41"
+        second["initial_conditions"]["cell_positions"]["folder"] = str(root)
+        second["initial_conditions"]["cell_positions"]["filename"] = "spheroid.csv"
+        (root / "spheroid.csv").write_text(
+            "x,y,z,type,nutrient secretion,migration speed\n"
+            "16,0,0,spheroid,0.52,0.25\n"
+        )
+        second_model = root / "spheroid.yaml"
+        write_model(second, second_model)
+        models = (first_model, second_model)
+
+        second["initial_conditions"]["cell_positions"]["filename"] = "invalid-number.csv"
+        (root / "invalid-number.csv").write_text("x,y,z,type\nnope,0,0,spheroid\n")
+        invalid_cells = root / "invalid-number.yaml"
+        write_model(second, invalid_cells)
+        result = subprocess.run([str(ROOT / "project_gpu"), str(invalid_cells)], cwd=ROOT,
+                                capture_output=True, text=True)
+        assert result.returncode == 1 and "Invalid initial cell CSV number" in result.stderr, result
+
+        invalid_v1, _ = configure(root, "seed-v1")
+        (root / "seed-v1.csv").write_text("1,2,3,1e\n")
+        result = subprocess.run([str(ROOT / "project_gpu"), str(invalid_v1)], cwd=ROOT,
+                                capture_output=True, text=True, timeout=20)
+        assert result.returncode == 1 and "Invalid numeric value" in result.stderr, result
+
+        mat_model, _ = configure(root, "field-matlab-truncated")
+        mat_file = root / "field-matlab-truncated.mat"
+        mat_file.write_bytes(mat_file.read_bytes()[:-1])
+        truncated = subprocess.run([str(ROOT / "project_gpu"), str(mat_model)], cwd=ROOT,
+                                   capture_output=True, text=True)
+        assert truncated.returncode == 1 and "Truncated MATLAB" in truncated.stderr, (
+            truncated.stdout + truncated.stderr
+        )
+
+        bad_model = read_model(first_model)
+        ruleset = bad_model["cell_rules"][0]
+        ruleset.update(enabled="true", folder=str(root), filename="broken.csv")
+        bad_model_path = root / "broken.yaml"
+        write_model(bad_model, bad_model_path)
+        for expected, contents in (
+            ("Cannot open cell rules file", None),
+            ("broken.csv:1:", "tumor,cytokine,increases,apoptosis,nope,1,1,0\n"),
+        ):
+            if contents is not None:
+                (root / "broken.csv").write_text(contents)
+            result = subprocess.run([str(ROOT / "project_gpu"), str(bad_model_path)], cwd=ROOT,
+                                    capture_output=True, text=True)
+            assert result.returncode == 1 and expected in result.stderr, result.stdout + result.stderr
+
+        def run_cases(*cases, recover=False):
+            command = [str(executable)]
+            if recover:
+                command.append("--recover")
+            for model, output in cases:
+                command.extend((str(model), str(output)))
+            result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
+            assert result.returncode == 0, result.stdout + result.stderr
+
+        def payloads(directory):
+            files = {path.name: path.read_bytes() for path in directory.iterdir()
+                     if path.suffix in {".json", ".mat", ".txt"} and path.name != "run.json"}
+            assert {"initial.json", "final.json", "initial_cells.mat", "final_cells.mat"} <= files.keys()
+            return files
+
+        fresh = [root / f"fresh-{i}" for i in range(len(models))]
+        for model, output in zip(models, fresh):
+            run_cases((model, output))
+        for pair in ((0, 1), (1, 0)):
+            repeated = [root / f"repeated-{pair[0]}-{i}" for i in pair]
+            run_cases(*[(models[i], output) for i, output in zip(pair, repeated)])
+            for i, output in zip(pair, repeated):
+                assert payloads(fresh[i]) == payloads(output), (pair, models[i])
+        recovered = root / "recovered"
+        run_cases((bad_model_path, root / "rejected"), (second_model, recovered), recover=True)
+        assert payloads(fresh[1]) == payloads(recovered)
+        print("Two different CUDA models match fresh-process snapshots in both orders and after a parse error")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--check-linked-reference"]:
         linked_reference()
     elif sys.argv[1:] == ["--compare-linked"]:
         compare_linked(linked_reference())
+    elif len(sys.argv) == 3 and sys.argv[1] == "--compare-repeated":
+        compare_repeated_runs(Path(sys.argv[2]).resolve(strict=True))
     elif len(sys.argv) == 1:
         main()
     else:

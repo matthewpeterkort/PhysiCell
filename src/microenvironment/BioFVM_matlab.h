@@ -86,9 +86,6 @@ bool write_matlab( std::vector< std::vector<double> >& input , std::string filen
 
 FILE* write_matlab_header( unsigned int rows, unsigned int cols, std::string filename, std::string variable_name );  
 
-// output: FILE pointer, and overwrites rows, cols so you know the size 
-FILE* read_matlab_header( unsigned int* rows, unsigned int* cols , std::string filename ); 
-
 };
 
 #endif 

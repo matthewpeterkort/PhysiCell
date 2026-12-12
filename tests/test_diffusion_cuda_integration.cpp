@@ -1,524 +1,161 @@
-/*
-###############################################################################
-# test_diffusion_cuda_integration.cpp
-#
-# End-to-end integration tests for the GPU-resident BioFVM path:
-#
-#  Test 1 (diffusion only): run N steps of diffusion-decay two ways from
-#    identical state — production CPU LOD_3D solver vs GPU LOD_3D_GPU solver —
-#    and compare the fields.
-#
-#  Test 2 (diffusion + secretion, resident): place cells with secretion/uptake,
-#    then compare:
-#      (a) CPU: simulate_diffusion_decay + simulate_cell_sources_and_sinks
-#      (b) GPU: simulate_diffusion_and_secretion_gpu  (field stays on device,
-#          only the per-cell batch is transferred each step)
-#    These must agree to tight tolerance.
-#
-# Exercises the full engine path (sync, dirichlet, agent packing) — not just the
-# kernels. Build via Makefile target `test-cuda-integration`.
-###############################################################################
-*/
-
-#include "microenvironment/BioFVM.h"
-#include "microenvironment/BioFVM_solvers.h"
 #include "cuda/runtime.h"
+#include "microenvironment/BioFVM_vector.h"
 
 #include <algorithm>
 #include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cmath>
+#include <limits>
 #include <memory>
+#include <stdexcept>
+#include <string>
 #include <vector>
-#ifdef _OPENMP
-#include <omp.h>
-#endif
-
 using namespace BioFVM;
 
-static constexpr int    NX = 21, NY = 17, NZ = 13;
-static constexpr int    N_SUBSTRATES = 4;
-static constexpr double DT = 0.01;
-static constexpr int    N_STEPS = 40;
-static constexpr int    N_AGENTS = 150;
+using Field = std::unique_ptr<gpu_field, decltype(&gpu_field_free)>;
 
-static void set_agent_test_environment(Microenvironment& field)
+static Field create_field(unsigned int nx, unsigned int ny, unsigned int nz, unsigned int substrates)
 {
-    static Agent_Container container;
-    field.agent_container = &container;
-    set_default_microenvironment(&field);
+    gpu_solver_params params;
+    params.nx = nx;
+    params.ny = ny;
+    params.nz = nz;
+    params.nv = nx * ny * nz;
+    params.ns = substrates;
+    return Field(gpu_field_alloc(params), gpu_field_free);
 }
 
-static void config_densities( Microenvironment& M )
+static int test_cuda_allocation_failure_recovery()
 {
-    M.set_density( 0, "s0", "dimensionless" );
-    M.diffusion_coefficients[0] = 600.0; M.decay_rates[0] = 0.1;
-    for( int s = 1; s < N_SUBSTRATES; s++ )
+    if (!gpu_backend_is_cuda())
+        return 0;
+
+    gpu_solver_params impossible;
+    impossible.nx = 1;
+    impossible.ny = 1;
+    impossible.nz = 1;
+    impossible.ns = 256;
+    impossible.nv = std::numeric_limits<unsigned int>::max();
+    bool allocation_failed = false;
+    try
     {
-        M.add_density( "s" + std::to_string(s), "dimensionless" );
-        M.diffusion_coefficients[s] = (s == 2) ? 0.0 : (100.0 + 50.0*s); // s2 non-diffusing
-        M.decay_rates[s] = 0.01 * s;
+        std::unique_ptr<gpu_field, decltype(&gpu_field_free)> field(gpu_field_alloc(impossible), gpu_field_free);
     }
-}
-
-static void init_field( Microenvironment& M )
-{
-    for( int v = 0; v < (int)M.mesh.voxels.size(); v++ )
-        for( int s = 0; s < N_SUBSTRATES; s++ )
-            M(v)[s] = 1.0 + 0.5*std::sin( 0.13*v + 0.7*s );
-}
-
-static void extract( Microenvironment& M, std::vector<double>& out )
-{
-    const int nv = (int)M.mesh.voxels.size();
-    out.assign( (size_t)nv*N_SUBSTRATES, 0.0 );
-    for( int v = 0; v < nv; v++ )
-        for( int s = 0; s < N_SUBSTRATES; s++ )
-            out[(size_t)s*nv + v] = M(v)[s];
-}
-
-static double compare( const std::vector<double>& a, const std::vector<double>& b,
-                       double& max_rel )
-{
-    double max_abs = 0.0; max_rel = 0.0;
-    for( size_t i = 0; i < a.size(); i++ )
+    catch (const std::runtime_error& error)
     {
-        double d = std::fabs( a[i]-b[i] );
-        double r = d / (std::fabs(b[i]) + 1e-300);
-        if (!std::isfinite(d))
-            return INFINITY;
-        if( d > max_abs ) max_abs = d;
-        if( r > max_rel ) max_rel = r;
+        allocation_failed = std::string(error.what()).find("cudaMalloc") != std::string::npos;
     }
-    return max_abs;
-}
-
-// ---- Test 1: diffusion only ------------------------------------------------
-static int test_diffusion_only()
-{
-    auto run = [&]( void(*solver)(Microenvironment&,double), std::vector<double>& out ){
-        Microenvironment M; M.name="t1"; config_densities(M);
-        M.resize_space_uniform( 0,(double)NX, 0,(double)NY, 0,(double)NZ, 1.0 );
-        init_field(M);
-        M.diffusion_decay_solver = solver;
-        for( int s=0;s<N_STEPS;s++) M.simulate_diffusion_decay(DT);
-        extract(M,out);
-        while (!all_basic_agents.empty())
-            delete_basic_agent(all_basic_agents.back());
-        set_default_microenvironment(nullptr);
-    };
-    std::vector<double> f_cpu, f_gpu;
-    run( diffusion_decay_solver__constant_coefficients_LOD_3D,     f_cpu );
-    run( diffusion_decay_solver__constant_coefficients_LOD_3D_GPU, f_gpu );
-    double max_rel; double max_abs = compare( f_gpu, f_cpu, max_rel );
-    std::printf( "[Test1 diffusion-only ] max abs %.3e  max rel %.3e  -> %s\n",
-                 max_abs, max_rel, (max_abs<=1e-9)?"PASS":"FAIL" );
-    return max_abs<=1e-9 ? 0 : 1;
-}
-
-// ---- Test 2: diffusion + secretion (resident) ------------------------------
-static void place_agents( Microenvironment& M )
-{
-    for( int a=0;a<N_AGENTS;a++)
+    if (!allocation_failed)
     {
-        Basic_Agent* ag = create_basic_agent();
-        ag->register_microenvironment( &M );
-        // Interleave several visits to each voxel with noncommutative rate updates.
-        const int voxel = 37 * (a % 12);
-        const double x = voxel % NX + 0.5;
-        const double y = (voxel / NX) % NY + 0.5;
-        const double z = voxel / (NX * NY) + 0.5;
-        ag->assign_position( x, y, z );
-        for( int s=0;s<N_SUBSTRATES;s++)
-        {
-            (*ag->secretion_rates)[s]      = 0.1*(s+1);
-            (*ag->saturation_densities)[s] = 5.0;
-            (*ag->uptake_rates)[s]         = 0.05*(s+1)*(1+a%7);
-            if (a % 4 == 0)
-                (*ag->net_export_rates)[s] = 0.003 * (s + 1);
-        }
-        ag->set_total_volume( 1.0 );
-        ag->set_internal_uptake_constants( DT );
+        std::fprintf(stderr, "A multi-terabyte CUDA field allocation did not fail with an allocation diagnostic\n");
+        return 1;
     }
+
+    gpu_solver_params small;
+    small.nx = 2;
+    small.ny = 2;
+    small.nz = 2;
+    small.ns = 1;
+    small.nv = 8;
+    std::unique_ptr<gpu_field, decltype(&gpu_field_free)> field(gpu_field_alloc(small), gpu_field_free);
+    gpu_fill_field(field.get(), {3.0});
+    std::array<double, 8> result{};
+    gpu_download(field.get(), result.data());
+    if (!std::all_of(result.begin(), result.end(), [](double value) { return value == 3.0; }))
+        return 1;
+    std::puts("[CUDA allocation failure recovery] PASS");
+    return 0;
 }
 
-static int test_diffusion_and_secretion(bool fixed_boundary = false, bool track_internalized = false)
+static int test_ordered_secretion()
 {
-#ifdef _OPENMP
-    omp_set_num_threads(6);
-#endif
-    auto run = [&]( bool use_gpu_combined, std::vector<double>& out ){
-        all_basic_agents.clear(); reset_max_basic_agent_ID();
-        Microenvironment M; M.name="t2"; config_densities(M);
-        M.options.track_internalized_substrates_in_each_agent = track_internalized;
-        M.resize_space_uniform( 0,(double)NX, 0,(double)NY, 0,(double)NZ, 1.0 );
-        set_agent_test_environment(M);
-        init_field(M);
-        place_agents(M);
-        if (fixed_boundary)
-        {
-            std::vector<double> values(N_SUBSTRATES, 1.5);
-            M.add_dirichlet_node(0, values);
-            for (int s = 0; s < N_SUBSTRATES; ++s)
-                M.set_substrate_dirichlet_activation(s, 0, true);
-        }
-        M.diffusion_decay_solver = use_gpu_combined
-            ? diffusion_decay_solver__constant_coefficients_LOD_3D_GPU
-            : diffusion_decay_solver__constant_coefficients_LOD_3D;
-        for( int s=0;s<N_STEPS;s++)
-        {
-            if( use_gpu_combined )
-                M.simulate_diffusion_and_secretion_gpu( DT );
-            else
-            {
-                M.simulate_diffusion_decay( DT );
-                M.sync_soa_before_soa_write();
-                for (auto* agent : all_basic_agents)
-                    agent->simulate_secretion_and_uptake(&M, DT);
-            }
-        }
-        extract(M,out);
-        if (track_internalized)
-            for (const auto* agent : all_basic_agents)
-                out.insert(out.end(), agent->internalized_substrates->begin(), agent->internalized_substrates->end());
-        while (!all_basic_agents.empty())
-            delete_basic_agent(all_basic_agents.back());
-        set_default_microenvironment(nullptr);
-    };
-    std::vector<double> f_cpu, f_gpu;
-    run( false, f_cpu );
-    run( true,  f_gpu );
-    double max_rel; double max_abs = compare( f_gpu, f_cpu, max_rel );
-    const char* case_name = fixed_boundary ? "fixed boundary" : track_internalized ? "internalized" : "shared voxels";
-    std::printf("[Test2 %s] max abs %.3e  max rel %.3e  -> %s\n",
-                 case_name, max_abs, max_rel, (max_abs<=1e-9)?"PASS":"FAIL" );
-    return max_abs<=1e-9 ? 0 : 1;
-}
-
-// ---- Test 3: interleaved host reads (exercises lazy device->host download) --
-// The zero-transfer path keeps the field on the device and only downloads on a host
-// read. This test reads the field mid-simulation (every few steps, like sensing) to
-// prove the lazy download fires correctly and a read does not corrupt the resident
-// state for subsequent steps.
-static int test_interleaved_reads()
-{
-#ifdef _OPENMP
-    omp_set_num_threads(6);
-#endif
-    auto run = [&]( bool use_gpu_combined, std::vector<double>& out ){
-        all_basic_agents.clear(); reset_max_basic_agent_ID();
-        Microenvironment M; M.name="t3"; config_densities(M);
-        M.resize_space_uniform( 0,(double)NX, 0,(double)NY, 0,(double)NZ, 1.0 );
-        set_agent_test_environment(M);
-        init_field(M);
-        place_agents(M);
-        M.diffusion_decay_solver = use_gpu_combined
-            ? diffusion_decay_solver__constant_coefficients_LOD_3D_GPU
-            : diffusion_decay_solver__constant_coefficients_LOD_3D;
-        volatile double sink = 0.0;
-        for( int s=0;s<N_STEPS;s++)
-        {
-            if( use_gpu_combined ) M.simulate_diffusion_and_secretion_gpu( DT );
-            else { M.simulate_diffusion_decay( DT ); M.simulate_cell_sources_and_sinks( DT ); }
-            // every 5th step, read the field (forces a device->host sync in GPU mode)
-            if( s % 5 == 0 )
-                for( int v = 0; v < (int)M.mesh.voxels.size(); v += 37 )
-                    sink += M(v)[0];
-        }
-        (void)sink;
-        extract(M,out);
-        while (!all_basic_agents.empty())
-            delete_basic_agent(all_basic_agents.back());
-        set_default_microenvironment(nullptr);
-    };
-    std::vector<double> f_cpu, f_gpu;
-    run( false, f_cpu );
-    run( true,  f_gpu );
-    double max_rel; double max_abs = compare( f_gpu, f_cpu, max_rel );
-    std::printf( "[Test3 interleaved-read] max abs %.3e  max rel %.3e  -> %s\n",
-                 max_abs, max_rel, (max_abs<=1e-9)?"PASS":"FAIL" );
-    return max_abs<=1e-9 ? 0 : 1;
-}
-
-static int test_export_cache_refresh()
-{
-    Microenvironment field;
-    config_densities(field);
-    field.resize_space_uniform(0.0, 4.0, 0.0, 4.0, 0.0, 4.0, 2.0);
-    set_agent_test_environment(field);
-    Basic_Agent* agent = create_basic_agent();
-    agent->assign_position(1.0, 1.0, 1.0);
-    constexpr double step = 0.5;
-    constexpr int substrate = 2;
-    double sources[N_SUBSTRATES], denominators[N_SUBSTRATES], exports[N_SUBSTRATES];
-    int voxel;
-    const auto pack_export = [&] {
-        agent->pack_secretion_row(step, voxel, sources, denominators, exports);
-        return exports[substrate];
+    const auto field = create_field(2, 1, 1, 1);
+    const auto apply = [&](const gpu_secretion_batch& batch, bool layout_changed) {
+        gpu_apply_secretion(field.get(), batch, layout_changed);
+        std::array<double, 2> values{};
+        gpu_download(field.get(), values.data());
+        return values;
     };
 
-    bool ok = pack_export() == 0.0;
-    auto& rate = (*agent->net_export_rates)[substrate];
-    rate = 4.0;
-    ok &= pack_export() == 0.0;
-    agent->set_total_volume(2.0);
-    ok &= pack_export() == 0.25;
-    rate = 0.0;
-    ok &= pack_export() == 0.25;
-    agent->set_internal_uptake_constants(step);
-    ok &= pack_export() == 0.0;
-    rate = -0.0;
-    agent->set_internal_uptake_constants(step);
-    ok &= std::signbit(pack_export());
-    rate = 0.0;
-    agent->set_internal_uptake_constants(step);
-    ok &= !std::signbit(pack_export());
+    gpu_fill_field(field.get(), {2.0});
+    gpu_secretion_batch batch;
+    batch.keys = {gpu_secretion_key(0, 0), gpu_secretion_key(0, 1)};
+    batch.temp1 = {4.0, 0.0};
+    batch.temp2 = {2.0, 4.0};
+    batch.temp_export2 = {1.0, 0.5};
+    batch.has_export = true;
+    bool ok = apply(batch, true) == std::array{1.5, 2.0};
 
-    delete_basic_agent(agent);
-    set_default_microenvironment(nullptr);
-    std::printf("[Export cache refresh] %s\n", ok ? "PASS" : "FAIL");
+    // A coefficient update keeps the original order and voxel membership.
+    batch.temp1[0] = 2.5;
+    batch.updated_rows = {1, 0};
+    ok &= apply(batch, false) == std::array{1.25, 2.0};
+    batch.has_export = false;
+    batch.updated_rows.clear();
+    ok &= apply(batch, false) == std::array{0.46875, 2.0};
+
+    std::puts(ok ? "[Ordered secretion and coefficient updates] PASS" :
+                   "[Ordered secretion and coefficient updates] FAIL");
     return ok ? 0 : 1;
 }
 
-static int test_resident_secretion_updates()
-{
-    constexpr auto export_bytes = N_SUBSTRATES * sizeof(double);
-    constexpr auto row_bytes = 2 * export_bytes;
-    bool ok = true;
-    const auto run = [&](bool gpu) {
-        Microenvironment field;
-        config_densities(field);
-        field.resize_space_uniform(0, 4, 0, 4, 0, 4, 2.0);
-        set_agent_test_environment(field);
-        field.diffusion_decay_solver = gpu ? diffusion_decay_solver__constant_coefficients_LOD_3D_GPU
-                                          : diffusion_decay_solver__constant_coefficients_LOD_3D;
-        auto* first = create_basic_agent();
-        auto* second = create_basic_agent();
-        first->assign_position(1, 1, 1);
-        second->assign_position(1, 1, 1);
-        (*first->secretion_rates)[0] = 0.5;
-        (*first->saturation_densities)[0] = 2.0;
-        (*second->uptake_rates)[0] = 0.5;
-        first->set_total_volume(1.0);
-        second->set_total_volume(1.0);
-        const auto step = [&](std::size_t expected_bytes) {
-            const auto before = gpu_secretion_transfer_bytes();
-            if (gpu)
-                field.simulate_diffusion_and_secretion_gpu(DT);
-            else
-            {
-                field.simulate_diffusion_decay(DT);
-                field.simulate_cell_sources_and_sinks(DT);
-            }
-            if (gpu && gpu_backend_is_cuda())
-                ok &= gpu_secretion_transfer_bytes() - before == expected_bytes;
-        };
-        step(0); // CPU solver setup.
-        step(2 * row_bytes + 2 * sizeof(std::uint64_t));
-        step(0);
-        (*second->uptake_rates)[0] = 1.0;
-        step(0); // The rate edit waits for the existing coefficient refresh.
-        second->set_total_volume(1.0);
-        step(row_bytes);
-        auto& export_rate = (*first->net_export_rates)[0];
-        export_rate = 4.0;
-        first->set_total_volume(1.0);
-        step(2 * export_bytes);
-        step(0);
-        export_rate = -0.0;
-        first->set_total_volume(1.0);
-        step(row_bytes + export_bytes);
-        export_rate = 0.0;
-        first->set_total_volume(1.0);
-        step(row_bytes);
-        second->assign_position(3, 1, 1);
-        step(2 * sizeof(std::uint64_t));
-        first->assign_position(3, 1, 1);
-        second->assign_position(1, 1, 1);
-        step(2 * sizeof(std::uint64_t));
-        first->is_active = false;
-        second->is_active = false;
-        step(0);
-        second->is_active = true;
-        step(row_bytes + sizeof(std::uint64_t));
-        step(0);
+static constexpr gpu_gradient_spacing gradient_spacing{2.0, 3.0, 4.0};
+static constexpr unsigned int gradient_nx = 4, gradient_ny = 3, gradient_nz = 5;
+static constexpr unsigned int gradient_voxels = gradient_nx * gradient_ny * gradient_nz;
+static constexpr unsigned int gradient_interior = (gradient_ny + 1) * gradient_nx + 1;
+using Gradient = std::array<double, 3>;
 
-        std::vector<double> result;
-        extract(field, result);
-        delete_basic_agent(second);
-        delete_basic_agent(first);
-        set_default_microenvironment(nullptr);
-        return result;
-    };
-    const auto cpu = run(false);
-    const auto gpu = run(true);
-    double relative;
-    ok &= compare(cpu, gpu, relative) <= 1e-9;
-    std::printf("[Resident secretion reuse, optional export and voxel changes] %s\n", ok ? "PASS" : "FAIL");
-    return ok ? 0 : 1;
-}
-
-static int test_sparse_secretion_membership()
+template<std::size_t N>
+static std::vector<double> linear_field(const std::array<Gradient, N>& gradients)
 {
-    constexpr int side = 8;
-    constexpr int cells = side * side;
-    constexpr auto key_bytes = sizeof(std::uint64_t);
-    constexpr auto voxel_bytes = sizeof(unsigned int);
-    bool ok = true;
-    const auto run = [&](bool gpu) {
-        Microenvironment field;
-        config_densities(field);
-        field.resize_space_uniform(0, side, 0, side, 0, 2, 1.0);
-        init_field(field);
-        set_agent_test_environment(field);
-        field.diffusion_decay_solver = gpu ? diffusion_decay_solver__constant_coefficients_LOD_3D_GPU
-                                          : diffusion_decay_solver__constant_coefficients_LOD_3D;
-        std::vector<Basic_Agent*> agents;
-        for (int row = 0; row < cells; ++row)
+    std::vector<double> values(N * gradient_voxels);
+    for (std::size_t s = 0; s < N; ++s)
+        for (unsigned int voxel = 0; voxel < gradient_voxels; ++voxel)
         {
-            auto* agent = create_basic_agent();
-            agent->assign_position(row % side + 0.5, row / side + 0.5, 0.5);
-            (*agent->secretion_rates)[0] = row % 2 ? 0.5 : 0.0;
-            (*agent->saturation_densities)[0] = 2.0;
-            (*agent->uptake_rates)[0] = row % 2 ? 0.0 : 0.5;
-            agent->set_total_volume(1.0);
-            agents.push_back(agent);
+            const auto x = (voxel % gradient_nx + 0.5) * gradient_spacing.dx;
+            const auto y = (voxel / gradient_nx % gradient_ny + 0.5) * gradient_spacing.dy;
+            const auto z = (voxel / (gradient_nx * gradient_ny) + 0.5) * gradient_spacing.dz;
+            const auto& gradient = gradients[s];
+            values[s * gradient_voxels + voxel] = gradient[0] * x + gradient[1] * y + gradient[2] * z;
         }
-
-        std::vector<std::vector<double>> results;
-        const auto step = [&](unsigned int rebuilds, unsigned int patches, std::size_t bytes) {
-            const auto before_rebuilds = gpu_secretion_layout_rebuild_count();
-            const auto before_patches = gpu_secretion_layout_patch_count();
-            const auto before_bytes = gpu_secretion_transfer_bytes();
-            if (gpu)
-            {
-                field.simulate_diffusion_and_secretion_gpu(DT);
-                ok &= gpu_secretion_layout_rebuild_count() - before_rebuilds == rebuilds;
-                ok &= gpu_secretion_layout_patch_count() - before_patches == patches;
-                if (gpu_backend_is_cuda())
-                    ok &= gpu_secretion_transfer_bytes() - before_bytes == bytes;
-            }
-            else
-            {
-                field.simulate_diffusion_decay(DT);
-                field.simulate_cell_sources_and_sinks(DT);
-            }
-            results.emplace_back();
-            extract(field, results.back());
-        };
-
-        constexpr auto row_bytes = 2 * N_SUBSTRATES * sizeof(double);
-        step(0, 0, 0); // CPU solver setup.
-        step(1, 0, cells * (key_bytes + row_bytes));
-        agents[1]->assign_position(2.5, 0.5, 0.5);
-        step(0, 1, 2 * voxel_bytes + 2 * key_bytes); // Two rows share a voxel and one voxel empties.
-        step(0, 0, 0);
-        agents[2]->assign_position(1.5, 0.5, 0.5);
-        step(0, 1, 2 * voxel_bytes + 2 * key_bytes); // Reuse already overridden voxels.
-        agents.back()->is_active = false;
-        step(0, 1, voxel_bytes + 2 * key_bytes); // Suppress the removed row in the base.
-        agents.back()->is_active = true;
-        step(0, 1, voxel_bytes + 3 * key_bytes + row_bytes);
-        for (int row = 0; row < 16; ++row)
-            agents[row]->assign_position(row % side + 0.5, row / side + 0.5, 1.5);
-        step(1, 0, cells * key_bytes);
-        step(0, 0, 0);
-
-        for (auto it = agents.rbegin(); it != agents.rend(); ++it)
-            delete_basic_agent(*it);
-        set_default_microenvironment(nullptr);
-        return results;
-    };
-    const auto cpu = run(false);
-    const auto gpu = run(true);
-    for (std::size_t i = 0; i < cpu.size(); ++i)
-    {
-        double relative;
-        ok &= compare(cpu[i], gpu[i], relative) <= 1e-9;
-    }
-    std::printf("[Sparse secretion patches, row order and full rebuild] %s\n", ok ? "PASS" : "FAIL");
-    return ok ? 0 : 1;
+    return values;
 }
 
 static int test_sparse_gradients()
 {
-    Microenvironment field;
-    config_densities(field);
-    field.resize_space(0, 8, 0, 9, 0, 20, 2.0, 3.0, 4.0);
-    for (int s = 0; s < N_SUBSTRATES; ++s)
-    {
-        field.diffusion_coefficients[s] = 0.0;
-        field.decay_rates[s] = 0.0;
-    }
-    for (std::size_t v = 0; v < field.number_of_voxels(); ++v)
-    {
-        const auto& point = field.voxels(v).center;
-        for (int s = 0; s < N_SUBSTRATES; ++s)
-            field(v)[s] = (s + 1) * (2 * point[0] - 3 * point[1] + 4 * point[2]);
-    }
-    field.diffusion_decay_solver = diffusion_decay_solver__constant_coefficients_LOD_3D_GPU;
-    const std::vector<Basic_Agent*> no_agents;
-    field.simulate_diffusion_and_secretion_gpu(no_agents, DT);
-    field.simulate_diffusion_and_secretion_gpu(no_agents, DT);
-    const auto first = static_cast<unsigned int>(field.voxel_index(0, 0, 0));
-    const auto inside = static_cast<unsigned int>(field.voxel_index(1, 1, 1));
-    const auto last = field.number_of_voxels() - 1;
-    const auto missing = field.voxel_index(2, 1, 1);
-    const auto downloads = gpu_field_download_count();
-    const auto snapshot_downloads = gpu_gradient_snapshot_download_count();
-    bool ok = field.compute_sparse_gradients({first, inside, last});
-    if (!ok)
-    {
-        std::printf("[Sparse gradients] unsupported fixture\n");
-        return 1;
-    }
-    const auto matches = [&](int voxel) {
-        const auto& gradients = field.gradient_vector(voxel);
-        for (int s = 0; s < N_SUBSTRATES; ++s)
-            if (gradients[s][0] != 2 * (s + 1) || gradients[s][1] != -3 * (s + 1) ||
-                gradients[s][2] != 4 * (s + 1))
-                return false;
-        return true;
-    };
-    ok &= matches(first) && matches(inside) && matches(last);
-    ok &= gpu_field_download_count() == downloads;
-    ok &= gpu_gradient_snapshot_download_count() == snapshot_downloads;
+    const auto field = create_field(gradient_nx, gradient_ny, gradient_nz, 2);
+    const std::array gradients{Gradient{2, -3, 4}, Gradient{4, -6, 8}};
+    const auto original = linear_field(gradients);
+    gpu_upload(field.get(), original.data());
 
-    // A miss belongs to the previous mechanics epoch even after the live field changes.
-    field(3, 1, 1)[0] += 128.0;
-    field.simulate_diffusion_and_secretion_gpu(no_agents, DT);
-    ok &= matches(missing);
-    ok &= gpu_gradient_snapshot_download_count() == snapshot_downloads + (gpu_backend_is_cuda() ? 1 : 0);
-    ok &= field.compute_sparse_gradients({static_cast<unsigned int>(missing)});
-    ok &= field.gradient_vector(missing)[0][0] == 34.0;
-    std::printf("[Sparse gradients and previous-epoch fallback] %s\n", ok ? "PASS" : "FAIL");
+    const std::vector<unsigned int> probes{0, gradient_interior, gradient_voxels - 1};
+    std::vector<double> values;
+    gpu_capture_gradients(field.get(), gradient_spacing, probes, values);
+    std::vector<double> expected;
+    for (std::size_t i = 0; i < probes.size(); ++i)
+        for (const auto& gradient : gradients)
+            expected.insert(expected.end(), gradient.begin(), gradient.end());
+    bool ok = values == expected && gpu_field_telemetry(field.get()).downloads == 0;
+
+    gpu_fill_field(field.get(), {0.0, 0.0});
+    std::vector<double> captured(original.size());
+    gpu_download_gradient_snapshot(field.get(), captured.data());
+    ok &= captured == original;
+    std::puts(ok ? "[Sparse gradients and previous-epoch snapshot] PASS" :
+                   "[Sparse gradients and previous-epoch snapshot] FAIL");
     return ok ? 0 : 1;
 }
 
 static int test_motility()
 {
-    Microenvironment field;
-    config_densities(field);
-    field.resize_space(0, 8, 0, 9, 0, 20, 2.0, 3.0, 4.0);
-    const std::array<std::array<double, 3>, N_SUBSTRATES> gradients{{
-        {{2, -3, 4}}, {{0, 4, 3}}, {{0, 0, 0}}, {{1, 0, 0}}
-    }};
-    for (int s = 0; s < N_SUBSTRATES; ++s)
-    {
-        field.diffusion_coefficients[s] = 0.0;
-        field.decay_rates[s] = 0.0;
-        for (unsigned int v = 0; v < field.number_of_voxels(); ++v)
-        {
-            const auto& point = field.voxels(v).center;
-            field(v)[s] = gradients[s][0] * point[0] + gradients[s][1] * point[1] + gradients[s][2] * point[2];
-        }
-    }
-    field.diffusion_decay_solver = diffusion_decay_solver__constant_coefficients_LOD_3D_GPU;
-    field.simulate_diffusion_and_secretion_gpu({}, DT);
-    field.simulate_diffusion_and_secretion_gpu({}, DT);
-    if (!field.compute_sparse_gradients({}))
-        return 1;
+    const std::array gradients{Gradient{2, -3, 4}, Gradient{0, 4, 3},
+                               Gradient{0, 0, 0}, Gradient{1, 0, 0}};
+    const auto field = create_field(gradient_nx, gradient_ny, gradient_nz, gradients.size());
+    const auto values = linear_field(gradients);
+    gpu_upload(field.get(), values.data());
+    std::vector<double> sampled;
+    gpu_capture_gradients(field.get(), gradient_spacing, {}, sampled);
 
     std::vector<gpu_motility_input> inputs(5);
     inputs[0].mode = gpu_motility_bias::none;
@@ -535,21 +172,21 @@ static int test_motility()
     for (std::size_t i = 0; i < inputs.size(); ++i)
     {
         auto& input = inputs[i];
-        input.voxel = i % 2 ? field.number_of_voxels() - 1 : field.voxel_index(1, 1, 1);
+        input.voxel = i % 2 ? gradient_voxels - 1 : gradient_interior;
         input.weight_offset = 1;
-        input.weight_count = N_SUBSTRATES;
+        input.weight_count = gradients.size();
         input.random_direction[1] = 1.0;
         input.bias = i == 4 ? 1.0 : 0.6;
         input.speed = 2.5;
     }
-    const auto downloads = gpu_field_download_count();
-    const auto snapshots = gpu_gradient_snapshot_download_count();
-    const auto updates = gpu_motility_update_count();
+    const auto downloads = gpu_field_telemetry(field.get()).downloads;
+    const auto snapshots = gpu_field_telemetry(field.get()).gradient_snapshot_downloads;
+    const auto updates = gpu_field_telemetry(field.get()).motility_updates;
     std::vector<gpu_motility_output> results;
-    field.compute_gpu_motility(inputs, weights, results);
-    bool ok = results.size() == inputs.size() && gpu_field_download_count() == downloads &&
-              gpu_gradient_snapshot_download_count() == snapshots &&
-              gpu_motility_update_count() == updates + (gpu_backend_is_cuda() ? inputs.size() : 0);
+    gpu_compute_motility(field.get(), gradient_spacing, inputs, weights, results);
+    bool ok = results.size() == inputs.size() && gpu_field_telemetry(field.get()).downloads == downloads &&
+              gpu_field_telemetry(field.get()).gradient_snapshot_downloads == snapshots &&
+              gpu_field_telemetry(field.get()).motility_updates == updates + (gpu_backend_is_cuda() ? inputs.size() : 0);
     if (!ok)
         return 1;
 
@@ -567,7 +204,7 @@ static int test_motility()
         }
         else
         {
-            for (int s = 0; s < N_SUBSTRATES; ++s)
+            for (std::size_t s = 0; s < gradients.size(); ++s)
             {
                 auto gradient = gradients[s];
                 if (input.mode == gpu_motility_bias::normalized_weighted)
@@ -587,7 +224,7 @@ static int test_motility()
             ok &= std::abs(results[i].velocity[axis] - velocity[axis]) < 1e-13;
         }
     }
-    field.compute_gpu_motility({}, {}, results);
+    gpu_compute_motility(field.get(), gradient_spacing, {}, {}, results);
     ok &= results.empty();
     std::printf("[Motility modes against CPU operations] %s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
@@ -608,12 +245,12 @@ static int test_motion_integration()
         {{3.5, 3.5, 3.5}, {1, 1, 1}, {1, 1, 1}, -1, -1},
         {{3.75, 1, 1}, {1, 0, 0}, {0, 0, 0}, -1, -1}
     };
-    const auto count = gpu_motion_update_count();
+    const auto count = gpu_field_telemetry(field.get()).motion_updates;
     gpu_integrate_motion(field.get(), step, rows);
     const bool ok = rows[0].position[0] == 2.0 && rows[0].mechanics_voxel == 1 && rows[0].diffusion_voxel == 22 &&
                     rows[1].position[0] == 4.0 && rows[1].mechanics_voxel == 7 && rows[1].diffusion_voxel == 63 &&
                     rows[2].position[0] == 4.5 && rows[2].mechanics_voxel == -1 && rows[2].diffusion_voxel == -1 &&
-                    gpu_motion_update_count() - count == (gpu_backend_is_cuda() ? rows.size() : 0);
+                    gpu_field_telemetry(field.get()).motion_updates - count == (gpu_backend_is_cuda() ? rows.size() : 0);
     std::printf("[Motion integration and independent voxel grids] %s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
 }
@@ -625,6 +262,16 @@ static int test_pair_forces()
     params.nv = 64;
     params.ns = 1;
     const std::unique_ptr<gpu_field, decltype(&gpu_field_free)> field(gpu_field_alloc(params), gpu_field_free);
+    const std::unique_ptr<gpu_field, decltype(&gpu_field_free)> other(gpu_field_alloc(params), gpu_field_free);
+    const std::vector<double> field_values(params.nv, 0.0);
+    gpu_upload(other.get(), field_values.data());
+    const bool counters_are_per_field =
+        gpu_field_telemetry(field.get()).uploads == 0 &&
+        gpu_field_telemetry(other.get()).uploads == 1;
+    std::printf("[CUDA telemetry belongs to its field] %s\n", counters_are_per_field ? "PASS" : "FAIL");
+    if (!counters_are_per_field)
+        return 1;
+
     gpu_pair_batch batch;
     batch.types = 1;
     batch.affinities = {0};
@@ -637,25 +284,25 @@ static int test_pair_forces()
         {{}, {}, 1, 2, 1, 0, 0, false, false, 11},
         {{}, {}, 1, 2, 1, 0, 0, true, false, 12}
     };
-    const auto calls = gpu_pair_force_count();
-    const auto initial_bytes = gpu_pair_force_transfer_bytes();
+    const auto calls = gpu_field_telemetry(field.get()).pair_forces;
+    const auto initial_bytes = gpu_field_telemetry(field.get()).pair_bytes;
     gpu_compute_pair_forces(field.get(), batch);
-    const auto initial_upload = gpu_pair_force_transfer_bytes() - initial_bytes;
+    const auto initial_upload = gpu_field_telemetry(field.get()).pair_bytes - initial_bytes;
     const auto& result = batch.results[0];
     const bool ok = result.velocity[0] == -0.8125 && result.displacement[0] == -1.0 &&
                     std::abs(result.pressure - 0.8125 / 0.027288820670331) < 1e-13 &&
                     batch.results[1].contacts == 0 &&
                     batch.contact_offsets == std::vector<unsigned int>({0, 2, 2, 4}) &&
                     batch.contact_cells == std::vector<unsigned int>({2, 1, 0, 1}) &&
-                    gpu_pair_force_count() - calls == (gpu_backend_is_cuda() ? batch.cells.size() : 0);
+                    gpu_field_telemetry(field.get()).pair_forces - calls == (gpu_backend_is_cuda() ? batch.cells.size() : 0);
     std::printf("[Pair forces, pressure and ordered contacts] %s\n", ok ? "PASS" : "FAIL");
 
-    const auto before_reuse = gpu_pair_force_transfer_bytes();
+    const auto before_reuse = gpu_field_telemetry(field.get()).pair_bytes;
     gpu_compute_pair_forces(field.get(), batch);
     const auto reusable_bytes = (batch.topology->offsets.size() + batch.topology->voxels.size() +
                                  batch.membership->offsets.size() + batch.membership->cells.size()) *
         sizeof(unsigned int) + batch.topology->centers.size() * sizeof(gpu_pair_voxel_center);
-    const bool layout_ok = initial_upload - (gpu_pair_force_transfer_bytes() - before_reuse) ==
+    const bool layout_ok = initial_upload - (gpu_field_telemetry(field.get()).pair_bytes - before_reuse) ==
                            (gpu_backend_is_cuda() ? reusable_bytes : 0);
     std::printf("[Unchanged mechanics layout is reused] %s\n", layout_ok ? "PASS" : "FAIL");
 
@@ -663,14 +310,14 @@ static int test_pair_forces()
     const gpu_motion_grid diffusion{{0, 0, 0}, {4, 4, 4}, {1, 1, 1}, {4, 4, 4}};
     const gpu_motion_step step{mechanics, diffusion, 0.5, -0.25};
     batch.motion_inputs = {{{1, 0, 0}, {0.125, 0, 0}}, {{}, {99, 0, 0}}, {{}, {}}};
-    const auto shared_bytes = gpu_shared_motion_transfer_bytes();
+    const auto shared_bytes = gpu_field_telemetry(field.get()).shared_motion_bytes;
     gpu_integrate_pair_motion(field.get(), step, batch);
     const auto& moved = batch.motion_outputs[0];
     const auto expected_bytes = batch.cells.size() *
         (sizeof(gpu_pair_motion_input) + sizeof(gpu_cell_location));
     const bool shared_ok = moved.position[0] == 0.40625 && moved.mechanics_voxel == 0 && moved.diffusion_voxel == 20 &&
         batch.motion_outputs[1].position[0] == 2.0 &&
-        gpu_shared_motion_transfer_bytes() - shared_bytes == (gpu_backend_is_cuda() ? expected_bytes : 0);
+        gpu_field_telemetry(field.get()).shared_motion_bytes - shared_bytes == (gpu_backend_is_cuda() ? expected_bytes : 0);
     std::printf("[Motion reuses pair inputs and forces on the device] %s\n", shared_ok ? "PASS" : "FAIL");
 
     gpu_secretion_batch secretion;
@@ -684,8 +331,8 @@ static int test_pair_forces()
     std::vector<double> actual_field(params.nv);
     const auto check_secretion = [&](bool from_motion, std::size_t expected_upload) {
         gpu_upload(field.get(), empty_field.data());
-        const auto previous = gpu_secretion_motion_rebuild_count();
-        const auto bytes = gpu_secretion_transfer_bytes();
+        const auto previous = gpu_field_telemetry(field.get()).secretion_motion_rebuilds;
+        const auto bytes = gpu_field_telemetry(field.get()).secretion_bytes;
         gpu_apply_secretion(field.get(), secretion, true, &batch);
         gpu_download(field.get(), actual_field.data());
         auto expected = empty_field;
@@ -694,8 +341,8 @@ static int test_pair_forces()
             auto& value = expected[secretion.keys[row] >> 32];
             value = (value + secretion.temp1[row]) / secretion.temp2[row];
         }
-        return expected == actual_field && gpu_secretion_motion_rebuild_count() - previous == from_motion &&
-            gpu_secretion_transfer_bytes() - bytes == (gpu_backend_is_cuda() ? expected_upload : 0);
+        return expected == actual_field && gpu_field_telemetry(field.get()).secretion_motion_rebuilds - previous == from_motion &&
+            gpu_field_telemetry(field.get()).secretion_bytes - bytes == (gpu_backend_is_cuda() ? expected_upload : 0);
     };
     const auto full_key_bytes = secretion.keys.size() * sizeof(std::uint64_t);
     const bool motion_secretion_ok = check_secretion(true, 2 * secretion.keys.size() * sizeof(double));
@@ -704,9 +351,9 @@ static int test_pair_forces()
     const bool edited_secretion_ok = check_secretion(false, full_key_bytes);
     secretion.keys[0] = predicted_key;
 
-    const auto before_reconcile = gpu_pair_force_transfer_bytes();
+    const auto before_reconcile = gpu_field_telemetry(field.get()).pair_bytes;
     gpu_compute_pair_forces(field.get(), batch);
-    const auto reconciled_bytes = gpu_pair_force_transfer_bytes() - before_reconcile;
+    const auto reconciled_bytes = gpu_field_telemetry(field.get()).pair_bytes - before_reconcile;
     const bool positions_ok = batch.results[0].velocity[0] == -0.8125 &&
         initial_upload - reconciled_bytes ==
             (gpu_backend_is_cuda() ? reusable_bytes + 2 * sizeof(gpu_cell_location) : 0);
@@ -771,24 +418,20 @@ static int test_density_rules()
     batch.signals = {{1, 1, 1, 0, true, false}, {1, 2, 2, 1, false, true}};
     batch.rules = {{2, 0, 10, 0, 2}, {2, 0, 10, 0, 1}};
     batch.jobs = {{0, 0, false}, {0, 0, true}, {0, 1, true}};
-    const auto count = gpu_rule_evaluation_count();
+    const auto count = gpu_field_telemetry(field.get()).rule_evaluations;
     gpu_evaluate_rules(field.get(), batch);
     const bool ok = batch.values == std::vector<double>({3, 1, -9e99}) &&
-                    gpu_rule_evaluation_count() - count == (gpu_backend_is_cuda() ? batch.jobs.size() : 0);
+                    gpu_field_telemetry(field.get()).rule_evaluations - count == (gpu_backend_is_cuda() ? batch.jobs.size() : 0);
     std::printf("[Density rules with up/down regulation and dead-cell masks] %s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
 }
 
 static int test_device_motility_randomness()
 {
-    Microenvironment field;
-    config_densities(field);
-    field.resize_space_uniform(0, 4, 0, 4, 0, 4, 2.0);
-    field.diffusion_decay_solver = diffusion_decay_solver__constant_coefficients_LOD_3D_GPU;
-    field.simulate_diffusion_and_secretion_gpu({}, DT);
-    field.simulate_diffusion_and_secretion_gpu({}, DT);
-    if (!field.compute_sparse_gradients({}))
-        return 1;
+    const auto field = create_field(2, 2, 2, 1);
+    gpu_fill_field(field.get(), {0.0});
+    std::vector<double> sampled;
+    gpu_capture_gradients(field.get(), {2.0, 2.0, 2.0}, {}, sampled);
 
     constexpr unsigned int cells = 4096;
     std::vector<gpu_motility_input> inputs(cells);
@@ -807,11 +450,11 @@ static int test_device_motility_randomness()
     random.step = 19;
     random.dt = 1.0;
     std::vector<gpu_motility_output> first, reordered, next;
-    field.compute_gpu_motility(inputs, {}, first, random);
+    gpu_compute_motility(field.get(), {2.0, 2.0, 2.0}, inputs, {}, first, random);
     std::reverse(inputs.begin(), inputs.end());
-    field.compute_gpu_motility(inputs, {}, reordered, random);
+    gpu_compute_motility(field.get(), {2.0, 2.0, 2.0}, inputs, {}, reordered, random);
     ++random.step;
-    field.compute_gpu_motility(inputs, {}, next, random);
+    gpu_compute_motility(field.get(), {2.0, 2.0, 2.0}, inputs, {}, next, random);
 
     bool ok = true;
     unsigned int redrawn = 0, different = 0;
@@ -971,17 +614,9 @@ static int test_interaction_claims()
 int main()
 {
     std::printf( "backend            : %s\n", gpu_backend_is_cuda() ? "CUDA" : "CPU-fallback" );
-    std::printf( "grid %dx%dx%d, %d substrates, %d steps, %d agents\n",
-                 NX,NY,NZ,N_SUBSTRATES,N_STEPS,N_AGENTS );
     int rc = 0;
-    rc |= test_diffusion_only();
-    rc |= test_diffusion_and_secretion();
-    rc |= test_diffusion_and_secretion(true);
-    rc |= test_diffusion_and_secretion(false, true);
-    rc |= test_interleaved_reads();
-    rc |= test_export_cache_refresh();
-    rc |= test_resident_secretion_updates();
-    rc |= test_sparse_secretion_membership();
+    rc |= test_cuda_allocation_failure_recovery();
+    rc |= test_ordered_secretion();
     rc |= test_sparse_gradients();
     rc |= test_motility();
     rc |= test_motion_integration();

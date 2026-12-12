@@ -82,26 +82,17 @@
 namespace PhysiCell{
 
 
-	extern std::vector<unsigned int> physicell_random_seeds;
-	extern unsigned int physicell_random_seed;
+class Host_Random
+{
+    unsigned int seed_ = 0;
+    std::mt19937_64 generator{seed_};
 
-void setup_rng( void );
-void SeedRandom(unsigned int seed, int num_threads);
-void SeedRandom(int num_threads);
-
-double UniformRandom( void );
-
-int UniformInt( void );
-double NormalRandom( double mean, double standard_deviation );
-double LogNormalRandom( double mean, double standard_deviation );
-
-std::vector<double> UniformOnUnitSphere( void ); 
-std::vector<double> UniformOnUnitCircle( void ); 
-std::array<double, 3> sample_unit_sphere();
-std::array<double, 3> sample_unit_circle();
-
-std::vector<double> LegacyRandomOnUnitSphere( void ); 
-
+public:
+    void set_seed(unsigned int seed);
+    unsigned int seed() const { return seed_; }
+    double uniform();
+    double normal(double mean, double standard_deviation);
+};
 
 double dist_squared(std::vector<double> p1, std::vector<double> p2);
 double dist(std::vector<double> p1, std::vector<double> p2);
@@ -113,7 +104,6 @@ void display_citations( std::ostream& os );
 void display_citations( void ); 
 void add_software_citation( std::string name , std::string version, std::string DOI, std::string URL ); 
 
-int choose_event( std::vector<double>& probabilities ); 
 
 };
 

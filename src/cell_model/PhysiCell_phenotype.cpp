@@ -121,6 +121,11 @@ double& Cycle_Data::exit_rate(int phase_index )
 {
 	return rate_by_link(phase_index, 0);
 }
+
+double Cycle_Data::exit_rate(int phase_index) const
+{
+	return transition_rates[pCycle_Model->transition_offsets[phase_index]];
+}
 	
 Cycle_Model::Cycle_Model()
 {
@@ -139,6 +144,38 @@ Cycle_Model::Cycle_Model()
 	return; 
 }	
 	
+
+Cycle_Model::Cycle_Model(const Cycle_Model& other)
+    : transition_offsets(other.transition_offsets),
+      inverse_index_maps(other.inverse_index_maps),
+      name(other.name),
+      time_units(other.time_units),
+      code(other.code),
+      phases(other.phases),
+      phase_links(other.phase_links),
+      default_phase_index(other.default_phase_index),
+      data(other.data)
+{
+    data.pCycle_Model = this;
+}
+
+Cycle_Model& Cycle_Model::operator=(const Cycle_Model& other)
+{
+    if (this == &other)
+        return *this;
+    transition_offsets = other.transition_offsets;
+    inverse_index_maps = other.inverse_index_maps;
+    name = other.name;
+    time_units = other.time_units;
+    code = other.code;
+    phases = other.phases;
+    phase_links = other.phase_links;
+    default_phase_index = other.default_phase_index;
+    data = other.data;
+    data.pCycle_Model = this;
+    return *this;
+}
+
 int Cycle_Model::add_phase( int code, std::string name )
 {
 	int n = phases.size();
@@ -272,12 +309,12 @@ Death_Parameters::Death_Parameters()
 	return; 
 }
 	
-int Death::add_death_model(double rate, Cycle_Model* model)
+int Death::add_death_model(double rate, const Cycle_Model* model)
 {
 	return add_death_model(rate, model, Death_Parameters{});
 }
 
-Death::Model_Configuration::Model_Configuration(Cycle_Model* model, const Death_Parameters& parameters)
+Death::Model_Configuration::Model_Configuration(const Cycle_Model& model, const Death_Parameters& parameters)
 	: model(model), parameters(parameters),
 	  unlysed_rates{parameters.cytoplasmic_biomass_change_rate, parameters.nuclear_biomass_change_rate,
 	                parameters.unlysed_fluid_change_rate, parameters.calcification_rate},
@@ -286,20 +323,32 @@ Death::Model_Configuration::Model_Configuration(Cycle_Model* model, const Death_
 {
 }
 
-int Death::add_death_model(double rate, Cycle_Model* model, const Death_Parameters& parameters)
+int Death::add_death_model(double rate, const Cycle_Model* model, const Death_Parameters& parameters)
 {
 	auto updated = configurations
 	    ? std::make_shared<std::vector<Model_Configuration>>(*configurations)
 	    : std::make_shared<std::vector<Model_Configuration>>();
-	updated->emplace_back(model, parameters);
+	updated->emplace_back(*model, parameters);
 	rates.push_back(rate);
 	configurations = std::move(updated);
 	return static_cast<int>(rates.size() - 1);
 }
 
-Cycle_Model& Death::model(int index) const
+void Death::detach_configurations()
 {
-	return *(*configurations)[index].model;
+    if (configurations && !configurations.unique())
+        configurations = std::make_shared<std::vector<Model_Configuration>>(*configurations);
+}
+
+Cycle_Model& Death::edit_model(int index)
+{
+    detach_configurations();
+    return (*configurations)[index].model;
+}
+
+const Cycle_Model& Death::model(int index) const
+{
+    return (*configurations)[index].model;
 }
 
 const Death_Parameters& Death::parameters(int index) const
@@ -319,7 +368,7 @@ int Death::find_death_model_index(int code)
 {
 	if (configurations)
 		for (std::size_t i = 0; i < configurations->size(); ++i)
-			if ((*configurations)[i].model->code == code)
+			if ((*configurations)[i].model.code == code)
 				return static_cast<int>(i);
 	return 0;
 }
@@ -328,7 +377,7 @@ int Death::find_death_model_index(std::string name)
 {
 	if (configurations)
 		for (std::size_t i = 0; i < configurations->size(); ++i)
-			if ((*configurations)[i].model->name == name)
+			if ((*configurations)[i].model.name == name)
 				return static_cast<int>(i);
 	return 0;
 }
@@ -464,29 +513,13 @@ Mechanics::Mechanics()
 	return; 
 }
 
-void Mechanics::sync_to_cell_definitions()
+void Mechanics::sync_to_cell_definitions(const Cell_Definitions& definitions)
 {
 
-	int number_of_cell_defs = active_cell_definitions().cell_definition_indices_by_name.size();
+	int number_of_cell_defs = definitions.cell_definition_indices_by_name.size();
 	
 	if( cell_adhesion_affinities.size() != number_of_cell_defs )
 	{ cell_adhesion_affinities.resize( number_of_cell_defs, 1.0); }
-	return; 
-}
-
-double& Mechanics::cell_adhesion_affinity( std::string type_name )
-{
-
-	int n = active_cell_definitions().cell_definition_indices_by_name[type_name];
-	return cell_adhesion_affinities[n]; 
-}
-
-void Mechanics::set_fully_heterotypic( void )
-{
-
-	int number_of_cell_defs = active_cell_definitions().cell_definition_indices_by_name.size();
-
-	cell_adhesion_affinities.assign( number_of_cell_defs, 1.0);
 	return; 
 }
 
@@ -603,20 +636,7 @@ Motility::Motility()
 	chemotaxis_index = 0; 
 	chemotaxis_direction = 1; 
 	
-	sync_to_current_microenvironment(); 
-	
-	return; 
-}
-
-void Motility::sync_to_current_microenvironment( void )
-{
-	Microenvironment* pMicroenvironment = get_default_microenvironment(); 
-	if( pMicroenvironment )
-	{ sync_to_microenvironment( pMicroenvironment ); } 
-	else
-	{ chemotactic_sensitivities.resize( 1 , 0.0 ); }
-
-	return; 
+	return;
 }
 
 void Motility::sync_to_microenvironment( Microenvironment* pNew_Microenvironment )
@@ -625,29 +645,8 @@ void Motility::sync_to_microenvironment( Microenvironment* pNew_Microenvironment
 	return; 
 }
 
-Secretion::Secretion()
-{
-	pMicroenvironment = get_default_microenvironment(); 
-	
-	sync_to_current_microenvironment(); 
-	return; 
-}
-
-void Secretion::sync_to_current_microenvironment( void )
-{
-	if( pMicroenvironment )
-	{
-		sync_to_microenvironment( pMicroenvironment ); 
-	}
-	else
-	{
-		secretion_rates.resize( 0 , 0.0 ); 
-		uptake_rates.resize( 0 , 0.0 ); 
-		saturation_densities.resize( 0 , 0.0 ); 
-		net_export_rates.resize( 0, 0.0 ); 
-	}
-	return; 
-}
+Secretion::Secretion() : pMicroenvironment(nullptr)
+{}
 	
 void Secretion::sync_to_microenvironment( Microenvironment* pNew_Microenvironment )
 {
@@ -686,28 +685,8 @@ double& Secretion::net_export_rate( std::string name )
 	return net_export_rates[index]; 
 }
 
-Molecular::Molecular()
-{
-	pMicroenvironment = get_default_microenvironment(); 
-	sync_to_current_microenvironment(); 
-
-	return; 
-}
-
-void Molecular::sync_to_current_microenvironment( void )
-{
-	if( pMicroenvironment )
-	{
-		sync_to_microenvironment( pMicroenvironment ); 
-	}
-	else
-	{
-		internalized_total_substrates.resize( 0 , 0.0 ); 
-		fraction_released_at_death.resize( 0 , 0.0 ); 
-		fraction_transferred_when_ingested.resize( 0, 1.0 ); 
-	}
-	return; 
-}
+Molecular::Molecular() : pMicroenvironment(nullptr)
+{}
 	
 void Molecular::sync_to_microenvironment( Microenvironment* pNew_Microenvironment )
 {
@@ -770,10 +749,10 @@ Cell_Interactions::Cell_Interactions()
 	return; 
 }
 
-void Cell_Interactions::sync_to_cell_definitions()
+void Cell_Interactions::sync_to_cell_definitions(const Cell_Definitions& definitions)
 {
 
-	int number_of_cell_defs = active_cell_definitions().cell_definition_indices_by_name.size();
+	int number_of_cell_defs = definitions.cell_definition_indices_by_name.size();
 	
 	if( live_phagocytosis_rates.size() != number_of_cell_defs )
 	{
@@ -787,35 +766,6 @@ void Cell_Interactions::sync_to_cell_definitions()
 }
 
 // ease of access 
-double& Cell_Interactions::live_phagocytosis_rate( const std::string& type_name )
-{
-
-	int n = active_cell_definitions().cell_definition_indices_by_name[type_name];
-	// std::cout << type_name << " " << n << std::endl; 
-	return live_phagocytosis_rates[n]; 
-}
-
-double& Cell_Interactions::attack_rate( const std::string& type_name ) 
-{
-
-	int n = active_cell_definitions().cell_definition_indices_by_name[type_name];
-	return attack_rates[n]; 
-}
-
-double& Cell_Interactions::fusion_rate( const std::string& type_name )
-{
-
-	int n = active_cell_definitions().cell_definition_indices_by_name[type_name];
-	return fusion_rates[n]; 
-}
-
-double& Cell_Interactions::immunogenicity( const std::string& type_name )
-{
-
-	int n = active_cell_definitions().cell_definition_indices_by_name[type_name];
-	return immunogenicities[n]; 
-}
-
 Cell_Transformations::Cell_Transformations()
 {
 	transformation_rates = {0.0}; 
@@ -823,10 +773,10 @@ Cell_Transformations::Cell_Transformations()
 	return; 
 }
 
-void Cell_Transformations::sync_to_cell_definitions()
+void Cell_Transformations::sync_to_cell_definitions(const Cell_Definitions& definitions)
 {
 
-	int number_of_cell_defs = active_cell_definitions().cell_definition_indices_by_name.size();
+	int number_of_cell_defs = definitions.cell_definition_indices_by_name.size();
 	
 	if( transformation_rates.size() != number_of_cell_defs )
 	{ transformation_rates.resize( number_of_cell_defs, 0.0); }
@@ -835,22 +785,15 @@ void Cell_Transformations::sync_to_cell_definitions()
 }
 
 // ease of access 
-double& Cell_Transformations::transformation_rate( std::string type_name )
-{
-
-	int n = active_cell_definitions().cell_definition_indices_by_name[type_name];
-	return transformation_rates[n]; 
-}
-
 Asymmetric_Division::Asymmetric_Division()
 {
 	asymmetric_division_probabilities = {0.0};
 }
 
-void Asymmetric_Division::sync_to_cell_definitions()
+void Asymmetric_Division::sync_to_cell_definitions(const Cell_Definitions& definitions)
 {
 
-	int number_of_cell_defs = active_cell_definitions().cell_definition_indices_by_name.size();
+	int number_of_cell_defs = definitions.cell_definition_indices_by_name.size();
 	
 	if( asymmetric_division_probabilities.size() != number_of_cell_defs )
 	{ asymmetric_division_probabilities.resize( number_of_cell_defs, 0.0); }
@@ -867,13 +810,6 @@ double Asymmetric_Division::probabilities_total( void )
 }
 
 // ease of access
-double& Asymmetric_Division::asymmetric_division_probability( std::string type_name )
-{
-
-	int n = active_cell_definitions().cell_definition_indices_by_name[type_name];
-	return asymmetric_division_probabilities[n]; 
-}
-
 // beta functionality in 1.10.3 
 Cell_Integrity::Cell_Integrity()
 {

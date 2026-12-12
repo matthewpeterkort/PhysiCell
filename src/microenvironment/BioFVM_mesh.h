@@ -55,178 +55,66 @@
 
 #include "BioFVM_matlab.h"
 
-namespace BioFVM{
+namespace BioFVM
+{
 
- /*! \brief Voxels are the basic spatial container for densities, which are networked into meshes. 
-  * 
-  * Voxels are the basic spatial container for a finite volume method. Voxels are connected to 
-  * other voxels into a General_Mesh, here most likely a Cartesian_Mesh. Voxel boundaries are Voxel_Faces. 
-  * 
-  * A Microenvironment Domain will include a network of Voxels (and Voxel_Faces), 
-  * with a vector<double> of densities for each Voxel, along with rate constants, etc. 
-  * The Domain may also include a vector<double> of flux coefficients for each Voxel_Face. 
- */
- 
 class Voxel
 {
-
- private:
-	friend std::ostream& operator<<(std::ostream& os, const Voxel& v); 
-	/*!< outputs the Voxel to an open ostream 
-	 * \param os -- the stream 
-	 * \param mv -- the voxel you use this friendly friend operator on
-	 * Example: Voxel v; 
-	 *          cout << v << endl; 
-	*/ 
-
- public:
-	Voxel(); 
-	int mesh_index; /*!< voxel's index in a General_Mesh */ 
-
-	double volume; /*!< voxel's volume (cubic spatial units) */ 
-	std::vector<double> center; /*!< center of volume */
-	bool is_Dirichlet;
-	void stream_output_with_units( std::ostream& os , std::string units ) const;
+public:
+    double volume = 1000.0;
+    std::vector<double> center{0.0, 0.0, 0.0};
+    bool is_Dirichlet = false;
 };
 
-class Voxel_Face
+class Cartesian_Mesh
 {
- private:
-	friend std::ostream& operator<<(std::ostream& os , const Voxel_Face& vf ); 
-	
- public:
-	Voxel_Face(); 
-	int mesh_index; 
-	
-	double surface_area; 
-	std::vector<double> center; 
-	std::vector<double> outward_normal; 
-	std::vector<double> inward_normal; 
-	
-	void stream_output_with_units( std::ostream& os , std::string units ) const;
-};
-
-class General_Mesh
-{
- private: 
-	friend std::ostream& operator<<(std::ostream& os, const General_Mesh& mesh);  
-	
-	// this stores the indexing of the voxel faces (connect voxel i to voxel j, face stored at k)
-	// only for use in a future release
-	// std::unordered_map< int,std::unordered_map<int,int> > voxel_face_index_mapping; 
-	
- public:
-	General_Mesh();  
-	
-	// [xmin ymin zmin xmax ymax zmax ]
-	std::vector<double> bounding_box; 
-	
-	std::vector<Voxel> voxels; 
-	std::vector<Voxel_Face> voxel_faces; 
-	// each voxel[k] has a list of connected voxels -- helpful for some numerical methods 
-	std::vector< std::vector<int> > connected_voxel_indices; 
-	
-	int nearest_voxel_index( std::vector<double>& position );   
-	bool is_position_valid(double x, double y, double z);
-	/* the following help manage the voxel faces */ 
-
-	// returns the index of the voxel face connecting from voxels[i] to voxels[j] 
-	int voxel_face_index( int i, int j ); 
-	
-	// returns the Voxel_Face connecting voxels[i] to voxels[j] 
-	Voxel_Face& voxel_face(int i, int j );   
-	// returns the normal vector from voxels[i] to voxels[j] 
-	std::vector<double>& outward_normal( int i, int j ); 
-	
-	/*! This creates a Voxel_Face from voxels[i] to voxels[j], and another from voxels[j] to 
-	    voxels[i], both with surface area SA. It also auto-updates connected_voxel_indices[i] 
-	    and connected_voxel_indices[j]. */ 
-	void connect_voxels(int i,int j, double SA);   
-	
-	void connect_voxels_faces_only(int i,int j, double SA); 
-	void connect_voxels_indices_only(int i,int j, double SA); 
-	
-	/*! This removes all connections between voxels[i] and voxels[j], and deletes the associated 
-	    Voxel_Face(s). */
-	void disconnect_voxels(int i, int j); 
-	void clear_voxel_face_index_mapping( void );  
-	
-	bool Cartesian_mesh; 
-	bool uniform_mesh; 
-	bool regular_mesh;
-	bool use_voxel_faces; 
-	
-	std::string units; 
-	
-	void display_information( std::ostream& os); 
-	
-	void write_to_matlab( std::string filename ); 
-	void read_from_matlab( std::string filename ); 
-};
-
-class Cartesian_Mesh : public General_Mesh
-{
- private:
-    bool build_neighbor_lists = true;
     bool store_voxels = true;
- 
- public:
-	std::vector<double> x_coordinates; 
-	std::vector<double> y_coordinates;
-	std::vector<double> z_coordinates; 	
-	std::vector< std::vector<int> > moore_connected_voxel_indices; // Keeps the list of voxels in the Moore nighborhood 
-	void create_moore_neighborhood(void);
-	unsigned int voxel_index( unsigned int i, unsigned int j, unsigned int k ); 
-	std::vector<unsigned int> cartesian_indices( unsigned int n ); 
-	
-	double dx;
-	double dy;
-	double dz; 
-	
-	double dV; 	
-	double dS;
 
-	double dS_xy;
-	double dS_yz; 
-	double dS_xz;
-	
-	Cartesian_Mesh(); // done 
-	
-	Cartesian_Mesh( int , int , int );  
-	// Keep voxel geometry and derive stencil neighbors from Cartesian indices.
-	void skip_neighbor_lists();
-	void use_implicit_voxels();
-	unsigned int voxel_count() const;
-	std::array<double, 3> voxel_center(unsigned int index) const;
-	double voxel_volume(unsigned int index) const;
-	void write_to_matlab(std::string filename);
-	
-	void create_voxel_faces( void ); 
+    void set_grid(std::vector<double> bounds, int nx, int ny, int nz);
 
-	void resize( int,int,int ); 
-	void resize( double x_start, double x_end, double y_start, double y_end, double z_start, double z_end , int x_nodes, int y_nodes, int z_nodes ); 
-	void resize( double x_start, double x_end, double y_start, double y_end, double z_start, double z_end , double dx, double dy, double dz ); 
-	void resize_uniform( double x_start, double x_end, double y_start, double y_end, double z_start, double z_end , double dx ); 
-	
-	int nearest_voxel_index( std::vector<double>& position );
-	int nearest_voxel_index(double x, double y, double z);
-	int nearest_voxel_face_index( std::vector<double>& position );  
-	std::vector<unsigned int> nearest_cartesian_indices( std::vector<double>& position ); 
-	Voxel& nearest_voxel( std::vector<double>& position ); 
-	
-	void display_information( std::ostream& os ); 
-	
-	void read_from_matlab( std::string filename ); 
+public:
+    // xmin, ymin, zmin, xmax, ymax, zmax
+    std::vector<double> bounding_box{-0.5, -0.5, -0.5, 0.5, 0.5, 0.5};
+    std::vector<Voxel> voxels{Voxel{1.0, {0.0, 0.0, 0.0}, false}};
+    std::vector<double> x_coordinates{0.0};
+    std::vector<double> y_coordinates{0.0};
+    std::vector<double> z_coordinates{0.0};
+
+    double dx = 1.0;
+    double dy = 1.0;
+    double dz = 1.0;
+    double dV = 1.0;
+
+    bool Cartesian_mesh = true;
+    bool uniform_mesh = true;
+    bool regular_mesh = true;
+    std::string units = "none";
+
+    void use_implicit_voxels();
+    unsigned int voxel_count() const;
+    std::array<double, 3> voxel_center(unsigned int index) const;
+    double voxel_volume(unsigned int index) const;
+    void write_to_matlab(std::string filename);
+
+    void resize(int nx, int ny, int nz);
+    void resize(double x_start, double x_end, double y_start, double y_end, double z_start, double z_end,
+                int nx, int ny, int nz);
+    void resize(double x_start, double x_end, double y_start, double y_end, double z_start, double z_end,
+                double dx, double dy, double dz);
+    void resize_uniform(double x_start, double x_end, double y_start, double y_end, double z_start, double z_end,
+                        double dx);
+
+    bool is_position_valid(double x, double y, double z);
+    unsigned int voxel_index(unsigned int i, unsigned int j, unsigned int k);
+    std::vector<unsigned int> cartesian_indices(unsigned int index);
+    int nearest_voxel_index(std::vector<double>& position);
+    int nearest_voxel_index(double x, double y, double z);
+    std::vector<unsigned int> nearest_cartesian_indices(std::vector<double>& position);
+    Voxel& nearest_voxel(std::vector<double>& position);
+
+    void display_information(std::ostream& os);
 };
 
-class Voronoi_Mesh : public General_Mesh
-{
- private:
- 
- public:
-	void display_information( std::ostream& os); 
-};
-
-};
+}
 
 #endif

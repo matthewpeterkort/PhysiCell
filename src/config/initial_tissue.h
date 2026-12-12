@@ -101,6 +101,8 @@ struct Initial_Distribution
 	std::optional<double> lower, upper;
 };
 
+class Signal_Behavior;
+
 struct Initial_Tissue
 {
 	int cells_per_type{};
@@ -109,7 +111,9 @@ struct Initial_Tissue
 };
 
 Initial_Tissue configure_initial_tissue(Config_Node root, User_Parameters& parameters);
-void load_initial_tissue(const Initial_Tissue&, BioFVM::Microenvironment& field,
+void load_initial_tissue(const Initial_Tissue&, const Cell_Definitions& definitions,
+                         BioFVM::Microenvironment& field,
+                         Host_Random& random, const Signal_Behavior& signals,
                          const Initial_Cell_Loader& loader);
 
 bool strcmpi(std::string x, std::string y);

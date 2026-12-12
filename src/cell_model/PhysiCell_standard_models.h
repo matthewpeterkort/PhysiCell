@@ -74,44 +74,24 @@
 namespace PhysiCell
 {
 
-// standard cycle models: 
+struct Standard_Models
+{
+    Standard_Models();
+    Cycle_Model Ki67_advanced;
+    Cycle_Model Ki67_basic;
+    Cycle_Model live;
+    Cycle_Model flow_cytometry_cycle_model;
+    Cycle_Model flow_cytometry_separated_cycle_model;
+    Cycle_Model cycling_quiescent;
+    Cycle_Model apoptosis;
+    Cycle_Model necrosis;
+    Death_Parameters apoptosis_parameters;
+    Death_Parameters necrosis_parameters;
+};
 
-extern Cycle_Model Ki67_advanced, Ki67_basic, live, flow_cytometry_cycle_model, flow_cytometry_separated_cycle_model, cycling_quiescent; 
-extern Cycle_Model apoptosis, necrosis; 
-extern Death_Parameters apoptosis_parameters, necrosis_parameters; 
+const Standard_Models& standard_models();
 
-extern bool PhysiCell_standard_models_initialized; 
-extern bool PhysiCell_standard_death_models_initialized; 
-extern bool PhysiCell_standard_cycle_models_initialized; 
-
-// standard entry function for the cycle models 
-
-
-
-
-
-// standard volume functions 
-
-
-// standard mechanics functions 
-
-
-// bounary avoidance functions 
-
-
-// other standard functions 
-
-
-// standard o2-based phenotype changes 
-
-
-// create standard models 
-
-bool create_standard_cell_cycle_models( void ); // done 
-bool create_standard_cell_death_models( void ); // done 
-bool create_standard_cycle_and_death_models( void ); // done 
-
-void initialize_default_cell_definition(BioFVM::Microenvironment& field); // done
+void initialize_default_cell_definition(BioFVM::Microenvironment& field, Cell_Definitions& definitions); // done
 
 
 

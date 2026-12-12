@@ -65,8 +65,13 @@
 ###############################################################################
 */
  
+#include <algorithm>
+#include <array>
+#include <sstream>
+
 #include <charconv>
 #include <stdexcept>
+#include <string_view>
 #include "settings.h"
 
 using namespace BioFVM; 
@@ -76,10 +81,11 @@ namespace PhysiCell{
 static bool configure_microenvironment(Config_Node root, Microenvironment& microenvironment);
 
 void configure_run(Config_Node root, PhysiCell_Settings& settings, User_Parameters& parameters,
-                   BioFVM::Microenvironment& field, const std::optional<std::string>& output_directory,
+                   BioFVM::Microenvironment& field, Host_Random& random,
+                   const std::optional<std::string>& output_directory,
                    std::optional<bool> snapshots)
 {
-    settings.read_config(root, field.options);
+    settings.read_config(root, field.options, random);
     if (output_directory)
         settings.folder = *output_directory;
     if (snapshots)
@@ -121,7 +127,7 @@ PhysiCell_Settings::PhysiCell_Settings()
 	return; 
 }
  	
-void PhysiCell_Settings::read_config(Config_Node root, Microenvironment_Options& field_options)
+void PhysiCell_Settings::read_config(Config_Node root, Microenvironment_Options& field_options, Host_Random& random)
 {
 	Config_Node node;
 	
@@ -177,6 +183,8 @@ void PhysiCell_Settings::read_config(Config_Node root, Microenvironment_Options&
 	
 	node_options = root.get("options");
 	gpu_mechanics_work = node_options.get("gpu_mechanics_work").as_string("spatial");
+	if (gpu_mechanics_work != "dense" && gpu_mechanics_work != "spatial" && gpu_mechanics_work != "slab")
+		throw std::invalid_argument("options.gpu_mechanics_work must be dense, spatial, or slab");
 	if (node_options)
 	{
 		bool settings;
@@ -200,7 +208,7 @@ void PhysiCell_Settings::read_config(Config_Node root, Microenvironment_Options&
 		if (random_seed == "" || random_seed == "random" || random_seed == "system_clock")
 		{
 			std::cout << "Using system clock for random seed" << std::endl;
-			SeedRandom(omp_num_threads);
+			random.set_seed(std::chrono::system_clock::now().time_since_epoch().count());
 		}
 		else
 		{
@@ -209,7 +217,7 @@ void PhysiCell_Settings::read_config(Config_Node root, Microenvironment_Options&
 			    std::from_chars(random_seed.data(), random_seed.data() + random_seed.size(), seed);
 			if (error != std::errc{} || end != random_seed.data() + random_seed.size())
 				throw std::invalid_argument("options.random_seed must be a nonnegative integer or random");
-			SeedRandom(seed, omp_num_threads);
+			random.set_seed(seed);
 		}
 
 		// other options can go here, eventually
@@ -345,12 +353,7 @@ T& Parameters<T>::operator()( int i )
 template <class T>
 T& Parameters<T>::operator()( std::string str )
 {
-	if (name_to_index_map.find(str) == name_to_index_map.end())
-	{
-		std::cerr << "ERROR : Unknown parameter " << str << " ! Quitting." << std::endl;
-		exit(-1);
-	}
-	return parameters[ name_to_index_map[str] ].value; 
+	return (*this)[std::move(str)].value;
 }
 
 template <class T>
@@ -362,12 +365,10 @@ Parameter<T>& Parameters<T>::operator[]( int i )
 template <class T>
 Parameter<T>& Parameters<T>::operator[]( std::string str )
 {
-	if (name_to_index_map.find(str) == name_to_index_map.end())
-	{
-		std::cerr << "ERROR : Unknown parameter " << str << " ! Quitting." << std::endl;
-		exit(-1);
-	}
-	return parameters[ name_to_index_map[str] ]; 
+	const auto found = name_to_index_map.find(str);
+	if (found == name_to_index_map.end())
+		throw std::invalid_argument("Unknown parameter " + str);
+	return parameters[found->second];
 }
 
 
@@ -443,10 +444,10 @@ void Parameters<T>::assert_not_exists( std::string search_name )
 	if( find_index( search_name ) == -1 )
 	{ return; }
 
-	std::cout << "ERROR: Parameter " << search_name
-	          << " already exists. Make sure all parameters (of a given type) have unique names."
-	          << std::endl;
-	exit(-1);
+	std::ostringstream message;
+	message << "ERROR: Parameter " << search_name
+	          << " already exists. Make sure all parameters (of a given type) have unique names.";
+	throw std::invalid_argument(message.str());
 }
 
 std::ostream& operator<<( std::ostream& os , const User_Parameters up )
@@ -520,336 +521,72 @@ template std::ostream& operator<<(std::ostream& os, const Parameter<int>& param)
 template std::ostream& operator<<(std::ostream& os, const Parameter<double>& param);
 template std::ostream& operator<<(std::ostream& os, const Parameter<std::string>& param);
 
-static bool configure_microenvironment(Config_Node root_node, Microenvironment& microenvironment)
+static bool configure_microenvironment(Config_Node root, Microenvironment& field)
 {
-	auto& field_options = microenvironment.options;
-	Config_Node node;
+    const auto model = root.get("microenvironment_setup");
+    if (!model)
+        return false;
 
-	// First, look for the correct YAML node.
-	// If it isn't there, return false. 
-	
-	node = root_node.get("microenvironment_setup");
-	if( !node )
-	{ return false; }
+    auto& options = field.options;
+    const auto substrates = model.get("substrates").items();
+    if (substrates.empty())
+        throw std::invalid_argument("microenvironment_setup.substrates must contain at least one substrate");
 
-	// now that we're using the YAML to specify the microenvironment, don't
-	// use old defaults 
-	
-	// Don't let BioFVM use oxygen as the default 
-	
-	field_options.use_oxygen_as_first_field = false;
+    constexpr std::array<std::string_view, 6> faces{"xmin", "xmax", "ymin", "ymax", "zmin", "zmax"};
+    bool any_default_boundary = false;
+    bool any_fixed_face = false;
+    options.initial_condition_vector.clear();
+    for (const auto substrate : substrates)
+    {
+        const auto name = substrate.get("name").as_string();
+        const auto units = substrate.get("units").as_string();
+        if (options.initial_condition_vector.empty())
+            field.set_density(0, name, units);
+        else
+            field.add_density(name, units);
+        const auto physical = substrate.get("physical_parameter_set");
+        field.diffusion_coefficients.back() = physical.get("diffusion_coefficient").as_double();
+        field.decay_rates.back() = physical.get("decay_rate").as_double();
+        options.initial_condition_vector.push_back(substrate.get("initial_condition").as_double());
 
-	std::vector<double> initial_condition_vector = {}; 
-	std::vector<double> Dirichlet_condition_vector = {}; 
-	std::vector<bool> Dirichlet_activation_vector = {}; 
+        const bool default_boundary = substrate.get("Dirichlet_boundary_condition").get("enabled").as_bool();
+        any_default_boundary |= default_boundary;
+        bool all_faces = default_boundary;
+        std::array<bool, faces.size()> enabled;
+        enabled.fill(default_boundary);
+        for (const auto override : substrate.get("Dirichlet_options").items())
+        {
+            const std::string_view id = override.get("ID").as_string();
+            const bool value = override.get("enabled").as_bool();
+            for (std::size_t face = 0; face < faces.size(); ++face)
+                if (id.find(faces[face]) != std::string_view::npos)
+                {
+                    enabled[face] = value;
+                    all_faces &= value;
+                }
+        }
+        const auto end_face = options.simulate_2D ? enabled.begin() + 4 : enabled.end();
+        any_fixed_face |= all_faces || std::any_of(enabled.begin(), end_face, [](bool value) { return value; });
+    }
 
-	std::vector<bool> Dirichlet_all = {}; 
-	std::vector<bool> Dirichlet_xmin = {}; 
-	std::vector<bool> Dirichlet_xmax = {}; 
-	std::vector<bool> Dirichlet_ymin = {}; 
-	std::vector<bool> Dirichlet_ymax = {}; 
-	std::vector<bool> Dirichlet_zmin = {}; 
-	std::vector<bool> Dirichlet_zmax = {}; 
+    const auto field_options = model.get("options");
+    options.fixed_boundaries = (any_default_boundary && any_fixed_face) ||
+        field_options.get("dirichlet_nodes").get("enabled").as_bool();
+    options.track_internalized_substrates_in_each_agent =
+        field_options.get("track_internalized_substrates_in_each_agent").as_bool();
 
-	std::vector<double> Dirichlet_xmin_values = {}; 
-	std::vector<double> Dirichlet_xmax_values = {}; 
-	std::vector<double> Dirichlet_ymin_values = {}; 
-	std::vector<double> Dirichlet_ymax_values = {}; 
-	std::vector<double> Dirichlet_zmin_values = {}; 
-	std::vector<double> Dirichlet_zmax_values = {}; 
-	std::vector<double> Dirichlet_interior_values = {}; 
-
-
-	// next, add all the substrates to the microenvironment
-	// build the initial conditions and Dirichlet conditions as we go 
-
-	// find the first substrate 
-	const auto substrates = node.get("substrates").items();
-	Config_Node node1;
-	if (substrates.empty())
-		throw std::invalid_argument("microenvironment_setup.substrates must contain at least one substrate");
-	int i = 0; 
-	
-	bool activated_Dirichlet_boundary_detected = false; 
-	
-	for (const auto node : substrates)
-	{
-		// get the name and units 
-		std::string name = node.get( "name" ).as_string();
-		std::string units = node.get( "units" ).as_string();
-		
-		// add the substrate 
-		if( i == 0 )
-		{ microenvironment.set_density( 0, name, units ); }
-		else
-		{ microenvironment.add_density( name, units ); }
-		
-		// get the diffusion and decay parameters 
-		node1 = node.get("physical_parameter_set");
-		
-		microenvironment.diffusion_coefficients[i] = 
-			node1.get("diffusion_coefficient").as_double();
-		microenvironment.decay_rates[i] = 
-			node1.get("decay_rate").as_double();
-			
-		// now, get the initial value  
-		node1 = node.get("initial_condition");
-		initial_condition_vector.push_back(node1.as_double());
-		
-		// now, get the Dirichlet value
-		node1 = node.get("Dirichlet_boundary_condition");
-		Dirichlet_condition_vector.push_back(node1.get("value").as_double());
-
-		// now, decide whether or not to enable it 
-		Dirichlet_activation_vector.push_back( node1.get("enabled").as_bool() );
-
-		Dirichlet_all.push_back( Dirichlet_activation_vector[i] ); 
-		if( Dirichlet_activation_vector[i] )
-		{ activated_Dirichlet_boundary_detected = true; }
-		
-		// default interior activation will mirror the boundary 
-		
-		Dirichlet_xmin.push_back( Dirichlet_activation_vector[i] ); 
-		Dirichlet_xmax.push_back( Dirichlet_activation_vector[i] ); 
-		Dirichlet_ymin.push_back( Dirichlet_activation_vector[i] ); 
-		Dirichlet_ymax.push_back( Dirichlet_activation_vector[i] ); 
-		Dirichlet_zmin.push_back( Dirichlet_activation_vector[i] ); 
-		Dirichlet_zmax.push_back( Dirichlet_activation_vector[i] ); 
-		
-		Dirichlet_xmin_values.push_back( Dirichlet_condition_vector[i] ); 
-		Dirichlet_xmax_values.push_back( Dirichlet_condition_vector[i] ); 
-		Dirichlet_ymin_values.push_back( Dirichlet_condition_vector[i] ); 
-		Dirichlet_ymax_values.push_back( Dirichlet_condition_vector[i] ); 
-		Dirichlet_zmin_values.push_back( Dirichlet_condition_vector[i] ); 
-		Dirichlet_zmax_values.push_back( Dirichlet_condition_vector[i] ); 
-		
-		// now figure out finer-grained controls 
-		
-		node1 = node.get( "Dirichlet_options" );
-		if( node1 )
-		{
-			// xmin, xmax, ymin, ymax, zmin, zmax, interior 
-			for (const auto node2 : node1.items())
-			{
-				// which boundary? 
-				std::string boundary_ID = node2.get("ID").as_string();
-				
-				// xmin 
-				if( std::strstr( boundary_ID.c_str() , "xmin" ) )
-				{
-					// on or off 
-					Dirichlet_xmin[i] = node2.get("enabled").as_bool();
-					// if there is at least one off bondary here, "all" is false for this substrate 
-					if( node2.get("enabled").as_bool() == false )
-					{ Dirichlet_all[i] = false; }
-					
-					// which value 
-					{ Dirichlet_xmin_values[i] = node2.get("value").as_double(); }
-				}
-				
-				// xmax 
-				if( std::strstr( boundary_ID.c_str() , "xmax" ) )
-				{
-					// on or off 
-					Dirichlet_xmax[i] = node2.get("enabled").as_bool();
-					// if there is at least one off bondary here, "all" is false for this substrate 
-					if( node2.get("enabled").as_bool() == false )
-					{ Dirichlet_all[i] = false; }
-				
-					// which value 
-					{ Dirichlet_xmax_values[i] = node2.get("value").as_double(); }
-				}
-				
-				// ymin 
-				if( std::strstr( boundary_ID.c_str() , "ymin" ) )
-				{
-					// on or off 
-					Dirichlet_ymin[i] = node2.get("enabled").as_bool();
-					// if there is at least one off bondary here, "all" is false for this substrate 
-					if( node2.get("enabled").as_bool() == false )
-					{ Dirichlet_all[i] = false; }
-				
-					// which value 
-					{ Dirichlet_ymin_values[i] = node2.get("value").as_double(); }
-				}
-				
-				// ymax 
-				if( std::strstr( boundary_ID.c_str() , "ymax" ) )
-				{
-					// on or off 
-					Dirichlet_ymax[i] = node2.get("enabled").as_bool();
-					// if there is at least one off bondary here, "all" is false for this substrate 
-					if( node2.get("enabled").as_bool() == false )
-					{ Dirichlet_all[i] = false; }					
-					
-					// which value 
-					{ Dirichlet_ymax_values[i] = node2.get("value").as_double(); }
-				}				
-								
-				// zmin 
-				if( std::strstr( boundary_ID.c_str() , "zmin" ) )
-				{
-					// on or off 
-					Dirichlet_zmin[i] = node2.get("enabled").as_bool();
-					// if there is at least one off bondary here, "all" is false for this substrate 
-					if( node2.get("enabled").as_bool() == false )
-					{ Dirichlet_all[i] = false; }
-				
-					// which value 
-					{ Dirichlet_zmin_values[i] = node2.get("value").as_double(); }
-				}
-				
-				// zmax 
-				if( std::strstr( boundary_ID.c_str() , "zmax" ) )
-				{
-					// on or off 
-					Dirichlet_zmax[i] = node2.get("enabled").as_bool();
-					// if there is at least one off bondary here, "all" is false for this substrate 
-					if( node2.get("enabled").as_bool() == false )
-					{ Dirichlet_all[i] = false; }
-				
-					// which value 
-					{ Dirichlet_zmax_values[i] = node2.get("value").as_double(); }
-				}
-				
-			}
-		}
-		
-		// now, figure out if individual boundaries are set 
-/*		
-		if( node1.get("boundaries") )
-		{
-			std::string option_string = node1.get("boundaries").as_string();
-			Dirichlet_all.push_back(false); 
-
-			if( strstr( option_string.c_str() , "xmin" ) )
-			{ Dirichlet_xmin.push_back( true ); }
-			else
-			{ Dirichlet_xmin.push_back( false ); }
-		
-			if( strstr( option_string.c_str() , "xmax" ) )
-			{ Dirichlet_xmax.push_back( true ); }
-			else
-			{ Dirichlet_xmax.push_back( false ); }
-		
-			if( strstr( option_string.c_str() , "ymin" ) )
-			{ Dirichlet_ymin.push_back( true ); }
-			else
-			{ Dirichlet_ymin.push_back( false ); }
-		
-			if( strstr( option_string.c_str() , "ymax" ) )
-			{ Dirichlet_ymax.push_back( true ); }
-			else
-			{ Dirichlet_ymax.push_back( false ); }
-		
-			if( strstr( option_string.c_str() , "zmin" ) )
-			{ Dirichlet_zmin.push_back( true ); }
-			else
-			{ Dirichlet_zmin.push_back( false ); }
-
-			if( strstr( option_string.c_str() , "zmax" ) )
-			{ Dirichlet_zmax.push_back( true ); }
-			else
-			{ Dirichlet_zmax.push_back( false ); }
-		}
-		else
-		{	
-			Dirichlet_all.push_back(true); 
-		}
-*/		
-		
-		// move on to the next variable (if any!)
-		i++; 
-	}
-
-	// now that all the variables and boundary / initial conditions are defined, 
-	// make sure that BioFVM knows about them 
-
-	field_options.Dirichlet_condition_vector = Dirichlet_condition_vector;
-	field_options.Dirichlet_activation_vector = Dirichlet_activation_vector;
-	field_options.initial_condition_vector = initial_condition_vector;
-
-	field_options.Dirichlet_all = Dirichlet_all;
-	
-	field_options.Dirichlet_xmin = Dirichlet_xmin;
-	field_options.Dirichlet_xmax = Dirichlet_xmax;
-	field_options.Dirichlet_ymin = Dirichlet_ymin;
-	field_options.Dirichlet_ymax = Dirichlet_ymax;
-	field_options.Dirichlet_zmin = Dirichlet_zmin;
-	field_options.Dirichlet_zmax = Dirichlet_zmax;
-	
-	field_options.Dirichlet_xmin_values = Dirichlet_xmin_values;
-	field_options.Dirichlet_xmax_values = Dirichlet_xmax_values;
-	field_options.Dirichlet_ymin_values = Dirichlet_ymin_values;
-	field_options.Dirichlet_ymax_values = Dirichlet_ymax_values;
-	field_options.Dirichlet_zmin_values = Dirichlet_zmin_values;
-	field_options.Dirichlet_zmax_values = Dirichlet_zmax_values;
-
-	// because outer boundary Dirichlet conditions are defined in the YAML,
-	// make sure we don't accidentally disable them 
-	
-	field_options.outer_Dirichlet_conditions = false;
-	
-	// if *any* of the substrates have outer Dirichlet conditions enables, 
-	// then set teh outer_Dirichlet_conditions = true; 
-	
-	if( activated_Dirichlet_boundary_detected ) 
-	{
-		field_options.outer_Dirichlet_conditions = true;
-	}
-	
-	std::cout << activated_Dirichlet_boundary_detected << std::endl; 
-	std::cout << "dc? " << field_options.outer_Dirichlet_conditions << std::endl;
-	
-	// now, get the options 
-	node = root_node.get("microenvironment_setup");
-	node = node.get("options");
-	
-	// calculate gradients? 
-	field_options.calculate_gradients = node.get("calculate_gradients").as_bool();
-	
-	// track internalized substrates in each agent? 
-	field_options.track_internalized_substrates_in_each_agent
-		= node.get("track_internalized_substrates_in_each_agent").as_bool();
-
-	node = node.get("initial_condition");
-	if (node)
-	{
-		field_options.initial_condition_from_file_enabled = node.get("enabled").as_bool();
-		if (field_options.initial_condition_from_file_enabled)
-		{
-			field_options.initial_condition_file_type = node.get("type").as_string();
-			field_options.initial_condition_file = node.get("filename").as_string();
-
-		}
-	}
-
-	// not yet supported : read initial conditions 
-	/*
-	// read in initial conditions from an external file 
-			<!-- not yet supported --> 
-			<initial_condition type="matlab" enabled="false">
-				<filename>./config/initial.mat</filename>
-			</initial_condition>
-	*/
-	
-	// not yet supported : read Dirichlet nodes (including boundary)
-	/*
-	// Read in Dirichlet nodes from an external file.
-	// Note that if they are defined this way, then 
-	// set 	field_options.outer_Dirichlet_conditions = false;
-	// so that the microenvironment initialization in BioFVM does not 
-	// also add Dirichlet nodes at the outer boundary
-
-			<!-- not yet supported --> 
-			<dirichlet_nodes type="matlab" enabled="false">
-				<filename>./config/dirichlet.mat</filename>
-			</dirichlet_nodes>
-	*/	
-	
-	return true;  
+    const auto initial = field_options.get("initial_condition");
+    if (initial.get("enabled").as_bool())
+    {
+        const std::string_view format = initial.get("type").as_string();
+        if (format != "matlab" && format != "csv" && format != "CSV")
+            throw std::invalid_argument("Unsupported initial field format " + std::string(format));
+        options.initial_field_file = BioFVM::Initial_Field_File{
+            format == "matlab" ? BioFVM::Initial_Field_Format::matlab : BioFVM::Initial_Field_Format::csv,
+            initial.get("filename").as_string()
+        };
+    }
+    return true;
 }
 
-
-
-};
+}

@@ -46,427 +46,84 @@
 #############################################################################
 */
 
-#ifndef __BioFVM_microenvironment_h__
-#define __BioFVM_microenvironment_h__
+#pragma once
 
-#include <atomic>
 #include <memory>
-#include <utility>
-#include <sstream>
-#include "cuda/runtime.h"
+#include <optional>
+#include <string>
+#include <vector>
+
 #include "BioFVM_mesh.h"
-#include "BioFVM_agent_container.h"
 
-namespace BioFVM{
-
-/* and now some gradients */ 
-typedef std::vector<double> gradient; 
-
-/*! /brief   */
-
-class Basic_Agent;
-struct gpu_field;
-struct Gpu_Field_Deleter { void operator()(gpu_field*) const; };
-
-class Microenvironment_Options
+namespace BioFVM
 {
- private:
 
- public:
-	std::string name;
+struct gpu_field;
+struct Gpu_Field_Deleter
+{
+    void operator()(gpu_field* field) const noexcept;
+};
 
-	std::string time_units;
-	std::string spatial_units;
-	double dx;
-	double dy;
-	double dz;
+enum class Initial_Field_Format { csv, matlab };
 
-	bool outer_Dirichlet_conditions;
-	std::vector<double> Dirichlet_condition_vector;
-	std::vector<bool> Dirichlet_activation_vector;
+struct Initial_Field_File
+{
+    Initial_Field_Format format;
+    std::string path;
+};
 
-	/* new in PhysiCell 1.7.0 to enable setting Dirichlet conditions
-	   on a boundary-by-boundary basis */
-	std::vector<bool> Dirichlet_all;
-
-//	std::vector<bool> Dirichlet_interior;
-	std::vector<bool> Dirichlet_xmin;
-	std::vector<bool> Dirichlet_xmax;
-	std::vector<bool> Dirichlet_ymin;
-	std::vector<bool> Dirichlet_ymax;
-	std::vector<bool> Dirichlet_zmin;
-	std::vector<bool> Dirichlet_zmax;
-
-	std::vector<double> Dirichlet_xmin_values;
-	std::vector<double> Dirichlet_xmax_values;
-	std::vector<double> Dirichlet_ymin_values;
-	std::vector<double> Dirichlet_ymax_values;
-	std::vector<double> Dirichlet_zmin_values;
-	std::vector<double> Dirichlet_zmax_values;
-
-	std::vector<double> initial_condition_vector;
-
-	bool initial_condition_from_file_enabled;
-	std::string initial_condition_file_type;
-	std::string initial_condition_file;
-
-	bool simulate_2D;
-	std::vector<double> X_range;
-	std::vector<double> Y_range;
-	std::vector<double> Z_range;
-
-	Microenvironment_Options();
-
-	bool calculate_gradients;
-
-	bool use_oxygen_as_first_field;
-
-	bool track_internalized_substrates_in_each_agent;
+struct Microenvironment_Options
+{
+    std::string name = "microenvironment";
+    std::string time_units = "min";
+    std::string spatial_units = "micron";
+    double dx = 20.0;
+    double dy = 20.0;
+    double dz = 20.0;
+    std::vector<double> X_range{-500.0, 500.0};
+    std::vector<double> Y_range{-500.0, 500.0};
+    std::vector<double> Z_range{-500.0, 500.0};
+    std::vector<double> initial_condition_vector;
+    std::optional<Initial_Field_File> initial_field_file;
+    bool simulate_2D = false;
+    bool fixed_boundaries = false;
+    bool track_internalized_substrates_in_each_agent = false;
 };
 
 class Microenvironment
 {
- private:
-	bool resident_host_storage = false;
-	std::vector<double> uniform_initial_density;
-	void resize_dense_host_storage();
-	void refresh_dirichlet_voxel_list();
-	void group_secretion_agents(const std::vector<Basic_Agent*>& agents);
-	std::vector<int> secretion_voxels;
-	gpu_secretion_batch device_secretion_batch;
-	std::vector<std::size_t> device_secretion_slots;
-	std::vector<std::pair<int, std::size_t>> secretion_order;
-	std::vector<std::size_t> secretion_groups;
+public:
+    Microenvironment();
 
-	friend std::ostream& operator<<(std::ostream& os, const Microenvironment& S);  
+    Microenvironment_Options options;
+    Cartesian_Mesh mesh;
+    std::string spatial_units = "none";
+    std::string time_units = "none";
+    std::string name = "unnamed";
+    std::vector<std::string> density_names{"unnamed"};
+    std::vector<std::string> density_units{"none"};
+    std::vector<double> diffusion_coefficients{0.0};
+    std::vector<double> decay_rates{0.0};
 
-	/*! For internal use and accelerations in solvers */
-	std::vector< std::vector<double> > temporary_density_vectors1;
+    unsigned int number_of_densities() const { return density_names.size(); }
+    unsigned int number_of_voxels() const { return mesh.voxel_count(); }
+    int find_density_index(const std::string& name) const;
+    void set_density(int index, std::string name, std::string units);
+    void add_density(std::string name, std::string units);
 
-	// SoA flat buffer: layout [substrate * n_voxels + voxel]
-	// Eliminates pointer indirection and moves working set into L1 cache
-	// for the Thomas solver passes. Packed from AoS before diffusion,
-	// unpacked back to AoS after.
-	std::vector<double> soa_density1;
-	double* soa_p;   // points to current SoA buffer (authoritative after first diffusion step)
-	bool soa_is_authoritative; // true: soa_p is up-to-date; p_density_vectors may be stale
+    void set_uniform_initial_density(const std::vector<double>& values);
+    void set_initial_density(unsigned int voxel, unsigned int substrate, double value);
+    gpu_field* initialize_resident_cell_field(double dt);
+    gpu_field* device_field() const { return gpu_field_handle.get(); }
+    void display_information(std::ostream& out);
+    void write_to_matlab(const std::string& filename);
 
-	// Lazy-sync dirty flags to eliminate the per-step AoS<->SoA transpose.
-	//   aos_dirty: AoS (p_density_vectors) has writes not yet in SoA  -> pack before solve
-	//   soa_dirty: SoA has results not yet in AoS                     -> unpack before AoS read
-	// Both start false (buffers equal). Secretion writes SoA (sets soa_dirty);
-	// external AoS writes set aos_dirty; readers/writers call the sync helpers below.
-	bool aos_dirty;
-	bool soa_dirty;
-
-	void pack_to_soa( void );         // AoS -> SoA
-	void unpack_from_soa( void );     // SoA -> AoS
-	void resize_soa_buffers( void );  // called from all resize_space / resize_densities paths
-	void sync_soa_from_aos_if_dirty( void ); // pack only if aos_dirty
-	void sync_aos_from_soa_if_dirty( void ); // unpack only if soa_dirty
-
-	// GPU residency: when true, the device field (gpu_field_handle) is authoritative
-	// and soa_p is stale. Set by simulate_diffusion_and_secretion_gpu (which no longer
-	// downloads each step); cleared by sync_soa_from_gpu_if_resident(), which downloads
-	// device -> soa_p exactly when a host SoA access is about to occur.
-	bool gpu_resident = false;
-	void sync_soa_from_gpu_if_resident( void );
-	
-	/*! for internal use in bulk source/sink solvers */
-	std::vector< std::vector<double> > bulk_source_sink_solver_temp1; 
-	std::vector< std::vector<double> > bulk_source_sink_solver_temp2; 
-	std::vector< std::vector<double> > bulk_source_sink_solver_temp3; 
-	bool bulk_source_sink_solver_setup_done; 
-
-	
-	/*! stores pointer to current density solutions. Access via operator() functions. */ 
-	std::vector< std::vector<double> >* p_density_vectors; 
-	
-	std::vector< std::vector<gradient> > gradient_vectors; 
-	std::vector<bool> gradient_vector_computed;
-	bool host_gradient_storage_deferred = false;
-	void resize_host_gradient_storage(unsigned int substrates, bool requested = false);
-	void ensure_host_gradient_storage();
-
-	// Lazy gradients: compute_all_gradient_vectors() copies the field into
-	// gradient_snapshot and starts a new epoch; a voxel is filled from the snapshot on
-	// its first read in that epoch. Stamp 2*epoch = filled, 2*epoch-1 = being filled.
-	std::vector<double> gradient_snapshot;
-	// Copyable (upstream code copies Microenvironment by value): a copy takes the stamps,
-	// so its unfilled voxels fill from its own copy of the snapshot.
-	struct Gradient_Stamps
-	{
-		std::unique_ptr< std::atomic<unsigned int>[] > p;
-		unsigned int size = 0;
-		Gradient_Stamps() = default;
-		Gradient_Stamps( const Gradient_Stamps& o ) { *this = o; }
-		Gradient_Stamps& operator=( const Gradient_Stamps& o )
-		{
-			if( this == &o ) { return *this; }
-			resize( o.size );
-			for( unsigned int n=0; n < size; n++ ) { p[n].store( o.p[n].load( std::memory_order_relaxed ), std::memory_order_relaxed ); }
-			return *this;
-		}
-		void resize( unsigned int n )
-		{
-			p.reset( n ? new std::atomic<unsigned int>[n] : nullptr );
-			size = n;
-			for( unsigned int i=0; i < n; i++ ) { p[i].store( 0, std::memory_order_relaxed ); }
-		}
-	};
-	Gradient_Stamps gradient_stamp;
-	unsigned int gradient_epoch = 0;
-	bool gradient_lazy_active = false;
-	bool gradient_device_snapshot = false;
-	std::vector<double> gathered_gradients;
-	void start_gradient_epoch();
-	void ensure_gradient_filled( unsigned int n );
-	void fill_gradient_from_snapshot( unsigned int n );
-
-	
-	/*! helpful for solvers -- resize these whenever adding/removing substrates */ 
-	std::vector<double> one; 
-	std::vector<double> zero; 
-	std::vector<double> one_half; 
-	std::vector<double> one_third; 
-	
-	/*! for internal use in diffusion solvers : these make the solvers safe across microenvironments ""*/ 
-	std::vector< std::vector<double> > thomas_temp1; 
-	std::vector< std::vector<double> > thomas_temp2; 
-	std::vector<double> thomas_constant1x; 
-	std::vector<double> thomas_constant1y; 
-	std::vector<double> thomas_constant1z; 
-	std::vector<double> thomas_neg_constant1x; 
-	std::vector<double> thomas_neg_constant1y; 
-	std::vector<double> thomas_neg_constant1z; 
-	bool thomas_setup_done; 
-	int thomas_i_jump; 
-	int thomas_j_jump; 
-	int thomas_k_jump; 
-	std::vector<double> thomas_constant1; 
-	std::vector<double> thomas_constant1a; 
-	std::vector<double> thomas_constant2;
-	std::vector<double> thomas_constant3;
-	std::vector<double> thomas_constant3a;
-	std::vector< std::vector<double> > thomas_denomx;
-	std::vector< std::vector<double> > thomas_cx;
-	std::vector< std::vector<double> > thomas_denomy;
-	std::vector< std::vector<double> > thomas_cy;
-	std::vector< std::vector<double> > thomas_denomz;
-	std::vector< std::vector<double> > thomas_cz;
-	bool diffusion_solver_setup_done; 
-	
-	// on "resize density" type operations, need to extend all of these 
-	
-	/*
-	std::vector<int> dirichlet_indices; 
-	std::vector< std::vector<double> > dirichlet_value_vectors; 
-	std::vector<bool> dirichlet_node_map; 
-	*/
-	std::vector< std::vector<double> > dirichlet_value_vectors; 
-	std::vector<bool> dirichlet_activation_vector; 
-	// cache of voxel indices with is_Dirichlet == true, see apply_dirichlet_conditions()
-	std::vector<unsigned int> dirichlet_voxel_list;
-	bool dirichlet_list_dirty;
-	unsigned int dirichlet_list_nv;
-	
-	/* new in Version 1.7.0 -- activation vectors can be specified 
-	   on a voxel-by-voxel basis */ 
-	   
-	std::vector< std::vector<bool> > dirichlet_activation_vectors; 
-	
- public:
-	Microenvironment_Options options;
-	
-	/*! The mesh for the diffusing quantities */ 
-	Cartesian_Mesh mesh;
-	Agent_Container * agent_container;	
-	std::string spatial_units; 
-	std::string time_units; 
-	std::string name; 
-
-	// diffusing entities 
-	std::vector< std::string > density_names; 
-	std::vector< std::string > density_units; 
- 
-	// coefficients 
-	std::vector< double > diffusion_coefficients; 
-	std::vector< double > decay_rates; 
-	
-	std::vector< std::vector<double> > supply_target_densities_times_supply_rates; 
-	std::vector< std::vector<double> > supply_rates; 
-	std::vector< std::vector<double> > uptake_rates; 
-	void update_rates( void ); 
-	
-	Microenvironment(); 
-	Microenvironment(std::string name);
-	
-	void (*diffusion_decay_solver)( Microenvironment&, double); 
-	void (*bulk_supply_rate_function)( Microenvironment* pMicroenvironment, int voxel_index, std::vector<double>* write_destination );
-	void (*bulk_supply_target_densities_function)( Microenvironment* pMicroenvironment, int voxel_index, std::vector<double>* write_destination );
-	void (*bulk_uptake_rate_function)( Microenvironment* pMicroenvironment, int voxel_index, std::vector<double>* write_destination );
-		
-	/*! functions to simplify size queries */ 
-	
-	unsigned int number_of_densities() const { return zero.size(); }
-	unsigned int number_of_voxels() const { return mesh.voxel_count(); }
-	unsigned int number_of_voxel_faces( void ); 
-	
-	// Only use this on non-Cartesian meshes. It's a fail-safe. 
-	void resize_voxels( int new_number_of_voxes ); 
-	
-	void resize_space( int x_nodes, int y_nodes, int z_nodes ); 
-	void resize_space( double x_start, double x_end, double y_start, double y_end, double z_start, double z_end , int x_nodes, int y_nodes, int z_nodes );  
-	void resize_space( double x_start, double x_end, double y_start, double y_end, double z_start, double z_end , double dx_new , double dy_new , double dz_new ); 
-	void resize_space_uniform( double x_start, double x_end, double y_start, double y_end, double z_start, double z_end , double dx_new ); 
-
-	void resize_densities( int new_size );
-	void prepare_host_field_read() { sync_aos_from_soa_if_dirty(); }
-	const std::vector<double>& read_density_vector(int voxel);
-	void sync_to_aos_if_needed( void ); // SoA -> AoS only when p_density_vectors is needed
-	double* get_soa_p( void ) { return soa_p; } // raw SoA pointer for hot-path agent access
-	// Public hot-path guard: flush pending AoS writes into SoA before a writer touches
-	// get_soa_p() (e.g. SoA-direct secretion after a cell sensed the field this step).
-	void sync_soa_before_soa_write( void ) { if( aos_dirty ) { sync_soa_from_aos_if_dirty(); } }
-	void add_density( void );
-	void add_density( std::string name , std::string units );
-	void add_density( std::string name , std::string units, double diffusion_constant, double decay_rate ); 
-
-	void set_density( int index , std::string name , std::string units ); 
-	void set_density( int index , std::string name , std::string units , double diffusion_constant , double decay_rate ); 
-
-	int find_density_index( std::string name ); 
-	
-	int voxel_index( int i, int j, int k ); 
-	std::vector<unsigned int> cartesian_indices( int n ); 
-	
-	int nearest_voxel_index( std::vector<double>& position ); 
-	std::vector<unsigned int> nearest_cartesian_indices( std::vector<double>& position ); 
-	Voxel& nearest_voxel( std::vector<double>& position ); 
-	Voxel& voxels( int voxel_index );
-	std::vector<double>& nearest_density_vector( std::vector<double>& position );  
-	std::vector<double>& nearest_density_vector( int voxel_index );  
-
-	/*! access the density vector at  [ X(i),Y(j),Z(k) ] */
-	std::vector<double>& operator()( int i, int j, int k ); 
-	/*! access the density vector at  [ X(i),Y(j),0 ]  -- helpful for 2-D problems */
-	std::vector<double>& operator()( int i, int j );  
-	/*! access the density vector at [x,y,z](n) */
-	std::vector<double>& operator()( int n );  
-	
-	std::vector<gradient>& gradient_vector(int i, int j, int k); 
-	std::vector<gradient>& gradient_vector(int i, int j ); 
-	std::vector<gradient>& gradient_vector(int n );  
-	
-	std::vector<gradient>& nearest_gradient_vector( std::vector<double>& position ); 
-
-	// Defer allocating the host gradient cache until a host gradient is requested.
-	void defer_host_gradient_storage();
-	void compute_all_gradient_vectors( void ); 
-	bool has_resident_field() const { return gpu_resident; }
-	bool compute_sparse_gradients(const std::vector<unsigned int>& voxels);
-	// Uses the device epoch established by compute_sparse_gradients.
-	void compute_gpu_motility(const std::vector<gpu_motility_input>& inputs,
-	                          const std::vector<double>& weights,
-	                          std::vector<gpu_motility_output>& results, gpu_motility_random random = {});
-	void compute_gradient_vector( int n );  
-	void reset_all_gradient_vectors( void ); 
-	
-	/*! access the density vector at  [ X(i),Y(j),Z(k) ] */
-	std::vector<double>& density_vector( int i, int j, int k ); 
-	/*! access the density vector at  [ X(i),Y(j),0 ]  -- helpful for 2-D problems */
-	std::vector<double>& density_vector( int i, int j ); 
-	/*! access the density vector at [x,y,z](n) */
-	std::vector<double>& density_vector( int n ); 
-
-	/*! advance the diffusion-decay solver by dt time */
-	void simulate_diffusion_decay( double dt ); 
-	
-	/*! advance the source/sink solver by dt time */
-	void simulate_bulk_sources_and_sinks( double dt ); 
-	
-	// use the supplied list of cells
-	void simulate_cell_sources_and_sinks( const std::vector<Basic_Agent*>& basic_agent_list , double dt );
-	// use the global list of cells
-	void simulate_cell_sources_and_sinks( double dt );
-
-	/*! GPU-resident combined step: run one diffusion-decay step and one cell
-	    secretion/uptake step on the device without moving the field back to the
-	    host in between. Requires diffusion_decay_solver ==
-	    diffusion_decay_solver__constant_coefficients_LOD_3D_GPU. Coefficients
-	    and voxel groups are reused across steps. The field is synced lazily
-	    on the next host read.
-	    Numerically identical to simulate_diffusion_decay(dt) followed by
-	    simulate_cell_sources_and_sinks(dt). */
-	void simulate_diffusion_and_secretion_gpu( double dt );
-	void simulate_diffusion_and_secretion_gpu(const std::vector<Basic_Agent*>& agents, double dt,
-	                                         const gpu_pair_batch* motion = nullptr);
-	bool can_run_resident_secretion();
-	gpu_field* initialize_resident_cell_field(double dt);
-	void use_resident_host_storage();
-	void set_uniform_initial_density(const std::vector<double>& values);
-	void set_initial_density(unsigned int voxel, unsigned int substrate, double value);
-	// Opaque device-field handle (BioFVM::gpu_field*), owned by the GPU solver;
-	// shared between the diffusion solve and the secretion kernel. null = none.
-	std::unique_ptr<gpu_field, Gpu_Field_Deleter> gpu_field_handle;
-
-	void display_information( std::ostream& os );
-	
-	void add_dirichlet_node( int voxel_index, std::vector<double>& value ); 
-	void update_dirichlet_node( int voxel_index , std::vector<double>& new_value ); 
-	void update_dirichlet_node( int voxel_index , int substrate_index , double new_value );
-	void remove_dirichlet_node( int voxel_index ); 
-	void apply_dirichlet_conditions( void ); 
-
-	// set for ALL Dirichlet nodes -- 1.7.0
-	void set_substrate_dirichlet_activation( int substrate_index , bool new_value );  
-	// not quite as relevant as it used to be ?? -- 1.7.0 
-	bool get_substrate_dirichlet_activation( int substrate_index );   
-	
-	// new functions for finer-grained control of Dirichlet conditions -- 1.7.0
-	void set_substrate_dirichlet_activation( int substrate_index , int index, bool new_value );  
-	void set_substrate_dirichlet_activation( int index, std::vector<bool>& new_value ); 
-	bool get_substrate_dirichlet_activation( int substrate_index, int index );  
-
-    double get_substrate_dirichlet_value( int substrate_index, int index );
-	
-	bool& is_dirichlet_node( int voxel_index ); 
-
-	friend void setup_3d_lod_coefficients(Microenvironment& M, double dt);
-	friend void diffusion_decay_solver__constant_coefficients_LOD_3D( Microenvironment& S, double dt );
-	friend void diffusion_decay_solver__constant_coefficients_LOD_3D_GPU( Microenvironment& S, double dt );
-	friend gpu_field* gpu_ensure_field( Microenvironment& S );
-	friend void diffusion_decay_solver__constant_coefficients_LOD_2D( Microenvironment& S, double dt );
-	
-	void write_to_matlab( std::string filename );
-	void write_mesh_to_matlab( std::string filename ); // not yet written 
-	void write_densities_to_matlab( std::string filename ); // not yet written 
-	
-	void write_to_xml( std::string xml_filename , std::string data_filename ); // not yet written
-	void read_from_matlab( std::string filename ); // not yet written 
-	void read_from_xml( std::string filename ); // not yet written 
+private:
+    std::vector<double> uniform_initial_density;
+    std::vector<double> initial_field;
+    std::unique_ptr<gpu_field, Gpu_Field_Deleter> gpu_field_handle;
 };
 
+void initialize_microenvironment(Microenvironment& field);
 
-extern void diffusion_decay_solver__constant_coefficients_LOD_3D( Microenvironment& S, double dt ); 
-extern void diffusion_decay_solver__constant_coefficients_LOD_2D( Microenvironment& S, double dt ); 
-
-
-extern void diffusion_decay_solver__variable_coefficients_LOD_3D( Microenvironment& S, double dt ); 
-extern void diffusion_decay_solver__variable_coefficients_LOD_2D( Microenvironment& S, double dt ); 
-
-extern void diffusion_decay_source_sink_solver__constant_coefficients_LOD_3D( Microenvironment& S, double dt );
-
-void zero_function( std::vector<double>& position, std::vector<double>& input , std::vector<double>* destination );
-void one_function( std::vector<double>& position, std::vector<double>& input , std::vector<double>* destination );
-
-void zero_function( Microenvironment* pMicroenvironment, int voxel_index, std::vector<double>* write_destination );
-void one_function( Microenvironment* pMicroenvironment, int voxel_index, std::vector<double>* write_destination );
-
-void set_default_microenvironment( Microenvironment* M );
-Microenvironment* get_default_microenvironment( void ); 
-
-void initialize_microenvironment(Microenvironment& microenvironment);
-};
-
-#endif
+}

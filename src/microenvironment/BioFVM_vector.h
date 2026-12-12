@@ -118,43 +118,8 @@ void axpy(std::array<double, 3>* y, double a, const Coordinates& x)
 // y = y + a.*x
 void axpy( std::vector<double>* y, const std::vector<double>& a , const std::vector<double>& x ); 
 
-// y = y - a*x 
-void naxpy( std::vector<double>* y, const double& a , const std::vector<double>& x );
-// y = y - a.*x
-void naxpy( std::vector<double>* y, const std::vector<double>& a , const std::vector<double>& x ); 
+void csv_to_vector(const char* buffer, std::vector<double>& values);
 
-/* I may cut these from the final version */ 
-/* CLEANUP BEFORE RELEASE */ 
-
-//y = y + a.*x  ; y = y ./ d
-void axpy_div( std::vector<double>* y, std::vector<double>& a , std::vector<double>& x , std::vector<double>& d );
-
-// y = y + a1.*x1 + a2.*x2  
-void double_axpy( std::vector<double>* y, std::vector<double>& a1 , std::vector<double>& a2, std::vector<double>& x1 , std::vector<double>& x2 ); 
-// y = y + a.*(x1 + x2)  
-void double_axpy( std::vector<double>* y, std::vector<double>& a , std::vector<double>& x1 , std::vector<double>& x2 ); 
-// y = y + a.*(x1 + x2)  ; y = y./d
-void double_axpy_div( std::vector<double>* y, std::vector<double>& a , std::vector<double>& x1 , std::vector<double>& x2 , std::vector<double>& d); 
-// y = y + a1.*x1 + a2.*x2  ; y = y./d
-void double_axpy_div( std::vector<double>* y, std::vector<double>& a1 , std::vector<double>& a2, std::vector<double>& x1 , std::vector<double>& x2 , std::vector<double>& d);
-
-// turn a delimited character array (e.g., csv) into a vector of doubles
-
-void csv_to_vector( const char* buffer , std::vector<double>& vect ); 
-char* vector_to_csv( const std::vector<double>& vect );
-void vector_to_csv_safe( const std::vector<double>& vect , char*& buffer );
-void vector_to_csv( const std::vector<double>& vect , char*& buffer );
-
-void list_to_vector( const char* buffer , std::vector<double>& vect , char delim ); // can be same as csv 
-char* vector_to_list( const std::vector<double>& vect , char delim );
-void vector_to_list_safe( const std::vector<double>& vect , char*& buffer , char delim );
-void vector_to_list( const std::vector<double>& vect , char*& buffer , char delim );
-
-void vector3_to_list( const std::vector<double>& vect , char*& buffer , char delim ); 
-
-double dot_product( const std::vector<double>& a , const std::vector<double>& b );
-std::vector<double> cross_product( const std::vector<double>& a , const std::vector<double>& b );
-    
-};
+}
 
 #endif

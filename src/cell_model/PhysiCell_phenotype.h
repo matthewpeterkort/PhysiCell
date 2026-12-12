@@ -85,6 +85,7 @@ using namespace BioFVM;
 
 namespace PhysiCell{
 
+class Cell_Definitions;
 class Cycle_Model; 
 class Phenotype; 
 
@@ -154,7 +155,8 @@ class Cycle_Data
 	// access the transition rate from phase i to phase j (by reference)
 	double& transition_rate(int start_phase_index, int end_phase_index ); // done
 
-	double& exit_rate(int phase_index ); // This returns the first transition rate out of 
+	double& exit_rate(int phase_index );
+	double exit_rate(int phase_index) const; // This returns the first transition rate out of
 		// phase # phase_index. It is only relevant if the phase has only one phase link 
 		// (true for many cycle models). 
 };
@@ -185,7 +187,9 @@ class Cycle_Model
 	
 	Cycle_Data data; // this will be copied to individual cell agents 
 
-	Cycle_Model(); 
+	Cycle_Model();
+	Cycle_Model(const Cycle_Model& other);
+	Cycle_Model& operator=(const Cycle_Model& other);
 	
 	
 	int add_phase( int code, std::string name ); // done 
@@ -211,12 +215,11 @@ public:
 
 	// initialization
 	Asymmetric_Division(); // done 
-	void sync_to_cell_definitions(); // done 
+	void sync_to_cell_definitions(const Cell_Definitions& definitions);
 
 	double probabilities_total();
 
 	// ease of access 
-	double& asymmetric_division_probability( std::string type_name ); // done
 };
 
 class Cycle
@@ -270,14 +273,15 @@ class Death
  private:
 	struct Model_Configuration
 	{
-		Cycle_Model* model;
+		Cycle_Model model;
 		Death_Parameters parameters;
 		Volume_Rates unlysed_rates;
 		Volume_Rates lysed_rates;
 
-		Model_Configuration(Cycle_Model* model, const Death_Parameters& parameters);
+		Model_Configuration(const Cycle_Model& model, const Death_Parameters& parameters);
 	};
-	std::shared_ptr<const std::vector<Model_Configuration>> configurations;
+	std::shared_ptr<std::vector<Model_Configuration>> configurations;
+	void detach_configurations();
 
  public:
 	std::vector<double> rates; 
@@ -285,9 +289,10 @@ class Death
 	bool dead = false;
 	int current_death_model_index = 0;
 	
-	int add_death_model( double rate, Cycle_Model* pModel );  // done
-	int add_death_model(double rate, Cycle_Model* model, const Death_Parameters& parameters);
-	Cycle_Model& model(int index) const;
+	int add_death_model(double rate, const Cycle_Model* model);  // done
+	int add_death_model(double rate, const Cycle_Model* model, const Death_Parameters& parameters);
+	const Cycle_Model& model(int index) const;
+	Cycle_Model& edit_model(int index);
 	const Death_Parameters& parameters(int index) const;
 	void set_parameters(int index, const Death_Parameters& parameters);
 	
@@ -374,9 +379,7 @@ class Mechanics
 	double cell_BM_repulsion_strength; 
 
 	std::vector<double> cell_adhesion_affinities; 
-	double& cell_adhesion_affinity( std::string type_name ); // done 
-	void sync_to_cell_definitions(); // done 
-	void set_fully_heterotypic( void ); // done 
+	void sync_to_cell_definitions(const Cell_Definitions& definitions);
 
 	// this is a multiple of the cell (equivalent) radius
 	double relative_maximum_adhesion_distance; 
@@ -426,7 +429,7 @@ class Motility
 	// advanced chemotaxis 
 	std::vector<double> chemotactic_sensitivities; 
 	
-	void sync_to_current_microenvironment( void ); 
+
 	void sync_to_microenvironment( Microenvironment* pNew_Microenvironment ); 
 	
 		
@@ -450,7 +453,7 @@ class Secretion
 
 	// use this to properly size the secretion parameters to the microenvironment in 
 	// pMicroenvironment
-	void sync_to_current_microenvironment( void ); // done 
+
 	
 	
 	// use this to properly size the secretion parameters to the microenvironment 
@@ -512,7 +515,7 @@ class Molecular
 	
 		// use this to properly size the secretion parameters to the 
 		// microenvironment in molecular.pMicroenvironment. 
-		void sync_to_current_microenvironment( void ); // done 
+
 		
 //		void advance( Basic_Agent* pCell, Phenotype& phenotype , double dt ); 
 		
@@ -560,13 +563,9 @@ class Cell_Interactions
 	
 	// initialization 
 	Cell_Interactions(); // done 
-	void sync_to_cell_definitions(); // done 
+	void sync_to_cell_definitions(const Cell_Definitions& definitions);
 	
 	// ease of access 
-	double& live_phagocytosis_rate( const std::string& type_name ); // done 
-	double& attack_rate( const std::string& type_name ); // done 
-	double& fusion_rate( const std::string& type_name ); // done 
-	double& immunogenicity( const std::string& type_name ); // done 
 	
 	// automated cell phagocytosis, attack, and fusion 
 };
@@ -580,10 +579,9 @@ class Cell_Transformations
 	
 	// initialization
 	Cell_Transformations(); // done 
-	void sync_to_cell_definitions(); // done 
+	void sync_to_cell_definitions(const Cell_Definitions& definitions);
 	
 	// ease of access 
-	double& transformation_rate( std::string type_name ); // done
 	
 	// automated cell transformations
 };

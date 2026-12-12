@@ -153,7 +153,6 @@ class PhysiCell_constants
 };
 extern std::string time_units;
 extern std::string space_units;
-extern std::unordered_map<std::string,int> cycle_model_codes;
 int find_cycle_model_code( std::string model_name ); 
 
 };

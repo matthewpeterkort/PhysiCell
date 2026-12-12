@@ -72,16 +72,18 @@
 
 namespace PhysiCell {
 
-void configure_cell_model(Config_Node model, PhysiCell_Settings& settings, User_Parameters& parameters,
-                          BioFVM::Microenvironment& field)
+Signal_Behavior configure_cell_model(Config_Node model, PhysiCell_Settings& settings, User_Parameters& parameters,
+                          BioFVM::Microenvironment& field, Cell_Definitions& definitions, Host_Random& random)
 {
     if (parameters.ints.find_index("random_seed") != -1)
-        SeedRandom(parameters.ints("random_seed"), settings.omp_num_threads);
+        random.set_seed(parameters.ints("random_seed"));
 
-    initialize_default_cell_definition(field);
-    configure_cell_definitions(model, field);
-    setup_signal_behavior_dictionaries(field);
-    settings.rules_enabled = setup_cell_rules(model.get("cell_rules"));
+    definitions.add(field);
+    initialize_default_cell_definition(field, definitions);
+    configure_cell_definitions(model, field, definitions);
+    Signal_Behavior signals(definitions, field);
+    settings.rules_enabled = setup_cell_rules(model.get("cell_rules"), signals, definitions);
+    return signals;
 }
 
 }

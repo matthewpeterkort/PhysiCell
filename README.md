@@ -31,7 +31,7 @@ The renderer writes `output/final.svg` using the JSON manifest and its companion
 
 Each snapshot has a versioned JSON manifest with its simulation time, mesh, substrate metadata, cell types and columns, and relative paths to the MAT and graph files. The cell matrix has one column per cell. Each manifest entry supplies a zero-based offset and width within that column. The field matrix has one column per voxel with XYZ, volume, and substrate values. The mesh file is written once and shared by the snapshots in the run.
 
-`make check` runs the host BioFVM component tests. On macOS those tests default to Apple Clang with Homebrew's `libomp`. Use `make bench-gpu ARGS="80 80 40 5000 100"` to benchmark the CUDA BioFVM component. Set `BIOFVM_REPORT_TRANSFERS=1` to print simulation field transfer counts and bytes.
+`make check` runs the MAT reader and host-side numerical checks. On macOS it defaults to Apple Clang with Homebrew's `libomp`. Use the [90M fixture](docs/scale-benchmark.md) to benchmark the CUDA runner. Set `BIOFVM_REPORT_TRANSFERS=1` to print simulation field transfer counts and bytes.
 
 ## Python
 
@@ -80,7 +80,7 @@ CUDA mechanics defaults to 10 µm bins. The spatial pass reads compact geometry 
 
 The saved 90M fixture selects adaptive slabs through `options.gpu_mechanics_work: slab`. Each window stages the pre-move positions and force inputs for its cells and their neighbors. Models without that setting use the full spatial view on compact mechanics runs. Set `PHYSICELL_GPU_MECHANICS_WORK=spatial` to override the fixture for a comparison. With contact capture enabled, compact mechanics uses the full spatial view. The slab planner checks each window before movement and switches to the full view if a single layer and its halo still exceed the budget.
 
-Secretion applies each voxel's cells in the same order as the serial reference. The integration tests exercise multiple cells sharing a voxel. `make bench` runs the CPU version of the BioFVM component benchmark.
+Secretion applies each voxel's cells in the same order as the serial reference. The resident integration tests exercise multiple cells sharing a voxel.
 
 The mechanics timestep uses compact voxel ranges when contact events and automated springs are disabled. Within each range, cells are visited in dense slot order. This keeps the same force law and can change floating-point accumulation order. Contact events and automated springs use the ordered linked bins because the order can affect which interactions occur.
 

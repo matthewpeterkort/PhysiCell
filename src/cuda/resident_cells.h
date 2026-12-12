@@ -114,6 +114,8 @@ struct resident_population
     std::vector<double> custom_defaults, custom_values;
     std::vector<unsigned char> conserved_custom;
     std::string mechanics_work = "spatial";
+    unsigned int mechanics_bin_width = 10;
+    bool report_phase_times = false;
     bool capture_contacts;
     bool capture_pressure = true;
     bool capture_orientation = true;

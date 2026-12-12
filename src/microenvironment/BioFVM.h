@@ -52,17 +52,7 @@
 #include <iostream>
 #include <fstream>
 
-namespace BioFVM{
-extern std::string BioFVM_Version; 
-extern std::string BioFVM_URL; 
-};
-
-#include "BioFVM_utilities.h" 
 #include "BioFVM_vector.h"
-#include "BioFVM_mesh.h"
 #include "BioFVM_microenvironment.h"
-#include "BioFVM_solvers.h"
-#include "BioFVM_basic_agent.h" 
-
 
 #endif

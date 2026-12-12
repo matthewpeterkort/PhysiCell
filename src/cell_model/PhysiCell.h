@@ -76,7 +76,6 @@ static std::string PhysiCell_Version = "1.14.2";
 static std::string PhysiCell_URL = "http://physicell.org"; 
 static std::string PhysiCell_DOI = "10.1371/journal.pcbi.1005991"; 
 
-#include "PhysiCell_basic_signaling.h"
 #include "PhysiCell_signal_behavior.h"
 #include "PhysiCell_phenotype.h"
 #include "PhysiCell_standard_models.h"

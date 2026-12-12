@@ -126,7 +126,7 @@ class PhysiCell_Settings
 	
 	PhysiCell_Settings();
 	
-	void read_config(Config_Node root, BioFVM::Microenvironment_Options& field_options);
+	void read_config(Config_Node root, BioFVM::Microenvironment_Options& field_options, Host_Random& random);
 };
 
 template <class T> 
@@ -200,7 +200,8 @@ class User_Parameters
 
 
 void configure_run(Config_Node root, PhysiCell_Settings& settings, User_Parameters& parameters,
-                   BioFVM::Microenvironment& field, const std::optional<std::string>& output_directory,
+                   BioFVM::Microenvironment& field, Host_Random& random,
+                   const std::optional<std::string>& output_directory,
                    std::optional<bool> snapshots);
 
 

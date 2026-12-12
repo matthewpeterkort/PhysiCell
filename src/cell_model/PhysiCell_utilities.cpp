@@ -72,211 +72,23 @@
 
 namespace PhysiCell{
 
-thread_local std::mt19937_64 physicell_PRNG_generator; 
-thread_local bool local_pnrg_setup_done = false; 
-
-unsigned int physicell_random_seed = 0; 
-std::vector<unsigned int> physicell_random_seeds; 
-
-static void setup_rng(int num_threads)
+void Host_Random::set_seed(unsigned int seed)
 {
-	static bool setup_done = false;
-	static bool warned = false;
-	if (!warned && setup_done)
-	{
-		std::cout << "WARNING: Setting the random seed again." << std::endl
-				  << "\tYou probably have set a user parameter called random_seed." << std::endl
-				  << "\tHere, we will use the random seed set in user parameters." << std::endl	
-				  << "\tHOWEVER, as of PhysiCell 1.14.0, you should set the random seed in the <options><random_seed> element in the config file." << std::endl
-				  << "\tFuture versions of PhysiCell may throw an error here. Kindly remove the user parameter and just use the <options><random_seed> element." << std::endl;
-		warned = true;
-	}
-	std::cout << "Setting up RNG with seed " << physicell_random_seed << std::endl;
-
-	physicell_PRNG_generator.seed( physicell_random_seed );
-
-	// now get number of threads and set up a seed for each thread 
-	physicell_random_seeds.resize( num_threads, 0 ); 
-
-	// use std::seed_seq to create a sequence of seeds 
-	// first, use the base seed 
-	std::vector<unsigned int> initial_sequence( num_threads , 0 ); 
-	// int* initial_sequence; 
-	// initial_sequence = new int [num_threads]; 
-	for( int i=0; i < num_threads ; i++ )
-	{ initial_sequence[i] = physicell_random_seed+i; } 
-	
-	// now we use std::seed_seq 
-	std::seed_seq seq(initial_sequence.begin() , initial_sequence.end() ); 
-
-	// now we call the generator 
-    std::vector<std::uint32_t> seeds(num_threads);
-    seq.generate(seeds.begin(), seeds.end());
-
-	// now transfer these into the seeds for each thread 
-	physicell_random_seeds[0] = physicell_random_seed; 
-	for( int i=1; i < num_threads ; i++ )
-	{ physicell_random_seeds[i] = seeds[i]; }
-
-	setup_done = true;
-	return; 
+    seed_ = seed;
+    generator.seed(seed_);
+    std::cout << "Setting up RNG with seed " << seed_ << '\n';
 }
 
-void SeedRandom(unsigned int input, int num_threads)
-{ 
-	physicell_random_seed = input;
-	return setup_rng(num_threads);
-}
-
-void SeedRandom(int num_threads)
-{ 
-	physicell_random_seed = std::chrono::system_clock::now().time_since_epoch().count();
-	return setup_rng(num_threads);
-}
-
-double UniformRandom_old_not_thread_safe()
+double Host_Random::uniform()
 {
-	return std::generate_canonical<double, 10>(physicell_PRNG_generator);
+    return std::uniform_real_distribution<double>(0.0, 1.0)(generator);
 }
 
-double UniformRandom( void )
+double Host_Random::normal(double mean, double standard_deviation)
 {
-	thread_local std::uniform_real_distribution<double> distribution(0.0,1.0);
-	if( local_pnrg_setup_done == false )
-	{
-		// get my thread number 
-		int i = omp_get_thread_num(); 
-    	physicell_PRNG_generator.seed( physicell_random_seeds[i] ); 
-		local_pnrg_setup_done = true; 
-/*
-		#pragma omp critical 
-		{
-		std::cout << "thread: " << i 
-		<< " seed: " << physicell_random_seeds[i]  << std::endl; 
-		std::cout << "\t first call: " << distribution(physicell_PRNG_generator) << std::endl; 
-		}
-*/
-	}
-    return distribution(physicell_PRNG_generator);
-
-	// helpful info: https://stackoverflow.com/a/29710970
-/*
-
-	static std::uniform_real_distribution<double> distribution(0.0,1.0); 
-	double out;
-	out = distribution(physicell_PRNG_generator);
-	return out; 
-*/	
+    return std::normal_distribution<double>(mean, standard_deviation)(generator);
 }
 
-
-int UniformInt()
-{
-	static std::uniform_int_distribution<int> int_dis;
-	return int_dis(physicell_PRNG_generator);
-}
-
-
-double NormalRandom( double mean, double standard_deviation )
-{
-	std::normal_distribution<double> d(mean,standard_deviation);
-	return d(physicell_PRNG_generator); 
-}
-
-double LogNormalRandom( double mean, double standard_deviation )
-{
-	return exp(NormalRandom(log(mean), standard_deviation));
-}
-
-std::array<double, 3> sample_unit_sphere()
-{
-	std::array<double, 3> output{};
-
-	double z = UniformRandom();
-	z *= 2.0; 
-	z -= 1.0; // Choose z uniformly distributed in [-1,1].
-
-	static double two_pi = 6.283185307179586476925286766559; 
-	double theta = UniformRandom();
-	theta *= two_pi; // Choose theta uniformly distributed on [0, 2*pi).
-
-	double r = z; 
-	r *= z; 
-	r *= -1;
-	r += 1; 
-	r = sqrt(r); // Let r = sqrt(1-z^2).
-
-	output[0] = cos(theta); 
-	output[1] = sin(theta);
-	output *= r; 
-	output[2] = z; // (r*cos(theta) , r*sin(theta) , z )
-
-	return output; 
-}
-
-std::vector<double> UniformOnUnitSphere()
-{
-	const auto sample = sample_unit_sphere();
-	return std::vector<double>(sample.begin(), sample.end());
-}
-
-std::array<double, 3> sample_unit_circle()
-{
-	std::array<double, 3> output{};
-
-	static long double two_pi = 6.283185307179586476925286766559;  
-	                       
-	long double theta = UniformRandom(); //  BioFVM::uniform_random();
-	theta *= two_pi; // Choose theta uniformly distributed on [0, 2*pi).
-
-	output[0] = cos(theta); 
-	output[1] = sin(theta); // (cos(t) , sin(t) , 0 )
-
-	return output; 
-}
-
-std::vector<double> UniformOnUnitCircle()
-{
-	const auto sample = sample_unit_circle();
-	return std::vector<double>(sample.begin(), sample.end());
-}
-
-std::vector<double> LegacyRandomOnUnitSphere( void )
-{
-	static bool warned = false; 
-	if( warned == false )
-	{
-		std::cout << "Warning! LegacyRandomOnUnitSphere() has bad random properties. " << std::endl 
-				  << "         It generates points that aren't uniform on the unit sphere," << std::endl 
-				  << "         but instead are concentrated towards the poles." << std::endl 
-				  << "         Use UniformOnUnitSphere() instead!" << std::endl << std::endl; 
-		warned = true; 
-	}
-	
-	std::vector<double> output = {0,0,0}; 
-
-	static double pi = 3.1415926535897932384626433832795; 
-	static double two_pi = 6.283185307179586476925286766559; 
-	double theta = UniformRandom();
-	
-	
-	double temp_angle = two_pi*UniformRandom();
-	double temp_phi = pi*UniformRandom();
-	
-	
-	output[0]= cos( temp_angle );
-	output[1]= sin( temp_angle );
-	output *= sin( temp_phi );
-	output[2]= cos( temp_phi );
-	
-	return output; 
-}
-
-
-// Squared distance between two points
-// This is already in BioFVM_vector as: 
-// double norm_squared( const std::vector<double>& v ); 
-// The following function will be deprecated. 
 double dist_squared(std::vector<double> p1, std::vector<double> p2)
 {
 	return (p1[0]-p2[0])*(p1[0]-p2[0]) + (p1[1]-p2[1])*(p1[1]-p2[1]) + (p1[2]-p2[2])*(p1[2]-p2[2]);
@@ -354,21 +166,6 @@ void add_software_citation( std::string name , std::string version, std::string 
 	return; 
 }
 
-int choose_event( std::vector<double>& probabilities )
-{
-	double rand_number = UniformRandom(); 
-	
-	for( int i=0 ; i < probabilities.size() ; i++ )
-	{
-		if( rand_number <= probabilities[i] )
-		{ return i; }
-		else
-		{
-			rand_number -= probabilities[i]; 
-		}
-	}
-	
-	return probabilities.size(); 
-}
+
 
 };

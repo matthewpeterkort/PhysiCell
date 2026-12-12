@@ -71,86 +71,39 @@
 #ifndef __PhysiCell_signal_response__
 #define __PhysiCell_signal_response__
 
-#include "PhysiCell_constants.h"
-#include "PhysiCell_phenotype.h"
-#include "PhysiCell_cell.h"
+#include <map>
+#include <string>
+#include <string_view>
+#include <vector>
 
-namespace PhysiCell{
+namespace BioFVM { class Microenvironment; }
 
-// scales for the signals 
-extern std::vector<double> signal_scales; 
-// easy access to get or set scales 
-double& signal_scale( std::string signal_name ); // done 
-double& signal_scale( int signal_index ); // done 
+namespace PhysiCell {
 
-// create the signal and behavior dictionaries 
-void setup_signal_behavior_dictionaries(BioFVM::Microenvironment& field); // done
+class Cell_Definition;
+class Cell_Definitions;
+class Custom_Cell_Data;
+struct Phenotype;
 
-// display dictionaries 
+class Signal_Behavior
+{
+    const Cell_Definitions& definitions;
+    BioFVM::Microenvironment& field;
+    std::map<std::string, int, std::less<>> signal_to_int;
+    std::map<std::string, int, std::less<>> behavior_to_int;
+    std::vector<double> signal_scales;
 
+    double get_single_base_behavior(Cell_Definition& definition, int index) const;
 
-
-
-
-/* signal functions */ 
-
-// find index for named signal (returns -1 if not found)
-int find_signal_index( std::string signal_name ); // done 
-
-// coming soon: 
-std::vector<int> find_signal_indices( std::vector<std::string> signal_names ); // done 
-
-// get the name of a signal index 
-std::string signal_name( int i ); // done 
-
-// create a full signal vector 
-
-// create a signal vector of only the cell contacts 
-
-// create a subset of the signal vector with the supplied indicies 
-
-// grab a single signal by its index or name 
-
-/* behavior functions */ 
-
-// find index for named behavior / response / parameter (returns -1 if not found)
-int find_parameter_index( std::string response_name ); // done
-int find_behavior_index( std::string response_name ); // done 
-
-std::vector<int> find_behavior_indices( std::vector<std::string> behavior_names ); // done 
-
-// get the name of a behavior index 
-std::string behavior_name( int i ); // done 
-
-// make a properly sized behavior vector 
-std::vector<double> create_empty_behavior_vector(); // done 
-
-// write a full behavior vector (phenotype parameters) to the cell 
-
-// write a selected set of behavior parameters to the cell 
-
-// write a single behavior parameter 
-void set_initial_behavior(BioFVM::Microenvironment& field, Phenotype& phenotype,
-                          Custom_Cell_Data& custom, bool& movable, int index, double parameter);
-
-/* get current behaviors */ 
-
-// get all current behavior
-
-// get selected current behavior
-
-// get single current behavior 
-
-/* get base behaviors (from cell definition) */ 
-
-// get all base behaviors (from cell's definition) 
-
-// get selected base behaviors (from cell's definition)
-
-// get single base behavior (from cell's definition)
-
-double get_single_base_behavior( Cell_Definition* pCD , std::string name ); 
-
+public:
+    Signal_Behavior(const Cell_Definitions& definitions, BioFVM::Microenvironment& field);
+    int find_signal_index(std::string_view name) const;
+    int find_behavior_index(std::string_view name) const;
+    double signal_scale(int index) const;
+    void set_initial_behavior(Phenotype& phenotype, Custom_Cell_Data& custom,
+                              bool& movable, int index, double parameter) const;
+    double get_single_base_behavior(Cell_Definition& definition, std::string_view name) const;
+};
 
 }; 
 

@@ -78,6 +78,8 @@ namespace PhysiCell{
 
 struct Initial_Tissue;
 class Cell_Definitions;
+class Signal_Behavior;
+struct Gpu_Runtime_Options;
 
 class Resident_Population
 {
@@ -94,8 +96,9 @@ class Resident_Population
 
 public:
     Resident_Population(BioFVM::Microenvironment& field, const Cell_Definitions& definitions,
-                        const Initial_Tissue& tissue,
+                        const Initial_Tissue& tissue, Host_Random& random, const Signal_Behavior& signals,
                         const PhysiCell_Settings& settings,
+                        const Gpu_Runtime_Options& runtime_options,
                         const std::string& initial_path, double time);
     void advance(double time);
     void write_snapshot(const std::string& path, double time) const;

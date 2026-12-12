@@ -71,315 +71,272 @@
 
 namespace PhysiCell{
 	
-bool PhysiCell_standard_models_initialized = false; 
-bool PhysiCell_standard_death_models_initialized = false; 
-bool PhysiCell_standard_cycle_models_initialized = false; 
-	
-Cycle_Model Ki67_advanced, Ki67_basic, live, apoptosis, necrosis; 
-Cycle_Model cycling_quiescent; 
-Death_Parameters apoptosis_parameters, necrosis_parameters; 
 
-// new cycle models:
-
-Cycle_Model flow_cytometry_cycle_model, flow_cytometry_separated_cycle_model; 
-
-void create_ki67_models( void )
+static void create_ki67_models(Standard_Models& models)
 {
 	// Ki67_basic: 
 	
-	Ki67_basic.code = PhysiCell_constants::basic_Ki67_cycle_model; 
-	Ki67_basic.name = "Ki67 (basic)"; 
+	models.Ki67_basic.code = PhysiCell_constants::basic_Ki67_cycle_model;
+	models.Ki67_basic.name = "Ki67 (basic)";
 	
 	
-	Ki67_basic.add_phase( PhysiCell_constants::Ki67_negative , "Ki67-" ); 
-	Ki67_basic.add_phase( PhysiCell_constants::Ki67_positive , "Ki67+" ); 
+	models.Ki67_basic.add_phase( PhysiCell_constants::Ki67_negative , "Ki67-" );
+	models.Ki67_basic.add_phase( PhysiCell_constants::Ki67_positive , "Ki67+" );
 
-	Ki67_basic.phases[1].division_at_phase_exit = true; 
+	models.Ki67_basic.phases[1].division_at_phase_exit = true;
 	
-	Ki67_basic.add_phase_link( 0 , 1 ); // - to +
-	Ki67_basic.add_phase_link( 1 , 0 ); // + to -
+	models.Ki67_basic.add_phase_link( 0 , 1 ); // - to +
+	models.Ki67_basic.add_phase_link( 1 , 0 ); // + to -
 	
-	Ki67_basic.transition_rate(0,1) = 1.0/(4.59*60.0); // MCF10A cells are ~4.59 hours in Ki67- state
-	Ki67_basic.transition_rate(1,0) = 1.0/(15.5*60.0); // length of Ki67+ states in advanced model 
-	Ki67_basic.phase_link(1,0).fixed_duration = true; 
+	models.Ki67_basic.transition_rate(0,1) = 1.0/(4.59*60.0); // MCF10A cells are ~4.59 hours in Ki67- state
+	models.Ki67_basic.transition_rate(1,0) = 1.0/(15.5*60.0); // length of Ki67+ states in advanced model
+	models.Ki67_basic.phase_link(1,0).fixed_duration = true;
 	
 	
 	// Ki67_advanced:
 	
-	Ki67_advanced.code = PhysiCell_constants::advanced_Ki67_cycle_model; 
-	Ki67_advanced.name = "Ki67 (advanced)"; 
+	models.Ki67_advanced.code = PhysiCell_constants::advanced_Ki67_cycle_model;
+	models.Ki67_advanced.name = "Ki67 (advanced)";
 
 	
-	Ki67_advanced.add_phase( PhysiCell_constants::Ki67_negative , "Ki67-" ); 
-	Ki67_advanced.add_phase( PhysiCell_constants::Ki67_positive_premitotic , "Ki67+ (premitotic)" ); 
-	Ki67_advanced.add_phase( PhysiCell_constants::Ki67_positive_postmitotic , "Ki67+ (postmitotic)" ); 
+	models.Ki67_advanced.add_phase( PhysiCell_constants::Ki67_negative , "Ki67-" );
+	models.Ki67_advanced.add_phase( PhysiCell_constants::Ki67_positive_premitotic , "Ki67+ (premitotic)" );
+	models.Ki67_advanced.add_phase( PhysiCell_constants::Ki67_positive_postmitotic , "Ki67+ (postmitotic)" );
 
-	Ki67_advanced.phases[1].division_at_phase_exit = true; 
+	models.Ki67_advanced.phases[1].division_at_phase_exit = true;
 
-	Ki67_advanced.add_phase_link( 0 , 1 ); // - to +
-	Ki67_advanced.add_phase_link( 1 , 2 ); // + (pre-mitotic) to + (post-mitotic)
-	Ki67_advanced.add_phase_link( 2 , 0 ); // + to -
+	models.Ki67_advanced.add_phase_link( 0 , 1 ); // - to +
+	models.Ki67_advanced.add_phase_link( 1 , 2 ); // + (pre-mitotic) to + (post-mitotic)
+	models.Ki67_advanced.add_phase_link( 2 , 0 ); // + to -
 	
-	Ki67_advanced.phase_link(1,2).fixed_duration = true; 
-	Ki67_advanced.phase_link(2,0).fixed_duration = true; 
+	models.Ki67_advanced.phase_link(1,2).fixed_duration = true;
+	models.Ki67_advanced.phase_link(2,0).fixed_duration = true;
 
-	Ki67_advanced.transition_rate(0,1) = 1.0/(3.62*60.0); // MCF10A cells ~3.62 hours in Ki67- in this fitted model
-	Ki67_advanced.transition_rate(1,2) = 1.0/(13.0*60.0); 
-	Ki67_advanced.transition_rate(2,0) = 1.0/(2.5*60.0);
+	models.Ki67_advanced.transition_rate(0,1) = 1.0/(3.62*60.0); // MCF10A cells ~3.62 hours in Ki67- in this fitted model
+	models.Ki67_advanced.transition_rate(1,2) = 1.0/(13.0*60.0);
+	models.Ki67_advanced.transition_rate(2,0) = 1.0/(2.5*60.0);
 
 	
 	return; 
 }
 
-void create_live_model( void )
+static void create_live_model(Standard_Models& models)
 {
-	live.code = PhysiCell_constants::live_cells_cycle_model; 
-	live.name = "Live"; 
+	models.live.code = PhysiCell_constants::live_cells_cycle_model;
+	models.live.name = "Live";
 	
 	
-	live.add_phase( PhysiCell_constants::live , "Live" ); 
+	models.live.add_phase( PhysiCell_constants::live , "Live" );
 	
-	live.phases[0].division_at_phase_exit = true; 
+	models.live.phases[0].division_at_phase_exit = true;
 	
-	live.add_phase_link( 0 , 0 );
+	models.live.add_phase_link( 0 , 0 );
 	
-	live.transition_rate(0,0) = 0.0432 / 60.0; // MCF10A have ~0.04 1/hr net birth rate
+	models.live.transition_rate(0,0) = 0.0432 / 60.0; // MCF10A have ~0.04 1/hr net birth rate
 	
-	live.phases[0].entry = resident_entry::live;
+	models.live.phases[0].entry = resident_entry::live;
 		
 	return; 
 }
 
-bool create_cytometry_cycle_models( void )
+static void create_cytometry_cycle_models(Standard_Models& models)
 {
 	// basic one first 
-	flow_cytometry_cycle_model.code = PhysiCell_constants::flow_cytometry_cycle_model; 
-	flow_cytometry_cycle_model.name = "Flow cytometry model (basic)"; 
+	models.flow_cytometry_cycle_model.code = PhysiCell_constants::flow_cytometry_cycle_model;
+	models.flow_cytometry_cycle_model.name = "Flow cytometry model (basic)";
 	
 	
-	flow_cytometry_cycle_model.add_phase( PhysiCell_constants::G0G1_phase , "G0/G1" ); 
-	flow_cytometry_cycle_model.add_phase( PhysiCell_constants::S_phase , "S" ); 
-	flow_cytometry_cycle_model.add_phase( PhysiCell_constants::G2M_phase , "G2/M" ); 
+	models.flow_cytometry_cycle_model.add_phase( PhysiCell_constants::G0G1_phase , "G0/G1" );
+	models.flow_cytometry_cycle_model.add_phase( PhysiCell_constants::S_phase , "S" );
+	models.flow_cytometry_cycle_model.add_phase( PhysiCell_constants::G2M_phase , "G2/M" );
 
-	flow_cytometry_cycle_model.phases[2].division_at_phase_exit = true; 
+	models.flow_cytometry_cycle_model.phases[2].division_at_phase_exit = true;
 	
-	flow_cytometry_cycle_model.add_phase_link( 0 , 1 ); // G0/G1 to S
-	flow_cytometry_cycle_model.add_phase_link( 1 , 2 ); // S to G2/M
-	flow_cytometry_cycle_model.add_phase_link( 2 , 0 ); // G2/M to G0/G1
+	models.flow_cytometry_cycle_model.add_phase_link( 0 , 1 ); // G0/G1 to S
+	models.flow_cytometry_cycle_model.add_phase_link( 1 , 2 ); // S to G2/M
+	models.flow_cytometry_cycle_model.add_phase_link( 2 , 0 ); // G2/M to G0/G1
 
 	// need reference values! 
 	// https://www.ncbi.nlm.nih.gov/books/NBK9876/
-	flow_cytometry_cycle_model.transition_rate(0,1) = 0.00324; // 5.15 hours in G0/G1 by fitting 
-	flow_cytometry_cycle_model.transition_rate(1,2) = 0.00208; // 8 hours in S
-	flow_cytometry_cycle_model.transition_rate(2,0) = 0.00333; // 5 hours in G2/M 
+	models.flow_cytometry_cycle_model.transition_rate(0,1) = 0.00324; // 5.15 hours in G0/G1 by fitting
+	models.flow_cytometry_cycle_model.transition_rate(1,2) = 0.00208; // 8 hours in S
+	models.flow_cytometry_cycle_model.transition_rate(2,0) = 0.00333; // 5 hours in G2/M
 	
 	
 
 	// // expanded flow cytometry model 
 	
-	flow_cytometry_separated_cycle_model.code = PhysiCell_constants::flow_cytometry_separated_cycle_model; 
-	flow_cytometry_separated_cycle_model.name = "Flow cytometry model (separated)"; 
+	models.flow_cytometry_separated_cycle_model.code = PhysiCell_constants::flow_cytometry_separated_cycle_model;
+	models.flow_cytometry_separated_cycle_model.name = "Flow cytometry model (separated)";
 	
 	
-	flow_cytometry_separated_cycle_model.add_phase( PhysiCell_constants::G0G1_phase , "G0/G1" ); 
-	flow_cytometry_separated_cycle_model.add_phase( PhysiCell_constants::S_phase , "S" ); 
-	flow_cytometry_separated_cycle_model.add_phase( PhysiCell_constants::G2_phase , "G2" ); 
-	flow_cytometry_separated_cycle_model.add_phase( PhysiCell_constants::M_phase , "M" ); 
+	models.flow_cytometry_separated_cycle_model.add_phase( PhysiCell_constants::G0G1_phase , "G0/G1" );
+	models.flow_cytometry_separated_cycle_model.add_phase( PhysiCell_constants::S_phase , "S" );
+	models.flow_cytometry_separated_cycle_model.add_phase( PhysiCell_constants::G2_phase , "G2" );
+	models.flow_cytometry_separated_cycle_model.add_phase( PhysiCell_constants::M_phase , "M" );
 	
 	
-	flow_cytometry_separated_cycle_model.phases[3].division_at_phase_exit = true; 
+	models.flow_cytometry_separated_cycle_model.phases[3].division_at_phase_exit = true;
 	
-	flow_cytometry_separated_cycle_model.add_phase_link( 0 , 1 ); // G0/G1 to S
-	flow_cytometry_separated_cycle_model.add_phase_link( 1 , 2 ); // S to G2
-	flow_cytometry_separated_cycle_model.add_phase_link( 2 , 3 ); // G2 to M
-	flow_cytometry_separated_cycle_model.add_phase_link( 3 , 0 ); // M to G0/G1
+	models.flow_cytometry_separated_cycle_model.add_phase_link( 0 , 1 ); // G0/G1 to S
+	models.flow_cytometry_separated_cycle_model.add_phase_link( 1 , 2 ); // S to G2
+	models.flow_cytometry_separated_cycle_model.add_phase_link( 2 , 3 ); // G2 to M
+	models.flow_cytometry_separated_cycle_model.add_phase_link( 3 , 0 ); // M to G0/G1
 
 	// need reference values! 
-	flow_cytometry_separated_cycle_model.transition_rate(0,1) = 0.00335; // 4.98 hours in G0/G1
-	flow_cytometry_separated_cycle_model.transition_rate(1,2) = 0.00208; // 8 hours in S  
-	flow_cytometry_separated_cycle_model.transition_rate(2,3) = 0.00417; // 4 hours in G2 
-	flow_cytometry_separated_cycle_model.transition_rate(3,0) = 0.0167; // 1 hour in M 
+	models.flow_cytometry_separated_cycle_model.transition_rate(0,1) = 0.00335; // 4.98 hours in G0/G1
+	models.flow_cytometry_separated_cycle_model.transition_rate(1,2) = 0.00208; // 8 hours in S
+	models.flow_cytometry_separated_cycle_model.transition_rate(2,3) = 0.00417; // 4 hours in G2
+	models.flow_cytometry_separated_cycle_model.transition_rate(3,0) = 0.0167; // 1 hour in M
 	
 	
-	return true; 
+	return;
 }
 
-void create_cycling_quiescent_model( void )
+static void create_cycling_quiescent_model(Standard_Models& models)
 {
-	// Ki67_basic: 
-	
-	cycling_quiescent.code = PhysiCell_constants::cycling_quiescent_model; 
-	cycling_quiescent.name = "Cycling-Quiescent model"; 
-	
-	
-	cycling_quiescent.add_phase( PhysiCell_constants::quiescent , "Quiescent" ); 
-	cycling_quiescent.add_phase( PhysiCell_constants::cycling , "Cycling" ); 
+	// Ki67_basic:
 
-	cycling_quiescent.phases[1].division_at_phase_exit = true; 
+	models.cycling_quiescent.code = PhysiCell_constants::cycling_quiescent_model;
+	models.cycling_quiescent.name = "Cycling-Quiescent model";
+
+
+	models.cycling_quiescent.add_phase( PhysiCell_constants::quiescent , "Quiescent" );
+	models.cycling_quiescent.add_phase( PhysiCell_constants::cycling , "Cycling" );
+
+	models.cycling_quiescent.phases[1].division_at_phase_exit = true;
 	
-	cycling_quiescent.add_phase_link( 0 , 1 ); // Q to C
-	cycling_quiescent.add_phase_link( 1 , 0 ); // C to Q
+	models.cycling_quiescent.add_phase_link( 0 , 1 ); // Q to C
+	models.cycling_quiescent.add_phase_link( 1 , 0 ); // C to Q
 	
-	cycling_quiescent.transition_rate(0,1) = 1.0/(4.59*60.0); // MCF10A cells are ~4.59 hours in Ki67- state
-	cycling_quiescent.transition_rate(1,0) = 1.0/(15.5*60.0); // length of Ki67+ states in advanced model 
-	cycling_quiescent.phase_link(1,0).fixed_duration = true; 
+	models.cycling_quiescent.transition_rate(0,1) = 1.0/(4.59*60.0); // MCF10A cells are ~4.59 hours in Ki67- state
+	models.cycling_quiescent.transition_rate(1,0) = 1.0/(15.5*60.0); // length of Ki67+ states in advanced model
+	models.cycling_quiescent.phase_link(1,0).fixed_duration = true;
 	
-	
-	return; 
+
+	return;
 }
 
-bool create_standard_cell_cycle_models( void )
-{
-	if( PhysiCell_standard_cycle_models_initialized )
-	{ return false; }
-
-	create_ki67_models();
-	create_live_model();
-	
-	create_cytometry_cycle_models(); 
-	
-	create_cycling_quiescent_model();
-
-	PhysiCell_standard_cycle_models_initialized = true;
-	if( PhysiCell_standard_death_models_initialized )
-	{
-		PhysiCell_standard_models_initialized = true; 
-	}
-	
-	return true; 
-}
-
-void create_standard_apoptosis_model( void )
+static void create_standard_apoptosis_model(Standard_Models& models)
 {
 	// set default parameters for apoptosis
 	
-	apoptosis_parameters.cytoplasmic_biomass_change_rate = 1.0 / 60.0; 
-	apoptosis_parameters.nuclear_biomass_change_rate = 0.35 / 60.0; 
+	models.apoptosis_parameters.cytoplasmic_biomass_change_rate = 1.0 / 60.0;
+	models.apoptosis_parameters.nuclear_biomass_change_rate = 0.35 / 60.0;
 		
-	apoptosis_parameters.unlysed_fluid_change_rate = 3.0 / 60.0; 
-	apoptosis_parameters.lysed_fluid_change_rate = 0.0; 
+	models.apoptosis_parameters.unlysed_fluid_change_rate = 3.0 / 60.0;
+	models.apoptosis_parameters.lysed_fluid_change_rate = 0.0;
 	
-	apoptosis_parameters.calcification_rate = 0.0; 
+	models.apoptosis_parameters.calcification_rate = 0.0;
 
-	apoptosis_parameters.relative_rupture_volume = 2.0; 
+	models.apoptosis_parameters.relative_rupture_volume = 2.0;
  
 	// set up the apoptosis model 
-	apoptosis.name = "Apoptosis"; 
-	apoptosis.code = PhysiCell_constants::apoptosis_death_model; 
+	models.apoptosis.name = "Apoptosis";
+	models.apoptosis.code = PhysiCell_constants::apoptosis_death_model;
 
 		// add the main phase for this model, make sure it 
 		// triggers the appropriate entry function, and note that 
 		// it should trigger cell removal at its end 
-	apoptosis.add_phase( PhysiCell_constants::apoptotic , "Apoptotic" );
-	apoptosis.phases[0].entry = resident_entry::apoptosis;
-	apoptosis.phases[0].removal_at_phase_exit = true;
+	models.apoptosis.add_phase( PhysiCell_constants::apoptotic , "Apoptotic" );
+	models.apoptosis.phases[0].entry = resident_entry::apoptosis;
+	models.apoptosis.phases[0].removal_at_phase_exit = true;
 
 		// add an empty junk debris phase for this model 
-	apoptosis.add_phase( PhysiCell_constants::debris , "Debris" ); 
+	models.apoptosis.add_phase( PhysiCell_constants::debris , "Debris" );
 
 		// Add a link between these phases. Set the cell to be removed 
 		// upon this transition. (So the "debris" phase should never be entered). 
-	apoptosis.add_phase_link( 0, 1);
-	apoptosis.transition_rate( 0, 1) = 1.0 / (8.6 * 60.0); 
+	models.apoptosis.add_phase_link( 0, 1);
+	models.apoptosis.transition_rate( 0, 1) = 1.0 / (8.6 * 60.0);
 
 		// Use the deterministic model, where this phase has fixed duration
-	apoptosis.phase_link(0,1).fixed_duration = true; 
+	models.apoptosis.phase_link(0,1).fixed_duration = true;
 	
 	return; 
 }
 
-void create_standard_necrosis_model( void )
+static void create_standard_necrosis_model(Standard_Models& models)
 {
 	// set default parameters for necrosis
 	
-	necrosis_parameters.cytoplasmic_biomass_change_rate = 0.0032 / 60.0; 
-	necrosis_parameters.nuclear_biomass_change_rate = 0.013 / 60.0; 
+	models.necrosis_parameters.cytoplasmic_biomass_change_rate = 0.0032 / 60.0;
+	models.necrosis_parameters.nuclear_biomass_change_rate = 0.013 / 60.0;
 		
-	necrosis_parameters.unlysed_fluid_change_rate = 0.67 / 60.0; 
-	necrosis_parameters.lysed_fluid_change_rate = 0.050 / 60.0; 
+	models.necrosis_parameters.unlysed_fluid_change_rate = 0.67 / 60.0;
+	models.necrosis_parameters.lysed_fluid_change_rate = 0.050 / 60.0;
 	
-	necrosis_parameters.calcification_rate = 0.0042 / 60.0; 
+	models.necrosis_parameters.calcification_rate = 0.0042 / 60.0;
 
-	necrosis_parameters.relative_rupture_volume = 2.0; 
+	models.necrosis_parameters.relative_rupture_volume = 2.0;
  
 	// set up the necrosis model 
-	necrosis.name = "Necrosis"; 
-	necrosis.code = PhysiCell_constants::necrosis_death_model; 
+	models.necrosis.name = "Necrosis";
+	models.necrosis.code = PhysiCell_constants::necrosis_death_model;
 
-	necrosis.add_phase( PhysiCell_constants::necrotic_swelling , "Necrotic (swelling)" );
-	necrosis.phases[0].entry = resident_entry::necrosis;
+	models.necrosis.add_phase( PhysiCell_constants::necrotic_swelling , "Necrotic (swelling)" );
+	models.necrosis.phases[0].entry = resident_entry::necrosis;
 
-	necrosis.add_phase( PhysiCell_constants::necrotic_lysed , "Necrotic (lysed)" );
-	necrosis.phases[1].entry = resident_entry::lysis;
-	necrosis.phases[1].removal_at_phase_exit = true;
+	models.necrosis.add_phase( PhysiCell_constants::necrotic_lysed , "Necrotic (lysed)" );
+	models.necrosis.phases[1].entry = resident_entry::lysis;
+	models.necrosis.phases[1].removal_at_phase_exit = true;
 	
 		// add an empty junk debris phase for this model 
-	necrosis.add_phase( PhysiCell_constants::debris , "Debris" ); 
+	models.necrosis.add_phase( PhysiCell_constants::debris , "Debris" );
 
 
-	necrosis.add_phase_link( 0, 1, true );
-	necrosis.add_phase_link( 1, 2);
+	models.necrosis.add_phase_link( 0, 1, true );
+	models.necrosis.add_phase_link( 1, 2);
 
-	necrosis.transition_rate( 0, 1 ) = 9e9; // set high so it's always evaluating against the "arrest" 
-	necrosis.transition_rate( 1, 2 ) = 1.0 / (60.0 * 24.0 * 60.0 ); // 60 days max  
+	models.necrosis.transition_rate( 0, 1 ) = 9e9; // set high so it's always evaluating against the "arrest"
+	models.necrosis.transition_rate( 1, 2 ) = 1.0 / (60.0 * 24.0 * 60.0 ); // 60 days max
 
 	// Deterministically remove the necrotic cell if it has been 60 days
-	necrosis.phase_link(1,2).fixed_duration = true; 
+	models.necrosis.phase_link(1,2).fixed_duration = true;
 
 	return; 
 }	
 
-bool create_standard_cell_death_models( void )
+
+Standard_Models::Standard_Models()
 {
-	if( PhysiCell_standard_death_models_initialized )
-	{ return false; }
-	
-	create_standard_apoptosis_model();
-	create_standard_necrosis_model();
-	
-	PhysiCell_standard_death_models_initialized = true; 
-	if( PhysiCell_standard_cycle_models_initialized )
-	{
-		PhysiCell_standard_models_initialized = true; 
-	}
-	
-	return true; 
+    create_ki67_models(*this);
+    create_live_model(*this);
+    create_cytometry_cycle_models(*this);
+    create_cycling_quiescent_model(*this);
+    create_standard_apoptosis_model(*this);
+    create_standard_necrosis_model(*this);
 }
 
-bool create_standard_cycle_and_death_models( void )
+const Standard_Models& standard_models()
 {
-	bool output = false; 
-	if( create_standard_cell_cycle_models() )
-	{ output = true; }
-	if( create_standard_cell_death_models() )
-	{ output = true; }
-	
-	return output; 
+    static const Standard_Models models;
+    return models;
 }
 
-void initialize_default_cell_definition(Microenvironment& field)
+void initialize_default_cell_definition(Microenvironment& field, Cell_Definitions& definitions)
 {
-	// If the standard models have not yet been created, do so now. 
-	create_standard_cycle_and_death_models();
+	const auto& models = standard_models();
+	auto& definition = *definitions.ordered.front();
 	
 	// set the microenvironment pointer 
-	default_cell_definition().pMicroenvironment = &field;
+	definition.pMicroenvironment = &field;
 	
 	// make sure phenotype.secretions are correctly sized 
 	
-	default_cell_definition().phenotype.secretion.sync_to_microenvironment(&field);
+	definition.phenotype.secretion.sync_to_microenvironment(&field);
 	
 	// set up the default parameters 
 		
-	default_cell_definition().type = 0;
-	default_cell_definition().name = "breast epithelium";
+	definition.type = 0;
+	definition.name = "breast epithelium";
 
 	
 	// set up the default custom data 
 		// the default Custom_Cell_Data constructor should take care of this
 		
 	// set up the default functions 
-	default_cell_definition().cycle_model = Ki67_advanced;
+	definition.cycle_model = models.Ki67_advanced;
 	
 	
 	
@@ -387,24 +344,24 @@ void initialize_default_cell_definition(Microenvironment& field)
 	
 	
 	// add the standard death models to the default phenotype. 
-	default_cell_definition().phenotype.death.add_death_model( 0.00319/60.0 , &apoptosis , apoptosis_parameters );
+	definition.phenotype.death.add_death_model( 0.00319/60.0 , &models.apoptosis , models.apoptosis_parameters );
 		// MCF10A, to get a 2% apoptotic index 
-	default_cell_definition().phenotype.death.add_death_model( 0.0 , &necrosis , necrosis_parameters );
+	definition.phenotype.death.add_death_model( 0.0 , &models.necrosis , models.necrosis_parameters );
 	
 	// set up the default phenotype (to be consistent with the default functions)
-	default_cell_definition().phenotype.cycle.sync_to_cycle_model( default_cell_definition().cycle_model );
+	definition.phenotype.cycle.sync_to_cycle_model( definition.cycle_model );
 	
 	// set molecular defaults 
 	
 	// new March 2022 : make sure Cell_Interactions and Cell_Transformations 
 	// 					are appropriately sized. Same on motiltiy. 
 	//                  The Cell_Definitions constructor doesn't catch 
-	//					these for the default_cell_definition()
-	default_cell_definition().phenotype.cell_interactions.sync_to_cell_definitions();
-	default_cell_definition().phenotype.cell_transformations.sync_to_cell_definitions();
-	default_cell_definition().phenotype.cycle.asymmetric_division.sync_to_cell_definitions();
-	default_cell_definition().phenotype.motility.sync_to_microenvironment(&field);
-	default_cell_definition().phenotype.mechanics.sync_to_cell_definitions();
+	//					these for the definition
+	definition.phenotype.cell_interactions.sync_to_cell_definitions(definitions);
+	definition.phenotype.cell_transformations.sync_to_cell_definitions(definitions);
+	definition.phenotype.cycle.asymmetric_division.sync_to_cell_definitions(definitions);
+	definition.phenotype.motility.sync_to_microenvironment(&field);
+	definition.phenotype.mechanics.sync_to_cell_definitions(definitions);
 	
 	return; 	
 }
