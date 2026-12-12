@@ -65,20 +65,20 @@
 ###############################################################################
 */
  
-#include <algorithm>
-#include <array>
-#include <sstream>
-
-#include <charconv>
-#include <stdexcept>
-#include <string_view>
 #include "settings.h"
 
-using namespace BioFVM; 
+#include "microenvironment/microenvironment.h"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <chrono>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
 
 namespace PhysiCell
 {
-
 BioFVM::mechanics_work_mode parse_mechanics_work(std::string_view value, std::string_view option)
 {
     using enum BioFVM::mechanics_work_mode;
@@ -90,186 +90,99 @@ BioFVM::mechanics_work_mode parse_mechanics_work(std::string_view value, std::st
         return slab;
     throw std::invalid_argument(std::string(option) + " must be dense, spatial, or slab");
 }
-	
-static bool configure_microenvironment(Config_Node root, Microenvironment& microenvironment);
 
-void configure_run(Config_Node root, PhysiCell_Settings& settings, User_Parameters& parameters,
-                   BioFVM::Microenvironment& field, Host_Random& random,
-                   const std::optional<std::string>& output_directory,
-                   std::optional<bool> snapshots)
+namespace
 {
-    settings.read_config(root, field.options, random);
-    if (output_directory)
-        settings.folder = *output_directory;
-    if (snapshots)
-        settings.enable_full_saves = *snapshots;
-	if (!configure_microenvironment(root, field))
-		throw std::invalid_argument("Model configuration requires microenvironment_setup");
-	parameters.read_config(root);
-    const auto positive = [](double value) { return std::isfinite(value) && value > 0; };
-    if (!positive(settings.time_steps.diffusion) ||
-        !positive(settings.time_steps.mechanics) ||
-        !positive(settings.time_steps.phenotype) ||
-        !std::isfinite(settings.max_time) || settings.max_time < 0 ||
-        (settings.enable_full_saves && !positive(settings.full_save_interval)))
-        throw std::invalid_argument("Invalid simulation time, step, or snapshot interval");
+// Extra parameters still undergo type checking and appear in the run log.
+// Only the initial population and legacy seed override have engine readers.
+int read_user_parameters(Config_Node root, Host_Random& random)
+{
+    std::optional<int> count, seed;
+    std::ostringstream booleans, integers, numbers, strings;
+    for (const auto& [name, node] : root.get("user_parameters").members())
+    {
+        const std::string_view type = node.get("type").as_string();
+        const std::string_view units = node.get("units").as_string();
+        const auto value = node.get("value");
+        const auto log = [&](std::ostream& stream, const auto& data) {
+            stream << name << ": " << data << " [" << (units.empty() ? "dimensionless" : units) << "]\n";
+        };
+        if (type == "int")
+        {
+            const auto number = value.as_int();
+            if (name == "number_of_cells")
+                count = number;
+            else if (name == "random_seed")
+                seed = number;
+            log(integers, number);
+        }
+        else if (type == "bool")
+            log(booleans, value.as_bool());
+        else if (type == "string")
+            log(strings, value.as_string());
+        else
+            log(numbers, value.as_double());
+    }
+    std::cout << "User parameters in YAML config file: \n"
+              << "Bool parameters:: \n" << booleans.str() << '\n'
+              << "Int parameters:: \n" << integers.str() << '\n'
+              << "Double parameters:: \n" << numbers.str() << '\n'
+              << "String parameters:: \n" << strings.str() << "\n\n";
+    if (!count)
+        throw std::invalid_argument("Unknown parameter number_of_cells");
+    if (seed)
+        random.set_seed(static_cast<unsigned int>(*seed));
+    return std::max(0, *count);
 }
 
-PhysiCell_Settings::PhysiCell_Settings()
+void configure_options(Config_Node options, PhysiCell_Settings& settings, Host_Random& random)
 {
-	// units 
-	time_units = "min"; 
-	space_units = "micron"; 
-	
-	// save options
-	folder = "."; 
-	max_time = 60*24*45;   
+    settings.gpu_mechanics_work = parse_mechanics_work(
+        options.get("gpu_mechanics_work").as_string("spatial"), "options.gpu_mechanics_work");
+    if (!options)
+        return;
+    if (options.get("legacy_random_points_on_sphere_in_divide").as_bool())
+        throw std::invalid_argument("Legacy random division orientation is unsupported in resident CUDA mode");
+    settings.disable_automated_spring_adhesions = options.get("disable_automated_spring_adhesions").as_bool();
+    if (settings.disable_automated_spring_adhesions)
+        std::cout << "Disabling automated spring adhesions and detachments!\n";
 
-	full_save_interval = 60;
-	enable_full_saves = false;
-
-	rules_enabled = false; 
-	rules_protocol = "Cell Behavior Hypothesis Grammar (CBHG)"; 
-	rules_protocol_version = "1.0"; 
-	 
-	return; 
-}
- 	
-void PhysiCell_Settings::read_config(Config_Node root, Microenvironment_Options& field_options, Host_Random& random)
-{
-	Config_Node node;
-	
-	// overall options 
-	
-	node = root.require("overall");
-
-	max_time = node.require("max_time").as_double();
-	time_units = node.get("time_units").as_string() ;
-	space_units = node.get("space_units").as_string() ;
-	
-	// check to see if dt is specified in overall options
-	// if so, set from YAML
-	
-	Config_Node search_result;
-	search_result = node.get("dt_diffusion");
-	if( search_result )
-	{ time_steps.diffusion = search_result.as_double(); }
-
-	search_result = node.get("dt_mechanics");
-	if( search_result )
-	{ time_steps.mechanics = search_result.as_double(); }
-
-	search_result = node.get("dt_phenotype");
-	if( search_result )
-	{ time_steps.phenotype = search_result.as_double(); }
-
-	
-
-	
-	// save options 
-	
-	node = root.get("save");
-	
-	folder = node.get("folder").as_string("output");
-	
-	if (auto full_data = node.get("full_data"))
-	{
-		full_save_interval = full_data.get("interval").as_double(full_save_interval);
-		enable_full_saves = full_data.get("enable").as_bool();
-	}
-
-	// legacy and other options 
-	
-	Config_Node node_options;
-	
-	node_options = root.get("options");
-    gpu_mechanics_work = parse_mechanics_work(
-        node_options.get("gpu_mechanics_work").as_string("spatial"), "options.gpu_mechanics_work");
-	if (node_options)
-	{
-		bool settings;
-
-		if (node_options.get("legacy_random_points_on_sphere_in_divide").as_bool())
-			throw std::invalid_argument(
-			    "Legacy random division orientation is unsupported in resident CUDA mode");
-
-		settings = node_options.get("disable_automated_spring_adhesions").as_bool();
-		if (settings)
-		{
-			std::cout << "Disabling automated spring adhesions and detachments!" << std::endl;
-			disable_automated_spring_adhesions = true;
-		}
-
-		Config_Node random_seed_node = node_options.get("random_seed");
-		std::string random_seed = ""; // default is system clock, even if this element is not present
-		if (random_seed_node)
-		{ random_seed = random_seed_node.as_string(); }
-
-		if (random_seed == "" || random_seed == "random" || random_seed == "system_clock")
-		{
-			std::cout << "Using system clock for random seed" << std::endl;
-			random.set_seed(std::chrono::system_clock::now().time_since_epoch().count());
-		}
-		else
-		{
-			unsigned int seed{};
-			const auto [end, error] =
-			    std::from_chars(random_seed.data(), random_seed.data() + random_seed.size(), seed);
-			if (error != std::errc{} || end != random_seed.data() + random_seed.size())
-				throw std::invalid_argument("options.random_seed must be a nonnegative integer or random");
-			random.set_seed(seed);
-		}
-
-		// other options can go here, eventually
-	}
-
-	// domain options 
-	
-	node = root.require("domain");
-
-	double xmin = node.require("x_min").as_double();
-	double xmax = node.require("x_max").as_double();
-	double ymin = node.require("y_min").as_double();
-	double ymax = node.require("y_max").as_double();
-	double zmin = node.require("z_min").as_double();
-	double zmax = node.require("z_max").as_double();
-	double dx = node.require("dx").as_double();
-	double dy = node.require("dy").as_double();
-	double dz = node.require("dz").as_double();
-	
-	field_options.simulate_2D = node.get("use_2D").as_bool();
-
-	if( field_options.simulate_2D == true )
-	{
-		zmin = -0.5 * dz; 
-		zmax = 0.5 * dz; 
-	}			
-	if (dx <= 0 || dy <= 0 || dz <= 0 || xmax <= xmin || ymax <= ymin || zmax <= zmin)
-		throw std::invalid_argument(
-		    "Domain spacing must be positive and each maximum must exceed its minimum");
-
-	field_options.X_range = {xmin, xmax};
-	field_options.Y_range = {ymin, ymax};
-	field_options.Z_range = {zmin, zmax};
-
-	field_options.dx = dx;
-	field_options.dy = dy;
-	field_options.dz = dz;
-
-
-
-	// random seed options 
-	
-	return; 
+    const std::string_view text = options.get("random_seed").as_string();
+    if (text.empty() || text == "random" || text == "system_clock")
+    {
+        std::cout << "Using system clock for random seed\n";
+        random.set_seed(static_cast<unsigned int>(std::chrono::system_clock::now().time_since_epoch().count()));
+        return;
+    }
+    unsigned int seed{};
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), seed);
+    if (error != std::errc{} || end != text.data() + text.size())
+        throw std::invalid_argument("options.random_seed must be a nonnegative integer or random");
+    random.set_seed(seed);
 }
 
-/* parameters functions */ 
+void configure_domain(Config_Node domain, BioFVM::Microenvironment_Options& field)
+{
+    field.X_range = {domain.require("x_min").as_double(), domain.require("x_max").as_double()};
+    field.Y_range = {domain.require("y_min").as_double(), domain.require("y_max").as_double()};
+    field.Z_range = {domain.require("z_min").as_double(), domain.require("z_max").as_double()};
+    field.dx = domain.require("dx").as_double();
+    field.dy = domain.require("dy").as_double();
+    field.dz = domain.require("dz").as_double();
+    field.simulate_2D = domain.get("use_2D").as_bool();
+    if (field.simulate_2D)
+        field.Z_range = {-0.5 * field.dz, 0.5 * field.dz};
+    if (field.dx <= 0 || field.dy <= 0 || field.dz <= 0 ||
+        field.X_range[1] <= field.X_range[0] || field.Y_range[1] <= field.Y_range[0] ||
+        field.Z_range[1] <= field.Z_range[0])
+        throw std::invalid_argument("Domain spacing must be positive and each maximum must exceed its minimum");
+}
 
-static bool configure_microenvironment(Config_Node root, Microenvironment& field)
+void configure_microenvironment(Config_Node root, BioFVM::Microenvironment& field)
 {
     const auto model = root.get("microenvironment_setup");
     if (!model)
-        return false;
+        throw std::invalid_argument("Model configuration requires microenvironment_setup");
 
     auto& options = field.options;
     const auto substrates = model.get("substrates").items();
@@ -330,7 +243,37 @@ static bool configure_microenvironment(Config_Node root, Microenvironment& field
             initial.get("filename").as_string()
         };
     }
-    return true;
+}
+} // namespace
+
+void configure_run(Config_Node root, PhysiCell_Settings& settings,
+                   BioFVM::Microenvironment& field, Host_Random& random,
+                   const std::optional<std::string>& output_directory, std::optional<bool> snapshots)
+{
+    const auto overall = root.require("overall");
+    settings.max_time = overall.require("max_time").as_double();
+    settings.time_units = overall.get("time_units").as_string();
+    settings.space_units = overall.get("space_units").as_string();
+    auto& dt = settings.time_steps;
+    dt.diffusion = overall.get("dt_diffusion").as_double(dt.diffusion);
+    dt.mechanics = overall.get("dt_mechanics").as_double(dt.mechanics);
+    dt.phenotype = overall.get("dt_phenotype").as_double(dt.phenotype);
+
+    const auto save = root.get("save");
+    const auto full = save.get("full_data");
+    settings.folder = output_directory.value_or(save.get("folder").as_string("output"));
+    settings.full_save_interval = full.get("interval").as_double(settings.full_save_interval);
+    settings.enable_full_saves = snapshots.value_or(full.get("enable").as_bool());
+
+    configure_options(root.get("options"), settings, random);
+    configure_domain(root.require("domain"), field.options);
+    configure_microenvironment(root, field);
+    settings.cells_per_type = read_user_parameters(root, random);
+
+    // Scalar conversion has already rejected non-finite numbers.
+    if (dt.diffusion <= 0 || dt.mechanics <= 0 || dt.phenotype <= 0 || settings.max_time < 0 ||
+        (settings.enable_full_saves && settings.full_save_interval <= 0))
+        throw std::invalid_argument("Invalid simulation time, step, or snapshot interval");
 }
 
-}
+} // namespace PhysiCell

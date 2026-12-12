@@ -76,7 +76,7 @@ namespace PhysiCell
 
 Custom_Cell_Data::Custom_Cell_Data(const Custom_Cell_Data& other)
 	: schema(other.schema), scalar_values(other.scalar_values),
-	  vector_values(other.vector_values ? new Vector_Values(*other.vector_values) : nullptr)
+	  vector_values(other.vector_values ? std::make_unique<Vector_Values>(*other.vector_values) : nullptr)
 {
 }
 
@@ -113,7 +113,7 @@ int Custom_Cell_Data::add_vector_variable(const std::string& name, const std::st
 	if (vector_values)
 		vector_values->push_back(value);
 	else
-		vector_values.reset(new Vector_Values{value});
+		vector_values = std::make_unique<Vector_Values>(1, value);
 	schema = std::move(updated);
 	return index;
 }

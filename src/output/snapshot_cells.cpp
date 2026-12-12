@@ -67,7 +67,6 @@
 
 #include "output/snapshot_cells.h"
 #include "output/binary_file.h"
-#include "microenvironment/matlab.h"
 
 #include <algorithm>
 #include <array>
@@ -301,9 +300,10 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
     if ((projected && dense_width * sizeof(double) != projected_bytes) ||
         (imported && dense_width != 9))
         throw std::logic_error("Compact cell layout disagrees with the snapshot schema");
-    Binary_File cells(cell_path, write_matlab_header(dense_width, count, cell_path, "cells"));
+    auto cells = open_matlab_matrix(cell_path, dense_width, count, "cells");
 
-    const auto rows_per_batch = std::max<std::size_t>(1, (1024 * 1024) / (width * sizeof(double)));
+    constexpr std::size_t batch_bytes = 1U << 20;
+    const auto rows_per_batch = std::max<std::size_t>(1, batch_bytes / (width * sizeof(double)));
     const auto batch_rows = std::min(count, rows_per_batch);
     std::vector<double> batch((shared_width ? std::min<std::size_t>(batch_rows, 1) : batch_rows) * width);
     if (projected)

@@ -98,6 +98,7 @@ struct Run_Summary
 
 void write_run_summary(const std::string& path, const Run_Summary& summary);
 
+void write_snapshot_mesh(const std::string& path, const BioFVM::Cartesian_Mesh& mesh);
 std::string_view write_snapshot_field(const std::string& path, const BioFVM::Microenvironment& field,
                                       std::span<const double> values, Snapshot_Format format);
 

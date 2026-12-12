@@ -200,7 +200,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
     initial.mechanics_work = runtime_options.mechanics_work.value_or(settings.gpu_mechanics_work);
 	initial.springs_enabled = !settings.disable_automated_spring_adhesions;
 	const auto types = definitions.ordered.size();
-	auto model = pack_resident_model(microenvironment, definitions, signals, settings, substrates, initial);
+	auto model = pack_resident_model(microenvironment, definitions, signals, substrates, initial);
 	auto seed_defaults = std::move(model.seed_defaults);
 	bool store_custom = model.store_custom;
 

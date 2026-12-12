@@ -65,91 +65,34 @@
 ###############################################################################
 */
 
-#ifndef __PhysiCell_rules_h__
-#define __PhysiCell_rules_h__
+#pragma once
 
-#include <memory>
-#include <iosfwd>
 #include <string>
-#include <unordered_map>
+#include <string_view>
 #include <vector>
 
-namespace PhysiCell{
-
-class Cell_Definition;
-class Signal_Behavior;
-
-class Hypothesis_Rule
+namespace PhysiCell
 {
- private:
-    std::unordered_map<std::string,int> signals_map;  
- public:
-    std::string cell_type; 
-    Cell_Definition* pCell_Definition; 
 
-    std::string behavior; 
-    double base_value; 
-    double max_value; 
-    double min_value; 
-
-    std::vector< std::string > signals; 
-    std::vector<bool> responses; 
-    std::vector<double> half_maxes; 
-    std::vector<double> hill_powers; 
-    std::vector<bool> applies_to_dead_cells; 
-
-    std::vector< std::string > up_signals; 
-    std::vector<double> up_half_maxes; 
-    std::vector<double> up_hill_powers; 
-    std::vector<bool> up_applies_to_dead_cells; 
-
-    std::vector< std::string > down_signals; 
-    std::vector<double> down_half_maxes; 
-    std::vector<double> down_hill_powers; 
-    std::vector<bool> down_applies_to_dead_cells; 
-
-    Hypothesis_Rule(); // done 
-
-    void sync_to_cell_definition(const Signal_Behavior& signals, Cell_Definition* pCD ); // done
-
-
-    void add_signal(const Signal_Behavior& signals, std::string signal , double half_max , double hill_power , std::string response ); // done
-    void add_signal(const Signal_Behavior& signals, std::string signal , std::string response ); // done
-
-
-    int find_signal( std::string name ); // done 
-
-    void set_half_max( std::string , double hm ); // done 
-    void set_hill_power( std::string , double hp ); // done 
-
-}; 
-
-class Hypothesis_Ruleset
+struct Rule_Signal
 {
- private:
-    std::unordered_map<std::string,Hypothesis_Rule*> rules_map;  
- public:
-    std::string cell_type; 
-    Cell_Definition* pCell_Definition; 
-
-    std::vector<std::unique_ptr<Hypothesis_Rule>> rules;
-
-    Hypothesis_Ruleset(); // done 
-
-    Hypothesis_Rule* add_behavior(const Signal_Behavior& signals, std::string behavior , double min_behavior, double max_behavior ); // done
-    Hypothesis_Rule* add_behavior(const Signal_Behavior& signals, std::string behavior ); // done
-
-    // ease of access functions 
-
-    Hypothesis_Rule* find_behavior( std::string name ); // done 
-    Hypothesis_Rule& operator[]( std::string name ); // done 
-
-
-    void sync_to_cell_definition(const Signal_Behavior& signals, Cell_Definition* pCD ); // done
-
-
+    std::string name;
+    double half_max;
+    double hill_power;
+    bool increases;
+    bool applies_to_dead;
 };
 
-}; 
+struct Hypothesis_Rule
+{
+    std::string behavior;
+    double base_value;
+    double min_value = 9e99;
+    double max_value = -9e99;
+    std::vector<Rule_Signal> signals;
 
-#endif
+    void add_signal(const std::string& name, std::string_view response, double limit,
+                    double half_max, double hill_power, bool applies_to_dead);
+};
+
+} // namespace PhysiCell

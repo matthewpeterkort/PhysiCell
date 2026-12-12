@@ -66,7 +66,6 @@
 */
 
 #include "snapshot_cells.h"
-#include "microenvironment/matlab.h"
 #include "cell_model/model.h"
 
 #include <algorithm>
@@ -257,7 +256,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const auto policy = snapshot.size() >= 65536 ? std::launch::async : std::launch::deferred;
     auto graphs = std::async(policy, [&] { return write_snapshot_graphs(snapshot, base, format); });
     if (!compact && mesh_path == base + "_mesh0.mat")
-        field.mesh.write_to_matlab(mesh_path);
+        write_snapshot_mesh(mesh_path, field.mesh);
     const auto field_layout = write_snapshot_field(field_path, field, captured_field, format);
     std::vector<std::size_t> shared_columns;
     if (compact)

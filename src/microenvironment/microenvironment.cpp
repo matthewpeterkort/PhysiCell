@@ -47,6 +47,7 @@
 */
 
 #include "microenvironment.h"
+#include "matlab.h"
 
 #include "vector.h"
 #include "cuda/runtime.h"
@@ -225,7 +226,7 @@ static void read_initial_csv_row(const std::string& line, std::vector<double>& d
 	}
 }
 
-static void load_initial_conditions_from_matlab(Microenvironment& microenvironment, std::string filename)
+static void load_initial_conditions_from_matlab(Microenvironment& microenvironment, const std::string& filename)
 {
 	// One row per voxel, with x, y, z followed by the concentrations in substrate order.
 	const auto data = read_matlab(filename);
@@ -245,7 +246,7 @@ static void load_initial_conditions_from_matlab(Microenvironment& microenvironme
 	}
 }
 
-static void load_initial_conditions_from_csv(Microenvironment& microenvironment, std::string filename)
+static void load_initial_conditions_from_csv(Microenvironment& microenvironment, const std::string& filename)
 {
 	std::ifstream file(filename);
 	std::string line;

@@ -78,26 +78,20 @@ using namespace BioFVM;
 namespace PhysiCell
 {
 
-static bool pack_density_rule(Microenvironment& microenvironment, const Signal_Behavior& dictionary, const Hypothesis_Rule& rule, std::vector<gpu_rule_signal>& signals,
-                              gpu_rule& result)
+static gpu_rule pack_density_rule(const Microenvironment& field, const Signal_Behavior& dictionary,
+                                  const Hypothesis_Rule& rule, std::vector<gpu_rule_signal>& signals)
 {
-	const auto first = static_cast<unsigned int>(signals.size());
-	std::size_t up = 0, down = 0;
-	for (std::size_t i = 0; i < rule.signals.size(); ++i)
-	{
-		const auto substrate = microenvironment.find_density_index(rule.signals[i]);
-		const auto signal = dictionary.find_signal_index(rule.signals[i]);
-		if (substrate < 0 || signal < 0)
-			return false;
-		const bool increases = rule.responses[i];
-		const auto order = increases ? up++ : down++;
-		const auto& halves = increases ? rule.up_half_maxes : rule.down_half_maxes;
-		const auto& powers = increases ? rule.up_hill_powers : rule.down_hill_powers;
-		signals.push_back({dictionary.signal_scale(signal), halves[order], powers[order],
-		    static_cast<unsigned int>(substrate), increases, rule.applies_to_dead_cells[i]});
-	}
-	result = {rule.base_value, rule.min_value, rule.max_value, first, static_cast<unsigned int>(signals.size())};
-	return true;
+    const auto first = static_cast<unsigned int>(signals.size());
+    for (const auto& input : rule.signals)
+    {
+        const auto substrate = field.find_density_index(input.name);
+        const auto signal = dictionary.find_signal_index(input.name);
+        if (substrate < 0 || signal < 0)
+            throw std::invalid_argument("Unsupported resident CUDA signal in rule " + rule.behavior);
+        signals.push_back({dictionary.signal_scale(signal), input.half_max, input.hill_power,
+                           static_cast<unsigned int>(substrate), input.increases, input.applies_to_dead});
+    }
+    return {rule.base_value, rule.min_value, rule.max_value, first, static_cast<unsigned int>(signals.size())};
 }
 
 gpu_phenotype_input pack_phenotype_input(const Phenotype& phenotype)
@@ -128,38 +122,37 @@ static unsigned int pack_resident_cycle(resident_population& initial, const Cycl
 	return first_phase;
 }
 
-static void pack_resident_rules(Microenvironment& microenvironment, const Signal_Behavior& dictionary, resident_population& initial, Cell_Definition& definition, resident_type& type,
-                                bool rules_enabled)
+static void pack_resident_rules(const Microenvironment& field, const Signal_Behavior& dictionary,
+                                resident_population& initial, Cell_Definition& definition, resident_type& type)
 {
-	type.first_rule = initial.rules.size();
-	if (rules_enabled)
-		for (const auto& rule : definition.ruleset.rules)
-		{
-			resident_rule compiled{};
-			if (rule->behavior == "migration speed")
-				compiled.target = resident_behavior::migration_speed;
-			else if (rule->behavior == "apoptosis" || rule->behavior == "necrosis")
-			{
-				compiled.target = resident_behavior::death_rate;
-				compiled.index = definition.phenotype.death.find_death_model_index(
-				    rule->behavior == "apoptosis" ? standard_models().apoptosis.code : standard_models().necrosis.code);
-			}
-			else
-			{
-				const auto& names = microenvironment.density_names;
-				const auto target = std::find_if(names.begin(), names.end(), [&](const std::string& name) {
-					return rule->behavior == name + " secretion";
-				});
-				if (target == names.end())
-					throw std::invalid_argument("Unsupported resident CUDA rule behavior " + rule->behavior);
-				compiled.target = resident_behavior::secretion;
-				compiled.index = std::distance(names.begin(), target);
-			}
-			if (!pack_density_rule(microenvironment, dictionary, *rule, initial.signals, compiled.rule))
-				throw std::invalid_argument("Unsupported resident CUDA signal in rule " + rule->behavior);
-			initial.rules.push_back(compiled);
-		}
-	type.last_rule = initial.rules.size();
+    type.first_rule = initial.rules.size();
+    for (const auto& rule : definition.rules)
+    {
+        resident_rule compiled{};
+        if (rule.behavior == "migration speed")
+            compiled.target = resident_behavior::migration_speed;
+        else if (rule.behavior == "apoptosis" || rule.behavior == "necrosis")
+        {
+            compiled.target = resident_behavior::death_rate;
+            const auto& models = standard_models();
+            const auto code = rule.behavior == "apoptosis" ? models.apoptosis.code : models.necrosis.code;
+            compiled.index = definition.phenotype.death.find_death_model_index(code);
+        }
+        else
+        {
+            const auto& names = field.density_names;
+            const auto target = std::find_if(names.begin(), names.end(), [&](const std::string& name) {
+                return rule.behavior == name + " secretion";
+            });
+            if (target == names.end())
+                throw std::invalid_argument("Unsupported resident CUDA rule behavior " + rule.behavior);
+            compiled.target = resident_behavior::secretion;
+            compiled.index = std::distance(names.begin(), target);
+        }
+        compiled.rule = pack_density_rule(field, dictionary, rule, initial.signals);
+        initial.rules.push_back(compiled);
+    }
+    type.last_rule = initial.rules.size();
 }
 
 static std::vector<double> pack_custom_cell_data_impl(const Custom_Cell_Data& custom,
@@ -190,7 +183,7 @@ std::vector<double> pack_custom_cell_data(const Custom_Cell_Data& custom)
 
 Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
     const Cell_Definitions& definitions, const Signal_Behavior& signals,
-    const PhysiCell_Settings& settings, unsigned int substrates, resident_population& initial)
+    unsigned int substrates, resident_population& initial)
 {
 	const auto types = definitions.ordered.size();
 	Resident_Model_Packing packed;
@@ -323,7 +316,7 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 			    parameters.lysed_fluid_change_rate, parameters.nuclear_biomass_change_rate,
 			    parameters.cytoplasmic_biomass_change_rate, parameters.calcification_rate};
 		}
-		pack_resident_rules(microenvironment, signals, initial, *definition, type, settings.rules_enabled);
+		pack_resident_rules(microenvironment, signals, initial, *definition, type);
 		initial.types.push_back(type);
 		seed_defaults.push_back(phenotype);
 		seed_defaults.back().geometry.update(seed_defaults.back().volume);

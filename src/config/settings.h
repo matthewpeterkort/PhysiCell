@@ -65,31 +65,21 @@
 ###############################################################################
 */
 
-#ifndef __PhysiCell_settings_h__
-#define __PhysiCell_settings_h__
+#pragma once
 
-#include <iostream>
-#include <ctime>
-#include <cmath>
+#include "cuda/mechanics_work.h"
+#include "host_random.h"
+#include "yaml_config.h"
+
 #include <optional>
 #include <string>
-#include <vector>
-#include <random>
-#include <chrono>
-#include <unordered_map>
-
-#include "yaml_config.h"
-#include "microenvironment/field.h"
-
-#include "cell_model/constants.h"
-#include "host_random.h"
-#include "cuda/mechanics_work.h"
 #include <string_view>
 
-using namespace BioFVM; 
+namespace BioFVM { class Microenvironment; }
 
-namespace PhysiCell{
- 	
+namespace PhysiCell
+{
+
 struct Time_Steps
 {
     double diffusion = 0.01;
@@ -97,115 +87,23 @@ struct Time_Steps
     double phenotype = 6.0;
 };
 
+struct PhysiCell_Settings
+{
+    double max_time = 60 * 24 * 45;
+    Time_Steps time_steps;
+    std::string time_units = "min";
+    std::string space_units = "micron";
+    std::string folder = ".";
+    double full_save_interval = 60;
+    bool enable_full_saves = false;
+    bool disable_automated_spring_adhesions = false;
+    BioFVM::mechanics_work_mode gpu_mechanics_work = BioFVM::mechanics_work_mode::spatial;
+    int cells_per_type = 0;
+};
+
 BioFVM::mechanics_work_mode parse_mechanics_work(std::string_view value, std::string_view option);
-
-class PhysiCell_Settings
-{
-public:
-	// overall 
-	double max_time = 60*24*45;
-	Time_Steps time_steps;
-
-	// units
-	std::string time_units = "min"; 
-	std::string space_units = "micron"; 
- 
-	// save options
-	std::string folder = "."; 
-
-	double full_save_interval = 60;  
-	bool enable_full_saves = false;
-
-	bool disable_automated_spring_adhesions = false; 
-	BioFVM::mechanics_work_mode gpu_mechanics_work = BioFVM::mechanics_work_mode::spatial;
-	
-	// cell rules option
-	bool rules_enabled = false; 
-	std::string rules_protocol = "Cell Behavior Hypothesis Grammar (CBHG)"; 
-	std::string rules_protocol_version = "1.0"; 
-	
-	PhysiCell_Settings();
-	
-	void read_config(Config_Node root, BioFVM::Microenvironment_Options& field_options, Host_Random& random);
-};
-
-template <class T> 
-class Parameter
-{
- private:
-	template <class Y>
-	friend std::ostream& operator<<(std::ostream& os, const Parameter<Y>& param); 
-
- public: 
-	std::string name; 
-	std::string units; 
-	T value; 
-	
-	Parameter();
-	Parameter( std::string my_name ); 
-	
-	void operator=( T& rhs ); 
-	void operator=( T rhs ); 
-	void operator=( Parameter& p ); 
-};
-
-template <class T>
-class Parameters
-{
- private:
-	std::unordered_map<std::string,int> name_to_index_map; 
-	
-	template <class Y>
-	friend std::ostream& operator<<( std::ostream& os , const Parameters<Y>& params ); 
-
- public: 
-	Parameters(); 
- 
-	std::vector< Parameter<T> > parameters; 
-	
-	void add_parameter( std::string my_name ); 
-	void add_parameter( std::string my_name , T my_value ); 
-	void add_parameter( std::string my_name , T my_value , std::string my_units ); 
-	
-	void add_parameter( Parameter<T> param );
-	
-	int find_index( std::string search_name ); 
-	
-	// these access the values 
-	T& operator()( int i );
-	T& operator()( std::string str ); 
-
-	// these access the full, raw parameters 
-	Parameter<T>& operator[]( int i );
-	Parameter<T>& operator[]( std::string str ); 
-	
-	int size( void ) const;
-
-	void assert_not_exists(std::string search_name);
-};
-
-class User_Parameters
-{
- private:
-	friend std::ostream& operator<<( std::ostream& os , const User_Parameters up ); 
- 
- public:
-	Parameters<bool> bools; 
-	Parameters<int> ints; 
-	Parameters<double> doubles; 
-	Parameters<std::string> strings; 
-	
-	void read_config(Config_Node root);
-}; 
-
-
-void configure_run(Config_Node root, PhysiCell_Settings& settings, User_Parameters& parameters,
+void configure_run(Config_Node root, PhysiCell_Settings& settings,
                    BioFVM::Microenvironment& field, Host_Random& random,
-                   const std::optional<std::string>& output_directory,
-                   std::optional<bool> snapshots);
+                   const std::optional<std::string>& output_directory, std::optional<bool> snapshots);
 
-
-
-}
-
-#endif
+} // namespace PhysiCell

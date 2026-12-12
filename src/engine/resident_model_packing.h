@@ -84,7 +84,7 @@ struct Resident_Model_Packing
 
 Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
     const Cell_Definitions& definitions, const Signal_Behavior& signals,
-    const PhysiCell_Settings& settings, unsigned int substrates, resident_population& initial);
+    unsigned int substrates, resident_population& initial);
 
 gpu_phenotype_input pack_phenotype_input(const Phenotype& phenotype);
 std::vector<double> pack_custom_cell_data(const Custom_Cell_Data& custom);

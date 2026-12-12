@@ -68,13 +68,13 @@
 #ifndef PHYSICELL_CYCLE_H
 #define PHYSICELL_CYCLE_H
 
+#include "cuda/population.h"
+
+#include <cstddef>
 #include <memory>
-#include <ostream>
 #include <string>
 #include <unordered_map>
 #include <vector>
-
-#include "microenvironment/field.h"
 
 namespace PhysiCell {
 
@@ -166,13 +166,13 @@ class Cycle_Model
 	Cycle_Model& operator=(const Cycle_Model& other);
 
 
-	int add_phase( int code, std::string name ); // done
+	int add_phase( int code, const std::string& name ); // done
 
 	int add_phase_link(int start_index, int end_index, bool arrest_until_rupture = false); // done
 	int add_phase_link(int start_index, int end_index, double rate, bool arrest_until_rupture = false); // done
 
 	int find_phase_index( int code ); // done
-	int find_phase_index( std::string name ); // done
+	int find_phase_index( const std::string& name ); // done
 
 	double& transition_rate( int start_index , int end_index ); // done
 	Phase_Link& phase_link(int start_index,int end_index ); // done
@@ -270,7 +270,7 @@ class Death
 	void set_parameters(int index, const Death_Parameters& parameters);
 
 	int find_death_model_index( int code ); // done
-	int find_death_model_index( std::string name ); // done
+	int find_death_model_index( const std::string& name ); // done
 
 
 

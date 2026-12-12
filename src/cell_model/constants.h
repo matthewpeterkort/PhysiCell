@@ -151,7 +151,7 @@ class PhysiCell_constants
 	static const int necrotic; 
 	static const int debris; 
 };
-int find_cycle_model_code( std::string model_name ); 
+int find_cycle_model_code(const std::string& model_name);
 
 };
 

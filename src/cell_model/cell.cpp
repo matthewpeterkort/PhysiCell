@@ -72,10 +72,6 @@
 #include "constants.h"
 #include "microenvironment/vector.h"
 
-#include<limits.h>
-
-#include <signal.h>  // for segfault
-
 #include <algorithm>
 #include <stdexcept>
 #include <iterator>
@@ -100,9 +96,6 @@ Cell_Definition& Cell_Definition::operator=( const Cell_Definition& cd )
 	// set the microenvironment pointer
 	pMicroenvironment = cd.pMicroenvironment;
 
-	// set up the default parameters
-		// the default Cell_Parameters constructor should take care of this
-
 	type = cd.type;
 	name = cd.name;
 
@@ -111,11 +104,6 @@ Cell_Definition& Cell_Definition::operator=( const Cell_Definition& cd )
 	cycle_model = cd.cycle_model;
 	relative_rupture_volume = cd.relative_rupture_volume;
 	phenotype = cd.phenotype;
-
-	// this is the whole reason we need ot make a copy constructor
-
-	// commented out on March 10, 2020
-	// ordered.push_back( this );
 
 	return *this;
 }
@@ -162,7 +150,7 @@ static void build_cell_definitions_maps(Cell_Definitions& definitions)
     }
 }
 
-Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, std::string name)
+Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, const std::string& name)
 {
     const auto found = definitions.parsed_by_name.find(name);
     if (found != definitions.parsed_by_name.end())
@@ -381,7 +369,7 @@ void configure_cell_definitions(Config_Node root, Microenvironment& microenviron
 	}
 }
 
-int find_cell_definition_index(const Cell_Definitions& definitions, std::string search_string)
+int find_cell_definition_index(const Cell_Definitions& definitions, const std::string& search_string)
 {
 	auto search = definitions.cell_definition_indices_by_name.find( search_string );
 	// safety first!

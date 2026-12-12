@@ -648,6 +648,24 @@ def compare_repeated_runs(executable):
         write_model(second, second_model)
         models = (first_model, second_model)
 
+        # The integer seed in user_parameters takes precedence over options.
+        override = read_model(second_model)
+        override["options"]["random_seed"] = "17"
+        override["user_parameters"].update({
+            "random_seed": {"type": "int", "value": "41"},
+            "record_label": {"type": "string", "value": "spheroid"},
+            "trace": {"type": "bool", "value": "false"},
+            "weight": {"type": "double", "value": "0.125"},
+        })
+        override_model = root / "override.yaml"
+        write_model(override, override_model)
+        override["user_parameters"]["trace"]["value"] = "sometimes"
+        malformed = root / "malformed-parameter.yaml"
+        write_model(override, malformed)
+        result = subprocess.run([str(ROOT / "project_gpu"), str(malformed)], cwd=ROOT,
+                                capture_output=True, text=True)
+        assert result.returncode == 1 and "expected true or false" in result.stderr, result
+
         second["initial_conditions"]["cell_positions"]["filename"] = "invalid-number.csv"
         (root / "invalid-number.csv").write_text("x,y,z,type\nnope,0,0,spheroid\n")
         invalid_cells = root / "invalid-number.yaml"
@@ -679,6 +697,8 @@ def compare_repeated_runs(executable):
         for expected, contents in (
             ("Cannot open cell rules file", None),
             ("broken.csv:1:", "tumor,cytokine,increases,apoptosis,nope,1,1,0\n"),
+            ("broken.csv:2: Duplicate signal", "tumor,cytokine,increases,apoptosis,1,0.5,1,0\n" * 2),
+            ("broken.csv:1: Unknown signal", "tumor,absent,decreases,apoptosis,0,0.5,1,0\n"),
         ):
             if contents is not None:
                 (root / "broken.csv").write_text(contents)
@@ -704,6 +724,9 @@ def compare_repeated_runs(executable):
         fresh = [root / f"fresh-{i}" for i in range(len(models))]
         for model, output in zip(models, fresh):
             run_cases((model, output))
+        overridden = root / "overridden"
+        run_cases((override_model, overridden))
+        assert payloads(overridden) == payloads(fresh[1]), "Legacy seed override changed the trajectory"
         for pair in ((0, 1), (1, 0)):
             repeated = [root / f"repeated-{pair[0]}-{i}" for i in pair]
             run_cases(*[(models[i], output) for i, output in zip(pair, repeated)])

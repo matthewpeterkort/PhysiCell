@@ -89,204 +89,20 @@ namespace PhysiCell
 namespace
 {
 
-void add_hypothesis_ruleset(const Signal_Behavior& signals, Cell_Definition* definition)
+std::vector<std::string> split_fields(const std::string& line, char delimiter)
 {
-    if (!definition->ruleset.pCell_Definition)
-        definition->ruleset.sync_to_cell_definition(signals, definition);
+    std::istringstream stream(line);
+    std::vector<std::string> fields;
+    for (std::string field; std::getline(stream, field, delimiter);)
+        fields.push_back(field);
+    return fields;
 }
 
-void initialize_hypothesis_rulesets(const Signal_Behavior& signals, Cell_Definitions& definitions)
+void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definitions, const std::string& line)
 {
-    for (const auto& definition : definitions.ordered)
-        add_hypothesis_ruleset(signals, definition.get());
-}
-
-void add_rule(const Signal_Behavior& signals, Cell_Definitions& definitions, std::string cell_type, std::string signal, std::string behavior , std::string response , bool use_for_dead )
-{
-	Cell_Definition* pCD = find_cell_definition(definitions, cell_type);
-    if( !pCD )
-    {
-        std::ostringstream message;
-        message << "Warning: Attempted to add rule for " << cell_type
-            << ", but no cell definition found for this type.";
-        throw std::invalid_argument(message.str());
-    }
-
-	Hypothesis_Ruleset* pHRS = &pCD->ruleset;
-    if( !pHRS )
-    {
-        std::ostringstream message;
-        message << "Warning: Attempted to add rule for " << cell_type
-            << ", but no hypothesis ruleset found for this type.";
-        throw std::invalid_argument(message.str());
-    }
-
-	if( pHRS->find_behavior(behavior) )
-	{
-		if( (*pHRS)[behavior].behavior != behavior )
-		{ (*pHRS)[behavior].behavior = behavior; std::cout << "wha?" << std::endl; }
-	}
-
-	pHRS->add_behavior(signals, behavior);
-
-	(*pHRS)[behavior].add_signal(signals, signal, response);
-
-	// set dead flag
-
-	int n = (*pHRS)[behavior].find_signal(signal);
-	(*pHRS)[behavior].applies_to_dead_cells[n] = use_for_dead;
-
-	return;
-}
-
-
-
-void set_hypothesis_parameters(Cell_Definitions& definitions, std::string cell_type, std::string signal, std::string behavior ,
-   double half_max, double hill_power )
-{
-	Cell_Definition* pCD = find_cell_definition(definitions, cell_type);
-    if( !pCD )
-    {
-        std::ostringstream message;
-        message << "Warning: Attempted to set parameters for "
-          << behavior << " modulated by " << signal
-          << " in " << cell_type
-            << ", but no cell definition found for this type.";
-        throw std::invalid_argument(message.str());
-    }
-
-
-
-	if( pCD->ruleset.find_behavior(behavior) == NULL )
-	{
-        std::ostringstream message;
-        message << "Warning: Attempted to set parameters for "
-          << behavior << " modulated by " << signal
-          << " in " << cell_type
-            << ", but the cell type has no rules for this behavior.";
-        throw std::invalid_argument(message.str());
-
-     // std::cout << "Error. No " << behavior << " rules for " << cell_type << ". Ignoring."<< std::endl; return;
-    }
-
-	if( pCD->ruleset[behavior].find_signal(signal) < 0 )
-	{
-        std::ostringstream message;
-        message << "Warning: Attempted to set parameters for "
-          << behavior << " modulated by " << signal
-          << " in " << cell_type
-            << ", but the cell type's behavior does not vary with this signal.";
-        throw std::invalid_argument(message.str());
-    }
-
-	pCD->ruleset[behavior].set_half_max(signal,half_max);
-	pCD->ruleset[behavior].set_hill_power(signal,hill_power);
-
-	return;
-}
-
-void set_behavior_base_value(Cell_Definitions& definitions, std::string cell_type, std::string behavior, double base_value)
-{
-	Cell_Definition* pCD = find_cell_definition(definitions, cell_type);
-    if( !pCD )
-    {
-        std::ostringstream message;
-        message << "Warning: Attempted to set base parameter for "
-          << behavior << " in " << cell_type
-            << ", but the cell definition is not found.";
-        throw std::invalid_argument(message.str());
-    }
-
-
-
-	if( pCD->ruleset.find_behavior(behavior) == NULL )
-    {
-        std::ostringstream message;
-        message << "Warning: Attempted to set base parameter for "
-          << behavior << " in " << cell_type
-            << ", but no rule for this behavior found for this cell type.";
-        throw std::invalid_argument(message.str());
-    }
-
-	pCD->ruleset[behavior].base_value = base_value;
-
-	return;
-}
-
-void set_behavior_min_value(Cell_Definitions& definitions, std::string cell_type, std::string behavior, double min_value)
-{
-	Cell_Definition* pCD = find_cell_definition(definitions, cell_type);
-    if( !pCD )
-    {
-        std::ostringstream message;
-        message << "Warning: Attempted to set base parameter for "
-          << behavior << " in " << cell_type
-            << ", but the cell definition is not found.";
-        throw std::invalid_argument(message.str());
-    }
-
-
-
-	if( pCD->ruleset.find_behavior(behavior) == NULL )
-    {
-        std::ostringstream message;
-        message << "Warning: Attempted to set base parameter for "
-          << behavior << " in " << cell_type
-            << ", but no rule for this behavior found for this cell type.";
-        throw std::invalid_argument(message.str());
-    }
-
-	if ( min_value < pCD->ruleset[behavior].min_value )
-	{ pCD->ruleset[behavior].min_value = min_value; }
-
-	return;
-}
-
-void set_behavior_max_value(Cell_Definitions& definitions, std::string cell_type, std::string behavior, double max_value)
-{
-	Cell_Definition* pCD = find_cell_definition(definitions, cell_type);
-    if( !pCD )
-    {
-        std::ostringstream message;
-        message << "Warning: Attempted to set base parameter for "
-          << behavior << " in " << cell_type
-            << ", but the cell definition is not found.";
-        throw std::invalid_argument(message.str());
-    }
-
-
-
-	if( pCD->ruleset.find_behavior(behavior) == NULL )
-    {
-        std::ostringstream message;
-        message << "Warning: Attempted to set base parameter for "
-          << behavior << " in " << cell_type
-            << ", but no rule for this behavior found for this cell type.";
-        throw std::invalid_argument(message.str());
-    }
-
-	if ( max_value > pCD->ruleset[behavior].max_value )
-	{ pCD->ruleset[behavior].max_value = max_value; }
-
-	return;
-}
-
-
-
-void split_csv( std::string input , std::vector<std::string>& output , char delim )
-{
-	output.resize(0);
-
-	std::istringstream is(input);
-	std::string part;
-	while( getline(is, part, delim ) )
-	{ output.push_back(part); }
-
-	return;
-}
-
-void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definitions, std::vector<std::string> input )
-{
+    auto input = split_fields(line, ',');
+    if (input.size() != 8)
+        input = split_fields(line, '\t');
     if (input.size() != 8 ||
         std::any_of(input.begin(), input.end(), [](const auto& value) { return value.empty(); }))
         throw std::invalid_argument("Expected eight nonempty columns in a CBHG v3 rule");
@@ -310,41 +126,28 @@ void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definit
     const bool use_for_dead = parse_number(input[7]) != 0.0;
 
 	// add_rule(cell_type,signal,behavior,response);
-	add_rule(signals, definitions, cell_type, signal, behavior, response, use_for_dead);
-	set_hypothesis_parameters(definitions, cell_type,signal,behavior,half_max,hill_power);
 
-	// compare to base behavior value in cell def for discrepancies
-	Cell_Definition* pCD = find_cell_definition(definitions, cell_type);
-	double ref_base_value = signals.get_single_base_behavior(*pCD, behavior);
+    auto* definition = find_cell_definition(definitions, cell_type);
+    if (!definition)
+        throw std::invalid_argument("Unknown cell type " + cell_type);
+    if (signals.find_behavior_index(behavior) < 0)
+        throw std::invalid_argument("Unknown behavior " + behavior);
+    if (signals.find_signal_index(signal) < 0)
+        throw std::invalid_argument("Unknown signal " + signal);
 
-	set_behavior_base_value(definitions, cell_type,behavior,ref_base_value);
-	if( response == "increases")
-	{
-		set_behavior_min_value(definitions, cell_type,behavior,ref_base_value);
-		set_behavior_max_value(definitions, cell_type,behavior,max_response);
-	}
-	else
-	{
-		set_behavior_min_value(definitions, cell_type,behavior,max_response);
-		set_behavior_max_value(definitions, cell_type,behavior,ref_base_value);
-	}
-	return;
+    // Retain the first occurrence of each behavior and the input order
+    // of its signals so CUDA accumulates the same terms in the same order.
+    auto& rules = definition->rules;
+    const auto found = std::find_if(rules.begin(), rules.end(), [&](const Hypothesis_Rule& rule) {
+        return rule.behavior == behavior;
+    });
+    auto& rule = found == rules.end()
+        ? rules.emplace_back(Hypothesis_Rule{behavior, signals.get_single_base_behavior(*definition, behavior)})
+        : *found;
+    rule.add_signal(signal, response, max_response, half_max, hill_power, use_for_dead);
 }
 
-void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definitions, std::string input )
-{
-	std::vector<std::string> tokenized_string;
-	split_csv( input , tokenized_string , ',');
-
-	// Make sure it was truly comma-separated.
-	// If not, try tab.
-	if( tokenized_string.size() != 8 )
-	{ split_csv( input , tokenized_string , '\t');  }
-
-    parse_csv_rule_v3(signals, definitions, tokenized_string);
-}
-
-void parse_csv_rules_v3(const Signal_Behavior& signals, Cell_Definitions& definitions, std::string filename)
+void parse_csv_rules_v3(const Signal_Behavior& signals, Cell_Definitions& definitions, const std::string& filename)
 {
     std::ifstream file(filename);
     if (!file)
@@ -375,10 +178,8 @@ void parse_csv_rules_v3(const Signal_Behavior& signals, Cell_Definitions& defini
 
 }
 
-bool setup_cell_rules(Config_Node rules, const Signal_Behavior& signals, Cell_Definitions& definitions)
+void setup_cell_rules(Config_Node rules, const Signal_Behavior& signals, Cell_Definitions& definitions)
 {
-	bool enabled = false;
-	initialize_hypothesis_rulesets(signals, definitions);
 	for (const auto rule : rules.items())
 	{
 		if (!rule.get("enabled").as_bool())
@@ -393,9 +194,7 @@ bool setup_cell_rules(Config_Node rules, const Signal_Behavior& signals, Cell_De
 			throw std::invalid_argument("An enabled cell ruleset requires a filename");
 		const std::filesystem::path folder = rule.get("folder").as_string();
 		parse_csv_rules_v3(signals, definitions, (folder / filename).string());
-		enabled = true;
 	}
-	return enabled;
 }
 
 }

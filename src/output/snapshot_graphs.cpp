@@ -269,7 +269,7 @@ void write_graph_rows(const resident_snapshot& snapshot, Binary_File& file,
     if (contacts)
         lookup.emplace(snapshot);
 
-    constexpr std::size_t buffer_size = 256 * 1024;
+    constexpr std::size_t buffer_size = std::size_t{256} * 1024;
     std::vector<char> text(buffer_size);
     auto* out = text.data();
     const auto flush = [&] {

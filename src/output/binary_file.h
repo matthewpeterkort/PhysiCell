@@ -1,11 +1,17 @@
 #pragma once
 
+#include <array>
+#include <bit>
+#include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <memory>
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <type_traits>
+#include <utility>
 
 #ifdef __linux__
 #include <fcntl.h>
@@ -24,15 +30,12 @@ class Binary_File
     std::size_t bytes = 0;
 
 public:
-    Binary_File(const std::string& filename, std::FILE* file)
-        : handle(file, std::fclose), path(filename)
+    explicit Binary_File(const std::string& filename)
+        : handle(std::fopen(filename.c_str(), "wb"), std::fclose), path(filename)
     {
         if (!handle)
             throw std::runtime_error("Cannot open snapshot payload " + path);
     }
-
-    explicit Binary_File(const std::string& filename)
-        : Binary_File(filename, std::fopen(filename.c_str(), "wb")) {}
 
     template<class T> requires std::is_trivially_copyable_v<T>
     void write(std::span<const T> values)
@@ -50,7 +53,7 @@ public:
 
     void finish()
     {
-        if (std::fflush(handle.get()) != 0)
+        if (std::fflush(handle.get()) != 0 || std::ferror(handle.get()))
             throw std::runtime_error("Cannot flush snapshot payload " + path);
 #if defined(__linux__) && defined(SYNC_FILE_RANGE_WRITE)
         // Let the kernel begin writing large files while the next payload
@@ -62,5 +65,25 @@ public:
             throw std::runtime_error("Cannot close snapshot payload " + path);
     }
 };
+
+// The decoder expects five little-endian int32 words followed by the
+// variable name, without a trailing zero. Each matrix stores real FP64 data.
+[[nodiscard]] inline Binary_File open_matlab_matrix(const std::string& path,
+    std::size_t rows, std::size_t columns, std::string_view name)
+{
+    static_assert(std::endian::native == std::endian::little &&
+                  sizeof(double) == 8 && std::numeric_limits<double>::is_iec559);
+    using Word = std::int32_t;
+    if (!std::in_range<Word>(rows) || !std::in_range<Word>(columns) ||
+        name.empty() || !std::in_range<Word>(name.size()))
+        throw std::invalid_argument("Invalid MATLAB v4 dimensions or variable name for " + path);
+
+    const std::array<Word, 5> header{0, static_cast<Word>(rows), static_cast<Word>(columns),
+                                     0, static_cast<Word>(name.size())};
+    Binary_File file(path);
+    file.write(std::span<const Word>(header));
+    file.write(std::span<const char>(name));
+    return file;
+}
 
 } // namespace PhysiCell

@@ -175,7 +175,7 @@ Cycle_Model& Cycle_Model::operator=(const Cycle_Model& other)
     return *this;
 }
 
-int Cycle_Model::add_phase( int code, std::string name )
+int Cycle_Model::add_phase( int code, const std::string& name )
 {
 	int n = phases.size();
 
@@ -240,7 +240,7 @@ int Cycle_Model::find_phase_index( int code )
 	return 0;
 }
 
-int Cycle_Model::find_phase_index( std::string name )
+int Cycle_Model::find_phase_index( const std::string& name )
 {
 	for( int i=0 ; i < phases.size() ; i++ )
 	{
@@ -350,7 +350,7 @@ int Death::find_death_model_index(int code)
 	return 0;
 }
 
-int Death::find_death_model_index(std::string name)
+int Death::find_death_model_index(const std::string& name)
 {
 	if (configurations)
 		for (std::size_t i = 0; i < configurations->size(); ++i)

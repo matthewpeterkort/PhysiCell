@@ -148,7 +148,7 @@ static const std::unordered_map<std::string,int> cycle_model_codes = {
 	
 }; 
 
-int find_cycle_model_code( std::string model_name )
+int find_cycle_model_code( const std::string& model_name )
 {
 	auto search = cycle_model_codes.find( model_name );
 	if( search == cycle_model_codes.end() )

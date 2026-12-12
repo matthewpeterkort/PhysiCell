@@ -111,7 +111,7 @@ struct Initial_Tissue
 	std::vector<Initial_Distribution> distributions;
 };
 
-Initial_Tissue configure_initial_tissue(Config_Node root, User_Parameters& parameters);
+Initial_Tissue configure_initial_tissue(Config_Node root, int cells_per_type);
 void load_initial_tissue(const Initial_Tissue&, const Cell_Definitions& definitions,
                          BioFVM::Microenvironment& field,
                          Host_Random& random, const Signal_Behavior& signals,

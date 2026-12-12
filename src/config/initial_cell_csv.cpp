@@ -247,7 +247,8 @@ static void load_cells_csv_v2(const std::string& filename, const Signal_Behavior
 
 	// Reserve both input arrays once. Count in bounded blocks so large CSVs
 	// never need a second, file-sized staging allocation.
-	if (std::filesystem::is_regular_file(filename) && std::filesystem::file_size(filename) >= 1024 * 1024)
+	constexpr std::size_t count_threshold = 1U << 20;
+	if (std::filesystem::is_regular_file(filename) && std::filesystem::file_size(filename) >= count_threshold)
 	{
 		const auto first_row = file.tellg();
 		std::array<char, 65536> block;

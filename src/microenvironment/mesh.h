@@ -46,14 +46,12 @@
 #############################################################################
 */
 
-#ifndef __BioFVM_mesh_h__
-#define __BioFVM_mesh_h__
+#pragma once
 
 #include <array>
-#include <iostream>
-#include <vector> 
-
-#include "matlab.h"
+#include <iosfwd>
+#include <string>
+#include <vector>
 
 namespace BioFVM
 {
@@ -80,7 +78,6 @@ public:
 
     unsigned int voxel_count() const;
     std::array<double, 3> voxel_center(unsigned int index) const;
-    void write_to_matlab(std::string filename) const;
 
     void resize(double x_start, double x_end, double y_start, double y_end, double z_start, double z_end,
                 double dx, double dy, double dz);
@@ -92,5 +89,3 @@ public:
 };
 
 }
-
-#endif

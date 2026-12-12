@@ -71,6 +71,9 @@
 #include <array>
 #include <cstddef>
 #include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 #include "custom.h"
 
@@ -112,7 +115,7 @@ class Cell_Definition
 	Cycle_Model cycle_model;
 	double relative_rupture_volume = default_relative_rupture_volume;
 	Phenotype phenotype;
-	Hypothesis_Ruleset ruleset;
+	std::vector<Hypothesis_Rule> rules;
 
 	explicit Cell_Definition(BioFVM::Microenvironment& field, const Cell_Definitions& definitions);
 	Cell_Definition& operator=( const Cell_Definition& cd ); // copy assignment 
@@ -133,10 +136,10 @@ class Config_Node;
 void configure_cell_definitions(Config_Node root, BioFVM::Microenvironment& microenvironment,
                                 Cell_Definitions& definitions);
 
-Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, std::string search_string);
+Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, const std::string& search_string);
 Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, int search_type);
 
-int find_cell_definition_index(const Cell_Definitions& definitions, std::string search_string);
+int find_cell_definition_index(const Cell_Definitions& definitions, const std::string& search_string);
 int find_cell_definition_index(const Cell_Definitions& definitions, int search_type);
 
 

@@ -1,4 +1,5 @@
 #include "microenvironment/matlab.h"
+#include "output/binary_file.h"
 
 #include <array>
 #include <chrono>
@@ -8,7 +9,8 @@
 #include <fstream>
 #include <iostream>
 #include <cstring>
-#include <memory>
+#include <iterator>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -121,10 +123,48 @@ void check_matrix(const std::vector<unsigned char>& contents, unsigned int forma
             if (values[row][column] != expected[row][column])
                 throw std::runtime_error("MATLAB scalar conversion or matrix orientation changed");
 
-    const auto named = BioFVM::read_matlab_with_names(file.path());
-    if (named.names != std::vector<std::string>{"field"} || named.data != values)
-        throw std::runtime_error("Named MATLAB read returned incorrect name or matrix data");
+}
 
+void check_output()
+{
+    const Temporary_File file({});
+    auto output = PhysiCell::open_matlab_matrix(file.path(), 2, 3, "field");
+    const std::array<double, 6> data{1, -2, 3, -4, 5, -6};
+    output.write(std::span<const double>(data));
+    output.finish();
+
+    // Dimensions must fit the signed v4 header. Reject them before opening
+    // the destination so a failed save cannot truncate a valid matrix.
+    bool rejected = false;
+    try
+    {
+        const std::size_t too_large = std::numeric_limits<std::int32_t>::max() + 1U;
+        (void)PhysiCell::open_matlab_matrix(file.path(), 2, too_large, "field");
+    }
+    catch (const std::invalid_argument&)
+    {
+        rejected = true;
+    }
+    std::ifstream input(file.path(), std::ios::binary);
+    const std::vector<unsigned char> bytes(std::istreambuf_iterator<char>(input), {});
+    if (!rejected || bytes != matrix(0))
+        throw std::runtime_error("Incorrect MATLAB v4 header, name or payload");
+
+#ifdef __linux__
+    if (std::filesystem::is_character_file("/dev/full"))
+    {
+        try
+        {
+            auto full = PhysiCell::open_matlab_matrix("/dev/full", 2, 0, "cells");
+            full.finish();
+        }
+        catch (const std::runtime_error&)
+        {
+            return;
+        }
+        throw std::runtime_error("Failed MATLAB v4 header flush was ignored");
+    }
+#endif
 }
 
 void check_malformed_files()
@@ -180,8 +220,9 @@ int main()
     {
         for (unsigned int format = 0; format <= 5; ++format)
             check_matrix(matrix(format), format);
+        check_output();
         check_malformed_files();
-        std::cout << "MATLAB v4 reader checks passed\n";
+        std::cout << "MATLAB v4 reader and writer checks passed\n";
         return 0;
     }
     catch (const std::exception& error)

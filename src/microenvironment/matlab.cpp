@@ -47,7 +47,7 @@
 */
 
 #include "matlab.h"
-#include <ctime>
+
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -57,9 +57,8 @@
 #include <string>
 #include <vector>
 
-namespace BioFVM{
-
-
+namespace BioFVM
+{
 namespace
 {
 using Matlab_UInt = std::uint32_t;
@@ -69,7 +68,6 @@ struct Matlab_Matrix_Header
     Matlab_UInt rows;
     Matlab_UInt columns;
     Matlab_UInt data_format;
-    std::string name;
 };
 
 std::size_t element_size(Matlab_UInt data_format, const std::string& filename)
@@ -139,13 +137,10 @@ Matlab_Matrix_Header read_header(FILE* file, const std::string& filename)
     const auto header_bytes = fixed_header_bytes + name_bytes;
     if (header_bytes > file_bytes || payload_bytes > file_bytes - header_bytes)
         throw std::runtime_error("Truncated MATLAB v4 matrix payload in " + filename);
-    if (name_bytes > std::numeric_limits<std::size_t>::max())
-        throw std::runtime_error("MATLAB v4 variable name is too large in " + filename);
-
-    Matlab_Matrix_Header header{rows, columns, data_format, {}};
-    header.name.resize(static_cast<std::size_t>(name_bytes));
-    read_exact(file, header.name.data(), header.name.size(), filename);
-    return header;
+    if (name_length > std::numeric_limits<std::int32_t>::max() ||
+        std::fseek(file, static_cast<long>(name_length), SEEK_CUR) != 0)
+        throw std::runtime_error("Invalid MATLAB v4 variable name length in " + filename);
+    return {rows, columns, data_format};
 }
 
 template <typename T>
@@ -167,6 +162,8 @@ std::vector<std::vector<double>> read_values(FILE* file, const Matlab_Matrix_Hea
     if (header.rows > std::vector<std::vector<double>>{}.max_size() ||
         header.columns > std::vector<double>{}.max_size())
         throw std::runtime_error("MATLAB matrix dimensions are too large in " + filename);
+    if (!header.rows)
+        return {};
     std::vector<std::vector<double>> output(header.rows, std::vector<double>(header.columns));
     switch (header.data_format)
     {
@@ -192,67 +189,11 @@ Matlab_File open_matlab(const std::string& filename)
 }
 }
 
-std::vector<std::vector<double>> read_matlab(std::string filename)
+std::vector<std::vector<double>> read_matlab(const std::string& filename)
 {
     auto file = open_matlab(filename);
     const auto header = read_header(file.get(), filename);
     return read_values(file.get(), header, filename);
 }
 
-named_vector_data read_matlab_with_names(std::string filename)
-{
-    auto file = open_matlab(filename);
-    const auto header = read_header(file.get(), filename);
-    named_vector_data output;
-    output.names.push_back(header.name);
-    output.data = read_values(file.get(), header, filename);
-    return output;
-}
-
-FILE* write_matlab_header(unsigned int nrows, unsigned int ncols, std::string filename, std::string variable_name)
-{
- FILE* fp; 
- fp = fopen( filename.c_str() , "wb" );
- if( fp == NULL )
- {
-  std::cout << "Error: could not open file " << filename << "!" << std::endl;
-  return NULL;
- }
- 
- typedef unsigned int UINT;
- UINT UINTs = sizeof(UINT);
- 
- UINT temp;
- 
- UINT type_numeric_format = 0; // little-endian assumed for now!
- UINT type_reserved = 0;
- UINT type_data_format = 0; // doubles for all entries 
- UINT type_matrix_type = 0; // full matrix, not sparse
-
- temp = 1000*type_numeric_format + 100*type_reserved + 10*type_data_format + type_matrix_type;
- fwrite( (char*) &temp , UINTs , 1 , fp );
- 
-// UINT rows = (UINT) number_of_data_entries; // storing data as rows
- UINT rows = (UINT) nrows; // size_of_each_datum; // storing data as cols
- fwrite( (char*) &rows , UINTs , 1, fp );
- 
-// UINT cols = (UINT) size_of_each_datum; // storing data as rows
- UINT cols = (UINT) ncols; // number_of_data_entries; // storing data as cols
- fwrite( (char*) &cols, UINTs , 1 , fp );
- 
- UINT imag = 0; // no complex matrices!
- fwrite( (char*) &imag, UINTs, 1 , fp );
- 
- UINT name_length = variable_name.size(); // strlen( variable_name );
- fwrite( (char*) &name_length, UINTs, 1 , fp );
-
- // this is the end of the 20-byte header 
-
- // write the name
- 
- fwrite( variable_name.c_str() , name_length , 1 , fp );
-
- return fp; 
-}
-
-};
+} // namespace BioFVM

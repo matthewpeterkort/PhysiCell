@@ -84,7 +84,6 @@ void run_simulation(const std::string& path, const Run_Options& options)
     };
     Microenvironment field;
     PhysiCell_Settings settings;
-    User_Parameters parameters;
     Host_Random random;
     Cell_Definitions definitions;
     Async_Snapshot_Writer writer;
@@ -100,7 +99,7 @@ void run_simulation(const std::string& path, const Run_Options& options)
         const auto prepare_model = [&] {
             Config_File config(path);
             const auto model = config.root();
-            configure_run(model, settings, parameters, field, random, options.output_directory, options.snapshots);
+            configure_run(model, settings, field, random, options.output_directory, options.snapshots);
             if (settings.enable_full_saves || options.output_directory)
                 create_output_directory(settings.folder);
 
@@ -108,8 +107,8 @@ void run_simulation(const std::string& path, const Run_Options& options)
             initialize_microenvironment(field);
             finish_phase("host_field");
             Prepared_Model prepared{
-                configure_cell_model(model, settings, parameters, field, definitions, random),
-                configure_initial_tissue(model, parameters)
+                configure_cell_model(model, field, definitions),
+                configure_initial_tissue(model, settings.cells_per_type)
             };
             finish_phase("cell_types");
             return prepared;

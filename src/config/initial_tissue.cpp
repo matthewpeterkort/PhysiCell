@@ -74,13 +74,10 @@
 
 namespace PhysiCell{
 
-// square fills 
-
-
-Initial_Tissue configure_initial_tissue(Config_Node root, User_Parameters& parameters)
+Initial_Tissue configure_initial_tissue(Config_Node root, int cells_per_type)
 {
 	Initial_Tissue tissue;
-	tissue.cells_per_type = std::max(parameters.ints("number_of_cells"), 0);
+	tissue.cells_per_type = cells_per_type;
 	const auto positions = root.get("initial_conditions").get("cell_positions");
 	if (positions.get("enabled").as_bool())
 	{
