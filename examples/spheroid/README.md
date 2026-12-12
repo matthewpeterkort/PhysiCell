@@ -13,6 +13,8 @@ python examples/spheroid/benchmark.py cpu /tmp/spheroid-cpu-201 --executable "$u
 
 Each command requires a fresh output directory. It saves the exact inputs, execution log, snapshots and a `benchmark.json` summary. Use `--prepare-only` to inspect inputs, `--no-snapshots` to isolate the timestep loop, and `--minutes 7200` for the five-day case. The [earlier comparison driver](experiment.py) runs both engines together and still supports the regression fixtures below.
 
+The [lattice generator](lattice.py) chooses sites by squared distance from the center, breaking ties by x, then y, then z. It reuses the ordering of one plane and writes the CSV in batches. The two engines receive the same file. The [generator tests](../../tests/test_lattice.py) check partially filled shells and pin the SHA-256 of the million-cell input.
+
 ### Historical six-hour setup
 
 Build the two executables and run from the repository root. The CPU adapter uses upstream PhysiCell 1.14.2 with 12 OpenMP threads and serial secretion to avoid concurrent updates to a shared voxel.

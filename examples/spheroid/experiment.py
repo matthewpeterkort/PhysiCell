@@ -1,7 +1,6 @@
 """Run the spheroid fixture and compare snapshots with the pinned CPU engine."""
 
 import argparse
-import csv
 import hashlib
 import json
 import math
@@ -17,6 +16,11 @@ import yaml
 
 from physicell import Snapshot, run
 
+if __package__:
+    from .lattice import LATTICE_SPACING_UM, generate_lattice_csv
+else:
+    from lattice import LATTICE_SPACING_UM, generate_lattice_csv
+
 
 HERE = Path(__file__).resolve().parent
 CPU_REVISION = "44570c1709ea656d077878786f035928051a3c42"
@@ -24,7 +28,6 @@ SEEDS = (5, 17, 29, 41, 53, 65, 77, 89)
 SCREEN_SEEDS = tuple(range(201, 241))
 POSITION_ATOL = 1e-6  # µm
 FIELD_ATOL = 1e-8  # dimensionless
-LATTICE_SPACING_UM = 16.0
 SCALE_CORE_RADIUS_UM = 500.0
 DOMAIN_GROWTH_FACTOR = 1.5
 
@@ -79,37 +82,6 @@ def legacy_xml(parent, key, value):
                 legacy_xml(node, name, child)
     else:
         node.text = str(value).lower() if isinstance(value, bool) else str(value)
-
-
-def generate_lattice_csv(path, population, spacing_um=LATTICE_SPACING_UM):
-    """Write the nearest lattice sites to the origin in a stable, documented order."""
-    if population < 1:
-        raise ValueError("population must be positive")
-    if not float(spacing_um).is_integer() or spacing_um <= 0:
-        raise ValueError("lattice spacing must be a positive integer number of microns")
-    radius_sites = int(np.ceil((3.0 * population / (4.0 * np.pi)) ** (1.0 / 3.0))) + 4
-    axes = np.arange(-radius_sites, radius_sites + 1, dtype=np.int32)
-    yz_y, yz_z = np.meshgrid(axes, axes, indexing="ij")
-    coordinates = []
-    squared_distances = []
-    for x in axes:
-        d2 = x * x + yz_y * yz_y + yz_z * yz_z
-        inside = d2 <= radius_sites * radius_sites
-        ys, zs, distances = yz_y[inside], yz_z[inside], d2[inside]
-        coordinates.append(np.column_stack((np.full(len(ys), x, dtype=np.int32), ys, zs)))
-        squared_distances.append(distances)
-    xyz = np.concatenate(coordinates)
-    distance2 = np.concatenate(squared_distances)
-    # Sites already arrive in x, y, z order. A stable distance sort keeps
-    # those tie breakers without sorting three extra keys.
-    order = np.argsort(distance2, kind="stable")[:population]
-    selected = xyz[order]
-    with path.open("w", encoding="utf-8", newline="") as stream:
-        writer = csv.writer(stream, lineterminator="\n")
-        writer.writerow(("x", "y", "z", "type"))
-        writer.writerows((int(x) * int(spacing_um), int(y) * int(spacing_um),
-                          int(z) * int(spacing_um), "spheroid") for x, y, z in selected)
-    return float(np.sqrt(np.max(distance2[order])) * spacing_um)
 
 
 def prepare_model(root, *, seed, extended, rule_driven, initial_cell_file, duration_minutes,

@@ -68,6 +68,7 @@ check: $(addprefix $(BUILD)/,$(CHECKS))
 
 check-analysis:
 	PYTHONPATH=python $(PYTHON) tests/test_snapshot.py
+	PYTHONPATH=. $(PYTHON) tests/test_lattice.py
 
 $(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/test_repeated_runs.o $(APP) $(FIELD) $(CUDA)
 	$(NVCC) $(NVCC_FLAGS) -Xcompiler=-pthread $^ $(CUDALIBS) -lcuda $(YAML_LIBS) -o $@
