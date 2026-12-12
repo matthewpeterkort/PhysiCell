@@ -21,6 +21,10 @@ The runtime targets one NVIDIA GPU on Linux. On macOS, use `make check` for the 
 - [CUDA resource handling](../src/cuda/runtime.cu) releases field and population allocations when setup fails. CUDA errors carry the operation and runtime diagnostic through the CLI exception handler.
 - [Output](../src/output) writes JSON manifests, MAT payloads, and contact graphs.
 
+## CUDA source layout
+
+[`runtime.cu`](../src/cuda/runtime.cu) is the translation unit. Its private headers separate [shared kernel math](../src/cuda/detail/runtime_common.cuh), the [CUDA backend](../src/cuda/detail/runtime_cuda_backend.cuh), and the [host component-test backend](../src/cuda/detail/runtime_host_backend.cuh). The resident implementation separates [device state](../src/cuda/detail/resident_types.cuh), [cell operations](../src/cuda/detail/resident_operations.cuh), [population setup](../src/cuda/detail/resident_population.cuh), and [phase scheduling and readback](../src/cuda/detail/resident_timestep.cuh). They compile together so device helpers and their callers keep the same linkage.
+
 ## Timestep and snapshots
 
 1. The engine initializes the field and resident cells. When full saves are enabled, it writes the `initial` snapshot at time zero.

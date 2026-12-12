@@ -32,7 +32,7 @@ CUDA := $(BUILD)/src/cuda/runtime.o
 CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_matlab
 CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration
 TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs))
-CUDA_SOURCES := src/cuda/runtime.cu src/cuda/runtime.h src/cuda/resident_cells.h src/cuda/resident_cells.cuh
+CUDA_SOURCES := $(wildcard src/cuda/*.cu src/cuda/*.h src/cuda/*.cuh src/cuda/detail/*.cuh)
 CUDALIBS ?= -Xcompiler=-fopenmp
 
 .PHONY: all gpu check check-gpu check-gpu-parity clean
