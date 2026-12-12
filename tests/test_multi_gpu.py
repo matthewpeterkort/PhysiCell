@@ -14,7 +14,7 @@ from test_resident_model import (
 )
 
 
-def launch(model, devices, destination, layout="legacy", *, capacity=None, host_slots=0):
+def launch(model, devices, destination, layout="legacy", *, capacity=None, host_slots=0, host_columns=False):
     env = dict(os.environ, PHYSICELL_REPORT_PHASE_TIMES="1", PHYSICELL_REPORT_STATE="1")
     for key in ("PHYSICELL_GPU_CELL_CAPACITY", "PHYSICELL_GPU_COUNT", "PHYSICELL_GPU_MECHANICS_WORK"):
         env.pop(key, None)
@@ -24,7 +24,7 @@ def launch(model, devices, destination, layout="legacy", *, capacity=None, host_
                "--run-dir", str(destination), "--snapshot-format", layout]
     if host_slots:
         command.extend(("--host-volume-slots", str(host_slots)))
-    if devices > 1 and layout == "compact":
+    if host_columns:
         command.extend(("--host-columns", "on"))
     return subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
 
@@ -33,7 +33,7 @@ def compare(model, devices, layout="legacy", *, capacity=None, distributed=False
     one, many = (model.with_suffix(f".{layout}.{n}") for n in (1, devices))
     for count, destination in ((1, one), (devices, many)):
         result = launch(model, count, destination, layout, capacity=capacity,
-                        host_slots=host_slots if count > 1 else 0)
+                        host_slots=host_slots if count > 1 else 0, host_columns=count > 1 and layout == "compact")
         if result.returncode:
             raise AssertionError(result.stdout + result.stderr)
     records = re.findall(r"CUDA device (\d+) blocks (\d+) mapped bytes (\d+)", result.stderr)
