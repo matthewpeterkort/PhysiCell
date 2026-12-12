@@ -48,6 +48,8 @@ Each snapshot has a versioned JSON manifest with its simulation time, mesh, subs
 
 See the [engine architecture](docs/engine-architecture.md) for the run boundary and timestep sequence.
 
+To load the [repository coding skills](AGENTS.md), run `git submodule update --init --recursive`. Git fetches the two pinned upstream repositories when you initialize them.
+
 ## 90M-cell benchmark
 
 One A100 advanced 90 million cells through 7.2 simulated seconds in **1.86 s end to end** with **20.61 GiB peak VRAM**, about **1,660×** faster than the upstream CPU benchmark on ARC. Both runs used the same starting positions, model configuration, five substrates, and timestep schedule. Snapshots were disabled.

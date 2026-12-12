@@ -1,0 +1,8 @@
+[submodule ".claude/upstream/trail-of-bits-skills"]
+	path = .claude/upstream/trail-of-bits-skills
+	url = https://github.com/trailofbits/skills.git
+	shallow = true
+[submodule ".claude/upstream/nvidia-skills"]
+	path = .claude/upstream/nvidia-skills
+	url = https://github.com/NVIDIA/skills.git
+	shallow = true
