@@ -33,6 +33,19 @@ Each snapshot has a versioned JSON manifest with its simulation time, mesh, subs
 
 `make check` runs the host BioFVM component tests. On macOS those tests default to Apple Clang with Homebrew's `libomp`. Use `make bench-gpu ARGS="80 80 40 5000 100"` to benchmark the CUDA BioFVM component. Set `BIOFVM_REPORT_TRANSFERS=1` to print simulation field transfer counts and bytes.
 
+## Source layout
+
+| Path | Responsibility |
+|---|---|
+| [`src/main.cpp`](src/main.cpp) | Command-line entry point and run loop. |
+| [`src/model/`](src/model) | Cell definitions, phenotype, signals, and behavior rules. |
+| [`src/field/`](src/field) | BioFVM meshes, microenvironment, host field solvers, and agent utilities. |
+| [`src/cuda/`](src/cuda) | Device field solver, mechanics, and resident cell timestep. The build compiles `runtime.cu`, which includes the private `resident_cells.cuh` implementation. |
+| [`src/simulation/`](src/simulation) | Set up the model, build the resident population, and schedule its steps from the host. |
+| [`src/config/`](src/config) | Load YAML settings and initial tissue data. Model inputs live in [`config/`](config). |
+| [`src/output/`](src/output) | Write JSON manifests, MAT data, and contact graphs. |
+| [`tests/`](tests) | BioFVM checks and benchmarks, simulator integration tests, and snapshot parity. |
+
 ## 90M-cell benchmark
 
 One A100 advanced 90 million cells through 7.2 simulated seconds in **1.86 s end to end** with **20.61 GiB peak VRAM**, about **1,660×** faster than the upstream CPU benchmark on ARC. Both runs used the same starting positions, model configuration, five substrates, and timestep schedule. Snapshots were disabled.

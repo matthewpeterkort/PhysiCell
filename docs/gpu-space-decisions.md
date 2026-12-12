@@ -30,7 +30,7 @@ The CUDA suite and pinned JSON snapshot parity passed. Separate 12,000-cell runs
 | Shared radix keys and force and position windows | 8 | 0.67 GiB |
 | Total | 232 | 19.45 GiB |
 
-Field buffers, voxel metadata, library scratch, and CUDA overhead account for the remaining 1.16 GiB of the measured device peak. The full peak is about 246 B per reserved slot. [Resident allocations](../BioFVM/BioFVM_resident_cells.inc) · [Benchmark fixture and run command](scale-benchmark.md)
+Field buffers, voxel metadata, library scratch, and CUDA overhead account for the remaining 1.16 GiB of the measured device peak. The full peak is about 246 B per reserved slot. [Resident allocations](../src/cuda/resident_cells.cuh) · [Benchmark fixture and run command](scale-benchmark.md)
 
 ## Historical 232 B resident record
 
@@ -85,13 +85,13 @@ With 352 B records growing from 10M to 15M slots, contiguous replacement peaked 
 
 ## Allocation audit for longer runs and snapshots
 
-- **Separate the growth limit from committed storage.** A model that permits division reserves 50% headroom by default. For 90M starting cells that is 45M extra slots. At 200 B, the cell records alone account for 8.38 GiB of that reserve. Locations, orientation, sort buffers, and enabled features add to it. Grow persistent state in chunks and test sizing transient work by the committed or live count. Keep the configured limit as the upper bound and verify the peak across a growth transition. [Capacity selection](../core/PhysiCell_cell_container.cpp) · [Device allocations](../BioFVM/BioFVM_resident_cells.inc)
-- **Measure edge occupancy before switching representations.** With automated springs and a degree limit of 12, counts, neighbor slots, and detachment scratch cost 100 B per reserved slot, or 8.38 GiB at 90M slots. That cost is independent of how many attachments exist. Measure degree and edge churn over time before deciding how to store ordered adjacency and temporary detachment candidates. [Spring allocations](../BioFVM/BioFVM_resident_cells.inc)
-- **Stream cell columns before rebuilding graph export.** Snapshot readback stages up to 65,536 cells on the device, then fills complete host arrays. The 384 B export row and 32 B location alone account for 34.87 GiB of host payload at 90M cells. This estimate excludes custom state, graph storage, and allocator overhead. The MAT writer can consume a tile at a time. Resolve attack target IDs while gathering each tile so writing a cell column does not require the complete host population. Neighbor output also needs pre-move contact row IDs and a live-cell filter after population changes. Treat that as a separate parity check and preserve file order and fields. [Snapshot readback](../BioFVM/BioFVM_resident_cells.inc) · [MAT and graph writers](../modules/PhysiCell_snapshot.cpp)
+- **Separate the growth limit from committed storage.** A model that permits division reserves 50% headroom by default. For 90M starting cells that is 45M extra slots. At 200 B, the cell records alone account for 8.38 GiB of that reserve. Locations, orientation, sort buffers, and enabled features add to it. Grow persistent state in chunks and test sizing transient work by the committed or live count. Keep the configured limit as the upper bound and verify the peak across a growth transition. [Capacity selection](../src/simulation/PhysiCell_cell_container.cpp) · [Device allocations](../src/cuda/resident_cells.cuh)
+- **Measure edge occupancy before switching representations.** With automated springs and a degree limit of 12, counts, neighbor slots, and detachment scratch cost 100 B per reserved slot, or 8.38 GiB at 90M slots. That cost is independent of how many attachments exist. Measure degree and edge churn over time before deciding how to store ordered adjacency and temporary detachment candidates. [Spring allocations](../src/cuda/resident_cells.cuh)
+- **Stream cell columns before rebuilding graph export.** Snapshot readback stages up to 65,536 cells on the device, then fills complete host arrays. The 384 B export row and 32 B location alone account for 34.87 GiB of host payload at 90M cells. This estimate excludes custom state, graph storage, and allocator overhead. The MAT writer can consume a tile at a time. Resolve attack target IDs while gathering each tile so writing a cell column does not require the complete host population. Neighbor output also needs pre-move contact row IDs and a live-cell filter after population changes. Treat that as a separate parity check and preserve file order and fields. [Snapshot readback](../src/cuda/resident_cells.cuh) · [MAT and graph writers](../src/output/PhysiCell_snapshot.cpp)
 
 ## Optional migration bias
 
-Gradient-driven motility recomputes bias direction on redraw and carries the resulting velocity between redraws. The resident build stores direction in a separate array when snapshots or a motile type with a fixed bias direction need it. Imports, inheritance, type changes, and removal compaction carry the array when present. The fixed cell record is 208 B, down from 232 B. [Allocation and motility](../BioFVM/BioFVM_resident_cells.inc)
+Gradient-driven motility recomputes bias direction on redraw and carries the resulting velocity between redraws. The resident build stores direction in a separate array when snapshots or a motile type with a fixed bias direction need it. Imports, inheritance, type changes, and removal compaction carry the array when present. The fixed cell record is 208 B, down from 232 B. [Allocation and motility](../src/cuda/resident_cells.cuh)
 
 ARC job `11669561` passed the GPU suite and pinned snapshot parity. Five alternating pairs used the saved YAML fixture and 90M slots on the same A100. Peak VRAM comes from per-process samples every 100 ms.
 
@@ -105,7 +105,7 @@ ARC job `11669561` passed the GPU suite and pinned snapshot parity. Five alterna
 
 ## Recompute mechanics reach from type and radius
 
-The packed mechanics row is 16 B, down from 24 B. It keeps its FP64 radius and reads the relative reach from the cell type, which the force loop already uses. The device multiplies them with the same FP64 rounding as the former packed value. The pre-move positions and spatial order remain available to forces and snapshot contact reconstruction. [Pair traversal](../BioFVM/BioFVM_diffusion_cuda.cu) · [Packed row](../BioFVM/BioFVM_resident_cells.inc)
+The packed mechanics row is 16 B, down from 24 B. It keeps its FP64 radius and reads the relative reach from the cell type, which the force loop already uses. The device multiplies them with the same FP64 rounding as the former packed value. The pre-move positions and spatial order remain available to forces and snapshot contact reconstruction. [Pair traversal](../src/cuda/runtime.cu) · [Packed row](../src/cuda/resident_cells.cuh)
 
 ARC job `11669562` passed the GPU suite and pinned snapshot parity. Five alternating pairs compared the reach change against the optional-bias build. Every pair saved 686 MiB, with overlapping loop-time ranges.
 
@@ -216,7 +216,7 @@ ARC job `11669657` verified the YAML selection with 30 windows per mechanics pas
 | Shared radix keys and slab positions | 8 | 0.67 GiB |
 | Total | 248 | 20.79 GiB |
 
-The remaining 1.16 GiB against the sampled 21.95 GiB peak includes field buffers, voxel metadata, library scratch, and CUDA overhead. [Resident allocations](../BioFVM/BioFVM_resident_cells.inc)
+The remaining 1.16 GiB against the sampled 21.95 GiB peak includes field buffers, voxel metadata, library scratch, and CUDA overhead. [Resident allocations](../src/cuda/resident_cells.cuh)
 
 An exact cut after force staging is to derive the mechanics voxel from the stored position on compact runs. That can remove one 4 B column, about 0.34 GiB, if locations are laid out as separate columns. The ordered path still needs previous membership for event traversal. The diffusion voxel has more readers, including motility, rules, and secretion, so its recomputation needs a separate time comparison. A different low-risk experiment is to lend the 145 MiB diffusion permutation buffer from index scratch where their lifetimes are disjoint. Rebind that view on slab fallback and retain separate ownership where snapshots extend geometry's lifetime.
 
