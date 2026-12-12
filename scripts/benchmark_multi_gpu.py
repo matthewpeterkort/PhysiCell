@@ -21,8 +21,8 @@ SOURCE = ROOT / "config/scale_a100_90m.yaml"
 def configure(count, steps, destination):
     model = yaml.safe_load(SOURCE.read_bytes())
     types = len(model["cell_definitions"])
-    if count < types or count % types or count >= 2**31:
-        raise ValueError("use a positive multiple of three below 2^31 cells")
+    if count < types or count % types or count >= 2**32:
+        raise ValueError("use a positive multiple of three below 2^32 cells")
     # Keep density as close as possible to the source model on the 30 µm grid.
     edge = max(1, round(156 * (count / 90_000_000) ** (1 / 3))) * 30
     for axis in "xyz":

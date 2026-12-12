@@ -268,26 +268,13 @@ struct resident_population_event
     }
 };
 
-static __device__ bool resident_reserve_daughters(resident_view view, unsigned int count)
-{
-    auto& control = *view.control;
-    if (count > view.capacity - control.count || count > 0x80000000u - control.next_id)
-    {
-        control.exhausted = true;
-        return false;
-    }
-    control.count += count;
-    control.next_id += count;
-    return true;
-}
-
 // Selection is stable. Reserve the entire range once so daughter IDs, slots and
 // random streams are independent of the order in which blocks execute.
 static __global__ void resident_reserve_births(resident_view view, const unsigned int* selected_count)
 {
     if (!view.control->exhausted)
     {
-        resident_reserve_daughters(view, *selected_count);
+        view.control->reserve_daughters(view.capacity, *selected_count);
         view.control->population_events &= ~division_event;
     }
 }
@@ -395,7 +382,7 @@ static __global__ void resident_commit_population(resident_view view, gpu_motion
     auto* removals = pending.slots;
     if (!divide)
     {
-        for (auto i = lane; i < removal_count; i += warp_size)
+        for (std::size_t i = lane; i < removal_count; i += warp_size)
         {
             const auto slot = removals[i];
             view.cells[slot].remove = true;
@@ -413,7 +400,7 @@ static __global__ void resident_commit_population(resident_view view, gpu_motion
             const auto row = removals[event];
             if (view.cells[row].divide)
             {
-                if (!resident_reserve_daughters(view, 1))
+                if (!control.reserve_daughters(view.capacity, 1))
                     return;
                 resident_divide_cell(view, grids, epoch, row, control.count - 1, control.next_id - 1);
             }

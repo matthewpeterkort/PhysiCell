@@ -78,8 +78,9 @@ static void advance_phenotype(gpu_resident_cells& p, double phenotype_dt)
         if (p.refresh_work_rows)
         {
             const auto count = resident_cell_count(p);
-            const auto padded = resident_blocks(std::max(1u, count)) * resident_block;
-            p.work_rows = std::min(p.view.capacity, padded);
+            const std::size_t blocks_needed = resident_blocks(std::max(1u, count));
+            p.work_rows = static_cast<unsigned int>(std::min<std::size_t>(
+                p.view.capacity, blocks_needed * resident_block));
         }
     }
     else
@@ -266,6 +267,8 @@ unsigned int resident_cell_count(const gpu_resident_cells& population)
 {
     resident_control state{};
     CUDA_CHECK(cudaMemcpy(&state, population.control.data(), sizeof(state), cudaMemcpyDeviceToHost));
+    if (state.ids_exhausted)
+        throw std::runtime_error("Resident CUDA cell IDs exhausted");
     if (state.exhausted)
         throw std::runtime_error("Resident CUDA slot or spring degree capacity exhausted");
     return state.count;

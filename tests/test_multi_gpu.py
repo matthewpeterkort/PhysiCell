@@ -67,14 +67,15 @@ def boundary_case(directory, case):
     rows = ["x,y,z,type"]
     for i in range(512):
         x, y, z = i % 8, i // 8 % 8, i // 64
-        rows.append(f"{7*x+2},{7*y+2},{7*z+2},macrophage")
+        rows.append(f"{7*x+2},{7*y+2},{14*z+11},macrophage")
     rows[1] = "90,90,59.9,tumor"
     rows[257] = "90,90,60.1,t_cell"
     rows[512] = "90,90,60.3,tumor"
     if case == "crossing":
         # Repulsion drives one pair upward and another downward through z=60.
-        rows[1], rows[256] = "90,70,59.99,tumor", "90,70,58,tumor"
-        rows[257], rows[512] = "90,108,60.01,tumor", "90,108,62,tumor"
+        config["overall"]["max_time"] = "0.11"
+        rows[1], rows[256] = "90,70,59.99,tumor", "90,70,59.5,tumor"
+        rows[257], rows[512] = "90,108,60.01,tumor", "90,108,60.5,tumor"
     (directory / positions["filename"]).write_text("\n".join(rows) + "\n")
     write_model(config, model)
     return model
@@ -145,6 +146,8 @@ def main(devices):
         config["overall"]["max_time"] = "0.21"
         write_model(config, model)
         compare(model, devices, "compact", distributed=True)
+        oversized = launch(model, devices, directory / "oversized", capacity=2**31)
+        assert oversized.returncode and "MAT v4 snapshots require" in oversized.stderr, oversized
         for count in ("0", "-1", "2x", "999999"):
             bad = launch(model, count, directory / ("bad" + count))
             assert bad.returncode and ("--gpus" in bad.stderr or "visible" in bad.stderr), bad

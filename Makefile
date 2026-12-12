@@ -28,7 +28,7 @@ CUDA_COMPONENTS := $(BUILD)/tests/cuda/components.o
 CUDA_FIELD := $(BUILD)/src/cuda/field/transfer.o $(BUILD)/src/cuda/field/diffusion.o \
               $(BUILD)/src/cuda/parallel/device_group.o
 CUDA := $(BUILD)/src/cuda/runtime.o $(CUDA_FIELD)
-CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_matlab
+CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_matlab test_population_limits
 CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration
 TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs))
 

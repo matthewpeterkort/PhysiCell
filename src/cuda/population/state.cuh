@@ -3,6 +3,7 @@
 #include "../population.h"
 #include "../cell/forces.cuh"
 #include "../field/storage.cuh"
+#include "control.h"
 
 #include <array>
 #include <cstddef>
@@ -14,12 +15,6 @@ namespace BioFVM
 {
 static constexpr unsigned int division_event = 1u;
 static constexpr unsigned int removal_event = 2u;
-
-struct resident_control
-{
-    unsigned int count, next_id, population_events, interaction_removals;
-    bool exhausted;
-};
 
 static constexpr unsigned int resident_rate_count = resident_max_substrates + resident_death_models;
 

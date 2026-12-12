@@ -76,8 +76,8 @@ def run(
         if isinstance(cell_capacity, bool):
             raise TypeError("cell_capacity must be an integer")
         capacity = index(cell_capacity)
-        if not 1 <= capacity <= 2**31 - 1:
-            raise ValueError("cell_capacity must be between 1 and 2147483647")
+        if not 1 <= capacity <= 2**32 - 1:
+            raise ValueError("cell_capacity must be between 1 and 4294967295")
         env = {**os.environ, "PHYSICELL_GPU_CELL_CAPACITY": str(capacity)}
 
     work_dir = Path(cwd).resolve(strict=True) if cwd is not None else Path.cwd()

@@ -91,7 +91,7 @@ static __global__ void resident_order_initial_bins(unsigned int voxels, unsigned
         return;
     auto head = heads[voxel];
     unsigned int tail = gpu_no_contact;
-    for (unsigned int width = 1;; width *= 2)
+    for (std::size_t width = 1;; width *= 2)
     {
         auto left = head;
         head = gpu_no_contact;

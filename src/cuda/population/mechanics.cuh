@@ -47,7 +47,8 @@ static __global__ void resident_pack_mechanics(unsigned int first, unsigned int 
         if (row == 0)
             *contacts.population = active;
         if (contacts.heads)
-            for (auto voxel = row; voxel < contacts.voxels; voxel += total_blocks * blockDim.x)
+            for (std::size_t voxel = row; voxel < contacts.voxels;
+                 voxel += static_cast<std::size_t>(total_blocks) * blockDim.x)
                 contacts.heads[voxel] = view.heads[voxel];
         if (row < active)
         {

@@ -75,6 +75,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <future>
 #include <limits>
 #include <numeric>
@@ -208,7 +209,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 
 	const auto per_type = tissue.cells_per_type;
 	const auto generated = static_cast<std::size_t>(per_type) * types;
-	if (generated > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+	if (generated > gpu_no_contact)
 		throw std::invalid_argument("Initial resident CUDA population exceeds cell ID capacity");
 
 	initial.seed_types.reserve(types);
@@ -247,7 +248,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		load_initial_tissue(tissue, definitions, microenvironment, random, signals, {
 		    [&](Cell_Definition& definition, const std::array<double, 3>& position) {
 			    const auto id = initial.imports.size();
-			    if (id >= static_cast<std::size_t>(std::numeric_limits<int>::max()))
+			    if (id >= gpu_no_contact)
 				    throw std::invalid_argument("Initial resident CUDA population exceeds cell ID capacity");
 			    const auto type = find_cell_definition_index(definitions, definition.type);
 			    const auto x = position[0], y = position[1], z = position[2];
@@ -397,8 +398,13 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	std::size_t capacity = std::max<std::size_t>(64, division_enabled ? count + count / 2 : count);
 	if (runtime_options.cell_capacity)
 		capacity = *runtime_options.cell_capacity;
-	if (capacity < count || capacity == 0 || capacity > std::numeric_limits<int>::max())
+	if (capacity < count || capacity == 0)
 		throw std::invalid_argument("Resident CUDA cell capacity must cover the initial population");
+	if (capacity > gpu_no_contact)
+		throw std::invalid_argument("Resident CUDA slot count exceeds the unsigned 32-bit index range");
+	if (settings.enable_full_saves && capacity > std::numeric_limits<std::int32_t>::max())
+		throw std::invalid_argument("MAT v4 snapshots require at most 2147483647 cell slots. "
+		                            "Use --snapshots off for larger populations.");
 	slot_capacity = static_cast<unsigned int>(capacity);
 	prepared.seed_defaults = std::move(seed_defaults);
 	return prepared;

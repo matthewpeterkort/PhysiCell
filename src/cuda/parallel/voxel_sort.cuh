@@ -12,7 +12,7 @@ namespace BioFVM
 struct voxel_partitions
 {
     unsigned int voxels, parts, rows;
-    unsigned int warps() const { return (rows + 31) / 32; }
+    unsigned int warps() const { return rows / 32 + (rows % 32 != 0); }
 
     __device__ unsigned int owner(unsigned int key) const
     {
@@ -66,7 +66,7 @@ static void prepare_partitions(gpu_resident_cells& p)
     auto& work = p.partitions;
     const auto capacity = p.view.capacity;
     const auto parts = group.size();
-    const auto words = static_cast<std::size_t>((capacity + 31) / 32) * parts;
+    const auto words = ((static_cast<std::size_t>(capacity) + 31) / 32) * parts;
     work.boundaries.resize(parts + 1);
     work.counts.reserve(words);
     auto* counts = work.counts.data();
