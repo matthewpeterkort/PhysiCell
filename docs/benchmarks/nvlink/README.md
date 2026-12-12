@@ -2,6 +2,8 @@
 
 Start with one GPU for a growing spheroid. Use multiple cards for a population that needs the extra memory, then check whether the shorter loop offsets the cost of setup and communication. On the 90M fixed fixture, seven A100s cut a 0.613 s loop to 0.253 s. The whole process took 2.501 s with seven GPUs and 2.320 s with one. A longer run changes that tradeoff.
 
+On the [five-day spheroid with hourly snapshots](five-day.md), one A100 finished in 49.11 s through file sync and seven took 99.02 s. All 609 snapshot files matched. The population peaked early and spent most of the run below one million cells.
+
 ## Choose the workload
 
 - The [growing spheroid](../spheroid/README.md) starts from a CSV lattice. It exercises nutrient-dependent behavior, division, death, removal, movement and hourly output. Its output includes all cell values and contact graphs. Use it to compare simulation results and time through file sync.

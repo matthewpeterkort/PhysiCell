@@ -44,6 +44,8 @@ The [earlier GPU build](gpu-control.csv) used the same two million slots and hos
 
 ## Longer runs and trajectory checks
 
+A [later five-day comparison on one and seven A100s](../nvlink/five-day.md) repeated the same input five times per device count. It reports file hashes, process memory, GPU utilization and time waiting for output.
+
 | Requested horizon | Snapshots | CPU with sync | CUDA with sync | Speedup |
 |---|---:|---:|---:|---:|
 | 6 hours | 8 | 575.00 s | 5.17 s | 111.1× |
@@ -104,7 +106,7 @@ The [CPU profile](cpu-profile.json) comes from a separate seed 201 run with the 
 
 ## What consumed the memory?
 
-A 96-byte [resident cell](../../../src/cuda/population/state.cuh) is only part of the working set. CUDA reserved two million slots so it could grow past 1.5 million cells. With output enabled this model uses 256 bytes per reserved slot plus the grid, model and scratch. [Allocation breakdown](../../gpu-space-decisions.md)
+The profiled build used a 96-byte resident cell. The [current layout](../nvlink/README.md#system-ram-and-growth) separates a 64-byte core from 32 bytes of mutable volume components. CUDA reserved two million slots so it could grow past 1.5 million cells. With output enabled this model uses 256 bytes per reserved slot plus the grid, model and scratch. [Allocation breakdown](../../gpu-space-decisions.md)
 
 | Workload | Peak tracked allocations | Peak process VRAM |
 |---|---:|---:|
