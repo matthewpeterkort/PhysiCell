@@ -398,7 +398,7 @@ static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& 
         p.voxel_reach.data(), p.mechanics_index.ranges, p.mechanics_index.sorted_slots, p.neighbor_offsets.data(), p.neighbors.data(), p.affinities.data(), nullptr,
         p.types_count, p.contact_heads.data(), p.contact_members.data(), p.maximum_extent.data(), p.view.types, p.type_pair_strengths.data()};
     snapshot.contact_ids.resize(previous_count);
-    CUDA_CHECK(cudaMemcpy(snapshot.contact_ids.data(), p.contact_ids, previous_count * sizeof(unsigned int),
+    CUDA_CHECK(cudaMemcpy(snapshot.contact_ids.data(), p.contact_ids, previous_count * sizeof(gpu_cell_id),
                           cudaMemcpyDefault));
     const auto blocks = resident_blocks(previous_count);
     for (unsigned int first = 0; first < previous_count;)

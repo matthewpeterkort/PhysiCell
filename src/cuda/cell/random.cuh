@@ -20,12 +20,16 @@ static std::uint64_t mix_random_bits(std::uint64_t value)
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static double cell_random(unsigned int seed, std::uint64_t step, unsigned int cell,
+static double cell_random(unsigned int seed, std::uint64_t step, gpu_cell_id cell,
                           unsigned int purpose, unsigned int draw)
 {
-    const auto seed_cell = (static_cast<std::uint64_t>(seed) << 32) | cell;
+    // Keep the original streams for the first 2^32 cells. Mix the high
+    // word separately so it cannot mask any of the seed bits.
+    const auto seed_cell = (static_cast<std::uint64_t>(seed) << 32) | static_cast<std::uint32_t>(cell);
     const auto purpose_draw = (static_cast<std::uint64_t>(purpose) << 32) | draw;
-    const auto stream = mix_random_bits(seed_cell + 0x9e3779b97f4a7c15ULL);
+    auto stream = mix_random_bits(seed_cell + 0x9e3779b97f4a7c15ULL);
+    if (const auto high = cell >> 32)
+        stream = mix_random_bits(stream ^ high);
     const auto phase = mix_random_bits(step + 0x632be59bd9b4e019ULL);
     return static_cast<double>(mix_random_bits(stream ^ phase ^ purpose_draw) >> 11) *
            (1.0 / 9007199254740992.0);

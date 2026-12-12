@@ -133,7 +133,7 @@ static gpu_pair_membership pack_mechanics_membership(
 	return membership;
 }
 
-static resident_cell pack_initial_cell(Phenotype& phenotype, unsigned int id, unsigned int type,
+static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, unsigned int type,
     const resident_type& resident_defaults, bool movable, bool active, bool outside)
 {
 	resident_cell row{};
@@ -201,6 +201,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
     initial.mechanics_work = runtime_options.mechanics_work.value_or(settings.gpu_mechanics_work);
 	initial.springs_enabled = !settings.disable_automated_spring_adhesions;
 	const auto types = definitions.ordered.size();
+	if (types && types - 1 > std::numeric_limits<decltype(resident_cell::type)>::max())
+		throw std::invalid_argument("CUDA models support at most 65536 cell types");
 	auto model = pack_resident_model(microenvironment, definitions, signals, substrates, initial);
 	auto seed_defaults = std::move(model.seed_defaults);
 	bool store_custom = model.store_custom;
@@ -210,7 +212,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	const auto per_type = tissue.cells_per_type;
 	const auto generated = static_cast<std::size_t>(per_type) * types;
 	if (generated > gpu_no_contact)
-		throw std::invalid_argument("Initial resident CUDA population exceeds cell ID capacity");
+		throw std::invalid_argument("Initial resident CUDA population exceeds slot capacity");
 
 	initial.seed_types.reserve(types);
 	for (unsigned int type = 0; type < types; ++type)
@@ -249,7 +251,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		    [&](Cell_Definition& definition, const std::array<double, 3>& position) {
 			    const auto id = initial.imports.size();
 			    if (id >= gpu_no_contact)
-				    throw std::invalid_argument("Initial resident CUDA population exceeds cell ID capacity");
+				    throw std::invalid_argument("Initial resident CUDA population exceeds slot capacity");
 			    const auto type = find_cell_definition_index(definitions, definition.type);
 			    const auto x = position[0], y = position[1], z = position[2];
 			    const auto mechanics = host_bins ? underlying_mesh.nearest_voxel_index(x, y, z) : -1;

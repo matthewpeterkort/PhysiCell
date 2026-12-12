@@ -165,7 +165,7 @@ static __device__ void resident_relocate_edges(resident_view view, unsigned int 
 
 static __device__ void resident_divide_cell(resident_view view, gpu_motion_step grids,
                                             std::uint64_t epoch, unsigned int slot,
-                                            unsigned int daughter_slot, unsigned int daughter_id)
+                                            unsigned int daughter_slot, gpu_cell_id daughter_id)
 {
     auto& parent = view.cells[slot];
     parent.divide = false;

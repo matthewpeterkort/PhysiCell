@@ -143,7 +143,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
                 first, p.view, geometry, p.velocities.data(), p.contact_counts,
                 field.concentrations.data(), field.p.nx, field.p.ny, field.p.nz, field.p.nv, p.spacing,
                 mechanics_dt, p.mechanics_epoch, p.interaction_events.data(), p.interaction_claims.data(),
-                p.interaction_keys.data(), motion, slab);
+                p.interaction_keys.data(), p.moved_slots, motion, slab);
         });
     };
     if (p.spatial_work)
@@ -211,19 +211,21 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
     }
     if (interactions)
     {
-        CUDA_CHECK(cub::DeviceRadixSort::SortKeys(p.select_scratch.data(), p.interaction_sort_bytes,
-            p.interaction_keys.data(), p.ordered_interaction_keys.data(), p.view.capacity));
+        // Reuse the idle voxel key buffers for the slot permutation. IDs
+        // stay intact and removals can overwrite the input slots after sorting.
+        CUDA_CHECK(cub::DeviceRadixSort::SortPairs(p.select_scratch.data(), p.interaction_sort_bytes,
+            p.interaction_keys.data(), p.ordered_interaction_keys.data(), p.moved_slots, p.bin_keys, p.view.capacity));
         if (p.interaction_select_bytes)
         {
             resident_apply_independent_interactions<<<blocks, resident_block>>>(p.view, p.ordered_interaction_keys.data(),
-                p.interaction_claims.data(), p.interaction_events.data(), p.interaction_keys.data());
+                p.bin_keys, p.interaction_claims.data(), p.interaction_events.data(), p.interaction_keys.data());
             CUDA_CHECK(cudaGetLastError());
             CUDA_CHECK(select_interaction_removals(p, p.select_scratch.data()));
         }
         else
         {
             resident_apply_interactions<<<1, 1>>>(p.view, p.ordered_interaction_keys.data(),
-                p.interaction_claims.data(), p.interaction_events.data(), mechanics_dt, p.mechanics_epoch, p.moved_slots);
+                p.bin_keys, p.interaction_claims.data(), p.interaction_events.data(), mechanics_dt, p.mechanics_epoch, p.moved_slots);
             CUDA_CHECK(cudaGetLastError());
         }
     }
@@ -269,6 +271,8 @@ unsigned int resident_cell_count(const gpu_resident_cells& population)
         throw std::runtime_error("Resident CUDA cell IDs exhausted");
     if (state.exhausted)
         throw std::runtime_error("Resident CUDA slot or spring degree capacity exhausted");
+    if (population.capture_contacts && state.next_id > (gpu_cell_id{1} << 53) + 1)
+        throw std::runtime_error("Snapshot cell IDs exceed the exact FP64 integer range");
     return state.count;
 }
 } // namespace BioFVM

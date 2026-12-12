@@ -5,6 +5,10 @@
 
 namespace BioFVM {
 
+// IDs follow a cell through compaction. Slots and contact targets are row indices.
+using gpu_cell_id = std::uint64_t;
+constexpr gpu_cell_id gpu_no_cell = ~gpu_cell_id{0};
+
 struct gpu_gradient_spacing
 {
     double dx, dy, dz;
@@ -23,7 +27,7 @@ struct gpu_motility_random
 struct gpu_motility_draw
 {
     double persistence_time;
-    unsigned int cell_id;
+    gpu_cell_id cell_id;
     bool restrict_to_2D;
 };
 
@@ -115,13 +119,14 @@ struct gpu_phenotype_output
 
 struct gpu_transformation_cell
 {
-    unsigned int id, first_rate, end_rate;
+    gpu_cell_id id;
+    unsigned int first_rate, end_rate;
 };
 
 struct gpu_division_input
 {
     double orientation[3], radius, polarity;
-    unsigned int id;
+    gpu_cell_id id;
 };
 
 struct gpu_division_output
@@ -153,7 +158,8 @@ struct gpu_lifecycle_cell
 {
     double total_volume, rupture_volume;
     gpu_cycle_phase current_phase;
-    unsigned int id, first_death, end_death;
+    gpu_cell_id id;
+    unsigned int first_death, end_death;
 };
 
 struct gpu_lifecycle_result

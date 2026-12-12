@@ -138,14 +138,14 @@ static __device__ void resident_combine(resident_view view, unsigned int source,
     view.control->population_events = removal_event;
 }
 
-static __global__ void resident_apply_interactions(resident_view view, const std::uint64_t* order,
-    const unsigned long long* claims, const gpu_interaction_result* events, double dt, std::uint64_t epoch,
+static __global__ void resident_apply_interactions(resident_view view, const gpu_cell_id* order,
+    const unsigned int* ordered_slots, const unsigned long long* claims, const gpu_interaction_result* events, double dt, std::uint64_t epoch,
     unsigned int* removals)
 {
     view.control->interaction_removals = 0;
-    for (unsigned int i = 0; i < view.control->count && order[i] != ~std::uint64_t{0}; ++i)
+    for (unsigned int i = 0; i < view.control->count && order[i] != gpu_no_cell; ++i)
     {
-        const auto slot = static_cast<unsigned int>(order[i]);
+        const auto slot = ordered_slots[i];
         const auto& cell = view.cells[slot];
         if (cell.death >= 0 || cell.total_volume < 1e-15)
             continue;
@@ -183,17 +183,17 @@ static __global__ void resident_apply_interactions(resident_view view, const std
     }
 }
 
-static __global__ void resident_apply_independent_interactions(resident_view view, const std::uint64_t* order,
-    const unsigned long long* claims, const gpu_interaction_result* events, std::uint64_t* targets)
+static __global__ void resident_apply_independent_interactions(resident_view view, const gpu_cell_id* order,
+    const unsigned int* ordered_slots, const unsigned long long* claims, const gpu_interaction_result* events, std::uint64_t* targets)
 {
     const auto rank = blockIdx.x * blockDim.x + threadIdx.x;
     if (rank >= view.capacity)
         return;
     targets[rank] = ~std::uint64_t{0};
-    if (rank >= view.control->count || order[rank] == ~std::uint64_t{0} || view.control->exhausted)
+    if (rank >= view.control->count || order[rank] == gpu_no_cell || view.control->exhausted)
         return;
 
-    const auto slot = static_cast<unsigned int>(order[rank]);
+    const auto slot = ordered_slots[rank];
     const auto& cell = view.cells[slot];
     if (cell.death >= 0 || cell.total_volume < 1e-15)
         return;

@@ -16,7 +16,7 @@ struct gpu_pair_cell
     double radius, reach, repulsion, adhesion;
     int type;
     bool evaluate, domain_wall;
-    int id;
+    gpu_cell_id id;
 };
 
 struct gpu_pair_motion_input
@@ -41,7 +41,8 @@ struct gpu_interaction_cell
 {
     double volume, apoptotic_phagocytosis, necrotic_phagocytosis, other_phagocytosis;
     double attack_duration;
-    unsigned int id, type, attack_target;
+    gpu_cell_id id;
+    unsigned int type, attack_target;
     gpu_contact_death death;
     bool eligible;
 };

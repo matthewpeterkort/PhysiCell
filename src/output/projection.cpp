@@ -79,7 +79,7 @@ void capture_snapshot_cells(BioFVM::gpu_resident_cells& cells, BioFVM::resident_
         previous = std::async(std::launch::async, [&file, &snapshot, &batch, offset] {
             // Contact graphs still need the current slot-to-ID mapping.
             for (std::size_t i = 0; i < batch.rows.size(); ++i)
-                snapshot.streamed_ids[offset + i] = static_cast<unsigned int>(batch.rows[i].id);
+                snapshot.streamed_ids[offset + i] = static_cast<BioFVM::gpu_cell_id>(batch.rows[i].id);
             write_projected_rows(file, batch.rows, batch.volumes);
         });
         offset += count;

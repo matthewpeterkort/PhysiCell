@@ -18,7 +18,7 @@ struct resident_contact_geometry
     mechanics_membership_link* members;
     unsigned int* heads;
     unsigned int* population;
-    unsigned int* ids;
+    gpu_cell_id* ids;
     unsigned int voxels;
 };
 
@@ -210,7 +210,7 @@ static __global__ void resident_mechanics(unsigned int first, resident_view view
                                           unsigned int voxels, gpu_gradient_spacing spacing,
                                           double dt, std::uint64_t epoch,
                                           gpu_interaction_result* events, unsigned long long* claims,
-                                          std::uint64_t* order, gpu_motion_step motion,
+                                          gpu_cell_id* order, unsigned int* ordered_slots, gpu_motion_step motion,
                                           resident_slab_rows slab = {})
 {
     auto rank = (first + blockIdx.x) * blockDim.x + threadIdx.x;
@@ -228,7 +228,10 @@ static __global__ void resident_mechanics(unsigned int first, resident_view view
         return;
     const auto row = spatial_geometry ? pairs.voxel_cells[rank] : rank;
     if (!implicit_bins && order && row < view.capacity)
-        order[row] = ~std::uint64_t{0};
+    {
+        order[row] = gpu_no_cell;
+        ordered_slots[row] = row;
+    }
     if (row >= view.control->count || view.control->exhausted)
         return;
     const auto geometry_row = spatial_geometry ? rank : row;
@@ -242,7 +245,7 @@ static __global__ void resident_mechanics(unsigned int first, resident_view view
         if (!implicit_bins && view.attacks && !cell.outside && cell.death < 0 && view.attacks[row].target != gpu_no_contact)
         {
             events[row] = {gpu_no_contact, gpu_no_contact, view.attacks[row].target, false};
-            order[row] = (static_cast<std::uint64_t>(cell.id) << 32) | row;
+            order[row] = cell.id;
         }
         return;
     }
@@ -255,20 +258,20 @@ static __global__ void resident_mechanics(unsigned int first, resident_view view
         bool blocked = false;
         resident_contact_event contact{view, cell, dt, epoch, events[row], blocked};
         visit_pairs<false, implicit_bins>(pairs, geometry_row, result, nullptr, contact);
-        const auto submit = [&](unsigned int target, bool fuse) {
+        const auto submit = [&](unsigned int target) {
             if (target == gpu_no_contact)
                 return;
-            const auto key = claim_key(cell.id, fuse);
+            const auto key = static_cast<unsigned long long>(cell.id);
             if (view.distributed)
                 atomicMin_system(claims + target, key);
             else
                 atomicMin(claims + target, key);
         };
-        submit(contact.event.ingest, false);
-        submit(contact.event.fuse, true);
+        submit(contact.event.ingest);
+        submit(contact.event.fuse);
         if (contact.event.ingest != gpu_no_contact || contact.event.fuse != gpu_no_contact ||
             contact.event.attack != gpu_no_contact)
-            order[row] = (static_cast<std::uint64_t>(cell.id) << 32) | row;
+            order[row] = cell.id;
     }
     else
         visit_pairs<false, implicit_bins>(pairs, geometry_row, result, nullptr);

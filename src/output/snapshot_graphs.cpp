@@ -87,9 +87,9 @@ class Snapshot_Contact_Rows
 {
     static constexpr auto absent = gpu_no_contact - 1;
     std::vector<unsigned int> dense;
-    std::unordered_map<unsigned int, unsigned int> sparse;
+    std::unordered_map<gpu_cell_id, unsigned int> sparse;
 
-    unsigned int lookup(unsigned int id) const
+    unsigned int lookup(gpu_cell_id id) const
     {
         if (!dense.empty())
             return id < dense.size() ? dense[id] : absent;
@@ -101,13 +101,12 @@ public:
     explicit Snapshot_Contact_Rows(const resident_snapshot& snapshot)
     {
         const auto cells = snapshot.size();
-        unsigned int last_id = 0;
+        gpu_cell_id last_id = 0;
         for (std::size_t i = 0; i < cells; ++i)
             last_id = std::max(last_id, snapshot.id(i));
-        const auto entries = static_cast<std::size_t>(last_id) + 1;
-        if (entries <= 2 * cells)
+        if (last_id < 2 * cells)
         {
-            dense.assign(entries, absent);
+            dense.assign(last_id + 1, absent);
             for (std::size_t i = 0; i < cells; ++i)
                 dense[snapshot.id(i)] = gpu_no_contact;
             for (unsigned int row = 0; row < snapshot.contact_ids.size(); ++row)
@@ -131,8 +130,8 @@ public:
         }
     }
 
-    bool contains(unsigned int id) const { return lookup(id) != absent; }
-    unsigned int row(unsigned int id) const
+    bool contains(gpu_cell_id id) const { return lookup(id) != absent; }
+    unsigned int row(gpu_cell_id id) const
     {
         const auto entry = lookup(id);
         return entry == absent ? gpu_no_contact : entry;
@@ -205,7 +204,7 @@ void write_remapped_contacts(const std::string& path, const resident_snapshot& s
     file.finish();
 }
 
-constexpr auto id_digits = std::numeric_limits<unsigned int>::digits10 + 1;
+constexpr auto id_digits = std::numeric_limits<gpu_cell_id>::digits10 + 1;
 
 // Each worker renders a contiguous set of rows. Limit both rows and edges so
 // a dense contact graph does not require a second graph-sized host buffer.
@@ -283,7 +282,7 @@ void write_graph_rows(const resident_snapshot& snapshot, Binary_File& file,
         out = text.data();
     };
     auto* limit = text.data() + buffer_size - id_digits - 3;
-    const auto append = [&](unsigned int id) {
+    const auto append = [&](gpu_cell_id id) {
         out = std::to_chars(out, out + id_digits, id).ptr;
         if (out >= limit)
             flush();

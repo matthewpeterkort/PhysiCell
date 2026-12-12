@@ -144,9 +144,9 @@ void gpu_resolve_interactions(batch_field*, const gpu_pair_batch& pairs, gpu_int
         batch.results[i] = result;
         const auto id = batch.cells[i].id;
         if (result.ingest != gpu_no_contact)
-            claims[result.ingest] = std::min(claims[result.ingest], claim_key(id, false));
+            claims[result.ingest] = std::min<unsigned long long>(claims[result.ingest], id);
         if (result.fuse != gpu_no_contact)
-            claims[result.fuse] = std::min(claims[result.fuse], claim_key(id, true));
+            claims[result.fuse] = std::min<unsigned long long>(claims[result.fuse], id);
     }
     for (std::size_t i = 0; i < count; ++i)
         filter_interaction_claims(batch.results[i], batch.cells[i].id, claims.data());

@@ -150,9 +150,9 @@ static __global__ void propose_interaction_rows(const gpu_interaction_cell* cell
     const auto result = propose_interactions(i, cells, rates, types, offsets, contacts, dt, seed, step);
     results[i] = result;
     if (result.ingest != gpu_no_contact)
-        atomicMin(claims + result.ingest, claim_key(cells[i].id, false));
+        atomicMin(claims + result.ingest, static_cast<unsigned long long>(cells[i].id));
     if (result.fuse != gpu_no_contact)
-        atomicMin(claims + result.fuse, claim_key(cells[i].id, true));
+        atomicMin(claims + result.fuse, static_cast<unsigned long long>(cells[i].id));
 }
 
 static __global__ void resolve_interaction_rows(const gpu_interaction_cell* cells, const unsigned long long* claims,

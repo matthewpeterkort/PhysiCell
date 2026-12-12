@@ -262,7 +262,7 @@ struct gpu_resident_cells
     std::vector<resident_slab_rows> slab_plan;
     device_buffer<resident_velocity> velocities;
     unsigned int* contact_counts = nullptr;
-    unsigned int* contact_ids = nullptr;
+    gpu_cell_id* contact_ids = nullptr;
     device_buffer<unsigned int> neighbor_offsets, neighbors, heads, tails, moved_count;
     device_buffer<mechanics_membership_link> members;
     std::array<device_buffer<unsigned int>, 2> key_storage;

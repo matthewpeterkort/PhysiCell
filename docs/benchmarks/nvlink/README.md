@@ -22,7 +22,7 @@ On one A40, the 120-minute spheroid grew from 1,000,000 to 1,179,483 cells. The 
 | Default plus `--host-columns on` | 570 MiB | 506 MiB | 5.886 s | 6.099 s |
 | Both plus `--host-volume-slots 1500000` | 572 MiB | 553 MiB | 5.943 s | 6.175 s |
 
-All 24 runs produced identical SHA-256 digests of the snapshot files. The comparison excludes `run.json`, which records elapsed time. The host option pins 48 bytes per slot in this model. It moves pressure, orientation, contact counts, contact IDs and the mutable apoptosis rate to system memory. The GPU still computes every update. At this size the separate volume tail needed enough transfer buffers to erase its VRAM benefit.
+All 24 runs produced identical SHA-256 digests of the snapshot files. The comparison excludes `run.json`, which records elapsed time. The measured build pinned 48 bytes per slot in this model. The [64-bit ID change](../../engine-architecture.md#cell-identity-and-limits) adds four bytes per slot for saved contact IDs. It moves pressure, orientation, contact counts, contact IDs and the mutable apoptosis rate to system memory. The GPU still computes every update. At this size the separate volume tail needed enough transfer buffers to erase its VRAM benefit.
 
 At ten times the input, the spheroid grew from 10,000,000 to 10,922,843 cells in 60 configured minutes with 20M slots and three snapshots. [Job 11678025](ten-million-runs.csv) measured five interleaved repeats. [Job 11678029](ten-million-gpus.csv) repeated each placement for resources with frame decoding disabled. This keeps the Python parent's analysis buffers out of child process peak RSS. The files matched by SHA-256 across all 28 runs. These two jobs straddle a bounds-check change. The second job ran the revised checks and reproduced all snapshot files.
 
@@ -140,7 +140,7 @@ The production [device group](../../../src/cuda/parallel/device_group.cu) requir
 
 The [port inventory](ports.csv) found one active 100 Gbit/s InfiniBand port on each of 12 A40 servers and one 200 Gbit/s port on each of the two A100 servers. Between one pair of A40 servers the [RDMA test](rdma.csv) moved 1 GiB per trial in 1 MiB writes. The medians of five trials per direction were 98.75 and 98.75 Gbit/s for host buffers, and 98.75 and 96.95 Gbit/s for GPU buffers with DMA-BUF. The two A100 hosts reached 194.35 and 187.94 Gbit/s with host buffers. Directional tests ran separately. The [staged comparison](staged.csv) used MPI over IP on InfiniBand. Its transport also changed, so it cannot isolate the cost of staging alone.
 
-These figures describe one pair at a time. The GPUs on a server share the link. The simulator currently runs on one host. [Cross-host partitioning](../../../TODO.md#one-simulation-across-a40-servers) remains open.
+These figures describe one pair at a time. The GPUs on a server share the link. The simulator currently runs on one host. [Cross-host partitioning](../../../TODO.md#multi-gpu) remains open.
 
 ## Reproduction
 

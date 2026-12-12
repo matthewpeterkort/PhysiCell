@@ -99,7 +99,7 @@ static void reserve_relationships(gpu_resident_cells& p, const resident_populati
             p.contact_members.reserve(capacity);
             p.contact_heads.reserve(p.mechanics_voxels);
         }
-        p.contact_ids = p.columns.allocate<unsigned int>(capacity, initial.host_columns);
+        p.contact_ids = p.columns.allocate<gpu_cell_id>(capacity, initial.host_columns);
         p.contact_population.reserve(1);
     }
 }
@@ -219,8 +219,8 @@ static void reserve_event_scratch(gpu_resident_cells& p, const resident_populati
         p.interaction_claims.reserve(capacity);
         p.interaction_keys.reserve(capacity);
         p.ordered_interaction_keys.reserve(capacity);
-        CUDA_CHECK(cub::DeviceRadixSort::SortKeys(nullptr, p.interaction_sort_bytes,
-            p.interaction_keys.data(), p.ordered_interaction_keys.data(), capacity));
+        CUDA_CHECK(cub::DeviceRadixSort::SortPairs(nullptr, p.interaction_sort_bytes,
+            p.interaction_keys.data(), p.ordered_interaction_keys.data(), p.moved_slots, p.bin_keys, capacity));
         if (capacity <= static_cast<unsigned int>(std::numeric_limits<int>::max()) / 2 &&
             independent_interaction_types(initial))
             CUDA_CHECK(select_interaction_removals(p, nullptr));

@@ -100,7 +100,7 @@ static void propose_attachments(const pair_view& view, unsigned int slot, const 
                                 double dt, unsigned int seed, std::uint64_t step)
 {
     const auto& rate = rates[slot];
-    const auto id = static_cast<unsigned int>(view.cells[slot].id);
+    const auto id = view.cells[slot].id;
     for (auto edge = offsets[slot]; edge < offsets[slot + 1]; ++edge)
         detach[edge] = rate.eligible && cell_random(seed, step, id, 9, edge - offsets[slot]) <= rate.detach * dt;
     const auto first = contact_offsets ? contact_offsets[slot] : 0;

@@ -84,6 +84,7 @@ int main()
     check_slab_layout();
     check_volume_sharing();
     using BioFVM::gpu_no_contact;
+    using BioFVM::gpu_no_cell;
     using BioFVM::resident_control;
     constexpr auto signed_end = static_cast<unsigned int>(std::numeric_limits<std::int32_t>::max());
 
@@ -92,13 +93,23 @@ int main()
     assert(large.count == signed_end + 2 && large.next_id == large.count);
 
     // A compacted population can have very few occupied slots but very old IDs.
-    resident_control reused{.count = 1, .next_id = gpu_no_contact - 2};
+    resident_control crossing{.count = 1, .next_id = gpu_no_contact - 1};
+    assert(crossing.reserve_daughters(5, 3));
+    assert(crossing.count == 4 && crossing.next_id == (std::uint64_t{1} << 32) + 1);
+
+    BioFVM::resident_snapshot snapshot;
+    snapshot.projected.push_back({.id = 4294967296.0});
+    assert(snapshot.id(0) == (std::uint64_t{1} << 32));
+    snapshot.streamed_ids = {crossing.next_id};
+    assert(snapshot.id(0) == crossing.next_id);
+
+    resident_control reused{.count = 1, .next_id = gpu_no_cell - 2};
     assert(reused.reserve_daughters(10, 2));
-    assert(reused.count == 3 && reused.next_id == gpu_no_contact);
+    assert(reused.count == 3 && reused.next_id == gpu_no_cell);
     assert(reused.reserve_daughters(10, 0));
     assert(!reused.reserve_daughters(10, 1));
     assert(reused.exhausted && reused.ids_exhausted);
-    assert(reused.count == 3 && reused.next_id == gpu_no_contact);
+    assert(reused.count == 3 && reused.next_id == gpu_no_cell);
 
     resident_control no_room{.count = 8, .next_id = 15};
     assert(!no_room.reserve_daughters(9, 2));
@@ -106,8 +117,8 @@ int main()
     assert(!no_room.reserve_daughters(9, 1));
     assert(no_room.count == 8 && no_room.next_id == 15);
 
-    resident_control too_many{.count = 0, .next_id = gpu_no_contact - 1};
+    resident_control too_many{.count = 0, .next_id = gpu_no_cell - 1};
     assert(!too_many.reserve_daughters(2, 2));
-    assert(too_many.ids_exhausted && too_many.count == 0 && too_many.next_id == gpu_no_contact - 1);
+    assert(too_many.ids_exhausted && too_many.count == 0 && too_many.next_id == gpu_no_cell - 1);
     std::cout << "Population capacity and ID exhaustion checks passed\n";
 }

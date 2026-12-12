@@ -61,9 +61,10 @@ struct resident_rule
 
 struct resident_cell_attributes
 {
-    unsigned int id, phase;
+    gpu_cell_id id;
     double radius;
-    unsigned int type;
+    unsigned int phase;
+    std::uint16_t type; // Dense index into the model, independent of the configured type ID.
     std::int8_t death;
     // The cell's owner updates these flags together. No concurrent bit writes.
     bool active : 1;
@@ -177,13 +178,14 @@ struct resident_snapshot
     std::vector<resident_cell> cells;
     std::vector<resident_snapshot_row> projected;
     std::vector<resident_snapshot_volume> volumes;
-    std::vector<unsigned int> streamed_ids;
+    std::vector<gpu_cell_id> streamed_ids;
     bool dense_volume = false;
     std::vector<std::uint32_t> profile_indices;
     std::vector<resident_import> imports;
     std::vector<resident_cell> seed_types;
     std::vector<gpu_cell_location> locations;
-    std::vector<unsigned int> contact_ids, contact_offsets, contacts;
+    std::vector<gpu_cell_id> contact_ids;
+    std::vector<unsigned int> contact_offsets, contacts;
     std::vector<unsigned int> spring_offsets, springs;
     std::vector<resident_attack_state> attacks;
     std::vector<double> custom_values;
@@ -196,13 +198,13 @@ struct resident_snapshot
             return projected.size();
         return imports.empty() ? cells.size() : imports.size();
     }
-    unsigned int id(std::size_t slot) const
+    gpu_cell_id id(std::size_t slot) const
     {
         if (!streamed_ids.empty())
             return streamed_ids[slot];
         if (!projected.empty())
-            return static_cast<unsigned int>(projected[slot].id);
-        return imports.empty() ? cells[slot].id : static_cast<unsigned int>(slot);
+            return static_cast<gpu_cell_id>(projected[slot].id);
+        return imports.empty() ? cells[slot].id : slot;
     }
     const resident_cell& cell(std::size_t record) const
     {

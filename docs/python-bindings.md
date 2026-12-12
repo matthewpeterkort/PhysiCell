@@ -44,7 +44,7 @@ Use `run(model, output_dir=directory, gpus=2)` for one simulation on two peer-co
 
 On supported single-GPU growth models, the simulator backs some of those slots with GPU memory as births occur. It retains those pages after removals. Leave both of the following options at their defaults for the first run. Check [memory and timing measurements](benchmarks/nvlink/README.md#system-ram-and-growth) before moving state.
 
-- `host_columns=True` maps eligible orientation, pressure, contact ID and contact count arrays into pinned system RAM. A single mutable death-rate column is also eligible. For the growing spheroid with full snapshots this reserves 48 bytes per slot. The CLI equivalent is `--host-columns on`.
+- `host_columns=True` maps eligible orientation, pressure, contact ID and contact count arrays into pinned system RAM. A single mutable death-rate column is also eligible. For the growing spheroid with full snapshots this reserves 52 bytes per slot. The CLI equivalent is `--host-columns on`.
 - `host_volume_slots=500_000` reserves 16 MB of pinned RAM for four FP64 volume components in the last half-million slots. With `cell_capacity=2_000_000`, the first 1.5 million slots use GPU storage. A positive count overrides sharing of immutable volumes and cannot exceed capacity. An active tail may require additional device staging. See [placement and transfer costs](engine-architecture.md#capacity-and-mechanics-settings).
 
 If the simulator exits with an error, `SimulationError` gives you its `returncode` and `log_path`. An optional `timeout` in seconds raises `subprocess.TimeoutExpired` and leaves the log and any output already written in place.

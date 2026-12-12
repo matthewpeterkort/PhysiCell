@@ -539,13 +539,14 @@ static int test_lifecycle_decisions()
     const bool transforms_ok = transformations.targets == std::vector<int>({1, -1, 0});
     std::printf("[Device transformations preserve configured target order] %s\n", transforms_ok ? "PASS" : "FAIL");
 
-    const std::vector<gpu_division_input> parents{{{0, 0, 1}, 4, 0, 7}, {{0, 0, 1}, 4, 1, 7}};
+    const std::vector<gpu_division_input> parents{
+        {{0, 0, 1}, 4, 0, 7}, {{0, 0, 1}, 4, 1, 7}, {{0, 0, 1}, 4, 0, (gpu_cell_id{1} << 32) + 7}};
     std::vector<gpu_division_output> placements;
     gpu_compute_division_displacements(field.get(), 1729, 3, parents, placements);
     const auto& full = placements[0].displacement;
     const auto& planar = placements[1].displacement;
     const auto norm_squared = full[0] * full[0] + full[1] * full[1] + full[2] * full[2];
-    const bool division_ok = std::abs(norm_squared - 16.0) < 1e-12 &&
+    const bool division_ok = full[0] != placements[2].displacement[0] && std::abs(norm_squared - 16.0) < 1e-12 &&
                              full[0] == planar[0] && full[1] == planar[1] && planar[2] == 0.0;
     std::printf("[Device daughter placement respects radius and polarity] %s\n", division_ok ? "PASS" : "FAIL");
     return ok && transforms_ok && division_ok ? 0 : 1;
@@ -580,6 +581,17 @@ static int test_interaction_claims()
     gpu_resolve_interactions(field.get(), pair, batch, 1.0, 1729, 2);
     bool ok = batch.results[0].fuse == gpu_no_contact && batch.results[0].attack == 1 &&
               batch.results[0].stop_attack && batch.results[2].ingest == 1;
+    // The larger ID has a smaller low word. It must still lose the claim.
+    batch.cells[0].id = (gpu_cell_id{1} << 32) + 1;
+    gpu_resolve_interactions(field.get(), pair, batch, 1.0, 1729, 2);
+    ok &= batch.results[0].fuse == gpu_no_contact && batch.results[2].ingest == 1;
+    batch.cells[2].id = (gpu_cell_id{1} << 63) + 1;
+    batch.rates[0].phagocytosis = 2;
+    gpu_resolve_interactions(field.get(), pair, batch, 1.0, 1729, 2);
+    ok &= batch.results[0].ingest == 1 && batch.results[0].fuse == gpu_no_contact &&
+          batch.results[2].ingest == gpu_no_contact;
+    batch.rates[0].phagocytosis = 0;
+    batch.cells[2].id = 42;
     batch.cells[1].death = gpu_contact_death::apoptotic;
     gpu_resolve_interactions(field.get(), pair, batch, 1.0, 1729, 2);
     ok &= batch.results[0].attack == gpu_no_contact && batch.results[0].fuse == gpu_no_contact &&

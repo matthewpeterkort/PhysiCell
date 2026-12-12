@@ -45,7 +45,9 @@ static __global__ void observe_state(unsigned int first, unsigned int blocks, re
         result.dead += cell.death >= 0;
         result.outside += cell.outside;
         result.reassigned += cell.id != i;
-        auto hash = mix_random_bits((i << 32) | cell.id);
+        auto hash = mix_random_bits((i << 32) | static_cast<std::uint32_t>(cell.id));
+        if (const auto high = cell.id >> 32)
+            hash = mix_random_bits(hash ^ high);
         hash = mix_random_bits(hash ^ (static_cast<std::uint64_t>(cell.phase) << 32) ^ cell.type);
         hash = mix_random_bits(hash ^ static_cast<unsigned char>(cell.death));
         const auto observe = [&](double value) {

@@ -6,11 +6,12 @@ namespace BioFVM
 {
 struct resident_control
 {
-    unsigned int count, next_id, population_events, interaction_removals;
+    unsigned int count, population_events, interaction_removals;
     bool exhausted, ids_exhausted;
+    gpu_cell_id next_id;
 
     // Slots can be reused after a removal, IDs cannot. The all-ones value
-    // denotes a missing link and must never be assigned to a daughter.
+    // marks an empty interaction key and must never be assigned to a daughter.
 #if defined(__CUDACC__)
     __host__ __device__
 #endif
@@ -18,7 +19,7 @@ struct resident_control
     {
         if (exhausted)
             return false;
-        ids_exhausted = births > gpu_no_contact - next_id;
+        ids_exhausted = births > gpu_no_cell - next_id;
         if (ids_exhausted || count > capacity || births > capacity - count)
         {
             exhausted = true;
@@ -30,5 +31,5 @@ struct resident_control
     }
 };
 
-static_assert(sizeof(resident_control) == 20);
+static_assert(sizeof(resident_control) == 24);
 } // namespace BioFVM

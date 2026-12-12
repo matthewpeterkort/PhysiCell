@@ -105,20 +105,13 @@ static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, c
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static unsigned long long claim_key(unsigned int id, bool fusion)
-{
-    return 2ULL * id + static_cast<unsigned int>(fusion);
-}
-
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
-static void filter_interaction_claims(gpu_interaction_result& result, unsigned int id,
+static void filter_interaction_claims(gpu_interaction_result& result, gpu_cell_id id,
                                        const unsigned long long* claimed)
 {
-    if (result.ingest != gpu_no_contact && claimed[result.ingest] != claim_key(id, false))
+    if (result.ingest != gpu_no_contact && claimed[result.ingest] != id)
         result.ingest = gpu_no_contact;
-    if (result.fuse != gpu_no_contact && claimed[result.fuse] != claim_key(id, true))
+    // If one actor claims a target twice, ingestion takes precedence.
+    if (result.fuse != gpu_no_contact && (result.fuse == result.ingest || claimed[result.fuse] != id))
         result.fuse = gpu_no_contact;
 }
 } // namespace BioFVM
