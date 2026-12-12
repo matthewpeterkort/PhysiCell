@@ -126,8 +126,6 @@ static __device__ void resident_integrate_motion(resident_view view, unsigned in
     resident_rebin(location, cell, motion);
 }
 
-static constexpr unsigned int resident_slab_width = 16;
-
 static __global__ void resident_read_slab_boundaries(
     fine_pair_view<spatial_xyz> geometry, unsigned int* boundaries)
 {

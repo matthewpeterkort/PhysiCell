@@ -5,6 +5,7 @@
 #include "../field/storage.cuh"
 #include "column_storage.cuh"
 #include "control.h"
+#include "slab_layout.h"
 #include "volume_storage.cuh"
 
 #include <algorithm>
@@ -200,11 +201,6 @@ struct resident_bin_index
     int key_bits = 0;
 
     occupied_bins occupied() const { return {masks.data(), prefixes.data()}; }
-};
-
-struct resident_slab_rows
-{
-    unsigned int first, center, center_end, end;
 };
 
 struct partition_workspace

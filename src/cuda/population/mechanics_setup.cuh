@@ -74,6 +74,8 @@ static void prepare_interaction_reach(gpu_resident_cells& p, const resident_popu
     }
 }
 
+inline constexpr auto slab_row_bytes = 2 * sizeof(spatial_xyz) + sizeof(resident_pair_cell);
+
 static void reserve_mechanics_scratch(gpu_resident_cells& p, const resident_population& initial)
 {
     const auto capacity = p.view.capacity;
@@ -87,7 +89,6 @@ static void reserve_mechanics_scratch(gpu_resident_cells& p, const resident_popu
             p.slab_boundaries.reserve(static_cast<std::size_t>(layers) + 2);
             p.host_slab_boundaries.resize(static_cast<std::size_t>(layers) + 2);
         }
-        constexpr auto slab_row_bytes = 2 * sizeof(spatial_xyz) + sizeof(resident_pair_cell);
         const auto slots = static_cast<std::size_t>(capacity);
         const auto scratch_bytes = p.slab_capacity ?
             std::max(p.slab_capacity * slab_row_bytes, slots * 2 * sizeof(unsigned int)) :
@@ -127,16 +128,22 @@ static void reserve_mechanics_scratch(gpu_resident_cells& p, const resident_popu
     }
 }
 
-// A rolling slab can integrate each cell in place. If there is room after
-// reserving required state, separate the spatial force pass from dense motion
-// to reduce peer traffic. Separate key stripes also improve sort locality.
+// Keep movement local to a cell's owner. Use a full velocity column
+// when it fits, otherwise reserve space for forces inside each slab.
 static void reserve_peer_slab_scratch(gpu_resident_cells& p)
 {
     if (!p.slab_capacity || !p.field.devices.multiple())
         return;
     const auto slots = static_cast<std::size_t>(p.view.capacity);
     const auto status = p.velocities.try_reserve(slots);
-    if (status != cudaErrorMemoryAllocation)
+    if (status == cudaErrorMemoryAllocation)
+    {
+        std::cerr << "Warning: multi-GPU mechanics cannot reserve " << slots * sizeof(resident_velocity)
+                  << " bytes for all velocities. Using force windows in "
+                  << p.spatial_scratch.capacity() << " bytes of shared scratch. "
+                  << "Each layer and its neighbors must fit before movement.\n";
+    }
+    else
     {
         CUDA_CHECK(status);
         for (auto& keys : p.key_storage)
@@ -156,7 +163,7 @@ static void reserve_peer_slab_scratch(gpu_resident_cells& p)
         }
     }
     if (p.report_phase_times)
-        std::clog << "CUDA slab movement " << (p.velocities.data() ? "separate" : "adaptive")
+        std::clog << "CUDA slab movement " << (p.velocities.data() ? "separate" : "window")
                   << " keys " << (p.key_storage.front().data() ? "separate" : "shared") << '\n';
 }
 } // namespace BioFVM

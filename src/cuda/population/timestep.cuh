@@ -149,7 +149,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
     if (p.spatial_work)
     {
         const auto launch_spatial = [&](const auto& geometry, resident_slab_rows slab = {}) {
-            if (!p.velocities.data())
+            if (!field.devices.multiple())
                 return launch_mechanics(std::true_type{}, geometry, slab);
             const auto work = slab.center_end ? resident_blocks(slab.center_end - slab.center) : blocks;
             field.devices.dispatch(work, [&](auto first, auto count) {
@@ -158,10 +158,9 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
             });
         };
         // Decide every window before any cell can move.
-        if (p.slab_capacity)
-            resident_preflight_slab_plan(p, resident_fine_pairs(p, p.sorted_positions, p.pairs.data()));
+        auto buffers = p.slab_capacity ? prepare_slab_buffers(p) : slab_buffers{};
         // The immutable pre-move geometry also backs contact snapshots.
-        if (!p.slab_capacity)
+        if (!buffers.next)
         {
             with_spatial_cells(p, [&](auto* cells) {
                 if (!p.mechanics_index.staged)
@@ -174,7 +173,6 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
         }
         else
         {
-            auto buffers = partition_slab_buffers(p);
             unsigned int previous_first = 0;
             for (const auto slab : p.slab_plan)
             {

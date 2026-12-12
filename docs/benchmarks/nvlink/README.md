@@ -98,9 +98,9 @@ The [later series](placement.csv), job 11677941, shared constant volumes, reused
 
 ### What changed near capacity
 
-The lower-memory mode fuses neighbor evaluation and movement. A [two-card Nsight Systems trace](slab-profile.csv) reproduced the slowdown. At 1,000,000,002 cells, separate movement fit in memory and the loop took 11.395 s. At 1,150,000,002, the loop took 76.225 s. On the second GPU, fused mechanics accounted for 60.668 s, gathering geometry for 12.265 s, and secretion for 1.370 s. The two cards ran concurrently. Adding their kernel times would double-count elapsed time. No cell state was offloaded to system memory in these tests.
+The earlier lower-memory mode fused neighbor evaluation and movement. A [two-card Nsight Systems trace](slab-profile.csv) reproduced the slowdown. At 1,000,000,002 cells, separate movement fit in memory and the loop took 11.395 s. At 1,150,000,002, the loop took 76.225 s. On the second GPU, fused mechanics accounted for 60.668 s, gathering geometry for 12.265 s, and secretion for 1.370 s. The two cards ran concurrently. Adding their kernel times would double-count elapsed time. No cell state was offloaded to system memory in these tests.
 
-[Commit 428d1f4](https://github.com/matthewpeterkort/PhysiCell/commit/428d1f43cb45de67b21f883afd1f2563f1ce76e1) changed the pressure path. If the largest geometry and its forces fit together, it reuses the dead key buffer and lets each GPU gather and move its own dense slots. The original fused path remains available if the workspace is too small. [Controlled tests](force-window.csv) on two A100s showed that just splitting the kernel could make the loop slower. Keeping both data gathering and movement local was decisive.
+[Commit 428d1f4](https://github.com/matthewpeterkort/PhysiCell/commit/428d1f43cb45de67b21f883afd1f2563f1ce76e1) changed the pressure path. If the largest geometry and its forces fit together, it reuses the dead key buffer and lets each GPU gather and move its own dense slots. At that revision, an oversized window could still trigger fused peer movement. [Controlled tests](force-window.csv) on two A100s showed that just splitting the kernel could make the loop slower. Keeping both data gathering and movement local was decisive.
 
 | 1,150,000,002 cells on two A100s | Loop | Process | Peak per card | Timed trials |
 |---|---:|---:|---:|---:|
@@ -109,6 +109,12 @@ The lower-memory mode fuses neighbor evaluation and movement. A [two-card Nsight
 | Integrated build with motion savings, job 11678081 | 9.347 s | 11.912 s | 72,252 MiB | 5 |
 
 The [integrated trials](placement.csv) matched the previous cell, field and volume fingerprints. The 4.2B measurement above predates this change. Its speedup cannot be inferred from the two-card result.
+
+### What happens when a force window cannot fit
+
+The current multi-GPU slab path requires either full velocity storage or enough scratch for the geometry **and** the center forces. It warns once if the full column cannot fit. The [planner](../../../src/cuda/population/slab_layout.h) checks all layers before any movement and narrows windows as needed. If even one layer plus its required neighbors cannot fit, it reports required and available bytes and stops. The single-GPU path still supports fused movement.
+
+[Job 11678138](window-guard.log) tested the memory limits on two A100s. At 1,150,000,002 cells the full 27.6 GB velocity column did not fit. The checked loop completed in 9.55 s using 69 windows per mechanics pass, with the same three fingerprints as before. In a separate test binary we forced the velocity allocation to fail. At 3M cells the planner narrowed 11 windows to 15 and matched the reference. A concentrated 30,000-cell case stopped before movement with 440,832 bytes required and 240,000 available. The [host tests](../../../tests/test_population_limits.cpp) also check exact fit and one byte short.
 
 ### One outside cell at both 4B and 4.2B
 
@@ -149,7 +155,7 @@ python3 examples/spheroid/benchmark.py cuda run-a40 --executable ./project_gpu \
     --population 1000000 --capacity 2000000 --minutes 120 --interval 60 --seed 201 --host-columns
 ```
 
-The [scale driver](../../../scripts/benchmark_multi_gpu.py) changes the edge and cells per type, retains the timestep schedule, and writes a configuration digest. One extra run computes counts and 64-bit state fingerprints. These checks cover positions, phase, identity, velocity history, radius, volume, field concentration and selected flags. They cannot establish biological equivalence or prove that every possible state matches. For the growing fixture, compare the actual snapshots as well. [The allocator tests](../../../tests/test_column_storage.py) force 300,003 births, one-slot exhaustion, removal chains and contraction to zero.
+The [scale driver](../../../scripts/benchmark_multi_gpu.py) changes the edge and cells per type, retains the timestep schedule, and writes a configuration digest. A checked run computes counts and 64-bit state fingerprints before timing. If any cell left the domain, the driver prints the checked result and exits with a failure before timed trials. This is a condition of the fixed workload. The engine still follows the configured boundary model. These checks cover positions, phase, identity, velocity history, radius, volume, field concentration and selected flags. They cannot establish biological equivalence or prove that every possible state matches. For the growing fixture, compare the actual snapshots as well. [The allocator tests](../../../tests/test_column_storage.py) force 300,003 births, one-slot exhaustion, removal chains and contraction to zero.
 
 In job 11678028, all 14 Compute Sanitizer memcheck launches completed with zero reported errors. They covered the burst and overflow cases, disjoint removal chains, co-occurring births and deaths, dense and spatial ordering, an empty slab run and a 1M-cell growing model with both host options and full output. The old tail must remain readable while filling vacancies. After capture, projected reads are limited to that frame's population. The [test target](../../../Makefile) runs the allocation and compaction cases under memcheck. The [one versus two GPU suite](../../../tests/test_multi_gpu.py) also verifies snapshots when only the multi-GPU run uses host columns.
 

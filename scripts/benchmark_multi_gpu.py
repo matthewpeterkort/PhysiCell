@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import statistics
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -72,6 +73,10 @@ def measure(model, args, check):
         log.seek(0)
         text = log.read()
         peaks = memory_samples(samples, process.pid)
+    if check:
+        for line in text.splitlines():
+            if line.startswith("Warning: "):
+                print(line, file=sys.stderr, flush=True)
     if process.returncode:
         raise RuntimeError(text[-3000:])
     result = re.search(r"Simulated (\S+) min with (\d+) cells", text)
@@ -91,12 +96,7 @@ def measure(model, args, check):
     record.update(shared_types=int(placement[1]), host_volume_bytes=int(placement[3]))
     slab = re.search(r"CUDA slab movement (\w+) keys (\w+)", text)
     if slab:
-        movement = slab[1]
-        if movement == "adaptive":
-            windows = text.count("CUDA window forces ")
-            movement = "fused" if not windows else (
-                "window" if windows == text.count("Mechanics slab plan uses ") else "mixed")
-        record.update(movement=movement, keys=slab[2])
+        record.update(movement=slab[1], keys=slab[2])
     if len(peaks) != args.gpus:
         raise RuntimeError(f"Missing GPU memory samples, got {peaks}")
     if check:
@@ -139,6 +139,9 @@ def main():
         for index in range(args.repeats + 1):
             record = measure(model, args, check=index == 0)
             print("TRIAL", json.dumps(dict(spec, trial=index, **record)), flush=True)
+            if record["check"] and record["outside"]:
+                raise SystemExit(f"Fixed benchmark failed: cells outside the domain = {record['outside']}. "
+                                 "Skipping timed trials.")
             if not record["check"]:
                 trials.append(record)
         print("MEDIAN", *(f"{key}={statistics.median(r[key] for r in trials):.6g}"
