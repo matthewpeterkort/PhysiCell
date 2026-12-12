@@ -1,6 +1,5 @@
 #include "device_group.cuh"
-
-#include <cuda.h>
+#include "virtual_memory.cuh"
 
 #include <iostream>
 #include <limits>
@@ -12,24 +11,6 @@ namespace BioFVM
 {
 namespace
 {
-void check_driver(CUresult result, const char* operation)
-{
-    if (result == CUDA_SUCCESS)
-        return;
-    const char* message = nullptr;
-    cuGetErrorString(result, &message);
-    throw std::runtime_error(std::string("CUDA ") + operation + " failed: " +
-                             (message ? message : "unknown driver error"));
-}
-
-CUmemAllocationProp properties(int ordinal)
-{
-    CUmemAllocationProp prop{};
-    prop.type = CU_MEM_ALLOCATION_TYPE_PINNED;
-    prop.location = {CU_MEM_LOCATION_TYPE_DEVICE, ordinal};
-    return prop;
-}
-
 void require_access(int reader, int owner)
 {
     int access = 0, native = 0;
@@ -87,7 +68,7 @@ void device_group::initialize(unsigned int count)
         if (!vmm)
             throw std::runtime_error("Multi-GPU storage requires CUDA virtual memory management");
         std::size_t minimum = 0;
-        const auto prop = properties(device.ordinal);
+        const auto prop = device_memory_properties(device.ordinal);
         check_driver(cuMemGetAllocationGranularity(&minimum, &prop, CU_MEM_ALLOC_GRANULARITY_MINIMUM),
                      "query allocation granularity");
         page_bytes = std::lcm(page_bytes, minimum);
@@ -159,16 +140,7 @@ void* device_group::map(std::size_t stripe)
     {
         for (const auto& device : devices)
         {
-            const auto prop = properties(device.ordinal);
-            CUmemGenericAllocationHandle physical{};
-            const auto status = cuMemCreate(&physical, stripe, &prop, 0);
-            if (status == CUDA_ERROR_OUT_OF_MEMORY)
-                throw std::bad_alloc();
-            check_driver(status, "create device stripe");
-            const auto result = cuMemMap(base + mapped, stripe, 0, physical, 0);
-            // The mapping owns its reference after a successful map.
-            (void)cuMemRelease(physical);
-            check_driver(result, "map device stripe");
+            map_device_pages(base + mapped, stripe, device.ordinal);
             mapped += stripe;
         }
         check_driver(cuMemSetAccess(base, bytes, access.data(), access.size()), "grant peer access");
