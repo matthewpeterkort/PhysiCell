@@ -19,6 +19,8 @@ The standalone CUDA port covers the supported 3D timestep. This list tracks the 
 
 ### CUDA validation record
 
+After the engine refactor, ARC job `11669757` passed CUDA integration and snapshot parity against the pre-refactor executable. The [engine architecture](docs/engine-architecture.md) describes the timestep and snapshot rules covered by the comparison. See the [90M smoke result](docs/scale-benchmark.md#active-benchmark-results) for the snapshots-off run.
+
 ARC job `11664809` passed the native integration suite and standalone resident fixtures on one A100-SXM4-80GB. The deterministic CPU comparison disabled motility and spontaneous division. The field matched exactly, the maximum absolute cell-value difference was `6.66e-16`, and neighbor order and forced removal order matched. Separate fixtures exercised division, asymmetric division, conserved custom variables, apoptosis, removal, fusion, phagocytosis, springs, ongoing attacks, and type transformations.
 
 In a snapshots-off fixture, 948 starting cells and 393,216 voxels advanced 6.21 simulated minutes. The one-thread CPU build took 12.515 s in the loop and 14.27 s end to end. The resident A100 build took 0.476 s and 3.13 s. CPU and CUDA finished with 951 and 950 cells, respectively. Peak host RSS was 399 MiB on CPU and 580 MiB with CUDA. Nsight recorded 32.35 MiB of peak CUDA-tracked allocations, 17,745,932 bytes uploaded at startup, zero copies during timesteps, and a 20-byte final population summary. Summed kernel times were 415.6 ms for diffusion, 15.0 ms for force and motility, 4.0 ms for secretion, and about 3.2 ms for linked-bin updates and motion.

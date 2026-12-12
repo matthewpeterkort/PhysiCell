@@ -67,7 +67,6 @@
  
 #include <charconv>
 #include <stdexcept>
-#include <sys/stat.h>
 #include "PhysiCell_settings.h"
 
 using namespace BioFVM; 
@@ -85,6 +84,15 @@ void configure_run(Config_Node root)
 	if (!configure_microenvironment(root))
 		throw std::invalid_argument("Model configuration requires microenvironment_setup");
 	parameters.read_config(root);
+    const auto& settings = PhysiCell_settings;
+    const auto positive = [](double value) { return std::isfinite(value) && value > 0; };
+    if (!positive(settings.time_steps.diffusion) ||
+        !positive(settings.time_steps.mechanics) ||
+        !positive(settings.time_steps.phenotype) ||
+        !std::isfinite(settings.max_time) || settings.max_time < 0 ||
+        settings.omp_num_threads < 1 ||
+        (settings.enable_full_saves && !positive(settings.full_save_interval)))
+        throw std::invalid_argument("Invalid simulation time, step, thread count, or snapshot interval");
 }
 
 PhysiCell_Settings::PhysiCell_Settings()
@@ -129,15 +137,15 @@ void PhysiCell_Settings::read_config(Config_Node root)
 	Config_Node search_result;
 	search_result = node.get("dt_diffusion");
 	if( search_result )
-	{ diffusion_dt = search_result.as_double(); }
+	{ time_steps.diffusion = search_result.as_double(); }
 
 	search_result = node.get("dt_mechanics");
 	if( search_result )
-	{ mechanics_dt = search_result.as_double(); }
+	{ time_steps.mechanics = search_result.as_double(); }
 
 	search_result = node.get("dt_phenotype");
 	if( search_result )
-	{ phenotype_dt = search_result.as_double(); }
+	{ time_steps.phenotype = search_result.as_double(); }
 
 	
 
@@ -241,56 +249,6 @@ void PhysiCell_Settings::read_config(Config_Node root)
 	
 	return; 
 }
-
-bool create_directories(const std::string &path)
-{
-    size_t pos = 0;
-    std::string currentPath;
-
-	// Check for Unix-like absolute path or Windows absolute path with drive letter
-	if (path[0] == '\\' || path[0] == '/')
-	{
-		pos = 1; // Unix-like or Windows absolute path starting with backslash or forward slash
-	}
-	else if (path.length() > 2 && isalpha(path[0]) && path[1] == ':' && (path[2] == '\\' || path[2] == '/'))
-	{
-		pos = 3; // Windows absolute path with drive letter
-	}
-
-	while ((pos = path.find_first_of("/\\", pos)) != std::string::npos) {
-        currentPath = path.substr(0, pos++);
-        if (!create_directory(currentPath)) {
-            return false;
-        }
-    }
-    return create_directory(path);
-}
-
-bool create_directory(const std::string &path)
-{
-#if defined(_WIN32)
-	bool success = mkdir(path.c_str()) == 0;
-#else
-	bool success = mkdir(path.c_str(), 0755) == 0;
-#endif
-	return success || errno == EEXIST;
-}
-
-void create_output_directory(const std::string& path)
-{
-	if (!create_directories(path))
-	{
-		std::cout << "ERROR: Could not create output directory " << path << " ! Quitting." << std::endl;
-		exit(-1);
-	}
-}
-
-void create_output_directory(void)
-{
-	create_output_directory(PhysiCell_settings.folder);
-}
-
-PhysiCell_Globals PhysiCell_globals; 
 
 /* parameters functions */ 
 

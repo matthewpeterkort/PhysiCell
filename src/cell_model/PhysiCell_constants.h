@@ -65,79 +65,96 @@
 ###############################################################################
 */
 
-#ifndef __PhysiCell_cell_h__
-#define __PhysiCell_cell_h__
+#ifndef __PhysiCell_constants_h__
+#define __PhysiCell_constants_h__
 
-#include <array>
-#include <cstddef>
-#include <memory>
+#include <string>
+#include <unordered_map>
 
-#include "PhysiCell_custom.h"
-
-#include "field/BioFVM.h"
-#include "PhysiCell_phenotype.h"
-#include "PhysiCell_constants.h"
-
-#include "config/PhysiCell_settings.h"
-
-#include "PhysiCell_standard_models.h"
-#include "PhysiCell_rules.h"
-
-using namespace BioFVM; 
-
-namespace PhysiCell{
-
-struct Cell_Behavior
+namespace PhysiCell
 {
-	BioFVM::gpu_motility_bias motility_bias = BioFVM::gpu_motility_bias::none;
-	bool asymmetric_division = false;
-	bool virtual_wall = false;
-};
-
-class Cell_Definition
-{
- private:
- public: 
-	int type; 
-	std::string name; 
-
-	bool is_movable; 
- 
-	Microenvironment* pMicroenvironment; 
 	
-	Custom_Cell_Data custom_data; 
-	Cell_Behavior behavior;
-	Cycle_Model cycle_model;
-	double relative_rupture_volume = default_relative_rupture_volume;
-	Phenotype phenotype; 
-
-	Cell_Definition();  // done 
-	Cell_Definition( Cell_Definition& cd ); // copy constructor 
-	Cell_Definition& operator=( const Cell_Definition& cd ); // copy assignment 
+class PhysiCell_constants
+{
+ public:
+	static constexpr double pi=3.1415926535897932384626433832795;
+	
+	static constexpr double cell_removal_threshold_volume = 20; // 20 cubic microns -- about 1% of typical cell 
+	static const int keep_pushed_out_cells_in_outer_voxel=1;
+	static const int solid_boundary = 2;
+	static const int default_boundary_condition_for_pushed_out_agents = keep_pushed_out_cells_in_outer_voxel;		
+	
+	static const int deterministic_necrosis = 0;
+	static const int stochastic_necrosis = 1;
+	
+	static const int mesh_min_x_index=0;
+	static const int mesh_min_y_index=1;
+	static const int mesh_min_z_index=2;
+	static const int mesh_max_x_index=3;
+	static const int mesh_max_y_index=4;
+	static const int mesh_max_z_index=5;			
+	
+	static const int mesh_lx_face_index=0;
+	static const int mesh_ly_face_index=1;
+	static const int mesh_lz_face_index=2;
+	static const int mesh_ux_face_index=3;
+	static const int mesh_uy_face_index=4;
+	static const int mesh_uz_face_index=5;
+	
+	// currently recognized cell cycle models 
+	static const int advanced_Ki67_cycle_model;
+	static const int basic_Ki67_cycle_model;
+	static const int flow_cytometry_cycle_model;
+	static const int live_apoptotic_cycle_model;
+	static const int total_cells_cycle_model;
+	static const int live_cells_cycle_model ; 
+	static const int flow_cytometry_separated_cycle_model ; 
+	static const int cycling_quiescent_model ; 
+	
+	// currently recognized death models 
+	static const int apoptosis_death_model ; 
+	static const int necrosis_death_model ; 
+	static const int autophagy_death_model ; 
+	
+	static const int custom_cycle_model; 
+	
+	// currently recognized cell cycle and death phases 
+	// cycle phases
+	static const int Ki67_positive_premitotic; 
+	static const int Ki67_positive_postmitotic; 
+	static const int Ki67_positive; 
+	static const int Ki67_negative; 
+	static const int G0G1_phase;
+	static const int G0_phase;
+	static const int G1_phase; 
+	static const int G1a_phase; 
+	static const int G1b_phase;
+	static const int G1c_phase;
+	static const int S_phase;
+	static const int G2M_phase;
+	static const int G2_phase;
+	static const int M_phase;
+	static const int live;
+	
+	static const int G1pm_phase ;
+	static const int G1ps_phase ; 
+	
+	static const int cycling ; 
+	static const int quiescent ; 
+	
+	
+	static const int custom_phase ;
+	// death phases
+	static const int apoptotic;
+	static const int necrotic_swelling;
+	static const int necrotic_lysed;
+	static const int necrotic; 
+	static const int debris; 
 };
-
-extern Cell_Definition cell_defaults; 
-
-extern std::unordered_map<std::string,Cell_Definition*> cell_definitions_by_name; 
-extern std::unordered_map<int,Cell_Definition*> cell_definitions_by_type; 
-extern std::vector<Cell_Definition*> cell_definitions_by_index; // works 
-
-extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
-extern std::unordered_map<int,int> cell_definition_indices_by_type; 
-
-void build_cell_definitions_maps( void ); // done 
-class Config_Node;
-void configure_cell_definitions(Config_Node root);
-
-Cell_Definition* find_cell_definition( std::string search_string ); // done 
-Cell_Definition* find_cell_definition( int search_type );  
-
-int find_cell_definition_index( std::string search_string ); // done 
-int find_cell_definition_index( int search_type );  // done 
-
-Cell_Definition& get_cell_definition( std::string search_string ); // done 
-Cell_Definition& get_cell_definition( int search_type );  
-
+extern std::string time_units;
+extern std::string space_units;
+extern std::unordered_map<std::string,int> cycle_model_codes;
+int find_cycle_model_code( std::string model_name ); 
 
 };
 

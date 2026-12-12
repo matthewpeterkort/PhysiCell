@@ -75,7 +75,7 @@
 #include <vector>
 #include <sstream>
 
-#include "model/PhysiCell.h"
+#include "cell_model/PhysiCell.h"
 #include "PhysiCell_settings.h"
 
 

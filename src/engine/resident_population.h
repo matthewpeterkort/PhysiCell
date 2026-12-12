@@ -33,7 +33,7 @@
 #                                                                             #
 # BSD 3-Clause License (see https://opensource.org/licenses/BSD-3-Clause)     #
 #                                                                             #
-# Copyright (c) 2015-2021, Paul Macklin and the PhysiCell Project             #
+# Copyright (c) 2015-2025, Paul Macklin and the PhysiCell Project             #
 # All rights reserved.                                                        #
 #                                                                             #
 # Redistribution and use in source and binary forms, with or without          #
@@ -65,72 +65,37 @@
 ###############################################################################
 */
 
-#include "model_setup.h"
+#ifndef PHYSICELL_ENGINE_RESIDENT_POPULATION_H
+#define PHYSICELL_ENGINE_RESIDENT_POPULATION_H
+
+#include <memory>
+#include <string>
+#include <vector>
 #include "config/PhysiCell_settings.h"
-#include "model/PhysiCell.h"
+#include "cuda/resident_cells.h"
 
-namespace PhysiCell {
+namespace PhysiCell{
 
-void create_cell_types(Config_Node model)
+struct Initial_Tissue;
+
+class Resident_Population
 {
-	// set the random seed 
-	if (parameters.ints.find_index("random_seed") != -1)
-	{
-		SeedRandom(parameters.ints("random_seed"));
-	}
-	
-	/* 
-	   Put any modifications to default cell definition here if you 
-	   want to have "inherited" by other cell types. 
-	   
-	   This is a good place to set default functions. 
-	*/ 
-	
-	initialize_default_cell_definition(); 
-	cell_defaults.phenotype.secretion.sync_to_microenvironment( &microenvironment ); 
-	
+	std::unique_ptr<BioFVM::gpu_resident_cells, decltype(&BioFVM::gpu_resident_cells_free)>
+	    resident_cells{nullptr, BioFVM::gpu_resident_cells_free};
+	std::vector<BioFVM::resident_type> resident_snapshot_types;
+	std::string resident_snapshot_mesh;
+	const Time_Steps steps;
+	double last_cell_cycle_time = 0.0;
+	double last_mechanics_time = 0.0;
+	bool initialized = false;
 
-	
-	
-	/*
-	   This parses the cell definitions in the model configuration.
-	*/
-	
-	configure_cell_definitions(model);
-
-	/*
-	   This builds the map of cell definitions and summarizes the setup. 
-	*/
-		
-	build_cell_definitions_maps(); 
-
-	/*
-	   This intializes cell signal and response dictionaries 
-	*/
-
-	setup_signal_behavior_dictionaries(); 	
-
-	/*
-       Cell rule definitions 
-	*/
-
-	setup_cell_rules(model.get("cell_rules"));
-	
-	return; 
-}
-
-void setup_microenvironment( void )
-{
-	// set domain parameters 
-	
-	// put any custom code to set non-homogeneous initial conditions or 
-	// extra Dirichlet nodes here. 
-	
-	// initialize BioFVM 
-	
-	BioFVM::initialize_microenvironment();
-	
-	return; 
-}
+public:
+    Resident_Population(const Initial_Tissue& tissue, const PhysiCell_Settings& settings,
+                        const std::string& initial_path, double time);
+    void advance(double time);
+    void write_snapshot(const std::string& path, double time) const;
+    std::size_t cell_count() const;
+};
 
 }
+#endif

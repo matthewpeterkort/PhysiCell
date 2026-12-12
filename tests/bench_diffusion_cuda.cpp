@@ -19,8 +19,8 @@
 ###############################################################################
 */
 
-#include "field/BioFVM.h"
-#include "field/BioFVM_solvers.h"
+#include "microenvironment/BioFVM.h"
+#include "microenvironment/BioFVM_solvers.h"
 #include "cuda/runtime.h"
 
 #include <cstdio>

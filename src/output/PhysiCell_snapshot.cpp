@@ -66,10 +66,15 @@
 */
 
 #include "PhysiCell_snapshot.h"
-#include "field/BioFVM_matlab.h"
-#include "model/PhysiCell.h"
+#include "microenvironment/BioFVM_matlab.h"
+#include "cell_model/PhysiCell.h"
 
+#include <cerrno>
+#include <cctype>
+#include <cstdlib>
 #include <filesystem>
+#include <iostream>
+#include <sys/stat.h>
 #include <fstream>
 #include <iomanip>
 #include <limits>
@@ -313,6 +318,51 @@ static void write_json_numbers(std::ostream& output, const std::vector<double>& 
 }
 
 } // namespace
+
+static bool create_directory(const std::string& path);
+
+static bool create_directories(const std::string &path)
+{
+    size_t pos = 0;
+    std::string currentPath;
+
+	// Check for Unix-like absolute path or Windows absolute path with drive letter
+	if (path[0] == '\\' || path[0] == '/')
+	{
+		pos = 1; // Unix-like or Windows absolute path starting with backslash or forward slash
+	}
+	else if (path.length() > 2 && isalpha(path[0]) && path[1] == ':' && (path[2] == '\\' || path[2] == '/'))
+	{
+		pos = 3; // Windows absolute path with drive letter
+	}
+
+	while ((pos = path.find_first_of("/\\", pos)) != std::string::npos) {
+        currentPath = path.substr(0, pos++);
+        if (!create_directory(currentPath)) {
+            return false;
+        }
+    }
+    return create_directory(path);
+}
+
+static bool create_directory(const std::string &path)
+{
+#if defined(_WIN32)
+	bool success = mkdir(path.c_str()) == 0;
+#else
+	bool success = mkdir(path.c_str(), 0755) == 0;
+#endif
+	return success || errno == EEXIST;
+}
+
+void create_output_directory(const std::string& path)
+{
+	if (!create_directories(path))
+	{
+		std::cout << "ERROR: Could not create output directory " << path << " ! Quitting." << std::endl;
+		exit(-1);
+	}
+}
 
 void save_snapshot(const std::string& base, const std::string& mesh_path, Microenvironment& field,
     double time, const resident_snapshot& snapshot, const std::vector<resident_type>& types,

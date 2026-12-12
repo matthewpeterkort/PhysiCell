@@ -33,7 +33,7 @@
 #                                                                             #
 # BSD 3-Clause License (see https://opensource.org/licenses/BSD-3-Clause)     #
 #                                                                             #
-# Copyright (c) 2015-2025, Paul Macklin and the PhysiCell Project             #
+# Copyright (c) 2015-2021, Paul Macklin and the PhysiCell Project             #
 # All rights reserved.                                                        #
 #                                                                             #
 # Redistribution and use in source and binary forms, with or without          #
@@ -65,102 +65,24 @@
 ###############################################################################
 */
 
-#ifndef __PhysiCell_constants_h__
-#define __PhysiCell_constants_h__
+#include "model_setup.h"
 
-#include <string>
-#include <unordered_map>
+#include "PhysiCell_settings.h"
+#include "cell_model/PhysiCell.h"
 
-namespace PhysiCell
+namespace PhysiCell {
+
+void configure_cell_model(Config_Node model)
 {
-	
-class PhysiCell_constants
-{
- public:
-	static constexpr double pi=3.1415926535897932384626433832795;
-	
-	static constexpr double cell_removal_threshold_volume = 20; // 20 cubic microns -- about 1% of typical cell 
-	static const int keep_pushed_out_cells_in_outer_voxel=1;
-	static const int solid_boundary = 2;
-	static const int default_boundary_condition_for_pushed_out_agents = keep_pushed_out_cells_in_outer_voxel;		
-	
-	static const int deterministic_necrosis = 0;
-	static const int stochastic_necrosis = 1;
-	
-	static const int mesh_min_x_index=0;
-	static const int mesh_min_y_index=1;
-	static const int mesh_min_z_index=2;
-	static const int mesh_max_x_index=3;
-	static const int mesh_max_y_index=4;
-	static const int mesh_max_z_index=5;			
-	
-	static const int mesh_lx_face_index=0;
-	static const int mesh_ly_face_index=1;
-	static const int mesh_lz_face_index=2;
-	static const int mesh_ux_face_index=3;
-	static const int mesh_uy_face_index=4;
-	static const int mesh_uz_face_index=5;
-	
-	// currently recognized cell cycle models 
-	static const int advanced_Ki67_cycle_model;
-	static const int basic_Ki67_cycle_model;
-	static const int flow_cytometry_cycle_model;
-	static const int live_apoptotic_cycle_model;
-	static const int total_cells_cycle_model;
-	static const int live_cells_cycle_model ; 
-	static const int flow_cytometry_separated_cycle_model ; 
-	static const int cycling_quiescent_model ; 
-	
-	// currently recognized death models 
-	static const int apoptosis_death_model ; 
-	static const int necrosis_death_model ; 
-	static const int autophagy_death_model ; 
-	
-	static const int custom_cycle_model; 
-	
-	// currently recognized cell cycle and death phases 
-	// cycle phases
-	static const int Ki67_positive_premitotic; 
-	static const int Ki67_positive_postmitotic; 
-	static const int Ki67_positive; 
-	static const int Ki67_negative; 
-	static const int G0G1_phase;
-	static const int G0_phase;
-	static const int G1_phase; 
-	static const int G1a_phase; 
-	static const int G1b_phase;
-	static const int G1c_phase;
-	static const int S_phase;
-	static const int G2M_phase;
-	static const int G2_phase;
-	static const int M_phase;
-	static const int live;
-	
-	static const int G1pm_phase ;
-	static const int G1ps_phase ; 
-	
-	static const int cycling ; 
-	static const int quiescent ; 
-	
-	
-	static const int custom_phase ;
-	// death phases
-	static const int apoptotic;
-	static const int necrotic_swelling;
-	static const int necrotic_lysed;
-	static const int necrotic; 
-	static const int debris; 
-};
-extern std::string time_units;
-extern std::string space_units;
-extern double diffusion_dt; 
-extern double mechanics_dt;
-extern double phenotype_dt;
+    if (parameters.ints.find_index("random_seed") != -1)
+        SeedRandom(parameters.ints("random_seed"));
 
+    initialize_default_cell_definition();
+    cell_defaults.phenotype.secretion.sync_to_microenvironment(&BioFVM::microenvironment);
+    configure_cell_definitions(model);
+    build_cell_definitions_maps();
+    setup_signal_behavior_dictionaries();
+    setup_cell_rules(model.get("cell_rules"));
+}
 
-extern std::unordered_map<std::string,int> cycle_model_codes;
-int find_cycle_model_code( std::string model_name ); 
-
-};
-
-#endif
+}

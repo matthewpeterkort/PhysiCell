@@ -68,7 +68,7 @@
 #include "PhysiCell_cell.h"
 #include "PhysiCell_utilities.h"
 #include "PhysiCell_constants.h"
-#include "field/BioFVM_vector.h"
+#include "microenvironment/BioFVM_vector.h"
 
 #include<limits.h>
 

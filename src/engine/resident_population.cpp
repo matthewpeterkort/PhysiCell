@@ -65,11 +65,11 @@
 ###############################################################################
 */
 
-#include "PhysiCell_cell_container.h"
-#include "model/PhysiCell_constants.h"
-#include "field/BioFVM_vector.h"
-#include "model/PhysiCell_cell.h"
-#include "model/PhysiCell_signal_behavior.h"
+#include "resident_population.h"
+#include "cell_model/PhysiCell_constants.h"
+#include "microenvironment/BioFVM_vector.h"
+#include "cell_model/PhysiCell_cell.h"
+#include "cell_model/PhysiCell_signal_behavior.h"
 
 #include <algorithm>
 #include <chrono>
@@ -85,15 +85,15 @@ using namespace BioFVM;
 
 namespace PhysiCell{
 
-void Cell_Container::advance_diffusion_and_cells(double t)
+void Resident_Population::advance(double t)
 {
 	const auto cycle_elapsed = t - last_cell_cycle_time;
 	const auto mechanics_elapsed = t - last_mechanics_time;
-	const auto cycle_step = !initialized ? phenotype_dt :
-	    cycle_elapsed > phenotype_dt - 0.5 * diffusion_dt ? cycle_elapsed : 0.0;
-	const auto mechanics_step = !initialized ? mechanics_dt :
-	    mechanics_elapsed > mechanics_dt - 0.5 * diffusion_dt ? mechanics_elapsed : 0.0;
-	gpu_resident_cells_step(resident_cells.get(), diffusion_dt, cycle_step, mechanics_step);
+	const auto cycle_step = !initialized ? steps.phenotype :
+	    cycle_elapsed > steps.phenotype - 0.5 * steps.diffusion ? cycle_elapsed : 0.0;
+	const auto mechanics_step = !initialized ? steps.mechanics :
+	    mechanics_elapsed > steps.mechanics - 0.5 * steps.diffusion ? mechanics_elapsed : 0.0;
+	gpu_resident_cells_step(resident_cells.get(), steps.diffusion, cycle_step, mechanics_step);
 	if (cycle_step > 0.0)
 		last_cell_cycle_time = t;
 	if (mechanics_step > 0.0)
@@ -101,7 +101,7 @@ void Cell_Container::advance_diffusion_and_cells(double t)
 	initialized = true;
 }
 
-std::size_t Cell_Container::simulation_cell_count()
+std::size_t Resident_Population::cell_count() const
 {
 	return gpu_resident_cells_count(resident_cells.get());
 }
@@ -202,10 +202,11 @@ static unsigned int pack_resident_cycle(resident_population& initial, const Cycl
 	return first_phase;
 }
 
-static void pack_resident_rules(resident_population& initial, Cell_Definition& definition, resident_type& type)
+static void pack_resident_rules(resident_population& initial, Cell_Definition& definition, resident_type& type,
+                                bool rules_enabled)
 {
 	type.first_rule = initial.rules.size();
-	if (PhysiCell_settings.rules_enabled)
+	if (rules_enabled)
 		for (const auto* rule : find_ruleset(&definition)->rules)
 		{
 			resident_rule compiled{};
@@ -282,8 +283,9 @@ static resident_cell pack_initial_cell(Phenotype& phenotype, unsigned int id, un
 	return row;
 }
 
-void Cell_Container::start_resident_cells(
-    const Initial_Tissue& tissue, const std::string& initial_path, double time)
+Resident_Population::Resident_Population(
+    const Initial_Tissue& tissue, const PhysiCell_Settings& settings, const std::string& initial_path, double time)
+    : steps(settings.time_steps)
 {
 	const auto started = std::chrono::steady_clock::now();
 	resident_snapshot_mesh = initial_path.empty() ? "" : initial_path + "_mesh0.mat";
@@ -303,13 +305,13 @@ void Cell_Container::start_resident_cells(
 	initial.spacing = {microenvironment.mesh.dx, microenvironment.mesh.dy, microenvironment.mesh.dz};
 	initial.voxel_volume = microenvironment.mesh.voxel_volume(0);
 	initial.seed = physicell_random_seed;
-	initial.capture_contacts = PhysiCell_settings.enable_full_saves;
-	initial.capture_pressure = PhysiCell_settings.enable_full_saves;
-	initial.capture_bias_direction = PhysiCell_settings.enable_full_saves;
-	initial.capture_cytoplasmic_target = PhysiCell_settings.enable_full_saves;
-	initial.capture_cell_metadata = PhysiCell_settings.enable_full_saves;
-	initial.mechanics_work = PhysiCell_settings.gpu_mechanics_work;
-	initial.springs_enabled = !PhysiCell_settings.disable_automated_spring_adhesions;
+	initial.capture_contacts = settings.enable_full_saves;
+	initial.capture_pressure = settings.enable_full_saves;
+	initial.capture_bias_direction = settings.enable_full_saves;
+	initial.capture_cytoplasmic_target = settings.enable_full_saves;
+	initial.capture_cell_metadata = settings.enable_full_saves;
+	initial.mechanics_work = settings.gpu_mechanics_work;
+	initial.springs_enabled = !settings.disable_automated_spring_adhesions;
 	const auto types = cell_definitions_by_index.size();
 	std::vector<Phenotype> seed_defaults;
 	seed_defaults.reserve(types);
@@ -433,7 +435,7 @@ void Cell_Container::start_resident_cells(
 			    parameters.lysed_fluid_change_rate, parameters.nuclear_biomass_change_rate,
 			    parameters.cytoplasmic_biomass_change_rate, parameters.calcification_rate};
 		}
-		pack_resident_rules(initial, *definition, type);
+		pack_resident_rules(initial, *definition, type, settings.rules_enabled);
 		initial.types.push_back(type);
 		seed_defaults.push_back(phenotype);
 		seed_defaults.back().geometry.update(seed_defaults.back().volume);
@@ -606,7 +608,7 @@ void Cell_Container::start_resident_cells(
 		}
 	const auto count = initial.generated_per_type ? generated : initial.cells.size();
 	const bool division_enabled = resident_division_possible(initial);
-	initial.capture_orientation = PhysiCell_settings.enable_full_saves;
+	initial.capture_orientation = settings.enable_full_saves;
 	std::size_t capacity = std::max<std::size_t>(64, division_enabled ? count + count / 2 : count);
 	if (const auto* requested = std::getenv("PHYSICELL_GPU_CELL_CAPACITY"))
 	{
@@ -618,7 +620,7 @@ void Cell_Container::start_resident_cells(
 	if (capacity < count || capacity == 0 || capacity > std::numeric_limits<int>::max())
 		throw std::invalid_argument("Resident CUDA cell capacity must cover the initial population");
 	const auto prepared = std::chrono::steady_clock::now();
-	auto* field = microenvironment.initialize_resident_cell_field(diffusion_dt);
+	auto* field = microenvironment.initialize_resident_cell_field(steps.diffusion);
 	const auto field_ready = std::chrono::steady_clock::now();
 	resident_cells.reset(gpu_resident_cells_start(field, initial, static_cast<unsigned int>(capacity)));
 	if (std::getenv("PHYSICELL_REPORT_PHASE_TIMES"))
@@ -639,7 +641,7 @@ void Cell_Container::start_resident_cells(
 		resident_snapshot_types = std::move(initial.types);
 }
 
-void Cell_Container::save_resident_snapshot(const std::string& path, double time)
+void Resident_Population::write_snapshot(const std::string& path, double time) const
 {
 	resident_snapshot snapshot;
 	gpu_resident_cells_snapshot(resident_cells.get(), snapshot);

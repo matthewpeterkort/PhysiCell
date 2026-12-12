@@ -75,7 +75,7 @@
 #include <unordered_map>
 #include <map> 
 
-#include "field/BioFVM.h"
+#include "microenvironment/BioFVM.h"
 
 #include "config/PhysiCell_settings.h"
 

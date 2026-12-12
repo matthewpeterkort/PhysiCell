@@ -8,7 +8,7 @@
 #include <random>
 #include <vector>
 #include <omp.h>
-#include "field/BioFVM.h"
+#include "microenvironment/BioFVM.h"
 using namespace BioFVM;
 
 namespace {

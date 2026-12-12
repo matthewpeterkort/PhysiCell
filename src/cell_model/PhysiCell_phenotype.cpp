@@ -67,7 +67,7 @@
 
 #include "PhysiCell_phenotype.h"
 
-#include "field/BioFVM.h"
+#include "microenvironment/BioFVM.h"
 #include "PhysiCell_constants.h"
 #include "PhysiCell_utilities.h"
 

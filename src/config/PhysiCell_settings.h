@@ -78,10 +78,10 @@
 #include <unordered_map>
 
 #include "PhysiCell_config.h"
-#include "field/BioFVM.h"
+#include "microenvironment/BioFVM.h"
 
-#include "model/PhysiCell_constants.h"
-#include "model/PhysiCell_utilities.h"
+#include "cell_model/PhysiCell_constants.h"
+#include "cell_model/PhysiCell_utilities.h"
 
 using namespace BioFVM; 
 
@@ -89,12 +89,20 @@ namespace PhysiCell{
  	
 void configure_run(Config_Node root);
 
+struct Time_Steps
+{
+    double diffusion = 0.01;
+    double mechanics = 0.1;
+    double phenotype = 6.0;
+};
+
 class PhysiCell_Settings
 {
  private:
  public:
 	// overall 
-	double max_time = 60*24*45;   
+	double max_time = 60*24*45;
+	Time_Steps time_steps;
 
 	// units
 	std::string time_units = "min"; 
@@ -120,20 +128,6 @@ class PhysiCell_Settings
 	PhysiCell_Settings();
 	
 	void read_config(Config_Node root);
-};
-
-bool create_directories(const std::string &path);
-bool create_directory(const std::string &path);
-
-void create_output_directory(const std::string& path);
-void create_output_directory(void);
-
-class PhysiCell_Globals
-{
- private:
- public:
-	double current_time = 0.0; 
-	int full_output_index = 0; 
 };
 
 template <class T> 
@@ -205,7 +199,6 @@ class User_Parameters
 	void read_config(Config_Node root);
 }; 
 
-extern PhysiCell_Globals PhysiCell_globals; 
 
 extern PhysiCell_Settings PhysiCell_settings; 
 

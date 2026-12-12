@@ -37,14 +37,16 @@ Each snapshot has a versioned JSON manifest with its simulation time, mesh, subs
 
 | Path | Responsibility |
 |---|---|
-| [`src/main.cpp`](src/main.cpp) | Command-line entry point and run loop. |
-| [`src/model/`](src/model) | Cell definitions, phenotype, signals, and behavior rules. |
-| [`src/field/`](src/field) | BioFVM meshes, microenvironment, host field solvers, and agent utilities. |
+| [`src/main.cpp`](src/main.cpp) | Command-line arguments and exit status. |
+| [`src/engine/`](src/engine) | Run lifetime, simulation time, phase scheduling, resident population ownership, and snapshot cadence. |
+| [`src/cell_model/`](src/cell_model) | Cell definitions, phenotype, signals, and behavior rules. |
+| [`src/microenvironment/`](src/microenvironment) | BioFVM meshes, substrate fields, host solvers, and agent utilities. |
 | [`src/cuda/`](src/cuda) | Device field solver, mechanics, and resident cell timestep. The build compiles `runtime.cu`, which includes the private `resident_cells.cuh` implementation. |
-| [`src/simulation/`](src/simulation) | Set up the model, build the resident population, and schedule its steps from the host. |
-| [`src/config/`](src/config) | Load YAML settings and initial tissue data. Model inputs live in [`config/`](config). |
+| [`src/config/`](src/config) | Load and validate YAML settings and build cell definitions and initial tissue. Model inputs live in [`config/`](config). |
 | [`src/output/`](src/output) | Write JSON manifests, MAT data, and contact graphs. |
 | [`tests/`](tests) | BioFVM checks and benchmarks, simulator integration tests, and snapshot parity. |
+
+See the [engine architecture](docs/engine-architecture.md) for the run boundary and timestep sequence.
 
 ## 90M-cell benchmark
 
@@ -62,7 +64,7 @@ The CPU adapter runs upstream mechanics and diffusion and serializes secretion t
 
 ## Model support
 
-CUDA owns cell slots, stable IDs, both voxel indexes, secretion, built-in motility and forces, standard rules and lifecycle, and built-in spring and cell interactions. Generated populations without CSV positions or initial parameter distributions are seeded in their final device slots. Positions and any needed orientations use the CUDA random stream keyed by seed and stable cell ID. CSV positions and initial parameter distributions use the host loader. Snapshots read those records or the downloaded device state directly. CUDA initializes uniform fields on-device. A snapshots-off run with generated cells and a uniform field reads back only the final population summary.
+CUDA owns cell slots, stable IDs, both voxel indexes, secretion, built-in motility and forces, standard rules and lifecycle, and built-in spring and cell interactions. Generated populations without CSV positions or initial parameter distributions are seeded in their final device slots. Positions and any needed orientations use the CUDA random stream keyed by seed and stable cell ID. CSV positions and initial parameter distributions use the host loader. Snapshots read those records or the downloaded device state directly. CUDA initializes uniform fields on-device. With snapshots disabled, the engine reads back the final population summary. Adaptive slabs also read a table of layer offsets to plan each mechanics pass.
 
 The resident mode supports regular 3D grids without fixed-concentration nodes or intracellular substrate tracking. It supports up to eight substrates, the standard live, apoptosis, and necrosis cycles, and extracellular rules targeting secretion, migration speed, or a death rate. Configuration errors identify unsupported models or state. `PHYSICELL_GPU_CELL_CAPACITY` sets the maximum live population. The default reserves at least 64 slots and adds 50% growth when the model permits division. `PHYSICELL_GPU_SPRING_DEGREE` can raise the adjacency budget for attack links. Capacity exhaustion terminates the run with a diagnostic. Run `make check-gpu` for snapshot and forced event checks. [CUDA parity instructions](docs/gpu-hillclimb.md) cover comparison with a pinned CUDA build that reads YAML and writes JSON manifests.
 

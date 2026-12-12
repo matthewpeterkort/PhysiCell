@@ -65,35 +65,80 @@
 ###############################################################################
 */
 
-#ifndef __PhysiCell_cell_container_h__
-#define __PhysiCell_cell_container_h__
+#ifndef __PhysiCell_cell_h__
+#define __PhysiCell_cell_h__
 
+#include <array>
+#include <cstddef>
 #include <memory>
-#include <string>
-#include <vector>
-#include "cuda/resident_cells.h"
+
+#include "PhysiCell_custom.h"
+
+#include "microenvironment/BioFVM.h"
+#include "PhysiCell_phenotype.h"
+#include "PhysiCell_constants.h"
+
+#include "config/PhysiCell_settings.h"
+
+#include "PhysiCell_standard_models.h"
+#include "PhysiCell_rules.h"
+
+using namespace BioFVM; 
 
 namespace PhysiCell{
 
-struct Initial_Tissue;
-
-class Cell_Container
+struct Cell_Behavior
 {
-	std::unique_ptr<BioFVM::gpu_resident_cells, decltype(&BioFVM::gpu_resident_cells_free)>
-	    resident_cells{nullptr, BioFVM::gpu_resident_cells_free};
-	std::vector<BioFVM::resident_type> resident_snapshot_types;
-	std::string resident_snapshot_mesh;
-	double last_cell_cycle_time = 0.0;
-	double last_mechanics_time = 0.0;
-	bool initialized = false;
-
-public:
-	void advance_diffusion_and_cells(double t);
-	void start_resident_cells(const Initial_Tissue& tissue,
-	    const std::string& initial_path, double time);
-	void save_resident_snapshot(const std::string& path, double time);
-	std::size_t simulation_cell_count();
+	BioFVM::gpu_motility_bias motility_bias = BioFVM::gpu_motility_bias::none;
+	bool asymmetric_division = false;
+	bool virtual_wall = false;
 };
 
-}
+class Cell_Definition
+{
+ private:
+ public: 
+	int type; 
+	std::string name; 
+
+	bool is_movable; 
+ 
+	Microenvironment* pMicroenvironment; 
+	
+	Custom_Cell_Data custom_data; 
+	Cell_Behavior behavior;
+	Cycle_Model cycle_model;
+	double relative_rupture_volume = default_relative_rupture_volume;
+	Phenotype phenotype; 
+
+	Cell_Definition();  // done 
+	Cell_Definition( Cell_Definition& cd ); // copy constructor 
+	Cell_Definition& operator=( const Cell_Definition& cd ); // copy assignment 
+};
+
+extern Cell_Definition cell_defaults; 
+
+extern std::unordered_map<std::string,Cell_Definition*> cell_definitions_by_name; 
+extern std::unordered_map<int,Cell_Definition*> cell_definitions_by_type; 
+extern std::vector<Cell_Definition*> cell_definitions_by_index; // works 
+
+extern std::unordered_map<std::string,int> cell_definition_indices_by_name; 
+extern std::unordered_map<int,int> cell_definition_indices_by_type; 
+
+void build_cell_definitions_maps( void ); // done 
+class Config_Node;
+void configure_cell_definitions(Config_Node root);
+
+Cell_Definition* find_cell_definition( std::string search_string ); // done 
+Cell_Definition* find_cell_definition( int search_type );  
+
+int find_cell_definition_index( std::string search_string ); // done 
+int find_cell_definition_index( int search_type );  // done 
+
+Cell_Definition& get_cell_definition( std::string search_string ); // done 
+Cell_Definition& get_cell_definition( int search_type );  
+
+
+};
+
 #endif

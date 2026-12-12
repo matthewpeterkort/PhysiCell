@@ -37,7 +37,9 @@ nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits --
 
 ## Active benchmark results
 
-ARC job `11669699` measured the current slab build on one A100-SXM4-80GB with CUDA 13.0.2. Each of five runs used 90M slots, finished with 90M cells, and advanced 7.2 simulated seconds with snapshots disabled. The median loop took **0.949 s**, or **7.59 simulated seconds per loop second**. The whole process took **1.858 s** with **20.61 GiB peak sampled VRAM** and **204 MiB median peak host RSS**. [Paired runs, denser fixture, and byte breakdown](gpu-space-decisions.md#current-slab-build)
+ARC job `11669699` measured the rolling-force slab build on one A100-SXM4-80GB with CUDA 13.0.2. Each of five runs used 90M slots, finished with 90M cells, and advanced 7.2 simulated seconds with snapshots disabled. The median loop took **0.949 s**, or **7.59 simulated seconds per loop second**. The whole process took **1.858 s** with **20.61 GiB peak sampled VRAM** and **204 MiB median peak host RSS**. [Paired runs, denser fixture, and byte breakdown](gpu-space-decisions.md#current-slab-build)
+
+After the engine refactor, ARC job `11669757` ran the same fixture once. All 90M cells completed the run in **0.949 s** of loop time. The three mechanics passes each used 30 slab windows. The field counters reported zero concentration transfers. [Engine schedule and counters](engine-architecture.md#timestep-and-snapshots)
 
 ## Historical performance measurements
 

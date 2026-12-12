@@ -71,13 +71,15 @@
 #include <string>
 #include <vector>
 
-#include "field/BioFVM_microenvironment.h"
+#include "microenvironment/BioFVM_microenvironment.h"
 #include "cuda/resident_cells.h"
 
 namespace PhysiCell
 {
 struct Phenotype;
 using Initial_Snapshot_Phenotype = std::function<Phenotype*(std::size_t)>;
+
+void create_output_directory(const std::string& path);
 
 void save_snapshot(const std::string& base, const std::string& mesh_path, BioFVM::Microenvironment& field,
     double time, const BioFVM::resident_snapshot& snapshot, const std::vector<BioFVM::resident_type>& types,

@@ -24,8 +24,8 @@ NVCC_FLAGS ?= -O3 -std=c++17
 YAML_CFLAGS ?= $(shell pkg-config --cflags yaml-0.1)
 YAML_LIBS ?= $(shell pkg-config --libs yaml-0.1)
 BUILD := build
-FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/field/*.cpp))
-APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/model/*.cpp src/config/*.cpp src/output/*.cpp src/simulation/*.cpp))
+FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/microenvironment/*.cpp))
+APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/*.cpp src/output/*.cpp src/engine/*.cpp))
 MAIN := $(BUILD)/src/main.o
 HOST := $(BUILD)/src/cuda/runtime_host.o
 CUDA := $(BUILD)/src/cuda/runtime.o
@@ -44,7 +44,7 @@ project_gpu: $(MAIN) $(APP) $(FIELD) $(CUDA)
 
 $(BUILD)/src/config/PhysiCell_config.o: CPPFLAGS += $(YAML_CFLAGS)
 
-$(APP) $(BUILD)/src/field/BioFVM_mesh.o: CXXFLAGS := $(APP_FLAGS)
+$(APP) $(BUILD)/src/microenvironment/BioFVM_mesh.o: CXXFLAGS := $(APP_FLAGS)
 
 $(BUILD)/%.o: %.cpp Makefile
 	@mkdir -p $(@D)
