@@ -100,8 +100,9 @@ def generate_lattice_csv(path, population, spacing_um=LATTICE_SPACING_UM):
         squared_distances.append(distances)
     xyz = np.concatenate(coordinates)
     distance2 = np.concatenate(squared_distances)
-    # Distance is primary; x, y, z break ties deterministically.
-    order = np.lexsort((xyz[:, 2], xyz[:, 1], xyz[:, 0], distance2))[:population]
+    # Sites already arrive in x, y, z order. A stable distance sort keeps
+    # those tie breakers without sorting three extra keys.
+    order = np.argsort(distance2, kind="stable")[:population]
     selected = xyz[order]
     with path.open("w", encoding="utf-8", newline="") as stream:
         writer = csv.writer(stream, lineterminator="\n")
@@ -111,11 +112,9 @@ def generate_lattice_csv(path, population, spacing_um=LATTICE_SPACING_UM):
     return float(np.sqrt(np.max(distance2[order])) * spacing_um)
 
 
-def run_case(root, gpu, cpu, *, cell_capacity, seed=5, extended=False, rule_driven=False,
-             initial_cell_file=None, duration_minutes=360, snapshot_interval_minutes=60,
-             cpu_threads=1, timeout_seconds=300, summary_only=False, core_radius_um=32.0,
-             starting_radius_um=None, expected_population=None):
-    root.mkdir(parents=True)
+def prepare_model(root, *, seed, extended, rule_driven, initial_cell_file, duration_minutes,
+                  snapshot_interval_minutes, summary_only, starting_radius_um):
+    """Build one model shared by the two engines and write any rule inputs."""
     model = yaml.safe_load((HERE / "model.yaml").read_text())
     model["options"]["random_seed"] = seed
     if extended:
@@ -154,6 +153,32 @@ def run_case(root, gpu, cpu, *, cell_capacity, seed=5, extended=False, rule_driv
             model["domain"][f"{axis}_min"] = -half_extent
             model["domain"][f"{axis}_max"] = half_extent
 
+    return model
+
+
+def write_reference(model, xml_path, cpu_dir, cpu_threads):
+    """The upstream executable still consumes a settings XML file."""
+    model = dict(model)
+    model["save"] = {**model["save"], "folder": str(cpu_dir)}
+    model["parallel"] = {"omp_num_threads": cpu_threads}
+    xml = ET.Element("PhysiCell_settings")
+    for key, value in model.items():
+        legacy_xml(xml, key, value)
+    ET.indent(xml)
+    ET.ElementTree(xml).write(xml_path, encoding="utf-8", xml_declaration=True)
+
+
+def run_case(root, gpu, cpu, *, cell_capacity, seed=5, extended=False, rule_driven=False,
+             initial_cell_file=None, duration_minutes=360, snapshot_interval_minutes=60,
+             cpu_threads=1, timeout_seconds=300, summary_only=False, core_radius_um=32.0,
+             starting_radius_um=None, expected_population=None):
+    root.mkdir(parents=True)
+    model = prepare_model(
+        root, seed=seed, extended=extended, rule_driven=rule_driven,
+        initial_cell_file=initial_cell_file, duration_minutes=duration_minutes,
+        snapshot_interval_minutes=snapshot_interval_minutes, summary_only=summary_only,
+        starting_radius_um=starting_radius_um,
+    )
     gpu_model = root / "model.yaml"
     gpu_model.write_text(yaml.safe_dump(model, sort_keys=False))
     started = perf_counter()
@@ -165,14 +190,8 @@ def run_case(root, gpu, cpu, *, cell_capacity, seed=5, extended=False, rule_driv
 
     cpu_dir = root / "cpu"
     cpu_dir.mkdir()
-    model["save"]["folder"] = str(cpu_dir)
-    model["parallel"] = {"omp_num_threads": cpu_threads}
-    xml = ET.Element("PhysiCell_settings")
-    for key, value in model.items():
-        legacy_xml(xml, key, value)
     xml_path = root / "cpu-reference.xml"
-    ET.indent(xml)
-    ET.ElementTree(xml).write(xml_path, encoding="utf-8", xml_declaration=True)
+    write_reference(model, xml_path, cpu_dir, cpu_threads)
     env = os.environ.copy()
     env.pop("PHYSICELL_GPU_RESIDENT", None)
     started = perf_counter()
@@ -223,62 +242,54 @@ def mat_rows(path):
     return np.memmap(path, dtype="<f8", mode="r", offset=offset, shape=(count, width))
 
 
-def snapshot_observables(cpu_path, gpu):
+def read_cpu_snapshot(cpu_path):
+    """Return the timestamp and views into upstream MAT files."""
     cpu = ET.parse(cpu_path).getroot()
-    cpu_time = float(cpu.findtext("./metadata/current_time"))
+    cells_node = cpu.find(".//simplified_data")
+    cells = mat_rows(cpu_path.parent / cells_node.findtext("filename"))
+    columns = {}
+    for label in cells_node.findall("./labels/label"):
+        start, width = int(label.attrib["index"]), int(label.attrib["size"])
+        columns[label.text] = cells[:, start] if width == 1 else cells[:, start:start + width]
+    field = mat_rows(cpu_path.parent / cpu.findtext(".//microenvironment/domain/data/filename"))
+    return float(cpu.findtext("./metadata/current_time")), columns, field
+
+
+def snapshot_observables(cpu_path, gpu):
+    cpu_time, columns, field = read_cpu_snapshot(cpu_path)
     if abs(cpu_time - gpu.simulation_time) > 1e-10:
         raise AssertionError(f"Snapshot times differ for {cpu_path.stem}")
-    cells_node = cpu.find(".//simplified_data")
-    labels = {item.text: (int(item.attrib["index"]), int(item.attrib["size"]))
-              for item in cells_node.findall("./labels/label")}
-    cells = mat_rows(cpu_path.parent / cells_node.findtext("filename"))
-
-    def cpu_column(name):
-        index, width = labels[name]
-        return cells[:, index] if width == 1 else cells[:, index:index + width]
-
-    field = mat_rows(cpu_path.parent / cpu.findtext(".//microenvironment/domain/data/filename"))
     np.testing.assert_array_equal(field[:, :4], gpu.fields()[:, :4])
     return cpu_time, {
-        "cpu": (cpu_column("ID"), cpu_column("position"), cpu_column("dead"), field[:, 4]),
+        "cpu": (columns["ID"], columns["position"], columns["dead"], field[:, 4]),
         "cuda": (gpu.cell_column("ID"), gpu.cell_column("position"),
                  gpu.cell_column("dead"), gpu.substrate("nutrient")),
     }
 
 
+def summarize_frame(engine, position, dead, nutrient, core_radius_um):
+    live_mask = dead == 0
+    live_positions = position[live_mask]
+    radius = np.linalg.norm(live_positions, axis=1)
+    return {
+        "engine": engine,
+        "live_count": int(np.count_nonzero(live_mask)),
+        "dead_count": int(len(dead) - np.count_nonzero(live_mask)),
+        "live_count_within_core_radius": int(np.count_nonzero(radius <= core_radius_um)),
+        "core_radius_um": core_radius_um,
+        "live_radius_median_um": float(np.median(radius)) if len(radius) else None,
+        "nutrient_mean": float(np.mean(nutrient)),
+    }
+
+
 def snapshot_summary(cpu_path, gpu, core_radius_um):
     """Summarize one large snapshot pair without retaining cell or field arrays."""
-    cpu = ET.parse(cpu_path).getroot()
-    cpu_time = float(cpu.findtext("./metadata/current_time"))
+    cpu_time, columns, field = read_cpu_snapshot(cpu_path)
     if abs(cpu_time - gpu.simulation_time) > 1e-10:
         raise AssertionError(f"Snapshot times differ for {cpu_path.stem}")
-    cells_node = cpu.find(".//simplified_data")
-    labels = {item.text: (int(item.attrib["index"]), int(item.attrib["size"]))
-              for item in cells_node.findall("./labels/label")}
-    cells = mat_rows(cpu_path.parent / cells_node.findtext("filename"))
-    field = mat_rows(cpu_path.parent / cpu.findtext(".//microenvironment/domain/data/filename"))
-
-    def cpu_column(name):
-        index, width = labels[name]
-        return cells[:, index] if width == 1 else cells[:, index:index + width]
-
-    def summarize(engine, position, dead, nutrient):
-        live_mask = dead == 0
-        live_positions = position[live_mask]
-        radius = np.linalg.norm(live_positions, axis=1)
-        return {
-            "engine": engine,
-            "live_count": int(np.count_nonzero(live_mask)),
-            "dead_count": int(len(dead) - np.count_nonzero(live_mask)),
-            "live_count_within_core_radius": int(np.count_nonzero(radius <= core_radius_um)),
-            "core_radius_um": core_radius_um,
-            "live_radius_median_um": float(np.median(radius)) if len(radius) else None,
-            "nutrient_mean": float(np.mean(nutrient)),
-        }
-
-    cpu_metrics = summarize("cpu", cpu_column("position"), cpu_column("dead"), field[:, 4])
-    cuda_metrics = summarize("cuda", gpu.cell_column("position"), gpu.cell_column("dead"),
-                             gpu.substrate("nutrient"))
+    cpu_metrics = summarize_frame("cpu", columns["position"], columns["dead"], field[:, 4], core_radius_um)
+    cuda_metrics = summarize_frame("cuda", gpu.cell_column("position"), gpu.cell_column("dead"),
+                                   gpu.substrate("nutrient"), core_radius_um)
     return {"time_min": cpu_time, "cpu": cpu_metrics, "cuda": cuda_metrics}
 
 
