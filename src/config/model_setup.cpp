@@ -67,8 +67,9 @@
 
 #include "model_setup.h"
 
+#include "cell_rules.h"
 #include "settings.h"
-#include "cell_model/PhysiCell.h"
+#include "cell_model/model.h"
 
 namespace PhysiCell {
 

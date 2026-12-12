@@ -10,13 +10,13 @@
 
 #include "run.h"
 
-#include "cell_model/PhysiCell_cell.h"
-#include "cell_model/PhysiCell_signal_behavior.h"
+#include "cell_model/cell.h"
+#include "cell_model/signal_behavior.h"
 #include "config/settings.h"
 #include "config/initial_tissue.h"
 #include "config/model_setup.h"
 #include "cuda/runtime.h"
-#include "microenvironment/BioFVM_microenvironment.h"
+#include "microenvironment/microenvironment.h"
 #include "output/snapshot.h"
 #include "resident_population.h"
 

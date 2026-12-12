@@ -1,8 +1,3 @@
-
-#ifdef _OPENMP
-#include <omp.h>
-#endif
-
 // On the CPU there is no separate device memory: the "device" buffer is host
 // memory, and the solve strides through SoA exactly like the production solver
 // in BioFVM_solvers.cpp so that results are bit-for-bit identical. No transpose
@@ -302,7 +297,6 @@ void gpu_solve_3D_LOD( gpu_field* g )
     // scalar decay for non-diffusing substrates
     if( nn > 0 )
     {
-        #pragma omp parallel for
         for( unsigned int v=0; v<nv; ++v )
             for( unsigned int si=0; si<nn; ++si )
                 soa[ P.nodiff_subs[si]*nv + v ] *= P.nodiff_decay[si];
@@ -311,7 +305,6 @@ void gpu_solve_3D_LOD( gpu_field* g )
     if( nd == 0 ) return;
 
     // x-sweep
-    #pragma omp parallel for collapse(2)
     for( unsigned int k=0;k<nz;++k) for( unsigned int j=0;j<ny;++j)
     {
         const int n0 = (int)(0 + j*jjump + k*kjump);
@@ -324,7 +317,6 @@ void gpu_solve_3D_LOD( gpu_field* g )
                 soa[s*nv+n]-=cxf[i*ns+s]*soa[s*nv+np]; } }
     }
     // y-sweep
-    #pragma omp parallel for collapse(2)
     for( unsigned int k=0;k<nz;++k) for( unsigned int i=0;i<nx;++i)
     {
         const int n0 = (int)(i + 0*jjump + k*kjump);
@@ -337,7 +329,6 @@ void gpu_solve_3D_LOD( gpu_field* g )
                 soa[s*nv+n]-=cyf[j*ns+s]*soa[s*nv+np]; } }
     }
     // z-sweep
-    #pragma omp parallel for collapse(2)
     for( unsigned int j=0;j<ny;++j) for( unsigned int i=0;i<nx;++i)
     {
         const int n0 = (int)(i + j*jjump + 0*kjump);

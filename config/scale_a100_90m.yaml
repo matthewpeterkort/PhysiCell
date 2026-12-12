@@ -23,7 +23,6 @@ overall:
   dt_diffusion: 0.01
   dt_mechanics: .05
   dt_phenotype: .10
-parallel: {omp_num_threads: 1}
 save:
   folder: output/scale_a100_90m
   full_data: {interval: 0.25, enable: false}

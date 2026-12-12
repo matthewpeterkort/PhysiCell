@@ -79,10 +79,10 @@
 #include <unordered_map>
 
 #include "yaml_config.h"
-#include "microenvironment/BioFVM.h"
+#include "microenvironment/field.h"
 
-#include "cell_model/PhysiCell_constants.h"
-#include "cell_model/PhysiCell_utilities.h"
+#include "cell_model/constants.h"
+#include "cell_model/utilities.h"
 
 using namespace BioFVM; 
 
@@ -107,9 +107,6 @@ class PhysiCell_Settings
 	std::string time_units = "min"; 
 	std::string space_units = "micron"; 
  
-	// parallel options 
-	int omp_num_threads = 2; 
-	
 	// save options
 	std::string folder = "."; 
 

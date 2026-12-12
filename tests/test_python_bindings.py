@@ -10,7 +10,7 @@ import numpy as np
 from physicell import SimulationError, run
 
 ROOT = Path(__file__).resolve().parents[1]
-MODEL = ROOT / "config/PhysiCell_settings.yaml"
+MODEL = ROOT / "config/settings.yaml"
 
 
 class PythonBindingsTest(unittest.TestCase):

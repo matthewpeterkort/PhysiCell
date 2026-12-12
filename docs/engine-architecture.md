@@ -11,11 +11,12 @@ The runtime targets one NVIDIA GPU on Linux. On macOS, use `make check` for the 
 ## Ownership and execution
 
 - [Configuration](../src/config) reads YAML once and prepares the model settings, cell definitions, rules, and initial tissue. The YAML document is released before resident population preparation. The run also resolves CUDA environment overrides once. `Time_Steps` stores the diffusion, mechanics, and phenotype intervals.
-- The [cell definition registry](../src/cell_model/PhysiCell_cell.h) owns definitions in model order and indexes them by name and ID. Model setup and population preparation receive it explicitly. Each definition owns its rules and can override death transitions independently of the immutable standard models.
+- The [cell definition registry](../src/cell_model/cell.h) owns definitions in model order and indexes them by name and ID. Model setup and population preparation receive it explicitly. Each definition owns its rules and can override death transitions independently of the immutable standard models.
 - The [microenvironment](../src/microenvironment) owns its options, mesh, substrate definitions, and device field. It releases the initial concentration buffer after upload and writes field snapshots in bounded batches. The device field owns the run's CUDA transfer counters.
 - [The run loop](../src/engine/run.cpp) owns simulation time, the stop condition, the snapshot sequence, and final synchronization.
-- [Signal lookup](../src/cell_model/PhysiCell_signal_behavior.h) builds indexes for the configured substrates and cell types. Rule loading, initial tissue, and population preparation use the same indexes.
-- [Population preparation](../src/engine/resident_population.cpp) validates and packs cell definitions and initial tissue for CUDA. It also resolves the slot capacity and writes the initial snapshot for imported cells when requested.
+- [Signal lookup](../src/cell_model/signal_behavior.h) builds indexes for the configured substrates and cell types. Rule loading, initial tissue, and population preparation use the same indexes.
+- [Rule loading](../src/config/cell_rules.cpp) reads and validates the configured rulesets. The [cell model](../src/cell_model/rules.cpp) owns the rules and evaluates their responses.
+- [Model packing](../src/engine/resident_model_packing.cpp) validates cell definitions and packs types and rules for CUDA. [Population setup](../src/engine/resident_population_setup.cpp) loads initial tissue, resolves slot capacity, and writes the initial snapshot for imported cells when requested.
 - [The resident population](../src/engine/resident_population.h) owns the CUDA cell handle and borrows the run's field and cell definitions. The run destroys the population before the field. The population tracks when phenotype and mechanics last ran.
 - [The CUDA timestep](../src/cuda/resident_cells.cuh) owns device state and launches the work for each scheduled phase.
 - [CUDA resource handling](../src/cuda/runtime.cu) releases field and population allocations when setup fails. CUDA errors carry the operation and runtime diagnostic through the CLI exception handler.
@@ -23,7 +24,9 @@ The runtime targets one NVIDIA GPU on Linux. On macOS, use `make check` for the 
 
 ## CUDA source layout
 
-[`runtime.cu`](../src/cuda/runtime.cu) is the translation unit. Its private headers separate [shared kernel math](../src/cuda/detail/runtime_common.cuh), the [CUDA backend](../src/cuda/detail/runtime_cuda_backend.cuh), and the [host component-test backend](../src/cuda/detail/runtime_host_backend.cuh). The resident implementation separates [device state](../src/cuda/detail/resident_types.cuh), [cell operations](../src/cuda/detail/resident_operations.cuh), [population setup](../src/cuda/detail/resident_population.cuh), and [phase scheduling and readback](../src/cuda/detail/resident_timestep.cuh). They compile together so device helpers and their callers keep the same linkage.
+[`runtime.cu`](../src/cuda/runtime.cu) compiles the [field API](../src/cuda/runtime_field.h) and [cell API](../src/cuda/runtime_cell.h) in one translation unit. [Shared kernel math](../src/cuda/detail/runtime_common.cuh) serves the [CUDA backend](../src/cuda/detail/runtime_cuda_backend.cuh) and the serial [host component-test backend](../src/cuda/detail/runtime_host_backend.cuh).
+
+The resident implementation separates [device state](../src/cuda/detail/resident_types.cuh), [population setup](../src/cuda/detail/resident_population.cuh), and [phase scheduling and readback](../src/cuda/detail/resident_timestep.cuh). [Resident operations](../src/cuda/detail/resident_operations.cuh) groups the implementations for field exchange and phenotype, population changes, contact events, and mechanics. They compile together so device helpers and their callers keep the same linkage.
 
 ## Timestep and snapshots
 
@@ -49,4 +52,4 @@ The single run function gives the CLI one operation and keeps lifecycle state pr
 
 The [diffusion check](../tests/test_diffusion_cuda.cpp) compares its output with a small independent Thomas solver. The [resident checks](../tests/test_resident_model.py) exercise the actual CUDA runner and verify diffusion-before-secretion and secretion order in a shared voxel.
 
-The engine refactor passed `make check`, `make check-gpu`, and `make check-gpu-parity` against the pre-refactor CUDA executable. ARC job `11669757` also advanced the [90M fixture](scale-benchmark.md#active-benchmark-results) through 7.2 simulated seconds.
+The file split, renames, and OpenMP removal passed `make check`, `make check-gpu`, and `make check-gpu-parity` against the pre-split CUDA executable. ARC job `11670014` also advanced the [90M fixture](scale-benchmark.md#active-benchmark-results) through 7.2 simulated seconds and verified that the production executable links no OpenMP runtime.

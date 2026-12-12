@@ -98,9 +98,8 @@ void configure_run(Config_Node root, PhysiCell_Settings& settings, User_Paramete
         !positive(settings.time_steps.mechanics) ||
         !positive(settings.time_steps.phenotype) ||
         !std::isfinite(settings.max_time) || settings.max_time < 0 ||
-        settings.omp_num_threads < 1 ||
         (settings.enable_full_saves && !positive(settings.full_save_interval)))
-        throw std::invalid_argument("Invalid simulation time, step, thread count, or snapshot interval");
+        throw std::invalid_argument("Invalid simulation time, step, or snapshot interval");
 }
 
 PhysiCell_Settings::PhysiCell_Settings()
@@ -115,10 +114,6 @@ PhysiCell_Settings::PhysiCell_Settings()
 
 	full_save_interval = 60;
 	enable_full_saves = false;
-
-	// parallel options 
-	
-	omp_num_threads = 4; 
 
 	rules_enabled = false; 
 	rules_protocol = "Cell Behavior Hypothesis Grammar (CBHG)"; 
@@ -170,13 +165,6 @@ void PhysiCell_Settings::read_config(Config_Node root, Microenvironment_Options&
 		enable_full_saves = full_data.get("enable").as_bool();
 	}
 
-	// parallel options 
-
-	node = root.get("parallel");
-	omp_num_threads = node.get("omp_num_threads").as_int(omp_num_threads);
-	
-
-	
 	// legacy and other options 
 	
 	Config_Node node_options;
@@ -264,262 +252,6 @@ void PhysiCell_Settings::read_config(Config_Node root, Microenvironment_Options&
 }
 
 /* parameters functions */ 
-
-template <class T>
-Parameter<T>::Parameter()
-{
-	name = "unnamed"; 
-	units= "none"; 
-/*	
-	T* pT; 
-	pT = new T; 
-	value = *pT; 
-*/
-	value = (T) 0;
-//	value = 1-1; 
-	return; 
-}
-
-template <> Parameter<std::string>::Parameter()
-{
-	name = "unnamed"; 
-	units= "none"; 
-	value = "none";
-	return; 
-}
-
-template <class T>
-Parameter<T>::Parameter( std::string my_name )
-{
-	name = my_name; 
-	units = "dimensionless"; 
-/*
-	T* pT; 
-	pT = new T; 
-	value = *pT; 
-*/
-	value = (T) 0; 
-	return; 
-}
-
-template <> Parameter<std::string>::Parameter( std::string my_name )
-{
-	name = my_name;  
-	units= "none"; 
-	value = "none";
-	return; 
-}
-
-template <class T>
-void Parameter<T>::operator=( T& rhs )
-{
-	value = rhs; 
-	return; 
-} 
-
-template <class T>
-void Parameter<T>::operator=( T rhs )
-{
-	value = rhs; 
-	return; 
-} 
-
-template <class T>
-void Parameter<T>::operator=( Parameter& p )
-{
-	name = p.name; 
-	units = p.units; 
-	value = p.value; 
-	return; 
-} 
-
-template <class T>
-std::ostream& operator<<(std::ostream& os, const Parameter<T>& param)
-{
-	os << param.name << ": " << param.value << " [" << param.units << "]"; 
-	return os; 
-}
-
-template <class T>
-int Parameters<T>::size( void ) const
-{ return parameters.size(); } 
-
-template <class T>
-T& Parameters<T>::operator()( int i )
-{
-	return parameters[i].value; 
-}
-
-template <class T>
-T& Parameters<T>::operator()( std::string str )
-{
-	return (*this)[std::move(str)].value;
-}
-
-template <class T>
-Parameter<T>& Parameters<T>::operator[]( int i )
-{
-	return parameters[i]; 
-}
-
-template <class T>
-Parameter<T>& Parameters<T>::operator[]( std::string str )
-{
-	const auto found = name_to_index_map.find(str);
-	if (found == name_to_index_map.end())
-		throw std::invalid_argument("Unknown parameter " + str);
-	return parameters[found->second];
-}
-
-
-template <class T>
-int Parameters<T>::find_index( std::string search_name )
-{
-	auto out = name_to_index_map.find( search_name ); 
-	if( out != name_to_index_map.end() )
-	{ return out->second; }
-	return -1; 
-	// return name_to_index_map[ search_name ]; 
-}
-
-
-template <class T>
-std::ostream& operator<<( std::ostream& os , const Parameters<T>& params )
-{
-	for( int i=0; i < params.parameters.size() ; i++ )
-	{
-		os <<  params.parameters[i] << std::endl; 
-	}
-	return os; 
-}
-
-template <class T>
-Parameters<T>::Parameters()
-{
-	parameters.resize( 0 ); 
-	name_to_index_map.clear(); 
-	return; 
-}
-
-template <class T>
-void Parameters<T>::add_parameter( std::string my_name )
-{
-	// this function is not currently (2024-06-03) called in the code, so these defaults largely do not matter; very unlikely others are directly calling this function, let alone this implementation
-	T my_value = T(); // for {int, double, bool, string} this will be {0, 0.0, false, ""} (this would technically change the behavior for strings since it is hardcoded above to default to "none", but nobody should rely on the default value of a string being "none")
-	return add_parameter( my_name , my_value );
-}
-
-template <class T>
-void Parameters<T>::add_parameter( std::string my_name , T my_value )
-{
-	// this function is not currently (2024-06-03) called in the code, so these defaults largely do not matter; very unlikely others are directly calling this function, let alone this implementation
-	std::string my_units = "dimensionless"; // technically this would change the behavior for strings since it is hardcoded above to default to "none", but nobody should be using units on strings; also, if the xml does not have units, then "dimensionless" is used even for strings
-	return add_parameter( my_name , my_value , my_units );
-}
-
-template <class T>
-void Parameters<T>::add_parameter( std::string my_name , T my_value , std::string my_units )
-{
-    Parameter<T> parameter;
-    parameter.name = std::move(my_name);
-    parameter.value = std::move(my_value);
-    parameter.units = std::move(my_units);
-    add_parameter(std::move(parameter));
-}
-
-template <class T>
-void Parameters<T>::add_parameter( Parameter<T> param )
-{
-	assert_not_exists(param.name);
-
-	int n = parameters.size(); 
-	parameters.push_back( param); 
-	name_to_index_map[ param.name ] = n; 
-	return; 
-}
-
-template <class T>
-void Parameters<T>::assert_not_exists( std::string search_name )
-{
-	if( find_index( search_name ) == -1 )
-	{ return; }
-
-	std::ostringstream message;
-	message << "ERROR: Parameter " << search_name
-	          << " already exists. Make sure all parameters (of a given type) have unique names.";
-	throw std::invalid_argument(message.str());
-}
-
-std::ostream& operator<<( std::ostream& os , const User_Parameters up )
-{
-	os << "Bool parameters:: " << std::endl << up.bools << std::endl; 
-	os << "Int parameters:: " << std::endl << up.ints << std::endl; 
-	os << "Double parameters:: " << std::endl << up.doubles << std::endl; 
-	os << "String parameters:: " << std::endl << up.strings << std::endl; 
-	return os; 
-}
-
-void User_Parameters::read_config(Config_Node root)
-{
-	for (const auto& [name, node1] : root.get("user_parameters").members())
-	{
-		std::string units = node1.get( "units" ).as_string();
-		if( units == "" )
-		{ units = "dimensionless"; } 
-		
-		std::string type = node1.get( "type" ).as_string();
-
-		if (type == "bool")
-		{
-			bool value = node1.get("value").as_bool();
-			bools.add_parameter(name, value, units);
-		}
-		else if (type == "int")
-		{
-			int value = node1.get("value").as_int();
-			ints.add_parameter(name, value, units);
-		}
-		else if (type == "double")
-		{
-			double value = node1.get("value").as_double();
-			doubles.add_parameter(name, value, units);
-		}
-		else if (type == "string")
-		{
-			std::string value = node1.get("value").as_string();
-			strings.add_parameter(name, value, units);
-		}
-		else // default if no type specified
-		{
-			double value = node1.get("value").as_double();
-			doubles.add_parameter(name, value, units);
-		}
-
-
-	}
-	
-	std::cout << "User parameters in YAML config file: " << std::endl;
-	std::cout << *this << std::endl; 
-	
-	return; 
-}
-
-// need this so that the template gets filled and compiled prior to linking 
-template class Parameter<bool>;
-template class Parameter<int>;
-template class Parameter<double>;
-template class Parameter<std::string>;
- 
-template class Parameters<bool>;
-template class Parameters<int>;
-template class Parameters<double>;
-template class Parameters<std::string>;
-
-
-template std::ostream& operator<<(std::ostream& os, const Parameter<bool>& param);
-template std::ostream& operator<<(std::ostream& os, const Parameter<int>& param);
-template std::ostream& operator<<(std::ostream& os, const Parameter<double>& param);
-template std::ostream& operator<<(std::ostream& os, const Parameter<std::string>& param);
 
 static bool configure_microenvironment(Config_Node root, Microenvironment& field)
 {

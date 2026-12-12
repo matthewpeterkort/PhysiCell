@@ -65,9 +65,9 @@
 ###############################################################################
 */
 
-#include "snapshot.h"
-#include "microenvironment/BioFVM_matlab.h"
-#include "cell_model/PhysiCell.h"
+#include "snapshot_cells.h"
+#include "microenvironment/matlab.h"
+#include "cell_model/model.h"
 
 #include <cerrno>
 #include <cctype>
@@ -87,145 +87,6 @@ namespace PhysiCell
 {
 namespace
 {
-static void write_cell_column(FILE* file, int substrates, int type_count, int death_count, std::size_t slot,
-    const resident_snapshot& snapshot, const std::vector<resident_type>& types,
-    const Cell_Definitions& definitions, const Initial_Snapshot_Phenotype& initial_phenotype)
-{
-	const auto& row = snapshot.cells[slot];
-	const auto& definition = definitions.ordered[row.type];
-	auto& phenotype = initial_phenotype ? *initial_phenotype(slot) : definition->phenotype;
-	const auto& custom = definition->custom_data;
-	const auto& volume = phenotype.volume;
-	const auto& motility = phenotype.motility;
-	const auto& mechanics = phenotype.mechanics;
-	const auto& secretion = phenotype.secretion;
-	const auto& interactions = phenotype.cell_interactions;
-	const auto dead = row.death >= 0;
-	const auto death_index = dead ? row.death : phenotype.death.current_death_model_index;
-	auto& model = dead ? phenotype.death.model(death_index) : phenotype.cycle.model();
-	auto& cycle = dead ? model.data : phenotype.cycle.data;
-	const auto phase = row.phase - (dead ? types[row.type].deaths[death_index].first_phase :
-	    types[row.type].live_phase);
-	const auto elapsed = row.elapsed;
-	const auto total = row.phenotype.total;
-	const auto nuclear = row.phenotype.nuclear;
-	const resident_attack_state no_attack{0.0, interactions.total_damage_delivered, gpu_no_contact};
-	const auto& attack = !snapshot.attacks.empty() ? snapshot.attacks[slot] : no_attack;
-	const double zeros[3]{};
-	const auto file_array = [file](const double* values, int count) {
-		std::fwrite(values, sizeof(double), count, file);
-	};
-	const auto value = [file_array](double datum) { file_array(&datum, 1); };
-
-	// Cell identity, geometry, and state
-	value(static_cast<double>(row.id));
-	file_array(snapshot.locations[slot].position, 3);
-	value(total);
-	value(definition->type);
-	value(model.code);
-	value(model.phases[phase].code);
-	value(elapsed);
-	value(nuclear);
-	value(!initial_phenotype ? total - nuclear : volume.cytoplasmic);
-	value(!initial_phenotype ? row.phenotype.fluid / (total + 1e-16) : volume.fluid_fraction);
-	value(row.phenotype.calcified);
-	file_array(row.orientation, 3);
-	value(types[row.geometry_type].polarity);
-	file_array(zeros, 3);
-	value(row.pressure);
-	value(static_cast<double>(row.nuclei));
-	value(attack.time);
-	value(false);
-
-	// Cycle, death, and volume
-	value(model.phase_links[phase].empty() ? 0.0 : cycle.exit_rate(phase));
-	value(elapsed);
-	value(dead);
-	value(death_index);
-	file_array(row.death_rates, death_count);
-	value(row.phenotype.cytoplasmic_rate);
-	value(row.phenotype.nuclear_rate);
-	value(row.phenotype.fluid_rate);
-	value(row.phenotype.calcification_rate);
-	value(row.cytoplasmic_target);
-	value(row.phenotype.target_nuclear);
-	value(row.phenotype.target_fluid);
-	value(row.radius);
-	const auto radius_from_volume = [](double v) { return std::pow(v / 4.188790204786391, 1.0 / 3.0); };
-	value(radius_from_volume(nuclear));
-	value(total / radius_from_volume(total) * 3.0);
-
-	// Mechanics
-	value(mechanics.cell_cell_adhesion_strength);
-	value(mechanics.cell_BM_adhesion_strength);
-	value(mechanics.cell_cell_repulsion_strength);
-	value(mechanics.cell_BM_repulsion_strength);
-	file_array(mechanics.cell_adhesion_affinities.data(), type_count);
-	value(mechanics.relative_maximum_adhesion_distance);
-	value(mechanics.maximum_number_of_attachments);
-	value(mechanics.attachment_elastic_constant);
-	value(mechanics.attachment_rate);
-	value(mechanics.detachment_rate);
-
-	// Motility, secretion, and molecular state
-	value(motility.is_motile && !dead);
-	value(motility.persistence_time);
-	value(row.speed);
-	file_array(row.bias_direction, 3);
-	value(motility.migration_bias);
-	file_array(row.motility, 3);
-	value(motility.chemotaxis_index);
-	value(motility.chemotaxis_direction);
-	file_array(motility.chemotactic_sensitivities.data(), substrates);
-	file_array(row.secretion, substrates);
-	for (int s = 0; s < substrates; ++s)
-		value(dead ? secretion.uptake_rates[s] * 0.10 : secretion.uptake_rates[s]);
-	file_array(secretion.saturation_densities.data(), substrates);
-	for (int s = 0; s < substrates; ++s)
-		value(dead ? 0.0 : secretion.net_export_rates[s]);
-	file_array(phenotype.molecular.internalized_total_substrates.data(), substrates);
-	file_array(phenotype.molecular.fraction_released_at_death.data(), substrates);
-	file_array(phenotype.molecular.fraction_transferred_when_ingested.data(), substrates);
-
-	// Interactions, transitions, and integrity
-	value(interactions.apoptotic_phagocytosis_rate);
-	value(interactions.necrotic_phagocytosis_rate);
-	value(interactions.other_dead_phagocytosis_rate);
-	file_array(interactions.live_phagocytosis_rates.data(), type_count);
-	file_array(interactions.attack_rates.data(), type_count);
-	file_array(interactions.immunogenicities.data(), type_count);
-	double attack_id = -1.0;
-	if (attack.target != gpu_no_contact)
-		attack_id = snapshot.cells[attack.target].id;
-	value(attack_id);
-	value(interactions.attack_damage_rate);
-	value(interactions.attack_duration);
-	value(attack.delivered);
-	file_array(interactions.fusion_rates.data(), type_count);
-	file_array(phenotype.cell_transformations.transformation_rates.data(), type_count);
-	file_array(phenotype.cycle.asymmetric_division.asymmetric_division_probabilities.data(), type_count);
-	value(row.phenotype.damage);
-	value(phenotype.cell_integrity.damage_rate);
-	value(phenotype.cell_integrity.damage_repair_rate);
-
-	if (!snapshot.custom_values.empty())
-	{
-		const auto width = snapshot.custom_values.size() / snapshot.cells.size();
-		file_array(snapshot.custom_values.data() + slot * width, width);
-	}
-	else
-	{
-		const auto& schema = definitions.ordered[snapshot.cells.front().type]->custom_data;
-		for (int k = 0; k < schema.scalar_count(); ++k)
-			value(custom[k]);
-		for (int k = 0; k < schema.vector_count(); ++k)
-		{
-			const auto& entry = custom.vector_value(k);
-			file_array(entry.data(), entry.size());
-		}
-	}
-}
-
 enum class Snapshot_Graph { neighbors, attached, springs };
 
 static void write_resident_graph(const std::string& path, const resident_snapshot& snapshot,
@@ -495,7 +356,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, Microe
         if (!file)
             throw std::runtime_error("Cannot open cell snapshot " + cell_path);
         for (std::size_t slot = 0; slot < snapshot.cells.size(); ++slot)
-            write_cell_column(file.get(), m, n, nd, slot, snapshot, types, definitions, initial_phenotype);
+            write_cell_snapshot_column(file.get(), m, n, nd, slot, snapshot, types, definitions, initial_phenotype);
         if (std::fflush(file.get()) != 0 || std::ferror(file.get()))
             throw std::runtime_error("Cannot write cell snapshot " + cell_path);
     }

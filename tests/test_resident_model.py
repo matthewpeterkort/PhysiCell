@@ -14,7 +14,7 @@ import tempfile
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "config/PhysiCell_settings.yaml"
+SOURCE = ROOT / "config/settings.yaml"
 
 
 def read_model(filename):

@@ -22,7 +22,7 @@ Run this example from the repository root. Use a new output directory for each r
 from physicell import run
 
 result = run(
-    "config/PhysiCell_settings.yaml",
+    "config/settings.yaml",
     output_dir="output/python-demo",
     snapshots=True,
 )

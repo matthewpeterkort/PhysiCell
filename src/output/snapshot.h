@@ -72,7 +72,7 @@
 #include <string>
 #include <vector>
 
-#include "microenvironment/BioFVM_microenvironment.h"
+#include "microenvironment/microenvironment.h"
 #include "cuda/resident_cells.h"
 
 namespace PhysiCell

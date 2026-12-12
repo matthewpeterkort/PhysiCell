@@ -15,7 +15,7 @@ See the [GPU space decision record](gpu-space-decisions.md) for newer A100 measu
 | Time | 0.11 min configured, 0.12 min reported after the last step. Diffusion, mechanics, and phenotype intervals are 0.01, 0.05, and 0.10 min |
 | Initialization | Generated on-device, seed 5, initial total and nuclear cell volumes of 150 and 50 µm³ |
 | Disabled | CSV positions, initial parameter distributions, rules, spontaneous division and death, automated springs, attack, fusion, phagocytosis, snapshots |
-| Other settings | Regular 3D grid, motility and chemotaxis as configured, virtual wall enabled, no fixed-concentration nodes or internalized substrate tracking, one OpenMP thread |
+| Other settings | Regular 3D grid, motility and chemotaxis as configured, virtual wall enabled, no fixed-concentration nodes or internalized substrate tracking |
 
 This is a synthetic capacity test. It uses smaller initial cell volumes than the default fixture and does not model a full tissue or its dynamics over a long period.
 
@@ -29,7 +29,7 @@ PHYSICELL_GPU_CELL_CAPACITY=90000000 BIOFVM_REPORT_TRANSFERS=1 \
   /usr/bin/time -v ./project_gpu config/scale_a100_90m.yaml
 ```
 
-The YAML selects adaptive slabs with windowed position and force inputs and one OpenMP thread. Set `PHYSICELL_GPU_MECHANICS_WORK=spatial` to repeat the run with the full spatial view. To measure GPU memory, run the sampler in a separate terminal during the simulation and retain the samples for the simulation process.
+The YAML selects adaptive slabs with windowed position and force inputs. Set `PHYSICELL_GPU_MECHANICS_WORK=spatial` to repeat the run with the full spatial view. To measure GPU memory, run the sampler in a separate terminal during the simulation and retain the samples for the simulation process.
 
 ```sh
 nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits --loop-ms=100

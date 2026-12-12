@@ -1,24 +1,7 @@
-/*
-###############################################################################
-# BioFVM_diffusion_cuda.cu
-#
-# Dual-backend implementation of the GPU-resident 3D LOD diffusion solver.
-# See BioFVM_diffusion_cuda.h for the design rationale.
-#
-# Compile either way:
-#   nvcc -x cu -D BioFVM_USE_CUDA -c BioFVM_diffusion_cuda.cu     (GPU build)
-#   g++  -x c++ -fopenmp        -c BioFVM_diffusion_cuda.cu       (CPU fallback)
-#
-# The two paths implement the *same* numerical algorithm:
-#   - per-substrate scalar decay for non-diffusing densities (D==0)
-#   - three sequential 1D implicit Thomas sweeps (x, then y, then z) for the
-#     diffusing densities, using precomputed forward/back coefficients.
-# The CPU fallback strides through SoA memory exactly like the current solver in
-# BioFVM_solvers.cpp, so results are identical and can be validated without a
-# GPU. The CUDA path transposes the grid between sweeps so that every Thomas
-# solve reads a contiguous run (coalesced access) on the device.
-###############################################################################
-*/
+// The CUDA runtime keeps the field and population on the device. Its 3D LOD
+// solver applies scalar decay to non-diffusing substrates and uses three
+// implicit Thomas sweeps for the remaining substrates. Host component tests
+// compile this translation unit with the serial field backend instead.
 
 #include "runtime.h"
 #include "resident_cells.h"

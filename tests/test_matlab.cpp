@@ -1,4 +1,4 @@
-#include "microenvironment/BioFVM_matlab.h"
+#include "microenvironment/matlab.h"
 
 #include <array>
 #include <chrono>
@@ -15,7 +15,6 @@
 
 namespace
 {
-using BioFVM::named_vector_data;
 
 class Temporary_File
 {

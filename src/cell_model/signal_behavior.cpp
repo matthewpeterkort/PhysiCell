@@ -1,0 +1,549 @@
+/*
+###############################################################################
+# If you use PhysiCell in your project, please cite PhysiCell and the version #
+# number, such as below:                                                      #
+#                                                                             #
+# We implemented and solved the model using PhysiCell (Version x.y.z) [1].    #
+#                                                                             #
+# [1] A Ghaffarizadeh, R Heiland, SH Friedman, SM Mumenthaler, and P Macklin, #
+#     PhysiCell: an Open Source Physics-Based Cell Simulator for Multicellu-  #
+#     lar Systems, PLoS Comput. Biol. 14(2): e1005991, 2018                   #
+#     DOI: 10.1371/journal.pcbi.1005991                                       #
+#                                                                             #
+# See VERSION.txt or call get_PhysiCell_version() to get the current version  #
+#     x.y.z. Call display_citations() to get detailed information on all cite-#
+#     able software used in your PhysiCell application.                       #
+#                                                                             #
+# Because PhysiCell extensively uses BioFVM, we suggest you also cite BioFVM  #
+#     as below:                                                               #
+#                                                                             #
+# We implemented and solved the model using PhysiCell (Version x.y.z) [1],    #
+# with BioFVM [2] to solve the transport equations.                           #
+#                                                                             #
+# [1] A Ghaffarizadeh, R Heiland, SH Friedman, SM Mumenthaler, and P Macklin, #
+#     PhysiCell: an Open Source Physics-Based Cell Simulator for Multicellu-  #
+#     lar Systems, PLoS Comput. Biol. 14(2): e1005991, 2018                   #
+#     DOI: 10.1371/journal.pcbi.1005991                                       #
+#                                                                             #
+# [2] A Ghaffarizadeh, SH Friedman, and P Macklin, BioFVM: an efficient para- #
+#     llelized diffusive transport solver for 3-D biological simulations,     #
+#     Bioinformatics 32(8): 1256-8, 2016. DOI: 10.1093/bioinformatics/btv730  #
+#                                                                             #
+###############################################################################
+#                                                                             #
+# BSD 3-Clause License (see https://opensource.org/licenses/BSD-3-Clause)     #
+#                                                                             #
+# Copyright (c) 2015-2025, Paul Macklin and the PhysiCell Project             #
+# All rights reserved.                                                        #
+#                                                                             #
+# Redistribution and use in source and binary forms, with or without          #
+# modification, are permitted provided that the following conditions are met: #
+#                                                                             #
+# 1. Redistributions of source code must retain the above copyright notice,   #
+# this list of conditions and the following disclaimer.                       #
+#                                                                             #
+# 2. Redistributions in binary form must reproduce the above copyright        #
+# notice, this list of conditions and the following disclaimer in the         #
+# documentation and/or other materials provided with the distribution.        #
+#                                                                             #
+# 3. Neither the name of the copyright holder nor the names of its            #
+# contributors may be used to endorse or promote products derived from this   #
+# software without specific prior written permission.                         #
+#                                                                             #
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" #
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE   #
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE  #
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE   #
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR         #
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF        #
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS    #
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN     #
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)     #
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE  #
+# POSSIBILITY OF SUCH DAMAGE.                                                 #
+#                                                                             #
+###############################################################################
+*/
+
+#include "signal_behavior.h"
+#include "cell.h"
+
+using namespace BioFVM;
+
+namespace PhysiCell{
+
+Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvironment& microenvironment)
+    : definitions(definitions), field(microenvironment)
+{
+	int m = microenvironment.number_of_densities();
+	int n = definitions.cell_definition_indices_by_name.size();
+
+
+	// construct signals
+
+	// substrate densities
+	for( int i=0; i < m ; i++ )
+	{
+		std::string name = microenvironment.density_names[i];
+		signal_to_int[ name ] = i;
+	}
+
+    // internalized substrates
+    int map_index = m;
+    for( int i=0; i < m ; i++ )
+	{
+		std::string name = "intracellular " + microenvironment.density_names[i];
+		signal_to_int[ name ] = m+i;
+
+		// synonym
+		name = "internalized " + microenvironment.density_names[i];
+		signal_to_int[ name ] = m+i;
+	}
+
+    // substrate gradients
+    map_index = 2*m;
+	for( int i=0; i < m ; i++ )
+	{
+		std::string name = microenvironment.density_names[i] + " gradient";
+		signal_to_int[ name ] = map_index;
+
+        // synonym
+        name = "grad(" + microenvironment.density_names[i] +")";
+		signal_to_int[ name ] = map_index;
+
+        // synonym
+        name = "gradient of " + microenvironment.density_names[i];
+		signal_to_int[ name ] = map_index;
+
+        map_index++;
+	}
+
+	// mechanical pressure
+	// int map_index = m;
+	signal_to_int[ "pressure"] = map_index;
+
+	// total volume
+
+	map_index++;
+	signal_to_int[ "volume"] = map_index;
+
+	// contact with each cell type
+	for( int i=0; i < n ; i++ )
+	{
+		map_index++;
+		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		std::string temp =  "contact with " + pCD->name;
+		signal_to_int[temp] = map_index;
+		// synonym
+		std::string temp1 = "contact with cell type " + std::to_string( pCD->type );
+		signal_to_int[temp1] = map_index;
+	}
+
+	// contact with (any) live cell
+	map_index++;
+	signal_to_int["contact with live cell"] = map_index;
+		// synonym
+	signal_to_int["contact with live cells"] = map_index;
+
+	// contact with (any) dead cell
+	map_index++;
+	signal_to_int["contact with dead cell"] = map_index;
+		// synonym
+	signal_to_int["contact with dead cells"] = map_index;
+
+	// contact with apoptotic cell
+	map_index++;
+	signal_to_int["contact with apoptotic cell"] = map_index;
+		// synonym
+	signal_to_int["contact with apoptotic cells"] = map_index;
+
+	// contact with necrotic cell
+	map_index++;
+	signal_to_int["contact with necrotic cell"] = map_index;
+		// synonym
+	signal_to_int["contact with necrotic cells"] = map_index;
+
+	// contact with other dead cell
+	map_index++;
+	signal_to_int["contact with other dead cell"] = map_index;
+		// synonym
+	signal_to_int["contact with other dead cells"] = map_index;
+
+	// contact with basement membrane
+	map_index++;
+	signal_to_int["contact with basement membrane"] = map_index;
+	// synonym
+	signal_to_int["contact with BM"] = map_index;
+
+	// damage state
+
+	map_index++;
+	signal_to_int["damage"] = map_index;
+
+	map_index++;
+	signal_to_int["damage delivered"] = map_index;
+	// synonym
+	signal_to_int["total damage delivered"] = map_index;
+
+	// attacking yes/no?
+	map_index++;
+	signal_to_int["attacking"] = map_index;
+	// synonym
+	signal_to_int["is attacking"] = map_index;
+
+	// live / dead state
+	map_index++;
+	signal_to_int["dead"] = map_index;
+	// synonym
+	signal_to_int["is dead"] = map_index;
+
+	// total attack time
+	map_index++;
+	signal_to_int["total attack time"] = map_index;
+
+	// current time
+	map_index++;
+	signal_to_int["time"] = map_index;
+	// synonyms
+	signal_to_int["current time"] = map_index;
+	signal_to_int["global time"] = map_index;
+
+	// custom signals
+	for( int nc=0 ; nc < definitions.ordered.front()->custom_data.scalar_count() ; nc++ )
+	{
+		map_index++;
+		std::string custom_signal_name = "custom:" ;
+		custom_signal_name += definitions.ordered.front()->custom_data.scalar_metadata(nc).name;
+		signal_to_int[custom_signal_name] = map_index;
+
+		// synonyms
+		custom_signal_name = "custom: " ;
+		custom_signal_name += definitions.ordered.front()->custom_data.scalar_metadata(nc).name;
+		signal_to_int[custom_signal_name] = map_index;
+
+		custom_signal_name = "custom " ;
+		custom_signal_name += std::to_string(nc);
+		signal_to_int[custom_signal_name] = map_index;
+	}
+
+	map_index++;
+	signal_to_int["apoptotic"] = map_index;
+	// synonyms
+	signal_to_int["is_apoptotic"] = map_index;
+
+	map_index++;
+	signal_to_int["necrotic"] = map_index;
+	// synonyms
+	signal_to_int["is_necrotic"] = map_index;
+
+/*
+	// immunogenicity to each cell type
+	for( int i=0; i < n ; i++ )
+	{
+		map_index++;
+		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		std::string temp =  "immunogenicity to " + pCD->name;
+		signal_to_int[temp] = map_index;
+				// synonyms
+		std::string temp1 = "immunogenicity to cell type " + std::to_string( pCD->type );
+		signal_to_int[temp1] = map_index;
+	}
+*/
+
+
+
+	signal_scales.assign(static_cast<std::size_t>(map_index) + 1, 1.0);
+
+
+	// construct behaviors
+	std::string name;
+	std::string map_name;
+
+	for( int i=0; i < m ; i++ )
+	{
+		map_index = i;
+		name = microenvironment.density_names[i];
+		map_name = name + " " + "secretion";
+
+		// secretion rate
+		behavior_to_int[ map_name ] = map_index;
+
+		// secretion target
+		map_index = m+i;
+		map_name = name + " " + "secretion target";
+		behavior_to_int[ map_name ] = map_index;
+			// synonym
+			map_name = name + " " + "secretion saturation density";
+			behavior_to_int[ map_name ] = map_index;
+
+		// uptake rate
+		map_index = 2*m+i;
+		map_name = name + " " + "uptake";
+		behavior_to_int[ map_name ] = map_index;
+
+		// net export rate
+		map_index = 3*m+i;
+		map_name = name + " " + "export";
+		behavior_to_int[ map_name ] = map_index;
+	}
+
+	map_index = 4*m;
+	map_name = "cycle entry";
+	behavior_to_int[ map_name ] = map_index;
+
+		// synonym
+		map_name = "exit from cycle phase 0";
+		behavior_to_int[ map_name ] = map_index;
+
+	// other cyle phases
+	for( int i=1; i < 6; i++ )
+	{
+		map_index++;
+		map_name = "exit from cycle phase " + std::to_string(i);
+		behavior_to_int[ map_name ] = map_index;
+	}
+
+	map_index++;
+	map_name = "apoptosis";
+	behavior_to_int[ map_name ] = map_index;
+
+	map_index++;
+	map_name = "necrosis";
+	behavior_to_int[ map_name ] = map_index;
+
+	map_index++;
+	map_name = "migration speed";
+	behavior_to_int[ map_name ] = map_index;
+
+	map_index++;
+	map_name = "migration bias";
+	behavior_to_int[ map_name ] = map_index;
+
+	map_index++;
+	map_name = "migration persistence time";
+	behavior_to_int[ map_name ] = map_index;
+
+	// chemotactic sensitivities
+	for( int i=0; i < m ; i++ )
+	{
+		map_index++;
+		std::string name = "chemotactic response to " + microenvironment.density_names[i];
+		behavior_to_int[ name ] = map_index;
+		// synonym
+		name = "chemotactic sensitivity to " + microenvironment.density_names[i];
+		behavior_to_int[ name ] = map_index;
+	}
+
+	// cell-cell adhesion
+	map_index++;
+	map_name = "cell-cell adhesion";
+	behavior_to_int[ map_name ] = map_index;
+
+	map_index++;
+	map_name = "cell-cell adhesion elastic constant";
+	behavior_to_int[ map_name ] = map_index;
+
+    // cell adhesion affinities
+	// cell-type specific adhesion
+	for( int i=0; i < n ; i++ )
+	{
+		map_index++;
+		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		std::string temp =  "adhesive affinity to " + pCD->name;
+		behavior_to_int[temp] = map_index;
+
+		// synonym
+		temp = "adhesive affinity to cell type " + std::to_string(pCD->type);
+		behavior_to_int[temp] = map_index;
+	}
+
+	// max adhesion distance
+	map_index++;
+	map_name = "relative maximum adhesion distance";
+	behavior_to_int[ map_name ] = map_index;
+
+	// cell-cell repulsion
+	map_index++;
+	map_name = "cell-cell repulsion";
+	behavior_to_int[ map_name ] = map_index;
+
+	// cell-BM adhesion
+	map_index++;
+	map_name = "cell-BM adhesion";
+	behavior_to_int[ map_name ] = map_index;
+	behavior_to_int["cell-membrane adhesion"] = map_index;
+
+	// cell-BM repulsion
+	map_index++;
+	map_name = "cell-BM repulsion";
+	behavior_to_int[ map_name ] = map_index;
+	behavior_to_int["cell-membrane repulsion"] = map_index;
+
+	map_index++;
+	map_name = "phagocytose apoptotic cell";
+	behavior_to_int[ map_name ] = map_index;
+
+		// synonym "phagocytosis of apoptotic cell";
+		behavior_to_int[ "phagocytosis of apoptotic cell" ] = map_index;
+		behavior_to_int[ "phagocytosis of apoptotic cells" ] = map_index;
+
+	map_index++;
+	map_name = "phagocytose necrotic cell";
+	behavior_to_int[ map_name ] = map_index;
+
+		// synonym "phagocytosis of necrotic cell";
+		behavior_to_int[ "phagocytosis of necrotic cell" ] = map_index;
+		behavior_to_int[ "phagocytosis of necrotic cells" ] = map_index;
+
+	map_index++;
+	map_name = "phagocytose other dead cell";
+	behavior_to_int[ map_name ] = map_index;
+
+		// synonym "phagocytosis of other dead cell";
+		behavior_to_int[ "phagocytosis of other dead cell" ] = map_index;
+		behavior_to_int[ "phagocytosis of other dead cells" ] = map_index;
+
+	// phagocytosis of each live cell type
+	for( int i=0; i < n ; i++ )
+	{
+		map_index++;
+		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		std::string temp =  "phagocytose " + pCD->name;
+		behavior_to_int[temp] = map_index;
+
+		// synonym
+		temp = "phagocytose cell type " + std::to_string(pCD->type);
+		behavior_to_int[temp] = map_index;
+
+		// synonym
+		temp = "phagocytosis of " + std::to_string(pCD->type);
+		behavior_to_int[temp] = map_index;
+	}
+
+	// attack of each live cell type
+	for( int i=0; i < n ; i++ )
+	{
+		map_index++;
+		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		std::string temp =  "attack " + pCD->name;
+		behavior_to_int[temp] = map_index;
+		// synonym
+		temp = "attack cell type " + std::to_string(pCD->type);
+		behavior_to_int[temp] = map_index;
+	}
+
+	// fusion
+	for( int i=0; i < n ; i++ )
+	{
+		map_index++;
+		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		std::string temp =  "fuse to " + pCD->name;
+		behavior_to_int[temp] = map_index;
+		// synonym
+		temp = "fuse to cell type " + std::to_string(pCD->type);
+		behavior_to_int[temp] = map_index;
+	}
+
+	// transformation / transition
+	for( int i=0; i < n ; i++ )
+	{
+		map_index++;
+		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		// std::string temp =  "transform to " + pCD->name;
+		std::string temp =  "transition to " + pCD->name;
+		behavior_to_int[temp] = map_index;
+
+
+		// synonym
+		temp = "transform to cell type " + std::to_string(pCD->type);
+		behavior_to_int[temp] = map_index;
+
+		temp = "transform to " + pCD->name;
+		behavior_to_int[temp] = map_index;
+
+		temp = "transition to cell type " + std::to_string(pCD->type);
+		behavior_to_int[temp] = map_index;
+
+
+	}
+
+	// asymmetic division
+	for( int i=0; i < n ; i++ )
+	{
+		map_index++;
+		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		std::string temp =  "asymmetric division to " + pCD->name;
+		behavior_to_int[temp] = map_index;
+	}
+
+	// custom behaviors
+	for( int nc=0 ; nc < definitions.ordered.front()->custom_data.scalar_count() ; nc++ )
+	{
+		map_index++;
+		std::string custom_behavior_name = "custom:" ;
+		custom_behavior_name += definitions.ordered.front()->custom_data.scalar_metadata(nc).name;
+		behavior_to_int[custom_behavior_name] = map_index;
+
+		// synonyms
+		custom_behavior_name = "custom: " ;
+		custom_behavior_name += definitions.ordered.front()->custom_data.scalar_metadata(nc).name;
+		behavior_to_int[custom_behavior_name] = map_index;
+
+		custom_behavior_name = "custom " ;
+		custom_behavior_name += std::to_string(nc);
+		behavior_to_int[custom_behavior_name] = map_index;
+	}
+
+	map_index++;
+	map_name = "is_movable";
+	behavior_to_int[map_name ] = map_index;
+	// synonyms
+	behavior_to_int["movable"] = map_index;
+	behavior_to_int["is movable"] = map_index;
+
+	// immunogenicity to each cell type
+	for( int i=0; i < n ; i++ )
+	{
+		map_index++;
+		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		std::string map_name =  "immunogenicity to " + pCD->name;
+		behavior_to_int[map_name ] = map_index;
+
+		// synonyms
+		std::string temp1 = "immunogenicity to cell type " + std::to_string( pCD->type );
+		behavior_to_int[temp1] = map_index;
+	}
+
+	map_index++;
+	map_name = "cell attachment rate";
+	behavior_to_int[map_name ] = map_index;
+
+	map_index++;
+	map_name = "cell detachment rate";
+	behavior_to_int[map_name ] = map_index;
+
+	map_index++;
+	map_name = "maximum number of cell attachments";
+	behavior_to_int[map_name ] = map_index;
+
+	map_index++;
+	map_name = "attack damage rate";
+	behavior_to_int[map_name ] = map_index;
+
+	map_index++;
+	map_name = "attack duration";
+	behavior_to_int[map_name ] = map_index;
+
+	map_index++;
+	map_name = "damage rate";
+	behavior_to_int[map_name ] = map_index;
+
+	map_index++;
+	map_name = "damage repair rate";
+	behavior_to_int[map_name ] = map_index;
+
+	/* add new behaviors above this line */
+
+}
+
+}

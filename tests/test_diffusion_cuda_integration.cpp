@@ -1,5 +1,5 @@
 #include "cuda/runtime.h"
-#include "microenvironment/BioFVM_vector.h"
+#include "microenvironment/vector.h"
 
 #include <algorithm>
 #include <array>

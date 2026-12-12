@@ -10,14 +10,7 @@
 #   (b) the BioFVM::gpu_* backend (CPU fallback today, CUDA when built w/ nvcc),
 # then asserts the two density fields agree to a tight tolerance.
 #
-# Build (CPU fallback, no GPU needed):
-#   make test-cuda      (see Makefile target) OR:
-#   g++ -O3 -fopenmp -std=c++11 -I.. \
-#       ../BioFVM_diffusion_cuda.cu test_diffusion_cuda.cpp -o test_diffusion_cuda
-#
-# Build (GPU):
-#   nvcc -O3 -D BioFVM_USE_CUDA -x cu -I.. -c ../BioFVM_diffusion_cuda.cu -o cuda.o
-#   nvcc -O3 -D BioFVM_USE_CUDA -I.. cuda.o test_diffusion_cuda.cpp -o test_diffusion_cuda
+# Run from the repository root with make check or make check-gpu.
 ###############################################################################
 */
 

@@ -39,7 +39,7 @@ int main(int argc, char** argv)
             else
                 return usage();
         }
-        PhysiCell::run_simulation(argc >= 2 ? argv[1] : "config/PhysiCell_settings.yaml", options);
+        PhysiCell::run_simulation(argc >= 2 ? argv[1] : "config/settings.yaml", options);
         return 0;
     }
     catch (const std::exception& error)
