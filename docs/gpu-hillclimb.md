@@ -1,6 +1,6 @@
 # Single-GPU performance hill climb
 
-Use [the optimization backlog](../TODO.md#single-gpu-optimization-targets) for the audit and [the scale report](scale-benchmark.md) for the historical measurements. Use the latest trace and allocation breakdown to choose what to try next.
+The [core design probes](../TODO.md) set the current priorities. The [scale report](scale-benchmark.md) records the historical memory and timing measurements.
 
 ## Goal and starting point
 
@@ -106,7 +106,7 @@ Track which columns each phase reads and which values it can derive from type de
 | Cell or scratch storage limits scale | Remove duplicate pair and force records, split hot and cold cell state, or size scratch by tiles or events | Peak VRAM by allocation category, loop time, and snapshot behavior |
 | Work appears only with births, contacts, or snapshots | Compact actual event work, compare ordered commits with independent work batches, or build snapshot offsets on-device and stage bounded output | Time and memory on the workload that enables the feature, plus lineage, event, and output checks |
 
-Use the [backlog](../TODO.md#single-gpu-optimization-targets) for concrete candidates within each category. A fast sort earns its place only if its full timestep is faster. A smaller record earns its place only if the live allocation peak falls or another measured constraint improves.
+A fast sort earns its place only if its full timestep is faster. A smaller record earns its place only if the live allocation peak falls or another measured constraint improves.
 
 ## When a direction runs out of gains
 

@@ -81,7 +81,7 @@ On the 3M-cell import stress test, 1M cells drew independent FP64 damage-rate ov
 
 The A100 layout probe used a 3M-row symmetric graph and checked that dense adjacency and compact ranges returned the same order-sensitive checksum. At degree two, compact rows and their edge scratch used 60 MiB versus 380 MiB for the fixed-degree layout. At degree eight they used 196 MiB. Both used 380 MiB at degree 16. The compact graph probe covers traversal. A mutable implementation still needs to preserve endpoint order, limits, and both sides of each edge through division and removal.
 
-With 352 B records growing from 10M to 15M slots, contiguous replacement peaked at 8.85 GiB while 1M-slot chunks peaked at 4.92 GiB. The probe checked initial writes and preservation through growth. Keep exact reservation for models with no division. For growth, benchmark chunk indexing and sort scratch together before replacing contiguous storage. [Probe measurements](benchmarks/gpu-space/layout-probe.log) · [Remaining work](../TODO.md#next-vram-targets)
+With 352 B records growing from 10M to 15M slots, contiguous replacement peaked at 8.85 GiB while 1M-slot chunks peaked at 4.92 GiB. The probe checked initial writes and preservation through growth. Keep exact reservation for models with no division. For growth, benchmark chunk indexing and sort scratch together before replacing contiguous storage. [Probe measurements](benchmarks/gpu-space/layout-probe.log) · [Remaining work](../TODO.md#real-population-churn)
 
 ## Allocation audit for longer runs and snapshots
 
