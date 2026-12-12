@@ -64,6 +64,8 @@ def run_engine(root, args):
         command = [args.executable, root / "model.yaml", "--run-dir", output]
         if args.gpus:
             command += ["--gpus", str(args.gpus)]
+        if args.host_columns:
+            command += ["--host-columns", "on"]
         if args.host_volume_slots:
             command += ["--host-volume-slots", str(args.host_volume_slots)]
         if args.snapshot_format:
@@ -106,6 +108,7 @@ def run_engine(root, args):
         "gpu_slots": args.capacity if args.engine == "cuda" else None,
         "gpus": (args.gpus or int(env.get("PHYSICELL_GPU_COUNT", "1"))) if args.engine == "cuda" else None,
         "host_volume_slots": args.host_volume_slots if args.engine == "cuda" else None,
+        "host_columns": args.host_columns if args.engine == "cuda" else None,
         "snapshot_format": (
             ("upstream" if args.engine == "cpu" else args.snapshot_format or "compact")
             if args.snapshots else None
@@ -169,6 +172,7 @@ def main():
     parser.add_argument("--capacity", type=int)
     parser.add_argument("--gpus", type=int)
     parser.add_argument("--host-volume-slots", type=int, default=0)
+    parser.add_argument("--host-columns", action="store_true")
     parser.add_argument("--threads", type=int, default=46)
     parser.add_argument("--seed", type=int, default=201)
     parser.add_argument("--minutes", type=float, default=1440.)
@@ -181,7 +185,7 @@ def main():
         args.capacity = 2 * args.population
     if args.threads < 1 or args.population < 1 or args.capacity < args.population:
         parser.error("Use positive thread and cell counts and enough capacity for the initial population")
-    if args.engine != "cuda" and (args.gpus is not None or args.host_volume_slots):
+    if args.engine != "cuda" and (args.gpus is not None or args.host_volume_slots or args.host_columns):
         parser.error("GPU memory and device options require the CUDA engine")
     if args.gpus is not None and args.gpus < 1:
         parser.error("Use at least one GPU")

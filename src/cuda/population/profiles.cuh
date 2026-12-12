@@ -198,9 +198,6 @@ static void bind_profiles(gpu_resident_cells& p, const resident_population& mode
     if (resolve_phase_profiles(model, types, seeds, tables, by_phase))
         p.view.phase_profiles = p.profiles.upload(by_phase);
     else
-    {
-        p.profiles.reserve(p.view.capacity);
-        p.view.slot_profiles = p.profiles.data();
-    }
+        p.view.slot_profiles = p.columns.allocate<resident_profile_ids>(p.view.capacity);
 }
 } // namespace BioFVM

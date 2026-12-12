@@ -31,14 +31,12 @@ static void distribute_population(gpu_resident_cells& p)
     if (!devices.multiple())
         return;
     const auto spread = [&](auto&... columns) { (columns.distribute(devices), ...); };
-    spread(p.cells, p.volumes, p.locations, p.rate_values, p.pressure, p.nuclear_target, p.cytoplasmic_target,
-        p.migration_speed, p.orientation, p.bias_direction, p.motility, p.damage, p.calcified,
-        p.rupture_volume, p.geometry_type, p.nuclei, p.profiles, p.custom_values);
-    spread(p.pairs, p.radii, p.spatial_scratch, p.velocities, p.voxel_reach, p.block_reach,
+    spread(p.shared_volumes, p.rate_table, p.profiles);
+    spread(p.pairs, p.spatial_scratch, p.velocities, p.voxel_reach, p.block_reach,
         p.centers, p.neighbor_offsets, p.neighbors, p.heads, p.tails, p.members);
     spread(p.spring_counts, p.spring_targets, p.detachments, p.attacks, p.interaction_events,
         p.interaction_claims, p.interaction_keys, p.ordered_interaction_keys);
-    spread(p.contact_counts, p.contact_locations, p.contact_members, p.contact_heads, p.contact_ids);
+    spread(p.contact_locations, p.contact_members, p.contact_heads);
     for (auto* index : {&p.diffusion_index, &p.mechanics_index})
         spread(index->offsets, index->masks, index->prefixes);
     for (auto* columns : {&p.key_storage, &p.bin_rows, &p.snapshot_bin_rows})
@@ -93,7 +91,7 @@ static void reserve_relationships(gpu_resident_cells& p, const resident_populati
         p.attacks.reserve(capacity);
     if (p.capture_contacts)
     {
-        p.contact_counts.reserve(capacity);
+        p.contact_counts = p.columns.allocate<unsigned int>(capacity, initial.host_columns);
         if (!p.spatial_work)
             p.contact_locations.reserve(capacity);
         if (plan.linked_mechanics)
@@ -101,7 +99,7 @@ static void reserve_relationships(gpu_resident_cells& p, const resident_populati
             p.contact_members.reserve(capacity);
             p.contact_heads.reserve(p.mechanics_voxels);
         }
-        p.contact_ids.reserve(capacity);
+        p.contact_ids = p.columns.allocate<unsigned int>(capacity, initial.host_columns);
         p.contact_population.reserve(1);
     }
 }
@@ -146,7 +144,8 @@ static void initialize_membership(gpu_resident_cells& p, const resident_populati
 static resident_view initialize_columns(gpu_resident_cells& p, const resident_population& initial,
                                         const population_plan& plan, std::span<const resident_type> types)
 {
-    p.cells.reserve(plan.capacity);
+    schedule_population(p, p.columns.can_grow() ? plan.count : plan.capacity, plan.capacity);
+    auto* cells = p.columns.allocate<resident_cell_state>(plan.capacity);
     const column_requirements needs(initial, p.field.p.ns);
     const auto can_die = std::any_of(needs.can_die.begin(), needs.can_die.end(), [](bool value) { return value; });
     const auto volumes = prepare_volumes(p, initial, plan.capacity, can_die);
@@ -154,19 +153,24 @@ static resident_view initialize_columns(gpu_resident_cells& p, const resident_po
         std::clog << "CUDA volumes shared_types " << (volumes.shared ? initial.types.size() : 0)
                   << " host_slots " << initial.host_volume_slots << " host_bytes "
                   << initial.host_volume_slots * sizeof(volume_components) << '\n';
-    const auto rates = prepare_columns(p, initial, plan.capacity, p.can_divide, needs, can_die);
-    p.locations.reserve(plan.capacity);
-    p.locations.upload(initial.locations);
+    auto* locations = p.columns.allocate<gpu_cell_location>(plan.capacity);
+    if (!initial.locations.empty())
+        CUDA_CHECK(cudaMemcpy(locations, initial.locations.data(), initial.locations.size() * sizeof(*locations),
+                              cudaMemcpyHostToDevice));
     p.control.upload(std::array{resident_control{.count = plan.count, .next_id = plan.count}});
-    if (!initial.conserved_custom.empty())
+    const auto width = initial.conserved_custom.size();
+    auto* custom = p.columns.allocate<double>(plan.capacity, false, width);
+    if (!initial.custom_values.empty())
     {
-        p.custom_values.reserve(static_cast<std::size_t>(plan.capacity) * initial.conserved_custom.size());
-        p.custom_values.upload(initial.custom_values);
+        if (initial.custom_values.size() != plan.count * width)
+            throw std::invalid_argument("Custom values do not match the initial population");
+        CUDA_CHECK(cudaMemcpy(custom, initial.custom_values.data(), initial.custom_values.size() * sizeof(double),
+                              cudaMemcpyHostToDevice));
     }
-    return {
-        .cells = p.cells.data(),
+    resident_view view{
+        .cells = cells,
         .volumes = volumes,
-        .locations = p.locations.data(),
+        .locations = locations,
         .heads = p.heads.data(),
         .tails = p.tails.data(),
         .members = p.members.data(),
@@ -175,7 +179,7 @@ static resident_view initialize_columns(gpu_resident_cells& p, const resident_po
         .spring_targets = p.spring_targets.data(),
         .attacks = p.attacks.data(),
         .spring_degree = plan.spring_degree,
-        .custom_values = p.custom_values.data(),
+        .custom_values = custom,
         .custom_defaults = p.custom_defaults.upload(initial.custom_defaults),
         .conserved_custom = p.conserved_custom.upload(initial.conserved_custom),
         .custom_width = static_cast<unsigned int>(initial.conserved_custom.size()),
@@ -191,24 +195,13 @@ static resident_view initialize_columns(gpu_resident_cells& p, const resident_po
         .signals = p.signals.upload(initial.signals),
         .phases = p.phases.upload(initial.phases),
         .links = p.links.upload(initial.links),
-        .pressure = p.pressure.data(),
-        .orientation = p.orientation.data(),
-        .bias_direction = p.bias_direction.data(),
-        .motility = p.motility.data(),
-        .damage = p.damage.data(),
-        .calcified = p.calcified.data(),
-        .rupture_volume = p.rupture_volume.data(),
-        .nuclear_target = p.nuclear_target.data(),
-        .cytoplasmic_target = p.cytoplasmic_target.data(),
-        .migration_speed = p.migration_speed.data(),
-        .geometry_type = p.geometry_type.data(),
-        .nuclei = p.nuclei.data(),
         .substrates_count = p.field.p.ns,
         .capacity = plan.capacity,
         .seed = initial.seed,
-        .rates = rates,
         .distributed = p.field.devices.multiple()
     };
+    prepare_columns(p, view, initial, needs, can_die);
+    return view;
 }
 
 static void reserve_event_scratch(gpu_resident_cells& p, const resident_population& initial)
@@ -244,6 +237,7 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
     resident_cells_handle population(new gpu_resident_cells(field));
     auto& p = *population;
     const auto plan = configure_population(p, initial, capacity);
+    p.columns.configure(plan.capacity, plan.count, p.independent_events && p.can_divide);
     distribute_population(p);
     reserve_relationships(p, initial, plan);
     initialize_membership(p, initial, plan);
@@ -267,6 +261,8 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
     reserve_mechanics_scratch(p, initial);
     reserve_event_scratch(p, initial);
     reserve_peer_slab_scratch(p);
+    if (initial.report_phase_times)
+        p.columns.report();
     if (initial.generated_per_type)
         generate_population(p, plan.count, initial.generated_per_type, seeds_by_type);
     return population;

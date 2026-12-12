@@ -282,7 +282,9 @@ static void resident_download_projection(gpu_resident_cells& p, unsigned int fir
 void read_projected_rows(gpu_resident_cells& p, unsigned int offset,
                          std::span<resident_snapshot_row> rows, std::span<resident_snapshot_volume> volumes)
 {
-    if (offset > p.view.capacity || rows.size() > p.view.capacity - offset ||
+    // A projection belongs to the captured frame. Spare slots may have
+    // addresses but no physical pages, and old frames expire on advance.
+    if (offset > p.projected_count || rows.size() > p.projected_count - offset ||
         (!volumes.empty() && volumes.size() != rows.size()))
         throw std::invalid_argument("Invalid snapshot row range");
     resident_download_projection(p, offset, rows);
@@ -312,12 +314,16 @@ static void resident_capture_cell_records(gpu_resident_cells& p, resident_snapsh
     if (!selected)
     {
         snapshot.locations.resize(count);
-        p.locations.download(snapshot.locations);
+        if (count)
+            CUDA_CHECK(cudaMemcpy(snapshot.locations.data(), p.view.locations,
+                                  count * sizeof(*p.view.locations), cudaMemcpyDeviceToHost));
     }
     if (p.view.custom_width)
     {
         snapshot.custom_values.resize(static_cast<std::size_t>(count) * p.view.custom_width);
-        p.custom_values.download(snapshot.custom_values);
+        if (count)
+            CUDA_CHECK(cudaMemcpy(snapshot.custom_values.data(), p.view.custom_values,
+                                  snapshot.custom_values.size() * sizeof(double), cudaMemcpyDeviceToHost));
     }
     if (p.attacks.data())
     {
@@ -367,7 +373,9 @@ static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& 
     p.contact_population.download(contact_count);
     const auto previous_count = contact_count.front();
     std::vector<unsigned int> counts(previous_count);
-    p.contact_counts.download(counts);
+    if (previous_count)
+        CUDA_CHECK(cudaMemcpy(counts.data(), p.contact_counts, previous_count * sizeof(unsigned int),
+                              cudaMemcpyDefault));
     snapshot.contact_offsets.assign(previous_count + 1, 0);
     for (unsigned int row = 0; row < previous_count; ++row)
     {
@@ -388,7 +396,8 @@ static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& 
         p.voxel_reach.data(), p.mechanics_index.ranges, p.mechanics_index.sorted_slots, p.neighbor_offsets.data(), p.neighbors.data(), p.affinities.data(), nullptr,
         p.types_count, p.contact_heads.data(), p.contact_members.data(), p.maximum_extent.data(), p.view.types, p.type_pair_strengths.data()};
     snapshot.contact_ids.resize(previous_count);
-    p.contact_ids.download(snapshot.contact_ids);
+    CUDA_CHECK(cudaMemcpy(snapshot.contact_ids.data(), p.contact_ids, previous_count * sizeof(unsigned int),
+                          cudaMemcpyDefault));
     const auto blocks = resident_blocks(previous_count);
     for (unsigned int first = 0; first < previous_count;)
     {
@@ -418,7 +427,10 @@ static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& 
 void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, std::size_t buffered_rows)
 {
     const auto count = resident_cell_count(p);
+    if (count > p.columns.row_limit())
+        throw std::logic_error("Snapshot exceeds backed cell rows");
     const auto selected = resident_select_snapshot_rows(p, snapshot, count);
+    p.projected_count = selected ? count : 0;
     const bool dense_volume = snapshot.dense_volume;
     const bool stream = selected && count > buffered_rows;
     if (!selected || stream)

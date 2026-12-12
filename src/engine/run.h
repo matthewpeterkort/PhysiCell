@@ -16,6 +16,7 @@ struct Run_Options
     std::optional<std::string> output_directory;
     std::optional<bool> snapshots;
     std::optional<unsigned int> devices;
+    std::optional<bool> host_columns;
     unsigned int host_volume_slots = 0;
     Snapshot_Format snapshot_format = Snapshot_Format::compact;
     Cuda_Context context = Cuda_Context::shared;
@@ -24,6 +25,7 @@ struct Run_Options
 struct Gpu_Runtime_Options
 {
     unsigned int devices = 1;
+    bool host_columns = false;
     unsigned int host_volume_slots = 0;
     std::optional<std::size_t> cell_capacity;
     std::optional<unsigned int> spring_degree;

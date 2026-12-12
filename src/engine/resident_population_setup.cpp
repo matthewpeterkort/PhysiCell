@@ -408,6 +408,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	if (runtime_options.host_volume_slots > capacity)
 		throw std::invalid_argument("Host volume slots cannot exceed the resident slot capacity");
 	initial.host_volume_slots = runtime_options.host_volume_slots;
+	initial.host_columns = runtime_options.host_columns;
 	slot_capacity = static_cast<unsigned int>(capacity);
 	prepared.seed_defaults = std::move(seed_defaults);
 	return prepared;

@@ -214,7 +214,7 @@ static __global__ void resident_mechanics(unsigned int first, resident_view view
             rank += slab.center;
             pairs.geometry_base = slab.first;
         }
-    if (rank >= view.capacity)
+    if (rank >= view.capacity || (spatial_geometry && rank >= view.control->count))
         return;
     const auto row = spatial_geometry ? pairs.voxel_cells[rank] : rank;
     if (!implicit_bins && order && row < view.capacity)

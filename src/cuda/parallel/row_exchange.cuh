@@ -103,7 +103,7 @@ static void finish_exchange(gpu_resident_cells& p, row_exchange exchange,
     const auto blocks = resident_blocks(p.work_rows);
     devices.dispatch(blocks, [&](auto first, auto count) {
         order_inputs<<<count, resident_block>>>(first, p.work_rows, exchange, slots, alternate_keys,
-            secretion_buffer(p), p.pairs.data(), p.radii.data());
+            secretion_buffer(p), p.pairs.data(), p.radii);
     });
     // All readers of staged pairs have finished. Replace that same memory
     // with the pre-move positions. The movement buffer is then free again.

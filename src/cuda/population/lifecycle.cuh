@@ -351,6 +351,8 @@ static __global__ void resident_fill_vacancies(resident_view view, resident_remo
     // Only the retained prefix is written. Each missing slot follows a
     // disjoint chain through the immutable tail until it finds a survivor.
     // This produces the same permutation as sequential swap removal.
+    // The old tail stays mapped until every vacancy is filled. The new
+    // count bounds destinations only. The old count bounds every source.
     const auto last = keep + removed - 1;
     auto source = last - rank;
     while (view.cells[source].remove)

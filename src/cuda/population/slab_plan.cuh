@@ -24,8 +24,8 @@ static pair_geometry<Cell, Position, float> resident_fine_pairs(
 template<class Operation>
 static void with_spatial_cells(gpu_resident_cells& p, Operation operation)
 {
-    if (p.radii.data())
-        operation(p.radii.data());
+    if (p.radii)
+        operation(p.radii);
     else
         operation(p.pairs.data());
 }

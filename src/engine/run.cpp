@@ -75,6 +75,7 @@ void run_simulation(const std::string& path, const Run_Options& options)
     auto runtime_options = read_gpu_runtime_options();
     runtime_options.context = options.context;
     runtime_options.host_volume_slots = options.host_volume_slots;
+    runtime_options.host_columns = options.host_columns.value_or(false);
     if (options.devices)
         runtime_options.devices = *options.devices;
     const bool report_phases = runtime_options.report_phase_times;

@@ -54,6 +54,7 @@ def run(
     cell_capacity: int | None = None,
     gpus: int | None = None,
     host_volume_slots: int = 0,
+    host_columns: bool = False,
     timeout: float | None = None,
 ) -> RunResult:
     """Run a YAML model in a fresh process and write artifacts to a new directory.
@@ -63,7 +64,8 @@ def run(
     cell_capacity overrides the total CUDA slot count across all devices.
     gpus selects how many visible, peer-connected GPUs share this simulation.
     host_volume_slots puts four FP64 volume components in pinned host memory
-    for the last N reserved slots. The default keeps all state on the GPUs.
+    for the last N reserved slots. host_columns maps eligible observation
+    and death-rate columns into pinned RAM. Both options default to device storage.
     snapshot_format selects the on-disk layout for saved snapshots.
     """
     if snapshot_format is not None and snapshot_format not in ("legacy", "compact"):
@@ -83,6 +85,8 @@ def run(
             raise ValueError("cell_capacity must be between 1 and 4294967295")
         env = {**os.environ, "PHYSICELL_GPU_CELL_CAPACITY": str(capacity)}
 
+    if not isinstance(host_columns, bool):
+        raise TypeError("host_columns must be a bool")
     if isinstance(host_volume_slots, bool):
         raise TypeError("host_volume_slots must be an integer")
     host_volume_slots = index(host_volume_slots)
@@ -109,6 +113,8 @@ def run(
     command = [str(binary), str(model_path), "--run-dir", str(directory)]
     if gpus is not None:
         command.extend(("--gpus", str(gpus)))
+    if host_columns:
+        command.extend(("--host-columns", "on"))
     if host_volume_slots:
         command.extend(("--host-volume-slots", str(host_volume_slots)))
     if snapshots is not None:

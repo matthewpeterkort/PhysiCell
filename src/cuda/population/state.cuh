@@ -3,13 +3,16 @@
 #include "../population.h"
 #include "../cell/forces.cuh"
 #include "../field/storage.cuh"
+#include "column_storage.cuh"
 #include "control.h"
 #include "volume_storage.cuh"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <stdexcept>
 #include <vector>
 
 namespace BioFVM
@@ -197,7 +200,7 @@ struct partition_workspace
 
 struct gpu_resident_cells
 {
-    explicit gpu_resident_cells(gpu_field& source) : field(source) {}
+    explicit gpu_resident_cells(gpu_field& source) : field(source), columns(source.devices) {}
 
     gpu_field& field;
     resident_view view{};
@@ -206,14 +209,10 @@ struct gpu_resident_cells
     double voxel_volume = 0.0;
     std::uint64_t diffusion_epoch = 0, phenotype_epoch = 0, mechanics_epoch = 0;
 
-    device_buffer<resident_cell_state> cells;
-    device_buffer<volume_components> volumes;
+    column_storage columns;
+    device_buffer<volume_components> shared_volumes;
+    device_buffer<double> rate_table;
     host_volumes volume_staging;
-    device_buffer<double> rate_values, pressure, nuclear_target, cytoplasmic_target, migration_speed;
-    device_buffer<resident_direction> orientation, bias_direction, motility;
-    device_buffer<double> damage, calcified, rupture_volume;
-    device_buffer<gpu_cell_location> locations;
-    device_buffer<unsigned int> geometry_type, nuclei;
     device_buffer<resident_control> control;
     device_buffer<resident_type> types;
     device_buffer<resident_volume_profile> volume_profiles;
@@ -237,7 +236,7 @@ struct gpu_resident_cells
     device_buffer<gpu_cycle_link> links;
     device_buffer<gpu_pair_voxel_center> centers;
     device_buffer<resident_pair_cell> pairs;
-    device_buffer<single_type_radius> radii;
+    single_type_radius* radii = nullptr;
     device_buffer<unsigned char> spatial_scratch;
     spatial_xyz* sorted_positions = nullptr;
     unsigned int slab_capacity = 0;
@@ -245,7 +244,8 @@ struct gpu_resident_cells
     std::vector<unsigned int> host_slab_boundaries;
     std::vector<resident_slab_rows> slab_plan;
     device_buffer<resident_velocity> velocities;
-    device_buffer<unsigned int> contact_counts;
+    unsigned int* contact_counts = nullptr;
+    unsigned int* contact_ids = nullptr;
     device_buffer<unsigned int> neighbor_offsets, neighbors, heads, tails, moved_count;
     device_buffer<mechanics_membership_link> members;
     std::array<device_buffer<unsigned int>, 2> key_storage;
@@ -263,17 +263,18 @@ struct gpu_resident_cells
     bool independent_events = false, can_divide = false;
     // The allocation stride never changes. Only a dense prefix is scheduled.
     unsigned int work_rows = 0;
+    unsigned int projected_count = 0;
     bool refresh_work_rows = false;
     bool report_phase_times = false;
     bool implicit_mechanics_bins = false;
     bool spatial_work = false;
     device_buffer<unsigned int> spring_counts, spring_targets, detachments;
     device_buffer<resident_attack_state> attacks;
-    device_buffer<double> custom_values, custom_defaults;
+    device_buffer<double> custom_defaults;
     device_buffer<unsigned char> conserved_custom;
     device_buffer<gpu_cell_location> contact_locations;
     device_buffer<mechanics_membership_link> contact_members;
-    device_buffer<unsigned int> contact_heads, contact_ids, contact_population;
+    device_buffer<unsigned int> contact_heads, contact_population;
 };
 
 static constexpr unsigned int resident_block = 128;
@@ -281,5 +282,14 @@ static constexpr unsigned int resident_block = 128;
 static unsigned int resident_blocks(std::size_t work)
 {
     return static_cast<unsigned int>((work + resident_block - 1) / resident_block);
+}
+
+static void schedule_population(gpu_resident_cells& p, unsigned int count, unsigned int capacity)
+{
+    const auto blocks = static_cast<std::size_t>(resident_blocks(std::max(1u, count)));
+    const auto rows = std::min<std::size_t>(capacity, blocks * resident_block);
+    if (count > rows || rows > p.columns.row_limit())
+        throw std::logic_error("Scheduled population exceeds backed cell rows");
+    p.work_rows = static_cast<unsigned int>(rows);
 }
 } // namespace BioFVM

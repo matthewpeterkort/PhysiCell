@@ -134,54 +134,62 @@ static volume_column prepare_volumes(gpu_resident_cells& p, const resident_popul
             const auto& v = seed.phenotype;
             shared.push_back({v.nuclear, v.fluid, v.nuclear_solid, v.cytoplasmic_solid});
         }
-        return {.shared = p.volumes.upload(shared)};
+        return {.shared = p.shared_volumes.upload(shared)};
     }
 
     const auto split = capacity - slots;
-    p.volumes.reserve(split);
-    return {p.volumes.data(), p.volume_staging.allocate(slots), split};
+    return {p.columns.allocate<volume_components>(split), p.volume_staging.allocate(slots), split};
 }
 
-static resident_rates prepare_columns(gpu_resident_cells& p, const resident_population& initial,
-                                      unsigned int capacity, bool division, const column_requirements& needs,
-                                      bool can_die)
+static void prepare_columns(gpu_resident_cells& p, resident_view& view, const resident_population& initial,
+                            const column_requirements& needs, bool can_die)
 {
-    // A count read is useful for large populations with independent changes.
-    // Linked interactions can change membership again during mechanics.
+    const auto slots = view.capacity;
     constexpr unsigned int minimum_scheduled_rows = 65'536;
-    p.work_rows = capacity;
-    p.refresh_work_rows = p.independent_events && capacity >= minimum_scheduled_rows && (division || can_die);
-    if (needs.rupture)
-        p.rupture_volume.reserve(capacity);
-    if (needs.motility)
-        p.motility.reserve(capacity);
-    if (needs.damage)
-        p.damage.reserve(capacity);
-    if (needs.calcified)
-        p.calcified.reserve(capacity);
-    if (needs.speed)
-        p.migration_speed.reserve(capacity);
-    if (initial.capture_pressure)
-        p.pressure.reserve(capacity);
-    if (needs.nuclear_target)
-        p.nuclear_target.reserve(capacity);
-    if (initial.capture_cytoplasmic_target && needs.cytoplasmic_target)
-        p.cytoplasmic_target.reserve(capacity);
-    if (initial.capture_orientation || (division && needs.polarized))
-        p.orientation.reserve(capacity);
-    if (needs.geometry && (initial.capture_cell_metadata || division))
-        p.geometry_type.reserve(capacity);
-    if (needs.nuclei && initial.capture_cell_metadata)
-        p.nuclei.reserve(capacity);
-    if (needs.bias)
-        p.bias_direction.reserve(capacity);
+    p.refresh_work_rows = p.independent_events && slots >= minimum_scheduled_rows && (p.can_divide || can_die);
 
-    resident_rates rates;
+    auto& columns = p.columns;
+    if (needs.rupture)
+        view.rupture_volume = columns.allocate<double>(slots);
+    if (needs.motility)
+        view.motility = columns.allocate<resident_direction>(slots);
+    if (needs.damage)
+        view.damage = columns.allocate<double>(slots);
+    if (needs.calcified)
+        view.calcified = columns.allocate<double>(slots);
+    if (needs.speed)
+        view.migration_speed = columns.allocate<double>(slots);
+    if (initial.capture_pressure)
+        view.pressure = columns.allocate<double>(slots, initial.host_columns);
+    if (needs.nuclear_target)
+        view.nuclear_target = columns.allocate<double>(slots);
+    if (initial.capture_cytoplasmic_target && needs.cytoplasmic_target)
+        view.cytoplasmic_target = columns.allocate<double>(slots);
+    if (initial.capture_orientation || (p.can_divide && needs.polarized))
+        view.orientation = columns.allocate<resident_direction>(slots, initial.host_columns && !needs.polarized);
+    if (needs.geometry && (initial.capture_cell_metadata || p.can_divide))
+        view.geometry_type = columns.allocate<unsigned int>(slots);
+    if (needs.nuclei && initial.capture_cell_metadata)
+        view.nuclei = columns.allocate<unsigned int>(slots);
+    if (needs.bias)
+        view.bias_direction = columns.allocate<resident_direction>(slots);
+
+    auto& rates = view.rates;
     for (unsigned int i = 0; i < resident_rate_count; ++i)
         rates.columns[i] = needs.mutable_rates[i] ? static_cast<int>(rates.width++) : -1;
-    p.rate_values.reserve(static_cast<std::size_t>(capacity) * rates.width);
-    rates.values = p.rate_values.data();
-    return rates;
+    // Rate columns have capacity stride. A single contiguous prefix covers
+    // every live row only when the table contains at most one column.
+    if (rates.width == 1)
+    {
+        const auto death = std::any_of(needs.mutable_rates.begin() + resident_max_substrates,
+                                       needs.mutable_rates.end(), [](bool value) { return value; });
+        rates.values = columns.allocate<double>(slots, initial.host_columns && death);
+    }
+    else if (rates.width)
+    {
+        p.rate_table.reserve(static_cast<std::size_t>(slots) * rates.width);
+        rates.values = p.rate_table.data();
+    }
 }
 
 static __device__ double& resident_rate_at(resident_view view, unsigned int slot, unsigned int column)

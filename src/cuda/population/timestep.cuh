@@ -57,11 +57,20 @@ static void advance_phenotype(gpu_resident_cells& p, double phenotype_dt)
     const resident_removals pending{p.moved_slots, p.bin_keys};
     if (p.independent_events)
     {
+        const bool grow = p.columns.can_grow();
+        unsigned int reserved = 0;
         if (p.can_divide)
         {
             select_events(division_event);
             resident_reserve_births<<<1, 1>>>(p.view, p.moved_count.data());
             CUDA_CHECK(cudaGetLastError());
+            if (grow)
+            {
+                // Reserve IDs first. Back every daughter row before the first
+                // write, even when a single step crosses several page batches.
+                reserved = resident_cell_count(p);
+                p.columns.ensure_rows(reserved);
+            }
             resident_apply_births<<<blocks, resident_block>>>(p.view, p.motion, p.phenotype_epoch,
                 p.moved_slots, p.moved_count.data());
             CUDA_CHECK(cudaGetLastError());
@@ -74,12 +83,8 @@ static void advance_phenotype(gpu_resident_cells& p, double phenotype_dt)
         resident_fill_vacancies<<<blocks, resident_block>>>(p.view, pending, p.moved_count.data());
         CUDA_CHECK(cudaGetLastError());
         if (p.refresh_work_rows)
-        {
-            const auto count = resident_cell_count(p);
-            const std::size_t blocks_needed = resident_blocks(std::max(1u, count));
-            p.work_rows = static_cast<unsigned int>(std::min<std::size_t>(
-                p.view.capacity, blocks_needed * resident_block));
-        }
+            // The pre-removal count is an upper bound. Reuse it to avoid a second sync.
+            schedule_population(p, grow ? reserved : resident_cell_count(p), p.view.capacity);
     }
     else
     {
@@ -103,7 +108,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
         motion = p.motion;
     }
     const resident_contact_geometry contacts{p.contact_locations.data(), p.contact_members.data(),
-        p.contact_heads.data(), p.contact_population.data(), p.contact_ids.data(), p.mechanics_voxels};
+        p.contact_heads.data(), p.contact_population.data(), p.contact_ids, p.mechanics_voxels};
     const auto compact = !p.view.members;
     const auto& masks = p.mechanics_index.masks;
     if (masks.data())
@@ -125,7 +130,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
             p.maximum_extent.data(), p.mechanics_voxels));
     if (compact)
         resident_build_index(p, p.mechanics_index, p.mechanics_voxels, blocks);
-    const resident_pair_view view{p.motion.mechanics_grid, p.pairs.data(), p.locations.data(), p.centers.data(), p.voxel_reach.data(),
+    const resident_pair_view view{p.motion.mechanics_grid, p.pairs.data(), p.view.locations, p.centers.data(), p.voxel_reach.data(),
         p.mechanics_index.ranges, p.mechanics_index.sorted_slots, p.neighbor_offsets.data(), p.neighbors.data(), p.affinities.data(), nullptr,
         p.types_count, p.heads.data(), p.members.data(), p.maximum_extent.data(), p.view.types, p.type_pair_strengths.data()};
     const bool interactions = p.interaction_events.data() != nullptr;
@@ -136,7 +141,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
         const auto work = slab.center_end ? resident_blocks(slab.center_end - slab.center) : blocks;
         field.devices.dispatch(work, [&](auto first, auto count) {
             resident_mechanics<decltype(implicit)::value><<<count, resident_block>>>(
-                first, p.view, geometry, p.velocities.data(), p.contact_counts.data(),
+                first, p.view, geometry, p.velocities.data(), p.contact_counts,
                 field.concentrations.data(), field.p.nx, field.p.ny, field.p.nz, field.p.nv, p.spacing,
                 mechanics_dt, p.mechanics_epoch, p.interaction_events.data(), p.interaction_claims.data(),
                 p.interaction_keys.data(), motion, slab);
@@ -150,7 +155,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
             const auto work = slab.center_end ? resident_blocks(slab.center_end - slab.center) : blocks;
             field.devices.dispatch(work, [&](auto first, auto count) {
                 spatial_forces<<<count, resident_block>>>(first, p.view, geometry, p.velocities.data(),
-                    p.contact_counts.data(), slab);
+                    p.contact_counts, slab);
             });
         };
         // Decide every window before any cell can move.
@@ -197,7 +202,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
             });
     }
     else if (p.implicit_mechanics_bins)
-        launch_mechanics(std::true_type{}, resident_fine_pairs(p, p.locations.data(), p.pairs.data()));
+        launch_mechanics(std::true_type{}, resident_fine_pairs(p, p.view.locations, p.pairs.data()));
     else
         launch_mechanics(std::false_type{}, view);
     CUDA_CHECK(cudaGetLastError());
@@ -254,6 +259,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
 
 void advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double phenotype_dt, double mechanics_dt)
 {
+    p.projected_count = 0;
     advance_transport(p, diffusion_dt);
     ++p.diffusion_epoch;
     if (phenotype_dt > 0.0)

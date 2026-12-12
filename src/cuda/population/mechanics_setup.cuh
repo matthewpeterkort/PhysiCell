@@ -92,15 +92,22 @@ static void reserve_mechanics_scratch(gpu_resident_cells& p, const resident_popu
         const auto scratch_bytes = p.slab_capacity ?
             std::max(p.slab_capacity * slab_row_bytes, slots * 2 * sizeof(unsigned int)) :
             slots * sizeof(spatial_xyz);
-        p.spatial_scratch.reserve(scratch_bytes);
-        p.sorted_positions = reinterpret_cast<spatial_xyz*>(p.spatial_scratch.data());
+        // A captured, single-device geometry has its own radix buffers.
+        // Its positions only need pages up to the largest population seen.
+        if (p.capture_contacts && p.columns.can_grow())
+            p.sorted_positions = p.columns.allocate<spatial_xyz>(capacity);
+        else
+        {
+            p.spatial_scratch.reserve(scratch_bytes);
+            p.sorted_positions = reinterpret_cast<spatial_xyz*>(p.spatial_scratch.data());
+        }
     }
     if (!p.spatial_work || (p.field.devices.multiple() && !p.slab_capacity))
         p.velocities.reserve(capacity);
     if (!p.slab_capacity)
     {
         if (p.spatial_work && p.types_count == 1)
-            p.radii.reserve(capacity);
+            p.radii = p.columns.allocate<single_type_radius>(capacity);
         else
             p.pairs.reserve(capacity);
     }
