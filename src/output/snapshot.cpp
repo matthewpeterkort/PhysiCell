@@ -66,6 +66,7 @@
 */
 
 #include "snapshot_cells.h"
+#include "projection.h"
 #include "cell_model/model.h"
 
 #include <algorithm>
@@ -155,8 +156,8 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         *definitions.ordered[snapshot.size() ? snapshot.cell(0).type : 0];
     const int nd = schema.phenotype.death.rates.size();
     const bool imported = !snapshot.imports.empty() && snapshot.custom_values.empty();
-    const bool projected = !snapshot.projected.empty() || imported;
-    const bool shared_volume = projected && snapshot.volumes.empty();
+    const bool projected = !snapshot.profile_indices.empty() || imported;
+    const bool shared_volume = projected && !snapshot.dense_volume;
     int width = 0;
     std::vector<Snapshot_Label> labels;
     const auto add = [&](std::string name, std::string units, int size, std::optional<bool> shared = {}) {
@@ -420,8 +421,11 @@ void Async_Snapshot_Writer::enqueue(const std::string& base, const std::string& 
         // the next capture while the initial output and simulation proceed.
         preparing = std::async(std::launch::async, [count = snapshot.size(), fields] {
             Buffers buffers;
-            buffers.rows.reserve(count + count / 4);
-            buffers.rows.resize(count);
+            if (count <= buffered_projection_rows)
+            {
+                buffers.rows.reserve(count + count / 4);
+                buffers.rows.resize(count);
+            }
             buffers.field.resize(fields);
             return buffers;
         });

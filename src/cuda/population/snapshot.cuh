@@ -11,6 +11,7 @@
 #include <future>
 #include <iostream>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <thrust/iterator/counting_iterator.h>
 #include <type_traits>
@@ -183,14 +184,14 @@ static unsigned int select_profiles(gpu_resident_cells& p, unsigned int count, s
     return selected;
 }
 
-static bool resident_select_snapshot_rows(gpu_resident_cells& p, resident_snapshot& snapshot, unsigned int count)
+static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, resident_snapshot& snapshot, unsigned int count)
 {
     // Reuse the two key buffers. Neither is live between index construction
     // and the next step, and contact capture keeps its own sorted geometry.
     if (!p.compact_snapshots || !p.capture_contacts || p.view.custom_width || p.view.attacks ||
         !p.view.orientation || !p.view.pressure ||
         count < resident_transfer_rows)
-        return false;
+        return 0;
     const auto buckets = std::bit_floor(count / 2);
     snapshot_profiles profiles{p.view, p.bin_keys, buckets - 1, false};
     auto selected = select_profiles(p, count, profiles);
@@ -206,19 +207,18 @@ static bool resident_select_snapshot_rows(gpu_resident_cells& p, resident_snapsh
         std::clog << "Snapshot profiles " << selected << " of " << count
                   << " dense volume " << profiles.dense_volume << '\n';
     if (selected > count / 4)
-        return false;
+        return 0;
     // The second half of the bucket buffer can always hold the compact
     // list of representatives. This frees the other key array for indices.
     auto* slots = p.bin_keys + buckets;
     CUDA_CHECK(cudaMemcpyAsync(slots, p.moved_slots, selected * sizeof(unsigned int), cudaMemcpyDeviceToDevice));
     resident_map_profiles<<<resident_blocks(count), resident_block>>>(profiles, slots, selected, p.moved_slots);
     CUDA_CHECK(cudaGetLastError());
-    snapshot.selected_slots.resize(selected);
     snapshot.profile_indices.resize(count);
-    CUDA_CHECK(cudaMemcpy(snapshot.selected_slots.data(), slots, selected * sizeof(unsigned int), cudaMemcpyDeviceToHost));
     CUDA_CHECK(cudaMemcpy(snapshot.profile_indices.data(), p.moved_slots,
                           count * sizeof(unsigned int), cudaMemcpyDeviceToHost));
-    return profiles.dense_volume;
+    snapshot.dense_volume = profiles.dense_volume;
+    return selected;
 }
 
 // The index and event phases have finished. Borrow a key buffer in the same
@@ -261,7 +261,7 @@ static __global__ void resident_project_volumes(resident_view view, resident_sna
 }
 
 template<class Row>
-static void resident_download_projection(gpu_resident_cells& p, std::vector<Row>& output)
+static void resident_download_projection(gpu_resident_cells& p, unsigned int first, std::span<Row> output)
 {
     const auto count = static_cast<unsigned int>(output.size());
     snapshot_staging<Row> staging(p, count);
@@ -269,20 +269,31 @@ static void resident_download_projection(gpu_resident_cells& p, std::vector<Row>
     {
         const auto rows = std::min(staging.size, count - offset);
         if constexpr (std::is_same_v<Row, resident_snapshot_row>)
-            resident_project_snapshot<<<resident_blocks(rows), resident_block>>>(p.view, staging.data(), offset, rows);
+            resident_project_snapshot<<<resident_blocks(rows), resident_block>>>(p.view, staging.data(), first + offset, rows);
         else
-            resident_project_volumes<<<resident_blocks(rows), resident_block>>>(p.view, staging.data(), offset, rows);
+            resident_project_volumes<<<resident_blocks(rows), resident_block>>>(p.view, staging.data(), first + offset, rows);
         CUDA_CHECK(cudaGetLastError());
         CUDA_CHECK(cudaMemcpy(output.data() + offset, staging.data(), rows * sizeof(Row), cudaMemcpyDeviceToHost));
         offset += rows;
     }
 }
 
+void read_projected_rows(gpu_resident_cells& p, unsigned int offset,
+                         std::span<resident_snapshot_row> rows, std::span<resident_snapshot_volume> volumes)
+{
+    if (offset > p.view.capacity || rows.size() > p.view.capacity - offset ||
+        (!volumes.empty() && volumes.size() != rows.size()))
+        throw std::invalid_argument("Invalid snapshot row range");
+    resident_download_projection(p, offset, rows);
+    if (!volumes.empty())
+        resident_download_projection(p, offset, volumes);
+}
 
 static void resident_capture_cell_records(gpu_resident_cells& p, resident_snapshot& snapshot,
-                                          unsigned int count, const unsigned int* selected)
+                                          unsigned int count, unsigned int selected_count)
 {
-    const auto records = selected ? static_cast<unsigned int>(snapshot.selected_slots.size()) : count;
+    const auto* selected = selected_count ? p.bin_keys + std::bit_floor(count / 2) : nullptr;
+    const auto records = selected_count ? selected_count : count;
     snapshot.cells.resize(records);
     if (records)
     {
@@ -403,21 +414,27 @@ static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& 
     }
 }
 
-void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot)
+void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, std::size_t buffered_rows)
 {
     const auto count = resident_cell_count(p);
-    const bool dense_volume = resident_select_snapshot_rows(p, snapshot, count);
-    const auto* selected = snapshot.selected_slots.empty() ? nullptr : p.bin_keys + std::bit_floor(count / 2);
-    if (!selected)
-        snapshot.projected.clear();
-    if (!dense_volume)
-        snapshot.volumes.clear();
+    const auto selected = resident_select_snapshot_rows(p, snapshot, count);
+    const bool dense_volume = snapshot.dense_volume;
+    const bool stream = selected && count > buffered_rows;
+    if (!selected || stream)
+        snapshot.projected = std::vector<resident_snapshot_row>{};
+    if (!dense_volume || stream)
+        snapshot.volumes = std::vector<resident_snapshot_volume>{};
 
     // Populate host pages while the device supplies the exceptional rows and
     // contact graph. Only the main thread issues CUDA operations.
     std::future<void> prepare_rows;
     if (selected)
-        prepare_rows = std::async(std::launch::async, [&snapshot, count, dense_volume] {
+        prepare_rows = std::async(std::launch::async, [&snapshot, count, dense_volume, stream] {
+            if (stream)
+            {
+                snapshot.streamed_ids.resize(count);
+                return;
+            }
             resize_capture(snapshot.projected, count);
             if (dense_volume)
                 resize_capture(snapshot.volumes, count);
@@ -427,9 +444,8 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot)
     if (selected)
     {
         prepare_rows.get();
-        resident_download_projection(p, snapshot.projected);
-        if (dense_volume)
-            resident_download_projection(p, snapshot.volumes);
+        if (!stream)
+            read_projected_rows(p, 0, snapshot.projected, snapshot.volumes);
     }
 }
 } // namespace BioFVM

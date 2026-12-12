@@ -107,7 +107,7 @@ std::size_t Resident_Population::cell_count() const
 void Resident_Population::write_snapshot(const std::string& path, double time, Async_Snapshot_Writer& writer) const
 {
 	auto snapshot = writer.begin_capture();
-	capture_resident_cells(*resident_cells, snapshot);
+	capture_snapshot_cells(*resident_cells, snapshot, path);
 	writer.enqueue(path, resident_snapshot_mesh, microenvironment, definitions, time,
 	               std::move(snapshot), resident_snapshot_types, snapshot_format, {}, {});
 }

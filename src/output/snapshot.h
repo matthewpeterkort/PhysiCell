@@ -115,6 +115,9 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const std::vector<BioFVM::resident_type>& types, Snapshot_Format format,
     const Initial_Snapshot_Phenotype& initial_phenotype, std::span<const double> captured_field);
 
+void capture_snapshot_cells(BioFVM::gpu_resident_cells& cells, BioFVM::resident_snapshot& snapshot,
+                            const std::string& base);
+
 class Async_Snapshot_Writer
 {
     // Only recycle data arrays. IDs, selection and graph metadata describe

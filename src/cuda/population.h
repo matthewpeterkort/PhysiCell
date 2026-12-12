@@ -4,6 +4,7 @@
 #include "mechanics_work.h"
 
 #include <cmath>
+#include <span>
 
 namespace BioFVM {
 
@@ -174,7 +175,8 @@ struct resident_snapshot
     std::vector<resident_cell> cells;
     std::vector<resident_snapshot_row> projected;
     std::vector<resident_snapshot_volume> volumes;
-    std::vector<unsigned int> selected_slots;
+    std::vector<unsigned int> streamed_ids;
+    bool dense_volume = false;
     std::vector<std::uint32_t> profile_indices;
     std::vector<resident_import> imports;
     std::vector<resident_cell> seed_types;
@@ -186,12 +188,16 @@ struct resident_snapshot
 
     std::size_t size() const
     {
+        if (!streamed_ids.empty())
+            return streamed_ids.size();
         if (!projected.empty())
             return projected.size();
         return imports.empty() ? cells.size() : imports.size();
     }
     unsigned int id(std::size_t slot) const
     {
+        if (!streamed_ids.empty())
+            return streamed_ids[slot];
         if (!projected.empty())
             return static_cast<unsigned int>(projected[slot].id);
         return imports.empty() ? cells[slot].id : static_cast<unsigned int>(slot);
@@ -220,6 +226,8 @@ using resident_cells_handle = std::unique_ptr<gpu_resident_cells, resident_cells
 void advance_resident_cells(gpu_resident_cells&, double diffusion_dt, double phenotype_dt, double mechanics_dt);
 unsigned int resident_cell_count(const gpu_resident_cells&);
 void report_resident_state(const gpu_resident_cells&);
-void capture_resident_cells(gpu_resident_cells&, resident_snapshot&);
+void capture_resident_cells(gpu_resident_cells&, resident_snapshot&, std::size_t buffered_rows);
+void read_projected_rows(gpu_resident_cells&, unsigned int offset,
+                         std::span<resident_snapshot_row>, std::span<resident_snapshot_volume>);
 
 } // namespace BioFVM

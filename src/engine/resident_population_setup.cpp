@@ -449,7 +449,7 @@ Resident_Population::Resident_Population(
 	{
 		resident_snapshot snapshot;
 		if (initial.generated_per_type)
-			capture_resident_cells(*resident_cells, snapshot);
+			capture_snapshot_cells(*resident_cells, snapshot, initial_path);
 		else
 		{
 			snapshot.imports.swap(initial.imports);

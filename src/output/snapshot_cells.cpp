@@ -67,6 +67,7 @@
 
 #include "output/snapshot_cells.h"
 #include "output/binary_file.h"
+#include "projection.h"
 
 #include <algorithm>
 #include <array>
@@ -79,11 +80,6 @@
 
 namespace PhysiCell
 {
-static double radius_from_volume(double volume)
-{
-    return std::pow(volume / 4.188790204786391, 1.0 / 3.0);
-}
-
 static std::size_t write_cell_snapshot_column(std::span<double> output, int substrates, int type_count, int death_count,
     std::size_t slot,
     const resident_snapshot& snapshot, const std::vector<resident_type>& types,
@@ -126,9 +122,16 @@ static std::size_t write_cell_snapshot_column(std::span<double> output, int subs
 	};
 
 	// Cell identity, geometry, and state
-	const auto source = snapshot.projected.empty() ? slot : snapshot.selected_slots[slot];
-	value(static_cast<double>(snapshot.id(source)));
-	buffer_array(snapshot.projected.empty() ? snapshot.locations[slot].position : snapshot.projected[source].position, 3);
+	if (snapshot.profile_indices.empty())
+	{
+		value(static_cast<double>(snapshot.id(slot)));
+		buffer_array(snapshot.locations[slot].position, 3);
+	}
+	else
+	{
+		// Identity and position are dense columns and never part of a profile.
+		index += 4;
+	}
 	value(total);
 	value(definition->type);
 	value(model.code);
@@ -252,37 +255,6 @@ void add_column(std::vector<Column_Run>& runs, std::size_t column)
         runs.push_back({column, last.stored_start + last.size, 1});
 }
 
-// Keep the original host math for radii and surface area. Device pow() can
-// differ in the last bit even with exactly the same volume inputs.
-using Volume_Row = std::array<double, 21>;
-
-void write_projected_rows(Binary_File& file, const resident_snapshot& snapshot)
-{
-    if (snapshot.volumes.empty())
-    {
-        file.write(std::span<const resident_snapshot_row>(snapshot.projected));
-        return;
-    }
-    if (snapshot.volumes.size() != snapshot.size())
-        throw std::logic_error("Incomplete snapshot volume data");
-    std::vector<Volume_Row> batch(8192);
-    for (std::size_t start = 0; start < snapshot.size();)
-    {
-        const auto count = std::min(batch.size(), snapshot.size() - start);
-        for (std::size_t i = 0; i < count; ++i)
-        {
-            const auto& row = snapshot.projected[start + i];
-            const auto& v = snapshot.volumes[start + i];
-            batch[i] = {row.id, row.position[0], row.position[1], row.position[2], v.total, row.type,
-                v.nuclear, v.total - v.nuclear, v.fluid / (v.total + 1e-16),
-                row.orientation[0], row.orientation[1], row.orientation[2], row.pressure,
-                row.death_rates[0], row.death_rates[1], row.radius, radius_from_volume(v.nuclear),
-                v.total / radius_from_volume(v.total) * 3.0, row.motility[0], row.motility[1], row.motility[2]};
-        }
-        file.write(std::span<const Volume_Row>(batch.data(), count));
-        start += count;
-    }
-}
 }
 
 std::size_t write_cell_snapshot(const std::string& cell_path, const std::string& shared_path,
@@ -294,13 +266,12 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
     const auto count = snapshot.size();
     const auto shared_width = shared_columns.size();
     const auto dense_width = width - shared_width;
-    const bool projected = !snapshot.projected.empty();
+    const bool projected = !snapshot.profile_indices.empty();
     const bool imported = shared_width && !snapshot.imports.empty() && snapshot.custom_values.empty();
-    const auto projected_bytes = snapshot.volumes.empty() ? sizeof(resident_snapshot_row) : sizeof(Volume_Row);
+    const auto projected_bytes = snapshot.dense_volume ? sizeof(Volume_Row) : sizeof(resident_snapshot_row);
     if ((projected && dense_width * sizeof(double) != projected_bytes) ||
         (imported && dense_width != 9))
         throw std::logic_error("Compact cell layout disagrees with the snapshot schema");
-    auto cells = open_matlab_matrix(cell_path, dense_width, count, "cells");
 
     constexpr std::size_t batch_bytes = 1U << 20;
     const auto rows_per_batch = std::max<std::size_t>(1, batch_bytes / (width * sizeof(double)));
@@ -308,11 +279,15 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
     std::vector<double> batch((shared_width ? std::min<std::size_t>(batch_rows, 1) : batch_rows) * width);
     if (projected)
     {
-        if (snapshot.profile_indices.size() != count || snapshot.selected_slots.size() != snapshot.cells.size())
+        if (snapshot.profile_indices.size() != count || snapshot.cells.empty())
             throw std::logic_error("Incomplete compact cell profiles");
         Binary_File profiles(shared_path);
-        write_projected_rows(cells, snapshot);
-        cells.finish();
+        if (snapshot.streamed_ids.empty())
+        {
+            auto cells = open_matlab_matrix(cell_path, dense_width, count, "cells");
+            write_projected_rows(cells, snapshot.projected, snapshot.volumes);
+            cells.finish();
+        }
         std::vector<double> values;
         values.reserve(batch_rows * shared_width);
         for (std::size_t record = 0; record < snapshot.cells.size(); ++record)
@@ -334,6 +309,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
         profiles.finish();
         return rows_per_batch;
     }
+    auto cells = open_matlab_matrix(cell_path, dense_width, count, "cells");
     std::optional<Binary_File> shared;
     std::vector<double> defaults(type_count * shared_width);
     std::vector<unsigned char> has_defaults(type_count);
