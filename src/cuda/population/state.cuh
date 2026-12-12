@@ -128,7 +128,18 @@ struct resident_view
     unsigned int* nuclei;
     unsigned int substrates_count, capacity, seed;
     resident_rates rates;
+    bool distributed;
 };
+
+// A word may receive proposals from several devices in the same phase.
+// Device-scope atomics suffice when all proposals run on one GPU.
+static __device__ void resident_set_bits(unsigned int* word, unsigned int bits, bool distributed)
+{
+    if (distributed)
+        atomicOr_system(word, bits);
+    else
+        atomicOr(word, bits);
+}
 
 struct resident_pair_cell
 {
@@ -136,6 +147,13 @@ struct resident_pair_cell
     int type;
     bool evaluate, domain_wall;
 };
+
+static __device__ resident_pair_cell resident_force_input(const resident_view& view, unsigned int slot)
+{
+    const auto& cell = view.cells[slot];
+    return {cell.radius, static_cast<int>(cell.type),
+            cell.movable && !cell.outside, view.types[cell.type].wall};
+}
 
 static_assert(sizeof(resident_pair_cell) == 16);
 using resident_pair_view = pair_geometry<resident_pair_cell>;
@@ -157,6 +175,7 @@ struct resident_bin_index
     const unsigned int* ranges = nullptr;
     std::array<unsigned int*, 2> slots{};
     const unsigned int* sorted_slots = nullptr;
+    bool staged = false;
     std::size_t sort_bytes = 0, scan_bytes = 0;
     int key_bits = 0;
 
@@ -168,6 +187,15 @@ struct resident_slab_rows
     unsigned int first, center, center_end, end;
 };
 
+struct partition_workspace
+{
+    device_buffer<unsigned int> counts;
+    device_buffer<unsigned char> radix;
+    std::size_t scan_bytes = 0;
+    std::size_t stride = 0;
+    std::vector<unsigned int> boundaries;
+};
+
 struct gpu_resident_cells
 {
     explicit gpu_resident_cells(gpu_field& source) : field(source) {}
@@ -177,7 +205,7 @@ struct gpu_resident_cells
     gpu_motion_step motion{};
     gpu_gradient_spacing spacing{};
     double voxel_volume = 0.0;
-    std::uint64_t phenotype_epoch = 0, mechanics_epoch = 0;
+    std::uint64_t diffusion_epoch = 0, phenotype_epoch = 0, mechanics_epoch = 0;
 
     device_buffer<resident_cell_state> cells;
     device_buffer<double> rate_values, pressure, nuclear_target, cytoplasmic_target, migration_speed;
@@ -224,6 +252,7 @@ struct gpu_resident_cells
     unsigned int* bin_keys = nullptr;
     std::array<device_buffer<unsigned int>, 2> bin_rows, snapshot_bin_rows;
     resident_bin_index mechanics_index, diffusion_index;
+    partition_workspace partitions;
     bool diffusion_index_dirty = true;
     device_buffer<unsigned char> select_scratch;
     std::size_t select_bytes = 0, population_select_bytes = 0;

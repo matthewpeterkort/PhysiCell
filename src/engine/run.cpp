@@ -33,6 +33,7 @@ Gpu_Runtime_Options read_gpu_runtime_options()
 {
     Gpu_Runtime_Options options;
     options.report_phase_times = std::getenv("PHYSICELL_REPORT_PHASE_TIMES") != nullptr;
+    options.report_state = std::getenv("PHYSICELL_REPORT_STATE") != nullptr;
     options.report_field_transfers = std::getenv("BIOFVM_REPORT_TRANSFERS") != nullptr;
 
     const auto parse_integer = [](const char* name) -> std::optional<unsigned int> {
@@ -47,6 +48,8 @@ Gpu_Runtime_Options read_gpu_runtime_options()
         return value;
     };
 
+    if (const auto count = parse_integer("PHYSICELL_GPU_COUNT"))
+        options.devices = *count;
     if (const auto capacity = parse_integer("PHYSICELL_GPU_CELL_CAPACITY"))
         options.cell_capacity = *capacity;
     if (const auto degree = parse_integer("PHYSICELL_GPU_SPRING_DEGREE"))
@@ -71,6 +74,8 @@ void run_simulation(const std::string& path, const Run_Options& options)
     using clock = std::chrono::steady_clock;
     auto runtime_options = read_gpu_runtime_options();
     runtime_options.context = options.context;
+    if (options.devices)
+        runtime_options.devices = *options.devices;
     const bool report_phases = runtime_options.report_phase_times;
     const auto run_started = clock::now();
     auto phase_start = run_started;
@@ -160,6 +165,10 @@ void run_simulation(const std::string& path, const Run_Options& options)
         save_snapshot("final");
     const auto final_count = cells.cell_count();
     const auto telemetry = field_telemetry(field.device_field());
+    if (runtime_options.report_state)
+        cells.report_state();
+    if (report_phases)
+        report_device_work(field.device_field());
     if (settings.enable_full_saves)
     {
         // Only the standalone executable owns the CUDA context. Its last

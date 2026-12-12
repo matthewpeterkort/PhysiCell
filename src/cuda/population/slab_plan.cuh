@@ -63,6 +63,7 @@ static void resident_preflight_slab_plan(gpu_resident_cells& population,
             const auto position_bytes = slots * sizeof(spatial_xyz);
             const auto pair_bytes = slots * sizeof(resident_pair_cell);
             population.spatial_scratch = {};
+            population.spatial_scratch.distribute(population.field.devices);
             auto status = population.spatial_scratch.try_reserve(position_bytes);
             if (status == cudaSuccess)
                 status = population.pairs.try_reserve(slots);
@@ -72,7 +73,10 @@ static void resident_preflight_slab_plan(gpu_resident_cells& population,
                     " row limit. Full geometry fallback needs " +
                     std::to_string(position_bytes + pair_bytes) + " device bytes.");
             CUDA_CHECK(status);
-            resident_bind_shared_spatial_scratch(population);
+            if (population.field.devices.multiple())
+                population.sorted_positions = reinterpret_cast<spatial_xyz*>(population.spatial_scratch.data());
+            else
+                resident_bind_shared_spatial_scratch(population);
             population.slab_capacity = 0;
             if (population.report_phase_times)
                 std::clog << "Mechanics slab plan fell back to full position view\n";

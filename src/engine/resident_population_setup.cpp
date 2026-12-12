@@ -424,7 +424,7 @@ Resident_Population::Resident_Population(
 	});
 	if (runtime_options.context == Cuda_Context::standalone)
 		prepare_standalone_context();
-	auto device_field = microenvironment.prepare_device_field(steps.diffusion);
+	auto device_field = microenvironment.prepare_device_field(steps.diffusion, runtime_options.devices);
 	const auto field_ready = std::chrono::steady_clock::now();
 	auto [initial, seed_defaults, capacity, initial_written] = population.get();
 	auto initial_field = microenvironment.activate_device_field(std::move(device_field));

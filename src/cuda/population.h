@@ -219,6 +219,7 @@ using resident_cells_handle = std::unique_ptr<gpu_resident_cells, resident_cells
                                                         unsigned int capacity);
 void advance_resident_cells(gpu_resident_cells&, double diffusion_dt, double phenotype_dt, double mechanics_dt);
 unsigned int resident_cell_count(const gpu_resident_cells&);
+void report_resident_state(const gpu_resident_cells&);
 void capture_resident_cells(gpu_resident_cells&, resident_snapshot&);
 
 } // namespace BioFVM

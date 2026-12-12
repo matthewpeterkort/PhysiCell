@@ -94,7 +94,7 @@ static void reserve_mechanics_scratch(gpu_resident_cells& p, const resident_popu
         p.spatial_scratch.reserve(scratch_bytes);
         p.sorted_positions = reinterpret_cast<spatial_xyz*>(p.spatial_scratch.data());
     }
-    else
+    if (!p.spatial_work || p.field.devices.multiple())
         p.velocities.reserve(capacity);
     if (!p.slab_capacity)
     {
@@ -103,7 +103,7 @@ static void reserve_mechanics_scratch(gpu_resident_cells& p, const resident_popu
         else
             p.pairs.reserve(capacity);
     }
-    if (p.spatial_work && !p.capture_contacts)
+    if (p.spatial_work && !p.capture_contacts && !p.field.devices.multiple())
     {
         // These phases run in the same stream. Offset construction consumes the
         // keys before packing positions, and the next index can reuse the bytes

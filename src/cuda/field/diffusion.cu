@@ -2,10 +2,10 @@
 
 namespace BioFVM
 {
-static __global__ void k_decay(double* field, unsigned int voxels,
+static __global__ void k_decay(unsigned int first, double* field, unsigned int voxels,
     const unsigned int* non_diffusing, unsigned int count, const double* decay)
 {
-    const auto voxel = blockIdx.x * blockDim.x + threadIdx.x;
+    const auto voxel = (first + blockIdx.x) * blockDim.x + threadIdx.x;
     if (voxel >= voxels)
         return;
     for (unsigned int i = 0; i < count; ++i)
@@ -14,12 +14,12 @@ static __global__ void k_decay(double* field, unsigned int voxels,
 
 // Each thread owns one line in one substrate plane. Keep the field in XYZ
 // order through all three sweeps, so adjacent Y/Z lines share memory transactions.
-static __global__ void k_thomas_axis(double* __restrict__ field, unsigned int voxels,
+static __global__ void k_thomas_axis(unsigned int first_block, double* __restrict__ field, unsigned int voxels,
     unsigned int substrates, unsigned int length, unsigned int stride, unsigned int lines,
     const double* __restrict__ denominator, const double* __restrict__ coefficient,
     const double* __restrict__ diffusion, const unsigned int* diffusing, unsigned int count)
 {
-    const auto thread = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const auto thread = static_cast<std::size_t>(first_block + blockIdx.x) * blockDim.x + threadIdx.x;
     if (thread >= static_cast<std::size_t>(lines) * count)
         return;
     const auto substrate = diffusing[thread / lines];
@@ -51,7 +51,7 @@ static __global__ void k_thomas_axis(double* __restrict__ field, unsigned int vo
 static constexpr unsigned int diffusion_block = 128;
 static constexpr unsigned int tile_width = 32;
 
-static __global__ void k_thomas_x(double* __restrict__ field, unsigned int voxels,
+static __global__ void k_thomas_x(unsigned int first_block, double* __restrict__ field, unsigned int voxels,
     unsigned int substrates, unsigned int length, unsigned int lines, unsigned int tiles_per_plane,
     const double* __restrict__ denominator, const double* __restrict__ coefficient,
     const double* __restrict__ diffusion, const unsigned int* diffusing, unsigned int count)
@@ -60,7 +60,7 @@ static __global__ void k_thomas_x(double* __restrict__ field, unsigned int voxel
     __shared__ double storage[warps][tile_width][tile_width + 1];
     const auto warp = threadIdx.x / tile_width;
     const auto lane = threadIdx.x % tile_width;
-    const auto group = static_cast<std::size_t>(blockIdx.x) * warps + warp;
+    const auto group = static_cast<std::size_t>(first_block + blockIdx.x) * warps + warp;
     if (group >= static_cast<std::size_t>(tiles_per_plane) * count)
         return;
     const auto substrate = diffusing[group / tiles_per_plane];
@@ -126,9 +126,10 @@ void enqueue_3D_LOD(gpu_field* g)
     constexpr auto block = diffusion_block;
     if (g->nn)
     {
-        k_decay<<<(grid.nv - 1) / block + 1, block>>>(
-            g->concentrations.data(), grid.nv, g->non_diffusing.data(), g->nn, g->decay.data());
-        CUDA_CHECK(cudaGetLastError());
+        g->devices.dispatch((grid.nv - 1) / block + 1, [&](auto first, auto blocks) {
+            k_decay<<<blocks, block>>>(
+                first, g->concentrations.data(), grid.nv, g->non_diffusing.data(), g->nn, g->decay.data());
+        });
     }
     if (!g->nd)
         return;
@@ -137,10 +138,11 @@ void enqueue_3D_LOD(gpu_field* g)
                            const double* denominator, const double* coefficient) {
         const auto lines = grid.nv / length;
         const auto work = static_cast<std::size_t>(lines) * g->nd;
-        k_thomas_axis<<<(work + block - 1) / block, block>>>(
-            g->concentrations.data(), grid.nv, grid.ns, length, stride, lines, denominator, coefficient,
-            g->diffusion_scale.data(), g->diffusing.data(), g->nd);
-        CUDA_CHECK(cudaGetLastError());
+        g->devices.dispatch((work + block - 1) / block, [&](auto first, auto blocks) {
+            k_thomas_axis<<<blocks, block>>>(
+                first, g->concentrations.data(), grid.nv, grid.ns, length, stride, lines, denominator,
+                coefficient, g->diffusion_scale.data(), g->diffusing.data(), g->nd);
+        });
     };
     if (grid.nx >= tile_width)
     {
@@ -148,10 +150,11 @@ void enqueue_3D_LOD(gpu_field* g)
         const auto lines = grid.nv / grid.nx;
         const auto groups = 1 + (lines - 1) / tile_width;
         const auto work = static_cast<std::size_t>(groups) * g->nd;
-        k_thomas_x<<<(work + warps - 1) / warps, block>>>(g->concentrations.data(),
-            grid.nv, grid.ns, grid.nx, lines, groups, g->denom_x.data(), g->cx.data(),
-            g->diffusion_scale.data(), g->diffusing.data(), g->nd);
-        CUDA_CHECK(cudaGetLastError());
+        g->devices.dispatch((work + warps - 1) / warps, [&](auto first, auto blocks) {
+            k_thomas_x<<<blocks, block>>>(first, g->concentrations.data(),
+                grid.nv, grid.ns, grid.nx, lines, groups, g->denom_x.data(), g->cx.data(),
+                g->diffusion_scale.data(), g->diffusing.data(), g->nd);
+        });
     }
     else
         sweep(grid.nx, 1, g->denom_x.data(), g->cx.data());

@@ -1,0 +1,159 @@
+"""Compare complete observations of a single simulation on one and several GPUs."""
+from pathlib import Path
+import argparse
+import filecmp
+import json
+import os
+import re
+import struct
+import subprocess
+import tempfile
+
+from test_resident_model import (
+    ROOT, configure, contact_sets, load_mat, named, read_column, read_manifest, read_model, write_model,
+)
+
+
+def launch(model, devices, destination, layout="legacy", *, capacity=None):
+    env = dict(os.environ, PHYSICELL_REPORT_PHASE_TIMES="1")
+    for key in ("PHYSICELL_GPU_CELL_CAPACITY", "PHYSICELL_GPU_COUNT", "PHYSICELL_GPU_MECHANICS_WORK"):
+        env.pop(key, None)
+    if capacity is not None:
+        env["PHYSICELL_GPU_CELL_CAPACITY"] = str(capacity)
+    command = [str(ROOT / "project_gpu"), str(model), "--gpus", str(devices),
+               "--run-dir", str(destination), "--snapshot-format", layout]
+    return subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
+
+
+def compare(model, devices, layout="legacy", *, capacity=None, distributed=False):
+    one, many = (model.with_suffix(f".{layout}.{n}") for n in (1, devices))
+    for count, destination in ((1, one), (devices, many)):
+        result = launch(model, count, destination, layout, capacity=capacity)
+        if result.returncode:
+            raise AssertionError(result.stdout + result.stderr)
+    records = re.findall(r"CUDA device (\d+) blocks (\d+) mapped bytes (\d+)", result.stderr)
+    assert len(records) == devices and len({r[0] for r in records}) == devices, result.stderr
+    assert all(int(blocks) > 0 for _, blocks, _ in records), records
+    if distributed:
+        assert all(int(size) > 0 for _, _, size in records), records
+    names = {p.name for p in one.iterdir()}
+    assert names == {p.name for p in many.iterdir()}
+    assert {"initial.json", "final.json", "run.json"} <= names
+    for name in sorted(names - {"run.json"}):
+        assert filecmp.cmp(one / name, many / name, shallow=False), (model, name)
+    summaries = [json.loads((directory / "run.json").read_text()) for directory in (one, many)]
+    for summary in summaries:
+        summary.pop("simulation_wall_seconds")
+    assert summaries[0] == summaries[1]
+    print(f"{model.stem} {layout}: {len(names)-1} identical files, {devices} GPUs, "
+          f"{summaries[0]['cell_count']} cells", flush=True)
+    return many
+
+
+def boundary_case(directory, case):
+    model, _ = configure(directory, case)
+    config = read_model(model)
+    # Put the two competing actors on opposite sides of the dense row split.
+    # The target straddles the middle of the diffusion and mechanics grids.
+    for axis in "xyz":
+        config["domain"][axis + "_max"] = "120"
+        config["domain"][axis + "_min"] = "0"
+        config["domain"]["d" + axis] = "2"
+    if case == "springs":
+        for definition in config["cell_definitions"]:
+            definition["phenotype"]["mechanics"]["detachment_rate"] = "0"
+    positions = config["initial_conditions"]["cell_positions"]
+    positions.update(folder=str(directory), filename=case + ".csv")
+    rows = ["x,y,z,type"]
+    for i in range(512):
+        x, y, z = i % 8, i // 8 % 8, i // 64
+        rows.append(f"{7*x+2},{7*y+2},{7*z+2},macrophage")
+    rows[1] = "90,90,59.9,tumor"
+    rows[257] = "90,90,60.1,t_cell"
+    rows[512] = "90,90,60.3,tumor"
+    if case == "crossing":
+        # Repulsion drives one pair upward and another downward through z=60.
+        rows[1], rows[256] = "90,70,59.99,tumor", "90,70,58,tumor"
+        rows[257], rows[512] = "90,108,60.01,tumor", "90,108,62,tumor"
+    (directory / positions["filename"]).write_text("\n".join(rows) + "\n")
+    write_model(config, model)
+    return model
+
+
+def check_diffusion(directory, devices):
+    model, _ = configure(directory, "transport-order")
+    config = read_model(model)
+    # Five 4 MiB planes. With two A100s, the third plane crosses the
+    # 10 MiB physical memory boundary exactly halfway along Z.
+    for axis, width in zip("xyz", (128, 128, 256)):
+        config["domain"][axis + "_max"] = str(width)
+        config["domain"]["d" + axis] = "2"
+    config["overall"]["max_time"] = "0.01"
+    solute = config["microenvironment_setup"]["substrates"][2]
+    solute["physical_parameter_set"].update(diffusion_coefficient="100", decay_rate="0")
+    tumor = named(config["cell_definitions"], "tumor")["phenotype"]
+    named(tumor["secretion"], solute["name"]).update(secretion_rate="100", secretion_target="2")
+    (directory / "transport-order.csv").write_text("x,y,z,type\n65,65,127,tumor\n")
+    write_model(config, model)
+    output = compare(model, devices, distributed=True)
+    with (output / "final_microenvironment0.mat").open("rb") as field:
+        _, width, count, _, length = struct.unpack("<5i", field.read(20))
+        assert (width, count) == (9, 64 * 64 * 128)
+
+        def value(z):
+            voxel = (z * 64 + 32) * 64 + 32
+            field.seek(20 + length + 8 * (voxel * width + 6))
+            return struct.unpack("<d", field.read(8))[0]
+
+        assert value(63) > value(64) > value(65) > 0
+
+
+def main(devices):
+    with tempfile.TemporaryDirectory(prefix="physicell-peers-") as temporary:
+        directory = Path(temporary)
+        check_diffusion(directory, devices)
+        for case in ("ingest", "springs", "division", "removal", "crossing"):
+            model = boundary_case(directory, case)
+            output = compare(model, devices)
+            ids = read_column(output, "ID")
+            assert len(ids) == len(set(ids))
+            if case == "ingest":
+                assert len(ids) == 511 and 256 not in ids
+                by_id = dict(zip(ids, read_column(output, "sample")))
+                assert by_id[0] == 3 and by_id[511] == 1
+            if case == "springs":
+                links = contact_sets(output / "final_spring_attached_cells_graph.txt")
+                assert any(a < 256 <= b for a in links for b in links[a])
+            if case == "division":
+                assert len(ids) == 514 and max(ids) == 513
+                exhausted = launch(model, devices, directory / "full", capacity=512)
+                assert exhausted.returncode and "capacity exhausted" in exhausted.stderr
+            if case == "removal":
+                assert len(ids) == 510 and 0 not in ids and 511 not in ids
+            if case == "crossing":
+                cells = read_manifest(output, "final")["cells"]
+                z = named(cells["columns"], "position")["index"] + 2
+                width, _, values = load_mat(output / cells["file"])
+                positions = dict(zip(ids, values[z::width]))
+                assert positions[0] > 60 > positions[256], (positions[0], positions[256])
+        model = directory / "spatial.yaml"
+        config = read_model(ROOT / "config/scale_a100_90m.yaml")
+        for axis, length in zip("xyz", (990, 420, 450)):
+            config["domain"][axis + "_max"] = str(length)
+        config["user_parameters"]["number_of_cells"]["value"] = str(12_001 * devices)
+        config["save"]["full_data"].update(enable="true", interval="0.10")
+        config["overall"]["max_time"] = "0.21"
+        write_model(config, model)
+        compare(model, devices, "compact", distributed=True)
+        for count in ("0", "-1", "2x", "999999"):
+            bad = launch(model, count, directory / ("bad" + count))
+            assert bad.returncode and ("--gpus" in bad.stderr or "visible" in bad.stderr), bad
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--gpus", type=int, default=2)
+    count = parser.parse_args().gpus
+    if count < 2:
+        parser.error("use at least two GPUs")
+    main(count)

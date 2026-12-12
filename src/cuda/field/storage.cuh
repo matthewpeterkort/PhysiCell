@@ -8,7 +8,9 @@ namespace BioFVM
 // Device ownership common to the simulation and isolated kernel tests.
 struct gpu_field
 {
-    explicit gpu_field(const gpu_solver_params& params);
+    gpu_field(const gpu_solver_params& params, unsigned int count = 1);
+
+    device_group devices;
 
     gpu_telemetry telemetry;
     struct { unsigned int nx, ny, nz, ns, nv; } p{};

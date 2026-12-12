@@ -303,13 +303,13 @@ static void load_initial_conditions_from_csv(Microenvironment& microenvironment,
 
 }
 
-Device_Field Microenvironment::prepare_device_field(double dt) const
+Device_Field Microenvironment::prepare_device_field(double dt, unsigned int devices) const
 {
     if (options.track_internalized_substrates_in_each_agent)
         throw std::invalid_argument("Resident CUDA cells require a field without fixed boundaries or intracellular tracking");
     if (gpu_field_handle)
         throw std::logic_error("Resident CUDA cells must start before the first timestep");
-    auto field = make_device_field(resident_diffusion_parameters(*this, dt));
+    auto field = make_device_field(resident_diffusion_parameters(*this, dt), devices);
     if (!initial_field.empty())
         upload_field(*field, initial_field);
     else if (uniform_initial_density.empty())

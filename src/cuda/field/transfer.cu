@@ -2,14 +2,15 @@
 
 namespace BioFVM
 {
-gpu_field::gpu_field(const gpu_solver_params& params)
-    : p{params.nx, params.ny, params.nz, params.ns, params.nv}
+gpu_field::gpu_field(const gpu_solver_params& params, unsigned int count)
+    : devices(count), p{params.nx, params.ny, params.nz, params.ns, params.nv}
 {
     if (params.ns && static_cast<std::size_t>(params.nv) > std::numeric_limits<std::size_t>::max() / params.ns)
         throw std::length_error("CUDA field dimensions overflow size_t");
     const auto elements = static_cast<std::size_t>(params.nv) * params.ns;
     if (elements > std::numeric_limits<std::size_t>::max() / sizeof(double))
         throw std::length_error("CUDA field byte size overflows size_t");
+    concentrations.distribute(devices);
     concentrations.reserve(elements);
     diffusion_scale.upload(params.c1);
     denom_x.upload(params.denom_x);
@@ -25,9 +26,14 @@ gpu_field::gpu_field(const gpu_solver_params& params)
     nn = params.nodiff_subs.size();
 }
 
-Device_Field make_device_field(const gpu_solver_params& params)
+Device_Field make_device_field(const gpu_solver_params& params, unsigned int devices)
 {
-    return Device_Field(new gpu_field(params));
+    return Device_Field(new gpu_field(params, devices));
+}
+
+void report_device_work(const gpu_field& field)
+{
+    field.devices.report();
 }
 
 void Gpu_Field_Deleter::operator()(gpu_field* g) const noexcept
@@ -49,9 +55,15 @@ void fill_field(gpu_field& field, std::span<const double> values)
     constexpr unsigned int threads = 256;
     const auto voxels = field.p.nv;
     const auto blocks = static_cast<unsigned int>((static_cast<std::size_t>(voxels) + threads - 1) / threads);
-    for (std::size_t s = 0; s < values.size(); ++s)
-        fill_field_plane<<<blocks, threads>>>(field.concentrations.data() + s * voxels, voxels, values[s]);
-    CUDA_CHECK(cudaGetLastError());
+    field.devices.dispatch(blocks, [&](unsigned int first, unsigned int count) {
+        const auto offset = first * threads;
+        for (std::size_t s = 0; s < values.size(); ++s)
+        {
+            fill_field_plane<<<count, threads>>>(
+                field.concentrations.data() + s * voxels + offset, voxels - offset, values[s]);
+            CUDA_CHECK(cudaGetLastError());
+        }
+    });
 }
 
 void upload_field(gpu_field& field, std::span<const double> concentrations)

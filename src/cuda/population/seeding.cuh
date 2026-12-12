@@ -40,10 +40,10 @@ static __global__ void resident_load_cells(resident_view view, const resident_se
     }
 }
 
-static __global__ void resident_generate_cells(resident_view view, gpu_motion_step grids,
+static __global__ void resident_generate_cells(unsigned int first, resident_view view, gpu_motion_step grids,
     const resident_seed* seeds, unsigned int per_type)
 {
-    const auto slot = blockIdx.x * blockDim.x + threadIdx.x;
+    const auto slot = (first + blockIdx.x) * blockDim.x + threadIdx.x;
     if (slot >= view.control->count)
         return;
     const auto type = slot / per_type;
@@ -66,7 +66,8 @@ static __global__ void resident_generate_cells(resident_view view, gpu_motion_st
         const auto mechanics = location.mechanics_voxel;
         view.members[slot] = {gpu_no_contact, gpu_no_contact, mechanics};
         if (mechanics >= 0)
-            view.members[slot].next = atomicExch(view.heads + mechanics, slot);
+            view.members[slot].next = view.distributed ? atomicExch_system(view.heads + mechanics, slot) :
+                                                        atomicExch(view.heads + mechanics, slot);
     }
 
     if (view.attacks)
@@ -184,9 +185,9 @@ static void generate_population(gpu_resident_cells& p, unsigned int count, unsig
 {
     device_buffer<resident_seed> seeds;
     const auto* templates = seeds.upload(seeds_by_type);
-    resident_generate_cells<<<resident_blocks(count), resident_block>>>(
-        p.view, p.motion, templates, per_type);
-    CUDA_CHECK(cudaGetLastError());
+    p.field.devices.dispatch(resident_blocks(count), [&](auto first, auto blocks) {
+        resident_generate_cells<<<blocks, resident_block>>>(first, p.view, p.motion, templates, per_type);
+    });
     if (p.view.members)
     {
         resident_order_initial_bins<<<resident_blocks(p.mechanics_voxels), resident_block>>>(

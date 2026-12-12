@@ -54,7 +54,8 @@ struct gpu_telemetry
     unsigned long long field_bytes = 0;
 };
 
-[[nodiscard]] Device_Field make_device_field(const gpu_solver_params& params);
+[[nodiscard]] Device_Field make_device_field(const gpu_solver_params& params, unsigned int devices = 1);
+void report_device_work(const gpu_field& field);
 const gpu_telemetry& field_telemetry(const gpu_field& field) noexcept;
 void upload_field(gpu_field& field, std::span<const double> concentrations);
 void fill_field(gpu_field& field, std::span<const double> uniform_values);

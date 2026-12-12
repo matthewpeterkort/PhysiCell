@@ -76,6 +76,19 @@ class PythonBindingsTest(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 run(MODEL, cwd=ROOT, output_dir=repeated.directory)
 
+    def test_device_count_is_scoped_to_the_child(self):
+        with tempfile.TemporaryDirectory(prefix="physicell-gpus-") as temporary:
+            output = Path(temporary)
+            for devices, error in ((False, TypeError), (0, ValueError), (-1, ValueError)):
+                with self.assertRaises(error):
+                    run(MODEL, cwd=ROOT, output_dir=output / "invalid", gpus=devices)
+            self.assertFalse((output / "invalid").exists())
+            with self.assertRaises(SimulationError) as caught:
+                run(MODEL, cwd=ROOT, output_dir=output / "unavailable", gpus=999999)
+            self.assertIn("visible", caught.exception.log_path.read_text())
+            result = run(MODEL, cwd=ROOT, output_dir=output / "one", gpus=1)
+            self.assertEqual(result.cell_count, 48)
+
     def test_cell_capacity_is_scoped_to_the_child(self):
         key = "PHYSICELL_GPU_CELL_CAPACITY"
         original = os.environ.get(key)

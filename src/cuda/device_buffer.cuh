@@ -1,6 +1,6 @@
 #pragma once
 
-#include <cuda_runtime.h>
+#include "parallel/device_group.cuh"
 
 #include <algorithm>
 #include <cstddef>
@@ -14,18 +14,6 @@
 
 namespace BioFVM
 {
-inline void check_cuda(cudaError_t status, const char* operation, const char* file, int line)
-{
-    if (status == cudaSuccess)
-        return;
-    (void)cudaGetLastError();
-    throw std::runtime_error(std::string("[BioFVM-CUDA] ") + operation + " failed at " + file + ":" +
-                             std::to_string(line) + ": " + cudaGetErrorString(status));
-}
-
-#define CUDA_CHECK(call)                                                       \
-    check_cuda((call), #call, __FILE__, __LINE__)
-
 class pinned_snapshot_transfer
 {
     static constexpr std::size_t max_bytes = 4 * 1024 * 1024;
@@ -63,7 +51,16 @@ class device_buffer
     static_assert(std::is_trivially_copyable_v<T>);
     struct deleter
     {
-        void operator()(T* ptr) const noexcept { (void)cudaFree(ptr); }
+        device_group* group = nullptr;
+        std::size_t stripe = 0;
+
+        void operator()(T* ptr) const noexcept
+        {
+            if (stripe)
+                group->unmap(ptr, stripe);
+            else
+                (void)cudaFree(ptr);
+        }
     };
     std::unique_ptr<T, deleter> storage;
     std::size_t allocated = 0;
@@ -72,19 +69,45 @@ public:
     [[nodiscard]] T* data() const noexcept { return storage.get(); }
     [[nodiscard]] std::size_t capacity() const noexcept { return storage ? allocated : 0; }
 
+    void distribute(device_group& group)
+    {
+        if (storage)
+            throw std::logic_error("Select device placement before reserving storage");
+        storage.get_deleter().group = &group;
+    }
+
     [[nodiscard]] cudaError_t try_reserve(std::size_t count)
     {
         if (count <= capacity())
             return cudaSuccess;
         if (count > std::numeric_limits<std::size_t>::max() / sizeof(T))
             throw std::length_error("CUDA buffer size overflows size_t");
-        if (storage)
+        auto& placement = storage.get_deleter();
+        if (storage && !placement.stripe)
         {
             // Release scratch first to avoid a transient double allocation.
             CUDA_CHECK(cudaFree(storage.release()));
         }
+        else
+            storage.reset();
+        const auto bytes = count * sizeof(T);
+        if (placement.group)
+            placement.stripe = placement.group->stripe_size(bytes);
+        if (placement.stripe)
+        {
+            try
+            {
+                storage.reset(static_cast<T*>(placement.group->map(placement.stripe)));
+                allocated = count;
+                return cudaSuccess;
+            }
+            catch (const std::bad_alloc&)
+            {
+                return cudaErrorMemoryAllocation;
+            }
+        }
         T* next = nullptr;
-        const auto status = cudaMalloc(&next, count * sizeof(T));
+        const auto status = cudaMalloc(&next, bytes);
         if (status == cudaSuccess)
         {
             storage.reset(next);

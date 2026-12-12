@@ -24,6 +24,26 @@ struct population_plan
     bool linked_mechanics;
 };
 
+static void distribute_population(gpu_resident_cells& p)
+{
+    auto& devices = p.field.devices;
+    if (!devices.multiple())
+        return;
+    const auto spread = [&](auto&... columns) { (columns.distribute(devices), ...); };
+    spread(p.cells, p.locations, p.rate_values, p.pressure, p.nuclear_target, p.cytoplasmic_target,
+        p.migration_speed, p.orientation, p.bias_direction, p.motility, p.damage, p.calcified,
+        p.rupture_volume, p.geometry_type, p.nuclei, p.profiles, p.custom_values);
+    spread(p.pairs, p.radii, p.spatial_scratch, p.velocities, p.voxel_reach, p.block_reach,
+        p.centers, p.neighbor_offsets, p.neighbors, p.heads, p.tails, p.members);
+    spread(p.spring_counts, p.spring_targets, p.detachments, p.attacks, p.interaction_events,
+        p.interaction_claims, p.interaction_keys, p.ordered_interaction_keys);
+    spread(p.contact_counts, p.contact_locations, p.contact_members, p.contact_heads, p.contact_ids);
+    for (auto* index : {&p.diffusion_index, &p.mechanics_index})
+        spread(index->offsets, index->masks, index->prefixes);
+    for (auto* columns : {&p.key_storage, &p.bin_rows, &p.snapshot_bin_rows})
+        spread(columns->front(), columns->back());
+}
+
 static population_plan configure_population(gpu_resident_cells& p,
                                              const resident_population& initial, unsigned int capacity)
 {
@@ -177,7 +197,8 @@ static resident_view initialize_columns(gpu_resident_cells& p, const resident_po
         .substrates_count = p.field.p.ns,
         .capacity = plan.capacity,
         .seed = initial.seed,
-        .rates = rates
+        .rates = rates,
+        .distributed = p.field.devices.multiple()
     };
 }
 
@@ -205,7 +226,7 @@ static void reserve_event_scratch(gpu_resident_cells& p, const resident_populati
     p.select_scratch.reserve(std::max({p.select_bytes, p.population_select_bytes,
         p.interaction_sort_bytes, p.interaction_select_bytes,
         p.mechanics_index.sort_bytes, p.mechanics_index.scan_bytes, p.diffusion_index.sort_bytes,
-        p.diffusion_index.scan_bytes, p.maximum_extent_bytes}));
+        p.diffusion_index.scan_bytes, p.partitions.scan_bytes, p.maximum_extent_bytes}));
 }
 
 resident_cells_handle make_resident_cells(gpu_field& field, const resident_population& initial,
@@ -214,6 +235,7 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
     resident_cells_handle population(new gpu_resident_cells(field));
     auto& p = *population;
     const auto plan = configure_population(p, initial, capacity);
+    distribute_population(p);
     reserve_relationships(p, initial, plan);
     initialize_membership(p, initial, plan);
 

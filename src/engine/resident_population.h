@@ -106,6 +106,7 @@ public:
     void advance(double time);
     void write_snapshot(const std::string& path, double time, Async_Snapshot_Writer& writer) const;
     std::size_t cell_count() const;
+    void report_state() const { BioFVM::report_resident_state(*resident_cells); }
     void release_device_cells() { resident_cells.reset(); }
 };
 

@@ -15,12 +15,14 @@ struct Run_Options
 {
     std::optional<std::string> output_directory;
     std::optional<bool> snapshots;
+    std::optional<unsigned int> devices;
     Snapshot_Format snapshot_format = Snapshot_Format::compact;
     Cuda_Context context = Cuda_Context::shared;
 };
 
 struct Gpu_Runtime_Options
 {
+    unsigned int devices = 1;
     std::optional<std::size_t> cell_capacity;
     std::optional<unsigned int> spring_degree;
     unsigned int mechanics_bin_width = 10;
@@ -28,6 +30,7 @@ struct Gpu_Runtime_Options
     Cuda_Context context = Cuda_Context::shared;
     bool report_phase_times = false;
     bool report_field_transfers = false;
+    bool report_state = false;
 };
 
 Gpu_Runtime_Options read_gpu_runtime_options();

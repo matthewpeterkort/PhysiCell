@@ -90,10 +90,10 @@ static __device__ void resident_change_type(resident_view view, unsigned int slo
     resident_store_rates(view, slot, type.secretion, type.death_rates);
 }
 
-static __global__ void resident_phenotype(resident_view view, const double* density, unsigned int voxels,
+static __global__ void resident_phenotype(unsigned int first, resident_view view, const double* density, unsigned int voxels,
                                          double dt, std::uint64_t epoch)
 {
-    const auto slot = blockIdx.x * blockDim.x + threadIdx.x;
+    const auto slot = (first + blockIdx.x) * blockDim.x + threadIdx.x;
     if (slot >= view.control->count || view.control->exhausted || view.cells[slot].outside)
         return;
     auto& cell = view.cells[slot];
@@ -177,7 +177,7 @@ static __global__ void resident_phenotype(resident_view view, const double* dens
     cell.divide = result.divide;
     cell.remove = result.remove;
     if (result.divide || result.remove)
-        atomicOr(&view.control->population_events,
-                 (result.divide ? division_event : 0u) | (result.remove ? removal_event : 0u));
+        resident_set_bits(&view.control->population_events,
+            (result.divide ? division_event : 0u) | (result.remove ? removal_event : 0u), view.distributed);
 }
 } // namespace BioFVM

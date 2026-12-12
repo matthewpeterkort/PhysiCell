@@ -6,11 +6,42 @@
 
 namespace BioFVM
 {
+struct secretion_input
+{
+    double volume;
+    unsigned int type;
+    bool alive;
+};
+
+static __device__ secretion_input secretion_state(const resident_cell_state& cell)
+{
+    return {cell.phenotype.total, cell.type, cell.death < 0};
+}
+
+static __global__ void gather_secretion(unsigned int first, resident_view view,
+    const unsigned int* slots, secretion_input* inputs)
+{
+    const auto rank = (first + blockIdx.x) * blockDim.x + threadIdx.x;
+    if (rank < view.control->count)
+        inputs[rank] = secretion_state(view.cells[slots[rank]]);
+}
+
+static secretion_input* secretion_buffer(gpu_resident_cells& p)
+{
+    // A movement or phenotype change invalidates the diffusion index and
+    // these inputs together. The intervening uptake steps can reuse both.
+    static_assert(sizeof(secretion_input) <= sizeof(resident_velocity));
+    static_assert(alignof(secretion_input) <= alignof(resident_velocity));
+    return p.field.devices.multiple() ? reinterpret_cast<secretion_input*>(p.velocities.data()) : nullptr;
+}
+
 template<bool sorted_keys>
-static __global__ void resident_secretion(resident_view view, const unsigned int* ranges, const unsigned int* slots,
+static __global__ void resident_secretion(unsigned int first_block, resident_view view,
+                                          const unsigned int* ranges, const unsigned int* slots,
+                                          const secretion_input* inputs,
                                           double* density, unsigned int voxels, double dt, double voxel_volume)
 {
-    const auto thread = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const auto thread = static_cast<std::size_t>(first_block + blockIdx.x) * blockDim.x + threadIdx.x;
     const auto row = thread / view.substrates_count;
     unsigned int voxel, first, end;
     if constexpr (sorted_keys)
@@ -41,16 +72,17 @@ static __global__ void resident_secretion(resident_view view, const unsigned int
         if constexpr (sorted_keys)
             if (ranges[index] != voxel)
                 break;
-        const auto slot = slots[index];
-        const auto& cell = view.cells[slot];
+        const auto cell = inputs ? inputs[index] : secretion_state(view.cells[slots[index]]);
         const auto& rates = view.substrates[cell.type * view.substrates_count + substrate];
-        const auto secretion = resident_secretion_rate(view, slot, substrate);
-        const auto uptake = cell.death < 0 ? rates.uptake : rates.uptake * 0.10;
-        const auto weight = dt * cell.phenotype.total / voxel_volume;
+        const auto column = view.rates.columns[substrate];
+        const auto secretion = column >= 0 ? resident_rate_at(view, slots[index], column) :
+            cell.alive ? view.types[cell.type].secretion[substrate] : 0.0;
+        const auto uptake = cell.alive ? rates.uptake : rates.uptake * 0.10;
+        const auto weight = dt * cell.volume / voxel_volume;
         const auto source = ((0.0 + secretion) * rates.saturation) * weight;
         double denominator = 1.0 + weight * secretion;
         denominator += weight * uptake;
-        const auto exported = cell.death < 0 ? (rates.export_rate * dt) * (1.0 / voxel_volume) : 0.0;
+        const auto exported = cell.alive ? (rates.export_rate * dt) * (1.0 / voxel_volume) : 0.0;
         value = (value + source) / denominator + exported;
     }
     destination = value;
@@ -62,8 +94,9 @@ static void enqueue_secretion(gpu_resident_cells& p, double dt)
     const auto& index = p.diffusion_index;
     auto& field = p.field;
     const std::size_t rows = sorted_keys ? p.work_rows : field.p.nv;
-    resident_secretion<sorted_keys><<<resident_blocks(rows * field.p.ns), resident_block>>>(
-        p.view, index.ranges, index.sorted_slots, field.concentrations.data(), field.p.nv, dt, p.voxel_volume);
-    CUDA_CHECK(cudaGetLastError());
+    field.devices.dispatch(resident_blocks(rows * field.p.ns), [&](auto first, auto blocks) {
+        resident_secretion<sorted_keys><<<blocks, resident_block>>>(first, p.view, index.ranges,
+            index.sorted_slots, secretion_buffer(p), field.concentrations.data(), field.p.nv, dt, p.voxel_volume);
+    });
 }
 } // namespace BioFVM

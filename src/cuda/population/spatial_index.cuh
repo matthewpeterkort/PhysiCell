@@ -1,6 +1,7 @@
 #pragma once
 
 #include "lifecycle.cuh"
+#include "../parallel/voxel_sort.cuh"
 
 #include <algorithm>
 #include <array>
@@ -88,10 +89,10 @@ static bool resident_configure_mechanics_bins(gpu_motion_grid& grid, bool linked
     return true;
 }
 
-static __global__ void resident_mark_bin_offsets(const unsigned int* keys, unsigned int count,
-    unsigned int voxels, unsigned int* offsets, occupied_bins occupied = {})
+static __global__ void resident_mark_bin_offsets(unsigned int first, const unsigned int* keys, unsigned int count,
+    unsigned int voxels, unsigned int* offsets, occupied_bins occupied)
 {
-    const auto row = blockIdx.x * blockDim.x + threadIdx.x;
+    const auto row = (first + blockIdx.x) * blockDim.x + threadIdx.x;
     if (row >= count)
         return;
     const auto key = keys[row];
@@ -124,10 +125,10 @@ struct resident_min_offset
     }
 };
 
-static __global__ void resident_pack_diffusion_keys(resident_view view, unsigned int voxels,
+static __global__ void resident_pack_diffusion_keys(unsigned int first, resident_view view, unsigned int voxels,
     unsigned int* keys, unsigned int* slots)
 {
-    const auto row = blockIdx.x * blockDim.x + threadIdx.x;
+    const auto row = (first + blockIdx.x) * blockDim.x + threadIdx.x;
     if (row >= view.capacity)
         return;
     const auto voxel = row < view.control->count ? resident_secretion_voxel(view, row) : -1;
@@ -187,6 +188,7 @@ static void resident_prepare_indices(gpu_resident_cells& p)
     if (!linked)
         resident_prepare_index(p, p.mechanics_index, mechanics, p.mechanics_voxels,
             sparse ? bin_layout::occupied : bin_layout::offsets);
+    prepare_partitions(p);
 }
 
 static void resident_build_index(gpu_resident_cells& p, resident_bin_index& index,
@@ -197,9 +199,15 @@ static void resident_build_index(gpu_resident_cells& p, resident_bin_index& inde
     cub::DoubleBuffer<unsigned int> keys(p.moved_slots, p.bin_keys);
     cub::DoubleBuffer<unsigned int> rows(index.slots[0], index.slots[1]);
     // Stable sort preserves dense simulation row order within each voxel.
-    auto available = p.select_scratch.capacity();
-    CUDA_CHECK(cub::DeviceRadixSort::SortPairs(p.select_scratch.data(), available,
-        keys, rows, slots, 0, index.key_bits));
+    index.staged = false;
+    if (p.partitions.counts.data() && slots >= 65536)
+        sort_partitions(p, voxels, index, keys, rows);
+    else
+    {
+        auto available = p.select_scratch.capacity();
+        CUDA_CHECK(cub::DeviceRadixSort::SortPairs(p.select_scratch.data(), available,
+            keys, rows, slots, 0, index.key_bits));
+    }
     index.sorted_slots = rows.Current();
     auto* offsets = index.offsets.data() ? index.offsets.data() : rows.Alternate();
     index.ranges = offsets;
@@ -209,16 +217,15 @@ static void resident_build_index(gpu_resident_cells& p, resident_bin_index& inde
         return;
     }
     if (index.layout == bin_layout::occupied)
-    {
         resident_scan_masks(index, p.select_scratch.data());
-        resident_mark_bin_offsets<<<blocks, resident_block>>>(
-            keys.Current(), slots, voxels, offsets, index.occupied());
-        CUDA_CHECK(cudaGetLastError());
+    else if (index.layout == bin_layout::offsets)
+        CUDA_CHECK(cudaMemsetAsync(offsets, 0xff, offset_count * sizeof(*offsets)));
+    p.field.devices.dispatch(blocks, [&](auto first, auto length) {
+        resident_mark_bin_offsets<<<length, resident_block>>>(
+            first, keys.Current(), slots, voxels, offsets, index.occupied());
+    });
+    if (index.layout != bin_layout::offsets)
         return;
-    }
-    CUDA_CHECK(cudaMemsetAsync(offsets, 0xff, offset_count * sizeof(*offsets)));
-    resident_mark_bin_offsets<<<blocks, resident_block>>>(keys.Current(), slots, voxels, offsets);
-    CUDA_CHECK(cudaGetLastError());
     const auto reverse = thrust::make_reverse_iterator(offsets + offset_count);
     CUDA_CHECK(cub::DeviceScan::InclusiveScan(p.select_scratch.data(), index.scan_bytes,
         reverse, reverse, resident_min_offset{}, offset_count));

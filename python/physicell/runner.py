@@ -52,17 +52,25 @@ def run(
     snapshots: bool | None = None,
     snapshot_format: Literal["legacy", "compact"] | None = None,
     cell_capacity: int | None = None,
+    gpus: int | None = None,
     timeout: float | None = None,
 ) -> RunResult:
     """Run a YAML model in a fresh process and write artifacts to a new directory.
 
     Relative paths passed to this function resolve from the Python working
     directory. The simulator resolves paths inside the YAML relative to cwd.
-    cell_capacity overrides the number of CUDA cell slots for this run.
+    cell_capacity overrides the total CUDA slot count across all devices.
+    gpus selects how many visible, peer-connected GPUs share this simulation.
     snapshot_format selects the on-disk layout for saved snapshots.
     """
     if snapshot_format is not None and snapshot_format not in ("legacy", "compact"):
         raise ValueError("snapshot_format must be 'legacy' or 'compact'")
+    if gpus is not None:
+        if isinstance(gpus, bool):
+            raise TypeError("gpus must be an integer")
+        gpus = index(gpus)
+        if not 1 <= gpus <= 2**31 - 1:
+            raise ValueError("gpus must be a positive device count")
     env = None
     if cell_capacity is not None:
         if isinstance(cell_capacity, bool):
@@ -88,6 +96,8 @@ def run(
     directory.mkdir(parents=True)
     log_path = directory / "run.log"
     command = [str(binary), str(model_path), "--run-dir", str(directory)]
+    if gpus is not None:
+        command.extend(("--gpus", str(gpus)))
     if snapshots is not None:
         command.extend(("--snapshots", "on" if snapshots else "off"))
     if snapshot_format is not None:

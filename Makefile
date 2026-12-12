@@ -25,18 +25,19 @@ APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/
 MAIN := $(BUILD)/src/main.o
 HOST := $(BUILD)/tests/cuda/components_host.o
 CUDA_COMPONENTS := $(BUILD)/tests/cuda/components.o
-CUDA_FIELD := $(BUILD)/src/cuda/field/transfer.o $(BUILD)/src/cuda/field/diffusion.o
+CUDA_FIELD := $(BUILD)/src/cuda/field/transfer.o $(BUILD)/src/cuda/field/diffusion.o \
+              $(BUILD)/src/cuda/parallel/device_group.o
 CUDA := $(BUILD)/src/cuda/runtime.o $(CUDA_FIELD)
 CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_matlab
 CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration
 TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs))
 
-.PHONY: all gpu check check-analysis check-gpu check-gpu-parity tidy-unused clean
+.PHONY: all gpu check check-analysis check-gpu check-multi-gpu check-gpu-parity tidy-unused clean
 all: project_gpu
 gpu: project_gpu
 
 project_gpu: $(MAIN) $(APP) $(FIELD) $(CUDA)
-	$(NVCC) $(NVCC_FLAGS) -Xcompiler=-pthread $(CUDALIBS) $^ $(YAML_LIBS) -o $@
+	$(NVCC) $(NVCC_FLAGS) -Xcompiler=-pthread $^ $(CUDALIBS) -lcuda $(YAML_LIBS) -o $@
 
 $(BUILD)/src/config/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
 $(BUILD)/src/output/snapshot.o: CPPFLAGS += -pthread
@@ -60,7 +61,7 @@ $(BUILD)/%: $(BUILD)/tests/%.o $(HOST)
 	$(CXX) $(LDFLAGS) $^ -o $@
 
 $(BUILD)/%_gpu: $(BUILD)/tests/%.o $(CUDA_COMPONENTS) $(CUDA_FIELD)
-	$(NVCC) $(NVCC_FLAGS) $(CUDALIBS) $^ -o $@
+	$(NVCC) $(NVCC_FLAGS) $^ $(CUDALIBS) -lcuda -o $@
 
 check: $(addprefix $(BUILD)/,$(CHECKS))
 	@set -e; for test in $(addprefix $(BUILD)/,$(CHECKS)); do "$$test"; done
@@ -69,13 +70,16 @@ check-analysis:
 	PYTHONPATH=python $(PYTHON) tests/test_snapshot.py
 
 $(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/test_repeated_runs.o $(APP) $(FIELD) $(CUDA)
-	$(NVCC) $(NVCC_FLAGS) -Xcompiler=-pthread $(CUDALIBS) $^ $(YAML_LIBS) -o $@
+	$(NVCC) $(NVCC_FLAGS) -Xcompiler=-pthread $^ $(CUDALIBS) -lcuda $(YAML_LIBS) -o $@
 
 check-gpu: project_gpu $(BUILD)/test_repeated_runs_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
 	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do "$$test"; done
 	./project_gpu
 	$(PYTHON) tests/test_resident_model.py
 	$(PYTHON) tests/test_resident_model.py --compare-repeated $(BUILD)/test_repeated_runs_gpu
+
+check-multi-gpu: project_gpu
+	$(PYTHON) tests/test_multi_gpu.py
 
 check-gpu-parity:
 	$(PYTHON) tests/test_resident_model.py --check-linked-reference

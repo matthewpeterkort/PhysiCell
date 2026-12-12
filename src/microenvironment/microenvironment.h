@@ -107,7 +107,7 @@ public:
 
     void set_uniform_initial_density(const std::vector<double>& values);
     void set_initial_density(unsigned int voxel, unsigned int substrate, double value);
-    Device_Field prepare_device_field(double dt) const;
+    Device_Field prepare_device_field(double dt, unsigned int devices) const;
     std::vector<double> activate_device_field(Device_Field field);
     void release_device_field() { gpu_field_handle.reset(); }
     gpu_field& device_field() const;
