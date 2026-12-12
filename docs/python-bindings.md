@@ -36,6 +36,8 @@ The output directory contains `run.json` with the final time, cell count, and si
 
 The `snapshots` argument overrides the model's save switch when you pass `True` or `False`. Omit it to honor the YAML. Save cadence comes from `save.full_data.interval`. Use `snapshots=False` for runs where you only need the summary and log.
 
+`cell_capacity` sets the number of CUDA slots for one run. Include room for daughters when division is enabled. For example, `run(model, output_dir=directory, cell_capacity=256)` reserves 256 slots. Omit it to use the executable's usual capacity selection.
+
 If the simulator exits with an error, `SimulationError` gives you its `returncode` and `log_path`. An optional `timeout` in seconds raises `subprocess.TimeoutExpired` and leaves the log and any output already written in place.
 
 ## Read saved cells and fields

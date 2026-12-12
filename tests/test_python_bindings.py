@@ -1,5 +1,6 @@
 """Exercise the Python interface against the native CUDA executable."""
 
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -57,6 +58,21 @@ class PythonBindingsTest(unittest.TestCase):
             self.assertFalse((repeated.directory / "final.json").exists())
             with self.assertRaises(FileExistsError):
                 run(MODEL, cwd=ROOT, output_dir=repeated.directory)
+
+    def test_cell_capacity_is_scoped_to_the_child(self):
+        key = "PHYSICELL_GPU_CELL_CAPACITY"
+        original = os.environ.get(key)
+        with tempfile.TemporaryDirectory(prefix="physicell-python-") as temporary:
+            output = Path(temporary)
+            with self.assertRaises(ValueError):
+                run(MODEL, cwd=ROOT, output_dir=output / "invalid", cell_capacity=0)
+            self.assertFalse((output / "invalid").exists())
+            with self.assertRaises(SimulationError) as caught:
+                run(MODEL, cwd=ROOT, output_dir=output / "too-small", cell_capacity=47)
+            self.assertIn("capacity must cover the initial population", caught.exception.log_path.read_text())
+            result = run(MODEL, cwd=ROOT, output_dir=output / "sufficient", cell_capacity=48)
+            self.assertEqual(result.cell_count, 48)
+        self.assertEqual(os.environ.get(key), original)
 
     def test_native_failure_preserves_log(self):
         with tempfile.TemporaryDirectory(prefix="physicell-python-") as temporary:

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import json
+from operator import index
+import os
 from os import PathLike
 from pathlib import Path
 import re
@@ -47,13 +49,24 @@ def run(
     executable: str | PathLike[str] | None = None,
     cwd: str | PathLike[str] | None = None,
     snapshots: bool | None = None,
+    cell_capacity: int | None = None,
     timeout: float | None = None,
 ) -> RunResult:
     """Run a YAML model in a fresh process and write artifacts to a new directory.
 
     Relative paths passed to this function resolve from the Python working
     directory. The simulator resolves paths inside the YAML relative to cwd.
+    cell_capacity overrides the number of CUDA cell slots for this run.
     """
+    env = None
+    if cell_capacity is not None:
+        if isinstance(cell_capacity, bool):
+            raise TypeError("cell_capacity must be an integer")
+        capacity = index(cell_capacity)
+        if not 1 <= capacity <= 2**31 - 1:
+            raise ValueError("cell_capacity must be between 1 and 2147483647")
+        env = {**os.environ, "PHYSICELL_GPU_CELL_CAPACITY": str(capacity)}
+
     work_dir = Path(cwd).resolve(strict=True) if cwd is not None else Path.cwd()
     if not work_dir.is_dir():
         raise NotADirectoryError(work_dir)
@@ -74,7 +87,7 @@ def run(
         command.extend(("--snapshots", "on" if snapshots else "off"))
     with log_path.open("xb") as log:
         completed = subprocess.run(
-            command, cwd=work_dir, stdout=log, stderr=subprocess.STDOUT, timeout=timeout
+            command, cwd=work_dir, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout
         )
     if completed.returncode:
         raise SimulationError(completed.returncode, log_path)

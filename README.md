@@ -37,6 +37,8 @@ Each snapshot has a versioned JSON manifest with its simulation time, mesh, subs
 
 Use the Python package to run YAML models from a notebook or script and open saved cell and field arrays in NumPy. Build `project_gpu` for simulation runs. You can also analyze existing snapshots on a machine without CUDA. [Install and use the Python bindings](docs/python-bindings.md)
 
+The [3D spheroid notebook](examples/spheroid/README.md) runs a small model from Python and compares its saved trajectories with a pinned CPU reference.
+
 ## Source layout
 
 | Path | Responsibility |
