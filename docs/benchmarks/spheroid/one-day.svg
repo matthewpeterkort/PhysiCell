@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 488" role="img" aria-labelledby="title description" font-family="Arial,Helvetica,sans-serif">
+<title id="title">Population growth and removal over one day</title><desc id="description">The total population rises for the first nine hours and then falls. Living cell count decreases throughout. The right panel shows the difference from the CPU mean for each recorded quantity.</desc>
+<rect width="1040" height="488" fill="white" rx="14"/>
+<text x="40" y="42" text-anchor="start" font-size="25" font-weight="700" fill="#152945">Population growth and removal over one day</text>
+<text x="40" y="69" text-anchor="start" font-size="15" font-weight="400" fill="#526680">Means of seeds 201–203   /   One million starting cells   /   Hourly observations</text>
+<path d="M40 89L1000 89" fill="none" stroke="#dbe4ef" stroke-width="1"/>
+<path d="M520 112L520 460" fill="none" stroke="#dbe4ef" stroke-width="1"/>
+<text x="41" y="127" text-anchor="start" font-size="18" font-weight="700" fill="#152945">Cells, millions</text>
+<path d="M89 408L477 408" fill="none" stroke="#526680" stroke-width="1.1"/>
+<text x="77" y="412.5" text-anchor="end" font-size="13" font-weight="400" fill="#526680">0</text>
+<path d="M89 351.5L477 351.5" fill="none" stroke="#dbe4ef" stroke-width="1.1"/>
+<text x="77" y="356" text-anchor="end" font-size="13" font-weight="400" fill="#526680">0.5</text>
+<path d="M89 295L477 295" fill="none" stroke="#dbe4ef" stroke-width="1.1"/>
+<text x="77" y="299.5" text-anchor="end" font-size="13" font-weight="400" fill="#526680">1</text>
+<path d="M89 238.5L477 238.5" fill="none" stroke="#dbe4ef" stroke-width="1.1"/>
+<text x="77" y="243" text-anchor="end" font-size="13" font-weight="400" fill="#526680">1.5</text>
+<path d="M89 182L477 182" fill="none" stroke="#dbe4ef" stroke-width="1.1"/>
+<text x="77" y="186.5" text-anchor="end" font-size="13" font-weight="400" fill="#526680">2</text>
+<text x="89" y="432" text-anchor="middle" font-size="13" font-weight="400" fill="#526680">0</text>
+<path d="M89 409L89 414" fill="none" stroke="#526680" stroke-width="1"/>
+<text x="153.67" y="432" text-anchor="middle" font-size="13" font-weight="400" fill="#526680">4</text>
+<path d="M153.67 409L153.67 414" fill="none" stroke="#526680" stroke-width="1"/>
+<text x="218.33" y="432" text-anchor="middle" font-size="13" font-weight="400" fill="#526680">8</text>
+<path d="M218.33 409L218.33 414" fill="none" stroke="#526680" stroke-width="1"/>
+<text x="283" y="432" text-anchor="middle" font-size="13" font-weight="400" fill="#526680">12</text>
+<path d="M283 409L283 414" fill="none" stroke="#526680" stroke-width="1"/>
+<text x="347.67" y="432" text-anchor="middle" font-size="13" font-weight="400" fill="#526680">16</text>
+<path d="M347.67 409L347.67 414" fill="none" stroke="#526680" stroke-width="1"/>
+<text x="412.33" y="432" text-anchor="middle" font-size="13" font-weight="400" fill="#526680">20</text>
+<path d="M412.33 409L412.33 414" fill="none" stroke="#526680" stroke-width="1"/>
+<text x="477" y="432" text-anchor="middle" font-size="13" font-weight="400" fill="#526680">24</text>
+<path d="M477 409L477 414" fill="none" stroke="#526680" stroke-width="1"/>
+<text x="283" y="461" text-anchor="middle" font-size="14" font-weight="400" fill="#526680">Simulated hours</text>
+<path d="M44 151L65 151" fill="none" stroke="#275bb0" stroke-width="2.8"/><text x="74" y="155" text-anchor="start" font-size="13" font-weight="400" fill="#526680">Total</text>
+<path d="M131 151L152 151" fill="none" stroke="#007c70" stroke-width="2.8"/><text x="161" y="155" text-anchor="start" font-size="13" font-weight="400" fill="#526680">Living</text>
+<text x="232" y="155" text-anchor="start" font-size="13" font-weight="400" fill="#526680">CUDA lines, CPU circles</text>
+<polyline points="89.00,295.00 105.17,284.88 121.33,275.06 137.50,265.56 153.67,256.32 169.83,247.38 186.00,238.70 202.17,230.28 218.33,222.08 234.50,218.52 250.67,224.07 266.83,229.57 283.00,234.87 299.17,240.02 315.33,244.99 331.50,249.84 347.67,254.60 363.83,259.23 380.00,263.72 396.17,267.97 412.33,272.12 428.50,276.17 444.67,280.07 460.83,283.88 477.00,287.61" fill="none" stroke="#275bb0" stroke-width="2.7" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="89.0" cy="295.0" stroke="#275bb0" stroke-width="1.8" fill="white" r="3.2"><title>0 h • CPU total 1,000,000</title></circle>
+<circle cx="121.3" cy="275.1" stroke="#275bb0" stroke-width="1.8" fill="white" r="3.2"><title>2 h • CPU total 1,176,318</title></circle>
+<circle cx="153.7" cy="256.3" stroke="#275bb0" stroke-width="1.8" fill="white" r="3.2"><title>4 h • CPU total 1,342,297</title></circle>
+<circle cx="186.0" cy="238.7" stroke="#275bb0" stroke-width="1.8" fill="white" r="3.2"><title>6 h • CPU total 1,498,633</title></circle>
+<circle cx="218.3" cy="222.0" stroke="#275bb0" stroke-width="1.8" fill="white" r="3.2"><title>8 h • CPU total 1,646,279</title></circle>
+<circle cx="250.7" cy="223.9" stroke="#275bb0" stroke-width="1.8" fill="white" r="3.2"><title>10 h • CPU total 1,629,208</title></circle>
+<circle cx="283.0" cy="234.6" stroke="#275bb0" stroke-width="1.8" fill="white" r="3.2"><title>12 h • CPU total 1,534,396</title></circle>
+<circle cx="315.3" cy="244.8" stroke="#275bb0" stroke-width="1.8" fill="white" r="3.2"><title>14 h • CPU total 1,444,392</title></circle>
+<circle cx="347.7" cy="254.3" stroke="#275bb0" stroke-width="1.8" fill="white" r="3.2"><title>16 h • CPU total 1,359,907</title></circle>
+<circle cx="380.0" cy="263.3" stroke="#275bb0" stroke-width="1.8" fill="white" r="3.2"><title>18 h • CPU total 1,280,245</title></circle>
+<circle cx="412.3" cy="271.9" stroke="#275bb0" stroke-width="1.8" fill="white" r="3.2"><title>20 h • CPU total 1,204,850</title></circle>
+<circle cx="444.7" cy="279.9" stroke="#275bb0" stroke-width="1.8" fill="white" r="3.2"><title>22 h • CPU total 1,133,589</title></circle>
+<circle cx="477.0" cy="287.5" stroke="#275bb0" stroke-width="1.8" fill="white" r="3.2"><title>24 h • CPU total 1,066,774</title></circle>
+<polyline points="89.00,295.00 105.17,296.79 121.33,300.13 137.50,303.35 153.67,306.44 169.83,309.47 186.00,312.42 202.17,315.31 218.33,318.09 234.50,320.79 250.67,323.39 266.83,325.92 283.00,328.37 299.17,330.74 315.33,333.04 331.50,335.27 347.67,337.44 363.83,339.54 380.00,341.62 396.17,343.59 412.33,345.46 428.50,347.31 444.67,349.10 460.83,350.88 477.00,352.61" fill="none" stroke="#007c70" stroke-width="2.7" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="89.0" cy="295.0" stroke="#007c70" stroke-width="1.8" fill="white" r="3.2"><title>0 h • CPU live 1,000,000</title></circle>
+<circle cx="121.3" cy="300.1" stroke="#007c70" stroke-width="1.8" fill="white" r="3.2"><title>2 h • CPU live 955,029</title></circle>
+<circle cx="153.7" cy="306.4" stroke="#007c70" stroke-width="1.8" fill="white" r="3.2"><title>4 h • CPU live 898,964</title></circle>
+<circle cx="186.0" cy="312.4" stroke="#007c70" stroke-width="1.8" fill="white" r="3.2"><title>6 h • CPU live 846,045</title></circle>
+<circle cx="218.3" cy="317.9" stroke="#007c70" stroke-width="1.8" fill="white" r="3.2"><title>8 h • CPU live 796,988</title></circle>
+<circle cx="250.7" cy="323.2" stroke="#007c70" stroke-width="1.8" fill="white" r="3.2"><title>10 h • CPU live 750,484</title></circle>
+<circle cx="283.0" cy="328.2" stroke="#007c70" stroke-width="1.8" fill="white" r="3.2"><title>12 h • CPU live 706,378</title></circle>
+<circle cx="315.3" cy="332.9" stroke="#007c70" stroke-width="1.8" fill="white" r="3.2"><title>14 h • CPU live 664,778</title></circle>
+<circle cx="347.7" cy="337.3" stroke="#007c70" stroke-width="1.8" fill="white" r="3.2"><title>16 h • CPU live 625,616</title></circle>
+<circle cx="380.0" cy="341.5" stroke="#007c70" stroke-width="1.8" fill="white" r="3.2"><title>18 h • CPU live 588,644</title></circle>
+<circle cx="412.3" cy="345.4" stroke="#007c70" stroke-width="1.8" fill="white" r="3.2"><title>20 h • CPU live 553,829</title></circle>
+<circle cx="444.7" cy="349.1" stroke="#007c70" stroke-width="1.8" fill="white" r="3.2"><title>22 h • CPU live 521,057</title></circle>
+<circle cx="477.0" cy="352.6" stroke="#007c70" stroke-width="1.8" fill="white" r="3.2"><title>24 h • CPU live 490,317</title></circle>
+<text x="554" y="127" text-anchor="start" font-size="18" font-weight="700" fill="#152945">CUDA difference from CPU mean, %</text>
+<path d="M602 408L990 408" fill="none" stroke="#dbe4ef" stroke-width="1.1"/>
+<text x="590" y="412.5" text-anchor="end" font-size="13" font-weight="400" fill="#526680">-0.3</text>
+<path d="M602 351.5L990 351.5" fill="none" stroke="#dbe4ef" stroke-width="1.1"/>
+<text x="590" y="356" text-anchor="end" font-size="13" font-weight="400" fill="#526680">-0.15</text>
+<path d="M602 295L990 295" fill="none" stroke="#526680" stroke-width="1.1"/>
+<text x="590" y="299.5" text-anchor="end" font-size="13" font-weight="400" fill="#526680">0</text>
+<path d="M602 238.5L990 238.5" fill="none" stroke="#dbe4ef" stroke-width="1.1"/>
+<text x="590" y="243" text-anchor="end" font-size="13" font-weight="400" fill="#526680">0.15</text>
+<path d="M602 182L990 182" fill="none" stroke="#dbe4ef" stroke-width="1.1"/>
+<text x="590" y="186.5" text-anchor="end" font-size="13" font-weight="400" fill="#526680">0.3</text>
+<text x="602" y="432" text-anchor="middle" font-size="13" font-weight="400" fill="#526680">0</text>
+<path d="M602 409L602 414" fill="none" stroke="#526680" stroke-width="1"/>
+<text x="666.67" y="432" text-anchor="middle" font-size="13" font-weight="400" fill="#526680">4</text>
+<path d="M666.67 409L666.67 414" fill="none" stroke="#526680" stroke-width="1"/>
+<text x="731.33" y="432" text-anchor="middle" font-size="13" font-weight="400" fill="#526680">8</text>
+<path d="M731.33 409L731.33 414" fill="none" stroke="#526680" stroke-width="1"/>
+<text x="796" y="432" text-anchor="middle" font-size="13" font-weight="400" fill="#526680">12</text>
+<path d="M796 409L796 414" fill="none" stroke="#526680" stroke-width="1"/>
+<text x="860.67" y="432" text-anchor="middle" font-size="13" font-weight="400" fill="#526680">16</text>
+<path d="M860.67 409L860.67 414" fill="none" stroke="#526680" stroke-width="1"/>
+<text x="925.33" y="432" text-anchor="middle" font-size="13" font-weight="400" fill="#526680">20</text>
+<path d="M925.33 409L925.33 414" fill="none" stroke="#526680" stroke-width="1"/>
+<text x="990" y="432" text-anchor="middle" font-size="13" font-weight="400" fill="#526680">24</text>
+<path d="M990 409L990 414" fill="none" stroke="#526680" stroke-width="1"/>
+<text x="796" y="461" text-anchor="middle" font-size="14" font-weight="400" fill="#526680">Simulated hours</text>
+<path d="M557 151L578 151" fill="none" stroke="#275bb0" stroke-width="2.8"/><text x="587" y="155" text-anchor="start" font-size="13" font-weight="400" fill="#526680">Total</text>
+<path d="M644 151L665 151" fill="none" stroke="#007c70" stroke-width="2.8"/><text x="674" y="155" text-anchor="start" font-size="13" font-weight="400" fill="#526680">Living</text>
+<path d="M740 151L761 151" fill="none" stroke="#b75613" stroke-width="2.8"/><text x="770" y="155" text-anchor="start" font-size="13" font-weight="400" fill="#526680">Mean nutrient</text>
+<polyline points="602.00,295.00 618.17,295.54 634.33,290.29 650.50,294.10 666.67,294.70 682.83,298.45 699.00,304.65 715.17,309.93 731.33,317.47 747.50,321.93 763.67,330.23 779.83,341.61 796.00,350.19 812.17,354.71 828.33,343.68 844.50,339.19 860.67,360.61 876.83,384.12 893.00,395.31 909.17,380.59 925.33,369.72 941.50,364.38 957.67,344.38 973.83,343.47 990.00,343.54" fill="none" stroke="#275bb0" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="602.00,295.00 618.17,291.52 634.33,312.12 650.50,309.95 666.67,304.46 682.83,291.13 699.00,304.08 715.17,318.02 731.33,358.65 747.50,374.53 763.67,381.01 779.83,379.61 796.00,384.81 812.17,369.15 828.33,374.87 844.50,370.81 860.67,365.52 876.83,376.35 893.00,373.71 909.17,357.25 925.33,322.09 941.50,307.71 957.67,284.20 973.83,295.67 990.00,303.37" fill="none" stroke="#007c70" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+<polyline points="602.00,295.00 618.17,295.63 634.33,296.30 650.50,296.66 666.67,297.29 682.83,297.46 699.00,297.53 715.17,297.44 731.33,296.67 747.50,296.39 763.67,296.25 779.83,296.24 796.00,296.58 812.17,296.99 828.33,297.04 844.50,297.26 860.67,297.65 876.83,298.60 893.00,299.61 909.17,300.73 925.33,301.92 941.50,303.22 957.67,304.54 973.83,305.68 990.00,306.86" fill="none" stroke="#b75613" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"/>
+</svg>

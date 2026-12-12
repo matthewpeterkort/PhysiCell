@@ -1,6 +1,6 @@
 # A100 space benchmark evidence
 
-The latest [paired run rows](rolling-11669699.jsonl) cover the 184 B layout with rolling force geometry. See the [current layout and A100 results](../../gpu-space-decisions.md#current-slab-build) for the fixture, medians, and build hash. The remaining evidence below comes from the earlier 232 B cell layout.
+These archived [paired run rows](rolling-11669699.jsonl) cover the 184 B layout with rolling force geometry. See the [current layout and A100 results](../../gpu-space-decisions.md#current-slab-build) for the fixture, medians, and build hash. The remaining evidence below comes from the earlier 232 B cell layout.
 
 ARC job `11668517` used one A100-SXM4-80GB and CUDA 13.0.2. The control is the pushed fused-mechanics build at `3e6ad130615a8030db90efe723afe25092eeae7f`. The candidate is that checkout plus the source files identified by the build hashes below. The CUDA suite and pinned snapshot comparison ran before timing. [Checks and GPU details](checks.txt) · [Build hashes](sha256.txt)
 
@@ -16,7 +16,7 @@ The paired timing rows use `control` for the pushed code and `release` for the c
 The measured revisions load XML. Recover the exact recorded XML with `git show 87edfc2:config/scale_a100_90m.xml`. Build the binaries with the same compiler and architecture flags, then run them on the same GPU with their recorded defaults. The current simulator loads the equivalent [YAML fixture](../../../config/scale_a100_90m.yaml). To compare current code with the full spatial view used in these measurements, set the work-mode override explicitly.
 
 ```sh
-make -j4 NVCC_FLAGS="-O3 -std=c++17 -arch=sm_80" project_gpu
+make -j4 NVCC_FLAGS="-O3 -std=c++20 -arch=sm_80" project_gpu
 PHYSICELL_GPU_CELL_CAPACITY=90000000 PHYSICELL_GPU_MECHANICS_WORK=spatial \
   /usr/bin/time -v ./project_gpu config/scale_a100_90m.yaml
 ```

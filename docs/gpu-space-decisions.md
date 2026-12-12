@@ -1,8 +1,58 @@
 # GPU space optimization decisions
 
-The benchmark holds 90 million live cells in 90 million slots on one A100-SXM4-80GB. It advances 7.2 simulated seconds with five substrates and snapshots disabled. The comparison alternates candidate and control runs on the same GPU. A separate denser fixture checks whether the results depend on the spatial distribution. [Fixture](scale-benchmark.md#workload) · [Measurement protocol](gpu-hillclimb.md#measure-the-candidates)
+The resident cell record is **96 bytes**. Each run also allocates positions, optional columns, numerical fields, indexes and temporary storage. Counts below are peak device allocations reported by Nsight Systems. The CUDA context and driver use additional memory. [Measurements by build](benchmarks/spheroid/gpu-allocations.csv) · [Growing workload and checks](benchmarks/spheroid/README.md)
+
+## Growing spheroid
+
+The [one-million-cell model](benchmarks/spheroid/model.yaml) reserves two million slots for growth. Its full output adds 56 bytes per reserved slot. The host captures one consistent frame at a time. Both the compact writer and its legacy mode retain all 86 logical cell values and the recorded adjacency lists for this model.
+
+| Device storage per reserved slot | Saves off | Full saves |
+|---|---:|---:|
+| Cell state, including volume, phase, flags, stable ID and previous velocity | 96 B | 96 B |
+| Position and both voxel indices | 32 B | 32 B |
+| Retained motility vector | 24 B | 24 B |
+| Orientation for output | 0 | 24 B |
+| Sorted pre-move positions | 24 B | 24 B |
+| One-type force radii | 8 B | 8 B |
+| Mutable apoptosis rate | 8 B | 8 B |
+| Pressure | 0 | 8 B |
+| Contact IDs and counts | 0 | 8 B |
+| Separate radix keys | 0 | 8 B |
+| Sort rows and offsets for the two grids | 8 B | 16 B |
+| **Total per slot** | **200 B** | **256 B** |
+| **Peak across the entire run** | **414.0 MiB** | **520.8 MiB** |
+
+The field adds 27,000,000 bytes for one FP64 substrate on a 150³ grid. Mechanics uses 6,750,008 bytes of masks and prefixes. The balance covers reduction scratch, the model and control data. The output path retains mechanics membership across transport steps so a later snapshot can recover the previous contact graph. Field readback, profiles and graphs use bounded staging. Host RAM for a captured frame still scales with population and contact count.
+
+In the [one-hour test](benchmarks/spheroid/sustained.md), 156M slots at 256 B accounted for 37.19 GiB. The 620³ field added 1.78 GiB, and the 1,906,624,000 mechanics bins needed about 0.44 GiB for occupancy masks and prefixes. The A100 process used 40,828 MiB at the first simulated minute and 40,830 MiB at one day. The application reserves the slots up front. As the population changes, it adjusts the amount of work launched on the GPU.
+
+## What changed
+
+- [Column planning](../src/cuda/population/columns.cuh) inspects seeds and configured operations together. The standard live cycle doubles its solid targets on entry and halves them on division. If this returns the original values exactly, the model supplies defaults. Imports, incompatible cycle transitions, asymmetric division and interactions can require independent values. A rupture threshold is stored when a reachable transition checks it. A nonpolar division needs no orientation column unless the run records it.
+- [Coefficient profiles](../src/cuda/population/profiles.cuh) deduplicate FP64 values by bit pattern. The compiler walks death transitions to establish whether phase determines the profile. If two histories disagree or the model needs per-cell state, it allocates an extra eight bytes per slot for the references. Profile sharing preserves the solver's update order.
+- [Mechanics](../src/cuda/population/mechanics.cuh) can store a single radius per neighbor when the population has one type. The owning cell supplies mobility and the type supplies adhesion, repulsion and wall settings. Mixed populations retain explicit geometry records. The search bound rounds outward and the actual pair forces use FP64.
+- [Spatial indexing](../src/cuda/population/spatial_index.cuh) reuses the alternate row array for voxel ranges. Sparse grids can represent occupied bins by masks and prefix counts. The sorted spatial buffer can back radix keys when no contact graph needs its contents. A shorter active prefix reduces work as cells disappear. The allocation and the stride of each optional column remain fixed.
+- [Diffusion](../src/cuda/field/diffusion.cu) uses one concentration field. The X sweep stages adjacent rows in shared memory and preserves each line's arithmetic order. Y and Z sweep the same field directly.
 
 ## Current slab build
+
+The [90M capacity fixture](scale-benchmark.md#active-benchmark-results) reserves one slot per starting cell and disables output and population changes. The 90M run peaked at **15,386,172,211 bytes (14.33 GiB)** or **171 bytes per live cell** including field and scratch. The same workload used 20.04 GiB at the earlier 184-byte layout in job `11677441`. The measured reduction is 28.5%.
+
+| Allocation | Bytes |
+|---|---:|
+| 96-byte state × 90M | 8,640,000,000 |
+| Locations | 2,880,000,000 |
+| Motility | 2,160,000,000 |
+| Shared rolling geometry and key scratch | 720,000,000 |
+| Two reusable spatial row buffers | 820,025,864 |
+| Five-substrate field | 151,856,640 |
+| Other device allocations | 14,289,707 |
+
+The two-million-slot spheroid and the fixed 90M fixture have different storage requirements. Extrapolate from the model, slot count and grid dimensions that a run actually uses.
+
+## Earlier 184-byte slab build
+
+The remaining sections preserve earlier design trials, including process-level memory samples. Those samples include context overhead and use a different measurement from the allocation table above.
 
 Adaptive slabs stage a single window of 16 B force records alongside two windows of pre-move FP64 positions. The next slab carries forward old positions for cells that have moved. On the saved fixture, all three windows fit in the same allocation as the radix keys. The fallback handles a layer whose halo cannot fit by releasing the window scratch and allocating full geometry before any cell moves. Compact models that capture snapshot contacts use the full spatial view throughout.
 
@@ -30,7 +80,7 @@ The CUDA suite and pinned JSON snapshot parity passed. Separate 12,000-cell runs
 | Shared radix keys and force and position windows | 8 | 0.67 GiB |
 | Total | 232 | 19.45 GiB |
 
-Field buffers, voxel metadata, library scratch, and CUDA overhead account for the remaining 1.16 GiB of the measured device peak. The full peak is about 246 B per reserved slot. [Resident allocations](../src/cuda/resident_cells.cuh) · [Benchmark fixture and run command](scale-benchmark.md)
+Field buffers, voxel metadata, library scratch, and CUDA overhead account for the remaining 1.16 GiB of the measured device peak. The full peak is about 246 B per reserved slot. [Resident allocations](../src/cuda/population/setup.cuh) · [Benchmark fixture and run command](scale-benchmark.md)
 
 ## Historical 232 B resident record
 
@@ -85,13 +135,13 @@ With 352 B records growing from 10M to 15M slots, contiguous replacement peaked 
 
 ## Allocation audit for longer runs and snapshots
 
-- **Separate the growth limit from committed storage.** A model that permits division reserves 50% headroom by default. For 90M starting cells that is 45M extra slots. At 200 B, the cell records alone account for 8.38 GiB of that reserve. Locations, orientation, sort buffers, and enabled features add to it. Grow persistent state in chunks and test sizing transient work by the committed or live count. Keep the configured limit as the upper bound and verify the peak across a growth transition. [Capacity selection](../src/engine/resident_population.cpp) · [Device allocations](../src/cuda/resident_cells.cuh)
-- **Measure edge occupancy before switching representations.** With automated springs and a degree limit of 12, counts, neighbor slots, and detachment scratch cost 100 B per reserved slot, or 8.38 GiB at 90M slots. That cost is independent of how many attachments exist. Measure degree and edge churn over time before deciding how to store ordered adjacency and temporary detachment candidates. [Spring allocations](../src/cuda/resident_cells.cuh)
-- **Stream cell columns before rebuilding graph export.** Snapshot readback stages up to 65,536 cells on the device, then fills complete host arrays. The 384 B export row and 32 B location alone account for 34.87 GiB of host payload at 90M cells. This estimate excludes custom state, graph storage, and allocator overhead. The MAT writer can consume a tile at a time. Resolve attack target IDs while gathering each tile so writing a cell column does not require the complete host population. Neighbor output also needs pre-move contact row IDs and a live-cell filter after population changes. Treat that as a separate parity check and preserve file order and fields. [Snapshot readback](../src/cuda/resident_cells.cuh) · [MAT and graph writers](../src/output/snapshot.cpp)
+- **Separate the growth limit from committed storage.** A model that permits division reserves 50% headroom by default. For 90M starting cells that is 45M extra slots. At 96 B, the cell records alone account for 4.02 GiB of that reserve. Locations, orientation, sort buffers, and enabled features add to it. Test chunked growth against the current fixed reservations and measure the peak across a growth transition. [Capacity selection](../src/engine/resident_population_setup.cpp) · [Device allocations](../src/cuda/population/setup.cuh)
+- **Measure edge occupancy before switching representations.** With automated springs and a degree limit of 12, counts, neighbor slots, and detachment scratch cost 100 B per reserved slot, or 8.38 GiB at 90M slots. That cost is independent of how many attachments exist. Measure degree and edge churn over time before deciding how to store ordered adjacency and temporary detachment candidates. [Spring allocations](../src/cuda/population/setup.cuh)
+- **Bound the host footprint of a captured frame.** The compact path downloads shared profiles and dense values in batches. The background writer holds the captured frame until it finishes, including the field and contact graph. Streaming smaller chunks to disk would trade host memory against the time the GPU waits for a consistent snapshot. Check every field and ordered edge by stable ID if the capture boundary changes. [Snapshot readback](../src/cuda/population/snapshot.cuh) · [Graph writer](../src/output/snapshot_graphs.cpp) · [Host memory samples](benchmarks/spheroid/host-memory-72m.csv)
 
-## Optional migration bias
+## Historical experiments with optional migration bias
 
-Gradient-driven motility recomputes bias direction on redraw and carries the resulting velocity between redraws. The resident build stores direction in a separate array when snapshots or a motile type with a fixed bias direction need it. Imports, inheritance, type changes, and removal compaction carry the array when present. The fixed cell record is 208 B, down from 232 B. [Allocation and motility](../src/cuda/resident_cells.cuh)
+Gradient-driven motility recomputes bias direction on redraw and carries the resulting velocity between redraws. The resident build stores direction in a separate array when snapshots or a motile type with a fixed bias direction need it. Imports, inheritance, type changes, and removal compaction carry the array when present. The fixed cell record is 208 B, down from 232 B. [Allocation and motility](../src/cuda/population/setup.cuh)
 
 ARC job `11669561` passed the GPU suite and pinned snapshot parity. Five alternating pairs used the saved YAML fixture and 90M slots on the same A100. Peak VRAM comes from per-process samples every 100 ms.
 
@@ -105,7 +155,7 @@ ARC job `11669561` passed the GPU suite and pinned snapshot parity. Five alterna
 
 ## Recompute mechanics reach from type and radius
 
-The packed mechanics row is 16 B, down from 24 B. It keeps its FP64 radius and reads the relative reach from the cell type, which the force loop already uses. The device multiplies them with the same FP64 rounding as the former packed value. The pre-move positions and spatial order remain available to forces and snapshot contact reconstruction. [Pair traversal](../src/cuda/runtime.cu) · [Packed row](../src/cuda/resident_cells.cuh)
+The packed mechanics row is 16 B, down from 24 B. It keeps its FP64 radius and reads the relative reach from the cell type, which the force loop already uses. The device multiplies them with the same FP64 rounding as the former packed value. The pre-move positions and spatial order remain available to forces and snapshot contact reconstruction. [Pair traversal](../src/cuda/cell/forces.cuh) · [Packed row](../src/cuda/population/state.cuh)
 
 ARC job `11669562` passed the GPU suite and pinned snapshot parity. Five alternating pairs compared the reach change against the optional-bias build. Every pair saved 686 MiB, with overlapping loop-time ranges.
 
@@ -134,7 +184,7 @@ ARC job `11669592` passed the CUDA suite and pinned snapshot parity. Five altern
 | Loop range | 1.04563–1.04760 s | 1.03675–1.03759 s |
 | Median whole process | 2.014 s | 1.992 s |
 
-The two cuts together saved 1,374 MiB in every pair. Build and run logs are in `~/physicell-space2.kH44Op` on ARC.
+The two cuts together saved 1,374 MiB in every pair. Build and run logs are in `~/physicell-archive/2026-12-11/physicell-space2.kH44Op` on ARC.
 
 ## Rolling position window prototype
 
@@ -146,7 +196,7 @@ The compact mechanics index orders bins by z layer, so each slab is a contiguous
 | Median simulation loop | 1.03722 s | 1.04704 s |
 | Loop range | 1.03716–1.03818 s | 1.04641–1.04765 s |
 
-Five alternating pairs are in ARC job `11669614` under `~/physicell-slab.jPIHyq`. Separate Nsight traces show 601 ms for the control's three force kernels and 607 ms across 90 slab force kernels. Geometry packing and staging took 66 ms and 70 ms, respectively. The fixed-window prototype stopped on overflow, so the full view remained the default at that point.
+Five alternating pairs are in ARC job `11669614` under `~/physicell-archive/2026-12-11/physicell-slab.jPIHyq`. Separate Nsight traces show 601 ms for the control's three force kernels and 607 ms across 90 slab force kernels. Geometry packing and staging took 66 ms and 70 ms, respectively. The fixed-window prototype stopped on overflow, so the full view remained the default at that point.
 
 ## Adaptive slab preflight
 
@@ -162,7 +212,7 @@ ARC job `11669632` passed the CUDA suite and pinned JSON parity. Separate 12,000
 | Flat domain | Full spatial view | 1.01570 s | 1.01566–1.01604 s | 24.63 GiB |
 | Flat domain | Adaptive with forced fallback | 1.01839 s | 1.01820–1.01872 s | 24.63 GiB |
 
-The flat domain measures 29,220 × 29,220 × 120 µm. Both fixtures used five alternating trials per mode. The separate Nsight trace measured 9.6 µs total for three layer-offset gathers. The preflight copies 1,880 bytes to the host per mechanics pass on the saved fixture and waits for the offsets. The unprofiled loop timings include this wait, host planning, and the slab launches. Logs are in `~/physicell-slab-plan.Y96qrM` on ARC.
+The flat domain measures 29,220 × 29,220 × 120 µm. Both fixtures used five alternating trials per mode. The separate Nsight trace measured 9.6 µs total for three layer-offset gathers. The preflight copies 1,880 bytes to the host per mechanics pass on the saved fixture and waits for the offsets. The unprofiled loop timings include this wait, host planning, and the slab launches. Logs are in `~/physicell-archive/2026-12-11/physicell-slab-plan.Y96qrM` on ARC.
 
 ## Storage candidates at the 200 B spatial baseline
 
@@ -199,7 +249,7 @@ ARC job `11669642` compared three layouts with a 200 B control. It used the save
 
 The combined layout saves another 686 MiB and takes about 6 ms longer in the spatial loop than either individual cut. A separate trace put the control's three fused mechanics passes at 593 ms and the combined layout's at 505 ms. Geometry packing fell from 66 to 61 ms. The contributions of cache behavior and compiler changes within the force kernel remain unmeasured.
 
-All three candidates passed the CUDA suite and pinned JSON parity. JSON manifests, MAT payloads, and graph files matched byte for byte in separate fixtures with active rules, CSV overrides, division, fusion, and transformation. Build, check, and measurement logs are in `~/physicell-layout-cuts.xbkSbb` on ARC.
+All three candidates passed the CUDA suite and pinned JSON parity. JSON manifests, MAT payloads, and graph files matched byte for byte in separate fixtures with active rules, CSV overrides, division, fusion, and transformation. Build, check, and measurement logs are in `~/physicell-archive/2026-12-11/physicell-layout-cuts.xbkSbb` on ARC.
 
 ## Saved fixture selection before rolling force inputs
 
@@ -216,7 +266,7 @@ ARC job `11669657` verified the YAML selection with 30 windows per mechanics pas
 | Shared radix keys and slab positions | 8 | 0.67 GiB |
 | Total | 248 | 20.79 GiB |
 
-The remaining 1.16 GiB against the sampled 21.95 GiB peak includes field buffers, voxel metadata, library scratch, and CUDA overhead. [Resident allocations](../src/cuda/resident_cells.cuh)
+The remaining 1.16 GiB against the sampled 21.95 GiB peak includes field buffers, voxel metadata, library scratch, and CUDA overhead. [Resident allocations](../src/cuda/population/setup.cuh)
 
 An exact cut after force staging is to derive the mechanics voxel from the stored position on compact runs. That can remove one 4 B column, about 0.34 GiB, if locations are laid out as separate columns. The ordered path still needs previous membership for event traversal. The diffusion voxel has more readers, including motility, rules, and secretion, so its recomputation needs a separate time comparison. A different low-risk experiment is to lend the 145 MiB diffusion permutation buffer from index scratch where their lifetimes are disjoint. Rebind that view on slab fallback and retain separate ownership where snapshots extend geometry's lifetime.
 
@@ -232,6 +282,6 @@ The earlier adaptive slab path kept the 16 B force input for the entire populati
 
 The rolling prototype saved 1,374 MiB and added 4.98 ms to the median loop. Whole-process timing ranges overlap. Peak host RSS stayed near 204 MiB. The split arrays saved 342 MiB and added 115 ms to the loop.
 
-On the denser 3,900 µm cube, rolling geometry again saved 1,374 MiB. The median loop went from 0.96299 to 0.96741 s, and the median whole process went from 1.878 to 1.898 s. The split arrays took 1.08778 s in the loop. ARC job `11669656` rotated the three builds five times on the saved fixture and three times on the denser fixture. Raw runs, prototype sources, and build hashes are in `~/physicell-force-layouts.C2YmP0` on ARC.
+On the denser 3,900 µm cube, rolling geometry again saved 1,374 MiB. The median loop went from 0.96299 to 0.96741 s, and the median whole process went from 1.878 to 1.898 s. The split arrays took 1.08778 s in the loop. ARC job `11669656` rotated the three builds five times on the saved fixture and three times on the denser fixture. Raw runs, prototype sources, and build hashes are in `~/physicell-archive/2026-12-11/physicell-force-layouts.C2YmP0` on ARC.
 
 Both prototypes passed the CUDA suite and pinned snapshot parity. In separate 12,000-cell runs, narrower slabs and a forced fallback both matched the full view byte for byte for the initial and final cell files and the final field file. Those trajectory tests exported cell and field data with contact capture disabled. The current slab path uses rolling force geometry.

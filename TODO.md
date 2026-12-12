@@ -1,6 +1,6 @@
 # Core design probes
 
-The [rule-driven spheroid pilot](examples/spheroid/README.md#rule-driven-pilot-against-upstream-1142) is the first upstream comparison with preset margins. It covers growth, motility, and a nutrient-dependent rule on a synthetic fixture. Use the [90M capacity test](docs/scale-benchmark.md) for scale results and the [removal ledger](REMOVALS.md) for recovery paths.
+The [million-cell runs](docs/benchmarks/spheroid/README.md) measure performance, population churn and differences between engines. The [rule-driven spheroid pilot](examples/spheroid/README.md#rule-driven-pilot-against-upstream-1142) is the first upstream comparison with preset margins. It covers growth, motility, and a nutrient-dependent rule on a synthetic fixture. Use the [90M capacity test](docs/scale-benchmark.md) for scale results and the [removal ledger](REMOVALS.md) for recovery paths.
 
 ## Custom user behavior
 
@@ -9,7 +9,7 @@ The [rule-driven spheroid pilot](examples/spheroid/README.md#rule-driven-pilot-a
 
 ## Intracellular models
 
-- [ ] Run one small Boolean network and one small ODE in a mixed population. Give each model type its own state layout and allocate state only for cells that use it. Measure the resulting bytes per participating cell and step time. The [base resident cell record](src/cuda/detail/resident_types.cuh#L41) is currently 184 B.
+- [ ] Run one small Boolean network and one small ODE in a mixed population. Give each model type its own state layout and allocate state only for cells that use it. Measure the resulting bytes per participating cell and step time. The [base resident cell record](src/cuda/population/state.cuh) is 96 B. Use the [allocation breakdown](docs/gpu-space-decisions.md) to include optional columns, geometry and scratch.
 - [ ] Check each solver against a reference trajectory. Exercise inheritance at division, cleanup at death, and state transfer when a cell moves between owners.
 
 ## Multi-GPU
@@ -19,5 +19,5 @@ The [rule-driven spheroid pilot](examples/spheroid/README.md#rule-driven-pilot-a
 
 ## Real population churn
 
-- [ ] Run a growing, rule-driven model long enough for births, death, and repeated slot reuse. Include a phase where the population contracts and grows again. Measure live and reserved slots, peak VRAM, and whether memory returns to a steady level.
+- [ ] The [growing benchmark](docs/benchmarks/spheroid/README.md) now covers births, removal and contraction. Exercise regrowth after contraction. Track live and reserved slots, stable IDs and peak VRAM through repeated reuse.
 - [ ] Force capacity exhaustion and seed the next ID near the current signed 32-bit limit. Check that daughters get unique IDs, stale links disappear, snapshots remain readable, and the simulator reports exhaustion without corrupting the population.

@@ -1,0 +1,14 @@
+{
+  "job": "11677699",
+  "setup_field_and_rules_s": 2.07381,
+  "csv_cell_import_s": 6.00479,
+  "diffusion_s": 607.101,
+  "secretion_s": 75.8808,
+  "phenotype_division_removal_s": 644.565,
+  "mechanics_s": 1526.59,
+  "snapshots_s": 123.051,
+  "diffusion_steps": 11521.0,
+  "whole_process_s": 2985.29,
+  "process_s": 2986.673868097365,
+  "fsync_s": 5.496648259460926
+}

@@ -36,6 +36,8 @@ The output directory contains `run.json` with the final time, cell count, and si
 
 The `snapshots` argument overrides the model's save switch when you pass `True` or `False`. Omit it to honor the YAML. Save cadence comes from `save.full_data.interval`. Use `snapshots=False` for runs where you only need the summary and log.
 
+The native writer defaults to compact snapshots. Pass `snapshot_format="legacy"` if your analysis reads the original MAT matrices directly. The CLI equivalent is `--snapshot-format legacy`.
+
 `cell_capacity` sets the number of CUDA slots for one run. Include room for daughters when division is enabled. For example, `run(model, output_dir=directory, cell_capacity=256)` reserves 256 slots. Omit it to use the executable's usual capacity selection.
 
 If the simulator exits with an error, `SimulationError` gives you its `returncode` and `log_path`. An optional `timeout` in seconds raises `subprocess.TimeoutExpired` and leaves the log and any output already written in place.
@@ -63,4 +65,39 @@ print(snapshot.metadata["cells"]["columns"])
 
 `cells()` returns one row per cell. `cell_column(name)` uses the manifest's column offsets and returns a one-dimensional array for scalars or a two-dimensional array for vectors. `fields()` returns one row per voxel with XYZ, voxel volume, and substrate concentrations. `substrate(name)` selects a concentration in voxel order.
 
-The readers memory-map the schema-1 snapshot's MAT v4 files as read-only NumPy arrays. Opening a snapshot reads the JSON metadata. Mapping a matrix leaves its payload on disk and reads pages as you access them. Copy a slice if you need a writable array. Keep the JSON manifest and its companion files together when you move a run.
+Use the individual column and substrate methods for large runs. Opening a manifest only reads metadata. Dense data is memory-mapped, and requesting a shared cell column allocates just the requested result plus decoding work space. Calling `cells()` on a million cells with 86 FP64 columns materializes 688 MB. Keep the manifest and its companions in the same directory. Copy a slice to make it writable.
+
+### Contacts and stable IDs
+
+A graph uses rows in this snapshot. Rows can change after cell removal. Track cells across snapshots by the `ID` column. For example, to recover the stable IDs of the neighbors for the first row in a nonempty snapshot, use
+
+```python
+ids = snapshot.cell_column("ID")
+offsets, targets = snapshot.graph("neighbors")
+if len(ids):
+    print(ids[0], ids[targets[offsets[0]:offsets[1]]])
+```
+
+The same method accepts `"attached"` and `"springs"`. It returns read-only arrays in compressed sparse row (CSR) format. The slice between successive offsets preserves the recorded traversal order. An empty graph needs no edge file.
+
+### File layouts
+
+The JSON manifest describes how to reconstruct the logical matrices. The Python reader supports all three versions.
+
+| Version | Cells | Fields | Graphs |
+|---|---|---|---|
+| 1, selected with `legacy` | Full MAT v4 | Full MAT v4 with XYZ and volume | Text adjacency by stable ID |
+| 2, previous compact writer | MAT v4 and optional type defaults with overrides | Voxel-major FP64 | Text adjacency by stable ID |
+| 3, default | MAT v4 and shared type values or profiles | Uniform values or substrate-major FP64 | CSR over snapshot rows |
+
+Version 3 uses little-endian binary payloads. The field file contains one FP64 value per substrate for a uniform initial field, or one contiguous plane per substrate with x varying fastest. The mesh axes and voxel volume are in the manifest. `fields()` reconstructs the full matrix, while `substrate(name)` returns a read-only view.
+
+For shared cell values, the manifest lists the logical column indices stored outside the MAT matrix. The remaining columns stay in logical order. A `profiles` file holds a row-major FP64 table followed by one unsigned 32-bit table index per cell. For `type_defaults`, the table follows manifest type order. Each subsequent batch starts with a 32-bit override count, followed by that many 32-bit offsets and FP64 values. A count of `0xffffffff` marks a dense batch. The reader checks the table sizes, indices and offsets.
+
+Each nonempty `csr-slots-u32-le` file contains `cell_count + 1` unsigned 32-bit offsets followed by unsigned 32-bit target rows. A null filename denotes an empty graph. `make check-analysis` exercises the three reader versions and malformed inputs without a GPU.
+
+### Timing and memory
+
+The engine captures a consistent state before the next update. A background writer reuses one set of host buffers. The simulator waits for any pending write before the next capture and before publishing `run.json`. Initial per-cell overrides are written inline. Staging uses bounded chunks, while the captured frame itself grows with the population and contact count. A finished process has closed its files. The [benchmark harness](../examples/spheroid/benchmark.py) also measures a separate filesystem sync.
+
+`PHYSICELL_REPORT_PHASE_TIMES=1` reports startup, time to the last simulation step, capture, writer waits and final drain. Several phases overlap. The [timing report](benchmarks/spheroid/README.md) explains which intervals can be compared.

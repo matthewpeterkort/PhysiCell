@@ -1,6 +1,6 @@
 # Single-GPU performance hill climb
 
-The [core design probes](../TODO.md) set the current priorities. The [scale report](scale-benchmark.md) records the historical memory and timing measurements.
+This is the historical optimization plan. See the [new measurements](benchmarks/spheroid/README.md), [90M capacity report](scale-benchmark.md), [allocation decisions](gpu-space-decisions.md) and [open design questions](../TODO.md).
 
 ## Goal and starting point
 

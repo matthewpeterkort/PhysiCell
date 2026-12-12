@@ -24,7 +24,7 @@ This is a synthetic capacity test. It uses smaller initial cell volumes than the
 From the repo root on a CUDA-capable Linux host with GNU time installed:
 
 ```sh
-make -j8 NVCC_FLAGS="-O3 -std=c++17 -arch=sm_80" project_gpu
+make -j8 NVCC_FLAGS="-O3 -std=c++20 -arch=sm_80" project_gpu
 PHYSICELL_GPU_CELL_CAPACITY=90000000 BIOFVM_REPORT_TRANSFERS=1 \
   /usr/bin/time -v ./project_gpu config/scale_a100_90m.yaml
 ```
@@ -37,13 +37,19 @@ nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits --
 
 ## Active benchmark results
 
-ARC job `11669699` measured the rolling-force slab build on one A100-SXM4-80GB with CUDA 13.0.2. Each of five runs used 90M slots, finished with 90M cells, and advanced 7.2 simulated seconds with snapshots disabled. The median loop took **0.949 s**, or **7.59 simulated seconds per loop second**. The whole process took **1.858 s** with **20.61 GiB peak sampled VRAM** and **204 MiB median peak host RSS**. [Paired runs, denser fixture, and byte breakdown](gpu-space-decisions.md#current-slab-build)
+[ARC job 11677769](benchmarks/spheroid/capacity-90m.csv) ran this YAML five times on one A100-SXM4-80GB. The median loop took **0.6313 s** (0.6309–0.6325 s), and the median whole process took **1.065 s**. Peak host RSS was 207 MiB. A separate Nsight pass measured [14.33 GiB of device allocations](gpu-space-decisions.md#current-slab-build), about 171 bytes per live cell including the field and scratch. Device allocations exclude driver and context memory. A separate [process sample](benchmarks/spheroid/gpu-process.csv) measured 15,102 MiB (14.75 GiB) including that overhead.
+
+The run advanced all 90M cells through 12 diffusion updates and three mechanics updates in each trial. The [GPU trace](benchmarks/spheroid/gpu-trace.csv) includes 90 mechanics kernel launches across the slab windows. The [day-long benchmark](benchmarks/spheroid/README.md) measures growth, death and snapshots with a tuned CPU comparison.
+
+### Historical rolling slab comparison
+
+ARC job `11669699` measured the rolling-force slab build on one A100-SXM4-80GB with CUDA 13.0.2. Each of five runs used 90M slots, finished with 90M cells, and advanced 7.2 simulated seconds with snapshots disabled. The median loop took **0.949 s**, or **7.59 simulated seconds per loop second**. The whole process took **1.858 s** with **20.61 GiB peak sampled VRAM** and **204 MiB median peak host RSS**. [Paired runs, denser fixture, and byte breakdown](gpu-space-decisions.md#earlier-184-byte-slab-build)
 
 After the engine refactor, ARC job `11669757` ran the same fixture once. All 90M cells completed the run in **0.949 s** of loop time. The three mechanics passes each used 30 slab windows. The field counters reported zero concentration transfers. [Engine schedule and counters](engine-architecture.md#timestep-and-snapshots)
 
 ## Upstream CPU comparison for the capacity fixture
 
-The upstream 1.14.2 adapter ran this short fixture once on 12 Xeon Gold 6132 cores. It used the same initial positions, five substrates, and timestep schedule. It serialized secretion within the CPU adapter to preserve update order for cells sharing a voxel. Starting orientations were matched and the engines used different subsequent random streams. [Adapter, timing, and effective inputs](benchmarks/upstream-cpu/README.md)
+The following table preserves the historical rolling slab build on the GPU side. The upstream 1.14.2 adapter ran this short fixture once on 12 Xeon Gold 6132 cores. It used the same initial positions, five substrates, and timestep schedule. It serialized secretion within the CPU adapter to preserve update order for cells sharing a voxel. Starting orientations were matched and the engines used different subsequent random streams. [Adapter, timing, and effective inputs](benchmarks/upstream-cpu/README.md)
 
 | Metric | Upstream CPU | Rolling-slab CUDA |
 |---|---:|---:|
@@ -86,7 +92,7 @@ ARC job `11667668` built both executables with GCC 13.3.1 and NVCC 13.0.88. Host
 | Candidate executable SHA-256 | `a25b42c35740fe9d0c19a906ebafaca76d82ef87468818c29899d4a6e14115f0` |
 | XML SHA-256 | `af5105251bb71762fa9b6d8525816b2e243fbcf196bb9a20d1f4df340565bba1` |
 
-The ARC directory `~/physicell-review-fixes.3O0P4L` contains the source archives, build and test logs, executable hashes, and per-run timings and memory samples.
+The ARC directory `~/physicell-archive/2026-12-11/physicell-review-fixes.3O0P4L` contains the source archives, build and test logs, executable hashes, and per-run timings and memory samples.
 
 ### Compact mechanics trace
 
@@ -125,7 +131,7 @@ The scratch redesign saved **7.38 GiB** of VRAM and **11.1%** of loop wall time.
 
 The follow-up trace measured **5.750 s** for forces and motility, down from **6.976 s**. Mechanics packing fell from **0.109 s to 0.068 s** and position integration from **0.180 s to 0.156 s**. Secretion rebin still took **3.563 s**.
 
-Build flags and XML are identical to the compact comparison above. The lean executable SHA-256 is `926cb634e99cdff4c39582603315cf0c72124a3a5090a54991c27eccef3214a4`. ARC retained the source changes, `lean.sha256`, raw results, and profiler output in `~/physicell-lean-mechanics.jDffnC`.
+Build flags and XML are identical to the compact comparison above. The lean executable SHA-256 is `926cb634e99cdff4c39582603315cf0c72124a3a5090a54991c27eccef3214a4`. ARC retained the source changes, `lean.sha256`, raw results, and profiler output in `~/physicell-archive/2026-12-11/physicell-lean-mechanics.jDffnC`.
 
 ### Compact secretion membership
 
@@ -133,7 +139,7 @@ The candidate replaces the ordered secretion lists with a stable radix sort by d
 
 The CUDA suite and linked comparison passed. Compared directly with lean scratch, the candidate produced **30 bitwise-identical field snapshots** across division, removal, fusion, springs, a localized source, and an empty population. The three event cases all changed the population. The localized source retained the established transport order.
 
-ARC job `11667732` used the same flags, XML and A100 model on `cnode-12-0`. The candidate executable SHA-256 is `845ae78f07ccaa6366d8df3b5bf405ba8805c7e18bbf8030dfc0d43646951eb9`. The job forced a rebuild and verified that the resulting executable differed from the lean control before testing or timing. ARC retained source changes and raw output in `~/physicell-compact-secretion.UnhZ32`.
+ARC job `11667732` used the same flags, XML and A100 model on `cnode-12-0`. The candidate executable SHA-256 is `845ae78f07ccaa6366d8df3b5bf405ba8805c7e18bbf8030dfc0d43646951eb9`. The job forced a rebuild and verified that the resulting executable differed from the lean control before testing or timing. ARC retained source changes and raw output in `~/physicell-archive/2026-12-11/physicell-compact-secretion.UnhZ32`.
 
 | Metric | Lean control | Compact secretion |
 |---|---:|---:|
@@ -183,7 +189,7 @@ The allocation peaks come from separate Nsight traces. The candidate's cell allo
 
 The CUDA suite and linked reference comparison passed. The final-build check also exercised CSV rate overrides and checked that mutable values survive daughter inheritance and swap-removal. The optimized host and device instructions matched the timing build after removal of an unused local variable.
 
-The ARC artifacts are in `~/physicell-state-startup.YQ0EcS`. The instrumented control executable SHA-256 is `ea553465d4803ab494bffe82d19a205812117c35c8a3087ea989dc8f7f2cf360`. The timed candidate executable SHA-256 is `c60afe476fd33da8c7837804934d2e425cd9f302737c19cf268abc3d8479638a`. The final executable SHA-256 is `7bc73302ea1bb18548107c7fa345762e8c0a45d81d120409fd059e94c2008a90`.
+The ARC artifacts are in `~/physicell-archive/2026-12-11/physicell-state-startup.YQ0EcS`. The instrumented control executable SHA-256 is `ea553465d4803ab494bffe82d19a205812117c35c8a3087ea989dc8f7f2cf360`. The timed candidate executable SHA-256 is `c60afe476fd33da8c7837804934d2e425cd9f302737c19cf268abc3d8479638a`. The final executable SHA-256 is `7bc73302ea1bb18548107c7fa345762e8c0a45d81d120409fd059e94c2008a90`.
 
 ### Implicit host geometry and CUDA field initialization
 
@@ -203,7 +209,7 @@ ARC job `11667896` ran five alternating pairs on one A100-SXM4-80GB on `cnode-12
 | Peak sampled process VRAM | 38,364 MiB | 38,364 MiB |
 | Explicit field uploads | 151,856,640 bytes | 0 bytes |
 
-The five field-fill kernels took **90 μs** total in the follow-up trace. CUDA tests and linked snapshot parity passed. The new fixtures exercised nonzero uniform initial values and verified the CSV and MATLAB fields against the historical CPU snapshots. The candidate executable SHA-256 is `c6aa06b10c86b7ec124dd76a6564e4fa0eac3dcf0e3f2a7725fbee7a4b41bbdc`. Raw results, archived source changes, and the trace are in `~/physicell-implicit-field.Cb5I5S`.
+The five field-fill kernels took **90 μs** total in the follow-up trace. CUDA tests and linked snapshot parity passed. The new fixtures exercised nonzero uniform initial values and verified the CSV and MATLAB fields against the historical CPU snapshots. The candidate executable SHA-256 is `c6aa06b10c86b7ec124dd76a6564e4fa0eac3dcf0e3f2a7725fbee7a4b41bbdc`. Raw results, archived source changes, and the trace are in `~/physicell-archive/2026-12-11/physicell-implicit-field.Cb5I5S`.
 
 ### Generated-cell seeding and file import
 
@@ -219,7 +225,7 @@ CSV and MATLAB import now check duplicate locations with one bit per voxel. A 65
 
 The numbers are medians of three alternating pairs per workload. ARC job `11667990` timed the seed kernel with Nsight on the saved 90M fixture. Job `11667998` timed field setup on a 64×64×16 grid with five substrates and no cells or snapshots. The final executable's device code matched the profiled executable byte for byte after the host CSV parser update. Final validation checked linked GPU snapshot parity, historical CPU field parity for labeled CSV and MATLAB, headerless CSV with CRLF, and duplicate rejection in both formats.
 
-The logs and traces are in `~/physicell-seeding-import.Q3sElY`. The final executable SHA-256 is `58b20d17482ddf880d03cba425ede1b353ade2492f58564d827b61b236b25f9b`.
+The logs and traces are in `~/physicell-archive/2026-12-11/physicell-seeding-import.Q3sElY`. The final executable SHA-256 is `58b20d17482ddf880d03cba425ede1b353ade2492f58564d827b61b236b25f9b`.
 
 ### Mechanics and motility profile
 
@@ -238,7 +244,7 @@ The diagnostic sampled **21,972 cells per pass** using one row per consecutive g
 
 ARC job `11668013` attempted an Nsight Compute hardware-counter profile. ARC returned `ERR_NVGPUCTRPERM`. The Nsight Systems timings and the sampled pair counts are available. The hardware-counter breakdown of stalls, occupancy, and memory throughput remains open.
 
-ARC retained the diagnostic source archive, reports, and raw counts in `~/physicell-mechanics-profile.miYvSF`. The diagnostic executable SHA-256 is `fd62bed2444225a12bb66e1e57b48c009206371dc8602980a1e3e05946778e61`.
+ARC retained the diagnostic source archive, reports, and raw counts in `~/physicell-archive/2026-12-11/physicell-mechanics-profile.miYvSF`. The diagnostic executable SHA-256 is `fd62bed2444225a12bb66e1e57b48c009206371dc8602980a1e3e05946778e61`.
 
 ### Fine mechanics bins
 
@@ -259,7 +265,7 @@ The saved-fixture traces measured **5.831 s**, **1.712 s**, and **1.396 s** acro
 
 At both widths, native tests and pinned CUDA snapshot parity passed. The snapshot comparison checks exact contact sets because the fine grid can visit neighbors in a different order. A host test of the new traversal matched **12,432 directed contacts**, plus forces and pressure, against an all-pairs oracle on 300 cells with variable radii and adhesion reach.
 
-The executable and source hashes, XMLs, logs and reports are in `~/physicell-fine-mechanics.PWCPPE`. The executable SHA-256 is `2571fd1b413f1d084020ab44157cb2fcaa852fc6bee79c62ee072be23626c7e2`.
+The executable and source hashes, XMLs, logs and reports are in `~/physicell-archive/2026-12-11/physicell-fine-mechanics.PWCPPE`. The executable SHA-256 is `2571fd1b413f1d084020ab44157cb2fcaa852fc6bee79c62ee072be23626c7e2`.
 
 ### Spatial work assignment
 
@@ -275,7 +281,7 @@ The build measured here adopted spatial order for fine bins. Set `PHYSICELL_GPU_
 
 The saved fixture timings are medians of five alternated runs per mode in ARC job `11668147`. Kernel totals come from separate Nsight Systems traces. In job `11668150`, the denser 90M fixture took 2.476 s, 1.649 s, and 1.905 s respectively across three runs per mode. Peak VRAM on that fixture was 38,378 MiB for all modes. Both prototypes passed CUDA tests and linked snapshot parity.
 
-ARC retained the source archives, binaries, profiles, and raw samples in `~/physicell-spatial-work.mL1cHb`. The experimental executable SHA-256 is `6c99cafe7b816a7aa6678672f9bb60b7ab20f91534ae3ba829dabbd404515900`.
+ARC retained the source archives, binaries, profiles, and raw samples in `~/physicell-archive/2026-12-11/physicell-spatial-work.mL1cHb`. The experimental executable SHA-256 is `6c99cafe7b816a7aa6678672f9bb60b7ab20f91534ae3ba829dabbd404515900`.
 
 ARC job `11668154` rebuilt the final checkout without the cache prototype, passed the CUDA suite and snapshot parity at both fine widths, and replayed the saved 90M workload with spatial order selected by default at 10 µm. It measured 1.431 s in the loop and 2.48 s whole-process. The final executable SHA-256 is `4a3b7055efeee8f22ee1612e8e73ccedc6fa6ade6540dad28d7bd9a0b8db0e00`.
 
@@ -307,7 +313,7 @@ ARC job `11668163` compared three layouts at 10 µm on one A100-SXM4-80GB. All t
 | 32 B per row, existing coordinates | 1.338 s | 2.440 s | 694 ms | 73 ms | 37,630 MiB |
 | 32 B record plus 24 B coordinates in bin order | 1.152 s | 2.299 s | 451 ms | 129 ms | 39,690 MiB |
 
-The table reports medians of five alternated runs. Loop ranges were 1.431–1.433 s, 1.338–1.339 s, and 1.151–1.152 s, respectively. Kernel durations come from separate Nsight Systems traces. On the denser fixture, three alternated runs per mode gave median loops of 1.652 s, 1.500 s, and 1.207 s. Both prototypes passed the CUDA suite and pinned snapshot parity, including contact sets after voxel crossings. Sources, run logs, NVML samples, and traces are in `~/physicell-geometry.co6rYX`.
+The table reports medians of five alternated runs. Loop ranges were 1.431–1.433 s, 1.338–1.339 s, and 1.151–1.152 s, respectively. Kernel durations come from separate Nsight Systems traces. On the denser fixture, three alternated runs per mode gave median loops of 1.652 s, 1.500 s, and 1.207 s. Both prototypes passed the CUDA suite and pinned snapshot parity, including contact sets after voxel crossings. Sources, run logs, NVML samples, and traces are in `~/physicell-archive/2026-12-11/physicell-geometry.co6rYX`.
 
 #### Fine-grid width and type-pair strengths
 
@@ -322,7 +328,7 @@ ARC job `11668204` compared a denser grid and a small table of FP64 adhesion and
 | 32 B plus coordinates in bin order, 10 µm | 1.160 s | 1.218 s | 39,690 MiB |
 | 32 B plus coordinates in bin order with type-pair factors, 10 µm | 1.123 s | 1.160 s | 39,690 MiB |
 
-The narrower grid increased loop time and peak VRAM on both fixtures. Precomputed factors saved 37 ms on the saved fixture and 58 ms on the denser fixture with spatial geometry. The 7.5 µm candidate passed the CUDA suite and snapshot parity against the 10 µm control. Its test copy used a 7 µm domain for the single-bin replay so the fixture still fit in one bin. Spatial geometry with precomputed factors also passed snapshot parity. Sources and logs are in `~/physicell-particle-techniques.Fc6uYo`.
+The narrower grid increased loop time and peak VRAM on both fixtures. Precomputed factors saved 37 ms on the saved fixture and 58 ms on the denser fixture with spatial geometry. The 7.5 µm candidate passed the CUDA suite and snapshot parity against the 10 µm control. Its test copy used a 7 µm domain for the single-bin replay so the fixture still fit in one bin. Spatial geometry with precomputed factors also passed snapshot parity. Sources and logs are in `~/physicell-archive/2026-12-11/physicell-particle-techniques.Fc6uYo`.
 
 #### Compact spatial geometry
 
@@ -335,7 +341,7 @@ ARC job `11668181` moved stable IDs out of the force record and into the existin
 | 24 B plus coordinates in bin order with type-pair factors | 1.094 s | 1.124 s | 397 ms | 39,002 MiB |
 | Same spatial geometry, packed during bin-offset marking | 1.091 s | 1.122 s | 396 ms | 39,002 MiB |
 
-The saved fixture used five alternate runs per mode and the denser fixture used three. Folding the geometry gather into offset marking saved roughly 3 ms in the loop. The separate gather is the simpler candidate. ARC job `11668271` confirmed it with five alternating pairs on a fresh GPU allocation. The loop fell from 1.432 s to 1.095 s and end-to-end time fell from 2.519 s to 2.196 s. End-to-end ranges were 2.497–2.535 s and 2.190–2.201 s, respectively. CUDA regression checks and snapshot parity passed. Sources and logs are in `~/physicell-geometry-snapshot-ids.bu3XGT` and `~/physicell-spatial-geometry-confirm.ekkgwn`.
+The saved fixture used five alternate runs per mode and the denser fixture used three. Folding the geometry gather into offset marking saved roughly 3 ms in the loop. The separate gather is the simpler candidate. ARC job `11668271` confirmed it with five alternating pairs on a fresh GPU allocation. The loop fell from 1.432 s to 1.095 s and end-to-end time fell from 2.519 s to 2.196 s. End-to-end ranges were 2.497–2.535 s and 2.190–2.201 s, respectively. CUDA regression checks and snapshot parity passed. Sources and logs are in `~/physicell-archive/2026-12-11/physicell-geometry-snapshot-ids.bu3XGT` and `~/physicell-archive/2026-12-11/physicell-spatial-geometry-confirm.ekkgwn`.
 
 #### Force and position integration in one pass
 
@@ -347,17 +353,17 @@ ARC job `11668275` tested a force kernel that reads the pre-move spatial geometr
 | Compact spatial, separate motion pass | 1.095 s | 2.179 s | 1.124 s | 39,002 MiB |
 | Compact spatial, fused motion pass | 1.150 s | 2.235 s | 1.169 s | 36,942 MiB |
 
-Five alternate runs on the saved fixture gave loop ranges of 1.430–1.432 s, 1.093–1.095 s, and 1.149–1.150 s, respectively. The denser fixture used three runs per mode. Fusion saved 2.01 GiB of peak VRAM on both workloads and cost 55 ms on the saved fixture and 45 ms on the denser fixture relative to separate motion. The CUDA suite and pinned snapshot parity passed. Sources and timing logs are in `~/physicell-fused-motion.mZOI6r`.
+Five alternate runs on the saved fixture gave loop ranges of 1.430–1.432 s, 1.093–1.095 s, and 1.149–1.150 s, respectively. The denser fixture used three runs per mode. Fusion saved 2.01 GiB of peak VRAM on both workloads and cost 55 ms on the saved fixture and 45 ms on the denser fixture relative to separate motion. The CUDA suite and pinned snapshot parity passed. Sources and timing logs are in `~/physicell-archive/2026-12-11/physicell-fused-motion.mZOI6r`.
 
 In separate traces, the spatial force kernel used 397 ms and the standalone position integrator used 150 ms. The fused kernel used 603 ms for both. The compiler reported 86 registers per thread for both spatial force variants. The trace establishes the runtime tradeoff, while the cause of the fused kernel's higher combined cost remains unmeasured.
 
-The CUDA branch now selects the fused spatial path automatically for compatible models. ARC job `11668289` rebuilt that default without experimental settings. The CUDA suite and pinned snapshot parity passed at the automatic 10 µm setting, at 15 µm, with dense fine-bin assignment, and with the 30 µm control. The release executable SHA-256 is `6dad2f506afc5e0ee0d3107f66692c639ddd70a3d0cf8c1cd9e583b38a6c6ae8`. Logs are in `~/physicell-space-release.LDNkhx`.
+The CUDA branch now selects the fused spatial path automatically for compatible models. ARC job `11668289` rebuilt that default without experimental settings. The CUDA suite and pinned snapshot parity passed at the automatic 10 µm setting, at 15 µm, with dense fine-bin assignment, and with the 30 µm control. The release executable SHA-256 is `6dad2f506afc5e0ee0d3107f66692c639ddd70a3d0cf8c1cd9e583b38a6c6ae8`. Logs are in `~/physicell-archive/2026-12-11/physicell-space-release.LDNkhx`.
 
 #### Buffered neighbor lists
 
 LAMMPS and GROMACS amortize neighbor-list construction by including a margin beyond the force cutoff and reusing the list while particles stay within that margin. ARC job `11668205` measured how large such a margin would have to be for this benchmark. It used a 480 µm cube with 97,101 cells at the saved fixture's density and the same time schedule. The largest displacement at the first post-mechanics snapshot was 7.495 µm. Taking the two largest per-cell sums of displacement and reach growth gave a conservative margin of 14.983 µm.
 
-A sample of the initial coordinates averaged 2.042 directed neighbors per cell within the configured cutoff and 43.650 within the cutoff plus that margin. Extrapolating those counts to 90M yields 1.02 GiB for an unbuffered list and 14.97 GiB for the conservative buffered list, using 32-bit row IDs and offsets. These are storage estimates and exclude build scratch or rebuild bookkeeping. A global list with this margin would be a poor starting point for the initial relaxation of the uniformly generated fixture. Reuse on more settled workloads, using per-region bounds or incremental pruning, remains unmeasured. The probe and its logs are in `~/physicell-skin-probe.T2C8AD`. [LAMMPS neighbor lists](https://docs.lammps.org/stable/Developer_par_neigh.html) · [GROMACS cluster-pair and dynamic pruning design](https://arxiv.org/abs/2006.09167)
+A sample of the initial coordinates averaged 2.042 directed neighbors per cell within the configured cutoff and 43.650 within the cutoff plus that margin. Extrapolating those counts to 90M yields 1.02 GiB for an unbuffered list and 14.97 GiB for the conservative buffered list, using 32-bit row IDs and offsets. These are storage estimates and exclude build scratch or rebuild bookkeeping. A global list with this margin would be a poor starting point for the initial relaxation of the uniformly generated fixture. Reuse on more settled workloads, using per-region bounds or incremental pruning, remains unmeasured. The probe and its logs are in `~/physicell-archive/2026-12-11/physicell-skin-probe.T2C8AD`. [LAMMPS neighbor lists](https://docs.lammps.org/stable/Developer_par_neigh.html) · [GROMACS cluster-pair and dynamic pruning design](https://arxiv.org/abs/2006.09167)
 
 #### Bytes per reserved slot
 
@@ -402,7 +408,7 @@ These were all GPU runs with snapshots disabled. The pre-fix runs still built th
 | 72M live, 120M slots | Host | 51.01 GiB | 68.81 GiB | 226.17 s |
 | 90M live, 135M slots | Device | 1.40 GiB | 77.45 GiB | 19.64 s |
 
-ARC retained the device results in `~/physicell-device-seeds.nnZUHe/near-full-results.jsonl` (job `11665675`) and the host-staging results in `~/physicell-a100-scale.PPrEd9/scale-results.jsonl` (job `11665529`).
+ARC retained the device results in `~/physicell-archive/2026-12-11/physicell-device-seeds.nnZUHe/near-full-results.jsonl` (job `11665675`) and the host-staging results in `~/physicell-archive/2026-12-11/physicell-a100-scale.PPrEd9/scale-results.jsonl` (job `11665529`).
 
 ## Historical CPU comparison
 
@@ -418,6 +424,6 @@ ARC job `11665794` ran the historical CPU `project` binary used for the parity c
 
 ### Historical 90M CPU projection
 
-The 900K- and 3M-cell runs led to a 90M projection of roughly 230 GiB peak host RSS and about 10 minutes end to end at 16 threads. That projection used the historical CPU build at `44570c1`. Calibration logs are in `~/physicell-cpu-scale.SZ9BxB/calibration.log`.
+The 900K- and 3M-cell runs led to a 90M projection of roughly 230 GiB peak host RSS and about 10 minutes end to end at 16 threads. That projection used the historical CPU build at `44570c1`. Calibration logs are in `~/physicell-archive/2026-12-11/physicell-cpu-scale.SZ9BxB/calibration.log`.
 
 For the measured 90M comparison, use the [upstream CPU benchmark](benchmarks/upstream-cpu/README.md). The PhysiCell 1.14.2 adapter used 12 OpenMP threads and serial secretion. It measured 51.48 minutes and 453.99 GiB peak host RSS.

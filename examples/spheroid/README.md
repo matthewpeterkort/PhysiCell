@@ -2,7 +2,18 @@
 
 ## Million-cell spheroid
 
-The scale comparison starts with 1,000,000 cells in one spheroid. It exercises motility, division, and nutrient-dependent apoptosis over six simulated hours. Both engines read the same 16 µm lattice coordinates and write hourly snapshots. The generator records the coordinate file's SHA-256. The CUDA run reserves 2,000,000 slots for the starting cells and their descendants.
+Use the [timing and validation report](../../docs/benchmarks/spheroid/README.md) for the current A100 and 46-core upstream results. One million cells start on a 16 µm lattice in a 3,000 µm cube. They move, divide, take up nutrient and respond to nutrient levels through a programmed apoptosis rule. The CUDA run reserves two million slots for growth. The default benchmark duration is a simulated day with hourly snapshots.
+
+Use [benchmark.py](benchmark.py) to run one executable per allocation. Install the Python package and PyYAML, and follow the [upstream build instructions](../../docs/benchmarks/spheroid/README.md#reproduce-the-comparison) to build the matching CPU runner.
+
+```sh
+python examples/spheroid/benchmark.py cuda /tmp/spheroid-gpu-201 --executable ./project_gpu
+python examples/spheroid/benchmark.py cpu /tmp/spheroid-cpu-201 --executable "$upstream/project" --threads 46
+```
+
+Each command requires a fresh output directory. It saves the exact inputs, execution log, snapshots and a `benchmark.json` summary. Use `--prepare-only` to inspect inputs, `--no-snapshots` to isolate the timestep loop, and `--minutes 7200` for the five-day case. The [earlier comparison driver](experiment.py) runs both engines together and still supports the regression fixtures below.
+
+### Historical six-hour setup
 
 Build the two executables and run from the repository root. The CPU adapter uses upstream PhysiCell 1.14.2 with 12 OpenMP threads and serial secretion to avoid concurrent updates to a shared voxel.
 
@@ -42,6 +53,32 @@ ARC job `11670017` ran seed 201 on an A100-SXM4-80GB and 12 Xeon Gold 6326 threa
 To reproduce the preflight, use `--duration-minutes 4` in the command above and choose a fresh output directory.
 
 The two preflight snapshots totaled 1.73 GiB of numeric payloads and graphs per engine. A CUDA replay on the same A100 model and binary completed with the same final population after disabling snapshots. It took 6.42 seconds end to end, including 5.09 seconds of host population preparation and 0.281 seconds in the simulation loop. Disabling snapshots also disables contact capture for output. ARC job `11670030`.
+
+### Shared-storage export comparison
+
+These measurements used earlier binaries and shared storage. The current benchmark uses node-local XFS.
+
+Each run started with 1M cells, advanced 4.125 simulated minutes, and wrote two full snapshots to ARC's shared NFS filesystem. Each row reports the median of three runs. The A100 comparison used the same node and alternated which writer ran first. The CPU replay used 32 physical Xeon Gold 6542Y cores and the upstream adapter with serial secretion.
+
+| Build | End to end | Snapshot export |
+|---|---:|---:|
+| Upstream CPU, 32 threads | 41.94 s | 21.57 s |
+| A100, original writer | 41.82 s | 35.62 s |
+| A100, batched writer | 27.65 s | 21.49 s |
+
+The batched A100 writer preserved the snapshot bytes, including the contact graphs. ARC jobs `11670185`, `11670198`, and `11670189` record the hash comparison, A100 timings, and CPU timings, respectively. A separate node-local test measured the writer without shared-storage traffic.
+
+Snapshot writes now run in the background by default. In an earlier comparison, the short NFS pair took 27.89 s synchronously and 28.03 s with background writes. A single 60.125-minute pair with four snapshots took 56.84 s synchronously and 54.84 s with background writes. Peak host RSS was 734 MiB and 776 MiB, respectively. ARC job `11670216`.
+
+With the follow-up changes included, async output reached the final simulation state in 5.67 s versus 16.03 s for synchronous output on the short fixture. All files finished at 27.48 s and 27.20 s, respectively. The files matched byte for byte. An exact comparison also passed for all four snapshots in the one-hour model. That verification replay used temporary node-local output after the shared home directory reached its quota. The timing rows above used shared NFS. ARC job `11670359`.
+
+Two independent follow-up tests targeted compute and host memory. Parallel selection of births and removals cut the snapshot-free 1M CUDA loop from 274 ms to 168 ms in five paired runs. The fixed-population 90M loop remained at 0.949 s. A flat lookup for dense cell IDs reduced peak host RSS from 691 MiB to 662 MiB and graph export from 1.55 s to 1.07 s in three node-local pairs. Both changes passed byte-for-byte snapshot comparisons. ARC jobs `11670222` and `11670224`.
+
+The first compact-format test removed duplicate field geometry. On the same shared NFS workload, three paired runs took a median of 27.09 s with legacy output and 23.73 s with compact fields. The two snapshots shrank from 1.85 GB to 1.53 GB. The Python and SVG readers recovered the original field values and rendered the same cross-section. ARC job `11670468`.
+
+The shared-cell layout further reduced the two snapshots to 0.94 GB. In five paired runs per destination on one A100 node, process wall time on RAM-backed storage was 10.22 s with legacy output and 10.19 s with compact output. Write calls fell from 5,403 to 4,992. On node-local XFS, process wall time was 10.43 s and 10.33 s. Including an explicit flush of the output files and directory brought those medians to 12.70 s and 11.58 s. These measurements used the first shared-cell encoder and local copies of the input files.
+
+The earlier encoder packed one row at a time and compared contiguous ranges against the per-type values. In five paired runs on RAM-backed storage, it reduced combined cell encoding and writing from 2.421 s to 2.134 s and whole-process time from 10.250 s to 9.919 s. The snapshot files were byte-identical in the checked pair. ARC job `11670483`.
 
 ## Small regression fixture
 

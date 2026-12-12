@@ -1,0 +1,30 @@
+--- a/src/engine/run.cpp
++++ b/src/engine/run.cpp
+@@ -134,6 +134,8 @@
+ 
+     const auto started = std::chrono::steady_clock::now();
+     double until_snapshot = settings.full_save_interval;
++    constexpr double budget = 3600.0;
++    unsigned long long steps_completed = 0;
+     while (time <= settings.max_time)
+     {
+         cells.advance(time);
+@@ -150,6 +152,18 @@
+                      << ++snapshot_index;
+                 save_snapshot(name.str());
+             }
++        }
++
++        if (++steps_completed % 8 == 0)
++        {
++            gpu_finish_pending_work();
++            const auto wall = std::chrono::duration<double>(clock::now() - started).count();
++            if (steps_completed % 240 == 0 || wall >= budget || steps_completed <= 16)
++                std::clog << "PROGRESS simulated_minutes " << std::setprecision(12) << time
++                          << " loop_wall " << wall << " steps " << steps_completed
++                          << " population " << cells.cell_count() << " snapshots " << snapshot_index << '\n';
++            if (wall >= budget)
++                break;
+         }
+     }
+ 
