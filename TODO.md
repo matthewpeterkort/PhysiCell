@@ -58,6 +58,22 @@ Use the [GPU performance hill-climb plan](docs/gpu-hillclimb.md) for the 90M liv
 
 ### CUDA time and memory audit
 
+#### 90M benchmark baseline
+
+The matched workload starts and finishes with 90M cells, uses five substrates, and advances 7.2 simulated seconds with snapshots disabled. The CUDA runs reserve 90M slots. Both use one A100-SXM4-80GB. CUDA times are medians of five runs per build.
+
+| Metric | Upstream CPU | CUDA baseline from PR #1 | Rolling-slab CUDA in PR #2 |
+|---|---:|---:|---:|
+| Hardware | 12 Xeon Gold 6132 cores | 1 A100-SXM4-80GB | 1 A100-SXM4-80GB |
+| Simulation loop | 2,386.57 s | 1.046 s | 0.949 s |
+| End-to-end wall time | 3,088.87 s | 2.044 s | 1.858 s |
+| Peak host RSS | 453.99 GiB | 203 MiB | 204 MiB |
+| Peak sampled VRAM | 0 | 28.65 GiB | 20.61 GiB |
+
+The CPU baseline used 12 OpenMP threads and serial secretion to preserve update order within each voxel. Setup took 670.03 s. The rolling-slab CUDA build was about 1,660× faster end to end against that measured CPU baseline. [CPU setup and logs](docs/benchmarks/upstream-cpu/README.md) · [Rolling-slab runs and allocation breakdown](https://github.com/matthewpeterkort/PhysiCell/blob/d1a116137e7e09423dfe3e94b4969e1978f6b702/docs/gpu-space-decisions.md#current-slab-build)
+
+ARC job `11669757` repeated the 90M fixture after the engine refactor. This single smoke run took 0.949 s in the simulation loop and logged three mechanics passes of 30 slab windows each. The field counters recorded zero concentration transfers. [Engine smoke run](https://github.com/matthewpeterkort/PhysiCell/blob/d1a116137e7e09423dfe3e94b4969e1978f6b702/docs/scale-benchmark.md#active-benchmark-results)
+
 #### Historical 135M-slot trace
 
 | Phase | Time in the trace |
