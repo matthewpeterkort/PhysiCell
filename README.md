@@ -26,8 +26,10 @@ Edit the YAML to change the model. Relative input paths resolve from the working
 
 On macOS you can edit models, run the host checks with `make check` and Homebrew’s `libomp`, and analyze snapshots with the [Python package](docs/python-bindings.md). Run simulations and `make check-gpu` on a Linux CUDA machine. The [SVG renderer](scripts/render_svg.py) makes cross-sections from saved data.
 
-## 90M-cell benchmark
+## Rule-driven benchmark
 
-One A100-SXM4-80GB advanced **90 million cells through 7.2 simulated seconds in 1.86 s end to end**, using **20.61 GiB peak sampled VRAM**. That is **0.065 simulated minutes per wall-clock second**, based on five CUDA runs. This synthetic capacity fixture runs 12 diffusion steps and holds population constant. Division, death, rules, springs, interactions, and snapshots are disabled. [Fixture, timings, and reproduction](docs/scale-benchmark.md)
+In a 40-seed synthetic spheroid pilot, 33 starting cells grew to a median of 42.5 live cells over six simulated hours, with motility, division, nutrient-dependent apoptosis, and hourly snapshots. One A100 delivered **305 simulated minutes per wall-clock second** end to end. Upstream PhysiCell 1.14.2 delivered **148** on one Xeon Gold 6326 thread. All five comparison intervals fit the predefined screening margins for this fixture. [Model, protocol, timings, and results](examples/spheroid/README.md#rule-driven-pilot-against-upstream-1142)
+
+The [90M fixed-population capacity test](docs/scale-benchmark.md) has its own fixture, memory results, and CPU comparison.
 
 [Engine architecture](docs/engine-architecture.md) · [Validation and remaining work](TODO.md) · [Removal ledger](REMOVALS.md)

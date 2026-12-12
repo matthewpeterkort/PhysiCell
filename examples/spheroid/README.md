@@ -44,3 +44,48 @@ An independent 24-seed follow-up (101–124) exhausted the default 64 CUDA slots
 | Mean nutrient concentration | 0.6722 | 0.6691 |
 
 The follow-up had a smaller median live-cell gap than the first batch. The mean CUDA-minus-CPU difference was +1.46 cells. A 95% percentile interval from resampling 24 seed pairs 20,000 times was −1.58 to +4.71 cells. The interval describes sampling uncertainty on this fixture and leaves room for measurable differences. Reproduce the follow-up with `--seeds $(seq 101 124)` and the 256-slot setting above.
+
+## Rule-driven pilot against upstream 1.14.2
+
+This variant uses the same 33-cell starting state and six-hour schedule. It enables motility, division, and a CBHG rule that increases apoptosis as nutrient declines. The rule sets apoptosis between 0.0005 and 0.002 per minute, with half-max nutrient 0.45 and Hill power 4. The fixture uses synthetic parameters. It has one cell type and leaves contested interactions outside the experiment.
+
+The upstream runner below uses stock 1.14.2 for diffusion, mechanics, rules, and cell events. The adapter loads the same CSV and uses the same timestep and snapshot schedule. CPU runs use one OpenMP thread. Build the reference in a separate checkout.
+
+```sh
+upstream=$(mktemp -d)
+git clone --depth 1 --branch 1.14.2 https://github.com/MathCancer/PhysiCell.git "$upstream"
+test "$(git -C "$upstream" rev-parse HEAD)" = dbd3499250141b27600e91e501c54c46f68f2763
+cp examples/spheroid/upstream_reference.cpp "$upstream/main.cpp"
+make -C "$upstream" -f sample_projects/template/Makefile -j8 PhysiCell_custom_module_OBJECTS= all
+
+python examples/spheroid/experiment.py \
+  --gpu ./project_gpu --cpu "$upstream/project" --out /tmp/spheroid-rule-pilot \
+  --cpu-reference-label "MathCancer PhysiCell 1.14.2" \
+  --cpu-reference-revision dbd3499250141b27600e91e501c54c46f68f2763 \
+  --rule-driven --seeds $(seq 201 240)
+python examples/spheroid/analyze_validation.py /tmp/spheroid-rule-pilot/comparison.json
+```
+
+The [screening protocol](validation-protocol.md) fixes the seeds, decision rule, and margins. Each run directory contains the effective YAML or XML, rule CSV, logs, and snapshots.
+
+### Rule-driven pilot results
+
+All 40 pairs completed on ARC job `11669998`. Each engine started with 33 cells, saved hourly snapshots, and advanced 360.125 simulated minutes. Median final live population was 42.5 on each engine. The CPU used one Xeon Gold 6326 thread and CUDA used one A100-SXM4-80GB. Wall time includes startup and snapshot I/O.
+
+| Metric | Upstream CPU | CUDA |
+|---|---:|---:|
+| Median whole-process wall time | 2.426 s | 1.182 s |
+| Whole-process range | 2.375–2.526 s | 1.131–1.189 s |
+| Median simulated minutes per wall-clock second | 148.5 | 304.6 |
+
+Every 90% interval fit its screening margin. Mean differences are CUDA minus upstream. The core live count shifted lower on CUDA within the chosen margin.
+
+| Endpoint | Mean difference | 90% interval | Margin |
+|---|---:|---:|---:|
+| Live cells at 360 min | −0.93 | −3.10 to +1.20 | ±5 |
+| Dead cells at 360 min | −0.58 | −1.63 to +0.48 | ±5 |
+| Live cells within 32 µm at 360 min | −1.75 | −3.10 to −0.38 | ±5 |
+| Median live-cell radius at 360 min | +0.020 µm | −0.336 to +0.366 µm | ±2 µm |
+| Time-average nutrient | +0.00134 | −0.00068 to +0.00340 | ±0.02 |
+
+Both engines logged loading the same rule. In CUDA seed 201, the final live-cell apoptosis rates ranged from 0.000759 to 0.000808 per minute. [Seed trajectories, timings, and binary hashes](rule-pilot-trajectories.json) · [Screening output](rule-pilot-screen.json)

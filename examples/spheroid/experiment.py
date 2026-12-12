@@ -19,6 +19,7 @@ from physicell import Snapshot, run
 HERE = Path(__file__).resolve().parent
 CPU_REVISION = "44570c1709ea656d077878786f035928051a3c42"
 SEEDS = (5, 17, 29, 41, 53, 65, 77, 89)
+SCREEN_SEEDS = tuple(range(201, 241))
 POSITION_ATOL = 1e-6  # µm
 FIELD_ATOL = 1e-8  # dimensionless
 
@@ -45,6 +46,16 @@ XML_ROWS = {
 
 def legacy_xml(parent, key, value):
     """Serialize this fixture's shared input for the historical executable."""
+    if key == "cell_rules":
+        rulesets = ET.SubElement(ET.SubElement(parent, "cell_rules"), "rulesets")
+        for item in value:
+            ruleset = ET.SubElement(rulesets, "ruleset")
+            for name in ("protocol", "version", "format", "enabled"):
+                child = item[name]
+                ruleset.set(name, str(child).lower() if isinstance(child, bool) else str(child))
+            ET.SubElement(ruleset, "folder").text = str(item["folder"])
+            ET.SubElement(ruleset, "filename").text = str(item["filename"])
+        return
     if key == "substrates":
         for item in value:
             legacy_xml(parent, "variable", item)
@@ -65,7 +76,7 @@ def legacy_xml(parent, key, value):
         node.text = str(value).lower() if isinstance(value, bool) else str(value)
 
 
-def run_case(root, gpu, cpu, *, cell_capacity, seed=5, extended=False):
+def run_case(root, gpu, cpu, *, cell_capacity, seed=5, extended=False, rule_driven=False):
     root.mkdir(parents=True)
     model = yaml.safe_load((HERE / "model.yaml").read_text())
     model["options"]["random_seed"] = seed
@@ -76,6 +87,21 @@ def run_case(root, gpu, cpu, *, cell_capacity, seed=5, extended=False):
         phenotype["cycle"]["phase_transition_rates"][0]["value"] = 0.0015
         phenotype["death"][0]["death_rate"] = 0.0005
         phenotype["motility"]["options"]["enabled"] = True
+    if rule_driven:
+        if not extended:
+            raise ValueError("The nutrient rule scenario requires the extended spheroid model")
+        root.joinpath("nutrient-depletion.csv").write_text(
+            "spheroid,nutrient,decreases,apoptosis,0.0005,0.45,4,0\n"
+        )
+        model["cell_definitions"][0]["phenotype"]["death"][0]["death_rate"] = 0.002
+        model["cell_rules"] = [{
+            "protocol": "CBHG",
+            "version": 3.0,
+            "format": "csv",
+            "enabled": True,
+            "folder": str(root),
+            "filename": "nutrient-depletion.csv",
+        }]
 
     gpu_model = root / "model.yaml"
     gpu_model.write_text(yaml.safe_dump(model, sort_keys=False))
@@ -191,7 +217,8 @@ def binary_hash(path):
     return digest.hexdigest()
 
 
-def run_experiment(*, output_dir, gpu_executable, cpu_executable, seeds=SEEDS, cell_capacity=256):
+def run_experiment(*, output_dir, gpu_executable, cpu_executable, seeds=SEEDS, cell_capacity=256,
+                   rule_driven=False, cpu_reference_label=None, cpu_reference_revision=CPU_REVISION):
     output = Path(output_dir).resolve()
     gpu = Path(gpu_executable).resolve(strict=True)
     cpu = Path(cpu_executable).resolve(strict=True)
@@ -201,10 +228,13 @@ def run_experiment(*, output_dir, gpu_executable, cpu_executable, seeds=SEEDS, c
     passed = all(row["position_max_abs_um"] <= POSITION_ATOL and row["field_max_abs"] <= FIELD_ATOL
                  for row in errors)
     report = {
-        "cpu_reference_revision": CPU_REVISION,
+        "cpu_reference_revision": cpu_reference_revision,
+        "cpu_reference_label": cpu_reference_label or cpu_reference_revision,
         "cpu_sha256": binary_hash(cpu),
         "cuda_sha256": binary_hash(gpu),
         "cell_capacity": cell_capacity,
+        "scenario": "nutrient-depletion-apoptosis" if rule_driven else "synthetic-spheroid",
+        "seeds": list(seeds),
         "deterministic": {
             "pass": passed,
             "position_atol_um": POSITION_ATOL,
@@ -222,7 +252,7 @@ def run_experiment(*, output_dir, gpu_executable, cpu_executable, seeds=SEEDS, c
     for seed in seeds:
         snapshots, wall = run_case(
             output / f"seed-{seed}", gpu, cpu,
-            cell_capacity=cell_capacity, seed=seed, extended=True,
+            cell_capacity=cell_capacity, seed=seed, extended=True, rule_driven=rule_driven,
         )
         report["ensemble"][str(seed)] = {"trajectory": summarize(snapshots), **wall}
         report_path.write_text(json.dumps(report, indent=2) + "\n")
@@ -232,18 +262,27 @@ def run_experiment(*, output_dir, gpu_executable, cpu_executable, seeds=SEEDS, c
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--gpu", type=Path, required=True)
-    parser.add_argument("--cpu", type=Path, required=True, help=f"project built from {CPU_REVISION}")
+    parser.add_argument("--cpu", type=Path, required=True, help="Pinned CPU reference executable")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--cell-capacity", type=int, default=256)
+    parser.add_argument("--rule-driven", action="store_true",
+                        help="Enable nutrient-depletion CBHG apoptosis in the six-hour ensemble")
+    parser.add_argument("--cpu-reference-label",
+                        help="Record the CPU source label, revision, or upstream version")
+    parser.add_argument("--cpu-reference-revision", default=CPU_REVISION)
     cases = parser.add_mutually_exclusive_group()
     cases.add_argument("--short-only", action="store_true")
-    cases.add_argument("--seeds", type=int, nargs="+", default=SEEDS)
+    cases.add_argument("--seeds", type=int, nargs="+")
     args = parser.parse_args()
+    default_seeds = SCREEN_SEEDS if args.rule_driven else SEEDS
     report = run_experiment(
         output_dir=args.out,
         gpu_executable=args.gpu,
         cpu_executable=args.cpu,
-        seeds=() if args.short_only else args.seeds,
+        seeds=() if args.short_only else (args.seeds or default_seeds),
         cell_capacity=args.cell_capacity,
+        rule_driven=args.rule_driven,
+        cpu_reference_label=args.cpu_reference_label,
+        cpu_reference_revision=args.cpu_reference_revision,
     )
     print(json.dumps(report["deterministic"], indent=2))
