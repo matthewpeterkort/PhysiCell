@@ -74,7 +74,7 @@
 #include <chrono>
 #include <limits>
 #include <stdexcept>
-#include "../modules/PhysiCell_MultiCellDS.h"
+#include "../modules/PhysiCell_snapshot.h"
 #include "../modules/PhysiCell_geometry.h"
 #include <numeric>
 #include <unordered_map>
@@ -281,23 +281,11 @@ static resident_cell pack_initial_cell(Phenotype& phenotype, unsigned int id, un
 	return row;
 }
 
-static bool needs_host_cell_loader()
-{
-	if (physicell_config_root.child("initial_conditions").child("cell_positions").attribute("enabled").as_bool())
-		return true;
-	for (const auto definition : physicell_config_root.child("cell_definitions").children("cell_definition"))
-	{
-		const auto distributions = definition.child("initial_parameter_distributions");
-		if (distributions && distributions.attribute("enabled").as_bool(true))
-			return true;
-	}
-	return false;
-}
-
 void Cell_Container::start_resident_cells(
-    const std::function<void(const Initial_Cell_Loader&)>& load_tissue, const std::string& initial_path, double time)
+    const Initial_Tissue& tissue, const std::string& initial_path, double time)
 {
 	const auto started = std::chrono::steady_clock::now();
+	resident_snapshot_mesh = initial_path.empty() ? "" : initial_path + "_mesh0.mat";
 	if (!gpu_backend_is_cuda())
 		throw std::invalid_argument("Resident CUDA cells require the native CUDA build");
 	if (default_microenvironment_options.simulate_2D || !microenvironment.mesh.regular_mesh)
@@ -316,6 +304,10 @@ void Cell_Container::start_resident_cells(
 	initial.seed = physicell_random_seed;
 	initial.capture_contacts = PhysiCell_settings.enable_full_saves;
 	initial.capture_pressure = PhysiCell_settings.enable_full_saves;
+	initial.capture_bias_direction = PhysiCell_settings.enable_full_saves;
+	initial.capture_cytoplasmic_target = PhysiCell_settings.enable_full_saves;
+	initial.capture_cell_metadata = PhysiCell_settings.enable_full_saves;
+	initial.mechanics_work = PhysiCell_settings.gpu_mechanics_work;
 	initial.springs_enabled = !PhysiCell_settings.disable_automated_spring_adhesions;
 	const auto types = cell_definitions_by_index.size();
 	std::vector<Phenotype> seed_defaults;
@@ -450,12 +442,12 @@ void Cell_Container::start_resident_cells(
 	bool store_custom = std::any_of(initial.conserved_custom.begin(), initial.conserved_custom.end(),
 	    [](unsigned char conserved) { return conserved != 0; });
 
-	const auto per_type = std::max(parameters.ints("number_of_cells"), 0);
+	const auto per_type = tissue.cells_per_type;
 	const auto generated = static_cast<std::size_t>(per_type) * types;
 	if (generated > static_cast<std::size_t>(std::numeric_limits<int>::max()))
 		throw std::invalid_argument("Initial resident CUDA population exceeds cell ID capacity");
 
-	if (generated && !needs_host_cell_loader())
+	if (generated && !tissue.positions && tissue.distributions.empty())
 	{
 		initial.generated_per_type = per_type;
 		initial.seed_types.reserve(types);
@@ -482,7 +474,7 @@ void Cell_Container::start_resident_cells(
 			auto& reach = initial.voxel_reach[voxel];
 			reach = std::max(reach, phenotype.geometry.radius * phenotype.mechanics.relative_maximum_adhesion_distance);
 		};
-		load_tissue({
+		load_initial_tissue(tissue, {
 		    [&](Cell_Definition& definition, const std::array<double, 3>& position) {
 			    const auto id = initial.cells.size();
 			    if (id >= static_cast<std::size_t>(std::numeric_limits<int>::max()))
@@ -594,7 +586,7 @@ void Cell_Container::start_resident_cells(
 				apply_overrides(snapshot.cells[slot], snapshot.locations[slot], changes->second);
 				return &seed_phenotype;
 			};
-			save_PhysiCell_to_MultiCellDS_v2(initial_path, microenvironment, time, snapshot, initial.types, initial_phenotype);
+			save_snapshot(initial_path, resident_snapshot_mesh, microenvironment, time, snapshot, initial.types, initial_phenotype);
 			snapshot.cells.swap(initial.cells);
 			snapshot.locations.swap(initial.locations);
 			snapshot.custom_values.swap(initial.custom_values);
@@ -640,7 +632,7 @@ void Cell_Container::start_resident_cells(
 		resident_snapshot snapshot;
 		gpu_resident_cells_snapshot(resident_cells.get(), snapshot);
 		const auto phenotype = [&](std::size_t slot) { return &seed_defaults[snapshot.cells[slot].type]; };
-		save_PhysiCell_to_MultiCellDS_v2(initial_path, microenvironment, time, snapshot, initial.types, phenotype);
+		save_snapshot(initial_path, resident_snapshot_mesh, microenvironment, time, snapshot, initial.types, phenotype);
 	}
 	if (initial.capture_contacts)
 		resident_snapshot_types = std::move(initial.types);
@@ -650,7 +642,7 @@ void Cell_Container::save_resident_snapshot(const std::string& path, double time
 {
 	resident_snapshot snapshot;
 	gpu_resident_cells_snapshot(resident_cells.get(), snapshot);
-	save_PhysiCell_to_MultiCellDS_v2(path, microenvironment, time, snapshot, resident_snapshot_types);
+	save_snapshot(path, resident_snapshot_mesh, microenvironment, time, snapshot, resident_snapshot_types);
 }
 
 }

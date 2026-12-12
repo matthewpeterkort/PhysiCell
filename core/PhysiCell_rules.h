@@ -201,7 +201,7 @@ void parse_csv_rule_v3( std::vector<std::string> input ); // parse a tokenized s
 void parse_csv_rule_v3( std::string input ); // parse a single string (a single line from CSV)
 void parse_csv_rules_v3( std::string filename ); // parse all rules in a CSV file 
 
-void parse_rules_from_pugixml( void );
+
 
 // needs fixing March 2023 // probably deprecate
 
@@ -233,7 +233,8 @@ std::vector<double> linear_response_to_Hill_parameters( double s0, double s1 );
 std::vector<double> Hill_response_to_linear_parameters( double half_max , double Hill_power ); 
 */
 
-void setup_cell_rules( void );
+class Config_Node;
+void setup_cell_rules(Config_Node rules);
 
 }; 
 

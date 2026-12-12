@@ -65,6 +65,7 @@
 ###############################################################################
 */
 
+#include <filesystem>
 #include <stdexcept>
 #include "./PhysiCell_geometry.h"
 
@@ -119,125 +120,69 @@ static void load_cells_csv_v1(const std::string& filename, const Initial_Cell_Lo
 	file.close(); 	
 }
 
-bool load_cells_from_pugixml(pugi::xml_node root, const Initial_Cell_Loader& loader)
+Initial_Tissue configure_initial_tissue(Config_Node root)
 {
-	pugi::xml_node node = root.child( "initial_conditions" ); 
-	if( !node )
-	{ 
-		std::cout << "Warning: XML-based cell positions has wrong formating. Ignoring!" << std::endl; 
-		return false;
-	}
-
-	node = node.child( "cell_positions" ); 
-	if( !node )
+	Initial_Tissue tissue;
+	tissue.cells_per_type = std::max(parameters.ints("number_of_cells"), 0);
+	const auto positions = root.get("initial_conditions").get("cell_positions");
+	if (positions.get("enabled").as_bool())
 	{
-		std::cout << "Warning: XML-based cell positions has wrong formating. Ignoring!" << std::endl; 
-		 return false;
+		const std::string_view type = positions.get("type").as_string("csv");
+		if (type != "csv" && type != "CSV")
+			throw std::invalid_argument("Cell positions require CSV");
+		const std::filesystem::path filename = positions.get("filename").as_string();
+		if (filename.empty())
+			throw std::invalid_argument("Enabled cell_positions requires a filename");
+		const std::filesystem::path folder = positions.get("folder").as_string();
+		tissue.positions = (folder / filename).string();
 	}
-
-	// enabled? 
-	if( node.attribute("enabled").as_bool() == false )
-	{ return false; }
-
-	// get filename 
-
-	std::string folder = xml_get_string_value( node, "folder" ); 
-	std::string filename = xml_get_string_value( node, "filename" ); 
-	std::string input_filename = folder + "/" + filename; 
-
-	std::string filetype = node.attribute("type").value() ; 
-
-	if (filetype != "csv" && filetype != "CSV")
-		throw std::runtime_error("Unsupported cell position format: " + filetype);
-
-	load_cells_csv(input_filename, loader);
-
-	return true; 
+	for (const auto type : root.get("cell_definitions").items())
+	{
+		const auto group = type.get("initial_parameter_distributions");
+		if (!group || !group.get("enabled").as_bool(true))
+			continue;
+		for (const auto distribution : group.get("distributions").items())
+		{
+			if (!distribution.get("enabled").as_bool(true))
+				continue;
+			auto& value = tissue.distributions.emplace_back();
+			value.cell_type = type.get("name").as_string();
+			value.behavior = distribution.get("behavior").as_string();
+			const std::string_view kind = distribution.get("type").as_string();
+			if (kind == "Uniform") value.kind = Distribution_Kind::uniform;
+			else if (kind == "LogUniform") value.kind = Distribution_Kind::log_uniform;
+			else if (kind == "Normal") value.kind = Distribution_Kind::normal;
+			else if (kind == "LogNormal") value.kind = Distribution_Kind::log_normal;
+			else if (kind == "Log10Normal") value.kind = Distribution_Kind::log10_normal;
+			else throw std::invalid_argument("Unknown initial parameter distribution " + std::string(kind));
+			if (value.behavior.empty())
+				throw std::invalid_argument("An initial parameter distribution requires a behavior");
+			value.check_base = distribution.get("check_base").as_bool(true);
+			value.min = distribution.get("min").as_double();
+			value.max = distribution.get("max").as_double();
+			value.mu = distribution.get("mu").as_double();
+			value.sigma = distribution.get("sigma").as_double();
+			if (const auto lower = distribution.get("lower_bound"))
+				value.lower = lower.as_double();
+			if (const auto upper = distribution.get("upper_bound"))
+				value.upper = upper.as_double();
+		}
+	}
+	return tissue;
 }
 
-static void set_distributed_parameters(pugi::xml_node, Cell_Definition*, const Initial_Cell_Loader&);
-static void set_distributed_parameter(pugi::xml_node, Cell_Definition*, const Initial_Cell_Loader&);
-static void set_distributed_parameter(Cell_Definition*, std::string, std::string, pugi::xml_node, const Initial_Cell_Loader&);
-static void get_log_normal_bounds(pugi::xml_node, std::string, Cell_Definition*, double&, double&, double, bool);
+static void get_log_normal_bounds(const Initial_Distribution&, const std::string&, Cell_Definition*,
+                                  double&, double&, double, bool);
 static void print_drawing_expectations(double, double, double, double, int);
 
-void set_parameters_from_distributions(pugi::xml_node root, const Initial_Cell_Loader& loader)
-{
-	// find the start of cell definitions 
-	pugi::xml_node node = root.child( "cell_definitions" ); 
-	
-	// find the first cell definition 
-	node = node.child( "cell_definition" ); 
-
-	std::string celltype;
-	Cell_Definition *pCD;
-	while (node)
-	{
-		pugi::xml_node node_ipd = node.child("initial_parameter_distributions");
-		if (node_ipd && (node_ipd.attribute("enabled").empty() || node_ipd.attribute("enabled").as_bool()))
-		{
-			celltype = node.attribute("name").as_string();
-			pCD = find_cell_definition(celltype);
-			set_distributed_parameters(node_ipd, pCD, loader);
-		}
-		node = node.next_sibling("cell_definition");
-	}
-	return;
-}
-
-static void set_distributed_parameters(pugi::xml_node node_ipd, Cell_Definition *pCD, const Initial_Cell_Loader& loader)
-{
-	pugi::xml_node node_dist = node_ipd.child("distribution");
-	while (node_dist)
-	{
-		if (node_dist.attribute("enabled").empty() || node_dist.attribute("enabled").as_bool()) // if enabled attribute is missing or true, set the distribution (I put this here rather than in the function because the logic is clearer this way without negations)
-		{
-			set_distributed_parameter(node_dist, pCD, loader);
-		}
-		node_dist = node_dist.next_sibling("distribution");
-	}
-	return;
-}
-
-static void set_distributed_parameter(pugi::xml_node node_dist, Cell_Definition *pCD, const Initial_Cell_Loader& loader)
-{
-	static std::vector<std::string> supported_distributions = {"Uniform","LogUniform","Normal","LogNormal","Log10Normal"};
-	std::string type = node_dist.attribute("type").as_string();
-	std::string behavior = xml_get_string_value(node_dist, "behavior");
-	if (!is_in(type, supported_distributions))
-	{
-		std::cout << "ERROR: Only supporting these distributions:" << std::endl
-				  << "\t\t" << supported_distributions << std::endl
-				  << "\tBut " << behavior << " for " << pCD->name << " using " << type << "." << std::endl;
-		exit(-1);
-	}
-
-	if (!strcmpi(behavior,"volume") && find_behavior_index(behavior) == -1)
-	{
-		std::cout << "ERROR: Initial parameter distributions can only be set for volume and cell behaviors." << std::endl
-				  << "\t" << behavior << " is not among these." << std::endl;
-		exit(-1);
-	}
-	set_distributed_parameter(pCD, behavior, type, node_dist, loader);
-	return;
-}
-
-bool is_in(const std::string x, const std::vector<std::string> A)
-{
-	// checks if x is in A
-	for (unsigned int i = 0; i < A.size(); i++)
-	{
-		if (strcmpi(x, A[i]))
-		{ return true; }
-	}
-	return false;
-}
-
-static void set_distributed_parameter(Cell_Definition *pCD, std::string behavior, std::string type, pugi::xml_node node_dist,
+static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distribution& distribution,
     const Initial_Cell_Loader& loader)
 {
+	const auto& behavior = distribution.behavior;
 	const auto count = loader.size();
 	const int behavior_index = strcmpi(behavior, "volume") ? initial_volume : find_behavior_index(behavior);
+	if (behavior_index < 0 && !strcmpi(behavior, "volume"))
+		throw std::invalid_argument("Unknown initial distribution behavior " + behavior);
 	double base_value;
 	if (strcmpi(behavior, "volume"))
 	{
@@ -247,11 +192,11 @@ static void set_distributed_parameter(Cell_Definition *pCD, std::string behavior
 	{
 		base_value = get_single_base_behavior(pCD, behavior);
 	}
-	bool check_base = node_dist.attribute("check_base").empty() || node_dist.attribute("check_base").as_bool(); // if check_base not provided, default to true
-	if (strcmpi(type,"uniform"))
+	const bool check_base = distribution.check_base;
+	if (distribution.kind == Distribution_Kind::uniform)
 	{
-		double min = xml_get_double_value(node_dist, "min");
-		double max = xml_get_double_value(node_dist, "max");
+		double min = distribution.min;
+		double max = distribution.max;
 		if (check_base && (base_value < min || base_value > max))
 		{
 			std::cout << "ERROR: The base value for " << behavior << " in " << pCD->name << " is " << base_value << std::endl
@@ -277,9 +222,9 @@ static void set_distributed_parameter(Cell_Definition *pCD, std::string behavior
 			loader.set(i, behavior_index, val);
 		}
 	}
-	else if (strcmpi(type,"loguniform"))
+	else if (distribution.kind == Distribution_Kind::log_uniform)
 	{
-		double min = xml_get_double_value(node_dist, "min");
+		double min = distribution.min;
 		if (min <= 0)
 		{
 			std::cout << "ERROR: The log uniform distirbution must be defined on a positive interval." << std::endl
@@ -288,7 +233,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, std::string behavior
 					  << "\tFor example, if you want a value between 0.1 and 10, set min=0.1 and max=10, not min=-1 and max=1." << std::endl;
 			exit(-1);
 		}
-		double max = xml_get_double_value(node_dist, "max");
+		double max = distribution.max;
 		if (check_base && (base_value < min || base_value > max))
 		{
 			std::cout << "ERROR: The base value for " << behavior << " in " << pCD->name << " is " << base_value << std::endl
@@ -316,16 +261,16 @@ static void set_distributed_parameter(Cell_Definition *pCD, std::string behavior
 			loader.set(i, behavior_index, val);
 		}
 	}
-	else if (strcmpi(type,"normal"))
+	else if (distribution.kind == Distribution_Kind::normal)
 	{
-		double mu = xml_get_double_value(node_dist, "mu");
-		double sigma = xml_get_double_value(node_dist, "sigma");
+		double mu = distribution.mu;
+		double sigma = distribution.sigma;
 		double lb = -9e99;
 		double ub = 9e99;
-		if (node_dist.child("lower_bound"))
-		{ lb = xml_get_double_value(node_dist, "lower_bound"); }
-		if (node_dist.child("upper_bound"))
-		{ ub = xml_get_double_value(node_dist, "upper_bound"); }
+		if (distribution.lower)
+		{ lb = *distribution.lower; }
+		if (distribution.upper)
+		{ ub = *distribution.upper; }
 		if (lb > ub)
 		{
 			std::cout << "ERROR: The lower and upper bounds for " << behavior << " in " << pCD->name << " do not satisfy lb <= ub." << std::endl
@@ -353,13 +298,13 @@ static void set_distributed_parameter(Cell_Definition *pCD, std::string behavior
 			loader.set(i, behavior_index, val);
 		}
 	}
-	else if (strcmpi(type,"lognormal"))
+	else if (distribution.kind == Distribution_Kind::log_normal)
 	{
-		double mu = xml_get_double_value(node_dist, "mu");
-		double sigma = xml_get_double_value(node_dist, "sigma");
+		double mu = distribution.mu;
+		double sigma = distribution.sigma;
 		double lb = 0;
 		double ub = 9e99;
-		get_log_normal_bounds(node_dist, behavior, pCD, lb, ub, base_value, check_base);
+		get_log_normal_bounds(distribution, behavior, pCD, lb, ub, base_value, check_base);
 		print_drawing_expectations(mu, sigma, log(lb), log(ub), count);
 		for (unsigned int i = 0; i < count; i++)
 		{
@@ -373,14 +318,14 @@ static void set_distributed_parameter(Cell_Definition *pCD, std::string behavior
 			loader.set(i, behavior_index, val);
 		}
 	}
-	else if (strcmpi(type,"log10normal"))
+	else if (distribution.kind == Distribution_Kind::log10_normal)
 	{
 		static double log10_ = log(10.0);
-		double mu = xml_get_double_value(node_dist, "mu");
-		double sigma = xml_get_double_value(node_dist, "sigma");
+		double mu = distribution.mu;
+		double sigma = distribution.sigma;
 		double lb = -9e99;
 		double ub = 9e99;
-		get_log_normal_bounds(node_dist, behavior, pCD, lb, ub, base_value, check_base);
+		get_log_normal_bounds(distribution, behavior, pCD, lb, ub, base_value, check_base);
 		print_drawing_expectations(mu, sigma, log(lb), log(ub), count);
 		for (unsigned int i = 0; i < count; i++)
 		{
@@ -397,11 +342,36 @@ static void set_distributed_parameter(Cell_Definition *pCD, std::string behavior
 	return;
 }
 
-void get_log_normal_bounds(pugi::xml_node node_dist, std::string behavior, Cell_Definition *pCD, double &lb, double &ub, double base_value, bool check_base)
+void load_initial_tissue(const Initial_Tissue& tissue, const Initial_Cell_Loader& loader)
 {
-	if (node_dist.child("lower_bound"))
+	const auto& bounds = microenvironment.mesh.bounding_box;
+	const bool planar = default_microenvironment_options.simulate_2D;
+	const std::array<double, 3> minimum{bounds[0], bounds[1], planar ? 0.0 : bounds[2]};
+	const std::array<double, 3> extent{bounds[3] - bounds[0], bounds[4] - bounds[1],
+	                                  planar ? 0.0 : bounds[5] - bounds[2]};
+	for (auto* type : cell_definitions_by_index)
 	{
-		lb = xml_get_double_value(node_dist, "lower_bound");
+		std::cout << "Placing cells of type " << type->name << " ... " << std::endl;
+		for (int n = 0; n < tissue.cells_per_type; ++n)
+		{
+			std::array<double, 3> position;
+			for (std::size_t axis = 0; axis < position.size(); ++axis)
+				position[axis] = minimum[axis] + UniformRandom() * extent[axis];
+			loader.append(*type, position);
+		}
+	}
+
+	if (tissue.positions)
+		load_cells_csv(*tissue.positions, loader);
+	for (const auto& distribution : tissue.distributions)
+		set_distributed_parameter(find_cell_definition(distribution.cell_type), distribution, loader);
+}
+
+static void get_log_normal_bounds(const Initial_Distribution& distribution, const std::string& behavior, Cell_Definition *pCD, double &lb, double &ub, double base_value, bool check_base)
+{
+	if (distribution.lower)
+	{
+		lb = *distribution.lower;
 		if (lb < 0)
 		{
 			std::cout << "ERROR: The lower bound for a lognormal/log10normal distribution only matters if it is non-negative." << std::endl
@@ -411,9 +381,9 @@ void get_log_normal_bounds(pugi::xml_node node_dist, std::string behavior, Cell_
 			exit(-1);
 		}
 	}
-	if (node_dist.child("upper_bound"))
+	if (distribution.upper)
 	{
-		ub = xml_get_double_value(node_dist, "upper_bound");
+		ub = *distribution.upper;
 	}
 	if (lb > ub)
 	{

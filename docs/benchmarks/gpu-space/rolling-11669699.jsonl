@@ -1,0 +1,16 @@
+{"case": "saved", "trial": 0, "mode": "control", "loop_s": 0.948181, "wall_s": 1.9201718652620912, "vram_mib": 22474, "host_kib": 208800}
+{"case": "saved", "trial": 0, "mode": "rolling", "loop_s": 0.948871, "wall_s": 1.8455222491174936, "vram_mib": 21100, "host_kib": 208544}
+{"case": "saved", "trial": 1, "mode": "rolling", "loop_s": 0.948707, "wall_s": 1.860103374812752, "vram_mib": 21100, "host_kib": 208396}
+{"case": "saved", "trial": 1, "mode": "control", "loop_s": 0.944122, "wall_s": 1.8547563687898219, "vram_mib": 22474, "host_kib": 208544}
+{"case": "saved", "trial": 2, "mode": "control", "loop_s": 0.943941, "wall_s": 1.9063507542014122, "vram_mib": 22474, "host_kib": 208420}
+{"case": "saved", "trial": 2, "mode": "rolling", "loop_s": 0.948695, "wall_s": 1.8562356429174542, "vram_mib": 21100, "host_kib": 208804}
+{"case": "saved", "trial": 3, "mode": "rolling", "loop_s": 0.949155, "wall_s": 1.857949952594936, "vram_mib": 21100, "host_kib": 208808}
+{"case": "saved", "trial": 3, "mode": "control", "loop_s": 0.943652, "wall_s": 1.854076602961868, "vram_mib": 22474, "host_kib": 208608}
+{"case": "saved", "trial": 4, "mode": "control", "loop_s": 0.943727, "wall_s": 1.857837535906583, "vram_mib": 22474, "host_kib": 208412}
+{"case": "saved", "trial": 4, "mode": "rolling", "loop_s": 0.948829, "wall_s": 1.8619874469004571, "vram_mib": 21100, "host_kib": 208548}
+{"case": "dense", "trial": 0, "mode": "control", "loop_s": 0.964971, "wall_s": 1.882221583276987, "vram_mib": 22160, "host_kib": 208800}
+{"case": "dense", "trial": 0, "mode": "rolling", "loop_s": 0.969312, "wall_s": 1.9326397627592087, "vram_mib": 20786, "host_kib": 208552}
+{"case": "dense", "trial": 1, "mode": "rolling", "loop_s": 0.969105, "wall_s": 1.8727134340442717, "vram_mib": 20786, "host_kib": 208552}
+{"case": "dense", "trial": 1, "mode": "control", "loop_s": 0.964358, "wall_s": 1.8780975500121713, "vram_mib": 22160, "host_kib": 208548}
+{"case": "dense", "trial": 2, "mode": "control", "loop_s": 0.964771, "wall_s": 1.9213489848189056, "vram_mib": 22160, "host_kib": 208676}
+{"case": "dense", "trial": 2, "mode": "rolling", "loop_s": 0.968598, "wall_s": 1.878791444003582, "vram_mib": 20786, "host_kib": 208552}

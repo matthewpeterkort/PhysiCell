@@ -47,6 +47,7 @@
 */
 
 #include "BioFVM_microenvironment.h"
+#include <fstream>
 #include "BioFVM_solvers.h"
 #include "BioFVM_diffusion_cuda.h"
 #include "BioFVM_vector.h"

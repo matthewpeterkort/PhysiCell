@@ -1,6 +1,6 @@
 # 90-million-cell scale benchmark
 
-The [benchmark XML](../config/scale_a100_90m.xml) reproduces the configuration generated for ARC job `11665675` with the CUDA runtime at `9215fa0`. The saved XML uses a repo-relative output path in place of the job’s temporary path. Snapshots are disabled in both.
+Use the [90M YAML model](../config/scale_a100_90m.yaml) with the current CUDA executable. It carries the workload from the XML used by ARC job `11665675` at CUDA revision `9215fa0`. The [historical XML](https://github.com/matthewpeterkort/PhysiCell/blob/87edfc2894505a1f400504bbc7599c2b1116e887/config/scale_a100_90m.xml) uses a repo-relative output path. Snapshots are disabled.
 
 See the [GPU space decision record](gpu-space-decisions.md) for newer A100 measurements and the [upstream CPU comparison](benchmarks/upstream-cpu/README.md) for the matching workload on MathCancer PhysiCell 1.14.2.
 
@@ -11,7 +11,7 @@ See the [GPU space decision record](gpu-space-decisions.md) for newer A100 measu
 | Population | 90,000,000 starting and final cells, split evenly across tumor, T cell, and macrophage definitions |
 | Device capacity | 90,000,000 slots for the active benchmark. Historical near-full run reserved 135,000,000. |
 | Domain | 4,680 µm per side, with 30 µm spacing and 156³ = 3,796,416 field voxels |
-| Substrates | 5, with the diffusion, decay, secretion, and uptake settings in the XML |
+| Substrates | 5, with diffusion, decay, secretion, and uptake specified in the YAML |
 | Time | 0.11 min configured, 0.12 min reported after the last step. Diffusion, mechanics, and phenotype intervals are 0.01, 0.05, and 0.10 min |
 | Initialization | Generated on-device, seed 5, initial total and nuclear cell volumes of 150 and 50 µm³ |
 | Disabled | CSV positions, initial parameter distributions, rules, spontaneous division and death, automated springs, attack, fusion, phagocytosis, snapshots |
@@ -26,16 +26,20 @@ From the repo root on a CUDA-capable Linux host with GNU time installed:
 ```sh
 make -j8 NVCC_FLAGS="-O3 -std=c++17 -arch=sm_80" project_gpu
 PHYSICELL_GPU_CELL_CAPACITY=90000000 BIOFVM_REPORT_TRANSFERS=1 \
-  /usr/bin/time -v ./project_gpu config/scale_a100_90m.xml
+  /usr/bin/time -v ./project_gpu config/scale_a100_90m.yaml
 ```
 
-ARC used CUDA 13.0.2, one A100-SXM4-80GB, and a job allocation of four CPU slots and 20 GiB of host memory. The XML sets the simulator to one OpenMP thread. To measure GPU memory, run the sampler in a separate terminal during the simulation and retain the samples for the simulation process.
+The YAML selects adaptive slabs with windowed position and force inputs and one OpenMP thread. Set `PHYSICELL_GPU_MECHANICS_WORK=spatial` to repeat the run with the full spatial view. To measure GPU memory, run the sampler in a separate terminal during the simulation and retain the samples for the simulation process.
 
 ```sh
 nvidia-smi --query-compute-apps=pid,used_memory --format=csv,noheader,nounits --loop-ms=100
 ```
 
 ## Active benchmark results
+
+ARC job `11669699` measured the current slab build on one A100-SXM4-80GB with CUDA 13.0.2. Each of five runs used 90M slots, finished with 90M cells, and advanced 7.2 simulated seconds with snapshots disabled. The median loop took **0.949 s**, or **7.59 simulated seconds per loop second**. The whole process took **1.858 s** with **20.61 GiB peak sampled VRAM** and **204 MiB median peak host RSS**. [Paired runs, denser fixture, and byte breakdown](gpu-space-decisions.md#current-slab-build)
+
+## Historical performance measurements
 
 The historical linked trace at 90M live cells and 90M slots took **12.862 s** in the simulation loop and used **51.71 GiB** of Nsight-tracked peak device allocations.
 
@@ -245,7 +249,7 @@ The executable and source hashes, XMLs, logs and reports are in `~/physicell-fin
 
 All three work assignments used the 10 µm index and the same pair evaluator. Spatial ordering maps each thread through the existing sorted row array and scatters results to the owning cell slot. The cache prototype used the same ordering and cooperatively staged the block's 128 rows plus up to 32 rows on either side. The compiler reported 15 KiB of shared memory per block, and the cache had no population-sized device allocation. Its load and synchronization costs are included in the force-kernel duration.
 
-The production checkout uses spatial order for fine bins. Set `PHYSICELL_GPU_MECHANICS_WORK=dense` to use simulation row order in a comparison. The ordered 30 µm event path still uses dense work assignment. The cache prototype is retained in the ARC archive.
+The build measured here adopted spatial order for fine bins. Set `PHYSICELL_GPU_MECHANICS_WORK=dense` to use simulation row order in a comparison. The ordered 30 µm event path still uses dense work assignment. The cache prototype is retained in the ARC archive.
 
 | 10 µm work assignment | Saved 90M loop | Whole process | Force and motility kernels | Global mechanics packing | Packing, index and force kernels | Peak sampled VRAM |
 |---|---:|---:|---:|---:|---:|---:|

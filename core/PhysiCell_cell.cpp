@@ -177,41 +177,19 @@ Cell_Definition cell_defaults;
 
 static bool cell_definitions_by_name_constructed = false;
 
-void prebuild_cell_definition_index_maps( void )
+static void prebuild_cell_definition_index_maps(const std::vector<Config_Node>& definitions)
 {
-	// look in config file 
-	extern pugi::xml_node physicell_config_root; 
-	// find the start of cell definitions 
-	pugi::xml_node node = physicell_config_root.child( "cell_definitions" ); 
-	
-	// find the first cell definition 
-	node = node.child( "cell_definition" ); 
-	
-	// We won't declare and build the cell definitions just yet. 
-	// All we want to do is know in advance the IDs and names 
-	// of all cell definitions, so we can appropriately size 
-	// Cell_Interactions and Cell_Transformations in the phenotype 
-	// when we set up the cell definitions. 
-	
-	int n = 0; 
-	while( node )
+	for (std::size_t index = 0; index < definitions.size(); ++index)
 	{
-		int ID = node.attribute( "ID" ).as_int();  
-		std::string type_name = node.attribute( "name" ).value();   
-
-		std::cout << "Pre-processing type " << ID << " named " << type_name << std::endl; 
-		
-//		cell_definitions_by_name[ type_name ] = pCD; 
-//		cell_definitions_by_type[ pCD->type ] = pCD; 
-		
-		cell_definition_indices_by_name[ type_name ] = n; 
-		cell_definition_indices_by_type[ ID ] = n; 
-		
-		node = node.next_sibling( "cell_definition" ); 
-		n++; 
-	}	
-	
-	return; 
+		const auto definition = definitions[index];
+		const int id = definition.require("ID").as_int();
+		const std::string name = definition.require("name").as_string();
+		if (id < 0 || name.empty())
+			throw std::invalid_argument("Cell definitions require a nonnegative ID and a name");
+		if (!cell_definition_indices_by_name.emplace(name, index).second ||
+		    !cell_definition_indices_by_type.emplace(id, index).second)
+			throw std::invalid_argument("Duplicate cell definition name or ID for " + name);
+	}
 }
 
 void build_cell_definitions_maps( void )
@@ -316,30 +294,30 @@ Cell_Definition& get_cell_definition( int search_type )
 	return cell_defaults; 	
 }
 
-Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node )
+static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool legacy_defaults)
 {
 	Cell_Definition* pCD; 
 	
 	// if this is not "default" then create a new one 
-	if( std::strcmp( cd_node.attribute( "name" ).value() , "default" ) != 0 
-	    && std::strcmp( cd_node.attribute( "ID" ).value() , "0" ) != 0 )
+	if( std::strcmp( cd_node.get( "name" ).as_string() , "default" ) != 0
+	    && cd_node.get("ID").as_int() != 0 )
 	{ pCD = new Cell_Definition; }
 	else
 	{ pCD = &cell_defaults; }
 	
 	// set the name 
-	pCD->name = cd_node.attribute("name").value();
+	pCD->name = cd_node.get("name").as_string();
 	
 	// set the ID 
-	if( cd_node.attribute("ID" ) )
-	{ pCD->type = cd_node.attribute("ID").as_int(); }
+	if( cd_node.get("ID" ) )
+	{ pCD->type = cd_node.get("ID").as_int(); }
 	else
 	{ pCD->type = -1; } 
 
 	// get the parent definition (if any) 
 	Cell_Definition* pParent = NULL;
-	if( cd_node.attribute( "parent_type" ) )
-	{ pParent = find_cell_definition( cd_node.attribute( "parent_type" ).value() ); }
+	if( cd_node.get( "parent_type" ) )
+	{ pParent = find_cell_definition( cd_node.get( "parent_type" ).as_string() ); }
 	// if it's not the default and no parent stated, inherit from default 
 	bool use_default_as_parent_without_specifying = false; 
 	if( pParent == NULL && pCD != &cell_defaults )
@@ -355,8 +333,8 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 		*pCD = *pParent; 
 		
 		// but recover the name and ID (type)
-		pCD->name = cd_node.attribute("name").value();
-		pCD->type = cd_node.attribute("ID").as_int(); 
+		pCD->name = cd_node.get("name").as_string();
+		pCD->type = cd_node.get("ID").as_int();
 	} 
 
 	/* bugfix on April 24, 2022 */ 
@@ -367,10 +345,7 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 	if( use_default_as_parent_without_specifying )
 	{
 
-		pugi::xml_node node_options = xml_find_node( physicell_config_root , "options" ); 
-		bool disable_bugfix = false; 
-		if( node_options )
-		{ disable_bugfix = xml_get_bool_value( node_options, "legacy_cell_defaults_copy" ); }
+		const bool disable_bugfix = legacy_defaults;
 
 		if( disable_bugfix == false )
 		{
@@ -442,30 +417,30 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 	pCD->phenotype.mechanics.sync_to_cell_definitions(); 
 	
 	// set the reference phenotype 
-	pugi::xml_node node = cd_node.child( "phenotype" ); 
+	Config_Node node = cd_node.get( "phenotype" );
 
 	// set up the cell cycle 
 	// make sure the standard cycle models are defined 
 	create_standard_cycle_and_death_models();
 
-	node = node.child( "cycle" ); 
+	node = node.get( "cycle" );
 	if( node )
 	{
-		int model; // = node.attribute("code").as_int() ; 
-		if( strlen( node.attribute("code").as_string() ) > 0 )
-		{ model = node.attribute("code").as_int(); }
+		int model; // = node.get("code").as_int() ;
+		if( strlen( node.get("code").as_string() ) > 0 )
+		{ model = node.get("code").as_int(); }
 		else
-		{ model = find_cycle_model_code( node.attribute("name").as_string() ); } 
+		{ model = find_cycle_model_code( node.get("name").as_string() ); }
 		if( model < 0 )
 		{ 
 			std::cout << "Error. Unable to identify cycle model " 
-				<< node.attribute("name").value() 
-				<< " (" << node.attribute("code").value() << ")" << std::endl;
+				<< node.get("name").as_string()
+				<< " (" << node.get("code").as_string() << ")" << std::endl;
 			exit(-1);
 		}		
 		
 		// Set the model, but only if it was specified. 
-		if( strlen( node.attribute("code").value() ) > 0 )
+		if( strlen( node.get("code").as_string() ) > 0 )
 		{
 			// set the model 
 			//switch( model )   // do not use a switch stmt to avoid compile errors related to "static const int" on various compilers
@@ -528,79 +503,65 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 		}
 		
 		// set the transition rates 
-		if( node.child( "phase_transition_rates" ) )
-		{ node = node.child( "phase_transition_rates" ); }
-		if( node.child( "transition_rates" ) )
+		const auto transitions = node.get("phase_transition_rates");
+		if (transitions)
 		{
-			node = node.child( "transition_rates" ); 
-			std::cout << "Warning: " << node.name() << " is deprecated. Use cycle.phase_transition_rates." 
-				<< std::endl; 
-		}
-		if( node )
-		{
-			node = node.child( "rate");
-			while( node )
+			for (const auto node : transitions.items())
 			{
 				// which rate 
-				int start = node.attribute("start_index").as_int(); 
-				int end = node.attribute("end_index").as_int(); 
+				int start = node.get("start_index").as_int();
+				int end = node.get("end_index").as_int();
 				// fixed duration? 
 				bool fixed = false; 
-				if( node.attribute( "fixed_duration" ) )
-				{ fixed = node.attribute("fixed_duration").as_bool(); }
+				if( node.get( "fixed_duration" ) )
+				{ fixed = node.get("fixed_duration").as_bool(); }
 				// actual value of transition rate 
-				double value = xml_get_my_double_value( node ); 
+				double value = node.get("value").as_double();
 				
 				// set the transition rate 
 				pCD->phenotype.cycle.data.transition_rate(start,end) = value; 
 				// set it to fixed / non-fixed 
 				pCD->phenotype.cycle.model().phase_link(start,end).fixed_duration = fixed; 
 				
-				node = node.next_sibling( "rate" ); 
 			}
 		}
 		
-		node = cd_node.child( "phenotype" );
-		node = node.child( "cycle" ); 
+		node = cd_node.get( "phenotype" );
+		node = node.get( "cycle" );
 		// Check for phase durations (as an alternative to transition rates)
-		if( node.child( "phase_durations" ) )
-		{ node = node.child( "phase_durations" ); }
-		if( node )
+		if (const auto durations = node.get("phase_durations"))
 		{
-			node = node.child( "duration");
-			while( node )
+			for (const auto node : durations.items())
 			{
 				// which duration? 
-				int start = node.attribute("index").as_int(); 
+				int start = node.get("index").as_int();
 				// fixed duration? 
 				bool fixed = false; 
-				if( node.attribute( "fixed_duration" ) )
-				{ fixed = node.attribute("fixed_duration").as_bool(); }
+				if( node.get( "fixed_duration" ) )
+				{ fixed = node.get("fixed_duration").as_bool(); }
 				// actual value of the duration 
-				double value = xml_get_my_double_value( node ); 
+				double value = node.get("value").as_double();
 				
 				// set the transition rate 
 				pCD->phenotype.cycle.data.exit_rate(start) = 1.0 / (value+1e-16); 
 				// set it to fixed / non-fixed 
 				pCD->phenotype.cycle.model().phase_links[start][0].fixed_duration = fixed; 
 				
-				node = node.next_sibling( "duration" ); 
 			}
 		}
 
-		node = cd_node.child( "phenotype" );
-		node = node.child( "cycle" );
-		node = node.child( "standard_asymmetric_division" );
-		if( node && node.attribute("enabled").as_bool() )
+		node = cd_node.get( "phenotype" );
+		node = node.get( "cycle" );
+		node = node.get( "standard_asymmetric_division" );
+		if( node && node.get("enabled").as_bool() )
 		{
 			Asymmetric_Division *pAD = &(pCD->phenotype.cycle.asymmetric_division);
 
 			// asymmetric division rates
-			pugi::xml_node node_adp = node.child( "asymmetric_division_probability");
-			while (node_adp)
+			for (const auto node_adp : node.get("probabilities").items())
 			{
 				// get the name of the target cell type
-				std::string target_name = node_adp.attribute("name").value();
+				std::string target_name = node_adp.get("name").as_string();
 				// now find its index
 				auto search = cell_definition_indices_by_name.find(target_name);
 				// safety first!
@@ -609,7 +570,7 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 					// if the target is found, set the appropriate rate
 					int target_index = search->second;
 
-					double asymmetric_division_probability = xml_get_my_double_value(node_adp);
+					double asymmetric_division_probability = node_adp.get("value").as_double();
 					pAD->asymmetric_division_probabilities[target_index] = asymmetric_division_probability;
 				}
 				else
@@ -619,7 +580,6 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 						<< "\tRemove this cell type from the asymmetric division probabilities!" << std::endl << std::endl;
 					exit(-1);
 				}
-				node_adp = node_adp.next_sibling("asymmetric_division_probability");
 			}
 			std::cout << "Asymmetric division probabilities for " << pCD->name << ": ";
 			for (int i = 0; i < pAD->asymmetric_division_probabilities.size(); i++)
@@ -639,25 +599,24 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 	
 	// set up the death models 
 //	int death_model_index = 0; 
-	node = cd_node.child( "phenotype" );
-	node = node.child( "death" ); 
+	node = cd_node.get( "phenotype" );
+	node = node.get( "death" );
 	if( node )
 	{
-		pugi::xml_node model_node = node.child( "model" );
-		while( model_node )
+		for (const auto model_node : node.items())
 		{
 			node = model_node;
 
-			int model; // = node.attribute("code").as_int() ; 
-			if( strlen( node.attribute("code").as_string() ) > 0 )
-			{ model = node.attribute("code").as_int(); }
+			int model; // = node.get("code").as_int() ;
+			if( strlen( node.get("code").as_string() ) > 0 )
+			{ model = node.get("code").as_int(); }
 			else
-			{ model = find_cycle_model_code( node.attribute("name").as_string() ); } 
+			{ model = find_cycle_model_code( node.get("name").as_string() ); }
 			if( model < 0 )
 			{ 
 				std::cout << "Error. Unable to identify death model " 
-					<< node.attribute("name").value() 
-					<< " (" << node.attribute("code").value() << ")" << std::endl;
+					<< node.get("name").as_string()
+					<< " (" << node.get("code").as_string() << ")" << std::endl;
 				exit(-1);
 			}		
 
@@ -675,19 +634,8 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 			
 			// add the death model and its death rate 
 
-			if( node.child( "death_rate" ) )
-			{
-				node = node.child( "death_rate" ); 
-			}
-			if( node.child( "rate" ) )
-			{
-				node = node.child( "rate" ); 
-				std::cout << "Warning: " << node.name() << " is deprecated. Use death.model.death_rate." 
-					<< std::endl; 
-			}
-			double rate = xml_get_my_double_value(node);
-			node = node.parent();
-			
+			const double rate = node.get("death_rate").as_double();
+
 			// get death model parameters 
 			
 			Death_Parameters death_params; 
@@ -698,44 +646,44 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 				death_params = pParent->phenotype.death.parameters(death_index);
 			}
 
-			if( node.child("parameters" ) )
+			if( node.get("parameters" ) )
 			{
-				node = node.child( "parameters" );
+				node = node.get( "parameters" );
 			
 				// only read these parameters if they are specified. 
 				
-				pugi::xml_node node_temp = node.child( "unlysed_fluid_change_rate" );
+				Config_Node node_temp = node.get( "unlysed_fluid_change_rate" );
 				if( node_temp )
-				{ death_params.unlysed_fluid_change_rate = xml_get_my_double_value( node_temp ); }
+				{ death_params.unlysed_fluid_change_rate = node_temp.as_double(); }
 
-				node_temp = node.child( "lysed_fluid_change_rate" );
+				node_temp = node.get( "lysed_fluid_change_rate" );
 				if( node_temp )
-				{ death_params.lysed_fluid_change_rate = xml_get_my_double_value( node_temp ); }
+				{ death_params.lysed_fluid_change_rate = node_temp.as_double(); }
 			
-				node_temp = node.child( "cytoplasmic_biomass_change_rate" );
+				node_temp = node.get( "cytoplasmic_biomass_change_rate" );
 				if( node_temp )
-				{ death_params.cytoplasmic_biomass_change_rate = xml_get_my_double_value( node_temp ); }
+				{ death_params.cytoplasmic_biomass_change_rate = node_temp.as_double(); }
 
-				node_temp = node.child( "nuclear_biomass_change_rate" );
+				node_temp = node.get( "nuclear_biomass_change_rate" );
 				if( node_temp )
-				{ death_params.nuclear_biomass_change_rate = xml_get_my_double_value( node_temp ); }
+				{ death_params.nuclear_biomass_change_rate = node_temp.as_double(); }
 
-				node_temp = node.child( "calcification_rate" );
+				node_temp = node.get( "calcification_rate" );
 				if( node_temp )
-				{ death_params.calcification_rate = xml_get_my_double_value( node_temp ); }
+				{ death_params.calcification_rate = node_temp.as_double(); }
 
-				node_temp = node.child( "relative_rupture_volume" );
+				node_temp = node.get( "relative_rupture_volume" );
 				if( node_temp )
-				{ death_params.relative_rupture_volume = xml_get_my_double_value( node_temp ); }
+				{ death_params.relative_rupture_volume = node_temp.as_double(); }
 
-				node_temp = node.child( "lysed_fluid_change_rate" );
+				node_temp = node.get( "lysed_fluid_change_rate" );
 				if( node_temp )
-				{ death_params.lysed_fluid_change_rate = xml_get_my_double_value( node_temp ); }
+				{ death_params.lysed_fluid_change_rate = node_temp.as_double(); }
 
 	//			death_params.time_units = 
 	//				get_string_attribute_value( node, "unlysed_fluid_change_rate", "units" ); 
 				
-				node = node.parent(); 
+				node = model_node;
 			}
 					
 			// set the model 
@@ -782,14 +730,14 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 			
 			// now get transition rates within the death model 
 			// set the rates 
-			// node = node.child( "transition_rates" );
+			// node = node.get( "transition_rates" );
 			
 			
-			pugi::xml_node node_death_transitions = node.child( "phase_transition_rates" ); 
-			if( node.child( "transition_rates" ) )
+			Config_Node node_death_transitions = node.get( "phase_transition_rates" );
+			if( node.get( "transition_rates" ) )
 			{
-				node_death_transitions = node.child("transition_rates");
-				std::cout << "Warning: " << node_death_transitions.name() 
+				node_death_transitions = node.get("transition_rates");
+				std::cout << "Warning: " << "transition_rates"
 					<< " is deprecated. Use death.model.phase_transition_rates." 
 					<< std::endl; 				
 			}
@@ -797,42 +745,38 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 			
 			if( node_death_transitions )
 			{
-				pugi::xml_node node1 = node_death_transitions.child( "rate");
-				while( node1 )
+				for (const auto node1 : node_death_transitions.items())
 				{
 					// which rate 
-					int start = node1.attribute("start_index").as_int(); 
-					int end = node1.attribute("end_index").as_int(); 
+					int start = node1.get("start_index").as_int();
+					int end = node1.get("end_index").as_int();
 					// fixed duration? 
 					bool fixed = false; 
-					if( node1.attribute( "fixed_duration" ) )
-					{ fixed = node1.attribute("fixed_duration").as_bool(); }
+					if( node1.get( "fixed_duration" ) )
+					{ fixed = node1.get("fixed_duration").as_bool(); }
 					// actual value of transition rate 
-					double value = xml_get_my_double_value( node1 ); 
+					double value = node1.get("value").as_double();
 					
 					// set the transition rate 
 					pD->model(death_index).transition_rate(start,end) = value;
 					// set it to fixed / non-fixed 
 					pD->model(death_index).phase_link(start,end).fixed_duration = fixed;
 					
-					node1 = node1.next_sibling( "rate" ); 
 				}
 			}	
 
-			if( node.child( "phase_durations" ) )
+			if( node.get( "phase_durations" ) )
 			{
-				node = node.child("phase_durations"); // phase durations
-				node = node.child( "duration" ); // duration
-				while( node )
+				for (const auto node : node.get("phase_durations").items())
 				{
 					// which duration? 
-					int start = node.attribute("index").as_int(); 
+					int start = node.get("index").as_int();
 					// fixed duration? 
 					bool fixed = false; 
-					if( node.attribute( "fixed_duration" ) )
-					{ fixed = node.attribute("fixed_duration").as_bool(); }
+					if( node.get( "fixed_duration" ) )
+					{ fixed = node.get("fixed_duration").as_bool(); }
 					// actual value of the duration 
-					double value = xml_get_my_double_value( node ); 
+					double value = node.get("value").as_double();
 					
 					// set the transition rate 
 					pD->model(death_index).data.exit_rate(start)
@@ -841,44 +785,40 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 					pD->model(death_index).phase_links[start][0].fixed_duration
 						= fixed; 
 					
-					node = node.next_sibling( "duration" ); 
 				}
 				
-				node = node.parent(); // phase_durations 
-				node = node.parent(); // model 
 			}				
 			
-			model_node = model_node.next_sibling( "model" ); 
 		}
 		
 	}
 	
 	// volume 
-	node = cd_node.child( "phenotype" );
-	node = node.child( "volume" ); 
+	node = cd_node.get( "phenotype" );
+	node = node.get( "volume" );
 	if( node )
 	{
 		Volume* pV = &(pCD->phenotype.volume);
 		
-		pugi::xml_node node_vol = node.child( "total" );
+		Config_Node node_vol = node.get( "total" );
 		if( node_vol )
-		{ pV->total = xml_get_my_double_value( node_vol ); }
+		{ pV->total = node_vol.as_double(); }
 
-		node_vol = node.child( "fluid_fraction" );
+		node_vol = node.get( "fluid_fraction" );
 		if( node_vol )
-		{ pV->fluid_fraction = xml_get_my_double_value( node_vol ); }
+		{ pV->fluid_fraction = node_vol.as_double(); }
 		
-		node_vol = node.child( "nuclear" );
+		node_vol = node.get( "nuclear" );
 		if( node_vol )
-		{ pV->nuclear = xml_get_my_double_value( node_vol ); }
+		{ pV->nuclear = node_vol.as_double(); }
 
 		auto rates = pV->rates();
 		bool has_rate_override = false;
 		const auto read_rate = [&](const char* name, double& rate) {
-			const auto field = node.child(name);
+			const auto field = node.get(name);
 			if (field)
 			{
-				rate = xml_get_my_double_value(field);
+				rate = field.as_double();
 				has_rate_override = true;
 			}
 		};
@@ -889,13 +829,13 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 		if (has_rate_override)
 			pV->set_rates(std::make_shared<Volume_Rates>(rates));
 
-		node_vol = node.child("calcified_fraction");
+		node_vol = node.get("calcified_fraction");
 		if (node_vol)
-			pV->calcified_fraction = xml_get_my_double_value(node_vol);
+			pV->calcified_fraction = node_vol.as_double();
 
-		node_vol = node.child("relative_rupture_volume");
+		node_vol = node.get("relative_rupture_volume");
 		if (node_vol)
-			pCD->relative_rupture_volume = xml_get_my_double_value(node_vol);
+			pCD->relative_rupture_volume = node_vol.as_double();
 
 		// set all the parameters to be self-consistent 
 		
@@ -923,41 +863,40 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 	}
 	
 	// mechanics 
-	node = cd_node.child( "phenotype" );
-	node = node.child( "mechanics" ); 
+	node = cd_node.get( "phenotype" );
+	node = node.get( "mechanics" );
 	if( node )
 	{
 		Mechanics* pM = &(pCD->phenotype.mechanics);
 		
-		pugi::xml_node node_mech = node.child( "cell_cell_adhesion_strength" );
+		Config_Node node_mech = node.get( "cell_cell_adhesion_strength" );
 		if( node_mech )
-		{ pM->cell_cell_adhesion_strength = xml_get_my_double_value( node_mech ); }	
+		{ pM->cell_cell_adhesion_strength = node_mech.as_double(); }
 
-		node_mech = node.child( "cell_BM_adhesion_strength" );
+		node_mech = node.get( "cell_BM_adhesion_strength" );
 		if( node_mech )
-		{ pM->cell_BM_adhesion_strength = xml_get_my_double_value( node_mech ); }	
+		{ pM->cell_BM_adhesion_strength = node_mech.as_double(); }
 
-		node_mech = node.child( "cell_cell_repulsion_strength" );
+		node_mech = node.get( "cell_cell_repulsion_strength" );
 		if( node_mech )
-		{ pM->cell_cell_repulsion_strength = xml_get_my_double_value( node_mech ); }	
+		{ pM->cell_cell_repulsion_strength = node_mech.as_double(); }
 
-		node_mech = node.child( "cell_BM_repulsion_strength" );
+		node_mech = node.get( "cell_BM_repulsion_strength" );
 		if( node_mech )
-		{ pM->cell_BM_repulsion_strength = xml_get_my_double_value( node_mech ); }	
+		{ pM->cell_BM_repulsion_strength = node_mech.as_double(); }
 
-		node_mech = node.child( "relative_maximum_adhesion_distance" );
+		node_mech = node.get( "relative_maximum_adhesion_distance" );
 		if( node_mech )
-		{ pM->relative_maximum_adhesion_distance = xml_get_my_double_value( node_mech ); }	
+		{ pM->relative_maximum_adhesion_distance = node_mech.as_double(); }
 
 		// cell adhesion affinities 
-		node_mech = node.child( "cell_adhesion_affinities" );
+		node_mech = node.get( "cell_adhesion_affinities" );
 		if( node_mech )
 		{
-			node_mech = node_mech.child("cell_adhesion_affinity"); 
-			while( node_mech )
+			for (const auto node_mech : node_mech.items())
 			{
-				std::string target = node_mech.attribute("name").value(); 
-				double value = xml_get_my_double_value( node_mech ) ; 
+				std::string target = node_mech.get("name").as_string();
+				double value = node_mech.get("value").as_double() ;
 
 				// find the target
 				// if found, assign taht affinity 
@@ -967,86 +906,85 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 				else
 				{ std::cout << "what?!?" << std::endl; }
 
-				node_mech = node_mech.next_sibling( "cell_adhesion_affinity"); 
 			}
 		}	
 
-		node_mech = node.child( "options" );
+		node_mech = node.get( "options" );
 		if( node_mech )
 		{
-			pugi::xml_node node_mech1 = node_mech.child( "set_relative_equilibrium_distance" ); 
+			Config_Node node_mech1 = node_mech.get( "set_relative_equilibrium_distance" );
 			if( node_mech1 )
 			{
-				if( node_mech1.attribute("enabled").as_bool() )
+				if( node_mech1.get("enabled").as_bool() )
 				{
-					double temp = xml_get_my_double_value( node_mech1 ); 
+					double temp = node_mech1.get("value").as_double();
 					pM->set_relative_equilibrium_distance( temp ); 
 				}
 			}
 
-			node_mech1 = node_mech.child( "set_absolute_equilibrium_distance" ); 
+			node_mech1 = node_mech.get( "set_absolute_equilibrium_distance" );
 			if( node_mech1 )
 			{
-				if( node_mech1.attribute("enabled").as_bool() )
+				if( node_mech1.get("enabled").as_bool() )
 				{
-					double temp = xml_get_my_double_value( node_mech1 ); 
+					double temp = node_mech1.get("value").as_double();
 					pM->set_absolute_equilibrium_distance( pCD->phenotype , temp ); 
 				}
 			}
 		}
 
-        node_mech = node.child( "attachment_elastic_constant" );
+        node_mech = node.get( "attachment_elastic_constant" );
 		if( node_mech )
-		{ pM->attachment_elastic_constant = xml_get_my_double_value( node_mech ); }
+		{ pM->attachment_elastic_constant = node_mech.as_double(); }
 		std::cout << "  --------- attachment_elastic_constant = " << pM->attachment_elastic_constant << std::endl;
 
-        node_mech = node.child( "attachment_rate" );
+        node_mech = node.get( "attachment_rate" );
 		if( node_mech )
-		{ pM->attachment_rate = xml_get_my_double_value( node_mech ); }	
+		{ pM->attachment_rate = node_mech.as_double(); }
 
-        node_mech = node.child( "detachment_rate" );
+        node_mech = node.get( "detachment_rate" );
 		if( node_mech )
-		{ pM->detachment_rate = xml_get_my_double_value( node_mech ); }	
+		{ pM->detachment_rate = node_mech.as_double(); }
 
-		node_mech = node.child( "maximum_number_of_attachments" );
+		node_mech = node.get( "maximum_number_of_attachments" );
 		if ( node_mech )
-		{ pM->maximum_number_of_attachments = xml_get_my_int_value( node_mech ); }
+		{ pM->maximum_number_of_attachments = node_mech.as_int(); }
 	}
 	
 	// motility 
-	node = cd_node.child( "phenotype" );
-	node = node.child( "motility" ); 
+	node = cd_node.get( "phenotype" );
+	node = node.get( "motility" );
 	if( node )
 	{
 		Motility* pMot = &(pCD->phenotype.motility);
 		
-		pugi::xml_node node_mot = node.child( "speed" );
+		Config_Node node_mot = node.get( "speed" );
 		if( node_mot )
-		{ pMot->migration_speed = xml_get_my_double_value( node_mot ); }	
+		{ pMot->migration_speed = node_mot.as_double(); }
 
-		node_mot = node.child( "migration_bias" );
+		node_mot = node.get( "migration_bias" );
 		if( node_mot )
-		{ pMot->migration_bias = xml_get_my_double_value( node_mot ); }	
+		{ pMot->migration_bias = node_mot.as_double(); }
 
-		node_mot = node.child( "persistence_time" );
+		node_mot = node.get( "persistence_time" );
 		if( node_mot )
-		{ pMot->persistence_time = xml_get_my_double_value( node_mot ); }	
+		{ pMot->persistence_time = node_mot.as_double(); }
 
-		node_mot = node.child( "options" );
+		node_mot = node.get( "options" );
 		if( node_mot )
 		{
 			// enable motility? 
-			pugi::xml_node node_mot1 = node_mot.child( "enabled" ); 
+			Config_Node node_mot1 = node_mot.get( "enabled" );
 			if( node_mot1 )
 			{
-				pMot->is_motile = xml_get_my_bool_value( node_mot1 ); 
+				pMot->is_motile = node_mot1.as_bool();
 			}
 			
 			// restrict to 2D? 
-			node_mot1 = node_mot.child( "use_2D" ); 
+			node_mot1 = node_mot.get( "use_2D" );
 			if( node_mot1 )
 			{
-				pMot->restrict_to_2D = xml_get_my_bool_value( node_mot1 ); 
+				pMot->restrict_to_2D = node_mot1.as_bool();
 			}
 			
 			if( default_microenvironment_options.simulate_2D && pMot->restrict_to_2D == false )
@@ -1057,18 +995,18 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 			}
 			
 			// automated chemotaxis setup 
-			node_mot1 = node_mot.child( "chemotaxis" ); 
+			node_mot1 = node_mot.get( "chemotaxis" );
 			if( node_mot1 )
 			{
 				// enabled? if so, set the standard chemotaxis function
-				if( xml_get_bool_value( node_mot1, "enabled" ) )
+				if( node_mot1.get("enabled").as_bool() )
 				{
 					pCD->behavior.motility_bias = gpu_motility_bias::single;
 				}	
 				
 				// search for the right chemo index 
 				
-				std::string substrate_name = xml_get_string_value( node_mot1 , "substrate" ); 
+				std::string substrate_name = node_mot1.get("substrate").as_string();
 				pMot->chemotaxis_index = microenvironment.find_density_index( substrate_name ); 
 				if( pMot->chemotaxis_index < 0)
 				{
@@ -1090,18 +1028,18 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 				
 				// set the direction 
 				
-				pMot->chemotaxis_direction = xml_get_int_value( node_mot1 , "direction" ); 
+				pMot->chemotaxis_direction = node_mot1.get("direction").as_int();
 				
 				// std::cout << pMot->chemotaxis_direction << " * grad( " << actual_name << " )" << std::endl; 
 
 			}
 
 			// automated advanced chemotaxis setup 
-			node_mot1 = node_mot.child( "advanced_chemotaxis" ); 
+			node_mot1 = node_mot.get( "advanced_chemotaxis" );
 			if( node_mot1 )
 			{
 				// enabled? if so, set the standard chemotaxis function
-				if( xml_get_bool_value( node_mot1, "enabled" ) )
+				if( node_mot1.get("enabled").as_bool() )
 				{
 					if( pCD->behavior.motility_bias == gpu_motility_bias::single )
 					{
@@ -1110,20 +1048,18 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 						          << "\tThe settings for advanced_chemotaxis override those of chemotaxis." << std::endl; 
 					}
 					pCD->behavior.motility_bias = gpu_motility_bias::weighted;
-					if( xml_get_bool_value( node_mot1, "normalize_each_gradient" ) )
+					if( node_mot1.get("normalize_each_gradient").as_bool() )
 					{ pCD->behavior.motility_bias = gpu_motility_bias::normalized_weighted; }
 				}	
 
 				// now process the chemotactic sensitivities 
 
-				pugi::xml_node node_cs = node_mot1.child( "chemotactic_sensitivities"); 
+				Config_Node node_cs = node_mot1.get( "chemotactic_sensitivities");
 				if( node_cs  )
 				{
-					node_cs = node_cs.child("chemotactic_sensitivity"); 
-
-					while( node_cs )
+					for (const auto node_cs : node_cs.items())
 					{
-						std::string substrate_name = node_cs.attribute( "substrate").value(); 
+						std::string substrate_name = node_cs.get( "substrate").as_string();
 						int index = microenvironment.find_density_index( substrate_name ); 
 						std::string actual_name = ""; 
 						if( index > -1 )
@@ -1137,8 +1073,7 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 						          	  << "\tIgnoring this invalid substrate in the chemotaxis function .. " << std::endl; 
 						}
 						else
-						{ pCD->phenotype.motility.chemotactic_sensitivities[index] = xml_get_my_double_value(node_cs); }
-						node_cs = node_cs.next_sibling( "chemotactic_sensitivity" ); 
+						{ pCD->phenotype.motility.chemotactic_sensitivities[index] = node_cs.get("value").as_double(); }
 					}
 
 				}
@@ -1196,19 +1131,18 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 
 	// secretion
 	
-	node = cd_node.child( "phenotype" );
-	node = node.child( "secretion" ); 
+	node = cd_node.get( "phenotype" );
+	node = node.get( "secretion" );
 	if( node )
 	{
 		Secretion* pS = &(pCD->phenotype.secretion);
 		
 		// find the first substrate 
-		pugi::xml_node node_sec = node.child( "substrate" );
-		while( node_sec )
+		for (const auto node_sec : node.items())
 		{
 			// which substrate? 
 			
-			std::string substrate_name = node_sec.attribute( "name").value(); 
+			std::string substrate_name = node_sec.get( "name").as_string();
 			int index = microenvironment.find_density_index( substrate_name ); 
 			std::string actual_name = microenvironment.density_names[ index ]; 
 			
@@ -1222,44 +1156,43 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 			}			
 	
 			// secretion rate
-			pugi::xml_node node_sec1 = node_sec.child( "secretion_rate" ); 
+			Config_Node node_sec1 = node_sec.get( "secretion_rate" );
 			if( node_sec1 )
-			{ pS->secretion_rates[index] = xml_get_my_double_value( node_sec1 ); }
+			{ pS->secretion_rates[index] = node_sec1.as_double(); }
 			
 			// secretion target 
-			node_sec1 = node_sec.child( "secretion_target" ); 
+			node_sec1 = node_sec.get( "secretion_target" );
 			if( node_sec1 )
-			{ pS->saturation_densities[index] = xml_get_my_double_value( node_sec1 ); }
+			{ pS->saturation_densities[index] = node_sec1.as_double(); }
 	
 			// uptake rate 
-			node_sec1 = node_sec.child( "uptake_rate" ); 
+			node_sec1 = node_sec.get( "uptake_rate" );
 			if( node_sec1 )
-			{ pS->uptake_rates[index] = xml_get_my_double_value( node_sec1 ); }
+			{ pS->uptake_rates[index] = node_sec1.as_double(); }
 			
 			// net export rate 
-			node_sec1 = node_sec.child( "net_export_rate" ); 
+			node_sec1 = node_sec.get( "net_export_rate" );
 			if( node_sec1 )
-			{ pS->net_export_rates[index] = xml_get_my_double_value( node_sec1 ); }
+			{ pS->net_export_rates[index] = node_sec1.as_double(); }
 			
-			node_sec = node_sec.next_sibling( "substrate" ); 
 		}
 	}	
 
 	// cell interactions 
 
-	node = cd_node.child( "phenotype" );
-	node = node.child( "cell_interactions" ); 
+	node = cd_node.get( "phenotype" );
+	node = node.get( "cell_interactions" );
 	if( node )
 	{
 		Cell_Interactions* pCI = &(pCD->phenotype.cell_interactions);
 
 		// dead_phagocytosis_rate
-		pugi::xml_node node_dpr = node.child("dead_phagocytosis_rate");
+		Config_Node node_dpr = node.get("dead_phagocytosis_rate");
 		double dead_phagocytosis_rate = 0.0; 
 		if( node_dpr )
 		{
-			// pCI->dead_phagocytosis_rate = xml_get_my_double_value(node_dpr); 
-			dead_phagocytosis_rate = xml_get_my_double_value(node_dpr); 
+			// pCI->dead_phagocytosis_rate = node_dpr.as_double();
+			dead_phagocytosis_rate = node_dpr.as_double();
 		}
 /*
 		pCI->apoptotic_phagocytosis_rate = pCI->dead_phagocytosis_rate; 
@@ -1271,28 +1204,25 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 		pCI->other_dead_phagocytosis_rate = dead_phagocytosis_rate; 
 
 		// if specific apoptotic rate is specified, overwrite 
-		pugi::xml_node node_apr = node.child("apoptotic_phagocytosis_rate"); 
+		Config_Node node_apr = node.get("apoptotic_phagocytosis_rate");
 		if( node_apr )
-		{ pCI->apoptotic_phagocytosis_rate = xml_get_my_double_value(node_apr);  }
+		{ pCI->apoptotic_phagocytosis_rate = node_apr.as_double();  }
 
 		// if specific necrotic rate is specified, overwrite 
-		pugi::xml_node node_npr = node.child("necrotic_phagocytosis_rate"); 
+		Config_Node node_npr = node.get("necrotic_phagocytosis_rate");
 		if( node_npr )
-		{ pCI->necrotic_phagocytosis_rate = xml_get_my_double_value(node_npr);  }
+		{ pCI->necrotic_phagocytosis_rate = node_npr.as_double();  }
 
 		// if specific necrotic rate is specified, overwrite 
-		pugi::xml_node node_odpr = node.child("other_dead_phagocytosis_rate"); 
+		Config_Node node_odpr = node.get("other_dead_phagocytosis_rate");
 		if( node_odpr )
-		{ pCI->other_dead_phagocytosis_rate = xml_get_my_double_value(node_odpr);  }
+		{ pCI->other_dead_phagocytosis_rate = node_odpr.as_double();  }
 
 		// live phagocytosis rates 
-		pugi::xml_node node_lpcr = node.child( "live_phagocytosis_rates");
-		if( node_lpcr )
-		{ node_lpcr = node_lpcr.child( "phagocytosis_rate"); }
-		while( node_lpcr )
+		for (const auto node_lpcr : node.get("live_phagocytosis_rates").items())
 		{
 			// get the name of the target cell type
-			std::string target_name = node_lpcr.attribute( "name").value(); 
+			std::string target_name = node_lpcr.get( "name").as_string();
 			// now find its index 
 			auto search = cell_definition_indices_by_name.find( target_name );
 			// safety first! 
@@ -1301,7 +1231,7 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 				// if the target is found, set the appropriate rate 
 				int target_index = search->second; 
 				std::string target_name_check = search->first; 
-				pCI->live_phagocytosis_rates[target_index] = xml_get_my_double_value(node_lpcr); 
+				pCI->live_phagocytosis_rates[target_index] = node_lpcr.get("value").as_double();
 			}
 			else
 			{
@@ -1309,17 +1239,13 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 				<< "\tCould not find cell type " << target_name << " for phagocytosis." << std::endl
 				<< "\tIgnoring this live phagocytosis rate!" << std::endl << std::endl; 
 			}
-			node_lpcr = node_lpcr.next_sibling( "phagocytosis_rate" ); 
 		}
 
 		// effector attack rates 
-		pugi::xml_node node_ar = node.child( "attack_rates");
-		if( node_ar )
-		{ node_ar = node_ar.child( "attack_rate"); }
-		while( node_ar )
+		for (const auto node_ar : node.get("attack_rates").items())
 		{
 			// get the name of the target cell type
-			std::string target_name = node_ar.attribute( "name").value(); 
+			std::string target_name = node_ar.get( "name").as_string();
 			// now find its index 
 			auto search = cell_definition_indices_by_name.find( target_name );
 			// safety first! 
@@ -1328,7 +1254,7 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 				// if the target is found, set the appropriate rate 
 				int target_index = search->second; 
 				std::string target_name_check = search->first; 
-				pCI->attack_rates[target_index] = xml_get_my_double_value(node_ar); 
+				pCI->attack_rates[target_index] = node_ar.get("value").as_double();
 			}
 			else
 			{
@@ -1336,25 +1262,21 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 				<< "\tCould not find cell type " << target_name << " for cell attack." << std::endl
 				<< "\tIgnoring this cell attack rate!" << std::endl << std::endl; 
 			}
-			node_ar = node_ar.next_sibling( "attack_rate" ); 
 		}
 
 		// damage_rate
-		pugi::xml_node node_dr = node.child("attack_damage_rate");
-		pCI->attack_damage_rate = xml_get_my_double_value(node_dr); 
+		Config_Node node_dr = node.get("attack_damage_rate");
+		pCI->attack_damage_rate = node_dr.as_double();
 
 		// attack_duration
-		pugi::xml_node node_ad = node.child("attack_duration");
-		pCI->attack_duration = xml_get_my_double_value(node_ad);
+		Config_Node node_ad = node.get("attack_duration");
+		pCI->attack_duration = node_ad.as_double();
 
 		// fusion_rates 
-		pugi::xml_node node_fr = node.child( "fusion_rates");
-		if( node_fr )
-		{ node_fr = node_fr.child( "fusion_rate"); }
-		while( node_fr )
+		for (const auto node_fr : node.get("fusion_rates").items())
 		{
 			// get the name of the target cell type
-			std::string target_name = node_fr.attribute( "name").value(); 
+			std::string target_name = node_fr.get( "name").as_string();
 			// now find its index 
 			auto search = cell_definition_indices_by_name.find( target_name );
 			// safety first! 
@@ -1363,7 +1285,7 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 				// if the target is found, set the appropriate rate 
 				int target_index = search->second; 
 				std::string target_name_check = search->first; 
-				pCI->fusion_rates[target_index] = xml_get_my_double_value(node_fr); 
+				pCI->fusion_rates[target_index] = node_fr.get("value").as_double();
 			}
 			else
 			{
@@ -1371,27 +1293,23 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 				<< "\tCould not find cell type " << target_name << " for cell fusion." << std::endl
 				<< "\tIgnoring this cell fusion rate!" << std::endl << std::endl; 
 			}
-			node_fr = node_fr.next_sibling( "fusion_rate" ); 
 		}
 	}	
 
 	// cell_transformations>
     //            <transformation_rate
 
-	node = cd_node.child( "phenotype" );
-	node = node.child( "cell_transformations" ); 
+	node = cd_node.get( "phenotype" );
+	node = node.get( "cell_transformations" );
 	if( node )
 	{
 		Cell_Transformations * pCT = &(pCD->phenotype.cell_transformations);
 
 		// transformation rates 
-		pugi::xml_node node_tr = node.child( "transformation_rates");
-		if( node_tr )
-		{ node_tr = node_tr.child( "transformation_rate"); }
-		while( node_tr )
+		for (const auto node_tr : node.get("transformation_rates").items())
 		{
 			// get the name of the target cell type
-			std::string target_name = node_tr.attribute( "name").value(); 
+			std::string target_name = node_tr.get( "name").as_string();
 			// now find its index 
 			auto search = cell_definition_indices_by_name.find( target_name );
 			// safety first! 
@@ -1401,7 +1319,7 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 				int target_index = search->second; 
 				std::string target_name_check = search->first; 
 
-				double transformation_rate = xml_get_my_double_value(node_tr);
+				double transformation_rate = node_tr.get("value").as_double();
 				if( target_name == pCD->name && transformation_rate > 1e-16 )
 				{
 					std::cout << "Warning: When processing the " << pCD->name << " cell definition: " << std::endl 
@@ -1417,49 +1335,45 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 				<< "\tCould not find cell type " << target_name << " for cell transformation." << std::endl
 				<< "\tIgnoring this cell transformation rate!" << std::endl << std::endl; 
 			}
-			node_tr = node_tr.next_sibling( "transformation_rate" ); 
 		}
 
 	}
 
 	// cell integrity 
-	node = cd_node.child( "phenotype" );
-	node = node.child( "cell_integrity" ); 
+	node = cd_node.get( "phenotype" );
+	node = node.get( "cell_integrity" );
 	if( node )
 	{
 		Cell_Integrity *pCI = &(pCD->phenotype.cell_integrity);
 
-		pugi::xml_node node_dr = node.child("damage_rate");
+		Config_Node node_dr = node.get("damage_rate");
 		if( node_dr )
-		{ pCI->damage_rate = xml_get_my_double_value( node_dr ); }
+		{ pCI->damage_rate = node_dr.as_double(); }
 
-		pugi::xml_node node_drr = node.child("damage_repair_rate");
+		Config_Node node_drr = node.get("damage_repair_rate");
 		if( node_drr )
-		{ pCI->damage_repair_rate = xml_get_my_double_value( node_drr ); }
+		{ pCI->damage_repair_rate = node_drr.as_double(); }
 	}
 
-	if (cd_node.child("phenotype").child("intracellular"))
+	if (cd_node.get("phenotype").get("intracellular"))
 	{
 		throw std::runtime_error("Intracellular models are unsupported");
 	}
 
 	// set up custom data 
-	node = cd_node.child( "custom_data" );
-	pugi::xml_node node1 = node.first_child(); 
-	while( node1 )
+	node = cd_node.get( "custom_data" );
+	for (const auto& [name, node1] : node.members())
 	{
-		// name of teh custom data 
-		std::string name = xml_get_my_name( node1 ); 
 		
 		// units 
-		std::string units = node1.attribute( "units").value(); 		
+		std::string units = node1.get( "units").as_string();
 		std::vector<double> values; // ( length, 0.0 ); 
 
 		// conserved quantity 
-		bool conserved = node1.attribute( "conserved").as_bool(); 
+		bool conserved = node1.get( "conserved").as_bool();
 
 		// get value(s)
-		std::string str_values = xml_get_my_string_value( node1 ); 
+		std::string str_values = node1.get("value").as_string();
 		csv_to_vector( str_values.c_str() , values ); 
 		
 		// add variable if cell defaults  
@@ -1496,63 +1410,26 @@ Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node
 		}
 
 		// set conserved attribute 
-		node1 = node1.next_sibling(); 
 	}
 	
 	return pCD;
 }
 
-void initialize_cell_definitions_from_pugixml( pugi::xml_node root )
+void configure_cell_definitions(Config_Node root)
 {
-	pugi::xml_node node_options; 
-	
-	node_options = xml_find_node( root , "options" ); 
-	if( node_options )
+	const auto options = root.get("options");
+	cell_defaults.behavior.virtual_wall = options.get("virtual_wall_at_domain_edge").as_bool();
+	const bool legacy_defaults = options.get("legacy_cell_defaults_copy").as_bool();
+	const auto definitions = root.get("cell_definitions").items();
+	if (definitions.empty())
+		throw std::invalid_argument("Model configuration requires at least one cell definition");
+	prebuild_cell_definition_index_maps(definitions);
+	for (const auto definition : definitions)
 	{
-		bool settings = 
-			xml_get_bool_value( node_options, "virtual_wall_at_domain_edge" ); 
-		if( settings )
-		{
-			std::cout << "virtual_wall_at_domain_edge: enabled" << std::endl; 
-			cell_defaults.behavior.virtual_wall = true;
-		}
-
+		std::cout << "Processing " << definition.get("name").as_string() << " ... " << std::endl;
+		initialize_cell_definition(definition, legacy_defaults);
+		build_cell_definitions_maps();
 	}
-	
-	// first, let's pre-build the map. 
-	prebuild_cell_definition_index_maps(); 
-	
-	pugi::xml_node node = root.child( "cell_definitions" ); 
-	
-	node = node.child( "cell_definition" ); 
-	
-	while( node )
-	{
-		std::cout << "Processing " << node.attribute( "name" ).value() << " ... " << std::endl; 
-		
-		initialize_cell_definition_from_pugixml( node );	
-		build_cell_definitions_maps(); 
-		
-		node = node.next_sibling( "cell_definition" ); 
-	}
-	
-/*	
-	// now, make sure cell_defaults gets synced correctly. 
-	// It was declared long before we built this map, so it's not synced. 
-	cell_defaults.phenotype.cell_interactions.sync_to_cell_definitions(); 
-	cell_defaults.phenotype.cell_transformations.sync_to_cell_definitions(); 
-*/	
-	
-//	build_cell_definitions_maps(); 
-//	display_cell_definitions( std::cout ); 
-	
-	return; 
-}	
-
-void initialize_cell_definitions_from_pugixml( void )
-{
-	initialize_cell_definitions_from_pugixml( physicell_config_root );
-	return; 
 }
 
 int find_cell_definition_index( std::string search_string )

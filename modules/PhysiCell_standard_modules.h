@@ -71,9 +71,8 @@
 #include <iostream>
 #include <fstream>
 
-#include "./PhysiCell_MultiCellDS.h"
+#include "./PhysiCell_snapshot.h"
 
-#include "./PhysiCell_pugixml.h"
 #include "./PhysiCell_settings.h" 
 
 #include "./PhysiCell_geometry.h" 

@@ -68,7 +68,6 @@
 #ifndef __PhysiCell_cell_container_h__
 #define __PhysiCell_cell_container_h__
 
-#include <functional>
 #include <memory>
 #include <vector>
 #include "PhysiCell_cell.h"
@@ -79,20 +78,21 @@
 
 namespace PhysiCell{
 
-struct Initial_Cell_Loader;
+struct Initial_Tissue;
 
 class Cell_Container
 {
 	std::unique_ptr<BioFVM::gpu_resident_cells, decltype(&BioFVM::gpu_resident_cells_free)>
 	    resident_cells{nullptr, BioFVM::gpu_resident_cells_free};
 	std::vector<BioFVM::resident_type> resident_snapshot_types;
+	std::string resident_snapshot_mesh;
 	double last_cell_cycle_time = 0.0;
 	double last_mechanics_time = 0.0;
 	bool initialized = false;
 
 public:
 	void advance_diffusion_and_cells(double t);
-	void start_resident_cells(const std::function<void(const Initial_Cell_Loader&)>& load_tissue,
+	void start_resident_cells(const Initial_Tissue& tissue,
 	    const std::string& initial_path, double time);
 	void save_resident_snapshot(const std::string& path, double time);
 	std::size_t simulation_cell_count();

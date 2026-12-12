@@ -1,6 +1,6 @@
 # Upstream PhysiCell CPU comparison
 
-This benchmark uses MathCancer PhysiCell 1.14.2 at `dbd3499250141b27600e91e501c54c46f68f2763` and the CUDA build derived from `3e6ad13` with the measured memory changes. Both use the [90M-cell fixture](../../../config/scale_a100_90m.xml). The engines use different random streams after initialization and can accumulate forces in different orders. [Upstream release](https://github.com/MathCancer/PhysiCell/releases/tag/1.14.2) · [CUDA build hashes](../gpu-space/sha256.txt)
+This benchmark uses MathCancer PhysiCell 1.14.2 at `dbd3499250141b27600e91e501c54c46f68f2763` and a CUDA build derived from `3e6ad13`. Both use the workload in the [90M-cell fixture](../../../config/scale_a100_90m.yaml). The engines use different random streams after initialization and can accumulate forces in different orders. The table below preserves the original paired results. The [current CUDA comparison](../../../README.md#90m-cell-benchmark) reuses this CPU run and reports the latest A100 measurements. [Upstream release](https://github.com/MathCancer/PhysiCell/releases/tag/1.14.2) · [Historical CUDA build hashes](../gpu-space/sha256.txt)
 
 ## Measured results
 
@@ -19,7 +19,7 @@ ARC job `11668426` completed the 90M CPU run on 12 Xeon Gold 6132 cores with a 6
 The CPU setup stage took 670.03 s. The measured difference was 2,282× for the loop and 1,511× end to end. CPU time and filesystem counters on CUDA come from a separate resource replay.
 
 - [CPU stdout](results/run.log), [GNU time](results/run.time), [Slurm output](results/slurm-11668426.out), and [job accounting](results/slurm-accounting.txt).
-- [Effective CPU XML](results/run.xml), [preflight XML](results/preflight.xml), [preflight stdout](results/preflight.log), and [initialization check](results/seed-check.txt).
+- [Effective CPU YAML](results/run.yaml), [preflight YAML](results/preflight.yaml), [preflight stdout](results/preflight.log), and [initialization check](results/seed-check.txt).
 - [CPU environment](results/environment.txt), [build log](results/build.log), and [SHA-256 hashes](results/sha256.txt).
 - [Paired CUDA runs](../gpu-space/runs.jsonl), [original pushed CUDA runs](results/gpu-runs.jsonl), and [resource replay](../gpu-space/verify-11668522.log).
 
@@ -41,9 +41,14 @@ bundle=$(mktemp -d)
 git clone --depth 1 --branch 1.14.2 https://github.com/MathCancer/PhysiCell.git "$bundle/checkout"
 test "$(git -C "$bundle/checkout" rev-parse HEAD)" = dbd3499250141b27600e91e501c54c46f68f2763
 git -C "$bundle/checkout" archive --format=tar.gz -o "$bundle/upstream.tar.gz" HEAD
-cp docs/benchmarks/upstream-cpu/main.cpp docs/benchmarks/upstream-cpu/prepare.py docs/benchmarks/upstream-cpu/run.sbatch config/scale_a100_90m.xml "$bundle/"
+git show 87edfc2:config/scale_a100_90m.xml > "$bundle/scale_a100_90m.xml"
+for mode in preflight run; do
+    git show "87edfc2:docs/benchmarks/upstream-cpu/results/$mode.xml" > "$bundle/$mode.xml"
+done
+git show 87edfc2:docs/benchmarks/upstream-cpu/main.cpp > "$bundle/main.cpp"
+cp docs/benchmarks/upstream-cpu/prepare.py docs/benchmarks/upstream-cpu/run.sbatch "$bundle/"
 cd "$bundle"
 sbatch run.sbatch
 ```
 
-Slurm writes the job log next to the submitted script. The job places the effective XMLs, build log, binary and input hashes, hardware details, solver stdout, and GNU time reports in `results/`. The preflight checks process success, 12 diffusion steps, final population, actual thread count, and memory headroom before starting the 90M run. Archived logs shorten the home-directory prefix to `~/`.
+The linked YAMLs describe the model settings. The bundle retrieves the original upstream adapter and exact configs from `87edfc2`, including the 12-thread setting. The job copies those configs into `results/` alongside the build log, binary and input hashes, hardware details, solver stdout, and GNU time reports. The preflight checks process success, 12 diffusion steps, final population, actual thread count, and memory headroom before starting the 90M run. Archived logs shorten the home-directory prefix to `~/`.

@@ -67,7 +67,7 @@
 
 #include "./custom.h"
 
-void create_cell_types( void )
+void create_cell_types(Config_Node model)
 {
 	// set the random seed 
 	if (parameters.ints.find_index("random_seed") != -1)
@@ -89,10 +89,10 @@ void create_cell_types( void )
 	
 	
 	/*
-	   This parses the cell definitions in the XML config file. 
+	   This parses the cell definitions in the model configuration.
 	*/
 	
-	initialize_cell_definitions_from_pugixml(); 
+	configure_cell_definitions(model);
 
 	/*
 	   This builds the map of cell definitions and summarizes the setup. 
@@ -110,7 +110,7 @@ void create_cell_types( void )
        Cell rule definitions 
 	*/
 
-	setup_cell_rules(); 
+	setup_cell_rules(model.get("cell_rules"));
 	
 	return; 
 }
@@ -125,52 +125,6 @@ void setup_microenvironment( void )
 	// initialize BioFVM 
 	
 	initialize_microenvironment(); 	
-	
-	return; 
-}
-
-void setup_tissue(const Initial_Cell_Loader& loader)
-{
-	double Xmin = microenvironment.mesh.bounding_box[0]; 
-	double Ymin = microenvironment.mesh.bounding_box[1]; 
-	double Zmin = microenvironment.mesh.bounding_box[2]; 
-
-	double Xmax = microenvironment.mesh.bounding_box[3]; 
-	double Ymax = microenvironment.mesh.bounding_box[4]; 
-	double Zmax = microenvironment.mesh.bounding_box[5]; 
-	
-	if( default_microenvironment_options.simulate_2D == true )
-	{
-		Zmin = 0.0; 
-		Zmax = 0.0; 
-	}
-	
-	double Xrange = Xmax - Xmin; 
-	double Yrange = Ymax - Ymin; 
-	double Zrange = Zmax - Zmin; 
-	
-	// create some of each type of cell 
-	
-	
-	for( int k=0; k < cell_definitions_by_index.size() ; k++ )
-	{
-		Cell_Definition* pCD = cell_definitions_by_index[k]; 
-		std::cout << "Placing cells of type " << pCD->name << " ... " << std::endl; 
-		for( int n = 0 ; n < parameters.ints("number_of_cells") ; n++ )
-		{
-			std::array<double, 3> position{};
-			position[0] = Xmin + UniformRandom()*Xrange; 
-			position[1] = Ymin + UniformRandom()*Yrange; 
-			position[2] = Zmin + UniformRandom()*Zrange; 
-			
-			loader.append(*pCD, position);
-		}
-	}
-	std::cout << std::endl; 
-	
-	// load cells from your CSV file (if enabled)
-	load_cells_from_pugixml(physicell_config_root, loader);
-	set_parameters_from_distributions(physicell_config_root, loader);
 	
 	return; 
 }

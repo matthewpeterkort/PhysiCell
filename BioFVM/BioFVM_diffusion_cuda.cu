@@ -615,6 +615,7 @@ struct pair_geometry
     const Reach* maximum_extent = nullptr;
     const resident_type* mechanical_types = nullptr;
     const type_pair_strength* type_pair_strengths = nullptr;
+    unsigned int geometry_base = 0; // First sorted row stored in both geometry arrays.
 };
 
 using pair_view = pair_geometry<gpu_pair_cell>;
@@ -703,7 +704,8 @@ __host__ __device__
 static double pair_affinity(const pair_geometry<Cell, Position, Reach>& view, unsigned int slot, int target_type)
 {
     const auto override_row = view.affinity_overrides ? view.affinity_overrides[slot] : 0;
-    const auto row = override_row ? override_row - 1 : static_cast<unsigned int>(view.cells[slot].type);
+    const auto row = override_row ? override_row - 1 :
+        static_cast<unsigned int>(view.cells[slot - view.geometry_base].type);
     return view.affinities[static_cast<std::size_t>(row) * view.types + target_type];
 }
 
@@ -764,6 +766,24 @@ struct ignore_pair_contact
     void operator()(unsigned int, unsigned int) const {}
 };
 
+template<class Cell>
+#if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
+__host__ __device__
+#endif
+static double pair_cell_reach(const Cell& cell, const resident_type* types)
+{
+    if constexpr (std::is_same_v<Cell, gpu_pair_cell>)
+        return cell.reach;
+    else
+    {
+#if defined(__CUDA_ARCH__)
+        return __dmul_rn(cell.radius, types[cell.type].relative_reach);
+#else
+        return cell.radius * types[cell.type].relative_reach;
+#endif
+    }
+}
+
 template<bool write_contacts, bool compact_ranges = false, class Cell, class Position, class Reach, class Contact>
 #if defined(__CUDACC__) && defined(BioFVM_USE_CUDA)
 __host__ __device__
@@ -771,8 +791,8 @@ __host__ __device__
 static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, unsigned int i, unsigned int voxel,
                            gpu_pair_result& result, unsigned int* contacts, Contact& contact, unsigned int& count)
 {
-    const auto& cell = view.cells[i];
-    const auto& position = view.positions[i];
+    const auto& cell = view.cells[i - view.geometry_base];
+    const auto& position = view.positions[i - view.geometry_base];
     const bool linked = !compact_ranges && view.linked_members;
     const auto first = linked ? view.voxel_heads[voxel] : view.voxel_offsets[voxel];
     const auto end = linked ? gpu_no_contact : view.voxel_offsets[voxel + 1];
@@ -782,17 +802,17 @@ static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, uns
         const auto other_index = sorted_geometry || linked ? j : view.voxel_cells[j];
         if (i == other_index)
             continue;
-        const auto& other = view.cells[other_index];
+        const auto& other = view.cells[other_index - view.geometry_base];
         double displacement[3];
         double distance_squared = 0.0;
         for (int axis = 0; axis < 3; ++axis)
         {
-            displacement[axis] = position.position[axis] - view.positions[other_index].position[axis];
+            displacement[axis] = position.position[axis] - view.positions[other_index - view.geometry_base].position[axis];
             distance_squared += displacement[axis] * displacement[axis];
             if (!write_contacts)
                 result.displacement[axis] = displacement[axis];
         }
-        const double reach = cell.reach + other.reach;
+        const double reach = pair_cell_reach(cell, view.mechanical_types) + pair_cell_reach(other, view.mechanical_types);
         const double radius = cell.radius + other.radius;
         const auto& own_strength = [&]() -> const auto& {
             if constexpr (std::is_same_v<Cell, gpu_pair_cell>) return cell;
@@ -881,15 +901,15 @@ __host__ __device__
 static unsigned int visit_implicit_bins(const pair_geometry<Cell, Position, Reach>& view, unsigned int i,
     gpu_pair_result& result, unsigned int* contacts, Contact& contact)
 {
-    const auto& cell = view.cells[i];
+    const auto& cell = view.cells[i - view.geometry_base];
     const auto& grid = view.domain;
-    const auto extent = fmax(cell.radius, cell.reach);
+    const auto extent = fmax(cell.radius, pair_cell_reach(cell, view.mechanical_types));
     const auto reach = extent + *view.maximum_extent;
     double origin[3];
     unsigned int lower[3], upper[3];
     for (int axis = 0; axis < 3; ++axis)
     {
-        origin[axis] = view.positions[i].position[axis] - grid.minimum[axis];
+        origin[axis] = view.positions[i - view.geometry_base].position[axis] - grid.minimum[axis];
         lower[axis] = clamped_bin((origin[axis] - reach) / grid.spacing[axis], grid.extent[axis]);
         upper[axis] = clamped_bin((origin[axis] + reach) / grid.spacing[axis], grid.extent[axis]);
     }
@@ -930,7 +950,7 @@ __host__ __device__
 static void visit_pairs(const pair_geometry<Cell, Position, Reach>& view, unsigned int i, gpu_pair_result& result, unsigned int* contacts,
                         Contact contact = {})
 {
-    const auto& cell = view.cells[i];
+    const auto& cell = view.cells[i - view.geometry_base];
     if constexpr (!write_contacts)
     {
         result = {};
@@ -943,7 +963,7 @@ static void visit_pairs(const pair_geometry<Cell, Position, Reach>& view, unsign
     }
     if (!cell.evaluate)
         return;
-    const auto& position = view.positions[i];
+    const auto& position = view.positions[i - view.geometry_base];
     if (!write_contacts && cell.domain_wall)
         apply_domain_wall(view.domain, position.position, cell.radius, result);
 
@@ -957,7 +977,7 @@ static void visit_pairs(const pair_geometry<Cell, Position, Reach>& view, unsign
     {
         unsigned int count = 0;
         const auto home = static_cast<unsigned int>(position.mechanics_voxel);
-        const auto local_extent = view.maximum_extent ? fmax(cell.radius, cell.reach) : cell.reach;
+        const auto local_extent = view.maximum_extent ? fmax(cell.radius, pair_cell_reach(cell, view.mechanical_types)) : pair_cell_reach(cell, view.mechanical_types);
         for (auto bin = view.neighbor_offsets[home]; bin < view.neighbor_offsets[home + 1]; ++bin)
         {
             const auto voxel = view.neighboring_voxels[bin];

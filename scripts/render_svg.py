@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Render a cross-section from a PhysiCell MultiCellDS v2 snapshot."""
+"""Render a cross-section from a PhysiCell snapshot."""
 
 import argparse
+import json
 import math
 import os
 from pathlib import Path
@@ -36,13 +37,6 @@ def mat_columns(path, minimum_rows, start=0, count=None):
             yield column.unpack(record)
 
 
-def data_file(snapshot, node, tag):
-    name = node.findtext(tag, "").strip()
-    if not name:
-        raise ValueError(f"{snapshot}: missing MAT filename at {tag}")
-    return snapshot.parent / name
-
-
 def element(parent, tag, **attrs):
     return ET.SubElement(parent, tag, {
         key.replace("_", "-"): f"{value:.12g}" if isinstance(value, float) else str(value)
@@ -56,21 +50,21 @@ def field_color(fraction):
     return "#" + "".join(f"{round(a + (b - a) * fraction):02x}" for a, b in zip(low, high))
 
 
-def render_field(plot, snapshot, domain, mesh, substrate, z, bounds):
-    variables = domain.findall("variables/variable")
+def render_field(plot, snapshot, fields, mesh, substrate, z, bounds):
+    variables = fields["substrates"]
     variable = next((item for item in variables if item.get("name") == substrate), None)
     if variable is None:
-        names = ", ".join(item.attrib["name"] for item in variables)
+        names = ", ".join(item["name"] for item in variables)
         raise ValueError(f"unknown substrate {substrate!r}. Available substrates: {names}")
-    row = 4 + int(variable.attrib["ID"])
-    coordinates = [mesh.findtext(f"{axis}_coordinates", "").split() for axis in "xyz"]
+    row = variable["index"]
+    coordinates = [mesh[f"{axis}_coordinates"] for axis in "xyz"]
     nx, ny = map(len, coordinates[:2])
-    layers = list(map(float, coordinates[2]))
-    if mesh.get("uniform") != "true" or not (nx and ny and layers):
+    layers = coordinates[2]
+    if not mesh["uniform"] or not (nx and ny and layers):
         raise ValueError("a substrate overlay requires a uniform Cartesian mesh")
     layer = min(range(len(layers)), key=lambda i: abs(layers[i] - z))
     size = nx * ny
-    columns = mat_columns(data_file(snapshot, domain, "data/filename"), row + 1, layer * size, size)
+    columns = mat_columns(snapshot.parent / fields["file"], row + 1, layer * size, size)
     values = [column[row] for column in columns]
     if not all(map(math.isfinite, values)):
         raise ValueError(f"{substrate!r} has non-finite concentrations in this slice")
@@ -86,15 +80,11 @@ def render_field(plot, snapshot, domain, mesh, substrate, z, bounds):
 
 
 def render(snapshot, z, substrate):
-    root = ET.parse(snapshot).getroot()
-    domain = root.find("microenvironment/domain")
-    cells = root.find("cellular_information/cell_populations/cell_population/custom/simplified_data")
-    if domain is None or cells is None or cells.get("data_version") != "2":
-        raise ValueError("expected a PhysiCell MultiCellDS v2 snapshot with cell data")
-    mesh = domain.find("mesh")
-    if mesh is None or mesh.get("type") != "Cartesian":
-        raise ValueError("expected a Cartesian mesh")
-    bounds = tuple(map(float, mesh.findtext("bounding_box", "").split()))
+    root = json.loads(snapshot.read_text(encoding="utf-8"))
+    if root["schema_version"] != 1:
+        raise ValueError("unsupported PhysiCell snapshot schema version")
+    mesh, cells = root["mesh"], root["cells"]
+    bounds = mesh["bounding_box"]
     if len(bounds) != 6 or not all(map(math.isfinite, bounds)):
         raise ValueError("invalid mesh bounds")
     xmin, ymin, zmin, xmax, ymax, zmax = bounds
@@ -104,21 +94,19 @@ def render(snapshot, z, substrate):
     if not zmin <= z <= zmax:
         raise ValueError(f"z must be within the domain [{zmin:g}, {zmax:g}]")
 
-    labels = {label.text: int(label.attrib["index"]) for label in cells.findall("labels/label")}
+    labels = {label["name"]: label["index"] for label in cells["columns"]}
     position, radius, cell_type = (labels[name] for name in ("position", "radius", "cell_type"))
     if min(position, radius, cell_type) < 0:
         raise ValueError("invalid cell data row")
-    names = {int(item.attrib["ID"]): item.text for item in cells.findall("cell_types/type")}
+    names = {item["id"]: item["name"] for item in cells["types"]}
     colors = {kind: PALETTE[i % len(PALETTE)] for i, kind in enumerate(sorted(names))}
 
     svg = ET.Element("svg", xmlns="http://www.w3.org/2000/svg")
     element(svg, "title").text = f"{snapshot.stem} cross-section"
     element(svg, "rect", width="100%", height="100%", fill="white")
     units = mesh.get("units", "")
-    time = root.find("metadata/current_time")
     caption = [snapshot.stem, f"z = {z:g} {units}".rstrip()]
-    if time is not None:
-        caption.append(f"t = {float(time.text):g} {time.get('units', '')}".rstrip())
+    caption.append(f"t = {root['simulation_time']:g} {root['time_units']}".rstrip())
     text = element(svg, "g", fill="#20303a", font_family="sans-serif", font_size=14)
     element(text, "text", x=20, y=28, font_size=19).text = " · ".join(caption)
 
@@ -128,9 +116,9 @@ def render(snapshot, z, substrate):
     plot = element(svg, "svg", x=20, y=44, width=plot_width, height=plot_height,
                    viewBox=f"0 0 {width:.12g} {height:.12g}", overflow="hidden")
     element(plot, "rect", width=width, height=height, fill="#f4f7fa")
-    field = render_field(plot, snapshot, domain, mesh, substrate, z, bounds) if substrate else None
+    field = render_field(plot, snapshot, root["fields"], mesh, substrate, z, bounds) if substrate else None
     visible = set()
-    for record in mat_columns(data_file(snapshot, cells, "filename"), max(position + 2, radius, cell_type) + 1):
+    for record in mat_columns(snapshot.parent / cells["file"], max(position + 2, radius, cell_type) + 1):
         x, y, center_z = record[position:position + 3]
         r = record[radius]
         if not all(map(math.isfinite, (x, y, center_z, r))) or r < 0:
@@ -174,7 +162,7 @@ def render(snapshot, z, substrate):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("snapshot", type=Path, help="MultiCellDS snapshot XML")
+    parser.add_argument("snapshot", type=Path, help="PhysiCell snapshot JSON manifest")
     parser.add_argument("--z", type=float, help="slice height in mesh units (default: domain midpoint)")
     parser.add_argument("--substrate", help="overlay the nearest voxel layer for this substrate")
     parser.add_argument("-o", "--output", type=Path, help="new SVG file (default: beside the snapshot)")
@@ -186,7 +174,7 @@ def main():
         tree = render(args.snapshot, args.z, args.substrate)
         with output.open("xb") as stream:
             tree.write(stream, encoding="utf-8", xml_declaration=True)
-    except (OSError, ET.ParseError, ValueError, KeyError) as error:
+    except (OSError, TypeError, ValueError, KeyError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")
 
 

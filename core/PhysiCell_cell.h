@@ -127,7 +127,8 @@ extern std::unordered_map<std::string,int> cell_definition_indices_by_name;
 extern std::unordered_map<int,int> cell_definition_indices_by_type; 
 
 void build_cell_definitions_maps( void ); // done 
-void prebuild_cell_definition_index_maps( void ); // done 
+class Config_Node;
+void configure_cell_definitions(Config_Node root);
 
 Cell_Definition* find_cell_definition( std::string search_string ); // done 
 Cell_Definition* find_cell_definition( int search_type );  
@@ -138,9 +139,6 @@ int find_cell_definition_index( int search_type );  // done
 Cell_Definition& get_cell_definition( std::string search_string ); // done 
 Cell_Definition& get_cell_definition( int search_type );  
 
-Cell_Definition* initialize_cell_definition_from_pugixml( pugi::xml_node cd_node ); 
-void initialize_cell_definitions_from_pugixml( pugi::xml_node root ); 
-void initialize_cell_definitions_from_pugixml( void );
 
 };
 

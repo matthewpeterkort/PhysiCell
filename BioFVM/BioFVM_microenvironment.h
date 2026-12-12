@@ -56,7 +56,6 @@
 #include "BioFVM_diffusion_cuda.h"
 #include "BioFVM_mesh.h"
 #include "BioFVM_agent_container.h"
-#include "BioFVM_MultiCellDS.h"
 
 namespace BioFVM{
 

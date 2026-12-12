@@ -4,6 +4,7 @@
 #include "BioFVM_diffusion_cuda.h"
 
 #include <cmath>
+#include <string>
 
 namespace BioFVM {
 
@@ -59,9 +60,9 @@ struct resident_rule
 
 struct resident_cell_attributes
 {
-    double previous_velocity[3], motility[3], bias_direction[3];
-    double radius, rupture_volume, elapsed, speed, cytoplasmic_target;
-    unsigned int id, type, geometry_type, phase, nuclei, removal;
+    double previous_velocity[3], motility[3];
+    double radius, rupture_volume, elapsed;
+    unsigned int id, type, phase, removal;
     int death;
     bool active, movable, outside, divide;
 };
@@ -81,6 +82,9 @@ struct resident_cell_state : resident_cell_attributes
 struct resident_cell : resident_cell_attributes
 {
     gpu_phenotype_input phenotype;
+    unsigned int geometry_type, nuclei;
+    double cytoplasmic_target, speed;
+    double bias_direction[3];
     double orientation[3];
     double pressure;
     double secretion[resident_max_substrates];
@@ -109,9 +113,13 @@ struct resident_population
     std::vector<double> transformations, asymmetric_probabilities;
     std::vector<double> custom_defaults, custom_values;
     std::vector<unsigned char> conserved_custom;
+    std::string mechanics_work = "spatial";
     bool capture_contacts;
     bool capture_pressure = true;
     bool capture_orientation = true;
+    bool capture_bias_direction = true;
+    bool capture_cytoplasmic_target = true;
+    bool capture_cell_metadata = true;
     bool interactions_enabled;
     bool transformations_enabled, asymmetric_enabled;
     bool springs_enabled, attacks_enabled;

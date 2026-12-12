@@ -1,4 +1,6 @@
-# PhysiCell cell storage audit
+# Historical PhysiCell host cell storage audit
+
+This audit describes the old CPU cell objects. The current single-GPU simulator uses a 184 B resident cell record plus separate locations, indexes, and scratch. See the [current device allocation breakdown](docs/gpu-space-decisions.md#current-slab-build).
 
 This report records the layout before the first two cuts below. After the dead fields and secretion-cache compaction, the same Clang probe reports **1,424 bytes inline**. See the [removal ledger](REMOVALS.md) for the implementation.
 
@@ -30,7 +32,7 @@ The storage target is a stable cell ID, a dense local slot, columns for individu
 
 Byte counts below include explicit padding rows. Vector and smart-pointer rows count only their inline handles. Table proposal labels are **Keep**, **Share**, **Sparse**, **Derived**, **Scratch**, or **Remove**. Removals refer to behavior in this retained checkout. Out-of-tree C++ clients that directly access public data members would need an API migration.
 
-To reproduce the inline layout on this Mac, compile a translation unit with Clang's record-layout dump. The OpenMP header path matches the local Makefile setup.
+Run the Clang record-layout probe from the historical tree under review. The command uses Homebrew's OpenMP headers on macOS.
 
 ```sh
 printf '#include "core/PhysiCell.h"\nstatic_assert(sizeof(PhysiCell::Cell) > 0, "cell layout");\n' |
@@ -40,7 +42,7 @@ printf '#include "core/PhysiCell.h"\nstatic_assert(sizeof(PhysiCell::Cell) > 0, 
 
 ## Cell direct members
 
-Source [Cell layout](core/PhysiCell_cell.h#L174) and [motion and bin updates](core/PhysiCell_cell.cpp#L787). Field pairs are grouped only when they have the same disposition.
+Source [Cell layout](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_cell.h#L174) and [motion and bin updates](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_cell.cpp#L787). Field pairs are grouped only when they have the same disposition.
 
 | Field | Bytes | Disposition and constraint |
 |---|---:|---|
@@ -59,7 +61,7 @@ Source [Cell layout](core/PhysiCell_cell.h#L174) and [motion and bin updates](co
 
 ## Basic_Agent, 304 bytes
 
-Source [agent layout](BioFVM/BioFVM_basic_agent.h#L63), [construction and binding](BioFVM/BioFVM_basic_agent.cpp#L64), [coefficient refresh](BioFVM/BioFVM_basic_agent.cpp#L148) and [secretion consumers](BioFVM/BioFVM_basic_agent.cpp#L330).
+Source [agent layout](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/BioFVM/BioFVM_basic_agent.h#L63), [construction and binding](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/BioFVM/BioFVM_basic_agent.cpp#L64), [coefficient refresh](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/BioFVM/BioFVM_basic_agent.cpp#L148) and [secretion consumers](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/BioFVM/BioFVM_basic_agent.cpp#L330).
 
 | Field | Bytes | Disposition and constraint |
 |---|---:|---|
@@ -86,11 +88,11 @@ Source [agent layout](BioFVM/BioFVM_basic_agent.h#L63), [construction and bindin
 | `position`, `velocity` | 48 | **Keep.** FP64 columns. Current velocity is reset after movement in the stock integration, but callbacks and snapshots can observe it at defined points. |
 | Alignment after the two flags and after `type` | 14 | **Remove with layout.** Three, seven, and four bytes in this ABI. |
 
-**Secretion gate.** Current cached coefficients refresh on the existing binding and volume invalidation paths. Always recomputing from live inputs can change when a rule takes effect. Match the reference refresh behavior first, or make any intended timing change explicit and test it separately. Keep stable cell order within each occupied voxel so successive updates have the same ordering. The CUDA path also owns a separate packed upload batch. Removing the inline cache alone leaves that batch's peak memory. [Existing batch and order](BioFVM/BioFVM_microenvironment.cpp#L942)
+**Secretion gate.** Current cached coefficients refresh on the existing binding and volume invalidation paths. Always recomputing from live inputs can change when a rule takes effect. Match the reference refresh behavior first, or make any intended timing change explicit and test it separately. Keep stable cell order within each occupied voxel so successive updates have the same ordering. The CUDA path also owns a separate packed upload batch. Removing the inline cache alone leaves that batch's peak memory. [Existing batch and order](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/BioFVM/BioFVM_microenvironment.cpp#L942)
 
 ## Custom_Cell_Data, 48 bytes
 
-Source [custom data layout](core/PhysiCell_custom.h#L95) and [copy-on-write schema operations](core/PhysiCell_custom.cpp#L75).
+Source [custom data layout](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_custom.h#L95) and [copy-on-write schema operations](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_custom.cpp#L75).
 
 | Field | Bytes | Disposition and constraint |
 |---|---:|---|
@@ -100,7 +102,7 @@ Source [custom data layout](core/PhysiCell_custom.h#L95) and [copy-on-write sche
 
 ## Cell_Functions, 72 bytes
 
-Source [callback layout](core/PhysiCell_phenotype.h#L498), [cell construction and conversion](core/PhysiCell_cell.cpp#L1018), and [phase logic](core/PhysiCell_cell_container.cpp#L166).
+Source [callback layout](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_phenotype.h#L498), [cell construction and conversion](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_cell.cpp#L1018), and [phase logic](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_cell_container.cpp#L166).
 
 | Field | Bytes | Disposition and constraint |
 |---|---:|---|
@@ -116,7 +118,7 @@ Source [callback layout](core/PhysiCell_phenotype.h#L498), [cell construction an
 
 ## Cell_State, 112 bytes
 
-Source [state layout](core/PhysiCell_cell.h#L147), [neighbor and pressure writes](core/PhysiCell_standard_models.cpp#L586), [interaction signals](core/PhysiCell_signal_behavior.cpp#L950), and [batch removal](core/PhysiCell_cell.cpp#L1132).
+Source [state layout](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_cell.h#L147), [neighbor and pressure writes](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_standard_models.cpp#L586), [interaction signals](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_signal_behavior.cpp#L950), and [batch removal](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_cell.cpp#L1132).
 
 | Field | Bytes | Disposition and constraint |
 |---|---:|---|
@@ -132,7 +134,7 @@ Source [state layout](core/PhysiCell_cell.h#L147), [neighbor and pressure writes
 
 ## Phenotype, 928 bytes
 
-The embedded records below sum to 920 bytes. The division and removal flags take the other eight bytes with alignment. Sources [phenotype layout](core/PhysiCell_phenotype.h#L710), [cycle and death behavior](core/PhysiCell_phenotype.cpp#L265), [built-in volume laws](core/PhysiCell_standard_models.cpp#L467), and [snapshot readers](modules/PhysiCell_MultiCellDS.cpp#L746).
+The embedded records below sum to 920 bytes. The division and removal flags take the other eight bytes with alignment. Sources [phenotype layout](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_phenotype.h#L710), [cycle and death behavior](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_phenotype.cpp#L265), [built-in volume laws](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_standard_models.cpp#L467), and [snapshot readers](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/modules/PhysiCell_MultiCellDS.cpp#L746).
 
 | Embedded member | Inline footprint |
 |---|---:|
@@ -248,7 +250,7 @@ Let `m` be the number of substrates, `n` the number of types, `p` the phase coun
 | Allocation and population storage | One heap-allocated object per cell today, allocator overhead, and its owning slot in the dense population vector. A sparse ID-to-slot table or slot generation is a cost in the new layout. |
 | Outside the cell object | The spatial index and mechanics probe, queues, secretion grouping and staging, diffusion fields and halos, snapshot buffers, shared schemas and parameters, and allocator slack. These are separate contributions to peak memory. |
 
-For the case with five substrates, **1,520 inline + 480 substrate-related payload = 2,000 bytes** before type-indexed arrays, neighbors, lifecycle arrays, three-coordinate vectors, custom values, or allocator overhead. This is a conditional subtotal based on populated arrays. The audit did not measure heap capacities, peak RSS or peak VRAM. [Agent allocation](BioFVM/BioFVM_basic_agent.cpp#L191) · [Phenotype allocation](core/PhysiCell_phenotype.cpp#L1049) · [Host mechanics probe](core/PhysiCell_cell_container.cpp#L123)
+For the case with five substrates, **1,520 inline + 480 substrate-related payload = 2,000 bytes** before type-indexed arrays, neighbors, lifecycle arrays, three-coordinate vectors, custom values, or allocator overhead. This is a conditional subtotal based on populated arrays. The audit did not measure heap capacities, peak RSS or peak VRAM. [Agent allocation](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/BioFVM/BioFVM_basic_agent.cpp#L191) · [Phenotype allocation](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_phenotype.cpp#L1049) · [Host mechanics probe](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_cell_container.cpp#L123)
 
 ## Which work earns its place
 
@@ -264,7 +266,7 @@ A concrete planning example uses **280 bytes per cell** for selected dense FP64 
 
 Size sparse columns against actual participation. An FP64 value costs eight bytes in a dense column. One sparse entry with a 32-bit owner slot and a separate FP64 value column costs 12 bytes before lookup structures and spare capacity. With that encoding, the payload alone breaks even at two-thirds participation. A dense lookup table or a sort buffer lowers that threshold. Clustered feature use by type may favor a separate dense block for that type.
 
-Keep the initial fixtures deterministic and include both a small exact-output case and a large throughput case. Physically reordering cell iteration can change the thread-local random draws even when the equations stay the same. Also preserve separate diffusion and mechanics grids and the snapshot distinction between a previous contact list and a fresh neighbor query. [Random-number implementation](core/PhysiCell_utilities.cpp#L143) · [Cell timestep](core/PhysiCell_cell_container.cpp#L146)
+Keep the initial fixtures deterministic and include both a small exact-output case and a large throughput case. Physically reordering cell iteration can change the thread-local random draws even when the equations stay the same. Also preserve separate diffusion and mechanics grids and the snapshot distinction between a previous contact list and a fresh neighbor query. [Random-number implementation](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_utilities.cpp#L143) · [Cell timestep](https://github.com/matthewpeterkort/PhysiCell/blob/df0cf2b4831c0599767801ecda43842f66451fd5/core/PhysiCell_cell_container.cpp#L146)
 
 ## Pre-port closeout
 

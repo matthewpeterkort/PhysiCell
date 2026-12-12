@@ -65,6 +65,7 @@
 ###############################################################################
 */
  
+#include <charconv>
 #include <stdexcept>
 #include <sys/stat.h>
 #include "./PhysiCell_settings.h"
@@ -76,49 +77,14 @@ namespace PhysiCell{
 PhysiCell_Settings PhysiCell_settings; 
 User_Parameters parameters; 
 
-bool physicell_config_dom_initialized = false; 
-pugi::xml_document physicell_config_doc; 	
-pugi::xml_node physicell_config_root; 
-	
-bool read_PhysiCell_config_file( std::string filename )
+static bool configure_microenvironment(Config_Node root);
+
+void configure_run(Config_Node root)
 {
-	physicell_config_dom_initialized = false; 
-
-	std::cout << "Using config file " << filename << " ... " << std::endl ; 
-	pugi::xml_parse_result result = physicell_config_doc.load_file( filename.c_str() );
-	
-	if( result.status != pugi::xml_parse_status::status_ok )
-	{
-		std::cout << "Error loading " << filename << "!" << std::endl; 
-		return false;
-	}
-	
-	physicell_config_root = physicell_config_doc.child("PhysiCell_settings");
-	physicell_config_dom_initialized = true; 
-	return true;
-}
-
-bool load_PhysiCell_config_file( std::string filename )
-{
-	if (!read_PhysiCell_config_file( filename ))
-	{ return false; }
-
-	PhysiCell_settings.read_from_pugixml(); 
-	
-	// now read the microenvironment (optional) 
-	
-	if( !setup_microenvironment_from_XML( physicell_config_root ) )
-	{
-		std::cout << std::endl
-			<< "Warning: microenvironment_setup not found in " << filename << std::endl
-			<< "         Either manually setup microenvironment in setup_microenvironment() (custom.cpp)" << std::endl
-			<< "         or consult documentation to add microenvironment_setup to your configuration file." << std::endl << std::endl;
-	}
-	
-	// now read user parameters
-	parameters.read_from_pugixml( physicell_config_root );
-
-	return true; 	
+	PhysiCell_settings.read_config(root);
+	if (!configure_microenvironment(root))
+		throw std::invalid_argument("Model configuration requires microenvironment_setup");
+	parameters.read_config(root);
 }
 
 PhysiCell_Settings::PhysiCell_Settings()
@@ -145,79 +111,80 @@ PhysiCell_Settings::PhysiCell_Settings()
 	return; 
 }
  	
-void PhysiCell_Settings::read_from_pugixml( void )
+void PhysiCell_Settings::read_config(Config_Node root)
 {
-	pugi::xml_node node; 
+	Config_Node node;
 	
 	// overall options 
 	
-	node = xml_find_node( physicell_config_root , "overall" );
+	node = root.require("overall");
 
-	max_time = xml_get_double_value( node , "max_time" );
-	time_units = xml_get_string_value( node, "time_units" ) ;
-	space_units = xml_get_string_value( node, "space_units" ) ;
+	max_time = node.require("max_time").as_double();
+	time_units = node.get("time_units").as_string() ;
+	space_units = node.get("space_units").as_string() ;
 	
 	// check to see if dt is specified in overall options
-	// if so, set from XML 
+	// if so, set from YAML
 	
-	pugi::xml_node search_result;  
-	search_result = xml_find_node( node , "dt_diffusion" ); 
+	Config_Node search_result;
+	search_result = node.get("dt_diffusion");
 	if( search_result )
-	{ diffusion_dt = xml_get_my_double_value( search_result ); }
+	{ diffusion_dt = search_result.as_double(); }
 
-	search_result = xml_find_node( node , "dt_mechanics" ); 
+	search_result = node.get("dt_mechanics");
 	if( search_result )
-	{ mechanics_dt = xml_get_my_double_value( search_result ); }
+	{ mechanics_dt = search_result.as_double(); }
 
-	search_result = xml_find_node( node , "dt_phenotype" ); 
+	search_result = node.get("dt_phenotype");
 	if( search_result )
-	{ phenotype_dt = xml_get_my_double_value( search_result ); }
+	{ phenotype_dt = search_result.as_double(); }
 
 	
-	node = node.parent(); 
+
 	
 	// save options 
 	
-	node = xml_find_node( physicell_config_root , "save" ); 
+	node = root.get("save");
 	
-	folder = node.child("folder").text().as_string("output");
+	folder = node.get("folder").as_string("output");
 	
-	if (auto full_data = node.child("full_data"))
+	if (auto full_data = node.get("full_data"))
 	{
-		full_save_interval = full_data.child("interval").text().as_double(full_save_interval);
-		enable_full_saves = full_data.child("enable").text().as_bool();
+		full_save_interval = full_data.get("interval").as_double(full_save_interval);
+		enable_full_saves = full_data.get("enable").as_bool();
 	}
 
 	// parallel options 
 
-	node = xml_find_node( physicell_config_root , "parallel" ); 		
-	omp_num_threads = xml_get_int_value( node, "omp_num_threads" ); 
+	node = root.get("parallel");
+	omp_num_threads = node.get("omp_num_threads").as_int(omp_num_threads);
 	
-	node = node.parent(); 
+
 	
 	// legacy and other options 
 	
-	pugi::xml_node node_options; 
+	Config_Node node_options;
 	
-	node_options = xml_find_node( physicell_config_root , "options" );
+	node_options = root.get("options");
+	gpu_mechanics_work = node_options.get("gpu_mechanics_work").as_string("spatial");
 	if (node_options)
 	{
 		bool settings;
 
-		if (xml_get_bool_value(node_options, "legacy_random_points_on_sphere_in_divide"))
+		if (node_options.get("legacy_random_points_on_sphere_in_divide").as_bool())
 			throw std::invalid_argument("Legacy random division orientation is unsupported in resident CUDA mode");
 
-		settings = xml_get_bool_value(node_options, "disable_automated_spring_adhesions");
+		settings = node_options.get("disable_automated_spring_adhesions").as_bool();
 		if (settings)
 		{
 			std::cout << "Disabling automated spring adhesions and detachments!" << std::endl;
 			PhysiCell_settings.disable_automated_spring_adhesions = true;
 		}
 
-		pugi::xml_node random_seed_node = xml_find_node(node_options, "random_seed");
+		Config_Node random_seed_node = node_options.get("random_seed");
 		std::string random_seed = ""; // default is system clock, even if this element is not present
 		if (random_seed_node)
-		{ random_seed = xml_get_my_string_value(random_seed_node); }
+		{ random_seed = random_seed_node.as_string(); }
 
 		if (random_seed == "" || random_seed == "random" || random_seed == "system_clock")
 		{
@@ -226,14 +193,10 @@ void PhysiCell_Settings::read_from_pugixml( void )
 		}
 		else
 		{
-			unsigned int seed;
-			try
-			{ seed = std::stoul(random_seed); }
-			catch(const std::exception& e)
-			{
-				std::cout << "ERROR: " << random_seed << " is not a valid random seed. It must be an integer. Fix this within <options>." << std::endl;
-				exit(-1);
-			}
+			unsigned int seed{};
+			const auto [end, error] = std::from_chars(random_seed.data(), random_seed.data() + random_seed.size(), seed);
+			if (error != std::errc{} || end != random_seed.data() + random_seed.size())
+				throw std::invalid_argument("options.random_seed must be a nonnegative integer or random");
 			SeedRandom(seed);
 		}
 
@@ -242,25 +205,28 @@ void PhysiCell_Settings::read_from_pugixml( void )
 
 	// domain options 
 	
-	node = xml_find_node( physicell_config_root , "domain" );
+	node = root.require("domain");
 
-	double xmin = xml_get_double_value( node , "x_min" );
-	double xmax = xml_get_double_value( node , "x_max" );
-	double ymin = xml_get_double_value( node , "y_min" );
-	double ymax = xml_get_double_value( node , "y_max" );
-	double zmin = xml_get_double_value( node , "z_min" );
-	double zmax = xml_get_double_value( node , "z_max" );
-	double dx = xml_get_double_value( node, "dx" ); 
-	double dy = xml_get_double_value( node, "dy" ); 
-	double dz = xml_get_double_value( node, "dz" ); 
+	double xmin = node.require("x_min").as_double();
+	double xmax = node.require("x_max").as_double();
+	double ymin = node.require("y_min").as_double();
+	double ymax = node.require("y_max").as_double();
+	double zmin = node.require("z_min").as_double();
+	double zmax = node.require("z_max").as_double();
+	double dx = node.require("dx").as_double();
+	double dy = node.require("dy").as_double();
+	double dz = node.require("dz").as_double();
 	
-	default_microenvironment_options.simulate_2D = xml_get_bool_value( node, "use_2D" ); 
+	default_microenvironment_options.simulate_2D = node.get("use_2D").as_bool();
 
 	if( default_microenvironment_options.simulate_2D == true )
 	{
 		zmin = -0.5 * dz; 
 		zmax = 0.5 * dz; 
 	}			
+	if (dx <= 0 || dy <= 0 || dz <= 0 || xmax <= xmin || ymax <= ymin || zmax <= zmin)
+		throw std::invalid_argument("Domain spacing must be positive and each maximum must exceed its minimum");
+
 	default_microenvironment_options.X_range = {xmin, xmax}; 
 	default_microenvironment_options.Y_range = {ymin, ymax}; 
 	default_microenvironment_options.Z_range = {zmin, zmax}; 
@@ -269,7 +235,7 @@ void PhysiCell_Settings::read_from_pugixml( void )
 	default_microenvironment_options.dy = dy; 
 	default_microenvironment_options.dz = dz; 		
 
-	node = node.parent(); 
+
 
 	// random seed options 
 	
@@ -536,52 +502,46 @@ std::ostream& operator<<( std::ostream& os , const User_Parameters up )
 	return os; 
 }
 
-void User_Parameters::read_from_pugixml( pugi::xml_node parent_node )
+void User_Parameters::read_config(Config_Node root)
 {
-	pugi::xml_node node = xml_find_node( parent_node , "user_parameters" ); 
-	
-	pugi::xml_node node1 = node.first_child(); 
-	int i = 0; 
-	while( node1 )
+	for (const auto& [name, node1] : root.get("user_parameters").members())
 	{
-		std::string name = xml_get_my_name( node1 );
-		std::string units = node1.attribute( "units" ).value(); 
+		std::string units = node1.get( "units" ).as_string();
 		if( units == "" )
 		{ units = "dimensionless"; } 
 		
-		std::string type = node1.attribute( "type" ).value();
+		std::string type = node1.get( "type" ).as_string();
 
 		if (type == "bool")
 		{
-			bool value = xml_get_my_bool_value(node1);
+			bool value = node1.get("value").as_bool();
 			bools.add_parameter(name, value, units);
 		}
 		else if (type == "int")
 		{
-			int value = xml_get_my_int_value(node1);
+			int value = node1.get("value").as_int();
 			ints.add_parameter(name, value, units);
 		}
 		else if (type == "double")
 		{
-			double value = xml_get_my_double_value(node1);
+			double value = node1.get("value").as_double();
 			doubles.add_parameter(name, value, units);
 		}
 		else if (type == "string")
 		{
-			std::string value = xml_get_my_string_value(node1);
+			std::string value = node1.get("value").as_string();
 			strings.add_parameter(name, value, units);
 		}
 		else // default if no type specified
 		{
-			double value = xml_get_my_double_value(node1);
+			double value = node1.get("value").as_double();
 			doubles.add_parameter(name, value, units);
 		}
 
-		node1 = node1.next_sibling(); 
-		i++; 
+
 	}
 	
-	std::cout << "User parameters in XML config file: " << std::endl; 
+	std::cout << "User parameters in YAML config file: " << std::endl;
 	std::cout << *this << std::endl; 
 	
 	return; 
@@ -604,18 +564,18 @@ template std::ostream& operator<<(std::ostream& os, const Parameter<int>& param)
 template std::ostream& operator<<(std::ostream& os, const Parameter<double>& param);
 template std::ostream& operator<<(std::ostream& os, const Parameter<std::string>& param);
 
-bool setup_microenvironment_from_XML( pugi::xml_node root_node )
+static bool configure_microenvironment(Config_Node root_node)
 {
-	pugi::xml_node node; 
+	Config_Node node;
 
-	// First, look for the correct XML node. 
+	// First, look for the correct YAML node.
 	// If it isn't there, return false. 
 	
-	node = xml_find_node( root_node , "microenvironment_setup" );
+	node = root_node.get("microenvironment_setup");
 	if( !node )
 	{ return false; }
 
-	// now that we're using the XML to specify the microenvironment, don't 
+	// now that we're using the YAML to specify the microenvironment, don't
 	// use old defaults 
 	
 	// Don't let BioFVM use oxygen as the default 
@@ -647,17 +607,19 @@ bool setup_microenvironment_from_XML( pugi::xml_node root_node )
 	// build the initial conditions and Dirichlet conditions as we go 
 
 	// find the first substrate 
-	pugi::xml_node node1 = node.child( "variable" ); // xml_find_node( node , "variable" ); 
-	node = node1; 
+	const auto substrates = node.get("substrates").items();
+	Config_Node node1;
+	if (substrates.empty())
+		throw std::invalid_argument("microenvironment_setup.substrates must contain at least one substrate");
 	int i = 0; 
 	
 	bool activated_Dirichlet_boundary_detected = false; 
 	
-	while( node )
+	for (const auto node : substrates)
 	{
 		// get the name and units 
-		std::string name = node.attribute( "name" ).value(); 
-		std::string units = node.attribute( "units" ).value(); 
+		std::string name = node.get( "name" ).as_string();
+		std::string units = node.get( "units" ).as_string();
 		
 		// add the substrate 
 		if( i == 0 )
@@ -666,23 +628,23 @@ bool setup_microenvironment_from_XML( pugi::xml_node root_node )
 		{ microenvironment.add_density( name, units ); }
 		
 		// get the diffusion and decay parameters 
-		node1 = xml_find_node( node, "physical_parameter_set" ); 
+		node1 = node.get("physical_parameter_set");
 		
 		microenvironment.diffusion_coefficients[i] = 
-			xml_get_double_value( node1, "diffusion_coefficient" ); 
+			node1.get("diffusion_coefficient").as_double();
 		microenvironment.decay_rates[i] = 
-			xml_get_double_value( node1, "decay_rate" ); 
+			node1.get("decay_rate").as_double();
 			
 		// now, get the initial value  
-		node1 = xml_find_node( node, "initial_condition" ); 
-		initial_condition_vector.push_back( xml_get_my_double_value(node1) );
+		node1 = node.get("initial_condition");
+		initial_condition_vector.push_back(node1.as_double());
 		
 		// now, get the Dirichlet value
-		node1 = xml_find_node( node, "Dirichlet_boundary_condition" ); 
-		Dirichlet_condition_vector.push_back( xml_get_my_double_value(node1) );
+		node1 = node.get("Dirichlet_boundary_condition");
+		Dirichlet_condition_vector.push_back(node1.get("value").as_double());
 
 		// now, decide whether or not to enable it 
-		Dirichlet_activation_vector.push_back( node1.attribute("enabled").as_bool() );
+		Dirichlet_activation_vector.push_back( node1.get("enabled").as_bool() );
 
 		Dirichlet_all.push_back( Dirichlet_activation_vector[i] ); 
 		if( Dirichlet_activation_vector[i] )
@@ -706,104 +668,101 @@ bool setup_microenvironment_from_XML( pugi::xml_node root_node )
 		
 		// now figure out finer-grained controls 
 		
-		node1 = node.child( "Dirichlet_options" );
+		node1 = node.get( "Dirichlet_options" );
 		if( node1 )
 		{
 			// xmin, xmax, ymin, ymax, zmin, zmax, interior 
-			pugi::xml_node node2 = node1.child("boundary_value"); 
-			
-			while( node2 )
+			for (const auto node2 : node1.items())
 			{
 				// which boundary? 
-				std::string boundary_ID = node2.attribute("ID").value(); 
+				std::string boundary_ID = node2.get("ID").as_string();
 				
 				// xmin 
 				if( std::strstr( boundary_ID.c_str() , "xmin" ) )
 				{
 					// on or off 
-					Dirichlet_xmin[i] = node2.attribute("enabled").as_bool();
+					Dirichlet_xmin[i] = node2.get("enabled").as_bool();
 					// if there is at least one off bondary here, "all" is false for this substrate 
-					if( node2.attribute("enabled").as_bool() == false )
+					if( node2.get("enabled").as_bool() == false )
 					{ Dirichlet_all[i] = false; }
 					
 					// which value 
-					{ Dirichlet_xmin_values[i] = xml_get_my_double_value( node2 ); }
+					{ Dirichlet_xmin_values[i] = node2.get("value").as_double(); }
 				}
 				
 				// xmax 
 				if( std::strstr( boundary_ID.c_str() , "xmax" ) )
 				{
 					// on or off 
-					Dirichlet_xmax[i] = node2.attribute("enabled").as_bool();
+					Dirichlet_xmax[i] = node2.get("enabled").as_bool();
 					// if there is at least one off bondary here, "all" is false for this substrate 
-					if( node2.attribute("enabled").as_bool() == false )
+					if( node2.get("enabled").as_bool() == false )
 					{ Dirichlet_all[i] = false; }
 				
 					// which value 
-					{ Dirichlet_xmax_values[i] = xml_get_my_double_value( node2 ); }
+					{ Dirichlet_xmax_values[i] = node2.get("value").as_double(); }
 				}
 				
 				// ymin 
 				if( std::strstr( boundary_ID.c_str() , "ymin" ) )
 				{
 					// on or off 
-					Dirichlet_ymin[i] = node2.attribute("enabled").as_bool();
+					Dirichlet_ymin[i] = node2.get("enabled").as_bool();
 					// if there is at least one off bondary here, "all" is false for this substrate 
-					if( node2.attribute("enabled").as_bool() == false )
+					if( node2.get("enabled").as_bool() == false )
 					{ Dirichlet_all[i] = false; }
 				
 					// which value 
-					{ Dirichlet_ymin_values[i] = xml_get_my_double_value( node2 ); }
+					{ Dirichlet_ymin_values[i] = node2.get("value").as_double(); }
 				}
 				
 				// ymax 
 				if( std::strstr( boundary_ID.c_str() , "ymax" ) )
 				{
 					// on or off 
-					Dirichlet_ymax[i] = node2.attribute("enabled").as_bool();
+					Dirichlet_ymax[i] = node2.get("enabled").as_bool();
 					// if there is at least one off bondary here, "all" is false for this substrate 
-					if( node2.attribute("enabled").as_bool() == false )
+					if( node2.get("enabled").as_bool() == false )
 					{ Dirichlet_all[i] = false; }					
 					
 					// which value 
-					{ Dirichlet_ymax_values[i] = xml_get_my_double_value( node2 ); }
+					{ Dirichlet_ymax_values[i] = node2.get("value").as_double(); }
 				}				
 								
 				// zmin 
 				if( std::strstr( boundary_ID.c_str() , "zmin" ) )
 				{
 					// on or off 
-					Dirichlet_zmin[i] = node2.attribute("enabled").as_bool();
+					Dirichlet_zmin[i] = node2.get("enabled").as_bool();
 					// if there is at least one off bondary here, "all" is false for this substrate 
-					if( node2.attribute("enabled").as_bool() == false )
+					if( node2.get("enabled").as_bool() == false )
 					{ Dirichlet_all[i] = false; }
 				
 					// which value 
-					{ Dirichlet_zmin_values[i] = xml_get_my_double_value( node2 ); }
+					{ Dirichlet_zmin_values[i] = node2.get("value").as_double(); }
 				}
 				
 				// zmax 
 				if( std::strstr( boundary_ID.c_str() , "zmax" ) )
 				{
 					// on or off 
-					Dirichlet_zmax[i] = node2.attribute("enabled").as_bool();
+					Dirichlet_zmax[i] = node2.get("enabled").as_bool();
 					// if there is at least one off bondary here, "all" is false for this substrate 
-					if( node2.attribute("enabled").as_bool() == false )
+					if( node2.get("enabled").as_bool() == false )
 					{ Dirichlet_all[i] = false; }
 				
 					// which value 
-					{ Dirichlet_zmax_values[i] = xml_get_my_double_value( node2 ); }
+					{ Dirichlet_zmax_values[i] = node2.get("value").as_double(); }
 				}
 				
-				node2 = node2.next_sibling("boundary_value"); 
 			}
 		}
 		
 		// now, figure out if individual boundaries are set 
 /*		
-		if( node1.attribute("boundaries") )
+		if( node1.get("boundaries") )
 		{
-			std::string option_string = node1.attribute("boundaries").value(); 
+			std::string option_string = node1.get("boundaries").as_string();
 			Dirichlet_all.push_back(false); 
 
 			if( strstr( option_string.c_str() , "xmin" ) )
@@ -843,7 +802,6 @@ bool setup_microenvironment_from_XML( pugi::xml_node root_node )
 */		
 		
 		// move on to the next variable (if any!)
-		node = node.next_sibling( "variable" ); 
 		i++; 
 	}
 
@@ -870,7 +828,7 @@ bool setup_microenvironment_from_XML( pugi::xml_node root_node )
 	default_microenvironment_options.Dirichlet_zmin_values = Dirichlet_zmin_values; 
 	default_microenvironment_options.Dirichlet_zmax_values = Dirichlet_zmax_values; 
 
-	// because outer boundary Dirichlet conditions are defined in the XML, 
+	// because outer boundary Dirichlet conditions are defined in the YAML,
 	// make sure we don't accidentally disable them 
 	
 	default_microenvironment_options.outer_Dirichlet_conditions = false;
@@ -887,24 +845,24 @@ bool setup_microenvironment_from_XML( pugi::xml_node root_node )
 	std::cout << "dc? " << default_microenvironment_options.outer_Dirichlet_conditions << std::endl; 
 	
 	// now, get the options 
-	node = xml_find_node( root_node , "microenvironment_setup" );
-	node = xml_find_node( node , "options" ); 
+	node = root_node.get("microenvironment_setup");
+	node = node.get("options");
 	
 	// calculate gradients? 
-	default_microenvironment_options.calculate_gradients = xml_get_bool_value( node, "calculate_gradients" ); 
+	default_microenvironment_options.calculate_gradients = node.get("calculate_gradients").as_bool();
 	
 	// track internalized substrates in each agent? 
 	default_microenvironment_options.track_internalized_substrates_in_each_agent 
-		= xml_get_bool_value( node, "track_internalized_substrates_in_each_agent" );
+		= node.get("track_internalized_substrates_in_each_agent").as_bool();
 
-	node = xml_find_node(node, "initial_condition");
+	node = node.get("initial_condition");
 	if (node)
 	{
-		default_microenvironment_options.initial_condition_from_file_enabled = node.attribute("enabled").as_bool();
+		default_microenvironment_options.initial_condition_from_file_enabled = node.get("enabled").as_bool();
 		if (default_microenvironment_options.initial_condition_from_file_enabled)
 		{
-			default_microenvironment_options.initial_condition_file_type = node.attribute("type").as_string();
-			default_microenvironment_options.initial_condition_file = xml_get_string_value(node, "filename");
+			default_microenvironment_options.initial_condition_file_type = node.get("type").as_string();
+			default_microenvironment_options.initial_condition_file = node.get("filename").as_string();
 
 		}
 	}
@@ -935,7 +893,6 @@ bool setup_microenvironment_from_XML( pugi::xml_node root_node )
 	return true;  
 }
 
-bool setup_microenvironment_from_XML( void )
-{ return setup_microenvironment_from_XML( physicell_config_root ); }
+
 
 };

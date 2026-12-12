@@ -70,6 +70,7 @@
 
 #include <array>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 #include <sstream>
@@ -89,10 +90,27 @@ struct Initial_Cell_Loader
 };
 
 constexpr int initial_volume = -1;
-bool load_cells_from_pugixml(pugi::xml_node root, const Initial_Cell_Loader& loader);
-void set_parameters_from_distributions(pugi::xml_node root, const Initial_Cell_Loader& loader);
+enum class Distribution_Kind { uniform, log_uniform, normal, log_normal, log10_normal };
 
-bool is_in(std::string x, std::vector<std::string> A);
+struct Initial_Distribution
+{
+	std::string cell_type, behavior;
+	Distribution_Kind kind{};
+	bool check_base = true;
+	double min{}, max{}, mu{}, sigma{};
+	std::optional<double> lower, upper;
+};
+
+struct Initial_Tissue
+{
+	int cells_per_type{};
+	std::optional<std::string> positions;
+	std::vector<Initial_Distribution> distributions;
+};
+
+Initial_Tissue configure_initial_tissue(Config_Node root);
+void load_initial_tissue(const Initial_Tissue&, const Initial_Cell_Loader& loader);
+
 bool strcmpi(std::string x, std::string y);
 
 }

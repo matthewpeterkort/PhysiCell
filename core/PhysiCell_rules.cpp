@@ -65,6 +65,7 @@
 ###############################################################################
 */
 
+#include <filesystem>
 #include "./PhysiCell_rules.h"
 
 namespace PhysiCell{
@@ -1214,125 +1215,25 @@ void parse_csv_rules_v3( std::string filename )
 /* end of v2 work */
 
 // needs fixing
-void parse_rules_from_pugixml( void )
+void setup_cell_rules(Config_Node rules)
 {
-	pugi::xml_node node = physicell_config_root.child( "cell_rules" ); 
-	if( !node )
-	{ 
-		std::cout << "Error: Could not find <cell_rules> section of XML config file." << std::endl 
-				 <<  "       Cannot parse cell rules, so disabling." << std::endl; 
-
-		PhysiCell_settings.rules_enabled = false; 
-		return; 
-	}
-
-	// find the set of rulesets 
-	node = node.child( "rulesets" ); 
-	if( !node )
-	{ 
-		std::cout << "Error: Could not find <rulesets> in the <cell_rules> section of XML config file." << std::endl 
-				 <<  "       Cannot parse cell rules, so disabling." << std::endl; 
-
-		PhysiCell_settings.rules_enabled = false; 
-		return; 
-	}
-	// find the first ruleset 
-	node = node.child( "ruleset");
-	if( !node )
-	{ 
-		std::cout << "Error: Could not find any <ruleset> in the <rulesets> section of XML config file." << std::endl 
-				 <<  "       Cannot parse cell rules, so disabling." << std::endl; 
-
-		PhysiCell_settings.rules_enabled = false; 
-		return; 
-	}
-
-	while( node )
+	intialize_hypothesis_rulesets();
+	for (const auto rule : rules.items())
 	{
-		std::cout << node.name() << std::endl;
-		if( node.attribute("enabled").as_bool() == true )
-		{ 
-			std::string folder = xml_get_string_value( node, "folder" ); 
-			std::string filename = xml_get_string_value( node, "filename" ); 
-			std::string input_filename = folder + "/" + filename; 
-
-			std::cout << "\tProcessing ruleset in " << input_filename << " ... " << std::endl; 
-			std::string format = node.attribute("format").as_string(); 
-			std::string protocol = node.attribute("protocol").as_string(); 
-			double version = node.attribute("version").as_double(); 
-
-			bool done = false; 
-
-			if( format == "CSV" || format == "csv" )  
-			{ 			
-				if( version < 1.0 )
-				{
-					std::cout << "\tFormat: CSV (prototype version)" << std::endl; 
-
-					// parse_csv_rules_v0( input_filename ); // parse all rules in a CSV file 
-
-					PhysiCell_settings.rules_enabled = true; 
-
-					std::cout << "\t\t**Error: Version < 3 no longer supported.\n\n"; 
-					std::cout << "\t\tSee possible fixes at https://github.com/physicell-training/PhysiCell_common_errors\n\n"; 
-					exit(-1); 
-
-					done = true; 
-				}
-			
-				if(version >= 1.0 - 1e-10 && version < 2.0 - 1e-10 && protocol == "CBHG" && done == false )
-				{
-					std::cout << "\tFormat: CSV (version " << version << ")" << std::endl; 
-
-					// parse_csv_rules_v1( input_filename ); // parse all rules in a CSV file 
-
-					PhysiCell_settings.rules_enabled = true; 
-
-					std::cout << "\t\t**Error: Version < 3 no longer supported.\n\n"; 
-					std::cout << "\t\tSee possible fixes at https://github.com/physicell-training/PhysiCell_common_errors\n\n"; 
-					exit(-1); 
-
-					done = true; 
-				}
-
-				if(version >= 2.0 - 1e-10 && version < 3.0 - 1e-10 && protocol == "CBHG" && done == false )
-				{
-					std::cout << "\tFormat: CSV (preprint version " << version << ")" << std::endl; 
-
-					// parse_csv_rules_v2( input_filename ); // parse all rules in a CSV file 
-
-					PhysiCell_settings.rules_enabled = true; 
-
-					std::cout << "\t\t**Error: Version < 3 no longer supported.\n\n"; 
-					std::cout << "\t\tSee possible fixes at https://github.com/physicell-training/PhysiCell_common_errors\n\n"; 
-					exit(-1); 
-
-					done = true; 
-				}
-
-				if(version >= 3.0 - 1e-10 && protocol == "CBHG" && done == false )
-				{
-					std::cout << "\tFormat: CSV (current version " << version << ")" << std::endl; 
-
-					parse_csv_rules_v3( input_filename ); // parse all rules in a CSV file 
-
-					PhysiCell_settings.rules_enabled = true; 
-
-					done = true; 
-				}
-
-			}  
-
-
-			if( done == false )
-			{ std::cout << "\tWarning: Ruleset had unknown format (" << format << "). Skipping!" << std::endl; }
-
-		}
-		else
-		{ std::cout << "\tRuleset disabled ... " << std::endl; }
-		node = node.next_sibling( "ruleset"); 		
+		if (!rule.get("enabled").as_bool())
+			continue;
+		const std::string_view format = rule.get("format").as_string("csv");
+		const std::string_view protocol = rule.get("protocol").as_string("CBHG");
+		const auto version = rule.get("version").as_double(3.0);
+		if ((format != "csv" && format != "CSV") || protocol != "CBHG" || version < 3.0 - 1e-10)
+			throw std::invalid_argument("Cell rules require CBHG v3 CSV");
+		const std::filesystem::path filename = rule.get("filename").as_string();
+		if (filename.empty())
+			throw std::invalid_argument("An enabled cell ruleset requires a filename");
+		const std::filesystem::path folder = rule.get("folder").as_string();
+		parse_csv_rules_v3((folder / filename).string());
+		PhysiCell_settings.rules_enabled = true;
 	}
-	return; 
 }
 
 void spaces_to_underscore( std::string& str )
@@ -1428,14 +1329,6 @@ std::vector<double> UniformInShell( double r1, double r2 )
 	return { param2*sin(theta) , param2*cos(theta), param1*(1-2*T) }; 
 }
 
-void setup_cell_rules( void )
-{
-	// setup 
-	intialize_hypothesis_rulesets(); 
 
-	// load rules 
-	parse_rules_from_pugixml(); 
-
-}
 
 };

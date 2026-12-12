@@ -26,7 +26,7 @@ int main(int argc, char** argv)
 {
     if (argc > 2)
     {
-        std::cerr << "Usage: " << argv[0] << " [settings.xml]\n";
+        std::cerr << "Usage: " << argv[0] << " [settings.yaml]\n";
         return 1;
     }
 
@@ -43,41 +43,45 @@ int main(int argc, char** argv)
                       << std::chrono::duration<double>(now - phase_start).count() << " s\n";
             phase_start = now;
         };
-        const char* config = argc == 2 ? argv[1] : "config/PhysiCell_settings.xml";
+        const char* path = argc == 2 ? argv[1] : "config/PhysiCell_settings.yaml";
         microenvironment.use_resident_host_storage();
-        if (!load_PhysiCell_config_file(config))
-            return 1;
-
         const auto& settings = PhysiCell_settings;
-        if (!std::isfinite(diffusion_dt) || diffusion_dt <= 0 ||
-            !std::isfinite(mechanics_dt) || mechanics_dt <= 0 ||
-            !std::isfinite(phenotype_dt) || phenotype_dt <= 0 ||
-            !std::isfinite(settings.max_time) || settings.max_time < 0 ||
-            settings.omp_num_threads < 1 ||
-            (settings.enable_full_saves &&
-             (!std::isfinite(settings.full_save_interval) || settings.full_save_interval <= 0)))
-        {
-            std::cerr << "Invalid simulation time, step, thread count, or snapshot interval\n";
-            return 1;
-        }
+        const auto tissue = [&] {
+            Config_File config(path);
+            const auto model = config.root();
+            configure_run(model);
+            if (!std::isfinite(diffusion_dt) || diffusion_dt <= 0 ||
+                !std::isfinite(mechanics_dt) || mechanics_dt <= 0 ||
+                !std::isfinite(phenotype_dt) || phenotype_dt <= 0 ||
+                !std::isfinite(settings.max_time) || settings.max_time < 0 ||
+                settings.omp_num_threads < 1 ||
+                (settings.enable_full_saves &&
+                 (!std::isfinite(settings.full_save_interval) || settings.full_save_interval <= 0)))
+            {
+                throw std::invalid_argument("Invalid simulation time, step, thread count, or snapshot interval");
+            }
 
-        if (settings.enable_full_saves)
-        {
-            create_output_directory(settings.folder);
-        }
+            if (settings.enable_full_saves)
+            {
+                create_output_directory(settings.folder);
+            }
 
-        omp_set_num_threads(settings.omp_num_threads);
-        finish_phase("configuration");
-        setup_microenvironment();
-        finish_phase("host_field");
+            omp_set_num_threads(settings.omp_num_threads);
+            finish_phase("configuration");
+            setup_microenvironment();
+            finish_phase("host_field");
+            create_cell_types(model);
+            auto initial = configure_initial_tissue(model);
+            finish_phase("cell_types");
+            return initial;
+        }();
         Cell_Container cells;
-        create_cell_types();
-        finish_phase("cell_types");
         auto& time = PhysiCell_globals.current_time;
         const auto save_snapshot = [&](const std::string& name) {
             cells.save_resident_snapshot(settings.folder + "/" + name, time);
         };
-        cells.start_resident_cells(setup_tissue, settings.enable_full_saves ? settings.folder + "/initial" : "", time);
+        cells.start_resident_cells(tissue,
+            settings.enable_full_saves ? settings.folder + "/initial" : "", time);
         finish_phase("resident_start");
 
         const auto started = std::chrono::steady_clock::now();

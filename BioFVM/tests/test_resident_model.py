@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Exercise the standalone resident CUDA timestep against CPU snapshots and forced events."""
+"""Exercise the standalone CUDA timestep with snapshot and forced-event checks."""
 import hashlib
+import json
 import math
 import os
 from pathlib import Path
@@ -9,89 +10,113 @@ import struct
 import subprocess
 import sys
 import tempfile
-import xml.etree.ElementTree as ET
+
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "config" / "PhysiCell_settings.xml"
-CPU_REFERENCE = os.environ.get("PHYSICELL_CPU_REFERENCE")
+SOURCE = ROOT / "config/PhysiCell_settings.yaml"
 
 
-def configure(directory, case, *, cpu=False):
-    tree = ET.parse(SOURCE)
-    config = tree.getroot()
-    output = directory / (case + ("-cpu" if cpu else "-gpu"))
-    config.find("save/folder").text = str(output)
-    config.find("save/full_data/enable").text = "true"
-    tumor = config.find("cell_definitions/cell_definition[@name='tumor']/phenotype")
-    for definition in config.findall("cell_definitions/cell_definition"):
-        phenotype = definition.find("phenotype")
-        phenotype.find("motility/options/enabled").text = "false"
-        phenotype.find("cycle/phase_transition_rates/rate").text = "0"
-        for rate in phenotype.findall("death/model/death_rate"):
-            rate.text = "0"
+def read_model(filename):
+    return yaml.load(filename.read_text(), Loader=yaml.BaseLoader)
+
+
+def write_model(model, filename):
+    filename.write_text(yaml.safe_dump(model, sort_keys=False))
+
+
+def named(items, name):
+    return next(item for item in items if item["name"] == name)
+
+
+def check_yaml_errors(directory):
+    model = directory / "invalid.yaml"
+    for contents, diagnostic in (
+        ("domain: {}\ndomain: {}\n", "duplicate key domain"),
+        ("overall: [\n", "YAML line"),
+        ("overall: {max_time: bogus}\n", "expected a finite number"),
+        ("overall: {max_time: 1}\n", "missing required field domain"),
+    ):
+        model.write_text(contents)
+        run = subprocess.run([str(ROOT / "project_gpu"), str(model)], cwd=ROOT,
+                             capture_output=True, text=True)
+        assert run.returncode != 0 and diagnostic in run.stderr, run
+
+
+def configure(directory, case):
+    config = read_model(SOURCE)
+    definitions = config["cell_definitions"]
+    output = directory / (case + "-gpu")
+    config["save"]["folder"] = str(output)
+    config["save"]["full_data"]["enable"] = "true"
+    tumor = named(config["cell_definitions"], "tumor")["phenotype"]
+    for definition in definitions:
+        phenotype = definition["phenotype"]
+        phenotype["motility"]["options"]["enabled"] = "false"
+        phenotype["cycle"]["phase_transition_rates"][0]["value"] = "0"
+        for model in phenotype["death"]:
+            model["death_rate"] = "0"
         if case in ("division", "asymmetric", "fusion", "ingest"):
-            custom = definition.find("custom_data/sample")
-            custom.set("conserved", "true")
-            custom.text = str(int(definition.get("ID")) + 1)
+            custom = definition["custom_data"]["sample"]
+            custom["conserved"] = "true"
+            custom["value"] = str(int(definition["ID"]) + 1)
     if case != "parity":
-        config.find("cell_rules/rulesets/ruleset").set("enabled", "false")
-        config.find("overall/max_time").text = "0"
+        config["cell_rules"][0]["enabled"] = "false"
+        config["overall"]["max_time"] = "0"
     if case in ("division", "asymmetric"):
-        tumor.find("cycle/phase_transition_rates/rate").text = "1"
+        tumor["cycle"]["phase_transition_rates"][0]["value"] = "1"
     if case == "asymmetric":
-        probabilities = tumor.find("cycle/standard_asymmetric_division")
-        probabilities.set("enabled", "true")
-        for node in probabilities:
-            node.text = "1" if node.get("name") == "t_cell" else "0"
+        probabilities = tumor["cycle"]["standard_asymmetric_division"]
+        probabilities["enabled"] = "true"
+        for probability in probabilities["probabilities"]:
+            probability["value"] = "1" if probability["name"] == "t_cell" else "0"
     if case in ("death", "removal"):
-        model = tumor.find("death/model[@name='apoptosis']")
-        model.find("death_rate").text = "1"
+        model = named(tumor["death"], "apoptosis")
+        model["death_rate"] = "1"
         if case == "removal":
-            config.find("overall/dt_phenotype").text = "0.1"
-            config.find("overall/max_time").text = "0.25"
-            model.find("death_rate").text = "100"
+            config["overall"]["dt_phenotype"] = "0.1"
+            config["overall"]["max_time"] = "0.25"
+            model["death_rate"] = "100"
             # The reference shares the apoptosis phase model across cell types.
-            for apoptosis in config.findall("cell_definitions/cell_definition/phenotype/death/model[@name='apoptosis']"):
-                for tag in ("phase_transition_rates", "phase_durations"):
-                    old = apoptosis.find(tag)
-                    if old is not None:
-                        apoptosis.remove(old)
-                durations = ET.SubElement(apoptosis, "phase_durations")
-                ET.SubElement(durations, "duration", index="0", fixed_duration="true").text = "0.05"
+            for definition in definitions:
+                apoptosis = named(definition["phenotype"]["death"], "apoptosis")
+                apoptosis.pop("phase_transition_rates", None)
+                apoptosis["phase_durations"] = [{"index": "0", "fixed_duration": "true", "value": "0.05"}]
     if case == "fusion":
-        tumor.find("cell_interactions/fusion_rates/fusion_rate[@name='t_cell']").text = "100"
+        named(tumor["cell_interactions"]["fusion_rates"], "t_cell")["value"] = "100"
     if case == "ingest":
-        tumor.find("cell_interactions/live_phagocytosis_rates/phagocytosis_rate[@name='t_cell']").text = "100"
+        named(tumor["cell_interactions"]["live_phagocytosis_rates"], "t_cell")["value"] = "100"
     if case in ("springs", "attack"):
-        config.find("overall/max_time").text = "0.11"
+        config["overall"]["max_time"] = "0.11"
     if case == "springs":
-        config.find("options/disable_automated_spring_adhesions").text = "false"
-        for mechanics in config.findall("cell_definitions/cell_definition/phenotype/mechanics"):
-            mechanics.find("attachment_rate").text = "100"
-            mechanics.find("detachment_rate").text = "100"
-            mechanics.find("maximum_number_of_attachments").text = "2"
+        config["options"]["disable_automated_spring_adhesions"] = "false"
+        for definition in definitions:
+            mechanics = definition["phenotype"]["mechanics"]
+            mechanics["attachment_rate"] = "100"
+            mechanics["detachment_rate"] = "100"
+            mechanics["maximum_number_of_attachments"] = "2"
     if case == "attack":
-        interactions = tumor.find("cell_interactions")
-        interactions.find("attack_rates/attack_rate[@name='t_cell']").text = "100"
-        interactions.find("attack_damage_rate").text = "2"
-        interactions.find("attack_duration").text = "100"
+        interactions = tumor["cell_interactions"]
+        named(interactions["attack_rates"], "t_cell")["value"] = "100"
+        interactions["attack_damage_rate"] = "2"
+        interactions["attack_duration"] = "100"
     if case == "transformation":
-        tumor.find("cell_transformations/transformation_rates/transformation_rate[@name='t_cell']").text = "10"
-        tumor.find("volume/fluid_change_rate").text = "0.123"
-        config.find("cell_definitions/cell_definition[@name='t_cell']/phenotype/volume/fluid_change_rate").text = "0.456"
+        named(tumor["cell_transformations"]["transformation_rates"], "t_cell")["value"] = "10"
+        tumor["volume"]["fluid_change_rate"] = "0.123"
+        named(config["cell_definitions"], "t_cell")["phenotype"]["volume"]["fluid_change_rate"] = "0.456"
     if case == "necrosis":
-        config.find("overall/dt_phenotype").text = "0.1"
-        config.find("overall/max_time").text = "0.25"
-        model = tumor.find("death/model[@name='necrosis']")
-        model.find("death_rate").text = "100"
-        model.find("parameters/relative_rupture_volume").text = "1.01"
-        model.find("parameters/unlysed_fluid_change_rate").text = "10"
-        model.find("parameters/lysed_fluid_change_rate").text = "0.08"
+        config["overall"]["dt_phenotype"] = "0.1"
+        config["overall"]["max_time"] = "0.25"
+        model = named(tumor["death"], "necrosis")
+        model["death_rate"] = "100"
+        model["parameters"]["relative_rupture_volume"] = "1.01"
+        model["parameters"]["unlysed_fluid_change_rate"] = "10"
+        model["parameters"]["lysed_fluid_change_rate"] = "0.08"
     if case in ("seed-v1", "seed-v2"):
-        config.find("user_parameters/number_of_cells").text = "2"
-        positions = config.find("initial_conditions/cell_positions")
-        positions.find("folder").text = str(directory)
-        positions.find("filename").text = case + ".csv"
+        config["user_parameters"]["number_of_cells"]["value"] = "2"
+        positions = config["initial_conditions"]["cell_positions"]
+        positions["folder"] = str(directory)
+        positions["filename"] = case + ".csv"
         if case == "seed-v1":
             (directory / (case + ".csv")).write_text("1,2,3,0\n4,5,6,1\n")
         else:
@@ -99,76 +124,75 @@ def configure(directory, case, *, cpu=False):
                 "x,y,z,type,volume,custom:sample,migration speed,migration bias,anti_tumoral_factor secretion,apoptosis\n"
                 "1,2,3,tumor,3000,8,0.31,0.8,3.125,0.0007\n"
                 "4,5,6,t_cell,skip,,0.41,skip,skip,skip\n")
-            definition = config.find("cell_definitions/cell_definition[@name='tumor']")
-            distributions = definition.find("initial_parameter_distributions")
-            distributions.set("enabled", "true")
-            distribution = ET.SubElement(distributions, "distribution", type="Uniform", check_base="false")
-            ET.SubElement(distribution, "behavior").text = "volume"
-            ET.SubElement(distribution, "min").text = "2800"
-            ET.SubElement(distribution, "max").text = "2900"
+            definition = named(config["cell_definitions"], "tumor")
+            distributions = definition["initial_parameter_distributions"]
+            distributions["enabled"] = "true"
+            distributions["distributions"] = [
+                {"type": "Uniform", "check_base": "false", "behavior": "volume", "min": "2800", "max": "2900"}
+            ]
     if case == "ingest-chain":
-        t_cell = config.find("cell_definitions/cell_definition[@name='t_cell']/phenotype")
-        tumor.find("cell_interactions/live_phagocytosis_rates/phagocytosis_rate[@name='t_cell']").text = "100"
-        t_cell.find("cell_interactions/live_phagocytosis_rates/phagocytosis_rate[@name='macrophage']").text = "100"
-        positions = config.find("initial_conditions/cell_positions")
-        positions.find("folder").text = str(directory)
-        positions.find("filename").text = "ingest-chain.csv"
+        t_cell = named(config["cell_definitions"], "t_cell")["phenotype"]
+        named(tumor["cell_interactions"]["live_phagocytosis_rates"], "t_cell")["value"] = "100"
+        named(t_cell["cell_interactions"]["live_phagocytosis_rates"], "macrophage")["value"] = "100"
+        positions = config["initial_conditions"]["cell_positions"]
+        positions["folder"] = str(directory)
+        positions["filename"] = "ingest-chain.csv"
         (directory / "ingest-chain.csv").write_text(
             "x,y,z,type\n28,28,0,tumor\n28.1,28,0,t_cell\n28.2,28,0,macrophage\n")
     if case == "generated":
-        config.find("initial_conditions/cell_positions").set("enabled", "false")
-        config.find("user_parameters/number_of_cells").text = "64"
-        for index, variable in enumerate(config.findall("microenvironment_setup/variable")):
-            variable.find("initial_condition").text = str((index + 1) / 8)
+        config["initial_conditions"]["cell_positions"]["enabled"] = "false"
+        config["user_parameters"]["number_of_cells"]["value"] = "64"
+        for index, variable in enumerate(config["microenvironment_setup"]["substrates"]):
+            variable["initial_condition"] = str((index + 1) / 8)
         for axis in "xyz":
-            config.find(f"domain/{axis}_min").text = "0"
-            config.find(f"domain/{axis}_max").text = "8"
+            config["domain"][f"{axis}_min"] = "0"
+            config["domain"][f"{axis}_max"] = "8"
     if case in ("compact-bins", "wide-contacts"):
         for axis, extent in zip("xyz", (150, 90, 90)):
-            config.find(f"domain/{axis}_min").text = "0"
-            config.find(f"domain/{axis}_max").text = str(extent)
-            config.find(f"domain/d{axis}").text = "30"
-        positions = config.find("initial_conditions/cell_positions")
-        positions.find("folder").text = str(directory)
-        positions.find("filename").text = case + ".csv"
+            config["domain"][f"{axis}_min"] = "0"
+            config["domain"][f"{axis}_max"] = str(extent)
+            config["domain"][f"d{axis}"] = "30"
+        positions = config["initial_conditions"]["cell_positions"]
+        positions["folder"] = str(directory)
+        positions["filename"] = case + ".csv"
         if case == "wide-contacts":
-            tumor.find("volume/total").text = str(4 * math.pi * 20**3 / 3)
+            tumor["volume"]["total"] = str(4 * math.pi * 20**3 / 3)
             rows = "29,44,44,tumor\n61,44,44,tumor\n135,75,75,tumor\n"
         else:
             rows = "59,44,44,tumor\n61,44,44,tumor\n135,75,75,tumor\n"
         (directory / (case + ".csv")).write_text("x,y,z,type\n" + rows)
     if case == "transport-order":
         for axis, extent in zip("xyz", (2, 1, 1)):
-            config.find(f"domain/{axis}_min").text = "0"
-            config.find(f"domain/{axis}_max").text = str(extent)
-            config.find(f"domain/d{axis}").text = "1"
-        positions = config.find("initial_conditions/cell_positions")
-        positions.find("folder").text = str(directory)
-        positions.find("filename").text = "transport-order.csv"
+            config["domain"][f"{axis}_min"] = "0"
+            config["domain"][f"{axis}_max"] = str(extent)
+            config["domain"][f"d{axis}"] = "1"
+        positions = config["initial_conditions"]["cell_positions"]
+        positions["folder"] = str(directory)
+        positions["filename"] = "transport-order.csv"
         (directory / "transport-order.csv").write_text("x,y,z,type\n0.5,0.5,0.5,tumor\n")
-        tumor.find("volume/total").text = "1"
-        tumor.find("volume/nuclear").text = "0.3"
-        variable = config.find("microenvironment_setup/variable[@name='anti_tumoral_factor']")
-        variable.find("physical_parameter_set/diffusion_coefficient").text = "100"
-        variable.find("physical_parameter_set/decay_rate").text = "0"
-        rates = tumor.find("secretion/substrate[@name='anti_tumoral_factor']")
-        rates.find("secretion_rate").text = "100"
-        rates.find("secretion_target").text = "2"
+        tumor["volume"]["total"] = "1"
+        tumor["volume"]["nuclear"] = "0.3"
+        variable = named(config["microenvironment_setup"]["substrates"], "anti_tumoral_factor")
+        variable["physical_parameter_set"]["diffusion_coefficient"] = "100"
+        variable["physical_parameter_set"]["decay_rate"] = "0"
+        rates = named(tumor["secretion"], "anti_tumoral_factor")
+        rates["secretion_rate"] = "100"
+        rates["secretion_target"] = "2"
     if case.startswith("field-"):
-        config.find("initial_conditions/cell_positions").set("enabled", "false")
+        config["initial_conditions"]["cell_positions"]["enabled"] = "false"
         for axis in "xyz":
-            config.find(f"domain/{axis}_min").text = "0"
-            config.find(f"domain/{axis}_max").text = "3"
-        for variable in config.findall("microenvironment_setup/variable"):
-            params = variable.find("physical_parameter_set")
-            params.find("diffusion_coefficient").text = "0"
-            params.find("decay_rate").text = "0"
-        field = config.find("microenvironment_setup/options/initial_condition")
+            config["domain"][f"{axis}_min"] = "0"
+            config["domain"][f"{axis}_max"] = "3"
+        for variable in config["microenvironment_setup"]["substrates"]:
+            params = variable["physical_parameter_set"]
+            params["diffusion_coefficient"] = "0"
+            params["decay_rate"] = "0"
+        field = config["microenvironment_setup"]["options"]["initial_condition"]
         matlab = case.startswith("field-matlab")
-        field.set("type", "matlab" if matlab else "csv")
-        field.set("enabled", "true")
+        field["type"] = "matlab" if matlab else "csv"
+        field["enabled"] = "true"
         source = directory / (case + (".mat" if matlab else ".csv"))
-        field.find("filename").text = str(source)
+        field["filename"] = str(source)
         rows = [(x + .5, y + .5, z + .5, *(x + 3 * y + 9 * z + s / 8 for s in range(5)))
                 for z in range(3) for y in range(3) for x in range(3)]
         if case.endswith("-duplicate"):
@@ -178,15 +202,15 @@ def configure(directory, case, *, cpu=False):
             source.write_bytes(struct.pack("<5i", 0, len(rows), 8, 0, len(name)) + name +
                                b"".join(struct.pack(f"<{len(rows)}d", *column) for column in zip(*rows)))
         else:
-            substrates = [node.get("name") for node in config.findall("microenvironment_setup/variable")]
+            substrates = [node.get("name") for node in config["microenvironment_setup"]["substrates"]]
             unlabeled = case == "field-csv-unlabeled"
             header = "" if unlabeled else ",".join(["x", "y", "z", *substrates]) + "\n"
             contents = header + "".join(",".join(map(str, row)) + "\n" for row in rows)
             source.write_bytes((contents.replace("\n", "\r\n") if unlabeled else contents).encode())
     if case == "empty":
-        config.find("initial_conditions/cell_positions").set("enabled", "false")
-    filename = output.with_suffix(".xml")
-    tree.write(filename)
+        config["initial_conditions"]["cell_positions"]["enabled"] = "false"
+    filename = output.with_suffix(".yaml")
+    write_model(config, filename)
     return filename, output
 
 
@@ -199,10 +223,16 @@ def load_mat(path):
         return fields, cells, struct.unpack(f"<{fields * cells}d", stream.read())
 
 
+def read_manifest(output, snapshot):
+    manifest = json.loads((output / (snapshot + ".json")).read_text(encoding="utf-8"))
+    assert manifest["schema_version"] == 1
+    return manifest
+
+
 def read_column(output, key, *, snapshot="final"):
-    labels = ET.parse(output / (snapshot + ".xml")).findall(".//label")
-    index = next(int(label.attrib["index"]) for label in labels if label.text == key)
-    width, _, values = load_mat(output / (snapshot + "_cells.mat"))
+    cells = read_manifest(output, snapshot)["cells"]
+    index = next(label["index"] for label in cells["columns"] if label["name"] == key)
+    width, _, values = load_mat(output / cells["file"])
     return values[index::width]
 
 
@@ -220,10 +250,9 @@ def run_model(executable, filename):
     return int(count[1])
 
 
-def run(directory, case, *, cpu=False):
-    filename, output = configure(directory, case, cpu=cpu)
-    executable = Path(CPU_REFERENCE).resolve() if cpu else ROOT / "project_gpu"
-    return run_model(executable, filename), output
+def run(directory, case):
+    filename, output = configure(directory, case)
+    return run_model(ROOT / "project_gpu", filename), output
 
 
 def contact_sets(path):
@@ -253,22 +282,32 @@ def compare_linked(reference):
     print(f"Candidate SHA-256 {candidate_hash}", flush=True)
     with tempfile.TemporaryDirectory(prefix="physicell-linked-parity-") as temporary:
         scratch = Path(temporary)
-        tree = ET.parse(ROOT / "config/scale_a100_90m.xml")
+        config = read_model(ROOT / "config/scale_a100_90m.yaml")
         for axis in "xyz":
-            tree.find(f"domain/{axis}_max").text = "150"
-        tree.find("user_parameters/number_of_cells").text = "2000"
-        tree.find("overall/max_time").text = "0.30"
-        tree.find("save/full_data/enable").text = "true"
-        tree.find("save/full_data/interval").text = "0.10"
+            config["domain"][f"{axis}_max"] = "150"
+        config["user_parameters"]["number_of_cells"]["value"] = "2000"
+        config["overall"]["max_time"] = "0.30"
+        config["save"]["full_data"]["enable"] = "true"
+        config["save"]["full_data"]["interval"] = "0.10"
         old, new = scratch / "linked", scratch / "candidate"
         for executable, output in ((reference, old), (candidate, new)):
-            tree.find("save/folder").text = str(output)
-            model = output.with_suffix(".xml")
-            tree.write(model)
+            config["save"]["folder"] = str(output)
+            model = output.with_suffix(".yaml")
+            write_model(config, model)
             assert run_model(executable, model) == 6000
         check_initial_snapshot(old, new)
-        nodes = ET.parse(new / "initial.xml").findall(".//label")
-        position = int(next(node.get("index") for node in nodes if node.text == "position"))
+        manifests = sorted(path.stem for path in new.glob("*.json"))
+        assert "initial" in manifests and "final" in manifests
+        assert manifests == sorted(path.stem for path in old.glob("*.json"))
+        for name in manifests:
+            manifest = read_manifest(new, name)
+            assert manifest == read_manifest(old, name), name
+            width, count, _ = load_mat(new / manifest["cells"]["file"])
+            assert (manifest["cells"]["width"], manifest["cells"]["count"]) == (width, count)
+            for filename in (manifest["mesh"]["file"], manifest["fields"]["file"], *manifest["graphs"].values()):
+                assert (new / filename).is_file(), filename
+        position = next(column["index"] for column in read_manifest(new, "initial")["cells"]["columns"]
+                        if column["name"] == "position")
         width, _, initial = load_mat(new / "initial_cells.mat")
         _, _, final = load_mat(new / "final_cells.mat")
         assert any(math.floor(x / 30) != math.floor(y / 30)
@@ -288,40 +327,40 @@ def compare_linked(reference):
     print("Linked GPU reference comparison passed after voxel crossings")
 
 
-def check_initial_snapshot(cpu, gpu):
+def check_initial_snapshot(reference_directory, candidate_directory):
     for filename in ("initial_microenvironment0.mat", "initial_cells.mat"):
-        reference = load_mat(cpu / filename)
-        result = load_mat(gpu / filename)
+        reference = load_mat(reference_directory / filename)
+        result = load_mat(candidate_directory / filename)
         assert reference == result, filename
     for graph in ("cell_neighbor_graph", "attached_cells_graph", "spring_attached_cells_graph"):
         filename = f"initial_{graph}.txt"
-        assert (cpu / filename).read_text() == (gpu / filename).read_text(), filename
+        assert (reference_directory / filename).read_bytes() == (candidate_directory / filename).read_bytes(), filename
 
 
 def check_rate_columns_during_population_changes(directory):
     for case in ("division", "removal"):
         filename, output = configure(directory, case)
-        tree = ET.parse(filename)
-        tree.find("user_parameters/number_of_cells").text = "0"
+        config = read_model(filename)
+        config["user_parameters"]["number_of_cells"]["value"] = "0"
         output = output.with_name("rate-" + output.name)
-        tree.find("save/folder").text = str(output)
+        config["save"]["folder"] = str(output)
         for axis in "xyz":
-            tree.find(f"domain/{axis}_min").text = "0"
-            tree.find(f"domain/{axis}_max").text = "180"
-            tree.find(f"domain/d{axis}").text = "30"
-        positions = tree.find("initial_conditions/cell_positions")
-        positions.find("folder").text = str(directory)
-        positions.find("filename").text = "rate-cells.csv"
+            config["domain"][f"{axis}_min"] = "0"
+            config["domain"][f"{axis}_max"] = "180"
+            config["domain"][f"d{axis}"] = "30"
+        positions = config["initial_conditions"]["cell_positions"]
+        positions["folder"] = str(directory)
+        positions["filename"] = "rate-cells.csv"
         (directory / "rate-cells.csv").write_text(
             "x,y,z,type,anti_tumoral_factor secretion,apoptosis\n"
             "45,45,45,tumor,3.125,skip\n"
             "90,90,90,t_cell,2.25,0.0007\n"
             "135,135,135,macrophage,5.25,0.0009\n"
         )
-        tumor = tree.find("cell_definitions/cell_definition[@name='tumor']/phenotype")
+        tumor = named(config["cell_definitions"], "tumor")["phenotype"]
         if case == "division":
-            tumor.find("cycle/phase_transition_rates/rate").text = "100"
-        tree.write(filename)
+            tumor["cycle"]["phase_transition_rates"][0]["value"] = "100"
+        write_model(config, filename)
         assert run_model(ROOT / "project_gpu", filename) == (4 if case == "division" else 2)
         actual = dict(zip(read_column(output, "ID"), zip(read_column(output, "secretion_rates"),
                                                         read_column(output, "death_rates"))))
@@ -335,6 +374,7 @@ def check_rate_columns_during_population_changes(directory):
 def main():
     with tempfile.TemporaryDirectory(prefix="physicell-resident-") as temporary:
         directory = Path(temporary)
+        check_yaml_errors(directory)
         count, gpu = run(directory, "parity")
         assert count == 48
         assert read_column(gpu, "ID") == tuple(range(48))
@@ -352,23 +392,7 @@ def main():
                 assert all(2800 <= value <= 2900 for cell_type, value in zip(
                     read_column(initial_gpu, "cell_type", snapshot="initial"),
                     read_column(initial_gpu, "total_volume", snapshot="initial")) if cell_type == 0)
-            if CPU_REFERENCE:
-                _, initial_cpu = run(directory, case, cpu=True)
-                check_initial_snapshot(initial_cpu, initial_gpu)
         print("Initial snapshot checks passed for both CSV versions, random placement and distributions")
-
-        if CPU_REFERENCE:
-            _, cpu = run(directory, "parity", cpu=True)
-            check_initial_snapshot(cpu, gpu)
-            for filename in ("final_microenvironment0.mat", "final_cells.mat"):
-                reference = load_mat(cpu / filename)
-                result = load_mat(gpu / filename)
-                assert reference[:2] == result[:2]
-                assert all(math.isclose(a, b, rel_tol=1e-10, abs_tol=1e-11)
-                           for a, b in zip(reference[2], result[2])), filename
-                error = max(abs(a - b) for a, b in zip(reference[2], result[2]))
-                print(f"CPU parity for {filename}, max error {error:g}")
-            assert contact_sets(cpu / "final_cell_neighbor_graph.txt") == contact_sets(gpu / "final_cell_neighbor_graph.txt")
 
         for case in ("field-csv", "field-matlab", "field-csv-unlabeled"):
             count, field = run(directory, case)
@@ -378,9 +402,6 @@ def main():
             assert load_mat(field / "final_microenvironment0.mat") == (width, voxels, values)
             assert all(values[width * i + 4 + s] == i + s / 8
                        for i in range(voxels) for s in range(5))
-            if CPU_REFERENCE and case != "field-csv-unlabeled":
-                _, reference = run(directory, case, cpu=True)
-                check_initial_snapshot(reference, field)
             print(f"Initial {case} snapshot passed")
 
         for case in ("field-csv-duplicate", "field-matlab-duplicate"):
@@ -451,9 +472,6 @@ def main():
                     read_column(output, "ID", snapshot="initial"),
                     read_column(output, "cell_type", snapshot="initial")) if cell_type != 0}
                 assert set(read_column(output, "ID")) == survivors
-                if CPU_REFERENCE:
-                    _, reference = run(directory, case, cpu=True)
-                    assert read_column(output, "ID") == read_column(reference, "ID")
             if case == "necrosis":
                 phases = read_column(output, "current_phase")
                 assert phases.count(102.0) == 16
@@ -488,9 +506,9 @@ def main():
             print(f"Resident CUDA {case} passed ({count} cells)")
 
         filename, _ = configure(directory, "division")
-        tree = ET.parse(filename)
-        tree.find("save/full_data/enable").text = "false"
-        tree.write(filename)
+        config = read_model(filename)
+        config["save"]["full_data"]["enable"] = "false"
+        write_model(config, filename)
         env = os.environ.copy()
         env.pop("PHYSICELL_GPU_CELL_CAPACITY", None)
         result = subprocess.run([str(ROOT / "project_gpu"), str(filename)], cwd=ROOT,

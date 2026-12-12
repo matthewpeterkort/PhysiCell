@@ -77,7 +77,7 @@
 #include <chrono>
 #include <unordered_map>
 
-#include "./PhysiCell_pugixml.h"
+#include "PhysiCell_config.h"
 #include "../BioFVM/BioFVM.h"
 
 #include "../core/PhysiCell_constants.h" 
@@ -87,10 +87,7 @@ using namespace BioFVM;
 
 namespace PhysiCell{
  	
-extern pugi::xml_node physicell_config_root; 
-
-bool read_PhysiCell_config_file( std::string filename );
-bool load_PhysiCell_config_file( std::string filename  );
+void configure_run(Config_Node root);
 
 class PhysiCell_Settings
 {
@@ -113,6 +110,7 @@ class PhysiCell_Settings
 	bool enable_full_saves = false;
 
 	bool disable_automated_spring_adhesions = false; 
+	std::string gpu_mechanics_work = "spatial";
 	
 	// cell rules option
 	bool rules_enabled = false; 
@@ -121,7 +119,7 @@ class PhysiCell_Settings
 	
 	PhysiCell_Settings();
 	
-	void read_from_pugixml( void ); 
+	void read_config(Config_Node root);
 };
 
 bool create_directories(const std::string &path);
@@ -204,7 +202,7 @@ class User_Parameters
 	Parameters<double> doubles; 
 	Parameters<std::string> strings; 
 	
-	void read_from_pugixml( pugi::xml_node parent_node );
+	void read_config(Config_Node root);
 }; 
 
 extern PhysiCell_Globals PhysiCell_globals; 
@@ -213,8 +211,7 @@ extern PhysiCell_Settings PhysiCell_settings;
 
 extern User_Parameters parameters; 
 
-bool setup_microenvironment_from_XML( pugi::xml_node root_node );
-bool setup_microenvironment_from_XML( void );
+
 
 }
 

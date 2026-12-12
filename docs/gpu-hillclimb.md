@@ -4,15 +4,15 @@ Use [the optimization backlog](../TODO.md#single-gpu-optimization-targets) for t
 
 ## Goal and starting point
 
-**Drive mechanics and rebinning time and peak VRAM down on the 90M-cell benchmark on one A100-SXM4-80GB.** Use the saved XML with `PHYSICELL_GPU_CELL_CAPACITY=90000000` and snapshots disabled. Choose a larger benchmark only when measured VRAM savings cover its projected needs, including fields and scratch. Keep 90M for before-and-after comparisons.
+**Drive mechanics and rebinning time and peak VRAM down on the 90M-cell benchmark on one A100-SXM4-80GB.** Use the saved YAML with `PHYSICELL_GPU_CELL_CAPACITY=90000000` and snapshots disabled. Choose a larger benchmark only when measured VRAM savings cover its projected needs, including fields and scratch. Keep 90M for before-and-after comparisons. [Current baseline and run command](scale-benchmark.md#active-benchmark-results)
 
-The linked implementation took **12.862 s** in the historical trace of the [90M-cell fixture](../config/scale_a100_90m.xml) at 90M slots. The trace attributed **8.197 s** to mechanics and **3.575 s** to the combined mechanics and secretion rebin commit. Measure **index build plus mechanics plus rebinning** together so moving work between kernels cannot count as a win. Record total loop time and simulated seconds per wall second, plus end-to-end wall time, peak VRAM, and peak host RSS. The first [same-node comparison](scale-benchmark.md#active-benchmark-results) includes the compact mechanics candidate and the contact-coverage fix.
+The linked implementation took **12.862 s** in the historical trace of the [90M-cell fixture](../config/scale_a100_90m.yaml) at 90M slots. The trace attributed **8.197 s** to mechanics and **3.575 s** to the combined mechanics and secretion rebin commit. Measure **index build plus mechanics plus rebinning** together so moving work between kernels cannot count as a win. Record total loop time and simulated seconds per wall second, plus end-to-end wall time, peak VRAM, and peak host RSS. The first [same-node comparison](scale-benchmark.md#historical-performance-measurements) includes the compact mechanics candidate and the contact-coverage fix.
 
 Use the short, fixed-population workload for capacity and performance measurements. Keep separate measurements for growing and interactive populations and for snapshots. Record feature flags, event counts, and output cadence for those workloads.
 
 ## Measured memory baseline
 
-The linked implementation used **51.71 GiB** of tracked device allocations with 90M live cells and 90M slots. Use this workload for capacity and layout comparisons. Record live cells and reserved slots alongside each memory measurement.
+The original linked implementation used **51.71 GiB** of tracked device allocations with 90M live cells and 90M slots. Use the [current allocation breakdown](gpu-space-decisions.md#current-slab-build) for layout comparisons. Record live cells and reserved slots alongside each memory measurement.
 
 For each design, account for mutable cell state, shared type data, both spatial indexes, field buffers, optional features, reserved slots, and transient scratch at peak. Make each hot phase read only the columns it needs. Keep type constants shared, allocate rare state sparsely, and size temporary buffers by the tiles or events being processed where possible. When a design changes the numerical method or precision, validate its accuracy against the configured model. Hold the benchmark configuration fixed for performance comparisons.
 
@@ -37,20 +37,20 @@ The model and its configuration define the requirements. Hold the initial condit
 ### Close the review findings before timing
 
 1. **Check contact coverage independently.** Use a tiny all-pairs oracle for contact eligibility and pressure, with at least one eligible pair whose centers are two bins apart. Compare the candidate against the oracle. A linked reference can share the same missed-contact bug. The resident search now checks beyond the adjacent bins when the current interaction extent requires it.
-2. **Require the linked comparison.** Run `make check-gpu` for general coverage and `make check-gpu-parity` with a pinned, executable linked GPU reference for compact mechanics acceptance. The reference-backed run must compare snapshots and contact sets after cells cross voxel boundaries. A missing reference is a failed acceptance run.
+2. **Require the reference comparison.** Run `make check-gpu` for general coverage and `make check-gpu-parity` against a pinned CUDA executable that reads YAML and writes JSON manifests. The reference-backed run compares snapshots and contact sets after cells cross voxel boundaries.
 3. **Freeze the transport reference for this hill climb.** Both the imported and current runners apply diffusion before cell secretion and uptake. Use that order for layout and performance changes. The [PhysiCell paper](https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1005991) describes the reverse split. Keep a two-voxel fixture with a localized source in the suite to distinguish the two. Any change to the split belongs in a separate solver comparison against the transport equations.
-4. **Pin build provenance.** Build the linked reference from `9215fa0` for new paired runs. Record the exact source revision, executable SHA-256, build flags, and compiler versions for both binaries, and retain the raw timing and allocation reports. Record a fresh baseline on the same node. The old trace measures the workload but does not supply a verified binary hash.
+4. **Pin build provenance.** Record the exact source revision, executable SHA-256, build flags, and compiler versions for both binaries. Retain the raw timing and allocation reports. Record a fresh baseline on the same node.
 
 Run the required comparison from the candidate checkout using the reference digest recorded during the build:
 
 ```sh
-PHYSICELL_LINKED_REFERENCE=/path/to/linked/project_gpu \
+PHYSICELL_LINKED_REFERENCE=/path/to/reference/project_gpu \
 PHYSICELL_LINKED_REFERENCE_SHA256="recorded-digest" make check-gpu-parity
 ```
 
 ### Measure the candidates
 
-1. Freeze the linked reference revision and compact candidate source. Record the XML hash, seed, hardware, CUDA version, slot count, snapshots, and scheduler allocation. Use the same node, 90M slots, and run settings for each pair. Measure startup separately from the simulation loop.
+1. Freeze the reference revision and compact candidate source. Record the YAML hash, seed, hardware, CUDA version, slot count, snapshots, and scheduler allocation. Use the same node, 90M slots, and run settings for each pair. Measure startup separately from the simulation loop.
 2. Establish timing noise with repeated baseline runs. Run at least five paired comparisons, alternating which binary runs first, and report median loop times, spread, and paired deltas. Run without the profiler for the acceptance timing. Use separate traces to explain how a candidate changes index build, force evaluation, or rebinning.
 3. Record actual simulated time, start and end population, mechanics passes, and failed checks. For spatial changes, count moved cells, neighbor candidates, and accepted contacts in diagnostic runs. Report peak VRAM with the same tool for both binaries and label allocator totals separately from process VRAM.
 4. Run `make check-gpu` and validate the candidate against the relevant model requirements before accepting it. Use parity for equivalent layout changes and the numerical or stochastic checks above when the method changes. Use empty and sparse bins, boundary crossings, dense bins, variable radii, and the appropriate event fixtures. Add an event-rich or snapshot workload when that is where the change is meant to pay off.
@@ -64,11 +64,11 @@ PHYSICELL_LINKED_REFERENCE_SHA256="recorded-digest" make check-gpu-parity
 
 ## Where to go when the measurements change
 
-The [90M mechanics profile](scale-benchmark.md#mechanics-and-motility-profile) measured 5.709 s for neighbor traversal and force evaluation and 0.037 s for motility. Their sum matched the 5.749 s fused kernel within 4 ms. Sampled traversal tested about 39 candidate distances per accepted contact. Compare the current stencil with finer sub-bins first to reduce candidate work. Compare spatial tiling for reuse of neighbor reads. Time index maintenance and traversal together, with the wide-contact oracle and cases spanning different interaction radii and occupancies. ARC denied access to GPU hardware counters, so lane utilization and memory-stall attribution remain open.
+The [historical mechanics profile](scale-benchmark.md#mechanics-and-motility-profile) measured 5.709 s in neighbor traversal and force evaluation and 37 ms in motility before fine bins and spatial dispatch. Use a fresh trace of the current slab build to rank force work, staging, and indexing. Compare bin rejection or geometry reuse only after counting candidate work on the current layout. Time indexing and traversal together and check wide contacts, variable interaction radii, and dense bins. ARC denied access to GPU hardware counters in the earlier study, so lane utilization and memory-stall attribution remain open.
 
 ### Mechanics redesign
 
-1. **Build a conservative spatial index from current geometry.** Give the force pass compact ranges of cell rows, bin bounds derived from the grid, and each occupied bin's maximum interaction extent. The search must cover both repulsion and adhesion. Choose the layout outside the traversal loop. Benchmark 15 µm bins first against the current 30 µm bins and a 10 µm variant. Account for index construction, scratch and empty-bin probes. Compare coarse-to-fine search if a few large cells make a global extent expensive.
+1. **Keep a conservative spatial index.** The compact path uses sorted cell ranges, 10 µm bins by default, and conservative bounds shared by groups of eight bins. The ordered path uses 30 µm bins. The search must cover both repulsion and adhesion. Account for index construction, scratch, and empty-bin probes. Compare coarse-to-fine search if a few large cells make a global extent expensive.
 2. **Filter at bin granularity, then accumulate into the owning cell.** Reject a bin before loading its cell rows when the distance to its bounds proves no force is possible. For the remaining rows, keep the exact pair test, force, and pressure accumulation in the same pass. Use one force evaluator across traversal layouts. Compare spatial tiles only after measuring how much pair traffic survives bin filtering. Keep candidate pairs transient so the design does not need a capacity-sized pair list.
 3. **Keep optional work at explicit boundaries.** Motility reads the field and updates motion state. Contact arbitration and spring attachment depend on event rules and may observe traversal order. Keep the existing ordered path for those workloads until a separate comparison validates their event behavior. Position integration consumes the completed force and motility results after the read-only geometry phase.
 4. **Verify before promoting a layout.** Compare contact and repulsive-neighbor sets against all pairs on fixed positions, then check forces, pressure, and short trajectories. Include sparse and clustered cells, domain boundaries, and cells whose interaction radius spans multiple bins. Measure the complete loop, index build plus traversal, and peak VRAM at 90M.

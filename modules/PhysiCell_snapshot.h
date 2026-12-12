@@ -65,30 +65,21 @@
 ###############################################################################
 */
 
-#ifndef __PhysiCell_MultiCellDS_h__
-#define __PhysiCell_MultiCellDS_h__
+#pragma once
 
 #include <functional>
-#include <iostream>
-#include <sstream>
-#include <ctime>
-#include <cmath>
 #include <string>
 #include <vector>
-#include <random>
-#include <chrono>
 
-#include "../core/PhysiCell.h"
-#include "../BioFVM/BioFVM_MultiCellDS.h"
+#include "../BioFVM/BioFVM_microenvironment.h"
+#include "../BioFVM/BioFVM_resident_cells.h"
 
-namespace PhysiCell{
-
+namespace PhysiCell
+{
+struct Phenotype;
 using Initial_Snapshot_Phenotype = std::function<Phenotype*(std::size_t)>;
 
-void save_PhysiCell_to_MultiCellDS_v2( std::string filename_base , Microenvironment& M , double current_simulation_time,
-    const BioFVM::resident_snapshot& snapshot,
-    const std::vector<BioFVM::resident_type>& types, const Initial_Snapshot_Phenotype& initial_phenotype = {});
-
-};
-
-#endif
+void save_snapshot(const std::string& base, const std::string& mesh_path, BioFVM::Microenvironment& field,
+    double time, const BioFVM::resident_snapshot& snapshot, const std::vector<BioFVM::resident_type>& types,
+    const Initial_Snapshot_Phenotype& initial_phenotype = {});
+}

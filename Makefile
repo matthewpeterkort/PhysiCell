@@ -21,6 +21,8 @@ CXXFLAGS ?= -O3 -march=native -std=c++20
 CORE_FLAGS = $(filter-out -O%,$(CXXFLAGS)) -O2
 NVCC ?= nvcc
 NVCC_FLAGS ?= -O3 -std=c++17
+YAML_CFLAGS ?= $(shell pkg-config --cflags yaml-0.1)
+YAML_LIBS ?= $(shell pkg-config --libs yaml-0.1)
 BUILD := build
 BIO := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard BioFVM/*.cpp))
 CORE := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard core/*.cpp modules/*.cpp custom_modules/*.cpp))
@@ -35,7 +37,9 @@ all: project_gpu
 gpu: project_gpu
 
 project_gpu: $(BUILD)/main.o $(CORE) $(BIO) $(CUDA)
-	$(NVCC) $(NVCC_FLAGS) $(CUDALIBS) $^ -o $@
+	$(NVCC) $(NVCC_FLAGS) $(CUDALIBS) $^ $(YAML_LIBS) -o $@
+
+$(BUILD)/modules/PhysiCell_config.o: CPPFLAGS += $(YAML_CFLAGS)
 
 $(CORE) $(BUILD)/BioFVM/BioFVM_mesh.o: CXXFLAGS := $(CORE_FLAGS)
 

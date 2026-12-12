@@ -12,6 +12,7 @@ set -euo pipefail
 bundle="$PWD"
 results="$bundle/results"
 mkdir -p "$results" "$bundle/source"
+cp "$bundle/preflight.xml" "$bundle/run.xml" "$results/"
 tar -xzf "$bundle/upstream.tar.gz" -C "$bundle/source"
 cd "$bundle/source"
 {
@@ -22,7 +23,7 @@ cd "$bundle/source"
     uname -srm
 } > "$results/environment.txt"
 make template > "$results/build.log" 2>&1
-python3 "$bundle/prepare.py" "$PWD" "$bundle" "$results"
+python3 "$bundle/prepare.py" "$PWD" "$bundle"
 make -j8 >> "$results/build.log" 2>&1
 sha256sum project "$bundle/upstream.tar.gz" "$bundle/scale_a100_90m.xml" "$results/preflight.xml" "$results/run.xml" |
     awk '{sub(/^.*\//, "", $2); print}' > "$results/sha256.txt"
