@@ -78,13 +78,18 @@ User_Parameters parameters;
 
 static bool configure_microenvironment(Config_Node root);
 
-void configure_run(Config_Node root)
+void configure_run(Config_Node root, const std::optional<std::string>& output_directory,
+                   std::optional<bool> snapshots)
 {
-	PhysiCell_settings.read_config(root);
+    auto& settings = PhysiCell_settings;
+    settings.read_config(root);
+    if (output_directory)
+        settings.folder = *output_directory;
+    if (snapshots)
+        settings.enable_full_saves = *snapshots;
 	if (!configure_microenvironment(root))
 		throw std::invalid_argument("Model configuration requires microenvironment_setup");
 	parameters.read_config(root);
-    const auto& settings = PhysiCell_settings;
     const auto positive = [](double value) { return std::isfinite(value) && value > 0; };
     if (!positive(settings.time_steps.diffusion) ||
         !positive(settings.time_steps.mechanics) ||

@@ -71,6 +71,7 @@
 #include <iostream>
 #include <ctime>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <vector>
 #include <random>
@@ -87,7 +88,8 @@ using namespace BioFVM;
 
 namespace PhysiCell{
  	
-void configure_run(Config_Node root);
+void configure_run(Config_Node root, const std::optional<std::string>& output_directory,
+                   std::optional<bool> snapshots);
 
 struct Time_Steps
 {

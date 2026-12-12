@@ -12,18 +12,34 @@
 
 #include <exception>
 #include <iostream>
+#include <string_view>
 
 int main(int argc, char** argv)
 {
-    if (argc > 2)
+    const auto usage = [&]
     {
-        std::cerr << "Usage: " << argv[0] << " [settings.yaml]\n";
+        std::cerr << "Usage: " << argv[0]
+                  << " [settings.yaml [--run-dir DIRECTORY] [--snapshots on|off]]\n";
         return 1;
-    }
+    };
 
     try
     {
-        PhysiCell::run_simulation(argc == 2 ? argv[1] : "config/PhysiCell_settings.yaml");
+        PhysiCell::Run_Options options;
+        for (int i = 2; i < argc; i += 2)
+        {
+            if (i + 1 == argc)
+                return usage();
+            const std::string_view key = argv[i];
+            const std::string_view value = argv[i + 1];
+            if (key == "--run-dir" && !options.output_directory && !value.empty())
+                options.output_directory = value;
+            else if (key == "--snapshots" && !options.snapshots && (value == "on" || value == "off"))
+                options.snapshots = (value == "on");
+            else
+                return usage();
+        }
+        PhysiCell::run_simulation(argc >= 2 ? argv[1] : "config/PhysiCell_settings.yaml", options);
         return 0;
     }
     catch (const std::exception& error)

@@ -27,7 +27,7 @@
 
 namespace PhysiCell {
 
-void run_simulation(const std::string& path)
+void run_simulation(const std::string& path, const Run_Options& options)
 {
     using namespace BioFVM;
     using clock = std::chrono::steady_clock;
@@ -46,8 +46,8 @@ void run_simulation(const std::string& path)
     const auto tissue = [&] {
         Config_File config(path);
         const auto model = config.root();
-        configure_run(model);
-        if (settings.enable_full_saves)
+        configure_run(model, options.output_directory, options.snapshots);
+        if (settings.enable_full_saves || options.output_directory)
         {
             create_output_directory(settings.folder);
         }
@@ -94,8 +94,9 @@ void run_simulation(const std::string& path)
     gpu_finish_pending_work();
     if (settings.enable_full_saves)
         save_snapshot("final");
-    std::cout << "Simulated " << time << ' ' << settings.time_units
-              << " with " << cells.cell_count() << " cells\n";
+    std::cout << "Simulated " << time << ' ' << settings.time_units << " with ";
+    const auto final_count = cells.cell_count();
+    std::cout << final_count << " cells\n";
     const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
     std::cout << "Simulation wall time: " << elapsed.count() << " s\n";
     if (std::getenv("BIOFVM_REPORT_TRANSFERS"))
@@ -104,6 +105,9 @@ void run_simulation(const std::string& path)
                   << ", downloads " << gpu_field_download_count()
                   << ", field bytes " << gpu_field_transfer_bytes() << '\n';
     }
+    if (options.output_directory)
+        write_run_summary(settings.folder + "/run.json",
+                          {time, settings.time_units, final_count, elapsed.count(), settings.enable_full_saves});
 }
 
 }

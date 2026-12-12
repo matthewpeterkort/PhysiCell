@@ -33,6 +33,10 @@ Each snapshot has a versioned JSON manifest with its simulation time, mesh, subs
 
 `make check` runs the host BioFVM component tests. On macOS those tests default to Apple Clang with Homebrew's `libomp`. Use `make bench-gpu ARGS="80 80 40 5000 100"` to benchmark the CUDA BioFVM component. Set `BIOFVM_REPORT_TRANSFERS=1` to print simulation field transfer counts and bytes.
 
+## Python
+
+Use the Python package to run YAML models from a notebook or script and open saved cell and field arrays in NumPy. Build `project_gpu` for simulation runs. You can also analyze existing snapshots on a machine without CUDA. [Install and use the Python bindings](docs/python-bindings.md)
+
 ## Source layout
 
 | Path | Responsibility |

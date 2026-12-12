@@ -1,0 +1,103 @@
+"""Process-isolated runs of the native simulator."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+from os import PathLike
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+from .snapshot import Snapshot
+
+
+class SimulationError(RuntimeError):
+    """The simulator exited unsuccessfully. Its output is in log_path."""
+
+    def __init__(self, returncode: int, log_path: Path):
+        self.returncode = returncode
+        self.log_path = log_path
+        super().__init__(f"PhysiCell exited with status {returncode}. See {log_path}")
+
+
+@dataclass(frozen=True)
+class RunResult:
+    """Summary and artifact paths for one completed run."""
+
+    directory: Path
+    log_path: Path
+    simulation_time: float
+    time_units: str
+    cell_count: int
+    simulation_wall_seconds: float
+    snapshots: tuple[Path, ...]
+
+    @property
+    def final_snapshot(self) -> Snapshot | None:
+        """Open the final manifest if the run wrote snapshots."""
+        return Snapshot(self.snapshots[-1]) if self.snapshots else None
+
+
+def run(
+    model: str | PathLike[str],
+    *,
+    output_dir: str | PathLike[str],
+    executable: str | PathLike[str] | None = None,
+    cwd: str | PathLike[str] | None = None,
+    snapshots: bool | None = None,
+    timeout: float | None = None,
+) -> RunResult:
+    """Run a YAML model in a fresh process and write artifacts to a new directory.
+
+    Relative paths passed to this function resolve from the Python working
+    directory. The simulator resolves paths inside the YAML relative to cwd.
+    """
+    work_dir = Path(cwd).resolve(strict=True) if cwd is not None else Path.cwd()
+    if not work_dir.is_dir():
+        raise NotADirectoryError(work_dir)
+    model_path = Path(model).resolve(strict=True)
+    if executable is None:
+        local = work_dir / "project_gpu"
+        binary = local if local.is_file() else shutil.which("project_gpu")
+        if binary is None:
+            raise FileNotFoundError("Build project_gpu or pass its path as executable")
+    else:
+        binary = Path(executable).resolve(strict=True)
+
+    directory = Path(output_dir).resolve()
+    directory.mkdir(parents=True)
+    log_path = directory / "run.log"
+    command = [str(binary), str(model_path), "--run-dir", str(directory)]
+    if snapshots is not None:
+        command.extend(("--snapshots", "on" if snapshots else "off"))
+    with log_path.open("xb") as log:
+        completed = subprocess.run(
+            command, cwd=work_dir, stdout=log, stderr=subprocess.STDOUT, timeout=timeout
+        )
+    if completed.returncode:
+        raise SimulationError(completed.returncode, log_path)
+
+    summary = json.loads((directory / "run.json").read_text(encoding="utf-8"))
+    if summary.get("schema_version") != 1:
+        raise ValueError("Unsupported PhysiCell run summary schema version")
+    manifests = ()
+    if summary["snapshots"]:
+        numbered = [path for path in directory.glob("output*.json")
+                    if re.fullmatch(r"output[0-9]+", path.stem)]
+        numbered.sort(key=lambda path: int(path.stem.removeprefix("output")))
+        manifests = (
+            (directory / "initial.json").resolve(strict=True),
+            *numbered,
+            (directory / "final.json").resolve(strict=True),
+        )
+    return RunResult(
+        directory=directory,
+        log_path=log_path,
+        simulation_time=summary["simulation_time"],
+        time_units=summary["time_units"],
+        cell_count=summary["cell_count"],
+        simulation_wall_seconds=summary["simulation_wall_seconds"],
+        snapshots=manifests,
+    )

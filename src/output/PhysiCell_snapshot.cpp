@@ -364,6 +364,22 @@ void create_output_directory(const std::string& path)
 	}
 }
 
+void write_run_summary(const std::string& path, const Run_Summary& summary)
+{
+    std::ofstream output(path);
+    output.imbue(std::locale::classic());
+    output << std::setprecision(std::numeric_limits<double>::max_digits10) << std::boolalpha;
+    output << "{\n  \"schema_version\": 1,\n  \"simulation_time\": " << summary.simulation_time
+           << ",\n  \"time_units\": ";
+    write_json_string(output, summary.time_units);
+    output << ",\n  \"cell_count\": " << summary.cell_count
+           << ",\n  \"simulation_wall_seconds\": " << summary.simulation_wall_seconds
+           << ",\n  \"snapshots\": " << summary.snapshots << "\n}\n";
+    output.close();
+    if (!output)
+        throw std::runtime_error("Cannot write run summary " + path);
+}
+
 void save_snapshot(const std::string& base, const std::string& mesh_path, Microenvironment& field,
     double time, const resident_snapshot& snapshot, const std::vector<resident_type>& types,
     const Initial_Snapshot_Phenotype& initial_phenotype)
