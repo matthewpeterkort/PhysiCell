@@ -114,10 +114,10 @@ static __device__ void resident_integrate_motion(resident_view view, unsigned in
     if (cell.outside || !cell.movable)
         return;
     auto& location = view.locations[row];
+    const auto motility = springs ? resident_direction{} : view.motility_or_zero(row);
     for (int axis = 0; axis < 3; ++axis)
     {
-        const auto motility = view.motility ? view.motility[row].axes[axis] : 0.0;
-        const auto velocity = springs ? force[axis] : force[axis] + motility;
+        const auto velocity = springs ? force[axis] : force[axis] + motility.axes[axis];
         location.position[axis] += motion.current_scale * velocity;
         location.position[axis] += motion.previous_scale * cell.previous_velocity[axis];
         cell.previous_velocity[axis] = velocity;
@@ -184,12 +184,15 @@ static __device__ void resident_update_motility(resident_view view, unsigned int
         compute_motility(density, nx, ny, nz, voxels, spacing, input, view.chemotaxis, motility,
                          {epoch, view.seed, dt, true});
         if (motility.redrawn)
+        {
+            auto& direction = *view.motility_at(row);
             for (int axis = 0; axis < 3; ++axis)
             {
                 if (view.bias_direction)
                     view.bias_direction[row].axes[axis] = motility.bias_direction[axis];
-                view.motility[row].axes[axis] = motility.velocity[axis];
+                direction.axes[axis] = motility.velocity[axis];
             }
+        }
     }
 }
 
@@ -340,8 +343,9 @@ static __global__ void resident_spring_forces(resident_view view, resident_pair_
     auto& velocity = velocities[slot].axes;
     const auto type = view.cells[slot].type;
     const auto elasticity = view.types[type].elasticity;
+    const auto motility = view.motility_or_zero(slot);
     for (int axis = 0; axis < 3; ++axis)
-        velocity[axis] += view.motility ? view.motility[slot].axes[axis] : 0.0;
+        velocity[axis] += motility.axes[axis];
     const auto* targets = resident_springs(view, slot);
     for (unsigned int i = 0; i < view.spring_counts[slot]; ++i)
     {

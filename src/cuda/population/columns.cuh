@@ -10,6 +10,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <iostream>
+#include <vector>
 
 namespace BioFVM
 {
@@ -141,6 +143,34 @@ static volume_column prepare_volumes(gpu_resident_cells& p, const resident_popul
     return {p.columns.allocate<volume_components>(split), p.volume_staging.allocate(slots), split};
 }
 
+static void prepare_motility(gpu_resident_cells& p, resident_view& view, const resident_population& initial)
+{
+    unsigned int omitted = 0;
+    // Generated cells are grouped by type. The volume sharing proof rules
+    // out every event that can change type or move a cell to another slot.
+    if (view.volumes.shared && initial.generated_per_type)
+    {
+        constexpr double zero[3]{};
+        std::vector<unsigned int> offsets;
+        offsets.reserve(initial.seed_types.size());
+        for (const auto& seed : initial.seed_types)
+        {
+            if (!initial.types[seed.type].motile && std::memcmp(seed.motility, zero, sizeof(zero)) == 0)
+            {
+                offsets.push_back(no_motility_row);
+                omitted += initial.generated_per_type;
+            }
+            else
+                offsets.push_back(omitted);
+        }
+        if (omitted)
+            view.motility_skips = p.motility_skips.upload(offsets);
+    }
+    view.motility_values = p.columns.allocate<resident_direction>(view.capacity - omitted);
+    if (initial.report_phase_times)
+        std::clog << "CUDA motility omitted " << omitted << " rows\n";
+}
+
 static void prepare_columns(gpu_resident_cells& p, resident_view& view, const resident_population& initial,
                             const column_requirements& needs, bool can_die)
 {
@@ -152,7 +182,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const re
     if (needs.rupture)
         view.rupture_volume = columns.allocate<double>(slots);
     if (needs.motility)
-        view.motility = columns.allocate<resident_direction>(slots);
+        prepare_motility(p, view, initial);
     if (needs.damage)
         view.damage = columns.allocate<double>(slots);
     if (needs.calcified)
@@ -245,8 +275,8 @@ static __device__ void resident_seed_columns(resident_view view, unsigned int sl
         view.nuclei[slot] = seed.nuclei;
     if (view.migration_speed)
         view.migration_speed[slot] = seed.speed;
-    if (view.motility)
-        view.motility[slot] = seed.motility;
+    if (auto* direction = view.motility_at(slot))
+        *direction = seed.motility;
     if (view.damage)
         view.damage[slot] = seed.damage;
     if (view.calcified)
@@ -272,8 +302,8 @@ static __device__ void resident_copy_columns(resident_view view, unsigned int fr
         view.slot_profiles[to] = view.slot_profiles[from];
     if (view.migration_speed)
         view.migration_speed[to] = view.migration_speed[from];
-    if (view.motility)
-        view.motility[to] = view.motility[from];
+    if (auto* direction = view.motility_at(to))
+        *direction = view.motility_or_zero(from);
     if (view.damage)
         view.damage[to] = view.damage[from];
     if (view.calcified)

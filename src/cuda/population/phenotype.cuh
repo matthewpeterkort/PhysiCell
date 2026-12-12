@@ -81,8 +81,8 @@ static __device__ void resident_change_type(resident_view view, unsigned int slo
     view.slot_profiles[slot].phenotype = type.phenotype_profile;
     if (view.migration_speed)
         view.migration_speed[slot] = type.motility.speed;
-    if (view.motility)
-        view.motility[slot] = {};
+    if (auto* direction = view.motility_at(slot))
+        *direction = {};
     if (view.bias_direction)
         for (int axis = 0; axis < 3; ++axis)
             view.bias_direction[slot].axes[axis] = type.motility.bias_direction[axis];
@@ -159,8 +159,8 @@ static __global__ void resident_phenotype(unsigned int first, resident_view view
     {
         cell.death = result.death_model;
         cell.phase = type.deaths[cell.death].first_phase;
-        if (view.motility)
-            view.motility[slot] = {};
+        if (auto* direction = view.motility_at(slot))
+            *direction = {};
         for (unsigned int s = 0; s < view.substrates_count; ++s)
             resident_set_rate(view, slot, s, 0.0);
         resident_enter(view, slot, type, view.phases[cell.phase].entry, cytoplasmic_target);

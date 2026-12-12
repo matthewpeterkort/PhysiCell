@@ -60,6 +60,35 @@ def check_growth(directory, *, memcheck=False):
     print(f"Matched {final} cells across device pages and two host splits. Overflow rejected.")
 
 
+def compare_frames(reference, target):
+    names = {p.name for p in reference.iterdir()} - {"run.json"}
+    assert "final.json" in names and names == {p.name for p in target.iterdir()} - {"run.json"}
+    for name in names:
+        assert filecmp.cmp(reference / name, target / name, shallow=False), name
+
+
+def check_motility(directory, *, memcheck=False):
+    """Keep a motile type on either side of an omitted type in the slot order."""
+    config = read_model(ROOT / "config/scale_a100_90m.yaml")
+    for axis in "xyz":
+        config["domain"][axis + "_max"] = "600"
+    config["user_parameters"]["number_of_cells"]["value"] = "23334"
+    config["overall"]["max_time"] = "0.21"
+    for index, definition in enumerate(config["cell_definitions"]):
+        options = definition["phenotype"]["motility"]["options"]
+        options["enabled"] = "false" if index == 1 else "true"
+    model = directory / "directions.yaml"
+    write_model(config, model)
+    compact, dense = directory / "omitted", directory / "dense"
+    # A host volume split forces a separate record for every slot.
+    for slots, target, omitted in ((0, compact, 23_334), (1, dense, 0)):
+        result = simulate(model, target, 70_002, slots, snapshots=True, memcheck=memcheck)
+        assert result.returncode == 0, result.stderr
+        assert f"CUDA motility omitted {omitted} rows" in result.stderr, result.stderr
+    compare_frames(dense, compact)
+    print("Dense and sparse motility snapshots matched")
+
+
 def check_compaction(directory, mode, divide, empty, *, memcheck=False):
     """Remove both ends of the array, then sort and move the surviving rows."""
     model = directory / f"compact-{mode}.yaml"
@@ -99,10 +128,7 @@ def check_compaction(directory, mode, divide, empty, *, memcheck=False):
         if not paged:
             reference = target
         elif save:
-            names = {p.name for p in reference.iterdir()} - {"run.json"}
-            assert "final.json" in names and names == {p.name for p in target.iterdir()} - {"run.json"}
-            for name in names:
-                assert filecmp.cmp(reference / name, target / name, shallow=False), name
+            compare_frames(reference, target)
     assert states[0] == states[1], states
     print(f"{mode} compaction matched {expected} survivors with and without spare pages")
 
@@ -114,6 +140,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="physicell-columns-") as temporary:
         directory = Path(temporary)
         check_growth(directory, memcheck=memcheck)
+        check_motility(directory, memcheck=memcheck)
         check_compaction(directory, "spatial", divide=False, empty=False, memcheck=memcheck)
         check_compaction(directory, "dense", divide=True, empty=False, memcheck=memcheck)
         check_compaction(directory, "slab", divide=False, empty=True, memcheck=memcheck)

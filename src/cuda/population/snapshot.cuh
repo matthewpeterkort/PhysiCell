@@ -38,9 +38,10 @@ static __global__ void resident_read_cells(resident_view view, resident_cell* ou
     cell.speed = view.migration_speed ? view.migration_speed[slot] : view.types[state.type].motility.speed;
     cell.cytoplasmic_target = view.cytoplasmic_target ? view.cytoplasmic_target[slot] :
         cell.phenotype.target_nuclear * cell.phenotype.target_ratio;
+    const auto motility = view.motility_or_zero(slot);
     for (int axis = 0; axis < 3; ++axis)
     {
-        cell.motility[axis] = view.motility ? view.motility[slot].axes[axis] : 0.0;
+        cell.motility[axis] = motility.axes[axis];
         cell.previous_velocity[axis] = state.previous_velocity[axis];
         cell.orientation[axis] = view.orientation ? view.orientation[slot].axes[axis] : 0.0;
         cell.bias_direction[axis] = view.bias_direction ? view.bias_direction[slot].axes[axis]
@@ -154,11 +155,12 @@ static __global__ void resident_project_snapshot(resident_view view, resident_sn
     auto& record = output[row];
     record.id = cell.id;
     record.type = view.types[cell.type].id;
+    const auto motility = view.motility_or_zero(slot);
     for (unsigned int axis = 0; axis < 3; ++axis)
     {
         record.position[axis] = view.locations[slot].position[axis];
         record.orientation[axis] = view.orientation[slot].axes[axis];
-        record.motility[axis] = view.motility ? view.motility[slot].axes[axis] : 0.0;
+        record.motility[axis] = motility.axes[axis];
     }
     record.pressure = view.pressure[slot];
     for (unsigned int d = 0; d < resident_death_models; ++d)

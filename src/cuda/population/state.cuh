@@ -77,6 +77,8 @@ static_assert(resident_death_models <= std::numeric_limits<std::int8_t>::max());
 static_assert(sizeof(resident_cell_attributes) == 24);
 static_assert(sizeof(resident_cell_state) == 64);
 
+static constexpr auto no_motility_row = std::numeric_limits<unsigned int>::max();
+
 struct resident_view
 {
     resident_cell_state* cells;
@@ -117,7 +119,25 @@ struct resident_view
     double* pressure;
     resident_direction* orientation;
     resident_direction* bias_direction;
-    resident_direction* motility;
+    resident_direction* motility_values;
+    const unsigned int* motility_skips;
+
+    __device__ resident_direction* motility_at(unsigned int slot) const
+    {
+        if (!motility_values)
+            return nullptr;
+        if (!motility_skips)
+            return motility_values + slot;
+        const auto skipped = motility_skips[cells[slot].type];
+        return skipped == no_motility_row ? nullptr : motility_values + (slot - skipped);
+    }
+
+    __device__ resident_direction motility_or_zero(unsigned int slot) const
+    {
+        const auto* value = motility_at(slot);
+        return value ? *value : resident_direction{};
+    }
+
     double* damage;
     double* calcified;
     double* rupture_volume;
@@ -215,6 +235,7 @@ struct gpu_resident_cells
     host_volumes volume_staging;
     device_buffer<resident_control> control;
     device_buffer<resident_type> types;
+    device_buffer<unsigned int> motility_skips;
     device_buffer<resident_volume_profile> volume_profiles;
     device_buffer<resident_phenotype_profile> phenotype_profiles;
     device_buffer<resident_target_transitions> target_transitions;
