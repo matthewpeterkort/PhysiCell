@@ -1,8 +1,10 @@
 """Run the spheroid fixture and compare snapshots with the pinned CPU engine."""
 
 import argparse
+import csv
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import struct
@@ -22,6 +24,9 @@ SEEDS = (5, 17, 29, 41, 53, 65, 77, 89)
 SCREEN_SEEDS = tuple(range(201, 241))
 POSITION_ATOL = 1e-6  # µm
 FIELD_ATOL = 1e-8  # dimensionless
+LATTICE_SPACING_UM = 16.0
+SCALE_CORE_RADIUS_UM = 500.0
+DOMAIN_GROWTH_FACTOR = 1.5
 
 # Only the attributes present in this fixture's legacy input.
 XML_ATTRIBUTES = {
@@ -76,13 +81,46 @@ def legacy_xml(parent, key, value):
         node.text = str(value).lower() if isinstance(value, bool) else str(value)
 
 
-def run_case(root, gpu, cpu, *, cell_capacity, seed=5, extended=False, rule_driven=False):
+def generate_lattice_csv(path, population, spacing_um=LATTICE_SPACING_UM):
+    """Write the nearest lattice sites to the origin in a stable, documented order."""
+    if population < 1:
+        raise ValueError("population must be positive")
+    if not float(spacing_um).is_integer() or spacing_um <= 0:
+        raise ValueError("lattice spacing must be a positive integer number of microns")
+    radius_sites = int(np.ceil((3.0 * population / (4.0 * np.pi)) ** (1.0 / 3.0))) + 4
+    axes = np.arange(-radius_sites, radius_sites + 1, dtype=np.int32)
+    yz_y, yz_z = np.meshgrid(axes, axes, indexing="ij")
+    coordinates = []
+    squared_distances = []
+    for x in axes:
+        d2 = x * x + yz_y * yz_y + yz_z * yz_z
+        inside = d2 <= radius_sites * radius_sites
+        ys, zs, distances = yz_y[inside], yz_z[inside], d2[inside]
+        coordinates.append(np.column_stack((np.full(len(ys), x, dtype=np.int32), ys, zs)))
+        squared_distances.append(distances)
+    xyz = np.concatenate(coordinates)
+    distance2 = np.concatenate(squared_distances)
+    # Distance is primary; x, y, z break ties deterministically.
+    order = np.lexsort((xyz[:, 2], xyz[:, 1], xyz[:, 0], distance2))[:population]
+    selected = xyz[order]
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(("x", "y", "z", "type"))
+        writer.writerows((int(x) * int(spacing_um), int(y) * int(spacing_um),
+                          int(z) * int(spacing_um), "spheroid") for x, y, z in selected)
+    return float(np.sqrt(np.max(distance2[order])) * spacing_um)
+
+
+def run_case(root, gpu, cpu, *, cell_capacity, seed=5, extended=False, rule_driven=False,
+             initial_cell_file=None, duration_minutes=360, snapshot_interval_minutes=60,
+             cpu_threads=1, timeout_seconds=300, summary_only=False, core_radius_um=32.0,
+             starting_radius_um=None, expected_population=None):
     root.mkdir(parents=True)
     model = yaml.safe_load((HERE / "model.yaml").read_text())
     model["options"]["random_seed"] = seed
     if extended:
-        model["overall"]["max_time"] = 360
-        model["save"]["full_data"]["interval"] = 60
+        model["overall"]["max_time"] = duration_minutes
+        model["save"]["full_data"]["interval"] = snapshot_interval_minutes
         phenotype = model["cell_definitions"][0]["phenotype"]
         phenotype["cycle"]["phase_transition_rates"][0]["value"] = 0.0015
         phenotype["death"][0]["death_rate"] = 0.0005
@@ -103,18 +141,32 @@ def run_case(root, gpu, cpu, *, cell_capacity, seed=5, extended=False, rule_driv
             "filename": "nutrient-depletion.csv",
         }]
 
+    if initial_cell_file is not None:
+        initial_cell_file = Path(initial_cell_file).resolve(strict=True)
+        position_input = model["initial_conditions"]["cell_positions"]
+        position_input["folder"] = str(initial_cell_file.parent)
+        position_input["filename"] = initial_cell_file.name
+    if initial_cell_file is not None and summary_only:
+        if starting_radius_um is None:
+            raise ValueError("A scaled input requires its measured starting radius")
+        half_extent = max(120.0, math.ceil(starting_radius_um * DOMAIN_GROWTH_FACTOR / 20.0) * 20.0)
+        for axis in "xyz":
+            model["domain"][f"{axis}_min"] = -half_extent
+            model["domain"][f"{axis}_max"] = half_extent
+
     gpu_model = root / "model.yaml"
     gpu_model.write_text(yaml.safe_dump(model, sort_keys=False))
     started = perf_counter()
     gpu_run = run(
         gpu_model, output_dir=root / "cuda", executable=gpu, cwd=HERE,
-        cell_capacity=cell_capacity, timeout=300,
+        cell_capacity=cell_capacity, timeout=timeout_seconds,
     )
     gpu_wall = perf_counter() - started
 
     cpu_dir = root / "cpu"
     cpu_dir.mkdir()
     model["save"]["folder"] = str(cpu_dir)
+    model["parallel"] = {"omp_num_threads": cpu_threads}
     xml = ET.Element("PhysiCell_settings")
     for key, value in model.items():
         legacy_xml(xml, key, value)
@@ -126,17 +178,37 @@ def run_case(root, gpu, cpu, *, cell_capacity, seed=5, extended=False, rule_driv
     started = perf_counter()
     with (cpu_dir / "run.log").open("w") as log:
         result = subprocess.run([str(cpu), str(xml_path)], cwd=HERE, env=env,
-                                stdout=log, stderr=subprocess.STDOUT, timeout=300)
+                                stdout=log, stderr=subprocess.STDOUT, timeout=timeout_seconds)
     if result.returncode:
         raise RuntimeError(f"CPU run failed, see {cpu_dir / 'run.log'}")
     cpu_wall = perf_counter() - started
     cpu_names = {file.stem for file in cpu_dir.glob("output*.xml")} | {"initial", "final"}
     if cpu_names != {path.stem for path in gpu_run.snapshots}:
         raise AssertionError("CPU and CUDA snapshot names differ")
-    return [
-        snapshot_observables(cpu_dir / f"{path.stem}.xml", Snapshot(path))
-        for path in gpu_run.snapshots
-    ], {"cpu_wall_s": cpu_wall, "cuda_wall_s": gpu_wall}
+    if expected_population is not None:
+        gpu_initial = next((Snapshot(path) for path in gpu_run.snapshots if path.stem == "initial"), None)
+        if gpu_initial is None:
+            raise AssertionError("The scaled run did not save its initial GPU snapshot")
+        cpu_initial = cpu_dir / "initial.xml"
+        cpu_root = ET.parse(cpu_initial).getroot()
+        cpu_cells = cpu_root.find(".//simplified_data")
+        cpu_initial_count = mat_rows(cpu_dir / cpu_cells.findtext("filename")).shape[0]
+        if gpu_initial.cell_count != expected_population or cpu_initial_count != expected_population:
+            raise AssertionError(
+                f"Expected {expected_population} initial cells; CPU={cpu_initial_count}, "
+                f"CUDA={gpu_initial.cell_count}"
+            )
+    if summary_only:
+        trajectory = [
+            snapshot_summary(cpu_dir / f"{path.stem}.xml", Snapshot(path), core_radius_um)
+            for path in gpu_run.snapshots
+        ]
+    else:
+        trajectory = [
+            snapshot_observables(cpu_dir / f"{path.stem}.xml", Snapshot(path))
+            for path in gpu_run.snapshots
+        ]
+    return trajectory, {"cpu_wall_s": cpu_wall, "cuda_wall_s": gpu_wall}
 
 
 def mat_rows(path):
@@ -172,6 +244,42 @@ def snapshot_observables(cpu_path, gpu):
         "cuda": (gpu.cell_column("ID"), gpu.cell_column("position"),
                  gpu.cell_column("dead"), gpu.substrate("nutrient")),
     }
+
+
+def snapshot_summary(cpu_path, gpu, core_radius_um):
+    """Summarize one large snapshot pair without retaining cell or field arrays."""
+    cpu = ET.parse(cpu_path).getroot()
+    cpu_time = float(cpu.findtext("./metadata/current_time"))
+    if abs(cpu_time - gpu.simulation_time) > 1e-10:
+        raise AssertionError(f"Snapshot times differ for {cpu_path.stem}")
+    cells_node = cpu.find(".//simplified_data")
+    labels = {item.text: (int(item.attrib["index"]), int(item.attrib["size"]))
+              for item in cells_node.findall("./labels/label")}
+    cells = mat_rows(cpu_path.parent / cells_node.findtext("filename"))
+    field = mat_rows(cpu_path.parent / cpu.findtext(".//microenvironment/domain/data/filename"))
+
+    def cpu_column(name):
+        index, width = labels[name]
+        return cells[:, index] if width == 1 else cells[:, index:index + width]
+
+    def summarize(engine, position, dead, nutrient):
+        live_mask = dead == 0
+        live_positions = position[live_mask]
+        radius = np.linalg.norm(live_positions, axis=1)
+        return {
+            "engine": engine,
+            "live_count": int(np.count_nonzero(live_mask)),
+            "dead_count": int(len(dead) - np.count_nonzero(live_mask)),
+            "live_count_within_core_radius": int(np.count_nonzero(radius <= core_radius_um)),
+            "core_radius_um": core_radius_um,
+            "live_radius_median_um": float(np.median(radius)) if len(radius) else None,
+            "nutrient_mean": float(np.mean(nutrient)),
+        }
+
+    cpu_metrics = summarize("cpu", cpu_column("position"), cpu_column("dead"), field[:, 4])
+    cuda_metrics = summarize("cuda", gpu.cell_column("position"), gpu.cell_column("dead"),
+                             gpu.substrate("nutrient"))
+    return {"time_min": cpu_time, "cpu": cpu_metrics, "cuda": cuda_metrics}
 
 
 def deterministic_errors(snapshots):
@@ -217,13 +325,34 @@ def binary_hash(path):
     return digest.hexdigest()
 
 
-def run_experiment(*, output_dir, gpu_executable, cpu_executable, seeds=SEEDS, cell_capacity=256,
-                   rule_driven=False, cpu_reference_label=None, cpu_reference_revision=CPU_REVISION):
+def run_experiment(*, output_dir, gpu_executable, cpu_executable, seeds=None, cell_capacity=None,
+                   rule_driven=False, cpu_reference_label=None, cpu_reference_revision=CPU_REVISION,
+                   scale_population=None, duration_minutes=360, snapshot_interval_minutes=60,
+                   cpu_threads=None, timeout_seconds=None):
+    scale_mode = scale_population is not None
+    seeds = tuple(seeds) if seeds is not None else ((201,) if scale_mode else SEEDS)
+    if scale_mode and (scale_population < 1 or len(seeds) != 1):
+        raise ValueError("Scale mode requires a positive population and one seed")
+    rule_driven = rule_driven or scale_mode
+    if cell_capacity is None:
+        cell_capacity = 2 * scale_population if scale_mode else 256
+    if cpu_threads is None:
+        cpu_threads = 12 if scale_mode else 1
+    if timeout_seconds is None:
+        timeout_seconds = 7200 if scale_mode else 300
+    if cell_capacity < (scale_population if scale_mode else 1) or cpu_threads < 1:
+        raise ValueError("Cell capacity must cover the initial population and CPU threads must be positive")
+    if any(value <= 0 or not math.isfinite(value)
+           for value in (duration_minutes, snapshot_interval_minutes, timeout_seconds)):
+        raise ValueError("Duration, snapshot interval, and timeout must be positive and finite")
+
     output = Path(output_dir).resolve()
     gpu = Path(gpu_executable).resolve(strict=True)
     cpu = Path(cpu_executable).resolve(strict=True)
     output.mkdir(parents=True)
-    short, short_wall = run_case(output / "deterministic", gpu, cpu, cell_capacity=cell_capacity)
+    short, short_wall = run_case(output / "deterministic", gpu, cpu,
+                                 cell_capacity=256 if scale_mode else cell_capacity,
+                                 timeout_seconds=timeout_seconds)
     errors = deterministic_errors(short)
     passed = all(row["position_max_abs_um"] <= POSITION_ATOL and row["field_max_abs"] <= FIELD_ATOL
                  for row in errors)
@@ -249,10 +378,44 @@ def run_experiment(*, output_dir, gpu_executable, cpu_executable, seeds=SEEDS, c
     if not passed:
         raise AssertionError(f"Deterministic parity failed, see {report_path}")
 
+    if scale_mode:
+        generated_cells = output / "scale-input" / "cells.csv"
+        generated_cells.parent.mkdir()
+        starting_radius = generate_lattice_csv(generated_cells, scale_population)
+        scale_seed = seeds[0]
+        snapshots, wall = run_case(
+            output / f"scale-seed-{scale_seed}", gpu, cpu, cell_capacity=cell_capacity,
+            seed=scale_seed, extended=True, rule_driven=True, initial_cell_file=generated_cells,
+            duration_minutes=duration_minutes, snapshot_interval_minutes=snapshot_interval_minutes,
+            cpu_threads=cpu_threads, timeout_seconds=timeout_seconds, summary_only=True,
+            core_radius_um=SCALE_CORE_RADIUS_UM, starting_radius_um=starting_radius,
+            expected_population=scale_population,
+        )
+        report["scale"] = {
+            "starting_population": scale_population,
+            "seed": scale_seed,
+            "lattice_spacing_um": LATTICE_SPACING_UM,
+            "starting_radius_um": starting_radius,
+            "core_radius_um": SCALE_CORE_RADIUS_UM,
+            "duration_minutes": duration_minutes,
+            "snapshot_interval_minutes": snapshot_interval_minutes,
+            "cpu_threads": cpu_threads,
+            "timeout_seconds": timeout_seconds,
+            "cell_capacity": cell_capacity,
+            "input_csv_sha256": binary_hash(generated_cells),
+            "trajectory": snapshots,
+            **wall,
+        }
+        report_path.write_text(json.dumps(report, indent=2) + "\n")
+        return report
+
     for seed in seeds:
         snapshots, wall = run_case(
             output / f"seed-{seed}", gpu, cpu,
             cell_capacity=cell_capacity, seed=seed, extended=True, rule_driven=rule_driven,
+            duration_minutes=duration_minutes,
+            snapshot_interval_minutes=snapshot_interval_minutes,
+            cpu_threads=cpu_threads, timeout_seconds=timeout_seconds,
         )
         report["ensemble"][str(seed)] = {"trajectory": summarize(snapshots), **wall}
         report_path.write_text(json.dumps(report, indent=2) + "\n")
@@ -264,7 +427,18 @@ if __name__ == "__main__":
     parser.add_argument("--gpu", type=Path, required=True)
     parser.add_argument("--cpu", type=Path, required=True, help="Pinned CPU reference executable")
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--cell-capacity", type=int, default=256)
+    parser.add_argument("--cell-capacity", type=int,
+                        help="CUDA cell slots (defaults to 256 small-run slots or 2x scale population)")
+    parser.add_argument("--scale-population", type=int,
+                        help="Run one rule-driven scale case from this many nearest 16 µm lattice sites")
+    parser.add_argument("--duration-minutes", type=float, default=360.0,
+                        help="Duration for extended and scale runs (default: 360)")
+    parser.add_argument("--snapshot-interval-minutes", type=float, default=60.0,
+                        help="Full snapshot interval for extended and scale runs (default: 60)")
+    parser.add_argument("--cpu-threads", type=int,
+                        help="OpenMP threads for the CPU reference (default: 12 for scale runs, 1 otherwise)")
+    parser.add_argument("--timeout-seconds", type=float,
+                        help="Per-engine timeout (default: 7200 for scale runs, 300 otherwise)")
     parser.add_argument("--rule-driven", action="store_true",
                         help="Enable nutrient-depletion CBHG apoptosis in the six-hour ensemble")
     parser.add_argument("--cpu-reference-label",
@@ -274,15 +448,21 @@ if __name__ == "__main__":
     cases.add_argument("--short-only", action="store_true")
     cases.add_argument("--seeds", type=int, nargs="+")
     args = parser.parse_args()
+    scale_mode = args.scale_population is not None
     default_seeds = SCREEN_SEEDS if args.rule_driven else SEEDS
     report = run_experiment(
         output_dir=args.out,
         gpu_executable=args.gpu,
         cpu_executable=args.cpu,
-        seeds=() if args.short_only else (args.seeds or default_seeds),
+        seeds=() if args.short_only else (args.seeds or ((201,) if scale_mode else default_seeds)),
         cell_capacity=args.cell_capacity,
         rule_driven=args.rule_driven,
         cpu_reference_label=args.cpu_reference_label,
         cpu_reference_revision=args.cpu_reference_revision,
+        scale_population=args.scale_population,
+        duration_minutes=args.duration_minutes,
+        snapshot_interval_minutes=args.snapshot_interval_minutes,
+        cpu_threads=args.cpu_threads,
+        timeout_seconds=args.timeout_seconds,
     )
-    print(json.dumps(report["deterministic"], indent=2))
+    print(json.dumps(report["scale" if scale_mode else "deterministic"], indent=2))

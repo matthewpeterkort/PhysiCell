@@ -15,20 +15,22 @@ The [XML converter](scripts/convert_model_xml.py) translates configuration for m
 
 ## Build and run
 
-Simulation runs require a Linux host, one NVIDIA GPU, a CUDA toolkit with CUB, a C++20 host compiler with OpenMP, and libyaml development headers available to `pkg-config`.
+Simulation runs require a Linux host, one NVIDIA GPU, a CUDA toolkit with CUB, a C++20 host compiler, and libyaml development headers available to `pkg-config`.
 
 ```sh
 make -j8
-./project_gpu config/PhysiCell_settings.yaml
+./project_gpu config/settings.yaml
 ```
 
 Edit the YAML to change the model. Relative input paths resolve from the working directory. Enable `save.full_data.enable` to write snapshots to `save.folder`.
 
-On macOS you can edit models, run the host checks with `make check` and Homebrew’s `libomp`, and analyze snapshots with the [Python package](docs/python-bindings.md). Run simulations and `make check-gpu` on a Linux CUDA machine. The [SVG renderer](scripts/render_svg.py) makes cross-sections from saved data.
+On macOS you can edit models, run the host checks with `make check`, and analyze snapshots with the [Python package](docs/python-bindings.md). Run simulations and `make check-gpu` on a Linux CUDA machine. The [SVG renderer](scripts/render_svg.py) makes cross-sections from saved data.
+
+Run `make tidy-unused` with clang-tidy installed to check host C++ sources for unused internal functions, aliases, and using declarations. Set `CLANG_TIDY` to select a specific executable.
 
 ## Rule-driven benchmark
 
-In a 40-seed synthetic spheroid pilot, 33 starting cells grew to a median of 42.5 live cells over six simulated hours, with motility, division, nutrient-dependent apoptosis, and hourly snapshots. One A100 delivered **305 simulated minutes per wall-clock second** end to end. Upstream PhysiCell 1.14.2 delivered **148** on one Xeon Gold 6326 thread. All five comparison intervals fit the predefined screening margins for this fixture. [Model, protocol, timings, and results](examples/spheroid/README.md#rule-driven-pilot-against-upstream-1142)
+The [million-cell spheroid comparison](examples/spheroid/README.md#million-cell-spheroid) exercises motility, division, nutrient depletion, and rule-driven apoptosis. A paired preflight advanced 4.125 simulated minutes and saved initial and final snapshots. One A100 took 41.8 seconds end to end. Upstream PhysiCell 1.14.2 took 134.0 seconds on 12 Xeon Gold 6326 threads with serial secretion. [Preflight setup and results](examples/spheroid/README.md#million-cell-preflight)
 
 The [90M fixed-population capacity test](docs/scale-benchmark.md) has its own fixture, memory results, and CPU comparison.
 

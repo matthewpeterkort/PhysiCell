@@ -1,4 +1,49 @@
-# 3D spheroid reference experiment
+# 3D spheroid experiments
+
+## Million-cell spheroid
+
+The scale comparison starts with 1,000,000 cells in one spheroid. It exercises motility, division, and nutrient-dependent apoptosis over six simulated hours. Both engines read the same 16 µm lattice coordinates and write hourly snapshots. The generator records the coordinate file's SHA-256. The CUDA run reserves 2,000,000 slots for the starting cells and their descendants.
+
+Build the two executables and run from the repository root. The CPU adapter uses upstream PhysiCell 1.14.2 with 12 OpenMP threads and serial secretion to avoid concurrent updates to a shared voxel.
+
+```sh
+make -j8
+python -m pip install -e .
+python -m pip install PyYAML
+upstream=$(mktemp -d)
+adapter=$(mktemp -d)
+git clone --depth 1 --branch 1.14.2 https://github.com/MathCancer/PhysiCell.git "$upstream"
+test "$(git -C "$upstream" rev-parse HEAD)" = dbd3499250141b27600e91e501c54c46f68f2763
+cp examples/spheroid/upstream_reference.cpp "$adapter/main.cpp"
+python docs/benchmarks/upstream-cpu/prepare.py "$upstream" "$adapter"
+make -C "$upstream" -f sample_projects/template/Makefile -j8 PhysiCell_custom_module_OBJECTS= all
+OMP_PLACES=cores OMP_PROC_BIND=spread python examples/spheroid/experiment.py \
+  --gpu ./project_gpu --cpu "$upstream/project" --out /tmp/spheroid-1m \
+  --cpu-reference-label "MathCancer PhysiCell 1.14.2 with serial secretion" \
+  --cpu-reference-revision dbd3499250141b27600e91e501c54c46f68f2763 \
+  --rule-driven --scale-population 1000000 --cell-capacity 2000000 \
+  --duration-minutes 360 --snapshot-interval-minutes 60 --cpu-threads 12 --seeds 201
+```
+
+The run directory includes the generated CSV, effective inputs, binary hashes, per-engine logs, and snapshot files. `comparison.json` reports wall times and the population, radial, and nutrient measurements. This comparison uses a synthetic model and one seed.
+
+### Million-cell preflight
+
+ARC job `11670017` ran seed 201 on an A100-SXM4-80GB and 12 Xeon Gold 6326 threads. Both initial snapshots contained exactly 1,000,000 live cells. Both engines advanced 4.125 simulated minutes and wrote initial and final snapshots. The whole-process measurement includes setup and snapshot writes. The simulation-loop measurement includes the final snapshot. [Recorded report](million-cell-preflight.json)
+
+| Metric | Upstream CPU | CUDA |
+|---|---:|---:|
+| Whole-process wall time | 134.0 s | 41.8 s |
+| Simulation-loop wall time | 70.03 s | 19.08 s |
+| Final live cells | 1,005,069 | 1,005,017 |
+| Final dead cells | 4,038 | 4,004 |
+| Mean final nutrient | 0.9400073 | 0.9400035 |
+
+To reproduce the preflight, use `--duration-minutes 4` in the command above and choose a fresh output directory.
+
+The two preflight snapshots totaled 1.73 GiB of numeric payloads and graphs per engine. A CUDA replay on the same A100 model and binary completed with the same final population after disabling snapshots. It took 6.42 seconds end to end, including 5.09 seconds of host population preparation and 0.281 seconds in the simulation loop. Disabling snapshots also disables contact capture for output. ARC job `11670030`.
+
+## Small regression fixture
 
 The model starts with 33 cells on a 16 µm lattice inside a 32 µm sphere. Cells adhere, repel, and take up a diffusing nutrient in a closed 240 µm cube. The 20 µm grid has 1,728 voxels. Nutrient starts at 1 everywhere and has zero bulk decay. The experiment uses synthetic parameters, and nutrient concentration does not regulate division or death in this fixture. The [PhysiCell paper](https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1005991) describes the modeling framework.
 

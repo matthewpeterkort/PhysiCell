@@ -16,7 +16,6 @@ overall:
   dt_diffusion: 0.125
   dt_mechanics: 0.5
   dt_phenotype: 2
-parallel: {omp_num_threads: 1}
 save:
   folder: output
   full_data: {interval: 1, enable: true}
