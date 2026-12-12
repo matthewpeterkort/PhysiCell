@@ -43,7 +43,7 @@ One A100 advanced 90 million cells through 7.2 simulated seconds in **2.04 s end
 | Peak host RAM | 453.99 GiB | 203 MiB |
 | Peak device VRAM | 0 | 28.65 GiB |
 
-The CPU adapter runs upstream mechanics and diffusion and serializes secretion to preserve updates within shared voxels. The engines use different random streams after initialization. The CPU column is one completed 90M run. CUDA timings are medians of five runs. [Effective XML, hardware, raw logs, and reproduction](docs/benchmarks/upstream-cpu/README.md) · [Scale test history](docs/scale-benchmark.md)
+The CPU adapter runs upstream mechanics and diffusion and serializes secretion to preserve updates within shared voxels. The engines use different random streams after initialization. The CPU column is one completed run on 12 cores. CUDA timings are medians of five runs from PR #1. The [benchmark table in TODO](TODO.md#90m-benchmark-baseline) also records the rolling-slab measurements in PR #2. [Effective XML, hardware, raw logs, and reproduction](docs/benchmarks/upstream-cpu/README.md) · [Scale test history](docs/scale-benchmark.md)
 
 ## Model support
 

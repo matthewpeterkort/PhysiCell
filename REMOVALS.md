@@ -4,6 +4,7 @@ The pre-cleanup tree is commit `3e222d2d71db44d0fb128c4963cfcfc73d6f3ea7`. It wa
 
 | Removed | Why | Where to recover it |
 |---|---|---|
+| Historical host cell storage audit | The audit describes the retired CPU and hybrid layouts. The [GPU allocation record](docs/gpu-space-decisions.md) describes the resident builds. | [Archived audit](https://github.com/matthewpeterkort/PhysiCell/blob/d1a116137e7e09423dfe3e94b4969e1978f6b702/CELL_STORAGE_AUDIT.md) |
 | PhysiGym, Python bindings, training launchers, and repeated in-process episodes | The engine runs one model per process. The Python build also generated a tracked copy of the CUDA translation unit. | `custom_modules/physigym/`, `custom_modules/extending/`, `run*.sh`, `main.cpp`, `BioFVM/BioFVM_diffusion_cuda_cpu.cpp` |
 | Research scripts, outputs, and machine-specific notes | They describe experiments and infrastructure outside the active solver. The old benchmark data and methods are still available in Git. | `exploration/`, `BENCHMARKS.md`, `WHERE_THIS_RUNS.md`, `docs/`, `scripts/`, `BioFVM/*NOTES.md`, `BioFVM/OPTIMIZATION_REPORT.md` |
 | Alternate runners, reference source copies, and experiment configs | One standalone runner, one default fixture, and one configurable BioFVM benchmark now cover the port's build and profiling entry points. | `main_timed.cpp`, `benchmark_biofvm.cpp`, `BioFVM copy/`, `BioFVM/*_baseline.cpp`, `config/PhysiCell_settings_*.xml`, `BioFVM/tests/diff_*.py` |

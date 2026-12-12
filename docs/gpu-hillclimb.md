@@ -6,7 +6,7 @@ Use [the optimization backlog](../TODO.md#single-gpu-optimization-targets) for t
 
 **Drive mechanics and rebinning time and peak VRAM down on the 90M-cell benchmark on one A100-SXM4-80GB.** Use the saved XML with `PHYSICELL_GPU_CELL_CAPACITY=90000000` and snapshots disabled. Choose a larger benchmark only when measured VRAM savings cover its projected needs, including fields and scratch. Keep 90M for before-and-after comparisons.
 
-The linked implementation took **12.862 s** in the historical trace of the [90M-cell fixture](../config/scale_a100_90m.xml) at 90M slots. The trace attributed **8.197 s** to mechanics and **3.575 s** to the combined mechanics and secretion rebin commit. Measure **index build plus mechanics plus rebinning** together so moving work between kernels cannot count as a win. Record total loop time and simulated seconds per wall second, plus end-to-end wall time, peak VRAM, and peak host RSS. The first [same-node comparison](scale-benchmark.md#active-benchmark-results) includes the compact mechanics candidate and the contact-coverage fix.
+The linked implementation took **12.862 s** in the historical trace of the [90M-cell fixture](../config/scale_a100_90m.xml) at 90M slots. The trace attributed **8.197 s** to mechanics and **3.575 s** to the combined mechanics and secretion rebin commit. Measure **index build plus mechanics plus rebinning** together so moving work between kernels cannot count as a win. Record total loop time and simulated seconds per wall second, plus end-to-end wall time, peak VRAM, and peak host RSS. The first [same-node comparison](scale-benchmark.md#historical-performance-measurements) includes the compact mechanics candidate and the contact-coverage fix.
 
 Use the short, fixed-population workload for capacity and performance measurements. Keep separate measurements for growing and interactive populations and for snapshots. Record feature flags, event counts, and output cadence for those workloads.
 
@@ -55,6 +55,8 @@ PHYSICELL_LINKED_REFERENCE_SHA256="recorded-digest" make check-gpu-parity
 3. Record actual simulated time, start and end population, mechanics passes, and failed checks. For spatial changes, count moved cells, neighbor candidates, and accepted contacts in diagnostic runs. Report peak VRAM with the same tool for both binaries and label allocator totals separately from process VRAM.
 4. Run `make check-gpu` and validate the candidate against the relevant model requirements before accepting it. Use parity for equivalent layout changes and the numerical or stochastic checks above when the method changes. Use empty and sparse bins, boundary crossings, dense bins, variable radii, and the appropriate event fixtures. Add an event-rich or snapshot workload when that is where the change is meant to pay off.
 
+For storage changes, separate allocations by live cell count, slot capacity, voxel count, and edge count. Record bytes per reserved slot alongside the peak. Check scratch lifetimes through overflow fallback and snapshot capture. Recheck accepted changes on a second density or movement regime. Use the [measured CPU reference](benchmarks/upstream-cpu/README.md) for the unchanged 90M workload.
+
 ### Choose the next experiment from the results
 
 1. **Pick the largest avoidable cost.** After each batch, rank remaining time and peak allocation costs. Record what observation points to the next experiment and which result would rule it out. Follow the new bottleneck after a win. If time and peak memory point to different work, keep both opportunities in view.
@@ -94,7 +96,7 @@ The 10 µm tests held bin width and force evaluation fixed. Launching over alrea
 
 Stable radix rebuilt the secretion index in 0.041 s total while preserving the current ordered recurrence. Keep it as the control. Revisit affected-bin updates if a different movement or occupancy regime makes the full rebuild costly or if the incremental design can reduce buffers. Confirm the measured win under a second 90M movement or occupancy regime. Compare the remaining ordered mechanics commit separately on a workload with order-sensitive contact events enabled.
 
-The fixed part of the canonical cell record now occupies 25.48 GiB at 90M slots. Keep measuring which columns each phase reads and which values can safely be derived from type defaults. Evaluate sharing the index row buffers where secretion and mechanics lifetimes allow it. [Cell storage and startup comparison](scale-benchmark.md#shared-cell-rates-and-startup)
+Track which columns each phase reads and which values it can derive from type defaults. The saved layout shares radix row buffers where secretion and mechanics have disjoint lifetimes. [Cell state and device allocations](gpu-space-decisions.md)
 
 | If the evidence shows | Compare these designs | Score them on |
 |---|---|---|
