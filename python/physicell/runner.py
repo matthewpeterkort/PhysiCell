@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+from typing import Literal
 
 from .snapshot import Snapshot
 
@@ -49,6 +50,7 @@ def run(
     executable: str | PathLike[str] | None = None,
     cwd: str | PathLike[str] | None = None,
     snapshots: bool | None = None,
+    snapshot_format: Literal["legacy", "compact"] | None = None,
     cell_capacity: int | None = None,
     timeout: float | None = None,
 ) -> RunResult:
@@ -57,7 +59,10 @@ def run(
     Relative paths passed to this function resolve from the Python working
     directory. The simulator resolves paths inside the YAML relative to cwd.
     cell_capacity overrides the number of CUDA cell slots for this run.
+    snapshot_format selects the on-disk layout for saved snapshots.
     """
+    if snapshot_format is not None and snapshot_format not in ("legacy", "compact"):
+        raise ValueError("snapshot_format must be 'legacy' or 'compact'")
     env = None
     if cell_capacity is not None:
         if isinstance(cell_capacity, bool):
@@ -85,6 +90,8 @@ def run(
     command = [str(binary), str(model_path), "--run-dir", str(directory)]
     if snapshots is not None:
         command.extend(("--snapshots", "on" if snapshots else "off"))
+    if snapshot_format is not None:
+        command.extend(("--snapshot-format", snapshot_format))
     with log_path.open("xb") as log:
         completed = subprocess.run(
             command, cwd=work_dir, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout

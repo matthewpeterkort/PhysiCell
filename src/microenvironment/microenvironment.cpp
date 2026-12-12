@@ -56,6 +56,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <limits>
 #include <numeric>
 #include <sstream>
 #include <stdexcept>
@@ -64,9 +65,11 @@
 namespace BioFVM
 {
 
-void Gpu_Field_Deleter::operator()(gpu_field* field) const noexcept
+gpu_field& Microenvironment::device_field() const
 {
-    gpu_field_free(field);
+    if (!gpu_field_handle)
+        throw std::logic_error("The CUDA field has not been initialized");
+    return *gpu_field_handle;
 }
 
 int Microenvironment::find_density_index(const std::string& name) const
@@ -299,23 +302,32 @@ static void load_initial_conditions_from_csv(Microenvironment& microenvironment,
 
 }
 
-gpu_field* Microenvironment::initialize_resident_cell_field(double dt)
+Device_Field Microenvironment::prepare_device_field(double dt) const
 {
     if (options.track_internalized_substrates_in_each_agent)
         throw std::invalid_argument("Resident CUDA cells require a field without fixed boundaries or intracellular tracking");
     if (gpu_field_handle)
         throw std::logic_error("Resident CUDA cells must start before the first timestep");
-    decltype(gpu_field_handle) field(gpu_field_alloc(resident_diffusion_parameters(*this, dt)));
+    auto field = make_device_field(resident_diffusion_parameters(*this, dt));
     if (!initial_field.empty())
-        gpu_upload(field.get(), initial_field.data());
+        upload_field(*field, initial_field);
     else if (uniform_initial_density.empty())
-        gpu_fill_field(field.get(), std::vector<double>(number_of_densities(), 0.0));
+        fill_field(*field, std::vector<double>(number_of_densities(), 0.0));
     else
-        gpu_fill_field(field.get(), uniform_initial_density);
+        fill_field(*field, uniform_initial_density);
+    return field;
+}
+
+std::vector<double> Microenvironment::activate_device_field(Device_Field field)
+{
+    if (!field || gpu_field_handle)
+        throw std::logic_error("A resident CUDA field can only be activated once");
     gpu_field_handle = std::move(field);
-    std::vector<double>{}.swap(initial_field);
+    // The initial snapshot can take ownership of the exact upload source.
+    if (initial_field.empty())
+        return std::move(uniform_initial_density);
     std::vector<double>{}.swap(uniform_initial_density);
-    return gpu_field_handle.get();
+    return std::move(initial_field);
 }
 
 void initialize_microenvironment(Microenvironment& field)
@@ -360,44 +372,10 @@ void Microenvironment::display_information(std::ostream& out)
     }
 }
 
-void Microenvironment::write_to_matlab(const std::string& filename)
+void Microenvironment::capture_snapshot_field(std::vector<double>& values) const
 {
-	const auto voxels = number_of_voxels();
-	const auto substrates = number_of_densities();
-	const auto columns = 4 + substrates;
-	std::unique_ptr<FILE, decltype(&std::fclose)> file(
-	    write_matlab_header(columns, voxels, filename, "multiscale_microenvironment"), std::fclose);
-	if (!file)
-		throw std::runtime_error("Cannot open field snapshot " + filename);
-	constexpr unsigned int block_voxels = 16384;
-	const auto block = std::min(voxels, block_voxels);
-	std::vector<double> staging(gpu_field_handle ? static_cast<std::size_t>(block) * substrates : 0);
-	std::vector<double> rows(static_cast<std::size_t>(block) * columns);
-	for (unsigned int first = 0; first < voxels; first += block)
-	{
-		const auto count = std::min(block, voxels - first);
-		if (gpu_field_handle)
-			gpu_download_field_slice(gpu_field_handle.get(), first, count, staging.data());
-		for (unsigned int i = 0; i < count; ++i)
-		{
-			const auto center = mesh.voxel_center(first + i);
-			auto* row = rows.data() + static_cast<std::size_t>(i) * columns;
-			std::copy(center.begin(), center.end(), row);
-			row[3] = mesh.dV;
-			for (unsigned int substrate = 0; substrate < substrates; ++substrate)
-				if (gpu_field_handle)
-					row[4 + substrate] = staging[static_cast<std::size_t>(substrate) * count + i];
-				else if (!initial_field.empty())
-					row[4 + substrate] = initial_field[static_cast<std::size_t>(substrate) * voxels + first + i];
-				else
-					row[4 + substrate] = uniform_initial_density.empty() ? 0.0 : uniform_initial_density[substrate];
-		}
-		const auto elements = static_cast<std::size_t>(count) * columns;
-		if (std::fwrite(rows.data(), sizeof(double), elements, file.get()) != elements)
-			throw std::runtime_error("Cannot write field snapshot " + filename);
-	}
-	if (std::fflush(file.get()) != 0)
-		throw std::runtime_error("Cannot flush field snapshot " + filename);
+    values.resize(static_cast<std::size_t>(number_of_voxels()) * number_of_densities());
+    download_snapshot_field(device_field(), values);
 }
 
-}
+} // namespace BioFVM

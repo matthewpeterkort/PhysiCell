@@ -69,15 +69,19 @@
 
 #include <cstddef>
 #include <functional>
+#include <future>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "microenvironment/microenvironment.h"
-#include "cuda/resident_cells.h"
+#include "cuda/population.h"
+#include "snapshot_format.h"
 
 namespace PhysiCell
 {
-struct Phenotype;
+class Phenotype;
 class Cell_Definitions;
 using Initial_Snapshot_Phenotype = std::function<Phenotype*(std::size_t)>;
 
@@ -94,7 +98,42 @@ struct Run_Summary
 
 void write_run_summary(const std::string& path, const Run_Summary& summary);
 
-void save_snapshot(const std::string& base, const std::string& mesh_path, BioFVM::Microenvironment& field,
+std::string_view write_snapshot_field(const std::string& path, const BioFVM::Microenvironment& field,
+                                      std::span<const double> values, Snapshot_Format format);
+
+struct Snapshot_Graph_Files
+{
+    std::string neighbors, attached, springs;
+};
+
+Snapshot_Graph_Files write_snapshot_graphs(const BioFVM::resident_snapshot& snapshot,
+                                          const std::string& base, Snapshot_Format format);
+
+void save_snapshot(const std::string& base, const std::string& mesh_path, const BioFVM::Microenvironment& field,
     const Cell_Definitions& definitions, double time, const BioFVM::resident_snapshot& snapshot,
-    const std::vector<BioFVM::resident_type>& types, const Initial_Snapshot_Phenotype& initial_phenotype = {});
+    const std::vector<BioFVM::resident_type>& types, Snapshot_Format format,
+    const Initial_Snapshot_Phenotype& initial_phenotype, std::span<const double> captured_field);
+
+class Async_Snapshot_Writer
+{
+    // Only recycle data arrays. IDs, selection and graph metadata describe
+    // one instant and must never leak into the next frame.
+    struct Buffers
+    {
+        std::vector<BioFVM::resident_snapshot_row> rows;
+        std::vector<BioFVM::resident_snapshot_volume> volumes;
+        std::vector<unsigned int> contacts;
+        std::vector<double> field;
+    };
+    Buffers available;
+    std::future<Buffers> pending;
+
+public:
+    void finish();
+    BioFVM::resident_snapshot begin_capture();
+    void enqueue(const std::string& base, const std::string& mesh_path, const BioFVM::Microenvironment& field,
+        const Cell_Definitions& definitions, double time, BioFVM::resident_snapshot snapshot,
+        const std::vector<BioFVM::resident_type>& types, Snapshot_Format format,
+        std::vector<Phenotype> initial_defaults, std::vector<double> values);
+};
 }

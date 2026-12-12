@@ -1,0 +1,247 @@
+#pragma once
+
+#include "interactions.cuh"
+#include "mechanics_setup.cuh"
+#include "seeding.cuh"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cub/device/device_radix_sort.cuh>
+#include <cub/device/device_select.cuh>
+#include <limits>
+#include <memory>
+#include <span>
+#include <stdexcept>
+#include <thrust/iterator/counting_iterator.h>
+#include <vector>
+
+namespace BioFVM
+{
+struct population_plan
+{
+    unsigned int count, capacity, spring_degree;
+    bool linked_mechanics;
+};
+
+static population_plan configure_population(gpu_resident_cells& p,
+                                             const resident_population& initial, unsigned int capacity)
+{
+    const auto count = initial.generated_per_type ?
+        initial.seed_types.size() * initial.generated_per_type : initial.locations.size();
+    if (count > capacity || capacity == 0)
+        throw std::invalid_argument("Invalid resident population capacity");
+    p.motion = initial.motion;
+    p.spacing = initial.spacing;
+    p.voxel_volume = initial.voxel_volume;
+    p.types_count = static_cast<unsigned int>(initial.types.size());
+    p.capture_contacts = initial.capture_contacts;
+    p.compact_snapshots = initial.compact_snapshots;
+    p.report_phase_times = initial.report_phase_times;
+    p.automated_springs = initial.springs_enabled && (initial.attacks_enabled ||
+        std::any_of(initial.types.begin(), initial.types.end(), [](const resident_type& type) {
+            return type.attachment_limit != 0 && type.attach_rate > 0.0;
+        }));
+    const auto spring_degree = (p.automated_springs || initial.attacks_enabled) ? initial.spring_degree : 0u;
+    // Contact events and spring limits observe the old bucket traversal order.
+    const bool linked_mechanics = initial.interactions_enabled || (initial.springs_enabled && initial.spring_degree);
+    p.implicit_mechanics_bins = resident_configure_mechanics_bins(
+        p.motion.mechanics_grid, linked_mechanics, initial.mechanics_bin_width);
+    p.spatial_work = p.implicit_mechanics_bins && initial.mechanics_work != mechanics_work_mode::dense;
+    p.mechanics_voxels = resident_grid_size(p.motion.mechanics_grid, false);
+    p.independent_events = !linked_mechanics && !spring_degree && !initial.attacks_enabled;
+    p.can_divide = resident_division_possible(initial);
+    return {static_cast<unsigned int>(count), capacity, spring_degree, linked_mechanics};
+}
+
+static void reserve_relationships(gpu_resident_cells& p, const resident_population& initial,
+                                  const population_plan& plan)
+{
+    const auto capacity = plan.capacity;
+    const auto spring_degree = plan.spring_degree;
+    if (spring_degree)
+    {
+        p.spring_counts.reserve(capacity);
+        CUDA_CHECK(cudaMemset(p.spring_counts.data(), 0, capacity * sizeof(unsigned int)));
+        const auto edges = static_cast<std::size_t>(capacity) * spring_degree;
+        p.spring_targets.reserve(edges);
+        if (p.automated_springs)
+            p.detachments.reserve(edges);
+    }
+    if (initial.attacks_enabled)
+        p.attacks.reserve(capacity);
+    if (p.capture_contacts)
+    {
+        p.contact_counts.reserve(capacity);
+        if (!p.spatial_work)
+            p.contact_locations.reserve(capacity);
+        if (plan.linked_mechanics)
+        {
+            p.contact_members.reserve(capacity);
+            p.contact_heads.reserve(p.mechanics_voxels);
+        }
+        p.contact_ids.reserve(capacity);
+        p.contact_population.reserve(1);
+    }
+}
+
+static void initialize_membership(gpu_resident_cells& p, const resident_population& initial,
+                                  const population_plan& plan)
+{
+    if (!plan.linked_mechanics)
+        return;
+    p.members.reserve(plan.capacity);
+    if (initial.generated_per_type)
+    {
+        p.heads.reserve(p.mechanics_voxels);
+        p.tails.reserve(p.mechanics_voxels);
+        CUDA_CHECK(cudaMemset(p.heads.data(), 0xff, p.mechanics_voxels * sizeof(unsigned int)));
+        CUDA_CHECK(cudaMemset(p.tails.data(), 0xff, p.mechanics_voxels * sizeof(unsigned int)));
+        return;
+    }
+    std::vector<mechanics_membership_link> members(plan.count, {gpu_no_contact, gpu_no_contact, -1});
+    std::vector<unsigned int> heads(p.mechanics_voxels, gpu_no_contact), tails = heads;
+    for (unsigned int voxel = 0; voxel < p.mechanics_voxels; ++voxel)
+    {
+        const auto begin = initial.membership.offsets[voxel];
+        const auto end = initial.membership.offsets[voxel + 1];
+        for (auto i = begin; i < end; ++i)
+        {
+            const auto slot = initial.membership.cells[i];
+            members[slot] = {i + 1 == end ? gpu_no_contact : initial.membership.cells[i + 1],
+                i == begin ? gpu_no_contact : initial.membership.cells[i - 1], static_cast<int>(voxel)};
+        }
+        if (begin != end)
+        {
+            heads[voxel] = initial.membership.cells[begin];
+            tails[voxel] = initial.membership.cells[end - 1];
+        }
+    }
+    p.heads.upload(heads);
+    p.tails.upload(tails);
+    p.members.upload(members);
+}
+
+static resident_view initialize_columns(gpu_resident_cells& p, const resident_population& initial,
+                                        const population_plan& plan, std::span<const resident_type> types)
+{
+    p.cells.reserve(plan.capacity);
+    const auto rates = prepare_columns(p, initial, plan.capacity, p.can_divide);
+    p.locations.reserve(plan.capacity);
+    p.locations.upload(initial.locations);
+    p.control.upload(std::array{resident_control{.count = plan.count, .next_id = plan.count}});
+    if (!initial.conserved_custom.empty())
+    {
+        p.custom_values.reserve(static_cast<std::size_t>(plan.capacity) * initial.conserved_custom.size());
+        p.custom_values.upload(initial.custom_values);
+    }
+    return {
+        .cells = p.cells.data(),
+        .locations = p.locations.data(),
+        .heads = p.heads.data(),
+        .tails = p.tails.data(),
+        .members = p.members.data(),
+        .control = p.control.data(),
+        .spring_counts = p.spring_counts.data(),
+        .spring_targets = p.spring_targets.data(),
+        .attacks = p.attacks.data(),
+        .spring_degree = plan.spring_degree,
+        .custom_values = p.custom_values.data(),
+        .custom_defaults = p.custom_defaults.upload(initial.custom_defaults),
+        .conserved_custom = p.conserved_custom.upload(initial.conserved_custom),
+        .custom_width = static_cast<unsigned int>(initial.conserved_custom.size()),
+        .types = p.types.upload(types),
+        .substrates = p.substrates.upload(initial.substrates),
+        .interaction_rates = initial.interactions_enabled ? p.interaction_rates.upload(initial.interaction_rates) : nullptr,
+        .types_count = p.types_count,
+        .chemotaxis = p.chemotaxis.upload(initial.chemotaxis),
+        .transformations = initial.transformations_enabled ? p.transformations.upload(initial.transformations) : nullptr,
+        .asymmetric_probabilities = initial.asymmetric_enabled ?
+            p.asymmetric_probabilities.upload(initial.asymmetric_probabilities) : nullptr,
+        .rules = p.rules.upload(initial.rules),
+        .signals = p.signals.upload(initial.signals),
+        .phases = p.phases.upload(initial.phases),
+        .links = p.links.upload(initial.links),
+        .pressure = p.pressure.data(),
+        .orientation = p.orientation.data(),
+        .bias_direction = p.bias_direction.data(),
+        .motility = p.motility.data(),
+        .damage = p.damage.data(),
+        .calcified = p.calcified.data(),
+        .rupture_volume = p.rupture_volume.data(),
+        .nuclear_target = p.nuclear_target.data(),
+        .cytoplasmic_target = p.cytoplasmic_target.data(),
+        .migration_speed = p.migration_speed.data(),
+        .geometry_type = p.geometry_type.data(),
+        .nuclei = p.nuclei.data(),
+        .substrates_count = p.field.p.ns,
+        .capacity = plan.capacity,
+        .seed = initial.seed,
+        .rates = rates
+    };
+}
+
+static void reserve_event_scratch(gpu_resident_cells& p, const resident_population& initial)
+{
+    const auto capacity = p.view.capacity;
+    resident_prepare_indices(p);
+    CUDA_CHECK(cub::DeviceSelect::If(nullptr, p.population_select_bytes, thrust::make_counting_iterator(0u),
+        p.moved_slots, p.moved_count.data(), capacity, resident_population_event{p.view}));
+    if (p.view.members)
+        CUDA_CHECK(cub::DeviceSelect::If(nullptr, p.select_bytes, thrust::make_counting_iterator(0u),
+            p.moved_slots, p.moved_count.data(), capacity, resident_moved_voxel{p.view}));
+    if (initial.interactions_enabled)
+    {
+        p.interaction_events.reserve(capacity);
+        p.interaction_claims.reserve(capacity);
+        p.interaction_keys.reserve(capacity);
+        p.ordered_interaction_keys.reserve(capacity);
+        CUDA_CHECK(cub::DeviceRadixSort::SortKeys(nullptr, p.interaction_sort_bytes,
+            p.interaction_keys.data(), p.ordered_interaction_keys.data(), capacity));
+        if (capacity <= static_cast<unsigned int>(std::numeric_limits<int>::max()) / 2 &&
+            independent_interaction_types(initial))
+            CUDA_CHECK(select_interaction_removals(p, nullptr));
+    }
+    p.select_scratch.reserve(std::max({p.select_bytes, p.population_select_bytes,
+        p.interaction_sort_bytes, p.interaction_select_bytes,
+        p.mechanics_index.sort_bytes, p.mechanics_index.scan_bytes, p.diffusion_index.sort_bytes,
+        p.diffusion_index.scan_bytes, p.maximum_extent_bytes}));
+}
+
+resident_cells_handle make_resident_cells(gpu_field& field, const resident_population& initial,
+                                          unsigned int capacity)
+{
+    resident_cells_handle population(new gpu_resident_cells(field));
+    auto& p = *population;
+    const auto plan = configure_population(p, initial, capacity);
+    reserve_relationships(p, initial, plan);
+    initialize_membership(p, initial, plan);
+
+    resident_profile_tables profiles;
+    const auto types = prepare_profile_types(initial, profiles);
+    p.view = initialize_columns(p, initial, plan, types);
+    std::vector<resident_seed> seeds_by_type;
+    seeds_by_type.reserve(initial.seed_types.size());
+    for (const auto& cell : initial.seed_types)
+        seeds_by_type.push_back(profiles.pack(cell));
+    bind_profiles(p, initial, types, seeds_by_type, profiles);
+    // Imported rows can introduce their own coefficients. Finish collecting
+    // those profiles before publishing the tables to the device.
+    if (!initial.generated_per_type)
+        load_imports(p, initial, seeds_by_type, profiles);
+    profiles.upload(p);
+
+    prepare_force_strengths(p, initial);
+    prepare_interaction_reach(p, initial);
+    reserve_mechanics_scratch(p, initial);
+    reserve_event_scratch(p, initial);
+    if (initial.generated_per_type)
+        generate_population(p, plan.count, initial.generated_per_type, seeds_by_type);
+    return population;
+}
+
+void resident_cells_deleter::operator()(gpu_resident_cells* cells) const noexcept
+{
+    delete cells;
+}
+} // namespace BioFVM

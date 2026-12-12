@@ -1,0 +1,66 @@
+#pragma once
+
+// Field storage, diffusion solver, and transfer telemetry API.
+#include <vector>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+
+namespace BioFVM {
+
+class Microenvironment;
+
+// Opaque per-microenvironment GPU state. The definition is private to the .cu
+// translation unit so that callers never need a CUDA toolkit to include this
+// header.
+struct gpu_field;
+struct Gpu_Field_Deleter
+{
+    void operator()(gpu_field* field) const noexcept;
+};
+
+using Device_Field = std::unique_ptr<gpu_field, Gpu_Field_Deleter>;
+
+// Geometry + precomputed Thomas coefficients needed by the device solver.
+// Coefficient arrays are flattened SoA: index [axis_coord * ns + s], matching
+// the input produced by the model compiler.
+struct gpu_solver_params
+{
+    unsigned int nx = 0, ny = 0, nz = 0; // grid dimensions
+    unsigned int ns = 0;                 // number of substrates (densities)
+    unsigned int nv = 0;                 // nx*ny*nz voxels
+
+    // Per-substrate constant c1 = dt*D/dx^2 (length ns).
+    std::vector<double> c1;
+
+    // Thomas forward-elimination denominators and back-substitution coeffs,
+    // flattened [coord*ns + s] for each axis.
+    std::vector<double> denom_x, cx;   // length nx*ns
+    std::vector<double> denom_y, cy;   // length ny*ns
+    std::vector<double> denom_z, cz;   // length nz*ns
+
+    // Indices of substrates that actually diffuse (D>0); the solver only sweeps
+    // these. Non-diffusing substrates get a scalar decay factor instead.
+    std::vector<unsigned int> diff_subs;
+    std::vector<unsigned int> nodiff_subs;
+    std::vector<double>       nodiff_decay; // per nodiff substrate: 1/(1+c2)^3
+};
+
+struct gpu_telemetry
+{
+    unsigned long long uploads = 0;
+    unsigned long long downloads = 0;
+    unsigned long long field_bytes = 0;
+};
+
+[[nodiscard]] Device_Field make_device_field(const gpu_solver_params& params);
+const gpu_telemetry& field_telemetry(const gpu_field& field) noexcept;
+void upload_field(gpu_field& field, std::span<const double> concentrations);
+void fill_field(gpu_field& field, std::span<const double> uniform_values);
+void download_snapshot_field(gpu_field& field, std::span<double> concentrations);
+void prepare_standalone_context();
+void gpu_finish_pending_work();
+void gpu_release_standalone_context();
+
+} // namespace BioFVM

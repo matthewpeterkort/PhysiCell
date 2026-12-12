@@ -1,20 +1,9 @@
-/*
-###############################################################################
-# test_diffusion_cuda.cpp
-#
-# Standalone correctness test for the dual-backend GPU-resident LOD solver.
-#
-# It builds Thomas coefficients exactly as BioFVM does for the
-# constant-coefficient 3D LOD scheme, runs one diffusion-decay step through:
-#   (a) a straightforward reference Thomas LOD solver written inline here, and
-#   (b) the BioFVM::gpu_* backend (CPU fallback today, CUDA when built w/ nvcc),
-# then asserts the two density fields agree to a tight tolerance.
-#
-# Run from the repository root with make check or make check-gpu.
-###############################################################################
-*/
+// Compare the solver with an independent scalar sweep on partial and full tiles.
+// make check uses the test adapter. make check-gpu exercises the CUDA kernels.
 
-#include "cuda/runtime.h"
+#include <algorithm>
+#include <memory>
+#include "cuda/batches.h"
 
 #include <vector>
 #include <cmath>
@@ -114,52 +103,43 @@ static void reference_solve( const gpu_solver_params& P, std::vector<double>& f 
     }
 }
 
+static bool check_grid(unsigned int nx, unsigned int ny, unsigned int nz)
+{
+    gpu_solver_params params;
+    build_params(params, nx, ny, nz, {1000., 0., 100.}, {.1, .5, 0.}, 20., .01);
+    std::vector<double> values(static_cast<std::size_t>(params.nv) * params.ns);
+    std::mt19937 rng(12345);
+    std::uniform_real_distribution<double> distribution(0., 10.);
+    for (auto& value : values)
+        value = distribution(rng);
+
+    auto reference = values;
+    std::unique_ptr<batch_field, decltype(&batch_field_free)> field(batch_field_alloc(params), batch_field_free);
+    batch_upload(field.get(), values.data());
+    for (int step = 0; step < 3; ++step)
+    {
+        reference_solve(params, reference);
+        batch_solve_3D_LOD(field.get());
+    }
+    batch_download(field.get(), values.data());
+
+    double maximum_error = 0.;
+    for (std::size_t i = 0; i < values.size(); ++i)
+    {
+        const auto error = std::abs(values[i] - reference[i]);
+        if (!std::isfinite(error))
+            return false;
+        maximum_error = std::max(maximum_error, error);
+    }
+    std::printf("%s diffusion on %ux%ux%u, maximum error %.3e\n",
+                gpu_backend_is_cuda() ? "CUDA" : "Host adapter", nx, ny, nz, maximum_error);
+    return maximum_error <= 1e-10;
+}
+
 int main()
 {
-    const unsigned int nx=23, ny=17, nz=19;       // deliberately non-cubic & odd
-    std::vector<double> D     = { 1000.0, 0.0, 100.0 }; // substrate 1 is non-diffusing
-    std::vector<double> lam   = {    0.1, 0.5,   0.0 };
-    const double dx=20.0, dt=0.01;
-    const unsigned int ns=D.size(), nv=nx*ny*nz;
-
-    gpu_solver_params P;
-    build_params( P, nx,ny,nz, D, lam, dx, dt );
-
-    // random initial field
-    std::vector<double> f0( (size_t)nv*ns );
-    std::mt19937 rng(12345);
-    std::uniform_real_distribution<double> u(0.0, 10.0);
-    for( auto& x : f0 ) x = u(rng);
-
-    std::vector<double> f_ref = f0;
-    reference_solve( P, f_ref );
-
-    gpu_field* g = gpu_field_alloc( P );
-    gpu_upload( g, f0.data() );
-    gpu_solve_3D_LOD( g );
-    std::vector<double> f_gpu( (size_t)nv*ns );
-    gpu_download( g, f_gpu.data() );
-    gpu_field_free( g );
-
-    double max_abs=0.0, max_rel=0.0;
-    for( size_t i=0;i<f_ref.size();++i )
-    {
-        double a=std::fabs(f_gpu[i]-f_ref[i]);
-        double r=a/(std::fabs(f_ref[i])+1e-300);
-        if(a>max_abs)max_abs=a; if(r>max_rel)max_rel=r;
-    }
-    std::printf( "backend            : %s\n", gpu_backend_is_cuda()?"CUDA":"CPU-fallback" );
-    std::printf( "grid               : %ux%ux%u, %u substrates (%zu diffusing)\n",
-                 nx,ny,nz,ns,P.diff_subs.size() );
-    std::printf( "max abs difference : %.3e\n", max_abs );
-    std::printf( "max rel difference : %.3e\n", max_rel );
-
-    const double tol = 1e-10;
-    if( max_abs > tol )
-    {
-        std::printf( "RESULT: FAIL (exceeds tol %.1e)\n", tol );
-        return 1;
-    }
-    std::printf( "RESULT: PASS\n" );
-    return 0;
+    for (auto width : {23u, 31u, 32u, 33u, 64u, 65u, 150u, 596u})
+        if (!check_grid(width, 17, 19) || !check_grid(width, 4, 8))
+            return EXIT_FAILURE;
+    return EXIT_SUCCESS;
 }

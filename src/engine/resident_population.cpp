@@ -91,7 +91,7 @@ void Resident_Population::advance(double t)
 	    cycle_elapsed > steps.phenotype - 0.5 * steps.diffusion ? cycle_elapsed : 0.0;
 	const auto mechanics_step = !initialized ? steps.mechanics :
 	    mechanics_elapsed > steps.mechanics - 0.5 * steps.diffusion ? mechanics_elapsed : 0.0;
-	gpu_resident_cells_step(resident_cells.get(), steps.diffusion, cycle_step, mechanics_step);
+	advance_resident_cells(*resident_cells, steps.diffusion, cycle_step, mechanics_step);
 	if (cycle_step > 0.0)
 		last_cell_cycle_time = t;
 	if (mechanics_step > 0.0)
@@ -101,14 +101,15 @@ void Resident_Population::advance(double t)
 
 std::size_t Resident_Population::cell_count() const
 {
-	return gpu_resident_cells_count(resident_cells.get());
+	return resident_cell_count(*resident_cells);
 }
 
-void Resident_Population::write_snapshot(const std::string& path, double time) const
+void Resident_Population::write_snapshot(const std::string& path, double time, Async_Snapshot_Writer& writer) const
 {
-	resident_snapshot snapshot;
-	gpu_resident_cells_snapshot(resident_cells.get(), snapshot);
-	save_snapshot(path, resident_snapshot_mesh, microenvironment, definitions, time, snapshot, resident_snapshot_types);
+	auto snapshot = writer.begin_capture();
+	capture_resident_cells(*resident_cells, snapshot);
+	writer.enqueue(path, resident_snapshot_mesh, microenvironment, definitions, time,
+	               std::move(snapshot), resident_snapshot_types, snapshot_format, {}, {});
 }
 
 }

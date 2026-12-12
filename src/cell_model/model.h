@@ -65,25 +65,18 @@
 ###############################################################################
 */
 
-#ifndef __PhysiCell_h__
-#define __PhysiCell_h__
+#pragma once
 
-#include <iostream>
-#include <fstream>
-#include <string>
-
-static std::string PhysiCell_Version = "1.14.2"; 
-static std::string PhysiCell_URL = "http://physicell.org"; 
-static std::string PhysiCell_DOI = "10.1371/journal.pcbi.1005991"; 
-
-#include "signal_behavior.h"
-#include "phenotype.h"
-#include "standard_models.h"
 #include "cell.h"
-// #include "PhysiCell_digital_cell_line.h" // to be deprecated! 
-#include "utilities.h"
 #include "constants.h"
-
+#include "phenotype.h"
 #include "rules.h"
+#include "signal_behavior.h"
+#include "standard_models.h"
 
-#endif
+#include <string_view>
+
+namespace PhysiCell
+{
+inline constexpr std::string_view PhysiCell_Version = "1.14.2";
+}

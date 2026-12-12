@@ -1,0 +1,224 @@
+#pragma once
+
+#include "cell.h"
+#include "mechanics_work.h"
+
+#include <cmath>
+
+namespace BioFVM {
+
+constexpr unsigned int resident_max_substrates = 8;
+constexpr unsigned int resident_death_models = 2;
+
+enum class resident_entry : unsigned char { none, live, apoptosis, necrosis, lysis };
+enum class resident_behavior : unsigned char { secretion, migration_speed, death_rate };
+
+struct resident_phase
+{
+    gpu_cycle_phase cycle;
+    resident_entry entry;
+};
+
+struct resident_death
+{
+    unsigned int first_phase;
+    double relative_rupture;
+    double fluid_rate, lysed_fluid_rate, nuclear_rate, cytoplasmic_rate, calcification_rate;
+    unsigned int volume_profile, lysed_volume_profile;
+};
+
+struct resident_type
+{
+    int id;
+    gpu_motility_input motility;
+    double polarity, adhesion, repulsion, relative_reach;
+    double transform_target_fluid, transform_target_nuclear, transform_target_ratio;
+    double damage, damage_rate, repair_rate, default_elapsed;
+    double secretion[resident_max_substrates];
+    double death_rates[resident_death_models];
+    unsigned int first_rule, last_rule;
+    unsigned int live_phase;
+    resident_death deaths[resident_death_models];
+    double dead_phagocytosis[resident_death_models];
+    double attach_rate, detach_rate, elasticity, attack_damage, attack_duration;
+    unsigned int attachment_limit;
+    unsigned int phenotype_profile;
+    bool motile, wall, asymmetric;
+};
+
+struct resident_substrate
+{
+    double uptake, saturation, export_rate;
+};
+
+struct resident_rule
+{
+    gpu_rule rule;
+    resident_behavior target;
+    unsigned int index;
+};
+
+struct resident_cell_attributes
+{
+    unsigned int id, phase;
+    double radius;
+    unsigned int type;
+    std::int8_t death;
+    // The cell's owner updates these flags together. No concurrent bit writes.
+    bool active : 1;
+    bool movable : 1;
+    bool outside : 1;
+    bool divide : 1;
+    bool remove : 1;
+};
+
+struct resident_cell : resident_cell_attributes
+{
+    gpu_phenotype_input phenotype;
+    double previous_velocity[3], motility[3], elapsed, rupture_volume;
+    unsigned int geometry_type, nuclei;
+    double cytoplasmic_target, speed;
+    double bias_direction[3];
+    double orientation[3];
+    double pressure;
+    double secretion[resident_max_substrates];
+    double death_rates[resident_death_models];
+};
+
+// Imported rows without overrides inherit all other fields from their type.
+struct resident_import
+{
+    double orientation[3];
+    unsigned int type;
+    bool outside;
+};
+
+struct resident_population
+{
+    gpu_motion_step motion;
+    gpu_gradient_spacing spacing;
+    double voxel_volume;
+    unsigned int seed;
+    unsigned int generated_per_type;
+    std::vector<resident_cell> seed_types;
+    std::vector<resident_import> imports;
+    std::vector<resident_cell> cells;
+    std::vector<gpu_cell_location> locations;
+    std::vector<resident_type> types;
+    std::vector<resident_substrate> substrates;
+    std::vector<double> chemotaxis, affinities, voxel_reach;
+    gpu_pair_membership membership;
+    std::vector<resident_rule> rules;
+    std::vector<gpu_rule_signal> signals;
+    std::vector<resident_phase> phases;
+    std::vector<gpu_cycle_link> links;
+    std::vector<gpu_interaction_rates> interaction_rates;
+    std::vector<double> transformations, asymmetric_probabilities;
+    std::vector<double> custom_defaults, custom_values;
+    std::vector<unsigned char> conserved_custom;
+    mechanics_work_mode mechanics_work = mechanics_work_mode::spatial;
+    unsigned int mechanics_bin_width = 10;
+    bool report_phase_times = false;
+    bool capture_contacts;
+    bool compact_snapshots = false;
+    bool capture_pressure = true;
+    bool capture_orientation = true;
+    bool capture_bias_direction = true;
+    bool capture_cytoplasmic_target = true;
+    bool capture_cell_metadata = true;
+    bool death_requires_rupture[resident_death_models]{};
+    bool interactions_enabled;
+    bool transformations_enabled, asymmetric_enabled;
+    bool springs_enabled, attacks_enabled;
+    unsigned int spring_degree;
+};
+
+inline bool resident_division_possible(const resident_population& population)
+{
+    for (const auto& phase : population.phases)
+    {
+        const auto& cycle = phase.cycle;
+        if (!cycle.divide) continue;
+        for (auto row = cycle.first_link; row < cycle.end_link; ++row)
+        {
+            const auto& link = population.links[row];
+            if (link.fixed_duration ? (link.rate != 0.0 || std::signbit(link.rate)) : link.rate > 0.0)
+                return true;
+        }
+    }
+    return false;
+}
+
+struct resident_attack_state
+{
+    double time, delivered;
+    unsigned int target;
+};
+
+// All columns in this record are dense FP64 columns in the compact MAT matrix.
+struct resident_snapshot_row
+{
+    double id, position[3], type, orientation[3], pressure;
+    double death_rates[resident_death_models], radius, motility[3];
+};
+
+struct resident_snapshot_volume
+{
+    double total, nuclear, fluid;
+};
+
+struct resident_snapshot
+{
+    // Projected snapshots store one full record per distinct shared profile.
+    // profile_indices maps every dense row to a record in cells.
+    std::vector<resident_cell> cells;
+    std::vector<resident_snapshot_row> projected;
+    std::vector<resident_snapshot_volume> volumes;
+    std::vector<unsigned int> selected_slots;
+    std::vector<std::uint32_t> profile_indices;
+    std::vector<resident_import> imports;
+    std::vector<resident_cell> seed_types;
+    std::vector<gpu_cell_location> locations;
+    std::vector<unsigned int> contact_ids, contact_offsets, contacts;
+    std::vector<unsigned int> spring_offsets, springs;
+    std::vector<resident_attack_state> attacks;
+    std::vector<double> custom_values;
+
+    std::size_t size() const
+    {
+        if (!projected.empty())
+            return projected.size();
+        return imports.empty() ? cells.size() : imports.size();
+    }
+    unsigned int id(std::size_t slot) const
+    {
+        if (!projected.empty())
+            return static_cast<unsigned int>(projected[slot].id);
+        return imports.empty() ? cells[slot].id : static_cast<unsigned int>(slot);
+    }
+    const resident_cell& cell(std::size_t record) const
+    {
+        return imports.empty() ? cells[record] : seed_types[imports[record].type];
+    }
+    const double* orientation(std::size_t record) const
+    {
+        return imports.empty() ? cells[record].orientation : imports[record].orientation;
+    }
+};
+
+struct gpu_resident_cells;
+
+struct resident_cells_deleter
+{
+    void operator()(gpu_resident_cells* cells) const noexcept;
+};
+
+using resident_cells_handle = std::unique_ptr<gpu_resident_cells, resident_cells_deleter>;
+
+[[nodiscard]] resident_cells_handle make_resident_cells(gpu_field& field, const resident_population& initial,
+                                                        unsigned int capacity);
+void advance_resident_cells(gpu_resident_cells&, double diffusion_dt, double phenotype_dt, double mechanics_dt);
+unsigned int resident_cell_count(const gpu_resident_cells&);
+void capture_resident_cells(gpu_resident_cells&, resident_snapshot&);
+
+} // namespace BioFVM

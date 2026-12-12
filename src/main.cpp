@@ -19,13 +19,16 @@ int main(int argc, char** argv)
     const auto usage = [&]
     {
         std::cerr << "Usage: " << argv[0]
-                  << " [settings.yaml [--run-dir DIRECTORY] [--snapshots on|off]]\n";
+                  << " [settings.yaml [--run-dir DIRECTORY] [--snapshots on|off]"
+                     " [--snapshot-format legacy|compact]]\n";
         return 1;
     };
 
     try
     {
         PhysiCell::Run_Options options;
+        options.context = PhysiCell::Cuda_Context::standalone;
+        bool format_specified = false;
         for (int i = 2; i < argc; i += 2)
         {
             if (i + 1 == argc)
@@ -36,6 +39,12 @@ int main(int argc, char** argv)
                 options.output_directory = value;
             else if (key == "--snapshots" && !options.snapshots && (value == "on" || value == "off"))
                 options.snapshots = (value == "on");
+            else if (key == "--snapshot-format" && !format_specified && (value == "legacy" || value == "compact"))
+            {
+                options.snapshot_format = value == "compact" ? PhysiCell::Snapshot_Format::compact
+                                                              : PhysiCell::Snapshot_Format::legacy;
+                format_specified = true;
+            }
             else
                 return usage();
         }

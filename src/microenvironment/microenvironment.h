@@ -50,19 +50,15 @@
 
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
 #include "mesh.h"
+#include "cuda/field.h"
 
 namespace BioFVM
 {
-
-struct gpu_field;
-struct Gpu_Field_Deleter
-{
-    void operator()(gpu_field* field) const noexcept;
-};
 
 enum class Initial_Field_Format { csv, matlab };
 
@@ -111,15 +107,21 @@ public:
 
     void set_uniform_initial_density(const std::vector<double>& values);
     void set_initial_density(unsigned int voxel, unsigned int substrate, double value);
-    gpu_field* initialize_resident_cell_field(double dt);
-    gpu_field* device_field() const { return gpu_field_handle.get(); }
+    Device_Field prepare_device_field(double dt) const;
+    std::vector<double> activate_device_field(Device_Field field);
+    void release_device_field() { gpu_field_handle.reset(); }
+    gpu_field& device_field() const;
     void display_information(std::ostream& out);
-    void write_to_matlab(const std::string& filename);
+    void capture_snapshot_field(std::vector<double>& values) const;
+    std::span<const double> initial_concentrations() const noexcept
+    {
+        return initial_field.empty() ? uniform_initial_density : initial_field;
+    }
 
 private:
     std::vector<double> uniform_initial_density;
     std::vector<double> initial_field;
-    std::unique_ptr<gpu_field, Gpu_Field_Deleter> gpu_field_handle;
+    Device_Field gpu_field_handle;
 };
 
 void initialize_microenvironment(Microenvironment& field);

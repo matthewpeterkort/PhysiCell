@@ -260,7 +260,10 @@ def run_model(executable, filename):
     env = os.environ.copy()
     env.pop("PHYSICELL_GPU_RESIDENT", None)
     env["BIOFVM_REPORT_TRANSFERS"] = "1"
-    completed = subprocess.run([str(executable), str(filename)], cwd=ROOT,
+    command = [str(executable), str(filename)]
+    if executable == ROOT / "project_gpu":
+        command.extend(("--snapshot-format", "legacy"))
+    completed = subprocess.run(command, cwd=ROOT,
                                env=env, capture_output=True, text=True)
     if completed.returncode:
         raise RuntimeError(completed.stdout + completed.stderr)
@@ -273,6 +276,19 @@ def run_model(executable, filename):
 def run(directory, case):
     filename, output = configure(directory, case)
     return run_model(ROOT / "project_gpu", filename), output
+
+
+def check_snapshot_write_error(directory):
+    filename, _ = configure(directory, "generated")
+    failed_output = directory / "async-write-error"
+    (failed_output / "final_cells.mat").mkdir(parents=True)
+    command = [str(ROOT / "project_gpu"), str(filename), "--run-dir", str(failed_output)]
+    failed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=30)
+    assert failed.returncode != 0 and "Cannot open snapshot payload" in failed.stderr, failed
+    assert str(failed_output / "final_cells.mat") in failed.stderr, failed
+    assert not (failed_output / "final.json").exists()
+    assert not (failed_output / "run.json").exists()
+    print("Default CUDA snapshot writer propagates write errors")
 
 
 def contact_sets(path):
@@ -391,6 +407,46 @@ def check_rate_columns_during_population_changes(directory):
     print("Mutable rate columns passed daughter inheritance and swap-removal")
 
 
+def check_removal_order(directory):
+    """Exercise tail chains, simultaneous births and a partial last CUDA block."""
+    filename, output = configure(directory, "removal")
+    config = read_model(filename)
+    config["user_parameters"]["number_of_cells"]["value"] = "0"
+    config["overall"]["max_time"] = "0"
+    config["options"]["disable_automated_spring_adhesions"] = "true"
+    for axis in "xyz":
+        config["domain"].update({f"{axis}_min": "0", f"{axis}_max": "600", f"d{axis}": "30"})
+    positions = config["initial_conditions"]["cell_positions"]
+    positions.update(folder=str(directory), filename="vacancies.csv")
+    t_cell = named(config["cell_definitions"], "t_cell")["phenotype"]
+    t_cell["cycle"]["phase_transition_rates"][0]["value"] = "100"
+    for count, removed, divide in (
+        (10, {1, 6, 7, 9}, set()),
+        (267, {i for i in range(267) if i % 3 != 0}, {0, 3, 240}),
+        (131, set(range(131)), set()),
+    ):
+        target = output.with_name(f"vacancies-{count}")
+        config["save"]["folder"] = str(target)
+        with (directory / positions["filename"]).open("w") as stream:
+            stream.write("x,y,z,type,anti_tumoral_factor secretion\n")
+            for i in range(count):
+                kind = "tumor" if i in removed else "t_cell" if i in divide else "macrophage"
+                stream.write(f"{45 + 48 * (i % 10)},{45 + 48 * (i // 10 % 10)},{45 + 48 * (i // 100)},{kind},{i + 1}\n")
+        write_model(config, filename)
+        # CPU semantics append daughters, then swap each victim with the
+        # current last cell. A later victim may have already moved.
+        ids = list(range(count + len(divide)))
+        sources = list(range(count)) + sorted(divide)
+        for victim in sorted(removed):
+            slot = ids.index(victim)
+            ids[slot] = ids[-1]
+            ids.pop()
+        assert run_model(ROOT / "project_gpu", filename) == len(ids)
+        assert read_column(target, "ID") == tuple(ids)
+        assert read_column(target, "secretion_rates") == tuple(sources[i] + 1 for i in ids)
+    print("Ordered removal chains and simultaneous division passed")
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="physicell-resident-") as temporary:
         directory = Path(temporary)
@@ -413,6 +469,7 @@ def main():
                     read_column(initial_gpu, "cell_type", snapshot="initial"),
                     read_column(initial_gpu, "total_volume", snapshot="initial")) if cell_type == 0)
         print("Initial snapshot checks passed for both CSV versions, random placement and distributions")
+        check_snapshot_write_error(directory)
 
         for case in ("field-csv", "field-matlab", "field-csv-unlabeled"):
             count, field = run(directory, case)
@@ -499,6 +556,7 @@ def main():
         print("Shared-voxel resident secretion order passed")
 
         check_rate_columns_during_population_changes(directory)
+        check_removal_order(directory)
 
         cases = ("division", "asymmetric", "death", "removal", "necrosis", "fusion", "ingest",
                  "springs", "attack", "transformation", "empty", "ingest-chain", "death-template-isolation")
@@ -639,7 +697,7 @@ def compare_repeated_runs(executable):
 
         def payloads(directory):
             files = {path.name: path.read_bytes() for path in directory.iterdir()
-                     if path.suffix in {".json", ".mat", ".txt"} and path.name != "run.json"}
+                     if path.suffix in {".json", ".mat", ".txt", ".bin"} and path.name != "run.json"}
             assert {"initial.json", "final.json", "initial_cells.mat", "final_cells.mat"} <= files.keys()
             return files
 

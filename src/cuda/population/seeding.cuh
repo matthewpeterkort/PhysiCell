@@ -1,0 +1,197 @@
+#pragma once
+
+#include "lifecycle.cuh"
+
+#include <algorithm>
+#include <cstddef>
+#include <span>
+#include <vector>
+
+namespace BioFVM
+{
+static __global__ void resident_load_cells(resident_view view, const resident_seed* input,
+    unsigned int offset, unsigned int count, gpu_motion_grid mechanics_grid, bool reindex,
+    const resident_import* imports = nullptr)
+{
+    const auto row = blockIdx.x * blockDim.x + threadIdx.x;
+    if (row >= count)
+        return;
+    const auto slot = offset + row;
+    const auto& seed = input[imports ? imports[row].type : row];
+    auto& cell = view.cells[slot];
+    cell = seed.state;
+    cell.id = slot;
+    if (imports)
+    {
+        cell.outside = imports[row].outside;
+        cell.active = !cell.outside;
+        cell.movable &= !cell.outside;
+    }
+    resident_seed_columns(view, slot, seed);
+    if (view.orientation)
+        for (unsigned int axis = 0; axis < 3; ++axis)
+            view.orientation[slot].axes[axis] = imports ? imports[row].orientation[axis] : seed.orientation.axes[axis];
+    if (view.attacks)
+        view.attacks[slot] = {0.0, 0.0, gpu_no_contact};
+    if (reindex)
+    {
+        auto& location = view.locations[slot];
+        location.mechanics_voxel = motion_voxel(mechanics_grid, location.position);
+    }
+}
+
+static __global__ void resident_generate_cells(resident_view view, gpu_motion_step grids,
+    const resident_seed* seeds, unsigned int per_type)
+{
+    const auto slot = blockIdx.x * blockDim.x + threadIdx.x;
+    if (slot >= view.control->count)
+        return;
+    const auto type = slot / per_type;
+    auto& cell = view.cells[slot];
+    cell = seeds[type].state;
+    resident_seed_columns(view, slot, seeds[type]);
+    cell.id = slot;
+    auto& location = view.locations[slot];
+    const auto& bounds = grids.diffusion_grid;
+    for (unsigned int axis = 0; axis < 3; ++axis)
+        location.position[axis] = bounds.minimum[axis] + (bounds.maximum[axis] - bounds.minimum[axis]) *
+            cell_random(view.seed, 0, slot, 15, axis);
+    if (view.orientation)
+        random_unit_direction(cell_random(view.seed, 0, slot, 15, 3),
+                              cell_random(view.seed, 0, slot, 15, 4), false, view.orientation[slot].axes);
+    resident_rebin(location, cell, grids);
+
+    if (view.members)
+    {
+        const auto mechanics = location.mechanics_voxel;
+        view.members[slot] = {gpu_no_contact, gpu_no_contact, mechanics};
+        if (mechanics >= 0)
+            view.members[slot].next = atomicExch(view.heads + mechanics, slot);
+    }
+
+    if (view.attacks)
+        view.attacks[slot] = {0.0, 0.0, gpu_no_contact};
+    if (view.custom_width)
+    {
+        const auto* defaults = view.custom_defaults + static_cast<std::size_t>(type) * view.custom_width;
+        auto* custom = resident_custom(view, slot);
+        for (unsigned int i = 0; i < view.custom_width; ++i)
+            custom[i] = defaults[i];
+    }
+}
+
+// Merge each voxel's unordered list in place. Row order controls the accumulation
+// of forces and secretion, so atomic insertion order cannot leak into the timestep.
+static __global__ void resident_order_initial_bins(unsigned int voxels, unsigned int* heads,
+    unsigned int* tails, mechanics_membership_link* members)
+{
+    const auto voxel = blockIdx.x * blockDim.x + threadIdx.x;
+    if (voxel >= voxels || heads[voxel] == gpu_no_contact)
+        return;
+    auto head = heads[voxel];
+    unsigned int tail = gpu_no_contact;
+    for (unsigned int width = 1;; width *= 2)
+    {
+        auto left = head;
+        head = gpu_no_contact;
+        tail = gpu_no_contact;
+        unsigned int merges = 0;
+        while (left != gpu_no_contact)
+        {
+            ++merges;
+            auto right = left;
+            unsigned int left_count = 0;
+            while (left_count < width && right != gpu_no_contact)
+            {
+                right = members[right].next;
+                ++left_count;
+            }
+            auto right_count = width;
+            while (left_count || (right_count && right != gpu_no_contact))
+            {
+                unsigned int slot;
+                if (left_count && (!right_count || right == gpu_no_contact || left < right))
+                {
+                    slot = left;
+                    left = members[left].next;
+                    --left_count;
+                }
+                else
+                {
+                    slot = right;
+                    right = members[right].next;
+                    --right_count;
+                }
+                if (tail == gpu_no_contact)
+                    head = slot;
+                else
+                    members[tail].next = slot;
+                members[slot].previous = tail;
+                tail = slot;
+            }
+            left = right;
+        }
+        members[tail].next = gpu_no_contact;
+        if (merges == 1)
+            break;
+    }
+    heads[voxel] = head;
+    if (tails)
+        tails[voxel] = tail;
+}
+
+static void load_imports(gpu_resident_cells& p, const resident_population& initial,
+                         std::span<const resident_seed> seeds_by_type, resident_profile_tables& profiles)
+{
+    const auto count = static_cast<unsigned int>(initial.locations.size());
+    if (!initial.imports.empty())
+    {
+        device_buffer<resident_seed> seeds;
+        const auto* templates = seeds.upload(seeds_by_type);
+        device_buffer<resident_import> staging;
+        staging.reserve(std::min(count, resident_transfer_rows));
+        for (unsigned int offset = 0; offset < count; )
+        {
+            const auto rows = std::min(resident_transfer_rows, count - offset);
+            staging.upload(std::span{initial.imports}.subspan(offset, rows));
+            resident_load_cells<<<resident_blocks(rows), resident_block>>>(p.view, templates, offset, rows,
+                p.motion.mechanics_grid, p.implicit_mechanics_bins, staging.data());
+            CUDA_CHECK(cudaGetLastError());
+            offset += rows;
+        }
+    }
+    else if (count)
+    {
+        std::vector<resident_seed> packed(std::min(count, resident_transfer_rows));
+        device_buffer<resident_seed> staging;
+        staging.reserve(packed.size());
+        for (unsigned int offset = 0; offset < count; )
+        {
+            const auto rows = std::min(resident_transfer_rows, count - offset);
+            for (unsigned int row = 0; row < rows; ++row)
+                packed[row] = profiles.pack(initial.cells[offset + row]);
+            staging.upload(std::span{packed}.first(rows));
+            resident_load_cells<<<resident_blocks(rows), resident_block>>>(p.view, staging.data(), offset, rows,
+                p.motion.mechanics_grid, p.implicit_mechanics_bins);
+            CUDA_CHECK(cudaGetLastError());
+            offset += rows;
+        }
+    }
+}
+
+static void generate_population(gpu_resident_cells& p, unsigned int count, unsigned int per_type,
+                                std::span<const resident_seed> seeds_by_type)
+{
+    device_buffer<resident_seed> seeds;
+    const auto* templates = seeds.upload(seeds_by_type);
+    resident_generate_cells<<<resident_blocks(count), resident_block>>>(
+        p.view, p.motion, templates, per_type);
+    CUDA_CHECK(cudaGetLastError());
+    if (p.view.members)
+    {
+        resident_order_initial_bins<<<resident_blocks(p.mechanics_voxels), resident_block>>>(
+            p.mechanics_voxels, p.heads.data(), p.tails.data(), p.members.data());
+        CUDA_CHECK(cudaGetLastError());
+    }
+}
+} // namespace BioFVM

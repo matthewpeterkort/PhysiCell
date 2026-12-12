@@ -69,7 +69,6 @@
 
 #include "cell.h"
 #include "cell_config.h"
-#include "utilities.h"
 #include "constants.h"
 #include "microenvironment/vector.h"
 

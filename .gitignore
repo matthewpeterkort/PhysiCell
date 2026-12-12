@@ -1,5 +1,6 @@
 .DS_Store
 *.o
+__pycache__/
 /build/
 /project
 /project_gpu

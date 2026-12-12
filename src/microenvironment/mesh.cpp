@@ -46,6 +46,7 @@
 #############################################################################
 */
 
+#include <algorithm>
 #include <cmath>
 #include "mesh.h"
 #include <memory>
@@ -83,18 +84,30 @@ std::array<double, 3> Cartesian_Mesh::voxel_center(unsigned int index) const
 	return {x_coordinates[index % nx], y_coordinates[index / nx % ny], z_coordinates[index / nx / ny]};
 }
 
-void Cartesian_Mesh::write_to_matlab(std::string filename)
+void Cartesian_Mesh::write_to_matlab(std::string filename) const
 {
 	std::unique_ptr<FILE, decltype(&std::fclose)> file(
 	    write_matlab_header(4, voxel_count(), filename, "mesh"), std::fclose);
 	if (!file)
 		throw std::runtime_error("Cannot open mesh snapshot " + filename);
-	for (unsigned int voxel = 0; voxel < voxel_count(); ++voxel)
+	const auto voxels = voxel_count();
+	constexpr unsigned int batch_voxels = 16384;
+	constexpr std::size_t width = 4;
+	std::vector<double> rows(width * std::min(voxels, batch_voxels));
+	for (unsigned int first = 0; first < voxels;)
 	{
-		const auto center = voxel_center(voxel);
-		const std::array<double, 4> row{center[0], center[1], center[2], dV};
-		if (std::fwrite(row.data(), sizeof(double), row.size(), file.get()) != row.size())
+		const auto count = std::min(batch_voxels, voxels - first);
+		for (unsigned int i = 0; i < count; ++i)
+		{
+			const auto center = voxel_center(first + i);
+			auto* row = rows.data() + i * width;
+			std::copy(center.begin(), center.end(), row);
+			row[3] = dV;
+		}
+		const auto elements = count * width;
+		if (std::fwrite(rows.data(), sizeof(double), elements, file.get()) != elements)
 			throw std::runtime_error("Cannot write mesh snapshot " + filename);
+		first += count;
 	}
 	if (std::fflush(file.get()) != 0)
 		throw std::runtime_error("Cannot flush mesh snapshot " + filename);

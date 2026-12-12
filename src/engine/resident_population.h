@@ -72,21 +72,23 @@
 #include <string>
 #include <vector>
 #include "config/settings.h"
-#include "cuda/resident_cells.h"
+#include "cuda/population.h"
+#include "output/snapshot_format.h"
 
 namespace PhysiCell{
 
 struct Initial_Tissue;
 class Cell_Definitions;
 class Signal_Behavior;
+class Async_Snapshot_Writer;
 struct Gpu_Runtime_Options;
 
 class Resident_Population
 {
-	std::unique_ptr<BioFVM::gpu_resident_cells, decltype(&BioFVM::gpu_resident_cells_free)>
-	    resident_cells{nullptr, BioFVM::gpu_resident_cells_free};
+	BioFVM::resident_cells_handle resident_cells;
 	std::vector<BioFVM::resident_type> resident_snapshot_types;
 	std::string resident_snapshot_mesh;
+	const Snapshot_Format snapshot_format;
 	BioFVM::Microenvironment& microenvironment;
 	const Cell_Definitions& definitions;
 	const Time_Steps steps;
@@ -99,10 +101,12 @@ public:
                         const Initial_Tissue& tissue, Host_Random& random, const Signal_Behavior& signals,
                         const PhysiCell_Settings& settings,
                         const Gpu_Runtime_Options& runtime_options,
-                        const std::string& initial_path, double time);
+                        const std::string& initial_path, double time, Snapshot_Format format,
+                        Async_Snapshot_Writer& writer);
     void advance(double time);
-    void write_snapshot(const std::string& path, double time) const;
+    void write_snapshot(const std::string& path, double time, Async_Snapshot_Writer& writer) const;
     std::size_t cell_count() const;
+    void release_device_cells() { resident_cells.reset(); }
 };
 
 }

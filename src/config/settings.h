@@ -82,7 +82,9 @@
 #include "microenvironment/field.h"
 
 #include "cell_model/constants.h"
-#include "cell_model/utilities.h"
+#include "host_random.h"
+#include "cuda/mechanics_work.h"
+#include <string_view>
 
 using namespace BioFVM; 
 
@@ -95,10 +97,11 @@ struct Time_Steps
     double phenotype = 6.0;
 };
 
+BioFVM::mechanics_work_mode parse_mechanics_work(std::string_view value, std::string_view option);
+
 class PhysiCell_Settings
 {
- private:
- public:
+public:
 	// overall 
 	double max_time = 60*24*45;
 	Time_Steps time_steps;
@@ -114,7 +117,7 @@ class PhysiCell_Settings
 	bool enable_full_saves = false;
 
 	bool disable_automated_spring_adhesions = false; 
-	std::string gpu_mechanics_work = "spatial";
+	BioFVM::mechanics_work_mode gpu_mechanics_work = BioFVM::mechanics_work_mode::spatial;
 	
 	// cell rules option
 	bool rules_enabled = false; 

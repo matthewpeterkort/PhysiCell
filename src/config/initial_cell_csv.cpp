@@ -71,9 +71,13 @@
 #include "cell_model/signal_behavior.h"
 #include "microenvironment/vector.h"
 
+#include <algorithm>
+#include <array>
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
+#include <filesystem>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
@@ -141,108 +145,75 @@ static std::vector<std::string> split_csv_labels(const std::string& labels_line)
 	return label_tokens;
 }
 
-static double parse_cell_csv_number(const std::string& value, std::string_view column)
+static double parse_cell_csv_number(std::string_view value, std::string_view column)
 {
-    const char* start = value.c_str();
-    char* end = nullptr;
-    const double number = std::strtod(start, &end);
-    if (end == start || !std::isfinite(number) ||
-        value.find_first_not_of(" \t\r", end - start) != std::string::npos)
-        throw std::invalid_argument(
-            "Invalid initial cell CSV number '" + value + "' in column " + std::string(column));
+    // Integer lattice coordinates are common. Preserve the sign of zero and
+    // the original strtod conversion for other forms, including exponents.
+    int integer;
+    const auto end = value.data() + value.size();
+    const auto parsed = std::from_chars(value.data(), end, integer);
+    if (parsed.ec == std::errc{} && parsed.ptr == end)
+        return integer == 0 && value.front() == '-' ? -0.0 : static_cast<double>(integer);
+
+    const std::string token(value);
+    char* stop = nullptr;
+    const auto number = std::strtod(token.c_str(), &stop);
+    if (stop == token.c_str() || !std::isfinite(number) ||
+        value.find_first_not_of(" \t\r", stop - token.c_str()) != std::string_view::npos)
+        throw std::invalid_argument("Invalid initial cell CSV number '" + token + "' in column " + std::string(column));
     return number;
 }
 
-static void process_csv_v2_line(const std::string& line, const std::vector<std::string>& labels,
-    const Signal_Behavior& signals, const Cell_Definitions& definitions, const Initial_Cell_Loader& loader)
+static void process_csv_v2_line(std::string_view line, const std::vector<std::string>& labels,
+    const Signal_Behavior& signals, const Cell_Definitions& definitions, const Initial_Cell_Loader& loader,
+    std::vector<std::string_view>& tokens)
 {
-	// split the line into tokens
-	std::vector< std::string > tokens;
+    tokens.clear();
+    while (!line.empty())
+    {
+        const auto comma = line.find(',');
+        tokens.push_back(line.substr(0, comma));
+        if (comma == std::string_view::npos)
+            break;
+        line.remove_prefix(comma + 1);
+    }
+    if (tokens.size() < 4 || tokens.size() > labels.size())
+        throw std::invalid_argument("Invalid number of columns in initial cell CSV");
+    std::array<double, 3> position{};
+    for (std::size_t axis = 0; axis < position.size(); ++axis)
+        position[axis] = parse_cell_csv_number(tokens[axis], labels[axis]);
 
-	std::stringstream stream(line);
-	std::string s;
-	while( std::getline( stream , s , ',' ) )
-	{ tokens.push_back(s); }
+    const auto type = tokens[3];
+    auto* definition = definitions.ordered.size() == 1 && type == definitions.ordered.front()->name
+        ? definitions.ordered.front().get() : find_cell_definition(definitions, std::string(type));
+    if (!definition)
+    {
+        std::cout << "Warning! CSV file requests creating cell type " << type << '\n'
+                  << "\tat " << position[0] << "," << position[1] << "," << position[2]
+                  << " but I don't recognize that type. Skipping cell!\n\n";
+        return;
+    }
 
-	// get the cell position
-	if (tokens.size() < 4 || tokens.size() > labels.size())
-		throw std::invalid_argument("Invalid number of columns in initial cell CSV");
-	std::array<double, 3> position{};
-	for (std::size_t axis = 0; axis < position.size(); ++axis)
-		position[axis] = parse_cell_csv_number(tokens[axis], labels[axis]);
-
-	// the cell type
-	std::string celltype = tokens[3];
-	Cell_Definition* pCD = find_cell_definition(definitions, celltype);
-	if( pCD == NULL )
-	{
-		std::cout << "Warning! CSV file requests creating cell type " << celltype << std::endl
-			<< "\tat " << position[0] << "," << position[1] << "," << position[2] << " but I don't recognize that type. Skipping cell!" << std::endl << std::endl;
-		return;
-	}
-
-	// create the cell IF the definition was found
-
-	loader.append(*pCD, position);
-	const auto slot = loader.size() - 1;
-
-	// now write any extra data
-
-	for( int k=4 ; k < tokens.size(); k++ )
-	{
-		bool processed = false;
-		bool skip = false;
-
-
-		// if the string is empty, skip
-		if( tokens[k].size() == 0 )
-		{ skip = true; }
-		else
-		{
-			char c = tokens[k].c_str()[0];
-			// use 's' or 'S' to skip the entry
-			if( c == 's' || c == 'S' )
-			{ skip = true; }
-		}
-
-		// special cases:
-
-			// volume
-		if( labels[k] == "volume" && skip == false )
-		{
-			loader.set(slot, initial_volume, parse_cell_csv_number(tokens[k], labels[k]));
-			processed = true;
-		}
-
-		// check behavior dictionary
-
-		if( processed == false && skip == false )
-		{
-			// if the behavior is found in the dictionary, process it
-			const auto behavior = signals.find_behavior_index(labels[k]);
-			if (behavior >= 0)
-			{
-				loader.set(slot, behavior, parse_cell_csv_number(tokens[k], labels[k]));
-				processed = true;
-			}
-		}
-
-		// warning message for any unprocessed variables
-		if( processed == false && skip == false )
-		{
-			std::cout << "\tWarning: I don't know how to process " << labels[k]
-			<< " so I skipped it." << std::endl;
-		}
-		// give a notation for any intentinoally skipped variables
-		if( skip == true )
-		{
-			std::cout << "\tNote: Skipping " << labels[k]
-			<< " for this cell." << std::endl;
-		}
-
-
-	}
-
+    loader.append(*definition, position);
+    if (tokens.size() == 4)
+        return;
+    const auto slot = loader.size() - 1;
+    for (std::size_t column = 4; column < tokens.size(); ++column)
+    {
+        const auto value = tokens[column];
+        const auto& label = labels[column];
+        if (value.empty() || value.front() == 's' || value.front() == 'S')
+        {
+            std::cout << "\tNote: Skipping " << label << " for this cell.\n";
+            continue;
+        }
+        if (label == "volume")
+            loader.set(slot, initial_volume, parse_cell_csv_number(value, label));
+        else if (const auto behavior = signals.find_behavior_index(label); behavior >= 0)
+            loader.set(slot, behavior, parse_cell_csv_number(value, label));
+        else
+            std::cout << "\tWarning: I don't know how to process " << label << " so I skipped it.\n";
+    }
 }
 
 static void load_cells_csv_v2(const std::string& filename, const Signal_Behavior& signals,
@@ -270,21 +241,38 @@ static void load_cells_csv_v2(const std::string& filename, const Signal_Behavior
 
 	// tokenize the labels
 
-	std::vector<std::string> labels = split_csv_labels( line );
+	const auto labels = split_csv_labels(line);
+	std::vector<std::string_view> tokens;
+	tokens.reserve(labels.size());
 
-	// process all remaining lines
+	// Reserve both input arrays once. Count in bounded blocks so large CSVs
+	// never need a second, file-sized staging allocation.
+	if (std::filesystem::is_regular_file(filename) && std::filesystem::file_size(filename) >= 1024 * 1024)
+	{
+		const auto first_row = file.tellg();
+		std::array<char, 65536> block;
+		std::size_t rows = 0;
+		while (file.read(block.data(), block.size()) || file.gcount())
+			rows += std::count(block.data(), block.data() + file.gcount(), '\n');
+		if (file.bad())
+			throw std::runtime_error("Cannot read initial cell CSV " + filename);
+		file.clear();
+		file.seekg(first_row);
+		if (!file)
+			throw std::runtime_error("Cannot rewind initial cell CSV " + filename);
+		loader.reserve(rows + 1);
+	}
 
 	while (std::getline(file, line))
 	{
 		if (!line.empty() && line.back() == '\r')
 			line.pop_back();
 		if (!line.empty())
-			process_csv_v2_line(line, labels, signals, definitions, loader);
+			process_csv_v2_line(line, labels, signals, definitions, loader, tokens);
 	}
 
-	// close the file
-
-	file.close();
+	if (file.bad())
+		throw std::runtime_error("Cannot read initial cell CSV " + filename);
 	std::cout << "Done! " << std::endl << std::endl;
 
 	return;

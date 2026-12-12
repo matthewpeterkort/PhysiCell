@@ -1,0 +1,435 @@
+#pragma once
+
+#include "../cell/contact_graph.cuh"
+#include "slab_plan.cuh"
+
+#include <algorithm>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <cub/device/device_select.cuh>
+#include <future>
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+#include <thrust/iterator/counting_iterator.h>
+#include <type_traits>
+#include <vector>
+
+namespace BioFVM
+{
+static __global__ void resident_read_cells(resident_view view, resident_cell* output,
+                                           unsigned int offset, unsigned int count, const unsigned int* selected)
+{
+    const auto row = blockIdx.x * blockDim.x + threadIdx.x;
+    if (row >= count)
+        return;
+    const auto slot = selected ? selected[offset + row] : offset + row;
+    auto& cell = output[row];
+    const auto& state = view.cells[slot];
+    static_cast<resident_cell_attributes&>(cell) = state;
+    cell.elapsed = state.elapsed;
+    cell.rupture_volume = view.rupture_volume ? view.rupture_volume[slot] : 0.0;
+    cell.phenotype = resident_phenotype_input(view, slot);
+    cell.pressure = view.pressure ? view.pressure[slot] : 0.0;
+    cell.geometry_type = view.geometry_type ? view.geometry_type[slot] : state.type;
+    cell.nuclei = view.nuclei ? view.nuclei[slot] : 1;
+    cell.speed = view.migration_speed ? view.migration_speed[slot] : view.types[state.type].motility.speed;
+    cell.cytoplasmic_target = view.cytoplasmic_target ? view.cytoplasmic_target[slot] :
+        cell.phenotype.target_nuclear * cell.phenotype.target_ratio;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        cell.motility[axis] = view.motility ? view.motility[slot].axes[axis] : 0.0;
+        cell.previous_velocity[axis] = state.previous_velocity[axis];
+        cell.orientation[axis] = view.orientation ? view.orientation[slot].axes[axis] : 0.0;
+        cell.bias_direction[axis] = view.bias_direction ? view.bias_direction[slot].axes[axis]
+                                                       : view.types[state.type].motility.bias_direction[axis];
+    }
+    for (unsigned int s = 0; s < resident_max_substrates; ++s)
+        cell.secretion[s] = s < view.substrates_count ? resident_secretion_rate(view, slot, s) : 0.0;
+    for (unsigned int d = 0; d < resident_death_models; ++d)
+        cell.death_rates[d] = resident_death_rate(view, slot, d);
+}
+
+// Hashing only proposes a match. A collision with a different state gets
+// its own complete record, and a high-entropy snapshot uses the full path.
+static __device__ unsigned int snapshot_bucket(const resident_cell_state& cell, unsigned int mask, bool dense_volume)
+{
+    auto bits = __double_as_longlong(cell.elapsed);
+    if (!dense_volume)
+        bits ^= __double_as_longlong(cell.phenotype.total);
+    return mix_random_bits(static_cast<std::uint64_t>(bits) ^
+        (static_cast<std::uint64_t>(cell.type) << 32) ^ cell.phase) & mask;
+}
+
+static __global__ void resident_snapshot_representatives(resident_view view, unsigned int* representatives,
+                                                         unsigned int mask, bool dense_volume)
+{
+    const auto slot = blockIdx.x * blockDim.x + threadIdx.x;
+    if (slot < view.control->count)
+        atomicMin(representatives + snapshot_bucket(view.cells[slot], mask, dense_volume), slot);
+}
+
+template<class T>
+static __device__ bool same_snapshot_bits(const T& a, const T& b)
+{
+    static_assert(std::is_trivially_copyable_v<T> && sizeof(T) % sizeof(std::uint64_t) == 0);
+    constexpr auto words = sizeof(T) / sizeof(std::uint64_t);
+    std::uint64_t left[words], right[words];
+    memcpy(left, &a, sizeof(T));
+    memcpy(right, &b, sizeof(T));
+    for (unsigned int i = 0; i < words; ++i)
+        if (left[i] != right[i])
+            return false;
+    return true;
+}
+
+// Every input to the shared columns is either a type property or compared
+// here. Compare FP64 bits so that even a change in the sign of zero survives.
+struct snapshot_profiles
+{
+    resident_view view;
+    const unsigned int* representatives;
+    unsigned int mask;
+    bool dense_volume;
+
+    __device__ unsigned int representative(unsigned int slot) const
+    {
+        const auto& cell = view.cells[slot];
+        const auto first = representatives[snapshot_bucket(cell, mask, dense_volume)];
+        const auto& base = view.cells[first];
+        if (slot == first || cell.type != base.type || cell.phase != base.phase || cell.death != base.death ||
+            !same_snapshot_bits(cell.elapsed, base.elapsed) ||
+            (view.slot_profiles && !same_snapshot_bits(view.slot_profiles[slot], view.slot_profiles[first])) ||
+            (view.nuclear_target && !same_snapshot_bits(view.nuclear_target[slot], view.nuclear_target[first])) ||
+            (!dense_volume && !same_snapshot_bits(cell.phenotype, base.phenotype)) ||
+            (view.damage && !same_snapshot_bits(view.damage[slot], view.damage[first])) ||
+            (view.calcified && !same_snapshot_bits(view.calcified[slot], view.calcified[first])) ||
+            (view.geometry_type && view.geometry_type[slot] != view.geometry_type[first]) ||
+            (view.nuclei && view.nuclei[slot] != view.nuclei[first]) ||
+            (view.cytoplasmic_target && !same_snapshot_bits(view.cytoplasmic_target[slot], view.cytoplasmic_target[first])) ||
+            (view.bias_direction && !same_snapshot_bits(view.bias_direction[slot], view.bias_direction[first])) ||
+            (view.migration_speed && !same_snapshot_bits(view.migration_speed[slot], view.migration_speed[first])))
+            return slot;
+        for (unsigned int s = 0; s < view.substrates_count; ++s)
+            if (!same_snapshot_bits(resident_secretion_rate(view, slot, s), resident_secretion_rate(view, first, s)))
+                return slot;
+        return first;
+    }
+
+    __device__ bool operator()(unsigned int slot) const { return representative(slot) == slot; }
+};
+
+static __global__ void resident_map_profiles(snapshot_profiles profiles, const unsigned int* selected,
+                                             unsigned int size, unsigned int* indices)
+{
+    const auto slot = blockIdx.x * blockDim.x + threadIdx.x;
+    if (slot >= profiles.view.control->count)
+        return;
+    // CUB selects in slot order, so this index is reproducible even when
+    // several blocks compete to choose the first cell in the same bucket.
+    const auto target = profiles.representative(slot);
+    unsigned int lower = 0, upper = size;
+    while (lower < upper)
+    {
+        const auto mid = lower + (upper - lower) / 2;
+        if (selected[mid] < target)
+            lower = mid + 1;
+        else
+            upper = mid;
+    }
+    indices[slot] = lower;
+}
+
+static __global__ void resident_project_snapshot(resident_view view, resident_snapshot_row* output,
+                                                unsigned int offset, unsigned int rows)
+{
+    const auto row = blockIdx.x * blockDim.x + threadIdx.x;
+    if (row >= rows)
+        return;
+    const auto slot = offset + row;
+    const auto& cell = view.cells[slot];
+    auto& record = output[row];
+    record.id = cell.id;
+    record.type = view.types[cell.type].id;
+    for (unsigned int axis = 0; axis < 3; ++axis)
+    {
+        record.position[axis] = view.locations[slot].position[axis];
+        record.orientation[axis] = view.orientation[slot].axes[axis];
+        record.motility[axis] = view.motility ? view.motility[slot].axes[axis] : 0.0;
+    }
+    record.pressure = view.pressure[slot];
+    for (unsigned int d = 0; d < resident_death_models; ++d)
+        record.death_rates[d] = resident_death_rate(view, slot, d);
+    record.radius = cell.radius;
+}
+
+static unsigned int select_profiles(gpu_resident_cells& p, unsigned int count, snapshot_profiles profiles)
+{
+    CUDA_CHECK(cudaMemsetAsync(p.bin_keys, 0xff, (profiles.mask + 1) * sizeof(unsigned int)));
+    resident_snapshot_representatives<<<resident_blocks(count), resident_block>>>(
+        p.view, p.bin_keys, profiles.mask, profiles.dense_volume);
+    CUDA_CHECK(cudaGetLastError());
+    std::size_t bytes = 0;
+    const auto select = [&](void* scratch) {
+        CUDA_CHECK(cub::DeviceSelect::If(scratch, bytes, thrust::make_counting_iterator(0u),
+            p.moved_slots, p.moved_count.data(), count, profiles));
+    };
+    select(nullptr);
+    p.select_scratch.reserve(bytes);
+    select(p.select_scratch.data());
+    unsigned int selected = 0;
+    CUDA_CHECK(cudaMemcpy(&selected, p.moved_count.data(), sizeof(selected), cudaMemcpyDeviceToHost));
+    return selected;
+}
+
+static bool resident_select_snapshot_rows(gpu_resident_cells& p, resident_snapshot& snapshot, unsigned int count)
+{
+    // Reuse the two key buffers. Neither is live between index construction
+    // and the next step, and contact capture keeps its own sorted geometry.
+    if (!p.compact_snapshots || !p.capture_contacts || p.view.custom_width || p.view.attacks ||
+        !p.view.orientation || !p.view.pressure ||
+        count < resident_transfer_rows)
+        return false;
+    const auto buckets = std::bit_floor(count / 2);
+    snapshot_profiles profiles{p.view, p.bin_keys, buckets - 1, false};
+    auto selected = select_profiles(p, count, profiles);
+    // Many distinct volume histories can share the same behavior. When
+    // downloading their records costs more than the three volume inputs,
+    // try making those inputs dense and retain all six derived columns.
+    if (selected * sizeof(resident_cell) > count * sizeof(resident_snapshot_volume))
+    {
+        profiles.dense_volume = true;
+        selected = select_profiles(p, count, profiles);
+    }
+    if (p.report_phase_times)
+        std::clog << "Snapshot profiles " << selected << " of " << count
+                  << " dense volume " << profiles.dense_volume << '\n';
+    if (selected > count / 4)
+        return false;
+    // The second half of the bucket buffer can always hold the compact
+    // list of representatives. This frees the other key array for indices.
+    auto* slots = p.bin_keys + buckets;
+    CUDA_CHECK(cudaMemcpyAsync(slots, p.moved_slots, selected * sizeof(unsigned int), cudaMemcpyDeviceToDevice));
+    resident_map_profiles<<<resident_blocks(count), resident_block>>>(profiles, slots, selected, p.moved_slots);
+    CUDA_CHECK(cudaGetLastError());
+    snapshot.selected_slots.resize(selected);
+    snapshot.profile_indices.resize(count);
+    CUDA_CHECK(cudaMemcpy(snapshot.selected_slots.data(), slots, selected * sizeof(unsigned int), cudaMemcpyDeviceToHost));
+    CUDA_CHECK(cudaMemcpy(snapshot.profile_indices.data(), p.moved_slots,
+                          count * sizeof(unsigned int), cudaMemcpyDeviceToHost));
+    return profiles.dense_volume;
+}
+
+// The index and event phases have finished. Borrow a key buffer in the same
+// CUDA stream instead of allocating a second staging area for the snapshot.
+template<class Row>
+struct snapshot_staging
+{
+    device_buffer<Row> small_batch;
+    Row* pointer;
+    unsigned int size;
+
+    [[nodiscard]] Row* data() const noexcept { return pointer; }
+
+    snapshot_staging(gpu_resident_cells& p, unsigned int count)
+    {
+        const auto available = p.view.capacity * sizeof(unsigned int) / sizeof(Row);
+        const auto limit = std::min(resident_transfer_rows, count);
+        if (available < std::min(1024u, limit))
+        {
+            small_batch.reserve(limit);
+            pointer = small_batch.data();
+            size = limit;
+        }
+        else
+        {
+            pointer = reinterpret_cast<Row*>(p.moved_slots);
+            size = std::min<std::size_t>(available, limit);
+        }
+    }
+};
+
+static __global__ void resident_project_volumes(resident_view view, resident_snapshot_volume* output,
+                                               unsigned int offset, unsigned int rows)
+{
+    const auto row = blockIdx.x * blockDim.x + threadIdx.x;
+    if (row >= rows)
+        return;
+    const auto& v = view.cells[offset + row].phenotype;
+    output[row] = {v.total, v.nuclear, v.fluid};
+}
+
+template<class Row>
+static void resident_download_projection(gpu_resident_cells& p, std::vector<Row>& output)
+{
+    const auto count = static_cast<unsigned int>(output.size());
+    snapshot_staging<Row> staging(p, count);
+    for (unsigned int offset = 0; offset < count;)
+    {
+        const auto rows = std::min(staging.size, count - offset);
+        if constexpr (std::is_same_v<Row, resident_snapshot_row>)
+            resident_project_snapshot<<<resident_blocks(rows), resident_block>>>(p.view, staging.data(), offset, rows);
+        else
+            resident_project_volumes<<<resident_blocks(rows), resident_block>>>(p.view, staging.data(), offset, rows);
+        CUDA_CHECK(cudaGetLastError());
+        CUDA_CHECK(cudaMemcpy(output.data() + offset, staging.data(), rows * sizeof(Row), cudaMemcpyDeviceToHost));
+        offset += rows;
+    }
+}
+
+
+static void resident_capture_cell_records(gpu_resident_cells& p, resident_snapshot& snapshot,
+                                          unsigned int count, const unsigned int* selected)
+{
+    const auto records = selected ? static_cast<unsigned int>(snapshot.selected_slots.size()) : count;
+    snapshot.cells.resize(records);
+    if (records)
+    {
+        snapshot_staging<resident_cell> staging(p, records);
+        for (unsigned int offset = 0; offset < records; )
+        {
+            const auto rows = std::min(staging.size, records - offset);
+            resident_read_cells<<<resident_blocks(rows), resident_block>>>(p.view, staging.data(), offset, rows, selected);
+            CUDA_CHECK(cudaGetLastError());
+            const auto bytes = rows * sizeof(resident_cell);
+            CUDA_CHECK(cudaMemcpy(snapshot.cells.data() + offset, staging.data(), bytes, cudaMemcpyDeviceToHost));
+            offset += rows;
+        }
+    }
+    if (!selected)
+    {
+        snapshot.locations.resize(count);
+        p.locations.download(snapshot.locations);
+    }
+    if (p.view.custom_width)
+    {
+        snapshot.custom_values.resize(static_cast<std::size_t>(count) * p.view.custom_width);
+        p.custom_values.download(snapshot.custom_values);
+    }
+    if (p.attacks.data())
+    {
+        snapshot.attacks.resize(count);
+        p.attacks.download(snapshot.attacks);
+    }
+    if (p.view.spring_degree)
+    {
+        std::vector<unsigned int> degrees(count);
+        p.spring_counts.download(degrees);
+        std::vector<unsigned int> targets(static_cast<std::size_t>(count) * p.view.spring_degree);
+        p.spring_targets.download(targets);
+        snapshot.spring_offsets.push_back(0);
+        for (unsigned int slot = 0; slot < count; ++slot)
+        {
+            const auto start = targets.begin() + static_cast<std::size_t>(slot) * p.view.spring_degree;
+            snapshot.springs.insert(snapshot.springs.end(), start, start + degrees[slot]);
+            snapshot.spring_offsets.push_back(snapshot.springs.size());
+        }
+    }
+}
+
+// A new capture overwrites every element. Release oversized or outgrown
+// storage before allocating its replacement, without copying a stale frame.
+template<class Row>
+static void resize_capture(std::vector<Row>& buffer, std::size_t count)
+{
+    if (count > buffer.capacity() || count < buffer.capacity() / 2)
+    {
+        std::vector<Row>{}.swap(buffer);
+        buffer.reserve(count + count / 4);
+    }
+    buffer.resize(count);
+}
+
+static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& snapshot, unsigned int count)
+{
+    if (!count || !p.capture_contacts || p.mechanics_epoch == 0)
+    {
+        snapshot.contacts.clear();
+        return;
+    }
+
+    // Pair inputs and contact counts hold the last mechanics pass. Rows may
+    // have been appended or removed in a later phenotype-only step.
+    std::vector<unsigned int> contact_count(1);
+    p.contact_population.download(contact_count);
+    const auto previous_count = contact_count.front();
+    std::vector<unsigned int> counts(previous_count);
+    p.contact_counts.download(counts);
+    snapshot.contact_offsets.assign(previous_count + 1, 0);
+    for (unsigned int row = 0; row < previous_count; ++row)
+    {
+        const auto end = static_cast<std::uint64_t>(snapshot.contact_offsets[row]) + counts[row];
+        if (end > std::numeric_limits<unsigned int>::max())
+            throw std::length_error("Too many contacts in resident CUDA snapshot");
+        snapshot.contact_offsets[row + 1] = static_cast<unsigned int>(end);
+    }
+    resize_capture(snapshot.contacts, snapshot.contact_offsets.back());
+    if (snapshot.contacts.empty())
+        return;
+    // The two radix buffers are free after the profile download. Reuse one
+    // for the CSR offsets and the other for whole rows of edges. A cell can
+    // have at most capacity - 1 distinct neighbors, so every row fits.
+    const auto& offsets = snapshot.contact_offsets;
+    CUDA_CHECK(cudaMemcpy(p.bin_keys, offsets.data(), offsets.size() * sizeof(unsigned int), cudaMemcpyHostToDevice));
+    const resident_pair_view view{p.motion.mechanics_grid, p.pairs.data(), p.contact_locations.data(), p.centers.data(),
+        p.voxel_reach.data(), p.mechanics_index.ranges, p.mechanics_index.sorted_slots, p.neighbor_offsets.data(), p.neighbors.data(), p.affinities.data(), nullptr,
+        p.types_count, p.contact_heads.data(), p.contact_members.data(), p.maximum_extent.data(), p.view.types, p.type_pair_strengths.data()};
+    snapshot.contact_ids.resize(previous_count);
+    p.contact_ids.download(snapshot.contact_ids);
+    const auto blocks = resident_blocks(previous_count);
+    for (unsigned int first = 0; first < previous_count;)
+    {
+        const auto limit = static_cast<std::size_t>(offsets[first]) + p.view.capacity;
+        const auto last = std::upper_bound(offsets.begin() + first, offsets.end(), limit);
+        const auto end = static_cast<unsigned int>(last - offsets.begin() - 1);
+        if (first == end)
+            throw std::logic_error("Contact row exceeds population capacity");
+        if (p.spatial_work)
+            with_spatial_cells(p, [&](const auto* cells) {
+                const auto geometry = resident_fine_pairs(p, p.sorted_positions, cells);
+                write_pair_contacts<true><<<blocks, resident_block>>>(
+                    geometry, previous_count, p.bin_keys, p.moved_slots, first, end);
+            });
+        else if (p.implicit_mechanics_bins)
+            write_pair_contacts<true><<<blocks, resident_block>>>(resident_fine_pairs(p, p.contact_locations.data(), p.pairs.data()),
+                previous_count, p.bin_keys, p.moved_slots, first, end);
+        else
+            write_pair_contacts<<<blocks, resident_block>>>(view, previous_count, p.bin_keys, p.moved_slots, first, end);
+        CUDA_CHECK(cudaGetLastError());
+        const auto bytes = (offsets[end] - offsets[first]) * sizeof(unsigned int);
+        CUDA_CHECK(cudaMemcpy(snapshot.contacts.data() + offsets[first], p.moved_slots, bytes, cudaMemcpyDeviceToHost));
+        first = end;
+    }
+}
+
+void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot)
+{
+    const auto count = resident_cell_count(p);
+    const bool dense_volume = resident_select_snapshot_rows(p, snapshot, count);
+    const auto* selected = snapshot.selected_slots.empty() ? nullptr : p.bin_keys + std::bit_floor(count / 2);
+    if (!selected)
+        snapshot.projected.clear();
+    if (!dense_volume)
+        snapshot.volumes.clear();
+
+    // Populate host pages while the device supplies the exceptional rows and
+    // contact graph. Only the main thread issues CUDA operations.
+    std::future<void> prepare_rows;
+    if (selected)
+        prepare_rows = std::async(std::launch::async, [&snapshot, count, dense_volume] {
+            resize_capture(snapshot.projected, count);
+            if (dense_volume)
+                resize_capture(snapshot.volumes, count);
+        });
+    resident_capture_cell_records(p, snapshot, count, selected);
+    resident_capture_contacts(p, snapshot, count);
+    if (selected)
+    {
+        prepare_rows.get();
+        resident_download_projection(p, snapshot.projected);
+        if (dense_volume)
+            resident_download_projection(p, snapshot.volumes);
+    }
+}
+} // namespace BioFVM

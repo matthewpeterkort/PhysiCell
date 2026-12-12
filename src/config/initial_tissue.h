@@ -87,6 +87,7 @@ struct Initial_Cell_Loader
 	std::function<std::size_t()> size;
 	std::function<int(std::size_t)> type;
 	std::function<void(std::size_t, int, double)> set;
+	std::function<void(std::size_t)> reserve;
 };
 
 constexpr int initial_volume = -1;

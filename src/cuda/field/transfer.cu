@@ -1,0 +1,81 @@
+#include "storage.cuh"
+
+namespace BioFVM
+{
+gpu_field::gpu_field(const gpu_solver_params& params)
+    : p{params.nx, params.ny, params.nz, params.ns, params.nv}
+{
+    if (params.ns && static_cast<std::size_t>(params.nv) > std::numeric_limits<std::size_t>::max() / params.ns)
+        throw std::length_error("CUDA field dimensions overflow size_t");
+    const auto elements = static_cast<std::size_t>(params.nv) * params.ns;
+    if (elements > std::numeric_limits<std::size_t>::max() / sizeof(double))
+        throw std::length_error("CUDA field byte size overflows size_t");
+    concentrations.reserve(elements);
+    diffusion_scale.upload(params.c1);
+    denom_x.upload(params.denom_x);
+    cx.upload(params.cx);
+    denom_y.upload(params.denom_y);
+    cy.upload(params.cy);
+    denom_z.upload(params.denom_z);
+    cz.upload(params.cz);
+    diffusing.upload(params.diff_subs);
+    non_diffusing.upload(params.nodiff_subs);
+    decay.upload(params.nodiff_decay);
+    nd = params.diff_subs.size();
+    nn = params.nodiff_subs.size();
+}
+
+Device_Field make_device_field(const gpu_solver_params& params)
+{
+    return Device_Field(new gpu_field(params));
+}
+
+void Gpu_Field_Deleter::operator()(gpu_field* g) const noexcept
+{
+    delete g;
+}
+
+static __global__ void fill_field_plane(double* plane, unsigned int voxels, double value)
+{
+    const auto index = blockIdx.x * blockDim.x + threadIdx.x;
+    if (index < voxels)
+        plane[index] = value;
+}
+
+void fill_field(gpu_field& field, std::span<const double> values)
+{
+    if (values.size() != field.p.ns)
+        throw std::invalid_argument("Initial field needs one value per substrate");
+    constexpr unsigned int threads = 256;
+    const auto voxels = field.p.nv;
+    const auto blocks = static_cast<unsigned int>((static_cast<std::size_t>(voxels) + threads - 1) / threads);
+    for (std::size_t s = 0; s < values.size(); ++s)
+        fill_field_plane<<<blocks, threads>>>(field.concentrations.data() + s * voxels, voxels, values[s]);
+    CUDA_CHECK(cudaGetLastError());
+}
+
+void upload_field(gpu_field& field, std::span<const double> concentrations)
+{
+    if (concentrations.size() != field.concentrations.capacity())
+        throw std::invalid_argument("Initial concentrations do not match the CUDA field");
+    field.concentrations.upload(concentrations);
+    ++field.telemetry.uploads;
+    field.telemetry.field_bytes += concentrations.size_bytes();
+}
+
+void download_snapshot_field(gpu_field& field, std::span<double> concentrations)
+{
+    if (concentrations.size() != field.concentrations.capacity())
+        throw std::invalid_argument("Snapshot dimensions do not match the CUDA field");
+    const auto bytes = concentrations.size_bytes();
+    if (bytes)
+        pinned_snapshot_transfer(bytes).download(concentrations.data(), field.concentrations.data(), bytes);
+    ++field.telemetry.downloads;
+    field.telemetry.field_bytes += bytes;
+}
+
+const gpu_telemetry& field_telemetry(const gpu_field& field) noexcept
+{
+    return field.telemetry;
+}
+} // namespace BioFVM

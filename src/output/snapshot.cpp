@@ -69,86 +69,28 @@
 #include "microenvironment/matlab.h"
 #include "cell_model/model.h"
 
-#include <cerrno>
-#include <cctype>
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
-#include <sys/stat.h>
 #include <fstream>
 #include <iomanip>
 #include <limits>
 #include <locale>
+#include <optional>
+#include <span>
 #include <stdexcept>
 #include <string_view>
-#include <unordered_map>
 
 namespace PhysiCell
 {
 namespace
 {
-enum class Snapshot_Graph { neighbors, attached, springs };
-
-static void write_resident_graph(const std::string& path, const resident_snapshot& snapshot,
-                                 Snapshot_Graph graph)
-{
-	std::unordered_map<unsigned int, unsigned int> contacts;
-	if (graph == Snapshot_Graph::neighbors && !snapshot.contact_ids.empty())
-	{
-		for (const auto& cell : snapshot.cells)
-			contacts.emplace(cell.id, gpu_no_contact);
-		for (unsigned int i = 0; i < snapshot.contact_ids.size(); ++i)
-		{
-			const auto cell = contacts.find(snapshot.contact_ids[i]);
-			if (cell != contacts.end())
-				cell->second = i;
-		}
-	}
-	std::ofstream file(path);
-	for (std::size_t slot = 0; slot < snapshot.cells.size(); ++slot)
-	{
-		const auto id = snapshot.cells[slot].id;
-		if (slot)
-			file << '\n';
-		file << id << ": ";
-		if (graph == Snapshot_Graph::neighbors && !contacts.empty())
-		{
-			const auto i = contacts.at(id);
-			if (i == gpu_no_contact)
-				continue;
-			bool first = true;
-			for (auto edge = snapshot.contact_offsets[i]; edge < snapshot.contact_offsets[i + 1]; ++edge)
-			{
-				const auto neighbor = snapshot.contact_ids[snapshot.contacts[edge]];
-				if (contacts.find(neighbor) != contacts.end())
-				{
-					if (!first)
-						file << ',';
-					file << neighbor;
-					first = false;
-				}
-			}
-		}
-		if (graph == Snapshot_Graph::springs && !snapshot.spring_offsets.empty())
-		{
-			const auto first = snapshot.spring_offsets[slot];
-			for (auto edge = first; edge < snapshot.spring_offsets[slot + 1]; ++edge)
-			{
-				if (edge != first)
-					file << ',';
-				file << snapshot.cells[snapshot.springs[edge]].id;
-			}
-		}
-	}
-	file.close();
-	if (!file)
-		throw std::runtime_error("Cannot write graph snapshot " + path);
-}
-
 struct Snapshot_Label
 {
     std::string name, units;
     int index, size;
+    bool shared_by_type;
 };
 
 static void write_json_string(std::ostream& output, std::string_view value)
@@ -181,46 +123,9 @@ static void write_json_numbers(std::ostream& output, const std::vector<double>& 
 
 } // namespace
 
-static bool create_directory(const std::string& path);
-
-static bool create_directories(const std::string &path)
-{
-    size_t pos = 0;
-    std::string currentPath;
-
-	// Check for Unix-like absolute path or Windows absolute path with drive letter
-	if (path[0] == '\\' || path[0] == '/')
-	{
-		pos = 1; // Unix-like or Windows absolute path starting with backslash or forward slash
-	}
-	else if (path.length() > 2 && isalpha(path[0]) && path[1] == ':' && (path[2] == '\\' || path[2] == '/'))
-	{
-		pos = 3; // Windows absolute path with drive letter
-	}
-
-	while ((pos = path.find_first_of("/\\", pos)) != std::string::npos) {
-        currentPath = path.substr(0, pos++);
-        if (!create_directory(currentPath)) {
-            return false;
-        }
-    }
-    return create_directory(path);
-}
-
-static bool create_directory(const std::string &path)
-{
-#if defined(_WIN32)
-	bool success = mkdir(path.c_str()) == 0;
-#else
-	bool success = mkdir(path.c_str(), 0755) == 0;
-#endif
-	return success || errno == EEXIST;
-}
-
 void create_output_directory(const std::string& path)
 {
-	if (!create_directories(path))
-		throw std::runtime_error("Could not create output directory " + path);
+    std::filesystem::create_directories(path);
 }
 
 void write_run_summary(const std::string& path, const Run_Summary& summary)
@@ -239,44 +144,49 @@ void write_run_summary(const std::string& path, const Run_Summary& summary)
         throw std::runtime_error("Cannot write run summary " + path);
 }
 
-void save_snapshot(const std::string& base, const std::string& mesh_path, Microenvironment& field,
+void save_snapshot(const std::string& base, const std::string& mesh_path, const Microenvironment& field,
     const Cell_Definitions& definitions, double time, const resident_snapshot& snapshot,
-    const std::vector<resident_type>& types, const Initial_Snapshot_Phenotype& initial_phenotype)
+    const std::vector<resident_type>& types, Snapshot_Format format,
+    const Initial_Snapshot_Phenotype& initial_phenotype,
+    std::span<const double> captured_field)
 {
     const int m = field.number_of_densities();
     const int n = definitions.ordered.size();
     const auto& schema =
-        *definitions.ordered[snapshot.cells.empty() ? 0 : snapshot.cells.front().type];
+        *definitions.ordered[snapshot.size() ? snapshot.cell(0).type : 0];
     const int nd = schema.phenotype.death.rates.size();
+    const bool imported = !snapshot.imports.empty() && snapshot.custom_values.empty();
+    const bool projected = !snapshot.projected.empty() || imported;
+    const bool shared_volume = projected && snapshot.volumes.empty();
     int width = 0;
     std::vector<Snapshot_Label> labels;
-    const auto add = [&](std::string name, std::string units, int size) {
-        labels.push_back({std::move(name), std::move(units), width, size});
+    const auto add = [&](std::string name, std::string units, int size, std::optional<bool> shared = {}) {
+        labels.push_back({std::move(name), std::move(units), width, size, shared.value_or(projected)});
         width += size;
     };
-    add("ID", "none", 1);
-    add("position", "microns", 3);
-    add("total_volume", "cubic microns", 1);
-    add("cell_type", "none", 1);
+    add("ID", "none", 1, false);
+    add("position", "microns", 3, false);
+    add("total_volume", "cubic microns", 1, shared_volume);
+    add("cell_type", "none", 1, false);
     add("cycle_model", "none", 1);
     add("current_phase", "none", 1);
     add("elapsed_time_in_phase", "min", 1);
-    add("nuclear_volume", "cubic microns", 1);
-    add("cytoplasmic_volume", "cubic microns", 1);
-    add("fluid_fraction", "none", 1);
+    add("nuclear_volume", "cubic microns", 1, shared_volume);
+    add("cytoplasmic_volume", "cubic microns", 1, shared_volume);
+    add("fluid_fraction", "none", 1, shared_volume);
     add("calcified_fraction", "none", 1);
-    add("orientation", "none", 3);
-    add("polarity", "none", 1);
-    add("velocity", "micron/min", 3);
-    add("pressure", "none", 1);
+    add("orientation", "none", 3, false);
+    add("polarity", "none", 1, true);
+    add("velocity", "micron/min", 3, true);
+    add("pressure", "none", 1, imported);
     add("number_of_nuclei", "none", 1);
     add("total_attack_time", "min", 1);
-    add("contact_with_basement_membrane", "none", 1);
+    add("contact_with_basement_membrane", "none", 1, true);
     add("current_cycle_phase_exit_rate", "1/min", 1);
     add("elapsed_time_in_phase", "min", 1);
     add("dead", "none", 1);
     add("current_death_model", "none", 1);
-    add("death_rates", "1/min", nd);
+    add("death_rates", "1/min", nd, imported);
     add("cytoplasmic_biomass_change_rate", "1/min", 1);
     add("nuclear_biomass_change_rate", "1/min", 1);
     add("fluid_change_rate", "1/min", 1);
@@ -284,51 +194,51 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, Microe
     add("target_solid_cytoplasmic", "cubic microns", 1);
     add("target_solid_nuclear", "cubic microns", 1);
     add("target_fluid_fraction", "none", 1);
-    add("radius", "microns", 1);
-    add("nuclear_radius", "microns", 1);
-    add("surface_area", "square microns", 1);
-    add("cell_cell_adhesion_strength", "micron/min", 1);
-    add("cell_BM_adhesion_strength", "micron/min", 1);
-    add("cell_cell_repulsion_strength", "micron/min", 1);
-    add("cell_BM_repulsion_strength", "micron/min", 1);
-    add("cell_adhesion_affinities", "none", n);
-    add("relative_maximum_adhesion_distance", "none", 1);
-    add("maximum_number_of_attachments", "none", 1);
-    add("attachment_elastic_constant", "1/min", 1);
-    add("attachment_rate", "1/min", 1);
-    add("detachment_rate", "1/min", 1);
+    add("radius", "microns", 1, false);
+    add("nuclear_radius", "microns", 1, shared_volume);
+    add("surface_area", "square microns", 1, shared_volume);
+    add("cell_cell_adhesion_strength", "micron/min", 1, true);
+    add("cell_BM_adhesion_strength", "micron/min", 1, true);
+    add("cell_cell_repulsion_strength", "micron/min", 1, true);
+    add("cell_BM_repulsion_strength", "micron/min", 1, true);
+    add("cell_adhesion_affinities", "none", n, true);
+    add("relative_maximum_adhesion_distance", "none", 1, true);
+    add("maximum_number_of_attachments", "none", 1, true);
+    add("attachment_elastic_constant", "1/min", 1, true);
+    add("attachment_rate", "1/min", 1, true);
+    add("detachment_rate", "1/min", 1, true);
     add("is_motile", "none", 1);
-    add("persistence_time", "min", 1);
+    add("persistence_time", "min", 1, true);
     add("migration_speed", "micron/min", 1);
     add("migration_bias_direction", "none", 3);
-    add("migration_bias", "none", 1);
-    add("motility_vector", "micron/min", 3);
-    add("chemotaxis_index", "none", 1);
-    add("chemotaxis_direction", "none", 1);
-    add("chemotactic_sensitivities", "none", m);
+    add("migration_bias", "none", 1, true);
+    add("motility_vector", "micron/min", 3, imported);
+    add("chemotaxis_index", "none", 1, true);
+    add("chemotaxis_direction", "none", 1, true);
+    add("chemotactic_sensitivities", "none", m, true);
     add("secretion_rates", "1/min", m);
     add("uptake_rates", "1/min", m);
-    add("saturation_densities", "stuff/cubic micron", m);
+    add("saturation_densities", "stuff/cubic micron", m, true);
     add("net_export_rates", "stuff/min", m);
-    add("internalized_total_substrates", "stuff", m);
-    add("fraction_released_at_death", "none", m);
-    add("fraction_transferred_when_ingested", "none", m);
-    add("apoptotic_phagocytosis_rate", "1/min", 1);
-    add("necrotic_phagocytosis_rate", "1/min", 1);
-    add("other_dead_phagocytosis_rate", "1/min", 1);
-    add("live_phagocytosis_rates", "1/min", n);
-    add("attack_rates", "1/min", n);
-    add("immunogenicities", "none", n);
+    add("internalized_total_substrates", "stuff", m, true);
+    add("fraction_released_at_death", "none", m, true);
+    add("fraction_transferred_when_ingested", "none", m, true);
+    add("apoptotic_phagocytosis_rate", "1/min", 1, true);
+    add("necrotic_phagocytosis_rate", "1/min", 1, true);
+    add("other_dead_phagocytosis_rate", "1/min", 1, true);
+    add("live_phagocytosis_rates", "1/min", n, true);
+    add("attack_rates", "1/min", n, true);
+    add("immunogenicities", "none", n, true);
     add("attack_target", "none", 1);
-    add("attack_damage_rate", "1/min", 1);
-    add("attack_duration", "min", 1);
+    add("attack_damage_rate", "1/min", 1, true);
+    add("attack_duration", "min", 1, true);
     add("attack_total_damage_delivered", "none", 1);
-    add("fusion_rates", "1/min", n);
-    add("transformation_rates", "1/min", n);
-    add("asymmetric_division_probabilities", "none", n);
+    add("fusion_rates", "1/min", n, true);
+    add("transformation_rates", "1/min", n, true);
+    add("asymmetric_division_probabilities", "none", n, true);
     add("damage", "none", 1);
-    add("damage_rate", "1/min", 1);
-    add("damage_repair_rate", "1/min", 1);
+    add("damage_rate", "1/min", 1, true);
+    add("damage_repair_rate", "1/min", 1, true);
     const auto& custom = schema.custom_data;
     for (int i = 0; i < custom.scalar_count(); ++i)
     {
@@ -342,27 +252,24 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, Microe
     }
 
     const auto cell_path = base + "_cells.mat";
-    const auto field_path = base + "_microenvironment0.mat";
-    const auto neighbors = base + "_cell_neighbor_graph.txt";
-    const auto attached = base + "_attached_cells_graph.txt";
-    const auto springs = base + "_spring_attached_cells_graph.txt";
-
-    if (mesh_path == base + "_mesh0.mat")
+    const bool compact = format == Snapshot_Format::compact;
+    const auto field_path = base + (compact ? "_concentrations.bin" : "_microenvironment0.mat");
+    const auto policy = snapshot.size() >= 65536 ? std::launch::async : std::launch::deferred;
+    auto graphs = std::async(policy, [&] { return write_snapshot_graphs(snapshot, base, format); });
+    if (!compact && mesh_path == base + "_mesh0.mat")
         field.mesh.write_to_matlab(mesh_path);
-    field.write_to_matlab(field_path);
-    {
-        std::unique_ptr<FILE, decltype(&std::fclose)> file(
-            write_matlab_header(width, snapshot.cells.size(), cell_path, "cells"), std::fclose);
-        if (!file)
-            throw std::runtime_error("Cannot open cell snapshot " + cell_path);
-        for (std::size_t slot = 0; slot < snapshot.cells.size(); ++slot)
-            write_cell_snapshot_column(file.get(), m, n, nd, slot, snapshot, types, definitions, initial_phenotype);
-        if (std::fflush(file.get()) != 0 || std::ferror(file.get()))
-            throw std::runtime_error("Cannot write cell snapshot " + cell_path);
-    }
-    write_resident_graph(neighbors, snapshot, Snapshot_Graph::neighbors);
-    write_resident_graph(attached, snapshot, Snapshot_Graph::attached);
-    write_resident_graph(springs, snapshot, Snapshot_Graph::springs);
+    const auto field_layout = write_snapshot_field(field_path, field, captured_field, format);
+    std::vector<std::size_t> shared_columns;
+    if (compact)
+        for (const auto& label : labels)
+            if (label.shared_by_type)
+                for (int index = label.index; index < label.index + label.size; ++index)
+                    shared_columns.push_back(index);
+    const bool profiles = !snapshot.profile_indices.empty();
+    const auto shared_path = base + (profiles ? "_cell_profiles.bin" : "_cell_defaults.bin");
+    const auto rows_per_batch = write_cell_snapshot(cell_path, shared_path, width, shared_columns,
+        m, n, nd, snapshot, types, definitions, initial_phenotype);
+    const auto graph_files = graphs.get();
 
     const auto manifest_path = base + ".json";
     std::ofstream output(manifest_path);
@@ -376,14 +283,22 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, Microe
                    .lexically_relative(directory)
                    .generic_string());
     };
-    output << "{\n  \"schema_version\": 1,\n  \"simulation_time\": " << time << ",\n  \"time_units\": ";
+    output << "{\n  \"schema_version\": " << (compact ? 3 : 1)
+           << ",\n  \"simulation_time\": " << time << ",\n  \"time_units\": ";
     string(field.time_units);
     output << ",\n  \"program\": {\"name\": \"PhysiCell\", \"version\": ";
     string(PhysiCell_Version);
     output << ", \"citation_doi\": \"10.1371/journal.pcbi.1005991\"},";
-    output << "\n  \"mesh\": {\"file\": ";
-    filename(mesh_path);
-    output << ", \"units\": ";
+    output << "\n  \"mesh\": {";
+    if (compact)
+        output << std::showpoint << "\"voxel_volume\": " << field.mesh.dV << ", ";
+    else
+    {
+        output << "\"file\": ";
+        filename(mesh_path);
+        output << ", ";
+    }
+    output << "\"units\": ";
     string(field.mesh.units);
     output << ", \"uniform\": " << field.mesh.uniform_mesh << ", \"regular\": " << field.mesh.regular_mesh
            << ", \"bounding_box\": ";
@@ -394,8 +309,14 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, Microe
     write_json_numbers(output, field.mesh.y_coordinates);
     output << ", \"z_coordinates\": ";
     write_json_numbers(output, field.mesh.z_coordinates);
+    output << std::noshowpoint;
     output << "},\n  \"fields\": {\"file\": ";
     filename(field_path);
+    if (compact)
+    {
+        output << ", \"layout\": ";
+        string(field_layout);
+    }
     output << ", \"domain\": ";
     string(field.name);
     output << ", \"substrates\": [";
@@ -410,7 +331,21 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, Microe
     }
     output << "\n  ]},\n  \"cells\": {\"file\": ";
     filename(cell_path);
-    output << ", \"count\": " << snapshot.cells.size() << ", \"width\": " << width << ", \"types\": [";
+    output << ", \"count\": " << snapshot.size() << ", \"width\": " << width;
+    if (compact)
+    {
+        output << (profiles ? ", \"profiles\": {\"file\": " : ", \"type_defaults\": {\"file\": ");
+        filename(shared_path);
+        if (profiles)
+            output << ", \"count\": " << snapshot.cells.size() << ", \"layout\": \"rows-f64-le-then-indices-u32-le\"";
+        else
+            output << ", \"rows_per_batch\": " << rows_per_batch;
+        output << ", \"columns\": [";
+        for (std::size_t i = 0; i < shared_columns.size(); ++i)
+            output << (i ? ", " : "") << shared_columns[i];
+        output << "]}";
+    }
+    output << ", \"types\": [";
     for (int i = 0; i < n; ++i)
     {
         const auto& type = *definitions.ordered[i];
@@ -428,16 +363,82 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, Microe
         string(label.units);
         output << ", \"index\": " << label.index << ", \"size\": " << label.size << '}';
     }
-    output << "\n  ]},\n  \"graphs\": {\"neighbors\": ";
-    filename(neighbors);
+    const auto graph_file = [&](const std::string& path) {
+        if (path.empty())
+            output << "null";
+        else
+            filename(path);
+    };
+    output << "\n  ]},\n";
+    if (compact)
+        output << "  \"graph_layout\": \"csr-slots-u32-le\",\n";
+    output << "  \"graphs\": {\"neighbors\": ";
+    graph_file(graph_files.neighbors);
     output << ", \"attached\": ";
-    filename(attached);
+    graph_file(graph_files.attached);
     output << ", \"springs\": ";
-    filename(springs);
+    graph_file(graph_files.springs);
     output << "}\n}\n";
     output.close();
     if (!output)
         throw std::runtime_error("Cannot write snapshot manifest " + manifest_path);
+}
+
+void Async_Snapshot_Writer::finish()
+{
+    if (pending.valid())
+        available = pending.get();
+}
+
+resident_snapshot Async_Snapshot_Writer::begin_capture()
+{
+    if (pending.valid())
+        throw std::logic_error("Finish the previous snapshot before reusing capture buffers");
+    resident_snapshot snapshot;
+    snapshot.projected = std::move(available.rows);
+    snapshot.volumes = std::move(available.volumes);
+    snapshot.contacts = std::move(available.contacts);
+    return snapshot;
+}
+
+void Async_Snapshot_Writer::enqueue(const std::string& base, const std::string& mesh_path,
+    const Microenvironment& field, const Cell_Definitions& definitions, double time,
+    resident_snapshot snapshot, const std::vector<resident_type>& types, Snapshot_Format format,
+    std::vector<Phenotype> initial_defaults, std::vector<double> values)
+{
+    if (pending.valid())
+        throw std::logic_error("Finish the previous snapshot before capturing another");
+    if (values.empty())
+    {
+        values = std::move(available.field);
+        field.capture_snapshot_field(values);
+    }
+    std::future<Buffers> preparing;
+    if (format == Snapshot_Format::compact && snapshot.imports.size() >= 65536 && snapshot.custom_values.empty())
+    {
+        const auto fields = static_cast<std::size_t>(field.number_of_voxels()) * field.number_of_densities();
+        // Imported initial cells are already on the host. Prepare pages for
+        // the next capture while the initial output and simulation proceed.
+        preparing = std::async(std::launch::async, [count = snapshot.size(), fields] {
+            Buffers buffers;
+            buffers.rows.reserve(count + count / 4);
+            buffers.rows.resize(count);
+            buffers.field.resize(fields);
+            return buffers;
+        });
+    }
+    pending = std::async(std::launch::async,
+        [base, mesh_path, &field, &definitions, time, snapshot = std::move(snapshot), types, format,
+         defaults = std::move(initial_defaults), values = std::move(values), preparing = std::move(preparing)]() mutable {
+            Initial_Snapshot_Phenotype initial;
+            if (!defaults.empty())
+                initial = [&](std::size_t slot) { return &defaults[snapshot.cell(slot).type]; };
+            save_snapshot(base, mesh_path, field, definitions, time, snapshot, types, format, initial, values);
+            if (preparing.valid())
+                return preparing.get();
+            return Buffers{std::move(snapshot.projected), std::move(snapshot.volumes),
+                           std::move(snapshot.contacts), std::move(values)};
+        });
 }
 
 } // namespace PhysiCell

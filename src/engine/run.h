@@ -1,25 +1,31 @@
 #pragma once
 
+#include "cuda/mechanics_work.h"
+#include "output/snapshot_format.h"
+
 #include <cstddef>
 #include <optional>
 #include <string>
 
 namespace PhysiCell {
 
+enum class Cuda_Context { shared, standalone };
+
 struct Run_Options
 {
     std::optional<std::string> output_directory;
     std::optional<bool> snapshots;
+    Snapshot_Format snapshot_format = Snapshot_Format::compact;
+    Cuda_Context context = Cuda_Context::shared;
 };
-
-enum class Mechanics_Work_Mode { dense, spatial, slab };
 
 struct Gpu_Runtime_Options
 {
     std::optional<std::size_t> cell_capacity;
     std::optional<unsigned int> spring_degree;
     unsigned int mechanics_bin_width = 10;
-    std::optional<Mechanics_Work_Mode> mechanics_work;
+    std::optional<BioFVM::mechanics_work_mode> mechanics_work;
+    Cuda_Context context = Cuda_Context::shared;
     bool report_phase_times = false;
     bool report_field_transfers = false;
 };

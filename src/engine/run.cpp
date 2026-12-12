@@ -61,17 +61,7 @@ Gpu_Runtime_Options read_gpu_runtime_options()
     }
 
     if (const auto* work = std::getenv("PHYSICELL_GPU_MECHANICS_WORK"))
-    {
-        const std::string_view value(work);
-        if (value == "dense")
-            options.mechanics_work = Mechanics_Work_Mode::dense;
-        else if (value == "spatial")
-            options.mechanics_work = Mechanics_Work_Mode::spatial;
-        else if (value == "slab")
-            options.mechanics_work = Mechanics_Work_Mode::slab;
-        else
-            throw std::invalid_argument("PHYSICELL_GPU_MECHANICS_WORK must be dense, spatial, or slab");
-    }
+        options.mechanics_work = parse_mechanics_work(work, "PHYSICELL_GPU_MECHANICS_WORK");
     return options;
 }
 
@@ -79,9 +69,11 @@ void run_simulation(const std::string& path, const Run_Options& options)
 {
     using namespace BioFVM;
     using clock = std::chrono::steady_clock;
-    const auto runtime_options = read_gpu_runtime_options();
+    auto runtime_options = read_gpu_runtime_options();
+    runtime_options.context = options.context;
     const bool report_phases = runtime_options.report_phase_times;
-    auto phase_start = clock::now();
+    const auto run_started = clock::now();
+    auto phase_start = run_started;
     const auto finish_phase = [&](const char* name) {
         if (!report_phases)
             return;
@@ -95,6 +87,7 @@ void run_simulation(const std::string& path, const Run_Options& options)
     User_Parameters parameters;
     Host_Random random;
     Cell_Definitions definitions;
+    Async_Snapshot_Writer writer;
     double time = 0.0;
     int snapshot_index = 0;
     auto cells = [&] {
@@ -124,10 +117,18 @@ void run_simulation(const std::string& path, const Run_Options& options)
 
         const auto prepared = prepare_model();
         return Resident_Population(field, definitions, prepared.tissue, random, prepared.signals, settings,
-            runtime_options, settings.enable_full_saves ? settings.folder + "/initial" : "", time);
+            runtime_options, settings.enable_full_saves ? settings.folder + "/initial" : "", time,
+            options.snapshot_format, writer);
     }();
+    double snapshot_wait = 0.0;
+    double snapshot_capture = 0.0;
     const auto save_snapshot = [&](const std::string& name) {
-        cells.write_snapshot(settings.folder + "/" + name, time);
+        const auto requested = clock::now();
+        writer.finish();
+        const auto ready = clock::now();
+        cells.write_snapshot(settings.folder + "/" + name, time, writer);
+        snapshot_wait += std::chrono::duration<double>(ready - requested).count();
+        snapshot_capture += std::chrono::duration<double>(clock::now() - ready).count();
     };
     finish_phase("resident_start");
 
@@ -153,16 +154,41 @@ void run_simulation(const std::string& path, const Run_Options& options)
     }
 
     gpu_finish_pending_work();
+    if (report_phases)
+        std::clog << "Phase wall time final_state_from_start "
+                  << std::chrono::duration<double>(clock::now() - run_started).count() << " s\n";
     if (settings.enable_full_saves)
         save_snapshot("final");
-    std::cout << "Simulated " << time << ' ' << settings.time_units << " with ";
     const auto final_count = cells.cell_count();
+    const auto telemetry = field_telemetry(field.device_field());
+    if (settings.enable_full_saves)
+    {
+        // Only the standalone executable owns the CUDA context. Its last
+        // snapshot now owns everything needed to finish writing on the host.
+        if (options.context == Cuda_Context::standalone)
+        {
+            const auto releasing = clock::now();
+            cells.release_device_cells();
+            field.release_device_field();
+            gpu_release_standalone_context();
+            if (report_phases)
+                std::clog << "Phase wall time cuda_shutdown "
+                          << std::chrono::duration<double>(clock::now() - releasing).count() << " s\n";
+        }
+        const auto draining = clock::now();
+        writer.finish();
+        const auto drained = clock::now();
+        std::cout << "Snapshot capture wall time: " << snapshot_capture << " s\n"
+                  << "Snapshot queue wait wall time: " << snapshot_wait << " s\n"
+                  << "Snapshot final drain wall time: "
+                  << std::chrono::duration<double>(drained - draining).count() << " s\n";
+    }
+    std::cout << "Simulated " << time << ' ' << settings.time_units << " with ";
     std::cout << final_count << " cells\n";
     const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
     std::cout << "Simulation wall time: " << elapsed.count() << " s\n";
     if (runtime_options.report_field_transfers)
     {
-        const auto& telemetry = gpu_field_telemetry(field.device_field());
         std::cout << "CUDA field uploads " << telemetry.uploads
                   << ", downloads " << telemetry.downloads
                   << ", field bytes " << telemetry.field_bytes << '\n';

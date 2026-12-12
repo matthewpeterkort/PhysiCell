@@ -224,6 +224,7 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		     (motility.chemotaxis_index < 0 || static_cast<unsigned int>(motility.chemotaxis_index) >= substrates)))
 			throw std::invalid_argument("Invalid resident CUDA per-type parameters for " + definition->name);
 		resident_type type{};
+		type.id = definition->type;
 		const auto& interactions = phenotype.cell_interactions;
 		if (interactions.live_phagocytosis_rates.size() != types || interactions.fusion_rates.size() != types ||
 		    interactions.attack_rates.size() != types || interactions.immunogenicities.size() != types)
@@ -314,7 +315,10 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		{
 			const auto& parameters = death.parameters(d);
 			const auto& model = death.model(d);
+			const auto first_link = initial.links.size();
 			const auto phase = pack_resident_cycle(initial, model, model.data) + model.data.current_phase_index;
+			for (auto i = first_link; i < initial.links.size(); ++i)
+				initial.death_requires_rupture[d] |= initial.links[i].waits_for_rupture;
 			type.deaths[d] = {phase, parameters.relative_rupture_volume, parameters.unlysed_fluid_change_rate,
 			    parameters.lysed_fluid_change_rate, parameters.nuclear_biomass_change_rate,
 			    parameters.cytoplasmic_biomass_change_rate, parameters.calcification_rate};

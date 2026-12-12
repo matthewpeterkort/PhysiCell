@@ -1,4 +1,4 @@
-#include "cuda/runtime.h"
+#include "cuda/batches.h"
 #include "microenvironment/vector.h"
 
 #include <algorithm>
@@ -13,7 +13,7 @@
 #include <vector>
 using namespace BioFVM;
 
-using Field = std::unique_ptr<gpu_field, decltype(&gpu_field_free)>;
+using Field = std::unique_ptr<batch_field, decltype(&batch_field_free)>;
 
 static Field create_field(unsigned int nx, unsigned int ny, unsigned int nz, unsigned int substrates)
 {
@@ -23,7 +23,7 @@ static Field create_field(unsigned int nx, unsigned int ny, unsigned int nz, uns
     params.nz = nz;
     params.nv = nx * ny * nz;
     params.ns = substrates;
-    return Field(gpu_field_alloc(params), gpu_field_free);
+    return Field(batch_field_alloc(params), batch_field_free);
 }
 
 static int test_cuda_allocation_failure_recovery()
@@ -40,7 +40,7 @@ static int test_cuda_allocation_failure_recovery()
     bool allocation_failed = false;
     try
     {
-        std::unique_ptr<gpu_field, decltype(&gpu_field_free)> field(gpu_field_alloc(impossible), gpu_field_free);
+        std::unique_ptr<batch_field, decltype(&batch_field_free)> field(batch_field_alloc(impossible), batch_field_free);
     }
     catch (const std::runtime_error& error)
     {
@@ -58,10 +58,10 @@ static int test_cuda_allocation_failure_recovery()
     small.nz = 2;
     small.ns = 1;
     small.nv = 8;
-    std::unique_ptr<gpu_field, decltype(&gpu_field_free)> field(gpu_field_alloc(small), gpu_field_free);
-    gpu_fill_field(field.get(), {3.0});
+    std::unique_ptr<batch_field, decltype(&batch_field_free)> field(batch_field_alloc(small), batch_field_free);
+    batch_fill_field(field.get(), {3.0});
     std::array<double, 8> result{};
-    gpu_download(field.get(), result.data());
+    batch_download(field.get(), result.data());
     if (!std::all_of(result.begin(), result.end(), [](double value) { return value == 3.0; }))
         return 1;
     std::puts("[CUDA allocation failure recovery] PASS");
@@ -74,11 +74,11 @@ static int test_ordered_secretion()
     const auto apply = [&](const gpu_secretion_batch& batch, bool layout_changed) {
         gpu_apply_secretion(field.get(), batch, layout_changed);
         std::array<double, 2> values{};
-        gpu_download(field.get(), values.data());
+        batch_download(field.get(), values.data());
         return values;
     };
 
-    gpu_fill_field(field.get(), {2.0});
+    batch_fill_field(field.get(), {2.0});
     gpu_secretion_batch batch;
     batch.keys = {gpu_secretion_key(0, 0), gpu_secretion_key(0, 1)};
     batch.temp1 = {4.0, 0.0};
@@ -127,7 +127,7 @@ static int test_sparse_gradients()
     const auto field = create_field(gradient_nx, gradient_ny, gradient_nz, 2);
     const std::array gradients{Gradient{2, -3, 4}, Gradient{4, -6, 8}};
     const auto original = linear_field(gradients);
-    gpu_upload(field.get(), original.data());
+    batch_upload(field.get(), original.data());
 
     const std::vector<unsigned int> probes{0, gradient_interior, gradient_voxels - 1};
     std::vector<double> values;
@@ -136,9 +136,9 @@ static int test_sparse_gradients()
     for (std::size_t i = 0; i < probes.size(); ++i)
         for (const auto& gradient : gradients)
             expected.insert(expected.end(), gradient.begin(), gradient.end());
-    bool ok = values == expected && gpu_field_telemetry(field.get()).downloads == 0;
+    bool ok = values == expected && batch_field_telemetry(field.get()).downloads == 0;
 
-    gpu_fill_field(field.get(), {0.0, 0.0});
+    batch_fill_field(field.get(), {0.0, 0.0});
     std::vector<double> captured(original.size());
     gpu_download_gradient_snapshot(field.get(), captured.data());
     ok &= captured == original;
@@ -153,7 +153,7 @@ static int test_motility()
                                Gradient{0, 0, 0}, Gradient{1, 0, 0}};
     const auto field = create_field(gradient_nx, gradient_ny, gradient_nz, gradients.size());
     const auto values = linear_field(gradients);
-    gpu_upload(field.get(), values.data());
+    batch_upload(field.get(), values.data());
     std::vector<double> sampled;
     gpu_capture_gradients(field.get(), gradient_spacing, {}, sampled);
 
@@ -179,14 +179,14 @@ static int test_motility()
         input.bias = i == 4 ? 1.0 : 0.6;
         input.speed = 2.5;
     }
-    const auto downloads = gpu_field_telemetry(field.get()).downloads;
-    const auto snapshots = gpu_field_telemetry(field.get()).gradient_snapshot_downloads;
-    const auto updates = gpu_field_telemetry(field.get()).motility_updates;
+    const auto downloads = batch_field_telemetry(field.get()).downloads;
+    const auto snapshots = gpu_batch_telemetry(field.get()).gradient_snapshot_downloads;
+    const auto updates = gpu_batch_telemetry(field.get()).motility_updates;
     std::vector<gpu_motility_output> results;
     gpu_compute_motility(field.get(), gradient_spacing, inputs, weights, results);
-    bool ok = results.size() == inputs.size() && gpu_field_telemetry(field.get()).downloads == downloads &&
-              gpu_field_telemetry(field.get()).gradient_snapshot_downloads == snapshots &&
-              gpu_field_telemetry(field.get()).motility_updates == updates + (gpu_backend_is_cuda() ? inputs.size() : 0);
+    bool ok = results.size() == inputs.size() && batch_field_telemetry(field.get()).downloads == downloads &&
+              gpu_batch_telemetry(field.get()).gradient_snapshot_downloads == snapshots &&
+              gpu_batch_telemetry(field.get()).motility_updates == updates + (gpu_backend_is_cuda() ? inputs.size() : 0);
     if (!ok)
         return 1;
 
@@ -236,7 +236,7 @@ static int test_motion_integration()
     params.nx = params.ny = params.nz = 2;
     params.nv = 8;
     params.ns = 1;
-    const std::unique_ptr<gpu_field, decltype(&gpu_field_free)> field(gpu_field_alloc(params), gpu_field_free);
+    const std::unique_ptr<batch_field, decltype(&batch_field_free)> field(batch_field_alloc(params), batch_field_free);
     const gpu_motion_grid mechanics{{0, 0, 0}, {4, 4, 4}, {2, 2, 2}, {2, 2, 2}};
     const gpu_motion_grid diffusion{{0, 0, 0}, {4, 4, 4}, {1, 1, 1}, {4, 4, 4}};
     const gpu_motion_step step{mechanics, diffusion, 0.75, -0.25};
@@ -245,12 +245,12 @@ static int test_motion_integration()
         {{3.5, 3.5, 3.5}, {1, 1, 1}, {1, 1, 1}, -1, -1},
         {{3.75, 1, 1}, {1, 0, 0}, {0, 0, 0}, -1, -1}
     };
-    const auto count = gpu_field_telemetry(field.get()).motion_updates;
+    const auto count = gpu_batch_telemetry(field.get()).motion_updates;
     gpu_integrate_motion(field.get(), step, rows);
     const bool ok = rows[0].position[0] == 2.0 && rows[0].mechanics_voxel == 1 && rows[0].diffusion_voxel == 22 &&
                     rows[1].position[0] == 4.0 && rows[1].mechanics_voxel == 7 && rows[1].diffusion_voxel == 63 &&
                     rows[2].position[0] == 4.5 && rows[2].mechanics_voxel == -1 && rows[2].diffusion_voxel == -1 &&
-                    gpu_field_telemetry(field.get()).motion_updates - count == (gpu_backend_is_cuda() ? rows.size() : 0);
+                    gpu_batch_telemetry(field.get()).motion_updates - count == (gpu_backend_is_cuda() ? rows.size() : 0);
     std::printf("[Motion integration and independent voxel grids] %s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
 }
@@ -261,13 +261,13 @@ static int test_pair_forces()
     params.nx = params.ny = params.nz = 4;
     params.nv = 64;
     params.ns = 1;
-    const std::unique_ptr<gpu_field, decltype(&gpu_field_free)> field(gpu_field_alloc(params), gpu_field_free);
-    const std::unique_ptr<gpu_field, decltype(&gpu_field_free)> other(gpu_field_alloc(params), gpu_field_free);
+    const std::unique_ptr<batch_field, decltype(&batch_field_free)> field(batch_field_alloc(params), batch_field_free);
+    const std::unique_ptr<batch_field, decltype(&batch_field_free)> other(batch_field_alloc(params), batch_field_free);
     const std::vector<double> field_values(params.nv, 0.0);
-    gpu_upload(other.get(), field_values.data());
+    batch_upload(other.get(), field_values.data());
     const bool counters_are_per_field =
-        gpu_field_telemetry(field.get()).uploads == 0 &&
-        gpu_field_telemetry(other.get()).uploads == 1;
+        batch_field_telemetry(field.get()).uploads == 0 &&
+        batch_field_telemetry(other.get()).uploads == 1;
     std::printf("[CUDA telemetry belongs to its field] %s\n", counters_are_per_field ? "PASS" : "FAIL");
     if (!counters_are_per_field)
         return 1;
@@ -284,25 +284,25 @@ static int test_pair_forces()
         {{}, {}, 1, 2, 1, 0, 0, false, false, 11},
         {{}, {}, 1, 2, 1, 0, 0, true, false, 12}
     };
-    const auto calls = gpu_field_telemetry(field.get()).pair_forces;
-    const auto initial_bytes = gpu_field_telemetry(field.get()).pair_bytes;
+    const auto calls = gpu_batch_telemetry(field.get()).pair_forces;
+    const auto initial_bytes = gpu_batch_telemetry(field.get()).pair_bytes;
     gpu_compute_pair_forces(field.get(), batch);
-    const auto initial_upload = gpu_field_telemetry(field.get()).pair_bytes - initial_bytes;
+    const auto initial_upload = gpu_batch_telemetry(field.get()).pair_bytes - initial_bytes;
     const auto& result = batch.results[0];
     const bool ok = result.velocity[0] == -0.8125 && result.displacement[0] == -1.0 &&
                     std::abs(result.pressure - 0.8125 / 0.027288820670331) < 1e-13 &&
                     batch.results[1].contacts == 0 &&
                     batch.contact_offsets == std::vector<unsigned int>({0, 2, 2, 4}) &&
                     batch.contact_cells == std::vector<unsigned int>({2, 1, 0, 1}) &&
-                    gpu_field_telemetry(field.get()).pair_forces - calls == (gpu_backend_is_cuda() ? batch.cells.size() : 0);
+                    gpu_batch_telemetry(field.get()).pair_forces - calls == (gpu_backend_is_cuda() ? batch.cells.size() : 0);
     std::printf("[Pair forces, pressure and ordered contacts] %s\n", ok ? "PASS" : "FAIL");
 
-    const auto before_reuse = gpu_field_telemetry(field.get()).pair_bytes;
+    const auto before_reuse = gpu_batch_telemetry(field.get()).pair_bytes;
     gpu_compute_pair_forces(field.get(), batch);
     const auto reusable_bytes = (batch.topology->offsets.size() + batch.topology->voxels.size() +
                                  batch.membership->offsets.size() + batch.membership->cells.size()) *
         sizeof(unsigned int) + batch.topology->centers.size() * sizeof(gpu_pair_voxel_center);
-    const bool layout_ok = initial_upload - (gpu_field_telemetry(field.get()).pair_bytes - before_reuse) ==
+    const bool layout_ok = initial_upload - (gpu_batch_telemetry(field.get()).pair_bytes - before_reuse) ==
                            (gpu_backend_is_cuda() ? reusable_bytes : 0);
     std::printf("[Unchanged mechanics layout is reused] %s\n", layout_ok ? "PASS" : "FAIL");
 
@@ -310,14 +310,14 @@ static int test_pair_forces()
     const gpu_motion_grid diffusion{{0, 0, 0}, {4, 4, 4}, {1, 1, 1}, {4, 4, 4}};
     const gpu_motion_step step{mechanics, diffusion, 0.5, -0.25};
     batch.motion_inputs = {{{1, 0, 0}, {0.125, 0, 0}}, {{}, {99, 0, 0}}, {{}, {}}};
-    const auto shared_bytes = gpu_field_telemetry(field.get()).shared_motion_bytes;
+    const auto shared_bytes = gpu_batch_telemetry(field.get()).shared_motion_bytes;
     gpu_integrate_pair_motion(field.get(), step, batch);
     const auto& moved = batch.motion_outputs[0];
     const auto expected_bytes = batch.cells.size() *
         (sizeof(gpu_pair_motion_input) + sizeof(gpu_cell_location));
     const bool shared_ok = moved.position[0] == 0.40625 && moved.mechanics_voxel == 0 && moved.diffusion_voxel == 20 &&
         batch.motion_outputs[1].position[0] == 2.0 &&
-        gpu_field_telemetry(field.get()).shared_motion_bytes - shared_bytes == (gpu_backend_is_cuda() ? expected_bytes : 0);
+        gpu_batch_telemetry(field.get()).shared_motion_bytes - shared_bytes == (gpu_backend_is_cuda() ? expected_bytes : 0);
     std::printf("[Motion reuses pair inputs and forces on the device] %s\n", shared_ok ? "PASS" : "FAIL");
 
     gpu_secretion_batch secretion;
@@ -330,19 +330,19 @@ static int test_pair_forces()
     const std::vector<double> empty_field(params.nv, 0.0);
     std::vector<double> actual_field(params.nv);
     const auto check_secretion = [&](bool from_motion, std::size_t expected_upload) {
-        gpu_upload(field.get(), empty_field.data());
-        const auto previous = gpu_field_telemetry(field.get()).secretion_motion_rebuilds;
-        const auto bytes = gpu_field_telemetry(field.get()).secretion_bytes;
+        batch_upload(field.get(), empty_field.data());
+        const auto previous = gpu_batch_telemetry(field.get()).secretion_motion_rebuilds;
+        const auto bytes = gpu_batch_telemetry(field.get()).secretion_bytes;
         gpu_apply_secretion(field.get(), secretion, true, &batch);
-        gpu_download(field.get(), actual_field.data());
+        batch_download(field.get(), actual_field.data());
         auto expected = empty_field;
         for (std::size_t row = 0; row < secretion.keys.size(); ++row)
         {
             auto& value = expected[secretion.keys[row] >> 32];
             value = (value + secretion.temp1[row]) / secretion.temp2[row];
         }
-        return expected == actual_field && gpu_field_telemetry(field.get()).secretion_motion_rebuilds - previous == from_motion &&
-            gpu_field_telemetry(field.get()).secretion_bytes - bytes == (gpu_backend_is_cuda() ? expected_upload : 0);
+        return expected == actual_field && gpu_batch_telemetry(field.get()).secretion_motion_rebuilds - previous == from_motion &&
+            gpu_batch_telemetry(field.get()).secretion_bytes - bytes == (gpu_backend_is_cuda() ? expected_upload : 0);
     };
     const auto full_key_bytes = secretion.keys.size() * sizeof(std::uint64_t);
     const bool motion_secretion_ok = check_secretion(true, 2 * secretion.keys.size() * sizeof(double));
@@ -351,9 +351,9 @@ static int test_pair_forces()
     const bool edited_secretion_ok = check_secretion(false, full_key_bytes);
     secretion.keys[0] = predicted_key;
 
-    const auto before_reconcile = gpu_field_telemetry(field.get()).pair_bytes;
+    const auto before_reconcile = gpu_batch_telemetry(field.get()).pair_bytes;
     gpu_compute_pair_forces(field.get(), batch);
-    const auto reconciled_bytes = gpu_field_telemetry(field.get()).pair_bytes - before_reconcile;
+    const auto reconciled_bytes = gpu_batch_telemetry(field.get()).pair_bytes - before_reconcile;
     const bool positions_ok = batch.results[0].velocity[0] == -0.8125 &&
         initial_upload - reconciled_bytes ==
             (gpu_backend_is_cuda() ? reusable_bytes + 2 * sizeof(gpu_cell_location) : 0);
@@ -411,17 +411,17 @@ static int test_density_rules()
     params.nx = params.ny = params.nz = 1;
     params.nv = 1;
     params.ns = 2;
-    const std::unique_ptr<gpu_field, decltype(&gpu_field_free)> field(gpu_field_alloc(params), gpu_field_free);
+    const std::unique_ptr<batch_field, decltype(&batch_field_free)> field(batch_field_alloc(params), batch_field_free);
     const double density[]{1, 2};
-    gpu_upload(field.get(), density);
+    batch_upload(field.get(), density);
     gpu_rule_batch batch;
     batch.signals = {{1, 1, 1, 0, true, false}, {1, 2, 2, 1, false, true}};
     batch.rules = {{2, 0, 10, 0, 2}, {2, 0, 10, 0, 1}};
     batch.jobs = {{0, 0, false}, {0, 0, true}, {0, 1, true}};
-    const auto count = gpu_field_telemetry(field.get()).rule_evaluations;
+    const auto count = gpu_batch_telemetry(field.get()).rule_evaluations;
     gpu_evaluate_rules(field.get(), batch);
     const bool ok = batch.values == std::vector<double>({3, 1, -9e99}) &&
-                    gpu_field_telemetry(field.get()).rule_evaluations - count == (gpu_backend_is_cuda() ? batch.jobs.size() : 0);
+                    gpu_batch_telemetry(field.get()).rule_evaluations - count == (gpu_backend_is_cuda() ? batch.jobs.size() : 0);
     std::printf("[Density rules with up/down regulation and dead-cell masks] %s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
 }
@@ -429,7 +429,7 @@ static int test_density_rules()
 static int test_device_motility_randomness()
 {
     const auto field = create_field(2, 2, 2, 1);
-    gpu_fill_field(field.get(), {0.0});
+    batch_fill_field(field.get(), {0.0});
     std::vector<double> sampled;
     gpu_capture_gradients(field.get(), {2.0, 2.0, 2.0}, {}, sampled);
 
@@ -487,7 +487,7 @@ static int test_standard_phenotype_update()
 {
     gpu_solver_params params;
     params.nx = params.ny = params.nz = params.ns = params.nv = 1;
-    const std::unique_ptr<gpu_field, decltype(&gpu_field_free)> field(gpu_field_alloc(params), gpu_field_free);
+    const std::unique_ptr<batch_field, decltype(&batch_field_free)> field(batch_field_alloc(params), batch_field_free);
     const std::vector<gpu_phenotype_input> inputs{
         {100, 20, 60, 8, 32, 0.25, 0.5, 10, 4, 0.2, 0.1, 0.25, 0.4, 2, 0.5, 0.2},
         {100, 20, 1, 8, 32, 0.25, 0, 10, 4, 10, 0, 0, 0, 2, 0, 0}
@@ -511,7 +511,7 @@ static int test_lifecycle_decisions()
 {
     gpu_solver_params params;
     params.nx = params.ny = params.nz = params.ns = params.nv = 1;
-    const std::unique_ptr<gpu_field, decltype(&gpu_field_free)> field(gpu_field_alloc(params), gpu_field_free);
+    const std::unique_ptr<batch_field, decltype(&batch_field_free)> field(batch_field_alloc(params), batch_field_free);
     gpu_lifecycle_batch batch;
     batch.links = {{2.0, 0, false, false}, {0.4, 1, true, false}, {2.0, 1, false, true}};
     batch.deaths = {{2.0, 2.0, {0.0, 2, 3, false, false}}};
@@ -555,7 +555,7 @@ static int test_interaction_claims()
 {
     gpu_solver_params params;
     params.nx = params.ny = params.nz = params.ns = params.nv = 1;
-    const std::unique_ptr<gpu_field, decltype(&gpu_field_free)> field(gpu_field_alloc(params), gpu_field_free);
+    const std::unique_ptr<batch_field, decltype(&batch_field_free)> field(batch_field_alloc(params), batch_field_free);
     gpu_pair_batch pair;
     pair.types = 1;
     pair.affinities = {1};
@@ -613,7 +613,7 @@ static int test_interaction_claims()
 
 int main()
 {
-    std::printf( "backend            : %s\n", gpu_backend_is_cuda() ? "CUDA" : "CPU-fallback" );
+    std::printf( "backend            : %s\n", gpu_backend_is_cuda() ? "CUDA" : "Host adapter" );
     int rc = 0;
     rc |= test_cuda_allocation_failure_recovery();
     rc |= test_ordered_secretion();

@@ -2,6 +2,7 @@
 """Render a cross-section from a PhysiCell snapshot."""
 
 import argparse
+from bisect import bisect_left
 import json
 import math
 import os
@@ -50,7 +51,35 @@ def field_color(fraction):
     return "#" + "".join(f"{round(a + (b - a) * fraction):02x}" for a, b in zip(low, high))
 
 
-def render_field(plot, snapshot, fields, mesh, substrate, z, bounds):
+def concentration_slice(path, fields, row, start, count, voxels, schema):
+    width = len(fields["substrates"])
+    if not 4 <= row < 4 + width:
+        raise ValueError(f"{path}: invalid substrate index")
+    if schema == 1:
+        return [column[row] for column in mat_columns(path, row + 1, start, count)]
+
+    record = struct.Struct(f"<{width}d")
+    with path.open("rb") as stream:
+        if fields.get("layout") == "uniform-f64-le":
+            if os.fstat(stream.fileno()).st_size != record.size:
+                raise ValueError(f"{path}: invalid uniform field size")
+            return [record.unpack(stream.read(record.size))[row - 4]] * count
+        if fields.get("layout") == "substrate-major-f64-le":
+            if os.fstat(stream.fileno()).st_size != voxels * record.size:
+                raise ValueError(f"{path}: invalid field size")
+            stream.seek(((row - 4) * voxels + start) * 8)
+            return list(struct.unpack(f"<{count}d", stream.read(count * 8)))
+        if (fields.get("layout") != "voxel-major-f64-le"
+                or os.fstat(stream.fileno()).st_size != voxels * record.size):
+            raise ValueError(f"{path}: concentration payload does not match the manifest")
+        stream.seek(start * record.size)
+        data = stream.read(count * record.size)
+        if len(data) != count * record.size:
+            raise ValueError(f"{path}: incomplete concentration slice")
+        return [column[row - 4] for column in record.iter_unpack(data)]
+
+
+def render_field(plot, snapshot, fields, mesh, substrate, z, bounds, schema):
     variables = fields["substrates"]
     variable = next((item for item in variables if item.get("name") == substrate), None)
     if variable is None:
@@ -64,8 +93,8 @@ def render_field(plot, snapshot, fields, mesh, substrate, z, bounds):
         raise ValueError("a substrate overlay requires a uniform Cartesian mesh")
     layer = min(range(len(layers)), key=lambda i: abs(layers[i] - z))
     size = nx * ny
-    columns = mat_columns(snapshot.parent / fields["file"], row + 1, layer * size, size)
-    values = [column[row] for column in columns]
+    values = concentration_slice(snapshot.parent / fields["file"], fields, row,
+                                 layer * size, size, len(layers) * size, schema)
     if not all(map(math.isfinite, values)):
         raise ValueError(f"{substrate!r} has non-finite concentrations in this slice")
     low, high = min(values), max(values)
@@ -81,7 +110,8 @@ def render_field(plot, snapshot, fields, mesh, substrate, z, bounds):
 
 def render(snapshot, z, substrate):
     root = json.loads(snapshot.read_text(encoding="utf-8"))
-    if root["schema_version"] != 1:
+    schema = root["schema_version"]
+    if schema not in (1, 2, 3):
         raise ValueError("unsupported PhysiCell snapshot schema version")
     mesh, cells = root["mesh"], root["cells"]
     bounds = mesh["bounding_box"]
@@ -94,7 +124,9 @@ def render(snapshot, z, substrate):
     if not zmin <= z <= zmax:
         raise ValueError(f"z must be within the domain [{zmin:g}, {zmax:g}]")
 
-    labels = {label["name"]: label["index"] for label in cells["columns"]}
+    shared = cells.get("profiles", cells.get("type_defaults", {})).get("columns", [])
+    labels = {label["name"]: label["index"] - bisect_left(shared, label["index"])
+              for label in cells["columns"] if label["index"] not in shared}
     position, radius, cell_type = (labels[name] for name in ("position", "radius", "cell_type"))
     if min(position, radius, cell_type) < 0:
         raise ValueError("invalid cell data row")
@@ -116,7 +148,7 @@ def render(snapshot, z, substrate):
     plot = element(svg, "svg", x=20, y=44, width=plot_width, height=plot_height,
                    viewBox=f"0 0 {width:.12g} {height:.12g}", overflow="hidden")
     element(plot, "rect", width=width, height=height, fill="#f4f7fa")
-    field = render_field(plot, snapshot, root["fields"], mesh, substrate, z, bounds) if substrate else None
+    field = render_field(plot, snapshot, root["fields"], mesh, substrate, z, bounds, schema) if substrate else None
     visible = set()
     for record in mat_columns(snapshot.parent / cells["file"], max(position + 2, radius, cell_type) + 1):
         x, y, center_z = record[position:position + 3]

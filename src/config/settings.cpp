@@ -76,7 +76,20 @@
 
 using namespace BioFVM; 
 
-namespace PhysiCell{
+namespace PhysiCell
+{
+
+BioFVM::mechanics_work_mode parse_mechanics_work(std::string_view value, std::string_view option)
+{
+    using enum BioFVM::mechanics_work_mode;
+    if (value == "dense")
+        return dense;
+    if (value == "spatial")
+        return spatial;
+    if (value == "slab")
+        return slab;
+    throw std::invalid_argument(std::string(option) + " must be dense, spatial, or slab");
+}
 	
 static bool configure_microenvironment(Config_Node root, Microenvironment& microenvironment);
 
@@ -170,9 +183,8 @@ void PhysiCell_Settings::read_config(Config_Node root, Microenvironment_Options&
 	Config_Node node_options;
 	
 	node_options = root.get("options");
-	gpu_mechanics_work = node_options.get("gpu_mechanics_work").as_string("spatial");
-	if (gpu_mechanics_work != "dense" && gpu_mechanics_work != "spatial" && gpu_mechanics_work != "slab")
-		throw std::invalid_argument("options.gpu_mechanics_work must be dense, spatial, or slab");
+    gpu_mechanics_work = parse_mechanics_work(
+        node_options.get("gpu_mechanics_work").as_string("spatial"), "options.gpu_mechanics_work");
 	if (node_options)
 	{
 		bool settings;

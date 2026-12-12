@@ -69,8 +69,6 @@
 
 namespace PhysiCell{
 
-std::string time_units = "min";
-std::string space_units = "micron";
 
 
 // currently recognized cell cycle models 

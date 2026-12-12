@@ -1,0 +1,122 @@
+#pragma once
+
+#include "spatial_index.cuh"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cub/device/device_reduce.cuh>
+#include <vector>
+
+namespace BioFVM
+{
+static void resident_bind_shared_spatial_scratch(gpu_resident_cells& population)
+{
+    auto* bytes = population.spatial_scratch.data();
+    population.sorted_positions = reinterpret_cast<spatial_xyz*>(bytes);
+    population.moved_slots = reinterpret_cast<unsigned int*>(bytes);
+    population.bin_keys = reinterpret_cast<unsigned int*>(bytes +
+        static_cast<std::size_t>(population.view.capacity) * sizeof(unsigned int));
+}
+
+static void prepare_force_strengths(gpu_resident_cells& p, const resident_population& initial)
+{
+    p.affinities.upload(initial.affinities);
+    if (!p.spatial_work)
+        return;
+    std::vector<type_pair_strength> table(initial.affinities.size());
+    for (std::size_t source = 0; source < initial.types.size(); ++source)
+        for (std::size_t target = 0; target < initial.types.size(); ++target)
+        {
+            const auto row = source * initial.types.size() + target;
+            const auto opposite = target * initial.types.size() + source;
+            const auto& a = initial.types[source];
+            const auto& b = initial.types[target];
+            const auto repulsion = a.repulsion * b.repulsion;
+            const auto adhesion = (a.adhesion * initial.affinities[row]) *
+                                  (b.adhesion * initial.affinities[opposite]);
+            if (!std::isfinite(repulsion) || !std::isfinite(adhesion) || repulsion < 0 || adhesion < 0)
+                return;
+            table[row] = {std::sqrt(repulsion), std::sqrt(adhesion)};
+        }
+    p.type_pair_strengths.upload(table);
+}
+
+static void prepare_interaction_reach(gpu_resident_cells& p, const resident_population& initial)
+{
+    const auto capacity = p.view.capacity;
+    if (p.implicit_mechanics_bins)
+    {
+        const auto blocks = resident_blocks(capacity);
+        p.block_reach.reserve(blocks);
+        p.compact_maximum_extent.reserve(1);
+        CUDA_CHECK(cub::DeviceReduce::Max(nullptr, p.maximum_extent_bytes, p.block_reach.data(),
+            p.compact_maximum_extent.data(), blocks));
+    }
+    else
+    {
+        p.voxel_reach.reserve(p.mechanics_voxels);
+        if (initial.voxel_reach.empty())
+            CUDA_CHECK(cudaMemsetAsync(p.voxel_reach.data(), 0, p.mechanics_voxels * sizeof(double)));
+        else
+            p.voxel_reach.upload(initial.voxel_reach);
+        p.maximum_extent.reserve(1);
+        CUDA_CHECK(cub::DeviceReduce::Max(nullptr, p.maximum_extent_bytes, p.voxel_reach.data(),
+            p.maximum_extent.data(), p.mechanics_voxels));
+        const auto stencil_size = resident_grid_size(p.motion.mechanics_grid, true);
+        p.centers.reserve(p.mechanics_voxels);
+        p.neighbor_offsets.reserve(static_cast<std::size_t>(p.mechanics_voxels) + 1);
+        p.neighbors.reserve(stencil_size);
+        resident_build_stencil<<<resident_blocks(p.mechanics_voxels), resident_block>>>(p.motion.mechanics_grid,
+            p.mechanics_voxels, p.centers.data(), p.neighbor_offsets.data(), p.neighbors.data(), stencil_size);
+        CUDA_CHECK(cudaGetLastError());
+    }
+}
+
+static void reserve_mechanics_scratch(gpu_resident_cells& p, const resident_population& initial)
+{
+    const auto capacity = p.view.capacity;
+    p.moved_count.reserve(1);
+    if (p.spatial_work)
+    {
+        if (initial.mechanics_work == mechanics_work_mode::slab && !p.capture_contacts)
+        {
+            p.slab_capacity = std::max(64u, capacity / 8 + (capacity % 8 != 0));
+            const auto layers = p.motion.mechanics_grid.extent[2];
+            p.slab_boundaries.reserve(static_cast<std::size_t>(layers) + 2);
+            p.host_slab_boundaries.resize(static_cast<std::size_t>(layers) + 2);
+        }
+        constexpr auto slab_row_bytes = 2 * sizeof(spatial_xyz) + sizeof(resident_pair_cell);
+        const auto slots = static_cast<std::size_t>(capacity);
+        const auto scratch_bytes = p.slab_capacity ?
+            std::max(p.slab_capacity * slab_row_bytes, slots * 2 * sizeof(unsigned int)) :
+            slots * sizeof(spatial_xyz);
+        p.spatial_scratch.reserve(scratch_bytes);
+        p.sorted_positions = reinterpret_cast<spatial_xyz*>(p.spatial_scratch.data());
+    }
+    else
+        p.velocities.reserve(capacity);
+    if (!p.slab_capacity)
+    {
+        if (p.spatial_work && p.types_count == 1)
+            p.radii.reserve(capacity);
+        else
+            p.pairs.reserve(capacity);
+    }
+    if (p.spatial_work && !p.capture_contacts)
+    {
+        // These phases run in the same stream. Offset construction consumes the
+        // keys before packing positions, and the next index can reuse the bytes
+        // after mechanics consumes those positions.
+        static_assert(sizeof(spatial_xyz) >= 2 * sizeof(unsigned int));
+        resident_bind_shared_spatial_scratch(p);
+    }
+    else
+    {
+        for (auto& keys : p.key_storage)
+            keys.reserve(static_cast<std::size_t>(capacity) + 1);
+        p.moved_slots = p.key_storage[0].data();
+        p.bin_keys = p.key_storage[1].data();
+    }
+}
+} // namespace BioFVM

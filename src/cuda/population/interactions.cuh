@@ -1,0 +1,230 @@
+#pragma once
+
+#include "lifecycle.cuh"
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cub/device/device_select.cuh>
+#include <thrust/iterator/counting_iterator.h>
+#include <thrust/iterator/transform_iterator.h>
+#include <vector>
+
+namespace BioFVM
+{
+static bool independent_interaction_types(const resident_population& initial)
+{
+    if (initial.spring_degree || initial.attacks_enabled)
+        return false;
+
+    // No live target may also act in this pass. Dead targets cannot act.
+    const auto types = initial.types.size();
+    std::vector<bool> actors(types), targets(types);
+    for (std::size_t source = 0; source < types; ++source)
+    {
+        const auto& type = initial.types[source];
+        actors[source] = type.dead_phagocytosis[0] != 0.0 || type.dead_phagocytosis[1] != 0.0;
+        for (std::size_t target = 0; target < types; ++target)
+        {
+            const auto& rates = initial.interaction_rates[source * types + target];
+            if (rates.phagocytosis != 0.0 || rates.fusion != 0.0)
+            {
+                actors[source] = true;
+                targets[target] = true;
+            }
+        }
+    }
+    for (std::size_t type = 0; type < types; ++type)
+        if (actors[type] && targets[type])
+            return false;
+    return true;
+}
+
+struct resident_contact_event
+{
+    resident_view view;
+    const resident_cell_state& actor;
+    double dt;
+    std::uint64_t epoch;
+    gpu_interaction_result& event;
+    bool& blocked;
+
+    __host__ __device__ void operator()(unsigned int target_slot, unsigned int draw)
+    {
+        const auto& target = view.cells[target_slot];
+        if (target.phenotype.total < 1e-15)
+            blocked = true;
+        if (blocked || actor.death >= 0)
+            return;
+        const auto& rates = view.interaction_rates[actor.type * view.types_count + target.type];
+        const auto phagocytosis = target.death < 0 ? rates.phagocytosis :
+            view.types[actor.type].dead_phagocytosis[target.death];
+        if (event.ingest == gpu_no_contact &&
+            cell_random(view.seed, epoch, actor.id, 4, draw) < phagocytosis * dt)
+            event.ingest = target_slot;
+        if (target.death < 0 && view.attacks && event.attack == gpu_no_contact)
+        {
+            const auto immunogenicity = view.interaction_rates[target.type * view.types_count + actor.type].immunogenicity;
+            if (cell_random(view.seed, epoch, actor.id, 5, draw) < rates.attack * immunogenicity * dt)
+                event.attack = target_slot;
+        }
+        if (target.death < 0 && event.fuse == gpu_no_contact &&
+            cell_random(view.seed, epoch, actor.id, 6, draw) < rates.fusion * dt)
+            event.fuse = target_slot;
+    }
+};
+
+static __device__ bool resident_absorb(resident_view view, unsigned int source, unsigned int target, bool fuse)
+{
+    if (target == gpu_no_contact)
+        return false;
+    auto& absorbed = view.cells[target];
+    auto& absorber = view.cells[source];
+    auto& volume = absorber.phenotype;
+    auto& other = absorbed.phenotype;
+    if (other.total < 1e-15)
+        return false;
+    const auto total = volume.total + other.total;
+    if (fuse)
+    {
+        auto& point = view.locations[source].position;
+        const auto& other_point = view.locations[target].position;
+        const auto inverse = 1.0 / total;
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            point[axis] *= volume.total;
+            point[axis] += other.total * other_point[axis];
+            point[axis] *= inverse;
+        }
+        if (view.nuclei)
+            view.nuclei[source] += view.nuclei[target];
+        volume.nuclear += other.nuclear;
+        volume.nuclear_solid += other.nuclear_solid;
+        volume.cytoplasmic_solid += other.cytoplasmic_solid;
+        view.nuclear_target[source] += view.nuclear_target[target];
+        if (view.cytoplasmic_target)
+            view.cytoplasmic_target[source] += view.cytoplasmic_target[target];
+    }
+    else
+    {
+        volume.cytoplasmic_solid += other.cytoplasmic_solid;
+        volume.cytoplasmic_solid += other.nuclear_solid;
+    }
+    volume.fluid += other.fluid;
+    volume.total = total;
+    absorber.radius = pow(total / 4.188790204786391, 0.333333333333333333333);
+    if (!fuse && view.custom_width)
+    {
+        auto* totals = resident_custom(view, source);
+        const auto* absorbed_values = resident_custom(view, target);
+        for (unsigned int i = 0; i < view.custom_width; ++i)
+            if (view.conserved_custom[i])
+                totals[i] += absorbed_values[i];
+    }
+    resident_disconnect(view, target);
+    absorbed.active = false;
+    absorbed.movable = false;
+    other.total = 0.0;
+    return true;
+}
+
+static __device__ void resident_combine(resident_view view, unsigned int source, unsigned int target, bool fuse,
+                                        unsigned int* removals)
+{
+    if (!resident_absorb(view, source, target, fuse))
+        return;
+    auto& next_removal = view.control->interaction_removals;
+    removals[next_removal++] = target;
+    view.control->population_events = removal_event;
+}
+
+static __global__ void resident_apply_interactions(resident_view view, const std::uint64_t* order,
+    const unsigned long long* claims, const gpu_interaction_result* events, double dt, std::uint64_t epoch,
+    unsigned int* removals)
+{
+    view.control->interaction_removals = 0;
+    for (unsigned int i = 0; i < view.control->count && order[i] != ~std::uint64_t{0}; ++i)
+    {
+        const auto slot = static_cast<unsigned int>(order[i]);
+        const auto& cell = view.cells[slot];
+        if (cell.death >= 0 || cell.phenotype.total < 1e-15)
+            continue;
+        auto event = events[slot];
+        filter_interaction_claims(event, cell.id, claims);
+        resident_combine(view, slot, event.ingest, false, removals);
+        if (view.attacks && event.attack != gpu_no_contact && view.attacks[slot].target == gpu_no_contact)
+        {
+            const auto& target = view.cells[event.attack];
+            if (target.death < 0 && target.phenotype.total >= 1e-15)
+            {
+                resident_attach(view, slot, event.attack);
+                view.attacks[slot].target = event.attack;
+            }
+        }
+        resident_combine(view, slot, event.fuse, true, removals);
+        if (!view.attacks || view.attacks[slot].target == gpu_no_contact)
+            continue;
+        auto& attack = view.attacks[slot];
+        auto& target = view.cells[attack.target];
+        const auto& type = view.types[cell.type];
+        const bool target_live = target.death < 0 && target.phenotype.total >= 1e-15;
+        if (target_live)
+        {
+            const auto damage = type.attack_damage * dt;
+            view.damage[attack.target] += damage;
+            view.attacks[attack.target].time += dt;
+            attack.delivered += damage;
+        }
+        if (!target_live || cell_random(view.seed, epoch, cell.id, 7, 0) < dt / (1e-15 + type.attack_duration))
+        {
+            resident_detach(view, slot, attack.target);
+            attack.target = gpu_no_contact;
+        }
+    }
+}
+
+static __global__ void resident_apply_independent_interactions(resident_view view, const std::uint64_t* order,
+    const unsigned long long* claims, const gpu_interaction_result* events, std::uint64_t* targets)
+{
+    const auto rank = blockIdx.x * blockDim.x + threadIdx.x;
+    if (rank >= view.capacity)
+        return;
+    targets[rank] = ~std::uint64_t{0};
+    if (rank >= view.control->count || order[rank] == ~std::uint64_t{0} || view.control->exhausted)
+        return;
+
+    const auto slot = static_cast<unsigned int>(order[rank]);
+    const auto& cell = view.cells[slot];
+    if (cell.death >= 0 || cell.phenotype.total < 1e-15)
+        return;
+    auto event = events[slot];
+    filter_interaction_claims(event, cell.id, claims);
+    const auto ingest = resident_absorb(view, slot, event.ingest, false) ? event.ingest : gpu_no_contact;
+    const auto fuse = resident_absorb(view, slot, event.fuse, true) ? event.fuse : gpu_no_contact;
+    targets[rank] = (static_cast<std::uint64_t>(fuse) << 32) | ingest;
+}
+
+struct resident_interaction_target
+{
+    const std::uint64_t* targets;
+
+    __host__ __device__ unsigned int operator()(unsigned int index) const
+    {
+        return static_cast<unsigned int>(targets[index / 2] >> (index % 2 * 32));
+    }
+};
+
+struct resident_has_target
+{
+    __host__ __device__ bool operator()(unsigned int target) const { return target != gpu_no_contact; }
+};
+
+static cudaError_t select_interaction_removals(gpu_resident_cells& population, void* scratch)
+{
+    const auto targets = thrust::make_transform_iterator(thrust::make_counting_iterator(0u),
+        resident_interaction_target{population.interaction_keys.data()});
+    return cub::DeviceSelect::If(scratch, population.interaction_select_bytes, targets,
+        population.moved_slots, population.moved_count.data(),
+        static_cast<std::size_t>(population.view.capacity) * 2, resident_has_target{});
+}
+} // namespace BioFVM

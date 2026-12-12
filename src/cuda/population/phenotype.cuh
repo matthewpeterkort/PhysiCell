@@ -1,0 +1,183 @@
+#pragma once
+
+#include "../cell/phenotype_and_interactions.cuh"
+#include "../cell/rules.cuh"
+#include "columns.cuh"
+#include "profiles.cuh"
+
+#include <cstddef>
+#include <cstdint>
+
+namespace BioFVM
+{
+static __device__ gpu_phenotype_input resident_phenotype_input(resident_view view, unsigned int slot)
+{
+    const auto& cell = view.cells[slot];
+    const auto& state = cell.phenotype;
+    const auto nuclear_target = view.nuclear_target ? view.nuclear_target[slot] :
+        (cell.death < 0 ? view.types[cell.type].transform_target_nuclear : 0.0);
+    const auto ids = view.slot_profiles ? view.slot_profiles[slot] : view.phase_profiles[cell.phase];
+    const auto& rates = view.volume_profiles[ids.volume];
+    const auto& profile = view.phenotype_profiles[ids.phenotype];
+    return {state.total, state.nuclear, state.fluid, state.nuclear_solid, state.cytoplasmic_solid,
+        view.calcified ? view.calcified[slot] : 0.0, profile.target_fluid, nuclear_target, profile.target_ratio,
+        rates.fluid, rates.nuclear, rates.cytoplasmic, rates.calcification,
+        view.damage ? view.damage[slot] : 0.0, profile.damage, profile.repair};
+}
+
+static __device__ void resident_enter(resident_view view, unsigned int slot, const resident_type& type,
+                                      resident_entry entry, double* cytoplasmic_target)
+{
+    auto& cell = view.cells[slot];
+    auto& volume = cell.phenotype;
+    if (entry == resident_entry::live)
+    {
+        if (view.nuclear_target)
+            view.nuclear_target[slot] *= 2.0;
+        if (cytoplasmic_target)
+            *cytoplasmic_target *= 2.0;
+        return;
+    }
+    if (entry == resident_entry::none)
+        return;
+    const auto& death = type.deaths[cell.death];
+    const bool lysis = entry == resident_entry::lysis;
+    if (view.slot_profiles)
+    {
+        auto& ids = view.slot_profiles[slot];
+        ids = death_profiles(entry, death, view.target_transitions[ids.phenotype]);
+    }
+    if (view.nuclear_target)
+        view.nuclear_target[slot] = 0.0;
+    if (cytoplasmic_target)
+        *cytoplasmic_target = 0.0;
+    if (view.rupture_volume)
+        view.rupture_volume[slot] = volume.total * (lysis ? 9e99 : death.relative_rupture);
+}
+
+static __device__ double* resident_custom(resident_view view, unsigned int slot)
+{
+    return view.custom_values + static_cast<std::size_t>(slot) * view.custom_width;
+}
+
+static __device__ void resident_change_type(resident_view view, unsigned int slot, unsigned int index)
+{
+    auto& cell = view.cells[slot];
+    const auto& type = view.types[index];
+    if (view.custom_width)
+    {
+        auto* values = resident_custom(view, slot);
+        const auto* defaults = view.custom_defaults + static_cast<std::size_t>(index) * view.custom_width;
+        for (unsigned int i = 0; i < view.custom_width; ++i)
+            if (!view.conserved_custom[i])
+                values[i] = defaults[i];
+    }
+    cell.type = index;
+    cell.phase = type.live_phase;
+    cell.elapsed = type.default_elapsed;
+    if (view.nuclear_target)
+        view.nuclear_target[slot] = type.transform_target_nuclear;
+    if (view.damage)
+        view.damage[slot] = type.damage;
+    view.slot_profiles[slot].phenotype = type.phenotype_profile;
+    if (view.migration_speed)
+        view.migration_speed[slot] = type.motility.speed;
+    if (view.motility)
+        view.motility[slot] = {};
+    if (view.bias_direction)
+        for (int axis = 0; axis < 3; ++axis)
+            view.bias_direction[slot].axes[axis] = type.motility.bias_direction[axis];
+    resident_store_rates(view, slot, type.secretion, type.death_rates);
+}
+
+static __global__ void resident_phenotype(resident_view view, const double* density, unsigned int voxels,
+                                         double dt, std::uint64_t epoch)
+{
+    const auto slot = blockIdx.x * blockDim.x + threadIdx.x;
+    if (slot >= view.control->count || view.control->exhausted || view.cells[slot].outside)
+        return;
+    auto& cell = view.cells[slot];
+    if (view.transformations && cell.death < 0)
+    {
+        const auto first_rate = cell.type * view.types_count;
+        const gpu_transformation_cell input{cell.id, first_rate, first_rate + view.types_count};
+        const auto target = select_transformation(input, view.transformations, dt, view.seed, epoch);
+        if (target >= 0)
+        {
+            resident_change_type(view, slot, target);
+            if (view.attacks)
+            {
+                view.attacks[slot].target = gpu_no_contact;
+                view.attacks[slot].delivered = 0.0;
+            }
+        }
+    }
+    const auto& type = view.types[cell.type];
+    const auto voxel = view.locations[slot].diffusion_voxel;
+    for (auto i = type.first_rule; voxel >= 0 && i < type.last_rule; ++i)
+    {
+        const auto& rule = view.rules[i];
+        const gpu_rule_job job{static_cast<unsigned int>(voxel), i, cell.death >= 0};
+        const auto result = evaluate_density_rule(density, voxels, view.signals, rule.rule, job);
+        if (result < -9e90)
+            continue;
+        switch (rule.target)
+        {
+        case resident_behavior::migration_speed: view.migration_speed[slot] = result; break;
+        case resident_behavior::death_rate: resident_set_rate(view, slot, resident_max_substrates + rule.index, result); break;
+        case resident_behavior::secretion: resident_set_rate(view, slot, rule.index, result); break;
+        }
+    }
+
+    auto& volume = cell.phenotype;
+    const auto updated = update_phenotype_values(resident_phenotype_input(view, slot), dt);
+    volume.total = updated.total;
+    volume.nuclear = updated.nuclear;
+    volume.fluid = updated.fluid;
+    volume.nuclear_solid = updated.nuclear_solid;
+    volume.cytoplasmic_solid = updated.cytoplasmic_solid;
+    if (view.calcified)
+        view.calcified[slot] = updated.calcified;
+    if (view.damage)
+        view.damage[slot] = updated.damage;
+    auto* cytoplasmic_target = view.cytoplasmic_target ? view.cytoplasmic_target + slot : nullptr;
+    if (cytoplasmic_target)
+        *cytoplasmic_target = updated.target_cytoplasmic;
+    cell.radius = updated.radius;
+
+    auto phase = view.phases[cell.phase].cycle;
+    phase.elapsed = cell.elapsed;
+    gpu_death_choice choices[resident_death_models];
+    for (unsigned int i = 0; i < resident_death_models; ++i)
+    {
+        const auto& death = type.deaths[i];
+        choices[i] = {resident_death_rate(view, slot, i), death.relative_rupture, view.phases[death.first_phase].cycle};
+    }
+    const double rupture = view.rupture_volume ? view.rupture_volume[slot] : 0.0;
+    const gpu_lifecycle_cell input{volume.total, rupture, phase, cell.id,
+        0, cell.death < 0 ? resident_death_models : 0};
+    const auto result = evaluate_lifecycle(input, view.links, choices, dt, view.seed, epoch);
+    if (result.death_model >= 0)
+    {
+        cell.death = result.death_model;
+        cell.phase = type.deaths[cell.death].first_phase;
+        if (view.motility)
+            view.motility[slot] = {};
+        for (unsigned int s = 0; s < view.substrates_count; ++s)
+            resident_set_rate(view, slot, s, 0.0);
+        resident_enter(view, slot, type, view.phases[cell.phase].entry, cytoplasmic_target);
+    }
+    cell.elapsed = result.elapsed;
+    if (result.destination >= 0)
+    {
+        const auto first = cell.death < 0 ? type.live_phase : type.deaths[cell.death].first_phase;
+        cell.phase = first + result.destination;
+        resident_enter(view, slot, type, view.phases[cell.phase].entry, cytoplasmic_target);
+    }
+    cell.divide = result.divide;
+    cell.remove = result.remove;
+    if (result.divide || result.remove)
+        atomicOr(&view.control->population_events,
+                 (result.divide ? division_event : 0u) | (result.remove ? removal_event : 0u));
+}
+} // namespace BioFVM

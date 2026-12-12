@@ -70,7 +70,6 @@
 
 #include "microenvironment/field.h"
 #include "constants.h"
-#include "utilities.h"
 
 using namespace BioFVM;
 
