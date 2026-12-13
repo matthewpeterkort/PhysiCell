@@ -17,12 +17,10 @@ from test_resident_model import (
 
 def launch(model, devices, destination, layout="legacy", *, capacity=None, host_slots=0, host_columns=False):
     env = dict(os.environ, PHYSICELL_REPORT_PHASE_TIMES="1", PHYSICELL_REPORT_STATE="1")
-    for key in ("PHYSICELL_GPU_CELL_CAPACITY", "PHYSICELL_GPU_COUNT", "PHYSICELL_GPU_MECHANICS_WORK"):
-        env.pop(key, None)
-    if capacity is not None:
-        env["PHYSICELL_GPU_CELL_CAPACITY"] = str(capacity)
     command = [str(ROOT / "project_gpu"), str(model), "--gpus", str(devices),
                "--run-dir", str(destination), "--snapshot-format", layout]
+    if capacity is not None:
+        command.extend(("--capacity", str(capacity)))
     if host_slots:
         command.extend(("--host-volume-slots", str(host_slots)))
     if host_columns:

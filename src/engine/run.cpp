@@ -21,7 +21,6 @@
 #include "resident_population.h"
 
 #include <chrono>
-#include <charconv>
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
@@ -29,55 +28,25 @@
 
 namespace PhysiCell {
 
-Gpu_Runtime_Options read_gpu_runtime_options()
+static Gpu_Runtime_Options gpu_options(const Run_Options& options)
 {
-    Gpu_Runtime_Options options;
-    options.report_phase_times = std::getenv("PHYSICELL_REPORT_PHASE_TIMES") != nullptr;
-    options.report_state = std::getenv("PHYSICELL_REPORT_STATE") != nullptr;
-    options.report_field_transfers = std::getenv("BIOFVM_REPORT_TRANSFERS") != nullptr;
-
-    const auto parse_integer = [](const char* name) -> std::optional<unsigned int> {
-        const auto* text = std::getenv(name);
-        if (!text)
-            return std::nullopt;
-        unsigned int value{};
-        const auto end = text + std::char_traits<char>::length(text);
-        const auto [parsed, error] = std::from_chars(text, end, value);
-        if (error != std::errc{} || parsed != end || value == 0)
-            throw std::invalid_argument(std::string("Invalid ") + name);
-        return value;
+    return {
+        .devices = options.devices.value_or(1),
+        .host_columns = options.host_columns.value_or(false),
+        .host_volume_slots = options.host_volume_slots,
+        .cell_capacity = options.cell_capacity,
+        .context = options.context,
+        .report_phase_times = std::getenv("PHYSICELL_REPORT_PHASE_TIMES") != nullptr,
+        .report_field_transfers = std::getenv("BIOFVM_REPORT_TRANSFERS") != nullptr,
+        .report_state = std::getenv("PHYSICELL_REPORT_STATE") != nullptr,
     };
-
-    if (const auto count = parse_integer("PHYSICELL_GPU_COUNT"))
-        options.devices = *count;
-    if (const auto capacity = parse_integer("PHYSICELL_GPU_CELL_CAPACITY"))
-        options.cell_capacity = *capacity;
-    if (const auto degree = parse_integer("PHYSICELL_GPU_SPRING_DEGREE"))
-        options.spring_degree = *degree;
-
-    if (const auto* width = std::getenv("PHYSICELL_GPU_MECHANICS_BIN_WIDTH"))
-    {
-        const std::string_view value(width);
-        if (value != "10" && value != "15" && value != "30")
-            throw std::invalid_argument("PHYSICELL_GPU_MECHANICS_BIN_WIDTH must be 10, 15, or 30");
-        options.mechanics_bin_width = value == "10" ? 10u : value == "15" ? 15u : 30u;
-    }
-
-    if (const auto* work = std::getenv("PHYSICELL_GPU_MECHANICS_WORK"))
-        options.mechanics_work = parse_mechanics_work(work, "PHYSICELL_GPU_MECHANICS_WORK");
-    return options;
 }
 
 void run_simulation(const std::string& path, const Run_Options& options)
 {
     using namespace BioFVM;
     using clock = std::chrono::steady_clock;
-    auto runtime_options = read_gpu_runtime_options();
-    runtime_options.context = options.context;
-    runtime_options.host_volume_slots = options.host_volume_slots;
-    runtime_options.host_columns = options.host_columns.value_or(false);
-    if (options.devices)
-        runtime_options.devices = *options.devices;
+    const auto runtime_options = gpu_options(options);
     const bool report_phases = runtime_options.report_phase_times;
     const auto run_started = clock::now();
     auto phase_start = run_started;

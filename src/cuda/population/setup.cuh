@@ -269,6 +269,11 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
     if (initial.report_phase_times)
     {
         p.columns.report();
+        const auto mechanics = plan.linked_mechanics ? "linked" : p.slab_capacity ? "slab" :
+            p.spatial_work ? "spatial" : "dense";
+        std::clog << "CUDA population source " << (initial.generated_per_type ? "generated" : "imported")
+                  << " mechanics " << mechanics << " can_divide " << p.can_divide << " can_die " << can_die
+                  << " rate_columns " << p.view.rates.width << '\n';
         std::clog << "CUDA scratch selection_bytes " << p.select_scratch.capacity()
                   << " spatial_bytes " << p.spatial_scratch.capacity()
                   << " velocity_bytes " << p.velocities.capacity() * sizeof(resident_velocity)

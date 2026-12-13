@@ -10,7 +10,7 @@ The Linux runtime uses one NVIDIA GPU by default and can use a connected group o
 
 ## Ownership and execution
 
-- [Configuration](../src/config/settings.cpp) validates the YAML parameters and logs their values. It retains the starting cell count per type and applies an integer `user_parameters.random_seed` override after `options.random_seed`. The YAML document is released before resident population preparation. The run also resolves CUDA environment overrides once. `Time_Steps` stores the diffusion, mechanics, and phenotype intervals.
+- [Configuration](../src/config/settings.cpp) validates the YAML parameters and logs their values. It retains the starting cell count per type and applies an integer `user_parameters.random_seed` override after `options.random_seed`. The YAML document is released before resident population preparation. The run resolves placement options and diagnostic flags once. `Time_Steps` stores the diffusion, mechanics, and phenotype intervals.
 - The [cell definition registry](../src/cell_model/cell.h) owns definitions in model order and indexes them by name and ID. Model setup and population preparation receive it explicitly. Each definition owns its rules and can override death transitions independently of the immutable standard models.
 - The [microenvironment](../src/microenvironment) owns its options, mesh, substrate definitions, and device field. It releases the initial concentration buffer after upload and writes field snapshots in bounded batches. The device field owns the run's CUDA transfer counters.
 - [The run loop](../src/engine/run.cpp) owns simulation time, the stop condition, the snapshot sequence, and final synchronization.
@@ -39,7 +39,7 @@ The [field](../src/cuda/field.h) and [population](../src/cuda/population.h) inte
 
 ## One simulation across GPUs
 
-`--gpus N` selects the first N devices visible to the executable. `PHYSICELL_GPU_COUNT` sets the default. An embedded run can override it with `Run_Options::devices`. It keeps the caller's current GPU as primary and adds other visible devices in ordinal order.
+`--gpus N` selects the first N devices visible to the executable. The default is one. An embedded run can set `Run_Options::devices`. It keeps the caller's current GPU as primary and adds other visible devices in ordinal order.
 
 The [device group](../src/cuda/parallel/device_group.cu) verifies virtual memory support, all-pairs peer access and native peer atomics. It maps large columns to contiguous addresses backed by equal, page-aligned pieces of GPU memory. Small tables and control data live on the primary. See NVIDIA’s [virtual memory management API](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__VA.html).
 
@@ -117,9 +117,9 @@ A [cell ID](../src/cuda/cell.h) is an unsigned 64-bit lifetime identifier. A slo
 
 The base cell stays at 64 bytes. Its type index uses 16 bits, allowing 65,536 definitions. Configured type IDs are separate. With snapshots enabled the saved contact ID column costs four extra bytes per slot. Graph targets are still row indexes. MAT v4 limits runs with saves to 2,147,483,647 reserved slots. A saved run rejects IDs above 2⁵³ because the FP64 matrix cannot represent every larger integer. The mechanics voxel count is independently bounded by signed 32-bit indexing.
 
-`PHYSICELL_GPU_CELL_CAPACITY` controls the total number of resident slots across all GPUs. The default reserves at least 64 slots and adds 50% headroom when division is possible. `PHYSICELL_GPU_SPRING_DEGREE` can raise the adjacency budget for attacks and springs. Capacity exhaustion produces a diagnostic.
+`--capacity N` controls the total number of resident slots across all GPUs. The default reserves at least 64 slots and adds 50% headroom when division is possible. `options.gpu_spring_degree` can raise the adjacency budget for attacks and springs. Capacity exhaustion produces a diagnostic.
 
-Compact mechanics uses 10 µm bins by default. `PHYSICELL_GPU_MECHANICS_BIN_WIDTH` can select 15 or 30 µm for comparisons. Contact events and automated springs with a nonzero attachment budget use ordered 30 µm bins because traversal can affect which events fire. `options.gpu_mechanics_work` selects the compact work layout.
+Compact mechanics uses 10 µm bins by default. `options.gpu_mechanics_bin_width` can select 15 or 30 µm for comparisons. Contact events and automated springs with a nonzero attachment budget use ordered 30 µm bins because traversal can affect which events fire. `options.gpu_mechanics_work` selects the compact work layout.
 
 ## Design choice
 

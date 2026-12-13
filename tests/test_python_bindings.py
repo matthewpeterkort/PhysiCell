@@ -110,9 +110,7 @@ class PythonBindingsTest(unittest.TestCase):
                     if path.is_file() and path.suffix in {".bin", ".mat", ".json"} and path.name != "run.json":
                         self.assertEqual(path.read_bytes(), (trial.directory / path.name).read_bytes())
 
-    def test_cell_capacity_is_scoped_to_the_child(self):
-        key = "PHYSICELL_GPU_CELL_CAPACITY"
-        original = os.environ.get(key)
+    def test_explicit_cell_capacity(self):
         with tempfile.TemporaryDirectory(prefix="physicell-python-") as temporary:
             output = Path(temporary)
             with self.assertRaises(ValueError):
@@ -123,7 +121,6 @@ class PythonBindingsTest(unittest.TestCase):
             self.assertIn("capacity must cover the initial population", caught.exception.log_path.read_text())
             result = run(MODEL, cwd=ROOT, output_dir=output / "sufficient", cell_capacity=48)
             self.assertEqual(result.cell_count, 48)
-        self.assertEqual(os.environ.get(key), original)
 
     def test_growth_is_independent_of_reserved_capacity(self):
         with tempfile.TemporaryDirectory(prefix="physicell-growth-") as temporary:

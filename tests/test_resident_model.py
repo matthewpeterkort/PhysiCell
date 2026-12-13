@@ -42,6 +42,14 @@ def check_yaml_errors(directory):
                              capture_output=True, text=True)
         assert run.returncode != 0 and diagnostic in run.stderr, run
 
+    for option, value in (("gpu_mechanics_bin_width", "17"), ("gpu_spring_degree", "0")):
+        config = read_model(SOURCE)
+        config["options"][option] = value
+        write_model(config, model)
+        run = subprocess.run([str(ROOT / "project_gpu"), str(model)], cwd=ROOT,
+                             capture_output=True, text=True)
+        assert run.returncode != 0 and f"options.{option}" in run.stderr, run
+
 
 def configure(directory, case):
     config = read_model(SOURCE)
@@ -619,15 +627,14 @@ def main():
         config = read_model(filename)
         config["save"]["full_data"]["enable"] = "false"
         write_model(config, filename)
-        env = os.environ.copy()
-        env.pop("PHYSICELL_GPU_CELL_CAPACITY", None)
-        result = subprocess.run([str(ROOT / "project_gpu"), str(filename)], cwd=ROOT,
-                                env=env, capture_output=True, text=True, check=True)
+        command = [str(ROOT / "project_gpu"), str(filename)]
+        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True)
         assert re.search(r"Simulated [\d.]+ min with 64 cells", result.stdout), result.stdout
 
-        env["PHYSICELL_GPU_CELL_CAPACITY"] = "48"
-        result = subprocess.run([str(ROOT / "project_gpu"), str(filename)], cwd=ROOT,
-                                env=env, capture_output=True, text=True)
+        for invalid in (["0"], ["-1"], ["48x"], ["4294967296"], ["64", "--capacity", "65"]):
+            result = subprocess.run([*command, "--capacity", *invalid], cwd=ROOT, capture_output=True, text=True)
+            assert result.returncode and "Usage:" in result.stderr, result
+        result = subprocess.run([*command, "--capacity", "48"], cwd=ROOT, capture_output=True, text=True)
         assert result.returncode != 0 and "slot or spring degree capacity exhausted" in result.stderr, result
 
 

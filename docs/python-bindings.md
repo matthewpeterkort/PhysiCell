@@ -34,18 +34,27 @@ By default, `run()` looks for `project_gpu` in the simulator's working directory
 
 The output directory contains `run.json` with the final time, cell count, and simulation loop wall time. The timer starts after initialization and includes scheduled and final snapshots. Standard output and errors go to `run.log`.
 
-The `snapshots` argument overrides the model's save switch when you pass `True` or `False`. Omit it to honor the YAML. Save cadence comes from `save.full_data.interval`. Use `snapshots=False` for runs where you only need the summary and log.
+### Run settings
 
-The native writer defaults to compact snapshots. Pass `snapshot_format="legacy"` if your analysis reads the original MAT matrices directly. The CLI equivalent is `--snapshot-format legacy`.
+Choose the model in YAML and select resources at launch. CLI arguments and Python keywords override YAML only where both are available. An em dash means there is no separate control on that interface.
 
-Use `run(model, output_dir=directory, gpus=2)` for one simulation on two peer-connected GPUs in the same host. The optional `gpus` argument selects the number of visible devices. The default is one unless `PHYSICELL_GPU_COUNT` is set. Every pair must support peer memory access and native peer atomics.
+| Setting | YAML | CLI | Python `run()` | Default |
+|---|---|---|---|---|
+| Output directory | `save.folder` | `--run-dir PATH` | `output_dir` | Python requires a new directory |
+| Write snapshots | `save.full_data.enable` | `--snapshots on\|off` | `snapshots` | Model setting |
+| Save interval | `save.full_data.interval` | — | — | Model setting |
+| Cell file format | — | `--snapshot-format compact\|legacy` | `snapshot_format` | `compact` |
+| Number of GPUs | — | `--gpus N` | `gpus` | 1 |
+| Total cell slots | — | `--capacity N` | `cell_capacity` | At least 64, plus growth headroom when division is possible |
+| Pin eligible columns | — | `--host-columns on\|off` | `host_columns` | Off |
+| Volume slots in host memory | — | `--host-volume-slots N` | `host_volume_slots` | 0 |
+| Mechanics bin width in µm | `options.gpu_mechanics_bin_width` | — | — | 10, also accepts 15 or 30 |
+| Spring adjacency budget | `options.gpu_spring_degree` | — | — | Model requirement |
+| Mechanics layout | `options.gpu_mechanics_work` | — | — | `spatial` |
 
-`cell_capacity` sets the total number of CUDA slots across the selected GPUs. Include room for daughters when division is enabled. For example, `run(model, output_dir=directory, cell_capacity=256)` reserves 256 slots. Omit it to use the executable's usual capacity selection.
+Every selected GPU pair must support peer memory access and native peer atomics. Allow room for daughters in the total slot limit. `run(model, output_dir=directory, gpus=2, cell_capacity=1024)` reserves 1,024 slots across both GPUs. Reserving addresses does not guarantee enough VRAM to fill every slot.
 
-With independent births and deaths, the allocator can back rows as needed and return unused pages after compaction. Reserving a slot does not guarantee enough VRAM to fill it later. See [how storage is chosen](engine-architecture.md#how-storage-is-chosen) before moving state into host memory.
-
-- `host_columns=True` maps eligible orientation, pressure, contact ID and contact count arrays into pinned system RAM. A single mutable death-rate column is also eligible. The CLI equivalent is `--host-columns on`.
-- `host_volume_slots=500_000` reserves 16 MB of pinned RAM for four FP64 volume components in the last half-million slots. With `cell_capacity=2_000_000`, the first 1.5 million slots use GPU storage. A positive count overrides sharing of immutable volumes and cannot exceed capacity. An active tail may require additional device staging. See [placement and transfer costs](engine-architecture.md#capacity-and-mechanics-settings).
+The [storage policy](engine-architecture.md#how-storage-is-chosen) determines which columns can move into pinned RAM. The volume tail cannot exceed the slot limit. Unoccupied host slots still count towards the host memory budget. Environment variables control [diagnostics](engine-architecture.md#diagnostics).
 
 If the simulator exits with an error, `SimulationError` gives you its `returncode` and `log_path`. An optional `timeout` in seconds raises `subprocess.TimeoutExpired` and leaves the log and any output already written in place.
 

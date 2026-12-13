@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 import json
 from operator import index
-import os
 from os import PathLike
 from pathlib import Path
 import re
@@ -76,14 +75,12 @@ def run(
         gpus = index(gpus)
         if not 1 <= gpus <= 2**31 - 1:
             raise ValueError("gpus must be a positive device count")
-    env = None
     if cell_capacity is not None:
         if isinstance(cell_capacity, bool):
             raise TypeError("cell_capacity must be an integer")
         capacity = index(cell_capacity)
         if not 1 <= capacity <= 2**32 - 1:
             raise ValueError("cell_capacity must be between 1 and 4294967295")
-        env = {**os.environ, "PHYSICELL_GPU_CELL_CAPACITY": str(capacity)}
 
     if not isinstance(host_columns, bool):
         raise TypeError("host_columns must be a bool")
@@ -111,6 +108,8 @@ def run(
     directory.mkdir(parents=True)
     log_path = directory / "run.log"
     command = [str(binary), str(model_path), "--run-dir", str(directory)]
+    if cell_capacity is not None:
+        command.extend(("--capacity", str(capacity)))
     if gpus is not None:
         command.extend(("--gpus", str(gpus)))
     if host_columns:
@@ -123,7 +122,7 @@ def run(
         command.extend(("--snapshot-format", snapshot_format))
     with log_path.open("xb") as log:
         completed = subprocess.run(
-            command, cwd=work_dir, env=env, stdout=log, stderr=subprocess.STDOUT, timeout=timeout
+            command, cwd=work_dir, stdout=log, stderr=subprocess.STDOUT, timeout=timeout
         )
     if completed.returncode:
         raise SimulationError(completed.returncode, log_path)

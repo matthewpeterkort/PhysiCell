@@ -13,10 +13,9 @@ from test_resident_model import ROOT, configure, named, read_model, write_model
 
 def simulate(model, directory, capacity, host_slots=0, *, snapshots=False, host_columns=False,
              memcheck=False, devices=1):
-    env = dict(os.environ, PHYSICELL_GPU_CELL_CAPACITY=str(capacity),
-               PHYSICELL_REPORT_PHASE_TIMES="1", PHYSICELL_REPORT_STATE="1")
-    env.pop("PHYSICELL_GPU_MECHANICS_WORK", None)
-    command = [str(ROOT / "project_gpu"), str(model), "--gpus", str(devices), "--run-dir", str(directory),
+    env = dict(os.environ, PHYSICELL_REPORT_PHASE_TIMES="1", PHYSICELL_REPORT_STATE="1")
+    command = [str(ROOT / "project_gpu"), str(model), "--gpus", str(devices),
+               "--capacity", str(capacity), "--run-dir", str(directory),
                "--snapshots", "on" if snapshots else "off", "--host-columns", "on" if host_columns else "off"]
     if host_slots:
         command.extend(("--host-volume-slots", str(host_slots)))

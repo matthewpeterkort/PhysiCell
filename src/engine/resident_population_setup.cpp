@@ -198,9 +198,9 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	initial.capture_bias_direction = settings.enable_full_saves;
 	initial.capture_cytoplasmic_target = settings.enable_full_saves;
 	initial.capture_cell_metadata = settings.enable_full_saves;
-	initial.mechanics_bin_width = runtime_options.mechanics_bin_width;
+	initial.mechanics_bin_width = settings.gpu_mechanics_bin_width;
 	initial.report_phase_times = runtime_options.report_phase_times;
-    initial.mechanics_work = runtime_options.mechanics_work.value_or(settings.gpu_mechanics_work);
+	initial.mechanics_work = settings.gpu_mechanics_work;
 	initial.springs_enabled = !settings.disable_automated_spring_adhesions;
 	const auto types = definitions.ordered.size();
 	if (types && types - 1 > std::numeric_limits<decltype(resident_cell::type)>::max())
@@ -403,11 +403,11 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	}
 	if (initial.attacks_enabled)
 		initial.spring_degree = std::max(initial.spring_degree, 16u);
-	if (initial.spring_degree && runtime_options.spring_degree)
+	if (initial.spring_degree && settings.gpu_spring_degree)
 	{
-		if (*runtime_options.spring_degree < initial.spring_degree)
-			throw std::invalid_argument("Invalid PHYSICELL_GPU_SPRING_DEGREE");
-		initial.spring_degree = *runtime_options.spring_degree;
+		if (*settings.gpu_spring_degree < initial.spring_degree)
+			throw std::invalid_argument("options.gpu_spring_degree is smaller than the model requires");
+		initial.spring_degree = *settings.gpu_spring_degree;
 	}
 	const auto count = initial.generated_per_type ? generated : initial.locations.size();
 	std::size_t capacity = std::max<std::size_t>(64, division_enabled ? count + count / 2 : count);

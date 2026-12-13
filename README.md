@@ -22,6 +22,8 @@ make -j8
 ./project_gpu config/settings.yaml
 ```
 
+Use `--capacity N` to set a total slot limit for the run. Leave space for daughter cells when the population can grow.
+
 Start with one GPU. For a larger model on one host, use `--gpus 2` or pass `gpus=2` to Python. Every selected pair must support direct peer memory access and native peer atomics. To compare GPU counts, use the same input and output schedule and include startup and the final write.
 
 With independent births and deaths, the engine can allocate device pages as the population grows and return them after removals. Use `--host-columns on` to keep eligible observations in pinned system RAM or `--host-volume-slots N` to reserve the last N volume records there. The [engine architecture](docs/engine-architecture.md#how-storage-is-chosen) explains when each option applies.

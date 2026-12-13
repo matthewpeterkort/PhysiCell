@@ -19,8 +19,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "tests/fixtures/fixed-90m.yaml"
 
 
-def configure(count, steps, destination):
+def configure(count, steps, destination, geometry, bin_width):
     model = yaml.safe_load(SOURCE.read_bytes())
+    model["options"].update(gpu_mechanics_work=geometry, gpu_mechanics_bin_width=bin_width)
     types = len(model["cell_definitions"])
     if count < types or count % types or count >= 2**32:
         raise ValueError("use a positive multiple of three below 2^32 cells")
@@ -47,14 +48,12 @@ def memory_samples(stream, pid):
 
 
 def measure(model, args, check):
-    env = dict(os.environ, PHYSICELL_REPORT_PHASE_TIMES="1",
-               PHYSICELL_GPU_CELL_CAPACITY=str(args.cells),
-               PHYSICELL_GPU_MECHANICS_WORK=args.geometry,
-               PHYSICELL_GPU_MECHANICS_BIN_WIDTH=str(args.bin_width))
+    env = dict(os.environ, PHYSICELL_REPORT_PHASE_TIMES="1")
     env.pop("PHYSICELL_REPORT_STATE", None)
     if check:
         env["PHYSICELL_REPORT_STATE"] = "1"
-    command = [str(ROOT / "project_gpu"), str(model), "--gpus", str(args.gpus), "--snapshots", "off"]
+    command = [str(ROOT / "project_gpu"), str(model), "--gpus", str(args.gpus),
+               "--capacity", str(args.cells), "--snapshots", "off"]
     if args.host_volume_slots:
         command.extend(("--host-volume-slots", str(args.host_volume_slots)))
     with tempfile.TemporaryFile(mode="w+") as samples, tempfile.TemporaryFile(mode="w+") as log:
@@ -132,7 +131,7 @@ def main():
         parser.error("host-volume-slots must be between zero and the population size")
     with tempfile.TemporaryDirectory(prefix="physicell-scale-") as temporary:
         model = Path(temporary) / "scale.yaml"
-        edge = configure(args.cells, args.steps, model)
+        edge = configure(args.cells, args.steps, model, args.geometry, args.bin_width)
         if (edge // args.bin_width) ** 3 >= 2**31:
             parser.error("mechanics index exceeds the signed voxel range, choose wider bins")
         spec = dict(vars(args), edge_um=edge, job=os.environ.get("SLURM_JOB_ID"),

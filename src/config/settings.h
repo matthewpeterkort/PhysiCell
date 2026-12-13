@@ -97,11 +97,12 @@ struct PhysiCell_Settings
     double full_save_interval = 60;
     bool enable_full_saves = false;
     bool disable_automated_spring_adhesions = false;
+    unsigned int gpu_mechanics_bin_width = 10;
+    std::optional<unsigned int> gpu_spring_degree;
     BioFVM::mechanics_work_mode gpu_mechanics_work = BioFVM::mechanics_work_mode::spatial;
     int cells_per_type = 0;
 };
 
-BioFVM::mechanics_work_mode parse_mechanics_work(std::string_view value, std::string_view option);
 void configure_run(Config_Node root, PhysiCell_Settings& settings,
                    BioFVM::Microenvironment& field, Host_Random& random,
                    const std::optional<std::string>& output_directory, std::optional<bool> snapshots);

@@ -21,7 +21,7 @@ int main(int argc, char** argv)
     {
         std::cerr << "Usage: " << argv[0]
                   << " [settings.yaml [--run-dir DIRECTORY] [--snapshots on|off]"
-                     " [--snapshot-format legacy|compact] [--gpus COUNT]"
+                     " [--snapshot-format legacy|compact] [--gpus COUNT] [--capacity COUNT]"
                      " [--host-volume-slots COUNT] [--host-columns on|off]]\n";
         return 1;
     };
@@ -44,6 +44,7 @@ int main(int argc, char** argv)
             else if (key == "--host-columns" && !options.host_columns && (value == "on" || value == "off"))
                 options.host_columns = (value == "on");
             else if ((key == "--gpus" && !options.devices) ||
+                     (key == "--capacity" && !options.cell_capacity) ||
                      (key == "--host-volume-slots" && !options.host_volume_slots))
             {
                 unsigned int count{};
@@ -53,6 +54,8 @@ int main(int argc, char** argv)
                     return usage();
                 if (key == "--gpus")
                     options.devices = count;
+                else if (key == "--capacity")
+                    options.cell_capacity = count;
                 else
                     options.host_volume_slots = count;
             }

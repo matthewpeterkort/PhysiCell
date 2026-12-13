@@ -79,7 +79,9 @@
 
 namespace PhysiCell
 {
-BioFVM::mechanics_work_mode parse_mechanics_work(std::string_view value, std::string_view option)
+namespace
+{
+BioFVM::mechanics_work_mode parse_mechanics_work(std::string_view value)
 {
     using enum BioFVM::mechanics_work_mode;
     if (value == "dense")
@@ -88,11 +90,9 @@ BioFVM::mechanics_work_mode parse_mechanics_work(std::string_view value, std::st
         return spatial;
     if (value == "slab")
         return slab;
-    throw std::invalid_argument(std::string(option) + " must be dense, spatial, or slab");
+    throw std::invalid_argument("options.gpu_mechanics_work must be dense, spatial, or slab");
 }
 
-namespace
-{
 // Extra parameters still undergo type checking and appear in the run log.
 // Only the initial population and legacy seed override have engine readers.
 int read_user_parameters(Config_Node root, Host_Random& random)
@@ -137,10 +137,20 @@ int read_user_parameters(Config_Node root, Host_Random& random)
 
 void configure_options(Config_Node options, PhysiCell_Settings& settings, Host_Random& random)
 {
-    settings.gpu_mechanics_work = parse_mechanics_work(
-        options.get("gpu_mechanics_work").as_string("spatial"), "options.gpu_mechanics_work");
     if (!options)
         return;
+    settings.gpu_mechanics_work = parse_mechanics_work(options.get("gpu_mechanics_work").as_string("spatial"));
+    const auto width = options.get("gpu_mechanics_bin_width").as_int(10);
+    if (width != 10 && width != 15 && width != 30)
+        throw std::invalid_argument("options.gpu_mechanics_bin_width must be 10, 15, or 30");
+    settings.gpu_mechanics_bin_width = static_cast<unsigned int>(width);
+    if (const auto degree = options.get("gpu_spring_degree"))
+    {
+        const int value = degree.as_int();
+        if (value <= 0)
+            throw std::invalid_argument("options.gpu_spring_degree must be positive");
+        settings.gpu_spring_degree = static_cast<unsigned int>(value);
+    }
     if (options.get("legacy_random_points_on_sphere_in_divide").as_bool())
         throw std::invalid_argument("Legacy random division orientation is unsupported in resident CUDA mode");
     settings.disable_automated_spring_adhesions = options.get("disable_automated_spring_adhesions").as_bool();
