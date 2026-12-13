@@ -153,18 +153,19 @@ static resident_view initialize_columns(gpu_resident_cells& p, const resident_po
                               cudaMemcpyHostToDevice));
     p.control.upload(std::array{resident_control{.count = plan.count, .next_id = plan.count}});
     const auto width = initial.conserved_custom.size();
-    auto* custom = p.columns.allocate<double>(plan.capacity, false, width);
+    auto* custom = p.columns.allocate<real>(plan.capacity, false, width);
     if (!initial.custom_values.empty())
     {
         if (initial.custom_values.size() != plan.count * width)
             throw std::invalid_argument("Custom values do not match the initial population");
-        CUDA_CHECK(cudaMemcpy(custom, initial.custom_values.data(), initial.custom_values.size() * sizeof(double),
+        CUDA_CHECK(cudaMemcpy(custom, initial.custom_values.data(), initial.custom_values.size() * sizeof(real),
                               cudaMemcpyHostToDevice));
     }
     resident_view view{
         .cells = cells,
         .volumes = volumes,
         .locations = locations,
+        .frame = initial.motion.diffusion_grid.frame,
         .heads = p.heads.data(),
         .tails = p.tails.data(),
         .members = p.members.data(),
@@ -262,6 +263,9 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
     {
         p.columns.report();
         const auto mechanics = plan.linked_mechanics ? "linked" : p.implicit_mechanics_bins ? "spatial" : "indexed";
+        std::clog << "CUDA precision fp" << 8 * sizeof(real) << " state_bytes " << sizeof(resident_cell_state)
+                  << " location_bytes " << sizeof(gpu_cell_location) << " volume_bytes " << sizeof(volume_components)
+                  << " pair_bytes " << sizeof(resident_pair_cell) << '\n';
         std::clog << "CUDA population source " << (initial.generated_per_type ? "generated" : "imported")
                   << " mechanics " << mechanics << " can_divide " << p.can_divide << " can_die " << can_die
                   << " rate_columns "

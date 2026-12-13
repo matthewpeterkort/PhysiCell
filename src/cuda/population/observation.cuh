@@ -31,7 +31,7 @@ struct combine_observations
 };
 
 static __global__ void observe_state(unsigned int first, unsigned int blocks, resident_view view,
-    const double* concentrations, std::size_t elements, state_observation* partials)
+    const real* concentrations, std::size_t elements, state_observation* partials)
 {
     const auto block = first + blockIdx.x;
     const auto row = block * blockDim.x + threadIdx.x;
@@ -54,8 +54,8 @@ static __global__ void observe_state(unsigned int first, unsigned int blocks, re
             result.invalid += !isfinite(value);
             hash = mix_random_bits(hash ^ static_cast<std::uint64_t>(__double_as_longlong(value)));
         };
-        for (const auto x : location.position)
-            observe(x);
+        for (int axis = 0; axis < 3; ++axis)
+            observe(view.frame.world(location.position[axis], axis));
         for (const auto v : cell.previous_velocity)
             observe(v);
         observe(cell.total_volume);

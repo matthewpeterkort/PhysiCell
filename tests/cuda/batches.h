@@ -6,14 +6,14 @@ namespace BioFVM
 {
 struct gpu_motion_row
 {
-    double position[3], velocity[3], previous_velocity[3];
+    real position[3], velocity[3], previous_velocity[3];
     int mechanics_voxel, diffusion_voxel;
 };
 
 struct gpu_pair_cell
 {
-    double velocity[3], displacement[3];
-    double radius, reach, repulsion, adhesion;
+    real velocity[3], displacement[3];
+    real radius, reach, repulsion, adhesion;
     int type;
     bool evaluate, domain_wall;
     gpu_cell_id id;
@@ -21,17 +21,17 @@ struct gpu_pair_cell
 
 struct gpu_pair_motion_input
 {
-    double previous_velocity[3], motility[3];
+    real previous_velocity[3], motility[3];
 };
 
 struct gpu_spring_velocity
 {
-    double components[3];
+    real components[3];
 };
 
 struct gpu_attachment_rates
 {
-    double attach, detach;
+    real attach, detach;
     bool eligible;
 };
 
@@ -39,8 +39,8 @@ enum class gpu_contact_death : unsigned char { live, apoptotic, necrotic, other 
 
 struct gpu_interaction_cell
 {
-    double volume, apoptotic_phagocytosis, necrotic_phagocytosis, other_phagocytosis;
-    double attack_duration;
+    real volume, apoptotic_phagocytosis, necrotic_phagocytosis, other_phagocytosis;
+    real attack_duration;
     gpu_cell_id id;
     unsigned int type, attack_target;
     gpu_contact_death death;
@@ -93,14 +93,14 @@ struct gpu_pair_batch
     gpu_motion_grid domain{};
     std::vector<gpu_pair_cell> cells;
     std::vector<gpu_cell_location> positions;
-    std::vector<double> voxel_reach;
+    std::vector<real> voxel_reach;
     std::shared_ptr<const gpu_pair_membership> membership;
     std::shared_ptr<const gpu_pair_topology> topology;
     // Type rows come first. An optional per-slot index selects overrides.
-    std::vector<double> affinities;
+    std::vector<real> affinities;
     std::vector<unsigned int> affinity_overrides;
     unsigned int types = 0;
-    bool append_affinity_override(std::size_t slot, const std::vector<double>& cell_affinities);
+    bool append_affinity_override(std::size_t slot, const std::vector<real>& cell_affinities);
     std::vector<gpu_pair_result> results;
     std::vector<gpu_pair_motion_input> motion_inputs;
     std::vector<gpu_cell_location> motion_outputs;
@@ -111,7 +111,7 @@ struct gpu_pair_batch
 
 struct gpu_spring_batch
 {
-    std::vector<double> elasticity;
+    std::vector<real> elasticity;
     std::vector<unsigned int> offsets, targets;
     std::vector<gpu_spring_velocity> velocities;
 };
@@ -134,7 +134,7 @@ struct gpu_interaction_batch
 struct gpu_transformation_batch
 {
     std::vector<gpu_transformation_cell> cells;
-    std::vector<double> rates;
+    std::vector<real> rates;
     std::vector<int> targets;
 };
 
@@ -151,19 +151,19 @@ struct gpu_rule_batch
     std::vector<gpu_rule_signal> signals;
     std::vector<gpu_rule> rules;
     std::vector<gpu_rule_job> jobs;
-    std::vector<double> values;
+    std::vector<real> values;
 };
 
 // Capture the current field for one gradient epoch and gather [voxel][substrate][axis].
 void gpu_capture_gradients(batch_field* g, gpu_gradient_spacing spacing,
-                           const std::vector<unsigned int>& voxels, std::vector<double>& values);
+                           const std::vector<unsigned int>& voxels, std::vector<real>& values);
 
-void gpu_download_gradient_snapshot(batch_field* g, double* host_soa);
+void gpu_download_gradient_snapshot(batch_field* g, real* host_soa);
 
 // Evaluate motility using the captured gradient epoch.
 void gpu_compute_motility(batch_field* g, gpu_gradient_spacing spacing,
                           const std::vector<gpu_motility_input>& inputs,
-                          const std::vector<double>& weights,
+                          const std::vector<real>& weights,
                           std::vector<gpu_motility_output>& results,
                           gpu_motility_random random = {});
 
@@ -171,7 +171,7 @@ void gpu_compute_motility(batch_field* g, gpu_gradient_spacing spacing,
 void gpu_integrate_motion(batch_field* g, const gpu_motion_step& step, std::vector<gpu_motion_row>& rows);
 
 void gpu_propose_attachments(batch_field* g, const gpu_pair_batch& pairs, gpu_attachment_batch& springs,
-                             double dt, unsigned int seed, std::uint64_t step);
+                             real dt, unsigned int seed, std::uint64_t step);
 
 void gpu_apply_pair_springs(batch_field* g, gpu_pair_batch& pairs, gpu_spring_batch& springs);
 
@@ -181,19 +181,19 @@ void gpu_compute_pair_forces(batch_field* g, gpu_pair_batch& batch);
 void gpu_integrate_pair_motion(batch_field* g, const gpu_motion_step& step, gpu_pair_batch& batch);
 
 void gpu_resolve_interactions(batch_field* g, const gpu_pair_batch& pairs, gpu_interaction_batch& batch,
-                              double dt, unsigned int seed, std::uint64_t step);
+                              real dt, unsigned int seed, std::uint64_t step);
 
-void gpu_update_phenotype(batch_field* g, double dt, const std::vector<gpu_phenotype_input>& inputs,
+void gpu_update_phenotype(batch_field* g, real dt, const std::vector<gpu_phenotype_input>& inputs,
                           std::vector<gpu_phenotype_output>& results);
 
-void gpu_evaluate_transformations(batch_field* g, double dt, unsigned int seed, std::uint64_t step,
+void gpu_evaluate_transformations(batch_field* g, real dt, unsigned int seed, std::uint64_t step,
                                   gpu_transformation_batch& batch);
 
 void gpu_compute_division_displacements(batch_field* g, unsigned int seed, std::uint64_t step,
                                          const std::vector<gpu_division_input>& inputs,
                                          std::vector<gpu_division_output>& results);
 
-void gpu_evaluate_lifecycle(batch_field* g, double dt, unsigned int seed, std::uint64_t step,
+void gpu_evaluate_lifecycle(batch_field* g, real dt, unsigned int seed, std::uint64_t step,
                             gpu_lifecycle_batch& batch);
 
 void gpu_evaluate_rules(batch_field* g, gpu_rule_batch& batch);
@@ -221,9 +221,9 @@ struct gpu_secretion_batch
     std::vector<std::uint64_t> keys; // active rows in simulation order
     std::vector<unsigned int> changed_voxels;
     bool rebuild_layout = false;
-    std::vector<double> temp1;        // length n_cells*ns
-    std::vector<double> temp2;        // length n_cells*ns
-    std::vector<double> temp_export2; // length n_cells*ns
+    std::vector<real> temp1;        // length n_cells*ns
+    std::vector<real> temp2;        // length n_cells*ns
+    std::vector<real> temp_export2; // length n_cells*ns
     std::vector<unsigned char> updated_rows;
     bool has_export = false;
 };

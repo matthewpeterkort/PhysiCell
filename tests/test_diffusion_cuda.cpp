@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <random>
+#include <limits>
 
 using namespace BioFVM;
 
@@ -124,16 +125,23 @@ static bool check_grid(unsigned int nx, unsigned int ny, unsigned int nz)
     batch_download(field.get(), values.data());
 
     double maximum_error = 0.;
+    double reference_scale = 1.0;
     for (std::size_t i = 0; i < values.size(); ++i)
     {
         const auto error = std::abs(values[i] - reference[i]);
         if (!std::isfinite(error))
             return false;
         maximum_error = std::max(maximum_error, error);
+        reference_scale = std::max(reference_scale, std::abs(reference[i]));
     }
+    // The implicit Thomas sweeps are diagonally dominant. Sixty-four FP32 epsilons
+    // cover rounding across the three sweeps and three time steps without hiding drift.
+    const auto tolerance = sizeof(real) == sizeof(float)
+        ? 64.0 * std::numeric_limits<float>::epsilon() * reference_scale
+        : 1e-10;
     std::printf("%s diffusion on %ux%ux%u, maximum error %.3e\n",
                 gpu_backend_is_cuda() ? "CUDA" : "Host adapter", nx, ny, nz, maximum_error);
-    return maximum_error <= 1e-10;
+    return maximum_error <= tolerance;
 }
 
 int main()

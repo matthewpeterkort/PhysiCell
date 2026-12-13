@@ -31,16 +31,18 @@ static gpu_cell_location integrate_pair_motion(const gpu_motion_step& step, cons
                                                     const gpu_cell_location& position, const gpu_pair_result& pair,
                                                     const gpu_pair_motion_input& input, bool velocity_includes_motility)
 {
-    gpu_motion_row row{};
+    gpu_cell_location result = position;
+    real velocity[3]{};
     for (int axis = 0; axis < 3; ++axis)
     {
-        row.position[axis] = position.position[axis];
-        row.velocity[axis] = velocity_includes_motility ? pair.velocity[axis]
+        velocity[axis] = velocity_includes_motility ? pair.velocity[axis]
             : cell.evaluate ? pair.velocity[axis] + input.motility[axis] : cell.velocity[axis];
-        row.previous_velocity[axis] = input.previous_velocity[axis];
+        move_coordinate(result.position[axis], step.current_scale * velocity[axis],
+                        step.previous_scale * input.previous_velocity[axis]);
     }
-    integrate_motion(step, row);
-    return {{row.position[0], row.position[1], row.position[2]}, row.mechanics_voxel, row.diffusion_voxel};
+    result.mechanics_voxel = motion_voxel(step.mechanics_grid, result.position);
+    result.diffusion_voxel = motion_voxel(step.diffusion_grid, result.position);
+    return result;
 }
 
 #if defined(__CUDACC__)
@@ -49,7 +51,7 @@ __host__ __device__
 static gpu_interaction_result propose_interactions(unsigned int slot, const gpu_interaction_cell* cells,
                                                    const gpu_interaction_rates* rates, unsigned int types,
                                                    const unsigned int* offsets, const unsigned int* contacts,
-                                                   double dt, unsigned int seed, std::uint64_t step)
+                                                   real dt, unsigned int seed, std::uint64_t step)
 {
     const auto& actor = cells[slot];
     gpu_interaction_result result{gpu_no_contact, gpu_no_contact, gpu_no_contact, false};
@@ -97,7 +99,7 @@ __host__ __device__
 static void propose_attachments(const pair_view& view, unsigned int slot, const gpu_attachment_rates* rates,
                                 const unsigned int* offsets, const unsigned int* contact_offsets,
                                 const unsigned int* contacts, unsigned char* attach, unsigned char* detach,
-                                double dt, unsigned int seed, std::uint64_t step)
+                                real dt, unsigned int seed, std::uint64_t step)
 {
     const auto& rate = rates[slot];
     const auto id = view.cells[slot].id;
@@ -116,7 +118,7 @@ static void propose_attachments(const pair_view& view, unsigned int slot, const 
 __host__ __device__
 #endif
 static gpu_spring_velocity apply_pair_springs(const pair_view& view, unsigned int slot, gpu_pair_result& pair,
-                                               const gpu_pair_motion_input& motion, const double* elasticity,
+                                               const gpu_pair_motion_input& motion, const real* elasticity,
                                                const unsigned int* offsets, const unsigned int* targets)
 {
     const auto& cell = view.cells[slot];
@@ -133,7 +135,8 @@ static gpu_spring_velocity apply_pair_springs(const pair_view& view, unsigned in
         const auto strength = sqrt(own * their);
         for (int axis = 0; axis < 3; ++axis)
         {
-            const auto displacement = view.positions[other].position[axis] - view.positions[slot].position[axis];
+            const auto displacement = coordinate_delta(view.positions[other].position[axis],
+                                                       view.positions[slot].position[axis]);
             velocity[axis] += strength * displacement;
         }
     }

@@ -101,18 +101,18 @@ static std::size_t write_cell_snapshot_column(std::span<double> output, int subs
 	const auto phase = row.phase - (dead ? types[row.type].deaths[death_index].first_phase :
 	    types[row.type].live_phase);
 	const auto elapsed = row.elapsed;
-	const auto total = row.phenotype.total;
-	const auto nuclear = row.phenotype.nuclear;
-	const resident_attack_state no_attack{0.0, interactions.total_damage_delivered, gpu_no_contact};
+	const double total = row.phenotype.total;
+	const double nuclear = row.phenotype.nuclear;
+	const resident_attack_state no_attack{0.0, real(interactions.total_damage_delivered), gpu_no_contact};
 	const auto& attack = !snapshot.attacks.empty() ? snapshot.attacks[slot] : no_attack;
 	const double zeros[3]{};
 	std::size_t index = 0;
-	const auto buffer_array = [&](const double* values, std::size_t count) {
+	const auto buffer_array = [&](const auto* values, std::size_t count) {
 		constexpr auto max_count = std::numeric_limits<std::ptrdiff_t>::max() / sizeof(double);
 		if (count > max_count || count > output.size() - index)
 			throw std::runtime_error("Cell snapshot column exceeds buffer");
 		if (count > 0)
-			std::memcpy(output.data() + index, values, count * sizeof(double));
+			std::copy_n(values, count, output.data() + index);
 		index += count;
 	};
 	const auto value = [&](double datum) {
@@ -125,7 +125,8 @@ static std::size_t write_cell_snapshot_column(std::span<double> output, int subs
 	if (snapshot.profile_indices.empty())
 	{
 		value(static_cast<double>(snapshot.id(slot)));
-		buffer_array(snapshot.locations[slot].position, 3);
+		for (int axis = 0; axis < 3; ++axis)
+			value(snapshot.frame.world(snapshot.locations[slot].position[axis], axis));
 	}
 	else
 	{
@@ -343,7 +344,8 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
                 const auto& position = snapshot.locations[slot].position;
                 const auto* direction = snapshot.orientation(slot);
                 const std::array<double, 9> data{
-                    static_cast<double>(slot), position[0], position[1], position[2],
+                    static_cast<double>(slot), snapshot.frame.world(position[0], 0),
+                    snapshot.frame.world(position[1], 1), snapshot.frame.world(position[2], 2),
                     static_cast<double>(definitions.ordered[type]->type),
                     direction[0], direction[1], direction[2], cell.radius};
                 std::memcpy(dense.data() + row * dense_width, data.data(), sizeof(data));

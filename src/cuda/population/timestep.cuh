@@ -15,7 +15,7 @@
 
 namespace BioFVM
 {
-static void advance_transport(gpu_resident_cells& p, double diffusion_dt)
+static void advance_transport(gpu_resident_cells& p, real diffusion_dt)
 {
     auto& field = p.field;
     enqueue_3D_LOD(&field);
@@ -41,7 +41,7 @@ static void advance_transport(gpu_resident_cells& p, double diffusion_dt)
         enqueue_secretion<false>(p, diffusion_dt);
 }
 
-static void advance_phenotype(gpu_resident_cells& p, double phenotype_dt)
+static void advance_phenotype(gpu_resident_cells& p, real phenotype_dt)
 {
     const auto blocks = resident_blocks(p.work_rows);
     p.diffusion_index_dirty = true;
@@ -100,7 +100,7 @@ static void advance_phenotype(gpu_resident_cells& p, double phenotype_dt)
     }
 }
 
-static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
+static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt)
 {
     const auto blocks = resident_blocks(p.work_rows);
     auto& field = p.field;
@@ -108,8 +108,8 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
     auto motion = p.motion;
     if (p.mechanics_epoch++ == 0)
     {
-        p.motion.current_scale = 1.5 * mechanics_dt;
-        p.motion.previous_scale = -0.5 * mechanics_dt;
+        p.motion.current_scale = real(1.5) * mechanics_dt;
+        p.motion.previous_scale = -real(0.5) * mechanics_dt;
         motion = p.motion;
     }
     if (p.capture_contacts)
@@ -246,6 +246,8 @@ unsigned int resident_cell_count(const gpu_resident_cells& population)
 {
     resident_control state{};
     CUDA_CHECK(cudaMemcpy(&state, population.control.data(), sizeof(state), cudaMemcpyDeviceToHost));
+    if (state.position_error)
+        throw std::overflow_error("Cell moved outside the fixed-point coordinate range. Use PRECISION=fp64.");
     if (state.ids_exhausted)
         throw std::runtime_error("Resident CUDA cell IDs exhausted");
     if (state.exhausted)

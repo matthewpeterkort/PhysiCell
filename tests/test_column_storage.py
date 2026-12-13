@@ -58,7 +58,8 @@ def check_rate_columns(directory, *, memcheck=False):
         assert result.returncode == 0, result.stderr
         assert "rate_columns 2" in result.stderr, result.stderr
         host_bytes = int(re.search(r"CUDA cell columns host_bytes (\d+)", result.stderr)[1])
-        assert host_bytes == (8 * capacity if host else 0), result.stderr
+        width = int(re.search(r"CUDA precision fp(32|64)", result.stderr)[1]) // 8
+        assert host_bytes == (width * capacity if host else 0), result.stderr
         states.append(next(line for line in result.stderr.splitlines() if line.startswith("CUDA state ")))
     assert states[0] == states[1] and "live 3 dead 0" in states[0], states
 

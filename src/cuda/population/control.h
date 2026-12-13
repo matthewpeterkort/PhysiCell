@@ -9,6 +9,7 @@ struct resident_control
     unsigned int count, population_events, interaction_removals;
     bool exhausted, ids_exhausted;
     gpu_cell_id next_id;
+    unsigned int position_error{};
 
     // Slots can be reused after a removal, IDs cannot. The all-ones value
     // marks an empty interaction key and must never be assigned to a daughter.
@@ -31,5 +32,5 @@ struct resident_control
     }
 };
 
-static_assert(sizeof(resident_control) == 24);
+static_assert(sizeof(resident_control) == 32);
 } // namespace BioFVM

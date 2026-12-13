@@ -2,8 +2,8 @@
 
 namespace BioFVM
 {
-static __global__ void k_decay(unsigned int first, double* field, unsigned int voxels,
-    const unsigned int* non_diffusing, unsigned int count, const double* decay)
+static __global__ void k_decay(unsigned int first, real* field, unsigned int voxels,
+    const unsigned int* non_diffusing, unsigned int count, const real* decay)
 {
     const auto voxel = (first + blockIdx.x) * blockDim.x + threadIdx.x;
     if (voxel >= voxels)
@@ -14,10 +14,10 @@ static __global__ void k_decay(unsigned int first, double* field, unsigned int v
 
 // Each thread owns one line in one substrate plane. Keep the field in XYZ
 // order through all three sweeps, so adjacent Y/Z lines share memory transactions.
-static __global__ void k_thomas_axis(unsigned int first_block, double* __restrict__ field, unsigned int voxels,
+static __global__ void k_thomas_axis(unsigned int first_block, real* __restrict__ field, unsigned int voxels,
     unsigned int substrates, unsigned int length, unsigned int stride, unsigned int lines,
-    const double* __restrict__ denominator, const double* __restrict__ coefficient,
-    const double* __restrict__ diffusion, const unsigned int* diffusing, unsigned int count)
+    const real* __restrict__ denominator, const real* __restrict__ coefficient,
+    const real* __restrict__ diffusion, const unsigned int* diffusing, unsigned int count)
 {
     const auto thread = static_cast<std::size_t>(first_block + blockIdx.x) * blockDim.x + threadIdx.x;
     if (thread >= static_cast<std::size_t>(lines) * count)
@@ -28,7 +28,7 @@ static __global__ void k_thomas_axis(unsigned int first_block, double* __restric
     auto* values = field + static_cast<std::size_t>(substrate) * voxels + first;
     const auto scale = diffusion[substrate];
 
-    double previous = values[0] / denominator[substrate];
+    real previous = values[0] / denominator[substrate];
     values[0] = previous;
     for (unsigned int i = 1; i < length; ++i)
     {
@@ -51,13 +51,13 @@ static __global__ void k_thomas_axis(unsigned int first_block, double* __restric
 static constexpr unsigned int diffusion_block = 128;
 static constexpr unsigned int tile_width = 32;
 
-static __global__ void k_thomas_x(unsigned int first_block, double* __restrict__ field, unsigned int voxels,
+static __global__ void k_thomas_x(unsigned int first_block, real* __restrict__ field, unsigned int voxels,
     unsigned int substrates, unsigned int length, unsigned int lines, unsigned int tiles_per_plane,
-    const double* __restrict__ denominator, const double* __restrict__ coefficient,
-    const double* __restrict__ diffusion, const unsigned int* diffusing, unsigned int count)
+    const real* __restrict__ denominator, const real* __restrict__ coefficient,
+    const real* __restrict__ diffusion, const unsigned int* diffusing, unsigned int count)
 {
     constexpr auto warps = diffusion_block / tile_width;
-    __shared__ double storage[warps][tile_width][tile_width + 1];
+    __shared__ real storage[warps][tile_width][tile_width + 1];
     const auto warp = threadIdx.x / tile_width;
     const auto lane = threadIdx.x % tile_width;
     const auto group = static_cast<std::size_t>(first_block + blockIdx.x) * warps + warp;
@@ -70,7 +70,7 @@ static __global__ void k_thomas_x(unsigned int first_block, double* __restrict__
     auto& tile = storage[warp];
     const auto scale = diffusion[substrate];
     const auto chunks = 1 + (length - 1) / tile_width;
-    double previous = 0.0;
+    real previous = real{0};
     for (unsigned int step = 0; step < 2 * chunks; ++step)
     {
         const bool forward = step < chunks;
@@ -135,7 +135,7 @@ void enqueue_3D_LOD(gpu_field* g)
         return;
 
     const auto sweep = [&](unsigned int length, unsigned int stride,
-                           const double* denominator, const double* coefficient) {
+                           const real* denominator, const real* coefficient) {
         const auto lines = grid.nv / length;
         const auto work = static_cast<std::size_t>(lines) * g->nd;
         g->devices.dispatch(g->transport, (work + block - 1) / block, [&](auto first, auto blocks) {

@@ -39,8 +39,8 @@ CUDA_COMPONENTS := $(BUILD)/tests/cuda/components.o
 CUDA_FIELD := $(BUILD)/src/cuda/field/transfer.o $(BUILD)/src/cuda/field/diffusion.o \
               $(BUILD)/src/cuda/parallel/device_group.o
 CUDA := $(BUILD)/src/cuda/runtime.o $(CUDA_FIELD)
-CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_matlab test_population_limits
-CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration
+CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions test_matlab test_population_limits
+CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions
 TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs))
 
 .PHONY: all gpu project_gpu check check-analysis check-models check-gpu check-gpu-memcheck check-multi-gpu check-gpu-parity tidy-unused clean

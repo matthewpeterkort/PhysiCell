@@ -9,7 +9,7 @@ namespace BioFVM
 {
 // The slot remains global even when only a batch of its volume column
 // is on device. Cell IDs, rates, positions and RNG keys use that slot.
-static void update_host_volumes(gpu_resident_cells& p, double dt, unsigned int first, std::size_t end)
+static void update_host_volumes(gpu_resident_cells& p, real dt, unsigned int first, std::size_t end)
 {
     auto& pipeline = p.volume_staging.local_pipeline();
     CUDA_CHECK(cudaEventRecord(pipeline.ready));
@@ -44,7 +44,7 @@ static void update_host_volumes(gpu_resident_cells& p, double dt, unsigned int f
     }
 }
 
-static void update_phenotype_rows(gpu_resident_cells& p, double dt)
+static void update_phenotype_rows(gpu_resident_cells& p, real dt)
 {
     auto& field = p.field;
     auto& group = field.devices;

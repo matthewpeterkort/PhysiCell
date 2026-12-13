@@ -2,6 +2,7 @@
 
 import math
 import re
+import struct
 import subprocess
 
 import pytest
@@ -63,7 +64,7 @@ def check_snapshot_write_error(directory):
     print("Default CUDA snapshot writer propagates write errors")
 
 
-def check_rate_columns_during_population_changes(directory):
+def check_rate_columns_during_population_changes(directory, scalar):
     for case in ("division", "removal"):
         filename, output = configure(directory, case)
         config = read_model(filename)
@@ -94,7 +95,7 @@ def check_rate_columns_during_population_changes(directory):
                 zip(read_column(output, "secretion_rates"), read_column(output, "death_rates")),
             )
         )
-        expected = {1: (2.25, 0.0007), 2: (5.25, 0.0009)}
+        expected = {1: (2.25, scalar(0.0007)), 2: (5.25, scalar(0.0009))}
         if case == "division":
             expected.update({0: (3.125, 0.0), 3: (3.125, 0.0)})
         assert actual == expected, (case, actual)
@@ -143,7 +144,22 @@ def check_removal_order(directory):
     print("Ordered removal chains and simultaneous division passed")
 
 
-def test_initial_conditions(tmp_path):
+@pytest.fixture(scope="module")
+def fp32():
+    report = subprocess.run(
+        [ROOT / "project_gpu", "--validate", SOURCE], cwd=ROOT, text=True, capture_output=True, check=True
+    )
+    return report.stdout.rstrip().endswith("(fp32)")
+
+
+@pytest.fixture(scope="module")
+def scalar(fp32):
+    if fp32:
+        return lambda value: struct.unpack("f", struct.pack("f", value))[0]
+    return float
+
+
+def test_initial_conditions(tmp_path, scalar):
     directory = tmp_path
     check_yaml_errors(directory)
     count, gpu = run(directory, "parity")
@@ -157,9 +173,9 @@ def test_initial_conditions(tmp_path):
         assert read_column(initial_gpu, "ID", snapshot="initial") == tuple(range(8))
         if case == "seed-v2":
             assert read_column(initial_gpu, "sample")[6] == 8.0
-            assert read_column(initial_gpu, "migration_speed")[-2:] == (0.31, 0.41)
+            assert read_column(initial_gpu, "migration_speed")[-2:] == (scalar(0.31), scalar(0.41))
             assert read_column(initial_gpu, "secretion_rates")[6] == 3.125
-            assert read_column(initial_gpu, "death_rates")[6] == 0.0007
+            assert read_column(initial_gpu, "death_rates")[6] == scalar(0.0007)
             assert all(
                 2800 <= value <= 2900
                 for cell_type, value in zip(
@@ -230,7 +246,7 @@ def test_generated_cells(tmp_path):
     print("Device-generated seeding, ordered voxel membership, and replay passed")
 
 
-def test_contact_sets(tmp_path):
+def test_contact_sets(tmp_path, fp32):
     directory = tmp_path
     count, sparse = run(directory, "compact-bins")
     assert count == 3
@@ -252,7 +268,9 @@ def test_contact_sets(tmp_path):
         assert graph.get(actor, set()) == expected, (actor, expected, graph)
     expected_pressure = (1 - 32 / 40) ** 2 / 0.027288820670331
     pressure = read_column(wide, "pressure")
-    assert all(math.isclose(value, expected_pressure, rel_tol=1e-10) for value in pressure[:2])
+    assert all(
+        math.isclose(value, expected_pressure, rel_tol=2e-6 if fp32 else 1e-10) for value in pressure[:2]
+    )
     assert pressure[2] == 0
     print("Wide-contact all-pairs oracle passed")
 
@@ -274,9 +292,9 @@ def test_secretion_order(tmp_path):
     print("Shared-voxel resident secretion order passed")
 
 
-def test_removal_and_rate_columns(tmp_path):
+def test_removal_and_rate_columns(tmp_path, scalar):
     directory = tmp_path
-    check_rate_columns_during_population_changes(directory)
+    check_rate_columns_during_population_changes(directory, scalar)
     check_removal_order(directory)
 
 
@@ -298,7 +316,7 @@ def test_removal_and_rate_columns(tmp_path):
         "death-template-isolation",
     ),
 )
-def test_cell_events(tmp_path, case):
+def test_cell_events(tmp_path, case, scalar):
     directory = tmp_path
     count, output = run(directory, case)
     if case in ("division", "asymmetric"):
@@ -329,7 +347,7 @@ def test_cell_events(tmp_path, case):
         phases = read_column(output, "current_phase")
         assert phases.count(102.0) == 16
         assert all(
-            rate == 0.08
+            rate == scalar(0.08)
             for phase, rate in zip(phases, read_column(output, "fluid_change_rate"))
             if phase == 102.0
         )

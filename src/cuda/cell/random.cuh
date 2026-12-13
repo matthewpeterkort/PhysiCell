@@ -20,7 +20,7 @@ static std::uint64_t mix_random_bits(std::uint64_t value)
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static double cell_random(unsigned int seed, std::uint64_t step, gpu_cell_id cell,
+static std::uint64_t cell_random_bits(unsigned int seed, std::uint64_t step, gpu_cell_id cell,
                           unsigned int purpose, unsigned int draw)
 {
     // Keep the original streams for the first 2^32 cells. Mix the high
@@ -31,19 +31,48 @@ static double cell_random(unsigned int seed, std::uint64_t step, gpu_cell_id cel
     if (const auto high = cell >> 32)
         stream = mix_random_bits(stream ^ high);
     const auto phase = mix_random_bits(step + 0x632be59bd9b4e019ULL);
-    return static_cast<double>(mix_random_bits(stream ^ phase ^ purpose_draw) >> 11) *
-           (1.0 / 9007199254740992.0);
+    return mix_random_bits(stream ^ phase ^ purpose_draw);
 }
 
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static void random_unit_direction(double z_draw, double angle_draw, bool flat, double (&direction)[3])
+static double cell_random(unsigned int seed, std::uint64_t step, gpu_cell_id cell,
+                          unsigned int purpose, unsigned int draw)
 {
-    constexpr double two_pi = 6.283185307179586476925286766559;
-    const auto z = flat ? 0.0 : 2.0 * z_draw - 1.0;
+    const auto bits = cell_random_bits(seed, step, cell, purpose, draw);
+    return static_cast<double>(bits >> 11) * 0x1.0p-53;
+}
+
+#if defined(__CUDACC__)
+__host__ __device__
+#endif
+static bool event_occurs(real probability, unsigned int seed, std::uint64_t step,
+                         gpu_cell_id cell, unsigned int purpose, unsigned int draw, bool inclusive = false)
+{
+#if PHYSICELL_FP32
+    if (!(probability > 0))
+        return false;
+    if (probability >= 1)
+        return true;
+    const auto sample = static_cast<std::uint32_t>(cell_random_bits(seed, step, cell, purpose, draw) >> 32);
+    const auto threshold = static_cast<std::uint32_t>(probability * 0x1.0p32f);
+    return sample < threshold;
+#else
+    const auto sample = cell_random(seed, step, cell, purpose, draw);
+    return inclusive ? sample <= probability : sample < probability;
+#endif
+}
+
+#if defined(__CUDACC__)
+__host__ __device__
+#endif
+static void random_unit_direction(real z_draw, real angle_draw, bool flat, real (&direction)[3])
+{
+    constexpr real two_pi = 6.283185307179586476925286766559;
+    const auto z = flat ? real(0) : real(2) * z_draw - real(1);
     const auto theta = two_pi * angle_draw;
-    const auto radius = sqrt(1.0 - z * z);
+    const auto radius = sqrt(real(1) - z * z);
     direction[0] = radius * cos(theta);
     direction[1] = radius * sin(theta);
     direction[2] = z;

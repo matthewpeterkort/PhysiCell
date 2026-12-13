@@ -8,8 +8,9 @@ struct batch_field
     batch_telemetry batches;
     gpu_telemetry telemetry;
     gpu_solver_params p;
-    std::vector<double> soa;   // length nv*ns, SoA [s*nv+v]
-    std::vector<double> gradient_snapshot;
+    std::vector<real> soa;   // length nv*ns, SoA [s*nv+v]
+    std::vector<real> gradient_snapshot;
+    std::vector<real> c1, denom_x, cx, denom_y, cy, denom_z, cz, nodiff_decay;
     std::vector<std::uint64_t> secretion_keys;
     secretion_layout sec_layout;
     const gpu_pair_batch* pair_motion_owner = nullptr;
@@ -21,6 +22,19 @@ batch_field* batch_field_alloc( const gpu_solver_params& params )
     auto g = std::make_unique<batch_field>();
     g->p = params;
     g->soa.assign( (size_t)params.nv * params.ns, 0.0 );
+    const auto pack = [](const std::vector<double>& values) {
+        std::vector<real> packed(values.size());
+        std::transform(values.begin(), values.end(), packed.begin(), [](double value) { return static_cast<real>(value); });
+        return packed;
+    };
+    g->c1 = pack(params.c1);
+    g->denom_x = pack(params.denom_x);
+    g->cx = pack(params.cx);
+    g->denom_y = pack(params.denom_y);
+    g->cy = pack(params.cy);
+    g->denom_z = pack(params.denom_z);
+    g->cz = pack(params.cz);
+    g->nodiff_decay = pack(params.nodiff_decay);
     return g.release();
 }
 void batch_field_free( batch_field* g ) { delete g; }
@@ -30,23 +44,26 @@ void batch_fill_field(batch_field* g, const std::vector<double>& values)
     if (values.size() != g->p.ns)
         throw std::invalid_argument("Initial field needs one value per substrate");
     for (unsigned int substrate = 0; substrate < g->p.ns; ++substrate)
-        std::fill_n(g->soa.data() + static_cast<std::size_t>(substrate) * g->p.nv, g->p.nv, values[substrate]);
+        std::fill_n(g->soa.data() + static_cast<std::size_t>(substrate) * g->p.nv,
+                    g->p.nv, static_cast<real>(values[substrate]));
 }
 
 void batch_upload( batch_field* g, const double* host_soa )
 {
-    const size_t bytes = g->soa.size()*sizeof(double);
-    std::memcpy( g->soa.data(), host_soa, bytes );
+    const size_t bytes = g->soa.size() * sizeof(real);
+    std::transform(host_soa, host_soa + g->soa.size(), g->soa.begin(),
+                   [](double value) { return static_cast<real>(value); });
     g->telemetry.uploads++; g->telemetry.field_bytes += bytes;
 }
 void batch_download( batch_field* g, double* host_soa )
 {
-    const size_t bytes = g->soa.size()*sizeof(double);
-    std::memcpy( host_soa, g->soa.data(), bytes );
+    const size_t bytes = g->soa.size() * sizeof(real);
+    std::transform(g->soa.begin(), g->soa.end(), host_soa,
+                   [](real value) { return static_cast<double>(value); });
     g->telemetry.downloads++; g->telemetry.field_bytes += bytes;
 }
 void gpu_capture_gradients(batch_field* g, gpu_gradient_spacing spacing,
-                           const std::vector<unsigned int>& voxels, std::vector<double>& values)
+                           const std::vector<unsigned int>& voxels, std::vector<real>& values)
 {
     g->gradient_snapshot = g->soa;
     const auto ns = g->p.ns;
@@ -57,12 +74,12 @@ void gpu_capture_gradients(batch_field* g, gpu_gradient_spacing spacing,
                             g->p.nv, voxels[i], s, spacing, values.data() + 3 * (i * ns + s));
 }
 
-void gpu_download_gradient_snapshot(batch_field* g, double* host_soa)
+void gpu_download_gradient_snapshot(batch_field* g, real* host_soa)
 {
-    std::memcpy(host_soa, g->gradient_snapshot.data(), g->gradient_snapshot.size() * sizeof(double));
+    std::memcpy(host_soa, g->gradient_snapshot.data(), g->gradient_snapshot.size() * sizeof(real));
 }
 
-void gpu_update_phenotype(batch_field*, double dt, const std::vector<gpu_phenotype_input>& inputs,
+void gpu_update_phenotype(batch_field*, real dt, const std::vector<gpu_phenotype_input>& inputs,
                           std::vector<gpu_phenotype_output>& results)
 {
     results.resize(inputs.size());
@@ -79,7 +96,7 @@ void gpu_compute_division_displacements(batch_field*, unsigned int seed, std::ui
         results[i] = compute_division_displacement(inputs[i], seed, step);
 }
 
-void gpu_evaluate_transformations(batch_field*, double dt, unsigned int seed, std::uint64_t step,
+void gpu_evaluate_transformations(batch_field*, real dt, unsigned int seed, std::uint64_t step,
                                   gpu_transformation_batch& batch)
 {
     batch.targets.resize(batch.cells.size());
@@ -87,7 +104,7 @@ void gpu_evaluate_transformations(batch_field*, double dt, unsigned int seed, st
         batch.targets[i] = select_transformation(batch.cells[i], batch.rates.data(), dt, seed, step);
 }
 
-void gpu_evaluate_lifecycle(batch_field*, double dt, unsigned int seed, std::uint64_t step,
+void gpu_evaluate_lifecycle(batch_field*, real dt, unsigned int seed, std::uint64_t step,
                             gpu_lifecycle_batch& batch)
 {
     batch.results.resize(batch.cells.size());
@@ -132,7 +149,7 @@ void gpu_compute_pair_forces(batch_field* g, gpu_pair_batch& batch)
 }
 
 void gpu_resolve_interactions(batch_field*, const gpu_pair_batch& pairs, gpu_interaction_batch& batch,
-                              double dt, unsigned int seed, std::uint64_t step)
+                              real dt, unsigned int seed, std::uint64_t step)
 {
     const auto count = batch.cells.size();
     batch.results.resize(count);
@@ -153,7 +170,7 @@ void gpu_resolve_interactions(batch_field*, const gpu_pair_batch& pairs, gpu_int
 }
 
 void gpu_propose_attachments(batch_field*, const gpu_pair_batch& pairs, gpu_attachment_batch& springs,
-                             double dt, unsigned int seed, std::uint64_t step)
+                             real dt, unsigned int seed, std::uint64_t step)
 {
     springs.attach.resize(pairs.contact_cells.size());
     springs.detach.resize(springs.targets.size());
@@ -203,7 +220,7 @@ void gpu_integrate_motion(batch_field*, const gpu_motion_step& step, std::vector
 
 void gpu_compute_motility(batch_field* g, gpu_gradient_spacing spacing,
                           const std::vector<gpu_motility_input>& inputs,
-                          const std::vector<double>& weights,
+                          const std::vector<real>& weights,
                           std::vector<gpu_motility_output>& results, gpu_motility_random random)
 {
     results.resize(inputs.size());
@@ -264,15 +281,15 @@ void batch_solve_3D_LOD( batch_field* g )
     const int ijump = 1;
     const int jjump = (int)nx;
     const int kjump = (int)nx*(int)ny;
-    double* __restrict__ soa = g->soa.data();
+    real* __restrict__ soa = g->soa.data();
 
-    const double* __restrict__ c1 = P.c1.data();
-    const double* __restrict__ dx = P.denom_x.data();
-    const double* __restrict__ cxf= P.cx.data();
-    const double* __restrict__ dy = P.denom_y.data();
-    const double* __restrict__ cyf= P.cy.data();
-    const double* __restrict__ dz = P.denom_z.data();
-    const double* __restrict__ czf= P.cz.data();
+    const real* __restrict__ c1 = g->c1.data();
+    const real* __restrict__ dx = g->denom_x.data();
+    const real* __restrict__ cxf= g->cx.data();
+    const real* __restrict__ dy = g->denom_y.data();
+    const real* __restrict__ cyf= g->cy.data();
+    const real* __restrict__ dz = g->denom_z.data();
+    const real* __restrict__ czf= g->cz.data();
     const unsigned int nd = P.diff_subs.size();
     const unsigned int nn = P.nodiff_subs.size();
     const unsigned int* diff = P.diff_subs.data();
@@ -282,7 +299,7 @@ void batch_solve_3D_LOD( batch_field* g )
     {
         for( unsigned int v=0; v<nv; ++v )
             for( unsigned int si=0; si<nn; ++si )
-                soa[ P.nodiff_subs[si]*nv + v ] *= P.nodiff_decay[si];
+                soa[ P.nodiff_subs[si]*nv + v ] *= g->nodiff_decay[si];
     }
 
     if( nd == 0 ) return;

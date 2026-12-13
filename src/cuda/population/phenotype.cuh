@@ -15,26 +15,35 @@ static __device__ gpu_phenotype_input resident_phenotype_input(resident_view vie
     const auto& cell = view.cells[slot];
     const auto& state = view.volume(slot);
     const auto nuclear_target = view.nuclear_target ? view.nuclear_target[slot] :
-        (cell.death < 0 ? view.types[cell.type].transform_target_nuclear : 0.0);
+        (cell.death < 0 ? view.types[cell.type].transform_target_nuclear : real(0));
     const auto ids = view.slot_profiles ? view.slot_profiles[slot] : view.phase_profiles[cell.phase];
     const auto& rates = view.volume_profiles[ids.volume];
     const auto& profile = view.phenotype_profiles[ids.phenotype];
     return {cell.total_volume, state.nuclear, state.fluid, state.nuclear_solid, state.cytoplasmic_solid,
-        view.calcified ? view.calcified[slot] : 0.0, profile.target_fluid, nuclear_target, profile.target_ratio,
+        view.calcified ? view.calcified[slot] : real(0), profile.target_fluid, nuclear_target, profile.target_ratio,
         rates.fluid, rates.nuclear, rates.cytoplasmic, rates.calcification,
-        view.damage ? view.damage[slot] : 0.0, profile.damage, profile.repair};
+        view.damage ? view.damage[slot] : real(0), profile.damage, profile.repair};
+}
+
+static __device__ real inactive_rupture_volume(real total)
+{
+#if PHYSICELL_FP32
+    return largest_real;
+#else
+    return total * 9e99;
+#endif
 }
 
 static __device__ void resident_enter(resident_view view, unsigned int slot, const resident_type& type,
-                                      resident_entry entry, double* cytoplasmic_target)
+                                      resident_entry entry, real* cytoplasmic_target)
 {
     auto& cell = view.cells[slot];
     if (entry == resident_entry::live)
     {
         if (view.nuclear_target)
-            view.nuclear_target[slot] *= 2.0;
+            view.nuclear_target[slot] *= real(2);
         if (cytoplasmic_target)
-            *cytoplasmic_target *= 2.0;
+            *cytoplasmic_target *= real(2);
         return;
     }
     if (entry == resident_entry::none)
@@ -51,10 +60,11 @@ static __device__ void resident_enter(resident_view view, unsigned int slot, con
     if (cytoplasmic_target)
         *cytoplasmic_target = 0.0;
     if (view.rupture_volume)
-        view.rupture_volume[slot] = cell.total_volume * (lysis ? 9e99 : death.relative_rupture);
+        view.rupture_volume[slot] = lysis ? inactive_rupture_volume(cell.total_volume)
+                                          : cell.total_volume * death.relative_rupture;
 }
 
-static __device__ double* resident_custom(resident_view view, unsigned int slot)
+static __device__ real* resident_custom(resident_view view, unsigned int slot)
 {
     return view.custom_values + static_cast<std::size_t>(slot) * view.custom_width;
 }
@@ -89,8 +99,8 @@ static __device__ void resident_change_type(resident_view view, unsigned int slo
     resident_store_rates(view, slot, type.secretion, type.death_rates);
 }
 
-static __global__ void resident_phenotype(unsigned int first, resident_view view, const double* density, unsigned int voxels,
-                                         double dt, std::uint64_t epoch, unsigned int begin = 0, unsigned int rows = 0)
+static __global__ void resident_phenotype(unsigned int first, resident_view view, const real* density, unsigned int voxels,
+                                         real dt, std::uint64_t epoch, unsigned int begin = 0, unsigned int rows = 0)
 {
     const auto local = (first + blockIdx.x) * blockDim.x + threadIdx.x;
     if (rows && local >= rows)
@@ -121,7 +131,7 @@ static __global__ void resident_phenotype(unsigned int first, resident_view view
         const auto& rule = view.rules[i];
         const gpu_rule_job job{static_cast<unsigned int>(voxel), i, cell.death >= 0};
         const auto result = evaluate_density_rule(density, voxels, view.signals, rule.rule, job);
-        if (result < -9e90)
+        if (result == no_rule_result)
             continue;
         switch (rule.target)
         {
@@ -151,7 +161,7 @@ static __global__ void resident_phenotype(unsigned int first, resident_view view
         const auto& death = type.deaths[i];
         choices[i] = {resident_death_rate(view, slot, i), death.relative_rupture, view.phases[death.first_phase].cycle};
     }
-    const double rupture = view.rupture_volume ? view.rupture_volume[slot] : 0.0;
+    const real rupture = view.rupture_volume ? view.rupture_volume[slot] : real(0);
     const gpu_lifecycle_cell input{cell.total_volume, rupture, phase, cell.id,
         0, cell.death < 0 ? resident_death_models : 0};
     const auto result = evaluate_lifecycle(input, view.links, choices, dt, view.seed, epoch);

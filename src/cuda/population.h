@@ -24,8 +24,8 @@ struct resident_phase
 struct resident_death
 {
     unsigned int first_phase;
-    double relative_rupture;
-    double fluid_rate, lysed_fluid_rate, nuclear_rate, cytoplasmic_rate, calcification_rate;
+    real relative_rupture;
+    real fluid_rate, lysed_fluid_rate, nuclear_rate, cytoplasmic_rate, calcification_rate;
     unsigned int volume_profile, lysed_volume_profile;
 };
 
@@ -33,16 +33,16 @@ struct resident_type
 {
     int id;
     gpu_motility_input motility;
-    double polarity, adhesion, repulsion, relative_reach;
-    double transform_target_fluid, transform_target_nuclear, transform_target_ratio;
-    double damage, damage_rate, repair_rate, default_elapsed;
-    double secretion[resident_max_substrates];
-    double death_rates[resident_death_models];
+    real polarity, adhesion, repulsion, relative_reach;
+    real transform_target_fluid, transform_target_nuclear, transform_target_ratio;
+    real damage, damage_rate, repair_rate, default_elapsed;
+    real secretion[resident_max_substrates];
+    real death_rates[resident_death_models];
     unsigned int first_rule, last_rule;
     unsigned int live_phase;
     resident_death deaths[resident_death_models];
-    double dead_phagocytosis[resident_death_models];
-    double attach_rate, detach_rate, elasticity, attack_damage, attack_duration;
+    real dead_phagocytosis[resident_death_models];
+    real attach_rate, detach_rate, elasticity, attack_damage, attack_duration;
     unsigned int attachment_limit;
     unsigned int phenotype_profile;
     bool motile, wall, asymmetric;
@@ -50,7 +50,7 @@ struct resident_type
 
 struct resident_substrate
 {
-    double uptake, saturation, export_rate;
+    real uptake, saturation, export_rate;
 };
 
 struct resident_rule
@@ -65,7 +65,6 @@ using resident_type_index = std::uint16_t;
 struct resident_cell_attributes
 {
     gpu_cell_id id;
-    double radius;
     unsigned int phase;
     resident_type_index type; // Dense index into the model, independent of the configured type ID.
     std::int8_t death;
@@ -79,20 +78,21 @@ struct resident_cell_attributes
 
 struct resident_cell : resident_cell_attributes
 {
+    real radius;
     gpu_phenotype_input phenotype;
-    double previous_velocity[3], motility[3], elapsed, rupture_volume;
+    real previous_velocity[3], motility[3], elapsed, rupture_volume;
     unsigned int geometry_type, nuclei;
-    double cytoplasmic_target, speed;
-    double bias_direction[3];
-    double orientation[3];
-    double pressure;
-    double secretion[resident_max_substrates];
-    double death_rates[resident_death_models];
+    real cytoplasmic_target, speed;
+    real bias_direction[3];
+    real orientation[3];
+    real pressure;
+    real secretion[resident_max_substrates];
+    real death_rates[resident_death_models];
 };
 
 struct resident_direction
 {
-    double axes[3];
+    real axes[3];
 };
 
 // Positions already carry the diffusion voxel, including the outside sentinel.
@@ -109,7 +109,7 @@ struct resident_population
 {
     gpu_motion_step motion;
     gpu_gradient_spacing spacing;
-    double voxel_volume;
+    real voxel_volume;
     unsigned int seed;
     unsigned int generated_per_type;
     unsigned int host_volume_slots = 0;
@@ -120,15 +120,15 @@ struct resident_population
     std::vector<gpu_cell_location> locations;
     std::vector<resident_type> types;
     std::vector<resident_substrate> substrates;
-    std::vector<double> chemotaxis, affinities, voxel_reach;
+    std::vector<real> chemotaxis, affinities, voxel_reach;
     gpu_pair_membership membership;
     std::vector<resident_rule> rules;
     std::vector<gpu_rule_signal> signals;
     std::vector<resident_phase> phases;
     std::vector<gpu_cycle_link> links;
     std::vector<gpu_interaction_rates> interaction_rates;
-    std::vector<double> transformations, asymmetric_probabilities;
-    std::vector<double> custom_defaults, custom_values;
+    std::vector<real> transformations, asymmetric_probabilities;
+    std::vector<real> custom_defaults, custom_values;
     std::vector<unsigned char> conserved_custom;
     unsigned int mechanics_voxels = 0;
     unsigned int stencil_size = 0;
@@ -181,7 +181,7 @@ inline bool resident_division_possible(const resident_population& population)
 
 struct resident_attack_state
 {
-    double time, delivered;
+    real time, delivered;
     unsigned int target;
 };
 
@@ -199,6 +199,7 @@ struct resident_snapshot_volume
 
 struct resident_snapshot
 {
+    position_frame frame{};
     // Projected snapshots store one full record per distinct shared profile.
     // profile_indices maps every dense row to a record in cells.
     std::vector<resident_cell> cells;
@@ -214,7 +215,7 @@ struct resident_snapshot
     std::vector<unsigned int> contact_offsets, contacts;
     std::vector<unsigned int> spring_offsets, springs;
     std::vector<resident_attack_state> attacks;
-    std::vector<double> custom_values;
+    std::vector<real> custom_values;
 
     std::size_t size() const
     {
@@ -236,11 +237,19 @@ struct resident_snapshot
     {
         return imports.empty() ? cells[record] : seed_types[imports.types[record]];
     }
-    const double* orientation(std::size_t record) const
+    const real* orientation(std::size_t record) const
     {
         return imports.empty() ? cells[record].orientation : imports.orientations[record].axes;
     }
 };
+
+static_assert(sizeof(resident_cell) == (sizeof(real) == 4 ? 200 : 376));
+static_assert(sizeof(resident_type) == (sizeof(real) == 4 ? 296 : 488));
+static_assert(sizeof(resident_death) == (sizeof(real) == 4 ? 36 : 64));
+static_assert(sizeof(resident_phase) == (sizeof(real) == 4 ? 20 : 32));
+static_assert(sizeof(resident_substrate) == 3 * sizeof(real));
+static_assert(sizeof(resident_attack_state) == 3 * sizeof(real));
+static_assert(sizeof(resident_rule) == (sizeof(real) == 4 ? 28 : 40));
 
 struct gpu_resident_cells;
 

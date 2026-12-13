@@ -29,10 +29,11 @@ static __global__ void resident_read_cells(resident_view view, resident_cell* ou
     auto& cell = output[row];
     const auto& state = view.cells[slot];
     static_cast<resident_cell_attributes&>(cell) = state;
+    cell.radius = state.radius;
     cell.elapsed = state.elapsed;
-    cell.rupture_volume = view.rupture_volume ? view.rupture_volume[slot] : 0.0;
+    cell.rupture_volume = view.rupture_volume ? view.rupture_volume[slot] : real(0);
     cell.phenotype = resident_phenotype_input(view, slot);
-    cell.pressure = view.pressure ? view.pressure[slot] : 0.0;
+    cell.pressure = view.pressure ? view.pressure[slot] : real(0);
     cell.geometry_type = view.geometry_type ? view.geometry_type[slot] : state.type;
     cell.nuclei = view.nuclei ? view.nuclei[slot] : 1;
     cell.speed = view.migration_speed ? view.migration_speed[slot] : view.types[state.type].motility.speed;
@@ -43,12 +44,12 @@ static __global__ void resident_read_cells(resident_view view, resident_cell* ou
     {
         cell.motility[axis] = motility.axes[axis];
         cell.previous_velocity[axis] = state.previous_velocity[axis];
-        cell.orientation[axis] = view.orientation ? view.orientation[slot].axes[axis] : 0.0;
+        cell.orientation[axis] = view.orientation ? view.orientation[slot].axes[axis] : real(0);
         cell.bias_direction[axis] = view.bias_direction ? view.bias_direction[slot].axes[axis]
                                                        : view.types[state.type].motility.bias_direction[axis];
     }
     for (unsigned int s = 0; s < resident_max_substrates; ++s)
-        cell.secretion[s] = s < view.substrates_count ? resident_secretion_rate(view, slot, s) : 0.0;
+        cell.secretion[s] = s < view.substrates_count ? resident_secretion_rate(view, slot, s) : real(0);
     for (unsigned int d = 0; d < resident_death_models; ++d)
         cell.death_rates[d] = resident_death_rate(view, slot, d);
 }
@@ -75,9 +76,9 @@ static __global__ void resident_snapshot_representatives(resident_view view, uns
 template<class T>
 static __device__ bool same_snapshot_bits(const T& a, const T& b)
 {
-    static_assert(std::is_trivially_copyable_v<T> && sizeof(T) % sizeof(std::uint64_t) == 0);
-    constexpr auto words = sizeof(T) / sizeof(std::uint64_t);
-    std::uint64_t left[words], right[words];
+    static_assert(std::is_trivially_copyable_v<T> && sizeof(T) % sizeof(std::uint32_t) == 0);
+    constexpr auto words = sizeof(T) / sizeof(std::uint32_t);
+    std::uint32_t left[words], right[words];
     memcpy(left, &a, sizeof(T));
     memcpy(right, &b, sizeof(T));
     for (unsigned int i = 0; i < words; ++i)
@@ -87,7 +88,7 @@ static __device__ bool same_snapshot_bits(const T& a, const T& b)
 }
 
 // Every input to the shared columns is either a type property or compared
-// here. Compare FP64 bits so that even a change in the sign of zero survives.
+// here. Compare the bits so that even a change in the sign of zero survives.
 struct snapshot_profiles
 {
     resident_view view;
@@ -158,7 +159,7 @@ static __global__ void resident_project_snapshot(resident_view view, resident_sn
     const auto motility = view.motility_or_zero(slot);
     for (unsigned int axis = 0; axis < 3; ++axis)
     {
-        record.position[axis] = view.locations[slot].position[axis];
+        record.position[axis] = view.frame.world(view.locations[slot].position[axis], axis);
         record.orientation[axis] = view.orientation[slot].axes[axis];
         record.motility[axis] = motility.axes[axis];
     }
@@ -325,7 +326,7 @@ static void resident_capture_cell_records(gpu_resident_cells& p, resident_snapsh
         snapshot.custom_values.resize(static_cast<std::size_t>(count) * p.view.custom_width);
         if (count)
             CUDA_CHECK(cudaMemcpy(snapshot.custom_values.data(), p.view.custom_values,
-                                  snapshot.custom_values.size() * sizeof(double), cudaMemcpyDeviceToHost));
+                                  snapshot.custom_values.size() * sizeof(real), cudaMemcpyDeviceToHost));
     }
     if (p.attacks.data())
     {
@@ -426,6 +427,7 @@ static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& 
 void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, std::size_t buffered_rows)
 {
     const auto count = resident_cell_count(p);
+    snapshot.frame = p.view.frame;
     if (count > p.columns.row_limit())
         throw std::logic_error("Snapshot exceeds backed cell rows");
     const auto selected = resident_select_snapshot_rows(p, snapshot, count);

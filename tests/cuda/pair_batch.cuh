@@ -17,14 +17,14 @@ static void prepare_contact_offsets(gpu_pair_batch& batch)
     batch.contact_cells.resize(batch.contact_offsets.back());
 }
 
-bool gpu_pair_batch::append_affinity_override(std::size_t slot, const std::vector<double>& cell_affinities)
+bool gpu_pair_batch::append_affinity_override(std::size_t slot, const std::vector<real>& cell_affinities)
 {
     if (types == 0 || cell_affinities.size() < types || cells[slot].type < 0 ||
         static_cast<unsigned int>(cells[slot].type) >= types)
         return false;
 
     const auto offset = static_cast<std::size_t>(cells[slot].type) * types;
-    if (std::memcmp(affinities.data() + offset, cell_affinities.data(), types * sizeof(double)) == 0)
+    if (std::memcmp(affinities.data() + offset, cell_affinities.data(), types * sizeof(real)) == 0)
         return true;
     const auto row = affinities.size() / types;
     if (row >= std::numeric_limits<unsigned int>::max())

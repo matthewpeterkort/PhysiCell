@@ -1,4 +1,5 @@
 #include "cuda/batches.h"
+#include "cuda/cell/rules.cuh"
 #include "microenvironment/vector.h"
 
 #include <algorithm>
@@ -14,6 +15,29 @@
 using namespace BioFVM;
 
 using Field = std::unique_ptr<batch_field, decltype(&batch_field_free)>;
+
+static double precision_tolerance(double scale, double operation_count = 16.0)
+{
+    if constexpr (sizeof(real) == sizeof(float))
+        return operation_count * std::numeric_limits<float>::epsilon() * std::max(1.0, std::abs(scale));
+    return 1e-12;
+}
+
+static double gradient_tolerance(const std::vector<double>& field, double minimum_spacing)
+{
+    double maximum = 0.0;
+    for (const auto value : field)
+        maximum = std::max(maximum, std::abs(value));
+    const auto input_rounding = 2.0 * std::numeric_limits<real>::epsilon() * maximum / minimum_spacing;
+    return std::max(precision_tolerance(1.0, 32.0), input_rounding);
+}
+
+static bool near_position(coordinate value, double expected)
+{
+    if constexpr (sizeof(real) == sizeof(float))
+        return std::abs(local_um(value) - expected) <= 5.0e-6;
+    return local_um(value) == expected;
+}
 
 static Field create_field(unsigned int nx, unsigned int ny, unsigned int nz, unsigned int substrates)
 {
@@ -130,18 +154,22 @@ static int test_sparse_gradients()
     batch_upload(field.get(), original.data());
 
     const std::vector<unsigned int> probes{0, gradient_interior, gradient_voxels - 1};
-    std::vector<double> values;
+    std::vector<real> values;
     gpu_capture_gradients(field.get(), gradient_spacing, probes, values);
-    std::vector<double> expected;
+    std::vector<real> expected;
     for (std::size_t i = 0; i < probes.size(); ++i)
         for (const auto& gradient : gradients)
             expected.insert(expected.end(), gradient.begin(), gradient.end());
-    bool ok = values == expected && batch_field_telemetry(field.get()).downloads == 0;
+    const auto tolerance = gradient_tolerance(original, gradient_spacing.dx);
+    bool ok = values.size() == expected.size() && batch_field_telemetry(field.get()).downloads == 0;
+    for (std::size_t i = 0; i < values.size(); ++i)
+        ok &= std::abs(values[i] - expected[i]) <= tolerance;
 
     batch_fill_field(field.get(), {0.0, 0.0});
-    std::vector<double> captured(original.size());
+    std::vector<real> captured(original.size());
     gpu_download_gradient_snapshot(field.get(), captured.data());
-    ok &= captured == original;
+    for (std::size_t i = 0; i < captured.size(); ++i)
+        ok &= std::abs(captured[i] - original[i]) <= precision_tolerance(original[i], 1.0);
     std::puts(ok ? "[Sparse gradients and previous-epoch snapshot] PASS" :
                    "[Sparse gradients and previous-epoch snapshot] FAIL");
     return ok ? 0 : 1;
@@ -153,8 +181,9 @@ static int test_motility()
                                Gradient{0, 0, 0}, Gradient{1, 0, 0}};
     const auto field = create_field(gradient_nx, gradient_ny, gradient_nz, gradients.size());
     const auto values = linear_field(gradients);
+    const auto tolerance = gradient_tolerance(values, gradient_spacing.dx);
     batch_upload(field.get(), values.data());
-    std::vector<double> sampled;
+    std::vector<real> sampled;
     gpu_capture_gradients(field.get(), gradient_spacing, {}, sampled);
 
     std::vector<gpu_motility_input> inputs(5);
@@ -168,7 +197,7 @@ static int test_motility()
     inputs[4].mode = gpu_motility_bias::single;
     inputs[4].substrate = 2;
     inputs[4].direction = 1.0;
-    const std::vector<double> weights{0, 0.25, -2.0, 1.0, 3.0};
+    const std::vector<real> weights{0, 0.25, -2.0, 1.0, 3.0};
     for (std::size_t i = 0; i < inputs.size(); ++i)
     {
         auto& input = inputs[i];
@@ -220,8 +249,8 @@ static int test_motility()
         BioFVM::operator*=(velocity, input.speed);
         for (int axis = 0; axis < 3; ++axis)
         {
-            ok &= std::abs(results[i].bias_direction[axis] - bias[axis]) < 1e-13;
-            ok &= std::abs(results[i].velocity[axis] - velocity[axis]) < 1e-13;
+            ok &= std::abs(results[i].bias_direction[axis] - bias[axis]) <= tolerance;
+            ok &= std::abs(results[i].velocity[axis] - velocity[axis]) <= tolerance;
         }
     }
     gpu_compute_motility(field.get(), gradient_spacing, {}, {}, results);
@@ -290,7 +319,8 @@ static int test_pair_forces()
     const auto initial_upload = gpu_batch_telemetry(field.get()).pair_bytes - initial_bytes;
     const auto& result = batch.results[0];
     const bool ok = result.velocity[0] == -0.8125 && result.displacement[0] == -1.0 &&
-                    std::abs(result.pressure - 0.8125 / 0.027288820670331) < 1e-13 &&
+                    std::abs(result.pressure - 0.8125 / 0.027288820670331) <=
+                        precision_tolerance(0.8125 / 0.027288820670331) &&
                     batch.results[1].contacts == 0 &&
                     batch.contact_offsets == std::vector<unsigned int>({0, 2, 2, 4}) &&
                     batch.contact_cells == std::vector<unsigned int>({2, 1, 0, 1}) &&
@@ -315,8 +345,9 @@ static int test_pair_forces()
     const auto& moved = batch.motion_outputs[0];
     const auto expected_bytes = batch.cells.size() *
         (sizeof(gpu_pair_motion_input) + sizeof(gpu_cell_location));
-    const bool shared_ok = moved.position[0] == 0.40625 && moved.mechanics_voxel == 0 && moved.diffusion_voxel == 20 &&
-        batch.motion_outputs[1].position[0] == 2.0 &&
+    const bool shared_ok = near_position(moved.position[0], 0.40625) &&
+        moved.mechanics_voxel == 0 && moved.diffusion_voxel == 20 &&
+        near_position(batch.motion_outputs[1].position[0], 2.0) &&
         gpu_batch_telemetry(field.get()).shared_motion_bytes - shared_bytes == (gpu_backend_is_cuda() ? expected_bytes : 0);
     std::printf("[Motion reuses pair inputs and forces on the device] %s\n", shared_ok ? "PASS" : "FAIL");
 
@@ -341,11 +372,14 @@ static int test_pair_forces()
             auto& value = expected[secretion.keys[row] >> 32];
             value = (value + secretion.temp1[row]) / secretion.temp2[row];
         }
-        return expected == actual_field && gpu_batch_telemetry(field.get()).secretion_motion_rebuilds - previous == from_motion &&
+        bool values_match = expected.size() == actual_field.size();
+        for (std::size_t i = 0; i < expected.size(); ++i)
+            values_match &= std::abs(expected[i] - actual_field[i]) <= precision_tolerance(expected[i]);
+        return values_match && gpu_batch_telemetry(field.get()).secretion_motion_rebuilds - previous == from_motion &&
             gpu_batch_telemetry(field.get()).secretion_bytes - bytes == (gpu_backend_is_cuda() ? expected_upload : 0);
     };
     const auto full_key_bytes = secretion.keys.size() * sizeof(std::uint64_t);
-    const bool motion_secretion_ok = check_secretion(true, 2 * secretion.keys.size() * sizeof(double));
+    const bool motion_secretion_ok = check_secretion(true, 2 * secretion.keys.size() * sizeof(real));
     const auto predicted_key = secretion.keys[0];
     secretion.keys[0] = gpu_secretion_key(secretion.keys[1] >> 32, 0);
     const bool edited_secretion_ok = check_secretion(false, full_key_bytes);
@@ -368,7 +402,7 @@ static int test_pair_forces()
         cell.adhesion = 1.0;
     const bool shared_default = batch.append_affinity_override(0, {1.0}) && batch.affinity_overrides.empty();
     const bool override_added = batch.append_affinity_override(1, {0.0}) &&
-                                batch.affinities == std::vector<double>({1.0, 0.0});
+                                batch.affinities == std::vector<real>({1.0, 0.0});
     gpu_compute_pair_forces(field.get(), batch);
     // Cell 0 is attracted to cell 2. Cell 1 shares its type but disables its own affinity.
     const bool affinity_ok = shared_default && override_added &&
@@ -384,7 +418,7 @@ static int test_pair_forces()
     gpu_integrate_pair_motion(field.get(), step, batch);
     const bool springs_ok = batch.velocity_includes_motility && springs.velocities[0].components[0] == 1.078125 &&
                             springs.velocities[1].components[0] == 0.0 &&
-                            batch.motion_outputs[0].position[0] == 1.2890625;
+                            near_position(batch.motion_outputs[0].position[0], 1.2890625);
     std::printf("[Ordered springs share device pair data with motion] %s\n", springs_ok ? "PASS" : "FAIL");
 
     batch.domain = {{-4, -4, -4}, {4, 4, 4}, {8, 8, 8}, {1, 1, 1}};
@@ -400,7 +434,9 @@ static int test_pair_forces()
     batch.positions[0].position[1] = batch.positions[0].position[2] = 3.75;
     gpu_compute_pair_forces(field.get(), batch);
     const auto diagonal = -56.25 * 0.57735026919;
-    const auto diagonal_ok = batch.results[0].velocity[0] == diagonal && batch.results[0].velocity[2] == diagonal;
+    const auto diagonal_tolerance = precision_tolerance(56.25, 8.0);
+    const auto diagonal_ok = std::abs(batch.results[0].velocity[0] - diagonal) <= diagonal_tolerance &&
+                             std::abs(batch.results[0].velocity[2] - diagonal) <= diagonal_tolerance;
     std::printf("[Domain wall face and diagonal forces] %s\n", face_ok && diagonal_ok ? "PASS" : "FAIL");
     return ok && layout_ok && shared_ok && positions_ok && handoff_ok && affinity_ok && springs_ok && face_ok && diagonal_ok ? 0 : 1;
 }
@@ -420,7 +456,7 @@ static int test_density_rules()
     batch.jobs = {{0, 0, false}, {0, 0, true}, {0, 1, true}};
     const auto count = gpu_batch_telemetry(field.get()).rule_evaluations;
     gpu_evaluate_rules(field.get(), batch);
-    const bool ok = batch.values == std::vector<double>({3, 1, -9e99}) &&
+    const bool ok = batch.values == std::vector<real>({3, 1, no_rule_result}) &&
                     gpu_batch_telemetry(field.get()).rule_evaluations - count == (gpu_backend_is_cuda() ? batch.jobs.size() : 0);
     std::printf("[Density rules with up/down regulation and dead-cell masks] %s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
@@ -430,7 +466,7 @@ static int test_device_motility_randomness()
 {
     const auto field = create_field(2, 2, 2, 1);
     batch_fill_field(field.get(), {0.0});
-    std::vector<double> sampled;
+    std::vector<real> sampled;
     gpu_capture_gradients(field.get(), {2.0, 2.0, 2.0}, {}, sampled);
 
     constexpr unsigned int cells = 4096;
@@ -474,7 +510,7 @@ static int test_device_motility_randomness()
             ok &= forward.velocity[axis] == reverse.velocity[axis];
             squared += forward.velocity[axis] * forward.velocity[axis];
         }
-        ok &= std::abs(squared - 1.0) < 1e-12;
+        ok &= std::abs(squared - 1.0) <= precision_tolerance(1.0, 8.0);
         if (id % 2 == 0)
             ok &= forward.velocity[2] == 0.0;
     }
@@ -494,7 +530,9 @@ static int test_standard_phenotype_update()
     };
     std::vector<gpu_phenotype_output> results;
     gpu_update_phenotype(field.get(), 0.5, inputs, results);
-    const auto near = [](double a, double b) { return std::abs(a - b) < 1e-12; };
+    const auto near = [](real a, double b) {
+        return std::abs(a - b) <= precision_tolerance(b, 16.0);
+    };
     const auto& grown = results[0];
     const auto& clamped = results[1];
     const bool ok = near(grown.fluid, 59) && near(grown.nuclear_fluid, 11.8) &&
@@ -546,7 +584,8 @@ static int test_lifecycle_decisions()
     const auto& full = placements[0].displacement;
     const auto& planar = placements[1].displacement;
     const auto norm_squared = full[0] * full[0] + full[1] * full[1] + full[2] * full[2];
-    const bool division_ok = full[0] != placements[2].displacement[0] && std::abs(norm_squared - 16.0) < 1e-12 &&
+    const bool division_ok = full[0] != placements[2].displacement[0] &&
+                             std::abs(norm_squared - 16.0) <= precision_tolerance(16.0, 16.0) &&
                              full[0] == planar[0] && full[1] == planar[1] && planar[2] == 0.0;
     std::printf("[Device daughter placement respects radius and polarity] %s\n", division_ok ? "PASS" : "FAIL");
     return ok && transforms_ok && division_ok ? 0 : 1;

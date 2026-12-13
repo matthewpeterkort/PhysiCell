@@ -23,9 +23,9 @@ struct column_requirements
 
     bool nuclear_target{}, cytoplasmic_target{};
 
-    static bool same_bits(double left, double right)
+    static bool same_bits(real left, real right)
     {
-        return std::bit_cast<std::uint64_t>(left) == std::bit_cast<std::uint64_t>(right);
+        return std::bit_cast<real_bits>(left) == std::bit_cast<real_bits>(right);
     }
 
     void inspect_seed(const resident_cell& cell, const resident_type& type, unsigned int substrates)
@@ -35,7 +35,7 @@ struct column_requirements
         geometry |= cell.geometry_type != cell.type;
         nuclei |= cell.nuclei != 1;
         bias |= std::memcmp(cell.bias_direction, motion.bias_direction, sizeof(cell.bias_direction)) != 0;
-        constexpr double zero[3]{};
+        constexpr real zero[3]{};
         motility |= std::memcmp(cell.motility, zero, sizeof(zero)) != 0;
         const auto& state = cell.phenotype;
         nuclear_target |= cell.death >= 0 || !same_bits(state.target_nuclear, type.transform_target_nuclear);
@@ -136,21 +136,21 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const re
 
     auto& columns = p.columns;
     if (needs.rupture)
-        view.rupture_volume = columns.allocate<double>(slots);
+        view.rupture_volume = columns.allocate<real>(slots);
     if (needs.motility)
         view.motility_values = columns.allocate<resident_direction>(slots);
     if (needs.damage)
-        view.damage = columns.allocate<double>(slots);
+        view.damage = columns.allocate<real>(slots);
     if (needs.calcified)
-        view.calcified = columns.allocate<double>(slots);
+        view.calcified = columns.allocate<real>(slots);
     if (needs.speed)
-        view.migration_speed = columns.allocate<double>(slots);
+        view.migration_speed = columns.allocate<real>(slots);
     if (initial.capture_pressure)
-        view.pressure = columns.allocate<double>(slots, initial.host_columns);
+        view.pressure = columns.allocate<real>(slots, initial.host_columns);
     if (needs.nuclear_target)
-        view.nuclear_target = columns.allocate<double>(slots);
+        view.nuclear_target = columns.allocate<real>(slots);
     if (initial.capture_cytoplasmic_target && needs.cytoplasmic_target)
-        view.cytoplasmic_target = columns.allocate<double>(slots);
+        view.cytoplasmic_target = columns.allocate<real>(slots);
     if (initial.needs_orientation(p.can_divide))
         view.orientation = columns.allocate<resident_direction>(slots, initial.host_columns && !initial.polarized());
     if (needs.geometry && (initial.capture_cell_metadata || p.can_divide))
@@ -162,25 +162,25 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const re
 
     for (unsigned int i = 0; i < resident_rate_count; ++i)
         if (needs.mutable_rates[i])
-            view.rates[i] = columns.allocate<double>(slots, initial.host_columns && i >= resident_max_substrates);
+            view.rates[i] = columns.allocate<real>(slots, initial.host_columns && i >= resident_max_substrates);
 }
 
-static __device__ double resident_secretion_rate(resident_view view, unsigned int slot, unsigned int substrate)
+static __device__ real resident_secretion_rate(resident_view view, unsigned int slot, unsigned int substrate)
 {
     if (const auto* column = view.rates[substrate])
         return column[slot];
     const auto& cell = view.cells[slot];
-    return cell.death < 0 ? view.types[cell.type].secretion[substrate] : 0.0;
+    return cell.death < 0 ? view.types[cell.type].secretion[substrate] : real(0);
 }
 
-static __device__ double resident_death_rate(resident_view view, unsigned int slot, unsigned int model)
+static __device__ real resident_death_rate(resident_view view, unsigned int slot, unsigned int model)
 {
     if (const auto* column = view.rates[resident_max_substrates + model])
         return column[slot];
     return view.types[view.cells[slot].type].death_rates[model];
 }
 
-static __device__ void resident_set_rate(resident_view view, unsigned int slot, unsigned int index, double value)
+static __device__ void resident_set_rate(resident_view view, unsigned int slot, unsigned int index, real value)
 {
     if (auto* column = view.rates[index])
         column[slot] = value;
@@ -194,7 +194,7 @@ static __device__ void resident_copy_rates(resident_view view, unsigned int from
 }
 
 static __device__ void resident_store_rates(resident_view view, unsigned int slot,
-                                            const double* secretion, const double* death)
+                                            const real* secretion, const real* death)
 {
     for (unsigned int s = 0; s < view.substrates_count; ++s)
         resident_set_rate(view, slot, s, secretion[s]);

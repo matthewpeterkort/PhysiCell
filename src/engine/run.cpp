@@ -90,7 +90,7 @@ void run_simulation(const std::string& path, const Run_Options& options)
         resident_diffusion_parameters(field, settings.time_steps.diffusion);
         validate_population(field, definitions, prepared.tissue, random, prepared.signals, settings,
                             runtime_options, options.snapshot_format);
-        std::cout << "Validated " << path << '\n';
+        std::cout << "Validated " << path << " (fp" << sizeof(BioFVM::real) * 8 << ")\n";
         return;
     }
 

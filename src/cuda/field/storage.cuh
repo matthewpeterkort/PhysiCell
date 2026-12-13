@@ -15,9 +15,9 @@ struct gpu_field
 
     gpu_telemetry telemetry;
     struct { unsigned int nx, ny, nz, ns, nv; } p{};
-    device_buffer<double> concentrations;
-    device_buffer<double> diffusion_scale, decay;
-    device_buffer<double> denom_x, cx, denom_y, cy, denom_z, cz;
+    device_buffer<real> concentrations;
+    device_buffer<real> diffusion_scale, decay;
+    device_buffer<real> denom_x, cx, denom_y, cy, denom_z, cz;
     device_buffer<unsigned int> diffusing, non_diffusing;
     unsigned int nd = 0, nn = 0;
 };

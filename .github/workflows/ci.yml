@@ -39,7 +39,7 @@ jobs:
       fail-fast: false
       matrix:
         arch: [sm_80, sm_86]
-        precision: [fp64]
+        precision: [fp32, fp64]
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/cuda

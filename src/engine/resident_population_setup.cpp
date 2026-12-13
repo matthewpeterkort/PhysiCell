@@ -70,6 +70,7 @@
 #include "config/initial_tissue.h"
 #include "resident_model_packing.h"
 #include "cuda/runtime.h"
+#include "cuda/motion_grid.h"
 #include "run.h"
 
 #include <algorithm>
@@ -91,17 +92,13 @@ namespace PhysiCell
 static gpu_motion_grid pack_motion_grid(const Cartesian_Mesh& mesh)
 {
 	gpu_motion_grid grid{};
-	for (int axis = 0; axis < 3; ++axis)
-	{
-		grid.minimum[axis] = mesh.bounding_box[axis];
-		grid.maximum[axis] = mesh.bounding_box[axis + 3];
-	}
 	grid.spacing[0] = mesh.dx;
 	grid.spacing[1] = mesh.dy;
 	grid.spacing[2] = mesh.dz;
 	grid.extent[0] = static_cast<unsigned int>(mesh.x_coordinates.size());
 	grid.extent[1] = static_cast<unsigned int>(mesh.y_coordinates.size());
 	grid.extent[2] = static_cast<unsigned int>(mesh.z_coordinates.size());
+	set_grid_frame(grid, mesh.bounding_box.data());
 	return grid;
 }
 
@@ -187,7 +184,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	if (!substrates || substrates > resident_max_substrates)
 		throw std::invalid_argument("Unsupported substrate count for resident CUDA cells");
 	initial.motion.diffusion_grid = pack_motion_grid(microenvironment.mesh);
-	initial.spacing = {microenvironment.mesh.dx, microenvironment.mesh.dy, microenvironment.mesh.dz};
+	initial.spacing = {real(microenvironment.mesh.dx), real(microenvironment.mesh.dy), real(microenvironment.mesh.dz)};
 	initial.voxel_volume = microenvironment.mesh.dV;
 	initial.seed = random.seed();
 	initial.capture_contacts = settings.enable_full_saves;
@@ -258,7 +255,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			if (!host_bins)
 				return;
 			auto& reach = initial.voxel_reach[voxel];
-			reach = std::max(reach, phenotype.geometry.radius * phenotype.mechanics.relative_maximum_adhesion_distance);
+			reach = std::max(reach, real(phenotype.geometry.radius * phenotype.mechanics.relative_maximum_adhesion_distance));
 		};
 		load_initial_tissue(tissue, definitions, microenvironment, random, signals, {
 		    [&](Cell_Definition& definition, const std::array<double, 3>& position) {
@@ -266,10 +263,14 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			    if (id >= gpu_no_contact)
 				    throw std::invalid_argument("Initial resident CUDA population exceeds slot capacity");
 			    const auto type = find_cell_definition_index(definitions, definition.type);
-			    const auto x = position[0], y = position[1], z = position[2];
-			    const auto mechanics = host_bins ? underlying_mesh.nearest_voxel_index(x, y, z) : -1;
-			    auto& mesh = microenvironment.mesh;
-			    const auto diffusion = mesh.is_position_valid(x, y, z) ? mesh.nearest_voxel_index(x, y, z) : -1;
+			    const auto& grid = initial.motion.diffusion_grid;
+			    gpu_cell_location location{};
+			    for (int axis = 0; axis < 3; ++axis)
+				    location.position[axis] = import_coordinate(position[axis], bounds.data(), grid, axis);
+			    location.diffusion_voxel = motion_voxel(grid, location.position);
+			    location.mechanics_voxel = host_bins ? motion_voxel(initial.motion.mechanics_grid, location.position) : -1;
+			    if (host_bins && location.mechanics_voxel < 0)
+				    location.mechanics_voxel = underlying_mesh.nearest_voxel_index(position[0], position[1], position[2]);
 			    if (keep_draws)
 			    {
 				    // Upstream draws a default orientation before the chosen definition.
@@ -280,12 +281,12 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 				    if (keep_orientation)
 				    {
 					    const double xy = std::sqrt(1.0 - z_orientation * z_orientation);
-					    imports.orientations.push_back({{xy * std::cos(theta), xy * std::sin(theta), z_orientation}});
+					    imports.orientations.push_back({{real(xy * std::cos(theta)), real(xy * std::sin(theta)), real(z_orientation)}});
 				    }
 			    }
-			    grow_reach(mechanics, seed_defaults[type]);
+			    grow_reach(location.mechanics_voxel, seed_defaults[type]);
 			    imports.types.push_back(static_cast<resident_type_index>(type));
-			    initial.locations.push_back({{x, y, z}, mechanics, diffusion});
+			    initial.locations.push_back(location);
 		    },
 		    [&] { return imports.size(); },
 		    [&](std::size_t slot) { return definitions.ordered[imports.types[slot]]->type; },
@@ -383,6 +384,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		if (!initial_path.empty() && !overrides.empty())
 		{
 			resident_snapshot snapshot;
+			snapshot.frame = initial.motion.diffusion_grid.frame;
 			snapshot.cells.swap(initial.cells);
 			snapshot.locations.swap(initial.locations);
 			snapshot.custom_values.swap(initial.custom_values);
@@ -478,6 +480,7 @@ Resident_Population::Resident_Population(
 	if (!initial_written && !initial_path.empty())
 	{
 		resident_snapshot snapshot;
+		snapshot.frame = initial.motion.diffusion_grid.frame;
 		if (initial.generated_per_type)
 			capture_snapshot_cells(*resident_cells, snapshot, initial_path);
 		else

@@ -37,8 +37,8 @@ static __global__ void spatial_forces(unsigned int first, resident_view view,
 }
 
 static __global__ void integrate_rows(unsigned int first, resident_view view,
-    const resident_velocity* velocities, const double* density, unsigned int nx, unsigned int ny,
-    unsigned int nz, unsigned int voxels, gpu_gradient_spacing spacing, double dt,
+    const resident_velocity* velocities, const real* density, unsigned int nx, unsigned int ny,
+    unsigned int nz, unsigned int voxels, gpu_gradient_spacing spacing, real dt,
     std::uint64_t epoch, gpu_motion_step motion)
 {
     const auto row = (first + blockIdx.x) * blockDim.x + threadIdx.x;

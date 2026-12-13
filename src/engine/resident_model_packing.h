@@ -20,6 +20,6 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
     unsigned int substrates, resident_population& initial);
 
 gpu_phenotype_input pack_phenotype_input(const Phenotype& phenotype);
-std::vector<double> pack_custom_cell_data(const Custom_Cell_Data& custom);
+std::vector<BioFVM::real> pack_custom_cell_data(const Custom_Cell_Data& custom);
 
 }

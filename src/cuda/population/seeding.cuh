@@ -61,7 +61,7 @@ static __global__ void resident_generate_cells(unsigned int first, resident_view
     if (view.orientation)
         random_unit_direction(cell_random(view.seed, 0, slot, 15, 3),
                               cell_random(view.seed, 0, slot, 15, 4), false, view.orientation[slot].axes);
-    resident_rebin(location, cell, grids);
+    resident_rebin(view, location, cell, grids);
 
     if (view.members)
     {

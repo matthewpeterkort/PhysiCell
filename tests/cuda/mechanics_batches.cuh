@@ -134,7 +134,7 @@ void gpu_compute_pair_forces(batch_field* g, gpu_pair_batch& batch)
     }
     g->batches.pair_forces += count;
     g->batches.pair_bytes += count * (sizeof(gpu_pair_cell) + sizeof(gpu_pair_result)) +
-                    (batch.voxel_reach.size() + batch.affinities.size()) * sizeof(double) +
+                    (batch.voxel_reach.size() + batch.affinities.size()) * sizeof(real) +
                     batch.affinity_overrides.size() * sizeof(unsigned int);
     g->batches.pair_bytes += batch.contact_cells.size() * sizeof(unsigned int);
 }
@@ -142,7 +142,7 @@ void gpu_compute_pair_forces(batch_field* g, gpu_pair_batch& batch)
 static __global__ void propose_interaction_rows(const gpu_interaction_cell* cells, const gpu_interaction_rates* rates,
                                                  unsigned int types, const unsigned int* offsets, const unsigned int* contacts,
                                                  gpu_interaction_result* results, unsigned long long* claims, std::size_t count,
-                                                 double dt, unsigned int seed, std::uint64_t step)
+                                                 real dt, unsigned int seed, std::uint64_t step)
 {
     const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (i >= count)
@@ -164,7 +164,7 @@ static __global__ void resolve_interaction_rows(const gpu_interaction_cell* cell
 }
 
 void gpu_resolve_interactions(batch_field* g, const gpu_pair_batch& pairs, gpu_interaction_batch& batch,
-                              double dt, unsigned int seed, std::uint64_t step)
+                              real dt, unsigned int seed, std::uint64_t step)
 {
     const auto count = batch.cells.size();
     batch.results.resize(count);
@@ -192,7 +192,7 @@ void gpu_resolve_interactions(batch_field* g, const gpu_pair_batch& pairs, gpu_i
 static __global__ void evaluate_attachment_rows(pair_view view, const gpu_attachment_rates* rates,
                                                  const unsigned int* offsets, const unsigned int* contact_offsets,
                                                  const unsigned int* contacts, unsigned char* attach, unsigned char* detach,
-                                                 std::size_t count, double dt, unsigned int seed, std::uint64_t step)
+                                                 std::size_t count, real dt, unsigned int seed, std::uint64_t step)
 {
     const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (i < count)
@@ -200,7 +200,7 @@ static __global__ void evaluate_attachment_rows(pair_view view, const gpu_attach
 }
 
 void gpu_propose_attachments(batch_field* g, const gpu_pair_batch& pairs, gpu_attachment_batch& springs,
-                             double dt, unsigned int seed, std::uint64_t step)
+                             real dt, unsigned int seed, std::uint64_t step)
 {
     const auto count = pairs.cells.size();
     springs.attach.resize(pairs.contact_cells.size());
@@ -229,7 +229,7 @@ void gpu_propose_attachments(batch_field* g, const gpu_pair_batch& pairs, gpu_at
 }
 
 static __global__ void update_pair_springs(pair_view view, gpu_pair_result* pairs, const gpu_pair_motion_input* motion,
-                                            const double* elasticity, const unsigned int* offsets,
+                                            const real* elasticity, const unsigned int* offsets,
                                             const unsigned int* targets, gpu_spring_velocity* velocities, std::size_t count)
 {
     const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
@@ -262,7 +262,7 @@ void gpu_apply_pair_springs(batch_field* g, gpu_pair_batch& pairs, gpu_spring_ba
     for (std::size_t i = 0; i < count; ++i)
         std::copy_n(springs.velocities[i].components, 3, pairs.results[i].velocity);
     pairs.velocity_includes_motility = true;
-    g->batches.spring_bytes += count * (sizeof(gpu_pair_motion_input) + sizeof(gpu_spring_velocity) + sizeof(double)) +
+    g->batches.spring_bytes += count * (sizeof(gpu_pair_motion_input) + sizeof(gpu_spring_velocity) + sizeof(real)) +
                     (springs.offsets.size() + springs.targets.size()) * sizeof(unsigned int);
 }
 
@@ -321,9 +321,9 @@ void gpu_integrate_motion(batch_field* g, const gpu_motion_step& step, std::vect
     g->batches.motion_bytes += 2 * bytes;
 }
 
-static __global__ void update_motility(const double* field, unsigned int nx, unsigned int ny,
+static __global__ void update_motility(const real* field, unsigned int nx, unsigned int ny,
                                        unsigned int nz, unsigned int nv, gpu_gradient_spacing spacing,
-                                       const gpu_motility_input* inputs, const double* weights,
+                                       const gpu_motility_input* inputs, const real* weights,
                                        gpu_motility_output* outputs, std::size_t count, gpu_motility_random random)
 {
     const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
@@ -333,7 +333,7 @@ static __global__ void update_motility(const double* field, unsigned int nx, uns
 
 void gpu_compute_motility(batch_field* g, gpu_gradient_spacing spacing,
                           const std::vector<gpu_motility_input>& inputs,
-                          const std::vector<double>& weights,
+                          const std::vector<real>& weights,
                           std::vector<gpu_motility_output>& results, gpu_motility_random random)
 {
     results.resize(inputs.size());
@@ -343,7 +343,7 @@ void gpu_compute_motility(batch_field* g, gpu_gradient_spacing spacing,
     g->motility_outputs.reserve(inputs.size());
     g->motility_weights.reserve(weights.size());
     const auto input_bytes = inputs.size() * sizeof(gpu_motility_input);
-    const auto weight_bytes = weights.size() * sizeof(double);
+    const auto weight_bytes = weights.size() * sizeof(real);
     const auto output_bytes = results.size() * sizeof(gpu_motility_output);
     CUDA_CHECK(cudaMemcpy(g->motility_inputs.data(), inputs.data(), input_bytes, cudaMemcpyHostToDevice));
     if (weight_bytes)
@@ -359,10 +359,10 @@ void gpu_compute_motility(batch_field* g, gpu_gradient_spacing spacing,
 }
 
 void gpu_capture_gradients(batch_field* g, gpu_gradient_spacing spacing,
-                           const std::vector<unsigned int>& voxels, std::vector<double>& values)
+                           const std::vector<unsigned int>& voxels, std::vector<real>& values)
 {
-    const auto field_bytes = static_cast<std::size_t>(g->p.nv) * g->p.ns * sizeof(double);
-    g->gradient_snapshot.reserve(field_bytes / sizeof(double));
+    const auto field_bytes = static_cast<std::size_t>(g->p.nv) * g->p.ns * sizeof(real);
+    g->gradient_snapshot.reserve(field_bytes / sizeof(real));
     const auto count = voxels.size() * g->p.ns;
     values.resize(3 * count);
     g->gradient_voxels.reserve(voxels.size());
@@ -377,14 +377,14 @@ void gpu_capture_gradients(batch_field* g, gpu_gradient_spacing spacing,
         g->gradient_snapshot.data(), g->p.nx, g->p.ny, g->p.nz, g->p.nv, g->p.ns,
         g->gradient_voxels.data(), count, spacing, g->gradient_values.data());
     CUDA_CHECK(cudaGetLastError());
-    const auto result_bytes = values.size() * sizeof(double);
+    const auto result_bytes = values.size() * sizeof(real);
     CUDA_CHECK(cudaMemcpy(values.data(), g->gradient_values.data(), result_bytes, cudaMemcpyDeviceToHost));
     g->batches.gradient_bytes += request_bytes + result_bytes;
 }
 
-void gpu_download_gradient_snapshot(batch_field* g, double* host_soa)
+void gpu_download_gradient_snapshot(batch_field* g, real* host_soa)
 {
-    const auto bytes = static_cast<std::size_t>(g->p.nv) * g->p.ns * sizeof(double);
+    const auto bytes = static_cast<std::size_t>(g->p.nv) * g->p.ns * sizeof(real);
     CUDA_CHECK(cudaMemcpy(host_soa, g->gradient_snapshot.data(), bytes, cudaMemcpyDeviceToHost));
     g->batches.gradient_bytes += bytes;
     ++g->batches.gradient_snapshot_downloads;

@@ -15,8 +15,8 @@ struct batch_field final : gpu_field
     bool sec_mask_initialized = false;
 
     device_buffer<std::uint64_t> secretion_keys;
-    device_buffer<double> secretion_source, secretion_denominator, secretion_export;
-    device_buffer<double> gradient_snapshot, gradient_values, motility_weights;
+    device_buffer<real> secretion_source, secretion_denominator, secretion_export;
+    device_buffer<real> gradient_snapshot, gradient_values, motility_weights;
     device_buffer<unsigned int> gradient_voxels;
     device_buffer<gpu_motility_input> motility_inputs;
     device_buffer<gpu_motility_output> motility_outputs;
@@ -26,15 +26,15 @@ struct batch_field final : gpu_field
     const gpu_pair_batch* pair_motion_owner = nullptr;
     std::size_t pair_motion_epoch = 0;
     device_buffer<gpu_pair_voxel_center> pair_centers;
-    device_buffer<double> pair_voxel_reach;
+    device_buffer<real> pair_voxel_reach;
     device_buffer<unsigned int> pair_voxel_offsets, pair_voxel_cells, pair_neighbor_offsets, pair_neighbors;
     std::shared_ptr<const gpu_pair_topology> pair_topology;
     std::shared_ptr<const gpu_pair_membership> pair_membership;
-    device_buffer<double> pair_affinities;
+    device_buffer<real> pair_affinities;
     device_buffer<unsigned int> pair_affinity_overrides;
     device_buffer<gpu_pair_result> pair_results;
     device_buffer<gpu_pair_motion_input> pair_motion_inputs;
-    device_buffer<double> spring_elasticity;
+    device_buffer<real> spring_elasticity;
     device_buffer<unsigned int> spring_offsets, spring_targets;
     device_buffer<gpu_spring_velocity> spring_velocities;
     device_buffer<gpu_attachment_rates> attachment_rates;
@@ -44,7 +44,7 @@ struct batch_field final : gpu_field
     device_buffer<gpu_rule_signal> rule_signals;
     device_buffer<gpu_rule> rules;
     device_buffer<gpu_rule_job> rule_jobs;
-    device_buffer<double> rule_values;
+    device_buffer<real> rule_values;
     device_buffer<gpu_phenotype_input> phenotype_inputs;
     device_buffer<gpu_phenotype_output> phenotype_results;
     device_buffer<gpu_lifecycle_cell> lifecycle_cells;
@@ -52,7 +52,7 @@ struct batch_field final : gpu_field
     device_buffer<gpu_death_choice> lifecycle_deaths;
     device_buffer<gpu_lifecycle_result> lifecycle_results;
     device_buffer<gpu_transformation_cell> transformation_cells;
-    device_buffer<double> transformation_rates;
+    device_buffer<real> transformation_rates;
     device_buffer<int> transformation_targets;
     device_buffer<gpu_division_input> division_inputs;
     device_buffer<gpu_division_output> division_results;

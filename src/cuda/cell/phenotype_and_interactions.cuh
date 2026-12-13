@@ -11,13 +11,13 @@ namespace BioFVM
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static gpu_phenotype_output update_phenotype_values(const gpu_phenotype_input& input, double dt)
+static gpu_phenotype_output update_phenotype_values(const gpu_phenotype_input& input, real dt)
 {
     gpu_phenotype_output result{};
     result.fluid = input.fluid + dt * input.fluid_rate * (input.target_fluid * input.total - input.fluid);
     if (result.fluid < 0.0)
         result.fluid = 0.0;
-    result.nuclear_fluid = (input.nuclear / (input.total + 1e-16)) * result.fluid;
+    result.nuclear_fluid = (input.nuclear / (input.total + real(1e-16))) * result.fluid;
     result.cytoplasmic_fluid = result.fluid - result.nuclear_fluid;
     result.nuclear_solid = input.nuclear_solid + dt * input.nuclear_rate * (input.target_nuclear - input.nuclear_solid);
     if (result.nuclear_solid < 0.0)
@@ -29,30 +29,30 @@ static gpu_phenotype_output update_phenotype_values(const gpu_phenotype_input& i
         result.cytoplasmic_solid = 0.0;
     result.nuclear = result.nuclear_solid + result.nuclear_fluid;
     result.cytoplasmic = result.cytoplasmic_solid + result.cytoplasmic_fluid;
-    result.calcified = input.calcified + dt * input.calcification_rate * (1.0 - input.calcified);
+    result.calcified = input.calcified + dt * input.calcification_rate * (real(1) - input.calcified);
     result.total = result.cytoplasmic + result.nuclear;
-    result.fluid_fraction = result.fluid / (1e-16 + result.total);
-    constexpr double four_thirds_pi = 4.188790204786391;
-    constexpr double one_third = 0.333333333333333333333333333333333333333;
+    result.fluid_fraction = result.fluid / (real(1e-16) + result.total);
+    constexpr real four_thirds_pi = 4.188790204786391;
+    constexpr real one_third = 0.333333333333333333333333333333333333333;
     result.radius = pow(result.total / four_thirds_pi, one_third);
     result.nuclear_radius = pow(result.nuclear / four_thirds_pi, one_third);
-    result.surface_area = (result.total / result.radius) * 3.0;
+    result.surface_area = (result.total / result.radius) * real(3);
     result.damage = input.damage;
-    if (input.damage_rate > 1e-8 || input.repair_rate > 1e-8)
-        result.damage = (result.damage + dt * input.damage_rate) / (1.0 + dt * input.repair_rate);
+    if (input.damage_rate > real(1e-8) || input.repair_rate > real(1e-8))
+        result.damage = (result.damage + dt * input.damage_rate) / (real(1) + dt * input.repair_rate);
     return result;
 }
 
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static int select_transformation(const gpu_transformation_cell& cell, const double* rates,
-                                 double dt, unsigned int seed, std::uint64_t step)
+static int select_transformation(const gpu_transformation_cell& cell, const real* rates,
+                                 real dt, unsigned int seed, std::uint64_t step)
 {
     for (auto rate = cell.first_rate; rate < cell.end_rate; ++rate)
     {
         const auto type = rate - cell.first_rate;
-        if (cell_random(seed, step, cell.id, 8, type) <= rates[rate] * dt)
+        if (event_occurs(rates[rate] * dt, seed, step, cell.id, 8, type, true))
             return static_cast<int>(type);
     }
     return -1;
@@ -62,7 +62,7 @@ static int select_transformation(const gpu_transformation_cell& cell, const doub
 __host__ __device__
 #endif
 static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, const gpu_cycle_link* links,
-                                               const gpu_death_choice* deaths, double dt, unsigned int seed,
+                                               const gpu_death_choice* deaths, real dt, unsigned int seed,
                                                std::uint64_t step)
 {
     auto phase = cell.current_phase;
@@ -71,7 +71,7 @@ static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, c
     for (auto i = cell.first_death; i < cell.end_death; ++i)
     {
         const auto model = i - cell.first_death;
-        if (cell_random(seed, step, cell.id, 2, model) < deaths[i].rate * dt)
+        if (event_occurs(deaths[i].rate * dt, seed, step, cell.id, 2, model))
         {
             result.death_model = static_cast<int>(model);
             phase = deaths[i].initial_phase;
@@ -86,8 +86,8 @@ static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, c
         if (link.waits_for_rupture && cell.total_volume < rupture)
             continue;
         const auto transition = link.fixed_duration
-            ? result.elapsed > (1.0 / link.rate) - 0.5 * dt
-            : cell_random(seed, step, cell.id, 3, i - phase.first_link) < link.rate * dt;
+            ? result.elapsed > (real(1) / link.rate) - real(0.5) * dt
+            : event_occurs(link.rate * dt, seed, step, cell.id, 3, i - phase.first_link);
         if (!transition)
             continue;
         result.divide = phase.divide;

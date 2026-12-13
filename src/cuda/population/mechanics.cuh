@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <cub/block/block_reduce.cuh>
 #include <cuda/functional>
+#include <cuda/std/bit>
 #include <limits>
 #include <type_traits>
 
@@ -23,7 +24,7 @@ struct resident_contact_geometry
 };
 
 static __global__ void resident_pack_mechanics(unsigned int first, unsigned int total_blocks,
-                                               resident_view view, resident_pair_cell* pairs, double* voxel_reach,
+                                               resident_view view, resident_pair_cell* pairs, real* voxel_reach,
                                                float* block_reach,
                                                resident_contact_geometry contacts,
                                                unsigned int* keys, unsigned int* slots, unsigned int* masks)
@@ -61,7 +62,7 @@ static __global__ void resident_pack_mechanics(unsigned int first, unsigned int 
                 contacts.members[row] = view.members[row];
         }
     }
-    double extent = 0.0;
+    real extent = 0.0;
     if (row < active)
     {
         const auto& cell = view.cells[row];
@@ -69,12 +70,12 @@ static __global__ void resident_pack_mechanics(unsigned int first, unsigned int 
         if (voxel >= 0)
             extent = fmax(cell.radius, cell.radius * type.relative_reach);
         if (pairs)
-            pairs[row] = {cell.radius, static_cast<int>(cell.type), cell.movable && !cell.outside, type.wall};
+            pairs[row] = {cell.radius, cell.type, cell.movable && !cell.outside, type.wall};
     }
     if (block_reach)
     {
         // Every thread participates, including spare slots. Round the
-        // search bound outward and keep actual forces in FP64.
+        // search bound outward when narrowing from FP64.
         using Reduction = cub::BlockReduce<float, resident_block>;
         __shared__ typename Reduction::TempStorage scratch;
         const auto maximum = Reduction(scratch).Reduce(__double2float_ru(extent), cuda::maximum<>{});
@@ -83,8 +84,9 @@ static __global__ void resident_pack_mechanics(unsigned int first, unsigned int 
     }
     else if (extent > 0.0)
     {
-        auto* reach = reinterpret_cast<unsigned long long*>(voxel_reach + voxel);
-        const auto value = static_cast<unsigned long long>(__double_as_longlong(extent));
+        // Nonnegative IEEE values sort in the same order as their unsigned bits.
+        auto* reach = reinterpret_cast<real_bits*>(voxel_reach + voxel);
+        const auto value = cuda::std::bit_cast<real_bits>(extent);
         if (view.distributed)
             atomicMax_system(reach, value);
         else
@@ -109,7 +111,7 @@ static __global__ void resident_pack_sorted_geometry(unsigned int first, residen
 }
 
 static __device__ void resident_integrate_motion(resident_view view, unsigned int row,
-    const double* force, gpu_motion_step motion, bool springs)
+    const real* force, gpu_motion_step motion, bool springs)
 {
     auto& cell = view.cells[row];
     if (cell.outside || !cell.movable)
@@ -119,11 +121,11 @@ static __device__ void resident_integrate_motion(resident_view view, unsigned in
     for (int axis = 0; axis < 3; ++axis)
     {
         const auto velocity = springs ? force[axis] : force[axis] + motility.axes[axis];
-        location.position[axis] += motion.current_scale * velocity;
-        location.position[axis] += motion.previous_scale * cell.previous_velocity[axis];
+        move_coordinate(location.position[axis], motion.current_scale * velocity,
+                        motion.previous_scale * cell.previous_velocity[axis]);
         cell.previous_velocity[axis] = velocity;
     }
-    resident_rebin(location, cell, motion);
+    resident_rebin(view, location, cell, motion);
 }
 
 template<class Position, class Cell>
@@ -146,8 +148,8 @@ static void with_spatial_cells(gpu_resident_cells& p, Operation operation)
 }
 
 static __device__ void resident_update_motility(resident_view view, unsigned int row,
-    const double* density, unsigned int nx, unsigned int ny, unsigned int nz, unsigned int voxels,
-    gpu_gradient_spacing spacing, double dt, std::uint64_t epoch)
+    const real* density, unsigned int nx, unsigned int ny, unsigned int nz, unsigned int voxels,
+    gpu_gradient_spacing spacing, real dt, std::uint64_t epoch)
 {
     const auto& cell = view.cells[row];
     const auto& type = view.types[cell.type];
@@ -181,9 +183,9 @@ static __device__ void resident_update_motility(resident_view view, unsigned int
 template<bool implicit_bins, class Cell, class Position, class Reach>
 static __global__ void resident_mechanics(unsigned int first, resident_view view, pair_geometry<Cell, Position, Reach> pairs,
                                           resident_velocity* velocities, unsigned int* contact_counts,
-                                          const double* density, unsigned int nx, unsigned int ny, unsigned int nz,
+                                          const real* density, unsigned int nx, unsigned int ny, unsigned int nz,
                                           unsigned int voxels, gpu_gradient_spacing spacing,
-                                          double dt, std::uint64_t epoch,
+                                          real dt, std::uint64_t epoch,
                                           gpu_interaction_result* events, unsigned long long* claims,
                                           gpu_cell_id* order, unsigned int* ordered_slots, gpu_motion_step motion)
 {
@@ -251,7 +253,7 @@ static __global__ void resident_mechanics(unsigned int first, resident_view view
 }
 
 static __global__ void resident_propose_detachment(resident_view view, unsigned int* candidates,
-                                                    double dt, std::uint64_t epoch)
+                                                    real dt, std::uint64_t epoch)
 {
     const auto slot = blockIdx.x * blockDim.x + threadIdx.x;
     if (slot >= view.control->count)
@@ -262,7 +264,7 @@ static __global__ void resident_propose_detachment(resident_view view, unsigned 
     auto* targets = candidates + static_cast<std::size_t>(slot) * view.spring_degree;
     unsigned int count = 0;
     for (unsigned int edge = 0; !cell.outside && edge < view.spring_counts[slot]; ++edge)
-        if (cell_random(view.seed, epoch, cell.id, 9, edge) <= probability)
+        if (event_occurs(probability, view.seed, epoch, cell.id, 9, edge, true))
             targets[count++] = edges[edge];
     if (count < view.spring_degree)
         targets[count] = gpu_no_contact;
@@ -273,7 +275,7 @@ struct resident_spring_contact
     resident_view view;
     resident_pair_view pairs;
     unsigned int slot;
-    double dt;
+    real dt;
     std::uint64_t epoch;
 
     __host__ __device__ void operator()(unsigned int other, unsigned int draw) const
@@ -283,15 +285,15 @@ struct resident_spring_contact
         const auto& target = view.cells[other];
         if (view.spring_counts[slot] < type.attachment_limit &&
             view.spring_counts[other] < view.types[target.type].attachment_limit &&
-            cell_random(view.seed, epoch, actor.id, 10, draw) <=
-                type.attach_rate * dt * pair_affinity(pairs, slot, target.type))
+            event_occurs(type.attach_rate * dt * pair_affinity(pairs, slot, target.type),
+                         view.seed, epoch, actor.id, 10, draw, true))
             resident_attach(view, slot, other);
     }
 };
 
 static __global__ void resident_commit_springs(resident_view view, resident_pair_view pairs,
                                               const unsigned int* detach,
-                                              double dt, std::uint64_t epoch)
+                                              real dt, std::uint64_t epoch)
 {
     for (unsigned int slot = 0; slot < view.control->count; ++slot)
     {
@@ -330,7 +332,8 @@ static __global__ void resident_spring_forces(resident_view view, resident_pair_
         const auto their = view.types[other_type].elasticity * pair_affinity(pairs, other, type);
         const auto strength = sqrt(own * their);
         for (int axis = 0; axis < 3; ++axis)
-            velocity[axis] += strength * (view.locations[other].position[axis] - view.locations[slot].position[axis]);
+            velocity[axis] += strength * coordinate_delta(view.locations[other].position[axis],
+                                                          view.locations[slot].position[axis]);
     }
 }
 

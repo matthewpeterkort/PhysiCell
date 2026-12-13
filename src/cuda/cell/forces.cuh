@@ -17,7 +17,7 @@ struct mechanics_membership_link
 
 struct spatial_xyz
 {
-    double position[3];
+    coordinate position[3];
 };
 
 // In a one-type population a neighbor contributes its radius and position.
@@ -25,13 +25,13 @@ struct spatial_xyz
 // readback only visits rows with a positive count from that same pass.
 struct single_type_radius
 {
-    double radius;
+    real radius;
     static constexpr int type = 0;
 };
 
 struct type_pair_strength
 {
-    double repulsion, adhesion;
+    real repulsion, adhesion;
 };
 
 // A bit per bin and a prefix per 32 bins map nonempty voxels to consecutive
@@ -66,7 +66,7 @@ struct occupied_bins
     }
 };
 
-template<class Cell, class Position = gpu_cell_location, class Reach = double>
+template<class Cell, class Position = gpu_cell_location, class Reach = real>
 struct pair_geometry
 {
     gpu_motion_grid domain;
@@ -75,7 +75,7 @@ struct pair_geometry
     const gpu_pair_voxel_center* centers;
     const Reach* voxel_reach;
     const unsigned int *voxel_offsets, *voxel_cells, *neighbor_offsets, *neighboring_voxels;
-    const double* affinities;
+    const real* affinities;
     const unsigned int* affinity_overrides;
     unsigned int types;
     const unsigned int* voxel_heads;
@@ -89,37 +89,37 @@ struct pair_geometry
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static bool pair_neighbor_voxel(const gpu_cell_location& position, double reach,
+static bool pair_neighbor_voxel(const gpu_cell_location& position, real reach,
                                 const gpu_pair_voxel_center& home, const gpu_pair_voxel_center& other,
-                                double other_reach)
+                                real other_reach)
 {
-    double squared = 0.0;
-    double delta = 0.0;
+    real squared = 0.0;
+    real delta = 0.0;
     int dimensions = 0;
     for (int axis = 0; axis < 3; ++axis)
     {
         if (home.center[axis] == other.center[axis])
             continue;
-        delta = position.position[axis] - 0.5 * (home.center[axis] + other.center[axis]);
+        delta = local_um(position.position[axis]) - real(0.5) * (home.center[axis] + other.center[axis]);
         squared += delta * delta;
         ++dimensions;
     }
-    const double limit = reach + other_reach;
+    const real limit = reach + other_reach;
     return dimensions == 1 ? !(fabs(delta) > limit) : !(squared > limit * limit);
 }
 
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static void apply_domain_wall(const gpu_motion_grid& domain, const double* position,
-                              double radius, gpu_pair_result& result)
+static void apply_domain_wall(const gpu_motion_grid& domain, const coordinate* position,
+                              real radius, gpu_pair_result& result)
 {
-    double distance = 9e99;
+    real distance = largest_real;
     int face = -1;
     for (int axis = 0; axis < 3; ++axis)
     {
-        const double lower = position[axis] - domain.minimum[axis];
-        const double upper = domain.maximum[axis] - position[axis];
+        const real lower = local_um(position[axis]) - domain.minimum[axis];
+        const real upper = domain.maximum[axis] - local_um(position[axis]);
         if (lower < distance)
         {
             distance = lower;
@@ -132,9 +132,11 @@ static void apply_domain_wall(const gpu_motion_grid& domain, const double* posit
         }
     }
 
-    const double x = position[0], y = position[1], z = position[2];
-    constexpr double tolerance = 1e-7;
-    constexpr double one_over_sqrt_3 = 0.57735026919;
+    const auto x = domain.frame.world(position[0], 0);
+    const auto y = domain.frame.world(position[1], 1);
+    const auto z = domain.frame.world(position[2], 2);
+    constexpr real tolerance = 1e-7;
+    constexpr real one_over_sqrt_3 = 0.57735026919;
     if (fabs(x - y) < tolerance && fabs(y - z) < tolerance && fabs(x - z) < tolerance)
     {
         // Preserve the 3D diagonal direction used by distance_to_domain_edge.
@@ -147,17 +149,17 @@ static void apply_domain_wall(const gpu_motion_grid& domain, const double* posit
     }
     else
     {
-        for (double& value : result.displacement)
+        for (real& value : result.displacement)
             value = 0.0;
         if (face >= 0)
-            result.displacement[face / 2] = face % 2 == 0 ? 1.0 : -1.0;
+            result.displacement[face / 2] = face % 2 == 0 ? real(1) : -real(1);
     }
     if (distance < radius)
     {
-        double force = 1.0 - distance / radius;
+        real force = real(1) - distance / radius;
         force *= force;
         force *= 100.0;
-        if (!(fabs(force) < 1e-16))
+        if (!(fabs(force) < real(1e-16)))
             for (int axis = 0; axis < 3; ++axis)
                 result.velocity[axis] += force * result.displacement[axis];
     }
@@ -167,7 +169,7 @@ template<class Cell, class Position, class Reach>
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static double pair_affinity(const pair_geometry<Cell, Position, Reach>& view, unsigned int slot, int target_type)
+static real pair_affinity(const pair_geometry<Cell, Position, Reach>& view, unsigned int slot, int target_type)
 {
     const auto override_row = view.affinity_overrides ? view.affinity_overrides[slot] : 0;
     const auto row = override_row ? override_row - 1 :
@@ -187,7 +189,7 @@ template<class Cell>
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static double pair_cell_reach(const Cell& cell, const resident_type* types)
+static real pair_cell_reach(const Cell& cell, const resident_type* types)
 {
     if constexpr (requires { cell.reach; })
         return cell.reach;
@@ -221,17 +223,17 @@ static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, uns
         if (i == other_index)
             continue;
         const auto& other = view.cells[other_index];
-        double displacement[3];
-        double distance_squared = 0.0;
+        real displacement[3];
+        real distance_squared = 0.0;
         for (int axis = 0; axis < 3; ++axis)
         {
-            displacement[axis] = position.position[axis] - view.positions[other_index].position[axis];
+            displacement[axis] = coordinate_delta(position.position[axis], view.positions[other_index].position[axis]);
             distance_squared += displacement[axis] * displacement[axis];
             if (!write_contacts)
                 result.displacement[axis] = displacement[axis];
         }
-        const double reach = pair_cell_reach(cell, view.mechanical_types) + pair_cell_reach(other, view.mechanical_types);
-        const double radius = cell.radius + other.radius;
+        const real reach = pair_cell_reach(cell, view.mechanical_types) + pair_cell_reach(other, view.mechanical_types);
+        const real radius = cell.radius + other.radius;
         const auto& own_strength = [&]() -> const auto& {
             if constexpr (requires { cell.adhesion; cell.repulsion; }) return cell;
             else return view.mechanical_types[cell.type];
@@ -241,15 +243,15 @@ static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, uns
             else return view.mechanical_types[other.type];
         }();
         const auto* type_pairs = view.type_pair_strengths;
-        const double repulsion = type_pairs ? 0.0 : own_strength.repulsion * other_strength.repulsion;
-        const double limit = radius > reach ? radius : reach;
-        if (distance_squared > limit * limit * (1.0 + 1e-12) &&
-            repulsion >= 0.0 && repulsion <= 1.7976931348623157e308)
+        const real repulsion = type_pairs ? real(0) : own_strength.repulsion * other_strength.repulsion;
+        const real limit = radius > reach ? radius : reach;
+        if (distance_squared > limit * limit * (real(1) + search_margin) &&
+            repulsion >= 0.0 && repulsion <= largest_real)
             continue;
 
-        double distance = sqrt(distance_squared);
-        if (distance < 0.00001)
-            distance = 0.00001;
+        real distance = sqrt(distance_squared);
+        if (distance < real(0.00001))
+            distance = real(0.00001);
         const bool adjacent = distance < reach;
         if (write_contacts)
         {
@@ -261,19 +263,19 @@ static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, uns
             }
             continue;
         }
-        double force = 0.0;
+        real force = 0.0;
         if (!(distance > radius))
         {
-            force = -distance / radius + 1.0;
+            force = -distance / radius + real(1);
             force *= force;
-            result.pressure += force / 0.027288820670331;
+            result.pressure += force / real(0.027288820670331);
         }
         const auto* strengths = type_pairs ?
             type_pairs + static_cast<std::size_t>(cell.type) * view.types + other.type : nullptr;
         force *= strengths ? strengths->repulsion : sqrt(repulsion);
         if (adjacent)
         {
-            double adhesion = -distance / reach + 1.0;
+            real adhesion = -distance / reach + real(1);
             adhesion *= adhesion;
             if (strengths)
                 adhesion *= strengths->adhesion;
@@ -286,7 +288,7 @@ static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, uns
             force -= adhesion;
             contact(other_index, count++);
         }
-        if (fabs(force) < 1e-16)
+        if (fabs(force) < real(1e-16))
             continue;
         force /= distance;
         for (int axis = 0; axis < 3; ++axis)
@@ -297,18 +299,18 @@ static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, uns
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static unsigned int clamped_bin(double coordinate, unsigned int extent)
+static unsigned int clamped_bin(real coordinate, unsigned int extent)
 {
-    return static_cast<unsigned int>(fmin(fmax(floor(coordinate), 0.0), extent - 1.0));
+    return static_cast<unsigned int>(fmin(fmax(floor(coordinate), real(0)), real(extent - 1)));
 }
 
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static double bin_axis_distance_squared(double origin, double spacing, unsigned int bin)
+static real bin_axis_distance_squared(real origin, real spacing, unsigned int bin)
 {
     const auto lower = bin * spacing;
-    const auto delta = fmax(0.0, fmax(lower - origin, origin - (lower + spacing)));
+    const auto delta = fmax(real(0), fmax(lower - origin, origin - (lower + spacing)));
     return delta * delta;
 }
 
@@ -323,15 +325,15 @@ static unsigned int visit_implicit_bins(const pair_geometry<Cell, Position, Reac
     const auto& grid = view.domain;
     const auto extent = fmax(cell.radius, pair_cell_reach(cell, view.mechanical_types));
     const auto reach = extent + *view.maximum_extent;
-    double origin[3];
+    real origin[3];
     unsigned int lower[3], upper[3];
     for (int axis = 0; axis < 3; ++axis)
     {
-        origin[axis] = view.positions[i].position[axis] - grid.minimum[axis];
+        origin[axis] = local_um(view.positions[i].position[axis]) - grid.minimum[axis];
         lower[axis] = clamped_bin((origin[axis] - reach) / grid.spacing[axis], grid.extent[axis]);
         upper[axis] = clamped_bin((origin[axis] + reach) / grid.spacing[axis], grid.extent[axis]);
     }
-    const double limit2 = reach * reach * (1.0 + 1e-12);
+    const real limit2 = reach * reach * (real(1) + search_margin);
     unsigned int count = 0;
     for (auto z = lower[2]; z <= upper[2]; ++z)
     {
@@ -419,7 +421,7 @@ static void visit_pairs(const pair_geometry<Cell, Position, Reach>& view, unsign
                 unsigned int lower[3], upper[3];
                 for (int axis = 0; axis < 3; ++axis)
                 {
-                    const auto origin = position.position[axis] - grid.minimum[axis];
+                    const auto origin = local_um(position.position[axis]) - grid.minimum[axis];
                     lower[axis] = clamped_bin((origin - search) / grid.spacing[axis], grid.extent[axis]);
                     upper[axis] = clamped_bin((origin + search) / grid.spacing[axis], grid.extent[axis]);
                 }
@@ -433,14 +435,14 @@ static void visit_pairs(const pair_geometry<Cell, Position, Reach>& view, unsign
                                 continue;
                             const auto voxel = (z * grid.extent[1] + y) * grid.extent[0] + x;
                             const auto bound = local_extent + view.voxel_reach[voxel];
-                            double squared = 0.0;
+                            real squared = 0.0;
                             for (int axis = 0; axis < 3; ++axis)
                             {
-                                const auto delta = fmax(0.0, fabs(position.position[axis] -
-                                    view.centers[voxel].center[axis]) - 0.5 * grid.spacing[axis]);
+                                const auto delta = fmax(0.0, fabs(local_um(position.position[axis]) -
+                                    view.centers[voxel].center[axis]) - real(0.5) * grid.spacing[axis]);
                                 squared += delta * delta;
                             }
-                            if (squared <= bound * bound * (1.0 + 1e-12))
+                            if (squared <= bound * bound * (real(1) + search_margin))
                                 visit_pair_bin<write_contacts>(view, i, voxel, result, contacts, contact, count);
                         }
             }

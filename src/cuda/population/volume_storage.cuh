@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../device_buffer.cuh"
+#include "../precision.h"
 
 #include <array>
 #include <cstddef>
@@ -12,10 +13,10 @@ namespace BioFVM
 {
 struct volume_components
 {
-    double nuclear, fluid, nuclear_solid, cytoplasmic_solid;
+    real nuclear, fluid, nuclear_solid, cytoplasmic_solid;
 };
 
-static_assert(sizeof(volume_components) == 32);
+static_assert(sizeof(volume_components) == 4 * sizeof(real));
 
 // In a staged launch, first_host is the initial slot in the current batch.
 struct volume_column

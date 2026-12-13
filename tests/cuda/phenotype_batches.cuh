@@ -3,10 +3,10 @@
 namespace BioFVM
 {
 // Private CUDA implementation detail. Included in the runtime translation unit.
-static __global__ void gather_gradients(const double* field, unsigned int nx, unsigned int ny,
+static __global__ void gather_gradients(const real* field, unsigned int nx, unsigned int ny,
                                         unsigned int nz, unsigned int nv, unsigned int ns,
                                         const unsigned int* voxels, std::size_t count,
-                                        gpu_gradient_spacing spacing, double* values)
+                                        gpu_gradient_spacing spacing, real* values)
 {
     const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (i >= count)
@@ -15,14 +15,14 @@ static __global__ void gather_gradients(const double* field, unsigned int nx, un
 }
 
 static __global__ void update_phenotype_rows(const gpu_phenotype_input* inputs, gpu_phenotype_output* results,
-                                              std::size_t count, double dt)
+                                              std::size_t count, real dt)
 {
     const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (i < count)
         results[i] = update_phenotype_values(inputs[i], dt);
 }
 
-void gpu_update_phenotype(batch_field* g, double dt, const std::vector<gpu_phenotype_input>& inputs,
+void gpu_update_phenotype(batch_field* g, real dt, const std::vector<gpu_phenotype_input>& inputs,
                           std::vector<gpu_phenotype_output>& results)
 {
     const auto count = inputs.size();
@@ -64,8 +64,8 @@ void gpu_compute_division_displacements(batch_field* g, unsigned int seed, std::
     g->batches.lifecycle_bytes += count * (sizeof(gpu_division_input) + sizeof(gpu_division_output));
 }
 
-static __global__ void select_transformation_rows(const gpu_transformation_cell* cells, const double* rates,
-                                                   int* targets, std::size_t count, double dt,
+static __global__ void select_transformation_rows(const gpu_transformation_cell* cells, const real* rates,
+                                                   int* targets, std::size_t count, real dt,
                                                    unsigned int seed, std::uint64_t step)
 {
     const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
@@ -73,7 +73,7 @@ static __global__ void select_transformation_rows(const gpu_transformation_cell*
         targets[i] = select_transformation(cells[i], rates, dt, seed, step);
 }
 
-void gpu_evaluate_transformations(batch_field* g, double dt, unsigned int seed, std::uint64_t step,
+void gpu_evaluate_transformations(batch_field* g, real dt, unsigned int seed, std::uint64_t step,
                                   gpu_transformation_batch& batch)
 {
     const auto count = batch.cells.size();
@@ -88,19 +88,19 @@ void gpu_evaluate_transformations(batch_field* g, double dt, unsigned int seed, 
         cells, rates, g->transformation_targets.data(), count, dt, seed, step);
     CUDA_CHECK(cudaGetLastError());
     g->transformation_targets.download(batch.targets);
-    g->batches.lifecycle_bytes += count * (sizeof(gpu_transformation_cell) + sizeof(int)) + batch.rates.size() * sizeof(double);
+    g->batches.lifecycle_bytes += count * (sizeof(gpu_transformation_cell) + sizeof(int)) + batch.rates.size() * sizeof(real);
 }
 
 static __global__ void evaluate_lifecycle_rows(const gpu_lifecycle_cell* cells, const gpu_cycle_link* links,
                                                 const gpu_death_choice* deaths, gpu_lifecycle_result* results,
-                                                std::size_t count, double dt, unsigned int seed, std::uint64_t step)
+                                                std::size_t count, real dt, unsigned int seed, std::uint64_t step)
 {
     const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (i < count)
         results[i] = evaluate_lifecycle(cells[i], links, deaths, dt, seed, step);
 }
 
-void gpu_evaluate_lifecycle(batch_field* g, double dt, unsigned int seed, std::uint64_t step,
+void gpu_evaluate_lifecycle(batch_field* g, real dt, unsigned int seed, std::uint64_t step,
                             gpu_lifecycle_batch& batch)
 {
     const auto count = batch.cells.size();
@@ -120,9 +120,9 @@ void gpu_evaluate_lifecycle(batch_field* g, double dt, unsigned int seed, std::u
         batch.links.size() * sizeof(gpu_cycle_link) + batch.deaths.size() * sizeof(gpu_death_choice);
 }
 
-static __global__ void evaluate_rule_jobs(const double* density, unsigned int voxels,
+static __global__ void evaluate_rule_jobs(const real* density, unsigned int voxels,
                                            const gpu_rule_signal* signals, const gpu_rule* rules,
-                                           const gpu_rule_job* jobs, double* values, std::size_t count)
+                                           const gpu_rule_job* jobs, real* values, std::size_t count)
 {
     const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (i < count)
@@ -146,6 +146,6 @@ void gpu_evaluate_rules(batch_field* g, gpu_rule_batch& batch)
     g->rule_values.download(batch.values);
     g->batches.rule_evaluations += count;
     g->batches.rule_bytes += batch.signals.size() * sizeof(gpu_rule_signal) + batch.rules.size() * sizeof(gpu_rule) +
-                    count * (sizeof(gpu_rule_job) + sizeof(double));
+                    count * (sizeof(gpu_rule_job) + sizeof(real));
 }
 } // namespace BioFVM

@@ -44,7 +44,7 @@ struct resident_contact_event
 {
     resident_view view;
     const resident_cell_state& actor;
-    double dt;
+    real dt;
     std::uint64_t epoch;
     gpu_interaction_result& event;
     bool& blocked;
@@ -52,7 +52,7 @@ struct resident_contact_event
     __host__ __device__ void operator()(unsigned int target_slot, unsigned int draw)
     {
         const auto& target = view.cells[target_slot];
-        if (target.total_volume < 1e-15)
+        if (target.total_volume < real(1e-15))
             blocked = true;
         if (blocked || actor.death >= 0)
             return;
@@ -60,16 +60,16 @@ struct resident_contact_event
         const auto phagocytosis = target.death < 0 ? rates.phagocytosis :
             view.types[actor.type].dead_phagocytosis[target.death];
         if (event.ingest == gpu_no_contact &&
-            cell_random(view.seed, epoch, actor.id, 4, draw) < phagocytosis * dt)
+            event_occurs(phagocytosis * dt, view.seed, epoch, actor.id, 4, draw))
             event.ingest = target_slot;
         if (target.death < 0 && view.attacks && event.attack == gpu_no_contact)
         {
             const auto immunogenicity = view.interaction_rates[target.type * view.types_count + actor.type].immunogenicity;
-            if (cell_random(view.seed, epoch, actor.id, 5, draw) < rates.attack * immunogenicity * dt)
+            if (event_occurs(rates.attack * immunogenicity * dt, view.seed, epoch, actor.id, 5, draw))
                 event.attack = target_slot;
         }
         if (target.death < 0 && event.fuse == gpu_no_contact &&
-            cell_random(view.seed, epoch, actor.id, 6, draw) < rates.fusion * dt)
+            event_occurs(rates.fusion * dt, view.seed, epoch, actor.id, 6, draw))
             event.fuse = target_slot;
     }
 };
@@ -82,19 +82,18 @@ static __device__ bool resident_absorb(resident_view view, unsigned int source, 
     auto& absorber = view.cells[source];
     auto& volume = view.volumes[source];
     auto& other = view.volumes[target];
-    if (absorbed.total_volume < 1e-15)
+    if (absorbed.total_volume < real(1e-15))
         return false;
     const auto total = absorber.total_volume + absorbed.total_volume;
     if (fuse)
     {
         auto& point = view.locations[source].position;
         const auto& other_point = view.locations[target].position;
-        const auto inverse = 1.0 / total;
+        const auto inverse = real(1) / total;
         for (int axis = 0; axis < 3; ++axis)
         {
-            point[axis] *= absorber.total_volume;
-            point[axis] += absorbed.total_volume * other_point[axis];
-            point[axis] *= inverse;
+            merge_coordinate(point[axis], other_point[axis], absorber.total_volume,
+                             absorbed.total_volume, inverse);
         }
         if (view.nuclei)
             view.nuclei[source] += view.nuclei[target];
@@ -112,7 +111,7 @@ static __device__ bool resident_absorb(resident_view view, unsigned int source, 
     }
     volume.fluid += other.fluid;
     absorber.total_volume = total;
-    absorber.radius = pow(total / 4.188790204786391, 0.333333333333333333333);
+    absorber.radius = pow(total / real(4.188790204786391), real(0.333333333333333333333));
     if (!fuse && view.custom_width)
     {
         auto* totals = resident_custom(view, source);
@@ -139,7 +138,7 @@ static __device__ void resident_combine(resident_view view, unsigned int source,
 }
 
 static __global__ void resident_apply_interactions(resident_view view, const gpu_cell_id* order,
-    const unsigned int* ordered_slots, const unsigned long long* claims, const gpu_interaction_result* events, double dt, std::uint64_t epoch,
+    const unsigned int* ordered_slots, const unsigned long long* claims, const gpu_interaction_result* events, real dt, std::uint64_t epoch,
     unsigned int* removals)
 {
     view.control->interaction_removals = 0;
@@ -147,7 +146,7 @@ static __global__ void resident_apply_interactions(resident_view view, const gpu
     {
         const auto slot = ordered_slots[i];
         const auto& cell = view.cells[slot];
-        if (cell.death >= 0 || cell.total_volume < 1e-15)
+        if (cell.death >= 0 || cell.total_volume < real(1e-15))
             continue;
         auto event = events[slot];
         filter_interaction_claims(event, cell.id, claims);
@@ -155,7 +154,7 @@ static __global__ void resident_apply_interactions(resident_view view, const gpu
         if (view.attacks && event.attack != gpu_no_contact && view.attacks[slot].target == gpu_no_contact)
         {
             const auto& target = view.cells[event.attack];
-            if (target.death < 0 && target.total_volume >= 1e-15)
+            if (target.death < 0 && target.total_volume >= real(1e-15))
             {
                 resident_attach(view, slot, event.attack);
                 view.attacks[slot].target = event.attack;
@@ -167,7 +166,7 @@ static __global__ void resident_apply_interactions(resident_view view, const gpu
         auto& attack = view.attacks[slot];
         auto& target = view.cells[attack.target];
         const auto& type = view.types[cell.type];
-        const bool target_live = target.death < 0 && target.total_volume >= 1e-15;
+        const bool target_live = target.death < 0 && target.total_volume >= real(1e-15);
         if (target_live)
         {
             const auto damage = type.attack_damage * dt;
@@ -175,7 +174,7 @@ static __global__ void resident_apply_interactions(resident_view view, const gpu
             view.attacks[attack.target].time += dt;
             attack.delivered += damage;
         }
-        if (!target_live || cell_random(view.seed, epoch, cell.id, 7, 0) < dt / (1e-15 + type.attack_duration))
+        if (!target_live || event_occurs(dt / (real(1e-15) + type.attack_duration), view.seed, epoch, cell.id, 7, 0))
         {
             resident_detach(view, slot, attack.target);
             attack.target = gpu_no_contact;
@@ -195,7 +194,7 @@ static __global__ void resident_apply_independent_interactions(resident_view vie
 
     const auto slot = ordered_slots[rank];
     const auto& cell = view.cells[slot];
-    if (cell.death >= 0 || cell.total_volume < 1e-15)
+    if (cell.death >= 0 || cell.total_volume < real(1e-15))
         return;
     auto event = events[slot];
     filter_interaction_claims(event, cell.id, claims);

@@ -48,7 +48,7 @@ static void prepare_interaction_reach(gpu_resident_cells& p, const resident_popu
     {
         p.voxel_reach.reserve(p.mechanics_voxels);
         if (initial.voxel_reach.empty())
-            CUDA_CHECK(cudaMemsetAsync(p.voxel_reach.data(), 0, p.mechanics_voxels * sizeof(double)));
+            CUDA_CHECK(cudaMemsetAsync(p.voxel_reach.data(), 0, p.mechanics_voxels * sizeof(real)));
         else
             p.voxel_reach.upload(initial.voxel_reach);
         p.maximum_extent.reserve(1);

@@ -8,10 +8,12 @@ namespace BioFVM
 {
 struct secretion_input
 {
-    double volume;
-    unsigned int type;
+    real volume;
+    resident_type_index type;
     bool alive;
 };
+
+static_assert(sizeof(secretion_input) == (sizeof(real) == 4 ? 8 : 16));
 
 static __device__ secretion_input secretion_state(const resident_cell_state& cell)
 {
@@ -41,7 +43,7 @@ template<bool sorted_keys>
 static __global__ void resident_secretion(unsigned int first_block, resident_view view,
                                           const unsigned int* ranges, const unsigned int* slots,
                                           const secretion_input* inputs,
-                                          double* density, unsigned int voxels, double dt, double voxel_volume)
+                                          real* density, unsigned int voxels, real dt, real voxel_volume)
 {
     const auto thread = static_cast<std::size_t>(first_block + blockIdx.x) * blockDim.x + threadIdx.x;
     const auto row = thread / view.substrates_count;
@@ -68,7 +70,7 @@ static __global__ void resident_secretion(unsigned int first_block, resident_vie
     }
     const auto substrate = thread % view.substrates_count;
     auto& destination = density[substrate * voxels + voxel];
-    double value = destination;
+    real value = destination;
     for (auto index = first; index < end; ++index)
     {
         if constexpr (sorted_keys)
@@ -78,20 +80,20 @@ static __global__ void resident_secretion(unsigned int first_block, resident_vie
         const auto& rates = view.substrates[cell.type * view.substrates_count + substrate];
         const auto* column = view.rates[substrate];
         const auto secretion = column ? column[slots[index]] :
-            cell.alive ? view.types[cell.type].secretion[substrate] : 0.0;
+            cell.alive ? view.types[cell.type].secretion[substrate] : real(0);
         const auto uptake = cell.alive ? rates.uptake : rates.uptake * 0.10;
         const auto weight = dt * cell.volume / voxel_volume;
-        const auto source = ((0.0 + secretion) * rates.saturation) * weight;
-        double denominator = 1.0 + weight * secretion;
+        const auto source = ((real(0) + secretion) * rates.saturation) * weight;
+        real denominator = real(1) + weight * secretion;
         denominator += weight * uptake;
-        const auto exported = cell.alive ? (rates.export_rate * dt) * (1.0 / voxel_volume) : 0.0;
+        const auto exported = cell.alive ? (rates.export_rate * dt) * (real(1) / voxel_volume) : real(0);
         value = (value + source) / denominator + exported;
     }
     destination = value;
 }
 
 template<bool sorted_keys>
-static void enqueue_secretion(gpu_resident_cells& p, double dt)
+static void enqueue_secretion(gpu_resident_cells& p, real dt)
 {
     const auto& index = p.diffusion_index;
     auto& field = p.field;

@@ -9,8 +9,17 @@
 
 namespace BioFVM
 {
-static __device__ void resident_rebin(gpu_cell_location& location, resident_cell_state& cell, gpu_motion_step grids)
+static __device__ void resident_rebin(resident_view view, gpu_cell_location& location,
+                                      resident_cell_state& cell, const gpu_motion_step& grids)
 {
+    for (auto point : location.position)
+        if (!valid_coordinate(point))
+        {
+            if (view.distributed)
+                atomicExch_system(&view.control->position_error, 1u);
+            else
+                atomicExch(&view.control->position_error, 1u);
+        }
     location.mechanics_voxel = motion_voxel(grids.mechanics_grid, location.position);
     location.diffusion_voxel = motion_voxel(grids.diffusion_grid, location.position);
     cell.outside = location.mechanics_voxel < 0;
@@ -176,20 +185,20 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
     const gpu_division_input input{{orientation.axes[0], orientation.axes[1], orientation.axes[2]},
         parent.radius, view.types[geometry].polarity, parent.id};
     const auto split = compute_division_displacement(input, view.seed, epoch);
-    parent.total_volume *= 0.5;
-    volume.nuclear *= 0.5;
-    volume.fluid *= 0.5;
-    volume.nuclear_solid *= 0.5;
-    volume.cytoplasmic_solid *= 0.5;
+    parent.total_volume *= real(0.5);
+    volume.nuclear *= real(0.5);
+    volume.fluid *= real(0.5);
+    volume.nuclear_solid *= real(0.5);
+    volume.cytoplasmic_solid *= real(0.5);
     if (view.nuclear_target)
-        view.nuclear_target[slot] *= 0.5;
+        view.nuclear_target[slot] *= real(0.5);
     if (view.rupture_volume)
-        view.rupture_volume[slot] *= 0.5;
-    parent.radius = pow(parent.total_volume / 4.188790204786391, 0.333333333333333333333);
+        view.rupture_volume[slot] *= real(0.5);
+    parent.radius = pow(parent.total_volume / real(4.188790204786391), real(0.333333333333333333333));
     auto& daughter = view.cells[daughter_slot];
     daughter = parent;
     if (view.cytoplasmic_target)
-        view.cytoplasmic_target[slot] *= 0.5;
+        view.cytoplasmic_target[slot] *= real(0.5);
     resident_copy_columns(view, slot, daughter_slot);
     daughter.id = daughter_id;
     if (view.custom_width)
@@ -199,7 +208,7 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
         for (unsigned int i = 0; i < view.custom_width; ++i)
         {
             if (view.conserved_custom[i])
-                parent_values[i] *= 0.5;
+                parent_values[i] *= real(0.5);
             daughter_values[i] = parent_values[i];
         }
     }
@@ -245,11 +254,11 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
     daughter_location = parent_location;
     for (int axis = 0; axis < 3; ++axis)
     {
-        daughter_location.position[axis] += split.displacement[axis];
-        parent_location.position[axis] += -0.5 * split.displacement[axis];
+        move_coordinate(daughter_location.position[axis], split.displacement[axis]);
+        move_coordinate(parent_location.position[axis], -real(0.5) * split.displacement[axis]);
     }
-    resident_rebin(daughter_location, daughter, grids);
-    resident_rebin(parent_location, parent, grids);
+    resident_rebin(view, daughter_location, daughter, grids);
+    resident_rebin(view, parent_location, parent, grids);
     resident_append_to_bin(view, daughter_slot, daughter_location.mechanics_voxel);
     resident_commit_bin(view, slot);
 }

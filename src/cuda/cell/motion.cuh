@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../cell.h"
+#include "../motion_grid.h"
 #include "../field/gradient.cuh"
 #include "random.cuh"
 
@@ -12,14 +12,14 @@ namespace BioFVM
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static void normalize_motility(double (&vector)[3])
+static void normalize_motility(real (&vector)[3])
 {
-    double squared = 1e-32;
-    for (const double v : vector)
+    real squared = 1e-32;
+    for (const real v : vector)
         squared += v * v;
-    const double magnitude = sqrt(squared);
-    for (double& v : vector)
-        v = magnitude <= 1e-16 ? 0.0 : v / magnitude;
+    const real magnitude = sqrt(squared);
+    for (real& v : vector)
+        v = magnitude <= real(1e-16) ? real(0) : v / magnitude;
 }
 
 #if defined(__CUDACC__)
@@ -43,13 +43,13 @@ static gpu_division_output compute_division_displacement(const gpu_division_inpu
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static void compute_motility(const double* field, unsigned int nx, unsigned int ny, unsigned int nz,
+static void compute_motility(const real* field, unsigned int nx, unsigned int ny, unsigned int nz,
                              unsigned int nv, gpu_gradient_spacing spacing,
-                             const gpu_motility_input& input, const double* weights,
+                             const gpu_motility_input& input, const real* weights,
                              gpu_motility_output& output, gpu_motility_random random)
 {
-    double generated[3];
-    const double* random_direction;
+    real generated[3];
+    const real* random_direction;
     if (random.enabled)
     {
         constexpr unsigned int motility_purpose = 1;
@@ -57,7 +57,9 @@ static void compute_motility(const double* field, unsigned int nx, unsigned int 
         const auto uniform = [&](unsigned int index) {
             return cell_random(random.seed, random.step, draw.cell_id, motility_purpose, index);
         };
-        if (!(uniform(0) < random.dt / draw.persistence_time || draw.persistence_time < random.dt))
+        if (draw.persistence_time >= random.dt &&
+            !event_occurs(random.dt / draw.persistence_time, random.seed, random.step,
+                          draw.cell_id, motility_purpose, 0))
         {
             output = {};
             return;
@@ -77,17 +79,17 @@ static void compute_motility(const double* field, unsigned int nx, unsigned int 
     else if (input.mode == gpu_motility_bias::single)
     {
         sample_gradient(field, nx, ny, nz, nv, input.voxel, input.substrate, spacing, direction);
-        for (double& v : direction)
+        for (real& v : direction)
             v *= input.direction;
         normalize_motility(direction);
     }
     else
     {
-        for (double& v : direction)
+        for (real& v : direction)
             v = 0.0;
         for (unsigned int s = 0; s < input.weight_count; ++s)
         {
-            double gradient[3];
+            real gradient[3];
             sample_gradient(field, nx, ny, nz, nv, input.voxel, s, spacing, gradient);
             if (input.mode == gpu_motility_bias::normalized_weighted)
                 normalize_motility(gradient);
@@ -99,29 +101,11 @@ static void compute_motility(const double* field, unsigned int nx, unsigned int 
     for (int axis = 0; axis < 3; ++axis)
     {
         output.velocity[axis] = input.bias * direction[axis];
-        output.velocity[axis] += (1.0 - input.bias) * random_direction[axis];
+        output.velocity[axis] += (real(1) - input.bias) * random_direction[axis];
     }
     normalize_motility(output.velocity);
-    for (double& v : output.velocity)
+    for (real& v : output.velocity)
         v *= input.speed;
-}
-
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
-static int motion_voxel(const gpu_motion_grid& grid, const double (&position)[3])
-{
-    unsigned int coordinates[3];
-    for (int axis = 0; axis < 3; ++axis)
-    {
-        if (!(position[axis] >= grid.minimum[axis] && position[axis] <= grid.maximum[axis]))
-            return -1;
-        const auto coordinate = floor((position[axis] - grid.minimum[axis]) / grid.spacing[axis]);
-        coordinates[axis] = coordinate >= grid.extent[axis]
-            ? grid.extent[axis] - 1 : static_cast<unsigned int>(coordinate);
-    }
-    return static_cast<int>((coordinates[2] * grid.extent[1] + coordinates[1]) *
-                            grid.extent[0] + coordinates[0]);
 }
 
 } // namespace BioFVM

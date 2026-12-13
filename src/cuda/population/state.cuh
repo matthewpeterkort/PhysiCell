@@ -24,12 +24,12 @@ static constexpr unsigned int resident_rate_count = resident_max_substrates + re
 
 struct resident_volume_profile
 {
-    double fluid, nuclear, cytoplasmic, calcification;
+    real fluid, nuclear, cytoplasmic, calcification;
 };
 
 struct resident_phenotype_profile
 {
-    double damage, repair, target_fluid, target_ratio;
+    real damage, repair, target_fluid, target_ratio;
 };
 
 struct resident_target_transitions
@@ -39,9 +39,8 @@ struct resident_target_transitions
 
 struct resident_cell_state : resident_cell_attributes
 {
-    // Type, death, radius and total volume share the leading 32 bytes.
-    double total_volume;
-    double previous_velocity[3], elapsed;
+    real radius, total_volume;
+    real previous_velocity[3], elapsed;
 };
 
 struct resident_profile_ids
@@ -54,16 +53,20 @@ struct resident_seed
     resident_profile_ids profiles;
     resident_cell_state state;
     volume_components volume;
-    double pressure, nuclear_target, cytoplasmic_target, speed, damage, calcified, rupture_volume;
+    real pressure, nuclear_target, cytoplasmic_target, speed, damage, calcified, rupture_volume;
     resident_direction orientation, bias_direction, motility;
     unsigned int geometry_type, nuclei;
-    double secretion[resident_max_substrates];
-    double death_rates[resident_death_models];
+    real secretion[resident_max_substrates];
+    real death_rates[resident_death_models];
 };
 
 static_assert(resident_death_models <= std::numeric_limits<std::int8_t>::max());
-static_assert(sizeof(resident_cell_attributes) == 24);
-static_assert(sizeof(resident_cell_state) == 64);
+static_assert(sizeof(resident_cell_attributes) == 16);
+static_assert(sizeof(resident_volume_profile) == 4 * sizeof(real));
+static_assert(sizeof(resident_phenotype_profile) == 4 * sizeof(real));
+static_assert(sizeof(resident_seed) == (sizeof(real) == 4 ? 176 : 320));
+static_assert(sizeof(spatial_xyz) == 3 * sizeof(coordinate));
+static_assert(sizeof(resident_cell_state) == (sizeof(real) == 4 ? 40 : 64));
 
 struct resident_view
 {
@@ -74,6 +77,7 @@ struct resident_view
         return volumes[slot];
     }
     gpu_cell_location* locations;
+    position_frame frame;
     unsigned int* heads;
     unsigned int* tails;
     mechanics_membership_link* members;
@@ -82,17 +86,17 @@ struct resident_view
     unsigned int* spring_targets;
     resident_attack_state* attacks;
     unsigned int spring_degree;
-    double* custom_values;
-    const double* custom_defaults;
+    real* custom_values;
+    const real* custom_defaults;
     const unsigned char* conserved_custom;
     unsigned int custom_width;
     const resident_type* types;
     const resident_substrate* substrates;
     const gpu_interaction_rates* interaction_rates;
     unsigned int types_count;
-    const double* chemotaxis;
-    const double* transformations;
-    const double* asymmetric_probabilities;
+    const real* chemotaxis;
+    const real* transformations;
+    const real* asymmetric_probabilities;
     const resident_rule* rules;
     const gpu_rule_signal* signals;
     const resident_phase* phases;
@@ -102,7 +106,7 @@ struct resident_view
     const resident_target_transitions* target_transitions;
     const resident_profile_ids* phase_profiles;
     resident_profile_ids* slot_profiles;
-    double* pressure;
+    real* pressure;
     resident_direction* orientation;
     resident_direction* bias_direction;
     resident_direction* motility_values;
@@ -118,16 +122,16 @@ struct resident_view
         return value ? *value : resident_direction{};
     }
 
-    double* damage;
-    double* calcified;
-    double* rupture_volume;
-    double* nuclear_target;
-    double* cytoplasmic_target;
-    double* migration_speed;
+    real* damage;
+    real* calcified;
+    real* rupture_volume;
+    real* nuclear_target;
+    real* cytoplasmic_target;
+    real* migration_speed;
     unsigned int* geometry_type;
     unsigned int* nuclei;
     unsigned int substrates_count, capacity, seed;
-    double* rates[resident_rate_count]{};
+    real* rates[resident_rate_count]{};
     bool distributed;
 };
 
@@ -143,25 +147,28 @@ static __device__ void resident_set_bits(unsigned int* word, unsigned int bits, 
 
 struct resident_pair_cell
 {
-    double radius;
-    int type;
+    real radius;
+    resident_type_index type;
     bool evaluate, domain_wall;
 };
 
 static __device__ resident_pair_cell resident_force_input(const resident_view& view, unsigned int slot)
 {
     const auto& cell = view.cells[slot];
-    return {cell.radius, static_cast<int>(cell.type),
+    return {cell.radius, cell.type,
             cell.movable && !cell.outside, view.types[cell.type].wall};
 }
 
-static_assert(sizeof(resident_pair_cell) == 16);
+static_assert(sizeof(resident_pair_cell) == (sizeof(real) == 4 ? 8 : 16));
 using resident_pair_view = pair_geometry<resident_pair_cell>;
 
 struct resident_velocity
 {
-    double axes[3];
+    real axes[3];
 };
+
+static_assert(sizeof(resident_velocity) == 3 * sizeof(real));
+static_assert(sizeof(resident_direction) == 3 * sizeof(real));
 
 enum class bin_layout { offsets, occupied, sorted_keys };
 
@@ -201,7 +208,7 @@ struct gpu_resident_cells
     resident_view view{};
     gpu_motion_step motion{};
     gpu_gradient_spacing spacing{};
-    double voxel_volume = 0.0;
+    real voxel_volume = 0.0;
     std::uint64_t diffusion_epoch = 0, phenotype_epoch = 0, mechanics_epoch = 0;
 
     column_storage columns;
@@ -219,8 +226,8 @@ struct gpu_resident_cells
     device_buffer<unsigned long long> interaction_claims;
     device_buffer<std::uint64_t> interaction_keys, ordered_interaction_keys;
     std::size_t interaction_sort_bytes = 0, interaction_select_bytes = 0;
-    device_buffer<double> affinities, chemotaxis, voxel_reach, transformations, asymmetric_probabilities;
-    device_buffer<double> maximum_extent;
+    device_buffer<real> affinities, chemotaxis, voxel_reach, transformations, asymmetric_probabilities;
+    device_buffer<real> maximum_extent;
     device_buffer<float> block_reach, compact_maximum_extent;
     std::size_t maximum_extent_bytes = 0;
     device_buffer<resident_rule> rules;
@@ -260,7 +267,7 @@ struct gpu_resident_cells
     bool implicit_mechanics_bins = false;
     device_buffer<unsigned int> spring_counts, spring_targets, detachments;
     device_buffer<resident_attack_state> attacks;
-    device_buffer<double> custom_defaults;
+    device_buffer<real> custom_defaults;
     device_buffer<unsigned char> conserved_custom;
     device_buffer<gpu_cell_location> contact_locations;
     device_buffer<mechanics_membership_link> contact_members;

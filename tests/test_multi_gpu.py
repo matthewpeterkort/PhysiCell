@@ -177,7 +177,8 @@ def test_peer_equivalence(tmp_path, pytestconfig):
     config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
     for axis, length in zip("xyz", (990, 420, 450)):
         config["domain"][axis + "_max"] = str(length)
-    config["user_parameters"]["number_of_cells"]["value"] = str(12_001 * devices)
+    # Each GPU needs at least one 2 MiB page even with the 40-byte FP32 core.
+    config["user_parameters"]["number_of_cells"]["value"] = str(24_001 * devices)
     config["save"]["full_data"].update(enable="true", interval="0.10")
     config["overall"]["max_time"] = "0.21"
     write_model(config, model)
@@ -203,7 +204,8 @@ def test_peer_equivalence(tmp_path, pytestconfig):
     for slots in (0, count - 7, count):
         trial = launch(model, devices, directory / f"volumes-{slots}", capacity=count, host_slots=slots)
         assert trial.returncode == 0, trial.stderr
-        assert f"host_slots {slots} host_bytes {32 * slots}" in trial.stderr
+        width = int(re.search(r"CUDA precision fp(32|64)", trial.stderr)[1]) // 8
+        assert f"host_slots {slots} host_bytes {4 * width * slots}" in trial.stderr
         observations.append(
             next(line for line in trial.stderr.splitlines() if line.startswith("CUDA state "))
         )

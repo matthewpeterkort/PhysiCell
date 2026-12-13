@@ -37,10 +37,10 @@ __global__ void k_mask_secretion_voxels(const std::uint64_t* base, std::size_t r
 
 // One thread per occupied voxel and substrate. Apply each voxel's cells in
 // the same order as the CPU path, including when uptake makes updates noncommutative.
-__global__ void k_secretion(double* soa, unsigned int nv, unsigned int ns,
+__global__ void k_secretion(real* soa, unsigned int nv, unsigned int ns,
                            const std::uint64_t* base, std::size_t base_rows,
                            const std::uint64_t* replacement, std::size_t replacement_rows,
-                           const unsigned int* mask, const double* t1, const double* t2, const double* ex)
+                           const unsigned int* mask, const real* t1, const real* t2, const real* ex)
 {
     const auto thread = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
     const auto slot = thread / ns;
@@ -57,7 +57,7 @@ __global__ void k_secretion(double* soa, unsigned int nv, unsigned int ns,
         return;
     const auto substrate = thread % ns;
     auto& density = soa[static_cast<std::size_t>(substrate) * nv + voxel];
-    double value = density;
+    real value = density;
     for (auto cell = first; cell < rows && (keys[cell] >> 32) == voxel; ++cell)
     {
         const auto row = static_cast<unsigned int>(keys[cell]);
@@ -71,7 +71,7 @@ static void upload_secretion_rows(batch_field* g, const gpu_secretion_batch& bat
                                   std::size_t first, std::size_t last, bool copy_export)
 {
     const auto offset = first * g->p.ns;
-    const auto bytes = (last - first) * g->p.ns * sizeof(double);
+    const auto bytes = (last - first) * g->p.ns * sizeof(real);
     CUDA_CHECK(cudaMemcpy(g->secretion_source.data() + offset, batch.temp1.data() + offset, bytes, cudaMemcpyHostToDevice));
     CUDA_CHECK(cudaMemcpy(g->secretion_denominator.data() + offset, batch.temp2.data() + offset, bytes, cudaMemcpyHostToDevice));
     g->batches.secretion_bytes += 2 * bytes;
@@ -107,7 +107,7 @@ void gpu_apply_secretion(batch_field* g, const gpu_secretion_batch& batch, bool 
     if (new_export_column)
     {
         g->secretion_export.reserve(g->secretion_keys.capacity() * ns);
-        const auto bytes = batch.temp_export2.size() * sizeof(double);
+        const auto bytes = batch.temp_export2.size() * sizeof(real);
         CUDA_CHECK(cudaMemcpy(g->secretion_export.data(), batch.temp_export2.data(), bytes, cudaMemcpyHostToDevice));
         g->batches.secretion_bytes += bytes;
     }

@@ -88,10 +88,10 @@ static gpu_rule pack_density_rule(const Microenvironment& field, const Signal_Be
         const auto signal = dictionary.find_signal_index(input.name);
         if (substrate < 0 || signal < 0)
             throw std::invalid_argument("Unsupported resident CUDA signal in rule " + rule.behavior);
-        signals.push_back({dictionary.signal_scale(signal), input.half_max, input.hill_power,
+        signals.push_back({real(dictionary.signal_scale(signal)), real(input.half_max), real(input.hill_power),
                            static_cast<unsigned int>(substrate), input.increases, input.applies_to_dead});
     }
-    return {rule.base_value, rule.min_value, rule.max_value, first, static_cast<unsigned int>(signals.size())};
+    return {real(rule.base_value), real(rule.min_value), real(rule.max_value), first, static_cast<unsigned int>(signals.size())};
 }
 
 gpu_phenotype_input pack_phenotype_input(const Phenotype& phenotype)
@@ -99,11 +99,11 @@ gpu_phenotype_input pack_phenotype_input(const Phenotype& phenotype)
 	const auto& volume = phenotype.volume;
 	const auto& rates = volume.rates();
 	const auto& integrity = phenotype.cell_integrity;
-	return {volume.total, volume.nuclear, volume.fluid, volume.nuclear_solid,
-	        volume.cytoplasmic_solid, volume.calcified_fraction, volume.target_fluid_fraction,
-	        volume.target_solid_nuclear, volume.target_cytoplasmic_to_nuclear_ratio,
-	        rates.fluid_change_rate, rates.nuclear_biomass_change_rate, rates.cytoplasmic_biomass_change_rate,
-	        rates.calcification_rate, integrity.damage, integrity.damage_rate, integrity.damage_repair_rate};
+	return {real(volume.total), real(volume.nuclear), real(volume.fluid), real(volume.nuclear_solid),
+	        real(volume.cytoplasmic_solid), real(volume.calcified_fraction), real(volume.target_fluid_fraction),
+	        real(volume.target_solid_nuclear), real(volume.target_cytoplasmic_to_nuclear_ratio),
+	        real(rates.fluid_change_rate), real(rates.nuclear_biomass_change_rate), real(rates.cytoplasmic_biomass_change_rate),
+	        real(rates.calcification_rate), real(integrity.damage), real(integrity.damage_rate), real(integrity.damage_repair_rate)};
 }
 
 static unsigned int pack_resident_cycle(resident_population& initial, const Cycle_Model& model, Cycle_Data data)
@@ -114,9 +114,9 @@ static unsigned int pack_resident_cycle(resident_population& initial, const Cycl
 		const auto& phase = model.phases[index];
 		const auto first = static_cast<unsigned int>(initial.links.size());
 		for (const auto& link : model.phase_links[index])
-			initial.links.push_back({data.transition_rate(index, link.end_phase_index), link.end_phase_index,
+			initial.links.push_back({real(data.transition_rate(index, link.end_phase_index)), link.end_phase_index,
 			                         link.fixed_duration, link.arrest_until_rupture});
-		initial.phases.push_back({{data.elapsed_time_in_phase, first, static_cast<unsigned int>(initial.links.size()),
+		initial.phases.push_back({{real(data.elapsed_time_in_phase), first, static_cast<unsigned int>(initial.links.size()),
 		                          phase.division_at_phase_exit, phase.removal_at_phase_exit}, phase.entry});
 	}
 	return first_phase;
@@ -155,10 +155,10 @@ static void pack_resident_rules(const Microenvironment& field, const Signal_Beha
     type.last_rule = initial.rules.size();
 }
 
-static std::vector<double> pack_custom_cell_data_impl(const Custom_Cell_Data& custom,
+static std::vector<BioFVM::real> pack_custom_cell_data_impl(const Custom_Cell_Data& custom,
                                                 std::vector<unsigned char>* conserved = nullptr)
 {
-	std::vector<double> result;
+	std::vector<BioFVM::real> result;
 	for (int i = 0; i < custom.scalar_count(); ++i)
 	{
 		result.push_back(custom[i]);
@@ -176,7 +176,7 @@ static std::vector<double> pack_custom_cell_data_impl(const Custom_Cell_Data& cu
 }
 
 
-std::vector<double> pack_custom_cell_data(const Custom_Cell_Data& custom)
+std::vector<BioFVM::real> pack_custom_cell_data(const Custom_Cell_Data& custom)
 {
     return pack_custom_cell_data_impl(custom);
 }
@@ -239,7 +239,7 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 			const auto phagocytosis = interactions.live_phagocytosis_rates[target];
 			const auto fusion = interactions.fusion_rates[target];
 			const auto attack = interactions.attack_rates[target];
-			initial.interaction_rates.push_back({phagocytosis, attack, fusion, interactions.immunogenicities[target]});
+			initial.interaction_rates.push_back({real(phagocytosis), real(attack), real(fusion), real(interactions.immunogenicities[target])});
 			initial.attacks_enabled |= attack != 0.0;
 			initial.interactions_enabled |= phagocytosis != 0.0 || fusion != 0.0 || attack != 0.0;
 		}
@@ -287,7 +287,7 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 			probabilities.assign(types, 0.0);
 		initial.asymmetric_probabilities.insert(initial.asymmetric_probabilities.end(),
 		                                        probabilities.begin(), probabilities.end());
-		type.motility.draw = {motility.persistence_time, 0, motility.restrict_to_2D};
+		type.motility.draw = {real(motility.persistence_time), 0, motility.restrict_to_2D};
 		type.motility.weight_offset = initial.chemotaxis.size();
 		type.motility.weight_count = motility.chemotactic_sensitivities.size();
 		initial.chemotaxis.insert(initial.chemotaxis.end(), motility.chemotactic_sensitivities.begin(),
@@ -301,8 +301,8 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		initial.affinities.insert(initial.affinities.end(), mechanics.cell_adhesion_affinities.begin(),
 		                          mechanics.cell_adhesion_affinities.end());
 		for (unsigned int s = 0; s < substrates; ++s)
-			initial.substrates.push_back({secretion.uptake_rates[s], secretion.saturation_densities[s],
-			                              secretion.net_export_rates[s]});
+			initial.substrates.push_back({real(secretion.uptake_rates[s]), real(secretion.saturation_densities[s]),
+			                              real(secretion.net_export_rates[s])});
 		type.live_phase = pack_resident_cycle(initial, phenotype.cycle.model(), phenotype.cycle.data);
 		for (unsigned int d = 0; d < resident_death_models; ++d)
 		{
@@ -312,9 +312,9 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 			const auto phase = pack_resident_cycle(initial, model, model.data) + model.data.current_phase_index;
 			for (auto i = first_link; i < initial.links.size(); ++i)
 				initial.death_requires_rupture[d] |= initial.links[i].waits_for_rupture;
-			type.deaths[d] = {phase, parameters.relative_rupture_volume, parameters.unlysed_fluid_change_rate,
-			    parameters.lysed_fluid_change_rate, parameters.nuclear_biomass_change_rate,
-			    parameters.cytoplasmic_biomass_change_rate, parameters.calcification_rate};
+			type.deaths[d] = {phase, real(parameters.relative_rupture_volume), real(parameters.unlysed_fluid_change_rate),
+			    real(parameters.lysed_fluid_change_rate), real(parameters.nuclear_biomass_change_rate),
+			    real(parameters.cytoplasmic_biomass_change_rate), real(parameters.calcification_rate)};
 		}
 		pack_resident_rules(microenvironment, signals, initial, *definition, type);
 		initial.types.push_back(type);

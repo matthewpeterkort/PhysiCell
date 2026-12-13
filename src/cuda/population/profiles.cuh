@@ -67,10 +67,10 @@ struct resident_profile_tables
     resident_target_transitions transition(unsigned int index)
     {
         const auto profile = phenotype.values[index];
-        const auto target = [&](double fluid, double ratio) {
+        const auto target = [&](real fluid, real ratio) {
             return phenotype.intern({profile.damage, profile.repair, fluid, ratio});
         };
-        return {target(0.0, 0.0), target(1.0, 0.0), target(0.0, profile.target_ratio)};
+        return {target(0.0, 0.0), target(real(1), 0.0), target(0.0, profile.target_ratio)};
     }
 
     void upload(gpu_resident_cells& p)
@@ -91,6 +91,7 @@ struct resident_profile_tables
     {
         resident_seed result{};
         static_cast<resident_cell_attributes&>(result.state) = cell;
+        result.state.radius = cell.radius;
         result.state.elapsed = cell.elapsed;
         std::copy_n(cell.previous_velocity, 3, result.state.previous_velocity);
         result.rupture_volume = cell.rupture_volume;
