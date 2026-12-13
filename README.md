@@ -8,13 +8,13 @@ PhysiCell CUDA simulates 3D cell populations in a changing chemical environment.
 
 ## Featured example · 21 days of glioblastoma on one A100
 
-[Open the executed notebook](examples/glioblastoma/glioblastoma.ipynb) or [run the example](examples/glioblastoma/README.md). It follows **80,000 tumor cells and 300 CAR T cells** in synthetic 3D tissue. The orange dots show CAR T cells. The background counts viable tumor cells through the tissue depth.
+[Open the executed notebook](examples/glioblastoma/glioblastoma.ipynb) or [run the example](examples/glioblastoma/README.md). It follows **80,000 tissue cells and 300 CAR T cells** in synthetic 3D tissue. The orange dots show CAR T cells. The background counts viable tissue cells through the tissue depth.
 
 [![Projections of the synthetic tissue on days 1, 7 and 21. CAR T cells spread outward from a central dose.](examples/glioblastoma/results/tissue.png)](examples/glioblastoma/glioblastoma.ipynb)
 
-One A100 completed 21 simulated days with daily snapshots in **7 min 14 s**. For one simulated hour with snapshots off, median process time was **2.14 s on the A100** and **59.91 s on 12 CPU threads** running the published model code on OHSU ARC. See the [hardware, measurements and limits](examples/glioblastoma/README.md#performance).
+One A100 completed 21 simulated days with daily snapshots in **5 min 40 s**. For one simulated hour with snapshots off, median process time was **1.15 s on the A100** and **59.91 s on 12 CPU threads** running the published model code on OHSU ARC. See the [hardware, measurements and limits](examples/glioblastoma/README.md#performance).
 
-This example recreates the setup of [Li et al. (2026)](https://www.nature.com/articles/s41540-025-00642-7) with generated antigen maps. Our run removed 22.8% of the starting tumor cells. The study reports 36.0% for its mixed patient tissue. The original per-cell input maps remain unavailable to us.
+The example uses the dosing schedule from [Li et al. (2026)](https://www.nature.com/articles/s41540-025-00642-7) and a generated antigen map. The simulator removed 22.8% of all synthetic tissue cells. The study measures reduction among antigen-positive cells in patient tissue. [The two percentages have different denominators.](examples/glioblastoma/README.md#what-this-reproduces)
 
 ## Build and run
 

@@ -1,6 +1,6 @@
 {
   "model_source": "https://github.com/tony1747/Physicell_Project/tree/ad79b80264541862905fd8916fea85349151ecdf",
-  "arc_gpu_build_sha256": "5aa44321d5eec71a726f2c79ea89425ca60c7a8cd5aa124a04829c403d754f16",
+  "arc_gpu_build_sha256": "1ec02efb0a481f5292f4202383ac31d4ee21ca802d872e0dddf1749a17fe1006",
   "sha256": {
     "model.yaml": "e43433c71fdcc6d34f8808122c22e1ca9ad180b5c082f027dad149afe029f428",
     "dose.csv": "7abfba39fb522fceaee66f77112f747a96c60cb8d778e84181e3af6fba20aa66",
@@ -68,7 +68,7 @@
   "gpu": {
     "model": "1 NVIDIA A100-SXM4-80GB",
     "host": "Intel Xeon Gold 6326 (2.90 GHz)",
-    "cpu_cores_allocated": 10,
+    "cpu_cores_allocated": 8,
     "compiler": "CUDA 13.0.88, -O3 -std=c++20 -arch=sm_80",
     "precision": "FP32",
     "slots": 100000,
@@ -82,15 +82,15 @@
         "attached": 25,
         "oxygen_mmHg": 61.460053,
         "stimulant": 0.81653477,
-        "car_radius_um": 46.21268,
+        "car_radius_um": 46.212677,
         "tumor_radius_um": 441.4089,
-        "engine_s": 1.049577535,
-        "process_s": 2.19,
-        "user_s": 1.49,
-        "system_s": 0.9,
-        "peak_rss_KiB": 252128,
-        "host_model_s": 1.00135,
-        "resident_start_s": 1.02676
+        "engine_s": 0.816527522,
+        "process_s": 1.15,
+        "user_s": 0.44,
+        "system_s": 0.74,
+        "peak_rss_KiB": 215876,
+        "host_model_s": 0.0488543,
+        "resident_start_s": 0.225569
       },
       {
         "seed": 25,
@@ -101,15 +101,15 @@
         "attached": 28,
         "oxygen_mmHg": 61.461786,
         "stimulant": 0.81653472,
-        "car_radius_um": 46.4423,
+        "car_radius_um": 46.442303,
         "tumor_radius_um": 441.48984,
-        "engine_s": 1.017561275,
-        "process_s": 2.14,
-        "user_s": 1.43,
-        "system_s": 0.85,
-        "peak_rss_KiB": 252956,
-        "host_model_s": 0.995241,
-        "resident_start_s": 1.01438
+        "engine_s": 0.784627083,
+        "process_s": 1.06,
+        "user_s": 0.42,
+        "system_s": 0.67,
+        "peak_rss_KiB": 215620,
+        "host_model_s": 0.0490292,
+        "resident_start_s": 0.169151
       },
       {
         "seed": 108,
@@ -120,15 +120,15 @@
         "attached": 34,
         "oxygen_mmHg": 61.461765,
         "stimulant": 0.81653463,
-        "car_radius_um": 46.13179,
+        "car_radius_um": 46.131786,
         "tumor_radius_um": 441.4769,
-        "engine_s": 1.010436178,
-        "process_s": 2.14,
-        "user_s": 1.46,
-        "system_s": 0.83,
-        "peak_rss_KiB": 252616,
-        "host_model_s": 1.00321,
-        "resident_start_s": 1.02247
+        "engine_s": 0.788072619,
+        "process_s": 1.15,
+        "user_s": 0.41,
+        "system_s": 0.71,
+        "peak_rss_KiB": 215620,
+        "host_model_s": 0.0495208,
+        "resident_start_s": 0.252877
       }
     ],
     "six_hour_trial": {
@@ -142,13 +142,13 @@
       "stimulant": 0.8687368,
       "car_radius_um": 45.06411,
       "tumor_radius_um": 448.32687,
-      "engine_s": 5.857540922,
-      "process_s": 7.0,
-      "user_s": 3.55,
-      "system_s": 3.59,
-      "peak_rss_KiB": 252612,
-      "host_model_s": 1.0102,
-      "resident_start_s": 1.03286
+      "engine_s": 4.654606216,
+      "process_s": 4.93,
+      "user_s": 2.19,
+      "system_s": 2.77,
+      "peak_rss_KiB": 215620,
+      "host_model_s": 0.0493198,
+      "resident_start_s": 0.17216
     }
   },
   "one_thread_check": [
@@ -193,53 +193,101 @@
     "seed": 17,
     "simulated_days": 21,
     "snapshots": "initial, 21 daily and final, legacy format",
-    "engine_s": 432.503018677,
-    "process_s": 434.08,
-    "rss_KiB": 303492,
+    "engine_s": 339.636803382,
+    "process_s": 339.91,
+    "rss_KiB": 270808,
     "peak_sampled_vram_MiB": 454,
-    "samples": 867,
+    "samples": 679,
     "sample_interval_ms": 500,
-    "process_user_s": 192.37,
-    "process_system_s": 241.78,
-    "capture_s": 0.646284,
-    "wait_s": 0.0709186,
-    "writer_drain_s": 1.5461e-05,
+    "process_user_s": 163.68,
+    "process_system_s": 176.43,
+    "capture_s": 0.56626,
+    "wait_s": 0.033025,
+    "writer_drain_s": 1.6375e-05,
     "diffusion_steps": 3024001,
     "mechanics_steps": 302401,
     "phenotype_steps": 5041,
-    "directory_apparent_bytes": 982331321
-  },
-  "input_check": {
-    "seed": 17,
-    "simulated_minutes": 60,
-    "local_s": [
-      2.15,
-      2.1,
-      2.11
-    ],
-    "tmpfs_s": [
-      2.1,
-      2.12,
-      2.12
-    ]
+    "directory_apparent_bytes": 982331326,
+    "snapshot_files": 162,
+    "snapshot_bytes": 982322951,
+    "snapshot_digest_sha256": "b7f7e7e78b0fc77928097c629aa77ede181973023e4b399b93f0a1d48e127911",
+    "digest_input": "Python json.dumps({filename: lowercase_sha256_hex}, sort_keys=True).encode() over all output files except run.json"
   },
   "gpu_profile": {
     "seed": 17,
     "simulated_minutes": 60,
     "snapshots": false,
     "tool": "Nsight Systems",
-    "launches": 59455,
-    "sum_kernel_ms": 994.947887,
+    "launches": 60055,
+    "sum_kernel_ms": 735.422752,
     "kernel_ms": {
-      "Mechanics": 400.473586,
-      "Diffusion sweeps": 353.629439,
-      "Secretion and uptake": 66.35271,
-      "Fixed boundaries": 64.562493,
-      "Moved-cell rebinning": 32.114313,
-      "CAR T contact passes": 24.612583,
-      "Other kernels": 53.202763
+      "Mechanics": 311.596989,
+      "Diffusion sweeps": 197.86813,
+      "Secretion and uptake": 54.021814,
+      "Fixed boundaries": 62.555018,
+      "Moved-cell rebinning": 32.231188,
+      "CAR T contact passes": 23.53974,
+      "Other kernels": 53.609873
     },
-    "host_to_device_bytes": 18146900,
+    "host_to_device_bytes": 4227876,
     "device_to_host_bytes": 64
+  },
+  "a100_repeats": {
+    "seed": 17,
+    "repetitions": 5,
+    "statistic": "median, minimum, maximum",
+    "simulated_minutes": 60,
+    "snapshots": "Initial, 30 minutes, 60 minutes and final when enabled. The final frame repeats the 60-minute state.",
+    "off": {
+      "engine_s": [
+        0.7942,
+        0.790897,
+        0.812608
+      ],
+      "process_s": [
+        1.1,
+        1.07,
+        1.17
+      ],
+      "rss_MiB": [
+        210.570312,
+        210.554688,
+        210.574219
+      ]
+    },
+    "legacy": {
+      "engine_s": [
+        0.970429,
+        0.967622,
+        1.024407
+      ],
+      "process_s": [
+        1.21,
+        1.18,
+        1.28
+      ],
+      "rss_MiB": [
+        267.496094,
+        265.953125,
+        267.695312
+      ]
+    },
+    "compact": {
+      "engine_s": [
+        0.973894,
+        0.955997,
+        0.989387
+      ],
+      "process_s": [
+        1.16,
+        1.14,
+        1.29
+      ],
+      "rss_MiB": [
+        243.394531,
+        243.386719,
+        243.394531
+      ]
+    }
   }
 }
