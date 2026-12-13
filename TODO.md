@@ -7,7 +7,7 @@ Track engine changes, scientific validation and the checks each stage must pass 
 **Goal.** Make each simulated step move fewer bytes through device memory while preserving model behavior. A lower bandwidth percentage alone can mean the GPU is stalled. Judge changes by time per step, bytes per live cell and peak memory on both card types.
 
 1. **Identify the limiter.** Profile one A40 and one A100 separately. Use the same model, occupancy, precision, seed and phase counts. Run the compute comparison with saves off and the end-to-end comparison with the same output cadence. Use Nsight Systems for the timeline and Nsight Compute on selected steady-state kernels. Exclude profiler overhead from timings. Record DRAM read and write bytes, achieved bandwidth, cache hit rates, long-latency load stalls, register spills, FP32 and FP64 instruction counts, and candidate versus accepted pairs. Separate launch gaps and host waits.
-2. **Remove wasted arithmetic first.** Check [pair reach and wall forces](src/cuda/cell/forces.cuh) for unintended FP64 operations in the FP32 build. Inspect generated instructions for both GPU targets. Compare contact decisions at the cutoff and near-wall forces against the prior build. Reprofile to distinguish the cost of arithmetic from memory stalls.
+2. **Remove wasted arithmetic first.** [Pair reach](src/cuda/cell/forces.cuh) now uses an FP32 multiply in FP32 builds, and cells beyond wall range skip the direction calculation. Measure the impact separately from memory stalls. Check contact decisions at the cutoff and near-wall forces when changing arithmetic.
 3. **Reuse geometry across nearby cells.** Start from the existing spatial order. Test warp shuffles for a shared candidate range, then cooperative shared-memory tiles with a halo. Load each candidate’s position, radius and type once per group. Accumulate directly into each owner. Include sparse bins, partial warps, crowded regions, mixed cell sizes and long-range interactions. Count synchronization, divergence, packing cost and extra scratch.
 4. **Avoid unnecessary index rebuilds.** Measure the fraction of cells changing bins at each mechanics and diffusion update. Reuse ranges when membership and order are unchanged. Invalidate on crossings, births, removals, compaction and domain exits. Always refresh current positions and interaction reach. Compare a conservative neighbor list with a displacement bound against a full rebuild, including construction cost and peak bytes.
 5. **Reduce remaining passes.** Measure key width separately from slot width, repeated gathers, optional column traffic, temporary lifetimes and field sweeps. Test fusing passes only where all readers see the required pre-move state. Keep deterministic voxel update order and avoid storing a full pair list unless it pays for itself.
@@ -42,20 +42,22 @@ Goal: run one simulation on every A100 and A40 on ARC, about 16 A100s on two hos
 - Measure time spent waiting for the slowest rank. Rebalance only when the expected savings before the next checkpoint exceed migration cost.
 - Estimate simulated hours per wall hour from measured single-host rates and scaling efficiency. Reconsider mixed GPU types when the slower pool is within about threefold on a matched compute workload.
 
-**Stage 0: ensembles with no engine changes.**
+#### Stage 0. Independent simulations
 
 - [ ] Wrap `physicell.run()` in a Ray task with `num_gpus=1`, one run per card. Write to node-local scratch and copy completed snapshot directories to shared storage as a unit.
 - [ ] Add a resumable seed and parameter sweep driver (`scripts/ray_sweep.py`). Use Ray Tune for calibration. Report simulated hours per GPU-hour and the failure rate per node.
 
-**Stage 1: checkpoint and a C++ stepping core.**
+#### Stage 1. Checkpoint and restart
 
-- [ ] Split `run_simulation` into a `Simulation` class with `advance(until)`, `checkpoint(path)` and `restore(path)`. Restoring must reproduce an uninterrupted run bit for bit. Cell RNG is already keyed by seed, epoch and stable ID, so save the epochs, next ID and phase clocks. A cluster-wide run will lose nodes, so this comes first.
+- [x] Expose [`Simulation::advance`, `checkpoint` and `restore`](src/engine/run.h). Save the phase clocks, random epochs and next ID. Compare the [frames after restart](tests/test_checkpoint.py) byte for byte with an uninterrupted run.
 - [x] [Widen stable IDs to 64 bits](src/cuda/cell.h) and store [exact integer IDs](src/output/snapshot_ids.cpp) alongside snapshot matrices.
 - [x] Allow 64-bit resident slot indexes with `SLOT_BITS=64`. Test address arithmetic and validation across the unsigned 32-bit limit, then exercise both builds on GPUs.
 - [ ] Validate a live population beyond the 32-bit slot range on hardware with enough memory. Check high-row movement, birth, removal, sort offsets and peer transfers.
 - [ ] Widen the global voxel index beyond signed 32 bits. Preserve local indices when a subdomain fits.
 
-**Stage 2: 3D block decomposition.** The time step stays in C++. Python and Ray never sit inside it.
+#### Stage 2. 3D block decomposition
+
+C++ owns each time step. Python and Ray can schedule jobs.
 
 - [ ] Launch one rank per GPU with `srun` (Slurm already allocates the GPUs). Communicate with NCCL, or CUDA-aware MPI, from C++. Both move GPU buffers over InfiniBand with GPUDirect RDMA and need no peer atomics. Ray can launch and supervise the job, but per-step exchanges go through NCCL or MPI.
 - [ ] Partition the domain into 3D blocks, not slabs. Map each host's 8 GPUs to a 2×2×2 group of blocks so most faces stay on PCIe inside the host, and only the group's outer faces cross the network.
@@ -64,12 +66,12 @@ Goal: run one simulation on every A100 and A40 on ARC, about 16 A100s on two hos
 - [ ] CUDA kernels for packing and unpacking: emigrants, ghosts and field faces go into contiguous device buffers, so each neighbor gets one message per exchange.
 - [ ] Phenotype: migrate cells that cross a face at the end of each phenotype step. Each rank draws new IDs from its own block. Resolve contested attack, phagocytosis and fusion on the target's owner with a deterministic key. Keep spring endpoints as global IDs and resolve them after migration.
 
-**Stage 3: balance and heterogeneity.**
+#### Stage 3. Load balancing across GPU types
 
 - [ ] Compare homogeneous pool throughput on a growing model before testing mixed ranks. Weight mixed blocks by measured cell work and halo cost per GPU.
 - [ ] Rebalance by recursive bisection on cell counts at checkpoint intervals, and move cells between ranks in bulk. Report the idle fraction per rank.
 
-**Gates.** Each gate must pass before the next scale-up.
+#### Checks before scaling up
 
 - [ ] On two A40 hosts, compare a two-host run with the single-host result on a fixture that fits both: field, populations and contact sets. Report exchange time per step against compute time.
 - [ ] Weak scaling at a fixed number of cells per GPU on 2, 4, 8 and 12 A40 hosts. Stop and redesign if efficiency falls below about 60%.

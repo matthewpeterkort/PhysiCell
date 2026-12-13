@@ -1,6 +1,6 @@
 # Plan: FP32 engine, GPU-choice guidance, docs and CI
 
-Status: plan only. Companion to cleanup-list.md (in this folder), which covers deletions.
+See [current progress](#5-order-of-work) and the [cleanup checklist](cleanup.md).
 The multi-host design is in TODO.md ("One simulation across the cluster").
 A realistic published reference model is deferred and is not part of this plan.
 Runs are single large simulations, not seed ensembles. Validation below is designed for that.
@@ -218,6 +218,10 @@ Needed for this:
 
 ## 5. Order of work
 
+**Current priority** — [Identify what limits the A40](../TODO.md#reduce-gpu-memory-traffic) before adding cluster work.
+
+Steps 1–4 are complete for the agreed simple model. FP32 is the default and FP64 is the reference. Step 5 and its figure are deferred. The remaining step 6 docs and checks are in place. The step 7 tag is local. Step 8 is at [stage 1](../TODO.md#stage-1-checkpoint-and-restart). Checkpoint and restart work on one host. Wider voxel indexing and multi-host execution remain open.
+
 1. Tell the other agent the doc policy (section 0). Run the cleanup (cleanup-list.md): move the test fixtures,
    delete examples/spheroid/ and docs/benchmarks/, strip old numbers from the remaining docs. Add LICENSE and
    CITATION.cff.
@@ -229,7 +233,7 @@ Needed for this:
 5. GPU-choice sweep in both precisions, then the figure.
 6. Docs rewrite around 1, 4 and 5, and scripts/arc/check_gpu.sbatch with the PR template.
 7. Tag v0.1.0.
-8. Cluster stages in TODO.md (checkpoint first), shaped by the decision in 1.6.
+8. Follow the [cluster stages in TODO.md](../TODO.md#one-simulation-across-the-cluster), starting with [checkpoint and restart](../TODO.md#stage-1-checkpoint-and-restart).
 
 ### Device memory traffic before cluster scaling
 
