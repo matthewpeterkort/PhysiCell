@@ -201,6 +201,9 @@ def test_repeated_runs(tmp_path, pytestconfig):
     fresh = [root / f"fresh-{i}" for i in range(len(models))]
     for model, output in zip(models, fresh):
         run_cases((model, output))
+    stepped = root / "stepped"
+    subprocess.run([executable, "--step", second_model, stepped], cwd=ROOT, check=True, timeout=60)
+    assert payloads(stepped) == payloads(fresh[1]), "Stepping split changed the trajectory or snapshot cadence"
     overridden = root / "overridden"
     run_cases((override_model, overridden))
     assert payloads(overridden) == payloads(fresh[1]), "Legacy seed override changed the trajectory"

@@ -21,12 +21,17 @@
 #include "resident_population.h"
 
 #include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
+#include <utility>
 
-namespace PhysiCell {
+namespace PhysiCell
+{
 
 static Gpu_Runtime_Options gpu_options(const Run_Options& options)
 {
@@ -42,32 +47,45 @@ static Gpu_Runtime_Options gpu_options(const Run_Options& options)
     };
 }
 
-void run_simulation(const std::string& path, const Run_Options& options)
+namespace
 {
-    using namespace BioFVM;
-    using clock = std::chrono::steady_clock;
-    const auto runtime_options = gpu_options(options);
-    const bool report_phases = runtime_options.report_phase_times;
-    const auto run_started = clock::now();
-    auto phase_start = run_started;
-    const auto finish_phase = [&](const char* name) {
-        if (!report_phases)
-            return;
-        const auto now = clock::now();
-        std::clog << "Phase wall time " << name << ' '
-                  << std::chrono::duration<double>(now - phase_start).count() << " s\n";
-        phase_start = now;
-    };
+using clock = std::chrono::steady_clock;
+using namespace BioFVM;
+
+struct Prepared_Model
+{
+    Signal_Behavior signals;
+    Initial_Tissue tissue;
+};
+
+struct Run_Model
+{
     Microenvironment field;
     PhysiCell_Settings settings;
     Host_Random random;
     Cell_Definitions definitions;
-    struct Prepared_Model
+    clock::time_point run_started{}, phase_start{};
+    const Gpu_Runtime_Options runtime_options;
+    const bool report_phases;
+
+    explicit Run_Model(const Run_Options& options)
+        : runtime_options(gpu_options(options)), report_phases(runtime_options.report_phase_times)
     {
-        Signal_Behavior signals;
-        Initial_Tissue tissue;
-    };
-    const auto prepare_model = [&] {
+    }
+
+    void finish_phase(const char* name)
+    {
+        if (!report_phases)
+            return;
+        const auto now = clock::now();
+        std::clog << "Phase wall time " << name << ' ' << std::chrono::duration<double>(now - phase_start).count()
+                  << " s\n";
+        phase_start = now;
+    }
+
+    Prepared_Model prepare_model(const std::string& path, const Run_Options& options)
+    {
+        run_started = phase_start = clock::now();
         Config_File config(path);
         const auto model = config.root();
         configure_run(model, settings, field, random, options.output_directory, options.snapshots);
@@ -77,75 +95,129 @@ void run_simulation(const std::string& path, const Run_Options& options)
         finish_phase("configuration");
         initialize_microenvironment(field);
         finish_phase("host_field");
-        Prepared_Model prepared{
-            configure_cell_model(model, field, definitions),
-            configure_initial_tissue(model, settings.cells_per_type)
-        };
+        Prepared_Model prepared{configure_cell_model(model, field, definitions),
+                                configure_initial_tissue(model, settings.cells_per_type)};
         finish_phase("cell_types");
         return prepared;
-    };
-    if (options.validate_only)
+    }
+};
+} // namespace
+
+struct Simulation::State : Run_Model
+{
+    const std::string path;
+    const Run_Options options;
+    Async_Snapshot_Writer writer;
+    std::unique_ptr<Resident_Population> cells;
+    double time = 0;
+    double until_snapshot = 0;
+    std::uint64_t snapshot_index = 0;
+    double snapshot_wait = 0, snapshot_capture = 0;
+    clock::duration loop_time{};
+    bool closed = false;
+
+    State(std::string model, const Run_Options& requested)
+        : Run_Model(requested), path(std::move(model)), options(requested)
     {
-        const auto prepared = prepare_model();
-        resident_diffusion_parameters(field, settings.time_steps.diffusion);
-        validate_population(field, definitions, prepared.tissue, random, prepared.signals, settings,
-                            runtime_options, options.snapshot_format);
-        std::cout << "Validated " << path << " (fp" << sizeof(BioFVM::real) * 8 << ")\n";
-        return;
+        if (options.validate_only)
+            throw std::invalid_argument("A stepping simulation requires an executable model");
     }
 
-    Async_Snapshot_Writer writer;
-    double time = 0.0;
-    int snapshot_index = 0;
-    auto cells = [&] {
-        const auto prepared = prepare_model();
-        return Resident_Population(field, definitions, prepared.tissue, random, prepared.signals, settings,
-            runtime_options, settings.enable_full_saves ? settings.folder + "/initial" : "", time,
-            options.snapshot_format, writer);
-    }();
-    double snapshot_wait = 0.0;
-    double snapshot_capture = 0.0;
-    const auto save_snapshot = [&](const std::string& name) {
+    void start()
+    {
+        if (closed)
+            throw std::logic_error("Simulation is closed");
+        if (cells)
+            return;
+        closed = true;
+        const auto prepared = prepare_model(path, options);
+        cells = std::make_unique<Resident_Population>(
+            field, definitions, prepared.tissue, random, prepared.signals, settings, runtime_options,
+            settings.enable_full_saves ? settings.folder + "/initial" : "", time, options.snapshot_format, writer);
+        until_snapshot = settings.full_save_interval;
+        finish_phase("resident_start");
+        closed = false;
+    }
+
+    void save_snapshot(const std::string& name)
+    {
         const auto requested = clock::now();
         writer.finish();
         const auto ready = clock::now();
-        cells.write_snapshot(settings.folder + "/" + name, time, writer);
+        cells->write_snapshot(settings.folder + "/" + name, time, writer);
         snapshot_wait += std::chrono::duration<double>(ready - requested).count();
         snapshot_capture += std::chrono::duration<double>(clock::now() - ready).count();
-    };
-    finish_phase("resident_start");
+    }
 
-    const auto started = std::chrono::steady_clock::now();
-    double until_snapshot = settings.full_save_interval;
-    while (time <= settings.max_time)
+    void step()
     {
-        cells.advance(time);
-        time += settings.time_steps.diffusion;
-
+        const auto dt = settings.time_steps.diffusion;
+        if (!(time + dt > time))
+            throw std::overflow_error("Diffusion step no longer advances the simulation clock");
+        cells->advance(time);
+        time += dt;
         if (settings.enable_full_saves)
         {
-            until_snapshot -= settings.time_steps.diffusion;
-            if (until_snapshot < 0.5 * settings.time_steps.diffusion)
+            until_snapshot -= dt;
+            if (until_snapshot < 0.5 * dt)
             {
                 until_snapshot += settings.full_save_interval;
                 std::ostringstream name;
-                name << "output" << std::setw(8) << std::setfill('0')
-                     << ++snapshot_index;
+                name << "output" << std::setw(8) << std::setfill('0') << ++snapshot_index;
                 save_snapshot(name.str());
             }
         }
     }
 
+    void finish();
+};
+
+Simulation::Simulation(std::string path, const Run_Options& options)
+    : state(std::make_unique<State>(std::move(path), options))
+{
+}
+
+Simulation::~Simulation() = default;
+
+double Simulation::time() const noexcept
+{
+    return state->time;
+}
+
+void Simulation::advance(double until)
+{
+    if (!std::isfinite(until) || until < 0)
+        throw std::invalid_argument("Advance time must be finite and nonnegative");
+    auto& run = *state;
+    run.start();
+    run.closed = true;
+    const auto started = clock::now();
+    while (run.time < until && run.time <= run.settings.max_time)
+        run.step();
+    BioFVM::gpu_finish_pending_work();
+    run.loop_time += clock::now() - started;
+    run.closed = false;
+}
+
+void Simulation::State::finish()
+{
+    using namespace BioFVM;
+    start();
+    closed = true;
+    const auto started = clock::now();
+    // The configured horizon is inclusive, including the step at time zero.
+    while (time <= settings.max_time)
+        step();
     gpu_finish_pending_work();
     if (report_phases)
         std::clog << "Phase wall time final_state_from_start "
                   << std::chrono::duration<double>(clock::now() - run_started).count() << " s\n";
     if (settings.enable_full_saves)
         save_snapshot("final");
-    const auto final_count = cells.cell_count();
+    const auto final_count = cells->cell_count();
     const auto telemetry = field_telemetry(field.device_field());
     if (runtime_options.report_state)
-        cells.report_state();
+        cells->report_state();
     if (report_phases)
         report_device_work(field.device_field());
     if (settings.enable_full_saves)
@@ -155,7 +227,7 @@ void run_simulation(const std::string& path, const Run_Options& options)
         if (options.context == Cuda_Context::standalone)
         {
             const auto releasing = clock::now();
-            cells.release_device_cells();
+            cells->release_device_cells();
             field.release_device_field();
             gpu_release_standalone_context();
             if (report_phases)
@@ -167,23 +239,43 @@ void run_simulation(const std::string& path, const Run_Options& options)
         const auto drained = clock::now();
         std::cout << "Snapshot capture wall time: " << snapshot_capture << " s\n"
                   << "Snapshot queue wait wall time: " << snapshot_wait << " s\n"
-                  << "Snapshot final drain wall time: "
-                  << std::chrono::duration<double>(drained - draining).count() << " s\n";
+                  << "Snapshot final drain wall time: " << std::chrono::duration<double>(drained - draining).count()
+                  << " s\n";
     }
+    cells.reset();
+    field.release_device_field();
     std::cout << "Simulated " << time << ' ' << settings.time_units << " with ";
     std::cout << final_count << " cells\n";
-    const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
+    const std::chrono::duration<double> elapsed = loop_time + (clock::now() - started);
     std::cout << "Simulation wall time: " << elapsed.count() << " s\n";
     if (runtime_options.report_field_transfers)
     {
-        std::cout << "CUDA field uploads " << telemetry.uploads
-                  << ", downloads " << telemetry.downloads
+        std::cout << "CUDA field uploads " << telemetry.uploads << ", downloads " << telemetry.downloads
                   << ", field bytes " << telemetry.field_bytes << '\n';
     }
     if (options.output_directory)
-        write_run_summary(
-            settings.folder + "/run.json",
-            {time, settings.time_units, final_count, elapsed.count(), settings.enable_full_saves});
+        write_run_summary(settings.folder + "/run.json",
+                          {time, settings.time_units, final_count, elapsed.count(), settings.enable_full_saves});
 }
 
+void Simulation::finish()
+{
+    state->finish();
 }
+
+void run_simulation(const std::string& path, const Run_Options& options)
+{
+    if (!options.validate_only)
+    {
+        Simulation(path, options).finish();
+        return;
+    }
+    Run_Model model(options);
+    const auto prepared = model.prepare_model(path, options);
+    resident_diffusion_parameters(model.field, model.settings.time_steps.diffusion);
+    validate_population(model.field, model.definitions, prepared.tissue, model.random, prepared.signals, model.settings,
+                        model.runtime_options, options.snapshot_format);
+    std::cout << "Validated " << path << " (fp" << sizeof(BioFVM::real) * 8 << ")\n";
+}
+
+} // namespace PhysiCell

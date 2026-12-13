@@ -2,6 +2,8 @@
 
 #include <exception>
 #include <iostream>
+#include <limits>
+#include <stdexcept>
 #include <string_view>
 
 static void run_model(const char* model, const char* directory)
@@ -14,13 +16,50 @@ static void run_model(const char* model, const char* directory)
 
 int main(int argc, char** argv)
 {
+    const bool step = argc == 4 && std::string_view(argv[1]) == "--step";
     const bool recover = argc > 1 && std::string_view(argv[1]) == "--recover";
-    const int first = recover ? 4 : 1;
+    const int first = recover ? 4 : step ? 2 : 1;
     if (argc < first + 2 || (argc - first) % 2 != 0)
         return 2;
 
     try
     {
+        if (step)
+        {
+            PhysiCell::Run_Options options;
+            options.output_directory = argv[3];
+            options.snapshots = true;
+            PhysiCell::Simulation simulation(argv[2], options);
+            try
+            {
+                simulation.advance(std::numeric_limits<double>::infinity());
+                return 4;
+            }
+            catch (const std::invalid_argument&)
+            {
+            }
+            simulation.advance(0.0);
+            if (simulation.time() != 0.0)
+                return 5;
+            simulation.advance(0.126);
+            simulation.advance(0.25);
+            if (simulation.time() != 0.25)
+                return 6;
+            simulation.advance(1.0);
+            simulation.advance(2.875);
+            simulation.finish();
+            if (simulation.time() != 4.125)
+                return 7;
+            try
+            {
+                simulation.advance(5.0);
+                return 8;
+            }
+            catch (const std::logic_error&)
+            {
+                return 0;
+            }
+        }
         if (recover)
         {
             bool rejected = false;

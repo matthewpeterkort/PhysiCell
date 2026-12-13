@@ -3,12 +3,18 @@
 #include "output/snapshot_format.h"
 
 #include <cstddef>
+#include <memory>
 #include <optional>
 #include <string>
 
-namespace PhysiCell {
+namespace PhysiCell
+{
 
-enum class Cuda_Context { shared, standalone };
+enum class Cuda_Context
+{
+    shared,
+    standalone
+};
 
 struct Run_Options
 {
@@ -35,6 +41,24 @@ struct Gpu_Runtime_Options
     bool report_state = false;
 };
 
+class Simulation
+{
+    struct State;
+    std::unique_ptr<State> state;
+
+  public:
+    explicit Simulation(std::string path, const Run_Options& options = {});
+    ~Simulation();
+    Simulation(const Simulation&) = delete;
+    Simulation& operator=(const Simulation&) = delete;
+
+    [[nodiscard]] double time() const noexcept;
+    // Stop at the first diffusion boundary at or beyond until, or the model horizon.
+    void advance(double until);
+    // Complete the inclusive model horizon, publish output and release device state.
+    void finish();
+};
+
 void run_simulation(const std::string& path, const Run_Options& options = {});
 
-}
+} // namespace PhysiCell
