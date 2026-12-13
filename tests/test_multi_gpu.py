@@ -193,6 +193,20 @@ def main(devices):
             assert f"live {1_050_003 * devices} dead 0 " in state, state
             states.append(state)
         assert states[0] == states[1], states
+        # Reserve twice the initial population. Exercise both the occupied
+        # and spare GPU stripes, including daughters across that boundary.
+        config["options"]["gpu_mechanics_work"] = "spatial"
+        config["cell_definitions"][0]["phenotype"]["cycle"]["phase_transition_rates"][0].update(
+            value="1000", fixed_duration="true")
+        write_model(config, model)
+        states = []
+        for n in (1, devices):
+            trial = launch(model, n, directory / f"growth-{n}", capacity=2_100_006 * devices)
+            assert trial.returncode == 0, trial.stderr
+            state = next(line for line in trial.stderr.splitlines() if line.startswith("CUDA state "))
+            assert f"live {1_400_004 * devices} dead 0 " in state, state
+            states.append(state)
+        assert states[0] == states[1], states
         for count in ("0", "-1", "2x", "999999"):
             bad = launch(model, count, directory / ("bad" + count))
             assert bad.returncode and ("--gpus" in bad.stderr or "visible" in bad.stderr), bad

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../device_buffer.cuh"
+#include "../parallel/stripes.h"
 #include "../parallel/virtual_memory.cuh"
 
 #include <algorithm>
@@ -23,7 +24,8 @@ class column_storage
     struct region
     {
         CUdeviceptr base{};
-        std::size_t reserved{}, stride{}, mapped{}, stripe{};
+        std::size_t reserved{}, stride{}, mapped{};
+        std::vector<std::size_t> stripes;
         std::vector<std::size_t> segments;
     };
 
@@ -40,6 +42,7 @@ class column_storage
     std::size_t page = 0;
     std::vector<CUmemAccessDesc> access;
     unsigned int capacity = 0, backed = 0, peak_rows = 0;
+    unsigned int initial_rows = 0;
     std::size_t batch = 65'536;
     std::size_t reclaimed = 0, peak_bytes = 0;
     bool trace = false;
@@ -64,9 +67,8 @@ class column_storage
         {
             // Preserve the same physical owners as a fully backed column.
             // Each mapping can later be unmapped independently of its prefix.
-            const auto rank = column.mapped / column.stripe;
-            const auto length = std::min({end - column.mapped, chunk,
-                                         column.stripe - column.mapped % column.stripe});
+            const auto [rank, left] = locate_stripe(column.stripes, devices.size(), column.mapped, end);
+            const auto length = std::min(chunk, left);
             const auto address = column.base + column.mapped;
             column.segments.push_back(length);
             try
@@ -166,9 +168,12 @@ public:
         }
         // Bound the number of driver mappings for very large reservations.
         batch = std::max(batch, std::bit_floor(static_cast<std::size_t>(slots) / devices.size() / 32));
+        if (devices.multiple() && count < slots && count / devices.size() >= minimum_rows_per_device)
+            initial_rows = count;
         resize(count, 0);
     }
 
+    unsigned int occupied_rows() const noexcept { return initial_rows; }
     unsigned int row_limit() const noexcept { return page ? backed : capacity; }
     bool paged() const noexcept { return page != 0; }
 
@@ -224,9 +229,10 @@ public:
             auto& column = ranges.emplace_back();
             column.reserved = page_aligned(bytes);
             column.stride = width * sizeof(T);
-            column.stripe = devices.stripe_size(bytes);
-            if (!column.stripe)
-                column.stripe = column.reserved;
+            const auto prefix = std::min(slots, initial_rows) * column.stride;
+            column.stripes = memory_stripes(devices.stripe_size(bytes), devices.stripe_size(prefix));
+            if (column.stripes.empty())
+                column.stripes.push_back(column.reserved);
             check_driver(cuMemAddressReserve(&column.base, column.reserved, 0, 0, 0), "reserve cell column");
             extend(column, backed);
             peak_bytes += column.mapped;
@@ -244,16 +250,17 @@ public:
     {
         if (!paged() || backed == capacity)
             return;
+        std::vector<std::size_t> remaining(devices.size());
+        for (const auto& column : ranges)
+            for (auto offset = column.mapped; offset < column.reserved;)
+            {
+                const auto [rank, length] = locate_stripe(column.stripes, devices.size(), offset, column.reserved);
+                remaining[rank] += length;
+                offset += length;
+            }
         for (unsigned int rank = 0; rank < devices.size(); ++rank)
         {
-            std::size_t extra = 0;
-            for (const auto& column : ranges)
-            {
-                const auto start = std::max(rank * column.stripe, column.mapped);
-                const auto end = std::min((rank + 1) * column.stripe, column.reserved);
-                if (end > start)
-                    extra += end - start;
-            }
+            const auto extra = remaining[rank];
             const auto free = devices.free_bytes(rank);
             if (trace)
                 std::clog << "CUDA growth device " << rank << " free_bytes " << free

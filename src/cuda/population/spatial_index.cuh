@@ -184,9 +184,9 @@ static void resident_prepare_indices(gpu_resident_cells& p)
     const auto rows = p.field.devices.multiple() ? ((capacity + 31) / 32) * 32 : capacity;
     if (!linked)
         for (auto& buffer : mechanics)
-            buffer.reserve(std::max(mechanics_rows + 1, rows));
+            buffer.reserve(std::max(mechanics_rows + 1, rows), p.columns.occupied_rows());
     for (auto& buffer : p.bin_rows)
-        buffer.reserve(std::max(capacity + 1, rows));
+        buffer.reserve(std::max(capacity + 1, rows), p.columns.occupied_rows());
     resident_prepare_index(p, p.diffusion_index, p.bin_rows, p.field.p.nv,
         p.field.p.nv > capacity ? bin_layout::sorted_keys : bin_layout::offsets);
     if (!linked)

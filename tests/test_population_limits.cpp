@@ -1,3 +1,4 @@
+#include "cuda/parallel/stripes.h"
 #include "cuda/population/control.h"
 #include "cuda/population/slab_layout.h"
 #include "cuda/population/volume_equilibrium.h"
@@ -11,6 +12,26 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+static void check_stripe_owners()
+{
+    using namespace BioFVM;
+    assert(memory_stripes(0, 0).empty());
+    assert(memory_stripes(12, 0) == std::vector<std::size_t>{12});
+    assert(memory_stripes(12, 12) == std::vector<std::size_t>{12});
+    const auto widths = memory_stripes(12, 7);
+    // The partial last stripe models a column rounded to one device page.
+    constexpr std::array<std::size_t, 6> sizes{7, 7, 7, 5, 5, 3};
+    for (std::size_t offset = 0, i = 0; i < sizes.size(); ++i)
+    {
+        for (std::size_t j = 0; j < sizes[i]; ++j)
+        {
+            const auto [owner, bytes] = locate_stripe(widths, 3, offset++, 34);
+            assert(owner == i % 3 && bytes == sizes[i] - j);
+        }
+    }
+    assert(locate_stripe(widths, 3, 20, 21).bytes == 1);
+}
 
 static void check_volume_sharing()
 {
@@ -87,6 +108,7 @@ static void check_slab_layout()
 
 int main()
 {
+    check_stripe_owners();
     check_slab_layout();
     check_volume_sharing();
     using BioFVM::gpu_no_contact;

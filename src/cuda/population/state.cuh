@@ -207,7 +207,6 @@ struct partition_workspace
 
     // A partitioned sort needs two scatters, a scan, and a host read of
     // the partition boundaries before CUB can start its local sorts.
-    static constexpr unsigned int minimum_rows_per_device = 1u << 20;
     unsigned int minimum_rows = 0;
     bool active(unsigned int rows) const { return minimum_rows && rows >= minimum_rows; }
 };
@@ -313,7 +312,7 @@ static void schedule_population(gpu_resident_cells& p, unsigned int count, unsig
     // on the first device, a peer launch would read those rows remotely.
     const auto& group = p.field.devices;
     const bool local = group.multiple() && rows <= capacity / group.size() &&
-                       rows < partition_workspace::minimum_rows_per_device;
+                       rows < minimum_rows_per_device;
     p.cell_scope = local ? device_scope::primary : device_scope::all;
 }
 } // namespace BioFVM

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "parallel/device_group.cuh"
+#include "parallel/stripes.h"
 
 #include <algorithm>
 #include <array>
@@ -78,7 +79,7 @@ public:
         storage.get_deleter().group = &group;
     }
 
-    [[nodiscard]] cudaError_t try_reserve(std::size_t count)
+    [[nodiscard]] cudaError_t try_reserve(std::size_t count, std::size_t occupied = 0)
     {
         if (count <= capacity())
             return cudaSuccess;
@@ -95,8 +96,11 @@ public:
         const auto bytes = count * sizeof(T);
         placement.stripes.clear();
         if (placement.group)
-            if (const auto stripe = placement.group->stripe_size(bytes))
-                placement.stripes.push_back(stripe);
+        {
+            const auto prefix = std::min(count, occupied) * sizeof(T);
+            placement.stripes = memory_stripes(placement.group->stripe_size(bytes),
+                                              placement.group->stripe_size(prefix));
+        }
         if (!placement.stripes.empty())
         {
             try
@@ -171,9 +175,9 @@ public:
         return result;
     }
 
-    void reserve(std::size_t count)
+    void reserve(std::size_t count, std::size_t occupied = 0)
     {
-        const auto status = try_reserve(count);
+        const auto status = try_reserve(count, occupied);
         if (status != cudaSuccess)
         {
             const auto allocation = "cudaMalloc(" + std::to_string(count * sizeof(T)) + " bytes)";

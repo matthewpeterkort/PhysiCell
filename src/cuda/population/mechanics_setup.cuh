@@ -79,6 +79,7 @@ inline constexpr auto slab_row_bytes = 2 * sizeof(spatial_xyz) + sizeof(resident
 static void reserve_mechanics_scratch(gpu_resident_cells& p, const resident_population& initial)
 {
     const auto capacity = p.view.capacity;
+    const auto occupied = p.columns.occupied_rows();
     p.moved_count.reserve(1);
     if (p.spatial_work)
     {
@@ -99,18 +100,18 @@ static void reserve_mechanics_scratch(gpu_resident_cells& p, const resident_popu
             p.sorted_positions = p.columns.allocate<spatial_xyz>(capacity);
         else
         {
-            p.spatial_scratch.reserve(scratch_bytes);
+            p.spatial_scratch.reserve(scratch_bytes, p.slab_capacity ? 0 : occupied * sizeof(spatial_xyz));
             p.sorted_positions = reinterpret_cast<spatial_xyz*>(p.spatial_scratch.data());
         }
     }
     if (!p.spatial_work || (p.field.devices.multiple() && !p.slab_capacity))
-        p.velocities.reserve(capacity);
+        p.velocities.reserve(capacity, occupied);
     if (!p.slab_capacity)
     {
         if (p.spatial_work && p.types_count == 1)
             p.radii = p.columns.allocate<single_type_radius>(capacity);
         else
-            p.pairs.reserve(capacity);
+            p.pairs.reserve(capacity, occupied);
     }
     if (p.spatial_work && !p.capture_contacts && (!p.field.devices.multiple() || p.slab_capacity))
     {
@@ -122,7 +123,7 @@ static void reserve_mechanics_scratch(gpu_resident_cells& p, const resident_popu
     else
     {
         for (auto& keys : p.key_storage)
-            keys.reserve(static_cast<std::size_t>(capacity) + 1);
+            keys.reserve(static_cast<std::size_t>(capacity) + 1, occupied);
         p.moved_slots = p.key_storage[0].data();
         p.bin_keys = p.key_storage[1].data();
     }
