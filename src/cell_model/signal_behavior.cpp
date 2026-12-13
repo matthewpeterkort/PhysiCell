@@ -477,6 +477,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	}
 
 	// custom behaviors
+	first_custom_behavior = map_index + 1;
 	for( int nc=0 ; nc < definitions.ordered.front()->custom_data.scalar_count() ; nc++ )
 	{
 		map_index++;
@@ -494,6 +495,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 		behavior_to_int[custom_behavior_name] = map_index;
 	}
 
+	end_custom_behavior = map_index + 1;
 	map_index++;
 	map_name = "is_movable";
 	behavior_to_int[map_name ] = map_index;

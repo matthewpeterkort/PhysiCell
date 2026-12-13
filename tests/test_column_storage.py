@@ -3,6 +3,7 @@
 import re
 
 import pytest
+from physicell import Snapshot
 from resident_cases import ROOT, configure, named, read_model, write_model
 from storage_cases import check_regrowth, compare_frames, simulate
 
@@ -29,6 +30,38 @@ def check_imports(directory, *, memcheck=False):
         if case == "positions":
             assert "live 2 dead 0 outside 1 " in states[0], states
     print("Imported state matched with and without orientation capture, including distributed parameters.")
+
+
+def check_custom_imports(directory, *, memcheck=False):
+    """Sparse scalar overrides must preserve type defaults and adjacent vector data."""
+    model, _ = configure(directory, "custom")
+    config = read_model(model)
+    config["initial_conditions"]["cell_positions"].update(folder=str(directory), filename="custom.csv")
+    for definition in config["cell_definitions"]:
+        definition["custom_data"]["pair"] = {"value": "3,4", "conserved": "false", "units": "none"}
+    (directory / "custom.csv").write_text(
+        "x,y,z,type,custom:sample,custom 0\n"
+        "10,10,0,tumor,,\n"
+        "40,10,0,t_cell,2.5,skip\n"
+        "10,40,0,tumor,4,7\n"
+        "40,40,0,t_cell\n"
+    )
+    for distributed, expected in [(False, [1, 2.5, 7, 0]), (True, [5, 2.5, 5, 0])]:
+        if distributed:
+            named(config["cell_definitions"], "tumor")["initial_parameter_distributions"] = {
+                "enabled": "true",
+                "distributions": [
+                    {"type": "Uniform", "check_base": "false", "behavior": "custom:sample", "min": "5", "max": "5"}
+                ],
+            }
+        write_model(config, model)
+        target = directory / f"custom-{distributed}"
+        result = simulate(model, target, 64, snapshots=True, memcheck=memcheck)
+        assert result.returncode == 0, result.stderr
+        for name in ("initial", "final"):
+            frame = Snapshot(target / f"{name}.json")
+            assert frame.cell_column("sample").tolist() == expected
+            assert frame.cell_column("pair").tolist() == [[3, 4]] * 4
 
 
 def check_rate_columns(directory, *, memcheck=False):
@@ -170,7 +203,7 @@ def check_compaction(directory, mode, divide, empty, *, memcheck=False):
 
 
 @pytest.mark.parametrize(
-    "exercise", [check_imports, check_rate_columns, check_growth, check_regrowth, check_motility]
+    "exercise", [check_imports, check_custom_imports, check_rate_columns, check_growth, check_regrowth, check_motility]
 )
 def test_columns(tmp_path, pytestconfig, exercise):
     exercise(tmp_path, memcheck=pytestconfig.getoption("--memcheck"))

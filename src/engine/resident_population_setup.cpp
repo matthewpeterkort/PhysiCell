@@ -175,6 +175,47 @@ static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, uns
 	return row;
 }
 
+// Scalars precede vectors in every packed custom row. Fill gaps from the
+// cell type so sparse CSV columns and later distributions share one buffer.
+static void fill_custom_rows(resident_population& initial, std::size_t rows)
+{
+    auto& values = initial.custom_values;
+    const auto width = initial.conserved_custom.size();
+    if (values.empty())
+        values.reserve(checked_product(initial.imports.types.capacity(), width, "Initial custom cell data size"));
+    for (auto slot = values.size() / width; slot < rows; ++slot)
+    {
+        const auto first = initial.custom_defaults.begin() + initial.imports.types[slot] * width;
+        values.insert(values.end(), first, first + width);
+    }
+}
+
+static void finish_custom_rows(resident_population& initial, bool needs_values)
+{
+    const auto width = initial.conserved_custom.size();
+    if (!width)
+        return;
+    // Only the last assignment to a scalar counts. Default-only models can
+    // still share their values, even with repeated overrides in the input.
+    for (std::size_t slot = 0; !needs_values && slot < initial.custom_values.size() / width; ++slot)
+    {
+        const auto first = initial.custom_defaults.begin() + initial.imports.types[slot] * width;
+        if (!std::equal(first, first + width, initial.custom_values.begin() + slot * width))
+        {
+            needs_values = true;
+            break;
+        }
+    }
+    if (needs_values)
+        fill_custom_rows(initial, initial.imports.size());
+    else
+    {
+        initial.custom_values.clear();
+        initial.custom_defaults.clear();
+        initial.conserved_custom.clear();
+    }
+}
+
 struct Prepared_Population
 {
     resident_population initial{};
@@ -230,7 +271,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			initial.types.at(type).deferred_motility = true;
 	}
 	auto seed_defaults = std::move(model.seed_defaults);
-	bool store_custom = model.store_custom;
+	const bool store_custom = model.store_custom;
 	const bool division_enabled = resident_division_possible(initial);
 
 	const bool linked = initial.linked_mechanics();
@@ -326,8 +367,18 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		    },
 		    [&] { return imports.size(); },
 		    [&](std::size_t slot) { return definitions.ordered[imports.types[slot]]->type; },
-		    [&](std::size_t slot, int behavior, double value) { overrides[slot].emplace_back(behavior, value); },
+		    [&](std::size_t slot, int behavior, double value) {
+			    const int scalar = signals.custom_scalar_index(behavior);
+			    if (scalar < 0)
+				    overrides[slot].emplace_back(behavior, value);
+			    else if (scalar < definitions.ordered[imports.types[slot]]->custom_data.scalar_count())
+			    {
+				    fill_custom_rows(initial, slot + 1);
+				    initial.custom_values[slot * custom_width + scalar] = real(value);
+			    }
+		    },
 		    reserve_rows});
+		finish_custom_rows(initial, store_custom);
 		if (linked)
 			initial.membership = pack_mechanics_membership(underlying_mesh.voxel_count(), initial.locations);
 
@@ -349,11 +400,9 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		}
 
 		Phenotype seed_phenotype;
-		Custom_Cell_Data seed_custom;
 		const auto apply_overrides = [&](const resident_cell& cell, const gpu_cell_location& location,
 		    const std::vector<Behavior_Override>& changes) {
 			seed_phenotype = seed_defaults[cell.type];
-			seed_custom = definitions.ordered[cell.type]->custom_data;
 			bool movable = definitions.ordered[cell.type]->is_movable && !cell.outside;
 			for (const auto& change : changes)
 			{
@@ -366,7 +415,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 					grow_reach(location.mechanics_voxel, seed_phenotype);
 				}
 				else
-					signals.set_initial_behavior(seed_phenotype, seed_custom, movable, change.first, change.second);
+					signals.set_initial_behavior(seed_phenotype, movable, change.first, change.second);
 			}
 			return movable;
 		};
@@ -383,40 +432,11 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			    seed_phenotype.mechanics.maximum_number_of_attachments !=
 			        defaults.mechanics.maximum_number_of_attachments)
 				throw std::invalid_argument("Unsupported per-cell rate or mechanics override for resident CUDA");
-			const auto custom = pack_custom_cell_data(seed_custom);
 			auto& row = initial.cells[slot];
-			store_custom |= !std::equal(custom.begin(), custom.end(),
-			                            initial.custom_defaults.begin() + row.type * custom_width);
 			auto updated = pack_initial_cell(seed_phenotype, row.id, row.type, initial.types[row.type], movable,
 			                                row.active, row.outside);
 			std::copy_n(row.orientation, 3, updated.orientation);
 			row = updated;
-		}
-		if (store_custom)
-		{
-			initial.custom_values.reserve(checked_product(initial.locations.size(), custom_width,
-			                                                    "Initial custom cell data size"));
-			for (std::size_t slot = 0; slot < initial.locations.size(); ++slot)
-			{
-				const auto changes = overrides.find(slot);
-				if (changes != overrides.end())
-				{
-					apply_overrides(initial.cells[slot], initial.locations[slot], changes->second);
-					const auto custom = pack_custom_cell_data(seed_custom);
-					initial.custom_values.insert(initial.custom_values.end(), custom.begin(), custom.end());
-				}
-				else
-				{
-					const auto type = imports.empty() ? initial.cells[slot].type : imports.types[slot];
-					const auto first = initial.custom_defaults.begin() + type * custom_width;
-					initial.custom_values.insert(initial.custom_values.end(), first, first + custom_width);
-				}
-			}
-		}
-		else
-		{
-			initial.custom_defaults.clear();
-			initial.conserved_custom.clear();
 		}
 		if (!initial_path.empty() && !overrides.empty())
 		{

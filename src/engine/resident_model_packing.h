@@ -4,7 +4,6 @@
 
 #include "resident_population.h"
 #include "cell_model/phenotype.h"
-#include "cell_model/custom.h"
 
 namespace PhysiCell
 {
@@ -20,6 +19,5 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
     unsigned int substrates, resident_population& initial);
 
 gpu_phenotype_input pack_phenotype_input(const Phenotype& phenotype);
-std::vector<BioFVM::real> pack_custom_cell_data(const Custom_Cell_Data& custom);
 
 }

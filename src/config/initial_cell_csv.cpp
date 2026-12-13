@@ -78,6 +78,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <filesystem>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string_view>
@@ -133,16 +134,27 @@ static void load_cells_csv_v1(const std::string& filename, const Cell_Definition
 	file.close();
 }
 
-static std::vector<std::string> split_csv_labels(const std::string& labels_line)
+struct Cell_Column
 {
-	std::vector< std::string > label_tokens;
-	std::string s;
+    std::string label;
+    std::optional<int> behavior;
+};
 
-	std::stringstream stream(labels_line);
-	while( std::getline( stream , s , ',' ) )
-	{ label_tokens.push_back(s); }
-
-	return label_tokens;
+static std::vector<Cell_Column> cell_columns(const std::string& header, const Signal_Behavior& signals)
+{
+    std::vector<Cell_Column> columns;
+    std::istringstream stream(header);
+    for (std::string label; std::getline(stream, label, ',');)
+    {
+        auto& column = columns.emplace_back(label, std::nullopt);
+        if (columns.size() <= 4)
+            continue;
+        if (label == "volume")
+            column.behavior = initial_volume;
+        else if (const auto index = signals.find_behavior_index(label); index >= 0)
+            column.behavior = index;
+    }
+    return columns;
 }
 
 static double parse_cell_csv_number(std::string_view value, std::string_view column)
@@ -164,8 +176,8 @@ static double parse_cell_csv_number(std::string_view value, std::string_view col
     return number;
 }
 
-static void process_csv_v2_line(std::string_view line, const std::vector<std::string>& labels,
-    const Signal_Behavior& signals, const Cell_Definitions& definitions, const Initial_Cell_Loader& loader,
+static void process_csv_v2_line(std::string_view line, const std::vector<Cell_Column>& columns,
+    const Cell_Definitions& definitions, const Initial_Cell_Loader& loader,
     std::vector<std::string_view>& tokens)
 {
     tokens.clear();
@@ -177,13 +189,13 @@ static void process_csv_v2_line(std::string_view line, const std::vector<std::st
             break;
         line.remove_prefix(comma + 1);
     }
-    if (tokens.size() < 4 || tokens.size() > labels.size())
+    if (tokens.size() < 4 || tokens.size() > columns.size())
         throw std::invalid_argument("Invalid number of columns in initial cell CSV");
     if (loader.strict_positions && tokens.size() != 4)
         throw std::invalid_argument("Scheduled cell CSV requires x,y,z,type rows");
     std::array<double, 3> position{};
     for (std::size_t axis = 0; axis < position.size(); ++axis)
-        position[axis] = parse_cell_csv_number(tokens[axis], labels[axis]);
+        position[axis] = parse_cell_csv_number(tokens[axis], columns[axis].label);
 
     const auto type = tokens[3];
     auto* definition = definitions.ordered.size() == 1 && type == definitions.ordered.front()->name
@@ -205,16 +217,14 @@ static void process_csv_v2_line(std::string_view line, const std::vector<std::st
     for (std::size_t column = 4; column < tokens.size(); ++column)
     {
         const auto value = tokens[column];
-        const auto& label = labels[column];
+        const auto& [label, behavior] = columns[column];
         if (value.empty() || value.front() == 's' || value.front() == 'S')
         {
             std::cout << "\tNote: Skipping " << label << " for this cell.\n";
             continue;
         }
-        if (label == "volume")
-            loader.set(slot, initial_volume, parse_cell_csv_number(value, label));
-        else if (const auto behavior = signals.find_behavior_index(label); behavior >= 0)
-            loader.set(slot, behavior, parse_cell_csv_number(value, label));
+        if (behavior)
+            loader.set(slot, *behavior, parse_cell_csv_number(value, label));
         else
             std::cout << "\tWarning: I don't know how to process " << label << " so I skipped it.\n";
     }
@@ -245,9 +255,9 @@ static void load_cells_csv_v2(const std::string& filename, const Signal_Behavior
 
 	// tokenize the labels
 
-	const auto labels = split_csv_labels(line);
+	const auto columns = cell_columns(line, signals);
 	std::vector<std::string_view> tokens;
-	tokens.reserve(labels.size());
+	tokens.reserve(columns.size());
 
 	// Reserve both input arrays once. Count in bounded blocks so large CSVs
 	// never need a second, file-sized staging allocation.
@@ -273,7 +283,7 @@ static void load_cells_csv_v2(const std::string& filename, const Signal_Behavior
 		if (!line.empty() && line.back() == '\r')
 			line.pop_back();
 		if (!line.empty())
-			process_csv_v2_line(line, labels, signals, definitions, loader, tokens);
+			process_csv_v2_line(line, columns, definitions, loader, tokens);
 	}
 
 	if (file.bad())
