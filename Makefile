@@ -21,7 +21,7 @@ PYTEST = $(PYTHON) -m pytest -q
 PEERS ?= 2
 YAML_CFLAGS ?= $(shell pkg-config --cflags yaml-0.1)
 YAML_LIBS ?= $(shell pkg-config --libs yaml-0.1)
-PRECISION ?= fp64
+PRECISION ?= fp32
 ifeq ($(PRECISION),fp32)
 PRECISION_FLAGS := -DPHYSICELL_FP32=1
 else ifeq ($(PRECISION),fp64)
