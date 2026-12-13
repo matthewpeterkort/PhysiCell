@@ -40,17 +40,19 @@ void batch_field_free(batch_field* field) { delete field; }
 
 void batch_fill_field(batch_field* field, const std::vector<double>& values)
 {
-    fill_field(*field, values);
+    fill_field(*field, std::vector<real>(values.begin(), values.end()));
 }
 
 void batch_upload(batch_field* field, const double* host)
 {
-    upload_field(*field, {host, field->concentrations.capacity()});
+    upload_field(*field, std::vector<real>(host, host + field->concentrations.capacity()));
 }
 
 void batch_download(batch_field* field, double* host)
 {
-    download_snapshot_field(*field, {host, field->concentrations.capacity()});
+    std::vector<real> values(field->concentrations.capacity());
+    download_snapshot_field(*field, values);
+    std::copy(values.begin(), values.end(), host);
 }
 
 const gpu_telemetry& batch_field_telemetry(const batch_field* field)

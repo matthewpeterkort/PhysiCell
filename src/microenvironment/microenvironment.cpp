@@ -101,7 +101,10 @@ void Microenvironment::set_uniform_initial_density(const std::vector<double>& va
         throw std::invalid_argument("Initial field needs one value per substrate");
     if (gpu_field_handle)
         throw std::logic_error("Initial field must be set before resident diffusion starts");
-    uniform_initial_density = values;
+    for (const auto value : values)
+        if (!std::isfinite(value) || std::abs(value) > largest_real)
+            throw std::invalid_argument("Initial concentration is outside the selected precision");
+    uniform_initial_density.assign(values.begin(), values.end());
     initial_field.clear();
 }
 
@@ -109,8 +112,8 @@ void Microenvironment::set_initial_density(unsigned int voxel, unsigned int subs
 {
     if (gpu_field_handle)
         throw std::logic_error("Initial field must be set before resident diffusion starts");
-    if (!std::isfinite(value))
-        throw std::invalid_argument("Initial field requires finite concentrations");
+    if (!std::isfinite(value) || std::abs(value) > largest_real)
+        throw std::invalid_argument("Initial field requires finite concentrations in the selected precision");
     const auto voxels = number_of_voxels();
     if (voxel >= voxels || substrate >= number_of_densities())
         throw std::out_of_range("Initial field voxel or substrate is out of range");
@@ -312,13 +315,13 @@ Device_Field Microenvironment::prepare_device_field(double dt, unsigned int devi
     if (!initial_field.empty())
         upload_field(*field, initial_field);
     else if (uniform_initial_density.empty())
-        fill_field(*field, std::vector<double>(number_of_densities(), 0.0));
+        fill_field(*field, std::vector<real>(number_of_densities(), 0.0));
     else
         fill_field(*field, uniform_initial_density);
     return field;
 }
 
-std::vector<double> Microenvironment::activate_device_field(Device_Field field)
+std::vector<real> Microenvironment::activate_device_field(Device_Field field)
 {
     if (!field || gpu_field_handle)
         throw std::logic_error("A resident CUDA field can only be activated once");
@@ -326,7 +329,7 @@ std::vector<double> Microenvironment::activate_device_field(Device_Field field)
     // The initial snapshot can take ownership of the exact upload source.
     if (initial_field.empty())
         return std::move(uniform_initial_density);
-    std::vector<double>{}.swap(uniform_initial_density);
+    std::vector<real>{}.swap(uniform_initial_density);
     return std::move(initial_field);
 }
 
@@ -374,7 +377,7 @@ void Microenvironment::display_information(std::ostream& out)
     }
 }
 
-void Microenvironment::capture_snapshot_field(std::vector<double>& values) const
+void Microenvironment::capture_snapshot_field(std::vector<real>& values) const
 {
     values.resize(static_cast<std::size_t>(number_of_voxels()) * number_of_densities());
     download_snapshot_field(device_field(), values);

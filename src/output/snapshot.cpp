@@ -148,7 +148,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const Cell_Definitions& definitions, double time, const resident_snapshot& snapshot,
     const std::vector<resident_type>& types, Snapshot_Format format,
     const Initial_Snapshot_Phenotype& initial_phenotype,
-    std::span<const double> captured_field)
+    std::span<const real> captured_field)
 {
     const int m = field.number_of_densities();
     const int n = definitions.ordered.size();
@@ -421,7 +421,7 @@ resident_snapshot Async_Snapshot_Writer::begin_capture()
 void Async_Snapshot_Writer::enqueue(const std::string& base, const std::string& mesh_path,
     const Microenvironment& field, const Cell_Definitions& definitions, double time,
     resident_snapshot snapshot, const std::vector<resident_type>& types, Snapshot_Format format,
-    std::vector<Phenotype> initial_defaults, std::vector<double> values)
+    std::vector<Phenotype> initial_defaults, std::vector<real> values)
 {
     if (pending.valid())
         throw std::logic_error("Finish the previous snapshot before capturing another");

@@ -13,7 +13,7 @@ namespace
 // Both legacy matrices start with voxel centers and volume. Only the
 // concentration matrix has additional substrate rows.
 void write_grid(const std::string& path, std::string_view name, const BioFVM::Cartesian_Mesh& mesh,
-                std::size_t substrates, std::span<const double> values)
+                std::size_t substrates, std::span<const real> values)
 {
     const std::size_t voxels = mesh.voxel_count();
     const bool uniform = values.size() == substrates;
@@ -31,7 +31,7 @@ void write_grid(const std::string& path, std::string_view name, const BioFVM::Ca
             std::transform(center.begin(), center.end(), row, [](double value) { return static_cast<real>(value); });
             row[3] = static_cast<real>(mesh.dV);
             for (std::size_t s = 0; s < substrates; ++s)
-                row[4 + s] = static_cast<real>(values[uniform ? s : s * voxels + start + i]);
+                row[4 + s] = values[uniform ? s : s * voxels + start + i];
         }
         file.write(std::span<const real>(rows.data(), count * width));
     }
@@ -45,7 +45,7 @@ void write_snapshot_mesh(const std::string& path, const BioFVM::Cartesian_Mesh& 
 }
 
 std::string_view write_snapshot_field(const std::string& path, const BioFVM::Microenvironment& field,
-                                      std::span<const double> values, Snapshot_Format format)
+                                      std::span<const real> values, Snapshot_Format format)
 {
     const std::size_t voxels = field.number_of_voxels();
     const std::size_t substrates = field.number_of_densities();
@@ -56,15 +56,7 @@ std::string_view write_snapshot_field(const std::string& path, const BioFVM::Mic
     if (format == Snapshot_Format::compact)
     {
         Binary_File file(path);
-        constexpr std::size_t batch_size = 16'384;
-        std::vector<real> batch(std::min(values.size(), batch_size));
-        for (std::size_t first = 0; first < values.size(); first += batch_size)
-        {
-            const auto count = std::min(batch_size, values.size() - first);
-            std::transform(values.begin() + first, values.begin() + first + count, batch.begin(),
-                           [](double value) { return static_cast<real>(value); });
-            file.write(std::span<const real>(batch.data(), count));
-        }
+        file.write(values);
         file.finish();
         return uniform ? (sizeof(real) == 4 ? "uniform-f32-le" : "uniform-f64-le")
                        : (sizeof(real) == 4 ? "substrate-major-f32-le" : "substrate-major-f64-le");

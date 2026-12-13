@@ -100,7 +100,7 @@ void write_run_summary(const std::string& path, const Run_Summary& summary);
 
 void write_snapshot_mesh(const std::string& path, const BioFVM::Cartesian_Mesh& mesh);
 std::string_view write_snapshot_field(const std::string& path, const BioFVM::Microenvironment& field,
-                                      std::span<const double> values, Snapshot_Format format);
+                                      std::span<const BioFVM::real> values, Snapshot_Format format);
 
 struct Snapshot_Graph_Files
 {
@@ -113,7 +113,7 @@ Snapshot_Graph_Files write_snapshot_graphs(const BioFVM::resident_snapshot& snap
 void save_snapshot(const std::string& base, const std::string& mesh_path, const BioFVM::Microenvironment& field,
     const Cell_Definitions& definitions, double time, const BioFVM::resident_snapshot& snapshot,
     const std::vector<BioFVM::resident_type>& types, Snapshot_Format format,
-    const Initial_Snapshot_Phenotype& initial_phenotype, std::span<const double> captured_field);
+    const Initial_Snapshot_Phenotype& initial_phenotype, std::span<const BioFVM::real> captured_field);
 
 void capture_snapshot_cells(BioFVM::gpu_resident_cells& cells, BioFVM::resident_snapshot& snapshot,
                             const std::string& base);
@@ -127,7 +127,7 @@ class Async_Snapshot_Writer
         std::vector<BioFVM::resident_snapshot_row> rows;
         std::vector<BioFVM::resident_snapshot_volume> volumes;
         std::vector<unsigned int> contacts;
-        std::vector<double> field;
+        std::vector<BioFVM::real> field;
     };
     Buffers available;
     std::future<Buffers> pending;
@@ -138,6 +138,6 @@ public:
     void enqueue(const std::string& base, const std::string& mesh_path, const BioFVM::Microenvironment& field,
         const Cell_Definitions& definitions, double time, BioFVM::resident_snapshot snapshot,
         const std::vector<BioFVM::resident_type>& types, Snapshot_Format format,
-        std::vector<Phenotype> initial_defaults, std::vector<double> values);
+        std::vector<Phenotype> initial_defaults, std::vector<BioFVM::real> values);
 };
 }
