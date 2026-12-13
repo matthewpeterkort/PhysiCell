@@ -67,7 +67,6 @@
 
 #pragma once
 
-#include "cuda/mechanics_work.h"
 #include "host_random.h"
 #include "yaml_config.h"
 
@@ -99,7 +98,6 @@ struct PhysiCell_Settings
     bool disable_automated_spring_adhesions = false;
     unsigned int gpu_mechanics_bin_width = 10;
     std::optional<unsigned int> gpu_spring_degree;
-    BioFVM::mechanics_work_mode gpu_mechanics_work = BioFVM::mechanics_work_mode::spatial;
     int cells_per_type = 0;
 };
 

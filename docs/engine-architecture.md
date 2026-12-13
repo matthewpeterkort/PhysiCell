@@ -57,8 +57,6 @@ The [row exchange](../src/cuda/parallel/row_exchange.cuh) sends the inputs neede
 
 Multi-GPU spatial mechanics normally reserves 24 bytes per slot for intermediate velocities. The same memory holds secretion inputs between mechanics passes. Contact capture retains the pre-move geometry for snapshots. Single-GPU runs can fuse forces and movement.
 
-For rolling slabs on multiple GPUs, the [allocator](../src/cuda/population/mechanics_setup.cuh) first tries the full velocity column. If that allocation fails, startup prints one warning with the size of the request and the available scratch. The [planner](../src/cuda/population/slab_layout.h) reserves space for both position arrays, pair inputs and forces before moving any cells. It includes the neighboring layers needed for the force calculation. It narrows wide windows and stops with a byte count if the smallest plan cannot fit. Each GPU [gathers and moves its own slots](../src/cuda/parallel/slab_motion.cuh). The engine never switches to fused movement across GPUs. The [temporary arrays](../src/cuda/population/slab_plan.cuh) each span the selected GPUs, so accesses to a small window can use every card. The next sort reuses the combined workspace.
-
 ## Timestep and snapshots
 
 1. The engine initializes the field and resident cells. When full saves are enabled, it writes the `initial` snapshot at time zero.
@@ -119,7 +117,7 @@ The base cell stays at 64 bytes. Its type index uses 16 bits, allowing 65,536 de
 
 `--capacity N` controls the total number of resident slots across all GPUs. The default reserves at least 64 slots and adds 50% headroom when division is possible. `options.gpu_spring_degree` can raise the adjacency budget for attacks and springs. Capacity exhaustion produces a diagnostic.
 
-Compact mechanics uses 10 µm bins by default. `options.gpu_mechanics_bin_width` can select 15 or 30 µm for comparisons. Contact events and automated springs with a nonzero attachment budget use ordered 30 µm bins because traversal can affect which events fire. `options.gpu_mechanics_work` selects the compact work layout.
+Compact mechanics uses 10 µm bins by default. `options.gpu_mechanics_bin_width` can select 15 or 30 µm for comparisons. Contact events and automated springs with a nonzero attachment budget use ordered 30 µm bins because traversal can affect which events fire. The engine selects the traversal from the model features and bin geometry.
 
 ## Design choice
 

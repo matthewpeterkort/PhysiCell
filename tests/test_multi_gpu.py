@@ -193,7 +193,6 @@ def main(devices):
         assert states[0] == states[1], states
         # Reserve twice the initial population. Exercise both the occupied
         # and spare GPU stripes, including daughters across that boundary.
-        config["options"]["gpu_mechanics_work"] = "spatial"
         config["cell_definitions"][0]["phenotype"]["cycle"]["phase_transition_rates"][0].update(
             value="1000", fixed_duration="true")
         write_model(config, model)

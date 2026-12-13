@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../cell/contact_graph.cuh"
-#include "slab_plan.cuh"
+#include "mechanics.cuh"
 
 #include <algorithm>
 #include <bit>
@@ -408,15 +408,12 @@ static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& 
         const auto end = static_cast<unsigned int>(last - offsets.begin() - 1);
         if (first == end)
             throw std::logic_error("Contact row exceeds population capacity");
-        if (p.spatial_work)
+        if (p.implicit_mechanics_bins)
             with_spatial_cells(p, [&](const auto* cells) {
                 const auto geometry = resident_fine_pairs(p, p.sorted_positions, cells);
                 write_pair_contacts<true><<<blocks, resident_block>>>(
                     geometry, previous_count, p.bin_keys, p.moved_slots, first, end);
             });
-        else if (p.implicit_mechanics_bins)
-            write_pair_contacts<true><<<blocks, resident_block>>>(resident_fine_pairs(p, p.contact_locations.data(), p.pairs.data()),
-                previous_count, p.bin_keys, p.moved_slots, first, end);
         else
             write_pair_contacts<<<blocks, resident_block>>>(view, previous_count, p.bin_keys, p.moved_slots, first, end);
         CUDA_CHECK(cudaGetLastError());

@@ -126,48 +126,23 @@ static __device__ void resident_integrate_motion(resident_view view, unsigned in
     resident_rebin(location, cell, motion);
 }
 
-static __global__ void resident_read_slab_boundaries(
-    fine_pair_view<spatial_xyz> geometry, unsigned int* boundaries)
+template<class Position, class Cell>
+static pair_geometry<Cell, Position, float> resident_fine_pairs(
+    const gpu_resident_cells& p, const Position* positions, const Cell* cells)
 {
-    const auto z = blockIdx.x * blockDim.x + threadIdx.x;
-    const auto& grid = geometry.domain;
-    if (z > grid.extent[2])
-        return;
-    const auto plane = grid.extent[0] * grid.extent[1];
-    boundaries[z + 1] = geometry.voxel_offsets[geometry.occupied.rank(z * plane)];
-    if (z == 0)
-    {
-        const double halo = ceil(2.0 * *geometry.maximum_extent / grid.spacing[2]) + 1.0;
-        boundaries[0] = halo < grid.extent[2] ? static_cast<unsigned int>(halo) : grid.extent[2];
-    }
+    return {p.motion.mechanics_grid, cells, positions, nullptr, nullptr,
+        p.mechanics_index.ranges, p.mechanics_index.sorted_slots, nullptr, nullptr,
+        p.affinities.data(), nullptr, p.types_count, nullptr, nullptr, p.compact_maximum_extent.data(),
+        p.view.types, p.type_pair_strengths.data(), p.mechanics_index.occupied()};
 }
 
-struct slot_interval
+template<class Operation>
+static void with_spatial_cells(gpu_resident_cells& p, Operation operation)
 {
-    unsigned int first = 0, end = std::numeric_limits<unsigned int>::max();
-    __device__ bool contains(unsigned int slot) const { return slot >= first && slot < end; }
-};
-
-static __global__ void resident_stage_slab(unsigned int first, resident_view view, const unsigned int* sorted_slots,
-    resident_pair_cell* pairs, spatial_xyz* output, const spatial_xyz* previous,
-    resident_slab_rows window, unsigned int previous_first, slot_interval owned = {})
-{
-    const auto row = (first + blockIdx.x) * blockDim.x + threadIdx.x;
-    if (row >= window.end - window.first)
-        return;
-    const auto rank = window.first + row;
-    const auto slot = sorted_slots[rank];
-    if (!owned.contains(slot))
-        return;
-    pairs[row] = resident_force_input(view, slot);
-    // Earlier slabs may already have moved. Carry their pre-move positions forward.
-    if (rank < window.center)
-        output[row] = previous[rank - previous_first];
+    if (p.radii)
+        operation(p.radii);
     else
-    {
-        const auto& xyz = view.locations[slot].position;
-        output[row] = {{xyz[0], xyz[1], xyz[2]}};
-    }
+        operation(p.pairs.data());
 }
 
 static __device__ void resident_update_motility(resident_view view, unsigned int row,
@@ -210,20 +185,10 @@ static __global__ void resident_mechanics(unsigned int first, resident_view view
                                           unsigned int voxels, gpu_gradient_spacing spacing,
                                           double dt, std::uint64_t epoch,
                                           gpu_interaction_result* events, unsigned long long* claims,
-                                          gpu_cell_id* order, unsigned int* ordered_slots, gpu_motion_step motion,
-                                          resident_slab_rows slab = {})
+                                          gpu_cell_id* order, unsigned int* ordered_slots, gpu_motion_step motion)
 {
     auto rank = (first + blockIdx.x) * blockDim.x + threadIdx.x;
     constexpr bool spatial_geometry = std::is_same_v<Position, spatial_xyz>;
-    if constexpr (spatial_geometry)
-        if (slab.center_end)
-        {
-            const auto slab_size = slab.center_end - slab.center;
-            if (rank >= slab_size)
-                return;
-            rank += slab.center;
-            pairs.geometry_base = slab.first;
-        }
     if (rank >= view.capacity || (spatial_geometry && rank >= view.control->count))
         return;
     const auto row = spatial_geometry ? pairs.voxel_cells[rank] : rank;

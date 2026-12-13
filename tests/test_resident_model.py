@@ -42,7 +42,8 @@ def check_yaml_errors(directory):
                              capture_output=True, text=True)
         assert run.returncode != 0 and diagnostic in run.stderr, run
 
-    for option, value in (("gpu_mechanics_bin_width", "17"), ("gpu_spring_degree", "0")):
+    for option, value in (("gpu_mechanics_bin_width", "17"), ("gpu_spring_degree", "0"),
+                          ("gpu_mechanics_work", "slab")):
         config = read_model(SOURCE)
         config["options"][option] = value
         write_model(config, model)

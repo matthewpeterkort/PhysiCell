@@ -53,7 +53,6 @@ def check_growth(directory, *, memcheck=False):
     model = directory / "burst.yaml"
     config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
     config["overall"]["max_time"] = "0.01"
-    config["options"]["gpu_mechanics_work"] = "spatial"
     for axis in "xyz":
         config["domain"][axis + "_max"] = "1500"
     per_type = 100_001
@@ -115,7 +114,8 @@ def check_compaction(directory, mode, divide, empty, *, memcheck=False):
     model = directory / f"compact-{mode}.yaml"
     config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
     config["overall"]["max_time"] = "0.06"
-    config["options"]["gpu_mechanics_work"] = mode
+    if divide:
+        config["options"]["gpu_mechanics_bin_width"] = "30"
     for axis in "xyz":
         config["domain"][axis + "_max"] = "360"
     block = 1_537
@@ -135,7 +135,7 @@ def check_compaction(directory, mode, divide, empty, *, memcheck=False):
 
     expected = 0 if empty else block * (2 if divide else 1)
     states = []
-    save = mode != "slab"
+    save = not empty
     for capacity in (block * 5, 400_003):
         paged = capacity == 400_003
         target = directory / f"{mode}-{capacity}"
@@ -160,7 +160,6 @@ def regrowth_model(directory):
     model = directory / "regrowth.yaml"
     config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
     config["overall"].update(max_time="1.11", dt_mechanics="0.3")
-    config["options"]["gpu_mechanics_work"] = "spatial"
     config["save"]["full_data"].update(enable="true", interval="0.20")
     for axis in "xyz":
         config["domain"][axis + "_max"] = "1500"
@@ -223,5 +222,5 @@ if __name__ == "__main__":
         check_regrowth(directory, memcheck=memcheck)
         check_motility(directory, memcheck=memcheck)
         check_compaction(directory, "spatial", divide=False, empty=False, memcheck=memcheck)
-        check_compaction(directory, "dense", divide=True, empty=False, memcheck=memcheck)
-        check_compaction(directory, "slab", divide=False, empty=True, memcheck=memcheck)
+        check_compaction(directory, "division", divide=True, empty=False, memcheck=memcheck)
+        check_compaction(directory, "empty", divide=False, empty=True, memcheck=memcheck)

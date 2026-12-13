@@ -66,7 +66,6 @@ static population_plan configure_population(gpu_resident_cells& p,
     const bool linked_mechanics = initial.interactions_enabled || (initial.springs_enabled && initial.spring_degree);
     p.implicit_mechanics_bins = resident_configure_mechanics_bins(
         p.motion.mechanics_grid, linked_mechanics, initial.mechanics_bin_width);
-    p.spatial_work = p.implicit_mechanics_bins && initial.mechanics_work != mechanics_work_mode::dense;
     p.mechanics_voxels = resident_grid_size(p.motion.mechanics_grid, false);
     p.independent_events = !linked_mechanics && !spring_degree && !initial.attacks_enabled;
     p.can_divide = resident_division_possible(initial);
@@ -92,7 +91,7 @@ static void reserve_relationships(gpu_resident_cells& p, const resident_populati
     if (p.capture_contacts)
     {
         p.contact_counts = p.columns.allocate<unsigned int>(capacity, initial.host_columns);
-        if (!p.spatial_work)
+        if (!p.implicit_mechanics_bins)
             p.contact_locations.reserve(capacity);
         if (plan.linked_mechanics)
         {
@@ -259,15 +258,13 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
 
     prepare_force_strengths(p, initial);
     prepare_interaction_reach(p, initial);
-    reserve_mechanics_scratch(p, initial);
+    reserve_mechanics_scratch(p);
     reserve_event_scratch(p, initial);
-    reserve_peer_slab_scratch(p);
     p.columns.check_growth_budget();
     if (initial.report_phase_times)
     {
         p.columns.report();
-        const auto mechanics = plan.linked_mechanics ? "linked" : p.slab_capacity ? "slab" :
-            p.spatial_work ? "spatial" : "dense";
+        const auto mechanics = plan.linked_mechanics ? "linked" : p.implicit_mechanics_bins ? "spatial" : "indexed";
         std::clog << "CUDA population source " << (initial.generated_per_type ? "generated" : "imported")
                   << " mechanics " << mechanics << " can_divide " << p.can_divide << " can_die " << can_die
                   << " rate_columns " << p.view.rates.width << '\n';

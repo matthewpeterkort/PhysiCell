@@ -6,24 +6,14 @@
 #include <cmath>
 #include <cstddef>
 #include <cub/device/device_reduce.cuh>
-#include <iostream>
 #include <vector>
 
 namespace BioFVM
 {
-static void resident_bind_shared_spatial_scratch(gpu_resident_cells& population)
-{
-    auto* bytes = population.spatial_scratch.data();
-    population.sorted_positions = reinterpret_cast<spatial_xyz*>(bytes);
-    population.moved_slots = reinterpret_cast<unsigned int*>(bytes);
-    population.bin_keys = reinterpret_cast<unsigned int*>(bytes +
-        static_cast<std::size_t>(population.view.capacity) * sizeof(unsigned int));
-}
-
 static void prepare_force_strengths(gpu_resident_cells& p, const resident_population& initial)
 {
     p.affinities.upload(initial.affinities);
-    if (!p.spatial_work)
+    if (!p.implicit_mechanics_bins)
         return;
     std::vector<type_pair_strength> table(initial.affinities.size());
     for (std::size_t source = 0; source < initial.types.size(); ++source)
@@ -74,51 +64,35 @@ static void prepare_interaction_reach(gpu_resident_cells& p, const resident_popu
     }
 }
 
-inline constexpr auto slab_row_bytes = 2 * sizeof(spatial_xyz) + sizeof(resident_pair_cell);
-
-static void reserve_mechanics_scratch(gpu_resident_cells& p, const resident_population& initial)
+static void reserve_mechanics_scratch(gpu_resident_cells& p)
 {
     const auto capacity = p.view.capacity;
     const auto occupied = p.columns.occupied_rows();
     p.moved_count.reserve(1);
-    if (p.spatial_work)
+    if (p.implicit_mechanics_bins)
     {
-        if (initial.mechanics_work == mechanics_work_mode::slab && !p.capture_contacts)
-        {
-            p.slab_capacity = std::max(64u, capacity / 8 + (capacity % 8 != 0));
-            const auto layers = p.motion.mechanics_grid.extent[2];
-            p.slab_boundaries.reserve(static_cast<std::size_t>(layers) + 2);
-            p.host_slab_boundaries.resize(static_cast<std::size_t>(layers) + 2);
-        }
-        const auto slots = static_cast<std::size_t>(capacity);
-        const auto scratch_bytes = p.slab_capacity ?
-            std::max(p.slab_capacity * slab_row_bytes, slots * 2 * sizeof(unsigned int)) :
-            slots * sizeof(spatial_xyz);
-        // Captured positions have separate radix buffers and follow the
-        // retained contact rows across population changes.
+        // Contact capture keeps the previous geometry alive across compaction.
         if (p.capture_contacts && p.columns.paged())
             p.sorted_positions = p.columns.allocate<spatial_xyz>(capacity);
         else
         {
-            p.spatial_scratch.reserve(scratch_bytes, p.slab_capacity ? 0 : occupied * sizeof(spatial_xyz));
+            p.spatial_scratch.reserve(capacity * sizeof(spatial_xyz), occupied * sizeof(spatial_xyz));
             p.sorted_positions = reinterpret_cast<spatial_xyz*>(p.spatial_scratch.data());
         }
     }
-    if (!p.spatial_work || (p.field.devices.multiple() && !p.slab_capacity))
+    if (!p.implicit_mechanics_bins || p.field.devices.multiple())
         p.velocities.reserve(capacity, occupied);
-    if (!p.slab_capacity)
+    if (p.implicit_mechanics_bins && p.types_count == 1)
+        p.radii = p.columns.allocate<single_type_radius>(capacity);
+    else
+        p.pairs.reserve(capacity, occupied);
+
+    if (p.implicit_mechanics_bins && !p.capture_contacts && !p.field.devices.multiple())
     {
-        if (p.spatial_work && p.types_count == 1)
-            p.radii = p.columns.allocate<single_type_radius>(capacity);
-        else
-            p.pairs.reserve(capacity, occupied);
-    }
-    if (p.spatial_work && !p.capture_contacts && (!p.field.devices.multiple() || p.slab_capacity))
-    {
-        // The index consumes the keys before the first geometry window.
-        // All devices join before the next index can overwrite it.
+        // On one GPU the sort finishes before positions replace both key arrays.
         static_assert(sizeof(spatial_xyz) >= 2 * sizeof(unsigned int));
-        resident_bind_shared_spatial_scratch(p);
+        p.moved_slots = reinterpret_cast<unsigned int*>(p.spatial_scratch.data());
+        p.bin_keys = p.moved_slots + capacity;
     }
     else
     {
@@ -127,44 +101,5 @@ static void reserve_mechanics_scratch(gpu_resident_cells& p, const resident_popu
         p.moved_slots = p.key_storage[0].data();
         p.bin_keys = p.key_storage[1].data();
     }
-}
-
-// Keep movement local to a cell's owner. Use a full velocity column
-// when it fits, otherwise reserve space for forces inside each slab.
-static void reserve_peer_slab_scratch(gpu_resident_cells& p)
-{
-    if (!p.slab_capacity || !p.field.devices.multiple())
-        return;
-    const auto slots = static_cast<std::size_t>(p.view.capacity);
-    const auto status = p.velocities.try_reserve(slots);
-    if (status == cudaErrorMemoryAllocation)
-    {
-        std::cerr << "Warning: multi-GPU mechanics cannot reserve " << slots * sizeof(resident_velocity)
-                  << " bytes for all velocities. Using force windows in "
-                  << p.spatial_scratch.capacity() << " bytes of shared scratch. "
-                  << "Each layer and its neighbors must fit before movement.\n";
-    }
-    else
-    {
-        CUDA_CHECK(status);
-        for (auto& keys : p.key_storage)
-        {
-            const auto result = keys.try_reserve(slots + 1);
-            if (result == cudaErrorMemoryAllocation)
-            {
-                p.key_storage = {};
-                break;
-            }
-            CUDA_CHECK(result);
-        }
-        if (p.key_storage.front().data())
-        {
-            p.moved_slots = p.key_storage.front().data();
-            p.bin_keys = p.key_storage.back().data();
-        }
-    }
-    if (p.report_phase_times)
-        std::clog << "CUDA slab movement " << (p.velocities.data() ? "separate" : "window")
-                  << " keys " << (p.key_storage.front().data() ? "separate" : "shared") << '\n';
 }
 } // namespace BioFVM

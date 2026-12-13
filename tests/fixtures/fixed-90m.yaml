@@ -27,7 +27,6 @@ save:
   folder: output/fixed
   full_data: {interval: 0.25, enable: false}
 options:
-  gpu_mechanics_work: slab
   legacy_random_points_on_sphere_in_divide: false
   virtual_wall_at_domain_edge: true
   random_seed: 5

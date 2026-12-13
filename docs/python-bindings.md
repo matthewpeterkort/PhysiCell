@@ -50,7 +50,6 @@ Choose the model in YAML and select resources at launch. CLI arguments and Pytho
 | Volume slots in host memory | — | `--host-volume-slots N` | `host_volume_slots` | 0 |
 | Mechanics bin width in µm | `options.gpu_mechanics_bin_width` | — | — | 10, also accepts 15 or 30 |
 | Spring adjacency budget | `options.gpu_spring_degree` | — | — | Model requirement |
-| Mechanics layout | `options.gpu_mechanics_work` | — | — | `spatial` |
 
 Every selected GPU pair must support peer memory access and native peer atomics. Allow room for daughters in the total slot limit. `run(model, output_dir=directory, gpus=2, cell_capacity=1024)` reserves 1,024 slots across both GPUs. Reserving addresses does not guarantee enough VRAM to fill every slot.
 

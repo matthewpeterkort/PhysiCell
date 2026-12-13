@@ -1,7 +1,6 @@
 #pragma once
 
 #include "cell.h"
-#include "mechanics_work.h"
 
 #include <algorithm>
 #include <cmath>
@@ -131,7 +130,6 @@ struct resident_population
     std::vector<double> transformations, asymmetric_probabilities;
     std::vector<double> custom_defaults, custom_values;
     std::vector<unsigned char> conserved_custom;
-    mechanics_work_mode mechanics_work = mechanics_work_mode::spatial;
     unsigned int mechanics_bin_width = 10;
     bool report_phase_times = false;
     bool capture_contacts;

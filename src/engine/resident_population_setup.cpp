@@ -200,7 +200,6 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	initial.capture_cell_metadata = settings.enable_full_saves;
 	initial.mechanics_bin_width = settings.gpu_mechanics_bin_width;
 	initial.report_phase_times = runtime_options.report_phase_times;
-	initial.mechanics_work = settings.gpu_mechanics_work;
 	initial.springs_enabled = !settings.disable_automated_spring_adhesions;
 	const auto types = definitions.ordered.size();
 	if (types && types - 1 > std::numeric_limits<decltype(resident_cell::type)>::max())

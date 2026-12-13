@@ -2,7 +2,7 @@
 
 #include "secretion.cuh"
 #include "phenotype_transfer.cuh"
-#include "../parallel/slab_motion.cuh"
+#include "../parallel/spatial_forces.cuh"
 
 #include <algorithm>
 #include <cub/device/device_radix_sort.cuh>
@@ -122,7 +122,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
         CUDA_CHECK(cudaMemsetAsync(masks.data(), 0, masks.capacity() * sizeof(*masks.data())));
     field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
         resident_pack_mechanics<<<count, resident_block>>>(first, blocks, p.view,
-            p.spatial_work ? nullptr : p.pairs.data(), p.voxel_reach.data(), p.block_reach.data(),
+            p.implicit_mechanics_bins ? nullptr : p.pairs.data(), p.voxel_reach.data(), p.block_reach.data(),
             contacts, compact ? p.moved_slots : nullptr,
             p.partitions.active(p.work_rows) ? nullptr : p.mechanics_index.slots.front(), masks.data());
     });
@@ -144,66 +144,37 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
     if (interactions)
         CUDA_CHECK(cudaMemsetAsync(p.interaction_claims.data(), 0xff,
             p.view.capacity * sizeof(unsigned long long)));
-    const auto launch_mechanics = [&](auto implicit, const auto& geometry, resident_slab_rows slab = {}) {
-        const auto work = slab.center_end ? resident_blocks(slab.center_end - slab.center) : blocks;
-        field.devices.dispatch(p.cell_scope, work, [&](auto first, auto count) {
+    const auto launch_mechanics = [&](auto implicit, const auto& geometry) {
+        field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
             resident_mechanics<decltype(implicit)::value><<<count, resident_block>>>(
                 first, p.view, geometry, p.velocities.data(), p.contact_counts,
                 field.concentrations.data(), field.p.nx, field.p.ny, field.p.nz, field.p.nv, p.spacing,
                 mechanics_dt, p.mechanics_epoch, p.interaction_events.data(), p.interaction_claims.data(),
-                p.interaction_keys.data(), p.moved_slots, motion, slab);
+                p.interaction_keys.data(), p.moved_slots, motion);
         });
     };
-    if (p.spatial_work)
+    if (p.implicit_mechanics_bins)
     {
-        const auto launch_spatial = [&](const auto& geometry, resident_slab_rows slab = {}) {
+        with_spatial_cells(p, [&](auto* cells) {
+            if (!p.mechanics_index.staged)
+                field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
+                    resident_pack_sorted_geometry<<<count, resident_block>>>(first, p.view,
+                        p.mechanics_index.sorted_slots, cells, p.sorted_positions);
+                });
+            const auto geometry = resident_fine_pairs(p, p.sorted_positions, cells);
             if (!field.devices.multiple())
-                return launch_mechanics(std::true_type{}, geometry, slab);
-            const auto work = slab.center_end ? resident_blocks(slab.center_end - slab.center) : blocks;
-            field.devices.dispatch(p.cell_scope, work, [&](auto first, auto count) {
+                return launch_mechanics(std::true_type{}, geometry);
+            field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
                 spatial_forces<<<count, resident_block>>>(first, p.view, geometry, p.velocities.data(),
-                    p.contact_counts, slab);
+                    p.contact_counts);
             });
-        };
-        // Decide every window before any cell can move.
-        auto buffers = p.slab_capacity ? prepare_slab_buffers(p) : slab_buffers{};
-        // The immutable pre-move geometry also backs contact snapshots.
-        if (!buffers.next)
-        {
-            with_spatial_cells(p, [&](auto* cells) {
-                if (!p.mechanics_index.staged)
-                    field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
-                        resident_pack_sorted_geometry<<<count, resident_block>>>(first, p.view,
-                            p.mechanics_index.sorted_slots, cells, p.sorted_positions);
-                    });
-                launch_spatial(resident_fine_pairs(p, p.sorted_positions, cells));
-            });
-        }
-        else
-        {
-            unsigned int previous_first = 0;
-            for (const auto slab : p.slab_plan)
-            {
-                stage_slab(p, buffers, slab, previous_first);
-                if (slab.center_end > slab.center)
-                {
-                    if (buffers.forces)
-                        move_slab(p, buffers, slab, motion, mechanics_dt);
-                    else
-                        launch_spatial(resident_fine_pairs(p, buffers.next, buffers.pairs), slab);
-                }
-                previous_first = slab.first;
-                std::swap(buffers.next, buffers.previous);
-            }
-        }
+        });
         if (p.velocities.data())
             field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
                 integrate_rows<<<count, resident_block>>>(first, p.view, p.velocities.data(), field.concentrations.data(),
                     field.p.nx, field.p.ny, field.p.nz, field.p.nv, p.spacing, mechanics_dt, p.mechanics_epoch, motion);
             });
     }
-    else if (p.implicit_mechanics_bins)
-        launch_mechanics(std::true_type{}, resident_fine_pairs(p, p.view.locations, p.pairs.data()));
     else
         launch_mechanics(std::false_type{}, view);
     CUDA_CHECK(cudaGetLastError());
@@ -237,7 +208,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
             CUDA_CHECK(cudaGetLastError());
         }
     }
-    if (!p.spatial_work)
+    if (!p.implicit_mechanics_bins)
     {
         field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
             resident_move<<<count, resident_block>>>(first, p.view, p.velocities.data(),

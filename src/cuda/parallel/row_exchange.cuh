@@ -51,7 +51,7 @@ static row_exchange prepare_exchange(gpu_resident_cells& p, const resident_bin_i
     static_assert(sizeof(staged_row<resident_pair_cell>) <= sizeof(spatial_xyz));
     static_assert(sizeof(staged_row<secretion_input>) <= sizeof(spatial_xyz));
     static_assert(sizeof(spatial_xyz) == sizeof(resident_velocity));
-    if (!p.spatial_work || p.slab_capacity || !p.key_storage.front().data())
+    if (!p.implicit_mechanics_bins)
         return {};
     auto* space = p.sorted_positions;
     if (&index == &p.mechanics_index)

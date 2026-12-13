@@ -5,7 +5,6 @@
 #include "../field/storage.cuh"
 #include "column_storage.cuh"
 #include "control.h"
-#include "slab_layout.h"
 #include "volume_storage.cuh"
 
 #include <algorithm>
@@ -165,8 +164,6 @@ static __device__ resident_pair_cell resident_force_input(const resident_view& v
 
 static_assert(sizeof(resident_pair_cell) == 16);
 using resident_pair_view = pair_geometry<resident_pair_cell>;
-template<class Position>
-using fine_pair_view = pair_geometry<resident_pair_cell, Position, float>;
 
 struct resident_velocity
 {
@@ -243,10 +240,6 @@ struct gpu_resident_cells
     single_type_radius* radii = nullptr;
     device_buffer<unsigned char> spatial_scratch;
     spatial_xyz* sorted_positions = nullptr;
-    unsigned int slab_capacity = 0;
-    device_buffer<unsigned int> slab_boundaries;
-    std::vector<unsigned int> host_slab_boundaries;
-    std::vector<resident_slab_rows> slab_plan;
     device_buffer<resident_velocity> velocities;
     unsigned int* contact_counts = nullptr;
     gpu_cell_id* contact_ids = nullptr;
@@ -273,7 +266,6 @@ struct gpu_resident_cells
     bool refresh_work_rows = false;
     bool report_phase_times = false;
     bool implicit_mechanics_bins = false;
-    bool spatial_work = false;
     device_buffer<unsigned int> spring_counts, spring_targets, detachments;
     device_buffer<resident_attack_state> attacks;
     device_buffer<double> custom_defaults;

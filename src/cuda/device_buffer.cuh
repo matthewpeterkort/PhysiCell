@@ -4,7 +4,6 @@
 #include "parallel/stripes.h"
 
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstring>
 #include <limits>
@@ -122,57 +121,6 @@ public:
             allocated = count;
         }
         return status;
-    }
-
-    // After a sort, reuse its virtual range as separately striped columns.
-    // One contiguous range still serves the next sort.
-    template<std::size_t N>
-    std::array<T*, N> partition(const std::array<std::size_t, N>& lengths)
-        requires (sizeof(T) == 1)
-    {
-        auto& layout = storage.get_deleter();
-        if (!storage || !layout.group || layout.stripes.empty())
-            throw std::logic_error("Scratch partition requires distributed storage");
-        auto& group = *layout.group;
-        auto& stripes = layout.stripes;
-        const auto page = group.page_size();
-        std::array<std::size_t, N> split{};
-        std::size_t total = 0;
-        bool resize = stripes.size() < N;
-        for (std::size_t i = 0; i < N; ++i)
-        {
-            split[i] = std::max(group.stripe_size(lengths[i]), page);
-            total += split[i];
-            if (!resize && (split[i] > stripes[i] || split[i] <= stripes[i] / 2))
-                resize = true;
-        }
-        if (resize)
-        {
-            const auto original = group.stripe_size(allocated);
-            if (total > original)
-                throw std::length_error("Column stripes exceed reserved GPU scratch");
-            storage.reset();
-            stripes.assign(split.begin(), split.end());
-            if (total < original)
-                stripes.push_back(original - total);
-            try
-            {
-                storage.reset(static_cast<T*>(group.map(stripes)));
-            }
-            catch (const std::bad_alloc&)
-            {
-                throw std::runtime_error("Cannot redistribute " + std::to_string(allocated) +
-                                         " bytes of GPU scratch for mechanics");
-            }
-        }
-        std::array<T*, N> result{};
-        auto* cursor = data();
-        for (std::size_t i = 0; i < N; ++i)
-        {
-            result[i] = cursor;
-            cursor += stripes[i] * group.size();
-        }
-        return result;
     }
 
     void reserve(std::size_t count, std::size_t occupied = 0)
