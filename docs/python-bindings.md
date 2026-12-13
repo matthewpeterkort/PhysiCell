@@ -39,7 +39,7 @@ The output directory contains `run.json` with the final time, cell count, and si
 Choose the model in YAML and select resources at launch. CLI arguments and Python keywords override YAML only where both are available. An em dash means there is no separate control on that interface.
 
 | Setting | YAML | CLI | Python `run()` | Default |
-|---|---|---|---|---|
+| --- | --- | --- | --- | --- |
 | Output directory | `save.folder` | `--run-dir PATH` | `output_dir` | Python requires a new directory |
 | Write snapshots | `save.full_data.enable` | `--snapshots on\|off` | `snapshots` | Model setting |
 | Save interval | `save.full_data.interval` | — | — | Model setting |
@@ -100,7 +100,7 @@ The same method accepts `"attached"` and `"springs"`. It returns read-only array
 The JSON manifest describes how to reconstruct the logical matrices. The Python reader supports all three versions.
 
 | Version | Cells | Fields | Graphs |
-|---|---|---|---|
+| --- | --- | --- | --- |
 | 1, selected with `legacy` | Full MAT v4 | Full MAT v4 with XYZ and volume | Text adjacency by stable ID |
 | 2, previous compact writer | MAT v4 and optional type defaults with overrides | Voxel-major FP64 | Text adjacency by stable ID |
 | 3, default | MAT v4 and shared type values or profiles | Uniform values or substrate-major FP64 | CSR over snapshot rows |

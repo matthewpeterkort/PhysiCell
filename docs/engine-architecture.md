@@ -82,7 +82,7 @@ The [snapshot capture code](../src/cuda/population/snapshot.cuh) projects dense 
 The engine stores common values by cell type and allocates mutable columns when cells can differ. It keeps frequently read state on the GPU. The model determines which optional columns exist, and capture settings determine which observations must survive the next update.
 
 | Data | Storage rule |
-|---|---|
+| --- | --- |
 | Identity, phase, movement, size, positions and voxel membership | Keep active state in device memory. |
 | Rates, targets and feature-specific state | Use shared defaults until a rule or an event can change the value for an individual cell. |
 | Spare cell slots | Reserve addresses and back rows as needed for eligible populations. |

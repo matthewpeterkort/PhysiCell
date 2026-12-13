@@ -5,7 +5,7 @@ A standalone GPU simulator based on [PhysiCell 1.14.2](https://github.com/MathCa
 ## Model support
 
 | Supported | Outside the current scope |
-|---|---|
+| --- | --- |
 | Regular 3D Cartesian grids with up to eight substrates | 2D runs, fixed-concentration boundaries, intracellular substrate tracking |
 | Live cycle, apoptosis, necrosis, built-in motility, springs, and cell interactions | Ki-67 cycles, custom C++ callbacks, intracellular plug-ins |
 | Extracellular CBHG v3 rules targeting secretion, migration speed, or a death rate | Other CBHG signals and targets |

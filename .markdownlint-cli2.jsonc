@@ -1,0 +1,6 @@
+{
+  // The temporary owner-supplied plans stay byte-for-byte as provided.
+  // scripts/check_links.py still checks links in every tracked Markdown file.
+  "ignores": ["docs/plan.md", "docs/cleanup.md"],
+  "config": { "MD013": false }
+}
