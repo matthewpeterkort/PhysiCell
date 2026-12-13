@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../cell.h"
 #include "../device_buffer.cuh"
 #include "../parallel/stripes.h"
 #include "../parallel/virtual_memory.cuh"
@@ -41,8 +42,8 @@ class column_storage
     std::size_t pinned_bytes = 0;
     std::size_t page = 0;
     std::vector<CUmemAccessDesc> access;
-    unsigned int capacity = 0, backed = 0, peak_rows = 0;
-    unsigned int initial_rows = 0;
+    cell_slot capacity = 0, backed = 0, peak_rows = 0;
+    cell_slot initial_rows = 0;
     std::size_t batch = 65'536;
     std::size_t reclaimed = 0, peak_bytes = 0;
     bool trace = false;
@@ -54,14 +55,32 @@ class column_storage
         return ((bytes + page - 1) / page) * page;
     }
 
-    std::size_t needed(const region& column, unsigned int rows) const
+    static std::size_t to_size(cell_slot rows)
     {
-        return std::min(column.reserved, page_aligned(rows * column.stride));
+        if constexpr (sizeof(cell_slot) > sizeof(std::size_t))
+            if (rows > std::numeric_limits<std::size_t>::max())
+                throw std::length_error("Cell rows exceed size_t");
+        return static_cast<std::size_t>(rows);
     }
 
-    void extend(region& column, unsigned int rows)
+    static std::size_t row_bytes(cell_slot rows, std::size_t stride)
+    {
+        const auto count = to_size(rows);
+        if (stride && count > std::numeric_limits<std::size_t>::max() / stride)
+            throw std::length_error("Cell column exceeds CUDA address space");
+        return count * stride;
+    }
+
+    std::size_t needed(const region& column, cell_slot rows) const
+    {
+        return std::min(column.reserved, page_aligned(row_bytes(rows, column.stride)));
+    }
+
+    void extend(region& column, cell_slot rows)
     {
         const auto end = needed(column, rows);
+        if (column.stride && batch > std::numeric_limits<std::size_t>::max() / column.stride)
+            throw std::length_error("Cell mapping batch exceeds CUDA address space");
         const auto chunk = page_aligned(batch * column.stride);
         while (column.mapped < end)
         {
@@ -85,7 +104,7 @@ class column_storage
         }
     }
 
-    void trim(region& column, unsigned int rows)
+    void trim(region& column, cell_slot rows)
     {
         const auto keep = needed(column, rows);
         while (!column.segments.empty())
@@ -146,7 +165,7 @@ public:
         }
     }
 
-    void configure(unsigned int slots, unsigned int count, bool dynamic, bool report_phases)
+    void configure(cell_slot slots, cell_slot count, bool dynamic, bool report_phases)
     {
         capacity = slots;
         trace = report_phases;
@@ -173,19 +192,23 @@ public:
         resize(count, 0);
     }
 
-    unsigned int occupied_rows() const noexcept { return initial_rows; }
-    unsigned int row_limit() const noexcept { return page ? backed : capacity; }
+    cell_slot occupied_rows() const noexcept { return initial_rows; }
+    cell_slot row_limit() const noexcept { return page ? backed : capacity; }
     bool paged() const noexcept { return page != 0; }
 
     // The caller has read the population count after the primary stream
     // joined prior work. Retain the previous contact graph until replaced.
-    void resize(unsigned int count, unsigned int protected_rows)
+    void resize(cell_slot count, cell_slot protected_rows)
     {
         if (count > capacity || protected_rows > backed)
             throw std::length_error("Cell count exceeds backed or reserved slots");
         peak_rows = std::max(peak_rows, count);
-        const auto padded = ((count + batch - 1) / batch + 1) * batch;
-        const auto rows = static_cast<unsigned int>(std::clamp<std::size_t>(padded, protected_rows, capacity));
+        const auto count_size = to_size(count);
+        const auto capacity_size = to_size(capacity);
+        const auto protected_size = to_size(protected_rows);
+        const auto batches = count_size ? (count_size - 1) / batch + 2 : 1;
+        const auto padded = batches > capacity_size / batch ? capacity_size : batches * batch;
+        const auto rows = static_cast<cell_slot>(std::clamp(padded, protected_size, capacity_size));
         // Keep one spare batch and avoid repeated map/unmap at a boundary.
         if (rows <= backed && backed - rows < 2 * batch)
             return;
@@ -214,14 +237,15 @@ public:
     }
 
     template<class T>
-    T* allocate(unsigned int slots, bool on_host = false, std::size_t width = 1)
+    T* allocate(cell_slot slots, bool on_host = false, std::size_t width = 1)
     {
         static_assert(std::is_trivially_copyable_v<T>);
         if (!slots || !width)
             return nullptr;
-        if (width > std::numeric_limits<std::size_t>::max() / slots / sizeof(T))
+        const auto row_count = to_size(slots);
+        if (width > std::numeric_limits<std::size_t>::max() / row_count / sizeof(T))
             throw std::length_error("Cell column size overflows size_t");
-        const auto bytes = slots * width * sizeof(T);
+        const auto bytes = row_count * width * sizeof(T);
         if (on_host)
             return static_cast<T*>(map_host(bytes));
         if (page)
@@ -229,7 +253,7 @@ public:
             auto& column = ranges.emplace_back();
             column.reserved = page_aligned(bytes);
             column.stride = width * sizeof(T);
-            const auto prefix = std::min(slots, initial_rows) * column.stride;
+            const auto prefix = row_bytes(std::min(slots, initial_rows), column.stride);
             column.stripes = memory_stripes(devices.stripe_size(bytes), devices.stripe_size(prefix));
             if (column.stripes.empty())
                 column.stripes.push_back(column.reserved);

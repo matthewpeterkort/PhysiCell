@@ -71,6 +71,7 @@
 #include "yaml_config.h"
 
 #include <optional>
+#include <cstddef>
 #include <string>
 #include <string_view>
 
@@ -98,7 +99,7 @@ struct PhysiCell_Settings
     bool disable_automated_spring_adhesions = false;
     unsigned int gpu_mechanics_bin_width = 10;
     std::optional<unsigned int> gpu_spring_degree;
-    int cells_per_type = 0;
+    std::size_t cells_per_type = 0;
 };
 
 void configure_run(Config_Node root, PhysiCell_Settings& settings,

@@ -6,17 +6,17 @@ namespace BioFVM
 {
 struct resident_control
 {
-    unsigned int count, population_events, interaction_removals;
-    bool exhausted, ids_exhausted;
+    cell_slot count, interaction_removals;
     gpu_cell_id next_id;
-    unsigned int position_error{};
+    unsigned int population_events, position_error{};
+    bool exhausted, ids_exhausted;
 
     // Slots can be reused after a removal, IDs cannot. The all-ones value
     // marks an empty interaction key and must never be assigned to a daughter.
 #if defined(__CUDACC__)
     __host__ __device__
 #endif
-    constexpr bool reserve_daughters(unsigned int capacity, unsigned int births)
+    constexpr bool reserve_daughters(cell_slot capacity, cell_slot births)
     {
         if (exhausted)
             return false;
@@ -32,5 +32,5 @@ struct resident_control
     }
 };
 
-static_assert(sizeof(resident_control) == 32);
+static_assert(sizeof(resident_control) == (sizeof(cell_slot) == 8 ? 40 : 32));
 } // namespace BioFVM

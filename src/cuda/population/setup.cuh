@@ -21,7 +21,8 @@ namespace BioFVM
 {
 struct population_plan
 {
-    unsigned int count, capacity, spring_degree;
+    cell_slot count, capacity;
+    unsigned int spring_degree;
     bool linked_mechanics;
 };
 
@@ -43,7 +44,7 @@ static void distribute_population(gpu_resident_cells& p)
 }
 
 static population_plan configure_population(gpu_resident_cells& p,
-                                             const resident_population& initial, unsigned int capacity)
+                                             const resident_population& initial, cell_slot capacity)
 {
     const auto count = initial.generated_per_type ?
         initial.seed_types.size() * initial.generated_per_type : initial.locations.size();
@@ -66,7 +67,7 @@ static population_plan configure_population(gpu_resident_cells& p,
     p.mechanics_voxels = initial.mechanics_voxels;
     p.independent_events = !linked_mechanics && !spring_degree && !initial.attacks_enabled;
     p.can_divide = resident_division_possible(initial);
-    return {static_cast<unsigned int>(count), capacity, spring_degree, linked_mechanics};
+    return {static_cast<cell_slot>(count), capacity, spring_degree, linked_mechanics};
 }
 
 static void reserve_relationships(gpu_resident_cells& p, const resident_population& initial,
@@ -110,12 +111,12 @@ static void initialize_membership(gpu_resident_cells& p, const resident_populati
     {
         p.heads.reserve(p.mechanics_voxels);
         p.tails.reserve(p.mechanics_voxels);
-        CUDA_CHECK(cudaMemset(p.heads.data(), 0xff, p.mechanics_voxels * sizeof(unsigned int)));
-        CUDA_CHECK(cudaMemset(p.tails.data(), 0xff, p.mechanics_voxels * sizeof(unsigned int)));
+        CUDA_CHECK(cudaMemset(p.heads.data(), 0xff, p.mechanics_voxels * sizeof(cell_slot)));
+        CUDA_CHECK(cudaMemset(p.tails.data(), 0xff, p.mechanics_voxels * sizeof(cell_slot)));
         return;
     }
     std::vector<mechanics_membership_link> members(plan.count, {gpu_no_contact, gpu_no_contact, -1});
-    std::vector<unsigned int> heads(p.mechanics_voxels, gpu_no_contact), tails = heads;
+    std::vector<cell_slot> heads(p.mechanics_voxels, gpu_no_contact), tails = heads;
     for (unsigned int voxel = 0; voxel < p.mechanics_voxels; ++voxel)
     {
         const auto begin = initial.membership.offsets[voxel];
@@ -203,21 +204,21 @@ static void reserve_event_scratch(gpu_resident_cells& p, const resident_populati
 {
     const auto capacity = p.view.capacity;
     resident_prepare_indices(p);
-    CUDA_CHECK(cub::DeviceSelect::If(nullptr, p.population_select_bytes, thrust::make_counting_iterator(0u),
+    CUDA_CHECK(cub::DeviceSelect::If(nullptr, p.population_select_bytes, thrust::make_counting_iterator(cell_slot{0}),
         p.moved_slots, p.moved_count.data(), capacity, resident_population_event{p.view}));
     if (p.view.members)
-        CUDA_CHECK(cub::DeviceSelect::If(nullptr, p.select_bytes, thrust::make_counting_iterator(0u),
+        CUDA_CHECK(cub::DeviceSelect::If(nullptr, p.select_bytes, thrust::make_counting_iterator(cell_slot{0}),
             p.moved_slots, p.moved_count.data(), capacity, resident_moved_voxel{p.view}));
     if (initial.interactions_enabled)
     {
         p.interaction_events.reserve(capacity);
         p.interaction_claims.reserve(capacity);
-        p.interaction_keys.reserve(capacity);
+        // After sorting, each idle key holds up to two removal targets.
+        p.interaction_keys.reserve(static_cast<std::size_t>(capacity) * (2 * sizeof(cell_slot) / sizeof(gpu_cell_id)));
         p.ordered_interaction_keys.reserve(capacity);
         CUDA_CHECK(cub::DeviceRadixSort::SortPairs(nullptr, p.interaction_sort_bytes,
             p.interaction_keys.data(), p.ordered_interaction_keys.data(), p.moved_slots, p.bin_keys, capacity));
-        if (capacity <= static_cast<unsigned int>(std::numeric_limits<int>::max()) / 2 &&
-            independent_interaction_types(initial))
+        if (independent_interaction_types(initial))
             CUDA_CHECK(select_interaction_removals(p, nullptr));
     }
     p.select_scratch.reserve(std::max({p.select_bytes, p.population_select_bytes,
@@ -227,7 +228,7 @@ static void reserve_event_scratch(gpu_resident_cells& p, const resident_populati
 }
 
 resident_cells_handle make_resident_cells(gpu_field& field, const resident_population& initial,
-                                          unsigned int capacity)
+                                          cell_slot capacity)
 {
     resident_cells_handle population(new gpu_resident_cells(field));
     auto& p = *population;

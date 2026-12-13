@@ -6,13 +6,15 @@
 #include <cub/device/device_scan.cuh>
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 
 namespace BioFVM
 {
 struct voxel_partitions
 {
-    unsigned int voxels, parts, rows;
-    unsigned int warps() const { return rows / 32 + (rows % 32 != 0); }
+    unsigned int voxels, parts;
+    cell_slot rows;
+    cell_slot warps() const { return rows / 32 + (rows % 32 != 0); }
 
     __device__ unsigned int owner(unsigned int key) const
     {
@@ -24,25 +26,26 @@ struct voxel_partitions
 // Keep the row sequence within each voxel. A prefix over (destination, warp)
 // gives every source warp a distinct output interval, even at a partition edge.
 template<bool scatter>
-static __global__ void partition_rows(unsigned int first, voxel_partitions plan, unsigned int warps,
+static __global__ void partition_rows(unsigned int first, voxel_partitions plan, cell_slot warps,
     resident_view view, row_exchange exchange,
-    unsigned int* offsets, const unsigned int* keys, unsigned int* out_keys, unsigned int* out_slots)
+    cell_slot* offsets, const cell_slot* keys, cell_slot* out_keys, cell_slot* out_slots)
 {
-    const auto row = (first + blockIdx.x) * blockDim.x + threadIdx.x;
-    const auto warp = row / 32;
+    const auto thread_row = (static_cast<std::uint64_t>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
+    const auto warp = thread_row / 32;
     if (warp >= warps)
         return;
-    const auto lane = row % 32;
-    const bool active = row < plan.rows;
-    const auto key = active ? keys[row] : 0u;
-    const auto owner = active ? plan.owner(key) : plan.parts;
+    const auto row = static_cast<cell_slot>(thread_row);
+    const auto lane = static_cast<unsigned int>(thread_row % 32);
+    const bool active = thread_row < plan.rows;
+    const auto key = active ? keys[row] : cell_slot{0};
+    const auto owner = active ? plan.owner(static_cast<unsigned int>(key)) : plan.parts;
     if constexpr (scatter)
     {
         const auto mask = __match_any_sync(0xffffffffu, owner);
         if (active)
         {
-            const auto rank = __popc(mask & ((1u << lane) - 1));
-            const auto index = offsets[owner * warps + warp] + rank;
+            const auto rank = static_cast<cell_slot>(__popc(mask & ((1u << lane) - 1)));
+            const auto index = offsets[static_cast<std::size_t>(owner) * warps + warp] + rank;
             out_keys[index] = key;
             out_slots[index] = exchange.send(view, row, index);
         }
@@ -53,7 +56,7 @@ static __global__ void partition_rows(unsigned int first, voxel_partitions plan,
         {
             const auto mask = __ballot_sync(0xffffffffu, owner == part);
             if (lane == part)
-                offsets[part * warps + warp] = __popc(mask);
+                offsets[static_cast<std::size_t>(part) * warps + warp] = __popc(mask);
         }
     }
 }
@@ -70,7 +73,7 @@ static void prepare_partitions(gpu_resident_cells& p)
     work.minimum_rows = parts * minimum_rows_per_device;
     const auto words = ((static_cast<std::size_t>(capacity) + 31) / 32) * parts;
     work.boundaries.resize(parts + 1);
-    auto* counts = p.diffusion_index.slots.front();
+    cell_slot* counts = p.diffusion_index.slots.front();
     CUDA_CHECK(cub::DeviceScan::ExclusiveSum(nullptr, work.scan_bytes, counts, counts, words));
 
     // Each independent CUB invocation gets local, page-aligned scratch.
@@ -82,7 +85,7 @@ static void prepare_partitions(gpu_resident_cells& p)
 }
 
 static void sort_partitions(gpu_resident_cells& p, unsigned int voxels, resident_bin_index& bin,
-    cub::DoubleBuffer<unsigned int>& keys, cub::DoubleBuffer<unsigned int>& rows)
+    cub::DoubleBuffer<cell_slot>& keys, cub::DoubleBuffer<cell_slot>& rows)
 {
     auto& work = p.partitions;
     auto& devices = p.field.devices;
@@ -104,8 +107,8 @@ static void sort_partitions(gpu_resident_cells& p, unsigned int voxels, resident
     CUDA_CHECK(cub::DeviceScan::ExclusiveSum(p.select_scratch.data(), available, counts, counts,
         static_cast<std::size_t>(warps) * plan.parts));
     auto& starts = work.boundaries;
-    CUDA_CHECK(cudaMemcpy2D(starts.data(), sizeof(unsigned int), counts, warps * sizeof(unsigned int),
-        sizeof(unsigned int), plan.parts, cudaMemcpyDeviceToHost));
+    CUDA_CHECK(cudaMemcpy2D(starts.data(), sizeof(cell_slot), counts, warps * sizeof(cell_slot),
+        sizeof(cell_slot), plan.parts, cudaMemcpyDeviceToHost));
     starts.back() = plan.rows;
     split(std::true_type{});
 
@@ -115,8 +118,8 @@ static void sort_partitions(gpu_resident_cells& p, unsigned int voxels, resident
         const auto length = starts[part + 1] - begin;
         if (!length)
             return;
-        cub::DoubleBuffer<unsigned int> local_keys(keys.Alternate() + begin, keys.Current() + begin);
-        cub::DoubleBuffer<unsigned int> local_rows(rows.Alternate() + begin, rows.Current() + begin);
+        cub::DoubleBuffer<cell_slot> local_keys(keys.Alternate() + begin, keys.Current() + begin);
+        cub::DoubleBuffer<cell_slot> local_rows(rows.Alternate() + begin, rows.Current() + begin);
         auto bytes = work.stride;
         CUDA_CHECK(cub::DeviceRadixSort::SortPairs(work.radix.data() + part * work.stride, bytes,
             local_keys, local_rows, length, 0, bin.key_bits));
@@ -126,7 +129,7 @@ static void sort_partitions(gpu_resident_cells& p, unsigned int voxels, resident
             selected = local_keys.selector;
         if (local_keys.selector != selected)
         {
-            const auto size = length * sizeof(unsigned int);
+            const auto size = length * sizeof(cell_slot);
             CUDA_CHECK(cudaMemcpyAsync(local_keys.Alternate(), local_keys.Current(), size, cudaMemcpyDeviceToDevice));
             CUDA_CHECK(cudaMemcpyAsync(local_rows.Alternate(), local_rows.Current(), size, cudaMemcpyDeviceToDevice));
         }

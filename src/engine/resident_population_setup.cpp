@@ -81,6 +81,7 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <type_traits>
 #include <unordered_map>
 #include <utility>
 
@@ -88,6 +89,8 @@ using namespace BioFVM;
 
 namespace PhysiCell
 {
+
+
 
 static gpu_motion_grid pack_motion_grid(const Cartesian_Mesh& mesh)
 {
@@ -126,9 +129,23 @@ static gpu_pair_membership pack_mechanics_membership(
 		++membership.offsets[location.mechanics_voxel + 1];
 	std::partial_sum(membership.offsets.begin(), membership.offsets.end(), membership.offsets.begin());
 	auto next = membership.offsets;
-	for (unsigned int slot = 0; slot < locations.size(); ++slot)
-		membership.cells[next[locations[slot].mechanics_voxel]++] = slot;
+	for (std::size_t slot = 0; slot < locations.size(); ++slot)
+		membership.cells[next[locations[slot].mechanics_voxel]++] = static_cast<cell_slot>(slot);
 	return membership;
+}
+
+static std::size_t checked_product(std::size_t a, std::size_t b, const char* description)
+{
+    if (b && a > std::numeric_limits<std::size_t>::max() / b)
+        throw std::length_error(std::string(description) + " overflows size_t");
+    return a * b;
+}
+
+static std::size_t checked_sum(std::size_t a, std::size_t b, const char* description)
+{
+    if (a > std::numeric_limits<std::size_t>::max() - b)
+        throw std::length_error(std::string(description) + " overflows size_t");
+    return a + b;
 }
 
 static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, unsigned int type,
@@ -162,7 +179,7 @@ struct Prepared_Population
 {
     resident_population initial{};
     std::vector<Phenotype> seed_defaults;
-    unsigned int capacity = 0;
+    cell_slot capacity = 0;
     bool initial_written = false;
 };
 
@@ -216,10 +233,13 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 
 	const auto custom_width = initial.conserved_custom.size();
 
-	const auto per_type = tissue.cells_per_type;
-	const auto generated = static_cast<std::size_t>(per_type) * types;
-	if (generated > gpu_no_contact)
-		throw std::invalid_argument("Initial resident CUDA population exceeds slot capacity");
+	const std::size_t per_type = tissue.cells_per_type;
+	const auto generated = checked_product(per_type, types, "Initial resident CUDA population count");
+	if (runtime_options.cell_capacity && generated > *runtime_options.cell_capacity)
+		throw std::invalid_argument("Resident CUDA cell capacity must cover the initial population");
+	if (generated > static_cast<std::size_t>(gpu_no_contact))
+		throw std::invalid_argument("Initial resident CUDA population exceeds the slot range. "
+		                            "Rebuild with SLOT_BITS=64 to support more than 32-bit slot counts.");
 
 	initial.seed_types.reserve(types);
 	for (unsigned int type = 0; type < types; ++type)
@@ -227,7 +247,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		    definitions.ordered[type]->is_movable, true, false));
 	if (generated && !tissue.positions && tissue.distributions.empty())
 	{
-		initial.generated_per_type = per_type;
+		initial.generated_per_type = static_cast<cell_slot>(per_type);
 		if (!store_custom)
 		{
 			initial.custom_defaults.clear();
@@ -243,10 +263,11 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		// Generated positions and parameter distributions consume the same RNG.
 		const bool keep_draws = keep_orientation || generated || !tissue.distributions.empty();
 		const auto reserve_rows = [&](std::size_t rows) {
-			imports.types.reserve(generated + rows);
+			const auto reserve_count = checked_sum(generated, rows, "Initial resident population reserve count");
+			imports.types.reserve(reserve_count);
 			if (keep_orientation)
-				imports.orientations.reserve(generated + rows);
-			initial.locations.reserve(generated + rows);
+				imports.orientations.reserve(reserve_count);
+			initial.locations.reserve(reserve_count);
 		};
 		reserve_rows(0);
 		using Behavior_Override = std::pair<int, double>;
@@ -260,8 +281,9 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		load_initial_tissue(tissue, definitions, microenvironment, random, signals, {
 		    [&](Cell_Definition& definition, const std::array<double, 3>& position) {
 			    const auto id = imports.size();
-			    if (id >= gpu_no_contact)
-				    throw std::invalid_argument("Initial resident CUDA population exceeds slot capacity");
+			    if (id >= static_cast<std::size_t>(gpu_no_contact))
+				    throw std::invalid_argument("Initial resident CUDA population exceeds the slot range. "
+				                                "Rebuild with SLOT_BITS=64 to support more than 32-bit slot counts.");
 			    const auto type = find_cell_definition_index(definitions, definition.type);
 			    const auto& grid = initial.motion.diffusion_grid;
 			    gpu_cell_location location{};
@@ -358,7 +380,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		}
 		if (store_custom)
 		{
-			initial.custom_values.reserve(initial.locations.size() * custom_width);
+			initial.custom_values.reserve(checked_product(initial.locations.size(), custom_width,
+			                                                    "Initial custom cell data size"));
 			for (std::size_t slot = 0; slot < initial.locations.size(); ++slot)
 			{
 				const auto changes = overrides.find(slot);
@@ -413,21 +436,35 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		initial.spring_degree = *settings.gpu_spring_degree;
 	}
 	const auto count = initial.generated_per_type ? generated : initial.locations.size();
-	std::size_t capacity = std::max<std::size_t>(64, division_enabled ? count + count / 2 : count);
+	std::size_t capacity;
 	if (runtime_options.cell_capacity)
 		capacity = *runtime_options.cell_capacity;
+	else if (division_enabled)
+		capacity = std::max<std::size_t>(64, checked_sum(count, count / 2, "Resident CUDA capacity headroom"));
+	else
+		capacity = std::max<std::size_t>(64, count);
 	if (capacity < count || capacity == 0)
 		throw std::invalid_argument("Resident CUDA cell capacity must cover the initial population");
-	if (capacity > gpu_no_contact)
-		throw std::invalid_argument("Resident CUDA slot count exceeds the unsigned 32-bit index range");
+	if (capacity > static_cast<std::size_t>(gpu_no_contact))
+		throw std::invalid_argument("Resident CUDA slot capacity exceeds the slot range. "
+		                            "Rebuild with SLOT_BITS=64 to support more than 32-bit slot counts.");
+	constexpr auto max_blocks = std::numeric_limits<int>::max();
+	if (capacity > std::size_t{max_blocks} * resident_threads_per_block)
+		throw std::invalid_argument("Resident capacity exceeds the CUDA grid x dimension");
 	if (settings.enable_full_saves && capacity > std::numeric_limits<std::int32_t>::max())
 		throw std::invalid_argument("MAT v4 snapshots require at most 2147483647 cell slots. "
 		                            "Use --snapshots off for larger populations.");
 	if (runtime_options.host_volume_slots > capacity)
 		throw std::invalid_argument("Host volume slots cannot exceed the resident slot capacity");
-	initial.host_volume_slots = runtime_options.host_volume_slots;
+	initial.host_volume_slots = static_cast<cell_slot>(runtime_options.host_volume_slots);
 	initial.host_columns = runtime_options.host_columns;
-	slot_capacity = static_cast<unsigned int>(capacity);
+	if constexpr (sizeof(cell_slot) > sizeof(unsigned int))
+	{
+		std::clog << "Wide cell slots use larger indexes and may reduce performance.\n";
+		if (runtime_options.devices > 1 && sizeof(real) == 4)
+			std::clog << "Multi-GPU FP32 uses indirect slot reads for wide indexes. Peer traffic may increase.\n";
+	}
+	slot_capacity = static_cast<cell_slot>(capacity);
 	prepared.seed_defaults = std::move(seed_defaults);
 	return prepared;
 }

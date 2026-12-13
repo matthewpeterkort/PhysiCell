@@ -395,7 +395,7 @@ def test_capacity(tmp_path):
     result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True)
     assert re.search(r"Simulated [\d.]+ min with 64 cells", result.stdout), result.stdout
 
-    for invalid in (["0"], ["-1"], ["48x"], ["4294967296"], ["64", "--capacity", "65"]):
+    for invalid in (["0"], ["-1"], ["48x"], [str(2**64)], ["64", "--capacity", "65"]):
         result = subprocess.run([*command, "--capacity", *invalid], cwd=ROOT, capture_output=True, text=True)
         assert result.returncode and "Usage:" in result.stderr, result
     result = subprocess.run([*command, "--capacity", "48"], cwd=ROOT, capture_output=True, text=True)

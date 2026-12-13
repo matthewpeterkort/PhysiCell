@@ -203,6 +203,18 @@ int Config_Node::as_int(int fallback) const
     return value;
 }
 
+std::size_t Config_Node::as_size(std::size_t fallback) const
+{
+    if (!*this)
+        return fallback;
+    const std::string_view text = as_string();
+    std::size_t value{};
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc{} || end != text.data() + text.size())
+        throw std::invalid_argument(location() + ": expected a nonnegative integer that fits size_t");
+    return value;
+}
+
 bool Config_Node::as_bool(bool fallback) const
 {
     if (!*this)

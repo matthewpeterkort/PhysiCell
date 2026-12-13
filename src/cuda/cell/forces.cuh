@@ -12,7 +12,7 @@ namespace BioFVM
 {
 struct mechanics_membership_link
 {
-    unsigned int next, previous;
+    cell_slot next, previous;
     int voxel;
 };
 
@@ -75,11 +75,12 @@ struct pair_geometry
     const Position* positions;
     const gpu_pair_voxel_center* centers;
     const Reach* voxel_reach;
-    const unsigned int *voxel_offsets, *voxel_cells, *neighbor_offsets, *neighboring_voxels;
+    const cell_slot *voxel_offsets, *voxel_cells;
+    const unsigned int *neighbor_offsets, *neighboring_voxels;
     const real* affinities;
     const unsigned int* affinity_overrides;
     unsigned int types;
-    const unsigned int* voxel_heads;
+    const cell_slot* voxel_heads;
     const mechanics_membership_link* linked_members;
     const Reach* maximum_extent = nullptr;
     const resident_type* mechanical_types = nullptr;
@@ -170,7 +171,7 @@ template<class Cell, class Position, class Reach>
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static real pair_affinity(const pair_geometry<Cell, Position, Reach>& view, unsigned int slot, int target_type)
+static real pair_affinity(const pair_geometry<Cell, Position, Reach>& view, cell_slot slot, int target_type)
 {
     const auto override_row = view.affinity_overrides ? view.affinity_overrides[slot] : 0;
     const auto row = override_row ? override_row - 1 :
@@ -183,7 +184,7 @@ struct ignore_pair_contact
 #if defined(__CUDACC__)
     __host__ __device__
 #endif
-    void operator()(unsigned int, unsigned int) const {}
+    void operator()(cell_slot, unsigned int) const {}
 };
 
 template<class Cell>
@@ -208,7 +209,7 @@ template<bool write_contacts, bool compact_ranges = false, class Cell, class Pos
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, unsigned int i, unsigned int voxel,
+static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, cell_slot i, unsigned int voxel,
                            gpu_pair_result& result, unsigned int* contacts, Contact& contact, unsigned int& count,
                            unsigned int range_end = 0)
 {
@@ -259,7 +260,7 @@ static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, uns
             if (adjacent)
             {
                 if (contacts)
-                    contacts[count] = sorted_geometry ? view.voxel_cells[other_index] : other_index;
+                    contacts[count] = static_cast<unsigned int>(sorted_geometry ? view.voxel_cells[other_index] : other_index);
                 contact(other_index, count++);
             }
             continue;
@@ -319,7 +320,7 @@ template<bool write_contacts, class Cell, class Position, class Reach, class Con
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static unsigned int visit_implicit_bins(const pair_geometry<Cell, Position, Reach>& view, unsigned int i,
+static unsigned int visit_implicit_bins(const pair_geometry<Cell, Position, Reach>& view, cell_slot i,
     gpu_pair_result& result, unsigned int* contacts, Contact& contact)
 {
     const auto& cell = view.cells[i];
@@ -360,7 +361,7 @@ template<bool write_contacts, bool implicit_bins = false, class Cell, class Posi
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static void visit_pairs(const pair_geometry<Cell, Position, Reach>& view, unsigned int i, gpu_pair_result& result, unsigned int* contacts,
+static void visit_pairs(const pair_geometry<Cell, Position, Reach>& view, cell_slot i, gpu_pair_result& result, unsigned int* contacts,
                         Contact contact = {})
 {
     const auto& cell = view.cells[i];

@@ -120,7 +120,7 @@ struct column_requirements
 static constexpr unsigned int resident_transfer_rows = 65536;
 
 static volume_column prepare_volumes(gpu_resident_cells& p, const resident_population& initial,
-                                     unsigned int capacity)
+                                     cell_slot capacity)
 {
     const auto slots = initial.host_volume_slots;
     if (slots > capacity)
@@ -165,7 +165,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const re
             view.rates[i] = columns.allocate<real>(slots, initial.host_columns && i >= resident_max_substrates);
 }
 
-static __device__ real resident_secretion_rate(resident_view view, unsigned int slot, unsigned int substrate)
+static __device__ real resident_secretion_rate(resident_view view, cell_slot slot, unsigned int substrate)
 {
     if (const auto* column = view.rates[substrate])
         return column[slot];
@@ -173,27 +173,27 @@ static __device__ real resident_secretion_rate(resident_view view, unsigned int 
     return cell.death < 0 ? view.types[cell.type].secretion[substrate] : real(0);
 }
 
-static __device__ real resident_death_rate(resident_view view, unsigned int slot, unsigned int model)
+static __device__ real resident_death_rate(resident_view view, cell_slot slot, unsigned int model)
 {
     if (const auto* column = view.rates[resident_max_substrates + model])
         return column[slot];
     return view.types[view.cells[slot].type].death_rates[model];
 }
 
-static __device__ void resident_set_rate(resident_view view, unsigned int slot, unsigned int index, real value)
+static __device__ void resident_set_rate(resident_view view, cell_slot slot, unsigned int index, real value)
 {
     if (auto* column = view.rates[index])
         column[slot] = value;
 }
 
-static __device__ void resident_copy_rates(resident_view view, unsigned int from, unsigned int to)
+static __device__ void resident_copy_rates(resident_view view, cell_slot from, cell_slot to)
 {
     for (auto* column : view.rates)
         if (column)
             column[to] = column[from];
 }
 
-static __device__ void resident_store_rates(resident_view view, unsigned int slot,
+static __device__ void resident_store_rates(resident_view view, cell_slot slot,
                                             const real* secretion, const real* death)
 {
     for (unsigned int s = 0; s < view.substrates_count; ++s)
@@ -202,7 +202,7 @@ static __device__ void resident_store_rates(resident_view view, unsigned int slo
         resident_set_rate(view, slot, resident_max_substrates + d, death[d]);
 }
 
-static __device__ void resident_seed_columns(resident_view view, unsigned int slot, const resident_seed& seed)
+static __device__ void resident_seed_columns(resident_view view, cell_slot slot, const resident_seed& seed)
 {
     if (view.slot_profiles)
         view.slot_profiles[slot] = seed.profiles;
@@ -232,7 +232,7 @@ static __device__ void resident_seed_columns(resident_view view, unsigned int sl
 }
 
 // These columns follow their owner both on inheritance and on swap removal.
-static __device__ void resident_copy_columns(resident_view view, unsigned int from, unsigned int to)
+static __device__ void resident_copy_columns(resident_view view, cell_slot from, cell_slot to)
 {
     view.volumes[to] = view.volumes[from];
     if (view.slot_profiles)

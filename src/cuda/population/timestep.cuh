@@ -50,14 +50,14 @@ static void advance_phenotype(gpu_resident_cells& p, real phenotype_dt)
     const auto select_events = [&](unsigned int mask) {
         auto available = p.select_scratch.capacity();
         CUDA_CHECK(cub::DeviceSelect::If(p.select_scratch.data(), available,
-            thrust::make_counting_iterator(0u), p.moved_slots, p.moved_count.data(), p.work_rows,
+            thrust::make_counting_iterator(cell_slot{0}), p.moved_slots, p.moved_count.data(), p.work_rows,
             resident_population_event{p.view, mask}));
     };
     const resident_removals pending{p.moved_slots, p.bin_keys};
     if (p.independent_events)
     {
         const bool reserve_pages = p.can_divide && p.columns.paged();
-        unsigned int reserved = 0;
+        cell_slot reserved = 0;
         if (p.can_divide)
         {
             select_events(division_event);
@@ -197,7 +197,8 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt)
         if (p.interaction_select_bytes)
         {
             resident_apply_independent_interactions<<<blocks, resident_block>>>(p.view, p.ordered_interaction_keys.data(),
-                p.bin_keys, p.interaction_claims.data(), p.interaction_events.data(), p.interaction_keys.data());
+                p.bin_keys, p.interaction_claims.data(), p.interaction_events.data(),
+                reinterpret_cast<cell_slot*>(p.interaction_keys.data()));
             CUDA_CHECK(cudaGetLastError());
             CUDA_CHECK(select_interaction_removals(p, p.select_scratch.data()));
         }
@@ -224,7 +225,7 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt)
     }
     if (p.view.members)
     {
-        CUDA_CHECK(cub::DeviceSelect::If(p.select_scratch.data(), p.select_bytes, thrust::make_counting_iterator(0u),
+        CUDA_CHECK(cub::DeviceSelect::If(p.select_scratch.data(), p.select_bytes, thrust::make_counting_iterator(cell_slot{0}),
             p.moved_slots, p.moved_count.data(), p.view.capacity, resident_moved_voxel{p.view}));
         resident_commit_moved_bins<<<1, 1>>>(p.view, p.moved_slots, p.moved_count.data());
         CUDA_CHECK(cudaGetLastError());
@@ -242,7 +243,7 @@ void advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double p
         advance_mechanics(p, mechanics_dt);
 }
 
-unsigned int resident_cell_count(const gpu_resident_cells& population)
+cell_slot resident_cell_count(const gpu_resident_cells& population)
 {
     resident_control state{};
     CUDA_CHECK(cudaMemcpy(&state, population.control.data(), sizeof(state), cudaMemcpyDeviceToHost));

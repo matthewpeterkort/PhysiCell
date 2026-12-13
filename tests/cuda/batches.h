@@ -42,7 +42,8 @@ struct gpu_interaction_cell
     real volume, apoptotic_phagocytosis, necrotic_phagocytosis, other_phagocytosis;
     real attack_duration;
     gpu_cell_id id;
-    unsigned int type, attack_target;
+    unsigned int type;
+    cell_slot attack_target;
     gpu_contact_death death;
     bool eligible;
 };

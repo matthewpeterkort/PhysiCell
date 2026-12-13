@@ -8,6 +8,7 @@
 #include <bit>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cub/device/device_radix_sort.cuh>
 #include <cub/device/device_scan.cuh>
 #include <thrust/iterator/reverse_iterator.h>
@@ -23,9 +24,10 @@ static __device__ unsigned int stencil_axis_prefix(unsigned int coordinate)
 static __global__ void resident_build_stencil(gpu_motion_grid grid, unsigned int voxels,
     gpu_pair_voxel_center* centers, unsigned int* offsets, unsigned int* neighbors, unsigned int neighbor_count)
 {
-    const auto voxel = blockIdx.x * blockDim.x + threadIdx.x;
-    if (voxel >= voxels)
+    const auto thread_voxel = static_cast<std::uint64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (thread_voxel >= voxels)
         return;
+    const auto voxel = static_cast<unsigned int>(thread_voxel);
     const auto nx = grid.extent[0], ny = grid.extent[1];
     const auto x = voxel % nx, y = voxel / nx % ny, z = voxel / nx / ny;
     const unsigned int coordinate[]{x, y, z};
@@ -58,15 +60,16 @@ static __global__ void resident_build_stencil(gpu_motion_grid grid, unsigned int
         offsets[voxels] = neighbor_count;
 }
 
-static __global__ void resident_mark_bin_offsets(unsigned int first, const unsigned int* keys, unsigned int count,
-    unsigned int voxels, unsigned int* offsets, occupied_bins occupied)
+static __global__ void resident_mark_bin_offsets(unsigned int first, const cell_slot* keys, cell_slot count,
+    unsigned int voxels, cell_slot* offsets, occupied_bins occupied)
 {
-    const auto row = (first + blockIdx.x) * blockDim.x + threadIdx.x;
-    if (row >= count)
+    const auto thread_row = (static_cast<std::uint64_t>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
+    if (thread_row >= count)
         return;
+    const auto row = static_cast<cell_slot>(thread_row);
     const auto key = keys[row];
     if (row == 0 || keys[row - 1] != key)
-        offsets[occupied.rank(key)] = row;
+        offsets[occupied.rank(static_cast<unsigned int>(key))] = row;
     if (row == count - 1 && key != voxels)
         offsets[occupied.rank(voxels)] = count;
 }
@@ -88,18 +91,19 @@ static void resident_scan_masks(resident_bin_index& index, void* scratch)
 
 struct resident_min_offset
 {
-    __host__ __device__ unsigned int operator()(unsigned int a, unsigned int b) const
+    __host__ __device__ cell_slot operator()(cell_slot a, cell_slot b) const
     {
         return a < b ? a : b;
     }
 };
 
 static __global__ void resident_pack_diffusion_keys(unsigned int first, resident_view view, unsigned int voxels,
-    unsigned int* keys, unsigned int* slots)
+    cell_slot* keys, cell_slot* slots)
 {
-    const auto row = (first + blockIdx.x) * blockDim.x + threadIdx.x;
-    if (row >= view.capacity)
+    const auto thread_row = (static_cast<std::uint64_t>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
+    if (thread_row >= view.capacity)
         return;
+    const auto row = static_cast<cell_slot>(thread_row);
     const auto voxel = row < view.control->count ? resident_secretion_voxel(view, row) : -1;
     keys[row] = voxel < 0 ? voxels : static_cast<unsigned int>(voxel);
     if (slots)
@@ -107,7 +111,7 @@ static __global__ void resident_pack_diffusion_keys(unsigned int first, resident
 }
 
 static void resident_prepare_index(gpu_resident_cells& p, resident_bin_index& index,
-    std::array<device_buffer<unsigned int>, 2>& row_buffers, unsigned int voxels, bin_layout layout)
+    std::array<device_buffer<cell_slot>, 2>& row_buffers, unsigned int voxels, bin_layout layout)
 {
     index.layout = layout;
     const auto slots = p.view.capacity;
@@ -115,8 +119,8 @@ static void resident_prepare_index(gpu_resident_cells& p, resident_bin_index& in
     for (std::size_t i = 0; i < row_buffers.size(); ++i)
         index.slots[i] = row_buffers[i].data();
     index.key_bits = std::bit_width(voxels);
-    cub::DoubleBuffer<unsigned int> keys(p.moved_slots, p.bin_keys);
-    cub::DoubleBuffer<unsigned int> rows(index.slots[0], index.slots[1]);
+    cub::DoubleBuffer<cell_slot> keys(p.moved_slots, p.bin_keys);
+    cub::DoubleBuffer<cell_slot> rows(index.slots[0], index.slots[1]);
     CUDA_CHECK(cub::DeviceRadixSort::SortPairs(nullptr, index.sort_bytes, keys, rows, slots, 0, index.key_bits));
     if (layout == bin_layout::sorted_keys)
         return;
@@ -169,8 +173,8 @@ static void resident_build_index(gpu_resident_cells& p, resident_bin_index& inde
 {
     const auto slots = p.work_rows;
     const auto offset_count = static_cast<std::size_t>(voxels) + 1;
-    cub::DoubleBuffer<unsigned int> keys(p.moved_slots, p.bin_keys);
-    cub::DoubleBuffer<unsigned int> rows(index.slots[0], index.slots[1]);
+    cub::DoubleBuffer<cell_slot> keys(p.moved_slots, p.bin_keys);
+    cub::DoubleBuffer<cell_slot> rows(index.slots[0], index.slots[1]);
     // Stable sort preserves dense simulation row order within each voxel.
     index.staged = false;
     if (p.partitions.active(slots))
@@ -208,15 +212,15 @@ struct resident_moved_voxel
 {
     resident_view view;
 
-    __device__ bool operator()(unsigned int row) const
+    __device__ bool operator()(cell_slot row) const
     {
         return row < view.control->count && view.members[row].voxel != view.locations[row].mechanics_voxel;
     }
 };
 
-static __global__ void resident_commit_moved_bins(resident_view view, const unsigned int* rows, const unsigned int* count)
+static __global__ void resident_commit_moved_bins(resident_view view, const cell_slot* rows, const cell_slot* count)
 {
-    for (unsigned int i = 0; i < *count; ++i)
+    for (cell_slot i = 0; i < *count; ++i)
         resident_commit_bin(view, rows[i]);
 }
 } // namespace BioFVM

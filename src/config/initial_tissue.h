@@ -69,6 +69,7 @@
 #define __PhysiCell_geometry_h__
 
 #include <array>
+#include <cstddef>
 #include <functional>
 #include <optional>
 #include <string>
@@ -106,12 +107,12 @@ class Signal_Behavior;
 
 struct Initial_Tissue
 {
-	int cells_per_type{};
+	std::size_t cells_per_type{};
 	std::optional<std::string> positions;
 	std::vector<Initial_Distribution> distributions;
 };
 
-Initial_Tissue configure_initial_tissue(Config_Node root, int cells_per_type);
+Initial_Tissue configure_initial_tissue(Config_Node root, std::size_t cells_per_type);
 void load_initial_tissue(const Initial_Tissue&, const Cell_Definitions& definitions,
                          BioFVM::Microenvironment& field,
                          Host_Random& random, const Signal_Behavior& signals,

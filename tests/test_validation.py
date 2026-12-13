@@ -1,6 +1,7 @@
 """The real executable must accept models with no visible device and no output."""
 
 import os
+import struct
 import subprocess
 from pathlib import Path
 
@@ -30,6 +31,15 @@ def validate(*args):
         text=True,
         timeout=20,
     )
+
+
+def model_with_cell_count(tmp_path, count):
+    config = yaml.load(SOURCE.read_text(), Loader=yaml.BaseLoader)
+    config["user_parameters"]["number_of_cells"]["value"] = str(count)
+    config["initial_conditions"]["cell_positions"]["enabled"] = "false"
+    model = tmp_path / f"cells-{count}.yaml"
+    model.write_text(yaml.safe_dump(config, sort_keys=False))
+    return model
 
 
 @pytest.mark.parametrize("model", MODELS, ids=lambda path: str(path.relative_to(ROOT)))
@@ -76,6 +86,51 @@ def test_imported_overrides_cannot_write_a_snapshot(tmp_path):
 def test_invalid_limits(args, error):
     result = validate(SOURCE, "--validate", *args)
     assert result.returncode != 0 and error in result.stderr, result
+
+
+def check_wide_validation(result, model):
+    if os.environ.get("SLOT_BITS") == "64":
+        assert result.returncode == 0, result
+    elif os.environ.get("SLOT_BITS") == "32":
+        assert result.returncode != 0, result
+    if result.returncode:
+        assert "SLOT_BITS=64" in result.stderr, result.stderr
+    else:
+        assert f"Validated {model}" in result.stdout
+        assert "Wide cell slots" in result.stderr
+
+
+def test_population_above_32_bit_is_validated_without_allocation(tmp_path):
+    model = model_with_cell_count(tmp_path, 2**32)
+    output = tmp_path / "unused"
+    result = validate("--validate", model, "--snapshots", "off", "--run-dir", output)
+    assert not output.exists()
+    check_wide_validation(result, model)
+
+
+def test_large_population_with_insufficient_capacity_is_rejected(tmp_path):
+    model = model_with_cell_count(tmp_path, 2**32)
+    result = validate(
+        "--validate", model, "--snapshots", "off", "--capacity", str(2**32 - 1)
+    )
+    assert result.returncode != 0 and "cover the initial population" in result.stderr, result
+
+
+def test_slot_capacity_above_32_bit_is_not_truncated(tmp_path):
+    model = model_with_cell_count(tmp_path, 0)
+    output = tmp_path / "unused"
+    result = validate(
+        "--validate", model, "--snapshots", "off", "--capacity", str(2**32),
+        "--run-dir", output,
+    )
+    assert not output.exists()
+    check_wide_validation(result, model)
+
+
+def test_cell_count_multiplication_overflow_is_rejected(tmp_path):
+    model = model_with_cell_count(tmp_path, (1 << (8 * struct.calcsize("P"))) - 1)
+    result = validate("--validate", model, "--snapshots", "off")
+    assert result.returncode != 0 and "overflows size_t" in result.stderr, result
 
 
 @pytest.mark.parametrize(

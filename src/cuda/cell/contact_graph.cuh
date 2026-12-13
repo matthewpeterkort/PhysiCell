@@ -8,11 +8,11 @@
 namespace BioFVM
 {
 template<bool implicit_bins = false, class Cell, class Position, class Reach>
-static __global__ void write_pair_contacts(pair_geometry<Cell, Position, Reach> view, std::size_t count,
+static __global__ void write_pair_contacts(pair_geometry<Cell, Position, Reach> view, cell_slot count,
                                            const unsigned int* offsets, unsigned int* contacts,
-                                           unsigned int first = 0, unsigned int end = gpu_no_contact)
+                                           cell_slot first = 0, cell_slot end = gpu_no_contact)
 {
-    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const auto i = static_cast<cell_slot>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (i >= count)
         return;
     const auto row = std::is_same_v<Position, spatial_xyz> ? view.voxel_cells[i] : i;

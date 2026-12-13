@@ -76,7 +76,9 @@ static void reserve_mechanics_scratch(gpu_resident_cells& p)
             p.sorted_positions = p.columns.allocate<spatial_xyz>(capacity);
         else
         {
-            p.spatial_scratch.reserve(capacity * sizeof(spatial_xyz), occupied * sizeof(spatial_xyz));
+            const auto stride = !p.capture_contacts && !p.field.devices.multiple()
+                                  ? std::max(sizeof(spatial_xyz), 2 * sizeof(cell_slot)) : sizeof(spatial_xyz);
+            p.spatial_scratch.reserve(capacity * stride, occupied * stride);
             p.sorted_positions = reinterpret_cast<spatial_xyz*>(p.spatial_scratch.data());
         }
     }
@@ -90,8 +92,7 @@ static void reserve_mechanics_scratch(gpu_resident_cells& p)
     if (p.implicit_mechanics_bins && !p.capture_contacts && !p.field.devices.multiple())
     {
         // On one GPU the sort finishes before positions replace both key arrays.
-        static_assert(sizeof(spatial_xyz) >= 2 * sizeof(unsigned int));
-        p.moved_slots = reinterpret_cast<unsigned int*>(p.spatial_scratch.data());
+        p.moved_slots = reinterpret_cast<cell_slot*>(p.spatial_scratch.data());
         p.bin_keys = p.moved_slots + capacity;
     }
     else

@@ -2,13 +2,15 @@
 
 #include "../population/secretion.cuh"
 
+#include <cstdint>
+
 namespace BioFVM
 {
 template<class T>
 struct staged_row
 {
     T value;
-    unsigned int slot;
+    cell_slot slot;
 };
 
 // The coarse partition already sends rows to the GPU that will consume
@@ -20,7 +22,7 @@ struct row_exchange
     staged_row<resident_pair_cell>* pairs = nullptr;
     spatial_xyz* positions = nullptr;
 
-    __device__ unsigned int send(const resident_view& view, unsigned int slot, unsigned int index) const
+    __device__ cell_slot send(const resident_view& view, cell_slot slot, cell_slot index) const
     {
         if (secretion)
         {
@@ -48,27 +50,29 @@ static row_exchange prepare_exchange(gpu_resident_cells& p, const resident_bin_i
     // Full spatial scratch has one position per slot. It is unoccupied
     // before packing forces. Snapshot runs retain that geometry through
     // transport, so they must never stage secretion inputs there.
-    static_assert(sizeof(staged_row<resident_pair_cell>) <= sizeof(spatial_xyz));
-    static_assert(sizeof(staged_row<secretion_input>) <= sizeof(spatial_xyz));
     static_assert(sizeof(spatial_xyz) == sizeof(resident_velocity));
+    // In the wide FP32 build some rows exceed the available stride. In
+    // that case sort slot indices and gather directly from the owner.
     if (!p.implicit_mechanics_bins)
         return {};
     auto* space = p.sorted_positions;
-    if (&index == &p.mechanics_index)
+    if (&index == &p.mechanics_index && sizeof(staged_row<resident_pair_cell>) <= sizeof(spatial_xyz))
         return {.pairs = reinterpret_cast<staged_row<resident_pair_cell>*>(space),
                 .positions = reinterpret_cast<spatial_xyz*>(p.velocities.data())};
-    if (!p.capture_contacts && secretion_buffer(p))
+    if (&index == &p.diffusion_index && !p.capture_contacts && secretion_buffer(p) &&
+        sizeof(staged_row<secretion_input>) <= sizeof(spatial_xyz))
         return {.secretion = reinterpret_cast<staged_row<secretion_input>*>(space)};
     return {};
 }
 
-static __global__ void order_inputs(unsigned int first, unsigned int rows, row_exchange exchange,
-    unsigned int* slots, unsigned int* position_order, secretion_input* secretion,
+static __global__ void order_inputs(unsigned int first, cell_slot rows, row_exchange exchange,
+    cell_slot* slots, cell_slot* position_order, secretion_input* secretion,
     resident_pair_cell* pairs, single_type_radius* radii)
 {
-    const auto rank = (first + blockIdx.x) * blockDim.x + threadIdx.x;
-    if (rank >= rows)
+    const auto thread_rank = (static_cast<std::uint64_t>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
+    if (thread_rank >= rows)
         return;
+    const auto rank = static_cast<cell_slot>(thread_rank);
     const auto index = slots[rank];
     if (exchange.secretion)
     {
@@ -89,15 +93,18 @@ static __global__ void order_inputs(unsigned int first, unsigned int rows, row_e
 }
 
 static __global__ void order_positions(unsigned int first, const resident_control* control,
-    const unsigned int* order, const spatial_xyz* input, spatial_xyz* output)
+    const cell_slot* order, const spatial_xyz* input, spatial_xyz* output)
 {
-    const auto rank = (first + blockIdx.x) * blockDim.x + threadIdx.x;
-    if (rank < control->count)
+    const auto thread_rank = (static_cast<std::uint64_t>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
+    if (thread_rank < control->count)
+    {
+        const auto rank = static_cast<cell_slot>(thread_rank);
         output[rank] = input[order[rank]];
+    }
 }
 
 static void finish_exchange(gpu_resident_cells& p, row_exchange exchange,
-    unsigned int* slots, unsigned int* alternate_keys)
+    cell_slot* slots, cell_slot* alternate_keys)
 {
     auto& devices = p.field.devices;
     const auto blocks = resident_blocks(p.work_rows);

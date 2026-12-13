@@ -9,6 +9,7 @@
 
 namespace BioFVM {
 
+inline constexpr unsigned int resident_threads_per_block = 128;
 constexpr unsigned int resident_max_substrates = 8;
 constexpr unsigned int resident_death_models = 2;
 
@@ -111,8 +112,8 @@ struct resident_population
     gpu_gradient_spacing spacing;
     real voxel_volume;
     unsigned int seed;
-    unsigned int generated_per_type;
-    unsigned int host_volume_slots = 0;
+    cell_slot generated_per_type;
+    cell_slot host_volume_slots = 0;
     bool host_columns = false;
     std::vector<resident_cell> seed_types;
     resident_imports imports;
@@ -182,7 +183,7 @@ inline bool resident_division_possible(const resident_population& population)
 struct resident_attack_state
 {
     real time, delivered;
-    unsigned int target;
+    cell_slot target;
 };
 
 struct resident_snapshot_row
@@ -248,7 +249,7 @@ static_assert(sizeof(resident_type) == (sizeof(real) == 4 ? 296 : 488));
 static_assert(sizeof(resident_death) == (sizeof(real) == 4 ? 36 : 64));
 static_assert(sizeof(resident_phase) == (sizeof(real) == 4 ? 20 : 32));
 static_assert(sizeof(resident_substrate) == 3 * sizeof(real));
-static_assert(sizeof(resident_attack_state) == 3 * sizeof(real));
+static_assert(sizeof(resident_attack_state) == 2 * sizeof(real) + std::max(sizeof(real), sizeof(cell_slot)));
 static_assert(sizeof(resident_rule) == (sizeof(real) == 4 ? 28 : 40));
 
 struct gpu_resident_cells;
@@ -261,9 +262,9 @@ struct resident_cells_deleter
 using resident_cells_handle = std::unique_ptr<gpu_resident_cells, resident_cells_deleter>;
 
 [[nodiscard]] resident_cells_handle make_resident_cells(gpu_field& field, const resident_population& initial,
-                                                        unsigned int capacity);
+                                                        cell_slot capacity);
 void advance_resident_cells(gpu_resident_cells&, double diffusion_dt, double phenotype_dt, double mechanics_dt);
-unsigned int resident_cell_count(const gpu_resident_cells&);
+cell_slot resident_cell_count(const gpu_resident_cells&);
 void report_resident_state(const gpu_resident_cells&);
 void capture_resident_cells(gpu_resident_cells&, resident_snapshot&, std::size_t buffered_rows);
 void read_projected_rows(gpu_resident_cells&, unsigned int offset,

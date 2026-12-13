@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <span>
 #include <stdexcept>
 #include <vector>
@@ -11,10 +12,10 @@
 namespace BioFVM
 {
 static __global__ void resident_load_cells(resident_view view, const resident_seed* input,
-    unsigned int offset, unsigned int count, gpu_motion_grid mechanics_grid, bool reindex,
+    cell_slot offset, cell_slot count, gpu_motion_grid mechanics_grid, bool reindex,
     const resident_type_index* imports = nullptr)
 {
-    const auto row = blockIdx.x * blockDim.x + threadIdx.x;
+    const auto row = static_cast<cell_slot>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (row >= count)
         return;
     const auto slot = offset + row;
@@ -41,13 +42,13 @@ static __global__ void resident_load_cells(resident_view view, const resident_se
     }
 }
 
-static __global__ void resident_generate_cells(unsigned int first, resident_view view, gpu_motion_step grids,
-    const resident_seed* seeds, unsigned int per_type)
+static __global__ void resident_generate_cells(cell_slot first, resident_view view, gpu_motion_step grids,
+    const resident_seed* seeds, cell_slot per_type)
 {
-    const auto slot = (first + blockIdx.x) * blockDim.x + threadIdx.x;
+    const auto slot = (first + static_cast<cell_slot>(blockIdx.x)) * blockDim.x + threadIdx.x;
     if (slot >= view.control->count)
         return;
-    const auto type = slot / per_type;
+    const auto type = static_cast<unsigned int>(slot / per_type);
     auto& cell = view.cells[slot];
     cell = seeds[type].state;
     view.volumes[slot] = seeds[type].volume;
@@ -95,34 +96,34 @@ static __global__ void resident_generate_cells(unsigned int first, resident_view
 
 // Merge each voxel's unordered list in place. Row order controls the accumulation
 // of forces and secretion, so atomic insertion order cannot leak into the timestep.
-static __global__ void resident_order_initial_bins(unsigned int voxels, unsigned int* heads,
-    unsigned int* tails, mechanics_membership_link* members)
+static __global__ void resident_order_initial_bins(unsigned int voxels, cell_slot* heads,
+    cell_slot* tails, mechanics_membership_link* members)
 {
-    const auto voxel = blockIdx.x * blockDim.x + threadIdx.x;
+    const auto voxel = static_cast<unsigned int>(static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x);
     if (voxel >= voxels || heads[voxel] == gpu_no_contact)
         return;
     auto head = heads[voxel];
-    unsigned int tail = gpu_no_contact;
+    cell_slot tail = gpu_no_contact;
     for (std::size_t width = 1;; width *= 2)
     {
         auto left = head;
         head = gpu_no_contact;
         tail = gpu_no_contact;
-        unsigned int merges = 0;
+        cell_slot merges = 0;
         while (left != gpu_no_contact)
         {
             ++merges;
             auto right = left;
-            unsigned int left_count = 0;
+            cell_slot left_count = 0;
             while (left_count < width && right != gpu_no_contact)
             {
                 right = members[right].next;
                 ++left_count;
             }
-            auto right_count = width;
+            auto right_count = static_cast<cell_slot>(width);
             while (left_count || (right_count && right != gpu_no_contact))
             {
-                unsigned int slot;
+                cell_slot slot;
                 if (left_count && (!right_count || right == gpu_no_contact || left < right))
                 {
                     slot = left;
@@ -156,7 +157,10 @@ static __global__ void resident_order_initial_bins(unsigned int voxels, unsigned
 static void load_imports(gpu_resident_cells& p, const resident_population& initial,
                          std::span<const resident_seed> seeds_by_type, resident_profile_tables& profiles)
 {
-    const auto count = static_cast<unsigned int>(initial.locations.size());
+    if constexpr (sizeof(cell_slot) < sizeof(std::size_t))
+        if (initial.locations.size() > std::numeric_limits<cell_slot>::max())
+            throw std::length_error("Initial cell count exceeds the configured slot range");
+    const auto count = static_cast<cell_slot>(initial.locations.size());
     if (!initial.imports.empty())
     {
         device_buffer<resident_seed> seeds;
@@ -172,10 +176,10 @@ static void load_imports(gpu_resident_cells& p, const resident_population& initi
                                   directions.size() * sizeof(resident_direction), cudaMemcpyDefault));
         }
         device_buffer<resident_type_index> staging;
-        staging.reserve(std::min(count, resident_transfer_rows));
-        for (unsigned int offset = 0; offset < count; )
+        staging.reserve(static_cast<std::size_t>(std::min<cell_slot>(count, resident_transfer_rows)));
+        for (cell_slot offset = 0; offset < count; )
         {
-            const auto rows = std::min(resident_transfer_rows, count - offset);
+            const auto rows = std::min<cell_slot>(resident_transfer_rows, count - offset);
             staging.upload(std::span{initial.imports.types}.subspan(offset, rows));
             resident_load_cells<<<resident_blocks(rows), resident_block>>>(p.view, templates, offset, rows,
                 p.motion.mechanics_grid, p.implicit_mechanics_bins, staging.data());
@@ -185,13 +189,13 @@ static void load_imports(gpu_resident_cells& p, const resident_population& initi
     }
     else if (count)
     {
-        std::vector<resident_seed> packed(std::min(count, resident_transfer_rows));
+        std::vector<resident_seed> packed(static_cast<std::size_t>(std::min<cell_slot>(count, resident_transfer_rows)));
         device_buffer<resident_seed> staging;
         staging.reserve(packed.size());
-        for (unsigned int offset = 0; offset < count; )
+        for (cell_slot offset = 0; offset < count; )
         {
-            const auto rows = std::min(resident_transfer_rows, count - offset);
-            for (unsigned int row = 0; row < rows; ++row)
+            const auto rows = std::min<cell_slot>(resident_transfer_rows, count - offset);
+            for (cell_slot row = 0; row < rows; ++row)
                 packed[row] = profiles.pack(initial.cells[offset + row]);
             staging.upload(std::span{packed}.first(rows));
             resident_load_cells<<<resident_blocks(rows), resident_block>>>(p.view, staging.data(), offset, rows,
@@ -202,7 +206,7 @@ static void load_imports(gpu_resident_cells& p, const resident_population& initi
     }
 }
 
-static void generate_population(gpu_resident_cells& p, unsigned int count, unsigned int per_type,
+static void generate_population(gpu_resident_cells& p, cell_slot count, cell_slot per_type,
                                 std::span<const resident_seed> seeds_by_type)
 {
     device_buffer<resident_seed> seeds;

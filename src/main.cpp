@@ -3,8 +3,10 @@
 #include <charconv>
 #include <exception>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <string_view>
+#include <cstddef>
 
 int main(int argc, char** argv)
 {
@@ -51,13 +53,17 @@ int main(int argc, char** argv)
                      (key == "--capacity" && !options.cell_capacity) ||
                      (key == "--host-volume-slots" && !options.host_volume_slots))
             {
-                unsigned int count{};
+                std::size_t count{};
                 const auto end = value.data() + value.size();
                 const auto [next, error] = std::from_chars(value.data(), end, count);
                 if (error != std::errc{} || next != end || count == 0)
                     return usage();
                 if (key == "--gpus")
-                    options.devices = count;
+                {
+                    if (count > std::numeric_limits<unsigned int>::max())
+                        return usage();
+                    options.devices = static_cast<unsigned int>(count);
+                }
                 else if (key == "--capacity")
                     options.cell_capacity = count;
                 else

@@ -1,10 +1,12 @@
 #pragma once
 
+#include "../cell.h"
 #include "../device_buffer.cuh"
 #include "../precision.h"
 
 #include <array>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <vector>
@@ -23,9 +25,9 @@ struct volume_column
 {
     volume_components* device{};
     volume_components* tail{};
-    unsigned int first_host{};
+    cell_slot first_host{};
 
-    __device__ volume_components& operator[](unsigned int slot) const
+    __device__ volume_components& operator[](cell_slot slot) const
     {
         return slot < first_host ? device[slot] : tail[slot - first_host];
     }
@@ -43,7 +45,7 @@ struct volume_batch
     volume_batch(const volume_batch&) = delete;
     volume_batch& operator=(const volume_batch&) = delete;
 
-    void prepare(unsigned int count)
+    void prepare(std::size_t count)
     {
         contents.reserve(count);
         CUDA_CHECK(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
@@ -107,11 +109,14 @@ public:
         (void)cudaFreeHost(base);
     }
 
-    volume_components* allocate(unsigned int slots)
+    volume_components* allocate(cell_slot slots)
     {
         if (!slots)
             return nullptr;
-        CUDA_CHECK(cudaHostAlloc(&base, slots * sizeof(volume_components),
+        if (slots > std::numeric_limits<std::size_t>::max() / sizeof(volume_components))
+            throw std::length_error("Host volume storage exceeds size_t");
+        const auto bytes = static_cast<std::size_t>(slots) * sizeof(volume_components);
+        CUDA_CHECK(cudaHostAlloc(&base, bytes,
                                  cudaHostAllocMapped | cudaHostAllocPortable));
         volume_components* alias = nullptr;
         CUDA_CHECK(cudaHostGetDevicePointer(&alias, base, 0));

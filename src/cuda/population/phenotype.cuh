@@ -10,7 +10,7 @@
 
 namespace BioFVM
 {
-static __device__ gpu_phenotype_input resident_phenotype_input(resident_view view, unsigned int slot)
+static __device__ gpu_phenotype_input resident_phenotype_input(resident_view view, cell_slot slot)
 {
     const auto& cell = view.cells[slot];
     const auto& state = view.volume(slot);
@@ -34,7 +34,7 @@ static __device__ real inactive_rupture_volume(real total)
 #endif
 }
 
-static __device__ void resident_enter(resident_view view, unsigned int slot, const resident_type& type,
+static __device__ void resident_enter(resident_view view, cell_slot slot, const resident_type& type,
                                       resident_entry entry, real* cytoplasmic_target)
 {
     auto& cell = view.cells[slot];
@@ -64,12 +64,12 @@ static __device__ void resident_enter(resident_view view, unsigned int slot, con
                                           : cell.total_volume * death.relative_rupture;
 }
 
-static __device__ real* resident_custom(resident_view view, unsigned int slot)
+static __device__ real* resident_custom(resident_view view, cell_slot slot)
 {
     return view.custom_values + static_cast<std::size_t>(slot) * view.custom_width;
 }
 
-static __device__ void resident_change_type(resident_view view, unsigned int slot, unsigned int index)
+static __device__ void resident_change_type(resident_view view, cell_slot slot, unsigned int index)
 {
     auto& cell = view.cells[slot];
     const auto& type = view.types[index];
@@ -99,10 +99,10 @@ static __device__ void resident_change_type(resident_view view, unsigned int slo
     resident_store_rates(view, slot, type.secretion, type.death_rates);
 }
 
-static __global__ void resident_phenotype(unsigned int first, resident_view view, const real* density, unsigned int voxels,
-                                         real dt, std::uint64_t epoch, unsigned int begin = 0, unsigned int rows = 0)
+static __global__ void resident_phenotype(cell_slot first, resident_view view, const real* density, unsigned int voxels,
+                                         real dt, std::uint64_t epoch, cell_slot begin = 0, cell_slot rows = 0)
 {
-    const auto local = (first + blockIdx.x) * blockDim.x + threadIdx.x;
+    const auto local = (first + static_cast<cell_slot>(blockIdx.x)) * blockDim.x + threadIdx.x;
     if (rows && local >= rows)
         return;
     const auto slot = begin + local;

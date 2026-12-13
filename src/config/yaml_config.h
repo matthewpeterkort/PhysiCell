@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -24,6 +25,7 @@ public:
     const char* as_string(const char* fallback = "") const;
     double as_double(double fallback = 0.0) const;
     int as_int(int fallback = 0) const;
+    std::size_t as_size(std::size_t fallback = 0) const;
     bool as_bool(bool fallback = false) const;
 
 private:

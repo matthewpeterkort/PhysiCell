@@ -9,20 +9,20 @@ namespace BioFVM
 {
 // The slot remains global even when only a batch of its volume column
 // is on device. Cell IDs, rates, positions and RNG keys use that slot.
-static void update_host_volumes(gpu_resident_cells& p, real dt, unsigned int first, std::size_t end)
+static void update_host_volumes(gpu_resident_cells& p, real dt, cell_slot first, cell_slot end)
 {
     auto& pipeline = p.volume_staging.local_pipeline();
     CUDA_CHECK(cudaEventRecord(pipeline.ready));
     std::size_t submitted = 0;
     while (first < end)
     {
-        const auto rows = std::min(volume_pipeline::batch_size, static_cast<unsigned int>(end - first));
+        const auto rows = std::min<cell_slot>(volume_pipeline::batch_size, end - first);
         auto& batch = pipeline.batches[submitted % pipeline.batches.size()];
         if (submitted < pipeline.batches.size())
             CUDA_CHECK(cudaStreamWaitEvent(batch.stream, pipeline.ready, 0));
         auto* host = p.view.volumes.tail + (first - p.view.volumes.first_host);
         auto* device = batch.contents.data();
-        const auto bytes = rows * sizeof(volume_components);
+        const auto bytes = static_cast<std::size_t>(rows) * sizeof(volume_components);
         CUDA_CHECK(cudaMemcpyAsync(device, host, bytes, cudaMemcpyHostToDevice, batch.stream));
         auto view = p.view;
         view.volumes = {.tail = device, .first_host = first};
@@ -52,7 +52,7 @@ static void update_phenotype_rows(gpu_resident_cells& p, real dt)
     // Directly mapped access is sufficient for small tails. Avoid a count
     // read and skip allocating copy queues until enough rows are active.
     const bool stage = p.view.volumes.tail && p.work_rows > split &&
-        p.work_rows - split > static_cast<std::size_t>(group.size()) * volume_pipeline::batch_size;
+        p.work_rows - split > static_cast<cell_slot>(group.size()) * volume_pipeline::batch_size;
     const auto active = stage ? resident_cell_count(p) : p.work_rows;
     const auto prefix = stage ? std::min(split, active) : active;
     group.dispatch(p.cell_scope, resident_blocks(prefix), [&](auto first, auto count) {
@@ -61,10 +61,11 @@ static void update_phenotype_rows(gpu_resident_cells& p, real dt)
     });
     if (prefix == active)
         return;
-    group.dispatch(resident_blocks(active - prefix), [&](unsigned int first, unsigned int blocks) {
-        const auto end = std::min<std::size_t>(active, split +
-            static_cast<std::size_t>(first + blocks) * resident_block);
-        update_host_volumes(p, dt, split + first * resident_block, end);
+    group.dispatch(resident_blocks(active - prefix), [&](auto first, auto blocks) {
+        const auto first_block = static_cast<cell_slot>(first);
+        const auto end = std::min<cell_slot>(active, split +
+            (first_block + blocks) * resident_block);
+        update_host_volumes(p, dt, split + first_block * resident_block, end);
     });
 }
 } // namespace BioFVM

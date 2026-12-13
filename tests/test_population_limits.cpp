@@ -37,7 +37,7 @@ int main()
 #else
     static_assert(sizeof(BioFVM::real) == 8);
 #endif
-    using BioFVM::gpu_no_contact;
+    using BioFVM::cell_slot;
     using BioFVM::gpu_no_cell;
     using BioFVM::resident_control;
     constexpr auto signed_end = static_cast<unsigned int>(std::numeric_limits<std::int32_t>::max());
@@ -46,8 +46,18 @@ int main()
     assert(large.reserve_daughters(signed_end + 2, 2));
     assert(large.count == signed_end + 2 && large.next_id == large.count);
 
+    if constexpr (sizeof(cell_slot) == 8)
+    {
+        constexpr auto previous_end = std::numeric_limits<std::uint32_t>::max();
+        resident_control wide{.count = previous_end, .next_id = previous_end};
+        const auto capacity = static_cast<cell_slot>(previous_end) + 2;
+        assert(wide.reserve_daughters(capacity, 2));
+        assert(wide.count == 4'294'967'297ULL && wide.next_id == wide.count);
+        assert(!wide.reserve_daughters(capacity, 1) && wide.count == capacity);
+    }
+
     // A compacted population can have very few occupied slots but very old IDs.
-    resident_control crossing{.count = 1, .next_id = gpu_no_contact - 1};
+    resident_control crossing{.count = 1, .next_id = std::numeric_limits<std::uint32_t>::max() - 1};
     assert(crossing.reserve_daughters(5, 3));
     assert(crossing.count == 4 && crossing.next_id == (std::uint64_t{1} << 32) + 1);
 

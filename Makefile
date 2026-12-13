@@ -30,7 +30,14 @@ else
 $(error PRECISION must be fp32 or fp64)
 endif
 
-BUILD := build/$(PRECISION)
+SLOT_BITS ?= 32
+ifeq ($(SLOT_BITS),64)
+PRECISION_FLAGS += -DPHYSICELL_WIDE_SLOTS=1
+SLOT_SUFFIX := -wide
+else ifneq ($(SLOT_BITS),32)
+$(error SLOT_BITS must be 32 or 64)
+endif
+BUILD := build/$(PRECISION)$(SLOT_SUFFIX)
 FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/microenvironment/*.cpp))
 APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/*.cpp src/output/*.cpp src/engine/*.cpp))
 MAIN := $(BUILD)/src/main.o
@@ -86,7 +93,7 @@ check-analysis:
 	$(PYTEST) tests/test_snapshot.py tests/test_lattice.py tests/test_converter.py
 
 check-models: project_gpu
-	$(PYTEST) tests/test_validation.py
+	SLOT_BITS=$(SLOT_BITS) $(PYTEST) tests/test_validation.py
 
 $(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/test_repeated_runs.o $(APP) $(FIELD) $(CUDA)
 	$(NVCC) $(NVCC_FLAGS) -Xcompiler=-pthread $^ $(CUDALIBS) -lcuda $(YAML_LIBS) -o $@
@@ -111,9 +118,9 @@ check-gpu-parity:
 check-precision: TEST_PROGRAM := test_precision
 check-precision-gpu: TEST_PROGRAM := test_precision_gpu
 check-precision check-precision-gpu:
-	$(MAKE) PRECISION=fp64 build/fp64/$(TEST_PROGRAM)
-	$(MAKE) PRECISION=fp32 build/fp32/$(TEST_PROGRAM)
-	$(PYTHON) tests/compare_precision.py build/fp64/$(TEST_PROGRAM) build/fp32/$(TEST_PROGRAM)
+	$(MAKE) PRECISION=fp64 build/fp64$(SLOT_SUFFIX)/$(TEST_PROGRAM)
+	$(MAKE) PRECISION=fp32 build/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
+	$(PYTHON) tests/compare_precision.py build/fp64$(SLOT_SUFFIX)/$(TEST_PROGRAM) build/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
 
 tidy-unused:
 	$(CLANG_TIDY) --checks='-*,clang-diagnostic-unused-function,misc-unused-alias-decls,misc-unused-using-decls' \

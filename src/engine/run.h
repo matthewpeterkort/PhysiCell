@@ -2,6 +2,7 @@
 
 #include "output/snapshot_format.h"
 
+#include <cstddef>
 #include <optional>
 #include <string>
 
@@ -15,9 +16,9 @@ struct Run_Options
     std::optional<std::string> output_directory;
     std::optional<bool> snapshots;
     std::optional<unsigned int> devices;
-    std::optional<unsigned int> cell_capacity;
+    std::optional<std::size_t> cell_capacity;
     std::optional<bool> host_columns;
-    unsigned int host_volume_slots = 0;
+    std::size_t host_volume_slots = 0;
     Snapshot_Format snapshot_format = Snapshot_Format::compact;
     Cuda_Context context = Cuda_Context::shared;
 };
@@ -26,8 +27,8 @@ struct Gpu_Runtime_Options
 {
     unsigned int devices = 1;
     bool host_columns = false;
-    unsigned int host_volume_slots = 0;
-    std::optional<unsigned int> cell_capacity;
+    std::size_t host_volume_slots = 0;
+    std::optional<std::size_t> cell_capacity;
     Cuda_Context context = Cuda_Context::shared;
     bool report_phase_times = false;
     bool report_field_transfers = false;

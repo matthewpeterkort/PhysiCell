@@ -74,7 +74,7 @@
 
 namespace PhysiCell{
 
-Initial_Tissue configure_initial_tissue(Config_Node root, int cells_per_type)
+Initial_Tissue configure_initial_tissue(Config_Node root, std::size_t cells_per_type)
 {
 	Initial_Tissue tissue;
 	tissue.cells_per_type = cells_per_type;
@@ -127,7 +127,7 @@ Initial_Tissue configure_initial_tissue(Config_Node root, int cells_per_type)
 
 static void get_log_normal_bounds(const Initial_Distribution&, const std::string&, Cell_Definition*,
                                   double&, double&, double, bool);
-static void print_drawing_expectations(double, double, double, double, int);
+static void print_drawing_expectations(double, double, double, double, std::size_t);
 
 static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distribution& distribution,
     Host_Random& random, const Signal_Behavior& signals,
@@ -169,7 +169,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 					  << "\tmin = " << min << ", max = " << max;
 			throw std::invalid_argument(message.str());
 		}
-		for (unsigned int i = 0; i < count; i++)
+		for (std::size_t i = 0; i < count; i++)
 		{
 			if (loader.type(i) != pCD->type)
 			{
@@ -211,7 +211,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 					  << "\tmin = " << min << ", max = " << max;
 			throw std::invalid_argument(message.str());
 		}
-		for (unsigned int i = 0; i < count; i++)
+		for (std::size_t i = 0; i < count; i++)
 		{
 			if (loader.type(i) != pCD->type)
 			{
@@ -248,7 +248,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 			throw std::invalid_argument(message.str());
 		}
 		print_drawing_expectations(mu, sigma, lb, ub, count);
-		for (unsigned int i = 0; i < count; i++)
+		for (std::size_t i = 0; i < count; i++)
 		{
 			if (loader.type(i) != pCD->type)
 			{
@@ -268,7 +268,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 		double ub = 9e99;
 		get_log_normal_bounds(distribution, behavior, pCD, lb, ub, base_value, check_base);
 		print_drawing_expectations(mu, sigma, log(lb), log(ub), count);
-		for (unsigned int i = 0; i < count; i++)
+		for (std::size_t i = 0; i < count; i++)
 		{
 			if (loader.type(i) != pCD->type)
 			{
@@ -289,7 +289,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 		double ub = 9e99;
 		get_log_normal_bounds(distribution, behavior, pCD, lb, ub, base_value, check_base);
 		print_drawing_expectations(mu, sigma, log(lb), log(ub), count);
-		for (unsigned int i = 0; i < count; i++)
+		for (std::size_t i = 0; i < count; i++)
 		{
 			if (loader.type(i) != pCD->type)
 			{
@@ -316,7 +316,7 @@ void load_initial_tissue(const Initial_Tissue& tissue, const Cell_Definitions& d
 	for (const auto& type : definitions.ordered)
 	{
 		std::cout << "Placing cells of type " << type->name << " ... " << std::endl;
-		for (int n = 0; n < tissue.cells_per_type; ++n)
+		for (std::size_t n = 0; n < tissue.cells_per_type; ++n)
 		{
 			std::array<double, 3> position;
 			for (std::size_t axis = 0; axis < position.size(); ++axis)
@@ -368,7 +368,7 @@ static void get_log_normal_bounds(const Initial_Distribution& distribution, cons
 	}
 }
 
-void print_drawing_expectations(double mu, double sigma, double lb, double ub, int n)
+void print_drawing_expectations(double mu, double sigma, double lb, double ub, std::size_t n)
 {
 	// calculate the z-scores for lb and ub
     double z_lb = (lb - mu) / sigma;

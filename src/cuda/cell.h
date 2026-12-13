@@ -8,6 +8,12 @@ namespace BioFVM {
 
 // IDs follow a cell through compaction. Slots and contact targets are row indices.
 using gpu_cell_id = std::uint64_t;
+// Match the integer types that CUDA supports for device and peer atomics.
+#if PHYSICELL_WIDE_SLOTS
+using cell_slot = unsigned long long;
+#else
+using cell_slot = unsigned int;
+#endif
 constexpr gpu_cell_id gpu_no_cell = ~gpu_cell_id{0};
 
 struct gpu_gradient_spacing
@@ -93,10 +99,10 @@ struct gpu_pair_result
 
 struct gpu_pair_membership
 {
-    std::vector<unsigned int> offsets, cells;
+    std::vector<cell_slot> offsets, cells;
 };
 
-constexpr unsigned int gpu_no_contact = ~0u;
+constexpr cell_slot gpu_no_contact = ~cell_slot{0};
 
 struct gpu_interaction_rates
 {
@@ -105,7 +111,7 @@ struct gpu_interaction_rates
 
 struct gpu_interaction_result
 {
-    unsigned int ingest, fuse, attack;
+    cell_slot ingest, fuse, attack;
     bool stop_attack;
 };
 

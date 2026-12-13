@@ -27,7 +27,8 @@ struct batch_field final : gpu_field
     std::size_t pair_motion_epoch = 0;
     device_buffer<gpu_pair_voxel_center> pair_centers;
     device_buffer<real> pair_voxel_reach;
-    device_buffer<unsigned int> pair_voxel_offsets, pair_voxel_cells, pair_neighbor_offsets, pair_neighbors;
+    device_buffer<cell_slot> pair_voxel_offsets, pair_voxel_cells;
+    device_buffer<unsigned int> pair_neighbor_offsets, pair_neighbors;
     std::shared_ptr<const gpu_pair_topology> pair_topology;
     std::shared_ptr<const gpu_pair_membership> pair_membership;
     device_buffer<real> pair_affinities;

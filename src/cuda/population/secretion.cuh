@@ -4,6 +4,7 @@
 #include "../field/exchange.h"
 
 #include <cstddef>
+#include <cstdint>
 
 namespace BioFVM
 {
@@ -22,11 +23,14 @@ static __device__ secretion_input secretion_state(const resident_cell_state& cel
 }
 
 static __global__ void gather_secretion(unsigned int first, resident_view view,
-    const unsigned int* slots, secretion_input* inputs)
+    const cell_slot* slots, secretion_input* inputs)
 {
-    const auto rank = (first + blockIdx.x) * blockDim.x + threadIdx.x;
-    if (rank < view.control->count)
+    const auto thread_rank = (static_cast<std::uint64_t>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
+    if (thread_rank < view.control->count)
+    {
+        const auto rank = static_cast<cell_slot>(thread_rank);
         inputs[rank] = secretion_state(view.cells[slots[rank]]);
+    }
 }
 
 static secretion_input* secretion_buffer(gpu_resident_cells& p)
@@ -42,20 +46,22 @@ static secretion_input* secretion_buffer(gpu_resident_cells& p)
 
 template<bool sorted_keys>
 static __global__ void resident_secretion(unsigned int first_block, resident_view view,
-                                          const unsigned int* ranges, const unsigned int* slots,
+                                          const cell_slot* ranges, const cell_slot* slots,
                                           const secretion_input* inputs,
                                           real* density, unsigned int voxels, real dt, real voxel_volume)
 {
-    const auto thread = static_cast<std::size_t>(first_block + blockIdx.x) * blockDim.x + threadIdx.x;
-    const auto row = thread / view.substrates_count;
-    unsigned int voxel, first, end;
+    const auto thread = (static_cast<std::uint64_t>(first_block) + blockIdx.x) * blockDim.x + threadIdx.x;
+    const auto thread_row = thread / view.substrates_count;
+    unsigned int voxel;
+    cell_slot first, end, row;
     if constexpr (sorted_keys)
     {
         // On sparse grids one thread per run of equal keys owns the voxel.
         // It applies the original stable order, including repeated uptake.
-        if (row >= view.control->count)
+        if (thread_row >= view.control->count)
             return;
-        voxel = ranges[row];
+        row = static_cast<cell_slot>(thread_row);
+        voxel = static_cast<unsigned int>(ranges[row]);
         if (voxel >= voxels || (row && ranges[row - 1] == voxel))
             return;
         first = row;
@@ -63,14 +69,14 @@ static __global__ void resident_secretion(unsigned int first_block, resident_vie
     }
     else
     {
-        if (row >= voxels || ranges[row] == ranges[row + 1])
+        if (thread_row >= voxels || ranges[thread_row] == ranges[thread_row + 1])
             return;
-        voxel = row;
-        first = ranges[row];
-        end = ranges[row + 1];
+        voxel = static_cast<unsigned int>(thread_row);
+        first = ranges[thread_row];
+        end = ranges[thread_row + 1];
     }
-    const auto substrate = thread % view.substrates_count;
-    auto& destination = density[substrate * voxels + voxel];
+    const auto substrate = static_cast<unsigned int>(thread % view.substrates_count);
+    auto& destination = density[static_cast<std::size_t>(substrate) * voxels + voxel];
     real value = destination;
     for (auto index = first; index < end; ++index)
     {
@@ -96,7 +102,8 @@ static void enqueue_secretion(gpu_resident_cells& p, real dt)
 {
     const auto& index = p.diffusion_index;
     auto& field = p.field;
-    const std::size_t rows = sorted_keys ? p.work_rows : field.p.nv;
+    const auto rows = sorted_keys ? static_cast<std::size_t>(p.work_rows) :
+        static_cast<std::size_t>(field.p.nv);
     const auto scope = p.partitions.active(p.work_rows) ? device_scope::all : field.transport;
     field.devices.dispatch(scope, resident_blocks(rows * field.p.ns), [&](auto first, auto blocks) {
         resident_secretion<sorted_keys><<<blocks, resident_block>>>(first, p.view, index.ranges,

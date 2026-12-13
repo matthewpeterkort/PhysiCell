@@ -27,7 +27,7 @@ static __device__ void resident_rebin(resident_view view, gpu_cell_location& loc
     cell.movable &= !cell.outside;
 }
 
-static __device__ void resident_replace_bin_slot(resident_view view, unsigned int slot,
+static __device__ void resident_replace_bin_slot(resident_view view, cell_slot slot,
                                                  mechanics_membership_link link)
 {
     if (link.voxel < 0)
@@ -42,7 +42,7 @@ static __device__ void resident_replace_bin_slot(resident_view view, unsigned in
         view.members[link.next].previous = slot;
 }
 
-static __device__ void resident_remove_from_bin(resident_view view, unsigned int slot)
+static __device__ void resident_remove_from_bin(resident_view view, cell_slot slot)
 {
     if (!view.members)
         return;
@@ -64,7 +64,7 @@ static __device__ void resident_remove_from_bin(resident_view view, unsigned int
     member = {gpu_no_contact, gpu_no_contact, -1};
 }
 
-static __device__ void resident_append_to_bin(resident_view view, unsigned int slot, int voxel)
+static __device__ void resident_append_to_bin(resident_view view, cell_slot slot, int voxel)
 {
     if (!view.members)
         return;
@@ -82,7 +82,7 @@ static __device__ void resident_append_to_bin(resident_view view, unsigned int s
     view.tails[voxel] = slot;
 }
 
-static __device__ void resident_commit_bin(resident_view view, unsigned int slot)
+static __device__ void resident_commit_bin(resident_view view, cell_slot slot)
 {
     const auto voxel = view.locations[slot].mechanics_voxel;
     if (!view.members || view.members[slot].voxel == voxel)
@@ -91,18 +91,18 @@ static __device__ void resident_commit_bin(resident_view view, unsigned int slot
     resident_append_to_bin(view, slot, voxel);
 }
 
-static __device__ int resident_secretion_voxel(resident_view view, unsigned int slot)
+static __device__ int resident_secretion_voxel(resident_view view, cell_slot slot)
 {
     const auto& cell = view.cells[slot];
     return cell.active && !cell.outside ? view.locations[slot].diffusion_voxel : -1;
 }
 
-static __host__ __device__ unsigned int* resident_springs(resident_view view, unsigned int slot)
+static __host__ __device__ cell_slot* resident_springs(resident_view view, cell_slot slot)
 {
     return view.spring_targets + static_cast<std::size_t>(slot) * view.spring_degree;
 }
 
-static __host__ __device__ void resident_detach_one(resident_view view, unsigned int source, unsigned int target)
+static __host__ __device__ void resident_detach_one(resident_view view, cell_slot source, cell_slot target)
 {
     auto* edges = resident_springs(view, source);
     auto& count = view.spring_counts[source];
@@ -114,13 +114,13 @@ static __host__ __device__ void resident_detach_one(resident_view view, unsigned
         }
 }
 
-static __host__ __device__ void resident_detach(resident_view view, unsigned int a, unsigned int b)
+static __host__ __device__ void resident_detach(resident_view view, cell_slot a, cell_slot b)
 {
     resident_detach_one(view, a, b);
     resident_detach_one(view, b, a);
 }
 
-static __host__ __device__ void resident_attach(resident_view view, unsigned int a, unsigned int b)
+static __host__ __device__ void resident_attach(resident_view view, cell_slot a, cell_slot b)
 {
     auto& degree_a = view.spring_counts[a];
     auto& degree_b = view.spring_counts[b];
@@ -137,7 +137,7 @@ static __host__ __device__ void resident_attach(resident_view view, unsigned int
     resident_springs(view, b)[degree_b++] = a;
 }
 
-static __device__ void resident_disconnect(resident_view view, unsigned int slot)
+static __device__ void resident_disconnect(resident_view view, cell_slot slot)
 {
     if (!view.spring_counts)
         return;
@@ -147,7 +147,7 @@ static __device__ void resident_disconnect(resident_view view, unsigned int slot
         resident_detach_one(view, edges[--count], slot);
 }
 
-static __device__ void resident_relocate_edges(resident_view view, unsigned int from, unsigned int to)
+static __device__ void resident_relocate_edges(resident_view view, cell_slot from, cell_slot to)
 {
     if (view.spring_counts)
     {
@@ -167,14 +167,14 @@ static __device__ void resident_relocate_edges(resident_view view, unsigned int 
     if (!view.attacks)
         return;
     view.attacks[to] = view.attacks[from];
-    for (unsigned int slot = 0; slot < view.control->count; ++slot)
+    for (cell_slot slot = 0; slot < view.control->count; ++slot)
         if (view.attacks[slot].target == from)
             view.attacks[slot].target = to;
 }
 
 static __device__ void resident_divide_cell(resident_view view, gpu_motion_step grids,
-                                            std::uint64_t epoch, unsigned int slot,
-                                            unsigned int daughter_slot, gpu_cell_id daughter_id)
+                                            std::uint64_t epoch, cell_slot slot,
+                                            cell_slot daughter_slot, gpu_cell_id daughter_id)
 {
     auto& parent = view.cells[slot];
     parent.divide = false;
@@ -268,7 +268,7 @@ struct resident_population_event
     resident_view view;
     unsigned int mask = division_event | removal_event;
 
-    __device__ bool operator()(unsigned int row) const
+    __device__ bool operator()(cell_slot row) const
     {
         if (!(view.control->population_events & mask) || view.control->exhausted || row >= view.control->count)
             return false;
@@ -279,7 +279,7 @@ struct resident_population_event
 
 // Selection is stable. Reserve the entire range once so daughter IDs, slots and
 // random streams are independent of the order in which blocks execute.
-static __global__ void resident_reserve_births(resident_view view, const unsigned int* selected_count)
+static __global__ void resident_reserve_births(resident_view view, const cell_slot* selected_count)
 {
     if (!view.control->exhausted)
     {
@@ -289,9 +289,9 @@ static __global__ void resident_reserve_births(resident_view view, const unsigne
 }
 
 static __global__ void resident_apply_births(resident_view view, gpu_motion_step grids, std::uint64_t epoch,
-                                             const unsigned int* parents, const unsigned int* selected_count)
+                                             const cell_slot* parents, const cell_slot* selected_count)
 {
-    const auto rank = blockIdx.x * blockDim.x + threadIdx.x;
+    const auto rank = static_cast<cell_slot>(blockIdx.x) * blockDim.x + threadIdx.x;
     const auto births = *selected_count;
     const auto& control = *view.control;
     if (rank >= births || control.exhausted)
@@ -304,11 +304,11 @@ static __global__ void resident_apply_births(resident_view view, gpu_motion_step
 // pending removals so a displaced tail can still be removed in event order.
 struct resident_removals
 {
-    unsigned int* slots;
-    unsigned int* indices;
+    cell_slot* slots;
+    cell_slot* indices;
 };
 
-static __device__ void resident_move_tail(resident_view view, unsigned int tail, unsigned int slot)
+static __device__ void resident_move_tail(resident_view view, cell_slot tail, cell_slot slot)
 {
     if (view.custom_width)
     {
@@ -331,9 +331,9 @@ static __device__ void resident_move_tail(resident_view view, unsigned int tail,
 // These removals are in ascending slot order. Rank i would normally take
 // the cell at old_count - 1 - i. Store the inverse of that assignment.
 static __global__ void resident_index_removals(resident_view view, resident_removals pending,
-                                               const unsigned int* selected_count)
+                                               const cell_slot* selected_count)
 {
-    const auto rank = blockIdx.x * blockDim.x + threadIdx.x;
+    const auto rank = static_cast<cell_slot>(blockIdx.x) * blockDim.x + threadIdx.x;
     const auto removed = *selected_count;
     if (view.control->exhausted || rank >= removed)
         return;
@@ -346,9 +346,9 @@ static __global__ void resident_index_removals(resident_view view, resident_remo
 }
 
 static __global__ void resident_fill_vacancies(resident_view view, resident_removals pending,
-                                               const unsigned int* selected_count)
+                                               const cell_slot* selected_count)
 {
-    const auto rank = blockIdx.x * blockDim.x + threadIdx.x;
+    const auto rank = static_cast<cell_slot>(blockIdx.x) * blockDim.x + threadIdx.x;
     const auto removed = *selected_count;
     if (view.control->exhausted || rank >= removed)
         return;
@@ -372,14 +372,14 @@ static __global__ void resident_fill_vacancies(resident_view view, resident_remo
 // Linked mechanics and swap-removal mutate state shared by multiple events.
 static __global__ void resident_commit_population(resident_view view, gpu_motion_step grids, std::uint64_t epoch,
                                                   bool divide, resident_removals pending,
-                                                  const unsigned int* selected_count = nullptr)
+                                                  const cell_slot* selected_count = nullptr)
 {
     constexpr unsigned int warp_size = 32;
     constexpr unsigned int full_warp = 0xffffffffu;
     const auto lane = threadIdx.x;
     auto& control = *view.control;
     const bool ordered_removals = !divide && selected_count;
-    unsigned int removal_count = 0;
+    cell_slot removal_count = 0;
     if (lane == 0)
         removal_count = ordered_removals ? *selected_count : control.interaction_removals;
     removal_count = __shfl_sync(full_warp, removal_count, 0);
@@ -393,7 +393,7 @@ static __global__ void resident_commit_population(resident_view view, gpu_motion
     auto* removals = pending.slots;
     if (!divide)
     {
-        for (std::size_t i = lane; i < removal_count; i += warp_size)
+        for (cell_slot i = lane; i < removal_count; i += warp_size)
         {
             const auto slot = removals[i];
             view.cells[slot].remove = true;
@@ -406,7 +406,7 @@ static __global__ void resident_commit_population(resident_view view, gpu_motion
     if (divide)
     {
         const auto events = *selected_count;
-        for (unsigned int event = 0; event < events; ++event)
+        for (cell_slot event = 0; event < events; ++event)
         {
             const auto row = removals[event];
             if (view.cells[row].divide)
@@ -417,7 +417,7 @@ static __global__ void resident_commit_population(resident_view view, gpu_motion
             }
         }
         removal_count = 0;
-        for (unsigned int event = 0; event < events; ++event)
+        for (cell_slot event = 0; event < events; ++event)
         {
             const auto row = removals[event];
             if (view.cells[row].remove)
@@ -428,12 +428,12 @@ static __global__ void resident_commit_population(resident_view view, gpu_motion
         }
     }
 
-    for (unsigned int i = 0; i < removal_count; ++i)
+    for (cell_slot i = 0; i < removal_count; ++i)
     {
         const auto slot = removals[i];
         resident_disconnect(view, slot);
         if (view.attacks)
-            for (unsigned int i = 0; i < control.count; ++i)
+            for (cell_slot i = 0; i < control.count; ++i)
                 if (view.attacks[i].target == slot)
                     view.attacks[i].target = gpu_no_contact;
         resident_remove_from_bin(view, slot);

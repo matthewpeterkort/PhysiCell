@@ -17,8 +17,8 @@ struct resident_contact_geometry
 {
     gpu_cell_location* locations;
     mechanics_membership_link* members;
-    unsigned int* heads;
-    unsigned int* population;
+    cell_slot* heads;
+    cell_slot* population;
     gpu_cell_id* ids;
     unsigned int voxels;
 };
@@ -27,10 +27,10 @@ static __global__ void resident_pack_mechanics(unsigned int first, unsigned int 
                                                resident_view view, resident_pair_cell* pairs, real* voxel_reach,
                                                float* block_reach,
                                                resident_contact_geometry contacts,
-                                               unsigned int* keys, unsigned int* slots, unsigned int* masks)
+                                               cell_slot* keys, cell_slot* slots, unsigned int* masks)
 {
     const auto block = first + blockIdx.x;
-    const auto row = block * blockDim.x + threadIdx.x;
+    const auto row = (static_cast<cell_slot>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
     const auto active = view.control->count;
     const auto voxel = row >= active ? -1 :
         (view.members ? view.members[row].voxel : view.locations[row].mechanics_voxel);
@@ -95,10 +95,10 @@ static __global__ void resident_pack_mechanics(unsigned int first, unsigned int 
 }
 
 template<class Cell>
-static __global__ void resident_pack_sorted_geometry(unsigned int first, resident_view view, const unsigned int* rows,
+static __global__ void resident_pack_sorted_geometry(unsigned int first, resident_view view, const cell_slot* rows,
     Cell* pairs, spatial_xyz* positions)
 {
-    const auto rank = (first + blockIdx.x) * blockDim.x + threadIdx.x;
+    const auto rank = (static_cast<cell_slot>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
     if (rank >= view.control->count)
         return;
     const auto row = rows[rank];
@@ -110,7 +110,7 @@ static __global__ void resident_pack_sorted_geometry(unsigned int first, residen
         pairs[rank] = resident_force_input(view, row);
 }
 
-static __device__ void resident_integrate_motion(resident_view view, unsigned int row,
+static __device__ void resident_integrate_motion(resident_view view, cell_slot row,
     const real* force, gpu_motion_step motion, bool springs)
 {
     auto& cell = view.cells[row];
@@ -147,7 +147,7 @@ static void with_spatial_cells(gpu_resident_cells& p, Operation operation)
         operation(p.pairs.data());
 }
 
-static __device__ void resident_update_motility(resident_view view, unsigned int row,
+static __device__ void resident_update_motility(resident_view view, cell_slot row,
     const real* density, unsigned int nx, unsigned int ny, unsigned int nz, unsigned int voxels,
     gpu_gradient_spacing spacing, real dt, std::uint64_t epoch)
 {
@@ -187,9 +187,9 @@ static __global__ void resident_mechanics(unsigned int first, resident_view view
                                           unsigned int voxels, gpu_gradient_spacing spacing,
                                           real dt, std::uint64_t epoch,
                                           gpu_interaction_result* events, unsigned long long* claims,
-                                          gpu_cell_id* order, unsigned int* ordered_slots, gpu_motion_step motion)
+                                          gpu_cell_id* order, cell_slot* ordered_slots, gpu_motion_step motion)
 {
-    auto rank = (first + blockIdx.x) * blockDim.x + threadIdx.x;
+    auto rank = (static_cast<cell_slot>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
     constexpr bool spatial_geometry = std::is_same_v<Position, spatial_xyz>;
     if (rank >= view.capacity || (spatial_geometry && rank >= view.control->count))
         return;
@@ -225,7 +225,7 @@ static __global__ void resident_mechanics(unsigned int first, resident_view view
         bool blocked = false;
         resident_contact_event contact{view, cell, dt, epoch, events[row], blocked};
         visit_pairs<false, implicit_bins>(pairs, geometry_row, result, nullptr, contact);
-        const auto submit = [&](unsigned int target) {
+        const auto submit = [&](cell_slot target) {
             if (target == gpu_no_contact)
                 return;
             const auto key = static_cast<unsigned long long>(cell.id);
@@ -252,16 +252,16 @@ static __global__ void resident_mechanics(unsigned int first, resident_view view
         contact_counts[row] = result.contacts;
 }
 
-static __global__ void resident_propose_detachment(resident_view view, unsigned int* candidates,
+static __global__ void resident_propose_detachment(resident_view view, cell_slot* candidates,
                                                     real dt, std::uint64_t epoch)
 {
-    const auto slot = blockIdx.x * blockDim.x + threadIdx.x;
+    const auto slot = static_cast<cell_slot>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (slot >= view.control->count)
         return;
     const auto& cell = view.cells[slot];
     const auto probability = view.types[cell.type].detach_rate * dt;
     const auto* edges = resident_springs(view, slot);
-    auto* targets = candidates + static_cast<std::size_t>(slot) * view.spring_degree;
+    auto* targets = candidates + static_cast<cell_slot>(slot) * view.spring_degree;
     unsigned int count = 0;
     for (unsigned int edge = 0; !cell.outside && edge < view.spring_counts[slot]; ++edge)
         if (event_occurs(probability, view.seed, epoch, cell.id, 9, edge, true))
@@ -274,11 +274,11 @@ struct resident_spring_contact
 {
     resident_view view;
     resident_pair_view pairs;
-    unsigned int slot;
+    cell_slot slot;
     real dt;
     std::uint64_t epoch;
 
-    __host__ __device__ void operator()(unsigned int other, unsigned int draw) const
+    __host__ __device__ void operator()(cell_slot other, unsigned int draw) const
     {
         const auto& actor = view.cells[slot];
         const auto& type = view.types[actor.type];
@@ -292,16 +292,16 @@ struct resident_spring_contact
 };
 
 static __global__ void resident_commit_springs(resident_view view, resident_pair_view pairs,
-                                              const unsigned int* detach,
+                                              const cell_slot* detach,
                                               real dt, std::uint64_t epoch)
 {
-    for (unsigned int slot = 0; slot < view.control->count; ++slot)
+    for (cell_slot slot = 0; slot < view.control->count; ++slot)
     {
-        const auto* candidates = detach + static_cast<std::size_t>(slot) * view.spring_degree;
+        const auto* candidates = detach + static_cast<cell_slot>(slot) * view.spring_degree;
         for (unsigned int i = 0; i < view.spring_degree && candidates[i] != gpu_no_contact; ++i)
             resident_detach(view, slot, candidates[i]);
     }
-    for (unsigned int slot = 0; slot < view.control->count; ++slot)
+    for (cell_slot slot = 0; slot < view.control->count; ++slot)
     {
         const auto& type = view.types[view.cells[slot].type];
         if (type.attach_rate > 0.0 && view.spring_counts[slot] < type.attachment_limit)
@@ -314,7 +314,7 @@ static __global__ void resident_commit_springs(resident_view view, resident_pair
 
 static __global__ void resident_spring_forces(resident_view view, resident_pair_view pairs, resident_velocity* velocities)
 {
-    const auto slot = blockIdx.x * blockDim.x + threadIdx.x;
+    const auto slot = static_cast<cell_slot>(blockIdx.x) * blockDim.x + threadIdx.x;
     if (slot >= view.control->count || !pairs.cells[slot].evaluate)
         return;
     auto& velocity = velocities[slot].axes;
@@ -340,7 +340,7 @@ static __global__ void resident_spring_forces(resident_view view, resident_pair_
 static __global__ void resident_move(unsigned int first, resident_view view, const resident_velocity* velocities,
                                      gpu_motion_step motion, bool springs)
 {
-    const auto row = (first + blockIdx.x) * blockDim.x + threadIdx.x;
+    const auto row = (static_cast<cell_slot>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
     if (row < view.control->count && !view.control->exhausted)
         resident_integrate_motion(view, row, velocities[row].axes, motion, springs);
 }

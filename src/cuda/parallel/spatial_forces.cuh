@@ -11,7 +11,7 @@ static __global__ void spatial_forces(unsigned int first, resident_view view,
     pair_geometry<Cell, spatial_xyz, float> pairs, resident_velocity* velocities,
     unsigned int* contact_counts)
 {
-    const auto rank = (first + blockIdx.x) * blockDim.x + threadIdx.x;
+    const auto rank = (static_cast<cell_slot>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
     if (rank >= view.control->count || view.control->exhausted)
         return;
     const auto row = pairs.voxel_cells[rank];
@@ -41,7 +41,7 @@ static __global__ void integrate_rows(unsigned int first, resident_view view,
     unsigned int nz, unsigned int voxels, gpu_gradient_spacing spacing, real dt,
     std::uint64_t epoch, gpu_motion_step motion)
 {
-    const auto row = (first + blockIdx.x) * blockDim.x + threadIdx.x;
+    const auto row = (static_cast<cell_slot>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
     if (row >= view.control->count || view.control->exhausted ||
         !view.cells[row].movable || view.cells[row].outside)
         return;

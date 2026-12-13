@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import struct
 import subprocess
 from dataclasses import dataclass
 from operator import index
@@ -69,6 +70,7 @@ def run(
     """
     if snapshot_format is not None and snapshot_format not in ("legacy", "compact"):
         raise ValueError("snapshot_format must be 'legacy' or 'compact'")
+    native_size_max = (1 << (8 * struct.calcsize("P"))) - 1
     if gpus is not None:
         if isinstance(gpus, bool):
             raise TypeError("gpus must be an integer")
@@ -79,16 +81,16 @@ def run(
         if isinstance(cell_capacity, bool):
             raise TypeError("cell_capacity must be an integer")
         capacity = index(cell_capacity)
-        if not 1 <= capacity <= 2**32 - 1:
-            raise ValueError("cell_capacity must be between 1 and 4294967295")
+        if not 1 <= capacity <= native_size_max:
+            raise ValueError(f"cell_capacity must be between 1 and {native_size_max}")
 
     if not isinstance(host_columns, bool):
         raise TypeError("host_columns must be a bool")
     if isinstance(host_volume_slots, bool):
         raise TypeError("host_volume_slots must be an integer")
     host_volume_slots = index(host_volume_slots)
-    if not 0 <= host_volume_slots <= 2**32 - 1:
-        raise ValueError("host_volume_slots must be between 0 and 4294967295")
+    if not 0 <= host_volume_slots <= native_size_max:
+        raise ValueError(f"host_volume_slots must be between 0 and {native_size_max}")
     if cell_capacity is not None and host_volume_slots > capacity:
         raise ValueError("host_volume_slots cannot exceed cell_capacity")
 

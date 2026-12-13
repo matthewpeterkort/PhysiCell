@@ -72,18 +72,18 @@ struct resident_view
 {
     resident_cell_state* cells;
     volume_column volumes;
-    __device__ const volume_components& volume(unsigned int slot) const
+    __device__ const volume_components& volume(cell_slot slot) const
     {
         return volumes[slot];
     }
     gpu_cell_location* locations;
     position_frame frame;
-    unsigned int* heads;
-    unsigned int* tails;
+    cell_slot* heads;
+    cell_slot* tails;
     mechanics_membership_link* members;
     resident_control* control;
     unsigned int* spring_counts;
-    unsigned int* spring_targets;
+    cell_slot* spring_targets;
     resident_attack_state* attacks;
     unsigned int spring_degree;
     real* custom_values;
@@ -111,12 +111,12 @@ struct resident_view
     resident_direction* bias_direction;
     resident_direction* motility_values;
 
-    __device__ resident_direction* motility_at(unsigned int slot) const
+    __device__ resident_direction* motility_at(cell_slot slot) const
     {
         return motility_values ? motility_values + slot : nullptr;
     }
 
-    __device__ resident_direction motility_or_zero(unsigned int slot) const
+    __device__ resident_direction motility_or_zero(cell_slot slot) const
     {
         const auto* value = motility_at(slot);
         return value ? *value : resident_direction{};
@@ -130,7 +130,9 @@ struct resident_view
     real* migration_speed;
     unsigned int* geometry_type;
     unsigned int* nuclei;
-    unsigned int substrates_count, capacity, seed;
+    unsigned int substrates_count;
+    cell_slot capacity;
+    unsigned int seed;
     real* rates[resident_rate_count]{};
     bool distributed;
 };
@@ -152,7 +154,7 @@ struct resident_pair_cell
     bool evaluate, domain_wall;
 };
 
-static __device__ resident_pair_cell resident_force_input(const resident_view& view, unsigned int slot)
+static __device__ resident_pair_cell resident_force_input(const resident_view& view, cell_slot slot)
 {
     const auto& cell = view.cells[slot];
     return {cell.radius, cell.type,
@@ -175,11 +177,11 @@ enum class bin_layout { offsets, occupied, sorted_keys };
 struct resident_bin_index
 {
     bin_layout layout = bin_layout::offsets;
-    device_buffer<unsigned int> offsets;
+    device_buffer<cell_slot> offsets;
     device_buffer<unsigned int> masks, prefixes;
-    const unsigned int* ranges = nullptr;
-    std::array<unsigned int*, 2> slots{};
-    const unsigned int* sorted_slots = nullptr;
+    const cell_slot* ranges = nullptr;
+    std::array<cell_slot*, 2> slots{};
+    const cell_slot* sorted_slots = nullptr;
     bool staged = false;
     std::size_t sort_bytes = 0, scan_bytes = 0;
     int key_bits = 0;
@@ -192,12 +194,12 @@ struct partition_workspace
     device_buffer<unsigned char> radix;
     std::size_t scan_bytes = 0;
     std::size_t stride = 0;
-    std::vector<unsigned int> boundaries;
+    std::vector<cell_slot> boundaries;
 
     // A partitioned sort needs two scatters, a scan, and a host read of
     // the partition boundaries before CUB can start its local sorts.
-    unsigned int minimum_rows = 0;
-    bool active(unsigned int rows) const { return minimum_rows && rows >= minimum_rows; }
+    cell_slot minimum_rows = 0;
+    bool active(cell_slot rows) const { return minimum_rows && rows >= minimum_rows; }
 };
 
 struct gpu_resident_cells
@@ -242,12 +244,13 @@ struct gpu_resident_cells
     device_buffer<resident_velocity> velocities;
     unsigned int* contact_counts = nullptr;
     gpu_cell_id* contact_ids = nullptr;
-    device_buffer<unsigned int> neighbor_offsets, neighbors, heads, tails, moved_count;
+    device_buffer<unsigned int> neighbor_offsets, neighbors;
+    device_buffer<cell_slot> heads, tails, moved_count;
     device_buffer<mechanics_membership_link> members;
-    std::array<device_buffer<unsigned int>, 2> key_storage;
-    unsigned int* moved_slots = nullptr;
-    unsigned int* bin_keys = nullptr;
-    std::array<device_buffer<unsigned int>, 2> bin_rows, snapshot_bin_rows;
+    std::array<device_buffer<cell_slot>, 2> key_storage;
+    cell_slot* moved_slots = nullptr;
+    cell_slot* bin_keys = nullptr;
+    std::array<device_buffer<cell_slot>, 2> bin_rows, snapshot_bin_rows;
     resident_bin_index mechanics_index, diffusion_index;
     partition_workspace partitions;
     bool diffusion_index_dirty = true;
@@ -258,36 +261,40 @@ struct gpu_resident_cells
     bool compact_snapshots = false;
     bool independent_events = false, can_divide = false;
     // The allocation stride never changes. Only a dense prefix is scheduled.
-    unsigned int work_rows = 0;
-    unsigned int contact_rows = 0;
+    cell_slot work_rows = 0;
+    cell_slot contact_rows = 0;
     device_scope cell_scope = device_scope::all;
-    unsigned int projected_count = 0;
+    cell_slot projected_count = 0;
     bool refresh_work_rows = false;
     bool report_phase_times = false;
     bool implicit_mechanics_bins = false;
-    device_buffer<unsigned int> spring_counts, spring_targets, detachments;
+    device_buffer<unsigned int> spring_counts;
+    device_buffer<cell_slot> spring_targets, detachments;
     device_buffer<resident_attack_state> attacks;
     device_buffer<real> custom_defaults;
     device_buffer<unsigned char> conserved_custom;
     device_buffer<gpu_cell_location> contact_locations;
     device_buffer<mechanics_membership_link> contact_members;
-    device_buffer<unsigned int> contact_heads, contact_population;
+    device_buffer<cell_slot> contact_heads, contact_population;
 };
 
-static constexpr unsigned int resident_block = 128;
+static constexpr unsigned int resident_block = resident_threads_per_block;
 
 static unsigned int resident_blocks(std::size_t work)
 {
-    return static_cast<unsigned int>((work + resident_block - 1) / resident_block);
+    const auto blocks = work / resident_block + (work % resident_block != 0);
+    if (blocks > std::numeric_limits<int>::max())
+        throw std::length_error("Population exceeds the CUDA grid x dimension");
+    return static_cast<unsigned int>(blocks);
 }
 
-static void schedule_population(gpu_resident_cells& p, unsigned int count, unsigned int capacity)
+static void schedule_population(gpu_resident_cells& p, cell_slot count, cell_slot capacity)
 {
-    const auto blocks = static_cast<std::size_t>(resident_blocks(std::max(1u, count)));
+    const auto blocks = static_cast<std::size_t>(resident_blocks(std::max(cell_slot{1}, count)));
     const auto rows = std::min<std::size_t>(capacity, blocks * resident_block);
     if (count > rows || rows > p.columns.row_limit())
         throw std::logic_error("Scheduled population exceeds backed cell rows");
-    p.work_rows = static_cast<unsigned int>(rows);
+    p.work_rows = static_cast<cell_slot>(rows);
     // Compaction fills the lowest rows. Once a small active prefix fits
     // on the first device, a peer launch would read those rows remotely.
     const auto& group = p.field.devices;

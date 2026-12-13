@@ -83,9 +83,10 @@ namespace
 {
 // Extra parameters still undergo type checking and appear in the run log.
 // Only the initial population and legacy seed override have engine readers.
-int read_user_parameters(Config_Node root, Host_Random& random)
+std::size_t read_user_parameters(Config_Node root, Host_Random& random)
 {
-    std::optional<int> count, seed;
+    std::optional<std::size_t> count;
+    std::optional<int> seed;
     std::ostringstream booleans, integers, numbers, strings;
     for (const auto& [name, node] : root.get("user_parameters").members())
     {
@@ -97,12 +98,19 @@ int read_user_parameters(Config_Node root, Host_Random& random)
         };
         if (type == "int")
         {
-            const auto number = value.as_int();
             if (name == "number_of_cells")
+            {
+                const auto number = value.as_size();
                 count = number;
+                log(integers, number);
+            }
             else if (name == "random_seed")
-                seed = number;
-            log(integers, number);
+            {
+                seed = value.as_int();
+                log(integers, *seed);
+            }
+            else
+                log(integers, value.as_int());
         }
         else if (type == "bool")
             log(booleans, value.as_bool());
@@ -120,7 +128,7 @@ int read_user_parameters(Config_Node root, Host_Random& random)
         throw std::invalid_argument("Unknown parameter number_of_cells");
     if (seed)
         random.set_seed(static_cast<unsigned int>(*seed));
-    return std::max(0, *count);
+    return *count;
 }
 
 void configure_options(Config_Node options, PhysiCell_Settings& settings, Host_Random& random)

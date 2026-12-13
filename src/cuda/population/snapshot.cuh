@@ -169,23 +169,37 @@ static __global__ void resident_project_snapshot(resident_view view, resident_sn
     record.radius = cell.radius;
 }
 
+// MAT v4 caps saved populations at INT32_MAX. Reuse the idle bin buffers
+// as packed 32-bit profile and CSR words regardless of the runtime slot width.
+static unsigned int* snapshot_words(cell_slot* buffer)
+{
+    return reinterpret_cast<unsigned int*>(buffer);
+}
+
+static unsigned int snapshot_count(cell_slot rows)
+{
+    if (rows > std::numeric_limits<std::int32_t>::max())
+        throw std::length_error("MAT v4 snapshots cannot store more than 2147483647 rows");
+    return static_cast<unsigned int>(rows);
+}
+
 static unsigned int select_profiles(gpu_resident_cells& p, unsigned int count, snapshot_profiles profiles)
 {
-    CUDA_CHECK(cudaMemsetAsync(p.bin_keys, 0xff, (profiles.mask + 1) * sizeof(unsigned int)));
+    CUDA_CHECK(cudaMemsetAsync(snapshot_words(p.bin_keys), 0xff, (profiles.mask + 1) * sizeof(unsigned int)));
     resident_snapshot_representatives<<<resident_blocks(count), resident_block>>>(
-        p.view, p.bin_keys, profiles.mask, profiles.dense_volume);
+        p.view, snapshot_words(p.bin_keys), profiles.mask, profiles.dense_volume);
     CUDA_CHECK(cudaGetLastError());
     std::size_t bytes = 0;
     const auto select = [&](void* scratch) {
         CUDA_CHECK(cub::DeviceSelect::If(scratch, bytes, thrust::make_counting_iterator(0u),
-            p.moved_slots, p.moved_count.data(), count, profiles));
+            snapshot_words(p.moved_slots), p.moved_count.data(), count, profiles));
     };
     select(nullptr);
     p.select_scratch.reserve(bytes);
     select(p.select_scratch.data());
-    unsigned int selected = 0;
+    cell_slot selected = 0;
     CUDA_CHECK(cudaMemcpy(&selected, p.moved_count.data(), sizeof(selected), cudaMemcpyDeviceToHost));
-    return selected;
+    return snapshot_count(selected);
 }
 
 static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, resident_snapshot& snapshot, unsigned int count)
@@ -197,7 +211,7 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, residen
         count < resident_transfer_rows)
         return 0;
     const auto buckets = std::bit_floor(count / 2);
-    snapshot_profiles profiles{p.view, p.bin_keys, buckets - 1, false};
+    snapshot_profiles profiles{p.view, snapshot_words(p.bin_keys), buckets - 1, false};
     auto selected = select_profiles(p, count, profiles);
     // Many distinct volume histories can share the same behavior. When
     // downloading their records costs more than the three volume inputs,
@@ -214,12 +228,12 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, residen
         return 0;
     // The second half of the bucket buffer can always hold the compact
     // list of representatives. This frees the other key array for indices.
-    auto* slots = p.bin_keys + buckets;
-    CUDA_CHECK(cudaMemcpyAsync(slots, p.moved_slots, selected * sizeof(unsigned int), cudaMemcpyDeviceToDevice));
-    resident_map_profiles<<<resident_blocks(count), resident_block>>>(profiles, slots, selected, p.moved_slots);
+    auto* slots = snapshot_words(p.bin_keys) + buckets;
+    CUDA_CHECK(cudaMemcpyAsync(slots, snapshot_words(p.moved_slots), selected * sizeof(unsigned int), cudaMemcpyDeviceToDevice));
+    resident_map_profiles<<<resident_blocks(count), resident_block>>>(profiles, slots, selected, snapshot_words(p.moved_slots));
     CUDA_CHECK(cudaGetLastError());
     snapshot.profile_indices.resize(count);
-    CUDA_CHECK(cudaMemcpy(snapshot.profile_indices.data(), p.moved_slots,
+    CUDA_CHECK(cudaMemcpy(snapshot.profile_indices.data(), snapshot_words(p.moved_slots),
                           count * sizeof(unsigned int), cudaMemcpyDeviceToHost));
     snapshot.dense_volume = profiles.dense_volume;
     return selected;
@@ -238,7 +252,7 @@ struct snapshot_staging
 
     snapshot_staging(gpu_resident_cells& p, unsigned int count)
     {
-        const auto available = p.view.capacity * sizeof(unsigned int) / sizeof(Row);
+        const auto available = p.view.capacity * sizeof(cell_slot) / sizeof(Row);
         const auto limit = std::min(resident_transfer_rows, count);
         if (available < std::min(1024u, limit))
         {
@@ -298,7 +312,7 @@ void read_projected_rows(gpu_resident_cells& p, unsigned int offset,
 static void resident_capture_cell_records(gpu_resident_cells& p, resident_snapshot& snapshot,
                                           unsigned int count, unsigned int selected_count)
 {
-    const auto* selected = selected_count ? p.bin_keys + std::bit_floor(count / 2) : nullptr;
+    const auto* selected = selected_count ? snapshot_words(p.bin_keys) + std::bit_floor(count / 2) : nullptr;
     const auto records = selected_count ? selected_count : count;
     snapshot.cells.resize(records);
     if (records)
@@ -337,12 +351,14 @@ static void resident_capture_cell_records(gpu_resident_cells& p, resident_snapsh
     {
         std::vector<unsigned int> degrees(count);
         p.spring_counts.download(degrees);
-        std::vector<unsigned int> targets(static_cast<std::size_t>(count) * p.view.spring_degree);
+        std::vector<cell_slot> targets(static_cast<std::size_t>(count) * p.view.spring_degree);
         p.spring_targets.download(targets);
         snapshot.spring_offsets.push_back(0);
         for (unsigned int slot = 0; slot < count; ++slot)
         {
             const auto start = targets.begin() + static_cast<std::size_t>(slot) * p.view.spring_degree;
+            if (snapshot.springs.size() + degrees[slot] > std::numeric_limits<unsigned int>::max())
+                throw std::length_error("Too many springs in resident CUDA snapshot");
             snapshot.springs.insert(snapshot.springs.end(), start, start + degrees[slot]);
             snapshot.spring_offsets.push_back(snapshot.springs.size());
         }
@@ -372,9 +388,9 @@ static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& 
 
     // Pair inputs and contact counts hold the last mechanics pass. Rows may
     // have been appended or removed in a later phenotype-only step.
-    std::vector<unsigned int> contact_count(1);
+    std::vector<cell_slot> contact_count(1);
     p.contact_population.download(contact_count);
-    const auto previous_count = contact_count.front();
+    const auto previous_count = snapshot_count(contact_count.front());
     std::vector<unsigned int> counts(previous_count);
     if (previous_count)
         CUDA_CHECK(cudaMemcpy(counts.data(), p.contact_counts, previous_count * sizeof(unsigned int),
@@ -394,7 +410,7 @@ static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& 
     // for the CSR offsets and the other for whole rows of edges. A cell can
     // have at most capacity - 1 distinct neighbors, so every row fits.
     const auto& offsets = snapshot.contact_offsets;
-    CUDA_CHECK(cudaMemcpy(p.bin_keys, offsets.data(), offsets.size() * sizeof(unsigned int), cudaMemcpyHostToDevice));
+    CUDA_CHECK(cudaMemcpy(snapshot_words(p.bin_keys), offsets.data(), offsets.size() * sizeof(unsigned int), cudaMemcpyHostToDevice));
     const resident_pair_view view{p.motion.mechanics_grid, p.pairs.data(), p.contact_locations.data(), p.centers.data(),
         p.voxel_reach.data(), p.mechanics_index.ranges, p.mechanics_index.sorted_slots, p.neighbor_offsets.data(), p.neighbors.data(), p.affinities.data(), nullptr,
         p.types_count, p.contact_heads.data(), p.contact_members.data(), p.maximum_extent.data(), p.view.types, p.type_pair_strengths.data()};
@@ -413,20 +429,20 @@ static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& 
             with_spatial_cells(p, [&](const auto* cells) {
                 const auto geometry = resident_fine_pairs(p, p.sorted_positions, cells);
                 write_pair_contacts<true><<<blocks, resident_block>>>(
-                    geometry, previous_count, p.bin_keys, p.moved_slots, first, end);
+                    geometry, previous_count, snapshot_words(p.bin_keys), snapshot_words(p.moved_slots), first, end);
             });
         else
-            write_pair_contacts<<<blocks, resident_block>>>(view, previous_count, p.bin_keys, p.moved_slots, first, end);
+            write_pair_contacts<<<blocks, resident_block>>>(view, previous_count, snapshot_words(p.bin_keys), snapshot_words(p.moved_slots), first, end);
         CUDA_CHECK(cudaGetLastError());
         const auto bytes = (offsets[end] - offsets[first]) * sizeof(unsigned int);
-        CUDA_CHECK(cudaMemcpy(snapshot.contacts.data() + offsets[first], p.moved_slots, bytes, cudaMemcpyDeviceToHost));
+        CUDA_CHECK(cudaMemcpy(snapshot.contacts.data() + offsets[first], snapshot_words(p.moved_slots), bytes, cudaMemcpyDeviceToHost));
         first = end;
     }
 }
 
 void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, std::size_t buffered_rows)
 {
-    const auto count = resident_cell_count(p);
+    const auto count = snapshot_count(resident_cell_count(p));
     snapshot.frame = p.view.frame;
     if (count > p.columns.row_limit())
         throw std::logic_error("Snapshot exceeds backed cell rows");

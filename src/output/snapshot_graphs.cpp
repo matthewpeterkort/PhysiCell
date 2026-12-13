@@ -16,9 +16,11 @@ using namespace BioFVM;
 
 namespace
 {
+constexpr auto missing_row = std::numeric_limits<unsigned int>::max();
+
 class Snapshot_Contact_Rows
 {
-    static constexpr auto absent = gpu_no_contact - 1;
+    static constexpr auto absent = missing_row - 1;
     std::vector<unsigned int> dense;
     std::unordered_map<gpu_cell_id, unsigned int> sparse;
 
@@ -41,7 +43,7 @@ public:
         {
             dense.assign(last_id + 1, absent);
             for (std::size_t i = 0; i < cells; ++i)
-                dense[snapshot.id(i)] = gpu_no_contact;
+                dense[snapshot.id(i)] = missing_row;
             for (unsigned int row = 0; row < snapshot.contact_ids.size(); ++row)
             {
                 const auto id = snapshot.contact_ids[row];
@@ -53,7 +55,7 @@ public:
         {
             sparse.reserve(cells);
             for (std::size_t i = 0; i < cells; ++i)
-                sparse.emplace(snapshot.id(i), gpu_no_contact);
+                sparse.emplace(snapshot.id(i), missing_row);
             for (unsigned int row = 0; row < snapshot.contact_ids.size(); ++row)
             {
                 const auto entry = sparse.find(snapshot.contact_ids[row]);
@@ -67,7 +69,7 @@ public:
     unsigned int row(gpu_cell_id id) const
     {
         const auto entry = lookup(id);
-        return entry == absent ? gpu_no_contact : entry;
+        return entry == absent ? missing_row : entry;
     }
 };
 
@@ -96,21 +98,21 @@ void write_csr(const std::string& path, const std::vector<unsigned int>& offsets
 void write_remapped_contacts(const std::string& path, const resident_snapshot& snapshot)
 {
     const Snapshot_Contact_Rows lookup(snapshot);
-    std::vector<unsigned int> current(snapshot.contact_ids.size(), gpu_no_contact);
+    std::vector<unsigned int> current(snapshot.contact_ids.size(), missing_row);
     for (unsigned int slot = 0; slot < snapshot.size(); ++slot)
     {
         const auto row = lookup.row(snapshot.id(slot));
-        if (row != gpu_no_contact)
+        if (row != missing_row)
             current[row] = slot;
     }
     const auto visit = [&](std::size_t slot, const auto& emit) {
         const auto row = lookup.row(snapshot.id(slot));
-        if (row == gpu_no_contact)
+        if (row == missing_row)
             return;
         for (auto i = snapshot.contact_offsets[row]; i < snapshot.contact_offsets[row + 1]; ++i)
         {
             const auto target = current[snapshot.contacts[i]];
-            if (target != gpu_no_contact)
+            if (target != missing_row)
                 emit(target);
         }
     };
@@ -231,7 +233,7 @@ void write_graph_rows(const resident_snapshot& snapshot, Binary_File& file,
         if (lookup)
         {
             const auto row = lookup->row(id);
-            if (row == gpu_no_contact)
+            if (row == missing_row)
                 continue;
             bool first = true;
             for (auto i = snapshot.contact_offsets[row]; i < snapshot.contact_offsets[row + 1]; ++i)
