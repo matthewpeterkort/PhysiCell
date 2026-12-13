@@ -24,7 +24,7 @@ jobs:
           - {platform: macos, runner: macos-latest}
     runs-on: ${{ matrix.runner }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           submodules: ${{ matrix.platform == 'linux' }}
       - uses: actions/setup-python@v6
@@ -68,7 +68,7 @@ jobs:
       matrix:
         precision: [fp32, fp64]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/cuda
         with:
           precision: ${{ matrix.precision }}
@@ -76,7 +76,7 @@ jobs:
   sanitizers:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: sudo apt-get update && sudo apt-get install -y make clang libclang-rt-dev libyaml-dev pkg-config
       - name: Host address and undefined behavior checks
         env:
