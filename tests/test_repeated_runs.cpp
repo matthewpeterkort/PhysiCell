@@ -1,6 +1,7 @@
 #include "engine/run.h"
 
 #include <exception>
+#include <filesystem>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -16,7 +17,8 @@ static void run_model(const char* model, const char* directory)
 
 int main(int argc, char** argv)
 {
-    const bool step = argc == 4 && std::string_view(argv[1]) == "--step";
+    const bool pause = argc == 4 && std::string_view(argv[1]) == "--pause";
+    const bool step = pause || (argc == 4 && std::string_view(argv[1]) == "--step");
     const bool recover = argc > 1 && std::string_view(argv[1]) == "--recover";
     const int first = recover ? 4 : step ? 2 : 1;
     if (argc < first + 2 || (argc - first) % 2 != 0)
@@ -47,6 +49,20 @@ int main(int argc, char** argv)
                 return 6;
             simulation.advance(1.0);
             simulation.advance(2.875);
+            if (pause)
+            {
+                const auto file = std::filesystem::path(argv[3]) / "state.pc";
+                simulation.checkpoint(file);
+                try
+                {
+                    simulation.restore(file);
+                    return 9;
+                }
+                catch (const std::logic_error&)
+                {
+                    return 0;
+                }
+            }
             simulation.finish();
             if (simulation.time() != 4.125)
                 return 7;

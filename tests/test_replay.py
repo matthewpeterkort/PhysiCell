@@ -204,6 +204,23 @@ def test_repeated_runs(tmp_path, pytestconfig):
     stepped = root / "stepped"
     subprocess.run([executable, "--step", second_model, stepped], cwd=ROOT, check=True, timeout=60)
     assert payloads(stepped) == payloads(fresh[1]), "Stepping split changed the trajectory or snapshot cadence"
+    resumed = root / "resumed"
+    subprocess.run([executable, "--pause", second_model, resumed], cwd=ROOT, check=True, timeout=60)
+    assert (resumed / "output00000002.json").is_file()
+    assert not (resumed / "output00000003.json").exists()
+    assert not (resumed / "final.json").exists()
+    initial_time = (resumed / "initial.json").stat().st_mtime_ns
+    subprocess.run(
+        [
+            ROOT / "project_gpu", second_model, "--run-dir", resumed, "--snapshots", "on",
+            "--resume", resumed / "state.pc",
+        ],
+        cwd=ROOT,
+        check=True,
+        timeout=60,
+    )
+    assert (resumed / "initial.json").stat().st_mtime_ns == initial_time
+    assert payloads(resumed) == payloads(fresh[1]), "Restart changed snapshot bytes or schedule"
     overridden = root / "overridden"
     run_cases((override_model, overridden))
     assert payloads(overridden) == payloads(fresh[1]), "Legacy seed override changed the trajectory"

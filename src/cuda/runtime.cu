@@ -4,6 +4,7 @@
 #include "population/observation.cuh"
 #include "population/snapshot.cuh"
 #include "population/timestep.cuh"
+#include "population/checkpoint.cuh"
 
 namespace BioFVM {
 void prepare_standalone_context()

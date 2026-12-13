@@ -7,6 +7,11 @@
 #include <cstdint>
 #include <span>
 
+namespace PhysiCell::checkpoint
+{
+class Archive;
+}
+
 namespace BioFVM {
 
 inline constexpr unsigned int resident_threads_per_block = 128;
@@ -266,6 +271,7 @@ using resident_cells_handle = std::unique_ptr<gpu_resident_cells, resident_cells
 void advance_resident_cells(gpu_resident_cells&, double diffusion_dt, double phenotype_dt, double mechanics_dt);
 cell_slot resident_cell_count(const gpu_resident_cells&);
 void report_resident_state(const gpu_resident_cells&);
+void checkpoint_resident_cells(gpu_resident_cells&, PhysiCell::checkpoint::Archive&);
 void capture_resident_cells(gpu_resident_cells&, resident_snapshot&, std::size_t buffered_rows);
 void read_projected_rows(gpu_resident_cells&, unsigned int offset,
                          std::span<resident_snapshot_row>, std::span<resident_snapshot_volume>);

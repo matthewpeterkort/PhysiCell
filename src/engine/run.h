@@ -3,6 +3,7 @@
 #include "output/snapshot_format.h"
 
 #include <cstddef>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -20,6 +21,8 @@ struct Run_Options
 {
     bool validate_only = false;
     std::optional<std::string> output_directory;
+    std::optional<std::filesystem::path> checkpoint_path, resume_from;
+    std::optional<double> checkpoint_interval;
     std::optional<bool> snapshots;
     std::optional<unsigned int> devices;
     std::optional<std::size_t> cell_capacity;
@@ -55,6 +58,9 @@ class Simulation
     [[nodiscard]] double time() const noexcept;
     // Stop at the first diffusion boundary at or beyond until, or the model horizon.
     void advance(double until);
+    void checkpoint(const std::filesystem::path& path);
+    // Restore into a newly constructed simulation before its first advance.
+    void restore(const std::filesystem::path& path);
     // Complete the inclusive model horizon, publish output and release device state.
     void finish();
 };

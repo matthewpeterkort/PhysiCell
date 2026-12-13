@@ -479,12 +479,13 @@ void validate_population(Microenvironment& field, const Cell_Definitions& defini
                        {}, {}, 0.0, format);
 }
 
-Resident_Population::Resident_Population(
-    Microenvironment& field, const Cell_Definitions& definitions, const Initial_Tissue& tissue, Host_Random& random, const Signal_Behavior& signals,
-    const PhysiCell_Settings& settings, const Gpu_Runtime_Options& runtime_options,
-    const std::string& initial_path, double time, Snapshot_Format format, Async_Snapshot_Writer& writer)
-    : resident_snapshot_mesh(initial_path.empty() ? "" : initial_path + "_mesh0.mat"),
-      snapshot_format(format), microenvironment(field), definitions(definitions), steps(settings.time_steps)
+Resident_Population::Resident_Population(Microenvironment& field, const Cell_Definitions& definitions,
+                                         const Initial_Tissue& tissue, Host_Random& random,
+                                         const Signal_Behavior& signals, const PhysiCell_Settings& settings,
+                                         const Gpu_Runtime_Options& runtime_options, const std::string& initial_path,
+                                         double time, Snapshot_Format format, Async_Snapshot_Writer& writer)
+    : resident_snapshot_mesh(settings.folder + "/initial_mesh0.mat"), snapshot_format(format), microenvironment(field),
+      definitions(definitions), steps(settings.time_steps)
 {
 	const auto started = std::chrono::steady_clock::now();
 	// Parsing imports and allocating the CUDA field only read the initial field.

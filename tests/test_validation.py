@@ -80,6 +80,12 @@ def test_imported_overrides_cannot_write_a_snapshot(tmp_path):
         (("--host-volume-slots", "999"), "Host volume slots"),
         (("--capacity", "2147483648", "--snapshots", "on"), "MAT v4"),
         (("--validate",), "Usage"),
+        (("--checkpoint-interval", "nan"), "Usage"),
+        (("--checkpoint-interval", "2min"), "Usage"),
+        (("--checkpoint-interval", "0"), "Usage"),
+        (("--checkpoint-interval", "-1"), "Usage"),
+        (("--checkpoint", "run.pc"), "require a simulation"),
+        (("--resume", "unused.pc"), "require a simulation"),
         (("--capacity", "0"), "Usage"),
     ],
 )

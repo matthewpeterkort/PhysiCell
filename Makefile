@@ -104,11 +104,11 @@ $(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/test_repeated_runs.o $(APP) $(FI
 check-gpu: project_gpu $(BUILD)/test_repeated_runs_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
 	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do "$$test"; done
 	./project_gpu
-	$(PYTEST) --require-gpu --build-dir $(BUILD) tests/test_resident_model.py tests/test_replay.py \
+	$(PYTEST) --require-gpu --build-dir $(BUILD) tests/test_resident_model.py tests/test_replay.py tests/test_checkpoint.py \
 		tests/test_column_storage.py tests/test_python_bindings.py
 
 check-gpu-memcheck: project_gpu
-	$(PYTEST) --require-gpu --memcheck tests/test_column_storage.py
+	$(PYTEST) --require-gpu --memcheck tests/test_column_storage.py tests/test_checkpoint.py::test_restart_without_snapshots
 
 check-multi-gpu: project_gpu
 	$(PYTEST) --require-gpu --gpus $(PEERS) tests/test_multi_gpu.py

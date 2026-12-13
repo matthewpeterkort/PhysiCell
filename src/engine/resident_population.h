@@ -109,6 +109,7 @@ public:
                         const std::string& initial_path, double time, Snapshot_Format format,
                         Async_Snapshot_Writer& writer);
     void advance(double time);
+    void transfer_state(checkpoint::Archive& archive);
     void write_snapshot(const std::string& path, double time, Async_Snapshot_Writer& writer) const;
     std::size_t cell_count() const;
     void report_state() const { BioFVM::report_resident_state(*resident_cells); }

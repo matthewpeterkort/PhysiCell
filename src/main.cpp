@@ -1,6 +1,9 @@
 #include "engine/run.h"
 
+#include <cerrno>
 #include <charconv>
+#include <cmath>
+#include <cstdlib>
 #include <exception>
 #include <iostream>
 #include <limits>
@@ -15,7 +18,8 @@ int main(int argc, char** argv)
         std::cerr << "Usage: " << argv[0]
                   << " [--validate] [settings.yaml] [--run-dir DIRECTORY] [--snapshots on|off]"
                      " [--snapshot-format legacy|compact] [--gpus COUNT] [--capacity COUNT]"
-                     " [--host-volume-slots COUNT] [--host-columns on|off]\n";
+                     " [--host-volume-slots COUNT] [--host-columns on|off]"
+                     " [--checkpoint FILE --checkpoint-interval TIME] [--resume FILE]\n";
         return 1;
     };
 
@@ -45,12 +49,24 @@ int main(int argc, char** argv)
             const std::string_view value = argv[i];
             if (key == "--run-dir" && !options.output_directory && !value.empty())
                 options.output_directory = value;
+            else if (key == "--checkpoint" && !options.checkpoint_path && !value.empty())
+                options.checkpoint_path = value;
+            else if (key == "--resume" && !options.resume_from && !value.empty())
+                options.resume_from = value;
+            else if (key == "--checkpoint-interval" && !options.checkpoint_interval)
+            {
+                char* next = nullptr;
+                errno = 0;
+                const auto interval = std::strtod(argv[i], &next);
+                if (errno || next == argv[i] || *next != '\0' || !std::isfinite(interval) || interval <= 0)
+                    return usage();
+                options.checkpoint_interval = interval;
+            }
             else if (key == "--snapshots" && !options.snapshots && (value == "on" || value == "off"))
                 options.snapshots = (value == "on");
             else if (key == "--host-columns" && !options.host_columns && (value == "on" || value == "off"))
                 options.host_columns = (value == "on");
-            else if ((key == "--gpus" && !options.devices) ||
-                     (key == "--capacity" && !options.cell_capacity) ||
+            else if ((key == "--gpus" && !options.devices) || (key == "--capacity" && !options.cell_capacity) ||
                      (key == "--host-volume-slots" && !options.host_volume_slots))
             {
                 std::size_t count{};
@@ -71,8 +87,8 @@ int main(int argc, char** argv)
             }
             else if (key == "--snapshot-format" && !format_specified && (value == "legacy" || value == "compact"))
             {
-                options.snapshot_format = value == "compact" ? PhysiCell::Snapshot_Format::compact
-                                                              : PhysiCell::Snapshot_Format::legacy;
+                options.snapshot_format =
+                    value == "compact" ? PhysiCell::Snapshot_Format::compact : PhysiCell::Snapshot_Format::legacy;
                 format_specified = true;
             }
             else

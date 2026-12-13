@@ -22,7 +22,10 @@ from resident_cases import (
 from storage_cases import check_regrowth
 
 
-def launch(model, devices, destination, layout="legacy", *, capacity=None, host_slots=0, host_columns=False):
+def launch(
+    model, devices, destination, layout="legacy", *, capacity=None, host_slots=0, host_columns=False,
+    checkpoint=None, resume=None,
+):
     env = dict(os.environ, PHYSICELL_REPORT_PHASE_TIMES="1", PHYSICELL_REPORT_STATE="1")
     command = [
         str(ROOT / "project_gpu"),
@@ -34,6 +37,10 @@ def launch(model, devices, destination, layout="legacy", *, capacity=None, host_
         "--snapshot-format",
         layout,
     ]
+    if checkpoint is not None:
+        command.extend(("--checkpoint", checkpoint, "--checkpoint-interval", "0.15"))
+    if resume is not None:
+        command.extend(("--resume", resume))
     if capacity is not None:
         command.extend(("--capacity", str(capacity)))
     if host_slots:
@@ -140,6 +147,27 @@ def check_diffusion(directory, devices):
             return struct.unpack("<" + scalar, field.read(itemsize))[0]
 
         assert value(63) > value(64) > value(65) > 0
+
+
+@pytest.mark.gpu(peers=True)
+def test_peer_restart(tmp_path, pytestconfig):
+    devices = pytestconfig.getoption("--gpus")
+    model = boundary_case(tmp_path, "springs")
+    cfg = read_model(model)
+    cfg["overall"].update(max_time="0.25", dt_mechanics="0.1")
+    cfg["save"]["full_data"].update(enable="true", interval="0.05")
+    write_model(cfg, model)
+    state = tmp_path / "state.pc"
+    source, restored = tmp_path / "original", tmp_path / "restored"
+    initial = launch(model, devices, source, "compact", capacity=768, checkpoint=state)
+    assert initial.returncode == 0, initial.stderr
+    resumed = launch(model, devices, restored, "compact", capacity=768, resume=state)
+    assert resumed.returncode == 0, resumed.stderr
+    for label in ("output00000004", "final"):
+        frames = list(source.glob(f"{label}*"))
+        assert frames
+        for frame in frames:
+            assert filecmp.cmp(frame, restored / frame.name, shallow=False), frame.name
 
 
 @pytest.mark.gpu(peers=True)

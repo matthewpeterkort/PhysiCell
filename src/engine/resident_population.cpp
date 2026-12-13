@@ -77,6 +77,7 @@
 #include <limits>
 #include <stdexcept>
 #include "output/snapshot.h"
+#include "checkpoint/archive.h"
 #include "config/initial_tissue.h"
 
 using namespace BioFVM;
@@ -97,6 +98,18 @@ void Resident_Population::advance(double t)
 	if (mechanics_step > 0.0)
 		last_mechanics_time = t;
 	initialized = true;
+}
+
+void Resident_Population::transfer_state(checkpoint::Archive& archive)
+{
+    archive.value(last_cell_cycle_time);
+    archive.value(last_mechanics_time);
+    auto active = static_cast<std::uint8_t>(initialized);
+    archive.value(active);
+    if (active > 1 || !std::isfinite(last_cell_cycle_time) || !std::isfinite(last_mechanics_time))
+        throw std::runtime_error("Invalid checkpoint phase clocks");
+    initialized = active != 0;
+    checkpoint_resident_cells(*resident_cells, archive);
 }
 
 std::size_t Resident_Population::cell_count() const

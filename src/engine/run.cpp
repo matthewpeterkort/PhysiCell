@@ -12,6 +12,7 @@
 
 #include "cell_model/cell.h"
 #include "cell_model/signal_behavior.h"
+#include "checkpoint/inputs.h"
 #include "config/settings.h"
 #include "config/initial_tissue.h"
 #include "config/model_setup.h"
@@ -20,6 +21,7 @@
 #include "output/snapshot.h"
 #include "resident_population.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -63,6 +65,7 @@ struct Run_Model
     Microenvironment field;
     PhysiCell_Settings settings;
     Host_Random random;
+    checkpoint::Inputs inputs;
     Cell_Definitions definitions;
     clock::time_point run_started{}, phase_start{};
     const Gpu_Runtime_Options runtime_options;
@@ -97,6 +100,18 @@ struct Run_Model
         finish_phase("host_field");
         Prepared_Model prepared{configure_cell_model(model, field, definitions),
                                 configure_initial_tissue(model, settings.cells_per_type)};
+        if (!options.validate_only)
+        {
+            inputs.add(path);
+            if (prepared.tissue.positions)
+                inputs.add(*prepared.tissue.positions);
+            if (field.options.initial_field_file)
+                inputs.add(field.options.initial_field_file->path);
+            for (const auto rule : model.get("cell_rules").items())
+                if (rule.get("enabled").as_bool())
+                    inputs.add(std::filesystem::path(rule.get("folder").as_string()) /
+                               rule.get("filename").as_string());
+        }
         finish_phase("cell_types");
         return prepared;
     }
@@ -111,6 +126,7 @@ struct Simulation::State : Run_Model
     std::unique_ptr<Resident_Population> cells;
     double time = 0;
     double until_snapshot = 0;
+    double until_checkpoint = 0;
     std::uint64_t snapshot_index = 0;
     double snapshot_wait = 0, snapshot_capture = 0;
     clock::duration loop_time{};
@@ -121,9 +137,13 @@ struct Simulation::State : Run_Model
     {
         if (options.validate_only)
             throw std::invalid_argument("A stepping simulation requires an executable model");
+        if (options.checkpoint_interval.has_value() != options.checkpoint_path.has_value() ||
+            (options.checkpoint_interval &&
+             (!std::isfinite(*options.checkpoint_interval) || *options.checkpoint_interval <= 0)))
+            throw std::invalid_argument("Supply a checkpoint path and a positive finite checkpoint interval together");
     }
 
-    void start()
+    void start(checkpoint::Archive* resume = nullptr)
     {
         if (closed)
             throw std::logic_error("Simulation is closed");
@@ -131,12 +151,54 @@ struct Simulation::State : Run_Model
             return;
         closed = true;
         const auto prepared = prepare_model(path, options);
+        until_snapshot = settings.full_save_interval;
+        until_checkpoint = options.checkpoint_interval.value_or(0);
+        if (resume)
+            transfer_clock(*resume);
         cells = std::make_unique<Resident_Population>(
             field, definitions, prepared.tissue, random, prepared.signals, settings, runtime_options,
-            settings.enable_full_saves ? settings.folder + "/initial" : "", time, options.snapshot_format, writer);
-        until_snapshot = settings.full_save_interval;
+            !resume && settings.enable_full_saves ? settings.folder + "/initial" : "", time, options.snapshot_format,
+            writer);
+        if (resume)
+        {
+            cells->transfer_state(*resume);
+            resume->finish();
+            if (settings.enable_full_saves && options.snapshot_format == Snapshot_Format::legacy)
+                write_snapshot_mesh(settings.folder + "/initial_mesh0.mat", field.mesh);
+        }
         finish_phase("resident_start");
         closed = false;
+    }
+
+    void transfer_clock(checkpoint::Archive& archive)
+    {
+        archive.expect<std::uint32_t>(sizeof(BioFVM::real), "precision");
+        archive.expect<std::uint32_t>(sizeof(BioFVM::cell_slot), "slot width");
+        archive.expect(inputs.fingerprint(), "model inputs");
+        auto seed = random.seed();
+        archive.value(seed);
+        if (archive.loading())
+            random.set_seed(seed);
+        archive.value(time);
+        archive.value(until_snapshot);
+        archive.value(snapshot_index);
+        auto interval = options.checkpoint_interval.value_or(0);
+        auto remaining = until_checkpoint;
+        archive.value(interval);
+        archive.value(remaining);
+        if (archive.loading() && interval == options.checkpoint_interval.value_or(0))
+            until_checkpoint = remaining;
+        if (!std::isfinite(time) || time < 0 || !std::isfinite(until_snapshot) || !std::isfinite(until_checkpoint))
+            throw std::runtime_error("Invalid checkpoint simulation clock");
+    }
+
+    void save_checkpoint(const std::filesystem::path& destination)
+    {
+        writer.finish();
+        checkpoint::Archive archive(destination, checkpoint::Archive::Mode::write);
+        transfer_clock(archive);
+        cells->transfer_state(archive);
+        archive.finish();
     }
 
     void save_snapshot(const std::string& name)
@@ -165,6 +227,15 @@ struct Simulation::State : Run_Model
                 std::ostringstream name;
                 name << "output" << std::setw(8) << std::setfill('0') << ++snapshot_index;
                 save_snapshot(name.str());
+            }
+        }
+        if (options.checkpoint_interval)
+        {
+            until_checkpoint -= dt;
+            if (until_checkpoint < 0.5 * dt)
+            {
+                until_checkpoint += std::max(*options.checkpoint_interval, dt);
+                save_checkpoint(*options.checkpoint_path);
             }
         }
     }
@@ -197,6 +268,20 @@ void Simulation::advance(double until)
     BioFVM::gpu_finish_pending_work();
     run.loop_time += clock::now() - started;
     run.closed = false;
+}
+
+void Simulation::checkpoint(const std::filesystem::path& path)
+{
+    state->start();
+    state->save_checkpoint(path);
+}
+
+void Simulation::restore(const std::filesystem::path& path)
+{
+    if (state->cells || state->closed)
+        throw std::logic_error("Restore requires a fresh simulation");
+    checkpoint::Archive archive(path, checkpoint::Archive::Mode::read);
+    state->start(&archive);
 }
 
 void Simulation::State::finish()
@@ -267,9 +352,14 @@ void run_simulation(const std::string& path, const Run_Options& options)
 {
     if (!options.validate_only)
     {
-        Simulation(path, options).finish();
+        Simulation simulation(path, options);
+        if (options.resume_from)
+            simulation.restore(*options.resume_from);
+        simulation.finish();
         return;
     }
+    if (options.resume_from || options.checkpoint_path || options.checkpoint_interval)
+        throw std::invalid_argument("Checkpoint and resume options require a simulation run");
     Run_Model model(options);
     const auto prepared = model.prepare_model(path, options);
     resident_diffusion_parameters(model.field, model.settings.time_steps.diffusion);

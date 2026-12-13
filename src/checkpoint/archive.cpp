@@ -8,6 +8,7 @@
 #include <fstream>
 #include <system_error>
 
+#include <fcntl.h>
 #include <unistd.h>
 
 namespace PhysiCell::checkpoint
@@ -146,5 +147,18 @@ void Archive::finish()
         failure(target);
     std::filesystem::rename(temporary, target);
     temporary.clear();
+    // Make the directory entry durable as well as the payload.
+    const auto directory = target.has_parent_path() ? target.parent_path() : std::filesystem::path(".");
+    const int fd = ::open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0)
+        failure(directory);
+    const int status = ::fsync(fd);
+    const auto saved = errno;
+    ::close(fd);
+    if (status)
+    {
+        errno = saved;
+        failure(directory);
+    }
 }
 } // namespace PhysiCell::checkpoint
