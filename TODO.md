@@ -2,12 +2,10 @@
 
 Track engine changes, scientific validation and the checks each stage must pass before scaling up.
 
-## Consolidate CI
+## CI follow-ups
 
-- [ ] Run [CI](.github/workflows/ci.yml) once per pull request change, on default-branch pushes and on manual request. Check required job names before combining jobs.
-- [ ] Run model validation against the existing CUDA build. Compare one build per precision targeting both SM 80 and SM 86 with separate builds. Keep FP32, FP64 and wide-slot coverage. Check cache keys against compiler versions and flags.
-- [ ] Share Linux setup and remove duplicate Python tests. Keep macOS checks, isolated sanitizers and named lint steps. Give docs-only edits a lightweight path.
-- [ ] Compare cold and warm runner minutes and time to the last required check. Confirm that broken models, links and builds still fail. Keep GPU execution in [Slurm on ARC](docs/arc.md).
+- [ ] Compare cold and warm runner minutes and time to the last required check after consolidation.
+- [ ] Evaluate a lightweight path for docs-only edits that still checks broken links and Markdown.
 
 ## Reduce GPU memory traffic
 

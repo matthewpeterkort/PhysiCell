@@ -1,18 +1,9 @@
 name: CUDA build on a CPU runner
-description: Compile with a pinned CUDA toolchain and optionally validate model files.
+description: Compile for A100 and A40 with a pinned CUDA toolchain and validate model files.
 inputs:
-  arch:
-    description: CUDA target architecture
-    required: true
   precision:
     description: Floating point build
     required: true
-  slots:
-    description: Cell slot width in bits
-    default: '32'
-  target:
-    description: Make target
-    default: project_gpu
 runs:
   using: composite
   steps:
@@ -26,18 +17,23 @@ runs:
         cache-to: type=gha,mode=max,scope=physicell-cuda
     - uses: actions/cache@v5
       with:
-        path: build
-        key: cuda-${{ inputs.arch }}-${{ inputs.precision }}-${{ inputs.slots }}-${{ hashFiles('.github/actions/cuda/Dockerfile', 'Makefile', 'src/**') }}
+        path: build/ccache
+        key: cuda-${{ runner.os }}-${{ runner.arch }}-${{ inputs.precision }}-${{ hashFiles('.github/actions/cuda/Dockerfile', '.github/actions/cuda/action.yml') }}-${{ hashFiles('Makefile', 'src/**') }}
         restore-keys: |
-          cuda-${{ inputs.arch }}-${{ inputs.precision }}-${{ inputs.slots }}-
-    - name: Compile with cached objects and current dependency files
+          cuda-${{ runner.os }}-${{ runner.arch }}-${{ inputs.precision }}-${{ hashFiles('.github/actions/cuda/Dockerfile', '.github/actions/cuda/action.yml') }}-
+    - name: Compile for SM 80 and SM 86 and validate models
       shell: bash
       env:
-        ARCH: ${{ inputs.arch }}
         PRECISION: ${{ inputs.precision }}
-        SLOT_BITS: ${{ inputs.slots }}
-        TARGET: ${{ inputs.target }}
       run: |
         docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/workspace" \
-          physicell-ci:cuda make -B -j2 "$TARGET" PRECISION="$PRECISION" SLOT_BITS="$SLOT_BITS" \
-          CXX="ccache g++" NVCC="ccache nvcc" NVCC_FLAGS="-O3 -std=c++20 -arch=$ARCH"
+          physicell-ci:cuda make -j2 check-models PRECISION="$PRECISION" SLOT_BITS=32 \
+          CXX="ccache g++" NVCC="ccache nvcc" \
+          NVCC_FLAGS="-O3 -std=c++20 -gencode=arch=compute_80,code=sm_80 -gencode=arch=compute_86,code=sm_86"
+    - if: inputs.precision == 'fp64'
+      name: Validate wide-slot models
+      shell: bash
+      run: |
+        docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/workspace" \
+          physicell-ci:cuda make -j2 check-models PRECISION=fp64 SLOT_BITS=64 \
+          CXX="ccache g++" NVCC="ccache nvcc" NVCC_FLAGS="-O3 -std=c++20 -arch=sm_80"

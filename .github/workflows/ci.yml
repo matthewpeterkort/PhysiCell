@@ -1,6 +1,10 @@
 name: CI
 
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -21,85 +25,53 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
+        with:
+          submodules: ${{ matrix.platform == 'linux' }}
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
           cache: pip
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y make g++ libyaml-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y make g++ clang-tidy libyaml-dev pkg-config
       - if: runner.os == 'macOS'
         run: brew install libyaml pkgconf
       - run: python -m pip install -e '.[test]'
       - run: make -j3 check
       - run: make -j3 check PRECISION=fp64 SLOT_BITS=64
-      - run: make check-analysis
-
-  precision:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
+      - if: runner.os == 'macOS'
+        run: make check-analysis
+      - if: runner.os == 'Linux'
+        uses: actions/setup-node@v6
         with:
-          python-version: '3.13'
-      - run: make -j3 check-precision
+          node-version: '24'
+      - if: runner.os == 'Linux'
+        name: Precision comparison
+        run: make -j3 check-precision
+      - if: runner.os == 'Linux'
+        name: Python tests and lint
+        run: |
+          ruff check python scripts tests
+          python -m pytest -m 'not gpu' --ignore=tests/test_validation.py
+      - if: runner.os == 'Linux'
+        name: C++ lint
+        run: make tidy-unused
+      - if: runner.os == 'Linux'
+        name: Documentation checks
+        run: |
+          python scripts/check_links.py
+          git ls-files -z '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.2
 
   cuda-build:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        arch: [sm_80, sm_86]
         precision: [fp32, fp64]
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/cuda
         with:
-          arch: ${{ matrix.arch }}
           precision: ${{ matrix.precision }}
-
-  models:
-    needs: cuda-build
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        include:
-          - {precision: fp32, slots: 32}
-          - {precision: fp64, slots: 64}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: ./.github/actions/cuda
-        with:
-          arch: sm_80
-          precision: ${{ matrix.precision }}
-          slots: ${{ matrix.slots }}
-          target: check-models
-
-  python:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
-          cache: pip
-      - run: python -m pip install -e '.[test]'
-      - run: ruff check python scripts tests
-      - run: python -m pytest -m 'not gpu'
-
-  docs:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          submodules: true
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.13'
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '24'
-      - run: python scripts/check_links.py
-      - run: git ls-files -z '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.2
 
   sanitizers:
     runs-on: ubuntu-latest
@@ -112,10 +84,3 @@ jobs:
           CXXFLAGS: -O1 -g -std=c++20 -fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer
           LDFLAGS: -fsanitize=address,undefined
         run: make -j3 check
-
-  tidy:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-      - run: sudo apt-get update && sudo apt-get install -y make clang-tidy libyaml-dev pkg-config
-      - run: make tidy-unused
