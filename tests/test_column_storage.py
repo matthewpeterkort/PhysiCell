@@ -1,22 +1,43 @@
 """Exercise a burst of births across GPU pages and the host volume boundary."""
-import argparse
+
 import filecmp
 import json
 import os
 import re
 import subprocess
-import tempfile
-from pathlib import Path
 
+import pytest
 from test_resident_model import ROOT, configure, named, read_model, write_model
 
+pytestmark = pytest.mark.gpu
 
-def simulate(model, directory, capacity, host_slots=0, *, snapshots=False, host_columns=False,
-             memcheck=False, devices=1):
+
+def simulate(
+    model,
+    directory,
+    capacity,
+    host_slots=0,
+    *,
+    snapshots=False,
+    host_columns=False,
+    memcheck=False,
+    devices=1,
+):
     env = dict(os.environ, PHYSICELL_REPORT_PHASE_TIMES="1", PHYSICELL_REPORT_STATE="1")
-    command = [str(ROOT / "project_gpu"), str(model), "--gpus", str(devices),
-               "--capacity", str(capacity), "--run-dir", str(directory),
-               "--snapshots", "on" if snapshots else "off", "--host-columns", "on" if host_columns else "off"]
+    command = [
+        str(ROOT / "project_gpu"),
+        str(model),
+        "--gpus",
+        str(devices),
+        "--capacity",
+        str(capacity),
+        "--run-dir",
+        str(directory),
+        "--snapshots",
+        "on" if snapshots else "off",
+        "--host-columns",
+        "on" if host_columns else "off",
+    ]
     if host_slots:
         command.extend(("--host-volume-slots", str(host_slots)))
     if memcheck:
@@ -57,12 +78,16 @@ def check_rate_columns(directory, *, memcheck=False):
     config["user_parameters"]["number_of_cells"]["value"] = "0"
     config["overall"]["max_time"] = "0.02"
     config["initial_conditions"]["cell_positions"].update(
-        enabled="true", folder=str(directory), filename="rates.csv")
-    named(config["cell_definitions"], "tumor")["phenotype"]["cycle"]["phase_transition_rates"][0]["value"] = "100"
+        enabled="true", folder=str(directory), filename="rates.csv"
+    )
+    named(config["cell_definitions"], "tumor")["phenotype"]["cycle"]["phase_transition_rates"][0]["value"] = (
+        "100"
+    )
     (directory / "rates.csv").write_text(
         "x,y,z,type,anti_tumoral_factor secretion,apoptosis\n"
         "40,40,40,tumor,1.25,0\n"
-        "120,120,120,t_cell,2.5,0.000001\n")
+        "120,120,120,t_cell,2.5,0.000001\n"
+    )
     path = directory / "rates.yaml"
     write_model(config, path)
     states = []
@@ -167,8 +192,15 @@ def check_compaction(directory, mode, divide, empty, *, memcheck=False):
     for capacity in (block * 5, 400_003):
         paged = capacity == 400_003
         target = directory / f"{mode}-{capacity}"
-        result = simulate(model, target, capacity, capacity - block - 3 if paged else 0,
-                          snapshots=save, host_columns=paged, memcheck=memcheck)
+        result = simulate(
+            model,
+            target,
+            capacity,
+            capacity - block - 3 if paged else 0,
+            snapshots=save,
+            host_columns=paged,
+            memcheck=memcheck,
+        )
         assert result.returncode == 0, result.stderr
         state = next(line for line in result.stderr.splitlines() if line.startswith("CUDA state "))
         assert f"live {expected} dead 0 " in state and "nonfinite 0 " in state, state
@@ -204,7 +236,9 @@ def regrowth_model(directory):
     # Leave room for daughter placement and interleave survivors with vacancies.
     path = directory / "regrowth.csv"
     config["user_parameters"]["number_of_cells"]["value"] = "0"
-    config["initial_conditions"]["cell_positions"].update(enabled="true", folder=str(directory), filename=path.name)
+    config["initial_conditions"]["cell_positions"].update(
+        enabled="true", folder=str(directory), filename=path.name
+    )
     with path.open("w") as stream:
         stream.write("x,y,z,type\n")
         for i in range(3 * block):
@@ -218,17 +252,30 @@ def check_regrowth(directory, devices=1, *, memcheck=False):
     model, block = regrowth_model(directory)
     reference = directory / "resident"
     for mapped, target in ((False, reference), (True, directory / "mapped")):
-        result = simulate(model, target, 7 * block, snapshots=True, host_columns=mapped,
-                          memcheck=memcheck, devices=devices if mapped else 1)
+        result = simulate(
+            model,
+            target,
+            7 * block,
+            snapshots=True,
+            host_columns=mapped,
+            memcheck=memcheck,
+            devices=devices if mapped else 1,
+        )
         assert result.returncode == 0, result.stderr
         assert f"CUDA state live {4 * block} dead 0 outside 0 " in result.stderr, result.stderr
-        counts = [json.loads((target / name).read_bytes())["cells"]["count"]
-                  for name in ("initial.json", "output00000001.json", "output00000003.json", "final.json")]
+        counts = [
+            json.loads((target / name).read_bytes())["cells"]["count"]
+            for name in ("initial.json", "output00000001.json", "output00000003.json", "final.json")
+        ]
         assert counts == [3 * block, block, 2 * block, 4 * block], counts
         if "CUDA cell pages peak_rows" in result.stderr:
-            changes = [tuple(map(int, row)) for row in re.findall(
-                r"CUDA cell pages count (\d+) retained (\d+) backed_rows (\d+) mapped_bytes (\d+) released_bytes (\d+)",
-                result.stderr)]
+            changes = [
+                tuple(map(int, row))
+                for row in re.findall(
+                    r"CUDA cell pages count (\d+) retained (\d+) backed_rows (\d+) mapped_bytes (\d+) released_bytes (\d+)",
+                    result.stderr,
+                )
+            ]
             assert all(backed >= max(active, retained) for active, retained, backed, *_ in changes)
             assert any(active == block and released for active, _, _, _, released in changes), result.stderr
             assert changes[-1][3] > min(row[3] for row in changes), changes
@@ -239,17 +286,20 @@ def check_regrowth(directory, devices=1, *, memcheck=False):
     print(f"Regrowth matched after removing {2 * block} cells and reusing the released rows.")
 
 
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--memcheck", action="store_true", help="Run every case under Compute Sanitizer")
-    memcheck = parser.parse_args().memcheck
-    with tempfile.TemporaryDirectory(prefix="physicell-columns-") as temporary:
-        directory = Path(temporary)
-        check_imports(directory, memcheck=memcheck)
-        check_rate_columns(directory, memcheck=memcheck)
-        check_growth(directory, memcheck=memcheck)
-        check_regrowth(directory, memcheck=memcheck)
-        check_motility(directory, memcheck=memcheck)
-        check_compaction(directory, "spatial", divide=False, empty=False, memcheck=memcheck)
-        check_compaction(directory, "division", divide=True, empty=False, memcheck=memcheck)
-        check_compaction(directory, "empty", divide=False, empty=True, memcheck=memcheck)
+@pytest.mark.parametrize(
+    "exercise", [check_imports, check_rate_columns, check_growth, check_regrowth, check_motility]
+)
+def test_columns(tmp_path, pytestconfig, exercise):
+    exercise(tmp_path, memcheck=pytestconfig.getoption("--memcheck"))
+
+
+@pytest.mark.parametrize(
+    ("mode", "divide", "empty"),
+    [
+        ("spatial", False, False),
+        ("division", True, False),
+        ("empty", False, True),
+    ],
+)
+def test_compaction(tmp_path, pytestconfig, mode, divide, empty):
+    check_compaction(tmp_path, mode, divide, empty, memcheck=pytestconfig.getoption("--memcheck"))

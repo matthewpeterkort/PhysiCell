@@ -17,6 +17,8 @@ NVCC ?= nvcc
 NVCC_FLAGS ?= -O3 -std=c++20
 CLANG_TIDY ?= clang-tidy
 PYTHON ?= python3
+PYTEST = $(PYTHON) -m pytest -q
+PEERS ?= 2
 YAML_CFLAGS ?= $(shell pkg-config --cflags yaml-0.1)
 YAML_LIBS ?= $(shell pkg-config --libs yaml-0.1)
 BUILD := build
@@ -32,7 +34,7 @@ CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_matlab test_p
 CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration
 TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs))
 
-.PHONY: all gpu check check-analysis check-gpu check-gpu-memcheck check-multi-gpu check-gpu-parity tidy-unused clean
+.PHONY: all gpu check check-analysis check-models check-gpu check-gpu-memcheck check-multi-gpu check-gpu-parity tidy-unused clean
 all: project_gpu
 gpu: project_gpu
 
@@ -67,8 +69,10 @@ check: $(addprefix $(BUILD)/,$(CHECKS))
 	@set -e; for test in $(addprefix $(BUILD)/,$(CHECKS)); do "$$test"; done
 
 check-analysis:
-	PYTHONPATH=python $(PYTHON) tests/test_snapshot.py
-	PYTHONPATH=. $(PYTHON) tests/test_lattice.py
+	$(PYTEST) tests/test_snapshot.py tests/test_lattice.py tests/test_converter.py
+
+check-models: project_gpu
+	$(PYTEST) tests/test_validation.py
 
 $(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/test_repeated_runs.o $(APP) $(FIELD) $(CUDA)
 	$(NVCC) $(NVCC_FLAGS) -Xcompiler=-pthread $^ $(CUDALIBS) -lcuda $(YAML_LIBS) -o $@
@@ -76,20 +80,18 @@ $(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/test_repeated_runs.o $(APP) $(FI
 check-gpu: project_gpu $(BUILD)/test_repeated_runs_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
 	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do "$$test"; done
 	./project_gpu
-	$(PYTHON) tests/test_resident_model.py
-	$(PYTHON) tests/test_column_storage.py
-	$(PYTHON) tests/test_resident_model.py --compare-repeated $(BUILD)/test_repeated_runs_gpu
+	$(PYTEST) --require-gpu tests/test_resident_model.py tests/test_column_storage.py tests/test_python_bindings.py
 
 check-gpu-memcheck: project_gpu
-	$(PYTHON) tests/test_column_storage.py --memcheck
+	$(PYTEST) --require-gpu --memcheck tests/test_column_storage.py
 
 check-multi-gpu: project_gpu
-	$(PYTHON) tests/test_multi_gpu.py
+	$(PYTEST) --require-gpu --gpus $(PEERS) tests/test_multi_gpu.py
 
 check-gpu-parity:
-	$(PYTHON) tests/test_resident_model.py --check-linked-reference
+	PYTHONPATH=tests $(PYTHON) -c 'from test_resident_model import linked_reference; linked_reference()'
 	$(MAKE) project_gpu
-	$(PYTHON) tests/test_resident_model.py --compare-linked
+	$(PYTEST) --require-gpu --check-linked tests/test_resident_model.py::test_linked_parity
 
 tidy-unused:
 	$(CLANG_TIDY) --checks='-*,clang-diagnostic-unused-function,misc-unused-alias-decls,misc-unused-using-decls' \

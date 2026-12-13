@@ -9,5 +9,21 @@ description = "Python interface for the standalone PhysiCell CUDA simulator"
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.24"]
 
+[project.optional-dependencies]
+test = ["pytest>=8", "PyYAML>=6", "ruff>=0.10"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "python", "tests"]
+tmp_path_retention_policy = "failed"
+markers = ["gpu: needs the CUDA executable and a visible device (peers=True for multiple GPUs)"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP"]
+
 [tool.setuptools.packages.find]
 where = ["python"]

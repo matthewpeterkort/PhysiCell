@@ -34,6 +34,6 @@ Edit the YAML to change the model. Relative input paths resolve from the working
 
 The default [compact format](docs/python-bindings.md#file-layouts) stores FP64 concentrations, shared cell profiles and binary contact graphs. Use `--snapshot-format legacy` if an existing analysis reads the original MAT matrices directly.
 
-On macOS you can edit models, run the host checks with `make check`, and analyze snapshots with the [Python package](docs/python-bindings.md). After installing NumPy, `make check-analysis` exercises the snapshot reader without a GPU. Run `make check-gpu` on a Linux CUDA machine and `make check-multi-gpu` with two connected devices. The [SVG renderer](scripts/render_svg.py) makes cross-sections from saved data.
+On macOS you can edit models, run the host checks with `make check`, and analyze snapshots with the [Python package](docs/python-bindings.md). Install the test dependencies with `python -m pip install -e '.[test]'`. Run `make check-analysis` for the snapshot reader, lattice generator and model converter, or `python -m pytest -m 'not gpu'` for the full host Python suite. Run `make check-gpu` on a Linux CUDA machine and `make check-multi-gpu` with two connected devices. The [SVG renderer](scripts/render_svg.py) makes cross-sections from saved data.
 
 Run `make tidy-unused` with clang-tidy installed to check host C++ sources for unused internal functions, aliases, and using declarations. Set `CLANG_TIDY` to select a specific executable.

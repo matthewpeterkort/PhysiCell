@@ -130,6 +130,7 @@ The single run function gives the CLI one operation and keeps lifecycle state pr
 - `make check-gpu` runs CUDA components, [resident model behavior](../tests/test_resident_model.py), repeated model loads and [cell storage checks](../tests/test_column_storage.py).
 - `make check-gpu-memcheck` runs the storage tests under Compute Sanitizer, including simultaneous births and removals, page release and regrowth.
 - `make check-multi-gpu` compares [snapshots and state](../tests/test_multi_gpu.py) for a single device and connected peers.
-- `PYTHONPATH=python python3 tests/test_python_bindings.py` exercises Python launches and compares both snapshot formats.
+- `make check-models` validates all YAML files in `config/` and `examples/` with no visible device. It needs a built executable.
+- `make check-gpu` also exercises [Python launches](../tests/test_python_bindings.py) and compares both snapshot formats.
 
 Code from the original import that was removed before `c0697b5` can be recovered with `git show 3e222d2:<path>`.

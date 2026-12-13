@@ -1,24 +1,39 @@
 """Compare complete observations of a single simulation on one and several GPUs."""
-from pathlib import Path
-import argparse
+
 import filecmp
 import json
 import os
 import re
 import struct
 import subprocess
-import tempfile
 
+import pytest
 from test_column_storage import check_regrowth
 from test_resident_model import (
-    ROOT, configure, contact_sets, load_mat, named, read_column, read_manifest, read_model, write_model,
+    ROOT,
+    configure,
+    contact_sets,
+    load_mat,
+    named,
+    read_column,
+    read_manifest,
+    read_model,
+    write_model,
 )
 
 
 def launch(model, devices, destination, layout="legacy", *, capacity=None, host_slots=0, host_columns=False):
     env = dict(os.environ, PHYSICELL_REPORT_PHASE_TIMES="1", PHYSICELL_REPORT_STATE="1")
-    command = [str(ROOT / "project_gpu"), str(model), "--gpus", str(devices),
-               "--run-dir", str(destination), "--snapshot-format", layout]
+    command = [
+        str(ROOT / "project_gpu"),
+        str(model),
+        "--gpus",
+        str(devices),
+        "--run-dir",
+        str(destination),
+        "--snapshot-format",
+        layout,
+    ]
     if capacity is not None:
         command.extend(("--capacity", str(capacity)))
     if host_slots:
@@ -31,8 +46,15 @@ def launch(model, devices, destination, layout="legacy", *, capacity=None, host_
 def compare(model, devices, layout="legacy", *, capacity=None, distributed=False, host_slots=0):
     one, many = (model.with_suffix(f".{layout}.{n}") for n in (1, devices))
     for count, destination in ((1, one), (devices, many)):
-        result = launch(model, count, destination, layout, capacity=capacity,
-                        host_slots=host_slots if count > 1 else 0, host_columns=count > 1 and layout == "compact")
+        result = launch(
+            model,
+            count,
+            destination,
+            layout,
+            capacity=capacity,
+            host_slots=host_slots if count > 1 else 0,
+            host_columns=count > 1 and layout == "compact",
+        )
         if result.returncode:
             raise AssertionError(result.stdout + result.stderr)
     records = re.findall(r"CUDA device (\d+) blocks (\d+) mapped bytes (\d+)", result.stderr)
@@ -51,8 +73,11 @@ def compare(model, devices, layout="legacy", *, capacity=None, distributed=False
     for summary in summaries:
         summary.pop("simulation_wall_seconds")
     assert summaries[0] == summaries[1]
-    print(f"{model.stem} {layout}: {len(names)-1} identical files, {devices} GPUs, "
-          f"{summaries[0]['cell_count']} cells", flush=True)
+    print(
+        f"{model.stem} {layout}: {len(names) - 1} identical files, {devices} GPUs, "
+        f"{summaries[0]['cell_count']} cells",
+        flush=True,
+    )
     return many
 
 
@@ -73,7 +98,7 @@ def boundary_case(directory, case):
     rows = ["x,y,z,type"]
     for i in range(512):
         x, y, z = i % 8, i // 8 % 8, i // 64
-        rows.append(f"{7*x+2},{7*y+2},{14*z+11},macrophage")
+        rows.append(f"{7 * x + 2},{7 * y + 2},{14 * z + 11},macrophage")
     rows[1] = "90,90,59.9,tumor"
     rows[257] = "90,90,60.1,t_cell"
     rows[512] = "90,90,60.3,tumor"
@@ -116,103 +141,103 @@ def check_diffusion(directory, devices):
         assert value(63) > value(64) > value(65) > 0
 
 
-def main(devices):
-    with tempfile.TemporaryDirectory(prefix="physicell-peers-") as temporary:
-        directory = Path(temporary)
-        check_diffusion(directory, devices)
-        check_regrowth(directory, devices)
-        for case in ("ingest", "springs", "division", "removal", "crossing"):
-            model = boundary_case(directory, case)
-            # Slot 256 is the first host-backed row. Ingestion, compaction
-            # and division must update the corresponding volume components.
-            output = compare(model, devices, capacity=768, host_slots=512)
-            ids = read_column(output, "ID")
-            assert len(ids) == len(set(ids))
-            if case == "ingest":
-                assert len(ids) == 511 and 256 not in ids
-                by_id = dict(zip(ids, read_column(output, "sample")))
-                assert by_id[0] == 3 and by_id[511] == 1
-            if case == "springs":
-                links = contact_sets(output / "final_spring_attached_cells_graph.txt")
-                assert any(a < 256 <= b for a in links for b in links[a])
-            if case == "division":
-                assert len(ids) == 514 and max(ids) == 513
-                exhausted = launch(model, devices, directory / "full", capacity=512)
-                assert exhausted.returncode and "capacity exhausted" in exhausted.stderr
-            if case == "removal":
-                assert len(ids) == 510 and 0 not in ids and 511 not in ids
-            if case == "crossing":
-                cells = read_manifest(output, "final")["cells"]
-                z = named(cells["columns"], "position")["index"] + 2
-                width, _, values = load_mat(output / cells["file"])
-                positions = dict(zip(ids, values[z::width]))
-                assert positions[0] > 60 > positions[256], (positions[0], positions[256])
-        model = directory / "spatial.yaml"
-        config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
-        for axis, length in zip("xyz", (990, 420, 450)):
-            config["domain"][axis + "_max"] = str(length)
-        config["user_parameters"]["number_of_cells"]["value"] = str(12_001 * devices)
-        config["save"]["full_data"].update(enable="true", interval="0.10")
-        config["overall"]["max_time"] = "0.21"
-        write_model(config, model)
-        compare(model, devices, "compact", distributed=True)
-        oversized = launch(model, devices, directory / "oversized", capacity=2**31)
-        assert oversized.returncode and "MAT v4 snapshots require" in oversized.stderr, oversized
-        invalid = launch(model, devices, directory / "invalid-host", capacity=100_000 * devices,
-                         host_slots=100_000 * devices + 1)
-        assert invalid.returncode and "Host volume slots" in invalid.stderr, invalid
-        config["save"]["full_data"]["enable"] = "false"
-        config["user_parameters"]["number_of_cells"]["value"] = str(100_001 * devices)
-        for axis in "xyz":
-            config["domain"][axis + "_max"] = "1200"
-        write_model(config, model)
-        # An unaligned split and a partial final batch on every GPU.
-        count = 300_003 * devices
-        observations = []
-        for slots in (0, count - 7, count):
-            trial = launch(model, devices, directory / f"volumes-{slots}", capacity=count, host_slots=slots)
-            assert trial.returncode == 0, trial.stderr
-            assert f"host_slots {slots} host_bytes {32 * slots}" in trial.stderr
-            observations.append(next(line for line in trial.stderr.splitlines() if line.startswith("CUDA state ")))
-        assert len(set(observations)) == 1, observations
+@pytest.mark.gpu(peers=True)
+def test_peer_equivalence(tmp_path, pytestconfig):
+    devices = pytestconfig.getoption("--gpus")
+    directory = tmp_path
+    check_diffusion(directory, devices)
+    check_regrowth(directory, devices)
+    for case in ("ingest", "springs", "division", "removal", "crossing"):
+        model = boundary_case(directory, case)
+        # Slot 256 is the first host-backed row. Ingestion, compaction
+        # and division must update the corresponding volume components.
+        output = compare(model, devices, capacity=768, host_slots=512)
+        ids = read_column(output, "ID")
+        assert len(ids) == len(set(ids))
+        if case == "ingest":
+            assert len(ids) == 511 and 256 not in ids
+            by_id = dict(zip(ids, read_column(output, "sample")))
+            assert by_id[0] == 3 and by_id[511] == 1
+        if case == "springs":
+            links = contact_sets(output / "final_spring_attached_cells_graph.txt")
+            assert any(a < 256 <= b for a in links for b in links[a])
+        if case == "division":
+            assert len(ids) == 514 and max(ids) == 513
+            exhausted = launch(model, devices, directory / "full", capacity=512)
+            assert exhausted.returncode and "capacity exhausted" in exhausted.stderr
+        if case == "removal":
+            assert len(ids) == 510 and 0 not in ids and 511 not in ids
+        if case == "crossing":
+            cells = read_manifest(output, "final")["cells"]
+            z = named(cells["columns"], "position")["index"] + 2
+            width, _, values = load_mat(output / cells["file"])
+            positions = dict(zip(ids, values[z::width]))
+            assert positions[0] > 60 > positions[256], (positions[0], positions[256])
+    model = directory / "spatial.yaml"
+    config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
+    for axis, length in zip("xyz", (990, 420, 450)):
+        config["domain"][axis + "_max"] = str(length)
+    config["user_parameters"]["number_of_cells"]["value"] = str(12_001 * devices)
+    config["save"]["full_data"].update(enable="true", interval="0.10")
+    config["overall"]["max_time"] = "0.21"
+    write_model(config, model)
+    compare(model, devices, "compact", distributed=True)
+    oversized = launch(model, devices, directory / "oversized", capacity=2**31)
+    assert oversized.returncode and "MAT v4 snapshots require" in oversized.stderr, oversized
+    invalid = launch(
+        model,
+        devices,
+        directory / "invalid-host",
+        capacity=100_000 * devices,
+        host_slots=100_000 * devices + 1,
+    )
+    assert invalid.returncode and "Host volume slots" in invalid.stderr, invalid
+    config["save"]["full_data"]["enable"] = "false"
+    config["user_parameters"]["number_of_cells"]["value"] = str(100_001 * devices)
+    for axis in "xyz":
+        config["domain"][axis + "_max"] = "1200"
+    write_model(config, model)
+    # An unaligned split and a partial final batch on every GPU.
+    count = 300_003 * devices
+    observations = []
+    for slots in (0, count - 7, count):
+        trial = launch(model, devices, directory / f"volumes-{slots}", capacity=count, host_slots=slots)
+        assert trial.returncode == 0, trial.stderr
+        assert f"host_slots {slots} host_bytes {32 * slots}" in trial.stderr
+        observations.append(
+            next(line for line in trial.stderr.splitlines() if line.startswith("CUDA state "))
+        )
+    assert len(set(observations)) == 1, observations
 
-        # Above the peer sort threshold, compare the partitioned path with
-        # one stable radix sort. The uneven population ends in a partial warp.
-        config["user_parameters"]["number_of_cells"]["value"] = str(350_001 * devices)
-        for axis in "xyz":
-            config["domain"][axis + "_max"] = "2460"
-        config["overall"]["max_time"] = "0.055"
-        write_model(config, model)
-        states = []
-        for n in (1, devices):
-            trial = launch(model, n, directory / f"partition-{n}", capacity=1_050_003 * devices)
-            assert trial.returncode == 0, trial.stderr
-            state = next(line for line in trial.stderr.splitlines() if line.startswith("CUDA state "))
-            assert f"live {1_050_003 * devices} dead 0 " in state, state
-            states.append(state)
-        assert states[0] == states[1], states
-        # Reserve twice the initial population. Exercise both the occupied
-        # and spare GPU stripes, including daughters across that boundary.
-        config["cell_definitions"][0]["phenotype"]["cycle"]["phase_transition_rates"][0].update(
-            value="1000", fixed_duration="true")
-        write_model(config, model)
-        states = []
-        for n in (1, devices):
-            trial = launch(model, n, directory / f"growth-{n}", capacity=2_100_006 * devices)
-            assert trial.returncode == 0, trial.stderr
-            state = next(line for line in trial.stderr.splitlines() if line.startswith("CUDA state "))
-            assert f"live {1_400_004 * devices} dead 0 " in state, state
-            states.append(state)
-        assert states[0] == states[1], states
-        for count in ("0", "-1", "2x", "999999"):
-            bad = launch(model, count, directory / ("bad" + count))
-            assert bad.returncode and ("--gpus" in bad.stderr or "visible" in bad.stderr), bad
-
-
-if __name__ == "__main__":
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--gpus", type=int, default=2)
-    count = parser.parse_args().gpus
-    if count < 2:
-        parser.error("use at least two GPUs")
-    main(count)
+    # Above the peer sort threshold, compare the partitioned path with
+    # one stable radix sort. The uneven population ends in a partial warp.
+    config["user_parameters"]["number_of_cells"]["value"] = str(350_001 * devices)
+    for axis in "xyz":
+        config["domain"][axis + "_max"] = "2460"
+    config["overall"]["max_time"] = "0.055"
+    write_model(config, model)
+    states = []
+    for n in (1, devices):
+        trial = launch(model, n, directory / f"partition-{n}", capacity=1_050_003 * devices)
+        assert trial.returncode == 0, trial.stderr
+        state = next(line for line in trial.stderr.splitlines() if line.startswith("CUDA state "))
+        assert f"live {1_050_003 * devices} dead 0 " in state, state
+        states.append(state)
+    assert states[0] == states[1], states
+    # Reserve twice the initial population. Exercise both the occupied
+    # and spare GPU stripes, including daughters across that boundary.
+    config["cell_definitions"][0]["phenotype"]["cycle"]["phase_transition_rates"][0].update(
+        value="1000", fixed_duration="true"
+    )
+    write_model(config, model)
+    states = []
+    for n in (1, devices):
+        trial = launch(model, n, directory / f"growth-{n}", capacity=2_100_006 * devices)
+        assert trial.returncode == 0, trial.stderr
+        state = next(line for line in trial.stderr.splitlines() if line.startswith("CUDA state "))
+        assert f"live {1_400_004 * devices} dead 0 " in state, state
+        states.append(state)
+    assert states[0] == states[1], states
+    for count in ("0", "-1", "2x", "999999"):
+        bad = launch(model, count, directory / ("bad" + count))
+        assert bad.returncode and ("--gpus" in bad.stderr or "visible" in bad.stderr), bad

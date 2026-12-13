@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 import math
+import struct
 from os import PathLike, fstat
 from pathlib import Path
-import struct
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -256,6 +256,7 @@ class Snapshot:
 
     def _text_graph(self, path: Path) -> tuple[NDArray[uint32], NDArray[uint32]]:
         from array import array
+
         import numpy as np
 
         ids = self.cell_column("ID")

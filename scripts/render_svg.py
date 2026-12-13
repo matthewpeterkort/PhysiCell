@@ -2,14 +2,13 @@
 """Render a cross-section from a PhysiCell snapshot."""
 
 import argparse
-from bisect import bisect_left
 import json
 import math
 import os
-from pathlib import Path
 import struct
 import xml.etree.ElementTree as ET
-
+from bisect import bisect_left
+from pathlib import Path
 
 PALETTE = ("#0072b2", "#d55e00", "#009e73", "#cc79a7", "#e69f00", "#56b4e9", "#7851a9")
 

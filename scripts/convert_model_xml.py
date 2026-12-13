@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
 """Convert a legacy PhysiCell settings file into the standalone YAML schema."""
 import argparse
-from collections import Counter
 import json
-from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
-
+from collections import Counter
+from pathlib import Path
 
 SEQUENCES = {
     "cell_definitions": "cell_definition",

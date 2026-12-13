@@ -7,7 +7,6 @@ from typing import BinaryIO
 
 import numpy as np
 
-
 LATTICE_SPACING_UM = 16.0
 
 
