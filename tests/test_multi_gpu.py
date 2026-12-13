@@ -8,8 +8,7 @@ import struct
 import subprocess
 
 import pytest
-from test_column_storage import check_regrowth
-from test_resident_model import (
+from resident_cases import (
     ROOT,
     configure,
     contact_sets,
@@ -20,6 +19,7 @@ from test_resident_model import (
     read_model,
     write_model,
 )
+from storage_cases import check_regrowth
 
 
 def launch(model, devices, destination, layout="legacy", *, capacity=None, host_slots=0, host_columns=False):

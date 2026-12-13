@@ -80,7 +80,8 @@ $(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/test_repeated_runs.o $(APP) $(FI
 check-gpu: project_gpu $(BUILD)/test_repeated_runs_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
 	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do "$$test"; done
 	./project_gpu
-	$(PYTEST) --require-gpu tests/test_resident_model.py tests/test_column_storage.py tests/test_python_bindings.py
+	$(PYTEST) --require-gpu tests/test_resident_model.py tests/test_replay.py \
+		tests/test_column_storage.py tests/test_python_bindings.py
 
 check-gpu-memcheck: project_gpu
 	$(PYTEST) --require-gpu --memcheck tests/test_column_storage.py
@@ -89,9 +90,9 @@ check-multi-gpu: project_gpu
 	$(PYTEST) --require-gpu --gpus $(PEERS) tests/test_multi_gpu.py
 
 check-gpu-parity:
-	PYTHONPATH=tests $(PYTHON) -c 'from test_resident_model import linked_reference; linked_reference()'
+	PYTHONPATH="tests$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -c 'from resident_cases import linked_reference; linked_reference()'
 	$(MAKE) project_gpu
-	$(PYTEST) --require-gpu --check-linked tests/test_resident_model.py::test_linked_parity
+	$(PYTEST) --require-gpu --check-linked tests/test_replay.py::test_linked_parity
 
 tidy-unused:
 	$(CLANG_TIDY) --checks='-*,clang-diagnostic-unused-function,misc-unused-alias-decls,misc-unused-using-decls' \
