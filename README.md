@@ -32,6 +32,16 @@ On macOS you can edit the model, run `make check` and analyze saved data. Simula
 
 The default build uses FP32 and fixed-point positions. Use `make -j8 PRECISION=fp64` to build the reference. Both executables run the same model. Snapshot precision follows the build and cell IDs remain exact integers. Review the [numerical checks](docs/validation.md) before comparing outputs or interpreting small differences.
 
+## Performance compared with upstream
+
+In a one-day synthetic spheroid benchmark starting with one million cells, **one A100-SXM4-80GB ran about 55× faster end to end** than PhysiCell 1.14.2 on 46 Xeon Gold 6542Y cores. Across three seeds, median times were **53.47 s on CUDA and 2,983.91 s upstream**, including 26 snapshots and a final filesystem sync. Both wrote about 29 GB per run in the full-matrix comparison.
+
+With snapshots disabled, median simulation-loop times were **14.87 s on CUDA and 2,744.94 s upstream**, about **180×**. Both engines used the same initial positions, rates, rule and simulation schedule. The CPU harness uses the upstream engine with a benchmark-specific driver. The figures are from an earlier FP64 CUDA build on ARC. The engines use different random streams, so individual trajectories differ. [Archived benchmark method and inputs][benchmark-method] · [Individual runs][benchmark-runs] · [Full-matrix controls][benchmark-output]
+
+[benchmark-method]: https://github.com/matthewpeterkort/PhysiCell/blob/406a507cdfea0b0969cb2c23f6ccae0c6fd7efa5/docs/benchmarks/spheroid/README.md
+[benchmark-runs]: https://github.com/matthewpeterkort/PhysiCell/blob/406a507cdfea0b0969cb2c23f6ccae0c6fd7efa5/docs/benchmarks/spheroid/runs.csv
+[benchmark-output]: https://github.com/matthewpeterkort/PhysiCell/blob/406a507cdfea0b0969cb2c23f6ccae0c6fd7efa5/docs/benchmarks/spheroid/gpu-control.csv
+
 ## Choosing GPUs
 
 Start with one GPU. If a run needs more memory, try `--gpus 2` on a single host with peer access and native peer atomics between every selected pair. Allow space for growth with `--capacity N`. Time a representative interval with your save cadence and include the final write. Extra GPUs can increase communication time.
