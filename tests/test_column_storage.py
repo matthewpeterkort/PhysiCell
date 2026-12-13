@@ -49,6 +49,34 @@ def check_imports(directory, *, memcheck=False):
     print("Imported state matched with and without orientation capture, including distributed parameters.")
 
 
+def check_rate_columns(directory, *, memcheck=False):
+    """Two mutable rates keep separate GPU and host placement across births."""
+    config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
+    for axis in "xyz":
+        config["domain"][axis + "_max"] = "240"
+    config["user_parameters"]["number_of_cells"]["value"] = "0"
+    config["overall"]["max_time"] = "0.02"
+    config["initial_conditions"]["cell_positions"].update(
+        enabled="true", folder=str(directory), filename="rates.csv")
+    named(config["cell_definitions"], "tumor")["phenotype"]["cycle"]["phase_transition_rates"][0]["value"] = "100"
+    (directory / "rates.csv").write_text(
+        "x,y,z,type,anti_tumoral_factor secretion,apoptosis\n"
+        "40,40,40,tumor,1.25,0\n"
+        "120,120,120,t_cell,2.5,0.000001\n")
+    path = directory / "rates.yaml"
+    write_model(config, path)
+    states = []
+    capacity = 500_003
+    for host in (False, True):
+        result = simulate(path, directory / f"rates-{host}", capacity, host_columns=host, memcheck=memcheck)
+        assert result.returncode == 0, result.stderr
+        assert "rate_columns 2" in result.stderr, result.stderr
+        host_bytes = int(re.search(r"CUDA cell columns host_bytes (\d+)", result.stderr)[1])
+        assert host_bytes == (8 * capacity if host else 0), result.stderr
+        states.append(next(line for line in result.stderr.splitlines() if line.startswith("CUDA state ")))
+    assert states[0] == states[1] and "live 3 dead 0" in states[0], states
+
+
 def check_growth(directory, *, memcheck=False):
     model = directory / "burst.yaml"
     config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
@@ -218,6 +246,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory(prefix="physicell-columns-") as temporary:
         directory = Path(temporary)
         check_imports(directory, memcheck=memcheck)
+        check_rate_columns(directory, memcheck=memcheck)
         check_growth(directory, memcheck=memcheck)
         check_regrowth(directory, memcheck=memcheck)
         check_motility(directory, memcheck=memcheck)

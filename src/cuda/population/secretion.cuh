@@ -76,8 +76,8 @@ static __global__ void resident_secretion(unsigned int first_block, resident_vie
                 break;
         const auto cell = inputs ? inputs[index] : secretion_state(view.cells[slots[index]]);
         const auto& rates = view.substrates[cell.type * view.substrates_count + substrate];
-        const auto column = view.rates.columns[substrate];
-        const auto secretion = column >= 0 ? resident_rate_at(view, slots[index], column) :
+        const auto* column = view.rates[substrate];
+        const auto secretion = column ? column[slots[index]] :
             cell.alive ? view.types[cell.type].secretion[substrate] : 0.0;
         const auto uptake = cell.alive ? rates.uptake : rates.uptake * 0.10;
         const auto weight = dt * cell.volume / voxel_volume;

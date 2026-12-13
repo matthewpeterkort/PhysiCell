@@ -22,13 +22,6 @@ static constexpr unsigned int removal_event = 2u;
 
 static constexpr unsigned int resident_rate_count = resident_max_substrates + resident_death_models;
 
-struct resident_rates
-{
-    double* values = nullptr;
-    int columns[resident_rate_count]{};
-    unsigned int width = 0;
-};
-
 struct resident_volume_profile
 {
     double fluid, nuclear, cytoplasmic, calcification;
@@ -134,7 +127,7 @@ struct resident_view
     unsigned int* geometry_type;
     unsigned int* nuclei;
     unsigned int substrates_count, capacity, seed;
-    resident_rates rates;
+    double* rates[resident_rate_count]{};
     bool distributed;
 };
 
@@ -212,7 +205,6 @@ struct gpu_resident_cells
     std::uint64_t diffusion_epoch = 0, phenotype_epoch = 0, mechanics_epoch = 0;
 
     column_storage columns;
-    device_buffer<double> rate_table;
     host_volumes volume_staging;
     device_buffer<resident_control> control;
     device_buffer<resident_type> types;

@@ -160,56 +160,37 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const re
     if (needs.bias)
         view.bias_direction = columns.allocate<resident_direction>(slots);
 
-    auto& rates = view.rates;
     for (unsigned int i = 0; i < resident_rate_count; ++i)
-        rates.columns[i] = needs.mutable_rates[i] ? static_cast<int>(rates.width++) : -1;
-    // Rate columns have capacity stride. A single contiguous prefix covers
-    // every live row only when the table contains at most one column.
-    if (rates.width == 1)
-    {
-        const auto death = std::any_of(needs.mutable_rates.begin() + resident_max_substrates,
-                                       needs.mutable_rates.end(), [](bool value) { return value; });
-        rates.values = columns.allocate<double>(slots, initial.host_columns && death);
-    }
-    else if (rates.width)
-    {
-        p.rate_table.reserve(static_cast<std::size_t>(slots) * rates.width);
-        rates.values = p.rate_table.data();
-    }
-}
-
-static __device__ double& resident_rate_at(resident_view view, unsigned int slot, unsigned int column)
-{
-    return view.rates.values[static_cast<std::size_t>(column) * view.capacity + slot];
+        if (needs.mutable_rates[i])
+            view.rates[i] = columns.allocate<double>(slots, initial.host_columns && i >= resident_max_substrates);
 }
 
 static __device__ double resident_secretion_rate(resident_view view, unsigned int slot, unsigned int substrate)
 {
-    const auto column = view.rates.columns[substrate];
-    if (column >= 0)
-        return resident_rate_at(view, slot, column);
+    if (const auto* column = view.rates[substrate])
+        return column[slot];
     const auto& cell = view.cells[slot];
     return cell.death < 0 ? view.types[cell.type].secretion[substrate] : 0.0;
 }
 
 static __device__ double resident_death_rate(resident_view view, unsigned int slot, unsigned int model)
 {
-    const auto column = view.rates.columns[resident_max_substrates + model];
-    return column >= 0 ? resident_rate_at(view, slot, column) :
-        view.types[view.cells[slot].type].death_rates[model];
+    if (const auto* column = view.rates[resident_max_substrates + model])
+        return column[slot];
+    return view.types[view.cells[slot].type].death_rates[model];
 }
 
 static __device__ void resident_set_rate(resident_view view, unsigned int slot, unsigned int index, double value)
 {
-    const auto column = view.rates.columns[index];
-    if (column >= 0)
-        resident_rate_at(view, slot, column) = value;
+    if (auto* column = view.rates[index])
+        column[slot] = value;
 }
 
 static __device__ void resident_copy_rates(resident_view view, unsigned int from, unsigned int to)
 {
-    for (unsigned int column = 0; column < view.rates.width; ++column)
-        resident_rate_at(view, to, column) = resident_rate_at(view, from, column);
+    for (auto* column : view.rates)
+        if (column)
+            column[to] = column[from];
 }
 
 static __device__ void resident_store_rates(resident_view view, unsigned int slot,

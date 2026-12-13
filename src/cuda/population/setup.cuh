@@ -31,8 +31,7 @@ static void distribute_population(gpu_resident_cells& p)
     if (!devices.multiple())
         return;
     const auto spread = [&](auto&... columns) { (columns.distribute(devices), ...); };
-    spread(p.rate_table, p.profiles);
-    spread(p.pairs, p.spatial_scratch, p.velocities, p.voxel_reach, p.block_reach,
+    spread(p.profiles, p.pairs, p.spatial_scratch, p.velocities, p.voxel_reach, p.block_reach,
         p.centers, p.neighbor_offsets, p.neighbors, p.heads, p.tails, p.members);
     spread(p.spring_counts, p.spring_targets, p.detachments, p.attacks, p.interaction_events,
         p.interaction_claims, p.interaction_keys, p.ordered_interaction_keys);
@@ -267,7 +266,8 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
         const auto mechanics = plan.linked_mechanics ? "linked" : p.implicit_mechanics_bins ? "spatial" : "indexed";
         std::clog << "CUDA population source " << (initial.generated_per_type ? "generated" : "imported")
                   << " mechanics " << mechanics << " can_divide " << p.can_divide << " can_die " << can_die
-                  << " rate_columns " << p.view.rates.width << '\n';
+                  << " rate_columns "
+                  << std::count(needs.mutable_rates.begin(), needs.mutable_rates.end(), true) << '\n';
         std::clog << "CUDA scratch selection_bytes " << p.select_scratch.capacity()
                   << " spatial_bytes " << p.spatial_scratch.capacity()
                   << " velocity_bytes " << p.velocities.capacity() * sizeof(resident_velocity)
