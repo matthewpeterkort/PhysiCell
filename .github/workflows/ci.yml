@@ -31,6 +31,7 @@ jobs:
         run: brew install libyaml pkgconf
       - run: python -m pip install -e '.[test]'
       - run: make -j3 check
+      - run: make -j3 check PRECISION=fp64 SLOT_BITS=64
       - run: make check-analysis
 
   precision:
@@ -59,12 +60,18 @@ jobs:
   models:
     needs: cuda-build
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - {precision: fp32, slots: 32}
+          - {precision: fp64, slots: 64}
     steps:
       - uses: actions/checkout@v6
       - uses: ./.github/actions/cuda
         with:
           arch: sm_80
-          precision: fp64
+          precision: ${{ matrix.precision }}
+          slots: ${{ matrix.slots }}
           target: check-models
 
   python:

@@ -7,6 +7,9 @@ inputs:
   precision:
     description: Floating point build
     required: true
+  slots:
+    description: Cell slot width in bits
+    default: '32'
   target:
     description: Make target
     default: project_gpu
@@ -24,16 +27,17 @@ runs:
     - uses: actions/cache@v5
       with:
         path: build
-        key: cuda-${{ inputs.arch }}-${{ inputs.precision }}-${{ hashFiles('.github/actions/cuda/Dockerfile', 'Makefile', 'src/**') }}
+        key: cuda-${{ inputs.arch }}-${{ inputs.precision }}-${{ inputs.slots }}-${{ hashFiles('.github/actions/cuda/Dockerfile', 'Makefile', 'src/**') }}
         restore-keys: |
-          cuda-${{ inputs.arch }}-${{ inputs.precision }}-
+          cuda-${{ inputs.arch }}-${{ inputs.precision }}-${{ inputs.slots }}-
     - name: Compile with cached objects and current dependency files
       shell: bash
       env:
         ARCH: ${{ inputs.arch }}
         PRECISION: ${{ inputs.precision }}
+        SLOT_BITS: ${{ inputs.slots }}
         TARGET: ${{ inputs.target }}
       run: |
         docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/workspace" \
-          physicell-ci:cuda make -B -j2 "$TARGET" PRECISION="$PRECISION" \
+          physicell-ci:cuda make -B -j2 "$TARGET" PRECISION="$PRECISION" SLOT_BITS="$SLOT_BITS" \
           CXX="ccache g++" NVCC="ccache nvcc" NVCC_FLAGS="-O3 -std=c++20 -arch=$ARCH"

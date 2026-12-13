@@ -29,8 +29,10 @@ export PYTHONUNBUFFERED=1
 export NVCC_FLAGS="${NVCC_FLAGS:--O3 -std=c++20 -arch=sm_80}"
 build_id=$(find Makefile src -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
 printf 'GPU checks for Slurm job %s, source %s\n' "$SLURM_JOB_ID" "$build_id"
-trap 'printf "GPU_CHECK job=%s source=%s exit=%d\\n" "$SLURM_JOB_ID" "$build_id" "$?"' EXIT
-case "${1:-all}" in
+mode=${1:-all}
+export SLOT_BITS="${SLOT_BITS:-32}"
+trap 'printf "GPU_CHECK job=%s source=%s exit=%d mode=%s slots=%s\n" "$SLURM_JOB_ID" "$build_id" "$?" "$mode" "$SLOT_BITS"' EXIT
+case "$mode" in
     all) suites=(check-models check-gpu check-gpu-memcheck check-multi-gpu) ;;
     single) suites=(check-models check-gpu check-gpu-memcheck) ;;
     kernels) suites=(check-models) ;;
