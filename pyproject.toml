@@ -10,7 +10,8 @@ requires-python = ">=3.10"
 dependencies = ["numpy>=1.24"]
 
 [project.optional-dependencies]
-notebook = ["jupyterlab>=4", "matplotlib>=3.7"]
+viz = ["pyvista>=0.46"]
+notebook = ["jupyterlab>=4", "matplotlib>=3.7", "pyvista[jupyter]>=0.46"]
 test = ["pytest>=8", "PyYAML>=6", "ruff>=0.10"]
 
 [tool.pytest.ini_options]

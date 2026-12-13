@@ -223,6 +223,51 @@ class TestSnapshot:
             with pytest.raises(ValueError, match="concentration payload"):
                 snapshot.fields()
 
+    def test_pyvista_voxel_centers_and_selected_fields(self):
+        pv = pytest.importorskip("pyvista")
+        from physicell.visualization import field_grid
+
+        self.meta["mesh"].update(units="micron", bounding_box=[0, -10, -5, 19, 10, 5])
+        self.meta["fields"]["layout"] = "substrate-major-f64-le"
+        self.field[:, 4:].T.tofile(self.root / "field")
+        frame = self.snapshot()
+        grid = field_grid(frame, "signal")
+        assert list(grid.cell_data) == ["signal"]
+        assert grid.dimensions == (3, 3, 2)
+        np.testing.assert_array_equal(grid.cell_centers().points, self.field[:, :3])
+        np.testing.assert_array_equal(grid.cell_data["signal"], self.field[:, 5])
+        path = self.root / "fields.vti"
+        field_grid(frame).save(path)
+        loaded = pv.read(path)
+        np.testing.assert_array_equal(loaded.cell_data["oxygen"], self.field[:, 4])
+        assert loaded.field_data["space_units"][0] == "micron"
+
+    def test_pyvista_points_and_exact_ids(self):
+        pv = pytest.importorskip("pyvista")
+        from physicell.visualization import cell_cloud
+
+        self.meta["mesh"]["units"] = "micron"
+        cells = self.meta["cells"]
+        cells["columns"][2]["name"] = "position"
+        cells["columns"].append({"name": "radius", "index": 6, "size": 1})
+        cells["width"] = 7
+        ids = np.array([2**53 + 9, 19, 9], dtype="<u8")
+        ids.tofile(self.root / "ids.bin")
+        cells["exact_ids"] = {"ID": {"file": "ids.bin", "layout": "u64-le", "count": 3}}
+        self.cells[0, 0] = np.nan
+        write_mat(self.root / "cells.mat", np.column_stack((self.cells, [2, 4, 8])))
+        frame = self.snapshot()
+        cloud = cell_cloud(frame)
+        path = self.root / "cells.vtp"
+        cloud.save(path)
+        loaded = pv.read(path)
+        np.testing.assert_array_equal(loaded.points, self.cells[:, 2:5])
+        np.testing.assert_array_equal(loaded["ID"], ids)
+        np.testing.assert_array_equal(loaded["radius"], [2, 4, 8])
+        assert loaded.field_data["simulation_time"][0] == frame.simulation_time
+        cloud.points[0] = 0
+        np.testing.assert_array_equal(frame.cell_column("position"), self.cells[:, 2:5])
+
     def test_type_defaults_and_dense_override_batch(self):
         self.meta["schema_version"] = 2
         self.meta["cells"]["type_defaults"] = {
