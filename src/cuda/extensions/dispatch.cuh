@@ -17,6 +17,11 @@ struct RuleSlot
     Rule rule{};
     bool active{};
 
+    static RuleSlot select(const std::optional<typename Model::Device>& device)
+    {
+        return device ? RuleSlot{device->phenotype, true} : RuleSlot{};
+    }
+
     __device__ real apply(const PhenotypeCell& cell) const
     {
         if constexpr (std::is_same_v<Rule, NoPhenotype>)
@@ -62,13 +67,8 @@ struct Bindings<Catalog<Models...>>
         else if constexpr (sizeof...(Models) == 1)
             return std::get<0>(modules)->phenotype;
         else
-        {
-            const auto select = []<class Model>(const std::optional<typename Model::Device>& device) {
-                return device ? RuleSlot<Model>{device->phenotype, true} : RuleSlot<Model>{};
-            };
             return Rules<Models...>{
-                select.template operator()<Models>(std::get<std::optional<typename Models::Device>>(modules))...};
-        }
+                RuleSlot<Models>::select(std::get<std::optional<typename Models::Device>>(modules))...};
     }
 
     void contacts(const ContactPhase& phase) const
