@@ -9,75 +9,129 @@ ifeq ($(shell uname -s),Darwin)
 ifeq ($(origin CXX),default)
 CXX := clang++
 endif
-OPENMP_PREFIX ?= $(shell brew --prefix libomp 2>/dev/null)
-OMP_FLAGS ?= -Xpreprocessor -fopenmp -I$(OPENMP_PREFIX)/include
-OMP_LIBS ?= -L$(OPENMP_PREFIX)/lib -lomp
-else
-OMP_FLAGS ?= -fopenmp
-OMP_LIBS ?= -fopenmp
 endif
 
 CXXFLAGS ?= -O3 -march=native -std=c++20
-CORE_FLAGS = $(filter-out -O%,$(CXXFLAGS)) -O2
+HOST_WARNINGS := -Werror=unused-function
 NVCC ?= nvcc
-NVCC_FLAGS ?= -O3 -std=c++17
-BUILD := build
-BIO := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard BioFVM/*.cpp))
-CORE := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard core/*.cpp modules/*.cpp custom_modules/*.cpp))
-HOST := $(BUILD)/BioFVM/BioFVM_diffusion_cpu.o
-CUDA := $(BUILD)/BioFVM/BioFVM_diffusion_cuda.o
-CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_gradients
-CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration
-CUDALIBS ?= -Xcompiler=-fopenmp
+NVCC_FLAGS ?= -O3 -std=c++20
+CLANG_TIDY ?= clang-tidy
+PYTHON ?= python3
+PYTEST = $(PYTHON) -m pytest -q
+PEERS ?= 2
+YAML_CFLAGS ?= $(shell pkg-config --cflags yaml-0.1)
+YAML_LIBS ?= $(shell pkg-config --libs yaml-0.1)
+PRECISION ?= fp32
+ifeq ($(PRECISION),fp32)
+PRECISION_FLAGS := -DPHYSICELL_FP32=1
+else ifeq ($(PRECISION),fp64)
+PRECISION_FLAGS := -DPHYSICELL_FP32=0
+else
+$(error PRECISION must be fp32 or fp64)
+endif
 
-.PHONY: all gpu check check-gpu check-gpu-parity bench bench-gpu clean
+SLOT_BITS ?= 32
+ifeq ($(SLOT_BITS),64)
+PRECISION_FLAGS += -DPHYSICELL_WIDE_SLOTS=1
+SLOT_SUFFIX := -wide
+else ifneq ($(SLOT_BITS),32)
+$(error SLOT_BITS must be 32 or 64)
+endif
+BUILD := build/$(PRECISION)$(SLOT_SUFFIX)
+FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/microenvironment/*.cpp))
+APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/*.cpp src/output/*.cpp src/engine/*.cpp src/checkpoint/*.cpp))
+MAIN := $(BUILD)/src/main.o
+HOST := $(BUILD)/tests/cuda/components_host.o
+CUDA_COMPONENTS := $(BUILD)/tests/cuda/components.o
+CUDA_FIELD := $(BUILD)/src/cuda/field/transfer.o $(BUILD)/src/cuda/field/diffusion.o \
+              $(BUILD)/src/cuda/parallel/device_group.o
+CUDA := $(BUILD)/src/cuda/runtime.o $(CUDA_FIELD)
+CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive
+CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions
+TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs test_precision))
+
+.PHONY: all gpu project_gpu check check-analysis check-models check-gpu check-gpu-memcheck check-multi-gpu check-gpu-parity check-precision check-precision-gpu tidy-unused clean
 all: project_gpu
 gpu: project_gpu
 
-project_gpu: $(BUILD)/main.o $(CORE) $(BIO) $(CUDA)
-	$(NVCC) $(NVCC_FLAGS) $(CUDALIBS) $^ -o $@
+project_gpu: $(BUILD)/project_gpu
+	cp -f $< $@
 
-$(CORE) $(BUILD)/BioFVM/BioFVM_mesh.o: CXXFLAGS := $(CORE_FLAGS)
+$(BUILD)/project_gpu: $(MAIN) $(APP) $(FIELD) $(CUDA)
+	$(NVCC) $(NVCC_FLAGS) -Xcompiler=-pthread $^ $(CUDALIBS) -lcuda $(YAML_LIBS) -o $@
+
+$(BUILD)/src/config/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
+$(BUILD)/src/output/snapshot.o: CPPFLAGS += -pthread
 
 $(BUILD)/%.o: %.cpp Makefile
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) -I. $(CXXFLAGS) $(OMP_FLAGS) -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) $(HOST_WARNINGS) -MMD -MP -c $< -o $@
 
-$(HOST): BioFVM/BioFVM_diffusion_cuda.cu Makefile
+$(HOST): tests/cuda/components.cu Makefile
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) -I. $(CXXFLAGS) $(OMP_FLAGS) -MMD -MP -x c++ -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) -MMD -MP -x c++ -c $< -o $@
 
-$(CUDA): BioFVM/BioFVM_diffusion_cuda.cu BioFVM/BioFVM_diffusion_cuda.h BioFVM/BioFVM_resident_cells.h BioFVM/BioFVM_resident_cells.inc Makefile
+$(BUILD)/%.o: %.cu Makefile
 	@mkdir -p $(@D)
-	$(NVCC) $(NVCC_FLAGS) -D BioFVM_USE_CUDA -c $< -o $@
+	$(NVCC) $(CPPFLAGS) $(PRECISION_FLAGS) $(NVCC_FLAGS) -Isrc -MMD -MP -c $< -o $@
 
-$(BUILD)/%: $(BUILD)/BioFVM/tests/%.o $(BIO) $(HOST)
-	$(CXX) $(LDFLAGS) $^ $(OMP_LIBS) -o $@
+$(BUILD)/test_diffusion_cuda_integration $(BUILD)/test_diffusion_cuda_integration_gpu: $(BUILD)/src/microenvironment/vector.o
+$(BUILD)/test_checkpoint_archive: $(BUILD)/tests/test_checkpoint_archive.o $(BUILD)/src/checkpoint/archive.o
+	$(CXX) $(LDFLAGS) $^ -o $@
 
-$(BUILD)/%_gpu: $(BUILD)/BioFVM/tests/%.o $(BIO) $(CUDA)
-	$(NVCC) $(NVCC_FLAGS) $(CUDALIBS) $^ -o $@
+$(BUILD)/test_matlab: $(BUILD)/src/microenvironment/matlab.o
+$(BUILD)/test_snapshot_ids: $(BUILD)/tests/test_snapshot_ids.o $(BUILD)/src/output/snapshot_ids.o
+	$(CXX) $(LDFLAGS) $^ -o $@
+
+$(BUILD)/%: $(BUILD)/tests/%.o $(HOST)
+	$(CXX) $(LDFLAGS) $^ -o $@
+
+$(BUILD)/%_gpu: $(BUILD)/tests/%.o $(CUDA_COMPONENTS) $(CUDA_FIELD)
+	$(NVCC) $(NVCC_FLAGS) $^ $(CUDALIBS) -lcuda -o $@
 
 check: $(addprefix $(BUILD)/,$(CHECKS))
-	@set -e; for test in $(addprefix $(BUILD)/,$(CHECKS)); do OMP_NUM_THREADS=1 "$$test"; done
+	@set -e; for test in $(addprefix $(BUILD)/,$(CHECKS)); do "$$test"; done
 
-check-gpu: project_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
-	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do OMP_NUM_THREADS=1 "$$test"; done
+check-analysis:
+	$(PYTEST) tests/test_snapshot.py tests/test_lattice.py tests/test_converter.py
+
+check-models: project_gpu
+	SLOT_BITS=$(SLOT_BITS) $(PYTEST) tests/test_validation.py
+
+$(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/test_repeated_runs.o $(APP) $(FIELD) $(CUDA)
+	$(NVCC) $(NVCC_FLAGS) -Xcompiler=-pthread $^ $(CUDALIBS) -lcuda $(YAML_LIBS) -o $@
+
+check-gpu: project_gpu $(BUILD)/test_repeated_runs_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
+	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do "$$test"; done
 	./project_gpu
-	python3 BioFVM/tests/test_resident_model.py
+	$(PYTEST) --require-gpu --build-dir $(BUILD) tests/test_resident_model.py tests/test_replay.py tests/test_checkpoint.py \
+		tests/test_column_storage.py tests/test_python_bindings.py
+
+check-gpu-memcheck: project_gpu
+	$(PYTEST) --require-gpu --memcheck tests/test_column_storage.py tests/test_checkpoint.py::test_restart_without_snapshots
+
+check-multi-gpu: project_gpu
+	$(PYTEST) --require-gpu --gpus $(PEERS) tests/test_multi_gpu.py
 
 check-gpu-parity:
-	python3 BioFVM/tests/test_resident_model.py --check-linked-reference
+	PYTHONPATH="tests$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -c 'from resident_cases import linked_reference; linked_reference()'
 	$(MAKE) project_gpu
-	python3 BioFVM/tests/test_resident_model.py --compare-linked
+	$(PYTEST) --require-gpu --check-linked tests/test_replay.py::test_linked_parity
 
-bench: $(BUILD)/bench_diffusion_cuda
-	"$<" $(ARGS)
+check-precision: TEST_PROGRAM := test_precision
+check-precision-gpu: TEST_PROGRAM := test_precision_gpu
+check-precision check-precision-gpu:
+	$(MAKE) PRECISION=fp64 build/fp64$(SLOT_SUFFIX)/$(TEST_PROGRAM)
+	$(MAKE) PRECISION=fp32 build/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
+	$(PYTHON) tests/compare_precision.py build/fp64$(SLOT_SUFFIX)/$(TEST_PROGRAM) build/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
 
-bench-gpu: $(BUILD)/bench_diffusion_cuda_gpu
-	"$<" $(ARGS)
+tidy-unused:
+	$(CLANG_TIDY) --checks='-*,clang-diagnostic-unused-function,misc-unused-alias-decls,misc-unused-using-decls' \
+	    --warnings-as-errors='*' $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD) $(TEST_OBJECTS)) \
+	    -- -std=c++20 -Wunused-function -Isrc $(CPPFLAGS) $(PRECISION_FLAGS) $(YAML_CFLAGS)
 
 clean:
-	rm -rf $(BUILD) project project_gpu
+	rm -rf build project project_gpu
 
-.SECONDARY: $(addprefix $(BUILD)/BioFVM/tests/,$(addsuffix .o,$(CHECKS) bench_diffusion_cuda))
--include $(shell find $(BUILD) -name '*.d' 2>/dev/null)
+.SECONDARY: $(HOST) $(CUDA_COMPONENTS) $(TEST_OBJECTS)
+-include $(patsubst %.o,%.d,$(MAIN) $(APP) $(FIELD) $(HOST) $(CUDA) $(CUDA_COMPONENTS) $(TEST_OBJECTS))

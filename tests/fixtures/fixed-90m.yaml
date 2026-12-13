@@ -1,0 +1,515 @@
+cell_rules:
+  - protocol: CBHG
+    version: 3.0
+    format: csv
+    enabled: false
+    folder: "./config"
+    filename: cell_rules.csv
+domain:
+  x_min: 0
+  x_max: 4680
+  y_min: 0
+  y_max: 4680
+  z_min: 0
+  z_max: 4680
+  dx: 30
+  dy: 30
+  dz: 30
+  use_2D: false
+overall:
+  max_time: .11
+  time_units: min
+  space_units: micron
+  dt_diffusion: 0.01
+  dt_mechanics: .05
+  dt_phenotype: .10
+save:
+  folder: output/fixed
+  full_data: {interval: 0.25, enable: false}
+options:
+  legacy_random_points_on_sphere_in_divide: false
+  virtual_wall_at_domain_edge: true
+  random_seed: 5
+  disable_automated_spring_adhesions: true
+microenvironment_setup:
+  substrates:
+    - name: anti_tumoral_factor
+      units: dimensionless
+      ID: 0
+      physical_parameter_set: {diffusion_coefficient: 3, decay_rate: 0.001}
+      initial_condition: 0.0
+      Dirichlet_boundary_condition: {enabled: false, value: 0.0}
+      Dirichlet_options:
+        - {ID: xmin, enabled: false}
+        - {ID: xmax, enabled: false}
+        - {ID: ymin, enabled: false}
+        - {ID: ymax, enabled: false}
+        - {ID: zmin, enabled: false}
+        - {ID: zmax, enabled: false}
+    - name: pro_tumoral_factor
+      units: dimensionless
+      ID: 1
+      physical_parameter_set: {diffusion_coefficient: 3, decay_rate: 0.001}
+      initial_condition: 0
+      Dirichlet_boundary_condition: {enabled: false, value: 0}
+      Dirichlet_options:
+        - {ID: xmin, enabled: false, value: 0}
+        - {ID: xmax, enabled: false, value: 0}
+        - {ID: ymin, enabled: false, value: 0}
+        - {ID: ymax, enabled: false, value: 0}
+        - {ID: zmin, enabled: false, value: 0}
+        - {ID: zmax, enabled: false, value: 0}
+    - name: drug_1
+      units: dimensionless
+      ID: 2
+      physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 5e-2}
+      initial_condition: 0
+      Dirichlet_boundary_condition: {enabled: false, value: 0}
+      Dirichlet_options:
+        - {ID: xmin, enabled: false, value: 0}
+        - {ID: xmax, enabled: false, value: 0}
+        - {ID: ymin, enabled: false, value: 0}
+        - {ID: ymax, enabled: false, value: 0}
+        - {ID: zmin, enabled: false, value: 0}
+        - {ID: zmax, enabled: false, value: 0}
+    - name: tumor_molecule
+      units: dimensionless
+      ID: 3
+      physical_parameter_set: {diffusion_coefficient: 2, decay_rate: 0.1}
+      initial_condition: 0
+      Dirichlet_boundary_condition: {enabled: false, value: 0}
+      Dirichlet_options:
+        - {ID: xmin, enabled: false, value: 0}
+        - {ID: xmax, enabled: false, value: 0}
+        - {ID: ymin, enabled: false, value: 0}
+        - {ID: ymax, enabled: false, value: 0}
+        - {ID: zmin, enabled: false, value: 0}
+        - {ID: zmax, enabled: false, value: 0}
+    - name: cytokine
+      units: dimensionless
+      ID: 4
+      physical_parameter_set: {diffusion_coefficient: 0.003, decay_rate: 0.01}
+      initial_condition: 0.0
+      Dirichlet_boundary_condition: {enabled: false, value: 0.0}
+      Dirichlet_options:
+        - {ID: xmin, enabled: false}
+        - {ID: xmax, enabled: false}
+        - {ID: ymin, enabled: false}
+        - {ID: ymax, enabled: false}
+        - {ID: zmin, enabled: false}
+        - {ID: zmax, enabled: false}
+  options:
+    calculate_gradients: true
+    track_internalized_substrates_in_each_agent: false
+    initial_condition: {type: matlab, enabled: false, filename: "./config/initial.mat"}
+    dirichlet_nodes: {type: matlab, enabled: false, filename: "./config/dirichlet.mat"}
+cell_definitions:
+  - name: tumor
+    ID: 0
+    phenotype:
+      cycle:
+        code: 5
+        name: live
+        phase_transition_rates:
+          - {start_index: 0, end_index: 0, fixed_duration: false, value: 0}
+        standard_asymmetric_division:
+          enabled: false
+          probabilities:
+            - {name: tumor, value: 1.0}
+            - {name: t_cell, value: 0}
+            - {name: macrophage, value: 0}
+      death:
+        - code: 100
+          name: apoptosis
+          death_rate: 0
+          phase_durations:
+            - {index: 0, fixed_duration: true, value: 516}
+          parameters:
+            unlysed_fluid_change_rate: 0.05
+            lysed_fluid_change_rate: 0
+            cytoplasmic_biomass_change_rate: 1.66667e-02
+            nuclear_biomass_change_rate: 5.83333e-03
+            calcification_rate: 0
+            relative_rupture_volume: 2.0
+        - code: 101
+          name: necrosis
+          death_rate: 0
+          phase_durations:
+            - {index: 0, fixed_duration: true, value: 0}
+            - {index: 1, fixed_duration: true, value: 86400}
+          parameters:
+            unlysed_fluid_change_rate: 0.05
+            lysed_fluid_change_rate: 0
+            cytoplasmic_biomass_change_rate: 1.66667e-02
+            nuclear_biomass_change_rate: 5.83333e-03
+            calcification_rate: 0
+            relative_rupture_volume: 2.0
+      volume:
+        total: 150
+        fluid_fraction: 0.75
+        nuclear: 50
+        fluid_change_rate: 0.05
+        cytoplasmic_biomass_change_rate: 0.0045
+        nuclear_biomass_change_rate: 0.0055
+        calcified_fraction: 0
+        calcification_rate: 0
+        relative_rupture_volume: 2.0
+      mechanics:
+        cell_cell_adhesion_strength: 0.4
+        cell_cell_repulsion_strength: 10.0
+        relative_maximum_adhesion_distance: 1.25
+        cell_adhesion_affinities:
+          - {name: t_cell, value: 1.0}
+          - {name: macrophage, value: 1.0}
+          - {name: tumor, value: 1}
+        options:
+          set_relative_equilibrium_distance: {enabled: false, value: 1.8}
+          set_absolute_equilibrium_distance: {enabled: false, value: 15.12}
+        attachment_elastic_constant: 0.01
+        attachment_rate: 0.0
+        detachment_rate: 0.0
+        maximum_number_of_attachments: 12
+      motility:
+        speed: 0.0
+        persistence_time: 0.0
+        migration_bias: 0.0
+        options:
+          enabled: false
+          use_2D: false
+          chemotaxis: {enabled: false, substrate: anti_tumoral_factor, direction: 1}
+          advanced_chemotaxis:
+            enabled: false
+            normalize_each_gradient: false
+            chemotactic_sensitivities:
+              - {substrate: anti_tumoral_factor, value: 0.0}
+              - {substrate: pro_tumoral_factor, value: 0.0}
+              - {substrate: drug_1, value: 0.0}
+              - {substrate: tumor_molecule, value: 0.0}
+              - {substrate: cytokine, value: 0.0}
+      secretion:
+        - name: anti_tumoral_factor
+          secretion_rate: 0.0
+          secretion_target: 1.0
+          uptake_rate: 0
+          net_export_rate: 0.0
+        - name: pro_tumoral_factor
+          secretion_rate: 0.0
+          secretion_target: 1.0
+          uptake_rate: 0
+          net_export_rate: 0.0
+        - name: drug_1
+          secretion_rate: 0.0
+          secretion_target: 1.0
+          uptake_rate: 0.0
+          net_export_rate: 0.0
+        - name: tumor_molecule
+          secretion_rate: 1.0
+          secretion_target: 1.0
+          uptake_rate: 0.0
+          net_export_rate: 0.0
+        - name: cytokine
+          secretion_rate: 0.0
+          secretion_target: 1.0
+          uptake_rate: 0.0
+          net_export_rate: 0.0
+      cell_interactions:
+        apoptotic_phagocytosis_rate: 0
+        necrotic_phagocytosis_rate: 0
+        other_dead_phagocytosis_rate: 0
+        live_phagocytosis_rates:
+          - {name: t_cell, value: 0.0}
+          - {name: macrophage, value: 0.0}
+          - {name: tumor, value: 0}
+        attack_rates:
+          - {name: t_cell, value: 0.0}
+          - {name: macrophage, value: 0.0}
+          - {name: tumor, value: 0}
+        attack_damage_rate: 0.0
+        attack_duration: 0.0
+        fusion_rates:
+          - {name: t_cell, value: 0.0}
+          - {name: macrophage, value: 0.0}
+          - {name: tumor, value: 0}
+      cell_transformations:
+        transformation_rates:
+          - {name: t_cell, value: 0.0}
+          - {name: macrophage, value: 0.0}
+          - {name: tumor, value: 0}
+      cell_integrity: {damage_rate: 0.0, damage_repair_rate: 0.0}
+    custom_data:
+      sample: {conserved: false, units: dimensionless, value: 1.0}
+    initial_parameter_distributions: {enabled: false}
+  - name: t_cell
+    ID: 1
+    phenotype:
+      cycle:
+        code: 5
+        name: live
+        phase_transition_rates:
+          - {start_index: 0, end_index: 0, fixed_duration: false, value: 0}
+        standard_asymmetric_division:
+          enabled: false
+          probabilities:
+            - {name: tumor, value: 0}
+            - {name: t_cell, value: 1.0}
+            - {name: macrophage, value: 0}
+      death:
+        - code: 100
+          name: apoptosis
+          death_rate: 0
+          phase_transition_rates:
+            - {start_index: 0, end_index: 1, fixed_duration: false, value: 0.001938}
+          parameters:
+            unlysed_fluid_change_rate: 0.05
+            lysed_fluid_change_rate: 0
+            cytoplasmic_biomass_change_rate: 1.66667e-02
+            nuclear_biomass_change_rate: 5.83333e-03
+            calcification_rate: 0
+            relative_rupture_volume: 2.0
+        - code: 101
+          name: necrosis
+          death_rate: 0
+          phase_transition_rates:
+            - {start_index: 0, end_index: 1, fixed_duration: false, value: 9000000000.0}
+            - {start_index: 1, end_index: 2, fixed_duration: true, value: 1.15741e-05}
+          parameters:
+            unlysed_fluid_change_rate: 1.11667e-02
+            lysed_fluid_change_rate: 8.33333e-4
+            cytoplasmic_biomass_change_rate: 5.33333e-05
+            nuclear_biomass_change_rate: 2.16667e-4
+            calcification_rate: 7e-05
+            relative_rupture_volume: 2.0
+      volume:
+        total: 150
+        fluid_fraction: 0.75
+        nuclear: 50
+        fluid_change_rate: 0.05
+        cytoplasmic_biomass_change_rate: 0.0045
+        nuclear_biomass_change_rate: 0.0055
+        calcified_fraction: 0.0
+        calcification_rate: 0.0
+        relative_rupture_volume: 2
+      mechanics:
+        cell_cell_adhesion_strength: 0.4
+        cell_cell_repulsion_strength: 10.0
+        relative_maximum_adhesion_distance: 1.25
+        cell_adhesion_affinities:
+          - {name: t_cell, value: 0}
+          - {name: macrophage, value: 0}
+          - {name: tumor, value: 1.0}
+        options:
+          set_relative_equilibrium_distance: {enabled: false, value: 1.8}
+          set_absolute_equilibrium_distance: {enabled: false, value: 15.12}
+        attachment_elastic_constant: 0.01
+        attachment_rate: 0.0
+        detachment_rate: 0.0
+        maximum_number_of_attachments: 12
+      motility:
+        speed: 0.1
+        persistence_time: 1
+        migration_bias: 0.6
+        options:
+          enabled: true
+          use_2D: false
+          chemotaxis: {enabled: false, substrate: anti_tumoral_factor, direction: 1}
+          advanced_chemotaxis:
+            enabled: true
+            normalize_each_gradient: false
+            chemotactic_sensitivities:
+              - {substrate: anti_tumoral_factor, value: 0.3}
+              - {substrate: pro_tumoral_factor, value: 0}
+              - {substrate: drug_1, value: 0.0}
+              - {substrate: tumor_molecule, value: 0.0}
+              - {substrate: cytokine, value: 0.0}
+      secretion:
+        - name: anti_tumoral_factor
+          secretion_rate: 0.0
+          secretion_target: 1.0
+          uptake_rate: 1.0
+          net_export_rate: 0.0
+        - name: pro_tumoral_factor
+          secretion_rate: 0.0
+          secretion_target: 1.0
+          uptake_rate: 1.0
+          net_export_rate: 0.0
+        - name: drug_1
+          secretion_rate: 0.0
+          secretion_target: 1.0
+          uptake_rate: 0.0
+          net_export_rate: 0.0
+        - name: tumor_molecule
+          secretion_rate: 0.0
+          secretion_target: 1.0
+          uptake_rate: 0.0
+          net_export_rate: 0.0
+        - name: cytokine
+          secretion_rate: 1.0
+          secretion_target: 1.0
+          uptake_rate: 0.0
+          net_export_rate: 0.0
+      cell_interactions:
+        apoptotic_phagocytosis_rate: 0.0
+        necrotic_phagocytosis_rate: 0.0
+        other_dead_phagocytosis_rate: 0.0
+        live_phagocytosis_rates:
+          - {name: t_cell, value: 0.0}
+          - {name: macrophage, value: 0.0}
+          - {name: tumor, value: 0.0}
+        attack_rates:
+          - {name: t_cell, value: 0.0}
+          - {name: macrophage, value: 0.0}
+          - {name: tumor, value: 0.0}
+        attack_damage_rate: 0.0
+        attack_duration: 0.0
+        fusion_rates:
+          - {name: t_cell, value: 0.0}
+          - {name: macrophage, value: 0.0}
+          - {name: tumor, value: 0.0}
+      cell_transformations:
+        transformation_rates:
+          - {name: t_cell, value: 0.0}
+          - {name: macrophage, value: 0.0}
+          - {name: tumor, value: 0.0}
+      cell_integrity: {damage_rate: 0.0, damage_repair_rate: 0.0}
+    custom_data:
+      sample: {conserved: false, units: dimensionless, value: 0.0}
+    initial_parameter_distributions: {enabled: false}
+  - name: macrophage
+    ID: 2
+    phenotype:
+      cycle:
+        code: 5
+        name: live
+        phase_transition_rates:
+          - {start_index: 0, end_index: 0, fixed_duration: false, value: 0}
+        standard_asymmetric_division:
+          enabled: false
+          probabilities:
+            - {name: tumor, value: 0}
+            - {name: t_cell, value: 0}
+            - {name: macrophage, value: 1.0}
+      death:
+        - code: 100
+          name: apoptosis
+          death_rate: 0
+          phase_transition_rates:
+            - {start_index: 0, end_index: 1, fixed_duration: false, value: 0.001938}
+          parameters:
+            unlysed_fluid_change_rate: 0.05
+            lysed_fluid_change_rate: 0
+            cytoplasmic_biomass_change_rate: 1.66667e-02
+            nuclear_biomass_change_rate: 5.83333e-03
+            calcification_rate: 0
+            relative_rupture_volume: 2.0
+        - code: 101
+          name: necrosis
+          death_rate: 0
+          phase_transition_rates:
+            - {start_index: 0, end_index: 1, fixed_duration: false, value: 9000000000.0}
+            - {start_index: 1, end_index: 2, fixed_duration: true, value: 1.15741e-05}
+          parameters:
+            unlysed_fluid_change_rate: 1.11667e-02
+            lysed_fluid_change_rate: 8.33333e-4
+            cytoplasmic_biomass_change_rate: 5.33333e-05
+            nuclear_biomass_change_rate: 2.16667e-4
+            calcification_rate: 7e-05
+            relative_rupture_volume: 2.0
+      volume:
+        total: 150
+        fluid_fraction: 0.75
+        nuclear: 50
+        fluid_change_rate: 0.05
+        cytoplasmic_biomass_change_rate: 0.0045
+        nuclear_biomass_change_rate: 0.0055
+        calcified_fraction: 0.0
+        calcification_rate: 0.0
+        relative_rupture_volume: 2
+      mechanics:
+        cell_cell_adhesion_strength: 0.4
+        cell_cell_repulsion_strength: 10.0
+        relative_maximum_adhesion_distance: 1.25
+        cell_adhesion_affinities:
+          - {name: t_cell, value: 0}
+          - {name: macrophage, value: 0}
+          - {name: tumor, value: 1.0}
+        options:
+          set_relative_equilibrium_distance: {enabled: false, value: 1.8}
+          set_absolute_equilibrium_distance: {enabled: false, value: 15.12}
+        attachment_elastic_constant: 0.01
+        attachment_rate: 0.0
+        detachment_rate: 0.0
+        maximum_number_of_attachments: 12
+      motility:
+        speed: 0.1
+        persistence_time: 1
+        migration_bias: 0.6
+        options:
+          enabled: true
+          use_2D: false
+          chemotaxis: {enabled: true, substrate: tumor_molecule, direction: 1}
+          advanced_chemotaxis:
+            enabled: false
+            normalize_each_gradient: true
+            chemotactic_sensitivities:
+              - {substrate: anti_tumoral_factor, value: 0.3}
+              - {substrate: pro_tumoral_factor, value: -1.5e-1}
+              - {substrate: drug_1, value: 0.0}
+              - {substrate: tumor_molecule, value: 0.0}
+              - {substrate: cytokine, value: 0.0}
+      secretion:
+        - name: anti_tumoral_factor
+          secretion_rate: 0.0
+          secretion_target: 1.0
+          uptake_rate: 0.0
+          net_export_rate: 0.0
+        - name: pro_tumoral_factor
+          secretion_rate: 0.0
+          secretion_target: 1.0
+          uptake_rate: 0.0
+          net_export_rate: 0.0
+        - name: drug_1
+          secretion_rate: 0.0
+          secretion_target: 1.0
+          uptake_rate: 0.0
+          net_export_rate: 0.0
+        - name: tumor_molecule
+          secretion_rate: 0.0
+          secretion_target: 1.0
+          uptake_rate: 0.0
+          net_export_rate: 0.0
+        - name: cytokine
+          secretion_rate: 0.0
+          secretion_target: 1.0
+          uptake_rate: 0.0
+          net_export_rate: 0.0
+      cell_interactions:
+        apoptotic_phagocytosis_rate: 0.0
+        necrotic_phagocytosis_rate: 0.0
+        other_dead_phagocytosis_rate: 0.0
+        live_phagocytosis_rates:
+          - {name: t_cell, value: 0.0}
+          - {name: macrophage, value: 0.0}
+          - {name: tumor, value: 0.0}
+        attack_rates:
+          - {name: t_cell, value: 0.0}
+          - {name: macrophage, value: 0.0}
+          - {name: tumor, value: 0.0}
+        attack_damage_rate: 0.0
+        attack_duration: 0.0
+        fusion_rates:
+          - {name: t_cell, value: 0.0}
+          - {name: macrophage, value: 0.0}
+          - {name: tumor, value: 0.0}
+      cell_transformations:
+        transformation_rates:
+          - {name: t_cell, value: 0.0}
+          - {name: macrophage, value: 0.0}
+          - {name: tumor, value: 0.0}
+      cell_integrity: {damage_rate: 0.0, damage_repair_rate: 0.0}
+    custom_data:
+      sample: {conserved: false, units: dimensionless, value: 0.0}
+    initial_parameter_distributions: {enabled: false}
+initial_conditions:
+  cell_positions: {type: csv, enabled: false, folder: "./config", filename: cells.csv}
+user_parameters:
+  number_of_cells: {type: int, units: none, value: 30000000}

@@ -1,0 +1,111 @@
+#pragma once
+
+#include "../motion_grid.h"
+#include "../field/gradient.cuh"
+#include "random.cuh"
+
+#include <cmath>
+#include <cstdint>
+
+namespace BioFVM
+{
+#if defined(__CUDACC__)
+__host__ __device__
+#endif
+static void normalize_motility(real (&vector)[3])
+{
+    real squared = 1e-32;
+    for (const real v : vector)
+        squared += v * v;
+    const real magnitude = sqrt(squared);
+    for (real& v : vector)
+        v = magnitude <= real(1e-16) ? real(0) : v / magnitude;
+}
+
+#if defined(__CUDACC__)
+__host__ __device__
+#endif
+static gpu_division_output compute_division_displacement(const gpu_division_input& input,
+                                                          unsigned int seed, std::uint64_t step)
+{
+    gpu_division_output result{};
+    random_unit_direction(cell_random(seed, step, input.id, 11, 0),
+                           cell_random(seed, step, input.id, 11, 1), false, result.displacement);
+    const auto& orientation = input.orientation;
+    const auto& draw = result.displacement;
+    const auto projection = input.polarity * (draw[0] * orientation[0] + draw[1] * orientation[1] +
+                                               draw[2] * orientation[2]);
+    for (int axis = 0; axis < 3; ++axis)
+        result.displacement[axis] = (draw[axis] - projection * orientation[axis]) * input.radius;
+    return result;
+}
+
+#if defined(__CUDACC__)
+__host__ __device__
+#endif
+static void compute_motility(const real* field, unsigned int nx, unsigned int ny, unsigned int nz,
+                             unsigned int nv, gpu_gradient_spacing spacing,
+                             const gpu_motility_input& input, const real* weights,
+                             gpu_motility_output& output, gpu_motility_random random)
+{
+    real generated[3];
+    const real* random_direction;
+    if (random.enabled)
+    {
+        constexpr unsigned int motility_purpose = 1;
+        const auto& draw = input.draw;
+        const auto uniform = [&](unsigned int index) {
+            return cell_random(random.seed, random.step, draw.cell_id, motility_purpose, index);
+        };
+        if (draw.persistence_time >= random.dt &&
+            !event_occurs(random.dt / draw.persistence_time, random.seed, random.step,
+                          draw.cell_id, motility_purpose, 0))
+        {
+            output = {};
+            return;
+        }
+        random_unit_direction(uniform(1), uniform(2), draw.restrict_to_2D, generated);
+        random_direction = generated;
+    }
+    else
+        random_direction = input.random_direction;
+    output.redrawn = true;
+    auto& direction = output.bias_direction;
+    if (input.mode == gpu_motility_bias::none)
+    {
+        for (int axis = 0; axis < 3; ++axis)
+            direction[axis] = input.bias_direction[axis];
+    }
+    else if (input.mode == gpu_motility_bias::single)
+    {
+        sample_gradient(field, nx, ny, nz, nv, input.voxel, input.substrate, spacing, direction);
+        for (real& v : direction)
+            v *= input.direction;
+        normalize_motility(direction);
+    }
+    else
+    {
+        for (real& v : direction)
+            v = 0.0;
+        for (unsigned int s = 0; s < input.weight_count; ++s)
+        {
+            real gradient[3];
+            sample_gradient(field, nx, ny, nz, nv, input.voxel, s, spacing, gradient);
+            if (input.mode == gpu_motility_bias::normalized_weighted)
+                normalize_motility(gradient);
+            for (int axis = 0; axis < 3; ++axis)
+                direction[axis] += weights[input.weight_offset + s] * gradient[axis];
+        }
+        normalize_motility(direction);
+    }
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        output.velocity[axis] = input.bias * direction[axis];
+        output.velocity[axis] += (real(1) - input.bias) * random_direction[axis];
+    }
+    normalize_motility(output.velocity);
+    for (real& v : output.velocity)
+        v *= input.speed;
+}
+
+} // namespace BioFVM

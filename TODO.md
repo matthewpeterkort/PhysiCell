@@ -1,146 +1,83 @@
-# TODO
+# Core design probes
 
-The standalone CUDA port covers the supported 3D timestep. This list tracks the remaining scientific validation, model coverage, and scaling work. Use the [removal ledger](REMOVALS.md) for recovery paths, the [storage audit](CELL_STORAGE_AUDIT.md) for per-cell cuts, and the [CUDA validation record](#cuda-validation-record) for historical test results.
+Track engine changes, scientific validation and the checks each stage must pass before scaling up.
 
-## 1. Specify the original scientific model
+## CI follow-ups
 
-- [ ] **Freeze the reference.** Use the imported Dante implementation at `3e222d2` for the original model and the runnable CPU build at `44570c1` for the existing 3D parity fixture. Record the code, XML, CSV rules, initial state, seeds, solver settings, and outputs for each comparison. Dante’s default XML points to an experiment-generated `ic_000055.csv` outside the imported tree. Recover it if available. Otherwise label the matched-input fixture as a reconstruction and record the substitution.
-- [ ] **Translate the paper’s enforceable model rules into TLA+ checks.** Inventory every claim in the [PhysiCell paper and its supplement](https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1005991) that can become a software check. Map each claim to its source section or equation, applicable configuration, and a TLA+ invariant, transition rule, or trace property where practical. Cover phase scheduling and state visibility, contact eligibility, lifecycle transitions, lineage, and conserved quantities. Give continuous equations and stochastic rates numerical or statistical reference checks where a bounded TLA+ abstraction cannot establish accuracy. Record ambiguities and disagreements between the paper and code, including diffusion versus secretion order, before choosing a reference. Use the checks on historical CPU and current CUDA traces. Keep storage layout and traversal order out of the scientific spec unless the model explicitly requires them.
-- [ ] **Model-check small, concrete scenarios.** Use a few cells and voxels and supply stochastic choices as nondeterministic inputs. Check when a rule sees a changed concentration or secretion rate, which cells can divide or be removed, how daughters inherit state, what happens when multiple cells claim the same target, and when attachments disappear. Check that division or ingestion accounts for quantities marked conserved and that the substrate budget accounts for sources, sinks, decay, and boundary flux. Use the historical CPU and CUDA traces to check the same scenarios against the spec. Record each divergence as a bug, an agreed model change, or an open question.
-- [ ] **Validate the numerical and biological assumptions separately.** TLA+ can check the permitted events and their ordering. Compare diffusion and mechanics against numerical reference cases and check sensitivity to timestep and voxel spacing. For the chosen tissue model, cite the evidence for the rules and parameters, then compare predictions to measurements where available. For a pancreatic islet, examples include a measured hormone response over time or changes associated with cell arrangement and proximity to vessels.
+- [ ] Compare cold and warm runner minutes and time to the last required check after consolidation.
+- [ ] Evaluate a lightweight path for docs-only edits that still checks broken links and Markdown.
 
-## 2. Check scientific behavior against the reference
+## Reduce GPU memory traffic
 
-- [ ] **Reproduce the original 2D setup on matched inputs.** The original default used 2D diffusion and motility over 7,200 simulated minutes. The current bundled 0.5-minute 3D smoke test uses different starting cells. Restore CUDA 2D diffusion and planar mechanics for this comparison. Match the field and motion dimensions, initial state, rules, timestep schedule, and duration. Compare 2D, planar cells with a 3D field, and fully 3D only when the scientific question calls for those variants.
-- [ ] **Audit when cells observe changes.** Compare the first diffusion and secretion step, coefficient refresh after a rate or volume change, update order within a voxel, the ordering of rules, phenotype and mechanics, and the final time and snapshot stamps. Exercise voxel crossings and out-of-domain cells. Verify that combining passes or dropping caches preserved the behavior expected by these tests.
-- [ ] **Measure the effect of the new random streams.** CUDA seeds generated positions and orientations on-device and changes how later draws are assigned. Compare fixed initial states first, then compare the generated distributions independently. Run a multi-seed ensemble with motility and spontaneous events enabled. Set tolerances before running for outcomes such as cell counts by type, event rates, spatial distributions, and integrated cytokine. The [three-seed comparison](#cuda-validation-record) saw up to 20.5% difference in integrated cytokine and motivates a larger check.
-- [ ] **Measure the effect of interaction ordering.** CUDA proposes events before applying them and gives contested ingestion and fusion claims cell-ID priority. Compare with the old per-cell loop on shared targets, chains of interacting cells, attacks that continue across steps, and cells that divide or disappear while attached. Permute IDs while keeping geometry and types fixed to see whether the winner policy biases outcomes. Check volume, nuclei, damage, conserved custom data, and both endpoints of each attachment after events.
-- [ ] **Audit shared and omitted state.** Recheck which quantities are immutable by type, which vary by cell, and which are derived or written only to output. Cover transitions that can change that distinction, including death, rupture, fusion, transformation, and asymmetric division. Check per-cell overrides, custom schemas and conserved flags, motion history, absolute rupture thresholds, and fields read by output consumers. Keep FP64 as the reference for any future precision change.
+- [ ] Compare device counts and precision on a representative growing model with realistic saves. Record peak VRAM, startup, step times, snapshot costs and run-to-run spread before publishing GPU selection guidance.
+- [ ] If profiling warrants it, test sharing geometry within a warp or block and reusing unchanged voxel ranges. Include packing, invalidation and peak memory. Verify contacts, force and pressure, field mass, event order and [population observables](docs/validation.md#reproduce-the-large-population-check).
 
-### CUDA validation record
+## Custom user behavior
 
-ARC job `11664809` passed the native integration suite and standalone resident fixtures on one A100-SXM4-80GB. The deterministic CPU comparison disabled motility and spontaneous division. The field matched exactly, the maximum absolute cell-value difference was `6.66e-16`, and neighbor order and forced removal order matched. Separate fixtures exercised division, asymmetric division, conserved custom variables, apoptosis, removal, fusion, phagocytosis, springs, ongoing attacks, and type transformations.
+- [ ] Port one actual upstream C++ callback that reads the field and neighbors and changes cell behavior. Try a compiled device functor, a small kernel API, and a typed expression. Compare which can express the callback, what each exposes about device state, and what a model author must rebuild.
+- [ ] Define when custom behavior reads state and commits changes. Test two cells proposing changes to the same target, and permute their IDs with geometry and types fixed. Check event eligibility and winner distributions against upstream before settling on the API.
 
-In a snapshots-off fixture, 948 starting cells and 393,216 voxels advanced 6.21 simulated minutes. The one-thread CPU build took 12.515 s in the loop and 14.27 s end to end. The resident A100 build took 0.476 s and 3.13 s. CPU and CUDA finished with 951 and 950 cells, respectively. Peak host RSS was 399 MiB on CPU and 580 MiB with CUDA. Nsight recorded 32.35 MiB of peak CUDA-tracked allocations, 17,745,932 bytes uploaded at startup, zero copies during timesteps, and a 20-byte final population summary. Summed kernel times were 415.6 ms for diffusion, 15.0 ms for force and motility, 4.0 ms for secretion, and about 3.2 ms for linked-bin updates and motion.
+## Intracellular models
 
-CUDA draws use the seed, phase epoch, stable cell ID, and draw purpose. The OpenMP reference uses a different stream. With motility enabled, seeds 5, 23, and 101 ended at 48 cells on both backends. Seed 101 showed the largest integrated cytokine difference, 20.5% of the larger total. The field matched exactly when seed 101 ran for the same duration with motility disabled. See the [scale benchmark](docs/scale-benchmark.md#force-and-position-integration-in-one-pass) for the later GPU snapshot parity and 90M results.
+- [ ] Run one small Boolean network and one small ODE in a mixed population. Give each model type its own state layout and allocate state only for cells that use it. Measure the resulting bytes per participating cell and step time. Include [optional columns, geometry and scratch](docs/engine-architecture.md#how-storage-is-chosen) in the total.
+- [ ] Check each solver against a reference trajectory. Exercise inheritance at division, cleanup at death, and state transfer when a cell moves between owners.
 
-## 3. Decide which removed capabilities a target model needs
+## Multi-GPU
 
-- [ ] **Inventory field and cell-model gaps.** Check fixed-concentration boundaries, intracellular substrate tracking and transfer, more than eight substrates, additional live-cycle models such as Ki-67, legacy division orientation, per-cell uptake/export/mechanics overrides, and custom schemas that differ by type. Review the retired spectral, 1D, and explicit diffusion solvers if a reference experiment depends on them.
-- [ ] **Inventory rule and extension gaps.** Verify the supported CBHG v3 rule subset and reject unsupported inputs or targets with useful diagnostics. Review pressure, contacts, custom data, and other signals or targets as needed. Identify models that require custom contact, phenotype, mechanics, or dosing callbacks, or intracellular work from PhysiBoSS, dFBA, or RoadRunner. Capture the smallest reference fixture for each capability we decide to restore.
-- [ ] **Decide whether the target model needs PhysiMeSS.** Determine whether extracellular matrix fiber orientation, cell–fiber forces, or remodeling affect the intended outcomes. If needed, start with a small CPU fixture and use it to decide how fibers should be stored, indexed, and assigned to GPU partitions. See `3e222d2:addons/PhysiMeSS/README.md`.
-- [ ] **Review workflow compatibility.** Check who needs a CPU-only runner, PhysiGym or Python bindings, repeated in-process episodes, old rule CSV formats and rule exports, legacy reports and MultiCellDS readers, in-engine SVG or POV-Ray, or the retired project and experiment scripts. Preserve the historical build and recover specific entry points when a reproduced experiment depends on them.
+- [x] [Compare complete snapshots](tests/test_multi_gpu.py) with one and two devices. Exercise transport across a memory boundary, springs, contested ingestion, division, removal, and cells crossing in both directions.
+- [x] [Scale a single simulation](docs/engine-architecture.md#one-simulation-across-gpus) across peer-connected GPUs on one host. Check population, field and cell fingerprints on the fixed workload.
+- [ ] Profile peer traffic by phase on large, nonuniform, growing populations. Keep position, event, and graph checks when changing spatial ownership. Check whether an extra GPU saves enough elapsed time to justify its use.
 
-## 4. Inspect memory and scale under realistic workloads
+### One simulation across the cluster
 
-- [ ] **Measure the remaining host RAM peaks.** Generated-only populations seed directly in VRAM. Profile CSV and initial-parameter distributions, snapshots, and setup separately. Measure anonymous host RAM, file-backed RAM, peak VRAM, and actual bytes written. Evaluate bounded staging for the file-backed paths and check that it preserves accepted input and output.
-- [ ] **Check snapshot compatibility and cost.** Compare MultiCellDS v2 labels, units, IDs, timestamps, and cell and spring graphs against the historical output. Confirm that diagnostics and downstream scripts still work after the duplicate time-zero export, in-engine rendering, and legacy report cuts. Measure snapshot cadence, formatting, and readback separately. If resumable checkpoints are needed, define the state required for a restart and test a stop-and-resume against an uninterrupted run.
-- [ ] **Exercise capacity and index limits.** Drive population growth, high-degree spring and attack graphs, dense voxel occupancy, repeated allocation and deletion, and long-lived ID creation. Verify failure diagnostics and state at capacity exhaustion. Account for reserved slots, optional features, contacts, and scratch separately when reporting VRAM. Audit 32-bit IDs, indices, and counters before designing a global population that exceeds their range.
-- [ ] **Profile representative long runs.** The 90-million-cell run was a short synthetic test with snapshots off. Repeat with the workload’s actual rule set, springs and interactions where needed, meaningful population change, and the intended output cadence. Measure whether ordered commits, voxel maintenance, allocation, or launch overhead justify further work.
-- [ ] **Define the multi-GPU correctness checks before scaling out.** Specify the interaction and diffusion behavior across partitions, when cells migrate between owners, how stable IDs and links survive migration, and how random draws depend on partitioning.
-- [ ] **Implement spatial partitioning and distributed diffusion.** Compare one- and multi-GPU runs using the same scientific checks. Measure communication and memory at partition boundaries.
+Goal: run one simulation on every A100 and A40 on ARC, about 16 A100s on two hosts and 96 A40s on 12 hosts. Each GPU owns one region of the domain, and the GPUs exchange boundary data over InfiniBand: 200 Gbit/s per A100 host and 100 Gbit/s per A40 host. The current multi-GPU engine cannot do this. It shares memory across one host's cards and requires native peer atomics, which the A40s lack.
 
-### Single-GPU optimization targets
+**Use a single GPU type per run initially.** Measure compute separately from snapshot capture, CPU formatting and local disk writes. Use a growing model before assigning production weights.
 
-Use the [GPU performance hill-climb plan](docs/gpu-hillclimb.md) for the 90M live-cell, 90M-slot workload and acceptance checks. Choose experiments from the latest time and allocation breakdown. Compare competing prototypes before adopting a new architecture. Judge changes against the configured model and use legacy parity for changes that claim to preserve the existing numerical method.
+- Size each block using the [resident layout](docs/engine-architecture.md#how-storage-is-chosen), the peak live population, space for daughters, the field, contacts, sorting, ghosts and checkpoint buffers. Account for the CUDA context per device.
+- Measure boundary bytes and wait time by phase. A first lower bound for one host is external bytes per step divided by its measured usable link bandwidth. Include field sweeps, returning migrants and ghost refreshes.
+- Measure time spent waiting for the slowest rank. Rebalance only when the expected savings before the next checkpoint exceed migration cost.
+- Estimate simulated hours per wall hour from measured single-host rates and scaling efficiency. Reconsider mixed GPU types when the slower pool is within about threefold on a matched compute workload.
 
-- [x] **Measure GPU time by phase at 90M.** ARC job `11665825` traced the [saved XML](config/scale_a100_90m.xml) at 90M and 135M slots with snapshots off. Use the 90M-slot run for current comparisons.
-- [x] **Use fine bins and spatial work assignment for compact mechanics.** Both 90M fixtures ran fastest at 10 µm with threads assigned in bin order. This is the automatic choice for compatible models. The shared-memory sorted-row cache was slower than spatial dispatch alone. [Spatial dispatch benchmark](docs/scale-benchmark.md#spatial-work-assignment)
-- [ ] **Reduce remaining neighbor traversal and force work.** The compact spatial prototype used 0.603 s for the fused force and movement kernel. Count candidate and accepted pairs on the fine grid, then compare tighter bin rejection or geometric tiles. Include packing, index cost, peak VRAM, and contact coverage in each comparison. Seek hardware counters where permitted before attributing the cost to stalls or arithmetic.
-- [ ] **Measure secretion memory traffic.** The spatial work-assignment trace put secretion at about 0.17 s and mechanics and secretion indexing together at about 0.06 s. Test narrower data access and time it with the full secretion step.
-- [ ] **Reduce peak VRAM at 90M.** Account for fields, indexes, scratch, and reserved slots. Use measured savings to decide when to increase the population and how large a run to try.
-- [x] **Dispatch secretion by voxel and substrate.** The compact index reduced the logical launch from 450M to about 19M threads per diffusion step on the 90M fixture. The voxel recurrence keeps dense-row order. Bitwise field checks cover shared and empty voxels and population changes. [Compact secretion comparison](docs/scale-benchmark.md#compact-secretion-membership)
-- [x] **Remove serial secretion rebinning.** Stable radix builds the secretion ranges and shares key and sort scratch with compact mechanics. Both compact paths passed the linked comparison after voxel crossings. [Resident timestep](BioFVM/BioFVM_resident_cells.inc)
-- [ ] **Profile ordered mechanics with contacts enabled.** The mechanics list remains for order-sensitive contact events and automated springs. Measure its rebin cost on an event-enabled workload and compare ordered parallel commits with an explicitly specified event selection rule. Validate any alternative secretion solver against the configured transport model.
-- [ ] **Remove a full-field permutation from diffusion.** Permute directly from the Y layout to the Z layout between the sweeps. Keep the Thomas solver and final field layout. Check field parity on asymmetric grids and with a mix of diffusing and non-diffusing substrates. [Diffusion passes](BioFVM/BioFVM_diffusion_cuda.cu#L1983)
-- [ ] **Reduce VRAM and work tied to reserved slots.** The fixed-population comparison below isolates the cost of the 45M spare slots. For growing populations, size scratch and phase work by active cells or events where possible. Test growth, slot reuse, and capacity exhaustion before changing the allocation policy. [Scratch allocations](BioFVM/BioFVM_resident_cells.inc#L1324)
+#### Stage 0. Independent simulations
 
-### CUDA time and memory audit
+- [ ] Wrap `physicell.run()` in a Ray task with `num_gpus=1`, one run per card. Write to node-local scratch and copy completed snapshot directories to shared storage as a unit.
+- [ ] Add a resumable seed and parameter sweep driver (`scripts/ray_sweep.py`). Use Ray Tune for calibration. Report simulated hours per GPU-hour and the failure rate per node.
 
-#### 90M benchmark baseline
+#### Stage 1. Checkpoint and restart
 
-The matched workload starts and finishes with 90M cells, uses five substrates, and advances 7.2 simulated seconds with snapshots disabled. The CUDA runs reserve 90M slots. Both use one A100-SXM4-80GB. CUDA times are medians of five runs per build.
+- [x] Expose [`Simulation::advance`, `checkpoint` and `restore`](src/engine/run.h). Save the phase clocks, random epochs and next ID. Compare the [frames after restart](tests/test_checkpoint.py) byte for byte with an uninterrupted run.
+- [x] [Widen stable IDs to 64 bits](src/cuda/cell.h) and store [exact integer IDs](src/output/snapshot_ids.cpp) alongside snapshot matrices.
+- [x] Allow 64-bit resident slot indexes with `SLOT_BITS=64`. Test address arithmetic and validation across the unsigned 32-bit limit, then exercise both builds on GPUs.
+- [ ] Validate a live population beyond the 32-bit slot range on hardware with enough memory. Check high-row movement, birth, removal, sort offsets and peer transfers.
+- [ ] Widen the global voxel index beyond signed 32 bits. Preserve local indices when a subdomain fits.
 
-| Metric | Upstream CPU | CUDA baseline from PR #1 | Rolling-slab CUDA in PR #2 |
-|---|---:|---:|---:|
-| Hardware | 12 Xeon Gold 6132 cores | 1 A100-SXM4-80GB | 1 A100-SXM4-80GB |
-| Simulation loop | 2,386.57 s | 1.046 s | 0.949 s |
-| End-to-end wall time | 3,088.87 s | 2.044 s | 1.858 s |
-| Peak host RSS | 453.99 GiB | 203 MiB | 204 MiB |
-| Peak sampled VRAM | 0 | 28.65 GiB | 20.61 GiB |
+#### Stage 2. 3D block decomposition
 
-The CPU baseline used 12 OpenMP threads and serial secretion to preserve update order within each voxel. Setup took 670.03 s. The rolling-slab CUDA build was about 1,660× faster end to end against that measured CPU baseline. [CPU setup and logs](docs/benchmarks/upstream-cpu/README.md) · [Rolling-slab runs and allocation breakdown](https://github.com/matthewpeterkort/PhysiCell/blob/d1a116137e7e09423dfe3e94b4969e1978f6b702/docs/gpu-space-decisions.md#current-slab-build)
+C++ owns each time step. Python and Ray can schedule jobs.
 
-ARC job `11669757` repeated the 90M fixture after the engine refactor. This single smoke run took 0.949 s in the simulation loop and logged three mechanics passes of 30 slab windows each. The field counters recorded zero concentration transfers. [Engine smoke run](https://github.com/matthewpeterkort/PhysiCell/blob/d1a116137e7e09423dfe3e94b4969e1978f6b702/docs/scale-benchmark.md#active-benchmark-results)
+- [ ] Launch one rank per GPU with `srun` (Slurm already allocates the GPUs). Communicate with NCCL, or CUDA-aware MPI, from C++. Both move GPU buffers over InfiniBand with GPUDirect RDMA and need no peer atomics. Ray can launch and supervise the job, but per-step exchanges go through NCCL or MPI.
+- [ ] Partition the domain into 3D blocks, not slabs. Map each host's 8 GPUs to a 2×2×2 group of blocks so most faces stay on PCIe inside the host, and only the group's outer faces cross the network.
+- [ ] Diffusion: every axis sweep can cross a block boundary. Use a partitioned Thomas solve along each axis: local elimination, an exchange of a reduced system with 2 unknowns per line per block, then back-substitution (the PaScaL_TDMA approach). It must match the single-GPU solve to round-off. Check mass balance and boundary flux.
+- [ ] Mechanics: keep a persistent ghost list of cells within the maximum interaction distance of each face, rebuilt only when cells move past a skin distance, as in molecular dynamics codes. Between rebuilds, send positions and radii only (about 16–24 B per ghost). Compute interior forces while halos are in flight.
+- [ ] CUDA kernels for packing and unpacking: emigrants, ghosts and field faces go into contiguous device buffers, so each neighbor gets one message per exchange.
+- [ ] Phenotype: migrate cells that cross a face at the end of each phenotype step. Each rank draws new IDs from its own block. Resolve contested attack, phagocytosis and fusion on the target's owner with a deterministic key. Keep spring endpoints as global IDs and resolve them after migration.
 
-#### Historical 135M-slot trace
+#### Stage 3. Load balancing across GPU types
 
-| Phase | Time in the trace |
-|---|---:|
-| Mechanics, including motility and pair traversal | 8.196 s |
-| Ordered moved-bin commit | 3.575 s |
-| Secretion and uptake | 0.518 s |
-| Diffusion sweeps, permutations, and decay | 0.082 s |
-| Position integration | 0.180 s |
-| Mechanics packing | 0.111 s |
-| Phenotype updates | 0.095 s |
-| Moved-row selection | 0.046 s |
-| Remaining loop time, including launch gaps | 0.077 s |
-| Device seeding and initial bin ordering, outside the loop | 0.527 s |
+- [ ] Compare homogeneous pool throughput on a growing model before testing mixed ranks. Weight mixed blocks by measured cell work and halo cost per GPU.
+- [ ] Rebalance by recursive bisection on cell counts at checkpoint intervals, and move cells between ranks in bulk. Report the idle fraction per rank.
 
-Mechanics and moved-bin commits account for about 91% of the 12.88 s loop in the 135M-slot trace. Halving both would save about 5.9 s if other work costs the same. The trace gives lower priority to diffusion, CUDA Graphs, and launch-count reductions for this workload. Springs, attacks, division, and snapshots require separate traces. The ARC reports are in `~/physicell-gpu-design.86YAWi`.
+#### Checks before scaling up
 
-| Reserved slots for the same 90M cells | Peak device allocations tracked by Nsight | Loop time |
-|---|---:|---:|
-| 135M | 77.02 GiB | 12.880 s |
-| 90M | 51.71 GiB | 12.862 s |
+- [ ] On two A40 hosts, compare a two-host run with the single-host result on a fixture that fits both: field, populations and contact sets. Report exchange time per step against compute time.
+- [ ] Weak scaling at a fixed number of cells per GPU on 2, 4, 8 and 12 A40 hosts. Stop and redesign if efficiency falls below about 60%.
+- [ ] Compare GPU-hours per simulated day with Stage 0 ensembles of the same total cell count.
 
-Removing 45M unused slots saved 25.31 GiB of tracked allocations, about 604 bytes per unused slot. Both runs completed with 90M cells. This comparison uses the Nsight allocation timeline, which excludes the untracked overhead included in the NVML peak in the benchmark documentation.
+## Real population churn
 
-#### Dispatch and data layout
-
-| Secretion design | Logical threads per step on the 90M grid | Tradeoff |
-|---|---:|---|
-| Current slot-head dispatch | 450.0M at 90M slots | Scans slots to find the head of each voxel. No separate occupied-voxel index. |
-| Dispatch over all voxels | 19.0M | Reads existing heads directly. Empty voxels exit early. |
-| Dispatch over occupied voxels | 19.0M at near-full occupancy, 1.9M at 10% occupancy | Requires maintaining the occupied-voxel list as cells move. A compact 32-bit list costs up to 14.5 MiB before scratch on this grid. |
-
-Three CPU prototypes produced bitwise-equal FP64 fields for dense, sparse, and skewed membership, including moves and invalid rows. They used the same ordered recurrence within each voxel. These checks establish dispatch equivalence for the prototype cases. CUDA timing still determines which dispatch to ship. Start with all-voxel dispatch on the dense benchmark and measure the cost of maintaining an occupied-voxel list on sparse tissue layouts.
-
-For mechanics, compare candidate filtering and rebin costs together. A 5,184-cell host geometry prototype at 24 cells per voxel reproduced the same 9,814 ordered directed contacts with three designs. The current coarse-bin traversal tested 356,328 candidate distances. An X-sorted range per bin tested 134,402. Splitting bins into eight sub-bins and testing their bounds first took 105,421, about 70% fewer candidates. These are work counts for uniform fixed-radius geometry. GPU timings must include index maintenance, order-preserving merges, and variable radii.
-
-- [ ] **Reduce secretion work after fixing dispatch.** Skip known identity cell–substrate updates using type defaults and explicit handling for rule or per-cell overrides. Compare per-substrate lanes with a warp cooperatively loading the ordered cell rows in a voxel. Keep the original FP64 recurrence as the reference. Composing updates as affine transforms can expose more parallelism in dense voxels and changes rounding, so benchmark and validate it separately. [Secretion arithmetic](BioFVM/BioFVM_resident_cells.inc#L92)
-- [x] **Shrink mechanics scratch before changing precision.** Use a 48 B resident pair input and retain only the 24 B velocity output. Pressure stays in the canonical cell record. Allocate a 4 B contact count only when snapshots need it. The reduction is 88 B per slot with snapshots disabled. [Resident layout](BioFVM/BioFVM_resident_cells.inc)
-- [x] **Compare smaller and spatially ordered mechanics inputs.** The 24 B force record can read strengths from type data and capture IDs only for snapshots. Gathering compact geometry in bin order with precomputed type-pair strengths cut the loop to 1.095 s at the control's peak VRAM. A 24 B record in cell order saved 2.01 GiB and took 1.364 s. [Geometry comparisons](docs/scale-benchmark.md#spatial-geometry-and-particle-simulation-techniques)
-- [x] **Eliminate the transient force output in compact spatial mechanics.** Fused movement saved 24 B per slot. It added 55 ms relative to separate motion on the saved 90M fixture and 45 ms on the denser fixture. [Force and motion comparison](docs/scale-benchmark.md#force-and-position-integration-in-one-pass)
-- [x] **Share secretion and death rates.** Keep type defaults in the type table and allocate FP64 columns for rates changed by rules or initial overrides. The baseline record drops from 384 B to 304 B. [Resident cell layout](BioFVM/BioFVM_resident_cells.h#L56)
-- [ ] **Compare phase-oriented and spatially tiled layouts.** Prototype splitting the remaining cell fields by phase or packing nearby cells together. Benchmark bytes read per accepted contact and per phenotype update. Audit volume rates against overrides, death transitions, and type changes. Prefer lossless storage changes before testing reduced precision.
-- [ ] **Remove repeated geometry work.** Measure the per-cell reach atomic and repeated neighbor loads on the current fine grid. Compare batching reach updates by voxel and precomputing eligible type-pair force factors. Cache gradients only if repeated reads by nearby motile cells pay for a field-sized cache. Check boundary coverage, contact sets, and forces against the reference. [Pair traversal](BioFVM/BioFVM_diffusion_cuda.cu#L749)
-- [ ] **Optimize diffusion beyond the extra permutation.** Compare coalesced layouts, tiled permutations, and a batched tridiagonal kernel. Measure DRAM throughput and lane utilization at short and long axis lengths. Evaluate inverse denominators or parallel line solvers separately because they change operation order. Keep boundary flux and diffusion error checks with any solver change. [Tridiagonal sweep](BioFVM/BioFVM_diffusion_cuda.cu#L1908)
-
-#### Next VRAM targets
-
-The [GPU space decision record](docs/gpu-space-decisions.md) reports the 90M experiments and links to the [benchmark plan](docs/gpu-space-plan.md).
-
-Estimates use the saved 90M-slot fixture unless the target concerns another workload. Keep configured behaviors and snapshot values observable. Store an override where a cell genuinely differs from its type, and test replacements against the FP64 reference before changing defaults.
-
-- [x] **Share transient index buffers.** Mechanics reuses the two radix row buffers after secretion consumes them. Snapshots retain the pre-move index when they need it.
-- [x] **Share phenotype coefficients by profile.** Move 48 B of FP64 coefficients to two tables with 32-bit profile IDs. Keep distinct imported values and select profiles through transformation, death, and lysis.
-- [x] **Allocate pressure and orientation by use.** Snapshots retain both fields. Division retains orientation even with snapshots disabled.
-- [x] **Shrink the fine-grid reach bounds.** Share an outward-rounded FP32 bound across eight bins and keep FP64 contact and force calculations.
-- [x] **Skip empty attachment storage and unnecessary growth reserve.** Allocate adjacency when models can attach. Size slots to the initial population when division is unavailable, with a 64-slot floor. Preserve explicit slot limits.
-- [ ] **Revisit optional rupture, motility, and custom state with phase-specific storage.** Preserve the absolute threshold across phase entry and division, motility history across redraws, and conserved custom state through population events. Compare sparse and dense columns at representative occupancy.
-- [ ] **Size active attachment storage by actual edges.** The layout probe measured compact traversal on sparse and dense graphs. Test a mutable edge pool and compact proposals with endpoint cleanup, attachment limits, and order-preserving traversal under churn.
-- [ ] **Grow dividing populations in chunks.** The allocator probe reduced the high-water mark of growing storage. Combine it with direct indexing and sorting, then validate daughter placement, stable IDs, slot reuse, and configured capacity exhaustion at scale.
-
-#### Events, startup, and output
-
-- [ ] **Make rare events cost roughly what they touch.** Compact actual division and removal flags in parallel before the ordered commit. The no-event guard already avoids the population scan when nothing happens. For attacks, replace the full-population search per removal with a verified reverse index or one batched pass. For springs and interactions, compare compact proposal queues with the current serial spring pass and capacity-wide interaction sort. Resolve independent groups in parallel only after testing shared targets, chains, attachment limits, and event ordering. Measure these workloads with events enabled. [Population commit](BioFVM/BioFVM_resident_cells.inc#L550) · [Springs](BioFVM/BioFVM_resident_cells.inc#L1006) · [Interaction sort](BioFVM/BioFVM_resident_cells.inc#L1418)
-- [ ] **Compare sparse event and spring storage.** Size transient event storage by proposals and persistent spring storage by actual edges on sparse workloads. Compare against per-row slots under high degree and rapid churn. Keep symmetry, attachment order, stable identity through compaction, and clear overflow diagnostics. [Allocations](BioFVM/BioFVM_resident_cells.inc#L1214)
-- [x] **Measure startup and move mechanics stencil construction to CUDA.** The generated population path skips the host mechanics mesh and topology buffers. See the [startup breakdown](docs/scale-benchmark.md#shared-cell-rates-and-startup).
-- [x] **Use implicit host voxel geometry and initialize uniform fields on CUDA.** The 90M run no longer materializes host voxel objects or stages a uniform concentration array for upload. [Field startup comparison](docs/scale-benchmark.md#implicit-host-geometry-and-cuda-field-initialization)
-- [x] **Remove duplicate seed and import work.** Generated cells leave reach bounds to the first mechanics pass. Field import detects duplicate rows with one bit per voxel instead of scanning previously seen rows.
-- [ ] **Bound file-backed initialization.** Stream CSV and MATLAB fields without a full host concentration staging array. Keep voxel placement, duplicate checks, and initial snapshots. For ordered mechanics, compare atomic insertion and per-voxel ordering with stable local scatters or a segmented rebuild. Keep seed replay and voxel order.
-- [ ] **Bound snapshot memory and transfer volume.** Compare tiled cell readback and device-side contact prefix sums with the full-population downloads and host offset build. Preserve the last completed mechanics graph across phenotype-only steps. Measure the cost of keeping that state every mechanics step and evaluate retaining a compact graph or the minimum inputs needed to reconstruct it. Include pinned staging and overlapped writes only where the transfer and disk timings justify them. [Snapshot path](BioFVM/BioFVM_resident_cells.inc#L1468)
-- [ ] **Test launch and phase fusion after the profile.** Evaluate CUDA Graph replay when short kernels leave device gaps. Compare fusion only for stages with compatible dependencies. Mechanics still needs old positions while computing forces, so a fused force-and-position pass needs a stable read view. Include mixed configurations with rules, births, deaths, springs, and snapshots in the comparison.
+- [x] Verify [bursts, compaction, empty populations and a short allocation](tests/test_column_storage.py) with partial GPU backing. Run `make check-gpu-memcheck` when changing cell indexing. Check the last occupied slot, the old removal tail and the next sort after contraction.
+- [x] Exercise growth and contraction near the memory limit. Track the maximum occupied rows, pinned host bytes and scratch. Preserve pending contact and snapshot reads when returning pages.
+- [x] Exercise [regrowth after contraction](tests/test_column_storage.py) and verify that reused rows produce the same snapshots.
+- [x] [Check slot and ID exhaustion](tests/test_population_limits.cpp) across the old signed limit and up to the reserved missing-ID value. Verify that capacity exhaustion leaves the allocation counters unchanged.
+- [ ] Extend contact offsets, per-voxel indexes and snapshot dimensions independently. Test a saved run that crosses each limit. Compare ordered edges after removal and replacement of both endpoints.

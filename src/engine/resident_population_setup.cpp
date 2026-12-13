@@ -1,0 +1,538 @@
+/*
+###############################################################################
+# If you use PhysiCell in your project, please cite PhysiCell and the version #
+# number, such as below:                                                      #
+#                                                                             #
+# We implemented and solved the model using PhysiCell (Version x.y.z) [1].    #
+#                                                                             #
+# [1] A Ghaffarizadeh, R Heiland, SH Friedman, SM Mumenthaler, and P Macklin, #
+#     PhysiCell: an Open Source Physics-Based Cell Simulator for Multicellu-  #
+#     lar Systems, PLoS Comput. Biol. 14(2): e1005991, 2018                   #
+#     DOI: 10.1371/journal.pcbi.1005991                                       #
+#                                                                             #
+# See VERSION.txt or call get_PhysiCell_version() to get the current version  #
+#     x.y.z. Call display_citations() to get detailed information on all cite-#
+#     able software used in your PhysiCell application.                       #
+#                                                                             #
+# Because PhysiCell extensively uses BioFVM, we suggest you also cite BioFVM  #
+#     as below:                                                               #
+#                                                                             #
+# We implemented and solved the model using PhysiCell (Version x.y.z) [1],    #
+# with BioFVM [2] to solve the transport equations.                           #
+#                                                                             #
+# [1] A Ghaffarizadeh, R Heiland, SH Friedman, SM Mumenthaler, and P Macklin, #
+#     PhysiCell: an Open Source Physics-Based Cell Simulator for Multicellu-  #
+#     lar Systems, PLoS Comput. Biol. 14(2): e1005991, 2018                   #
+#     DOI: 10.1371/journal.pcbi.1005991                                       #
+#                                                                             #
+# [2] A Ghaffarizadeh, SH Friedman, and P Macklin, BioFVM: an efficient para- #
+#     llelized diffusive transport solver for 3-D biological simulations,     #
+#     Bioinformatics 32(8): 1256-8, 2016. DOI: 10.1093/bioinformatics/btv730  #
+#                                                                             #
+###############################################################################
+#                                                                             #
+# BSD 3-Clause License (see https://opensource.org/licenses/BSD-3-Clause)     #
+#                                                                             #
+# Copyright (c) 2015-2025, Paul Macklin and the PhysiCell Project             #
+# All rights reserved.                                                        #
+#                                                                             #
+# Redistribution and use in source and binary forms, with or without          #
+# modification, are permitted provided that the following conditions are met: #
+#                                                                             #
+# 1. Redistributions of source code must retain the above copyright notice,   #
+# this list of conditions and the following disclaimer.                       #
+#                                                                             #
+# 2. Redistributions in binary form must reproduce the above copyright        #
+# notice, this list of conditions and the following disclaimer in the         #
+# documentation and/or other materials provided with the distribution.        #
+#                                                                             #
+# 3. Neither the name of the copyright holder nor the names of its            #
+# contributors may be used to endorse or promote products derived from this   #
+# software without specific prior written permission.                         #
+#                                                                             #
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" #
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE   #
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE  #
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE   #
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR         #
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF        #
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS    #
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN     #
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)     #
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE  #
+# POSSIBILITY OF SUCH DAMAGE.                                                 #
+#                                                                             #
+###############################################################################
+*/
+
+#include "resident_population.h"
+#include "output/snapshot.h"
+#include "config/initial_tissue.h"
+#include "resident_model_packing.h"
+#include "cuda/runtime.h"
+#include "cuda/motion_grid.h"
+#include "run.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <future>
+#include <limits>
+#include <numeric>
+#include <stdexcept>
+#include <type_traits>
+#include <unordered_map>
+#include <utility>
+
+using namespace BioFVM;
+
+namespace PhysiCell
+{
+
+
+
+static gpu_motion_grid pack_motion_grid(const Cartesian_Mesh& mesh)
+{
+	gpu_motion_grid grid{};
+	grid.spacing[0] = mesh.dx;
+	grid.spacing[1] = mesh.dy;
+	grid.spacing[2] = mesh.dz;
+	grid.extent[0] = static_cast<unsigned int>(mesh.x_coordinates.size());
+	grid.extent[1] = static_cast<unsigned int>(mesh.y_coordinates.size());
+	grid.extent[2] = static_cast<unsigned int>(mesh.z_coordinates.size());
+	set_grid_frame(grid, mesh.bounding_box.data());
+	return grid;
+}
+
+static unsigned int stencil_size(const gpu_motion_grid& grid)
+{
+    unsigned int size = 1;
+    for (const auto extent : grid.extent)
+    {
+        // End voxels have one fewer neighbor on each axis.
+        const auto width = 3ULL * extent - 2;
+        if (width > std::numeric_limits<unsigned int>::max() / size)
+            throw std::length_error("Resident mechanics stencil exceeds the CUDA voxel index range");
+        size *= static_cast<unsigned int>(width);
+    }
+    return size;
+}
+
+static gpu_pair_membership pack_mechanics_membership(
+    std::size_t voxels, const std::vector<gpu_cell_location>& locations)
+{
+	gpu_pair_membership membership;
+	membership.offsets.resize(voxels + 1);
+	membership.cells.resize(locations.size());
+	for (const auto& location : locations)
+		++membership.offsets[location.mechanics_voxel + 1];
+	std::partial_sum(membership.offsets.begin(), membership.offsets.end(), membership.offsets.begin());
+	auto next = membership.offsets;
+	for (std::size_t slot = 0; slot < locations.size(); ++slot)
+		membership.cells[next[locations[slot].mechanics_voxel]++] = static_cast<cell_slot>(slot);
+	return membership;
+}
+
+static std::size_t checked_product(std::size_t a, std::size_t b, const char* description)
+{
+    if (b && a > std::numeric_limits<std::size_t>::max() / b)
+        throw std::length_error(std::string(description) + " overflows size_t");
+    return a * b;
+}
+
+static std::size_t checked_sum(std::size_t a, std::size_t b, const char* description)
+{
+    if (a > std::numeric_limits<std::size_t>::max() - b)
+        throw std::length_error(std::string(description) + " overflows size_t");
+    return a + b;
+}
+
+static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, unsigned int type,
+    const resident_type& resident_defaults, bool movable, bool active, bool outside)
+{
+	resident_cell row{};
+	row.phenotype = pack_phenotype_input(phenotype);
+	row.id = id;
+	row.type = type;
+	row.geometry_type = type;
+	row.phase = resident_defaults.live_phase + phenotype.cycle.data.current_phase_index;
+	row.death = -1;
+	row.radius = phenotype.geometry.radius;
+	row.rupture_volume = phenotype.volume.rupture_volume;
+	row.elapsed = phenotype.cycle.data.elapsed_time_in_phase;
+	row.speed = phenotype.motility.migration_speed;
+	row.nuclei = 1;
+	row.cytoplasmic_target = phenotype.volume.target_solid_cytoplasmic;
+	row.active = active;
+	row.movable = movable;
+	row.outside = outside;
+	std::copy(phenotype.motility.motility_vector.begin(), phenotype.motility.motility_vector.end(), row.motility);
+	std::copy(phenotype.motility.migration_bias_direction.begin(),
+	          phenotype.motility.migration_bias_direction.end(), row.bias_direction);
+	std::copy(phenotype.secretion.secretion_rates.begin(), phenotype.secretion.secretion_rates.end(), row.secretion);
+	std::copy(phenotype.death.rates.begin(), phenotype.death.rates.end(), row.death_rates);
+	return row;
+}
+
+struct Prepared_Population
+{
+    resident_population initial{};
+    std::vector<Phenotype> seed_defaults;
+    cell_slot capacity = 0;
+    bool initial_written = false;
+};
+
+static Prepared_Population prepare_population(Microenvironment& microenvironment,
+    const Cell_Definitions& definitions, const Initial_Tissue& tissue, Host_Random& random, const Signal_Behavior& signals,
+    const PhysiCell_Settings& settings, const Gpu_Runtime_Options& runtime_options,
+    const std::string& initial_path,
+    const std::string& resident_snapshot_mesh, double time, Snapshot_Format format)
+{
+	if (microenvironment.options.simulate_2D || !microenvironment.mesh.regular_mesh)
+		throw std::invalid_argument("Resident CUDA cells require a regular 3D mesh and standard division");
+
+	const auto& bounds = microenvironment.mesh.bounding_box;
+
+	Prepared_Population prepared;
+	auto& initial = prepared.initial;
+	auto& slot_capacity = prepared.capacity;
+	const unsigned int substrates = microenvironment.number_of_densities();
+	if (!substrates || substrates > resident_max_substrates)
+		throw std::invalid_argument("Unsupported substrate count for resident CUDA cells");
+	initial.motion.diffusion_grid = pack_motion_grid(microenvironment.mesh);
+	initial.spacing = {real(microenvironment.mesh.dx), real(microenvironment.mesh.dy), real(microenvironment.mesh.dz)};
+	initial.voxel_volume = microenvironment.mesh.dV;
+	initial.seed = random.seed();
+	initial.capture_contacts = settings.enable_full_saves;
+	initial.compact_snapshots = settings.enable_full_saves && format == Snapshot_Format::compact;
+	initial.capture_pressure = settings.enable_full_saves;
+	initial.capture_orientation = settings.enable_full_saves;
+	initial.capture_bias_direction = settings.enable_full_saves;
+	initial.capture_cytoplasmic_target = settings.enable_full_saves;
+	initial.capture_cell_metadata = settings.enable_full_saves;
+	initial.report_phase_times = runtime_options.report_phase_times;
+	initial.springs_enabled = !settings.disable_automated_spring_adhesions;
+	const auto types = definitions.ordered.size();
+	if (types && types - 1 > std::numeric_limits<decltype(resident_cell::type)>::max())
+		throw std::invalid_argument("CUDA models support at most 65536 cell types");
+	auto model = pack_resident_model(microenvironment, definitions, signals, substrates, initial);
+	auto seed_defaults = std::move(model.seed_defaults);
+	bool store_custom = model.store_custom;
+	const bool division_enabled = resident_division_possible(initial);
+
+	const bool linked = initial.linked_mechanics();
+	const double width = linked ? 30 : settings.gpu_mechanics_bin_width;
+	const bool host_bins = width == 30;
+	Cartesian_Mesh underlying_mesh;
+	underlying_mesh.resize(bounds[0], bounds[3], bounds[1], bounds[4], bounds[2], bounds[5], width, width, width);
+	initial.motion.mechanics_grid = pack_motion_grid(underlying_mesh);
+	initial.mechanics_voxels = underlying_mesh.voxel_count();
+	if (host_bins)
+		initial.stencil_size = stencil_size(initial.motion.mechanics_grid);
+
+	const auto custom_width = initial.conserved_custom.size();
+
+	const std::size_t per_type = tissue.cells_per_type;
+	const auto generated = checked_product(per_type, types, "Initial resident CUDA population count");
+	if (runtime_options.cell_capacity && generated > *runtime_options.cell_capacity)
+		throw std::invalid_argument("Resident CUDA cell capacity must cover the initial population");
+	if (generated > static_cast<std::size_t>(gpu_no_contact))
+		throw std::invalid_argument("Initial resident CUDA population exceeds the slot range. "
+		                            "Rebuild with SLOT_BITS=64 to support more than 32-bit slot counts.");
+
+	initial.seed_types.reserve(types);
+	for (unsigned int type = 0; type < types; ++type)
+		initial.seed_types.push_back(pack_initial_cell(seed_defaults[type], 0, type, initial.types[type],
+		    definitions.ordered[type]->is_movable, true, false));
+	if (generated && !tissue.positions && tissue.distributions.empty())
+	{
+		initial.generated_per_type = static_cast<cell_slot>(per_type);
+		if (!store_custom)
+		{
+			initial.custom_defaults.clear();
+			initial.conserved_custom.clear();
+		}
+	}
+	else
+	{
+		if (host_bins)
+			initial.voxel_reach.resize(initial.mechanics_voxels);
+		auto& imports = initial.imports;
+		const bool keep_orientation = initial.needs_orientation(division_enabled);
+		// Generated positions and parameter distributions consume the same RNG.
+		const bool keep_draws = keep_orientation || generated || !tissue.distributions.empty();
+		const auto reserve_rows = [&](std::size_t rows) {
+			const auto reserve_count = checked_sum(generated, rows, "Initial resident population reserve count");
+			imports.types.reserve(reserve_count);
+			if (keep_orientation)
+				imports.orientations.reserve(reserve_count);
+			initial.locations.reserve(reserve_count);
+		};
+		reserve_rows(0);
+		using Behavior_Override = std::pair<int, double>;
+		std::unordered_map<std::size_t, std::vector<Behavior_Override>> overrides;
+		const auto grow_reach = [&](int voxel, const Phenotype& phenotype) {
+			if (!host_bins)
+				return;
+			auto& reach = initial.voxel_reach[voxel];
+			reach = std::max(reach, real(phenotype.geometry.radius * phenotype.mechanics.relative_maximum_adhesion_distance));
+		};
+		load_initial_tissue(tissue, definitions, microenvironment, random, signals, {
+		    [&](Cell_Definition& definition, const std::array<double, 3>& position) {
+			    const auto id = imports.size();
+			    if (id >= static_cast<std::size_t>(gpu_no_contact))
+				    throw std::invalid_argument("Initial resident CUDA population exceeds the slot range. "
+				                                "Rebuild with SLOT_BITS=64 to support more than 32-bit slot counts.");
+			    const auto type = find_cell_definition_index(definitions, definition.type);
+			    const auto& grid = initial.motion.diffusion_grid;
+			    gpu_cell_location location{};
+			    for (int axis = 0; axis < 3; ++axis)
+				    location.position[axis] = import_coordinate(position[axis], bounds.data(), grid, axis);
+			    location.diffusion_voxel = motion_voxel(grid, location.position);
+			    location.mechanics_voxel = host_bins ? motion_voxel(initial.motion.mechanics_grid, location.position) : -1;
+			    if (host_bins && location.mechanics_voxel < 0)
+				    location.mechanics_voxel = underlying_mesh.nearest_voxel_index(position[0], position[1], position[2]);
+			    if (keep_draws)
+			    {
+				    // Upstream draws a default orientation before the chosen definition.
+				    random.uniform();
+				    random.uniform();
+				    const double theta = random.uniform() * 6.28318530717959;
+				    const double z_orientation = 2.0 * random.uniform() - 1.0;
+				    if (keep_orientation)
+				    {
+					    const double xy = std::sqrt(1.0 - z_orientation * z_orientation);
+					    imports.orientations.push_back({{real(xy * std::cos(theta)), real(xy * std::sin(theta)), real(z_orientation)}});
+				    }
+			    }
+			    grow_reach(location.mechanics_voxel, seed_defaults[type]);
+			    imports.types.push_back(static_cast<resident_type_index>(type));
+			    initial.locations.push_back(location);
+		    },
+		    [&] { return imports.size(); },
+		    [&](std::size_t slot) { return definitions.ordered[imports.types[slot]]->type; },
+		    [&](std::size_t slot, int behavior, double value) { overrides[slot].emplace_back(behavior, value); },
+		    reserve_rows});
+		if (linked)
+			initial.membership = pack_mechanics_membership(underlying_mesh.voxel_count(), initial.locations);
+
+		if (!overrides.empty())
+		{
+			initial.cells.reserve(imports.size());
+			for (std::size_t id = 0; id < imports.size(); ++id)
+			{
+				auto& row = initial.cells.emplace_back(initial.seed_types[imports.types[id]]);
+				row.id = id;
+				row.outside = initial.locations[id].diffusion_voxel < 0;
+				row.active = !row.outside;
+				row.movable &= !row.outside;
+				if (keep_orientation)
+					std::copy_n(imports.orientations[id].axes, 3, row.orientation);
+			}
+			imports = {};
+			initial.seed_types.clear();
+		}
+
+		Phenotype seed_phenotype;
+		Custom_Cell_Data seed_custom;
+		const auto apply_overrides = [&](const resident_cell& cell, const gpu_cell_location& location,
+		    const std::vector<Behavior_Override>& changes) {
+			seed_phenotype = seed_defaults[cell.type];
+			seed_custom = definitions.ordered[cell.type]->custom_data;
+			bool movable = definitions.ordered[cell.type]->is_movable && !cell.outside;
+			for (const auto& change : changes)
+			{
+				if (change.first == initial_volume)
+				{
+					auto& volume = seed_phenotype.volume;
+					if (std::abs(volume.total - change.second) > 1e-16)
+						volume.multiply_by_ratio(change.second / (volume.total + 1e-16));
+					seed_phenotype.geometry.update(volume);
+					grow_reach(location.mechanics_voxel, seed_phenotype);
+				}
+				else
+					signals.set_initial_behavior(seed_phenotype, seed_custom, movable, change.first, change.second);
+			}
+			return movable;
+		};
+		for (const auto& entry : overrides)
+		{
+			const auto slot = entry.first;
+			const auto movable = apply_overrides(initial.cells[slot], initial.locations[slot], entry.second);
+			const auto& defaults = seed_defaults[initial.cells[slot].type];
+			if (seed_phenotype.secretion.uptake_rates != defaults.secretion.uptake_rates ||
+			    seed_phenotype.secretion.saturation_densities != defaults.secretion.saturation_densities ||
+			    seed_phenotype.secretion.net_export_rates != defaults.secretion.net_export_rates ||
+			    seed_phenotype.mechanics.cell_adhesion_affinities !=
+			        defaults.mechanics.cell_adhesion_affinities ||
+			    seed_phenotype.mechanics.maximum_number_of_attachments !=
+			        defaults.mechanics.maximum_number_of_attachments)
+				throw std::invalid_argument("Unsupported per-cell rate or mechanics override for resident CUDA");
+			const auto custom = pack_custom_cell_data(seed_custom);
+			auto& row = initial.cells[slot];
+			store_custom |= !std::equal(custom.begin(), custom.end(),
+			                            initial.custom_defaults.begin() + row.type * custom_width);
+			auto updated = pack_initial_cell(seed_phenotype, row.id, row.type, initial.types[row.type], movable,
+			                                row.active, row.outside);
+			std::copy_n(row.orientation, 3, updated.orientation);
+			row = updated;
+		}
+		if (store_custom)
+		{
+			initial.custom_values.reserve(checked_product(initial.locations.size(), custom_width,
+			                                                    "Initial custom cell data size"));
+			for (std::size_t slot = 0; slot < initial.locations.size(); ++slot)
+			{
+				const auto changes = overrides.find(slot);
+				if (changes != overrides.end())
+				{
+					apply_overrides(initial.cells[slot], initial.locations[slot], changes->second);
+					const auto custom = pack_custom_cell_data(seed_custom);
+					initial.custom_values.insert(initial.custom_values.end(), custom.begin(), custom.end());
+				}
+				else
+				{
+					const auto type = imports.empty() ? initial.cells[slot].type : imports.types[slot];
+					const auto first = initial.custom_defaults.begin() + type * custom_width;
+					initial.custom_values.insert(initial.custom_values.end(), first, first + custom_width);
+				}
+			}
+		}
+		else
+		{
+			initial.custom_defaults.clear();
+			initial.conserved_custom.clear();
+		}
+		if (!initial_path.empty() && !overrides.empty())
+		{
+			resident_snapshot snapshot;
+			snapshot.frame = initial.motion.diffusion_grid.frame;
+			snapshot.cells.swap(initial.cells);
+			snapshot.locations.swap(initial.locations);
+			snapshot.custom_values.swap(initial.custom_values);
+			const auto initial_phenotype = [&](std::size_t slot) -> Phenotype* {
+				const auto changes = overrides.find(slot);
+				if (changes == overrides.end())
+					return &seed_defaults[snapshot.cells[slot].type];
+				// The exporter uses the original CSV/distribution values for fields shared on the device.
+				apply_overrides(snapshot.cells[slot], snapshot.locations[slot], changes->second);
+				return &seed_phenotype;
+			};
+			save_snapshot(initial_path, resident_snapshot_mesh, microenvironment, definitions, time, snapshot,
+			              initial.types, format, initial_phenotype, microenvironment.initial_concentrations());
+			snapshot.cells.swap(initial.cells);
+			snapshot.locations.swap(initial.locations);
+			snapshot.custom_values.swap(initial.custom_values);
+			prepared.initial_written = true;
+		}
+	}
+	if (initial.attacks_enabled)
+		initial.spring_degree = std::max(initial.spring_degree, 16u);
+	if (initial.spring_degree && settings.gpu_spring_degree)
+	{
+		if (*settings.gpu_spring_degree < initial.spring_degree)
+			throw std::invalid_argument("options.gpu_spring_degree is smaller than the model requires");
+		initial.spring_degree = *settings.gpu_spring_degree;
+	}
+	const auto count = initial.generated_per_type ? generated : initial.locations.size();
+	std::size_t capacity;
+	if (runtime_options.cell_capacity)
+		capacity = *runtime_options.cell_capacity;
+	else if (division_enabled)
+		capacity = std::max<std::size_t>(64, checked_sum(count, count / 2, "Resident CUDA capacity headroom"));
+	else
+		capacity = std::max<std::size_t>(64, count);
+	if (capacity < count || capacity == 0)
+		throw std::invalid_argument("Resident CUDA cell capacity must cover the initial population");
+	if (capacity > static_cast<std::size_t>(gpu_no_contact))
+		throw std::invalid_argument("Resident CUDA slot capacity exceeds the slot range. "
+		                            "Rebuild with SLOT_BITS=64 to support more than 32-bit slot counts.");
+	constexpr auto max_blocks = std::numeric_limits<int>::max();
+	if (capacity > std::size_t{max_blocks} * resident_threads_per_block)
+		throw std::invalid_argument("Resident capacity exceeds the CUDA grid x dimension");
+	if (settings.enable_full_saves && capacity > std::numeric_limits<std::int32_t>::max())
+		throw std::invalid_argument("MAT v4 snapshots require at most 2147483647 cell slots. "
+		                            "Use --snapshots off for larger populations.");
+	if (runtime_options.host_volume_slots > capacity)
+		throw std::invalid_argument("Host volume slots cannot exceed the resident slot capacity");
+	initial.host_volume_slots = static_cast<cell_slot>(runtime_options.host_volume_slots);
+	initial.host_columns = runtime_options.host_columns;
+	if constexpr (sizeof(cell_slot) > sizeof(unsigned int))
+	{
+		std::clog << "Wide cell slots use larger indexes and may reduce performance.\n";
+		if (runtime_options.devices > 1 && sizeof(real) == 4)
+			std::clog << "Multi-GPU FP32 uses indirect slot reads for wide indexes. Peer traffic may increase.\n";
+	}
+	slot_capacity = static_cast<cell_slot>(capacity);
+	prepared.seed_defaults = std::move(seed_defaults);
+	return prepared;
+}
+
+void validate_population(Microenvironment& field, const Cell_Definitions& definitions,
+                         const Initial_Tissue& tissue, Host_Random& random, const Signal_Behavior& signals,
+                         const PhysiCell_Settings& settings, const Gpu_Runtime_Options& runtime_options,
+                         Snapshot_Format format)
+{
+    // An empty initial path keeps CSV overrides in memory, even for models with saves enabled.
+    prepare_population(field, definitions, tissue, random, signals, settings, runtime_options,
+                       {}, {}, 0.0, format);
+}
+
+Resident_Population::Resident_Population(Microenvironment& field, const Cell_Definitions& definitions,
+                                         const Initial_Tissue& tissue, Host_Random& random,
+                                         const Signal_Behavior& signals, const PhysiCell_Settings& settings,
+                                         const Gpu_Runtime_Options& runtime_options, const std::string& initial_path,
+                                         double time, Snapshot_Format format, Async_Snapshot_Writer& writer)
+    : resident_snapshot_mesh(settings.folder + "/initial_mesh0.mat"), snapshot_format(format), microenvironment(field),
+      definitions(definitions), steps(settings.time_steps)
+{
+	const auto started = std::chrono::steady_clock::now();
+	// Parsing imports and allocating the CUDA field only read the initial field.
+	// Keep that field available until any inline initial snapshot has finished.
+	double host_seconds = 0.0;
+	auto population = std::async(tissue.positions ? std::launch::async : std::launch::deferred, [&] {
+		const auto begin = std::chrono::steady_clock::now();
+		auto model = prepare_population(field, definitions, tissue, random, signals, settings, runtime_options,
+		                                initial_path, resident_snapshot_mesh, time, format);
+		host_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
+		return model;
+	});
+	if (runtime_options.context == Cuda_Context::standalone)
+		prepare_standalone_context();
+	auto device_field = microenvironment.prepare_device_field(steps.diffusion, runtime_options.devices);
+	const auto field_ready = std::chrono::steady_clock::now();
+	auto [initial, seed_defaults, capacity, initial_written] = population.get();
+	auto initial_field = microenvironment.activate_device_field(std::move(device_field));
+	const auto upload = std::chrono::steady_clock::now();
+	resident_cells = make_resident_cells(microenvironment.device_field(), initial, capacity);
+	if (runtime_options.report_phase_times)
+	{
+		const auto cells_ready = std::chrono::steady_clock::now();
+		std::clog << "Phase wall time host_model " << host_seconds << " s\n"
+		          << "Phase wall time cuda_field "
+		          << std::chrono::duration<double>(field_ready - started).count() << " s\n"
+		          << "Phase wall time cuda_cells "
+		          << std::chrono::duration<double>(cells_ready - upload).count() << " s\n";
+	}
+	if (!initial_written && !initial_path.empty())
+	{
+		resident_snapshot snapshot;
+		snapshot.frame = initial.motion.diffusion_grid.frame;
+		if (initial.generated_per_type)
+			capture_snapshot_cells(*resident_cells, snapshot, initial_path);
+		else
+		{
+			snapshot.imports = std::move(initial.imports);
+			snapshot.seed_types.swap(initial.seed_types);
+			snapshot.locations.swap(initial.locations);
+			snapshot.custom_values.swap(initial.custom_values);
+		}
+		writer.enqueue(initial_path, resident_snapshot_mesh, microenvironment, definitions, time,
+		               std::move(snapshot), initial.types, format, std::move(seed_defaults), std::move(initial_field));
+	}
+	if (initial.capture_contacts)
+		resident_snapshot_types = std::move(initial.types);
+}
+
+} // namespace PhysiCell

@@ -1,0 +1,158 @@
+"""The real executable must accept models with no visible device and no output."""
+
+import os
+import struct
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+EXECUTABLE = ROOT / "project_gpu"
+SOURCE = ROOT / "config/settings.yaml"
+MODELS = sorted(
+    path
+    for folder in ("config", "examples")
+    for path in (ROOT / folder).rglob("*")
+    if path.suffix in {".yaml", ".yml"}
+)
+pytestmark = pytest.mark.skipif(
+    not EXECUTABLE.is_file(), reason="build project_gpu to validate YAML"
+)
+
+
+def validate(*args):
+    return subprocess.run(
+        [EXECUTABLE, *args],
+        env={**os.environ, "CUDA_VISIBLE_DEVICES": ""},
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+
+def model_with_cell_count(tmp_path, count):
+    config = yaml.load(SOURCE.read_text(), Loader=yaml.BaseLoader)
+    config["user_parameters"]["number_of_cells"]["value"] = str(count)
+    config["initial_conditions"]["cell_positions"]["enabled"] = "false"
+    model = tmp_path / f"cells-{count}.yaml"
+    model.write_text(yaml.safe_dump(config, sort_keys=False))
+    return model
+
+
+@pytest.mark.parametrize("model", MODELS, ids=lambda path: str(path.relative_to(ROOT)))
+def test_models(model, tmp_path):
+    output = tmp_path / "unused"
+    result = validate("--validate", model, "--run-dir", output, "--snapshots", "on")
+    assert result.returncode == 0, result.stderr
+    assert f"Validated {model}" in result.stdout
+    assert not output.exists()
+
+
+def test_imported_overrides_cannot_write_a_snapshot(tmp_path):
+    config = yaml.load(SOURCE.read_text(), Loader=yaml.BaseLoader)
+    cells = tmp_path / "cells.csv"
+    cells.write_text("x,y,z,type,volume\n30,30,0,tumor,120.0\n")
+    config["initial_conditions"]["cell_positions"].update(
+        folder=str(tmp_path), filename=cells.name
+    )
+    model = tmp_path / "model.yaml"
+    model.write_text(yaml.safe_dump(config, sort_keys=False))
+    output = tmp_path / "must-not-exist"
+    result = validate(model, "--validate", "--run-dir", output, "--snapshots", "on")
+    assert result.returncode == 0, result.stderr
+    assert not output.exists()
+    cells.unlink()
+    result = validate(model, "--validate")
+    assert (
+        result.returncode != 0
+        and str(cells) in result.stderr
+        and "not found" in result.stderr
+    )
+
+
+@pytest.mark.parametrize(
+    ("args", "error"),
+    [
+        (("--capacity", "1"), "cover the initial population"),
+        (("--host-volume-slots", "999"), "Host volume slots"),
+        (("--capacity", "2147483648", "--snapshots", "on"), "MAT v4"),
+        (("--validate",), "Usage"),
+        (("--checkpoint-interval", "nan"), "Usage"),
+        (("--checkpoint-interval", "2min"), "Usage"),
+        (("--checkpoint-interval", "0"), "Usage"),
+        (("--checkpoint-interval", "-1"), "Usage"),
+        (("--checkpoint", "run.pc"), "require a simulation"),
+        (("--resume", "unused.pc"), "require a simulation"),
+        (("--capacity", "0"), "Usage"),
+    ],
+)
+def test_invalid_limits(args, error):
+    result = validate(SOURCE, "--validate", *args)
+    assert result.returncode != 0 and error in result.stderr, result
+
+
+def check_wide_validation(result, model):
+    if os.environ.get("SLOT_BITS") == "64":
+        assert result.returncode == 0, result
+    elif os.environ.get("SLOT_BITS") == "32":
+        assert result.returncode != 0, result
+    if result.returncode:
+        assert "SLOT_BITS=64" in result.stderr, result.stderr
+    else:
+        assert f"Validated {model}" in result.stdout
+        assert "Wide cell slots" in result.stderr
+
+
+def test_population_above_32_bit_is_validated_without_allocation(tmp_path):
+    model = model_with_cell_count(tmp_path, 2**32)
+    output = tmp_path / "unused"
+    result = validate("--validate", model, "--snapshots", "off", "--run-dir", output)
+    assert not output.exists()
+    check_wide_validation(result, model)
+
+
+def test_large_population_with_insufficient_capacity_is_rejected(tmp_path):
+    model = model_with_cell_count(tmp_path, 2**32)
+    result = validate(
+        "--validate", model, "--snapshots", "off", "--capacity", str(2**32 - 1)
+    )
+    assert result.returncode != 0 and "cover the initial population" in result.stderr, result
+
+
+def test_slot_capacity_above_32_bit_is_not_truncated(tmp_path):
+    model = model_with_cell_count(tmp_path, 0)
+    output = tmp_path / "unused"
+    result = validate(
+        "--validate", model, "--snapshots", "off", "--capacity", str(2**32),
+        "--run-dir", output,
+    )
+    assert not output.exists()
+    check_wide_validation(result, model)
+
+
+def test_cell_count_multiplication_overflow_is_rejected(tmp_path):
+    model = model_with_cell_count(tmp_path, (1 << (8 * struct.calcsize("P"))) - 1)
+    result = validate("--validate", model, "--snapshots", "off")
+    assert result.returncode != 0 and "overflows size_t" in result.stderr, result
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "error"),
+    [
+        ("x_max: 63.0", "x_max: 1e30", "Grid extent"),
+        ("x_max: 63.0", "x_max: 1e7", "Grid size"),
+        (
+            "track_internalized_substrates_in_each_agent: false",
+            "track_internalized_substrates_in_each_agent: true",
+            "intracellular tracking",
+        ),
+    ],
+)
+def test_invalid_field(tmp_path, before, after, error):
+    model = tmp_path / "invalid.yaml"
+    model.write_text(SOURCE.read_text().replace(before, after))
+    result = validate("--validate", model)
+    assert result.returncode != 0 and error in result.stderr, result

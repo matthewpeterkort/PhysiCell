@@ -1,0 +1,402 @@
+"""Exercise the standalone CUDA timestep with snapshot and forced-event checks."""
+
+import math
+import re
+import struct
+import subprocess
+
+import pytest
+from resident_cases import (
+    ROOT,
+    SOURCE,
+    configure,
+    contact_sets,
+    load_mat,
+    named,
+    read_column,
+    read_model,
+    run,
+    run_model,
+    write_model,
+)
+
+pytestmark = pytest.mark.gpu
+
+
+def check_yaml_errors(directory):
+    model = directory / "invalid.yaml"
+    for contents, diagnostic in (
+        ("domain: {}\ndomain: {}\n", "duplicate key domain"),
+        ("overall: [\n", "YAML line"),
+        ("overall: {max_time: bogus}\n", "expected a finite number"),
+        ("overall: {max_time: 1}\n", "missing required field domain"),
+    ):
+        model.write_text(contents)
+        run = subprocess.run(
+            [str(ROOT / "project_gpu"), str(model)], cwd=ROOT, capture_output=True, text=True
+        )
+        assert run.returncode != 0 and diagnostic in run.stderr, run
+
+    for option, value in (
+        ("gpu_mechanics_bin_width", "17"),
+        ("gpu_spring_degree", "0"),
+        ("gpu_mechanics_work", "slab"),
+    ):
+        config = read_model(SOURCE)
+        config["options"][option] = value
+        write_model(config, model)
+        run = subprocess.run(
+            [str(ROOT / "project_gpu"), str(model)], cwd=ROOT, capture_output=True, text=True
+        )
+        assert run.returncode != 0 and f"options.{option}" in run.stderr, run
+
+
+def check_snapshot_write_error(directory):
+    filename, _ = configure(directory, "generated")
+    failed_output = directory / "async-write-error"
+    (failed_output / "final_cells.mat").mkdir(parents=True)
+    command = [str(ROOT / "project_gpu"), str(filename), "--run-dir", str(failed_output)]
+    failed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=30)
+    assert failed.returncode != 0 and "Cannot open snapshot payload" in failed.stderr, failed
+    assert str(failed_output / "final_cells.mat") in failed.stderr, failed
+    assert not (failed_output / "final.json").exists()
+    assert not (failed_output / "run.json").exists()
+    print("Default CUDA snapshot writer propagates write errors")
+
+
+def check_rate_columns_during_population_changes(directory, scalar):
+    for case in ("division", "removal"):
+        filename, output = configure(directory, case)
+        config = read_model(filename)
+        config["user_parameters"]["number_of_cells"]["value"] = "0"
+        output = output.with_name("rate-" + output.name)
+        config["save"]["folder"] = str(output)
+        for axis in "xyz":
+            config["domain"][f"{axis}_min"] = "0"
+            config["domain"][f"{axis}_max"] = "180"
+            config["domain"][f"d{axis}"] = "30"
+        positions = config["initial_conditions"]["cell_positions"]
+        positions["folder"] = str(directory)
+        positions["filename"] = "rate-cells.csv"
+        (directory / "rate-cells.csv").write_text(
+            "x,y,z,type,anti_tumoral_factor secretion,apoptosis\n"
+            "45,45,45,tumor,3.125,skip\n"
+            "90,90,90,t_cell,2.25,0.0007\n"
+            "135,135,135,macrophage,5.25,0.0009\n"
+        )
+        tumor = named(config["cell_definitions"], "tumor")["phenotype"]
+        if case == "division":
+            tumor["cycle"]["phase_transition_rates"][0]["value"] = "100"
+        write_model(config, filename)
+        assert run_model(ROOT / "project_gpu", filename) == (4 if case == "division" else 2)
+        actual = dict(
+            zip(
+                read_column(output, "ID"),
+                zip(read_column(output, "secretion_rates"), read_column(output, "death_rates")),
+            )
+        )
+        expected = {1: (2.25, scalar(0.0007)), 2: (5.25, scalar(0.0009))}
+        if case == "division":
+            expected.update({0: (3.125, 0.0), 3: (3.125, 0.0)})
+        assert actual == expected, (case, actual)
+    print("Mutable rate columns passed daughter inheritance and swap-removal")
+
+
+def check_removal_order(directory):
+    """Exercise tail chains, simultaneous births and a partial last CUDA block."""
+    filename, output = configure(directory, "removal")
+    config = read_model(filename)
+    config["user_parameters"]["number_of_cells"]["value"] = "0"
+    config["overall"]["max_time"] = "0"
+    config["options"]["disable_automated_spring_adhesions"] = "true"
+    for axis in "xyz":
+        config["domain"].update({f"{axis}_min": "0", f"{axis}_max": "600", f"d{axis}": "30"})
+    positions = config["initial_conditions"]["cell_positions"]
+    positions.update(folder=str(directory), filename="vacancies.csv")
+    t_cell = named(config["cell_definitions"], "t_cell")["phenotype"]
+    t_cell["cycle"]["phase_transition_rates"][0]["value"] = "100"
+    for count, removed, divide in (
+        (10, {1, 6, 7, 9}, set()),
+        (267, {i for i in range(267) if i % 3 != 0}, {0, 3, 240}),
+        (131, set(range(131)), set()),
+    ):
+        target = output.with_name(f"vacancies-{count}")
+        config["save"]["folder"] = str(target)
+        with (directory / positions["filename"]).open("w") as stream:
+            stream.write("x,y,z,type,anti_tumoral_factor secretion\n")
+            for i in range(count):
+                kind = "tumor" if i in removed else "t_cell" if i in divide else "macrophage"
+                stream.write(
+                    f"{45 + 48 * (i % 10)},{45 + 48 * (i // 10 % 10)},{45 + 48 * (i // 100)},{kind},{i + 1}\n"
+                )
+        write_model(config, filename)
+        # CPU semantics append daughters, then swap each victim with the
+        # current last cell. A later victim may have already moved.
+        ids = list(range(count + len(divide)))
+        sources = list(range(count)) + sorted(divide)
+        for victim in sorted(removed):
+            slot = ids.index(victim)
+            ids[slot] = ids[-1]
+            ids.pop()
+        assert run_model(ROOT / "project_gpu", filename) == len(ids)
+        assert read_column(target, "ID") == tuple(ids)
+        assert read_column(target, "secretion_rates") == tuple(sources[i] + 1 for i in ids)
+    print("Ordered removal chains and simultaneous division passed")
+
+
+@pytest.fixture(scope="module")
+def fp32():
+    report = subprocess.run(
+        [ROOT / "project_gpu", "--validate", SOURCE], cwd=ROOT, text=True, capture_output=True, check=True
+    )
+    return report.stdout.rstrip().endswith("(fp32)")
+
+
+@pytest.fixture(scope="module")
+def scalar(fp32):
+    if fp32:
+        return lambda value: struct.unpack("f", struct.pack("f", value))[0]
+    return float
+
+
+def test_initial_conditions(tmp_path, scalar):
+    directory = tmp_path
+    check_yaml_errors(directory)
+    count, gpu = run(directory, "parity")
+    assert count == 48
+    assert read_column(gpu, "ID") == tuple(range(48))
+    _, _, field = load_mat(gpu / "final_microenvironment0.mat")
+    assert all(math.isfinite(value) for value in field)
+    for case in ("seed-v1", "seed-v2"):
+        count, initial_gpu = run(directory, case)
+        assert count == 8
+        assert read_column(initial_gpu, "ID", snapshot="initial") == tuple(range(8))
+        if case == "seed-v2":
+            assert read_column(initial_gpu, "sample")[6] == 8.0
+            assert read_column(initial_gpu, "migration_speed")[-2:] == (scalar(0.31), scalar(0.41))
+            assert read_column(initial_gpu, "secretion_rates")[6] == 3.125
+            assert read_column(initial_gpu, "death_rates")[6] == scalar(0.0007)
+            assert all(
+                2800 <= value <= 2900
+                for cell_type, value in zip(
+                    read_column(initial_gpu, "cell_type", snapshot="initial"),
+                    read_column(initial_gpu, "total_volume", snapshot="initial"),
+                )
+                if cell_type == 0
+            )
+    print("Initial snapshot checks passed for both CSV versions, random placement and distributions")
+    check_snapshot_write_error(directory)
+
+
+def test_initial_fields(tmp_path):
+    directory = tmp_path
+    for case in ("field-csv", "field-matlab", "field-csv-unlabeled"):
+        count, field = run(directory, case)
+        assert count == 0
+        width, voxels, values = load_mat(field / "initial_microenvironment0.mat")
+        assert (width, voxels) == (9, 27)
+        assert load_mat(field / "final_microenvironment0.mat") == (width, voxels, values)
+        assert all(values[width * i + 4 + s] == i + s / 8 for i in range(voxels) for s in range(5))
+        print(f"Initial {case} snapshot passed")
+
+    for case in ("field-csv-duplicate", "field-matlab-duplicate"):
+        filename, _ = configure(directory, case)
+        result = subprocess.run(
+            [str(ROOT / "project_gpu"), str(filename)], cwd=ROOT, capture_output=True, text=True
+        )
+        assert result.returncode != 0 and "repeats the same voxel" in result.stderr, result
+
+    for case, message in (
+        ("field-csv-outside", "outside the configured domain"),
+        ("field-matlab-nonfinite", "requires finite concentrations"),
+    ):
+        filename, _ = configure(directory, case)
+        result = subprocess.run(
+            [str(ROOT / "project_gpu"), str(filename)], cwd=ROOT, capture_output=True, text=True
+        )
+        assert result.returncode == 1 and message in result.stderr, result
+
+
+def test_generated_cells(tmp_path):
+    directory = tmp_path
+    filename, _ = configure(directory, "generated")
+    fixed = read_model(filename)
+    field_config = fixed["microenvironment_setup"]
+    field_config["substrates"][0]["Dirichlet_boundary_condition"]["enabled"] = True
+    field_config["substrates"][0]["Dirichlet_options"] = []
+    fixed_path = directory / "fixed-boundary.yaml"
+    write_model(fixed, fixed_path)
+    result = subprocess.run(
+        [str(ROOT / "project_gpu"), str(fixed_path)], cwd=ROOT, capture_output=True, text=True
+    )
+    assert result.returncode == 1 and "without fixed boundaries" in result.stderr, result
+
+    count, generated = run(directory, "generated")
+    assert count == 192
+    width, voxels, values = load_mat(generated / "initial_microenvironment0.mat")
+    assert all(values[width * i + 4 + s] == (s + 1) / 8 for i in range(voxels) for s in range(5))
+    assert read_column(generated, "ID", snapshot="initial") == tuple(range(192))
+    assert read_column(generated, "cell_type", snapshot="initial") == (0.0,) * 64 + (1.0,) * 64 + (2.0,) * 64
+    reference = {f.name: f.read_bytes() for f in generated.iterdir() if f.suffix in (".mat", ".txt")}
+    _, replay = run(directory, "generated")
+    assert all((replay / name).read_bytes() == data for name, data in reference.items())
+    for line in (generated / "final_cell_neighbor_graph.txt").read_text().splitlines():
+        links = [int(target) for target in line.partition(":")[2].strip().split(",") if target]
+        assert links == sorted(links)
+    print("Device-generated seeding, ordered voxel membership, and replay passed")
+
+
+def test_contact_sets(tmp_path, fp32):
+    directory = tmp_path
+    count, sparse = run(directory, "compact-bins")
+    assert count == 3
+    graph = contact_sets(sparse / "final_cell_neighbor_graph.txt")
+    assert graph[0] == {1} and graph[1] == {0}
+    assert not graph.get(2)
+    print("Compact mechanics contacts across a voxel boundary and empty bins passed")
+
+    count, wide = run(directory, "wide-contacts")
+    assert count == 3
+    graph = contact_sets(wide / "final_cell_neighbor_graph.txt")
+    positions = ((29, 44, 44), (61, 44, 44), (135, 75, 75))
+    for actor, position in enumerate(positions):
+        expected = {
+            target
+            for target, other in enumerate(positions)
+            if target != actor and math.dist(position, other) < 50
+        }
+        assert graph.get(actor, set()) == expected, (actor, expected, graph)
+    expected_pressure = (1 - 32 / 40) ** 2 / 0.027288820670331
+    pressure = read_column(wide, "pressure")
+    assert all(
+        math.isclose(value, expected_pressure, rel_tol=2e-6 if fp32 else 1e-10) for value in pressure[:2]
+    )
+    assert pressure[2] == 0
+    print("Wide-contact all-pairs oracle passed")
+
+
+def test_secretion_order(tmp_path):
+    directory = tmp_path
+    count, transport = run(directory, "transport-order")
+    width, voxels, field = load_mat(transport / "final_microenvironment0.mat")
+    assert count == 1 and voxels == 2
+    assert math.isclose(field[4], 1.0, rel_tol=1e-10) and field[width + 4] == 0.0
+    print("Two-voxel diffusion-before-secretion contract passed")
+
+    count, transport = run(directory, "transport-shared")
+    width, voxels, field = load_mat(transport / "final_microenvironment0.mat")
+    assert count == 2 and voxels == 2
+    # With dt = 0.01 and unit cell and voxel volumes, the first cell produces 1
+    # and the second divides it by 2. Reversing the order would produce 1.
+    assert math.isclose(field[4], 0.5, rel_tol=1e-10) and field[width + 4] == 0.0
+    print("Shared-voxel resident secretion order passed")
+
+
+def test_removal_and_rate_columns(tmp_path, scalar):
+    directory = tmp_path
+    check_rate_columns_during_population_changes(directory, scalar)
+    check_removal_order(directory)
+
+
+@pytest.mark.parametrize(
+    "case",
+    (
+        "division",
+        "asymmetric",
+        "death",
+        "removal",
+        "necrosis",
+        "fusion",
+        "ingest",
+        "springs",
+        "attack",
+        "transformation",
+        "empty",
+        "ingest-chain",
+        "death-template-isolation",
+    ),
+)
+def test_cell_events(tmp_path, case, scalar):
+    directory = tmp_path
+    count, output = run(directory, case)
+    if case in ("division", "asymmetric"):
+        assert count == 64
+        assert math.isclose(sum(read_column(output, "sample")), 96.0)
+        if case == "asymmetric":
+            assert read_column(output, "cell_type").count(1.0) == 32
+    if case == "death":
+        assert count == 48
+        assert sum(read_column(output, "dead")) == 16
+    if case == "removal":
+        assert count == 32
+        survivors = {
+            cell_id
+            for cell_id, cell_type in zip(
+                read_column(output, "ID", snapshot="initial"),
+                read_column(output, "cell_type", snapshot="initial"),
+            )
+            if cell_type != 0
+        }
+        assert set(read_column(output, "ID")) == survivors
+    if case == "death-template-isolation":
+        assert count == 32
+        death_by_type = list(zip(read_column(output, "cell_type"), read_column(output, "dead")))
+        assert death_by_type.count((1.0, 1.0)) == 16
+        assert death_by_type.count((2.0, 0.0)) == 16
+    if case == "necrosis":
+        phases = read_column(output, "current_phase")
+        assert phases.count(102.0) == 16
+        assert all(
+            rate == scalar(0.08)
+            for phase, rate in zip(phases, read_column(output, "fluid_change_rate"))
+            if phase == 102.0
+        )
+    if case in ("fusion", "ingest"):
+        assert count < 48
+        # The reference transfers custom mass in phagocytosis. Fusion
+        # keeps the actor's custom values and discards the target's.
+        expected = 96.0 if case == "ingest" else 96.0 - 2 * (48 - count)
+        assert math.isclose(sum(read_column(output, "sample")), expected)
+        if case == "fusion":
+            assert sum(read_column(output, "number_of_nuclei")) == 48
+    if case == "springs":
+        rows = (output / "final_spring_attached_cells_graph.txt").read_text().splitlines()
+        edges = {
+            int(key): set(map(int, links.strip().split(","))) if links.strip() else set()
+            for key, links in (row.split(":", maxsplit=1) for row in rows)
+        }
+        assert any(edges.values())
+        assert all(
+            len(links) <= 2 and all(actor in edges[target] for target in links)
+            for actor, links in edges.items()
+        )
+    if case == "attack":
+        assert max(read_column(output, "damage")) > 0.0
+    if case == "transformation":
+        assert read_column(output, "cell_type").count(0.0) == 0
+        assert read_column(output, "fluid_change_rate") == read_column(
+            output, "fluid_change_rate", snapshot="initial"
+        )
+    if case == "empty":
+        assert count == 0
+    if case == "ingest-chain":
+        assert count == 2
+        assert read_column(output, "ID") == (0.0, 2.0)
+    print(f"Resident CUDA {case} passed ({count} cells)")
+
+
+def test_capacity(tmp_path):
+    directory = tmp_path
+    filename, _ = configure(directory, "division")
+    config = read_model(filename)
+    config["save"]["full_data"]["enable"] = "false"
+    write_model(config, filename)
+    command = [str(ROOT / "project_gpu"), str(filename)]
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True)
+    assert re.search(r"Simulated [\d.]+ min with 64 cells", result.stdout), result.stdout
+
+    for invalid in (["0"], ["-1"], ["48x"], [str(2**64)], ["64", "--capacity", "65"]):
+        result = subprocess.run([*command, "--capacity", *invalid], cwd=ROOT, capture_output=True, text=True)
+        assert result.returncode and "Usage:" in result.stderr, result
+    result = subprocess.run([*command, "--capacity", "48"], cwd=ROOT, capture_output=True, text=True)
+    assert result.returncode != 0 and "slot or spring degree capacity exhausted" in result.stderr, result

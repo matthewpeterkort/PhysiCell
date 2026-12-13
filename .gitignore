@@ -1,6 +1,11 @@
 .DS_Store
 *.o
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
 /build/
 /project
 /project_gpu
 /output*/
+/slurm-*.out

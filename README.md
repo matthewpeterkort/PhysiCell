@@ -1,60 +1,71 @@
-# PhysiCell
+# PhysiCell CUDA
 
-Standalone fork of [PhysiCell 1.14.2](https://github.com/MathCancer/PhysiCell) and [Dante-Berth's accelerated BioFVM fork](https://github.com/Dante-Berth/PhysiCell_vroom_vroom). The simulator runs diffusion, cell secretion and uptake, phenotype and rules, and cell mechanics on a Cartesian grid.
+[![CI](https://github.com/matthewpeterkort/PhysiCell/actions/workflows/ci.yml/badge.svg)](https://github.com/matthewpeterkort/PhysiCell/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/matthewpeterkort/PhysiCell)](https://github.com/matthewpeterkort/PhysiCell/releases)
 
-```sh
-make -j
-./project_gpu
-make check-gpu
-```
+PhysiCell CUDA simulates 3D cell populations in a changing chemical environment. Define a model in YAML, run it on NVIDIA GPUs, and analyze saved cells, fields and contact graphs in Python. This standalone simulator implements a subset of [PhysiCell 1.14.2](https://github.com/MathCancer/PhysiCell) and builds on [Dante-Berth’s fork](https://github.com/Dante-Berth/PhysiCell_vroom_vroom).
 
-The default run uses the small 3D fixture in `config/` with one OpenMP thread. Run from the repository root and pass an XML file to select a different configuration. Relative CSV paths are resolved from the working directory. Set `save/full_data/enable` to `true` to write MultiCellDS snapshots to `save/folder`.
+## Build and run
 
-Render a cross-section after the run with Python 3.
+Use Linux, a C++20 compiler, a CUDA toolkit with CUB, the NVIDIA driver, libyaml development headers and pkg-config. Run these commands from the repository root.
 
 ```sh
-python3 scripts/render_svg.py output/final.xml --z 0 --substrate cytokine
+make -j8
+./project_gpu --validate config/settings.yaml
+./project_gpu config/settings.yaml --run-dir output/demo --snapshots on
 ```
 
-The renderer writes `output/final.svg` using the XML and its companion MAT files. Omit `--substrate` for a cells-only view or `--z` to use the domain midpoint. Use `-o` to choose a new SVG path. The field overlay uses the nearest voxel layer and scales its colors to the range in that slice. The renderer uses only the Python standard library.
+Validation checks the model without starting CUDA or writing output. The run writes `output/demo/run.json` and snapshot manifests with binary companions. To inspect the final positions in Python, install the reader with `pip install -e .`.
 
-The simulator requires an NVIDIA GPU, the CUDA toolkit, and an OpenMP-capable C++20 host compiler. `make check` runs the host BioFVM component tests without building the simulator. On macOS those tests default to Apple Clang with Homebrew's `libomp`.
+```python
+from physicell import Snapshot
 
-On an NVIDIA CUDA machine:
-
-```sh
-make -j gpu
-./project_gpu config/PhysiCell_settings.xml
-make check-gpu
-make bench-gpu ARGS="80 80 40 5000 100"
+frame = Snapshot("output/demo/final.json")
+print(frame.simulation_time, frame.time_units, frame.cell_count)
+print(frame.cell_ids()[:5], frame.cell_column("position")[:5])
 ```
 
-Set `BIOFVM_REPORT_TRANSFERS=1` to print field transfer counts and bytes.
+On macOS you can edit the model, run `make check` and analyze saved data. Simulation requires a Linux CUDA host.
 
-## 90M-cell benchmark
+## Precision
 
-One A100 advanced 90 million cells through 7.2 simulated seconds in **2.04 s end to end**, about **1,511×** faster than the upstream CPU benchmark on ARC. Both runs used the same starting positions, model configuration, five substrates, and timestep schedule. Snapshots were disabled.
+The default build uses FP32 and fixed-point positions. Use `make -j8 PRECISION=fp64` to build the reference. Both executables run the same model. Snapshot precision follows the build and cell IDs remain exact integers. Review the [numerical checks](docs/validation.md) before comparing outputs or interpreting small differences.
 
-| Metric | Upstream PhysiCell 1.14.2 CPU | CUDA |
-|---|---:|---:|
-| Hardware | 12 Xeon Gold 6132 cores | 1 A100-SXM4-80GB |
-| Simulation loop | 39.78 min | 1.046 s |
-| Whole process | 51.48 min | 2.044 s |
-| Peak host RAM | 453.99 GiB | 203 MiB |
-| Peak device VRAM | 0 | 28.65 GiB |
+## Performance compared with upstream
 
-The CPU adapter runs upstream mechanics and diffusion and serializes secretion to preserve updates within shared voxels. The engines use different random streams after initialization. The CPU column is one completed 90M run. CUDA timings are medians of five runs. [Effective XML, hardware, raw logs, and reproduction](docs/benchmarks/upstream-cpu/README.md) · [Scale test history](docs/scale-benchmark.md)
+In a one-day synthetic spheroid benchmark starting with one million cells, **one A100-SXM4-80GB ran about 55× faster end to end** than PhysiCell 1.14.2 on 46 Xeon Gold 6542Y cores. Across three seeds, median times were **53.47 s on CUDA and 2,983.91 s upstream**, including 26 snapshots and a final filesystem sync. Both wrote about 29 GB per run in the full-matrix comparison.
+
+With snapshots disabled, median simulation-loop times were **14.87 s on CUDA and 2,744.94 s upstream**, about **180×**. Both engines used the same initial positions, rates, rule and simulation schedule. The CPU harness uses the upstream engine with a benchmark-specific driver. The figures are from an earlier FP64 CUDA build on ARC. The engines use different random streams, so individual trajectories differ. [Archived benchmark method and inputs][benchmark-method] · [Individual runs][benchmark-runs] · [Full-matrix controls][benchmark-output]
+
+[benchmark-method]: https://github.com/matthewpeterkort/PhysiCell/blob/406a507cdfea0b0969cb2c23f6ccae0c6fd7efa5/docs/benchmarks/spheroid/README.md
+[benchmark-runs]: https://github.com/matthewpeterkort/PhysiCell/blob/406a507cdfea0b0969cb2c23f6ccae0c6fd7efa5/docs/benchmarks/spheroid/runs.csv
+[benchmark-output]: https://github.com/matthewpeterkort/PhysiCell/blob/406a507cdfea0b0969cb2c23f6ccae0c6fd7efa5/docs/benchmarks/spheroid/gpu-control.csv
+
+## Choosing GPUs
+
+Start with one GPU. If a run needs more memory, try `--gpus 2` on a single host with peer access and native peer atomics between every selected pair. Allow space for growth with `--capacity N`. Time a representative interval with your save cadence and include the final write. Extra GPUs can increase communication time.
 
 ## Model support
 
-CUDA owns cell slots, stable IDs, both voxel indexes, secretion, built-in motility and forces, standard rules and lifecycle, and built-in spring and cell interactions. Generated populations without CSV positions or initial parameter distributions are seeded in their final device slots. Positions and any needed orientations use the CUDA random stream keyed by seed and stable cell ID. CSV positions and initial parameter distributions use the host loader. MultiCellDS snapshots read those records or the downloaded device state directly. CUDA initializes uniform fields on-device. A snapshots-off run with generated cells and a uniform field reads back only the final population summary.
+| Supported | Outside the current scope |
+| --- | --- |
+| Regular 3D Cartesian grids with up to eight substrates | 2D runs, fixed-concentration boundaries, intracellular substrate tracking |
+| Live cycle, apoptosis, necrosis, built-in motility, springs, and cell interactions | Ki-67 cycles, custom C++ callbacks, intracellular plug-ins |
+| Extracellular CBHG v3 rules targeting secretion, migration speed, or a death rate | Other CBHG signals and targets |
+| YAML models, CSV cell positions, CSV or MAT initial fields, compact and legacy snapshot layouts | Native XML loading, MultiCellDS output, direct PhysiCell Studio integration |
 
-The resident mode supports regular 3D grids without fixed-concentration nodes or intracellular substrate tracking. It supports up to eight substrates, the standard live, apoptosis, and necrosis cycles, and extracellular rules targeting secretion, migration speed, or a death rate. Configuration errors identify unsupported models or state. `PHYSICELL_GPU_CELL_CAPACITY` sets the maximum live population. The default reserves at least 64 slots and adds 50% growth when the model permits division. `PHYSICELL_GPU_SPRING_DEGREE` can raise the adjacency budget for attack links. Capacity exhaustion terminates the run with a diagnostic. Run `make check-gpu` for snapshot and forced event checks. Set `PHYSICELL_CPU_REFERENCE` to a prior CPU executable to include historical trajectory parity.
+The [XML converter](scripts/convert_model_xml.py) translates configuration for migration. Ported models must use the supported features above.
 
-CUDA mechanics defaults to 10 µm bins. The spatial pass reads compact geometry in bin order, evaluates forces, and moves each cell in the same kernel. Models with enabled contact events or automated springs with a nonzero attachment budget use the ordered 30 µm path. For performance comparisons on compatible models, set `PHYSICELL_GPU_MECHANICS_BIN_WIDTH=15` for the lower-memory fine grid or `30` for the coarse baseline.
+## How to cite
 
-Secretion applies each voxel's cells in the same order as the serial reference. The integration tests exercise multiple cells sharing a voxel. `make bench` runs the CPU version of the BioFVM component benchmark.
+Use [CITATION.cff](CITATION.cff) and record the commit, build precision, model inputs and seed. Cite the [original PhysiCell paper](https://doi.org/10.1371/journal.pcbi.1005991) when describing the biological model.
 
-The mechanics timestep uses compact voxel ranges when contact events and automated springs are disabled. Within each range, cells are visited in dense slot order. This keeps the same force law and can change floating-point accumulation order. Contact events and automated springs use the ordered linked bins because the order can affect which interactions occur.
+## Documentation
 
-See the [TODO](TODO.md) for remaining model coverage, validation, and scaling work, and the [removal ledger](REMOVALS.md) for retired code and reference revisions. Original license and citation notices are in the source headers.
+- [User guide](docs/user-guide.md) covers YAML, run options, Python and file formats.
+- [Engine architecture](docs/engine-architecture.md) explains GPU state, scheduling and memory.
+- [Validation](docs/validation.md) describes what the checks establish.
+- [Run on OHSU ARC](docs/arc.md) covers Slurm submission, output and recovery.
+- [Contributing](CONTRIBUTING.md) covers local checks and the ARC GPU test suite.
+- [Changelog](CHANGELOG.md) describes release contents.

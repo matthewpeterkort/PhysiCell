@@ -1,0 +1,76 @@
+# Validation
+
+The checks answer three different questions. Does the code preserve the data it claims to preserve? Does rounding stay within stated numerical limits? Do large populations show comparable aggregate behavior? Passing these checks does not establish biological validity for an arbitrary model.
+
+## What runs where
+
+| Check | Where | What must agree |
+| --- | --- | --- |
+| `make check` | Linux or macOS | Solver against an independent scalar calculation, frozen pairs, small moves, MAT I/O, slots and identifiers |
+| `make check-precision` | Linux or macOS | Both host component adapters against the [kernel bounds](../tests/compare_precision.py) |
+| `make check-analysis` | Host Python | Snapshot decoding, fixture generation and XML migration |
+| `python -m pytest -m 'not gpu'` | Host Python | Analysis, documentation, comparison and launch checks. Model checks need a built executable. |
+| `make check-models` | Linux with the executable | Model parsing and capacity validation without a visible GPU |
+| `make check-gpu` | One NVIDIA GPU | Real kernels, repeated runs, cell events, snapshots, host columns and Python integration |
+| `make check-gpu-memcheck` | One NVIDIA GPU | No invalid accesses in growth, compaction, regrowth or host-backed storage cases |
+| `make check-multi-gpu` | Peer-connected GPUs | [Selected models](../tests/test_multi_gpu.py) produce matching cell, graph and field results across device counts |
+| `make check-precision-gpu` | NVIDIA GPU | Actual CUDA results in both precisions against the same numerical bounds |
+
+[CI](../.github/workflows/ci.yml) also compiles CUDA targets, checks host code with sanitizers and clang-tidy, and verifies Markdown links. The optional pinned-binary replay in `make check-gpu-parity` requires a separately supplied reference. The standard GPU suite skips that replay. Compilation alone cannot verify device execution. Use the [ARC suite](../scripts/arc/check_gpu.sbatch) for that.
+
+## Exact checks
+
+IDs and graph references are integers. The [snapshot tests](../tests/test_snapshot.py) cover large IDs, malformed payloads and both scalar widths. Within one precision, the [integration tests](../tests/test_python_bindings.py) compare decoded compact and legacy values by their bits. The two file layouts have different bytes. A state fingerprint is a fast regression signal and cannot establish equality by itself.
+
+The [restart suite](../tests/test_checkpoint.py) starts a new process at a saved timestep and compares every subsequent snapshot payload and manifest byte for byte with an uninterrupted run. Cases include division, removal, attacks, springs, empty populations and host-backed columns. [Peer tests](../tests/test_multi_gpu.py) exercise restart on connected GPUs on a single host. These checks compare runs within each precision.
+
+## Numerical checks
+
+The [component cases](../tests/test_precision.cpp) evaluate the field, rules, volume updates and lifecycle timing. The bounds below are test thresholds for these inputs. Choose model-specific tolerances before making a scientific comparison.
+
+| Quantity | Acceptance |
+| --- | --- |
+| Diffusion, 10,000 steps | Relative L2 and maximum-norm errors at most 0.02 |
+| Mass in the closed diffusion test | Each run drifts by at most 0.01 relative to its initial mass. The cross-build difference is at most 0.02. |
+| Uniform concentration without decay | Exactly unchanged in FP32 in the [uniform-field test](../tests/test_diffusion_cuda.cpp) |
+| Hill and rule response | Maximum absolute error at most 0.00005 |
+| Volume update | Maximum scaled error at most 0.000005 |
+| Fixed-duration transitions | At most one phenotype step apart |
+
+[Position tests](../tests/test_positions.cpp) check motion close to force balance, grid boundaries and event draws. [Mechanics tests](../tests/test_diffusion_cuda_integration.cpp) check forces, pressure and movement. Discrete choices near a threshold can diverge even when the numerical values are close.
+
+## Reproduce the large population check
+
+Use the [comparison tool](../scripts/compare_populations.py) from the repository root. It scales the [simple fixture](../tests/fixtures/growing/model.yaml) to ten million randomly placed cells, with a cubic domain from −1,800 to +1,800 µm on each axis. The directory name is historical. Division, death and motility are disabled in this fixture. It exercises mechanics and uptake. Event-specific tests cover other paths.
+
+Run on a CUDA machine with room for all three output directories. The following commands use a fresh working directory for every invocation.
+
+```sh
+set -eu
+python -m pip install -e '.[test]'
+make -j8 PRECISION=fp64
+make -j8 PRECISION=fp32
+work=$(mktemp -d)
+for seed in 5 6
+do
+    python scripts/compare_populations.py prepare --seed "$seed" --output "$work/$seed.yaml"
+done
+
+for trial in fp64-5 fp64-6 fp32-5
+do
+    precision=${trial%-*}
+    seed=${trial#*-}
+    "build/$precision/project_gpu" "$work/$seed.yaml" --gpus 1 --capacity 10000000 \
+        --snapshots on --snapshot-format compact --run-dir "$work/$trial"
+    python scripts/compare_populations.py summarize "$work/$trial" --output "$work/$trial.json"
+done
+
+python scripts/compare_populations.py compare --fp64-a "$work/fp64-5.json" \
+    --fp64-b "$work/fp64-6.json" --fp32 "$work/fp32-5.json" --output "$work/comparison.json"
+```
+
+Inspect the summary files before deleting the run directories. Compare the same time points, mesh and substrate names. At each time and in each bin, require the absolute FP32 difference from seed 5 in FP64 to be no larger than the absolute difference between the two FP64 seeds. A zero reference difference requires equality. Failure returns a nonzero exit code.
+
+The tool checks live, dead and total counts, necrotic fraction, radial density, radial concentrations, total substrate mass, pressure and contact histograms. The initial contact histogram is undefined until the first mechanics pass. The comparison uses 48 radial shells by default. The mesh, bin edges and treatment of undefined values are in the summaries.
+
+Two seeds provide a regression test for these inputs. They cannot characterize a distribution of outcomes. For a growing or interacting model, check event frequencies, spatial structure and long-run outcomes against independent observations or a trusted baseline before drawing biological conclusions.

@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "Please cite the software revision you used and the original PhysiCell paper."
+title: PhysiCell CUDA
+type: software
+version: "0.1.0"
+authors:
+  - name: PhysiCell CUDA contributors
+repository-code: "https://github.com/matthewpeterkort/PhysiCell"
+license: BSD-3-Clause
+references:
+  - type: article
+    title: "PhysiCell: An open source physics-based cell simulator for 3-D multicellular systems"
+    authors:
+      - family-names: Ghaffarizadeh
+        given-names: Ahmadreza
+      - family-names: Heiland
+        given-names: Randy
+      - family-names: Friedman
+        given-names: Samuel H.
+      - family-names: Mumenthaler
+        given-names: Shannon M.
+      - family-names: Macklin
+        given-names: Paul
+    journal: PLOS Computational Biology
+    year: 2018
+    volume: 14
+    issue: 2
+    start: e1005991
+    doi: 10.1371/journal.pcbi.1005991

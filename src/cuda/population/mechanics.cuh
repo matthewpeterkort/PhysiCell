@@ -1,0 +1,347 @@
+#pragma once
+
+#include "interactions.cuh"
+
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cub/block/block_reduce.cuh>
+#include <cuda/functional>
+#include <cuda/std/bit>
+#include <limits>
+#include <type_traits>
+
+namespace BioFVM
+{
+struct resident_contact_geometry
+{
+    gpu_cell_location* locations;
+    mechanics_membership_link* members;
+    cell_slot* heads;
+    cell_slot* population;
+    gpu_cell_id* ids;
+    unsigned int voxels;
+};
+
+static __global__ void resident_pack_mechanics(unsigned int first, unsigned int total_blocks,
+                                               resident_view view, resident_pair_cell* pairs, real* voxel_reach,
+                                               float* block_reach,
+                                               resident_contact_geometry contacts,
+                                               cell_slot* keys, cell_slot* slots, unsigned int* masks)
+{
+    const auto block = first + blockIdx.x;
+    const auto row = (static_cast<cell_slot>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
+    const auto active = view.control->count;
+    const auto voxel = row >= active ? -1 :
+        (view.members ? view.members[row].voxel : view.locations[row].mechanics_voxel);
+    if (keys && row < view.capacity)
+    {
+        keys[row] = voxel < 0 ? contacts.voxels : static_cast<unsigned int>(voxel);
+        if (slots)
+            slots[row] = row;
+        if (masks && voxel >= 0)
+        {
+            const auto bin = static_cast<unsigned int>(voxel);
+            resident_set_bits(masks + bin / 32, 1u << (bin % 32), view.distributed);
+        }
+    }
+    if (contacts.population)
+    {
+        if (row == 0)
+            *contacts.population = active;
+        if (contacts.heads)
+            for (std::size_t voxel = row; voxel < contacts.voxels;
+                 voxel += static_cast<std::size_t>(total_blocks) * blockDim.x)
+                contacts.heads[voxel] = view.heads[voxel];
+        if (row < active)
+        {
+            contacts.ids[row] = view.cells[row].id;
+            if (contacts.locations)
+                contacts.locations[row] = view.locations[row];
+            if (contacts.members)
+                contacts.members[row] = view.members[row];
+        }
+    }
+    real extent = 0.0;
+    if (row < active)
+    {
+        const auto& cell = view.cells[row];
+        const auto& type = view.types[cell.type];
+        if (voxel >= 0)
+            extent = fmax(cell.radius, cell.radius * type.relative_reach);
+        if (pairs)
+            pairs[row] = {cell.radius, cell.type, cell.movable && !cell.outside, type.wall};
+    }
+    if (block_reach)
+    {
+        // Every thread participates, including spare slots. Round the
+        // search bound outward when narrowing from FP64.
+        using Reduction = cub::BlockReduce<float, resident_block>;
+        __shared__ typename Reduction::TempStorage scratch;
+        const auto maximum = Reduction(scratch).Reduce(__double2float_ru(extent), cuda::maximum<>{});
+        if (threadIdx.x == 0)
+            block_reach[block] = maximum;
+    }
+    else if (extent > 0.0)
+    {
+        // Nonnegative IEEE values sort in the same order as their unsigned bits.
+        auto* reach = reinterpret_cast<real_bits*>(voxel_reach + voxel);
+        const auto value = cuda::std::bit_cast<real_bits>(extent);
+        if (view.distributed)
+            atomicMax_system(reach, value);
+        else
+            atomicMax(reach, value);
+    }
+}
+
+template<class Cell>
+static __global__ void resident_pack_sorted_geometry(unsigned int first, resident_view view, const cell_slot* rows,
+    Cell* pairs, spatial_xyz* positions)
+{
+    const auto rank = (static_cast<cell_slot>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
+    if (rank >= view.control->count)
+        return;
+    const auto row = rows[rank];
+    const auto& xyz = view.locations[row].position;
+    positions[rank] = {{xyz[0], xyz[1], xyz[2]}};
+    if constexpr (std::is_same_v<Cell, single_type_radius>)
+        pairs[rank] = {view.cells[row].radius};
+    else
+        pairs[rank] = resident_force_input(view, row);
+}
+
+static __device__ void resident_integrate_motion(resident_view view, cell_slot row,
+    const real* force, gpu_motion_step motion, bool springs)
+{
+    auto& cell = view.cells[row];
+    if (cell.outside || !cell.movable)
+        return;
+    auto& location = view.locations[row];
+    const auto motility = springs ? resident_direction{} : view.motility_or_zero(row);
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        const auto velocity = springs ? force[axis] : force[axis] + motility.axes[axis];
+        move_coordinate(location.position[axis], motion.current_scale * velocity,
+                        motion.previous_scale * cell.previous_velocity[axis]);
+        cell.previous_velocity[axis] = velocity;
+    }
+    resident_rebin(view, location, cell, motion);
+}
+
+template<class Position, class Cell>
+static pair_geometry<Cell, Position, float> resident_fine_pairs(
+    const gpu_resident_cells& p, const Position* positions, const Cell* cells)
+{
+    return {p.motion.mechanics_grid, cells, positions, nullptr, nullptr,
+        p.mechanics_index.ranges, p.mechanics_index.sorted_slots, nullptr, nullptr,
+        p.affinities.data(), nullptr, p.types_count, nullptr, nullptr, p.compact_maximum_extent.data(),
+        p.view.types, p.type_pair_strengths.data(), p.mechanics_index.occupied()};
+}
+
+template<class Operation>
+static void with_spatial_cells(gpu_resident_cells& p, Operation operation)
+{
+    if (p.radii)
+        operation(p.radii);
+    else
+        operation(p.pairs.data());
+}
+
+static __device__ void resident_update_motility(resident_view view, cell_slot row,
+    const real* density, unsigned int nx, unsigned int ny, unsigned int nz, unsigned int voxels,
+    gpu_gradient_spacing spacing, real dt, std::uint64_t epoch)
+{
+    const auto& cell = view.cells[row];
+    const auto& type = view.types[cell.type];
+    const auto voxel = view.locations[row].diffusion_voxel;
+    if (type.motile && cell.death < 0 && voxel >= 0)
+    {
+        auto input = type.motility;
+        input.voxel = static_cast<unsigned int>(voxel);
+        if (view.migration_speed)
+            input.speed = view.migration_speed[row];
+        input.draw.cell_id = cell.id;
+        if (input.mode == gpu_motility_bias::none && view.bias_direction)
+            for (int axis = 0; axis < 3; ++axis)
+                input.bias_direction[axis] = view.bias_direction[row].axes[axis];
+        gpu_motility_output motility;
+        compute_motility(density, nx, ny, nz, voxels, spacing, input, view.chemotaxis, motility,
+                         {epoch, view.seed, dt, true});
+        if (motility.redrawn)
+        {
+            auto& direction = *view.motility_at(row);
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                if (view.bias_direction)
+                    view.bias_direction[row].axes[axis] = motility.bias_direction[axis];
+                direction.axes[axis] = motility.velocity[axis];
+            }
+        }
+    }
+}
+
+template<bool implicit_bins, class Cell, class Position, class Reach>
+static __global__ void resident_mechanics(unsigned int first, resident_view view, pair_geometry<Cell, Position, Reach> pairs,
+                                          resident_velocity* velocities, unsigned int* contact_counts,
+                                          const real* density, unsigned int nx, unsigned int ny, unsigned int nz,
+                                          unsigned int voxels, gpu_gradient_spacing spacing,
+                                          real dt, std::uint64_t epoch,
+                                          gpu_interaction_result* events, unsigned long long* claims,
+                                          gpu_cell_id* order, cell_slot* ordered_slots, gpu_motion_step motion)
+{
+    auto rank = (static_cast<cell_slot>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
+    constexpr bool spatial_geometry = std::is_same_v<Position, spatial_xyz>;
+    if (rank >= view.capacity || (spatial_geometry && rank >= view.control->count))
+        return;
+    const auto row = spatial_geometry ? pairs.voxel_cells[rank] : rank;
+    if (!implicit_bins && order && row < view.capacity)
+    {
+        order[row] = gpu_no_cell;
+        ordered_slots[row] = row;
+    }
+    if (row >= view.control->count || view.control->exhausted)
+        return;
+    const auto geometry_row = spatial_geometry ? rank : row;
+    if (!view.cells[row].movable || view.cells[row].outside)
+    {
+        if constexpr (!spatial_geometry)
+            velocities[row] = {};
+        if (contact_counts)
+            contact_counts[row] = 0;
+        const auto& cell = view.cells[row];
+        if (!implicit_bins && view.attacks && !cell.outside && cell.death < 0 && view.attacks[row].target != gpu_no_contact)
+        {
+            events[row] = {gpu_no_contact, gpu_no_contact, view.attacks[row].target, false};
+            order[row] = cell.id;
+        }
+        return;
+    }
+    auto& cell = view.cells[row];
+    resident_update_motility(view, row, density, nx, ny, nz, voxels, spacing, dt, epoch);
+    gpu_pair_result result{};
+    if (!implicit_bins && events && cell.death < 0)
+    {
+        events[row] = {gpu_no_contact, gpu_no_contact, view.attacks ? view.attacks[row].target : gpu_no_contact, false};
+        bool blocked = false;
+        resident_contact_event contact{view, cell, dt, epoch, events[row], blocked};
+        visit_pairs<false, implicit_bins>(pairs, geometry_row, result, nullptr, contact);
+        const auto submit = [&](cell_slot target) {
+            if (target == gpu_no_contact)
+                return;
+            const auto key = static_cast<unsigned long long>(cell.id);
+            if (view.distributed)
+                atomicMin_system(claims + target, key);
+            else
+                atomicMin(claims + target, key);
+        };
+        submit(contact.event.ingest);
+        submit(contact.event.fuse);
+        if (contact.event.ingest != gpu_no_contact || contact.event.fuse != gpu_no_contact ||
+            contact.event.attack != gpu_no_contact)
+            order[row] = cell.id;
+    }
+    else
+        visit_pairs<false, implicit_bins>(pairs, geometry_row, result, nullptr);
+    if (view.pressure)
+        view.pressure[row] = result.pressure;
+    if constexpr (spatial_geometry)
+        resident_integrate_motion(view, row, result.velocity, motion, false);
+    else
+        velocities[row] = {{result.velocity[0], result.velocity[1], result.velocity[2]}};
+    if (contact_counts)
+        contact_counts[row] = result.contacts;
+}
+
+static __global__ void resident_propose_detachment(resident_view view, cell_slot* candidates,
+                                                    real dt, std::uint64_t epoch)
+{
+    const auto slot = static_cast<cell_slot>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (slot >= view.control->count)
+        return;
+    const auto& cell = view.cells[slot];
+    const auto probability = view.types[cell.type].detach_rate * dt;
+    const auto* edges = resident_springs(view, slot);
+    auto* targets = candidates + static_cast<cell_slot>(slot) * view.spring_degree;
+    unsigned int count = 0;
+    for (unsigned int edge = 0; !cell.outside && edge < view.spring_counts[slot]; ++edge)
+        if (event_occurs(probability, view.seed, epoch, cell.id, 9, edge, true))
+            targets[count++] = edges[edge];
+    if (count < view.spring_degree)
+        targets[count] = gpu_no_contact;
+}
+
+struct resident_spring_contact
+{
+    resident_view view;
+    resident_pair_view pairs;
+    cell_slot slot;
+    real dt;
+    std::uint64_t epoch;
+
+    __host__ __device__ void operator()(cell_slot other, unsigned int draw) const
+    {
+        const auto& actor = view.cells[slot];
+        const auto& type = view.types[actor.type];
+        const auto& target = view.cells[other];
+        if (view.spring_counts[slot] < type.attachment_limit &&
+            view.spring_counts[other] < view.types[target.type].attachment_limit &&
+            event_occurs(type.attach_rate * dt * pair_affinity(pairs, slot, target.type),
+                         view.seed, epoch, actor.id, 10, draw, true))
+            resident_attach(view, slot, other);
+    }
+};
+
+static __global__ void resident_commit_springs(resident_view view, resident_pair_view pairs,
+                                              const cell_slot* detach,
+                                              real dt, std::uint64_t epoch)
+{
+    for (cell_slot slot = 0; slot < view.control->count; ++slot)
+    {
+        const auto* candidates = detach + static_cast<cell_slot>(slot) * view.spring_degree;
+        for (unsigned int i = 0; i < view.spring_degree && candidates[i] != gpu_no_contact; ++i)
+            resident_detach(view, slot, candidates[i]);
+    }
+    for (cell_slot slot = 0; slot < view.control->count; ++slot)
+    {
+        const auto& type = view.types[view.cells[slot].type];
+        if (type.attach_rate > 0.0 && view.spring_counts[slot] < type.attachment_limit)
+        {
+            gpu_pair_result result{};
+            visit_pairs<true>(pairs, slot, result, nullptr, resident_spring_contact{view, pairs, slot, dt, epoch});
+        }
+    }
+}
+
+static __global__ void resident_spring_forces(resident_view view, resident_pair_view pairs, resident_velocity* velocities)
+{
+    const auto slot = static_cast<cell_slot>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (slot >= view.control->count || !pairs.cells[slot].evaluate)
+        return;
+    auto& velocity = velocities[slot].axes;
+    const auto type = view.cells[slot].type;
+    const auto elasticity = view.types[type].elasticity;
+    const auto motility = view.motility_or_zero(slot);
+    for (int axis = 0; axis < 3; ++axis)
+        velocity[axis] += motility.axes[axis];
+    const auto* targets = resident_springs(view, slot);
+    for (unsigned int i = 0; i < view.spring_counts[slot]; ++i)
+    {
+        const auto other = targets[i];
+        const auto other_type = view.cells[other].type;
+        const auto own = elasticity * pair_affinity(pairs, slot, other_type);
+        const auto their = view.types[other_type].elasticity * pair_affinity(pairs, other, type);
+        const auto strength = sqrt(own * their);
+        for (int axis = 0; axis < 3; ++axis)
+            velocity[axis] += strength * coordinate_delta(view.locations[other].position[axis],
+                                                          view.locations[slot].position[axis]);
+    }
+}
+
+static __global__ void resident_move(unsigned int first, resident_view view, const resident_velocity* velocities,
+                                     gpu_motion_step motion, bool springs)
+{
+    const auto row = (static_cast<cell_slot>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
+    if (row < view.control->count && !view.control->exhausted)
+        resident_integrate_motion(view, row, velocities[row].axes, motion, springs);
+}
+} // namespace BioFVM

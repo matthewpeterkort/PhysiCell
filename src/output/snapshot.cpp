@@ -1,0 +1,464 @@
+/*
+###############################################################################
+# If you use PhysiCell in your project, please cite PhysiCell and the version #
+# number, such as below:                                                      #
+#                                                                             #
+# We implemented and solved the model using PhysiCell (Version x.y.z) [1].    #
+#                                                                             #
+# [1] A Ghaffarizadeh, R Heiland, SH Friedman, SM Mumenthaler, and P Macklin, #
+#     PhysiCell: an Open Source Physics-Based Cell Simulator for Multicellu-  #
+#     lar Systems, PLoS Comput. Biol. 14(2): e1005991, 2018                   #
+#     DOI: 10.1371/journal.pcbi.1005991                                       #
+#                                                                             #
+# See VERSION.txt or call get_PhysiCell_version() to get the current version  #
+#     x.y.z. Call display_citations() to get detailed information on all cite-#
+#     able software used in your PhysiCell application.                       #
+#                                                                             #
+# Because PhysiCell extensively uses BioFVM, we suggest you also cite BioFVM  #
+#     as below:                                                               #
+#                                                                             #
+# We implemented and solved the model using PhysiCell (Version x.y.z) [1],    #
+# with BioFVM [2] to solve the transport equations.                           #
+#                                                                             #
+# [1] A Ghaffarizadeh, R Heiland, SH Friedman, SM Mumenthaler, and P Macklin, #
+#     PhysiCell: an Open Source Physics-Based Cell Simulator for Multicellu-  #
+#     lar Systems, PLoS Comput. Biol. 14(2): e1005991, 2018                   #
+#     DOI: 10.1371/journal.pcbi.1005991                                       #
+#                                                                             #
+# [2] A Ghaffarizadeh, SH Friedman, and P Macklin, BioFVM: an efficient para- #
+#     llelized diffusive transport solver for 3-D biological simulations,     #
+#     Bioinformatics 32(8): 1256-8, 2016. DOI: 10.1093/bioinformatics/btv730  #
+#                                                                             #
+###############################################################################
+#                                                                             #
+# BSD 3-Clause License (see https://opensource.org/licenses/BSD-3-Clause)     #
+#                                                                             #
+# Copyright (c) 2015-2025, Paul Macklin and the PhysiCell Project             #
+# All rights reserved.                                                        #
+#                                                                             #
+# Redistribution and use in source and binary forms, with or without          #
+# modification, are permitted provided that the following conditions are met: #
+#                                                                             #
+# 1. Redistributions of source code must retain the above copyright notice,   #
+# this list of conditions and the following disclaimer.                       #
+#                                                                             #
+# 2. Redistributions in binary form must reproduce the above copyright        #
+# notice, this list of conditions and the following disclaimer in the         #
+# documentation and/or other materials provided with the distribution.        #
+#                                                                             #
+# 3. Neither the name of the copyright holder nor the names of its            #
+# contributors may be used to endorse or promote products derived from this   #
+# software without specific prior written permission.                         #
+#                                                                             #
+# THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" #
+# AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE   #
+# IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE  #
+# ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE   #
+# LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR         #
+# CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF        #
+# SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS    #
+# INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN     #
+# CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)     #
+# ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE  #
+# POSSIBILITY OF SUCH DAMAGE.                                                 #
+#                                                                             #
+###############################################################################
+*/
+
+#include "snapshot_cells.h"
+#include "projection.h"
+#include "cell_model/model.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
+#include <fstream>
+#include <iomanip>
+#include <limits>
+#include <locale>
+#include <optional>
+#include <span>
+#include <stdexcept>
+#include <string_view>
+
+namespace PhysiCell
+{
+namespace
+{
+struct Snapshot_Label
+{
+    std::string name, units;
+    int index, size;
+    bool shared_by_type;
+};
+
+static void write_json_string(std::ostream& output, std::string_view value)
+{
+    static constexpr std::string_view hex = "0123456789abcdef";
+    output.put('"');
+    for (const unsigned char character : value)
+    {
+        if (character == '"' || character == '\\')
+            output << '\\' << character;
+        else if (character < 0x20)
+            output << "\\u00" << hex[character >> 4] << hex[character & 0xf];
+        else
+            output.put(static_cast<char>(character));
+    }
+    output.put('"');
+}
+
+static void write_json_numbers(std::ostream& output, const std::vector<double>& numbers)
+{
+    output << '[';
+    for (std::size_t i = 0; i < numbers.size(); ++i)
+    {
+        if (i)
+            output << ',';
+        output << numbers[i];
+    }
+    output << ']';
+}
+
+} // namespace
+
+void create_output_directory(const std::string& path)
+{
+    std::filesystem::create_directories(path);
+}
+
+void write_run_summary(const std::string& path, const Run_Summary& summary)
+{
+    std::ofstream output(path);
+    output.imbue(std::locale::classic());
+    output << std::setprecision(std::numeric_limits<double>::max_digits10) << std::boolalpha;
+    output << "{\n  \"schema_version\": 1,\n  \"simulation_time\": " << summary.simulation_time
+           << ",\n  \"time_units\": ";
+    write_json_string(output, summary.time_units);
+    output << ",\n  \"cell_count\": " << summary.cell_count
+           << ",\n  \"simulation_wall_seconds\": " << summary.simulation_wall_seconds
+           << ",\n  \"snapshots\": " << summary.snapshots << "\n}\n";
+    output.close();
+    if (!output)
+        throw std::runtime_error("Cannot write run summary " + path);
+}
+
+void save_snapshot(const std::string& base, const std::string& mesh_path, const Microenvironment& field,
+    const Cell_Definitions& definitions, double time, const resident_snapshot& snapshot,
+    const std::vector<resident_type>& types, Snapshot_Format format,
+    const Initial_Snapshot_Phenotype& initial_phenotype,
+    std::span<const real> captured_field)
+{
+    const int m = field.number_of_densities();
+    const int n = definitions.ordered.size();
+    const auto& schema =
+        *definitions.ordered[snapshot.size() ? snapshot.cell(0).type : 0];
+    const int nd = schema.phenotype.death.rates.size();
+    const bool imported = !snapshot.imports.empty() && snapshot.custom_values.empty();
+    const bool projected = !snapshot.profile_indices.empty() || imported;
+    const bool shared_volume = projected && !snapshot.dense_volume;
+    int width = 0;
+    std::vector<Snapshot_Label> labels;
+    const auto add = [&](std::string name, std::string units, int size, std::optional<bool> shared = {}) {
+        labels.push_back({std::move(name), std::move(units), width, size, shared.value_or(projected)});
+        width += size;
+    };
+    add("ID", "none", 1, false);
+    add("position", "microns", 3, false);
+    add("total_volume", "cubic microns", 1, shared_volume);
+    add("cell_type", "none", 1, false);
+    add("cycle_model", "none", 1);
+    add("current_phase", "none", 1);
+    add("elapsed_time_in_phase", "min", 1);
+    add("nuclear_volume", "cubic microns", 1, shared_volume);
+    add("cytoplasmic_volume", "cubic microns", 1, shared_volume);
+    add("fluid_fraction", "none", 1, shared_volume);
+    add("calcified_fraction", "none", 1);
+    add("orientation", "none", 3, false);
+    add("polarity", "none", 1, true);
+    add("velocity", "micron/min", 3, true);
+    add("pressure", "none", 1, imported);
+    add("number_of_nuclei", "none", 1);
+    add("total_attack_time", "min", 1);
+    add("contact_with_basement_membrane", "none", 1, true);
+    add("current_cycle_phase_exit_rate", "1/min", 1);
+    add("elapsed_time_in_phase", "min", 1);
+    add("dead", "none", 1);
+    add("current_death_model", "none", 1);
+    add("death_rates", "1/min", nd, imported);
+    add("cytoplasmic_biomass_change_rate", "1/min", 1);
+    add("nuclear_biomass_change_rate", "1/min", 1);
+    add("fluid_change_rate", "1/min", 1);
+    add("calcification_rate", "1/min", 1);
+    add("target_solid_cytoplasmic", "cubic microns", 1);
+    add("target_solid_nuclear", "cubic microns", 1);
+    add("target_fluid_fraction", "none", 1);
+    add("radius", "microns", 1, false);
+    add("nuclear_radius", "microns", 1, shared_volume);
+    add("surface_area", "square microns", 1, shared_volume);
+    add("cell_cell_adhesion_strength", "micron/min", 1, true);
+    add("cell_BM_adhesion_strength", "micron/min", 1, true);
+    add("cell_cell_repulsion_strength", "micron/min", 1, true);
+    add("cell_BM_repulsion_strength", "micron/min", 1, true);
+    add("cell_adhesion_affinities", "none", n, true);
+    add("relative_maximum_adhesion_distance", "none", 1, true);
+    add("maximum_number_of_attachments", "none", 1, true);
+    add("attachment_elastic_constant", "1/min", 1, true);
+    add("attachment_rate", "1/min", 1, true);
+    add("detachment_rate", "1/min", 1, true);
+    add("is_motile", "none", 1);
+    add("persistence_time", "min", 1, true);
+    add("migration_speed", "micron/min", 1);
+    add("migration_bias_direction", "none", 3);
+    add("migration_bias", "none", 1, true);
+    add("motility_vector", "micron/min", 3, imported);
+    add("chemotaxis_index", "none", 1, true);
+    add("chemotaxis_direction", "none", 1, true);
+    add("chemotactic_sensitivities", "none", m, true);
+    add("secretion_rates", "1/min", m);
+    add("uptake_rates", "1/min", m);
+    add("saturation_densities", "stuff/cubic micron", m, true);
+    add("net_export_rates", "stuff/min", m);
+    add("internalized_total_substrates", "stuff", m, true);
+    add("fraction_released_at_death", "none", m, true);
+    add("fraction_transferred_when_ingested", "none", m, true);
+    add("apoptotic_phagocytosis_rate", "1/min", 1, true);
+    add("necrotic_phagocytosis_rate", "1/min", 1, true);
+    add("other_dead_phagocytosis_rate", "1/min", 1, true);
+    add("live_phagocytosis_rates", "1/min", n, true);
+    add("attack_rates", "1/min", n, true);
+    add("immunogenicities", "none", n, true);
+    add("attack_target", "none", 1);
+    add("attack_damage_rate", "1/min", 1, true);
+    add("attack_duration", "min", 1, true);
+    add("attack_total_damage_delivered", "none", 1);
+    add("fusion_rates", "1/min", n, true);
+    add("transformation_rates", "1/min", n, true);
+    add("asymmetric_division_probabilities", "none", n, true);
+    add("damage", "none", 1);
+    add("damage_rate", "1/min", 1, true);
+    add("damage_repair_rate", "1/min", 1, true);
+    const auto& custom = schema.custom_data;
+    for (int i = 0; i < custom.scalar_count(); ++i)
+    {
+        const auto& entry = custom.scalar_metadata(i);
+        add(entry.name, entry.units, 1);
+    }
+    for (int i = 0; i < custom.vector_count(); ++i)
+    {
+        const auto& entry = custom.vector_metadata(i);
+        add(entry.name, entry.units, custom.vector_value(i).size());
+    }
+
+    const auto cell_path = base + "_cells.mat";
+    const bool compact = format == Snapshot_Format::compact;
+    const auto field_path = base + (compact ? "_concentrations.bin" : "_microenvironment0.mat");
+    const auto policy = snapshot.size() >= 65536 ? std::launch::async : std::launch::deferred;
+    auto graphs = std::async(policy, [&] { return write_snapshot_graphs(snapshot, base, format); });
+    if (!compact && mesh_path == base + "_mesh0.mat")
+        write_snapshot_mesh(mesh_path, field.mesh);
+    const auto field_layout = write_snapshot_field(field_path, field, captured_field, format);
+    std::vector<std::size_t> shared_columns;
+    if (compact)
+        for (const auto& label : labels)
+            if (label.shared_by_type)
+                for (int index = label.index; index < label.index + label.size; ++index)
+                    shared_columns.push_back(index);
+    const bool profiles = !snapshot.profile_indices.empty();
+    const auto shared_path = base + (profiles ? "_cell_profiles.bin" : "_cell_defaults.bin");
+    const auto rows_per_batch = write_cell_snapshot(cell_path, shared_path, width, shared_columns,
+        m, n, nd, snapshot, types, definitions, initial_phenotype);
+    const auto exact_ids = write_snapshot_ids(base, snapshot);
+    const auto graph_files = graphs.get();
+
+    const auto manifest_path = base + ".json";
+    std::ofstream output(manifest_path);
+    output.imbue(std::locale::classic());
+    output << std::setprecision(std::numeric_limits<double>::max_digits10) << std::boolalpha;
+    const auto string = [&](std::string_view value) { write_json_string(output, value); };
+    const auto filename = [&](const std::string& path) {
+        const auto directory = std::filesystem::absolute(manifest_path).parent_path().lexically_normal();
+        string(std::filesystem::absolute(path)
+                   .lexically_normal()
+                   .lexically_relative(directory)
+                   .generic_string());
+    };
+    output << "{\n  \"schema_version\": " << (compact ? 3 : 1)
+           << ",\n  \"simulation_time\": " << time << ",\n  \"time_units\": ";
+    string(field.time_units);
+    output << ",\n  \"program\": {\"name\": \"PhysiCell\", \"version\": ";
+    string(PhysiCell_Version);
+    output << ", \"citation_doi\": \"10.1371/journal.pcbi.1005991\"},";
+    output << "\n  \"mesh\": {";
+    if (compact)
+        output << std::showpoint << "\"voxel_volume\": " << field.mesh.dV << ", ";
+    else
+    {
+        output << "\"file\": ";
+        filename(mesh_path);
+        output << ", ";
+    }
+    output << "\"units\": ";
+    string(field.mesh.units);
+    output << ", \"uniform\": " << field.mesh.uniform_mesh << ", \"regular\": " << field.mesh.regular_mesh
+           << ", \"bounding_box\": ";
+    write_json_numbers(output, field.mesh.bounding_box);
+    output << ", \"x_coordinates\": ";
+    write_json_numbers(output, field.mesh.x_coordinates);
+    output << ", \"y_coordinates\": ";
+    write_json_numbers(output, field.mesh.y_coordinates);
+    output << ", \"z_coordinates\": ";
+    write_json_numbers(output, field.mesh.z_coordinates);
+    output << std::noshowpoint;
+    output << "},\n  \"fields\": {\"file\": ";
+    filename(field_path);
+    if (compact)
+    {
+        output << ", \"layout\": ";
+        string(field_layout);
+    }
+    output << ", \"domain\": ";
+    string(field.name);
+    output << ", \"substrates\": [";
+    for (int i = 0; i < m; ++i)
+    {
+        output << (i ? ",\n    " : "\n    ") << "{\"name\": ";
+        string(field.density_names[i]);
+        output << ", \"units\": ";
+        string(field.density_units[i]);
+        output << ", \"index\": " << i + 4 << ", \"diffusion_coefficient\": "
+               << field.diffusion_coefficients[i] << ", \"decay_rate\": " << field.decay_rates[i] << '}';
+    }
+    output << "\n  ]},\n  \"cells\": {\"file\": ";
+    filename(cell_path);
+    output << ", \"count\": " << snapshot.size() << ", \"width\": " << width << ", \"scalar_type\": ";
+    string(sizeof(real) == 4 ? "f32-le" : "f64-le");
+    output << ", \"exact_ids\": {\"ID\": {\"file\": ";
+    filename(exact_ids.cells);
+    output << ", \"layout\": \"u64-le\", \"count\": " << snapshot.size() << '}';
+    if (exact_ids.attack_target_count)
+    {
+        output << ", \"attack_target\": {\"file\": ";
+        filename(exact_ids.attack_targets);
+        output << ", \"layout\": \"row-u32-id-u64-le\", \"count\": "
+               << exact_ids.attack_target_count << '}';
+    }
+    output << '}';
+    if (compact)
+    {
+        output << (profiles ? ", \"profiles\": {\"file\": " : ", \"type_defaults\": {\"file\": ");
+        filename(shared_path);
+        if (profiles)
+        {
+            output << ", \"count\": " << snapshot.cells.size() << ", \"layout\": ";
+            string(sizeof(real) == 4 ? "rows-f32-le-then-indices-u32-le"
+                                     : "rows-f64-le-then-indices-u32-le");
+        }
+        else
+            output << ", \"rows_per_batch\": " << rows_per_batch;
+        output << ", \"columns\": [";
+        for (std::size_t i = 0; i < shared_columns.size(); ++i)
+            output << (i ? ", " : "") << shared_columns[i];
+        output << "]}";
+    }
+    output << ", \"types\": [";
+    for (int i = 0; i < n; ++i)
+    {
+        const auto& type = *definitions.ordered[i];
+        output << (i ? ", " : "") << "{\"index\": " << i << ", \"id\": " << type.type << ", \"name\": ";
+        string(type.name);
+        output << '}';
+    }
+    output << "], \"columns\": [";
+    for (std::size_t i = 0; i < labels.size(); ++i)
+    {
+        const auto& label = labels[i];
+        output << (i ? ",\n    " : "\n    ") << "{\"name\": ";
+        string(label.name);
+        output << ", \"units\": ";
+        string(label.units);
+        output << ", \"index\": " << label.index << ", \"size\": " << label.size << '}';
+    }
+    const auto graph_file = [&](const std::string& path) {
+        if (path.empty())
+            output << "null";
+        else
+            filename(path);
+    };
+    output << "\n  ]},\n";
+    if (compact)
+        output << "  \"graph_layout\": \"csr-slots-u32-le\",\n";
+    output << "  \"graphs\": {\"neighbors\": ";
+    graph_file(graph_files.neighbors);
+    output << ", \"attached\": ";
+    graph_file(graph_files.attached);
+    output << ", \"springs\": ";
+    graph_file(graph_files.springs);
+    output << "}\n}\n";
+    output.close();
+    if (!output)
+        throw std::runtime_error("Cannot write snapshot manifest " + manifest_path);
+}
+
+void Async_Snapshot_Writer::finish()
+{
+    if (pending.valid())
+        available = pending.get();
+}
+
+resident_snapshot Async_Snapshot_Writer::begin_capture()
+{
+    if (pending.valid())
+        throw std::logic_error("Finish the previous snapshot before reusing capture buffers");
+    resident_snapshot snapshot;
+    snapshot.projected = std::move(available.rows);
+    snapshot.volumes = std::move(available.volumes);
+    snapshot.contacts = std::move(available.contacts);
+    return snapshot;
+}
+
+void Async_Snapshot_Writer::enqueue(const std::string& base, const std::string& mesh_path,
+    const Microenvironment& field, const Cell_Definitions& definitions, double time,
+    resident_snapshot snapshot, const std::vector<resident_type>& types, Snapshot_Format format,
+    std::vector<Phenotype> initial_defaults, std::vector<real> values)
+{
+    if (pending.valid())
+        throw std::logic_error("Finish the previous snapshot before capturing another");
+    if (values.empty())
+    {
+        values = std::move(available.field);
+        field.capture_snapshot_field(values);
+    }
+    std::future<Buffers> preparing;
+    if (format == Snapshot_Format::compact && snapshot.imports.size() >= 65536 && snapshot.custom_values.empty())
+    {
+        const auto fields = static_cast<std::size_t>(field.number_of_voxels()) * field.number_of_densities();
+        // Imported initial cells are already on the host. Prepare pages for
+        // the next capture while the initial output and simulation proceed.
+        preparing = std::async(std::launch::async, [count = snapshot.size(), fields] {
+            Buffers buffers;
+            if (count <= buffered_projection_rows)
+            {
+                buffers.rows.reserve(count + count / 4);
+                buffers.rows.resize(count);
+            }
+            buffers.field.resize(fields);
+            return buffers;
+        });
+    }
+    pending = std::async(std::launch::async,
+        [base, mesh_path, &field, &definitions, time, snapshot = std::move(snapshot), types, format,
+         defaults = std::move(initial_defaults), values = std::move(values), preparing = std::move(preparing)]() mutable {
+            Initial_Snapshot_Phenotype initial;
+            if (!defaults.empty())
+                initial = [&](std::size_t slot) { return &defaults[snapshot.cell(slot).type]; };
+            save_snapshot(base, mesh_path, field, definitions, time, snapshot, types, format, initial, values);
+            if (preparing.valid())
+                return preparing.get();
+            return Buffers{std::move(snapshot.projected), std::move(snapshot.volumes),
+                           std::move(snapshot.contacts), std::move(values)};
+        });
+}
+
+} // namespace PhysiCell
