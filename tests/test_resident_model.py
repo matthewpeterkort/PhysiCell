@@ -261,10 +261,12 @@ def run_model(executable, filename):
     env.pop("PHYSICELL_GPU_RESIDENT", None)
     env["BIOFVM_REPORT_TRANSFERS"] = "1"
     command = [str(executable), str(filename)]
-    if executable == ROOT / "project_gpu":
-        command.extend(("--snapshot-format", "legacy"))
-    completed = subprocess.run(command, cwd=ROOT,
+    completed = subprocess.run([*command, "--snapshot-format", "legacy"], cwd=ROOT,
                                env=env, capture_output=True, text=True)
+    # A pinned build predating format selection already writes full matrices.
+    if (completed.returncode and executable != ROOT / "project_gpu" and
+            completed.stderr.startswith("Usage:") and "--snapshot-format" not in completed.stderr):
+        completed = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
     if completed.returncode:
         raise RuntimeError(completed.stdout + completed.stderr)
     count = re.search(r"Simulated .* with (\d+) cells", completed.stdout)
