@@ -4,6 +4,7 @@
 
 - [Save and resume a run](docs/user-guide.md#checkpoint-and-restart) from the command line or Python, or step a simulation directly in C++.
 - Use FP32 for pair reach in FP32 builds and skip wall direction calculations outside interaction range.
+- Update consecutive cell rows during single-GPU FP32 spatial movement when memory permits. Reuse the velocity buffer for secretion and uptake.
 
 ## 0.1.0
 

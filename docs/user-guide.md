@@ -119,6 +119,8 @@ Choose the model in YAML and select resources at launch. CLI arguments and Pytho
 
 Every selected GPU pair must support peer memory access and native peer atomics. Allow room for daughters in the total slot limit. `run(model, output_dir=directory, gpus=2, cell_capacity=1024)` reserves 1,024 slots across both GPUs. Reserving addresses does not guarantee enough VRAM to fill every slot.
 
+Single-GPU FP32 [spatial movement](engine-architecture.md#spatial-forces-and-movement) can use 12 extra bytes per reserved slot. A fused movement warning means the run will use less memory and may take longer. The selection is automatic.
+
 The [storage policy](engine-architecture.md#how-storage-is-chosen) determines which columns can move into pinned RAM. The volume tail cannot exceed the slot limit. Unoccupied host slots still count towards the host memory budget. Set the [diagnostic variables](engine-architecture.md#diagnostics) to `1` when needed. Unset them to turn diagnostics off. A value of `0` still enables the check.
 
 If the simulator exits with an error, `SimulationError` gives you its `returncode` and `log_path`. An optional `timeout` in seconds raises `subprocess.TimeoutExpired` and leaves the log and any output already written in place.

@@ -259,6 +259,7 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
     prepare_interaction_reach(p, initial);
     reserve_mechanics_scratch(p);
     reserve_event_scratch(p, initial);
+    try_stage_motion(p);
     p.columns.check_growth_budget();
     if (initial.report_phase_times)
     {

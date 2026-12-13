@@ -39,7 +39,7 @@ static secretion_input* secretion_buffer(gpu_resident_cells& p)
     // these inputs together. The intervening uptake steps can reuse both.
     static_assert(sizeof(secretion_input) <= sizeof(resident_velocity));
     static_assert(alignof(secretion_input) <= alignof(resident_velocity));
-    if (!p.field.devices.multiple())
+    if (!p.field.devices.multiple() && !p.implicit_mechanics_bins)
         return nullptr;
     return reinterpret_cast<secretion_input*>(p.velocities.data());
 }
@@ -97,18 +97,19 @@ static __global__ void resident_secretion(unsigned int first_block, resident_vie
     destination = value;
 }
 
-template<bool sorted_keys>
-static void enqueue_secretion(gpu_resident_cells& p, real dt)
+template <bool sorted_keys> static void enqueue_secretion(gpu_resident_cells& p, real dt, const secretion_input* inputs)
 {
     const auto& index = p.diffusion_index;
     auto& field = p.field;
     const auto rows = sorted_keys ? static_cast<std::size_t>(p.work_rows) :
         static_cast<std::size_t>(field.p.nv);
     const auto scope = p.partitions.active(p.work_rows) ? device_scope::all : field.transport;
-    field.devices.dispatch(scope, resident_blocks(rows * field.p.ns), [&](auto first, auto blocks) {
-        resident_secretion<sorted_keys><<<blocks, resident_block>>>(first, p.view, index.ranges,
-            index.sorted_slots, secretion_buffer(p),
-            field.concentrations.data(), field.p.nv, dt, p.voxel_volume);
-    });
+    field.devices.dispatch(scope, resident_blocks(rows * field.p.ns),
+                           [&](auto first, auto blocks)
+                           {
+                               resident_secretion<sorted_keys><<<blocks, resident_block>>>(
+                                   first, p.view, index.ranges, index.sorted_slots, inputs, field.concentrations.data(),
+                                   field.p.nv, dt, p.voxel_volume);
+                           });
 }
 } // namespace BioFVM

@@ -85,7 +85,13 @@ For large populations the [voxel sort](../src/cuda/parallel/voxel_sort.cuh) grou
 
 The [row exchange](../src/cuda/parallel/row_exchange.cuh) sends the inputs needed for that local permutation. Force evaluation follows spatial rank and [movement](../src/cuda/parallel/spatial_forces.cuh) updates dense rows. A cell moving across a partition changes its work assignment at the next rebuild. Its slot stays in place until compaction. IDs, random streams, and both ends of an attachment remain in a shared index space.
 
-Multi-GPU spatial mechanics normally reserves 12 bytes per FP32 slot or 24 bytes per FP64 slot for intermediate velocities. The same memory holds secretion inputs between mechanics passes. Contact capture retains the pre-move geometry for snapshots. Single-GPU runs can fuse forces and movement.
+### Spatial forces and movement
+
+Spatial mechanics evaluates neighbors in bin order. A separate [movement kernel](../src/cuda/parallel/spatial_forces.cuh) writes consecutive cell rows so that nearby GPU threads update nearby addresses. The intermediate velocity buffer costs 12 bytes per FP32 slot or 24 bytes per FP64 slot.
+
+Multiple GPUs use that buffer for every spatial pass. On one GPU, [FP32 setup](../src/cuda/population/mechanics_setup.cuh) subtracts unbacked cell pages from available VRAM and spends at most half the remainder on the buffer. If the budget is too small or allocation fails, the engine warns and fuses movement with forces. Single-GPU FP64 uses fused movement.
+
+Between mechanics passes the same buffer can hold [secretion inputs](../src/cuda/population/secretion.cuh) in diffusion voxel order. A phenotype or mechanics update invalidates the cached volume, type and live status. A single GPU skips filling the cache when the current step would immediately invalidate it. Mutable rates still come from the owning cell. Contact capture retains its own pre-move geometry.
 
 ## Timestep and snapshots
 

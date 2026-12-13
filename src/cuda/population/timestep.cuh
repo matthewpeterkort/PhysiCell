@@ -15,30 +15,34 @@
 
 namespace BioFVM
 {
-static void advance_transport(gpu_resident_cells& p, real diffusion_dt)
+static void advance_transport(gpu_resident_cells& p, real diffusion_dt, bool reuse_inputs)
 {
     auto& field = p.field;
     enqueue_3D_LOD(&field);
     const auto blocks = resident_blocks(p.work_rows);
     auto& diffusion = p.diffusion_index;
+    auto* inputs = secretion_buffer(p);
     if (p.diffusion_index_dirty)
     {
+        // Skip a one-use gather if this step will invalidate the index again.
+        if (!reuse_inputs && !field.devices.multiple())
+            inputs = nullptr;
         field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
             resident_pack_diffusion_keys<<<count, resident_block>>>(
                 first, p.view, field.p.nv, p.moved_slots,
                 p.partitions.active(p.work_rows) ? nullptr : diffusion.slots.front());
         });
         resident_build_index(p, diffusion, field.p.nv, blocks);
-        if (auto* inputs = secretion_buffer(p); inputs && !diffusion.staged)
+        if (inputs && !diffusion.staged)
             field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
                 gather_secretion<<<count, resident_block>>>(first, p.view, diffusion.sorted_slots, inputs);
             });
         p.diffusion_index_dirty = false;
     }
     if (diffusion.layout == bin_layout::sorted_keys)
-        enqueue_secretion<true>(p, diffusion_dt);
+        enqueue_secretion<true>(p, diffusion_dt, inputs);
     else
-        enqueue_secretion<false>(p, diffusion_dt);
+        enqueue_secretion<false>(p, diffusion_dt, inputs);
 }
 
 static void advance_phenotype(gpu_resident_cells& p, real phenotype_dt)
@@ -162,7 +166,7 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt)
                         p.mechanics_index.sorted_slots, cells, p.sorted_positions);
                 });
             const auto geometry = resident_fine_pairs(p, p.sorted_positions, cells);
-            if (!field.devices.multiple())
+            if (!p.velocities.data())
                 return launch_mechanics(std::true_type{}, geometry);
             field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
                 spatial_forces<<<count, resident_block>>>(first, p.view, geometry, p.velocities.data(),
@@ -235,7 +239,7 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt)
 void advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double phenotype_dt, double mechanics_dt)
 {
     p.projected_count = 0;
-    advance_transport(p, diffusion_dt);
+    advance_transport(p, diffusion_dt, !(phenotype_dt > 0.0 || mechanics_dt > 0.0));
     ++p.diffusion_epoch;
     if (phenotype_dt > 0.0)
         advance_phenotype(p, phenotype_dt);

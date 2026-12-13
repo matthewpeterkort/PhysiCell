@@ -268,6 +268,15 @@ public:
         return reinterpret_cast<T*>(buffer.data());
     }
 
+    // Optional scratch on one GPU must leave space for all unbacked cell pages.
+    std::size_t free_after_growth() const
+    {
+        auto available = devices.free_bytes(0);
+        for (const auto& column : ranges)
+            available -= std::min(available, column.reserved - column.mapped);
+        return available;
+    }
+
     // A virtual reservation does not guarantee that all slots can be
     // populated. Check each owner after the fixed working set is allocated.
     void check_growth_budget() const

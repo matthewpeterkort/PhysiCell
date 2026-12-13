@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cub/device/device_reduce.cuh>
+#include <iostream>
 #include <vector>
 
 namespace BioFVM
@@ -62,6 +63,29 @@ static void prepare_interaction_reach(gpu_resident_cells& p, const resident_popu
             p.mechanics_voxels, p.centers.data(), p.neighbor_offsets.data(), p.neighbors.data(), stencil_size);
         CUDA_CHECK(cudaGetLastError());
     }
+}
+
+// On one GPU, staging lets the movement kernel update consecutive rows.
+// Keep the fused path when the buffer would use over half the spare memory.
+static void try_stage_motion(gpu_resident_cells& p)
+{
+    if constexpr (sizeof(real) != 4)
+        return;
+    if (!p.implicit_mechanics_bins || p.field.devices.multiple())
+        return;
+
+    if (p.view.capacity <= p.columns.free_after_growth() / (2 * sizeof(resident_velocity)))
+    {
+        const auto status = p.velocities.try_reserve(p.view.capacity);
+        if (status != cudaErrorMemoryAllocation)
+        {
+            CUDA_CHECK(status);
+            return;
+        }
+        (void)cudaGetLastError();
+    }
+    std::cerr << "Warning: using fused movement to preserve GPU memory for growth and output. "
+                 "Scattered cell updates may be slower.\n";
 }
 
 static void reserve_mechanics_scratch(gpu_resident_cells& p)
