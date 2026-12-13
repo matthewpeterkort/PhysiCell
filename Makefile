@@ -105,13 +105,14 @@ check-gpu: project_gpu $(BUILD)/test_repeated_runs_gpu $(addprefix $(BUILD)/,$(a
 	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do "$$test"; done
 	./project_gpu
 	$(PYTEST) --require-gpu --build-dir $(BUILD) tests/test_resident_model.py tests/test_replay.py tests/test_checkpoint.py \
-		tests/test_column_storage.py tests/test_python_bindings.py
+		tests/test_column_storage.py tests/test_python_bindings.py tests/test_glioblastoma.py -k "not peer_treatment"
 
 check-gpu-memcheck: project_gpu
-	$(PYTEST) --require-gpu --memcheck tests/test_column_storage.py tests/test_checkpoint.py::test_restart_without_snapshots
+	$(PYTEST) --require-gpu --memcheck tests/test_column_storage.py tests/test_checkpoint.py::test_restart_without_snapshots \
+		tests/test_glioblastoma.py::test_docking_before_and_after_a_kill
 
 check-multi-gpu: project_gpu
-	$(PYTEST) --require-gpu --gpus $(PEERS) tests/test_multi_gpu.py
+	$(PYTEST) --require-gpu --gpus $(PEERS) tests/test_multi_gpu.py tests/test_glioblastoma.py::test_peer_treatment
 
 check-gpu-parity:
 	PYTHONPATH="tests$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -c 'from resident_cases import linked_reference; linked_reference()'

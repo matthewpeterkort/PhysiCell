@@ -120,21 +120,26 @@ static __host__ __device__ void resident_detach(resident_view view, cell_slot a,
     resident_detach_one(view, b, a);
 }
 
-static __host__ __device__ void resident_attach(resident_view view, cell_slot a, cell_slot b)
+static __host__ __device__ bool resident_attach(resident_view view, cell_slot a, cell_slot b)
 {
     auto& degree_a = view.spring_counts[a];
     auto& degree_b = view.spring_counts[b];
     auto* edges_a = resident_springs(view, a);
     for (unsigned int i = 0; i < degree_a; ++i)
         if (edges_a[i] == b)
-            return;
+            return true;
     if (degree_a == view.spring_degree || degree_b == view.spring_degree)
     {
+#ifdef __CUDA_ARCH__
+        resident_set_bits(&view.control->exhausted, 1u, view.distributed);
+#else
         view.control->exhausted = true;
-        return;
+#endif
+        return false;
     }
     edges_a[degree_a++] = b;
     resident_springs(view, b)[degree_b++] = a;
+    return true;
 }
 
 static __device__ void resident_disconnect(resident_view view, cell_slot slot)

@@ -269,6 +269,8 @@ struct gpu_resident_cells
     bool refresh_work_rows = false;
     bool report_phase_times = false;
     bool implicit_mechanics_bins = false;
+    glioblastoma_tumor glioblastoma{};
+    device_buffer<glioblastoma_car> car_parameters;
     device_buffer<unsigned int> spring_counts;
     device_buffer<cell_slot> spring_targets, detachments;
     device_buffer<resident_attack_state> attacks;

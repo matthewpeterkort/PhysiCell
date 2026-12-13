@@ -64,7 +64,18 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
             output = {};
             return;
         }
-        random_unit_direction(uniform(1), uniform(2), draw.restrict_to_2D, generated);
+        if (!draw.restrict_to_2D && random.distribution == direction_distribution::uniform_polar_angle)
+        {
+            constexpr real pi = 3.14159265358979323846;
+            const auto azimuth = 2 * pi * uniform(1);
+            const auto polar = pi * uniform(2);
+            const auto radius = sin(polar);
+            generated[0] = radius * cos(azimuth);
+            generated[1] = radius * sin(azimuth);
+            generated[2] = cos(polar);
+        }
+        else
+            random_unit_direction(uniform(1), uniform(2), draw.restrict_to_2D, generated);
         random_direction = generated;
     }
     else

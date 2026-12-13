@@ -58,12 +58,13 @@ static int select_transformation(const gpu_transformation_cell& cell, const real
     return -1;
 }
 
+template<bool modulated = false>
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
 static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, const gpu_cycle_link* links,
                                                const gpu_death_choice* deaths, real dt, unsigned int seed,
-                                               std::uint64_t step)
+                                               std::uint64_t step, real cycle_multiplier = 1)
 {
     auto phase = cell.current_phase;
     auto rupture = cell.rupture_volume;
@@ -85,9 +86,13 @@ static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, c
         const auto& link = links[i];
         if (link.waits_for_rupture && cell.total_volume < rupture)
             continue;
+        auto rate = link.rate;
+        if constexpr (modulated)
+            if (cell.first_death != cell.end_death && result.death_model < 0)
+                rate *= cycle_multiplier;
         const auto transition = link.fixed_duration
-            ? result.elapsed > (real(1) / link.rate) - real(0.5) * dt
-            : event_occurs(link.rate * dt, seed, step, cell.id, 3, i - phase.first_link);
+            ? result.elapsed > (real(1) / rate) - real(0.5) * dt
+            : event_occurs(rate * dt, seed, step, cell.id, 3, i - phase.first_link);
         if (!transition)
             continue;
         result.divide = phase.divide;

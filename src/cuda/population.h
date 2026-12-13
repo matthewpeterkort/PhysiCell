@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cell.h"
+#include "extensions/glioblastoma/model.h"
 
 #include <algorithm>
 #include <cmath>
@@ -86,6 +87,8 @@ struct resident_cell_attributes
     bool outside : 1;
     bool divide : 1;
     bool remove : 1;
+    bool motility_suppressed : 1;
+    bool exchange_pending : 1;
 };
 
 struct resident_cell : resident_cell_attributes
@@ -143,6 +146,7 @@ struct resident_population
     std::vector<real> transformations, asymmetric_probabilities;
     std::vector<real> custom_defaults, custom_values;
     std::vector<unsigned char> conserved_custom;
+    glioblastoma_model glioblastoma;
     unsigned int mechanics_voxels = 0;
     unsigned int stencil_size = 0;
     bool report_phase_times = false;
@@ -162,7 +166,7 @@ struct resident_population
     // Contact events and spring limits observe the original bucket order.
     bool linked_mechanics() const
     {
-        return interactions_enabled || (springs_enabled && spring_degree);
+        return glioblastoma || interactions_enabled || (springs_enabled && spring_degree);
     }
 
     bool polarized() const

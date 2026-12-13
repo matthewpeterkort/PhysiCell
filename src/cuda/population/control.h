@@ -9,7 +9,8 @@ struct resident_control
     cell_slot count, interaction_removals;
     gpu_cell_id next_id;
     unsigned int population_events, position_error{};
-    bool exhausted, ids_exhausted;
+    unsigned int exhausted{};
+    bool ids_exhausted;
 
     // Slots can be reused after a removal, IDs cannot. The all-ones value
     // marks an empty interaction key and must never be assigned to a daughter.

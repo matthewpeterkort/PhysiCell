@@ -12,14 +12,14 @@ struct secretion_input
 {
     real volume;
     resident_type_index type;
-    bool alive;
+    bool live_exchange;
 };
 
 static_assert(sizeof(secretion_input) == (sizeof(real) == 4 ? 8 : 16));
 
 static __device__ secretion_input secretion_state(const resident_cell_state& cell)
 {
-    return {cell.total_volume, cell.type, cell.death < 0};
+    return {cell.total_volume, cell.type, cell.death < 0 || cell.exchange_pending};
 }
 
 static __global__ void gather_secretion(unsigned int first, resident_view view,
@@ -87,11 +87,11 @@ static __global__ void resident_secretion(unsigned int first_block, resident_vie
         const auto& rates = view.substrates[cell.type * view.substrates_count + substrate];
         const auto* column = view.rates[substrate];
         const auto secretion = column ? column[slots[index]] :
-            cell.alive ? view.types[cell.type].secretion[substrate] : real(0);
-        const auto uptake = cell.alive ? rates.uptake : rates.uptake * real(0.10);
+            cell.live_exchange ? view.types[cell.type].secretion[substrate] : real(0);
+        const auto uptake = cell.live_exchange ? rates.uptake : rates.uptake * real(0.10);
         const auto weight = dt * cell.volume / voxel_volume;
         const auto source = ((real(0) + secretion) * rates.saturation) * weight;
-        const auto exported = cell.alive ? (rates.export_rate * dt) * (real(1) / voxel_volume) : real(0);
+        const auto exported = cell.live_exchange ? (rates.export_rate * dt) * (real(1) / voxel_volume) : real(0);
         value = implicit_exchange(value, source, weight * secretion, weight * uptake) + exported;
     }
     destination = value;

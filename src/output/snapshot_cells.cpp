@@ -181,7 +181,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(mechanics.detachment_rate);
 
 	// Motility, secretion, and molecular state
-	value(motility.is_motile && !dead);
+	value(motility.is_motile && !dead && !row.motility_suppressed);
 	value(motility.persistence_time);
 	value(row.speed);
 	buffer_array(row.bias_direction, 3);
