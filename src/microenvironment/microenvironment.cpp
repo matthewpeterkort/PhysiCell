@@ -140,6 +140,7 @@ gpu_solver_params resident_diffusion_parameters(const Microenvironment& field, d
     auto decay = field.decay_rates;
     decay *= dt;
     decay /= 3.0;
+    params.axis_decay = decay;
 
     std::vector<double> center(params.ns, 1.0);
     std::vector<double> edge = center;

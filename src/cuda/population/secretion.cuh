@@ -1,6 +1,7 @@
 #pragma once
 
 #include "columns.cuh"
+#include "../field/exchange.h"
 
 #include <cstddef>
 
@@ -81,13 +82,11 @@ static __global__ void resident_secretion(unsigned int first_block, resident_vie
         const auto* column = view.rates[substrate];
         const auto secretion = column ? column[slots[index]] :
             cell.alive ? view.types[cell.type].secretion[substrate] : real(0);
-        const auto uptake = cell.alive ? rates.uptake : rates.uptake * 0.10;
+        const auto uptake = cell.alive ? rates.uptake : rates.uptake * real(0.10);
         const auto weight = dt * cell.volume / voxel_volume;
         const auto source = ((real(0) + secretion) * rates.saturation) * weight;
-        real denominator = real(1) + weight * secretion;
-        denominator += weight * uptake;
         const auto exported = cell.alive ? (rates.export_rate * dt) * (real(1) / voxel_volume) : real(0);
-        value = (value + source) / denominator + exported;
+        value = implicit_exchange(value, source, weight * secretion, weight * uptake) + exported;
     }
     destination = value;
 }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cuda/field/thomas.h"
+
 namespace BioFVM
 {
 // Serial component adapters for host-only kernel checks.
@@ -10,7 +12,8 @@ struct batch_field
     gpu_solver_params p;
     std::vector<real> soa;   // length nv*ns, SoA [s*nv+v]
     std::vector<real> gradient_snapshot;
-    std::vector<real> c1, denom_x, cx, denom_y, cy, denom_z, cz, nodiff_decay;
+    std::vector<real> nodiff_decay;
+    thomas_coefficients coefficients;
     std::vector<std::uint64_t> secretion_keys;
     secretion_layout sec_layout;
     const gpu_pair_batch* pair_motion_owner = nullptr;
@@ -22,19 +25,8 @@ batch_field* batch_field_alloc( const gpu_solver_params& params )
     auto g = std::make_unique<batch_field>();
     g->p = params;
     g->soa.assign( (size_t)params.nv * params.ns, 0.0 );
-    const auto pack = [](const std::vector<double>& values) {
-        std::vector<real> packed(values.size());
-        std::transform(values.begin(), values.end(), packed.begin(), [](double value) { return static_cast<real>(value); });
-        return packed;
-    };
-    g->c1 = pack(params.c1);
-    g->denom_x = pack(params.denom_x);
-    g->cx = pack(params.cx);
-    g->denom_y = pack(params.denom_y);
-    g->cy = pack(params.cy);
-    g->denom_z = pack(params.denom_z);
-    g->cz = pack(params.cz);
-    g->nodiff_decay = pack(params.nodiff_decay);
+    g->coefficients = make_thomas_coefficients(params);
+    g->nodiff_decay.assign(params.nodiff_decay.begin(), params.nodiff_decay.end());
     return g.release();
 }
 void batch_field_free( batch_field* g ) { delete g; }
@@ -276,70 +268,34 @@ void gpu_apply_secretion(batch_field* g, const gpu_secretion_batch& batch, bool 
 
 void batch_solve_3D_LOD( batch_field* g )
 {
-    const gpu_solver_params& P = g->p;
-    const unsigned int nx=P.nx, ny=P.ny, nz=P.nz, ns=P.ns, nv=P.nv;
-    const int ijump = 1;
-    const int jjump = (int)nx;
-    const int kjump = (int)nx*(int)ny;
-    real* __restrict__ soa = g->soa.data();
+    const auto& p = g->p;
+    for (unsigned int v = 0; v < p.nv; ++v)
+        for (std::size_t i = 0; i < p.nodiff_subs.size(); ++i)
+            g->soa[std::size_t(p.nodiff_subs[i]) * p.nv + v] *= g->nodiff_decay[i];
 
-    const real* __restrict__ c1 = g->c1.data();
-    const real* __restrict__ dx = g->denom_x.data();
-    const real* __restrict__ cxf= g->cx.data();
-    const real* __restrict__ dy = g->denom_y.data();
-    const real* __restrict__ cyf= g->cy.data();
-    const real* __restrict__ dz = g->denom_z.data();
-    const real* __restrict__ czf= g->cz.data();
-    const unsigned int nd = P.diff_subs.size();
-    const unsigned int nn = P.nodiff_subs.size();
-    const unsigned int* diff = P.diff_subs.data();
-
-    // scalar decay for non-diffusing substrates
-    if( nn > 0 )
-    {
-        for( unsigned int v=0; v<nv; ++v )
-            for( unsigned int si=0; si<nn; ++si )
-                soa[ P.nodiff_subs[si]*nv + v ] *= g->nodiff_decay[si];
-    }
-
-    if( nd == 0 ) return;
-
-    // x-sweep
-    for( unsigned int k=0;k<nz;++k) for( unsigned int j=0;j<ny;++j)
-    {
-        const int n0 = (int)(0 + j*jjump + k*kjump);
-        for( unsigned int si=0; si<nd; ++si ){ unsigned int s=diff[si]; soa[s*nv+n0] /= dx[s]; }
-        for( unsigned int i=1;i<nx;++i){ const int n=n0+(int)i*ijump,nm=n-ijump;
-            for( unsigned int si=0; si<nd; ++si ){ unsigned int s=diff[si];
-                soa[s*nv+n]+=c1[s]*soa[s*nv+nm]; soa[s*nv+n]/=dx[i*ns+s]; } }
-        for( int i=(int)nx-2;i>=0;--i){ const int n=n0+i*ijump,np=n+ijump;
-            for( unsigned int si=0; si<nd; ++si ){ unsigned int s=diff[si];
-                soa[s*nv+n]-=cxf[i*ns+s]*soa[s*nv+np]; } }
-    }
-    // y-sweep
-    for( unsigned int k=0;k<nz;++k) for( unsigned int i=0;i<nx;++i)
-    {
-        const int n0 = (int)(i + 0*jjump + k*kjump);
-        for( unsigned int si=0; si<nd; ++si ){ unsigned int s=diff[si]; soa[s*nv+n0] /= dy[s]; }
-        for( unsigned int j=1;j<ny;++j){ const int n=n0+(int)j*jjump,nm=n-jjump;
-            for( unsigned int si=0; si<nd; ++si ){ unsigned int s=diff[si];
-                soa[s*nv+n]+=c1[s]*soa[s*nv+nm]; soa[s*nv+n]/=dy[j*ns+s]; } }
-        for( int j=(int)ny-2;j>=0;--j){ const int n=n0+j*jjump,np=n+jjump;
-            for( unsigned int si=0; si<nd; ++si ){ unsigned int s=diff[si];
-                soa[s*nv+n]-=cyf[j*ns+s]*soa[s*nv+np]; } }
-    }
-    // z-sweep
-    for( unsigned int j=0;j<ny;++j) for( unsigned int i=0;i<nx;++i)
-    {
-        const int n0 = (int)(i + j*jjump + 0*kjump);
-        for( unsigned int si=0; si<nd; ++si ){ unsigned int s=diff[si]; soa[s*nv+n0] /= dz[s]; }
-        for( unsigned int kk=1;kk<nz;++kk){ const int n=n0+(int)kk*kjump,nm=n-kjump;
-            for( unsigned int si=0; si<nd; ++si ){ unsigned int s=diff[si];
-                soa[s*nv+n]+=c1[s]*soa[s*nv+nm]; soa[s*nv+n]/=dz[kk*ns+s]; } }
-        for( int kk=(int)nz-2;kk>=0;--kk){ const int n=n0+kk*kjump,np=n+kjump;
-            for( unsigned int si=0; si<nd; ++si ){ unsigned int s=diff[si];
-                soa[s*nv+n]-=czf[kk*ns+s]*soa[s*nv+np]; } }
-    }
+    const auto sweep = [&](unsigned int length, unsigned int stride, const thomas_coefficients::axis& data) {
+        for (const auto s : p.diff_subs)
+            for (std::size_t line = 0; line < p.nv / length; ++line)
+            {
+                auto* values = g->soa.data() + std::size_t(s) * p.nv + (line / stride) * stride * length + line % stride;
+                real previous = 0;
+                for (std::size_t i = 0; i < length; ++i)
+                {
+                    auto& value = values[i * stride];
+                    value = thomas_forward(value, previous, g->coefficients.scale[s], data.forward[i * p.ns + s]);
+                    previous = value;
+                }
+                for (std::size_t i = length; i > 1; --i)
+                {
+                    auto& value = values[(i - 2) * stride];
+                    value = thomas_backward(value, previous, data.backward[(i - 2) * p.ns + s]);
+                    previous = value;
+                }
+            }
+    };
+    sweep(p.nx, 1, g->coefficients.x);
+    sweep(p.ny, p.nx, g->coefficients.y);
+    sweep(p.nz, p.nx * p.ny, g->coefficients.z);
 }
 
 bool gpu_backend_is_cuda() { return false; }

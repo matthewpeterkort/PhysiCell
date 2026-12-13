@@ -1,4 +1,5 @@
 #include "storage.cuh"
+#include "thomas.h"
 
 #include <algorithm>
 #include <type_traits>
@@ -77,13 +78,14 @@ gpu_field::gpu_field(const gpu_solver_params& params, unsigned int count)
         transport = device_scope::all;
     }
     concentrations.reserve(elements);
-    upload_host_values(diffusion_scale, params.c1);
-    upload_host_values(denom_x, params.denom_x);
-    upload_host_values(cx, params.cx);
-    upload_host_values(denom_y, params.denom_y);
-    upload_host_values(cy, params.cy);
-    upload_host_values(denom_z, params.denom_z);
-    upload_host_values(cz, params.cz);
+    const auto coefficients = make_thomas_coefficients(params);
+    diffusion_scale.upload(coefficients.scale);
+    denom_x.upload(coefficients.x.forward);
+    cx.upload(coefficients.x.backward);
+    denom_y.upload(coefficients.y.forward);
+    cy.upload(coefficients.y.backward);
+    denom_z.upload(coefficients.z.forward);
+    cz.upload(coefficients.z.backward);
     diffusing.upload(params.diff_subs);
     non_diffusing.upload(params.nodiff_subs);
     upload_host_values(decay, params.nodiff_decay);

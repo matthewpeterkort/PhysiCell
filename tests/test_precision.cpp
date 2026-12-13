@@ -48,6 +48,7 @@ gpu_solver_params make_diffusion_params()
     params.ns = 1;
     params.nv = nv;
     params.c1 = {0.1};
+    params.axis_decay = {0.0};
     params.diff_subs = {0};
     setup_axis(nx, params.c1[0], params.denom_x, params.cx);
     setup_axis(ny, params.c1[0], params.denom_y, params.cy);

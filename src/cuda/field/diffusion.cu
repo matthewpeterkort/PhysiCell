@@ -1,4 +1,5 @@
 #include "storage.cuh"
+#include "thomas.h"
 
 namespace BioFVM
 {
@@ -28,19 +29,19 @@ static __global__ void k_thomas_axis(unsigned int first_block, real* __restrict_
     auto* values = field + static_cast<std::size_t>(substrate) * voxels + first;
     const auto scale = diffusion[substrate];
 
-    real previous = values[0] / denominator[substrate];
+    real previous = thomas_forward(values[0], 0, scale, denominator[substrate]);
     values[0] = previous;
     for (unsigned int i = 1; i < length; ++i)
     {
         const auto offset = static_cast<std::size_t>(i) * substrates + substrate;
-        previous = (values[i * stride] + scale * previous) / denominator[offset];
+        previous = thomas_forward(values[i * stride], previous, scale, denominator[offset]);
         values[i * stride] = previous;
     }
     for (unsigned int i = length - 1; i > 0; --i)
     {
         const auto offset = static_cast<std::size_t>(i - 1) * substrates + substrate;
         auto& current = values[(i - 1) * stride];
-        previous = current - coefficient[offset] * previous;
+        previous = thomas_backward(current, previous, coefficient[offset]);
         current = previous;
     }
 }
@@ -92,7 +93,7 @@ static __global__ void k_thomas_x(unsigned int first_block, real* __restrict__ f
                 {
                     const auto offset = static_cast<std::size_t>(x) * substrates + substrate;
                     const auto value = tile[lane][i];
-                    previous = (x == 0 ? value : value + scale * previous) / denominator[offset];
+                    previous = thomas_forward(value, previous, scale, denominator[offset]);
                     tile[lane][i] = previous;
                 }
             }
@@ -106,7 +107,7 @@ static __global__ void k_thomas_x(unsigned int first_block, real* __restrict__ f
                 if (x < length - 1)
                 {
                     const auto offset = static_cast<std::size_t>(x) * substrates + substrate;
-                    previous = tile[lane][i - 1] - coefficient[offset] * previous;
+                    previous = thomas_backward(tile[lane][i - 1], previous, coefficient[offset]);
                     tile[lane][i - 1] = previous;
                 }
             }

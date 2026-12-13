@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <memory>
 #include "cuda/batches.h"
+#include "cuda/field/exchange.h"
 
 #include <vector>
 #include <cmath>
@@ -25,6 +26,7 @@ static void build_params( gpu_solver_params& P,
     const unsigned int ns = D.size();
     P.nx=nx; P.ny=ny; P.nz=nz; P.ns=ns; P.nv=nx*ny*nz;
     P.c1.resize(ns);
+    P.axis_decay.resize(ns);
     P.denom_x.resize(nx*ns); P.cx.resize(nx*ns);
     P.denom_y.resize(ny*ns); P.cy.resize(ny*ns);
     P.denom_z.resize(nz*ns); P.cz.resize(nz*ns);
@@ -36,6 +38,7 @@ static void build_params( gpu_solver_params& P,
         const double c3  = 1.0 + 2.0*c1 + c2;          // interior diagonal
         const double c3a = 1.0 + c1 + c2;              // boundary diagonal
         P.c1[s] = c1;
+        P.axis_decay[s] = c2;
 
         if( D[s] == 0.0 )
         {
@@ -51,6 +54,8 @@ static void build_params( gpu_solver_params& P,
         {
             for( unsigned int t=0; t<n; ++t ){ denom[t*ns+s] = c3; c[t*ns+s] = -c1; }
             denom[0*ns+s] = c3a; denom[(n-1)*ns+s] = c3a;
+            if (n == 1)
+                denom[s] = 1.0 + c2;
             c[0*ns+s] /= denom[0*ns+s];
             for( unsigned int t=1; t<n; ++t )
             {
@@ -144,9 +149,43 @@ static bool check_grid(unsigned int nx, unsigned int ny, unsigned int nz)
     return maximum_error <= tolerance;
 }
 
+static bool check_uniform_field(unsigned int nx, unsigned int ny, unsigned int nz)
+{
+    gpu_solver_params params;
+    build_params(params, nx, ny, nz, {600., 14000.}, {0., 0.}, 20., .125);
+    std::vector<double> values(std::size_t(params.nv) * params.ns, 0.8125);
+    std::unique_ptr<batch_field, decltype(&batch_field_free)> field(batch_field_alloc(params), batch_field_free);
+    batch_upload(field.get(), values.data());
+    for (int step = 0; step < 100; ++step)
+        batch_solve_3D_LOD(field.get());
+    batch_download(field.get(), values.data());
+    return std::all_of(values.begin(), values.end(), [](double value) {
+        return std::abs(value - 0.8125) <= (sizeof(real) == 4 ? 0.0 : 1e-11);
+    });
+}
+
+static bool check_weak_uptake()
+{
+    for (const double rate : {0.00001, 0.00779375, 0.01, 0.25, 0.75})
+    {
+        real value = 1;
+        for (int i = 0; i < 100; ++i)
+            value = implicit_exchange(value, 0, 0, static_cast<real>(rate));
+        const auto expected = std::pow(1.0 + rate, -100);
+        if (!std::isfinite(value) || std::abs(value / expected - 1.0) > (sizeof(real) == 4 ? 4e-6 : 1e-12))
+            return false;
+    }
+    return true;
+}
+
 int main()
 {
-    for (auto width : {23u, 31u, 32u, 33u, 64u, 65u, 150u, 596u})
+    if (!check_uniform_field(17, 3, 5) || !check_uniform_field(65, 9, 7) || !check_weak_uptake())
+    {
+        std::fprintf(stderr, "Uniform diffusion or repeated uptake changed the expected concentration\n");
+        return EXIT_FAILURE;
+    }
+    for (auto width : {1u, 23u, 31u, 32u, 33u, 64u, 65u, 150u, 596u})
         if (!check_grid(width, 17, 19) || !check_grid(width, 4, 8))
             return EXIT_FAILURE;
     return EXIT_SUCCESS;

@@ -35,6 +35,7 @@ struct gpu_solver_params
 
     // Per-substrate constant c1 = dt*D/dx^2 (length ns).
     std::vector<double> c1;
+    std::vector<double> axis_decay; // dt * decay rate / 3, before elimination.
 
     // Thomas forward-elimination denominators and back-substitution coeffs,
     // flattened [coord*ns + s] for each axis.
