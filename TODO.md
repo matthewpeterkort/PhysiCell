@@ -22,12 +22,12 @@ Track engine changes, scientific validation and the checks each stage must pass 
 
 Goal: run one simulation on every A100 and A40 on ARC, about 16 A100s on two hosts and 96 A40s on 12 hosts. Each GPU owns one region of the domain, and the GPUs exchange boundary data over InfiniBand: 200 Gbit/s per A100 host and 100 Gbit/s per A40 host. The current multi-GPU engine cannot do this. It shares memory across one host's cards and requires native peer atomics, which the A40s lack.
 
-Measure the cluster budget before sizing the partitions.
+**Use a single GPU type per run initially.** Measure compute separately from snapshot capture, CPU formatting and local disk writes. Use a growing model before assigning production weights.
 
-- Compare A40 and A100 throughput and bytes per cell in each precision on the same growing model.
-- Measure boundary traffic and the share of each step spent waiting for peers. Include the field and ghost cells.
-- Check for idle ranks as the tissue grows. Compare rebalancing costs with the time saved.
-- Estimate simulated hours per wall hour from measured single-host rates and scaling efficiency.
+- Size each block using the [resident layout](docs/engine-architecture.md#how-storage-is-chosen), the peak live population, space for daughters, the field, contacts, sorting, ghosts and checkpoint buffers. Account for the CUDA context per device.
+- Measure boundary bytes and wait time by phase. A first lower bound for one host is external bytes per step divided by its measured usable link bandwidth. Include field sweeps, returning migrants and ghost refreshes.
+- Measure time spent waiting for the slowest rank. Rebalance only when the expected savings before the next checkpoint exceed migration cost.
+- Estimate simulated hours per wall hour from measured single-host rates and scaling efficiency. Reconsider mixed GPU types when the slower pool is within about threefold on a matched compute workload.
 
 **Stage 0: ensembles with no engine changes.**
 
@@ -37,8 +37,10 @@ Measure the cluster budget before sizing the partitions.
 **Stage 1: checkpoint and a C++ stepping core.**
 
 - [ ] Split `run_simulation` into a `Simulation` class with `advance(until)`, `checkpoint(path)` and `restore(path)`. Restoring must reproduce an uninterrupted run bit for bit. Cell RNG is already keyed by seed, epoch and stable ID, so save the epochs, next ID and phase clocks. A cluster-wide run will lose nodes, so this comes first.
-- [x] [Widen stable cell IDs to 64 bits](src/cuda/cell.h) and keep slots and contact targets as 32-bit row indexes.
-- [ ] Widen the global voxel index beyond signed 32 bits. Snapshots with saves store IDs in FP64 matrices, so they reject IDs above 2⁵³. Give IDs an integer column before IDs grow that large.
+- [x] [Widen stable IDs to 64 bits](src/cuda/cell.h) and store [exact integer IDs](src/output/snapshot_ids.cpp) alongside snapshot matrices.
+- [x] Allow 64-bit resident slot indexes with `SLOT_BITS=64`. Test address arithmetic and validation across the unsigned 32-bit limit, then exercise both builds on GPUs.
+- [ ] Validate a live population beyond the 32-bit slot range on hardware with enough memory. Check high-row movement, birth, removal, sort offsets and peer transfers.
+- [ ] Widen the global voxel index beyond signed 32 bits. Preserve local indices when a subdomain fits.
 
 **Stage 2: 3D block decomposition.** The time step stays in C++. Python and Ray never sit inside it.
 
@@ -51,7 +53,7 @@ Measure the cluster budget before sizing the partitions.
 
 **Stage 3: balance and heterogeneity.**
 
-- [ ] Weight block sizes by measured throughput per GPU type. Each A40 can then hold far less than its memory allows. The alternative is to run A100-only and A40-only simulations separately. Measure both.
+- [ ] Compare homogeneous pool throughput on a growing model before testing mixed ranks. Weight mixed blocks by measured cell work and halo cost per GPU.
 - [ ] Rebalance by recursive bisection on cell counts at checkpoint intervals, and move cells between ranks in bulk. Report the idle fraction per rank.
 
 **Gates.** Each gate must pass before the next scale-up.
@@ -66,4 +68,4 @@ Measure the cluster budget before sizing the partitions.
 - [x] Exercise growth and contraction near the memory limit. Track the maximum occupied rows, pinned host bytes and scratch. Preserve pending contact and snapshot reads when returning pages.
 - [x] Exercise [regrowth after contraction](tests/test_column_storage.py) and verify that reused rows produce the same snapshots.
 - [x] [Check slot and ID exhaustion](tests/test_population_limits.cpp) across the old signed limit and up to the reserved missing-ID value. Verify that capacity exhaustion leaves the allocation counters unchanged.
-- [ ] Extend contact offsets, per-voxel indexes, snapshot dimensions and lifetime ID space independently. Test a saved run that crosses each limit. Compare ordered edges after removal and replacement of both endpoints.
+- [ ] Extend contact offsets, per-voxel indexes and snapshot dimensions independently. Test a saved run that crosses each limit. Compare ordered edges after removal and replacement of both endpoints.

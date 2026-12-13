@@ -361,9 +361,29 @@ def compare_summaries(path_a, path_b, path_32):
     }
 
 
+def prepare_model(seed: int) -> str:
+    """Scale the one-type fixture without changing any rate or timestep."""
+    import yaml
+
+    source = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "growing" / "model.yaml"
+    model = yaml.safe_load(source.read_text(encoding="utf-8"))
+    if len(model["cell_definitions"]) != 1:
+        raise ValueError("The precision fixture must define exactly one cell type")
+    for axis in "xyz":
+        model["domain"][f"{axis}_min"] = -1800
+        model["domain"][f"{axis}_max"] = 1800
+    model["initial_conditions"]["cell_positions"]["enabled"] = False
+    model["user_parameters"]["number_of_cells"]["value"] = 10_000_000
+    model["options"]["random_seed"] = seed
+    return yaml.safe_dump(model, sort_keys=False)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    prepare = commands.add_parser("prepare", help="write a large precision test model")
+    prepare.add_argument("--seed", type=int, choices=(5, 6), required=True)
+    prepare.add_argument("--output", type=Path, required=True)
     summarize = commands.add_parser("summarize", help="summarize all snapshots in a run directory")
     summarize.add_argument("run_dir", type=Path)
     summarize.add_argument("--format", choices=("json", "jsonl"), default="json")
@@ -377,6 +397,10 @@ def main(argv=None):
     compare.add_argument("--output", type=Path)
     args = parser.parse_args(argv)
     try:
+        if args.command == "prepare":
+            with args.output.open("x", encoding="utf-8") as stream:
+                stream.write(prepare_model(args.seed))
+            return 0
         if args.command == "summarize":
             result = summarize_run(args.run_dir, args.radial_bins, args.block_rows)
             if args.format == "jsonl":
