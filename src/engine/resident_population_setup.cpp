@@ -187,7 +187,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
     const Cell_Definitions& definitions, const Initial_Tissue& tissue, Host_Random& random, const Signal_Behavior& signals,
     const PhysiCell_Settings& settings, const Gpu_Runtime_Options& runtime_options,
     const std::string& initial_path,
-    const std::string& resident_snapshot_mesh, double time, Snapshot_Format format)
+    const std::string& resident_snapshot_mesh, double time, Snapshot_Format format, std::size_t scheduled_cells)
 {
 	if (microenvironment.options.simulate_2D || !microenvironment.mesh.regular_mesh)
 		throw std::invalid_argument("Resident CUDA cells require a regular 3D mesh and standard division");
@@ -245,6 +245,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	for (unsigned int type = 0; type < types; ++type)
 		initial.seed_types.push_back(pack_initial_cell(seed_defaults[type], 0, type, initial.types[type],
 		    definitions.ordered[type]->is_movable, true, false));
+	if (scheduled_cells)
+		initial.insertion_types = initial.seed_types;
 	if (generated && !tissue.positions && tissue.distributions.empty())
 	{
 		initial.generated_per_type = static_cast<cell_slot>(per_type);
@@ -439,10 +441,12 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	std::size_t capacity;
 	if (runtime_options.cell_capacity)
 		capacity = *runtime_options.cell_capacity;
-	else if (division_enabled)
-		capacity = std::max<std::size_t>(64, checked_sum(count, count / 2, "Resident CUDA capacity headroom"));
 	else
-		capacity = std::max<std::size_t>(64, count);
+	{
+		const auto seeded = checked_sum(count, scheduled_cells, "Initial and scheduled cell count");
+		const auto headroom = division_enabled ? seeded / 2 : 0;
+		capacity = std::max<std::size_t>(64, checked_sum(seeded, headroom, "Resident CUDA capacity headroom"));
+	}
 	if (capacity < count || capacity == 0)
 		throw std::invalid_argument("Resident CUDA cell capacity must cover the initial population");
 	if (capacity > static_cast<std::size_t>(gpu_no_contact))
@@ -472,18 +476,19 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 void validate_population(Microenvironment& field, const Cell_Definitions& definitions,
                          const Initial_Tissue& tissue, Host_Random& random, const Signal_Behavior& signals,
                          const PhysiCell_Settings& settings, const Gpu_Runtime_Options& runtime_options,
-                         Snapshot_Format format)
+                         Snapshot_Format format, std::size_t scheduled_cells)
 {
     // An empty initial path keeps CSV overrides in memory, even for models with saves enabled.
     prepare_population(field, definitions, tissue, random, signals, settings, runtime_options,
-                       {}, {}, 0.0, format);
+                       {}, {}, 0.0, format, scheduled_cells);
 }
 
 Resident_Population::Resident_Population(Microenvironment& field, const Cell_Definitions& definitions,
                                          const Initial_Tissue& tissue, Host_Random& random,
                                          const Signal_Behavior& signals, const PhysiCell_Settings& settings,
                                          const Gpu_Runtime_Options& runtime_options, const std::string& initial_path,
-                                         double time, Snapshot_Format format, Async_Snapshot_Writer& writer)
+                                         double time, Snapshot_Format format, Async_Snapshot_Writer& writer,
+                                         std::size_t scheduled_cells)
     : resident_snapshot_mesh(settings.folder + "/initial_mesh0.mat"), snapshot_format(format), microenvironment(field),
       definitions(definitions), steps(settings.time_steps)
 {
@@ -494,7 +499,7 @@ Resident_Population::Resident_Population(Microenvironment& field, const Cell_Def
 	auto population = std::async(tissue.positions ? std::launch::async : std::launch::deferred, [&] {
 		const auto begin = std::chrono::steady_clock::now();
 		auto model = prepare_population(field, definitions, tissue, random, signals, settings, runtime_options,
-		                                initial_path, resident_snapshot_mesh, time, format);
+		                                initial_path, resident_snapshot_mesh, time, format, scheduled_cells);
 		host_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
 		return model;
 	});

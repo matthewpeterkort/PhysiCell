@@ -179,6 +179,8 @@ static void process_csv_v2_line(std::string_view line, const std::vector<std::st
     }
     if (tokens.size() < 4 || tokens.size() > labels.size())
         throw std::invalid_argument("Invalid number of columns in initial cell CSV");
+    if (loader.strict_positions && tokens.size() != 4)
+        throw std::invalid_argument("Scheduled cell CSV requires x,y,z,type rows");
     std::array<double, 3> position{};
     for (std::size_t axis = 0; axis < position.size(); ++axis)
         position[axis] = parse_cell_csv_number(tokens[axis], labels[axis]);
@@ -188,6 +190,8 @@ static void process_csv_v2_line(std::string_view line, const std::vector<std::st
         ? definitions.ordered.front().get() : find_cell_definition(definitions, std::string(type));
     if (!definition)
     {
+        if (loader.strict_positions)
+            throw std::invalid_argument("Unknown scheduled cell type " + std::string(type));
         std::cout << "Warning! CSV file requests creating cell type " << type << '\n'
                   << "\tat " << position[0] << "," << position[1] << "," << position[2]
                   << " but I don't recognize that type. Skipping cell!\n\n";
@@ -294,6 +298,8 @@ void load_initial_cells_csv(const std::string& filename, const Signal_Behavior& 
 	// determine version
 	std::string line;
 	std::getline( file , line );
+	if (loader.strict_positions && line != "x,y,z,type" && line != "x,y,z,type\r")
+		throw std::invalid_argument("Scheduled cell CSV requires the x,y,z,type header");
 	char c = line.c_str()[0];
 
 	file.close();

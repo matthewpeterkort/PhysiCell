@@ -221,6 +221,7 @@ struct gpu_resident_cells
     device_buffer<resident_phenotype_profile> phenotype_profiles;
     device_buffer<resident_target_transitions> target_transitions;
     device_buffer<resident_profile_ids> profiles;
+    device_buffer<resident_seed> insertion_seeds;
     device_buffer<type_pair_strength> type_pair_strengths;
     device_buffer<resident_substrate> substrates;
     device_buffer<gpu_interaction_rates> interaction_rates;

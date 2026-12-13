@@ -86,7 +86,7 @@ struct Gpu_Runtime_Options;
 void validate_population(BioFVM::Microenvironment& field, const Cell_Definitions& definitions,
                          const Initial_Tissue& tissue, Host_Random& random, const Signal_Behavior& signals,
                          const PhysiCell_Settings& settings, const Gpu_Runtime_Options& runtime_options,
-                         Snapshot_Format format);
+                         Snapshot_Format format, std::size_t scheduled_cells);
 
 class Resident_Population
 {
@@ -107,8 +107,9 @@ public:
                         const PhysiCell_Settings& settings,
                         const Gpu_Runtime_Options& runtime_options,
                         const std::string& initial_path, double time, Snapshot_Format format,
-                        Async_Snapshot_Writer& writer);
+                        Async_Snapshot_Writer& writer, std::size_t scheduled_cells);
     void advance(double time);
+    void insert(std::span<const BioFVM::scheduled_cell> batch);
     void transfer_state(checkpoint::Archive& archive);
     void write_snapshot(const std::string& path, double time, Async_Snapshot_Writer& writer) const;
     std::size_t cell_count() const;

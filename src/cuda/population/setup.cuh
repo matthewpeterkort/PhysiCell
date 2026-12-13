@@ -235,7 +235,8 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
     const auto plan = configure_population(p, initial, capacity);
     const column_requirements needs(initial, p.field.p.ns);
     const auto can_die = std::any_of(needs.can_die.begin(), needs.can_die.end(), [](bool value) { return value; });
-    p.refresh_work_rows = p.independent_events && plan.capacity >= 65'536 && (p.can_divide || can_die);
+    p.refresh_work_rows = p.independent_events && plan.capacity >= 65'536 &&
+        (p.can_divide || can_die || !initial.insertion_types.empty());
     p.columns.configure(plan.capacity, plan.count, p.refresh_work_rows, initial.report_phase_times);
     distribute_population(p);
     reserve_relationships(p, initial, plan);
@@ -253,6 +254,13 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
     // those profiles before publishing the tables to the device.
     if (!initial.generated_per_type)
         load_imports(p, initial, seeds_by_type, profiles);
+    if (!initial.insertion_types.empty())
+    {
+        if (seeds_by_type.empty())
+            for (const auto& cell : initial.insertion_types)
+                seeds_by_type.push_back(profiles.pack(cell));
+        p.insertion_seeds.upload(seeds_by_type);
+    }
     profiles.upload(p);
 
     prepare_force_strengths(p, initial);

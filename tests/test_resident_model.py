@@ -217,6 +217,26 @@ def test_initial_fields(tmp_path):
         assert result.returncode == 1 and message in result.stderr, result
 
 
+def test_fixed_field_snapshot(tmp_path):
+    filename, output = configure(tmp_path, "field-csv")
+    model = read_model(filename)
+    substrate = model["microenvironment_setup"]["substrates"][0]
+    substrate["Dirichlet_boundary_condition"] = {"enabled": "true", "value": "30"}
+    substrate["Dirichlet_options"] = [
+        {"ID": "xmin", "enabled": "false"},
+        {"ID": "zmax", "enabled": "true", "value": "50"},
+    ]
+    write_model(model, filename)
+    assert run_model(ROOT / "project_gpu", filename) == 0
+    width, count, values = load_mat(output / "final_microenvironment0.mat")
+    assert (width, count) == (9, 27)
+    for voxel in range(count):
+        x, y, z = voxel % 3, voxel // 3 % 3, voxel // 9
+        expected = 50 if z == 2 else 30 if x == 2 or y in (0, 2) or z == 0 else voxel
+        assert values[width * voxel + 4] == expected
+        assert values[width * voxel + 5] == voxel + 1 / 8
+
+
 def test_generated_cells(tmp_path):
     directory = tmp_path
     count, generated = run(directory, "generated")

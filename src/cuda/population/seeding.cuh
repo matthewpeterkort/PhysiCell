@@ -3,7 +3,9 @@
 #include "lifecycle.cuh"
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
+#include <iostream>
 #include <limits>
 #include <span>
 #include <stdexcept>
@@ -220,5 +222,91 @@ static void generate_population(gpu_resident_cells& p, cell_slot count, cell_slo
             p.mechanics_voxels, p.heads.data(), p.tails.data(), p.members.data());
         CUDA_CHECK(cudaGetLastError());
     }
+}
+
+static __global__ void seed_insertions(resident_view view, gpu_motion_step grids,
+    const resident_seed* templates, const scheduled_cell* input, cell_slot first, gpu_cell_id first_id, cell_slot count)
+{
+    const auto row = static_cast<cell_slot>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (row >= count)
+        return;
+    const auto slot = first + row;
+    const auto& inserted = input[row];
+    const auto& seed = templates[inserted.type];
+    auto& cell = view.cells[slot];
+    cell = seed.state;
+    cell.id = first_id + row;
+    view.volumes[slot] = seed.volume;
+    resident_seed_columns(view, slot, seed);
+    auto& location = view.locations[slot];
+    for (int axis = 0; axis < 3; ++axis)
+        location.position[axis] = inserted.position[axis];
+    resident_rebin(view, location, cell, grids);
+    if (view.orientation)
+        random_unit_direction(cell_random(view.seed, 0, cell.id, 15, 3),
+                              cell_random(view.seed, 0, cell.id, 15, 4), false, view.orientation[slot].axes);
+    if (view.spring_counts)
+        view.spring_counts[slot] = 0;
+    if (view.attacks)
+        view.attacks[slot] = {0.0, 0.0, gpu_no_contact};
+    if (view.custom_width)
+    {
+        auto* values = resident_custom(view, slot);
+        const auto first_value = static_cast<std::size_t>(inserted.type) * view.custom_width;
+        for (unsigned int i = 0; i < view.custom_width; ++i)
+            values[i] = view.custom_defaults[first_value + i];
+    }
+}
+
+static __global__ void link_insertions(resident_view view, cell_slot first, cell_slot end)
+{
+    for (auto slot = first; slot < end; ++slot)
+        resident_append_to_bin(view, slot, view.locations[slot].mechanics_voxel);
+}
+
+void insert_resident_cells(gpu_resident_cells& p, std::span<const scheduled_cell> batch)
+{
+    if (batch.empty())
+        return;
+    if (!p.insertion_seeds.data())
+        throw std::logic_error("Scheduled cell templates are missing");
+    const auto started = std::chrono::steady_clock::now();
+    resident_control next{};
+    CUDA_CHECK(cudaMemcpy(&next, p.control.data(), sizeof(next), cudaMemcpyDeviceToHost));
+    if (next.position_error || next.exhausted)
+        throw std::runtime_error("Invalid resident state before scheduled insertion");
+    const auto first = next.count;
+    const auto first_id = next.next_id;
+    if (batch.size() > p.view.capacity || !next.reserve_daughters(p.view.capacity, static_cast<cell_slot>(batch.size())))
+        throw std::runtime_error("Scheduled cell batch exceeds available slots or stable IDs");
+    if (p.columns.paged())
+        p.columns.resize(next.count, p.contact_rows);
+    device_buffer<scheduled_cell> staging;
+    staging.reserve(std::min<std::size_t>(batch.size(), resident_transfer_rows));
+    for (std::size_t offset = 0; offset < batch.size();)
+    {
+        const auto rows = std::min(staging.capacity(), batch.size() - offset);
+        staging.upload(batch.subspan(offset, rows));
+        seed_insertions<<<resident_blocks(rows), resident_block>>>(p.view, p.motion, p.insertion_seeds.data(),
+            staging.data(), first + static_cast<cell_slot>(offset), first_id + offset, static_cast<cell_slot>(rows));
+        CUDA_CHECK(cudaGetLastError());
+        offset += rows;
+    }
+    if (p.view.members)
+    {
+        // Linked mechanics observes stable insertion order inside each voxel.
+        link_insertions<<<1, 1>>>(p.view, first, next.count);
+        CUDA_CHECK(cudaGetLastError());
+    }
+    CUDA_CHECK(cudaMemcpy(p.control.data(), &next, sizeof(next), cudaMemcpyHostToDevice));
+    if (p.refresh_work_rows)
+        schedule_population(p, next.count, p.view.capacity);
+    p.diffusion_index_dirty = true;
+    p.projected_count = 0;
+    if (p.report_phase_times)
+        std::clog << "CUDA insertion rows " << batch.size() << " staged_bytes "
+                  << staging.capacity() * sizeof(scheduled_cell) << " upload_bytes " << batch.size_bytes()
+                  << " seconds " << std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count()
+                  << '\n';
 }
 } // namespace BioFVM

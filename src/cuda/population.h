@@ -68,6 +68,12 @@ struct resident_rule
 
 using resident_type_index = std::uint16_t;
 
+struct scheduled_cell
+{
+    coordinate position[3];
+    resident_type_index type;
+};
+
 struct resident_cell_attributes
 {
     gpu_cell_id id;
@@ -121,6 +127,7 @@ struct resident_population
     cell_slot host_volume_slots = 0;
     bool host_columns = false;
     std::vector<resident_cell> seed_types;
+    std::vector<resident_cell> insertion_types;
     resident_imports imports;
     std::vector<resident_cell> cells;
     std::vector<gpu_cell_location> locations;
@@ -269,6 +276,7 @@ using resident_cells_handle = std::unique_ptr<gpu_resident_cells, resident_cells
 [[nodiscard]] resident_cells_handle make_resident_cells(gpu_field& field, const resident_population& initial,
                                                         cell_slot capacity);
 void advance_resident_cells(gpu_resident_cells&, double diffusion_dt, double phenotype_dt, double mechanics_dt);
+void insert_resident_cells(gpu_resident_cells&, std::span<const scheduled_cell>);
 cell_slot resident_cell_count(const gpu_resident_cells&);
 void report_resident_state(const gpu_resident_cells&);
 void checkpoint_resident_cells(gpu_resident_cells&, PhysiCell::checkpoint::Archive&);

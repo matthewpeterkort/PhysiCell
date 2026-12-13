@@ -84,6 +84,11 @@ using namespace BioFVM;
 
 namespace PhysiCell{
 
+void Resident_Population::insert(std::span<const BioFVM::scheduled_cell> batch)
+{
+    BioFVM::insert_resident_cells(*resident_cells, batch);
+}
+
 void Resident_Population::advance(double t)
 {
 	const auto cycle_elapsed = t - last_cell_cycle_time;
