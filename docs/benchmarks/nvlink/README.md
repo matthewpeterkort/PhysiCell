@@ -11,7 +11,9 @@ On the [five-day spheroid with hourly snapshots](five-day.md), one A100 finished
 
 ## System RAM and growth
 
-The [allocator](../../../src/cuda/population/column_storage.cuh) can defer device pages for spare slots on one GPU. The simulator maps new pages before applying births. It retains the high-water mark so removal chains and the previous contact graph stay valid. Multi-GPU runs, linked events, small reserves and devices without CUDA virtual memory support keep full allocations. See [allocation and transfer rules](../../engine-architecture.md#capacity-and-mechanics-settings).
+On one GPU or several peers, the [allocator](../../../src/cuda/population/column_storage.cuh) backs spare rows before births and returns unused pages after compaction. The previous contact graph and any pending removals keep the rows they still need. A startup warning flags a reservation that could exhaust a GPU before every slot is filled. See the [allocation rules and telemetry](../../engine-architecture.md#capacity-and-mechanics-settings) for eligibility and limits.
+
+[Regrowth tests](../../../tests/test_column_storage.py) start with 210,003 cells, remove 140,002 and then grow to 280,004. The tests check saved IDs and contact data through page release and reuse. ARC job 11678353 ran the CUDA tests and Compute Sanitizer on an A40. Reserving 400M slots triggered the growth warning in a separate check. The small population produced the same output as with 2M slots. The measurements below predate page reclamation and the wider contact IDs.
 
 On one A40, the 120-minute spheroid grew from 1,000,000 to 1,179,483 cells. The runs reserved two million slots and wrote four compact snapshots to local XFS. In [job 11678023](ram-runs.csv) these are medians of five interleaved timings per mode. A separate [resource pass](ram-gpus.csv) sampled process VRAM every 100 ms. The simulator's peak resident set size (RSS) measures host memory.
 

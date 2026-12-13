@@ -172,11 +172,9 @@ static void prepare_motility(gpu_resident_cells& p, resident_view& view, const r
 }
 
 static void prepare_columns(gpu_resident_cells& p, resident_view& view, const resident_population& initial,
-                            const column_requirements& needs, bool can_die)
+                            const column_requirements& needs)
 {
     const auto slots = view.capacity;
-    constexpr unsigned int minimum_scheduled_rows = 65'536;
-    p.refresh_work_rows = p.independent_events && slots >= minimum_scheduled_rows && (p.can_divide || can_die);
 
     auto& columns = p.columns;
     if (needs.rupture)

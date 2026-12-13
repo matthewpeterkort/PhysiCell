@@ -142,12 +142,11 @@ static void initialize_membership(gpu_resident_cells& p, const resident_populati
 }
 
 static resident_view initialize_columns(gpu_resident_cells& p, const resident_population& initial,
-                                        const population_plan& plan, std::span<const resident_type> types)
+                                        const population_plan& plan, std::span<const resident_type> types,
+                                        const column_requirements& needs, bool can_die)
 {
-    schedule_population(p, p.columns.can_grow() ? plan.count : plan.capacity, plan.capacity);
+    schedule_population(p, p.columns.paged() ? plan.count : plan.capacity, plan.capacity);
     auto* cells = p.columns.allocate<resident_cell_state>(plan.capacity);
-    const column_requirements needs(initial, p.field.p.ns);
-    const auto can_die = std::any_of(needs.can_die.begin(), needs.can_die.end(), [](bool value) { return value; });
     const auto volumes = prepare_volumes(p, initial, plan.capacity, can_die);
     if (initial.report_phase_times)
         std::clog << "CUDA volumes shared_types " << (volumes.shared ? initial.types.size() : 0)
@@ -200,7 +199,7 @@ static resident_view initialize_columns(gpu_resident_cells& p, const resident_po
         .seed = initial.seed,
         .distributed = p.field.devices.multiple()
     };
-    prepare_columns(p, view, initial, needs, can_die);
+    prepare_columns(p, view, initial, needs);
     return view;
 }
 
@@ -237,14 +236,17 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
     resident_cells_handle population(new gpu_resident_cells(field));
     auto& p = *population;
     const auto plan = configure_population(p, initial, capacity);
-    p.columns.configure(plan.capacity, plan.count, p.independent_events && p.can_divide);
+    const column_requirements needs(initial, p.field.p.ns);
+    const auto can_die = std::any_of(needs.can_die.begin(), needs.can_die.end(), [](bool value) { return value; });
+    p.refresh_work_rows = p.independent_events && plan.capacity >= 65'536 && (p.can_divide || can_die);
+    p.columns.configure(plan.capacity, plan.count, p.refresh_work_rows, initial.report_phase_times);
     distribute_population(p);
     reserve_relationships(p, initial, plan);
     initialize_membership(p, initial, plan);
 
     resident_profile_tables profiles;
     const auto types = prepare_profile_types(initial, profiles);
-    p.view = initialize_columns(p, initial, plan, types);
+    p.view = initialize_columns(p, initial, plan, types, needs, can_die);
     std::vector<resident_seed> seeds_by_type;
     seeds_by_type.reserve(initial.seed_types.size());
     for (const auto& cell : initial.seed_types)
@@ -261,8 +263,15 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
     reserve_mechanics_scratch(p, initial);
     reserve_event_scratch(p, initial);
     reserve_peer_slab_scratch(p);
+    p.columns.check_growth_budget();
     if (initial.report_phase_times)
+    {
         p.columns.report();
+        std::clog << "CUDA scratch selection_bytes " << p.select_scratch.capacity()
+                  << " spatial_bytes " << p.spatial_scratch.capacity()
+                  << " velocity_bytes " << p.velocities.capacity() * sizeof(resident_velocity)
+                  << " partition_bytes " << p.partitions.radix.capacity() << '\n';
+    }
     if (initial.generated_per_type)
         generate_population(p, plan.count, initial.generated_per_type, seeds_by_type);
     return population;
@@ -270,6 +279,8 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
 
 void resident_cells_deleter::operator()(gpu_resident_cells* cells) const noexcept
 {
+    if (cells)
+        cells->columns.report_peak();
     delete cells;
 }
 } // namespace BioFVM

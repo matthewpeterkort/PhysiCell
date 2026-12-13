@@ -56,19 +56,19 @@ static void advance_phenotype(gpu_resident_cells& p, double phenotype_dt)
     const resident_removals pending{p.moved_slots, p.bin_keys};
     if (p.independent_events)
     {
-        const bool grow = p.columns.can_grow();
+        const bool reserve_pages = p.can_divide && p.columns.paged();
         unsigned int reserved = 0;
         if (p.can_divide)
         {
             select_events(division_event);
             resident_reserve_births<<<1, 1>>>(p.view, p.moved_count.data());
             CUDA_CHECK(cudaGetLastError());
-            if (grow)
+            if (reserve_pages)
             {
                 // Reserve IDs first. Back every daughter row before the first
                 // write, even when a single step crosses several page batches.
                 reserved = resident_cell_count(p);
-                p.columns.ensure_rows(reserved);
+                p.columns.resize(reserved, std::max(p.work_rows, p.contact_rows));
             }
             resident_apply_births<<<blocks, resident_block>>>(p.view, p.motion, p.phenotype_epoch,
                 p.moved_slots, p.moved_count.data());
@@ -82,8 +82,14 @@ static void advance_phenotype(gpu_resident_cells& p, double phenotype_dt)
         resident_fill_vacancies<<<blocks, resident_block>>>(p.view, pending, p.moved_count.data());
         CUDA_CHECK(cudaGetLastError());
         if (p.refresh_work_rows)
-            // The pre-removal count is an upper bound. Reuse it to avoid a second sync.
-            schedule_population(p, grow ? reserved : resident_cell_count(p), p.view.capacity);
+        {
+            // Reserve-before-birth and post-compaction counts both join prior
+            // stream work. Reuse whichever barrier this model already needs.
+            const auto rows = reserve_pages ? reserved : resident_cell_count(p);
+            if (!reserve_pages && p.columns.paged())
+                p.columns.resize(rows, p.contact_rows);
+            schedule_population(p, rows, p.view.capacity);
+        }
     }
     else
     {
@@ -106,6 +112,8 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
         p.motion.previous_scale = -0.5 * mechanics_dt;
         motion = p.motion;
     }
+    if (p.capture_contacts)
+        p.contact_rows = p.work_rows;
     const resident_contact_geometry contacts{p.contact_locations.data(), p.contact_members.data(),
         p.contact_heads.data(), p.contact_population.data(), p.contact_ids, p.mechanics_voxels};
     const auto compact = !p.view.members;

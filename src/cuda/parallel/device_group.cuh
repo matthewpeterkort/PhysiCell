@@ -2,6 +2,8 @@
 
 #include "../error.cuh"
 
+#include <cuda.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -44,6 +46,8 @@ public:
 
     // Physical memory remains entirely on the selected GPUs. Small columns
     // use the primary device, accessible to its peers, to avoid page waste.
+    std::vector<CUmemAccessDesc> memory_access() const;
+    std::size_t free_bytes(unsigned int rank) const;
     std::size_t stripe_size(std::size_t bytes) const;
     void* map(std::size_t stripe);
     void unmap(void* base, std::size_t stripe) noexcept;

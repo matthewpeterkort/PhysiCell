@@ -283,6 +283,7 @@ struct gpu_resident_cells
     bool independent_events = false, can_divide = false;
     // The allocation stride never changes. Only a dense prefix is scheduled.
     unsigned int work_rows = 0;
+    unsigned int contact_rows = 0;
     device_scope cell_scope = device_scope::all;
     unsigned int projected_count = 0;
     bool refresh_work_rows = false;

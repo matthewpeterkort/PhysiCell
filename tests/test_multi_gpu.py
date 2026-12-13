@@ -9,6 +9,7 @@ import struct
 import subprocess
 import tempfile
 
+from test_column_storage import check_regrowth
 from test_resident_model import (
     ROOT, configure, contact_sets, load_mat, named, read_column, read_manifest, read_model, write_model,
 )
@@ -121,6 +122,7 @@ def main(devices):
     with tempfile.TemporaryDirectory(prefix="physicell-peers-") as temporary:
         directory = Path(temporary)
         check_diffusion(directory, devices)
+        check_regrowth(directory, devices)
         for case in ("ingest", "springs", "division", "removal", "crossing"):
             model = boundary_case(directory, case)
             # Slot 256 is the first host-backed row. Ingestion, compaction

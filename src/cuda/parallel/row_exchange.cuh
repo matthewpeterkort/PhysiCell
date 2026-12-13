@@ -53,7 +53,7 @@ static row_exchange prepare_exchange(gpu_resident_cells& p, const resident_bin_i
     static_assert(sizeof(spatial_xyz) == sizeof(resident_velocity));
     if (!p.spatial_work || p.slab_capacity || !p.key_storage.front().data())
         return {};
-    auto* space = p.spatial_scratch.data();
+    auto* space = p.sorted_positions;
     if (&index == &p.mechanics_index)
         return {.pairs = reinterpret_cast<staged_row<resident_pair_cell>*>(space),
                 .positions = reinterpret_cast<spatial_xyz*>(p.velocities.data())};

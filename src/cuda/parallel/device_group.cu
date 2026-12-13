@@ -127,12 +127,32 @@ std::size_t device_group::stripe_size(std::size_t bytes) const
     return ((bytes + unit - 1) / unit) * page_bytes;
 }
 
-void* device_group::map(std::size_t stripe)
+std::size_t device_group::free_bytes(unsigned int rank) const
 {
-    const auto bytes = stripe * size();
+    if (rank)
+        CUDA_CHECK(cudaSetDevice(devices.at(rank).ordinal));
+    std::size_t available = 0, total = 0;
+    const auto result = cudaMemGetInfo(&available, &total);
+    if (rank)
+        CUDA_CHECK(cudaSetDevice(devices.front().ordinal));
+    CUDA_CHECK(result);
+    return available;
+}
+
+std::vector<CUmemAccessDesc> device_group::memory_access() const
+{
     std::vector<CUmemAccessDesc> access;
     for (const auto& device : devices)
         access.push_back({{CU_MEM_LOCATION_TYPE_DEVICE, device.ordinal}, CU_MEM_ACCESS_FLAGS_PROT_READWRITE});
+    if (!multiple())
+        CUDA_CHECK(cudaGetDevice(&access.front().location.id));
+    return access;
+}
+
+void* device_group::map(std::size_t stripe)
+{
+    const auto bytes = stripe * size();
+    const auto access = memory_access();
     CUdeviceptr base = 0;
     check_driver(cuMemAddressReserve(&base, bytes, 0, 0, 0), "reserve address range");
     std::size_t mapped = 0;
