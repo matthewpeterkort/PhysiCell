@@ -2,7 +2,7 @@
 
 #include "../cell/phenotype_and_interactions.cuh"
 #include "../cell/rules.cuh"
-#include "../extensions/glioblastoma/oxygen.cuh"
+#include "../extensions/phenotype.cuh"
 #include "columns.cuh"
 #include "profiles.cuh"
 
@@ -123,11 +123,11 @@ static __device__ void resident_change_type(resident_view view, cell_slot slot, 
     resident_store_rates(view, slot, type.secretion, type.death_rates);
 }
 
-template<bool Glioblastoma = false>
+template<class Rule>
 static __global__ void resident_phenotype(cell_slot first, resident_view view, const real* density, unsigned int voxels,
-                                         real dt, std::uint64_t epoch, cell_slot begin, cell_slot rows,
-                                         glioblastoma_tumor tumor = {})
+                                         real dt, std::uint64_t epoch, cell_slot begin, cell_slot rows, Rule rule)
 {
+    constexpr bool custom = !std::is_same_v<Rule, extensions::NoPhenotype>;
     const auto local = (first + static_cast<cell_slot>(blockIdx.x)) * blockDim.x + threadIdx.x;
     if (rows && local >= rows)
         return;
@@ -135,7 +135,7 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
     if (slot >= view.control->count || view.control->exhausted || view.cells[slot].outside)
         return;
     auto& cell = view.cells[slot];
-    if constexpr (Glioblastoma)
+    if constexpr (custom)
     {
         if (cell.exchange_pending)
         {
@@ -176,8 +176,8 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
     }
 
     real cycle_multiplier = 1;
-    if constexpr (Glioblastoma)
-        cycle_multiplier = glioblastoma_oxygen_response(view, slot, density, voxels, voxel, tumor);
+    if constexpr (custom)
+        cycle_multiplier = rule(extensions::PhenotypeCell(view, slot, density, voxels, voxel));
 
     const auto updated = update_phenotype_values(resident_phenotype_input(view, slot), dt);
     cell.total_volume = updated.total;
@@ -202,7 +202,7 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
     const real rupture = view.rupture_volume ? view.rupture_volume[slot] : real(0);
     const gpu_lifecycle_cell input{cell.total_volume, rupture, phase, cell.id,
         0, cell.death < 0 ? resident_death_models : 0};
-    const auto result = evaluate_lifecycle<Glioblastoma>(input, view.links, choices, dt, view.seed, epoch,
+    const auto result = evaluate_lifecycle<custom>(input, view.links, choices, dt, view.seed, epoch,
                                                         cycle_multiplier);
     if (result.death_model >= 0)
         resident_start_death(view, slot, type, result.death_model, cytoplasmic_target);

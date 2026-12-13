@@ -1,11 +1,9 @@
 #pragma once
 
-#include "../../population/mechanics.cuh"
-#include "../../population/phenotype.cuh"
+#include "oxygen.cuh"
+#include "cuda/extensions/contacts.cuh"
 
-namespace BioFVM
-{
-namespace glioblastoma
+namespace BioFVM::extensions::glioblastoma
 {
 // A CAR T cell owns at most one link and only tumors accept links. A tumor
 // can therefore process both ends of every existing spring independently.
@@ -59,9 +57,11 @@ static __device__ real distance_squared(const resident_velocity& delta)
     return d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
 }
 
-static __device__ real antigen(resident_view view, cell_slot tumor, const glioblastoma_car& car)
+static __device__ real antigen(resident_view view, cell_slot tumor, const Car& car)
 {
-    return glioblastoma_scalar(view, tumor, car.antigen, car.antigen_default);
+    return view.custom_width
+        ? view.custom_values[static_cast<std::size_t>(tumor) * view.custom_width + car.antigen]
+        : car.antigen_default;
 }
 
 static __device__ void add_force(resident_view view, resident_velocity* velocities, cell_slot slot,
@@ -76,7 +76,7 @@ static __device__ void add_force(resident_view view, resident_velocity* velociti
 }
 
 static __global__ void resolve_springs(unsigned int first, resident_view view, contact_events events,
-    const glioblastoma_car* cars, unsigned int tumor_type, real cutoff_squared, resident_velocity* velocities,
+    const Car* cars, unsigned int tumor_type, real cutoff_squared, resident_velocity* velocities,
     real dt, std::uint64_t epoch)
 {
     const auto tumor = (static_cast<cell_slot>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
@@ -106,7 +106,7 @@ static __global__ void resolve_springs(unsigned int first, resident_view view, c
         if (actor.death >= 0 || actor.outside)
             continue;
         const auto& car = cars[actor.type];
-        const auto scale = glioblastoma_ramp(antigen(view, tumor, car), car.threshold, car.saturation);
+        const auto scale = ramp(antigen(view, tumor, car), car.threshold, car.saturation);
         const bool kill = event_occurs(car.kill_rate * dt * scale, view.seed, epoch, actor.id, draw_purpose, 0);
         if (kill && slot < killer)
             killer = slot;
@@ -125,7 +125,7 @@ static __global__ void resolve_springs(unsigned int first, resident_view view, c
 }
 
 static __device__ bool suppress_motility(resident_view view, cell_slot slot, contact_events events,
-    const glioblastoma_car& car, unsigned int tumor_type, real dt, std::uint64_t epoch)
+    const Car& car, unsigned int tumor_type, real dt, std::uint64_t epoch)
 {
     const bool attached = view.spring_counts[slot] != 0;
     if (attached && events.next[slot] == slot)
@@ -159,8 +159,8 @@ static __device__ bool suppress_motility(resident_view view, cell_slot slot, con
         if (squared > car.max_distance * car.max_distance)
             continue;
 
-        const auto scale = glioblastoma_ramp(level, car.threshold, car.saturation);
-        const auto proximity = 1 - glioblastoma_ramp(sqrt(squared), car.min_distance, car.max_distance);
+        const auto scale = ramp(level, car.threshold, car.saturation);
+        const auto proximity = 1 - ramp(sqrt(squared), car.min_distance, car.max_distance);
         if (event_occurs(car.attach_rate * dt * scale * proximity, view.seed, epoch, view.cells[slot].id,
                          draw_purpose, 2))
             events.propose(other, slot, view.distributed);
@@ -171,7 +171,7 @@ static __device__ bool suppress_motility(resident_view view, cell_slot slot, con
 }
 
 static __global__ void dock_and_update_motility(unsigned int first, resident_view view, contact_events events,
-    const glioblastoma_car* cars, unsigned int tumor_type, const real* density, unsigned int nx, unsigned int ny,
+    const Car* cars, unsigned int tumor_type, const real* density, unsigned int nx, unsigned int ny,
     unsigned int nz, unsigned int voxels, gpu_gradient_spacing spacing, real dt, std::uint64_t epoch)
 {
     const auto slot = (static_cast<cell_slot>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
@@ -210,26 +210,4 @@ static __global__ void commit_contacts(unsigned int first, resident_view view, c
     }
 }
 
-static void advance_contacts(gpu_resident_cells& p, real dt, bool phenotype_due)
-{
-    auto& field = p.field;
-    const auto blocks = resident_blocks(p.work_rows);
-    const auto& tumor = p.glioblastoma;
-    const auto* cars = p.car_parameters.data();
-    // Movement will overwrite both arrays when it selects rows to rebin.
-    const contact_events events{p.moved_slots, p.bin_keys};
-    field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
-        resolve_springs<<<count, resident_block>>>(first, p.view, events, cars, tumor.type,
-            tumor.break_distance * tumor.break_distance, p.velocities.data(), dt, p.mechanics_epoch);
-    });
-    field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
-        dock_and_update_motility<<<count, resident_block>>>(first, p.view, events, cars, tumor.type,
-            field.concentrations.data(), field.p.nx, field.p.ny, field.p.nz, field.p.nv, p.spacing, dt, p.mechanics_epoch);
-    });
-    field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
-        commit_contacts<<<count, resident_block>>>(first, p.view, events, tumor.type, tumor.apoptosis,
-                                                   tumor.defer_exchange_after_kill && !phenotype_due);
-    });
-}
-} // namespace glioblastoma
-} // namespace BioFVM
+} // namespace BioFVM::extensions::glioblastoma

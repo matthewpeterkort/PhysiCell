@@ -181,15 +181,14 @@ static __device__ void resident_update_motility(resident_view view, cell_slot ro
     }
 }
 
-template<bool implicit_bins, bool Glioblastoma = false, class Cell, class Position, class Reach>
+template<bool implicit_bins, bool custom_motion, class Cell, class Position, class Reach>
 static __global__ void resident_mechanics(unsigned int first, resident_view view, pair_geometry<Cell, Position, Reach> pairs,
                                           resident_velocity* velocities, unsigned int* contact_counts,
                                           const real* density, unsigned int nx, unsigned int ny, unsigned int nz,
                                           unsigned int voxels, gpu_gradient_spacing spacing,
                                           real dt, std::uint64_t epoch,
                                           gpu_interaction_result* events, unsigned long long* claims,
-                                          gpu_cell_id* order, cell_slot* ordered_slots, gpu_motion_step motion,
-                                          const glioblastoma_car* cars = nullptr)
+                                          gpu_cell_id* order, cell_slot* ordered_slots, gpu_motion_step motion)
 {
     auto rank = (static_cast<cell_slot>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
     constexpr bool spatial_geometry = std::is_same_v<Position, spatial_xyz>;
@@ -219,12 +218,7 @@ static __global__ void resident_mechanics(unsigned int first, resident_view view
         return;
     }
     auto& cell = view.cells[row];
-    if constexpr (Glioblastoma)
-    {
-        if (cars[cell.type].antigen < 0)
-            resident_update_motility(view, row, density, nx, ny, nz, voxels, spacing, dt, epoch);
-    }
-    else
+    if (!custom_motion || !view.types[cell.type].deferred_motility)
         resident_update_motility(view, row, density, nx, ny, nz, voxels, spacing, dt, epoch);
     gpu_pair_result result{};
     if (!implicit_bins && events && cell.death < 0)

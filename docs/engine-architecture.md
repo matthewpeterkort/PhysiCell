@@ -35,8 +35,16 @@ The [field](../src/cuda/field.h) and [population](../src/cuda/population.h) inte
 - [Population setup](../src/cuda/population/setup.cuh) owns the configuration and allocation sequence. [Column planning](../src/cuda/population/columns.cuh) checks seed overrides, rules and optional behaviors. [Profile selection](../src/cuda/population/profiles.cuh) checks whether a phase uniquely determines its coefficients. Conflicting histories, transformations and asymmetric division keep per-slot references.
 - [Resident state](../src/cuda/population/state.cuh) owns device buffers. Each kernel receives a non-owning view. A [move-only buffer](../src/cuda/device_buffer.cuh) releases its device allocation at destruction. Replacing scratch storage discards its previous contents.
 - [Population kernels](../src/cuda/population) handle secretion, phenotype, mechanics, interactions, population changes and snapshot readback. Independent births reserve IDs in dense parent order. Removal fills holes from the old tail in parallel, following the same permutation as sequential swap removal. Shared links and ordered interaction commits still use a separate ordered path.
-- The [glioblastoma extension](../src/cuda/extensions/glioblastoma) adds a specialized oxygen response and three contact passes. Model setup resolves the substrate, cell type and custom scalar names once. The extension uses existing spring links and borrows the moved-slot and bin-key buffers until movement starts. Two bits in the existing cell record track suppressed motility and pending exchange updates. The [model settings](user-guide.md#enable-the-glioblastoma-model-extension) control both behaviors.
+- The [glioblastoma extension](../extensions/glioblastoma) adds a specialized oxygen response and three contact passes. Model setup resolves the substrate, cell type and custom scalar names once. The extension uses existing spring links and borrows the moved-slot and bin-key buffers until movement starts. Two bits in the existing cell record track suppressed motility and pending exchange updates. The [model settings](user-guide.md#enable-the-glioblastoma-model-extension) control both behaviors.
 - [Test adapters](../tests/cuda) run isolated batches on CUDA or a host without a CUDA toolkit. Only the test targets link them.
+
+## Compiled model extensions
+
+The [build](../Makefile) discovers directories under `extensions/` that contain `model.h`. Use `make EXTENSIONS=` for a core-only executable or `make EXTENSIONS="extensions/glioblastoma"` to select modules explicitly. The [registry](../src/extensions/registry.cpp) enables the modules requested under `extensions` in YAML. Unknown names and competing writers for a single rate are configuration errors.
+
+Each directory defines `BioFVM::extensions::<directory>::Model` in `model.h` and `Model::Device` in `device.cuh`. The [host contract](../src/extensions/model.h) lets a module resolve names and request rate columns and contacts before allocation. The device object owns its per-run CUDA buffers. Its trivially copyable `phenotype` rule receives a [cell view](../src/cuda/extensions/phenotype.cuh) inside the existing phenotype kernel. Active rules multiply their live-cycle factors in sorted module directory order.
+
+One module can own ordered contacts. Its [contact phase](../src/cuda/extensions/contacts.cuh) dispatches work after pair forces and before movement. It may borrow the two scratch arrays only for that phase. The engine owns the buffers, peer coordination and the time step. See the [glioblastoma device binding](../extensions/glioblastoma/device.cuh) for a complete example.
 
 ## Numerics and precision
 
@@ -76,7 +84,7 @@ The [device group](../src/cuda/parallel/device_group.cu) verifies virtual memory
 
 The [launcher](../src/cuda/parallel/device_group.cuh) divides independent blocks and joins the participating streams with CUDA events. A diffusion thread still owns a complete line through the field, even when it crosses a memory boundary. A secretion update owns a voxel and substrate pair. The primary commits births, removals, general cell interactions and automated springs. Concurrent proposals use system-scope atomics.
 
-For [CAR T-cell contacts](../src/cuda/extensions/glioblastoma/contacts.cuh), each tumor owns the changes to its links on whichever GPU processes its row. This relies on each CAR T cell binding at most one tumor. Each parallel pass finishes on all participating GPUs before the next begins.
+For [CAR T-cell contacts](../extensions/glioblastoma/contacts.cuh), each tumor owns the changes to its links on whichever GPU processes its row. This relies on each CAR T cell binding at most one tumor. Each parallel pass finishes on all participating GPUs before the next begins.
 
 1. Process current springs in their stored order. Remove overstretched links in actor slot order. Record the earliest lethal actor and queue releases from killing or expiry.
 2. Free actors search their voxel. A tumor killed by an earlier actor is already ineligible. A failed draw on the first eligible tumor ends the search. Successful actors add their proposals to the target's list.

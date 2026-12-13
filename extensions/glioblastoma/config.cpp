@@ -1,4 +1,4 @@
-#include "glioblastoma.h"
+#include "model.h"
 
 #include "cell_model/cell.h"
 #include "cell_model/standard_models.h"
@@ -10,12 +10,15 @@
 #include <string>
 #include <string_view>
 
-namespace PhysiCell
+namespace BioFVM::extensions::glioblastoma
 {
+using PhysiCell::Cell_Definitions;
+using PhysiCell::Config_Node;
+using PhysiCell::Custom_Cell_Data;
+using PhysiCell::standard_models;
+
 namespace
 {
-using BioFVM::real;
-
 real nonnegative(double value, std::string_view key)
 {
     const auto result = static_cast<real>(value);
@@ -60,12 +63,10 @@ unsigned int scalar(Config_Node node, const Custom_Cell_Data& data)
 }
 }
 
-BioFVM::glioblastoma_model configure_glioblastoma(Config_Node node, const Cell_Definitions& definitions,
-                                                const BioFVM::Microenvironment& field)
+Model Model::configure(const Inputs& inputs, Requirements& needs)
 {
-    if (!node)
-        return {};
-    BioFVM::glioblastoma_model model;
+    const auto& [node, definitions, field] = inputs;
+    Model model;
     auto& tumor = model.tumor;
     const auto config = node.require("tumor");
     tumor.type = cell_type(config.require("type"), definitions);
@@ -101,6 +102,12 @@ BioFVM::glioblastoma_model configure_glioblastoma(Config_Node node, const Cell_D
         tumor.necrosis_max >= tumor.necrosis_threshold || tumor.break_distance == 0)
         throw std::invalid_argument("Invalid glioblastoma oxygen range or spring break distance");
 
+    needs.own_contacts(16);
+    needs.can_die.at(tumor.apoptosis) = true;
+    needs.write_death_rate(tumor.necrosis);
+    needs.write_secretion(tumor.stimulant);
+    needs.nuclear_target = true;
+
     const auto cars = node.require("car_t_cells").items();
     if (cars.empty())
         throw std::invalid_argument("Glioblastoma requires at least one CAR T-cell type");
@@ -111,6 +118,7 @@ BioFVM::glioblastoma_model configure_glioblastoma(Config_Node node, const Cell_D
         auto& parameters = model.cars[type];
         if (type == tumor.type || parameters.antigen >= 0)
             throw std::invalid_argument("Glioblastoma CAR T-cell types must be distinct from each other and the tumor");
+        needs.deferred_motility.push_back(type);
         parameters.antigen = scalar(car.require("antigen"), definition.custom_data);
         parameters.antigen_default = nonnegative(definition.custom_data[parameters.antigen], "antigen");
         parameters.threshold = parameter(car, "antigen_threshold");

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../extensions/glioblastoma/contacts.cuh"
+#include "../extensions/dispatch.cuh"
 #include "secretion.cuh"
 #include "phenotype_transfer.cuh"
 #include "../parallel/spatial_forces.cuh"
@@ -149,13 +149,13 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phe
     if (interactions)
         CUDA_CHECK(cudaMemsetAsync(p.interaction_claims.data(), 0xff,
             p.view.capacity * sizeof(unsigned long long)));
-    const auto launch_mechanics = [&](auto implicit, auto glioblastoma, const auto& geometry) {
+    const auto launch_mechanics = [&](auto implicit, auto custom_motion, const auto& geometry) {
         field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
-            resident_mechanics<decltype(implicit)::value, decltype(glioblastoma)::value><<<count, resident_block>>>(
+            resident_mechanics<decltype(implicit)::value, decltype(custom_motion)::value><<<count, resident_block>>>(
                 first, p.view, geometry, p.velocities.data(), p.contact_counts,
                 field.concentrations.data(), field.p.nx, field.p.ny, field.p.nz, field.p.nv, p.spacing,
                 mechanics_dt, p.mechanics_epoch, p.interaction_events.data(), p.interaction_claims.data(),
-                p.interaction_keys.data(), p.moved_slots, motion, p.car_parameters.data());
+                p.interaction_keys.data(), p.moved_slots, motion);
         });
     };
     if (p.implicit_mechanics_bins)
@@ -180,13 +180,13 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phe
                     field.p.nx, field.p.ny, field.p.nz, field.p.nv, p.spacing, mechanics_dt, p.mechanics_epoch, motion);
             });
     }
-    else if (p.car_parameters.data())
+    else if (p.ordered_contacts)
         launch_mechanics(std::false_type{}, std::true_type{}, view);
     else
         launch_mechanics(std::false_type{}, std::false_type{}, view);
     CUDA_CHECK(cudaGetLastError());
-    if (p.car_parameters.data())
-        glioblastoma::advance_contacts(p, mechanics_dt, phenotype_due);
+    if (p.ordered_contacts)
+        p.extensions->contacts(extensions::ContactPhase(p, mechanics_dt, phenotype_due));
     if (p.automated_springs && p.view.spring_degree)
     {
         resident_propose_detachment<<<blocks, resident_block>>>(p.view, p.detachments.data(), mechanics_dt, p.mechanics_epoch);

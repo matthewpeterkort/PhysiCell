@@ -13,7 +13,7 @@
 #include "cell_model/cell.h"
 #include "cell_model/signal_behavior.h"
 #include "checkpoint/inputs.h"
-#include "config/glioblastoma.h"
+#include "extensions/model.h"
 #include "config/initial_cell_csv.h"
 #include "config/settings.h"
 #include "config/initial_tissue.h"
@@ -176,7 +176,7 @@ struct Run_Model
                     inputs.add(std::filesystem::path(rule.get("folder").as_string()) /
                                rule.get("filename").as_string());
         }
-        settings.glioblastoma = configure_glioblastoma(model.get("extensions").get("glioblastoma"), definitions, field);
+        settings.extensions = extensions::configure({model.get("extensions"), definitions, field});
         prepare_insertions(model.get("cell_insertions"), prepared, options.validate_only);
         finish_phase("cell_types");
         return prepared;

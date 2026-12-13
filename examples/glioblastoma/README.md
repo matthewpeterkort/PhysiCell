@@ -12,7 +12,7 @@ The [published loader](https://github.com/tony1747/Physicell_Project/blob/ad79b8
 
 ## Performance
 
-All measurements come from OHSU ARC. The [authors' configuration](https://github.com/tony1747/Physicell_Project/blob/ad79b80264541862905fd8916fea85349151ecdf/config/PhysiCell_settings_025default1.xml#L95-L102) selects 12 OpenMP threads. We found no CPU model or wall-clock measurement in the paper or supplement.
+All measurements come from OHSU ARC on the [original example revision](https://github.com/matthewpeterkort/PhysiCell/tree/5b4eabaecb809401d3567e00910d89c69d7bad24), before the modular extension refactor. The [authors' configuration](https://github.com/tony1747/Physicell_Project/blob/ad79b80264541862905fd8916fea85349151ecdf/config/PhysiCell_settings_025default1.xml#L95-L102) selects 12 OpenMP threads. We found no CPU model or wall-clock measurement in the paper or supplement.
 
 | Simulated time | Output | 12 CPU threads | One A100 | Comparison |
 | --- | --- | ---: | ---: | --- |

@@ -217,14 +217,17 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	if (types && types - 1 > std::numeric_limits<decltype(resident_cell::type)>::max())
 		throw std::invalid_argument("CUDA models support at most 65536 cell types");
 	auto model = pack_resident_model(microenvironment, definitions, signals, substrates, initial);
-	initial.glioblastoma = settings.glioblastoma;
-	if (initial.glioblastoma)
+	initial.extensions = settings.extensions;
+	const auto& needs = initial.extensions.needs;
+	if (needs.spring_degree)
 	{
 		if (initial.springs_enabled || initial.interactions_enabled || initial.transformations_enabled ||
 		    initial.asymmetric_enabled)
-			throw std::invalid_argument("The glioblastoma extension requires automated springs, generic interactions "
+			throw std::invalid_argument("An ordered contact extension requires automated springs, generic interactions "
 			                            "and type changes to be disabled");
-		initial.spring_degree = settings.gpu_spring_degree.value_or(16);
+		initial.spring_degree = settings.gpu_spring_degree.value_or(needs.spring_degree);
+		for (auto type : needs.deferred_motility)
+			initial.types.at(type).deferred_motility = true;
 	}
 	auto seed_defaults = std::move(model.seed_defaults);
 	bool store_custom = model.store_custom;

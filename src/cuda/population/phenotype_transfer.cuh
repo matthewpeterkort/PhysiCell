@@ -1,6 +1,7 @@
 #pragma once
 
 #include "phenotype.cuh"
+#include "../extensions/dispatch.cuh"
 
 #include <algorithm>
 #include <cstddef>
@@ -9,8 +10,8 @@ namespace BioFVM
 {
 // The slot remains global even when only a batch of its volume column
 // is on device. Cell IDs, rates, positions and RNG keys use that slot.
-template<bool Glioblastoma>
-static void update_host_volumes(gpu_resident_cells& p, real dt, cell_slot first, cell_slot end)
+template<class Rule>
+static void update_host_volumes(gpu_resident_cells& p, real dt, cell_slot first, cell_slot end, Rule rule)
 {
     auto& pipeline = p.volume_staging.local_pipeline();
     CUDA_CHECK(cudaEventRecord(pipeline.ready));
@@ -27,8 +28,8 @@ static void update_host_volumes(gpu_resident_cells& p, real dt, cell_slot first,
         CUDA_CHECK(cudaMemcpyAsync(device, host, bytes, cudaMemcpyHostToDevice, batch.stream));
         auto view = p.view;
         view.volumes = {.tail = device, .first_host = first};
-        resident_phenotype<Glioblastoma><<<resident_blocks(rows), resident_block, 0, batch.stream>>>(
-            0, view, p.field.concentrations.data(), p.field.p.nv, dt, p.phenotype_epoch, first, rows, p.glioblastoma);
+        resident_phenotype<<<resident_blocks(rows), resident_block, 0, batch.stream>>>(
+            0, view, p.field.concentrations.data(), p.field.p.nv, dt, p.phenotype_epoch, first, rows, rule);
         CUDA_CHECK(cudaGetLastError());
         CUDA_CHECK(cudaMemcpyAsync(host, device, bytes, cudaMemcpyDeviceToHost, batch.stream));
         ++submitted;
@@ -45,9 +46,10 @@ static void update_host_volumes(gpu_resident_cells& p, real dt, cell_slot first,
     }
 }
 
-template<bool Glioblastoma>
-static void dispatch_phenotype_rows(gpu_resident_cells& p, real dt)
+template<class Rule>
+static void dispatch_phenotype_rows(gpu_resident_cells& p, real dt, Rule rule)
 {
+    static_assert(std::is_trivially_copyable_v<Rule>, "Device rules must be passed by value");
     auto& field = p.field;
     auto& group = field.devices;
     const auto split = p.view.volumes.first_host;
@@ -58,8 +60,8 @@ static void dispatch_phenotype_rows(gpu_resident_cells& p, real dt)
     const auto active = stage ? resident_cell_count(p) : p.work_rows;
     const auto prefix = stage ? std::min(split, active) : active;
     group.dispatch(p.cell_scope, resident_blocks(prefix), [&](auto first, auto count) {
-        resident_phenotype<Glioblastoma><<<count, resident_block>>>(first, p.view, field.concentrations.data(),
-            field.p.nv, dt, p.phenotype_epoch, 0, prefix, p.glioblastoma);
+        resident_phenotype<<<count, resident_block>>>(first, p.view, field.concentrations.data(),
+            field.p.nv, dt, p.phenotype_epoch, 0, prefix, rule);
     });
     if (prefix == active)
         return;
@@ -67,14 +69,14 @@ static void dispatch_phenotype_rows(gpu_resident_cells& p, real dt)
         const auto first_block = static_cast<cell_slot>(first);
         const auto end = std::min<cell_slot>(active, split +
             (first_block + blocks) * resident_block);
-        update_host_volumes<Glioblastoma>(p, dt, split + first_block * resident_block, end);
+        update_host_volumes(p, dt, split + first_block * resident_block, end, rule);
     });
 }
 static void update_phenotype_rows(gpu_resident_cells& p, real dt)
 {
-    if (p.car_parameters.data())
-        dispatch_phenotype_rows<true>(p, dt);
+    if (p.extensions)
+        dispatch_phenotype_rows(p, dt, p.extensions->phenotype());
     else
-        dispatch_phenotype_rows<false>(p, dt);
+        dispatch_phenotype_rows(p, dt, extensions::NoPhenotype{});
 }
 } // namespace BioFVM

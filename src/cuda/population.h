@@ -1,7 +1,7 @@
 #pragma once
 
 #include "cell.h"
-#include "extensions/glioblastoma/model.h"
+#include "extensions/model.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,8 +16,6 @@ class Archive;
 namespace BioFVM {
 
 inline constexpr unsigned int resident_threads_per_block = 128;
-constexpr unsigned int resident_max_substrates = 8;
-constexpr unsigned int resident_death_models = 2;
 
 enum class resident_entry : unsigned char { none, live, apoptosis, necrosis, lysis };
 enum class resident_behavior : unsigned char { secretion, migration_speed, death_rate };
@@ -52,7 +50,7 @@ struct resident_type
     real attach_rate, detach_rate, elasticity, attack_damage, attack_duration;
     unsigned int attachment_limit;
     unsigned int phenotype_profile;
-    bool motile, wall, asymmetric;
+    bool motile, wall, asymmetric, deferred_motility;
 };
 
 struct resident_substrate
@@ -146,7 +144,7 @@ struct resident_population
     std::vector<real> transformations, asymmetric_probabilities;
     std::vector<real> custom_defaults, custom_values;
     std::vector<unsigned char> conserved_custom;
-    glioblastoma_model glioblastoma;
+    extensions::Plan extensions;
     unsigned int mechanics_voxels = 0;
     unsigned int stencil_size = 0;
     bool report_phase_times = false;
@@ -166,7 +164,7 @@ struct resident_population
     // Contact events and spring limits observe the original bucket order.
     bool linked_mechanics() const
     {
-        return glioblastoma || interactions_enabled || (springs_enabled && spring_degree);
+        return extensions.needs.spring_degree || interactions_enabled || (springs_enabled && spring_degree);
     }
 
     bool polarized() const

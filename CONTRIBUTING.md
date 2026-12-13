@@ -38,7 +38,7 @@ sbatch --partition=gpu --gpus=a40:1 scripts/arc/check_gpu.sbatch single
 For a CUDA change, paste the final `GPU_CHECK` line, suite mode and slot width into the PR. Only exit code zero passes. Pair the result with the exact tested source. On Linux reproduce the source hash with the same command as the script.
 
 ```sh
-find Makefile src -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+find Makefile src extensions -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
 ```
 
 ## Review and documentation

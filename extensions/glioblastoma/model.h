@@ -1,12 +1,14 @@
 #pragma once
 
-#include "../../cell.h"
+#include "cuda/cell.h"
+#include "extensions/model.h"
 
+#include <string_view>
 #include <vector>
 
-namespace BioFVM
+namespace BioFVM::extensions::glioblastoma
 {
-struct glioblastoma_tumor
+struct Tumor
 {
     unsigned int type, oxygen, stimulant, oncoprotein, apoptosis, necrosis;
     real proliferation_threshold, proliferation_saturation;
@@ -15,7 +17,7 @@ struct glioblastoma_tumor
     bool deterministic_necrosis, defer_exchange_after_kill;
 };
 
-struct glioblastoma_car
+struct Car
 {
     int antigen = -1;
     real antigen_default, threshold, saturation;
@@ -24,11 +26,13 @@ struct glioblastoma_car
     direction_distribution directions = direction_distribution::uniform_sphere;
 };
 
-struct glioblastoma_model
+struct Model
 {
-    glioblastoma_tumor tumor{};
-    std::vector<glioblastoma_car> cars;
+    static constexpr std::string_view name = "glioblastoma";
+    static Model configure(const Inputs&, Requirements&);
+    struct Device;
 
-    explicit operator bool() const { return !cars.empty(); }
+    Tumor tumor{};
+    std::vector<Car> cars;
 };
 }

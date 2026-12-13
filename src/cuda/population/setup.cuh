@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../extensions/dispatch.cuh"
 #include "interactions.cuh"
 #include "mechanics_setup.cuh"
 #include "seeding.cuh"
@@ -61,7 +62,9 @@ static population_plan configure_population(gpu_resident_cells& p,
         std::any_of(initial.types.begin(), initial.types.end(), [](const resident_type& type) {
             return type.attachment_limit != 0 && type.attach_rate > 0.0;
         }));
-    const auto spring_degree = (p.automated_springs || initial.attacks_enabled || initial.glioblastoma) ? initial.spring_degree : 0u;
+    p.ordered_contacts = initial.extensions.needs.spring_degree != 0;
+    const auto spring_degree = (p.automated_springs || initial.attacks_enabled || p.ordered_contacts)
+        ? initial.spring_degree : 0u;
     const bool linked_mechanics = initial.linked_mechanics();
     p.implicit_mechanics_bins = initial.stencil_size == 0;
     p.mechanics_voxels = initial.mechanics_voxels;
@@ -240,11 +243,8 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
     p.columns.configure(plan.capacity, plan.count, p.refresh_work_rows, initial.report_phase_times);
     distribute_population(p);
     reserve_relationships(p, initial, plan);
-    if (initial.glioblastoma)
-    {
-        p.glioblastoma = initial.glioblastoma.tumor;
-        p.car_parameters.upload(initial.glioblastoma.cars);
-    }
+    if (initial.extensions.configuration)
+        p.extensions = std::make_unique<extensions::Devices>(*initial.extensions.configuration);
     initialize_membership(p, initial, plan);
 
     resident_profile_tables profiles;

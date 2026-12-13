@@ -85,14 +85,14 @@ struct column_requirements
                 break;
             }
         }
-        if (initial.glioblastoma)
+        const auto& requested = initial.extensions.needs;
+        nuclear_target |= requested.nuclear_target;
+        for (unsigned int s = 0; s < substrates; ++s)
+            mutable_rates[s] |= requested.secretion[s];
+        for (unsigned int d = 0; d < resident_death_models; ++d)
         {
-            const auto& tumor = initial.glioblastoma.tumor;
-            can_die[tumor.apoptosis] = true;
-            can_die[tumor.necrosis] = true;
-            mutable_rates[tumor.stimulant] = true;
-            mutable_rates[resident_max_substrates + tumor.necrosis] = true;
-            nuclear_target = true;
+            can_die[d] |= requested.can_die[d];
+            mutable_rates[resident_max_substrates + d] |= requested.death_rates[d];
         }
         for (const auto& type : initial.types)
         {

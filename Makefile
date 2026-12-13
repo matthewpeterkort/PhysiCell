@@ -38,8 +38,13 @@ else ifneq ($(SLOT_BITS),32)
 $(error SLOT_BITS must be 32 or 64)
 endif
 BUILD := build/$(PRECISION)$(SLOT_SUFFIX)
+# Each directory supplies model.h and device.cuh. An empty list builds the core alone.
+EXTENSIONS ?= $(patsubst %/model.h,%,$(wildcard extensions/*/model.h))
+MODULE_DIRS := $(sort $(patsubst %/,%,$(EXTENSIONS)))
+MODULE_SOURCES := $(foreach dir,$(MODULE_DIRS),$(wildcard $(dir)/*.cpp))
+CATALOG := $(BUILD)/compiled_extensions.h
 FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/microenvironment/*.cpp))
-APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/*.cpp src/output/*.cpp src/engine/*.cpp src/checkpoint/*.cpp))
+APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/*.cpp src/output/*.cpp src/engine/*.cpp src/checkpoint/*.cpp src/extensions/*.cpp) $(MODULE_SOURCES))
 MAIN := $(BUILD)/src/main.o
 HOST := $(BUILD)/tests/cuda/components_host.o
 CUDA_COMPONENTS := $(BUILD)/tests/cuda/components.o
@@ -62,6 +67,25 @@ $(BUILD)/project_gpu: $(MAIN) $(APP) $(FIELD) $(CUDA)
 
 $(BUILD)/src/config/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
 $(BUILD)/src/output/snapshot.o: CPPFLAGS += -pthread
+
+# Only the configuration and launch translation units see the selected model types.
+$(BUILD)/src/extensions/registry.o $(BUILD)/src/cuda/runtime.o: $(CATALOG)
+$(BUILD)/src/extensions/registry.o $(BUILD)/src/cuda/runtime.o: CPPFLAGS += -I. -I$(BUILD)
+
+empty :=
+space := $(empty) $(empty)
+comma := ,
+MODULE_TYPES := $(addsuffix ::Model,$(notdir $(MODULE_DIRS)))
+.PHONY: force-catalog
+$(CATALOG): force-catalog
+	@mkdir -p $(@D)
+	@{ for dir in $(MODULE_DIRS); do \
+	       echo "#include \"$$dir/model.h\""; \
+	       echo '#ifdef __CUDACC__'; echo "#include \"$$dir/device.cuh\""; echo '#endif'; \
+	   done; \
+	   echo 'namespace BioFVM::extensions { using Installed = Catalog<$(subst $(space),$(comma) ,$(MODULE_TYPES))>; }'; \
+	} > $@.tmp
+	@cmp -s $@.tmp $@ && rm -f $@.tmp || mv -f $@.tmp $@
 
 $(BUILD)/%.o: %.cpp Makefile
 	@mkdir -p $(@D)
@@ -126,10 +150,10 @@ check-precision check-precision-gpu:
 	$(MAKE) PRECISION=fp32 build/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
 	$(PYTHON) tests/compare_precision.py build/fp64$(SLOT_SUFFIX)/$(TEST_PROGRAM) build/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
 
-tidy-unused:
+tidy-unused: $(CATALOG)
 	$(CLANG_TIDY) --checks='-*,clang-diagnostic-unused-function,misc-unused-alias-decls,misc-unused-using-decls' \
 	    --warnings-as-errors='*' $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD) $(TEST_OBJECTS)) \
-	    -- -std=c++20 -Wunused-function -Isrc $(CPPFLAGS) $(PRECISION_FLAGS) $(YAML_CFLAGS)
+	    -- -std=c++20 -Wunused-function -Isrc -I. -I$(BUILD) $(CPPFLAGS) $(PRECISION_FLAGS) $(YAML_CFLAGS)
 
 clean:
 	rm -rf build project project_gpu
