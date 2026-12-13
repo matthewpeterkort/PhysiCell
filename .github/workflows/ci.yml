@@ -41,7 +41,7 @@ jobs:
       - if: runner.os == 'macOS'
         run: make check-analysis
       - if: runner.os == 'Linux'
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: '24'
       - if: runner.os == 'Linux'
