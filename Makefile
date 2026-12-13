@@ -39,14 +39,14 @@ $(error SLOT_BITS must be 32 or 64)
 endif
 BUILD := build/$(PRECISION)$(SLOT_SUFFIX)
 FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/microenvironment/*.cpp))
-APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/*.cpp src/output/*.cpp src/engine/*.cpp))
+APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/*.cpp src/output/*.cpp src/engine/*.cpp src/checkpoint/*.cpp))
 MAIN := $(BUILD)/src/main.o
 HOST := $(BUILD)/tests/cuda/components_host.o
 CUDA_COMPONENTS := $(BUILD)/tests/cuda/components.o
 CUDA_FIELD := $(BUILD)/src/cuda/field/transfer.o $(BUILD)/src/cuda/field/diffusion.o \
               $(BUILD)/src/cuda/parallel/device_group.o
 CUDA := $(BUILD)/src/cuda/runtime.o $(CUDA_FIELD)
-CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions test_matlab test_population_limits test_snapshot_ids
+CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive
 CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions
 TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs test_precision))
 
@@ -76,6 +76,9 @@ $(BUILD)/%.o: %.cu Makefile
 	$(NVCC) $(CPPFLAGS) $(PRECISION_FLAGS) $(NVCC_FLAGS) -Isrc -MMD -MP -c $< -o $@
 
 $(BUILD)/test_diffusion_cuda_integration $(BUILD)/test_diffusion_cuda_integration_gpu: $(BUILD)/src/microenvironment/vector.o
+$(BUILD)/test_checkpoint_archive: $(BUILD)/tests/test_checkpoint_archive.o $(BUILD)/src/checkpoint/archive.o
+	$(CXX) $(LDFLAGS) $^ -o $@
+
 $(BUILD)/test_matlab: $(BUILD)/src/microenvironment/matlab.o
 $(BUILD)/test_snapshot_ids: $(BUILD)/tests/test_snapshot_ids.o $(BUILD)/src/output/snapshot_ids.o
 	$(CXX) $(LDFLAGS) $^ -o $@
