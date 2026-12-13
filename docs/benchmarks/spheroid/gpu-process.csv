@@ -1,4 +1,0 @@
-job,case,slots,snapshots,interval_ms,n,peak_process_mib,peak_host_kib,inblocks,outblocks
-11677769,scale,90000000,False,50,18,15102,211952,0,8
-11677769,day-off,2000000,False,50,297,840,273504,0,8
-11677769,day-on,2000000,True,50,330,952,563288,0,16

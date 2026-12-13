@@ -24,7 +24,7 @@ The Linux runtime uses one NVIDIA GPU by default and can use a connected group o
 
 ### Initial cell storage
 
-The [CSV importer](../src/engine/resident_population_setup.cpp) records each position, both voxel indexes and a 16-bit type index. A negative diffusion voxel marks a cell outside the domain. The [orientation column](../src/cuda/population.h) holds three FP64 values when snapshots or polarized division need them. Generated positions and parameter distributions share the host random stream, so the loader preserves their draw sequence even if it discards orientation. [Import timings](benchmarks/nvlink/README.md#loading-the-90m-cell-csv)
+The [CSV importer](../src/engine/resident_population_setup.cpp) records each position, both voxel indexes and a 16-bit type index. A negative diffusion voxel marks a cell outside the domain. The [orientation column](../src/cuda/population.h) holds three FP64 values when snapshots or polarized division need them. Generated positions and parameter distributions share the host random stream, so the loader preserves their draw sequence even if it discards orientation.
 
 ## CUDA source layout
 
@@ -49,7 +49,7 @@ The [launcher](../src/cuda/parallel/device_group.cuh) divides independent blocks
 
 The [field allocator](../src/cuda/field/transfer.cu) keeps fields with fewer than 1,048,576 FP64 values per selected GPU on the primary device. It also runs the diffusion sweeps there. The [sort](../src/cuda/parallel/voxel_sort.cuh) uses a single stable sort below 1,048,576 scheduled rows per GPU. Secretion can run on the primary when both the field and sort are local.
 
-After compaction, [cell updates](../src/cuda/population/state.cuh) run on the primary when the scheduled prefix fits its share of the reserved rows and contains fewer than 1,048,576 rows. Larger updates use the group. These are scheduling heuristics tested on [ARC A100s](benchmarks/nvlink/five-day.md#keeping-small-phases-local). They do not change timesteps, voxel sizes, force laws or event ordering.
+After compaction, [cell updates](../src/cuda/population/state.cuh) run on the primary when the scheduled prefix fits its share of the reserved rows and contains fewer than 1,048,576 rows. Larger updates use the group. These choices preserve timesteps, voxel sizes, force laws and event ordering.
 
 For large populations the [voxel sort](../src/cuda/parallel/voxel_sort.cuh) groups rows by contiguous voxel ranges. Prefix sums over source warps and lane ranks preserve row order within each voxel. During that scan the source slot is the thread index. Its distributed row buffer holds the counts until the scatter completes. The host reads one 32-bit range start per GPU. Each GPU then runs a stable local CUB radix sort. Uneven occupancy can leave a GPU with an empty range or more work than its peers.
 
@@ -59,15 +59,13 @@ Multi-GPU spatial mechanics normally reserves 24 bytes per slot for intermediate
 
 For rolling slabs on multiple GPUs, the [allocator](../src/cuda/population/mechanics_setup.cuh) first tries the full velocity column. If that allocation fails, startup prints one warning with the size of the request and the available scratch. The [planner](../src/cuda/population/slab_layout.h) reserves space for both position arrays, pair inputs and forces before moving any cells. It includes the neighboring layers needed for the force calculation. It narrows wide windows and stops with a byte count if the smallest plan cannot fit. Each GPU [gathers and moves its own slots](../src/cuda/parallel/slab_motion.cuh). The engine never switches to fused movement across GPUs. The [temporary arrays](../src/cuda/population/slab_plan.cuh) each span the selected GPUs, so accesses to a small window can use every card. The next sort reuses the combined workspace.
 
-`PHYSICELL_REPORT_PHASE_TIMES=1` includes per-device block counts for distributed launches and peak mapped bytes per GPU. Those bytes exclude local scratch, small tables and driver allocations. `PHYSICELL_REPORT_STATE=1` runs an extra [final check](../src/cuda/population/observation.cuh) inside the simulation timer. It reads back a bounded set of partial sums and fingerprints. Time a separate run with this flag unset. See the [validation protocol and limits](benchmarks/nvlink/README.md).
-
 ## Timestep and snapshots
 
 1. The engine initializes the field and resident cells. When full saves are enabled, it writes the `initial` snapshot at time zero.
 2. The engine steps while the current time is at most `overall.max_time`. Each step runs diffusion, then secretion and uptake. When due, phenotype and its population changes run before mechanics.
 3. Phenotype and mechanics both run on the first step with their configured intervals. On later steps, a phase runs when the elapsed time since its last update exceeds its configured interval minus half a diffusion step. The phase receives the elapsed time.
 4. The engine advances the clock by one diffusion step. With full saves enabled, it subtracts that step from the time until the next snapshot. When the remainder is less than half a diffusion step, it writes a numbered snapshot such as `output00000001` and adds one save interval to the remainder.
-5. When the loop ends, the engine waits for pending CUDA work and writes the `final` snapshot if full saves are enabled. It then reports final time and cell count. The reported time is the clock after the last step. The 90M fixture configures `max_time: 0.11` min and reports `0.12` min.
+5. When the loop ends, the engine waits for pending CUDA work and writes the `final` snapshot if full saves are enabled. It then reports final time and cell count. The reported time is the clock after the last step.
 
 For large populations with independent births or removals, the host reads the device control record after phenotype commits. It rounds the live prefix up to a block of 128 threads for subsequent launches and index sorts. Storage strides and the allocation limit stay fixed. Ordered interactions, small models and fixed populations retain capacity-sized dispatch. The standalone executable requests blocking CUDA waits. Embedded runs keep their caller's scheduling flags.
 
@@ -75,9 +73,27 @@ The engine captures one snapshot at a time. For compact snapshots with shared pr
 
 The [snapshot capture code](../src/cuda/population/snapshot.cuh) projects dense values and identifies shared profiles. Matching a hash is insufficient. Each candidate must have the same underlying values, including the sign bit of zeros. Variable volume histories can use a separate dense projection. The host writer preserves the existing FP64 math for derived quantities. The [format guide](python-bindings.md#file-layouts) covers fields, cell profiles, contact graphs and the legacy option.
 
-`PHYSICELL_REPORT_PHASE_TIMES=1` prints startup phase times and adaptive slab plan diagnostics. `BIOFVM_REPORT_TRANSFERS=1` reports field uploads and downloads. Adaptive slabs also read back layer offsets, and the final count reads back a population summary. The field counters cover concentration transfers.
+### Diagnostics
 
-## Capacity and mechanics settings
+- `PHYSICELL_REPORT_PHASE_TIMES=1` reports startup, capture, writer waits and drain times. It also records per-device work, selected scratch allocations, the budget for growth and page usage. Device mapping totals exclude small tables, local scratch and the CUDA context. Concurrent intervals can overlap.
+- `BIOFVM_REPORT_TRANSFERS=1` counts field uploads and downloads. Cell transfers use separate paths.
+- `PHYSICELL_REPORT_STATE=1` runs an extra [final check](../src/cuda/population/observation.cuh) inside the simulation timer. It returns counts and state fingerprints. For timings, repeat with this flag unset.
+
+## How storage is chosen
+
+The engine stores common values by cell type and allocates mutable columns when cells can differ. It keeps frequently read state on the GPU. The model determines which optional columns exist, and capture settings determine which observations must survive the next update.
+
+| Data | Storage rule |
+|---|---|
+| Identity, phase, movement, size, positions and voxel membership | Keep active state in device memory. |
+| Rates, targets and feature-specific state | Use shared defaults until a rule or an event can change the value for an individual cell. |
+| Spare cell slots | Reserve addresses and back rows as needed for eligible populations. |
+| Observation columns and volume components | Use device memory by default. Explicit options allow pinned host memory. |
+| Snapshots | Retain captured geometry until its last reader finishes. Stage large cell matrices in batches. |
+
+On large growing runs, [GPU stripes](../src/cuda/parallel/stripes.h) divide the initial population and spare rows separately across the devices. The matching mechanics and index buffers follow the same split. This keeps the occupied rows distributed when the reservation is much larger than the initial population. Physical ownership remains stable until a mapping is freed.
+
+### Capacity and mechanics settings
 
 Positions, velocities, total volumes, spatial indexes and concentrations stay on the selected GPUs. The [64-byte cell record](../src/cuda/population/state.cuh) contains the identity, phase, flags, radius, total volume, movement history and elapsed phase time. Other arrays hold positions and model-dependent values.
 
@@ -87,7 +103,7 @@ The GPU reserves IDs and counts daughters before their first write. At that sync
 
 The allocator rounds up to a batch boundary and holds one extra batch, capped at capacity. A batch starts at 65,536 rows and grows with the reservation to limit the number of driver calls. Once two excess batches are free, the allocator returns complete unused mappings to their original GPUs. This leaves room for small population fluctuations and keeps live rows in place. The [CUDA virtual memory API](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__VA.html) requires each unmap to cover a complete mapping.
 
-Reserving addresses does not guarantee that later growth will fit. After allocating scratch, startup warns if any GPU has less memory free than its share of the still unbacked columns. With `PHYSICELL_REPORT_PHASE_TIMES=1`, the log reports the initial budget per GPU, selected scratch allocations, mapped rows and bytes, the peak row requirement, and cumulative bytes released. Run `make check-gpu-memcheck` to check growth, compaction, page release and regrowth under Compute Sanitizer.
+Reserving addresses does not guarantee that later growth will fit. After allocating scratch, startup warns if any GPU has less memory free than its share of the still unbacked columns.
 
 `--host-columns on` places eligible observation columns in pinned host RAM. These include pressure, contact IDs and contact counts when captured, and orientation if the model has no polarized cell type. A single mutable death-rate column can also use host RAM. Mutable secretion rates and mixed rate tables stay on the GPU. The cells still update on CUDA. Mapped storage reserves the complete requested columns at startup. The phase log reports these bytes separately from mapped volume storage.
 
@@ -101,11 +117,9 @@ A [cell ID](../src/cuda/cell.h) is an unsigned 64-bit lifetime identifier. A slo
 
 The base cell stays at 64 bytes. Its type index uses 16 bits, allowing 65,536 definitions. Configured type IDs are separate. With snapshots enabled the saved contact ID column costs four extra bytes per slot. Graph targets are still row indexes. MAT v4 limits runs with saves to 2,147,483,647 reserved slots. A saved run rejects IDs above 2⁵³ because the FP64 matrix cannot represent every larger integer. The mechanics voxel count is independently bounded by signed 32-bit indexing.
 
-[Boundary tests](../tests/test_population_limits.cpp) exercise lifetime IDs, slot exhaustion and snapshot lookups. An A40 diagnostic, ARC job 11678270, initialized the next daughter ID at 4,294,967,295. Compact and legacy output agreed on all 280,004 final IDs through 4,295,177,297 and on all 140,002 neighbor entries. A second run initialized the next ID at 2⁵³ − 1 and both formats rejected the inexact range. These tests simulate an old population by setting the counter in a disposable test build.
+`PHYSICELL_GPU_CELL_CAPACITY` controls the total number of resident slots across all GPUs. The default reserves at least 64 slots and adds 50% headroom when division is possible. `PHYSICELL_GPU_SPRING_DEGREE` can raise the adjacency budget for attacks and springs. Capacity exhaustion produces a diagnostic.
 
-`PHYSICELL_GPU_CELL_CAPACITY` controls the total number of resident slots across all GPUs. The default reserves at least 64 slots and adds 50% headroom when division is possible. The [million-cell run](benchmarks/spheroid/README.md) needs a larger explicit limit because the population exceeds 1.5 million. `PHYSICELL_GPU_SPRING_DEGREE` can raise the adjacency budget for attacks and springs. Capacity exhaustion produces a diagnostic.
-
-Compact mechanics uses 10 µm bins by default. `PHYSICELL_GPU_MECHANICS_BIN_WIDTH` can select 15 or 30 µm for comparisons. Contact events and automated springs with a nonzero attachment budget use ordered 30 µm bins because traversal can affect which events fire. `options.gpu_mechanics_work` selects the compact work layout. The 90M fixture uses adaptive slabs, which stage one window of geometry at a time. A window that exceeds the budget falls back to a full position view. [Mechanics layout measurements](gpu-space-decisions.md)
+Compact mechanics uses 10 µm bins by default. `PHYSICELL_GPU_MECHANICS_BIN_WIDTH` can select 15 or 30 µm for comparisons. Contact events and automated springs with a nonzero attachment budget use ordered 30 µm bins because traversal can affect which events fire. `options.gpu_mechanics_work` selects the compact work layout.
 
 ## Design choice
 
@@ -113,6 +127,11 @@ The single run function gives the CLI one operation and keeps lifecycle state pr
 
 ## Validation
 
-The [diffusion check](../tests/test_diffusion_cuda.cpp) compares its output with a small independent Thomas solver. The [resident checks](../tests/test_resident_model.py) exercise the actual CUDA runner and verify diffusion-before-secretion and secretion order in a shared voxel.
+- `make check` exercises host component math, an independent [diffusion reference](../tests/test_diffusion_cuda.cpp), MAT input and [capacity, ID and layout limits](../tests/test_population_limits.cpp).
+- `make check-analysis` tests the lattice generator and snapshot reader.
+- `make check-gpu` runs CUDA components, [resident model behavior](../tests/test_resident_model.py), repeated model loads and [cell storage checks](../tests/test_column_storage.py).
+- `make check-gpu-memcheck` runs the storage tests under Compute Sanitizer, including simultaneous births and removals, page release and regrowth.
+- `make check-multi-gpu` compares [snapshots and state](../tests/test_multi_gpu.py) for a single device and connected peers.
+- `PYTHONPATH=python python3 tests/test_python_bindings.py` exercises Python launches and compares both snapshot formats.
 
-Run `make check` for host component tests and `make check-analysis` for snapshot format checks. On a CUDA node, `make check-gpu` runs the device checks and repeated model loads. Run `PYTHONPATH=python python3 tests/test_python_bindings.py` to compare compact snapshots with legacy output, including active growth and cell removal. See the [benchmark evidence](benchmarks/spheroid/README.md) for the large-run comparisons.
+Code from the original import that was removed before `c0697b5` can be recovered with `git show 3e222d2:<path>`.

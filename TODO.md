@@ -1,6 +1,6 @@
 # Core design probes
 
-The [million-cell runs](docs/benchmarks/spheroid/README.md) measure performance, population churn and differences between engines. The [rule-driven spheroid pilot](examples/spheroid/README.md#rule-driven-pilot-against-upstream-1142) is the first upstream comparison with preset margins. It covers growth, motility, and a nutrient-dependent rule on a synthetic fixture. Use the [90M capacity test](docs/scale-benchmark.md) for scale results and the [removal ledger](REMOVALS.md) for recovery paths.
+Track engine changes, scientific validation and the checks each stage must pass before scaling up.
 
 ## Custom user behavior
 
@@ -9,25 +9,25 @@ The [million-cell runs](docs/benchmarks/spheroid/README.md) measure performance,
 
 ## Intracellular models
 
-- [ ] Run one small Boolean network and one small ODE in a mixed population. Give each model type its own state layout and allocate state only for cells that use it. Measure the resulting bytes per participating cell and step time. The [base resident cell record](src/cuda/population/state.cuh) is 64 B. Mutable volume components add 32 B. Use the [allocation breakdown](docs/gpu-space-decisions.md) to include optional columns, geometry and scratch.
+- [ ] Run one small Boolean network and one small ODE in a mixed population. Give each model type its own state layout and allocate state only for cells that use it. Measure the resulting bytes per participating cell and step time. Include [optional columns, geometry and scratch](docs/engine-architecture.md#how-storage-is-chosen) in the total.
 - [ ] Check each solver against a reference trajectory. Exercise inheritance at division, cleanup at death, and state transfer when a cell moves between owners.
 
 ## Multi-GPU
 
 - [x] [Compare complete snapshots](tests/test_multi_gpu.py) with one and two devices. Exercise transport across a memory boundary, springs, contested ingestion, division, removal, and cells crossing in both directions.
-- [x] [Scale a single simulation](docs/benchmarks/nvlink/README.md) across peer-connected GPUs on one host. Check population, field and cell fingerprints on the fixed workload.
+- [x] [Scale a single simulation](docs/engine-architecture.md#one-simulation-across-gpus) across peer-connected GPUs on one host. Check population, field and cell fingerprints on the fixed workload.
 - [ ] Profile peer traffic by phase on large, nonuniform, growing populations. Keep position, event, and graph checks when changing spatial ownership. Check whether an extra GPU saves enough elapsed time to justify its use.
 
 ### One simulation across the cluster
 
 Goal: run one simulation on every A100 and A40 on ARC, about 16 A100s on two hosts and 96 A40s on 12 hosts. Each GPU owns one region of the domain, and the GPUs exchange boundary data over InfiniBand: 200 Gbit/s per A100 host and 100 Gbit/s per A40 host. The current multi-GPU engine cannot do this. It shares memory across one host's cards and requires native peer atomics, which the A40s lack.
 
-Rough budget for the design below. Measure each figure before relying on it.
+Measure the cluster budget before sizing the partitions.
 
-- Compute: on the fixed 90M fixture an A40 took about 4.0 s per loop and an A100 about 0.61 s, so an A40 is about 6.5× slower on this FP64 code. The whole cluster is worth about 31 A100s.
-- Network: at 100M cells per A40, a diffusion step takes on the order of 300 ms. With 8 GPUs per host grouped as a 2×2×2 block, each host exchanges about 100 MB of field boundary data per substrate per diffusion step and about 150 MB of ghost positions per mechanics step. At 100 Gbit/s that is roughly 5–10% of step time before overlap. The share grows as cells per GPU fall, roughly as the inverse cube root. Below about 10M cells per GPU, latency and halo traffic dominate.
-- Load balance: a growing tumor fills a sphere inside a cube. Without rebalancing, about half the regions sit idle. This, and the A40's FP64 speed, cost more than the network.
-- Expected result: about 10B cells at roughly a simulated day per wall hour, if the whole cluster runs at about 70% efficiency. Models that fit on one host gain nothing from this.
+- Compare A40 and A100 throughput and bytes per cell in each precision on the same growing model.
+- Measure boundary traffic and the share of each step spent waiting for peers. Include the field and ghost cells.
+- Check for idle ranks as the tissue grows. Compare rebalancing costs with the time saved.
+- Estimate simulated hours per wall hour from measured single-host rates and scaling efficiency.
 
 **Stage 0: ensembles with no engine changes.**
 
@@ -51,7 +51,7 @@ Rough budget for the design below. Measure each figure before relying on it.
 
 **Stage 3: balance and heterogeneity.**
 
-- [ ] Weight block sizes by measured throughput per GPU type: an A40 gets about 1/6.5 of an A100's cells. Each A40 can then hold far less than its memory allows. The alternative is to run A100-only and A40-only simulations separately. Measure both.
+- [ ] Weight block sizes by measured throughput per GPU type. Each A40 can then hold far less than its memory allows. The alternative is to run A100-only and A40-only simulations separately. Measure both.
 - [ ] Rebalance by recursive bisection on cell counts at checkpoint intervals, and move cells between ranks in bulk. Report the idle fraction per rank.
 
 **Gates.** Each gate must pass before the next scale-up.
@@ -63,9 +63,7 @@ Rough budget for the design below. Measure each figure before relying on it.
 ## Real population churn
 
 - [x] Verify [bursts, compaction, empty populations and a short allocation](tests/test_column_storage.py) with partial GPU backing. Run `make check-gpu-memcheck` when changing cell indexing. Check the last occupied slot, the old removal tail and the next sort after contraction.
-- [ ] Test long runs close to the memory limit. Page allocation can fail during later growth. Track the peak live prefix, pinned host bytes and scratch before choosing capacity. Reclaiming pages must wait for pending contact and snapshot reads.
-
-- [ ] The [growing benchmark](docs/benchmarks/spheroid/README.md) now covers births, removal and contraction. Exercise regrowth after contraction. Track live and reserved slots, stable IDs and peak VRAM through repeated reuse.
+- [x] Exercise growth and contraction near the memory limit. Track the maximum occupied rows, pinned host bytes and scratch. Preserve pending contact and snapshot reads when returning pages.
+- [x] Exercise [regrowth after contraction](tests/test_column_storage.py) and verify that reused rows produce the same snapshots.
 - [x] [Check slot and ID exhaustion](tests/test_population_limits.cpp) across the old signed limit and up to the reserved missing-ID value. Verify that capacity exhaustion leaves the allocation counters unchanged.
-- [ ] Validate the [near-corner wall crossing](docs/benchmarks/nvlink/README.md#one-outside-cell-at-both-4b-and-42b) against the intended boundary condition. Reproduce the same start in an upstream control and check all faces, edges and corners before changing how cells leave the domain.
 - [ ] Extend contact offsets, per-voxel indexes, snapshot dimensions and lifetime ID space independently. Test a saved run that crosses each limit. Compare ordered edges after removal and replacement of both endpoints.

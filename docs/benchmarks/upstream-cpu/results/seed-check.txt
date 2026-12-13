@@ -1,2 +1,0 @@
-Upstream CPU preflight: six position samples matched the seed recipe bit for bit.
-CUDA initial snapshot: all six positions and types matched the same initialization recipe.

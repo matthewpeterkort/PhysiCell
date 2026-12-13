@@ -38,13 +38,13 @@ The `snapshots` argument overrides the model's save switch when you pass `True` 
 
 The native writer defaults to compact snapshots. Pass `snapshot_format="legacy"` if your analysis reads the original MAT matrices directly. The CLI equivalent is `--snapshot-format legacy`.
 
-Use `run(model, output_dir=directory, gpus=2)` for one simulation on two peer-connected GPUs in the same host. The optional `gpus` argument selects the number of visible devices. The default is one unless `PHYSICELL_GPU_COUNT` is set. See [NVLink setup and benchmarks](benchmarks/nvlink/README.md).
+Use `run(model, output_dir=directory, gpus=2)` for one simulation on two peer-connected GPUs in the same host. The optional `gpus` argument selects the number of visible devices. The default is one unless `PHYSICELL_GPU_COUNT` is set. Every pair must support peer memory access and native peer atomics.
 
 `cell_capacity` sets the total number of CUDA slots across the selected GPUs. Include room for daughters when division is enabled. For example, `run(model, output_dir=directory, cell_capacity=256)` reserves 256 slots. Omit it to use the executable's usual capacity selection.
 
-On supported single-GPU growth models, the simulator backs some of those slots with GPU memory as births occur. It retains those pages after removals. Leave both of the following options at their defaults for the first run. Check [memory and timing measurements](benchmarks/nvlink/README.md#system-ram-and-growth) before moving state.
+With independent births and deaths, the allocator can back rows as needed and return unused pages after compaction. Reserving a slot does not guarantee enough VRAM to fill it later. See [how storage is chosen](engine-architecture.md#how-storage-is-chosen) before moving state into host memory.
 
-- `host_columns=True` maps eligible orientation, pressure, contact ID and contact count arrays into pinned system RAM. A single mutable death-rate column is also eligible. For the growing spheroid with full snapshots this reserves 52 bytes per slot. The CLI equivalent is `--host-columns on`.
+- `host_columns=True` maps eligible orientation, pressure, contact ID and contact count arrays into pinned system RAM. A single mutable death-rate column is also eligible. The CLI equivalent is `--host-columns on`.
 - `host_volume_slots=500_000` reserves 16 MB of pinned RAM for four FP64 volume components in the last half-million slots. With `cell_capacity=2_000_000`, the first 1.5 million slots use GPU storage. A positive count overrides sharing of immutable volumes and cannot exceed capacity. An active tail may require additional device staging. See [placement and transfer costs](engine-architecture.md#capacity-and-mechanics-settings).
 
 If the simulator exits with an error, `SimulationError` gives you its `returncode` and `log_path`. An optional `timeout` in seconds raises `subprocess.TimeoutExpired` and leaves the log and any output already written in place.
@@ -105,6 +105,6 @@ Each nonempty `csr-slots-u32-le` file contains `cell_count + 1` unsigned 32-bit 
 
 ### Timing and memory
 
-The engine captures a consistent state before the next update. Large compact cell matrices with shared profiles stream through two bounded host buffers. Fields, graph data, profile mappings and full-record fallbacks still use host memory proportional to the captured data. Initial per-cell overrides are written inline. The simulator waits for any pending background write before the next capture and before publishing `run.json`. A finished process has closed its files. The [benchmark harness](../examples/spheroid/benchmark.py) also measures a separate filesystem sync.
+The engine captures a consistent state before the next update. Large compact cell matrices with shared profiles stream through two bounded host buffers. Fields, graph data, profile mappings and full-record fallbacks still use host memory proportional to the captured data. Initial per-cell overrides are written inline. The simulator waits for any pending background write before the next capture and before publishing `run.json`. A finished process has closed its files.
 
-`PHYSICELL_REPORT_PHASE_TIMES=1` reports startup, time to the last simulation step, capture, writer waits and final drain. Several phases overlap. The [timing report](benchmarks/spheroid/README.md) explains which intervals can be compared.
+See [runtime diagnostics](engine-architecture.md#diagnostics) for phase timings and the cost of final state checks.
