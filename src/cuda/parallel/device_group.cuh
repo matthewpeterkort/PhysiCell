@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace BioFVM
@@ -49,8 +50,8 @@ public:
     std::vector<CUmemAccessDesc> memory_access() const;
     std::size_t free_bytes(unsigned int rank) const;
     std::size_t stripe_size(std::size_t bytes) const;
-    void* map(std::size_t stripe);
-    void unmap(void* base, std::size_t stripe) noexcept;
+    void* map(std::span<const std::size_t> stripes);
+    void unmap(void* base, std::span<const std::size_t> stripes) noexcept;
 
     template<class Launch>
     void dispatch(unsigned int blocks, Launch launch)

@@ -149,44 +149,60 @@ std::vector<CUmemAccessDesc> device_group::memory_access() const
     return access;
 }
 
-void* device_group::map(std::size_t stripe)
+namespace
 {
-    const auto bytes = stripe * size();
+void release_stripes(CUdeviceptr base, std::size_t mapped, std::span<const std::size_t> stripes,
+                     unsigned int devices) noexcept
+{
+    std::size_t offset = 0;
+    for (const auto stripe : stripes)
+        for (unsigned int i = 0; i < devices && offset < mapped; ++i)
+        {
+            (void)cuMemUnmap(base + offset, stripe);
+            offset += stripe;
+        }
+}
+}
+
+void* device_group::map(std::span<const std::size_t> stripes)
+{
+    const auto per_device = std::accumulate(stripes.begin(), stripes.end(), std::size_t{});
+    const auto bytes = per_device * size();
     const auto access = memory_access();
     CUdeviceptr base = 0;
     check_driver(cuMemAddressReserve(&base, bytes, 0, 0, 0), "reserve address range");
     std::size_t mapped = 0;
     try
     {
-        for (const auto& device : devices)
-        {
-            map_device_pages(base + mapped, stripe, device.ordinal);
-            mapped += stripe;
-        }
+        for (const auto stripe : stripes)
+            for (const auto& device : devices)
+            {
+                map_device_pages(base + mapped, stripe, device.ordinal);
+                mapped += stripe;
+            }
         check_driver(cuMemSetAccess(base, bytes, access.data(), access.size()), "grant peer access");
     }
     catch (...)
     {
-        for (std::size_t i = 0; i < mapped; i += stripe)
-            (void)cuMemUnmap(base + i, stripe);
+        release_stripes(base, mapped, stripes, size());
         (void)cuMemAddressFree(base, bytes);
         throw;
     }
-    mapped_per_device += stripe;
+    mapped_per_device += per_device;
     peak_mapped = std::max(peak_mapped, mapped_per_device);
     return reinterpret_cast<void*>(base);
 }
 
-void device_group::unmap(void* ptr, std::size_t stripe) noexcept
+void device_group::unmap(void* ptr, std::span<const std::size_t> stripes) noexcept
 {
-    // Driver unmap does not wait for work queued in the runtime. The
-    // primary stream joins every peer before it can release this storage.
+    // The primary stream joins every peer before releasing their storage.
     (void)cudaDeviceSynchronize();
     const auto base = reinterpret_cast<CUdeviceptr>(ptr);
-    for (std::size_t i = 0; i < size(); ++i)
-        (void)cuMemUnmap(base + i * stripe, stripe);
-    (void)cuMemAddressFree(base, stripe * size());
-    mapped_per_device -= stripe;
+    const auto per_device = std::accumulate(stripes.begin(), stripes.end(), std::size_t{});
+    const auto bytes = per_device * size();
+    release_stripes(base, bytes, stripes, size());
+    (void)cuMemAddressFree(base, bytes);
+    mapped_per_device -= per_device;
 }
 
 void device_group::report() const

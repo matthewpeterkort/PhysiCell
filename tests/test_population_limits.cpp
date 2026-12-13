@@ -55,18 +55,18 @@ static void check_slab_layout()
     std::vector<resident_slab_rows> plan;
     constexpr std::array offsets{0u, 2u, 4u, 6u, 8u};
     // Geometry for all eight rows fits. Forces only fit after narrowing.
-    const auto shape = plan_slabs(offsets, 1, 512, 64, 24, plan);
+    const auto shape = plan_slabs(offsets, 1, 512, {24, 16, 24}, plan);
     assert(shape.geometry == 6 && shape.forces == 4 && plan.size() == 2);
     assert(plan[0].first == 0 && plan[0].center == 0 && plan[0].center_end == 4 && plan[0].end == 6);
     assert(plan[1].first == 2 && plan[1].center == 4 && plan[1].center_end == 8 && plan[1].end == 8);
 
     // A sparse start must leave room for a denser layer later in the pass.
     constexpr std::array uneven{0u, 2u, 4u, 5u, 6u, 10u, 10u};
-    const auto exact = plan_slabs(uneven, 1, 480, 64, 24, plan);
+    const auto exact = plan_slabs(uneven, 1, 480, {24, 16, 24}, plan);
     assert(exact.geometry == 6 && exact.forces == 4 && plan.back().center_end == 10);
     try
     {
-        plan_slabs(uneven, 1, 479, 64, 24, plan);
+        plan_slabs(uneven, 1, 479, {24, 16, 24}, plan);
         assert(false);
     }
     catch (const std::runtime_error& error)
@@ -74,9 +74,15 @@ static void check_slab_layout()
         assert(std::string(error.what()).find("Required 480 bytes, available 479") != std::string::npos);
         assert(plan.empty());
     }
+    // Per-device pages round each array separately. At 576 bytes each
+    // center can span two rows. At 640 bytes it can span four.
+    const slab_storage striped{24, 16, 24, 64};
+    assert(plan_slabs(offsets, 1, 576, striped, plan).forces == 2 && plan.size() == 4);
+    assert(plan_slabs(offsets, 1, 640, striped, plan).forces == 4 && plan.size() == 2);
+
     // Single-GPU fusion and full velocity storage have no window force cost.
-    assert(plan_slabs(offsets, 1, 512, 64, 0, plan).geometry == 8 && plan.size() == 1);
-    assert(plan_slabs(offsets, 1, 320, 64, 0, plan).geometry == 6 && plan.empty());
+    assert(plan_slabs(offsets, 1, 512, {24, 16, 0}, plan).geometry == 8 && plan.size() == 1);
+    assert(plan_slabs(offsets, 1, 320, {24, 16, 0}, plan).geometry == 6 && plan.empty());
 }
 
 int main()

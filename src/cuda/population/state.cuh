@@ -278,6 +278,7 @@ struct gpu_resident_cells
     device_buffer<unsigned char> select_scratch;
     std::size_t select_bytes = 0, population_select_bytes = 0;
     unsigned int mechanics_voxels = 0, types_count = 0;
+    unsigned int fixed_cells_per_type = 0;
     bool capture_contacts = false, automated_springs = false;
     bool compact_snapshots = false;
     bool independent_events = false, can_divide = false;

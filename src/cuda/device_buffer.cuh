@@ -3,6 +3,7 @@
 #include "parallel/device_group.cuh"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstring>
 #include <limits>
@@ -11,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 namespace BioFVM
 {
@@ -52,12 +54,12 @@ class device_buffer
     struct deleter
     {
         device_group* group = nullptr;
-        std::size_t stripe = 0;
+        std::vector<std::size_t> stripes;
 
         void operator()(T* ptr) const noexcept
         {
-            if (stripe)
-                group->unmap(ptr, stripe);
+            if (!stripes.empty())
+                group->unmap(ptr, stripes);
             else
                 (void)cudaFree(ptr);
         }
@@ -83,7 +85,7 @@ public:
         if (count > std::numeric_limits<std::size_t>::max() / sizeof(T))
             throw std::length_error("CUDA buffer size overflows size_t");
         auto& placement = storage.get_deleter();
-        if (storage && !placement.stripe)
+        if (storage && placement.stripes.empty())
         {
             // Release scratch first to avoid a transient double allocation.
             CUDA_CHECK(cudaFree(storage.release()));
@@ -91,13 +93,15 @@ public:
         else
             storage.reset();
         const auto bytes = count * sizeof(T);
+        placement.stripes.clear();
         if (placement.group)
-            placement.stripe = placement.group->stripe_size(bytes);
-        if (placement.stripe)
+            if (const auto stripe = placement.group->stripe_size(bytes))
+                placement.stripes.push_back(stripe);
+        if (!placement.stripes.empty())
         {
             try
             {
-                storage.reset(static_cast<T*>(placement.group->map(placement.stripe)));
+                storage.reset(static_cast<T*>(placement.group->map(placement.stripes)));
                 allocated = count;
                 return cudaSuccess;
             }
@@ -114,6 +118,57 @@ public:
             allocated = count;
         }
         return status;
+    }
+
+    // After a sort, reuse its virtual range as separately striped columns.
+    // One contiguous range still serves the next sort.
+    template<std::size_t N>
+    std::array<T*, N> partition(const std::array<std::size_t, N>& lengths)
+        requires (sizeof(T) == 1)
+    {
+        auto& layout = storage.get_deleter();
+        if (!storage || !layout.group || layout.stripes.empty())
+            throw std::logic_error("Scratch partition requires distributed storage");
+        auto& group = *layout.group;
+        auto& stripes = layout.stripes;
+        const auto page = group.page_size();
+        std::array<std::size_t, N> split{};
+        std::size_t total = 0;
+        bool resize = stripes.size() < N;
+        for (std::size_t i = 0; i < N; ++i)
+        {
+            split[i] = std::max(group.stripe_size(lengths[i]), page);
+            total += split[i];
+            if (!resize && (split[i] > stripes[i] || split[i] <= stripes[i] / 2))
+                resize = true;
+        }
+        if (resize)
+        {
+            const auto original = group.stripe_size(allocated);
+            if (total > original)
+                throw std::length_error("Column stripes exceed reserved GPU scratch");
+            storage.reset();
+            stripes.assign(split.begin(), split.end());
+            if (total < original)
+                stripes.push_back(original - total);
+            try
+            {
+                storage.reset(static_cast<T*>(group.map(stripes)));
+            }
+            catch (const std::bad_alloc&)
+            {
+                throw std::runtime_error("Cannot redistribute " + std::to_string(allocated) +
+                                         " bytes of GPU scratch for mechanics");
+            }
+        }
+        std::array<T*, N> result{};
+        auto* cursor = data();
+        for (std::size_t i = 0; i < N; ++i)
+        {
+            result[i] = cursor;
+            cursor += stripes[i] * group.size();
+        }
+        return result;
     }
 
     void reserve(std::size_t count)

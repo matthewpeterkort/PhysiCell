@@ -4,6 +4,7 @@
 #include "mechanics_setup.cuh"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <iostream>
 #include <span>
@@ -79,8 +80,13 @@ static slab_buffers prepare_slab_buffers(gpu_resident_cells& p)
 
     const auto boundaries = std::span{p.host_slab_boundaries};
     const bool windowed = p.field.devices.multiple() && !p.velocities.data();
-    const auto shape = plan_slabs(boundaries.subspan(1), boundaries.front(), p.spatial_scratch.capacity(),
-                                  slab_row_bytes, windowed ? sizeof(resident_velocity) : 0, p.slab_plan);
+    const auto& devices = p.field.devices;
+    const auto bytes = p.spatial_scratch.capacity();
+    const auto unit = devices.page_size() * devices.size();
+    const bool distribute = devices.multiple() && bytes >= (windowed ? 4 : 3) * unit;
+    const slab_storage layout{sizeof(spatial_xyz), sizeof(resident_pair_cell),
+                              windowed ? sizeof(resident_velocity) : 0, distribute ? unit : 1};
+    const auto shape = plan_slabs(boundaries.subspan(1), boundaries.front(), bytes, layout, p.slab_plan);
     if (p.slab_plan.empty())
     {
         reserve_full_geometry(p, shape.geometry);
@@ -89,8 +95,28 @@ static slab_buffers prepare_slab_buffers(gpu_resident_cells& p)
     if (p.report_phase_times)
         std::clog << "Mechanics slab plan uses " << p.slab_plan.size() << " windows for " << layers << " layers\n";
 
-    // Reuse the completed sort's key storage. Both rolling position arrays
-    // keep the same stride across every window in this mechanics pass.
+    // A single stripe over the whole allocation concentrates a small
+    // window on the first card. Split each array across the active devices.
+    if (distribute && shape.geometry)
+    {
+        const auto pos = shape.geometry * sizeof(spatial_xyz);
+        const auto pairs = shape.geometry * sizeof(resident_pair_cell);
+        const auto split = [&]<std::size_t N>(const std::array<std::size_t, N>& sizes) {
+            const auto columns = p.spatial_scratch.partition(sizes);
+            if (!p.key_storage.front().data())
+                resident_bind_shared_spatial_scratch(p);
+            else
+                p.sorted_positions = reinterpret_cast<spatial_xyz*>(columns[0]);
+            slab_buffers buffers{p.sorted_positions, reinterpret_cast<spatial_xyz*>(columns[1]),
+                                 reinterpret_cast<resident_pair_cell*>(columns[2]), nullptr};
+            if constexpr (N == 4)
+                buffers.forces = reinterpret_cast<resident_velocity*>(columns[3]);
+            return buffers;
+        };
+        if (windowed)
+            return split(std::array{pos, pos, pairs, shape.forces * sizeof(resident_velocity)});
+        return split(std::array{pos, pos, pairs});
+    }
     const auto span = windowed ? shape.geometry : p.slab_capacity;
     auto* next = p.sorted_positions;
     auto* previous = next + span;

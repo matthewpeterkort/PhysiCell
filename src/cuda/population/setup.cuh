@@ -148,6 +148,8 @@ static resident_view initialize_columns(gpu_resident_cells& p, const resident_po
     schedule_population(p, p.columns.paged() ? plan.count : plan.capacity, plan.capacity);
     auto* cells = p.columns.allocate<resident_cell_state>(plan.capacity);
     const auto volumes = prepare_volumes(p, initial, plan.capacity, can_die);
+    if (volumes.shared)
+        p.fixed_cells_per_type = initial.generated_per_type;
     if (initial.report_phase_times)
         std::clog << "CUDA volumes shared_types " << (volumes.shared ? initial.types.size() : 0)
                   << " host_slots " << initial.host_volume_slots << " host_bytes "

@@ -120,8 +120,11 @@ static std::vector<resident_type> prepare_profile_types(const resident_populatio
                                                         resident_profile_tables& profiles)
 {
     auto types = initial.types;
-    for (auto& type : types)
+    for (std::size_t index = 0; index < types.size(); ++index)
     {
+        auto& type = types[index];
+        if (initial.generated_per_type)
+            type.seed_volume = initial.seed_types.at(index).phenotype.total;
         type.phenotype_profile = profiles.phenotype.intern({type.damage_rate, type.repair_rate,
             type.transform_target_fluid, type.transform_target_ratio});
         for (auto& death : type.deaths)

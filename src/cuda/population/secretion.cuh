@@ -32,13 +32,15 @@ static secretion_input* secretion_buffer(gpu_resident_cells& p)
     // these inputs together. The intervening uptake steps can reuse both.
     static_assert(sizeof(secretion_input) <= sizeof(resident_velocity));
     static_assert(alignof(secretion_input) <= alignof(resident_velocity));
-    return p.field.devices.multiple() ? reinterpret_cast<secretion_input*>(p.velocities.data()) : nullptr;
+    if (!p.field.devices.multiple() || p.fixed_cells_per_type)
+        return nullptr;
+    return reinterpret_cast<secretion_input*>(p.velocities.data());
 }
 
 template<bool sorted_keys>
 static __global__ void resident_secretion(unsigned int first_block, resident_view view,
                                           const unsigned int* ranges, const unsigned int* slots,
-                                          const secretion_input* inputs,
+                                          const secretion_input* inputs, unsigned int fixed_cells_per_type,
                                           double* density, unsigned int voxels, double dt, double voxel_volume)
 {
     const auto thread = static_cast<std::size_t>(first_block + blockIdx.x) * blockDim.x + threadIdx.x;
@@ -72,7 +74,14 @@ static __global__ void resident_secretion(unsigned int first_block, resident_vie
         if constexpr (sorted_keys)
             if (ranges[index] != voxel)
                 break;
-        const auto cell = inputs ? inputs[index] : secretion_state(view.cells[slots[index]]);
+        const auto cell = [&] {
+            if (!fixed_cells_per_type)
+                return inputs ? inputs[index] : secretion_state(view.cells[slots[index]]);
+            // The fixed-volume proof excludes death, migration between types
+            // and slot reordering. Mutable secretion rates still use the slot.
+            const auto type = slots[index] / fixed_cells_per_type;
+            return secretion_input{view.types[type].seed_volume, type, true};
+        }();
         const auto& rates = view.substrates[cell.type * view.substrates_count + substrate];
         const auto column = view.rates.columns[substrate];
         const auto secretion = column >= 0 ? resident_rate_at(view, slots[index], column) :
@@ -97,7 +106,8 @@ static void enqueue_secretion(gpu_resident_cells& p, double dt)
     const auto scope = p.partitions.active(p.work_rows) ? device_scope::all : field.transport;
     field.devices.dispatch(scope, resident_blocks(rows * field.p.ns), [&](auto first, auto blocks) {
         resident_secretion<sorted_keys><<<blocks, resident_block>>>(first, p.view, index.ranges,
-            index.sorted_slots, secretion_buffer(p), field.concentrations.data(), field.p.nv, dt, p.voxel_volume);
+            index.sorted_slots, secretion_buffer(p), p.fixed_cells_per_type,
+            field.concentrations.data(), field.p.nv, dt, p.voxel_volume);
     });
 }
 } // namespace BioFVM

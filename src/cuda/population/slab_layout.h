@@ -25,10 +25,24 @@ struct slab_layout
     }
 };
 
+struct slab_storage
+{
+    std::size_t position_bytes, pair_bytes, force_bytes, alignment = 1;
+
+    std::size_t required(slab_layout shape) const
+    {
+        const auto aligned = [&](std::size_t bytes) {
+            return (bytes + alignment - 1) / alignment * alignment;
+        };
+        return 2 * aligned(shape.geometry * position_bytes) + aligned(shape.geometry * pair_bytes) +
+               aligned(shape.forces * force_bytes);
+    }
+};
+
 // All windows share one layout. Reserve room for the densest single layer
 // and the largest halo before widening any earlier window.
 inline slab_layout plan_slabs(std::span<const unsigned int> offsets, unsigned int halo,
-    std::size_t available, std::size_t geometry_bytes, std::size_t force_bytes,
+    std::size_t available, slab_storage storage,
     std::vector<resident_slab_rows>& plan)
 {
     constexpr unsigned int width = 16;
@@ -37,30 +51,27 @@ inline slab_layout plan_slabs(std::span<const unsigned int> offsets, unsigned in
         return resident_slab_rows{offsets[first > halo ? first - halo : 0u], offsets[first],
                                   offsets[end], offsets[std::min(end + halo, layers)]};
     };
-    const auto bytes = [&](slab_layout shape) {
-        return shape.geometry * geometry_bytes + shape.forces * force_bytes;
-    };
 
     plan.clear();
     slab_layout shape;
-    if (force_bytes)
+    if (storage.force_bytes)
     {
         for (unsigned int z = 0; z < layers; ++z)
             shape = shape.include(window(z, z + 1));
-        if (bytes(shape) > available)
+        if (storage.required(shape) > available)
             throw std::runtime_error("Multi-GPU mechanics cannot fit one layer with its halo and forces. "
-                "Required " + std::to_string(bytes(shape)) + " bytes, available " +
+                "Required " + std::to_string(storage.required(shape)) + " bytes, available " +
                 std::to_string(available) + ". Use more GPU memory or reduce the population.");
     }
 
     for (unsigned int start = 0; start < layers;)
     {
         auto end = std::min(start + width, layers);
-        while (end > start + 1 && bytes(shape.include(window(start, end))) > available)
+        while (end > start + 1 && storage.required(shape.include(window(start, end))) > available)
             --end;
         const auto rows = window(start, end);
         shape = shape.include(rows);
-        if (bytes(shape) > available)
+        if (storage.required(shape) > available)
         {
             // Only layouts with a separate velocity buffer or one GPU
             // can switch to full geometry without a slow peer update.

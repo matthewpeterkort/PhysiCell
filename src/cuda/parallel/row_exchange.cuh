@@ -57,7 +57,7 @@ static row_exchange prepare_exchange(gpu_resident_cells& p, const resident_bin_i
     if (&index == &p.mechanics_index)
         return {.pairs = reinterpret_cast<staged_row<resident_pair_cell>*>(space),
                 .positions = reinterpret_cast<spatial_xyz*>(p.velocities.data())};
-    if (!p.capture_contacts)
+    if (!p.capture_contacts && secretion_buffer(p))
         return {.secretion = reinterpret_cast<staged_row<secretion_input>*>(space)};
     return {};
 }

@@ -63,7 +63,14 @@ def measure(model, args, check):
              "--format=csv,noheader,nounits", "-lms", "100"], stdout=samples)
         try:
             start = time.perf_counter()
-            process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=log, stderr=subprocess.STDOUT)
+            process = subprocess.Popen(command, cwd=ROOT, env=env, text=True,
+                                       stdout=subprocess.PIPE if check else log, stderr=subprocess.STDOUT)
+            if process.stdout is not None:
+                with process.stdout:
+                    for line in process.stdout:
+                        if line.startswith("Warning: "):
+                            print(line, file=sys.stderr, end="", flush=True)
+                        log.write(line)
             _, status, usage = os.wait4(process.pid, 0)
             seconds = time.perf_counter() - start
             process.returncode = os.waitstatus_to_exitcode(status)
@@ -73,10 +80,6 @@ def measure(model, args, check):
         log.seek(0)
         text = log.read()
         peaks = memory_samples(samples, process.pid)
-    if check:
-        for line in text.splitlines():
-            if line.startswith("Warning: "):
-                print(line, file=sys.stderr, flush=True)
     if process.returncode:
         raise RuntimeError(text[-3000:])
     result = re.search(r"Simulated (\S+) min with (\d+) cells", text)
