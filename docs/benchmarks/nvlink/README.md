@@ -24,7 +24,7 @@ On one A40, the 120-minute spheroid grew from 1,000,000 to 1,179,483 cells. The 
 | Default plus `--host-columns on` | 570 MiB | 506 MiB | 5.886 s | 6.099 s |
 | Both plus `--host-volume-slots 1500000` | 572 MiB | 553 MiB | 5.943 s | 6.175 s |
 
-All 24 runs produced identical SHA-256 digests of the snapshot files. The comparison excludes `run.json`, which records elapsed time. The measured build pinned 48 bytes per slot in this model. The [64-bit ID change](../../engine-architecture.md#cell-identity-and-limits) adds four bytes per slot for saved contact IDs. It moves pressure, orientation, contact counts, contact IDs and the mutable apoptosis rate to system memory. The GPU still computes every update. At this size the separate volume tail needed enough transfer buffers to erase its VRAM benefit.
+All 24 runs produced identical SHA-256 digests of the snapshot files. The comparison excludes `run.json`, which records elapsed time. The measured build pinned 48 bytes per slot in this model. The [64-bit ID change](../../engine-architecture.md#cell-identity-and-limits) adds four bytes per slot for saved contact IDs. The host option moves pressure, orientation, contact counts, contact IDs and the mutable apoptosis rate to system memory. The GPU still computes every update. At this size the separate volume tail needed enough transfer buffers to erase its VRAM benefit.
 
 At ten times the input, the spheroid grew from 10,000,000 to 10,922,843 cells in 60 configured minutes with 20M slots and three snapshots. [Job 11678025](ten-million-runs.csv) measured five interleaved repeats. [Job 11678029](ten-million-gpus.csv) repeated each placement for resources with frame decoding disabled. This keeps the Python parent's analysis buffers out of child process peak RSS. The files matched by SHA-256 across all 28 runs. These two jobs straddle a bounds-check change. The second job ran the revised checks and reproduced all snapshot files.
 
@@ -119,6 +119,24 @@ The current multi-GPU slab path requires either full velocity storage or enough 
 [Job 11678138](window-guard.log) tested the memory limits on two A100s. At 1,150,000,002 cells the full 27.6 GB velocity column did not fit. The checked loop completed in 9.55 s using 69 windows per mechanics pass, with the same three fingerprints as before. In a separate test binary we forced the velocity allocation to fail. At 3M cells the planner narrowed 11 windows to 15 and matched the reference. A concentrated 30,000-cell case stopped before movement with 440,832 bytes required and 240,000 available. The [host tests](../../../tests/test_population_limits.cpp) also check exact fit and one byte short.
 
 [Job 11678164](window-replay.jsonl) replayed the 4.2B input with the new guard on seven A100s. The checked loop took 163.115 s and the maximum process sample was 74,722 MiB per GPU. This improved on the prior 519.321 s checked loop, but the spatial path at 2.7B still took only 6.543 s with the same number of steps and the final scan. The 4.2B run reproduced all three fingerprints and the outside cell. The driver returned a failure and skipped timed repeats. The 2.7B control passed.
+
+### Distributing force windows across the GPUs
+
+The earlier allocator split the entire workspace evenly among the GPUs. When mechanics reused it for smaller arrays, the beginning of an array could sit almost entirely on one card. That concentrated many peer reads on the same device. After sorting, the [workspace](../../../src/cuda/device_buffer.cuh) now divides each of the two position arrays, the pair data and any temporary forces among the GPUs. The [slab planner](../../../src/cuda/population/slab_plan.cuh) includes page alignment in its budget. The next sort reuses the combined range.
+
+The [phase measurements](pressure-phases.csv) use a diagnostic build that forces the low-memory path on a 600M-cell input that also fits in full. On seven A100s, redistributing the arrays cut force evaluation from 2.279 to 0.516 s and the checked loop from 4.665 to 2.667 s. For generated cells with [provably fixed volume and type](../../../src/cuda/population/volume_equilibrium.h), the [secretion kernel](../../../src/cuda/population/secretion.cuh) can also read the initial volume by type. This cut secretion from 0.317 to 0.081 s and the loop to 2.432 s. All three tests used 11,098 MiB per card and matched the cell, volume and field fingerprints. These are single diagnostic runs. Growing cells still read their own volumes.
+
+**Two A100s, five paired timings per configuration.** [Job 11678354](pressure-pairs.csv) alternated the build with the memory guard and the build with both optimizations. Both used 10 µm bins. Trial zero on each build checks the state separately. All three fingerprints matched at each size, and both builds reported zero outside and zero nonfinite values. Peak process VRAM was unchanged within each pair.
+
+| Fixed cells and layout | Loop before | Loop after | Process before | Process after | Peak per GPU |
+|---|---:|---:|---:|---:|---:|
+| 90M, spatial | 0.389 s | 0.336 s | 1.099 s | 1.062 s | 8,816 MiB |
+| 90M, slab | 0.532 s | 0.383 s | 1.252 s | 1.097 s | 7,442 MiB |
+| 1,150,000,002, slab | 9.355 s | 6.500 s | 11.906 s | 9.183 s | 72,252 MiB |
+
+**Seven A100s, 15 µm bins.** In [job 11678349](capacity-release.jsonl), 2.7B fixed cells passed the checks and took a median 4.673 s in the loop and 8.090 s end to end across five trials. The largest per-card sample was 71,758 MiB. These fixtures run 12 diffusion, three mechanics and two phenotype updates with snapshots off.
+
+The **4.2B check still failed**. Its three fingerprints and the single outside cell were unchanged. The check finished in 16.764 s in the loop and 21.123 s in the process, at 74,722 MiB per GPU. The driver skipped all timed trials. This measures the cost of detecting the invalid result. The separate [five-day snapshot replays](snapshot-release.jsonl) on one and seven cards matched all 609 files from the growing spheroid.
 
 ### One outside cell at both 4B and 4.2B
 
