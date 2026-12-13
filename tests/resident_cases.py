@@ -10,6 +10,7 @@ import subprocess
 from pathlib import Path
 
 import yaml
+from physicell import Snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "config/settings.yaml"
@@ -230,19 +231,27 @@ def configure(directory, case):
 def load_mat(path):
     with path.open("rb") as stream:
         kind, fields, cells, imaginary, name_length = struct.unpack("<5i", stream.read(20))
-        if kind != 0 or imaginary:
+        if kind not in (0, 10) or imaginary:
             raise ValueError(f"Unexpected MAT format in {path}")
         stream.read(name_length)
-        return fields, cells, struct.unpack(f"<{fields * cells}d", stream.read())
+        scalar = "f" if kind == 10 else "d"
+        itemsize = 4 if kind == 10 else 8
+        data = stream.read()
+        if len(data) != fields * cells * itemsize:
+            raise ValueError(f"Invalid MAT size in {path}")
+        return fields, cells, struct.unpack(f"<{fields * cells}{scalar}", data)
 
 
 def read_manifest(output, snapshot):
     manifest = json.loads((output / (snapshot + ".json")).read_text(encoding="utf-8"))
-    assert manifest["schema_version"] == 1
+    assert manifest["schema_version"] in (1, 2, 3)
     return manifest
 
 
 def read_column(output, key, *, snapshot="final"):
+    manifest_path = output / (snapshot + ".json")
+    if key in ("ID", "attack_target"):
+        return tuple(Snapshot(manifest_path).cell_column(key))
     cells = read_manifest(output, snapshot)["cells"]
     index = next(label["index"] for label in cells["columns"] if label["name"] == key)
     width, _, values = load_mat(output / cells["file"])

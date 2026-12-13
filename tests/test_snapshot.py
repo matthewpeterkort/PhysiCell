@@ -7,11 +7,14 @@ import numpy as np
 import pytest
 from physicell import Snapshot
 
+from scripts.render_svg import concentration_slice, mat_columns
+
 
 def write_mat(path, data):
     rows, width = data.shape
-    header = struct.pack("<5i", 0, width, rows, 0, 2)
-    path.write_bytes(header + b"m\0" + np.asarray(data, dtype="<f8").tobytes())
+    dtype = np.dtype(data.dtype).newbyteorder("<")
+    header = struct.pack("<5i", 10 if dtype.itemsize == 4 else 0, width, rows, 0, 2)
+    path.write_bytes(header + b"m\0" + np.asarray(data, dtype=dtype).tobytes())
 
 
 class TestSnapshot:
@@ -125,6 +128,39 @@ class TestSnapshot:
         with pytest.raises(ValueError, match="not provably exact"):
             self.snapshot().cell_column("ID")
 
+    def test_fp32_exact_id_limit_and_sparse_attack_targets(self):
+        self.meta["cells"].update(
+            scalar_type="f32-le",
+            count=3,
+            width=2,
+            columns=[
+                {"name": "ID", "index": 0, "size": 1},
+                {"name": "attack_target", "index": 1, "size": 1},
+            ],
+            exact_ids={
+                "ID": {"file": "ids.bin", "layout": "u64-le", "count": 3},
+                "attack_target": {"file": "attack_ids.bin", "layout": "row-u32-id-u64-le", "count": 1},
+            },
+        )
+        write_mat(self.root / "cells.mat", np.array([[2**24, 2**24], [np.nan, np.nan], [np.nan, -1]], dtype="<f4"))
+        ids = np.array([2**24, 2**24 + 1, 2**40 + 7], dtype="<u8")
+        ids.tofile(self.root / "ids.bin")
+        np.array([(1, 2**24 + 2)], dtype=[("row", "<u4"), ("id", "<u8")]).tofile(self.root / "attack_ids.bin")
+
+        snapshot = self.snapshot()
+        np.testing.assert_array_equal(snapshot.cell_ids(), ids)
+        np.testing.assert_array_equal(snapshot.cell_id_column("attack_target"),
+                                      [2**24, 2**24 + 2, 2**64 - 1])
+        assert snapshot.cells().dtype == np.dtype("<f4")
+
+    def test_legacy_fp32_ids_above_exact_range_are_rejected(self):
+        self.meta["cells"].update(scalar_type="f32-le")
+        values = self.cells.astype("<f4")
+        values[0, 0] = 2**24 + 2
+        write_mat(self.root / "cells.mat", values)
+        with pytest.raises(ValueError, match="not provably exact"):
+            self.snapshot().cell_column("ID")
+
     def test_exact_id_sidecar_must_match_the_compatibility_matrix(self):
         ids = np.array([501, 19, 9], dtype="<u8")
         self.meta["cells"]["exact_ids"] = {
@@ -206,6 +242,24 @@ class TestSnapshot:
         with pytest.raises(ValueError, match="truncated cell defaults"):
             self.snapshot().cells()
 
+    def test_fp32_type_defaults_and_dense_override_batch(self):
+        self.meta["schema_version"] = 2
+        self.meta["cells"].update(scalar_type="f32-le", type_defaults={
+            "file": "defaults",
+            "columns": [3, 4, 5],
+            "rows_per_batch": 2,
+        })
+        values = self.cells.astype("<f4")
+        write_mat(self.root / "cells.mat", values[:, :3])
+        defaults = values[[1, 0], 3:].copy()
+        defaults[0, 2] = 0
+        (self.root / "defaults").write_bytes(
+            defaults.tobytes() + struct.pack("<II f I", 1, 5, 1.0, 0xFFFFFFFF) + values[2, 3:].tobytes()
+        )
+        snapshot = self.snapshot()
+        np.testing.assert_array_equal(snapshot.cells(), values)
+        assert snapshot.cells().dtype == np.dtype("<f4")
+
     def test_profiles_and_signed_zero(self):
         self.meta["cells"]["profiles"] = {
             "file": "profiles",
@@ -224,6 +278,55 @@ class TestSnapshot:
         path.write_bytes(table)
         with pytest.raises(ValueError, match="profiles do not match"):
             self.snapshot().cells()
+
+    def test_fp32_profiles_and_signed_zero(self):
+        self.meta["cells"]["scalar_type"] = "f32-le"
+        self.meta["cells"]["profiles"] = {
+            "file": "profiles",
+            "columns": [2, 4, 5],
+            "count": 2,
+            "layout": "rows-f32-le-then-indices-u32-le",
+        }
+        values = self.cells.astype("<f4")
+        write_mat(self.root / "cells.mat", values[:, [0, 1, 3]])
+        path = self.root / "profiles"
+        path.write_bytes(values[:2, [2, 4, 5]].tobytes() + struct.pack("<3I", 0, 1, 0))
+        snapshot = self.snapshot()
+        np.testing.assert_array_equal(snapshot.cells(), values)
+        assert snapshot.cell_column("velocity").dtype == np.dtype("<f4")
+
+    def test_fp32_compact_field_layouts(self):
+        self.meta["cells"]["scalar_type"] = "f32-le"
+        path = self.root / "field"
+        source = self.field.astype("<f4")
+        for layout, payload in (
+            ("uniform-f32-le", source[0, 4:]),
+            ("substrate-major-f32-le", source[:, 4:].T),
+        ):
+            self.meta["fields"]["layout"] = layout
+            payload.tofile(path)
+            expected = source.copy()
+            if layout == "uniform-f32-le":
+                expected[:, 4:] = payload
+            snapshot = self.snapshot()
+            np.testing.assert_array_equal(snapshot.fields(), expected)
+            assert snapshot.fields().dtype == np.dtype("<f4")
+            np.testing.assert_array_equal(snapshot.substrate("signal"), expected[:, 5])
+
+    def test_fp32_svg_readers(self):
+        cells = self.cells.astype("<f4")
+        write_mat(self.root / "cells.mat", cells)
+        self.meta["cells"]["scalar_type"] = "f32-le"
+        columns = list(mat_columns(self.root / "cells.mat", 6, scalar_type="f32-le"))
+        np.testing.assert_array_equal(columns, cells)
+
+        fields = {"substrates": [{"name": "oxygen"}, {"name": "signal"}], "layout": "uniform-f32-le"}
+        payload = cells[0, 4:].copy()
+        payload.tofile(self.root / "field")
+        np.testing.assert_array_equal(
+            concentration_slice(self.root / "field", fields, 5, 0, 4, 4, 3, "f32-le"),
+            [payload[1]] * 4,
+        )
 
     def test_empty_population(self):
         self.meta["cells"]["count"] = 0

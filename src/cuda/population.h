@@ -188,13 +188,13 @@ struct resident_attack_state
 struct resident_snapshot_row
 {
     gpu_cell_id id;
-    double position[3], type, orientation[3], pressure;
-    double death_rates[resident_death_models], radius, motility[3];
+    real position[3], type, orientation[3], pressure;
+    real death_rates[resident_death_models], radius, motility[3];
 };
 
 struct resident_snapshot_volume
 {
-    double total, nuclear, fluid;
+    real total, nuclear, fluid;
 };
 
 struct resident_snapshot

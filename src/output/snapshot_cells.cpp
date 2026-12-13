@@ -81,7 +81,7 @@
 namespace PhysiCell
 {
 
-static std::size_t write_cell_snapshot_column(std::span<double> output, int substrates, int type_count, int death_count,
+static std::size_t write_cell_snapshot_column(std::span<real> output, int substrates, int type_count, int death_count,
     std::size_t slot,
     const resident_snapshot& snapshot, const std::vector<resident_type>& types,
     const Cell_Definitions& definitions, const Initial_Snapshot_Phenotype& initial_phenotype)
@@ -109,7 +109,7 @@ static std::size_t write_cell_snapshot_column(std::span<double> output, int subs
 	const double zeros[3]{};
 	std::size_t index = 0;
 	const auto buffer_array = [&](const auto* values, std::size_t count) {
-		constexpr auto max_count = std::numeric_limits<std::ptrdiff_t>::max() / sizeof(double);
+		constexpr auto max_count = std::numeric_limits<std::ptrdiff_t>::max() / sizeof(real);
 		if (count > max_count || count > output.size() - index)
 			throw std::runtime_error("Cell snapshot column exceeds buffer");
 		if (count > 0)
@@ -270,15 +270,15 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
     const auto dense_width = width - shared_width;
     const bool projected = !snapshot.profile_indices.empty();
     const bool imported = shared_width && !snapshot.imports.empty() && snapshot.custom_values.empty();
-    const auto projected_bytes = snapshot.dense_volume ? sizeof(Volume_Row) : sizeof(resident_snapshot_row);
-    if ((projected && dense_width * sizeof(double) != projected_bytes) ||
+    const auto projected_bytes = snapshot.dense_volume ? sizeof(Volume_Row) : sizeof(Projected_Row);
+    if ((projected && dense_width * sizeof(real) != projected_bytes) ||
         (imported && dense_width != 9))
         throw std::logic_error("Compact cell layout disagrees with the snapshot schema");
 
     constexpr std::size_t batch_bytes = 1U << 20;
-    const auto rows_per_batch = std::max<std::size_t>(1, batch_bytes / (width * sizeof(double)));
+    const auto rows_per_batch = std::max<std::size_t>(1, batch_bytes / (width * sizeof(real)));
     const auto batch_rows = std::min(count, rows_per_batch);
-    std::vector<double> batch((shared_width ? std::min<std::size_t>(batch_rows, 1) : batch_rows) * width);
+    std::vector<real> batch((shared_width ? std::min<std::size_t>(batch_rows, 1) : batch_rows) * width);
     if (projected)
     {
         if (snapshot.profile_indices.size() != count || snapshot.cells.empty())
@@ -290,7 +290,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
             write_projected_rows(cells, snapshot.projected, snapshot.volumes);
             cells.finish();
         }
-        std::vector<double> values;
+        std::vector<real> values;
         values.reserve(batch_rows * shared_width);
         for (std::size_t record = 0; record < snapshot.cells.size(); ++record)
         {
@@ -302,26 +302,26 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
                 values.push_back(batch[column]);
             if (values.size() == batch_rows * shared_width)
             {
-                profiles.write(std::span<const double>(values));
+                profiles.write(std::span<const real>(values));
                 values.clear();
             }
         }
-        profiles.write(std::span<const double>(values));
+        profiles.write(std::span<const real>(values));
         profiles.write(std::span<const std::uint32_t>(snapshot.profile_indices));
         profiles.finish();
         return rows_per_batch;
     }
     auto cells = open_matlab_matrix(cell_path, dense_width, count, "cells");
     std::optional<Binary_File> shared;
-    std::vector<double> defaults(type_count * shared_width);
+    std::vector<real> defaults(type_count * shared_width);
     std::vector<unsigned char> has_defaults(type_count);
     std::vector<Column_Run> dense_runs, shared_runs;
-    std::vector<double> dense, shared_values, overrides;
+    std::vector<real> dense, shared_values, overrides;
     std::vector<std::uint32_t> override_indices;
     if (shared_width)
     {
         shared.emplace(shared_path);
-        shared->write(std::span<const double>(defaults));
+        shared->write(std::span<const real>(defaults));
         for (std::size_t column = 0; column < width; ++column)
         {
             const bool is_shared = std::binary_search(shared_columns.begin(), shared_columns.end(), column);
@@ -344,18 +344,18 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
             {
                 const auto& position = snapshot.locations[slot].position;
                 const auto* direction = snapshot.orientation(slot);
-                const std::array<double, 9> data{
-                    snapshot_id_matrix_value(snapshot.id(slot)), snapshot.frame.world(position[0], 0),
-                    snapshot.frame.world(position[1], 1), snapshot.frame.world(position[2], 2),
-                    static_cast<double>(definitions.ordered[type]->type),
-                    direction[0], direction[1], direction[2], cell.radius};
+                const std::array<real, 9> data{
+                    snapshot_id_matrix_value(snapshot.id(slot)), static_cast<real>(snapshot.frame.world(position[0], 0)),
+                    static_cast<real>(snapshot.frame.world(position[1], 1)), static_cast<real>(snapshot.frame.world(position[2], 2)),
+                    static_cast<real>(definitions.ordered[type]->type), static_cast<real>(direction[0]),
+                    static_cast<real>(direction[1]), static_cast<real>(direction[2]), static_cast<real>(cell.radius)};
                 std::memcpy(dense.data() + row * dense_width, data.data(), sizeof(data));
                 if (has_defaults[type])
                     continue;
             }
             auto* values = batch.data() + (shared_width ? 0 : row * width);
             const auto written = write_cell_snapshot_column(
-                std::span<double>(values, width), substrates, type_count, death_count,
+                std::span<real>(values, width), substrates, type_count, death_count,
                 slot, snapshot, types, definitions, initial_phenotype);
             if (written != width)
                 throw std::runtime_error("Invalid cell snapshot row width in " + cell_path);
@@ -364,7 +364,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
             if (!imported)
                 for (const auto& run : dense_runs)
                     std::memcpy(dense.data() + row * dense_width + run.stored_start, values + run.logical_start,
-                                run.size * sizeof(double));
+                                run.size * sizeof(real));
 
             auto* type_defaults = defaults.data() + type * shared_width;
             const bool known = has_defaults[type];
@@ -372,14 +372,14 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
             {
                 const auto* source = values + run.logical_start;
                 auto* reference = type_defaults + run.stored_start;
-                const auto bytes = run.size * sizeof(double);
+                const auto bytes = run.size * sizeof(real);
                 if (!known)
                     std::memcpy(reference, source, bytes);
                 else if (std::memcmp(source, reference, bytes) != 0)
                 {
                     for (std::size_t offset = 0; offset < run.size; ++offset)
                     {
-                        if (std::memcmp(source + offset, reference + offset, sizeof(double)) == 0)
+                        if (std::memcmp(source + offset, reference + offset, sizeof(real)) == 0)
                             continue;
                         const auto index = row * shared_width + run.stored_start + offset;
                         override_indices.push_back(static_cast<std::uint32_t>(index));
@@ -390,19 +390,19 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
             has_defaults[type] = true;
         }
         if (!shared_width)
-            cells.write(std::span<const double>(batch.data(), rows * width));
+            cells.write(std::span<const real>(batch.data(), rows * width));
         else
         {
-            cells.write(std::span<const double>(dense.data(), rows * dense_width));
+            cells.write(std::span<const real>(dense.data(), rows * dense_width));
             const auto values = rows * shared_width;
-            const bool sparse = overrides.size() * (sizeof(double) + sizeof(std::uint32_t)) < values * sizeof(double);
+            const bool sparse = overrides.size() * (sizeof(real) + sizeof(std::uint32_t)) < values * sizeof(real);
             const auto header = sparse ? static_cast<std::uint32_t>(overrides.size())
                                        : std::numeric_limits<std::uint32_t>::max();
             shared->write(std::span<const std::uint32_t>(&header, 1));
             if (sparse)
             {
                 shared->write(std::span<const std::uint32_t>(override_indices));
-                shared->write(std::span<const double>(overrides));
+                shared->write(std::span<const real>(overrides));
             }
             else
             {
@@ -411,11 +411,11 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
                 {
                     const auto type = snapshot.cell(first + row).type;
                     std::memcpy(shared_values.data() + row * shared_width, defaults.data() + type * shared_width,
-                                shared_width * sizeof(double));
+                                shared_width * sizeof(real));
                 }
                 for (std::size_t i = 0; i < overrides.size(); ++i)
                     shared_values[override_indices[i]] = overrides[i];
-                shared->write(std::span<const double>(shared_values));
+                shared->write(std::span<const real>(shared_values));
             }
         }
         first += rows;
@@ -424,7 +424,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
     if (shared)
     {
         shared->rewind();
-        shared->write(std::span<const double>(defaults));
+        shared->write(std::span<const real>(defaults));
         shared->finish();
     }
     return rows_per_batch;

@@ -130,13 +130,14 @@ def check_diffusion(directory, devices):
     write_model(config, model)
     output = compare(model, devices, distributed=True)
     with (output / "final_microenvironment0.mat").open("rb") as field:
-        _, width, count, _, length = struct.unpack("<5i", field.read(20))
-        assert (width, count) == (9, nx * 64 * 128)
+        mode, width, count, imaginary, length = struct.unpack("<5i", field.read(20))
+        itemsize, scalar = (4, "f") if mode == 10 else (8, "d") if mode == 0 else (0, "?")
+        assert itemsize and imaginary == 0 and (width, count) == (9, nx * 64 * 128)
 
         def value(z):
             voxel = (z * 64 + 32) * nx + 32
-            field.seek(20 + length + 8 * (voxel * width + 6))
-            return struct.unpack("<d", field.read(8))[0]
+            field.seek(20 + length + itemsize * (voxel * width + 6))
+            return struct.unpack("<" + scalar, field.read(itemsize))[0]
 
         assert value(63) > value(64) > value(65) > 0
 

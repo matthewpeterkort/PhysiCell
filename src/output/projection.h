@@ -11,14 +11,14 @@
 
 namespace PhysiCell
 {
-using Volume_Row = std::array<double, 21>;
-using Projected_Row = std::array<double, 15>;
+using Volume_Row = std::array<BioFVM::real, 21>;
+using Projected_Row = std::array<BioFVM::real, 15>;
 
-inline constexpr auto max_exact_snapshot_id = BioFVM::gpu_cell_id{1} << std::numeric_limits<double>::digits;
+inline constexpr auto max_exact_snapshot_id = BioFVM::gpu_cell_id{1} << std::numeric_limits<BioFVM::real>::digits;
 
-inline double snapshot_id_matrix_value(BioFVM::gpu_cell_id id) noexcept
+inline BioFVM::real snapshot_id_matrix_value(BioFVM::gpu_cell_id id) noexcept
 {
-    return id <= max_exact_snapshot_id ? static_cast<double>(id) : std::numeric_limits<double>::quiet_NaN();
+    return id <= max_exact_snapshot_id ? static_cast<BioFVM::real>(id) : std::numeric_limits<BioFVM::real>::quiet_NaN();
 }
 
 inline double radius_from_volume(double volume)
@@ -30,8 +30,8 @@ inline double radius_from_volume(double volume)
 // 288 MiB before switching to two 18 MiB buffers for larger captures.
 inline constexpr std::size_t buffered_projection_rows = 2'097'152;
 inline constexpr std::size_t projection_batch_rows = 131'072;
-static_assert(sizeof(BioFVM::resident_snapshot_row) == 15 * sizeof(double));
-static_assert(sizeof(BioFVM::resident_snapshot_volume) == 3 * sizeof(double));
+static_assert(sizeof(BioFVM::resident_snapshot_row) == sizeof(BioFVM::gpu_cell_id) + 14 * sizeof(BioFVM::real));
+static_assert(sizeof(BioFVM::resident_snapshot_volume) == 3 * sizeof(BioFVM::real));
 
 void write_projected_rows(Binary_File& file, std::span<const BioFVM::resident_snapshot_row> rows,
                           std::span<const BioFVM::resident_snapshot_volume> volumes);

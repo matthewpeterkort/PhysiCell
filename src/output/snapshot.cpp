@@ -332,7 +332,8 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     }
     output << "\n  ]},\n  \"cells\": {\"file\": ";
     filename(cell_path);
-    output << ", \"count\": " << snapshot.size() << ", \"width\": " << width;
+    output << ", \"count\": " << snapshot.size() << ", \"width\": " << width << ", \"scalar_type\": ";
+    string(sizeof(real) == 4 ? "f32-le" : "f64-le");
     output << ", \"exact_ids\": {\"ID\": {\"file\": ";
     filename(exact_ids.cells);
     output << ", \"layout\": \"u64-le\", \"count\": " << snapshot.size() << '}';
@@ -349,7 +350,11 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         output << (profiles ? ", \"profiles\": {\"file\": " : ", \"type_defaults\": {\"file\": ");
         filename(shared_path);
         if (profiles)
-            output << ", \"count\": " << snapshot.cells.size() << ", \"layout\": \"rows-f64-le-then-indices-u32-le\"";
+        {
+            output << ", \"count\": " << snapshot.cells.size() << ", \"layout\": ";
+            string(sizeof(real) == 4 ? "rows-f32-le-then-indices-u32-le"
+                                     : "rows-f64-le-then-indices-u32-le");
+        }
         else
             output << ", \"rows_per_batch\": " << rows_per_batch;
         output << ", \"columns\": [";

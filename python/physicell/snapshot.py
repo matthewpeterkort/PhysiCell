@@ -10,12 +10,16 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from numpy import float64, uint32, uint64
+    from numpy import float32, float64, uint32, uint64
     from numpy.typing import NDArray
 
 _MAT_HEADER = struct.Struct("<5i")
 _BATCH_COUNT = struct.Struct("<I")
 _DENSE_BATCH = 2**32 - 1
+_SCALAR_TYPES = {
+    "f32-le": {"dtype": "<f4", "size": 4, "mat_mode": 10, "exact_id_max": 1 << 24},
+    "f64-le": {"dtype": "<f8", "size": 8, "mat_mode": 0, "exact_id_max": 1 << 53},
+}
 
 
 class Snapshot:
@@ -39,25 +43,32 @@ class Snapshot:
     def cell_count(self) -> int:
         return self.metadata["cells"]["count"]
 
-    def cells(self) -> NDArray[float64]:
+    def _scalar_format(self):
+        scalar_type = self.metadata["cells"].get("scalar_type", "f64-le")
+        try:
+            return _SCALAR_TYPES[scalar_type]
+        except (KeyError, TypeError) as error:
+            raise ValueError(f"{self.path}: unsupported cell scalar type") from error
+
+    def cells(self) -> NDArray[float32] | NDArray[float64]:
         """Return a matrix with one row per cell and columns described by the manifest."""
         self._validate_id_columns()
         return self._cells_matrix()
 
-    def _cells_matrix(self) -> NDArray[float64]:
+    def _cells_matrix(self) -> NDArray[float32] | NDArray[float64]:
         dense, shared, stored = self._cell_storage()
         if not shared:
             return stored
         import numpy as np
 
-        rows = np.empty((self.cell_count, len(dense) + len(shared)), dtype="<f8")
+        rows = np.empty((self.cell_count, len(dense) + len(shared)), dtype=self._scalar_format()["dtype"])
         rows[:, dense] = stored
         for batch, values in self._shared_batches(dense, stored, list(range(len(shared)))):
             rows[batch, shared] = values
         rows.flags.writeable = False
         return rows
 
-    def cell_column(self, name: str) -> NDArray[float64] | NDArray[uint64]:
+    def cell_column(self, name: str) -> NDArray[float32] | NDArray[float64] | NDArray[uint64]:
         """Return a named cell column or an array of its vector components."""
         if name == "ID":
             return self.cell_ids()
@@ -96,7 +107,7 @@ class Snapshot:
         if any(item.get("name") == "attack_target" for item in self.metadata["cells"]["columns"]):
             self.cell_id_column("attack_target")
 
-    def _cell_column_values(self, name: str) -> NDArray[float64]:
+    def _cell_column_values(self, name: str) -> NDArray[float32] | NDArray[float64]:
         for item in self.metadata["cells"]["columns"]:
             if item["name"] == name:
                 index, size = item["index"], item["size"]
@@ -110,7 +121,7 @@ class Snapshot:
                 elif all(col in shared for col in indices):
                     import numpy as np
 
-                    columns = np.empty((self.cell_count, size), dtype="<f8")
+                    columns = np.empty((self.cell_count, size), dtype=self._scalar_format()["dtype"])
                     requested = [shared.index(col) for col in indices]
                     for batch, values in self._shared_batches(dense, stored, requested):
                         columns[batch] = values
@@ -126,7 +137,9 @@ class Snapshot:
         if shared != sorted(set(shared)) or any(not 0 <= col < cells["width"] for col in shared):
             raise ValueError(f"{self.path}: invalid shared cell columns")
         dense = [col for col in range(cells["width"]) if col not in shared]
-        return dense, shared, _map_matrix(self.path.parent / cells["file"], len(dense), cells["count"])
+        return dense, shared, _map_matrix(
+            self.path.parent / cells["file"], len(dense), cells["count"], self._scalar_format()
+        )
 
     def _profile_batches(self, layout, requested):
         import numpy as np
@@ -134,21 +147,23 @@ class Snapshot:
         path = self.path.parent / layout["file"]
         count = layout["count"]
         width = len(layout["columns"])
-        index_offset = count * width * 8
-        if (layout.get("layout") != "rows-f64-le-then-indices-u32-le"
+        scalar = self._scalar_format()
+        index_offset = count * width * scalar["size"]
+        profile_layout = "rows-f32-le-then-indices-u32-le" if scalar["size"] == 4 else "rows-f64-le-then-indices-u32-le"
+        if (layout.get("layout") != profile_layout
                 or not 1 <= count <= self.cell_count
                 or path.stat().st_size != index_offset + self.cell_count * 4):
             raise ValueError(f"{path}: cell profiles do not match the manifest")
-        table = np.memmap(path, dtype="<f8", mode="r", shape=(count, width))
+        table = np.memmap(path, dtype=scalar["dtype"], mode="r", shape=(count, width))
         indices = np.memmap(path, dtype="<u4", mode="r", offset=index_offset, shape=(self.cell_count,))
-        columns = table if len(requested) == width else table[:, requested]
-        batch_size = max(1, (1024 * 1024) // (len(requested) * 8))
+        columns = np.asarray(requested, dtype=np.intp)
+        batch_size = max(1, (1024 * 1024) // (len(requested) * scalar["size"]))
         for start in range(0, self.cell_count, batch_size):
             batch = slice(start, min(start + batch_size, self.cell_count))
             rows = indices[batch]
             if (rows >= count).any():
                 raise ValueError(f"{path}: invalid cell profile index")
-            yield batch, columns[rows]
+            yield batch, table[rows[:, None], columns[None, :]]
 
     def _shared_batches(self, dense, stored, requested):
         import numpy as np
@@ -160,6 +175,7 @@ class Snapshot:
         layout = cells["type_defaults"]
         path = self.path.parent / layout["file"]
         width = len(layout["columns"])
+        scalar = self._scalar_format()
         batch_size = layout["rows_per_batch"]
         if batch_size < 1:
             raise ValueError(f"{path}: invalid cell batch size")
@@ -178,20 +194,20 @@ class Snapshot:
                     raise ValueError(f"{path}: truncated cell defaults payload")
                 return value
 
-            defaults = np.frombuffer(read(len(type_ids) * width * 8), "<f8").reshape(len(type_ids), width)
+            defaults = np.frombuffer(read(len(type_ids) * width * scalar["size"]), scalar["dtype"]).reshape(len(type_ids), width)
             defaults = defaults[:, requested]
             for start in range(0, len(stored), batch_size):
                 stop = min(start + batch_size, len(stored))
                 size = (stop - start) * width
                 overrides, = _BATCH_COUNT.unpack(read(_BATCH_COUNT.size))
                 if overrides == _DENSE_BATCH:
-                    block = np.frombuffer(read(size * 8), "<f8").reshape(stop - start, width)
+                    block = np.frombuffer(read(size * scalar["size"]), scalar["dtype"]).reshape(stop - start, width)
                     yield slice(start, stop), block[:, requested]
                     continue
                 if overrides > size:
                     raise ValueError(f"{path}: invalid cell override count")
                 offsets = np.frombuffer(read(overrides * 4), "<u4")
-                values = np.frombuffer(read(overrides * 8), "<f8")
+                values = np.frombuffer(read(overrides * scalar["size"]), scalar["dtype"])
                 if (offsets >= size).any() or (offsets[1:] <= offsets[:-1]).any():
                     raise ValueError(f"{path}: invalid cell override offsets")
                 ids = row_type[start:stop]
@@ -206,7 +222,7 @@ class Snapshot:
             if stream.read(1):
                 raise ValueError(f"{path}: unexpected cell defaults data")
 
-    def fields(self) -> NDArray[float64]:
+    def fields(self) -> NDArray[float32] | NDArray[float64]:
         """Return one row per voxel with XYZ, volume, and substrate concentrations."""
         fields = self.metadata["fields"]
         mesh = self.metadata["mesh"]
@@ -217,7 +233,8 @@ class Snapshot:
 
             x, y, z = (mesh[f"{axis}_coordinates"] for axis in "xyz")
             values = self._concentrations(count)
-            rows = np.empty((count, width), dtype="<f8")
+            scalar = self._scalar_format()
+            rows = np.empty((count, width), dtype=scalar["dtype"])
             grid = rows.reshape(len(z), len(y), len(x), width)
             grid[..., 0] = np.asarray(x)[None, None, :]
             grid[..., 1] = np.asarray(y)[None, :, None]
@@ -226,9 +243,9 @@ class Snapshot:
             rows[:, 4:] = values
             rows.flags.writeable = False
             return rows
-        return _map_matrix(self.path.parent / fields["file"], width, count)
+        return _map_matrix(self.path.parent / fields["file"], width, count, self._scalar_format())
 
-    def substrate(self, name: str) -> NDArray[float64]:
+    def substrate(self, name: str) -> NDArray[float32] | NDArray[float64]:
         """Return the concentration of a named substrate in voxel order."""
         for item in self.metadata["fields"]["substrates"]:
             if item["name"] == name:
@@ -242,24 +259,30 @@ class Snapshot:
                 return self.fields()[:, index]
         raise KeyError(name)
 
-    def _concentrations(self, count: int) -> NDArray[float64]:
+    def _concentrations(self, count: int) -> NDArray[float32] | NDArray[float64]:
         import numpy as np
 
         fields = self.metadata["fields"]
         path = self.path.parent / fields["file"]
         width = len(fields["substrates"])
         layout = fields.get("layout")
+        scalar = self._scalar_format()
+        suffix = "f32-le" if scalar["size"] == 4 else "f64-le"
+        itemsize = scalar["size"]
         stored = 1 if layout == "uniform-f64-le" else count
         with path.open("rb") as stream:
-            if (layout not in ("uniform-f64-le", "substrate-major-f64-le", "voxel-major-f64-le")
-                    or count < 1 or width < 1 or fstat(stream.fileno()).st_size != 8 * stored * width):
+            if layout == "uniform-f32-le":
+                stored = 1
+            supported = (f"uniform-{suffix}", f"substrate-major-{suffix}", f"voxel-major-{suffix}")
+            if (layout not in supported or count < 1 or width < 1
+                    or fstat(stream.fileno()).st_size != itemsize * stored * width):
                 raise ValueError(f"{path}: concentration payload does not match the manifest")
-            if layout == "uniform-f64-le":
-                values = np.memmap(stream, dtype="<f8", mode="r", shape=(width,))
+            if layout == f"uniform-{suffix}":
+                values = np.memmap(stream, dtype=scalar["dtype"], mode="r", shape=(width,))
                 return np.broadcast_to(values, (count, width))
-            if layout == "substrate-major-f64-le":
-                return np.memmap(stream, dtype="<f8", mode="r", shape=(width, count)).T
-            return np.memmap(stream, dtype="<f8", mode="r", shape=(count, width))
+            if layout == f"substrate-major-{suffix}":
+                return np.memmap(stream, dtype=scalar["dtype"], mode="r", shape=(width, count)).T
+            return np.memmap(stream, dtype=scalar["dtype"], mode="r", shape=(count, width))
 
     def graph(self, name: str = "neighbors") -> tuple[NDArray[uint32], NDArray[uint32]]:
         """Return read-only CSR offsets and target rows in the cell matrix.
@@ -324,7 +347,6 @@ class Snapshot:
         return offsets, targets
 
 
-_MAX_EXACT_FLOAT_ID = 1 << 53
 _NO_TARGET_ID = (1 << 64) - 1
 _ID_BATCH_ROWS = 65_536
 
@@ -333,13 +355,14 @@ def _legacy_ids(values, name: str, manifest: Path):
     import numpy as np
 
     result = np.empty(len(values), dtype="<u8")
+    max_exact = _SCALAR_TYPES["f32-le"]["exact_id_max"] if values.dtype.itemsize == 4 else _SCALAR_TYPES["f64-le"]["exact_id_max"]
     for first in range(0, len(values), _ID_BATCH_ROWS):
         stop = min(first + _ID_BATCH_ROWS, len(values))
         block = values[first:stop]
         missing = block == -1.0 if name == "attack_target" else np.zeros(len(block), dtype=bool)
         valid = ~missing
         if ((~np.isfinite(block) & valid).any() or (block[valid] < 0).any()
-                or (block[valid] > _MAX_EXACT_FLOAT_ID).any()
+                or (block[valid] > max_exact).any()
                 or (block[valid] != np.floor(block[valid])).any()):
             raise ValueError(f"{manifest}: legacy {name} values are not provably exact integers")
         target = result[first:stop]
@@ -359,16 +382,17 @@ def _mapped_cell_ids(path: Path, layout, values, count: int, manifest: Path):
         ids = np.empty(0, dtype="<u8")
     else:
         ids = np.memmap(path, dtype="<u8", mode="r", shape=(count,))
+    max_exact = _SCALAR_TYPES["f32-le"]["exact_id_max"] if values.dtype.itemsize == 4 else _SCALAR_TYPES["f64-le"]["exact_id_max"]
     for first in range(0, count, _ID_BATCH_ROWS):
         stop = min(first + _ID_BATCH_ROWS, count)
         id_block = ids[first:stop]
         matrix_block = values[first:stop]
         if (id_block == _NO_TARGET_ID).any():
             raise ValueError(f"{path}: reserved cell ID in exact payload")
-        high = id_block > _MAX_EXACT_FLOAT_ID
+        high = id_block > max_exact
         if not np.array_equal(np.isnan(matrix_block), high):
             raise ValueError(f"{manifest}: ID matrix does not mark inexact values")
-        if not np.array_equal(matrix_block[~high], id_block[~high].astype("<f8")):
+        if not np.array_equal(matrix_block[~high], id_block[~high].astype(values.dtype)):
             raise ValueError(f"{manifest}: ID matrix disagrees with exact ID payload")
     ids.flags.writeable = False
     return ids
@@ -380,6 +404,7 @@ def _mapped_attack_target_ids(path: Path, layout, values, count: int, manifest: 
     target_count = layout.get("count") if isinstance(layout, dict) else None
     record_dtype = np.dtype({"names": ["row", "id"], "formats": ["<u4", "<u8"],
                              "offsets": [0, 4], "itemsize": 12})
+    max_exact = _SCALAR_TYPES["f32-le"]["exact_id_max"] if values.dtype.itemsize == 4 else _SCALAR_TYPES["f64-le"]["exact_id_max"]
     if (not isinstance(layout, dict) or layout.get("layout") != "row-u32-id-u64-le"
             or not isinstance(target_count, int) or target_count < 1
             or path.stat().st_size != target_count * record_dtype.itemsize):
@@ -387,7 +412,7 @@ def _mapped_attack_target_ids(path: Path, layout, values, count: int, manifest: 
     records = np.memmap(path, dtype=record_dtype, mode="r", shape=(target_count,))
     rows, ids = records["row"], records["id"]
     if ((rows >= count).any() or (rows[1:] <= rows[:-1]).any()
-            or (ids <= _MAX_EXACT_FLOAT_ID).any() or (ids == _NO_TARGET_ID).any()):
+            or (ids <= max_exact).any() or (ids == _NO_TARGET_ID).any()):
         raise ValueError(f"{path}: invalid exact attack target records")
 
     result = np.empty(count, dtype="<u8")
@@ -402,7 +427,7 @@ def _mapped_attack_target_ids(path: Path, layout, values, count: int, manifest: 
         missing = block == -1.0
         normal = ~np.isnan(block) & ~missing
         if ((~np.isfinite(block) & ~np.isnan(block)).any() or (block[normal] < 0).any()
-                or (block[normal] > _MAX_EXACT_FLOAT_ID).any()
+                or (block[normal] > max_exact).any()
                 or (block[normal] != np.floor(block[normal])).any()):
             raise ValueError(f"{manifest}: attack target matrix contains an inexact ID")
         output = result[first:stop]
@@ -413,7 +438,7 @@ def _mapped_attack_target_ids(path: Path, layout, values, count: int, manifest: 
     return result
 
 
-def _map_matrix(path: Path, width: int, count: int) -> NDArray[float64]:
+def _map_matrix(path: Path, width: int, count: int, scalar: dict) -> NDArray[float32] | NDArray[float64]:
     import numpy as np
 
     with path.open("rb") as stream:
@@ -421,10 +446,10 @@ def _map_matrix(path: Path, width: int, count: int) -> NDArray[float64]:
         if len(header) != _MAT_HEADER.size:
             raise ValueError(f"{path}: incomplete MAT v4 header")
         mode, rows, columns, imaginary, name_size = _MAT_HEADER.unpack(header)
-        if mode != 0 or imaginary != 0 or rows != width or columns != count:
+        if mode != scalar["mat_mode"] or imaginary != 0 or rows != width or columns != count:
             raise ValueError(f"{path}: MAT v4 matrix type or shape does not match the manifest")
         offset = _MAT_HEADER.size + name_size
-        dtype = np.dtype("<f8")
+        dtype = np.dtype(scalar["dtype"])
         if width < 1 or count < 0 or name_size < 1 or (
             offset + width * count * dtype.itemsize != fstat(stream.fileno()).st_size
         ):

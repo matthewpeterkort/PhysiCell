@@ -17,6 +17,11 @@ MODEL = ROOT / "config/settings.yaml"
 
 @pytest.mark.gpu
 class TestPythonBindings:
+    def assert_same_bits(self, left, right):
+        assert left.dtype == right.dtype
+        integer_dtype = left.dtype.str.replace("f", "u")
+        np.testing.assert_array_equal(left.view(integer_dtype), right.view(integer_dtype))
+
     def assert_graphs_equal(self, legacy, compact):
         assert legacy.metadata["graphs"].keys() == compact.metadata["graphs"].keys()
         for graph in legacy.metadata["graphs"]:
@@ -154,8 +159,8 @@ class TestPythonBindings:
         for dense_path, active_path in zip(fixed.snapshots, active.snapshots):
             dense, limited = Snapshot(dense_path), Snapshot(active_path)
             assert dense.simulation_time == limited.simulation_time
-            np.testing.assert_array_equal(dense.cells().view("<u8"), limited.cells().view("<u8"))
-            np.testing.assert_array_equal(dense.fields().view("<u8"), limited.fields().view("<u8"))
+            self.assert_same_bits(dense.cells(), limited.cells())
+            self.assert_same_bits(dense.fields(), limited.fields())
             self.assert_graphs_equal(dense, limited)
 
     def test_compact_snapshots_decode_like_legacy(self, tmp_path):
@@ -169,25 +174,27 @@ class TestPythonBindings:
             old, new = Snapshot(old_path), Snapshot(new_path)
             assert old.simulation_time == new.simulation_time
             assert new.metadata["schema_version"] == 3
+            scalar_type = new.metadata["cells"]["scalar_type"]
+            scalar_size = 4 if scalar_type == "f32-le" else 8
+            scalar_dtype = np.dtype("<f4" if scalar_size == 4 else "<f8")
+            assert old.cells().dtype == new.cells().dtype == scalar_dtype
             assert not new.fields().flags.writeable
-            np.testing.assert_array_equal(old.fields().view("<u8"), new.fields().view("<u8"))
+            self.assert_same_bits(old.fields(), new.fields())
             for substrate in new.metadata["fields"]["substrates"]:
                 actual = new.substrate(substrate["name"])
-                if new.metadata["fields"]["layout"] == "uniform-f64-le":
+                if new.metadata["fields"]["layout"].startswith("uniform-"):
                     assert actual.strides == (0,)
                 else:
                     assert isinstance(actual, np.memmap)
                 assert not actual.flags.writeable
-                np.testing.assert_array_equal(
-                    old.substrate(substrate["name"]).view("<u8"), actual.view("<u8")
-                )
-            np.testing.assert_array_equal(old.cells().view("<u8"), new.cells().view("<u8"))
+                self.assert_same_bits(old.substrate(substrate["name"]), actual)
+            self.assert_same_bits(old.cells(), new.cells())
             assert isinstance(new.cell_column("position"), np.memmap)
             np.testing.assert_array_equal(new.cell_column("velocity"), old.cell_column("velocity"))
             self.assert_graphs_equal(old, new)
             payload = new_path.parent / new.metadata["fields"]["file"]
-            records = 1 if new.metadata["fields"]["layout"] == "uniform-f64-le" else new.fields().shape[0]
-            assert payload.stat().st_size == records * len(new.metadata["fields"]["substrates"]) * 8
+            records = 1 if new.metadata["fields"]["layout"].startswith("uniform-") else new.fields().shape[0]
+            assert payload.stat().st_size == records * len(new.metadata["fields"]["substrates"]) * scalar_size
         assert list(compact.directory.glob("*_mesh0.mat")) == []
         for name, snapshot in (("legacy", legacy.snapshots[-1]), ("compact", compact.snapshots[-1])):
             subprocess.run(
@@ -223,11 +230,13 @@ class TestPythonBindings:
         )
         result = run(model, cwd=ROOT, output_dir=directory / "compact", snapshots=True)
         snapshot = Snapshot(result.snapshots[0])
-        np.testing.assert_array_equal(snapshot.cell_column("migration_bias"), [0.2, 0.8, 0.4])
+        bias = snapshot.cell_column("migration_bias")
+        expected = np.array([0.2, 0.8, 0.4], dtype=bias.dtype)
+        np.testing.assert_array_equal(bias, expected)
         defaults = snapshot.metadata["cells"]["type_defaults"]
         count = len(snapshot.metadata["cells"]["types"]) * len(defaults["columns"])
         with (snapshot.path.parent / defaults["file"]).open("rb") as stream:
-            stream.seek(count * 8)
+            stream.seek(count * bias.itemsize)
             assert int.from_bytes(stream.read(4), "little") == 1
 
     @staticmethod
@@ -270,8 +279,8 @@ class TestPythonBindings:
         cells = compact.metadata["cells"]
         total = next(c["index"] for c in cells["columns"] if c["name"] == "total_volume")
         assert total not in cells["profiles"]["columns"]
-        np.testing.assert_array_equal(compact.cells().view("<u8"), legacy.cells().view("<u8"))
-        np.testing.assert_array_equal(compact.fields().view("<u8"), legacy.fields().view("<u8"))
+        self.assert_same_bits(compact.cells(), legacy.cells())
+        self.assert_same_bits(compact.fields(), legacy.fields())
         self.assert_graphs_equal(legacy, compact)
 
     def test_projected_snapshots_preserve_division_death_and_contacts(self, tmp_path):
@@ -307,8 +316,8 @@ class TestPythonBindings:
             assert (path.parent / frame.metadata["cells"]["file"]).stat().st_size < (
                 original.parent / full.metadata["cells"]["file"]
             ).stat().st_size // 2
-            np.testing.assert_array_equal(frame.cells().view("<u8"), full.cells().view("<u8"))
-            np.testing.assert_array_equal(frame.fields().view("<u8"), full.fields().view("<u8"))
+            self.assert_same_bits(frame.cells(), full.cells())
+            self.assert_same_bits(frame.fields(), full.fields())
             self.assert_graphs_equal(full, frame)
 
         profiles = frame.metadata["cells"]["profiles"]

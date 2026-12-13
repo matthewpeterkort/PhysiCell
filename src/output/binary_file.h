@@ -13,6 +13,8 @@
 #include <type_traits>
 #include <utility>
 
+#include "cuda/precision.h"
+
 #ifdef __linux__
 #include <fcntl.h>
 #include <unistd.h>
@@ -67,18 +69,20 @@ public:
 };
 
 // The decoder expects five little-endian int32 words followed by the
-// variable name, without a trailing zero. Each matrix stores real FP64 data.
+// variable name, without a trailing zero.
 [[nodiscard]] inline Binary_File open_matlab_matrix(const std::string& path,
     std::size_t rows, std::size_t columns, std::string_view name)
 {
     static_assert(std::endian::native == std::endian::little &&
-                  sizeof(double) == 8 && std::numeric_limits<double>::is_iec559);
+                  (sizeof(BioFVM::real) == 4 || sizeof(BioFVM::real) == 8) &&
+                  std::numeric_limits<BioFVM::real>::is_iec559);
     using Word = std::int32_t;
     if (!std::in_range<Word>(rows) || !std::in_range<Word>(columns) ||
         name.empty() || !std::in_range<Word>(name.size()))
         throw std::invalid_argument("Invalid MATLAB v4 dimensions or variable name for " + path);
 
-    const std::array<Word, 5> header{0, static_cast<Word>(rows), static_cast<Word>(columns),
+    const auto mopt = sizeof(BioFVM::real) == 4 ? 10 : 0;
+    const std::array<Word, 5> header{mopt, static_cast<Word>(rows), static_cast<Word>(columns),
                                      0, static_cast<Word>(name.size())};
     Binary_File file(path);
     file.write(std::span<const Word>(header));

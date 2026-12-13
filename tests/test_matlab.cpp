@@ -129,8 +129,8 @@ void check_output()
 {
     const Temporary_File file({});
     auto output = PhysiCell::open_matlab_matrix(file.path(), 2, 3, "field");
-    const std::array<double, 6> data{1, -2, 3, -4, 5, -6};
-    output.write(std::span<const double>(data));
+    const std::array<BioFVM::real, 6> data{1, -2, 3, -4, 5, -6};
+    output.write(std::span<const BioFVM::real>(data));
     output.finish();
 
     // Dimensions must fit the signed v4 header. Reject them before opening
@@ -147,7 +147,7 @@ void check_output()
     }
     std::ifstream input(file.path(), std::ios::binary);
     const std::vector<unsigned char> bytes(std::istreambuf_iterator<char>(input), {});
-    if (!rejected || bytes != matrix(0))
+    if (!rejected || bytes != matrix(sizeof(BioFVM::real) == 4 ? 1 : 0))
         throw std::runtime_error("Incorrect MATLAB v4 header, name or payload");
 
 #ifdef __linux__

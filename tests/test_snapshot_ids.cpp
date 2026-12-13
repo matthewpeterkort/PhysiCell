@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
 #include <string>
 
 int main()
@@ -25,10 +26,10 @@ int main()
     resident_cell second{};
     resident_cell third{};
     first.id = 7;
-    second.id = (std::uint64_t{1} << 53) + 1;
+    constexpr auto max_exact_id = std::uint64_t{1} << std::numeric_limits<real>::digits;
+    second.id = max_exact_id + 1;
     third.id = (std::uint64_t{1} << 63) + 99;
-    constexpr auto max_exact_id = std::uint64_t{1} << 53;
-    assert(PhysiCell::snapshot_id_matrix_value(max_exact_id) == static_cast<double>(max_exact_id));
+    assert(PhysiCell::snapshot_id_matrix_value(max_exact_id) == static_cast<real>(max_exact_id));
     assert(std::isnan(PhysiCell::snapshot_id_matrix_value(second.id)));
     snapshot.cells = {first, second, third};
     snapshot.attacks = {{.target = 1}, {.target = 0}, {.target = gpu_no_contact}};

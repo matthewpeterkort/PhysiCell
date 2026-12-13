@@ -6,6 +6,7 @@
 
 namespace PhysiCell
 {
+using BioFVM::real;
 
 namespace
 {
@@ -19,7 +20,7 @@ void write_grid(const std::string& path, std::string_view name, const BioFVM::Ca
     const auto width = 4 + substrates;
     auto file = open_matlab_matrix(path, width, voxels, name);
     constexpr std::size_t batch = 16384;
-    std::vector<double> rows(std::min(voxels, batch) * width);
+    std::vector<real> rows(std::min(voxels, batch) * width);
     for (std::size_t start = 0; start < voxels; start += batch)
     {
         const auto count = std::min(batch, voxels - start);
@@ -27,12 +28,12 @@ void write_grid(const std::string& path, std::string_view name, const BioFVM::Ca
         {
             auto* row = rows.data() + i * width;
             const auto center = mesh.voxel_center(start + i);
-            std::copy(center.begin(), center.end(), row);
-            row[3] = mesh.dV;
+            std::transform(center.begin(), center.end(), row, [](double value) { return static_cast<real>(value); });
+            row[3] = static_cast<real>(mesh.dV);
             for (std::size_t s = 0; s < substrates; ++s)
-                row[4 + s] = values[uniform ? s : s * voxels + start + i];
+                row[4 + s] = static_cast<real>(values[uniform ? s : s * voxels + start + i]);
         }
-        file.write(std::span<const double>(rows.data(), count * width));
+        file.write(std::span<const real>(rows.data(), count * width));
     }
     file.finish();
 }
@@ -55,9 +56,18 @@ std::string_view write_snapshot_field(const std::string& path, const BioFVM::Mic
     if (format == Snapshot_Format::compact)
     {
         Binary_File file(path);
-        file.write(values);
+        constexpr std::size_t batch_size = 16'384;
+        std::vector<real> batch(std::min(values.size(), batch_size));
+        for (std::size_t first = 0; first < values.size(); first += batch_size)
+        {
+            const auto count = std::min(batch_size, values.size() - first);
+            std::transform(values.begin() + first, values.begin() + first + count, batch.begin(),
+                           [](double value) { return static_cast<real>(value); });
+            file.write(std::span<const real>(batch.data(), count));
+        }
         file.finish();
-        return uniform ? "uniform-f64-le" : "substrate-major-f64-le";
+        return uniform ? (sizeof(real) == 4 ? "uniform-f32-le" : "uniform-f64-le")
+                       : (sizeof(real) == 4 ? "substrate-major-f32-le" : "substrate-major-f64-le");
     }
 
     write_grid(path, "multiscale_microenvironment", field.mesh, substrates, values);

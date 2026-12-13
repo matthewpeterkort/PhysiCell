@@ -36,33 +36,6 @@ def column_index(snapshot, name, size=1):
     raise ValueError(f"{snapshot.path}: required cell column {name!r} is missing")
 
 
-def shared_batches(snapshot, dense, shared, stored, requested, block_rows):
-    """Decode selected compact shared columns without loading the profile table into memory."""
-    cells = snapshot.metadata["cells"]
-    if "profiles" not in cells:
-        yield from snapshot._shared_batches(dense, stored, [shared.index(col) for col in requested])
-        return
-    layout = cells["profiles"]
-    path = snapshot.path.parent / layout["file"]
-    count, width = layout["count"], len(layout["columns"])
-    index_offset = count * width * 8
-    if (
-        layout.get("layout") != "rows-f64-le-then-indices-u32-le"
-        or not 1 <= count <= snapshot.cell_count
-        or path.stat().st_size != index_offset + snapshot.cell_count * 4
-    ):
-        raise ValueError(f"{path}: cell profiles do not match the manifest")
-    table = np.memmap(path, dtype="<f8", mode="r", shape=(count, width))
-    row_profiles = np.memmap(path, dtype="<u4", mode="r", offset=index_offset, shape=(snapshot.cell_count,))
-    profile_columns = np.asarray([layout["columns"].index(col) for col in requested], dtype=np.int64)
-    for start in range(0, snapshot.cell_count, block_rows):
-        rows = slice(start, min(start + block_rows, snapshot.cell_count))
-        profile_ids = row_profiles[rows]
-        if (profile_ids >= count).any():
-            raise ValueError(f"{path}: invalid cell profile index")
-        yield rows, table[profile_ids[:, None], profile_columns[None, :]]
-
-
 def cell_blocks(snapshot, names, block_rows):
     """Use mapped Snapshot storage in blocks because cell_column materializes full columns."""
     dense, shared, stored = snapshot._cell_storage()
@@ -74,7 +47,7 @@ def cell_blocks(snapshot, names, block_rows):
     shared_position = {col: i for i, col in enumerate(shared_indices)}
     dense_position = {col: i for i, col in enumerate(dense)}
     if shared_indices:
-        batches = shared_batches(snapshot, dense, shared, stored, shared_indices, block_rows)
+        batches = snapshot._shared_batches(dense, stored, [shared.index(col) for col in shared_indices])
     else:
         batches = (
             (slice(start, min(start + block_rows, snapshot.cell_count)), None)
