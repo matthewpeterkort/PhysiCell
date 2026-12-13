@@ -63,7 +63,7 @@ def run(
     directory. The simulator resolves paths inside the YAML relative to cwd.
     cell_capacity overrides the total CUDA slot count across all devices.
     gpus selects how many visible, peer-connected GPUs share this simulation.
-    host_volume_slots puts four FP64 volume components in pinned host memory
+    host_volume_slots puts four volume components in pinned host memory
     for the last N reserved slots. host_columns maps eligible observation
     and death-rate columns into pinned RAM. Both options default to device storage.
     snapshot_format selects the on-disk layout for saved snapshots.
