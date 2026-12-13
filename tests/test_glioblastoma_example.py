@@ -5,7 +5,10 @@ from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
+import pytest
+import yaml
 
+from examples.glioblastoma.pbt025 import COUNTS, CUTOFF, estimate_levels, marker_presence, write_model
 from examples.glioblastoma.prepare import prepare
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples/glioblastoma"
@@ -17,6 +20,43 @@ def test_example_inputs_match_measured_run(tmp_path):
     prepare(tmp_path)
     for path in [EXAMPLE / "model.yaml", tmp_path / "tumor.csv", tmp_path / "dose.csv"]:
         assert sha256(path.read_bytes()).hexdigest() == hashes[path.name]
+
+
+def test_marker_estimates_respect_both_individual_and_joint_counts():
+    # Same category sizes as the mixed panel, with a different spatial order.
+    labels = np.repeat(np.arange(8), [4289, 466, 116, 169, 369, 299, 379, 1913])
+    present = (labels[:, None] & [1, 2, 4]) != 0
+    levels = estimate_levels(present)
+    np.testing.assert_array_equal(levels >= CUTOFF, present)
+    for threshold, count, *individual in COUNTS:
+        positive = levels >= threshold
+        mask = CUTOFF <= threshold
+        np.testing.assert_array_equal(positive.sum(axis=0)[mask], np.array(individual)[mask])
+        if mask.all():
+            assert positive.any(axis=1).sum() == count
+    with pytest.raises(ValueError, match="original"):
+        marker_presence(np.zeros((10, 10, 3)))
+
+
+def test_reconstructed_schedule_preserves_the_dose_and_engine_settings(tmp_path):
+    levels = np.zeros((8000, 3))
+    levels[0] = [47.5, 57.5, 42.5]
+    write_model(tmp_path, levels, "sequential", 108)
+    model = yaml.safe_load((tmp_path / "model.yaml").read_text())
+    original = yaml.safe_load((EXAMPLE / "model.yaml").read_text())
+    for section in ("domain", "overall", "cell_definitions", "extensions", "microenvironment_setup"):
+        assert model[section] == original[section]
+    assert model["options"]["random_seed"] == 108
+    inputs = tmp_path / "input"
+    assert sha256((inputs / "dose.csv").read_bytes()).hexdigest() == json.loads(
+        (RESULTS / "measurements.json").read_text()
+    )["sha256"]["dose.csv"]
+    assert [event["time"] for event in model["cell_insertions"]] == [0, 10080, 20160]
+    for event, marker in zip(model["cell_insertions"], ("IL13", "HER2", "EGFR"), strict=True):
+        group = Path(event["positions"]).read_text().splitlines()[1:]
+        assert len(group) == 100 and all(row.endswith("immune cell " + marker) for row in group)
+    written = np.loadtxt(inputs / "tumor.csv", delimiter=",", skiprows=1, usecols=(5, 6, 7))
+    np.testing.assert_array_equal(written, np.tile(levels, (10, 1)))
 
 
 def test_daily_counts_match_projected_cells():

@@ -2,20 +2,24 @@
 
 import math
 import random
+from collections.abc import Sequence
 from itertools import product
 from pathlib import Path
 
 INPUTS = Path("output/glioblastoma/input")
 
 
-def prepare(directory: Path = INPUTS) -> None:
+def prepare(directory: Path = INPUTS, *, marker_map: Sequence[Sequence[float]] | None = None) -> None:
+    if marker_map is not None and (len(marker_map) != 8000 or any(len(row) != 3 for row in marker_map)):
+        raise ValueError("Expected 8,000 sites with EGFR, IL13 and HER2 values")
     directory.mkdir(parents=True, exist_ok=True)
     rng = random.Random(17)
     radius = (3 * 2494 / (4 * math.pi)) ** (1 / 3)
 
-    # Repeat one synthetic antigen map through ten layers. The oncoprotein
-    # draw is independent for each cell, including cells in the same column.
+    # Always consume the same draws so switching maps preserves oncoprotein and dose positions.
     profiles = [tuple(rng.randint(0, 100) for _ in range(3)) for _ in range(100 * 80)]
+    if marker_map is not None:
+        profiles = marker_map
     with (directory / "tumor.csv").open("w", encoding="ascii", newline="") as cells:
         cells.write("x,y,z,type,custom:oncoprotein,custom:EGFR_antigen_level,"
                     "custom:IL13_antigen_level,custom:HER2_antigen_level\n")
