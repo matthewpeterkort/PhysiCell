@@ -258,7 +258,6 @@ def read_column(output, key, *, snapshot="final"):
 
 def run_model(executable, filename):
     env = os.environ.copy()
-    env.pop("PHYSICELL_GPU_RESIDENT", None)
     env["BIOFVM_REPORT_TRANSFERS"] = "1"
     command = [str(executable), str(filename)]
     completed = subprocess.run([*command, "--snapshot-format", "legacy"], cwd=ROOT,
@@ -320,7 +319,7 @@ def compare_linked(reference):
     print(f"Candidate SHA-256 {candidate_hash}", flush=True)
     with tempfile.TemporaryDirectory(prefix="physicell-linked-parity-") as temporary:
         scratch = Path(temporary)
-        config = read_model(ROOT / "config/scale_a100_90m.yaml")
+        config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
         for axis in "xyz":
             config["domain"][f"{axis}_max"] = "150"
         config["user_parameters"]["number_of_cells"]["value"] = "2000"
@@ -637,8 +636,7 @@ def compare_repeated_runs(executable):
         root = Path(temporary)
         first_model, _ = configure(root, "seed-v2")
 
-        example = ROOT / "examples/spheroid"
-        second = read_model(example / "model.yaml")
+        second = read_model(ROOT / "tests/fixtures/growing/model.yaml")
         second["options"]["random_seed"] = "41"
         second["initial_conditions"]["cell_positions"]["folder"] = str(root)
         second["initial_conditions"]["cell_positions"]["filename"] = "spheroid.csv"

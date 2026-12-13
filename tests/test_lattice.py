@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from examples.spheroid.lattice import generate_lattice_csv
+from scripts.generate_lattice import generate_lattice_csv
 
 
 class LatticeTest(unittest.TestCase):

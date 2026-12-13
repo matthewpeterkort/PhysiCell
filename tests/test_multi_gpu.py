@@ -150,7 +150,7 @@ def main(devices):
                 positions = dict(zip(ids, values[z::width]))
                 assert positions[0] > 60 > positions[256], (positions[0], positions[256])
         model = directory / "spatial.yaml"
-        config = read_model(ROOT / "config/scale_a100_90m.yaml")
+        config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
         for axis, length in zip("xyz", (990, 420, 450)):
             config["domain"][axis + "_max"] = str(length)
         config["user_parameters"]["number_of_cells"]["value"] = str(12_001 * devices)

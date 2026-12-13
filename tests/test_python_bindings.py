@@ -128,7 +128,7 @@ class PythonBindingsTest(unittest.TestCase):
     def test_growth_is_independent_of_reserved_capacity(self):
         with tempfile.TemporaryDirectory(prefix="physicell-growth-") as temporary:
             directory = Path(temporary)
-            fixture = ROOT / "examples/spheroid"
+            fixture = ROOT / "tests/fixtures/growing"
             config = yaml.safe_load((fixture / "model.yaml").read_text())
             config["initial_conditions"]["cell_positions"]["folder"] = str(fixture)
             phenotype = config["cell_definitions"][0]["phenotype"]
@@ -227,7 +227,7 @@ class PythonBindingsTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix="physicell-volumes-") as temporary:
             directory = Path(temporary)
             count = self.write_population(directory, mixed=False)
-            config = yaml.safe_load((ROOT / "examples/spheroid/model.yaml").read_text())
+            config = yaml.safe_load((ROOT / "tests/fixtures/growing/model.yaml").read_text())
             config["overall"]["max_time"] = 300
             config["save"]["full_data"]["interval"] = 360
             for axis in "xyz":
@@ -254,7 +254,7 @@ class PythonBindingsTest(unittest.TestCase):
     def test_projected_snapshots_preserve_division_death_and_contacts(self):
         with tempfile.TemporaryDirectory(prefix="physicell-projection-") as temporary:
             directory = Path(temporary)
-            config = yaml.safe_load((ROOT / "examples/spheroid/model.yaml").read_text())
+            config = yaml.safe_load((ROOT / "tests/fixtures/growing/model.yaml").read_text())
             config["overall"]["max_time"] = 0.5
             for axis in "xyz":
                 config["domain"].update({f"{axis}_min": -500, f"{axis}_max": 500})

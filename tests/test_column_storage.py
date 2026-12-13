@@ -52,7 +52,7 @@ def check_imports(directory, *, memcheck=False):
 
 def check_growth(directory, *, memcheck=False):
     model = directory / "burst.yaml"
-    config = read_model(ROOT / "config/scale_a100_90m.yaml")
+    config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
     config["overall"]["max_time"] = "0.01"
     config["options"]["gpu_mechanics_work"] = "spatial"
     for axis in "xyz":
@@ -93,7 +93,7 @@ def compare_frames(reference, target):
 
 def check_motility(directory, *, memcheck=False):
     """Keep a motile type on either side of an omitted type in the slot order."""
-    config = read_model(ROOT / "config/scale_a100_90m.yaml")
+    config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
     for axis in "xyz":
         config["domain"][axis + "_max"] = "600"
     config["user_parameters"]["number_of_cells"]["value"] = "23334"
@@ -116,7 +116,7 @@ def check_motility(directory, *, memcheck=False):
 def check_compaction(directory, mode, divide, empty, *, memcheck=False):
     """Remove both ends of the array, then sort and move the surviving rows."""
     model = directory / f"compact-{mode}.yaml"
-    config = read_model(ROOT / "config/scale_a100_90m.yaml")
+    config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
     config["overall"]["max_time"] = "0.06"
     config["options"]["gpu_mechanics_work"] = mode
     for axis in "xyz":
@@ -161,7 +161,7 @@ def regrowth_model(directory):
     """Remove two types while the contact graph still refers to the larger population."""
     block = 70_001
     model = directory / "regrowth.yaml"
-    config = read_model(ROOT / "config/scale_a100_90m.yaml")
+    config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
     config["overall"].update(max_time="1.11", dt_mechanics="0.3")
     config["options"]["gpu_mechanics_work"] = "spatial"
     config["save"]["full_data"].update(enable="true", interval="0.20")

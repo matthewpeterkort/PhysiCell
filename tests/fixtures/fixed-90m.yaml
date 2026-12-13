@@ -24,7 +24,7 @@ overall:
   dt_mechanics: .05
   dt_phenotype: .10
 save:
-  folder: output/scale_a100_90m
+  folder: output/fixed
   full_data: {interval: 0.25, enable: false}
 options:
   gpu_mechanics_work: slab

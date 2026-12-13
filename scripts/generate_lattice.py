@@ -1,5 +1,6 @@
-"""Generate a reproducible spherical lattice shared by the CPU and CUDA runs."""
+"""Generate reproducible cell positions on a spherical lattice."""
 
+import argparse
 from math import ceil, pi, sqrt
 from pathlib import Path
 from typing import BinaryIO
@@ -77,3 +78,20 @@ def generate_lattice_csv(path: Path, population: int, spacing_um: float = LATTIC
     with path.open("wb") as stream:
         _write_sites(stream, sites, axis, int(spacing_um))
     return sqrt(outer_distance) * spacing_um
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", required=True, type=Path, help="Path to the cell positions CSV")
+    parser.add_argument("--population", required=True, type=int, help="Number of initial cells")
+    parser.add_argument("--spacing-um", type=int, default=int(LATTICE_SPACING_UM))
+    args = parser.parse_args()
+    try:
+        radius = generate_lattice_csv(args.output, args.population, args.spacing_um)
+    except (OSError, ValueError) as exc:
+        parser.error(str(exc))
+    print(f"Generated {args.population} cells with an outer radius of {radius:.6f} µm")
+
+
+if __name__ == "__main__":
+    main()

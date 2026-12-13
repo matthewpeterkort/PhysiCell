@@ -16,7 +16,7 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "config/scale_a100_90m.yaml"
+SOURCE = ROOT / "tests/fixtures/fixed-90m.yaml"
 
 
 def configure(count, steps, destination):
