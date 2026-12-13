@@ -196,6 +196,16 @@ Needed for this:
 - A host-only model validation path (`--validate`).
 - Cache the CUDA container and the build/ directory.
 
+### Consolidate CI after the A40 investigation
+
+The [workflow](../.github/workflows/ci.yml) currently schedules 13 jobs per event. Six run the [CUDA build action](../.github/actions/cuda/action.yml). Both push and pull request events can run for the same change.
+
+- [ ] Run PR checks once per change. Keep pushes to the default branch and a manual trigger. Check required status names before combining jobs.
+- [ ] Fold model validation into the CUDA jobs. Run `--validate` with the just-built executable. Remove the duplicate FP32 build for 32-bit slots on SM 80.
+- [ ] Compare two precision jobs that each compile for SM 80 and SM 86 in one build against separate architecture jobs. Retain coverage of both FP32 and FP64 with standard slots and the wide FP64 model check. Isolate caches by toolchain and flags. Measure actual compiler invocations and cache hits.
+- [ ] Share Linux setup for host, precision, Python and docs checks. Avoid running the same Python tests twice on Linux. Keep macOS coverage, sanitizer isolation and named lint steps. Use a lightweight path for docs-only edits.
+- [ ] Compare job count, cold and warm runner minutes, and time to the last required check. Verify that a failed build, invalid model or broken link still fails CI. Keep GPU execution in Slurm on ARC.
+
 ### GPU checks on ARC (no GitHub runner on the cluster)
 
 - scripts/arc/check_gpu.sbatch runs `make check-gpu`, `check-gpu-memcheck`, `check-multi-gpu` and the FP32
@@ -218,7 +228,7 @@ Needed for this:
 
 ## 5. Order of work
 
-**Current priority** — [Identify what limits the A40](../TODO.md#reduce-gpu-memory-traffic) before adding cluster work.
+**Current priority** — [Identify what limits the A40](../TODO.md#reduce-gpu-memory-traffic) before adding cluster work. Then [consolidate CI](#consolidate-ci-after-the-a40-investigation).
 
 Steps 1–4 are complete for the agreed simple model. FP32 is the default and FP64 is the reference. Step 5 and its figure are deferred. The remaining step 6 docs and checks are in place. The step 7 tag is local. Step 8 is at [stage 1](../TODO.md#stage-1-checkpoint-and-restart). Checkpoint and restart work on one host. Wider voxel indexing and multi-host execution remain open.
 
