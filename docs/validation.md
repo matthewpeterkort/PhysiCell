@@ -2,6 +2,8 @@
 
 The checks answer three different questions. Does the code preserve the data it claims to preserve? Does rounding stay within stated numerical limits? Do large populations show comparable aggregate behavior? Passing these checks does not establish biological validity for an arbitrary model.
 
+The [glioblastoma notebook](../examples/glioblastoma/glioblastoma.ipynb) follows a synthetic 3D tissue over 21 days. Its [performance comparison](../examples/glioblastoma/README.md#performance) separates matched one-hour measurements from a 21-day CPU estimate. The [daily counts](../examples/glioblastoma/results/daily.csv), [tissue maps](../examples/glioblastoma/results/maps.npz) and [resource measurements](../examples/glioblastoma/results/measurements.json) support the figures.
+
 ## What runs where
 
 | Check | Where | What must agree |

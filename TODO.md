@@ -14,7 +14,8 @@ Track engine changes, scientific validation and the checks each stage must pass 
 
 ## Custom user behavior
 
-- [ ] Port one actual upstream C++ callback that reads the field and neighbors and changes cell behavior. Try a compiled device functor, a small kernel API, and a typed expression. Compare which can express the callback, what each exposes about device state, and what a model author must rebuild.
+- [ ] Validate the compiled [3D glioblastoma extension](docs/glioblastoma-port-plan.md) against the published model with matched antigen and coordinate inputs. Run the time and memory gates before scaling the treatment case.
+- [ ] Use a second model to evaluate which compiled behaviors should become shared rules. Compare authoring and build requirements before expanding the API.
 - [ ] Define when custom behavior reads state and commits changes. Test two cells proposing changes to the same target, and permute their IDs with geometry and types fixed. Check event eligibility and winner distributions against upstream before settling on the API.
 
 ## Intracellular models

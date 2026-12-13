@@ -8,9 +8,12 @@ from pathlib import Path
 import pytest
 import yaml
 
+from examples.glioblastoma.prepare import INPUTS, prepare
+
 ROOT = Path(__file__).resolve().parents[1]
 EXECUTABLE = ROOT / "project_gpu"
 SOURCE = ROOT / "config/settings.yaml"
+GLIOBLASTOMA = ROOT / "examples/glioblastoma/model.yaml"
 MODELS = sorted(
     path
     for folder in ("config", "examples")
@@ -22,11 +25,11 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def validate(*args):
+def validate(*args, cwd=ROOT):
     return subprocess.run(
         [EXECUTABLE, *args],
         env={**os.environ, "CUDA_VISIBLE_DEVICES": ""},
-        cwd=ROOT,
+        cwd=cwd,
         capture_output=True,
         text=True,
         timeout=20,
@@ -44,11 +47,36 @@ def model_with_cell_count(tmp_path, count):
 
 @pytest.mark.parametrize("model", MODELS, ids=lambda path: str(path.relative_to(ROOT)))
 def test_models(model, tmp_path):
+    cwd = ROOT
+    if model == GLIOBLASTOMA:
+        prepare(tmp_path / INPUTS)
+        cwd = tmp_path
     output = tmp_path / "unused"
-    result = validate("--validate", model, "--run-dir", output, "--snapshots", "on")
+    result = validate("--validate", model, "--run-dir", output, "--snapshots", "on", cwd=cwd)
     assert result.returncode == 0, result.stderr
     assert f"Validated {model}" in result.stdout
     assert not output.exists()
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [
+        ("exchange_after_kill", "gradual"),
+        ("direction_distribution", "uniform"),
+        ("max_motile_occupancy", "0"),
+        ("max_motile_occupancy", "-1"),
+    ],
+)
+def test_invalid_glioblastoma_options(tmp_path, key, value):
+    prepare(tmp_path / INPUTS)
+    model = tmp_path / "invalid.yaml"
+    config = yaml.load(GLIOBLASTOMA.read_text(), Loader=yaml.BaseLoader)
+    extension = config["extensions"]["glioblastoma"]
+    section = extension["tumor"] if key == "exchange_after_kill" else extension["car_t_cells"][0]
+    section[key] = value
+    model.write_text(yaml.safe_dump(config, sort_keys=False))
+    result = validate("--validate", model, cwd=tmp_path)
+    assert result.returncode != 0 and key in result.stderr, result
 
 
 def test_imported_overrides_cannot_write_a_snapshot(tmp_path):

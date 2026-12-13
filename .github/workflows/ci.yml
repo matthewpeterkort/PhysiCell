@@ -50,7 +50,7 @@ jobs:
       - if: runner.os == 'Linux'
         name: Python tests and lint
         run: |
-          ruff check python scripts tests
+          ruff check python scripts tests examples
           python -m pytest -m 'not gpu' --ignore=tests/test_validation.py
       - if: runner.os == 'Linux'
         name: C++ lint

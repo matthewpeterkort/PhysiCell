@@ -35,6 +35,7 @@ The [field](../src/cuda/field.h) and [population](../src/cuda/population.h) inte
 - [Population setup](../src/cuda/population/setup.cuh) owns the configuration and allocation sequence. [Column planning](../src/cuda/population/columns.cuh) checks seed overrides, rules and optional behaviors. [Profile selection](../src/cuda/population/profiles.cuh) checks whether a phase uniquely determines its coefficients. Conflicting histories, transformations and asymmetric division keep per-slot references.
 - [Resident state](../src/cuda/population/state.cuh) owns device buffers. Each kernel receives a non-owning view. A [move-only buffer](../src/cuda/device_buffer.cuh) releases its device allocation at destruction. Replacing scratch storage discards its previous contents.
 - [Population kernels](../src/cuda/population) handle secretion, phenotype, mechanics, interactions, population changes and snapshot readback. Independent births reserve IDs in dense parent order. Removal fills holes from the old tail in parallel, following the same permutation as sequential swap removal. Shared links and ordered interaction commits still use a separate ordered path.
+- The [glioblastoma extension](../src/cuda/extensions/glioblastoma) adds a specialized oxygen response and three contact passes. Model setup resolves the substrate, cell type and custom scalar names once. The extension uses existing spring links and borrows the moved-slot and bin-key buffers until movement starts. Two bits in the existing cell record track suppressed motility and pending exchange updates. The [model settings](user-guide.md#enable-the-glioblastoma-model-extension) control both behaviors.
 - [Test adapters](../tests/cuda) run isolated batches on CUDA or a host without a CUDA toolkit. Only the test targets link them.
 
 ## Numerics and precision
@@ -62,7 +63,7 @@ Relative displacements round to ticks before addition. Differences widen to sign
 
 ### Field, rules and randomness
 
-- Diffusion preserves X, Y, Z sweep order and the no-flux boundary conditions. The [FP32 Thomas solve](../src/cuda/field/thomas.h) normalizes eliminated rows so equal neighbors stay equal without decay. The FP64 reference uses the direct recurrence.
+- Diffusion preserves X, Y, Z sweep order. The primary GPU reapplies fixed concentrations before each sweep and after the final sweep. At an edge or corner, the last enabled face in `xmin`, `xmax`, `ymin`, `ymax`, `zmin`, `zmax` order wins for that substrate. Models without fixed faces use the zero-flux sweeps. The [FP32 Thomas solve](../src/cuda/field/thomas.h) normalizes eliminated rows so equal neighbors stay equal without decay. The FP64 reference uses the direct recurrence.
 - [Uptake](../src/cuda/field/exchange.h) applies small implicit changes as increments in FP32. Cells sharing a voxel still update it in row order.
 - The [Hill evaluator](../src/cuda/cell/rules.cuh) bounds large exponents. The [random stream](../src/cuda/cell/random.cuh) is keyed by seed, event epoch, cell ID, purpose and draw. FP32 uses 24 random bits for continuous draws and 32-bit thresholds for events. The same seed does not guarantee the same trajectory across precisions.
 - [Validation](validation.md) distinguishes exact invariants, bounded numerical differences and population statistics.
@@ -73,7 +74,15 @@ Relative displacements round to ticks before addition. Differences widen to sign
 
 The [device group](../src/cuda/parallel/device_group.cu) verifies virtual memory support, all-pairs peer access and native peer atomics. It maps large columns to contiguous addresses backed by equal, page-aligned pieces of GPU memory. Small tables and control data live on the primary. See NVIDIA’s [virtual memory management API](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__VA.html).
 
-The [launcher](../src/cuda/parallel/device_group.cuh) divides independent blocks and joins the participating streams with CUDA events. A diffusion thread still owns a complete line through the field, even when it crosses a memory boundary. A secretion update owns a voxel and substrate pair. The primary commits births, removals, ordered interactions and spring changes. Concurrent proposals use system-scope atomics.
+The [launcher](../src/cuda/parallel/device_group.cuh) divides independent blocks and joins the participating streams with CUDA events. A diffusion thread still owns a complete line through the field, even when it crosses a memory boundary. A secretion update owns a voxel and substrate pair. The primary commits births, removals, general cell interactions and automated springs. Concurrent proposals use system-scope atomics.
+
+For [CAR T-cell contacts](../src/cuda/extensions/glioblastoma/contacts.cuh), each tumor owns the changes to its links on whichever GPU processes its row. This relies on each CAR T cell binding at most one tumor. Each parallel pass finishes on all participating GPUs before the next begins.
+
+1. Process current springs in their stored order. Remove overstretched links in actor slot order. Record the earliest lethal actor and queue releases from killing or expiry.
+2. Free actors search their voxel. A tumor killed by an earlier actor is already ineligible. A failed draw on the first eligible tumor ends the search. Successful actors add their proposals to the target's list.
+3. Each tumor applies its own changes in actor slot order and enters apoptosis at most once. Ordering the changes preserves the link order used for subsequent forces, including when a release swaps in the last link.
+
+Fixed faces use the launcher’s primary scope between joined sweeps. Scheduled insertion also uses primary scope. The population backs the new rows, initializes them, appends any linked-bin entries in row order, and then publishes the new cell count. Both phases can write mapped pages on peers. The next transport step rebuilds its index using the new count.
 
 ### Scheduling small phases
 
@@ -96,7 +105,7 @@ Between mechanics passes the same buffer can hold [secretion inputs](../src/cuda
 ## Timestep and snapshots
 
 1. The engine initializes the field and resident cells. When full saves are enabled, it writes the `initial` snapshot at time zero.
-2. The engine steps while the current time is at most `overall.max_time`. Each step runs diffusion, then secretion and uptake. When due, phenotype and its population changes run before mechanics.
+2. The engine advances through `overall.max_time`. Due cell batches are inserted at the start of a step. Diffusion runs next, followed by secretion and uptake. When due, phenotype and its population changes run before mechanics.
 3. Phenotype and mechanics both run on the first step with their configured intervals. On later steps, a phase runs when the elapsed time since its last update exceeds its configured interval minus half a diffusion step. The phase receives the elapsed time.
 4. The engine advances the clock by one diffusion step. With full saves enabled, it subtracts that step from the time until the next snapshot. When the remainder is less than half a diffusion step, it writes a numbered snapshot such as `output00000001` and adds one save interval to the remainder.
 5. When the loop ends, the engine waits for pending CUDA work and writes the `final` snapshot if full saves are enabled. It then reports final time and cell count. The reported time is the clock after the last step.
@@ -155,7 +164,7 @@ The internal type index holds 65,536 possible definitions. The captured contact 
 
 `--capacity N` controls the total number of resident slots across all GPUs. The default reserves at least 64 slots and adds 50% headroom when division is possible. `options.gpu_spring_degree` can raise the adjacency budget for attacks and springs. Capacity exhaustion produces a diagnostic.
 
-Compact mechanics uses 10 µm bins by default. `options.gpu_mechanics_bin_width` can select 15 or 30 µm for comparisons. Contact events and automated springs with a nonzero attachment budget use ordered 30 µm bins because traversal can affect which events fire. The engine selects the traversal from the model features and bin geometry.
+Compact mechanics uses 10 µm bins by default. `options.gpu_mechanics_bin_width` can select 15 or 30 µm for comparisons. Contact events, glioblastoma docking and automated springs with a nonzero attachment budget use ordered 30 µm bins because traversal can affect which events fire. The engine selects the traversal from the model features and bin geometry.
 
 ## Stepping and recovery
 

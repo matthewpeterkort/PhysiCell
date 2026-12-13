@@ -51,6 +51,8 @@ export RUN_ROOT=/path/to/your/project/physicell-runs
 sbatch --time=02:00:00 --mem=32G scripts/arc/run.sbatch config/settings.yaml --snapshots off
 ```
 
+For a complete workload, follow the [21-day glioblastoma example](../examples/glioblastoma/README.md#rerun-the-simulation). Run the input generator from the checkout root before submitting to Slurm. It writes the synthetic tumor and CAR T-cell CSVs that the example expects.
+
 ## Recover an interrupted run
 
 Choose a unique checkpoint path on persistent storage for each independent run. The interval uses the model's time units. For the bundled example, submit the second command only after the first job has stopped and written the file.

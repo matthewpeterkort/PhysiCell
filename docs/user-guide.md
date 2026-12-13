@@ -41,7 +41,7 @@ The table groups related keys under their parent. Use matching physical units th
 | `options` | `legacy_cell_defaults_copy`, `legacy_random_points_on_sphere_in_divide` | The first changes inheritance of cell defaults. Leave the second false. |
 | `options` | `gpu_mechanics_bin_width`, `gpu_spring_degree` | Choose a supported width for spatial traversal or raise the positive spring budget. See launch settings below. |
 | `microenvironment_setup.substrates[]` | `name`, `units`, `initial_condition`, `physical_parameter_set.diffusion_coefficient`, `physical_parameter_set.decay_rate` | Define up to eight extracellular fields. Match names used by cells and rules. The substrate order determines field storage. |
-| Substrate boundaries | `Dirichlet_boundary_condition`, `Dirichlet_options` | Fixed values are unsupported. Use no-flux boundaries. |
+| Substrate boundaries | `Dirichlet_boundary_condition`, `Dirichlet_options` | Enable a substrate's default boundary to set all six faces, then override individual faces by `ID`. Unset faces use no flux. |
 | `microenvironment_setup.options` | `initial_condition.enabled`, `type`, `filename` | Load an initial field from CSV or MATLAB v4. Supply voxel coordinates and a value per substrate. Leave `dirichlet_nodes.enabled` and `track_internalized_substrates_in_each_agent` off. |
 | `cell_definitions[]` | `name`, `ID`, `parent_type`, `phenotype`, `custom_data` | Names and configured type IDs identify cell types. Put a parent before any derived type. |
 | `phenotype` | `cycle`, `death`, `volume`, `geometry` | Configure the live cycle, phase rates or durations, division, apoptosis, necrosis, initial volumes and geometry. |
@@ -50,9 +50,73 @@ The table groups related keys under their parent. Use matching physical units th
 | `cell_definitions[].initial_parameter_distributions` | `enabled`, `distributions[]` | Each entry selects a behavior and a distribution. Supported names are `Uniform`, `LogUniform`, `Normal`, `LogNormal` and `Log10Normal`. Use `min` and `max` or `mu` and `sigma`, with optional bounds. |
 | `cell_rules[]` | `enabled`, `protocol`, `version`, `format`, `folder`, `filename` | Load a CBHG v3 CSV. See the [rule rows](../config/cell_rules.csv) and [parser](../src/config/cell_rules.cpp). |
 | `initial_conditions.cell_positions` | `enabled`, `type`, `folder`, `filename` | A [cell CSV](../config/cells.csv) supplies positions and types, optionally with supported behavior overrides. |
+| `cell_insertions[]` | `time`, `positions` | Insert a CSV batch at the first diffusion boundary at or after the requested simulation time. |
 | `user_parameters` | `number_of_cells`, `random_seed` | Set `number_of_cells` as a typed integer parameter with a value **per type**. Set it to zero for CSV-only seeding. An integer seed here overrides the seed under `options`. |
 
 To migrate an upstream XML model, use the [converter](../scripts/convert_model_xml.py) and validate the result. Conversion preserves configuration structure. A model that depends on host callbacks, unsupported cycle types or plugins still needs a model port.
+
+### Schedule cell insertion
+
+```yaml
+cell_insertions:
+  - time: 60
+    positions: config/first-dose.csv
+  - time: 120
+    positions: config/second-dose.csv
+```
+
+Each file has an `x,y,z,type` header. Supply positions inside the domain and names from `cell_definitions`. Inserted cells start with their type defaults. Entries due at the same boundary execute in YAML order, and IDs follow CSV row order within a batch. The engine inserts a batch before transport, phenotype and mechanics for that step. An insertion at time zero follows the initial snapshot. Checkpoints record which batches already ran and verify the CSV inputs on restart.
+
+The default capacity includes every configured batch and the usual division headroom. When setting `--capacity` explicitly, leave room for the largest expected live population, including inserted cells and daughters. A batch that exceeds available capacity fails before any of its cells are inserted.
+
+### Enable the glioblastoma model extension
+
+The compiled CUDA extension adds oxygen-dependent tumor proliferation and necrosis, immunostimulant secretion, and antigen-specific CAR T-cell docking and killing. Define the named substrates, cell types, and custom scalars in the same model. The [21-day notebook](../examples/glioblastoma/glioblastoma.ipynb) uses a [complete model](../examples/glioblastoma/model.yaml) with synthetic tissue. The following fragment shows the input shape.
+
+```yaml
+extensions:
+  glioblastoma:
+    break_distance: 18
+    tumor:
+      type: tumor
+      oxygen: oxygen
+      stimulant: immunostimulatory factor
+      oncoprotein: oncoprotein
+      proliferation_threshold: 5
+      proliferation_saturation: 38
+      necrosis_threshold: 5
+      necrosis_max: 2.5
+      necrosis_rate: 0.0028
+      deterministic_necrosis: false
+      stimulant_secretion: 10
+      exchange_after_kill: phenotype_refresh
+    car_t_cells:
+      - type: egfr_car
+        antigen: EGFR_antigen_level
+        antigen_threshold: 0.25
+        antigen_saturation: 1
+        min_attachment_distance: 8
+        max_attachment_distance: 18
+        attachment_rate: 0.1
+        kill_rate: 0.025
+        attachment_lifetime: 60
+        max_motile_occupancy: 8
+        direction_distribution: uniform_polar_angle
+```
+
+Distances use the model's spatial units. Rates and lifetimes use its simulation clock. Give each CAR T-cell type enabled single-substrate chemotaxis toward the stimulant. Configure elasticity under each cell type's mechanics and the stimulant's secretion target under the tumor's substrate settings. Supply antigen and oncoprotein as non-conserved tumor scalars. Type defaults work for uniform values. Initial cell CSV columns such as `custom:oncoprotein` and `custom:EGFR_antigen_level` allow heterogeneous tumors.
+
+Disable automated springs, generic cell interactions, transformations and asymmetric division for this extension. Each CAR T cell can dock to one tumor cell. Set `options.gpu_spring_degree` to cover the largest number of simultaneous attachments to a tumor cell. It defaults to 16, and exceeding the reserved degree fails the run. With 32-bit slots that reserves 68 bytes of attachment storage per slot, including the link count. You can dose multiple CAR T-cell types using scheduled insertion.
+
+The extension uses the first eligible tumor in the actor's mechanics voxel, including when the attachment draw fails. It resolves competing events in resident slot order. Set `break_distance` explicitly because the published code takes the cutoff from whichever cell first invokes its contact callback.
+
+| Optional setting | Default | Effect in the example |
+| --- | --- | --- |
+| CAR T-cell `max_motile_occupancy` | No limit | A voxel with more than eight cells, counting the CAR T cell itself, suppresses active movement. The cell can still dock and mechanical forces can still move it. |
+| CAR T-cell `direction_distribution` | `uniform_sphere` | `uniform_polar_angle` draws the polar angle uniformly. This gives the poles more weight than sampling uniformly over the sphere. |
+| Tumor `exchange_after_kill` | `immediate` | `phenotype_refresh` retains the previous exchange coefficients for a kill between phenotype updates. Death and the rates reported in snapshots change immediately. A kill on a phenotype step uses the new rates right away. |
+
+The `is_motile` column reflects suppression at the last mechanics update. Distinguish it from passive motion and the speed of an active cell. See the [port and validation plan](glioblastoma-port-plan.md) for the reference behavior and remaining gaps.
 
 ## Python interface
 
