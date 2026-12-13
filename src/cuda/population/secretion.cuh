@@ -39,7 +39,9 @@ static secretion_input* secretion_buffer(gpu_resident_cells& p)
     // these inputs together. The intervening uptake steps can reuse both.
     static_assert(sizeof(secretion_input) <= sizeof(resident_velocity));
     static_assert(alignof(secretion_input) <= alignof(resident_velocity));
-    if (!p.field.devices.multiple() && !p.implicit_mechanics_bins)
+    // Ordered contacts write velocities only after this set of transport
+    // steps. The next mechanics pass invalidates the gathered rows.
+    if (!p.field.devices.multiple() && !p.implicit_mechanics_bins && !p.ordered_contacts)
         return nullptr;
     return reinterpret_cast<secretion_input*>(p.velocities.data());
 }

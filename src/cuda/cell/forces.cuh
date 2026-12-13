@@ -221,12 +221,33 @@ static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, cel
     const bool linked = !compact_ranges && view.linked_members;
     const auto first = linked ? view.voxel_heads[voxel] : view.voxel_offsets[voxel];
     const auto end = linked ? gpu_no_contact : view.voxel_offsets[compact_ranges ? range_end : voxel + 1];
-    for (auto j = first; j != end; j = linked ? view.linked_members[j].next : j + 1)
+    for (auto cursor = first; cursor != end; )
     {
+        // Start fetching the next link while evaluating the current pair.
+        const auto j = cursor;
+        cursor = linked ? view.linked_members[j].next : j + 1;
         constexpr bool sorted_geometry = std::is_same_v<Position, spatial_xyz>;
         const auto other_index = sorted_geometry || linked ? j : view.voxel_cells[j];
         if (i == other_index)
             continue;
+#if defined(__CUDA_ARCH__) && PHYSICELL_FP32
+        // The longest axis separation is a lower bound on 3D distance.
+        // The voxel maximum covers both repulsion and adhesion. Use the
+        // same outward margin as the exact pair test. The unsigned tick
+        // magnitude fits in 32 bits even when the signed difference does not.
+        if (linked && view.type_pair_strengths && view.voxel_reach)
+        {
+            unsigned int ticks = 0;
+            for (int axis = 0; axis < 3; ++axis)
+                ticks = max(ticks, __sad(position.position[axis].ticks(),
+                                        view.positions[other_index].position[axis].ticks(), 0));
+            const real separation = real(ticks) / fixed_coordinate::scale;
+            const real extent = fmax(cell.radius, pair_cell_reach(cell, view.mechanical_types));
+            const real bound = extent + view.voxel_reach[voxel];
+            if (separation * separation > bound * bound * (real(1) + search_margin))
+                continue;
+        }
+#endif
         const auto& other = view.cells[other_index];
         real displacement[3];
         real distance_squared = 0.0;

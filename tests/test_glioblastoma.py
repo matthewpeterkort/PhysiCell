@@ -79,6 +79,32 @@ def test_oxygen_and_oncoprotein(tmp_path, oxygen, expected):
 
 
 @pytest.mark.gpu
+@pytest.mark.parametrize("reach,gap,contact", [(0.5, 1.4, False), (1.5, 2.2, True)])
+def test_ordered_force_ranges(tmp_path, reach, gap, contact):
+    # Across a bin boundary, repulsion can extend beyond the adhesion
+    # cutoff, or adhesion can act before the cell bodies touch.
+    rows = f"29,15,15,tumor,1,1\n{29 + gap},15,15,tumor,1,1\n45,15,15,tumor,1,1\n"
+    model = treatment_model(tmp_path, rows, time="0")
+    config = read_model(model)
+    mechanics = named(config["cell_definitions"], "tumor")["phenotype"]["mechanics"]
+    mechanics.update(
+        cell_cell_repulsion_strength="1",
+        cell_cell_adhesion_strength="1",
+        relative_maximum_adhesion_distance=str(reach),
+    )
+    write_model(config, model)
+    output = tmp_path / "out"
+    execute(model, output)
+    frame = Snapshot(output / "final.json")
+    offsets, targets = frame.graph()
+    assert offsets.tolist() == ([0, 1, 2, 2] if contact else [0, 0, 0, 0])
+    assert targets.tolist() == ([1, 0] if contact else [])
+    x = frame.cell_column("position")[:, 0]
+    assert (x[0] > 29 and x[1] < 29 + gap) if contact else (x[0] < 29 and x[1] > 29 + gap)
+    assert x[2] == pytest.approx(45)
+
+
+@pytest.mark.gpu
 def test_failed_first_candidate(tmp_path):
     # The first candidate is exactly at max distance, so its draw always fails.
     # The second would attach with certainty if the search continued.

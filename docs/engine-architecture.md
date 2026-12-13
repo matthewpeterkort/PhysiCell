@@ -26,11 +26,13 @@ The Linux runtime uses one NVIDIA GPU by default and can use a connected group o
 
 The [CSV importer](../src/engine/resident_population_setup.cpp) records each position, both voxel indexes and a 16-bit type index. A negative diffusion voxel marks a cell outside the domain. The [orientation column](../src/cuda/population.h) holds three values in the selected precision when snapshots or polarized division need them. Generated positions and parameter distributions share the host random stream, so the loader preserves their draw sequence even if it discards orientation.
 
+The [detailed CSV reader](../src/config/initial_cell_csv.cpp) resolves behavior names once per header. Custom scalars go directly into packed rows, with gaps filled from the cell type. Later assignments replace earlier ones. A cell with only scalar overrides can still use its type's phenotype. The importer materializes individual phenotypes for overrides such as volume or migration speed.
+
 ## CUDA source layout
 
 The [field](../src/cuda/field.h) and [population](../src/cuda/population.h) interfaces expose owning handles with custom deleters. The host never needs CUDA headers. The [population translation unit](../src/cuda/runtime.cu) links with separate objects for [diffusion](../src/cuda/field/diffusion.cu) and [transfers](../src/cuda/field/transfer.cu). The component tests and simulator use the same compiled field kernels. The build tracks headers for each object, so editing the diffusion source recompiles that file and relinks its callers.
 
-- [Field](../src/cuda/field) owns device field storage and the three diffusion sweeps. A warp stages adjacent X values in shared memory and each lane solves a line in increasing, then decreasing coordinate order. The other axes run directly over the same field.
+- [Field](../src/cuda/field) owns device field storage and the three diffusion sweeps. Each lane solves one line in increasing, then decreasing coordinate order. For FP32 lines of 16 through 128 voxels, a warp keeps up to 32 lines and both coefficient arrays in shared memory across the two passes. Other lengths and FP64 use streaming sweeps. The solver reapplies fixed faces between axes.
 - [Cell](../src/cuda/cell) holds numerical functions for forces, motion, phenotype, rules and contact traversal.
 - [Population setup](../src/cuda/population/setup.cuh) owns the configuration and allocation sequence. [Column planning](../src/cuda/population/columns.cuh) checks seed overrides, rules and optional behaviors. [Profile selection](../src/cuda/population/profiles.cuh) checks whether a phase uniquely determines its coefficients. Conflicting histories, transformations and asymmetric division keep per-slot references.
 - [Resident state](../src/cuda/population/state.cuh) owns device buffers. Each kernel receives a non-owning view. A [move-only buffer](../src/cuda/device_buffer.cuh) releases its device allocation at destruction. Replacing scratch storage discards its previous contents.
@@ -109,6 +111,8 @@ Spatial mechanics evaluates neighbors in bin order. A separate [movement kernel]
 Multiple GPUs use that buffer for every spatial pass. On one GPU, [FP32 setup](../src/cuda/population/mechanics_setup.cuh) subtracts unbacked cell pages from available VRAM and spends at most half the remainder on the buffer. If the budget is too small or allocation fails, the engine warns and fuses movement with forces. Single-GPU FP64 uses fused movement.
 
 Between mechanics passes the same buffer can hold [secretion inputs](../src/cuda/population/secretion.cuh) in diffusion voxel order. A phenotype or mechanics update invalidates the cached volume, type and live status. A single GPU skips filling the cache when the current step would immediately invalidate it. Mutable rates still come from the owning cell. Contact capture retains its own pre-move geometry.
+
+Ordered contact extensions use the same velocity buffer between mechanics passes. The engine precomputes finite force strengths for each pair of cell types. In FP32, the [neighbor loop](../src/cuda/cell/forces.cuh) can reject a pair if the largest separation along any axis exceeds the cell's extent plus the other voxel's maximum extent. Each extent includes both the cell radius and the adhesion reach. The remaining neighbors keep their original traversal order and full 3D distance test.
 
 ## Timestep and snapshots
 
