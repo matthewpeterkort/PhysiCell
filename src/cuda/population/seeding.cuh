@@ -287,16 +287,18 @@ void insert_resident_cells(gpu_resident_cells& p, std::span<const scheduled_cell
     {
         const auto rows = std::min(staging.capacity(), batch.size() - offset);
         staging.upload(batch.subspan(offset, rows));
-        seed_insertions<<<resident_blocks(rows), resident_block>>>(p.view, p.motion, p.insertion_seeds.data(),
-            staging.data(), first + static_cast<cell_slot>(offset), first_id + offset, static_cast<cell_slot>(rows));
-        CUDA_CHECK(cudaGetLastError());
+        p.field.devices.dispatch(device_scope::primary, resident_blocks(rows), [&](auto, auto blocks) {
+            seed_insertions<<<blocks, resident_block>>>(p.view, p.motion, p.insertion_seeds.data(),
+                staging.data(), first + static_cast<cell_slot>(offset), first_id + offset, static_cast<cell_slot>(rows));
+        });
         offset += rows;
     }
     if (p.view.members)
     {
         // Linked mechanics observes stable insertion order inside each voxel.
-        link_insertions<<<1, 1>>>(p.view, first, next.count);
-        CUDA_CHECK(cudaGetLastError());
+        p.field.devices.dispatch(device_scope::primary, 1, [&](auto, auto blocks) {
+            link_insertions<<<blocks, 1>>>(p.view, first, next.count);
+        });
     }
     CUDA_CHECK(cudaMemcpy(p.control.data(), &next, sizeof(next), cudaMemcpyHostToDevice));
     if (p.refresh_work_rows)

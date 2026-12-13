@@ -158,10 +158,11 @@ static void enqueue_diffusion(gpu_field* g)
     const auto reset_boundary = [&] {
         if constexpr (Fixed_Boundaries)
         {
-            const dim3 launch(g->fixed_face_blocks, static_cast<unsigned int>(g->fixed_faces.capacity()));
-            set_fixed_faces<<<launch, fixed_face_threads>>>(g->concentrations.data(), grid.nx, grid.ny, grid.nz,
-                grid.nv, g->fixed_faces.data());
-            CUDA_CHECK(cudaGetLastError());
+            g->devices.dispatch(device_scope::primary, g->fixed_face_blocks, [&](auto, auto blocks) {
+                const dim3 launch(blocks, static_cast<unsigned int>(g->fixed_faces.capacity()));
+                set_fixed_faces<<<launch, fixed_face_threads>>>(g->concentrations.data(), grid.nx, grid.ny,
+                    grid.nz, grid.nv, g->fixed_faces.data());
+            });
         }
     };
     if (g->nn)

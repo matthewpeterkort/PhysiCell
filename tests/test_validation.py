@@ -167,7 +167,7 @@ def test_fixed_field_faces(tmp_path):
     result = validate("--validate", model)
     assert result.returncode == 0, result.stderr
     result = validate("--validate", model, "--gpus", "2")
-    assert result.returncode != 0 and "require one CUDA device" in result.stderr, result
+    assert result.returncode == 0, result.stderr
     model.write_text(contents.replace("value: 38}", "value: -1}", 1))
     result = validate("--validate", model)
     assert result.returncode != 0 and "concentration is outside the supported range" in result.stderr, result
