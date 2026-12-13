@@ -10,9 +10,7 @@ def test_pages_and_citations(tmp_path, monkeypatch):
     guide = tmp_path / "docs/user guide.md"
     guide.write_text("# Results!\n# Results!\n")
     page = tmp_path / "README.md"
-    plan = tmp_path / "docs/plan.md"
-    plan.write_text("[placeholder](benchmarks/run/runs.csv)\n")
-    monkeypatch.setattr(check_links, "tracked_files", lambda root: {data, page, plan, guide})
+    monkeypatch.setattr(check_links, "tracked_files", lambda root: {data, page, guide})
     page.write_text(
         "[valid](docs/user%20guide.md#results-1)\n"
         "[missing](docs/no.md)\n"

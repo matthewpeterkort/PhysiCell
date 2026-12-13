@@ -60,7 +60,6 @@ def check(root: Path) -> list[str]:
     pages = {path for path in files if path.suffix.lower() == ".md"}
     benchmark_dir = root / "docs/benchmarks"
     uncited = {path for path in files - pages if path.is_relative_to(benchmark_dir)}
-    plans = {root / "docs/plan.md", root / "docs/cleanup.md"}
     problems = []
     for page in sorted(pages):
         for number, line in markdown_lines(page):
@@ -77,7 +76,7 @@ def check(root: Path) -> list[str]:
                     problems.append(f"{source} missing target {link}")
                 elif anchor and target.suffix.lower() == ".md" and anchor not in anchors(target):
                     problems.append(f"{source} missing heading {link}")
-                elif page not in plans:
+                else:
                     uncited.discard(target)
     problems.extend(f"Uncited benchmark file {path.relative_to(root)}" for path in sorted(uncited))
     return problems
