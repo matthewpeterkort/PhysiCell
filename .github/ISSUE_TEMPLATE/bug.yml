@@ -1,0 +1,22 @@
+name: Incorrect result or failure
+description: Report an unexpected simulation result, build failure or analysis error.
+body:
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Reproduction
+      description: Include the command and the smallest shareable YAML and input files.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed behavior
+      description: Include the simulation time, seed and relevant error or output.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include revision, precision, slot width, OS, compiler, CUDA and GPU count where relevant.
