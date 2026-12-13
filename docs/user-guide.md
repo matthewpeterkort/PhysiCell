@@ -15,9 +15,27 @@ Each command installs the selected binary as `./project_gpu`. The variants remai
 
 [FP32 positions](engine-architecture.md#numerics-and-precision) are stored relative to the center of the domain in steps of 0.00001 µm. Check a reference run when very small steps, steep responses or long durations matter. FP32 output rounds absolute positions to floating point, so consecutive saved positions can look identical even when the internal coordinates moved.
 
+## Choose GPUs and reserve space
+
+Start with one GPU. If the model needs more memory, try `--gpus 2` on one host with peer access and native peer atomics between each pair. Use `--capacity N` for the total number of slots, including expected growth. Measure a representative interval with the intended snapshot cadence and include the final write. More GPUs can increase communication time. See [one simulation across GPUs](engine-architecture.md#one-simulation-across-gpus).
+
+## Model support
+
+This standalone simulator implements a subset of [PhysiCell 1.14.2](https://github.com/MathCancer/PhysiCell) and builds on [Dante-Berth's fork](https://github.com/Dante-Berth/PhysiCell_vroom_vroom). You can edit models, run `make check`, and analyze saved snapshots on macOS. The simulation runs on Linux with CUDA.
+
+| Supported | Outside the current scope |
+| --- | --- |
+| Regular 3D Cartesian grids with up to eight substrates and fixed-concentration faces | 2D runs, fixed interior field nodes, intracellular substrate tracking |
+| Live cycle, apoptosis, necrosis, built-in motility, springs, and cell interactions | Ki-67 cycles, custom C++ callbacks, intracellular plug-ins |
+| Scheduled cell insertion and the compiled glioblastoma model | Loading arbitrary device extensions at runtime |
+| Extracellular CBHG v3 rules targeting secretion, migration speed, or a death rate | Other CBHG signals and targets |
+| YAML models, CSV cell positions, CSV or MAT initial fields, compact and legacy snapshot layouts | Native XML loading, MultiCellDS output, direct PhysiCell Studio integration |
+
+Use the [XML converter](../scripts/convert_model_xml.py) to migrate settings, then validate the resulting YAML. Models that depend on host callbacks, unsupported cycle types, or plugins still need a model port.
+
 ## Configure a model
 
-Edit [settings.yaml](../config/settings.yaml) and its referenced CSV files. Run from the repository root for these relative paths. Changing a YAML model requires no recompilation. See the [supported model features](../README.md#model-support) before converting a model.
+Edit [settings.yaml](../config/settings.yaml) and its referenced CSV files. Run from the repository root for these relative paths. Changing a YAML model requires no recompilation. See the [supported model features](#model-support) before converting a model.
 
 ```sh
 ./project_gpu --validate config/settings.yaml
@@ -51,9 +69,8 @@ The table groups related keys under their parent. Use matching physical units th
 | `cell_rules[]` | `enabled`, `protocol`, `version`, `format`, `folder`, `filename` | Load a CBHG v3 CSV. See the [rule rows](../config/cell_rules.csv) and [parser](../src/config/cell_rules.cpp). |
 | `initial_conditions.cell_positions` | `enabled`, `type`, `folder`, `filename` | A [cell CSV](../config/cells.csv) supplies positions and types, optionally with supported behavior overrides. |
 | `cell_insertions[]` | `time`, `positions` | Insert a CSV batch at the first diffusion boundary at or after the requested simulation time. |
+| `extensions.glioblastoma` | `tumor`, `car_t_cells`, `break_distance` | Enable the [compiled glioblastoma module](#enable-the-glioblastoma-model-extension) and set its response and contact parameters. |
 | `user_parameters` | `number_of_cells`, `random_seed` | Set `number_of_cells` as a typed integer parameter with a value **per type**. Set it to zero for CSV-only seeding. An integer seed here overrides the seed under `options`. |
-
-To migrate an upstream XML model, use the [converter](../scripts/convert_model_xml.py) and validate the result. Conversion preserves configuration structure. A model that depends on host callbacks, unsupported cycle types or plugins still needs a model port.
 
 ### Schedule cell insertion
 
@@ -65,13 +82,17 @@ cell_insertions:
     positions: config/second-dose.csv
 ```
 
-Each file has an `x,y,z,type` header. Supply positions inside the domain and names from `cell_definitions`. Inserted cells start with their type defaults. Entries due at the same boundary execute in YAML order, and IDs follow CSV row order within a batch. The engine inserts a batch before transport, phenotype and mechanics for that step. An insertion at time zero follows the initial snapshot. Checkpoints record which batches already ran and verify the CSV inputs on restart.
+Each file has an `x,y,z,type` header. Supply positions inside the domain and names from `cell_definitions`. Inserted cells start with their type defaults. Entries due at the same boundary execute in YAML order, and IDs follow CSV row order within a batch.
+
+The engine inserts a batch before transport, phenotype, and mechanics for that step. The initial snapshot precedes time-zero doses. A scheduled snapshot at the same boundary as a later dose also precedes insertion. For example, the day-7 frame in the sequential PBT025 run still contains only the first group. Checkpoints record which batches already ran and verify the CSV inputs on restart.
 
 The default capacity includes every configured batch and the usual division headroom. When setting `--capacity` explicitly, leave room for the largest expected live population, including inserted cells and daughters. A batch that exceeds available capacity fails before any of its cells are inserted.
 
 ### Enable the glioblastoma model extension
 
-The compiled CUDA extension adds oxygen-dependent tumor proliferation and necrosis, immunostimulant secretion, and antigen-specific CAR T-cell docking and killing. Define the named substrates, cell types, and custom scalars in the same model. The [21-day notebook](../examples/glioblastoma/glioblastoma.ipynb) uses a [complete model](../examples/glioblastoma/model.yaml) with synthetic tissue. The following fragment shows the input shape.
+The compiled CUDA extension adds oxygen-dependent tumor proliferation and necrosis, immunostimulant secretion, and antigen-specific CAR T-cell docking and killing. Define the named substrates, cell types, and custom scalars in the same model. The default build includes the extension.
+
+The [21-day example](../examples/glioblastoma/README.md) uses the same [model settings](../examples/glioblastoma/model.yaml) for the synthetic benchmark and the reconstructed PBT025 tissue. Both disable tumor division and use antigen levels on a 0 to 100 scale. The following smaller example illustrates the YAML structure with a normalized antigen scale and one CAR T-cell type.
 
 ```yaml
 extensions:
@@ -116,7 +137,7 @@ The extension uses the first eligible tumor in the actor's mechanics voxel, incl
 | CAR T-cell `direction_distribution` | `uniform_sphere` | `uniform_polar_angle` draws the polar angle uniformly. This gives the poles more weight than sampling uniformly over the sphere. |
 | Tumor `exchange_after_kill` | `immediate` | `phenotype_refresh` retains the previous exchange coefficients for a kill between phenotype updates. Death and the rates reported in snapshots change immediately. A kill on a phenotype step uses the new rates right away. |
 
-The `is_motile` column reflects suppression at the last mechanics update. Distinguish it from passive motion and the speed of an active cell. See the [port and validation plan](glioblastoma-port-plan.md) for the reference behavior and remaining gaps.
+The `is_motile` column reflects suppression at the last mechanics update. Distinguish it from passive motion and the speed of an active cell. See [glioblastoma model validation](glioblastoma-validation.md) for the reference behavior, measured outcomes, and remaining uncertainties.
 
 ## Python interface
 
@@ -171,7 +192,7 @@ Choose the model in YAML and select resources at launch. CLI arguments and Pytho
 | Total cell slots | — | `--capacity N` | `cell_capacity` | At least 64, plus growth headroom when division is possible | — |
 | Pin eligible columns | — | `--host-columns on\|off` | `host_columns` | Off | — |
 | Volume slots in host memory | — | `--host-volume-slots N` | `host_volume_slots` | 0 | — |
-| Mechanics bin width in µm | `options.gpu_mechanics_bin_width` | — | — | 10, also accepts 15 or 30 | — |
+| Mechanics bin width in µm | `options.gpu_mechanics_bin_width` | — | — | Spatial traversal defaults to 10 and accepts 15 or 30. Ordered contacts use 30. | — |
 | Spring adjacency budget | `options.gpu_spring_degree` | — | — | Model requirement | — |
 | Model | File contents | Positional path | `model` | CLI uses `config/settings.yaml` | — |
 | Validate only | — | `--validate` | — | Off | — |
@@ -237,6 +258,14 @@ print(snapshot.metadata["cells"]["columns"])
 `cells()` returns one row per cell. `cell_column(name)` uses the manifest's column offsets and returns a one-dimensional array for scalars or a two-dimensional array for vectors. `fields()` returns one row per voxel with XYZ, voxel volume, and substrate concentrations. `substrate(name)` selects a concentration in voxel order.
 
 Use the individual column and substrate methods for large runs. Opening a manifest only reads metadata. Dense data is memory-mapped, and requesting a shared cell column allocates just the requested result plus decoding work space. Materializing the full cell matrix costs four or eight bytes per value, plus temporary storage. Keep the manifest and its companions in the same directory. Copy a slice to make it writable.
+
+### Draw a cross-section
+
+The [SVG renderer](../scripts/render_svg.py) draws the cells that intersect a horizontal plane. The radius of each circle depends on the cell radius and its distance from the plane. Add `--substrate` to color the nearest voxel layer.
+
+```sh
+python scripts/render_svg.py output/python-demo/final.json --z 0 --substrate cytokine -o output/python-demo/center.svg
+```
 
 ### Contacts and stable IDs
 

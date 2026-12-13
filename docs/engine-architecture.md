@@ -46,7 +46,7 @@ The [build](../Makefile) discovers directories under `extensions/` that contain 
 
 Each directory defines `BioFVM::extensions::<directory>::Model` in `model.h` and `Model::Device` in `device.cuh`. The [host contract](../src/extensions/model.h) lets a module resolve names and request rate columns and contacts before allocation. The device object owns its per-run CUDA buffers. Its trivially copyable `phenotype` rule receives a [cell view](../src/cuda/extensions/phenotype.cuh) inside the existing phenotype kernel. Active rules multiply their live-cycle factors in sorted module directory order.
 
-One module can own ordered contacts. Its [contact phase](../src/cuda/extensions/contacts.cuh) dispatches work after pair forces and before movement. It may borrow the two scratch arrays only for that phase. The engine owns the buffers, peer coordination and the time step. See the [glioblastoma device binding](../extensions/glioblastoma/device.cuh) for a complete example.
+One module can own ordered contacts. Its [contact phase](../src/cuda/extensions/contacts.cuh) dispatches work after pair forces and before movement. It may borrow the two scratch arrays only for that phase. The engine owns the buffers, peer coordination, and the time step. The [glioblastoma device binding](../extensions/glioblastoma/device.cuh) implements this contract. The synthetic and reconstructed tissues use the same extension. Their [inputs and validation endpoints](glioblastoma-validation.md) differ.
 
 ## Numerics and precision
 
@@ -188,10 +188,7 @@ The [checkpoint writer](../src/cuda/population/checkpoint.cuh) streams active co
 
 - `make check` exercises host component math, an independent [diffusion reference](../tests/test_diffusion_cuda.cpp), MAT input and [capacity, ID and layout limits](../tests/test_population_limits.cpp).
 - `make check-analysis` tests the lattice generator, model converter and snapshot reader.
-- `make check-gpu` runs CUDA components, [resident model behavior](../tests/test_resident_model.py), repeated model loads and [cell storage checks](../tests/test_column_storage.py).
-- `make check-gpu-memcheck` runs the storage tests under Compute Sanitizer, including simultaneous births and removals, page release and regrowth.
-- `make check-multi-gpu` compares [snapshots and state](../tests/test_multi_gpu.py) for a single device and connected peers.
-- `make check-models` validates all YAML files in `config/` and any `examples/` directory with no visible device. It needs a built executable.
-- `make check-gpu` also exercises [Python launches](../tests/test_python_bindings.py) and compares both snapshot formats.
+- `make check-gpu` runs the CUDA components, repeated model loads, [cell storage checks](../tests/test_column_storage.py), [restart cases](../tests/test_checkpoint.py), [glioblastoma tests](../tests/test_glioblastoma.py), and [Python integration](../tests/test_python_bindings.py).
+- `make check-models` builds the executable and validates the YAML files under `config/` and `examples/` with no visible GPU. The [validation guide](validation.md#what-runs-where) also lists the memory and peer checks.
 
 Code from the original import that was removed before `c0697b5` can be recovered with `git show 3e222d2:<path>`.
