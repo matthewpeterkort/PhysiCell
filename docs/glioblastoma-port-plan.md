@@ -20,7 +20,7 @@ Run a 3D tumor with scheduled CAR T-cell doses and compare it with the published
 ## 1. Add fixed field boundaries
 
 - Parse fixed concentration by substrate and face. The field solver owns the boundary representation and enforcement. Keep the existing zero-flux sweep for models without fixed values. Start with a compact face description and avoid a second full field or a dense boundary mask per substrate.
-- Check the published BioFVM boundary application points around diffusion sweeps and their relationship to secretion and uptake. Test faces, edges, corners, one fixed substrate alongside a zero-flux substrate, and the interior concentration profile. Compare against both the pinned CPU solver and an independent diffusion reference. Account for flux through the fixed boundary in mass checks. [CUDA sweeps](../src/cuda/field/diffusion.cu#L153)
+- Check the published BioFVM boundary application points around diffusion sweeps and their relationship to secretion and uptake. Test faces, edges, corners, one fixed substrate alongside a zero-flux substrate, and the interior concentration profile. Compare against both the pinned CPU solver and an independent diffusion reference. Account for flux through the fixed boundary in mass checks. [CUDA sweeps](../src/cuda/field/diffusion.cu#L259)
 - Hold cell count constant and vary grid volume and enabled faces when profiling. Report boundary application time and bytes separately from field sweep time and field storage. Verify disabled models take their existing transport path.
 
 ## 2. Add scheduled cell insertion

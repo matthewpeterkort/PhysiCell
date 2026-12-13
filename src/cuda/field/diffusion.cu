@@ -1,6 +1,8 @@
 #include "storage.cuh"
 #include "thomas.h"
 
+#include <type_traits>
+
 namespace BioFVM
 {
 static __global__ void set_fixed_faces(real* field, unsigned int nx, unsigned int ny,
@@ -150,6 +152,109 @@ static __global__ void k_thomas_x(unsigned int first_block, real* __restrict__ f
     }
 }
 
+// A warp stages 32 complete lines and their two coefficient arrays. An odd
+// stride assigns adjacent lanes to different banks in the two serial sweeps.
+constexpr unsigned int max_cached_line = 128;
+
+static constexpr std::size_t line_storage(unsigned int length)
+{
+    return (tile_width * (length | 1u) + 2 * length) * sizeof(real);
+}
+
+template<bool Load>
+static __device__ void transpose_lines(real* plane, real* tile, unsigned int pitch,
+                                        unsigned int length, unsigned int rows)
+{
+    // All lanes advance by the same chunk. A partial last chunk still needs
+    // every active column to transfer every row, even in a short final warp.
+    for (unsigned int base = 0; base < length; base += tile_width)
+    {
+        const auto x = base + threadIdx.x;
+        if (x < length)
+        {
+            #pragma unroll 8
+            for (unsigned int row = 0; row < rows; ++row)
+            {
+                if constexpr (Load)
+                    tile[row * pitch + x] = plane[row * length + x];
+                else
+                    plane[row * length + x] = tile[row * pitch + x];
+            }
+        }
+    }
+}
+
+template<bool Contiguous>
+static __global__ void k_thomas_lines(unsigned int first_block, real* __restrict__ field, unsigned int voxels,
+    unsigned int substrates, unsigned int length, unsigned int stride, unsigned int lines,
+    const real* __restrict__ denominator, const real* __restrict__ coefficient,
+    const real* __restrict__ diffusion, const unsigned int* diffusing, unsigned int groups)
+{
+    const auto group = first_block + blockIdx.x;
+    const auto lane = threadIdx.x;
+    const auto substrate = diffusing[group / groups];
+    const auto first = (group % groups) * tile_width;
+    const auto rows = min(tile_width, lines - first);
+    auto* plane = field + static_cast<std::size_t>(substrate) * voxels;
+    const auto scale = diffusion[substrate];
+    extern __shared__ real tile[];
+    const auto pitch = length | 1u;
+    auto* values = tile + lane * pitch;
+    auto* forward = tile + tile_width * pitch;
+    auto* backward = forward + length;
+
+    #pragma unroll
+    for (unsigned int base = 0; base < max_cached_line; base += tile_width)
+    {
+        const auto i = base + lane;
+        if (i < length)
+        {
+            const auto offset = i * substrates + substrate;
+            forward[i] = denominator[offset];
+            backward[i] = coefficient[offset];
+        }
+    }
+    const auto line = first + lane;
+    const auto origin = (line / stride) * (stride * length) + line % stride;
+    if constexpr (Contiguous)
+        transpose_lines<true>(plane + first * length, tile, pitch, length, rows);
+    else if (lane < rows)
+    {
+        #pragma unroll 16
+        for (unsigned int i = 0; i < length; ++i)
+            values[i] = plane[origin + i * stride];
+    }
+    __syncwarp();
+
+    if (lane < rows)
+    {
+        real previous = 0;
+        #pragma unroll 8
+        for (unsigned int i = 0; i < length; ++i)
+        {
+            previous = thomas_forward(values[i], previous, scale, forward[i]);
+            values[i] = previous;
+        }
+        #pragma unroll 8
+        for (unsigned int i = length - 1; i > 0; --i)
+        {
+            previous = thomas_backward(values[i - 1], previous, backward[i - 1]);
+            values[i - 1] = previous;
+        }
+    }
+    if constexpr (Contiguous)
+    {
+        __syncwarp();
+        transpose_lines<false>(plane + first * length, tile, pitch, length, rows);
+    }
+    else if (lane < rows)
+    {
+        #pragma unroll 16
+        for (unsigned int i = 0; i < length; ++i)
+            plane[origin + i * stride] = values[i];
+    }
+}
+
 template<bool Fixed_Boundaries>
 static void enqueue_diffusion(gpu_field* g)
 {
@@ -179,9 +284,32 @@ static void enqueue_diffusion(gpu_field* g)
     }
 
     reset_boundary();
-    const auto sweep = [&](unsigned int length, unsigned int stride,
+    const auto sweep = [&](auto contiguous, unsigned int length, unsigned int stride,
                            const real* denominator, const real* coefficient) {
+        constexpr bool x_axis = decltype(contiguous)::value;
         const auto lines = grid.nv / length;
+        const auto groups = 1 + (lines - 1) / tile_width;
+        // Short lines do too little work to amortize staging. Longer lines
+        // keep the streaming kernels' bounded shared-memory footprint.
+        if (sizeof(real) == 4 && length >= 16 && length <= max_cached_line)
+        {
+            g->devices.dispatch(g->transport, groups * g->nd, [&](auto first, auto blocks) {
+                k_thomas_lines<x_axis><<<blocks, tile_width, line_storage(length)>>>(first, g->concentrations.data(),
+                    grid.nv, grid.ns, length, stride, lines, denominator, coefficient,
+                    g->diffusion_scale.data(), g->diffusing.data(), groups);
+            });
+            return;
+        }
+        if (x_axis && length >= tile_width)
+        {
+            constexpr auto warps = block / tile_width;
+            const auto work = static_cast<std::size_t>(groups) * g->nd;
+            g->devices.dispatch(g->transport, (work + warps - 1) / warps, [&](auto first, auto blocks) {
+                k_thomas_x<<<blocks, block>>>(first, g->concentrations.data(), grid.nv, grid.ns, length, lines,
+                    groups, denominator, coefficient, g->diffusion_scale.data(), g->diffusing.data(), g->nd);
+            });
+            return;
+        }
         const auto work = static_cast<std::size_t>(lines) * g->nd;
         g->devices.dispatch(g->transport, (work + block - 1) / block, [&](auto first, auto blocks) {
             k_thomas_axis<<<blocks, block>>>(
@@ -189,24 +317,11 @@ static void enqueue_diffusion(gpu_field* g)
                 coefficient, g->diffusion_scale.data(), g->diffusing.data(), g->nd);
         });
     };
-    if (grid.nx >= tile_width)
-    {
-        constexpr auto warps = block / tile_width;
-        const auto lines = grid.nv / grid.nx;
-        const auto groups = 1 + (lines - 1) / tile_width;
-        const auto work = static_cast<std::size_t>(groups) * g->nd;
-        g->devices.dispatch(g->transport, (work + warps - 1) / warps, [&](auto first, auto blocks) {
-            k_thomas_x<<<blocks, block>>>(first, g->concentrations.data(),
-                grid.nv, grid.ns, grid.nx, lines, groups, g->denom_x.data(), g->cx.data(),
-                g->diffusion_scale.data(), g->diffusing.data(), g->nd);
-        });
-    }
-    else
-        sweep(grid.nx, 1, g->denom_x.data(), g->cx.data());
+    sweep(std::true_type{}, grid.nx, 1, g->denom_x.data(), g->cx.data());
     reset_boundary();
-    sweep(grid.ny, grid.nx, g->denom_y.data(), g->cy.data());
+    sweep(std::false_type{}, grid.ny, grid.nx, g->denom_y.data(), g->cy.data());
     reset_boundary();
-    sweep(grid.nz, grid.nx * grid.ny, g->denom_z.data(), g->cz.data());
+    sweep(std::false_type{}, grid.nz, grid.nx * grid.ny, g->denom_z.data(), g->cz.data());
     reset_boundary();
 }
 

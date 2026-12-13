@@ -217,10 +217,11 @@ int main()
         std::fprintf(stderr, "Uniform diffusion or repeated uptake changed the expected concentration\n");
         return EXIT_FAILURE;
     }
-    for (auto width : {1u, 23u, 31u, 32u, 33u, 64u, 65u, 150u, 596u})
+    for (auto width : {1u, 15u, 16u, 23u, 31u, 32u, 33u, 64u, 65u, 127u, 128u, 129u, 150u, 596u})
         if (!check_grid(width, 17, 19) || !check_grid(width, 4, 8))
             return EXIT_FAILURE;
-    if (gpu_backend_is_cuda() && (!check_grid(1, 7, 9, true) || !check_grid(33, 4, 7, true)))
+    if (gpu_backend_is_cuda() && (!check_grid(1, 7, 9, true) || !check_grid(33, 4, 7, true) ||
+                                  !check_grid(90, 75, 8, true) || !check_grid(17, 128, 33, true)))
         return EXIT_FAILURE;
     return EXIT_SUCCESS;
 }
