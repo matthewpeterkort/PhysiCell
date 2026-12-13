@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- [Inspect saved simulations in 3D](user-guide.md#inspect-a-snapshot-in-3d) with optional PyVista support for cells and concentration fields.
 - Run the [3D glioblastoma example](../examples/glioblastoma/README.md) with a compiled model extension, fixed field boundaries and scheduled cell insertion.
 - [Reconstruct the PBT025 marker layout](../examples/glioblastoma/README.md#reconstruct-the-mixed-tissue) from a local copy of Figure 2. The notebook compares two schedules and a spatial control across ten seeds.
 - Load scalar CSV overrides directly into packed cell data. Cache medium-length FP32 diffusion lines in shared memory and skip distant pairs without changing contact order.

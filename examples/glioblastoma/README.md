@@ -2,6 +2,10 @@
 
 [Open the executed notebook](glioblastoma.ipynb) to compare two CAR T-cell schedules over 21 simulated days. You can [rerun the analysis](#rerun-the-analysis) on a laptop using the saved trials.
 
+[![PyVista rendering of the reconstructed tissue on day 21 and a magnified 40 µm central slab](results/pbt025-day21.png)](glioblastoma.ipynb)
+
+**Day 21, simultaneous dosing, seed 17.** The left panel shows all 65,955 cell centers in the reconstructed PBT025 tissue. The right panel looks down through the central 40 µm. Teal marks live marker-positive tissue, gray marker-negative tissue, gold dying tissue and red CAR T cells. [Explore the 3D data](#inspect-the-tissue-in-3d).
+
 ## What this reproduces
 
 The [PBT025 reconstruction](#reconstruct-the-mixed-tissue) uses the marker layout in [Li et al., Figure 2](https://pmc.ncbi.nlm.nih.gov/articles/PMC12873299/#Fig2). It starts with 80,000 tissue cells, **37,110 of which are positive for at least one marker**. Both schedules introduce 100 CAR T cells for each of three antigens. The [model](model.yaml) disables tumor division, as in the [released treatment configuration](https://github.com/tony1747/Physicell_Project/blob/ad79b80264541862905fd8916fea85349151ecdf/config/PhysiCell_settings_025default1.xml#L159-L169).
@@ -78,7 +82,30 @@ python -m pip install -e '.[notebook]'
 jupyter lab examples/glioblastoma/glioblastoma.ipynb
 ```
 
-The notebook reads the [daily observations](results/daily.csv), [projected counts and CAR T coordinates](results/maps.npz), [PBT025 trials](results/pbt025.csv) and [measurements](results/measurements.json). The measurements include the [build hash](../../docs/CONTRIBUTING.md#gpu-checks-on-arc), input hashes, compiler flags and individual trials. The plots run without CUDA or network access.
+The notebook reads the [daily observations](results/daily.csv), [projected counts and CAR T coordinates](results/maps.npz), [PBT025 trials](results/pbt025.csv), [3D frame](results/pbt025-day21.vtp) and [measurements](results/measurements.json). The measurements include the [build hash](../../docs/CONTRIBUTING.md#gpu-checks-on-arc), input hashes, compiler flags and individual trials. The plots run without CUDA or network access.
+
+## Inspect the tissue in 3D
+
+In the notebook, find **What does the reconstructed tissue look like in 3D?** Set `interactive = True` and rerun that cell to rotate and zoom in Jupyter. GitHub displays the saved camera views. You can also open the [VTK point cloud](results/pbt025-day21.vtp) directly in ParaView.
+
+The file contains the scheduled day-21 cell positions, radii, IDs, types, death flags and a derived marker flag from a repeat of the simultaneous seed-17 run on one A40. It retains all 22,765 positive cells, including those awaiting removal. The central view selects the 997 cells with centers inside a 480 × 320 × 40 µm box. The white regions show gaps between visible cells in that selection.
+
+To export your own frame after [running the reconstruction](#reconstruct-the-mixed-tissue), use the [PyVista extra](../../docs/user-guide.md#inspect-a-snapshot-in-3d) or the notebook environment. Replace the manifest path with the frame you want to inspect.
+
+```python
+from physicell import Snapshot
+from physicell.visualization import cell_cloud
+
+frame = Snapshot("output/glioblastoma/pbt025/simultaneous-17/run/output00000021.json")
+cells = cell_cloud(frame)
+positive = (
+    (frame.cell_column("EGFR_antigen_level") >= 45)
+    | (frame.cell_column("IL13_antigen_level") >= 55)
+    | (frame.cell_column("HER2_antigen_level") >= 40)
+)
+cells["marker_positive"] = ((cells["cell_type"] == 0) & positive).astype("uint8")
+cells.save("day21.vtp")
+```
 
 ## Rerun the simulation
 

@@ -2,7 +2,15 @@
 
 ## Build and choose a precision
 
-Run the simulator on Linux with CUDA, C++20, libyaml and pkg-config. The [quick start](../README.md#build-and-run) uses the bundled model. The Python reader and host tests also work on macOS.
+On Linux, install Make, a C++20 compiler, the CUDA toolkit with CUB, an NVIDIA driver, libyaml development headers and pkg-config. Build and run the bundled model from the repository root.
+
+```sh
+make -j8
+./project_gpu --validate config/settings.yaml
+./project_gpu config/settings.yaml --run-dir output/demo --snapshots on
+```
+
+Open `output/demo/run.json` for the run summary. The [Python reader](#python-interface) and host tests also work on macOS.
 
 | Build command | Intended use |
 | --- | --- |
@@ -153,7 +161,7 @@ pip install -e .
 
 The install includes NumPy. Editable mode picks up Python changes from the checkout.
 
-To run simulations, [build `project_gpu`](../README.md#build-and-run) on a Linux CUDA machine. Install the Python package on any machine where you want to analyze existing snapshots.
+To run simulations, [build `project_gpu`](#build-and-choose-a-precision) on a Linux CUDA machine. You can analyze existing snapshots without CUDA.
 
 ### Run a model
 
@@ -258,6 +266,30 @@ print(snapshot.metadata["cells"]["columns"])
 `cells()` returns one row per cell. `cell_column(name)` uses the manifest's column offsets and returns a one-dimensional array for scalars or a two-dimensional array for vectors. `fields()` returns one row per voxel with XYZ, voxel volume, and substrate concentrations. `substrate(name)` selects a concentration in voxel order.
 
 Use the individual column and substrate methods for large runs. Opening a manifest only reads metadata. Dense data is memory-mapped, and requesting a shared cell column allocates just the requested result plus decoding work space. Materializing the full cell matrix costs four or eight bytes per value, plus temporary storage. Keep the manifest and its companions in the same directory. Copy a slice to make it writable.
+
+### Inspect a snapshot in 3D
+
+Install `pip install -e '.[viz]'` for [PyVista](https://docs.pyvista.org/) or use `pip install -e '.[notebook]'` for Jupyter with interactive controls. The [glioblastoma notebook](../examples/glioblastoma/README.md#inspect-the-tissue-in-3d) includes a saved 3D frame you can explore without running a simulation.
+
+```python
+import pyvista as pv
+from physicell import Snapshot
+from physicell.visualization import cell_cloud, field_grid
+
+frame = Snapshot("output/python-demo/final.json")
+cells = cell_cloud(frame)
+fields = field_grid(frame, "cytokine")
+cells.save("cells.vtp")
+fields.save("cytokine.vti")
+
+view = pv.Plotter()
+actor = view.add_mesh(cells, scalars="cell_type", style="points_gaussian",
+                      render_points_as_spheres=True, emissive=False)
+actor.mapper.scale_array = "radius"
+view.show()
+```
+
+`cell_cloud` returns one point per cell with XYZ coordinates, exact IDs, radii, types and death flags. Pass extra column names to include per-cell values. `field_grid` stores concentrations at voxel centers and includes all substrates if you omit the names. Both datasets keep the simulation time and units. You can open the exported files together in ParaView. Each selected array takes host memory, so load one frame at a time for large runs.
 
 ### Draw a cross-section
 

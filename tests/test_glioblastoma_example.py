@@ -70,3 +70,17 @@ def test_daily_counts_match_projected_cells():
         np.testing.assert_array_equal(frames["viable_tumor"].sum(axis=(1, 2)), daily["viable_tumor"][days])
         assert frames["car_xy"].shape == (len(days), 300, 2)
         assert np.isfinite(frames["car_xy"]).all()
+
+
+def test_pyvista_day21_matches_reconstructed_seed17():
+    pv = pytest.importorskip("pyvista")
+    cloud = pv.read(RESULTS / "pbt025-day21.vtp")
+    trials = np.genfromtxt(RESULTS / "pbt025.csv", names=True, delimiter=",")
+    expected = trials["simultaneous_remaining"][trials["seed"] == 17].item()
+    assert cloud.field_data["simulation_time"][0] == 30240
+    assert cloud.field_data["time_units"][0] == "min"
+    assert cloud.n_points == len(np.unique(cloud["ID"])) == 65955
+    assert np.isfinite(cloud.points).all() and (cloud["radius"] > 0).all()
+    assert np.count_nonzero(cloud["marker_positive"]) == expected
+    assert not cloud["marker_positive"][cloud["cell_type"] != 0].any()
+    np.testing.assert_array_equal(np.unique(cloud["cell_type"], return_counts=True)[1], [65655, 100, 100, 100])

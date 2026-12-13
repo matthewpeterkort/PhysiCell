@@ -1,17 +1,19 @@
 # PhysiCell CUDA
 
+[![CI](https://github.com/matthewpeterkort/PhysiCell/actions/workflows/ci.yml/badge.svg)](https://github.com/matthewpeterkort/PhysiCell/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/matthewpeterkort/PhysiCell)](https://github.com/matthewpeterkort/PhysiCell/releases)
+
 PhysiCell CUDA is a GPU-resident implementation of PhysiCell-style tissue modeling with configurable cell behavior and single-run multi-GPU support.
 
-## Build and run
+## Install Python bindings
 
-On Linux, install a C++20 compiler, the CUDA toolkit, an NVIDIA driver, libyaml development headers, and pkg-config. Run these commands from the repository root.
+From the repository root with Python 3.10 or newer, run
 
 ```sh
-make -j8
-./project_gpu --validate config/settings.yaml
-./project_gpu config/settings.yaml --run-dir output/demo --snapshots on
+pip install -e .
 ```
 
-Open `output/demo/run.json` for the run summary. Follow the [user guide](docs/user-guide.md) to configure a model and analyze snapshots in Python.
+Analyze saved snapshots with [Python](docs/user-guide.md#python-interface). To run simulations, [build the CUDA executable](docs/user-guide.md#build-and-choose-a-precision) on Linux.
 
 [Run on ARC](docs/arc.md) · [Architecture](docs/engine-architecture.md) · [Validation](docs/validation.md) · [Contributing](docs/CONTRIBUTING.md) · [Changelog](docs/CHANGELOG.md)
