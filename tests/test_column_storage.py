@@ -91,7 +91,7 @@ def compare_frames(reference, target):
 
 
 def check_motility(directory, *, memcheck=False):
-    """Keep a motile type on either side of an omitted type in the slot order."""
+    """Check mixed motility across the host volume boundary."""
     config = read_model(ROOT / "tests/fixtures/fixed-90m.yaml")
     for axis in "xyz":
         config["domain"][axis + "_max"] = "600"
@@ -102,14 +102,12 @@ def check_motility(directory, *, memcheck=False):
         options["enabled"] = "false" if index == 1 else "true"
     model = directory / "directions.yaml"
     write_model(config, model)
-    compact, dense = directory / "omitted", directory / "dense"
-    # A host volume split forces a separate record for every slot.
-    for slots, target, omitted in ((0, compact, 23_334), (1, dense, 0)):
+    device, split = directory / "device", directory / "split"
+    for slots, target in ((0, device), (1, split)):
         result = simulate(model, target, 70_002, slots, snapshots=True, memcheck=memcheck)
         assert result.returncode == 0, result.stderr
-        assert f"CUDA motility omitted {omitted} rows" in result.stderr, result.stderr
-    compare_frames(dense, compact)
-    print("Dense and sparse motility snapshots matched")
+    compare_frames(device, split)
+    print("Mixed motility snapshots matched across volume placements")
 
 
 def check_compaction(directory, mode, divide, empty, *, memcheck=False):

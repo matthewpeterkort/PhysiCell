@@ -17,29 +17,16 @@ struct volume_components
 
 static_assert(sizeof(volume_components) == 32);
 
-// An immutable table is indexed by type. Mutable columns use dense slots.
 // In a staged launch, first_host is the initial slot in the current batch.
 struct volume_column
 {
     volume_components* device{};
     volume_components* tail{};
     unsigned int first_host{};
-    const volume_components* shared{};
 
     __device__ volume_components& operator[](unsigned int slot) const
     {
         return slot < first_host ? device[slot] : tail[slot - first_host];
-    }
-
-    __device__ const volume_components& read(unsigned int slot, unsigned int type) const
-    {
-        return shared ? shared[type] : (*this)[slot];
-    }
-
-    __device__ void store(unsigned int slot, volume_components value) const
-    {
-        if (!shared)
-            (*this)[slot] = value;
     }
 };
 

@@ -31,7 +31,7 @@ static void distribute_population(gpu_resident_cells& p)
     if (!devices.multiple())
         return;
     const auto spread = [&](auto&... columns) { (columns.distribute(devices), ...); };
-    spread(p.shared_volumes, p.rate_table, p.profiles);
+    spread(p.rate_table, p.profiles);
     spread(p.pairs, p.spatial_scratch, p.velocities, p.voxel_reach, p.block_reach,
         p.centers, p.neighbor_offsets, p.neighbors, p.heads, p.tails, p.members);
     spread(p.spring_counts, p.spring_targets, p.detachments, p.attacks, p.interaction_events,
@@ -143,16 +143,13 @@ static void initialize_membership(gpu_resident_cells& p, const resident_populati
 
 static resident_view initialize_columns(gpu_resident_cells& p, const resident_population& initial,
                                         const population_plan& plan, std::span<const resident_type> types,
-                                        const column_requirements& needs, bool can_die)
+                                        const column_requirements& needs)
 {
     schedule_population(p, p.columns.paged() ? plan.count : plan.capacity, plan.capacity);
     auto* cells = p.columns.allocate<resident_cell_state>(plan.capacity);
-    const auto volumes = prepare_volumes(p, initial, plan.capacity, can_die);
-    if (volumes.shared)
-        p.fixed_cells_per_type = initial.generated_per_type;
+    const auto volumes = prepare_volumes(p, initial, plan.capacity);
     if (initial.report_phase_times)
-        std::clog << "CUDA volumes shared_types " << (volumes.shared ? initial.types.size() : 0)
-                  << " host_slots " << initial.host_volume_slots << " host_bytes "
+        std::clog << "CUDA volumes host_slots " << initial.host_volume_slots << " host_bytes "
                   << initial.host_volume_slots * sizeof(volume_components) << '\n';
     auto* locations = p.columns.allocate<gpu_cell_location>(plan.capacity);
     if (!initial.locations.empty())
@@ -248,7 +245,7 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
 
     resident_profile_tables profiles;
     const auto types = prepare_profile_types(initial, profiles);
-    p.view = initialize_columns(p, initial, plan, types, needs, can_die);
+    p.view = initialize_columns(p, initial, plan, types, needs);
     std::vector<resident_seed> seeds_by_type;
     seeds_by_type.reserve(initial.seed_types.size());
     for (const auto& cell : initial.seed_types)

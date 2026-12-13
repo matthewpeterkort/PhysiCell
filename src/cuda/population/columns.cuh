@@ -1,7 +1,6 @@
 #pragma once
 
 #include "state.cuh"
-#include "volume_equilibrium.h"
 
 #include <algorithm>
 #include <array>
@@ -10,7 +9,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iostream>
 #include <vector>
 
 namespace BioFVM
@@ -122,52 +120,13 @@ struct column_requirements
 static constexpr unsigned int resident_transfer_rows = 65536;
 
 static volume_column prepare_volumes(gpu_resident_cells& p, const resident_population& initial,
-                                     unsigned int capacity, bool can_die)
+                                     unsigned int capacity)
 {
     const auto slots = initial.host_volume_slots;
     if (slots > capacity)
         throw std::invalid_argument("Host volume slots exceed cell capacity");
-    if (!slots && share_seed_volumes(initial, can_die))
-    {
-        std::vector<volume_components> shared;
-        for (const auto& seed : initial.seed_types)
-        {
-            const auto& v = seed.phenotype;
-            shared.push_back({v.nuclear, v.fluid, v.nuclear_solid, v.cytoplasmic_solid});
-        }
-        return {.shared = p.shared_volumes.upload(shared)};
-    }
-
     const auto split = capacity - slots;
     return {p.columns.allocate<volume_components>(split), p.volume_staging.allocate(slots), split};
-}
-
-static void prepare_motility(gpu_resident_cells& p, resident_view& view, const resident_population& initial)
-{
-    unsigned int omitted = 0;
-    // Generated cells are grouped by type. The volume sharing proof rules
-    // out every event that can change type or move a cell to another slot.
-    if (view.volumes.shared && initial.generated_per_type)
-    {
-        constexpr double zero[3]{};
-        std::vector<unsigned int> offsets;
-        offsets.reserve(initial.seed_types.size());
-        for (const auto& seed : initial.seed_types)
-        {
-            if (!initial.types[seed.type].motile && std::memcmp(seed.motility, zero, sizeof(zero)) == 0)
-            {
-                offsets.push_back(no_motility_row);
-                omitted += initial.generated_per_type;
-            }
-            else
-                offsets.push_back(omitted);
-        }
-        if (omitted)
-            view.motility_skips = p.motility_skips.upload(offsets);
-    }
-    view.motility_values = p.columns.allocate<resident_direction>(view.capacity - omitted);
-    if (initial.report_phase_times)
-        std::clog << "CUDA motility omitted " << omitted << " rows\n";
 }
 
 static void prepare_columns(gpu_resident_cells& p, resident_view& view, const resident_population& initial,
@@ -179,7 +138,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const re
     if (needs.rupture)
         view.rupture_volume = columns.allocate<double>(slots);
     if (needs.motility)
-        prepare_motility(p, view, initial);
+        view.motility_values = columns.allocate<resident_direction>(slots);
     if (needs.damage)
         view.damage = columns.allocate<double>(slots);
     if (needs.calcified)

@@ -1,11 +1,10 @@
 #include "cuda/parallel/stripes.h"
+#include "cuda/population.h"
 #include "cuda/population/control.h"
 #include "cuda/population/slab_layout.h"
-#include "cuda/population/volume_equilibrium.h"
 
 #include <array>
 #include <cassert>
-#include <cmath>
 #include <cstdint>
 #include <iostream>
 #include <limits>
@@ -31,43 +30,6 @@ static void check_stripe_owners()
         }
     }
     assert(locate_stripe(widths, 3, 20, 21).bytes == 1);
-}
-
-static void check_volume_sharing()
-{
-    BioFVM::resident_population model{};
-    model.types.resize(1);
-    model.phases.resize(1);
-    auto& seed = model.seed_types.emplace_back();
-    seed.death = -1;
-    auto& state = seed.phenotype;
-    state = {.total = 150, .nuclear = 50, .fluid = 112.5, .nuclear_solid = 12.5,
-             .cytoplasmic_solid = 25, .target_fluid = 0.75, .target_nuclear = 12.5,
-             .target_ratio = 2, .fluid_rate = 0.05, .nuclear_rate = 0.0055, .cytoplasmic_rate = 0.0045};
-    assert(BioFVM::share_seed_volumes(model, false));
-    assert(!BioFVM::share_seed_volumes(model, true));
-    for (auto* flag : {&model.interactions_enabled, &model.transformations_enabled,
-                       &model.asymmetric_enabled, &model.attacks_enabled})
-    {
-        *flag = true;
-        assert(!BioFVM::share_seed_volumes(model, false));
-        *flag = false;
-    }
-    for (auto* value : {&state.total, &state.nuclear_solid, &state.fluid, &state.cytoplasmic_solid,
-                        &state.target_nuclear, &state.target_fluid, &state.target_ratio})
-    {
-        const auto original = *value;
-        *value = std::nextafter(original, 0.0);
-        assert(!BioFVM::share_seed_volumes(model, false));
-        *value = original;
-    }
-    model.phases.front().cycle.end_link = 1;
-    model.links.push_back({.rate = 0.01});
-    assert(!BioFVM::share_seed_volumes(model, false));
-    model.links.front().rate = 0.0;
-    assert(BioFVM::share_seed_volumes(model, false));
-    model.cells.push_back(seed);
-    assert(!BioFVM::share_seed_volumes(model, false));
 }
 
 static void check_slab_layout()
@@ -110,7 +72,6 @@ int main()
 {
     check_stripe_owners();
     check_slab_layout();
-    check_volume_sharing();
     using BioFVM::gpu_no_contact;
     using BioFVM::gpu_no_cell;
     using BioFVM::resident_control;

@@ -133,7 +133,7 @@ static __global__ void resident_phenotype(unsigned int first, resident_view view
 
     const auto updated = update_phenotype_values(resident_phenotype_input(view, slot), dt);
     cell.total_volume = updated.total;
-    view.volumes.store(slot, {updated.nuclear, updated.fluid, updated.nuclear_solid, updated.cytoplasmic_solid});
+    view.volumes[slot] = {updated.nuclear, updated.fluid, updated.nuclear_solid, updated.cytoplasmic_solid};
     if (view.calcified)
         view.calcified[slot] = updated.calcified;
     if (view.damage)

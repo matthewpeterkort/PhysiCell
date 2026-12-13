@@ -73,15 +73,13 @@ static_assert(resident_death_models <= std::numeric_limits<std::int8_t>::max());
 static_assert(sizeof(resident_cell_attributes) == 24);
 static_assert(sizeof(resident_cell_state) == 64);
 
-static constexpr auto no_motility_row = std::numeric_limits<unsigned int>::max();
-
 struct resident_view
 {
     resident_cell_state* cells;
     volume_column volumes;
     __device__ const volume_components& volume(unsigned int slot) const
     {
-        return volumes.read(slot, cells[slot].type);
+        return volumes[slot];
     }
     gpu_cell_location* locations;
     unsigned int* heads;
@@ -116,16 +114,10 @@ struct resident_view
     resident_direction* orientation;
     resident_direction* bias_direction;
     resident_direction* motility_values;
-    const unsigned int* motility_skips;
 
     __device__ resident_direction* motility_at(unsigned int slot) const
     {
-        if (!motility_values)
-            return nullptr;
-        if (!motility_skips)
-            return motility_values + slot;
-        const auto skipped = motility_skips[cells[slot].type];
-        return skipped == no_motility_row ? nullptr : motility_values + (slot - skipped);
+        return motility_values ? motility_values + slot : nullptr;
     }
 
     __device__ resident_direction motility_or_zero(unsigned int slot) const
@@ -223,12 +215,10 @@ struct gpu_resident_cells
     std::uint64_t diffusion_epoch = 0, phenotype_epoch = 0, mechanics_epoch = 0;
 
     column_storage columns;
-    device_buffer<volume_components> shared_volumes;
     device_buffer<double> rate_table;
     host_volumes volume_staging;
     device_buffer<resident_control> control;
     device_buffer<resident_type> types;
-    device_buffer<unsigned int> motility_skips;
     device_buffer<resident_volume_profile> volume_profiles;
     device_buffer<resident_phenotype_profile> phenotype_profiles;
     device_buffer<resident_target_transitions> target_transitions;
@@ -272,7 +262,6 @@ struct gpu_resident_cells
     device_buffer<unsigned char> select_scratch;
     std::size_t select_bytes = 0, population_select_bytes = 0;
     unsigned int mechanics_voxels = 0, types_count = 0;
-    unsigned int fixed_cells_per_type = 0;
     bool capture_contacts = false, automated_springs = false;
     bool compact_snapshots = false;
     bool independent_events = false, can_divide = false;

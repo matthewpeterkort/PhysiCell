@@ -35,7 +35,6 @@ struct resident_type
     int id;
     gpu_motility_input motility;
     double polarity, adhesion, repulsion, relative_reach;
-    double seed_volume;
     double transform_target_fluid, transform_target_nuclear, transform_target_ratio;
     double damage, damage_rate, repair_rate, default_elapsed;
     double secretion[resident_max_substrates];
