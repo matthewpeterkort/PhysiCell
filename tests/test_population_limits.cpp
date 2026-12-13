@@ -32,6 +32,11 @@ static void check_stripe_owners()
 int main()
 {
     check_stripe_owners();
+#if PHYSICELL_FP32
+    static_assert(sizeof(BioFVM::real) == 4);
+#else
+    static_assert(sizeof(BioFVM::real) == 8);
+#endif
     using BioFVM::gpu_no_contact;
     using BioFVM::gpu_no_cell;
     using BioFVM::resident_control;

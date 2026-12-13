@@ -21,7 +21,16 @@ PYTEST = $(PYTHON) -m pytest -q
 PEERS ?= 2
 YAML_CFLAGS ?= $(shell pkg-config --cflags yaml-0.1)
 YAML_LIBS ?= $(shell pkg-config --libs yaml-0.1)
-BUILD := build
+PRECISION ?= fp64
+ifeq ($(PRECISION),fp32)
+PRECISION_FLAGS := -DPHYSICELL_FP32=1
+else ifeq ($(PRECISION),fp64)
+PRECISION_FLAGS := -DPHYSICELL_FP32=0
+else
+$(error PRECISION must be fp32 or fp64)
+endif
+
+BUILD := build/$(PRECISION)
 FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/microenvironment/*.cpp))
 APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/*.cpp src/output/*.cpp src/engine/*.cpp))
 MAIN := $(BUILD)/src/main.o
@@ -34,11 +43,14 @@ CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_matlab test_p
 CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration
 TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs))
 
-.PHONY: all gpu check check-analysis check-models check-gpu check-gpu-memcheck check-multi-gpu check-gpu-parity tidy-unused clean
+.PHONY: all gpu project_gpu check check-analysis check-models check-gpu check-gpu-memcheck check-multi-gpu check-gpu-parity tidy-unused clean
 all: project_gpu
 gpu: project_gpu
 
-project_gpu: $(MAIN) $(APP) $(FIELD) $(CUDA)
+project_gpu: $(BUILD)/project_gpu
+	cp -f $< $@
+
+$(BUILD)/project_gpu: $(MAIN) $(APP) $(FIELD) $(CUDA)
 	$(NVCC) $(NVCC_FLAGS) -Xcompiler=-pthread $^ $(CUDALIBS) -lcuda $(YAML_LIBS) -o $@
 
 $(BUILD)/src/config/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
@@ -46,15 +58,15 @@ $(BUILD)/src/output/snapshot.o: CPPFLAGS += -pthread
 
 $(BUILD)/%.o: %.cpp Makefile
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) $(HOST_WARNINGS) -MMD -MP -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) $(HOST_WARNINGS) -MMD -MP -c $< -o $@
 
 $(HOST): tests/cuda/components.cu Makefile
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) -Isrc $(CXXFLAGS) -MMD -MP -x c++ -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) -MMD -MP -x c++ -c $< -o $@
 
 $(BUILD)/%.o: %.cu Makefile
 	@mkdir -p $(@D)
-	$(NVCC) $(CPPFLAGS) $(NVCC_FLAGS) -Isrc -MMD -MP -c $< -o $@
+	$(NVCC) $(CPPFLAGS) $(PRECISION_FLAGS) $(NVCC_FLAGS) -Isrc -MMD -MP -c $< -o $@
 
 $(BUILD)/test_diffusion_cuda_integration $(BUILD)/test_diffusion_cuda_integration_gpu: $(BUILD)/src/microenvironment/vector.o
 $(BUILD)/test_matlab: $(BUILD)/src/microenvironment/matlab.o
@@ -80,7 +92,7 @@ $(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/test_repeated_runs.o $(APP) $(FI
 check-gpu: project_gpu $(BUILD)/test_repeated_runs_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
 	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do "$$test"; done
 	./project_gpu
-	$(PYTEST) --require-gpu tests/test_resident_model.py tests/test_replay.py \
+	$(PYTEST) --require-gpu --build-dir $(BUILD) tests/test_resident_model.py tests/test_replay.py \
 		tests/test_column_storage.py tests/test_python_bindings.py
 
 check-gpu-memcheck: project_gpu
@@ -97,10 +109,10 @@ check-gpu-parity:
 tidy-unused:
 	$(CLANG_TIDY) --checks='-*,clang-diagnostic-unused-function,misc-unused-alias-decls,misc-unused-using-decls' \
 	    --warnings-as-errors='*' $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD) $(TEST_OBJECTS)) \
-	    -- -std=c++20 -Wunused-function -Isrc $(CPPFLAGS) $(YAML_CFLAGS)
+	    -- -std=c++20 -Wunused-function -Isrc $(CPPFLAGS) $(PRECISION_FLAGS) $(YAML_CFLAGS)
 
 clean:
-	rm -rf $(BUILD) project project_gpu
+	rm -rf build project project_gpu
 
 .SECONDARY: $(HOST) $(CUDA_COMPONENTS) $(TEST_OBJECTS)
 -include $(patsubst %.o,%.d,$(MAIN) $(APP) $(FIELD) $(HOST) $(CUDA) $(CUDA_COMPONENTS) $(TEST_OBJECTS))

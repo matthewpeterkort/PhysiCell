@@ -1,5 +1,7 @@
 #pragma once
 
+#include "precision.h"
+
 // Field storage, diffusion solver, and transfer telemetry API.
 #include <vector>
 #include <cstddef>

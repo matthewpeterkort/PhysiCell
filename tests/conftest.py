@@ -7,6 +7,9 @@ import pytest
 
 def pytest_addoption(parser):
     group = parser.getgroup("physicell")
+    group.addoption(
+        "--build-dir", default="build/fp64", help="Directory with the matching C++ test executables"
+    )
     group.addoption("--require-gpu", action="store_true", help="Fail if a requested GPU test cannot run")
     group.addoption("--gpus", type=int, default=2, help="Number of peers for multi-GPU tests")
     group.addoption("--memcheck", action="store_true", help="Run storage tests under Compute Sanitizer")

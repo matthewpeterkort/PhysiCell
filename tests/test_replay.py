@@ -92,8 +92,8 @@ def check_initial_snapshot(reference_directory, candidate_directory):
         ).read_bytes(), filename
 
 
-def test_repeated_runs(tmp_path):
-    executable = ROOT / "build/test_repeated_runs_gpu"
+def test_repeated_runs(tmp_path, pytestconfig):
+    executable = ROOT / pytestconfig.getoption("--build-dir") / "test_repeated_runs_gpu"
     root = tmp_path
     first_model, _ = configure(root, "seed-v2")
 
