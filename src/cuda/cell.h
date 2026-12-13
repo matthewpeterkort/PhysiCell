@@ -57,11 +57,12 @@ struct gpu_motility_output
 
 struct gpu_motion_grid
 {
-    double minimum[3], maximum[3], spacing[3];
+    real minimum[3], maximum[3], spacing[3];
     unsigned int extent[3];
     position_frame frame{};
-    std::int32_t first_tick[3]{};
+    std::int32_t first_tick[3]{}, last_tick[3]{};
     unsigned int bin_ticks[3]{};
+    real padding{};
 };
 
 struct gpu_motion_step
@@ -81,7 +82,7 @@ static_assert(sizeof(gpu_cell_location) == (sizeof(real) == 4 ? 20 : 32));
 
 struct gpu_pair_voxel_center
 {
-    double center[3];
+    real center[3];
 };
 
 struct gpu_pair_result

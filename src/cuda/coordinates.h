@@ -38,10 +38,17 @@ public:
     PC_COORDINATE_FN double local() const { return static_cast<double>(count) / scale; }
     PC_COORDINATE_FN std::int32_t ticks() const { return count; }
 
-    PC_COORDINATE_FN void move(double amount)
+    PC_COORDINATE_FN static fixed_coordinate from_ticks(std::int32_t ticks)
     {
-        const double ticks = round(amount * scale);
-        if (!valid() || !(ticks >= -4294967294.0 && ticks <= 4294967294.0))
+        fixed_coordinate result;
+        result.count = ticks;
+        return result;
+    }
+
+    PC_COORDINATE_FN void move(real amount)
+    {
+        const real ticks = round(amount * scale);
+        if (!valid() || !(ticks > -real(4294967296.0) && ticks < real(4294967296.0)))
         {
             count = invalid;
             return;
@@ -59,6 +66,8 @@ using coordinate = double;
 
 PC_COORDINATE_FN inline double local_um(fixed_coordinate x) { return x.local(); }
 PC_COORDINATE_FN inline double local_um(double x) { return x; }
+PC_COORDINATE_FN inline real local_real(fixed_coordinate x) { return real(x.ticks()) / fixed_coordinate::scale; }
+PC_COORDINATE_FN inline double local_real(double x) { return x; }
 PC_COORDINATE_FN inline bool valid_coordinate(fixed_coordinate x) { return x.valid(); }
 PC_COORDINATE_FN inline bool valid_coordinate(double) { return true; }
 
@@ -70,7 +79,7 @@ PC_COORDINATE_FN inline real coordinate_delta(fixed_coordinate a, fixed_coordina
 
 PC_COORDINATE_FN inline double coordinate_delta(double a, double b) { return a - b; }
 
-PC_COORDINATE_FN inline void move_coordinate(fixed_coordinate& point, double current, double previous = 0)
+PC_COORDINATE_FN inline void move_coordinate(fixed_coordinate& point, real current, real previous = 0)
 {
     point.move(current + previous);
 }
@@ -84,7 +93,7 @@ PC_COORDINATE_FN inline void move_coordinate(double& point, double current, doub
 PC_COORDINATE_FN inline void merge_coordinate(fixed_coordinate& source, fixed_coordinate other,
                                                real, real other_volume, real inverse)
 {
-    source.move((other.local() - source.local()) * (other_volume * inverse));
+    source.move(coordinate_delta(other, source) * (other_volume * inverse));
 }
 
 PC_COORDINATE_FN inline void merge_coordinate(double& source, double other, real volume,

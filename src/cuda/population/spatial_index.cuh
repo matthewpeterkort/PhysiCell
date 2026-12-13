@@ -34,8 +34,12 @@ static __global__ void resident_build_stencil(gpu_motion_grid grid, unsigned int
     {
         lower[axis] = coordinate[axis] == 0 ? 0 : coordinate[axis] - 1;
         upper[axis] = min(coordinate[axis] + 1, grid.extent[axis] - 1);
-        centers[voxel].center[axis] = __dadd_rn(grid.minimum[axis],
-            __dmul_rn(coordinate[axis] + real(0.5), grid.spacing[axis]));
+        const real index = coordinate[axis] + real(0.5);
+#if PHYSICELL_FP32
+        centers[voxel].center[axis] = __fadd_rn(grid.minimum[axis], __fmul_rn(index, grid.spacing[axis]));
+#else
+        centers[voxel].center[axis] = __dadd_rn(grid.minimum[axis], __dmul_rn(index, grid.spacing[axis]));
+#endif
     }
 
     // The count over earlier voxels factors into the three axis stencils.

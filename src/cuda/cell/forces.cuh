@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../population.h"
+#include "../motion_grid.h"
 
 #include <bit>
 #include <cmath>
@@ -100,7 +101,7 @@ static bool pair_neighbor_voxel(const gpu_cell_location& position, real reach,
     {
         if (home.center[axis] == other.center[axis])
             continue;
-        delta = local_um(position.position[axis]) - real(0.5) * (home.center[axis] + other.center[axis]);
+        delta = local_real(position.position[axis]) - real(0.5) * (home.center[axis] + other.center[axis]);
         squared += delta * delta;
         ++dimensions;
     }
@@ -118,8 +119,8 @@ static void apply_domain_wall(const gpu_motion_grid& domain, const coordinate* p
     int face = -1;
     for (int axis = 0; axis < 3; ++axis)
     {
-        const real lower = local_um(position[axis]) - domain.minimum[axis];
-        const real upper = domain.maximum[axis] - local_um(position[axis]);
+        const real lower = lower_wall_distance(domain, position[axis], axis);
+        const real upper = upper_wall_distance(domain, position[axis], axis);
         if (lower < distance)
         {
             distance = lower;
@@ -324,12 +325,13 @@ static unsigned int visit_implicit_bins(const pair_geometry<Cell, Position, Reac
     const auto& cell = view.cells[i];
     const auto& grid = view.domain;
     const auto extent = fmax(cell.radius, pair_cell_reach(cell, view.mechanical_types));
-    const auto reach = extent + *view.maximum_extent;
+    // Round only the candidate search outward. The pair cutoff still uses the measured separation.
+    const auto reach = extent + *view.maximum_extent + view.domain.padding;
     real origin[3];
     unsigned int lower[3], upper[3];
     for (int axis = 0; axis < 3; ++axis)
     {
-        origin[axis] = local_um(view.positions[i].position[axis]) - grid.minimum[axis];
+        origin[axis] = local_real(view.positions[i].position[axis]) - grid.minimum[axis];
         lower[axis] = clamped_bin((origin[axis] - reach) / grid.spacing[axis], grid.extent[axis]);
         upper[axis] = clamped_bin((origin[axis] + reach) / grid.spacing[axis], grid.extent[axis]);
     }
@@ -421,7 +423,7 @@ static void visit_pairs(const pair_geometry<Cell, Position, Reach>& view, unsign
                 unsigned int lower[3], upper[3];
                 for (int axis = 0; axis < 3; ++axis)
                 {
-                    const auto origin = local_um(position.position[axis]) - grid.minimum[axis];
+                    const auto origin = local_real(position.position[axis]) - grid.minimum[axis];
                     lower[axis] = clamped_bin((origin - search) / grid.spacing[axis], grid.extent[axis]);
                     upper[axis] = clamped_bin((origin + search) / grid.spacing[axis], grid.extent[axis]);
                 }
@@ -438,7 +440,7 @@ static void visit_pairs(const pair_geometry<Cell, Position, Reach>& view, unsign
                             real squared = 0.0;
                             for (int axis = 0; axis < 3; ++axis)
                             {
-                                const auto delta = fmax(0.0, fabs(local_um(position.position[axis]) -
+                                const auto delta = fmax(real(0), fabs(local_real(position.position[axis]) -
                                     view.centers[voxel].center[axis]) - real(0.5) * grid.spacing[axis]);
                                 squared += delta * delta;
                             }

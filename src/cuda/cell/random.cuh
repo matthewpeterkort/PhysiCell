@@ -37,11 +37,13 @@ static std::uint64_t cell_random_bits(unsigned int seed, std::uint64_t step, gpu
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static double cell_random(unsigned int seed, std::uint64_t step, gpu_cell_id cell,
+static real cell_random(unsigned int seed, std::uint64_t step, gpu_cell_id cell,
                           unsigned int purpose, unsigned int draw)
 {
     const auto bits = cell_random_bits(seed, step, cell, purpose, draw);
-    return static_cast<double>(bits >> 11) * 0x1.0p-53;
+    if constexpr (sizeof(real) == 4)
+        return static_cast<real>(bits >> 40) * 0x1.0p-24f;
+    return static_cast<real>(bits >> 11) * 0x1.0p-53;
 }
 
 #if defined(__CUDACC__)

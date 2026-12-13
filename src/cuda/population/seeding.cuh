@@ -56,8 +56,18 @@ static __global__ void resident_generate_cells(unsigned int first, resident_view
     auto& location = view.locations[slot];
     const auto& bounds = grids.diffusion_grid;
     for (unsigned int axis = 0; axis < 3; ++axis)
+    {
+#if PHYSICELL_FP32
+        const auto draw = cell_random_bits(view.seed, 0, slot, 15, axis) >> 32;
+        const std::int64_t first_tick = bounds.first_tick[axis];
+        const auto span = static_cast<std::uint64_t>(bounds.last_tick[axis] - first_tick);
+        const auto offset = static_cast<std::int64_t>((draw * span + (1ULL << 31)) >> 32);
+        location.position[axis] = coordinate::from_ticks(static_cast<std::int32_t>(first_tick + offset));
+#else
         location.position[axis] = bounds.minimum[axis] + (bounds.maximum[axis] - bounds.minimum[axis]) *
             cell_random(view.seed, 0, slot, 15, axis);
+#endif
+    }
     if (view.orientation)
         random_unit_direction(cell_random(view.seed, 0, slot, 15, 3),
                               cell_random(view.seed, 0, slot, 15, 4), false, view.orientation[slot].axes);
