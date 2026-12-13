@@ -82,7 +82,7 @@ struct Microenvironment_Options
     std::vector<double> initial_condition_vector;
     std::optional<Initial_Field_File> initial_field_file;
     bool simulate_2D = false;
-    bool fixed_boundaries = false;
+    std::vector<Fixed_Field_Face> fixed_faces;
     bool track_internalized_substrates_in_each_agent = false;
 };
 

@@ -156,3 +156,18 @@ def test_invalid_field(tmp_path, before, after, error):
     model.write_text(SOURCE.read_text().replace(before, after))
     result = validate("--validate", model)
     assert result.returncode != 0 and error in result.stderr, result
+
+
+def test_fixed_field_faces(tmp_path):
+    model = tmp_path / "fixed.yaml"
+    contents = SOURCE.read_text().replace(
+        "{ID: xmin, enabled: false}", "{ID: xmin, enabled: true, value: 38}", 1
+    )
+    model.write_text(contents)
+    result = validate("--validate", model)
+    assert result.returncode == 0, result.stderr
+    result = validate("--validate", model, "--gpus", "2")
+    assert result.returncode != 0 and "require one CUDA device" in result.stderr, result
+    model.write_text(contents.replace("value: 38}", "value: -1}", 1))
+    result = validate("--validate", model)
+    assert result.returncode != 0 and "concentration is outside the supported range" in result.stderr, result

@@ -24,6 +24,15 @@ struct Gpu_Field_Deleter
 
 using Device_Field = std::unique_ptr<gpu_field, Gpu_Field_Deleter>;
 
+enum class Field_Face : unsigned int { xmin, xmax, ymin, ymax, zmin, zmax };
+
+struct Fixed_Field_Face
+{
+    unsigned int substrate;
+    Field_Face face;
+    real value;
+};
+
 // Geometry + precomputed Thomas coefficients needed by the device solver.
 // Coefficient arrays are flattened SoA: index [axis_coord * ns + s], matching
 // the input produced by the model compiler.
@@ -48,6 +57,7 @@ struct gpu_solver_params
     std::vector<unsigned int> diff_subs;
     std::vector<unsigned int> nodiff_subs;
     std::vector<double>       nodiff_decay; // per nodiff substrate: 1/(1+c2)^3
+    std::vector<Fixed_Field_Face> fixed_faces;
 };
 
 struct gpu_telemetry

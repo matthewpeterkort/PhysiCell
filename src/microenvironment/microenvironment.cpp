@@ -134,6 +134,7 @@ gpu_solver_params resident_diffusion_parameters(const Microenvironment& field, d
     params.nz = field.mesh.z_coordinates.size();
     params.ns = field.number_of_densities();
     params.nv = field.number_of_voxels();
+    params.fixed_faces = field.options.fixed_faces;
 
     // Keep the operation order of the reference LOD coefficient setup.
     params.c1 = field.diffusion_coefficients;
@@ -352,10 +353,8 @@ void initialize_microenvironment(Microenvironment& field)
     else
         load_initial_conditions_from_csv(field, options.initial_field_file->path);
 
-    if (options.fixed_boundaries)
-        throw std::invalid_argument("Resident CUDA cells require a field without fixed boundaries");
     if (options.track_internalized_substrates_in_each_agent)
-        throw std::invalid_argument("Resident CUDA cells require a field without fixed boundaries or intracellular tracking");
+        throw std::invalid_argument("Resident CUDA cells require a field without intracellular tracking");
     field.display_information(std::cout);
 }
 

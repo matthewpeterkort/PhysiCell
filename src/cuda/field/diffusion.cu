@@ -3,6 +3,35 @@
 
 namespace BioFVM
 {
+static __global__ void set_fixed_faces(real* field, unsigned int nx, unsigned int ny,
+    unsigned int nz, unsigned int voxels, const Fixed_Face_Work* work)
+{
+    const auto [boundary, later_faces] = work[blockIdx.y];
+    const auto face = static_cast<unsigned int>(boundary.face);
+    const auto index = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    const auto axis = face / 2;
+    const auto width = axis == 0 ? ny : nx;
+    const auto height = axis == 2 ? ny : nz;
+    if (index >= static_cast<std::size_t>(width) * height)
+        return;
+
+    const auto u = static_cast<unsigned int>(index) % width;
+    const auto v = static_cast<unsigned int>(index) / width;
+    const bool high = face & 1u;
+    const auto x = axis == 0 ? (high ? nx - 1 : 0) : u;
+    const auto y = axis == 1 ? (high ? ny - 1 : 0) : (axis == 0 ? u : v);
+    const auto z = axis == 2 ? (high ? nz - 1 : 0) : v;
+    // The reference sets X faces, then Y, then Z. Select one writer per edge
+    // or corner, even when an axis is only one voxel wide.
+    const auto touching = (x == 0 ? 1u : 0u) | (x == nx - 1 ? 2u : 0u) |
+                          (y == 0 ? 4u : 0u) | (y == ny - 1 ? 8u : 0u) |
+                          (z == 0 ? 16u : 0u) | (z == nz - 1 ? 32u : 0u);
+    if (touching & later_faces)
+        return;
+    const auto voxel = x + nx * (y + ny * z);
+    field[static_cast<std::size_t>(boundary.substrate) * voxels + voxel] = boundary.value;
+}
+
 static __global__ void k_decay(unsigned int first, real* field, unsigned int voxels,
     const unsigned int* non_diffusing, unsigned int count, const real* decay)
 {
@@ -121,10 +150,20 @@ static __global__ void k_thomas_x(unsigned int first_block, real* __restrict__ f
     }
 }
 
-void enqueue_3D_LOD(gpu_field* g)
+template<bool Fixed_Boundaries>
+static void enqueue_diffusion(gpu_field* g)
 {
     const auto& grid = g->p;
     constexpr auto block = diffusion_block;
+    const auto reset_boundary = [&] {
+        if constexpr (Fixed_Boundaries)
+        {
+            const dim3 launch(g->fixed_face_blocks, static_cast<unsigned int>(g->fixed_faces.capacity()));
+            set_fixed_faces<<<launch, fixed_face_threads>>>(g->concentrations.data(), grid.nx, grid.ny, grid.nz,
+                grid.nv, g->fixed_faces.data());
+            CUDA_CHECK(cudaGetLastError());
+        }
+    };
     if (g->nn)
     {
         g->devices.dispatch(g->transport, (grid.nv - 1) / block + 1, [&](auto first, auto blocks) {
@@ -133,8 +172,12 @@ void enqueue_3D_LOD(gpu_field* g)
         });
     }
     if (!g->nd)
+    {
+        reset_boundary();
         return;
+    }
 
+    reset_boundary();
     const auto sweep = [&](unsigned int length, unsigned int stride,
                            const real* denominator, const real* coefficient) {
         const auto lines = grid.nv / length;
@@ -159,7 +202,18 @@ void enqueue_3D_LOD(gpu_field* g)
     }
     else
         sweep(grid.nx, 1, g->denom_x.data(), g->cx.data());
+    reset_boundary();
     sweep(grid.ny, grid.nx, g->denom_y.data(), g->cy.data());
+    reset_boundary();
     sweep(grid.nz, grid.nx * grid.ny, g->denom_z.data(), g->cz.data());
+    reset_boundary();
+}
+
+void enqueue_3D_LOD(gpu_field* g)
+{
+    if (g->fixed_face_blocks)
+        enqueue_diffusion<true>(g);
+    else
+        enqueue_diffusion<false>(g);
 }
 } // namespace BioFVM

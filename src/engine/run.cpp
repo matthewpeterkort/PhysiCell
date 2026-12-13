@@ -92,6 +92,8 @@ struct Run_Model
         Config_File config(path);
         const auto model = config.root();
         configure_run(model, settings, field, random, options.output_directory, options.snapshots);
+        if (runtime_options.devices > 1 && !field.options.fixed_faces.empty())
+            throw std::invalid_argument("Fixed field boundaries currently require one CUDA device");
         if (!options.validate_only && (settings.enable_full_saves || options.output_directory))
             create_output_directory(settings.folder);
 

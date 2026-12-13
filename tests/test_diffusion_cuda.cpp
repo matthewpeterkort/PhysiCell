@@ -76,15 +76,39 @@ static void reference_solve( const gpu_solver_params& P, std::vector<double>& f 
     const unsigned int nx=P.nx,ny=P.ny,nz=P.nz,ns=P.ns,nv=P.nv;
     const int ij=1, jj=(int)nx, kj=(int)nx*(int)ny;
     auto idx=[&](unsigned int i,unsigned int j,unsigned int k){ return (size_t)i*ij + (size_t)j*jj + (size_t)k*kj; };
+    const auto reset = [&](unsigned int s) {
+        for (const auto& face : P.fixed_faces)
+        {
+            if (face.substrate != s)
+                continue;
+            for (unsigned int k = 0; k < nz; ++k)
+                for (unsigned int j = 0; j < ny; ++j)
+                    for (unsigned int i = 0; i < nx; ++i)
+                    {
+                        switch (face.face)
+                        {
+                            case Field_Face::xmin: if (i != 0) continue; break;
+                            case Field_Face::xmax: if (i != nx - 1) continue; break;
+                            case Field_Face::ymin: if (j != 0) continue; break;
+                            case Field_Face::ymax: if (j != ny - 1) continue; break;
+                            case Field_Face::zmin: if (k != 0) continue; break;
+                            case Field_Face::zmax: if (k != nz - 1) continue; break;
+                        }
+                        f[s * nv + idx(i, j, k)] = face.value;
+                    }
+        }
+    };
 
     // decay
     for( unsigned int si=0; si<P.nodiff_subs.size(); ++si ){ unsigned int s=P.nodiff_subs[si];
-        for( unsigned int v=0; v<nv; ++v ) f[s*nv+v] *= P.nodiff_decay[si]; }
+        for( unsigned int v=0; v<nv; ++v ) f[s*nv+v] *= P.nodiff_decay[si];
+        reset(s); }
 
     for( unsigned int si=0; si<P.diff_subs.size(); ++si )
     {
         unsigned int s = P.diff_subs[si];
         const double c1 = P.c1[s];
+        reset(s);
         // x
         for( unsigned int k=0;k<nz;++k) for( unsigned int j=0;j<ny;++j){
             size_t n0=idx(0,j,k); f[s*nv+n0]/=P.denom_x[0*ns+s];
@@ -92,6 +116,7 @@ static void reference_solve( const gpu_solver_params& P, std::vector<double>& f 
                 f[s*nv+n]=(f[s*nv+n]+c1*f[s*nv+n-ij])/P.denom_x[i*ns+s]; }
             for( int i=(int)nx-2;i>=0;--i){ size_t n=n0+(size_t)i*ij;
                 f[s*nv+n]-=P.cx[i*ns+s]*f[s*nv+n+ij]; } }
+        reset(s);
         // y
         for( unsigned int k=0;k<nz;++k) for( unsigned int i=0;i<nx;++i){
             size_t n0=idx(i,0,k); f[s*nv+n0]/=P.denom_y[0*ns+s];
@@ -99,6 +124,7 @@ static void reference_solve( const gpu_solver_params& P, std::vector<double>& f 
                 f[s*nv+n]=(f[s*nv+n]+c1*f[s*nv+n-jj])/P.denom_y[j*ns+s]; }
             for( int j=(int)ny-2;j>=0;--j){ size_t n=n0+(size_t)j*jj;
                 f[s*nv+n]-=P.cy[j*ns+s]*f[s*nv+n+jj]; } }
+        reset(s);
         // z
         for( unsigned int j=0;j<ny;++j) for( unsigned int i=0;i<nx;++i){
             size_t n0=idx(i,j,0); f[s*nv+n0]/=P.denom_z[0*ns+s];
@@ -106,13 +132,18 @@ static void reference_solve( const gpu_solver_params& P, std::vector<double>& f 
                 f[s*nv+n]=(f[s*nv+n]+c1*f[s*nv+n-kj])/P.denom_z[k*ns+s]; }
             for( int k=(int)nz-2;k>=0;--k){ size_t n=n0+(size_t)k*kj;
                 f[s*nv+n]-=P.cz[k*ns+s]*f[s*nv+n+kj]; } }
+        reset(s);
     }
 }
 
-static bool check_grid(unsigned int nx, unsigned int ny, unsigned int nz)
+static bool check_grid(unsigned int nx, unsigned int ny, unsigned int nz, bool fixed = false)
 {
     gpu_solver_params params;
     build_params(params, nx, ny, nz, {1000., 0., 100.}, {.1, .5, 0.}, 20., .01);
+    if (fixed)
+        params.fixed_faces = {{0, Field_Face::xmin, 1}, {0, Field_Face::xmax, 2},
+            {0, Field_Face::ymin, 3}, {0, Field_Face::ymax, 4},
+            {0, Field_Face::zmin, 5}, {0, Field_Face::zmax, 6}, {1, Field_Face::xmax, 7}};
     std::vector<double> values(static_cast<std::size_t>(params.nv) * params.ns);
     std::mt19937 rng(12345);
     std::uniform_real_distribution<double> distribution(0., 10.);
@@ -144,8 +175,9 @@ static bool check_grid(unsigned int nx, unsigned int ny, unsigned int nz)
     const auto tolerance = sizeof(real) == sizeof(float)
         ? 64.0 * std::numeric_limits<float>::epsilon() * reference_scale
         : 1e-10;
-    std::printf("%s diffusion on %ux%ux%u, maximum error %.3e\n",
-                gpu_backend_is_cuda() ? "CUDA" : "Host adapter", nx, ny, nz, maximum_error);
+    std::printf("%s %s diffusion on %ux%ux%u, maximum error %.3e\n",
+                gpu_backend_is_cuda() ? "CUDA" : "Host adapter", fixed ? "fixed boundary" : "zero flux",
+                nx, ny, nz, maximum_error);
     return maximum_error <= tolerance;
 }
 
@@ -188,5 +220,7 @@ int main()
     for (auto width : {1u, 23u, 31u, 32u, 33u, 64u, 65u, 150u, 596u})
         if (!check_grid(width, 17, 19) || !check_grid(width, 4, 8))
             return EXIT_FAILURE;
+    if (gpu_backend_is_cuda() && (!check_grid(1, 7, 9, true) || !check_grid(33, 4, 7, true)))
+        return EXIT_FAILURE;
     return EXIT_SUCCESS;
 }

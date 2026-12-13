@@ -1,6 +1,8 @@
 #include "storage.cuh"
 #include "thomas.h"
 
+#include <algorithm>
+#include <array>
 #include <limits>
 #include <vector>
 
@@ -36,6 +38,22 @@ gpu_field::gpu_field(const gpu_solver_params& params, unsigned int count)
     decay.upload(std::vector<real>(params.nodiff_decay.begin(), params.nodiff_decay.end()));
     nd = params.diff_subs.size();
     nn = params.nodiff_subs.size();
+    if (!params.fixed_faces.empty())
+    {
+        const std::array areas{p.ny * p.nz, p.nx * p.nz, p.nx * p.ny};
+        std::vector<unsigned int> masks(p.ns);
+        for (const auto& boundary : params.fixed_faces)
+            masks.at(boundary.substrate) |= 1u << static_cast<unsigned int>(boundary.face);
+        std::vector<Fixed_Face_Work> work;
+        work.reserve(params.fixed_faces.size());
+        for (const auto& boundary : params.fixed_faces)
+        {
+            const auto face = static_cast<unsigned int>(boundary.face);
+            work.push_back({boundary, masks[boundary.substrate] & (~0u << (face + 1))});
+            fixed_face_blocks = std::max(fixed_face_blocks, 1 + (areas[face / 2] - 1) / fixed_face_threads);
+        }
+        fixed_faces.upload(work);
+    }
 }
 
 Device_Field make_device_field(const gpu_solver_params& params, unsigned int devices)

@@ -219,18 +219,6 @@ def test_initial_fields(tmp_path):
 
 def test_generated_cells(tmp_path):
     directory = tmp_path
-    filename, _ = configure(directory, "generated")
-    fixed = read_model(filename)
-    field_config = fixed["microenvironment_setup"]
-    field_config["substrates"][0]["Dirichlet_boundary_condition"]["enabled"] = True
-    field_config["substrates"][0]["Dirichlet_options"] = []
-    fixed_path = directory / "fixed-boundary.yaml"
-    write_model(fixed, fixed_path)
-    result = subprocess.run(
-        [str(ROOT / "project_gpu"), str(fixed_path)], cwd=ROOT, capture_output=True, text=True
-    )
-    assert result.returncode == 1 and "without fixed boundaries" in result.stderr, result
-
     count, generated = run(directory, "generated")
     assert count == 192
     width, voxels, values = load_mat(generated / "initial_microenvironment0.mat")
