@@ -2,6 +2,19 @@
 
 Track engine changes, scientific validation and the checks each stage must pass before scaling up.
 
+## Reduce GPU memory traffic
+
+**Goal.** Make each simulated step move fewer bytes through device memory while preserving model behavior. A lower bandwidth percentage alone can mean the GPU is stalled. Judge changes by time per step, bytes per live cell and peak memory on both card types.
+
+1. **Identify the limiter.** Profile one A40 and one A100 separately. Use the same model, occupancy, precision, seed and phase counts. Run the compute comparison with saves off and the end-to-end comparison with the same output cadence. Use Nsight Systems for the timeline and Nsight Compute on selected steady-state kernels. Exclude profiler overhead from timings. Record DRAM read and write bytes, achieved bandwidth, cache hit rates, long-latency load stalls, register spills, FP32 and FP64 instruction counts, and candidate versus accepted pairs. Separate launch gaps and host waits.
+2. **Remove wasted arithmetic first.** Check [pair reach and wall forces](src/cuda/cell/forces.cuh) for unintended FP64 operations in the FP32 build. Inspect generated instructions for both GPU targets. Compare contact decisions at the cutoff and near-wall forces against the prior build. Reprofile to distinguish the cost of arithmetic from memory stalls.
+3. **Reuse geometry across nearby cells.** Start from the existing spatial order. Test warp shuffles for a shared candidate range, then cooperative shared-memory tiles with a halo. Load each candidate’s position, radius and type once per group. Accumulate directly into each owner. Include sparse bins, partial warps, crowded regions, mixed cell sizes and long-range interactions. Count synchronization, divergence, packing cost and extra scratch.
+4. **Avoid unnecessary index rebuilds.** Measure the fraction of cells changing bins at each mechanics and diffusion update. Reuse ranges when membership and order are unchanged. Invalidate on crossings, births, removals, compaction and domain exits. Always refresh current positions and interaction reach. Compare a conservative neighbor list with a displacement bound against a full rebuild, including construction cost and peak bytes.
+5. **Reduce remaining passes.** Measure key width separately from slot width, repeated gathers, optional column traffic, temporary lifetimes and field sweeps. Test fusing passes only where all readers see the required pre-move state. Keep deterministic voxel update order and avoid storing a full pair list unless it pays for itself.
+6. **Decide and repeat.** Compare index construction plus packing, forces, integration and total loop time. Alternate runs and report spread. Retain a change only when the gain exceeds noise without an unacceptable memory cost. Check exact eligible contacts, ordered events, pressure, displacement, field mass, the [population comparison](docs/validation.md#reproduce-the-large-population-check), snapshot round trips and memory safety. Reprofile the winning version and follow the next measured bottleneck.
+
+Keep profiling and experiments on individual cards until the single-GPU costs are understood. If hardware counters are unavailable, record that limitation and use controlled changes in bytes transferred. Treat the bandwidth hypothesis as unconfirmed until measured.
+
 ## Custom user behavior
 
 - [ ] Port one actual upstream C++ callback that reads the field and neighbors and changes cell behavior. Try a compiled device functor, a small kernel API, and a typed expression. Compare which can express the callback, what each exposes about device state, and what a model author must rebuild.

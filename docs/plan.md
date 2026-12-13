@@ -231,6 +231,10 @@ Needed for this:
 7. Tag v0.1.0.
 8. Cluster stages in TODO.md (checkpoint first), shaped by the decision in 1.6.
 
+### Device memory traffic before cluster scaling
+
+Follow the [GPU memory traffic plan](../TODO.md#reduce-gpu-memory-traffic) before choosing multi-host partition weights. Measure bytes per useful update, separate bandwidth from latency and residual FP64 work, and compare shared neighbor tiles, spatial-index reuse and fewer intermediate passes. Check scientific behavior and total memory as well as kernel time. Keep the crossover sweep deferred and the timing campaign within the agreed run budget. Leave cluster-scale execution for a separate decision.
+
 ## 6. Open decisions for the owner
 
 - The license, if not BSD-3 like upstream.
