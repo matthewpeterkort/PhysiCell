@@ -67,8 +67,8 @@
 
 #include "resident_population.h"
 #include "cell_model/constants.h"
-#include "microenvironment/vector.h"
-#include "cell_model/cell.h"
+#include "numerics/vector_math.h"
+#include "cell_model/cell_definitions.h"
 #include "cell_model/signal_behavior.h"
 #include "run.h"
 

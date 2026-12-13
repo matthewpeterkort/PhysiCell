@@ -29,7 +29,7 @@
 #include "cuda/device_buffer.cuh"
 #include "cuda/field/storage.cuh"
 #include "batch_storage.cuh"
-#include "cuda/cell/contact_graph.cuh"
+#include "cuda/population/contact_graph_capture.cuh"
 namespace BioFVM {
 batch_field* batch_field_alloc(const gpu_solver_params& params)
 {

@@ -67,7 +67,7 @@
 
 #include "cell_config.h"
 #include "constants.h"
-#include "microenvironment/vector.h"
+#include "numerics/vector_math.h"
 
 #include <algorithm>
 #include <cstring>

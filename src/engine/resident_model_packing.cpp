@@ -66,7 +66,7 @@
 */
 
 #include "resident_model_packing.h"
-#include "cell_model/cell.h"
+#include "cell_model/cell_definitions.h"
 #include "cell_model/signal_behavior.h"
 
 #include <algorithm>

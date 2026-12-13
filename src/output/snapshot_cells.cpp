@@ -67,7 +67,7 @@
 
 #include "output/snapshot_cells.h"
 #include "output/binary_file.h"
-#include "projection.h"
+#include "snapshot_projection.h"
 
 #include <algorithm>
 #include <array>

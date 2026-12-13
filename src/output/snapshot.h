@@ -75,7 +75,7 @@
 #include <string_view>
 #include <vector>
 
-#include "microenvironment/microenvironment.h"
+#include "field/microenvironment.h"
 #include "cuda/population.h"
 #include "snapshot_format.h"
 

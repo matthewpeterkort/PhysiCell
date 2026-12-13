@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "cuda/population.h"
-#include "cell_model/cell.h"
+#include "cell_model/cell_definitions.h"
 #include "output/snapshot.h"
 
 namespace PhysiCell

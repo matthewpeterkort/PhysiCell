@@ -67,9 +67,10 @@
 
 #include "config/initial_cell_csv.h"
 
-#include "cell_model/cell.h"
+#include "cell_model/cell_definitions.h"
 #include "cell_model/signal_behavior.h"
-#include "microenvironment/vector.h"
+#include "config/numeric_list.h"
+#include "numerics/vector_math.h"
 
 #include <algorithm>
 #include <array>
@@ -105,7 +106,7 @@ static void load_cells_csv_v1(const std::string& filename, const Cell_Definition
 	while (std::getline(file, line))
 	{
 		std::vector<double> data;
-		csv_to_vector( line.c_str() , data );
+		parse_numeric_list( line.c_str() , data );
 
 		if( data.size() != 4 )
 		{

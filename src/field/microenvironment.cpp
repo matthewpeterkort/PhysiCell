@@ -49,8 +49,7 @@
 #include "microenvironment.h"
 #include "matlab.h"
 
-#include "vector.h"
-#include "cuda/runtime.h"
+#include "numerics/vector_math.h"
 
 #include <algorithm>
 #include <cctype>

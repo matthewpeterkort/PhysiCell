@@ -1,7 +1,7 @@
 #pragma once
 
-#include "parallel/device_group.cuh"
-#include "parallel/stripes.h"
+#include "multi_gpu/device_group.cuh"
+#include "multi_gpu/stripes.h"
 
 #include <algorithm>
 #include <cstddef>

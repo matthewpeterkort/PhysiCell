@@ -1,6 +1,7 @@
 #pragma once
 
 #include "state.cuh"
+#include "../context.h"
 #include "checkpoint/archive.h"
 
 #include <algorithm>

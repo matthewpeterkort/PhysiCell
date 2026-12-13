@@ -65,136 +65,85 @@
 ###############################################################################
 */
 
-#include "cell_rules.h"
+#ifndef __PhysiCell_cell_h__
+#define __PhysiCell_cell_h__
 
-#include "yaml_config.h"
-#include "cell_model/cell.h"
-#include "cell_model/rules.h"
-#include "cell_model/signal_behavior.h"
-
-#include <algorithm>
-#include <cmath>
-#include <cstdlib>
-#include <filesystem>
-#include <fstream>
-#include <iostream>
-#include <sstream>
-#include <stdexcept>
+#include <array>
+#include <cstddef>
+#include <memory>
 #include <string>
-#include <string_view>
+#include <unordered_map>
 #include <vector>
 
-namespace PhysiCell
+#include "custom.h"
+
+#include "field/microenvironment.h"
+#include "phenotype.h"
+#include "constants.h"
+
+#include "config/settings.h"
+
+#include "standard_models.h"
+#include "rules.h"
+
+using namespace BioFVM; 
+
+namespace PhysiCell{
+
+struct Cell_Behavior
 {
-namespace
+	BioFVM::gpu_motility_bias motility_bias = BioFVM::gpu_motility_bias::none;
+	bool asymmetric_division = false;
+	bool virtual_wall = false;
+};
+
+class Cell_Definitions;
+
+class Cell_Definition
 {
+ private:
+ public: 
+	int type; 
+	std::string name; 
 
-std::vector<std::string> split_fields(const std::string& line, char delimiter)
+	bool is_movable; 
+ 
+	Microenvironment* pMicroenvironment; 
+	
+	Custom_Cell_Data custom_data; 
+	Cell_Behavior behavior;
+	Cycle_Model cycle_model;
+	double relative_rupture_volume = default_relative_rupture_volume;
+	Phenotype phenotype;
+	std::vector<Hypothesis_Rule> rules;
+
+	explicit Cell_Definition(BioFVM::Microenvironment& field, const Cell_Definitions& definitions);
+	Cell_Definition& operator=( const Cell_Definition& cd ); // copy assignment 
+};
+
+class Cell_Definitions
 {
-    std::istringstream stream(line);
-    std::vector<std::string> fields;
-    for (std::string field; std::getline(stream, field, delimiter);)
-        fields.push_back(field);
-    return fields;
-}
+public:
+    Cell_Definition& add(BioFVM::Microenvironment& field);
+    std::vector<std::unique_ptr<Cell_Definition>> ordered;
+    std::unordered_map<std::string, std::size_t> parsed_by_name;
+    std::unordered_map<int, std::size_t> parsed_by_type;
+    std::unordered_map<std::string, int> cell_definition_indices_by_name;
+    std::unordered_map<int, int> cell_definition_indices_by_type;
+};
 
-void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definitions, const std::string& line)
-{
-    auto input = split_fields(line, ',');
-    if (input.size() != 8)
-        input = split_fields(line, '\t');
-    if (input.size() != 8 ||
-        std::any_of(input.begin(), input.end(), [](const auto& value) { return value.empty(); }))
-        throw std::invalid_argument("Expected eight nonempty columns in a CBHG v3 rule");
+class Config_Node;
+void configure_cell_definitions(Config_Node root, BioFVM::Microenvironment& microenvironment,
+                                Cell_Definitions& definitions);
 
-    const auto parse_number = [](const std::string& value) {
-        const char* start = value.c_str();
-        char* end = nullptr;
-        const double number = std::strtod(start, &end);
-        if (end == start || !std::isfinite(number) ||
-            value.find_first_not_of(" \t\r", end - start) != std::string::npos)
-            throw std::invalid_argument("Invalid CBHG rule number " + value);
-        return number;
-    };
-    const auto& cell_type = input[0];
-    const auto& signal = input[1];
-    const auto& response = input[2];
-    const auto& behavior = input[3];
-    const double max_response = parse_number(input[4]);
-    const double half_max = parse_number(input[5]);
-    const double hill_power = parse_number(input[6]);
-    const bool use_for_dead = parse_number(input[7]) != 0.0;
+Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, const std::string& search_string);
+Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, int search_type);
 
-	// add_rule(cell_type,signal,behavior,response);
+int find_cell_definition_index(const Cell_Definitions& definitions, const std::string& search_string);
+int find_cell_definition_index(const Cell_Definitions& definitions, int search_type);
 
-    auto* definition = find_cell_definition(definitions, cell_type);
-    if (!definition)
-        throw std::invalid_argument("Unknown cell type " + cell_type);
-    if (signals.find_behavior_index(behavior) < 0)
-        throw std::invalid_argument("Unknown behavior " + behavior);
-    if (signals.find_signal_index(signal) < 0)
-        throw std::invalid_argument("Unknown signal " + signal);
 
-    // Retain the first occurrence of each behavior and the input order
-    // of its signals so CUDA accumulates the same terms in the same order.
-    auto& rules = definition->rules;
-    const auto found = std::find_if(rules.begin(), rules.end(), [&](const Hypothesis_Rule& rule) {
-        return rule.behavior == behavior;
-    });
-    auto& rule = found == rules.end()
-        ? rules.emplace_back(Hypothesis_Rule{behavior, signals.get_single_base_behavior(*definition, behavior)})
-        : *found;
-    rule.add_signal(signal, response, max_response, half_max, hill_power, use_for_dead);
-}
 
-void parse_csv_rules_v3(const Signal_Behavior& signals, Cell_Definitions& definitions, const std::string& filename)
-{
-    std::ifstream file(filename);
-    if (!file)
-        throw std::runtime_error("Cannot open cell rules file " + filename);
+};
 
-    std::cout << "Processing rules in file " << filename << " ... " << std::endl;
-    std::size_t line_number = 0;
-    std::string line;
-    while (std::getline(file, line))
-    {
-        ++line_number;
-        const auto first = line.find_first_not_of(" \t\r");
-        if (first == std::string::npos || line.compare(first, 2, "//") == 0)
-            continue;
-        try
-        {
-            parse_csv_rule_v3(signals, definitions, line);
-        }
-        catch (const std::exception& error)
-        {
-            throw std::invalid_argument(filename + ":" + std::to_string(line_number) + ": " + error.what());
-        }
-    }
-    if (!file.eof())
-        throw std::runtime_error("Error reading cell rules file " + filename);
-    std::cout << "Done!" << std::endl << std::endl;
-}
-
-}
-
-void setup_cell_rules(Config_Node rules, const Signal_Behavior& signals, Cell_Definitions& definitions)
-{
-	for (const auto rule : rules.items())
-	{
-		if (!rule.get("enabled").as_bool())
-			continue;
-		const std::string_view format = rule.get("format").as_string("csv");
-		const std::string_view protocol = rule.get("protocol").as_string("CBHG");
-		const auto version = rule.get("version").as_double(3.0);
-		if ((format != "csv" && format != "CSV") || protocol != "CBHG" || version < 3.0 - 1e-10)
-			throw std::invalid_argument("Cell rules require CBHG v3 CSV");
-		const std::filesystem::path filename = rule.get("filename").as_string();
-		if (filename.empty())
-			throw std::invalid_argument("An enabled cell ruleset requires a filename");
-		const std::filesystem::path folder = rule.get("folder").as_string();
-		parse_csv_rules_v3(signals, definitions, (folder / filename).string());
-	}
-}
-
-}
+#endif

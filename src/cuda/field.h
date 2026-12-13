@@ -73,8 +73,5 @@ const gpu_telemetry& field_telemetry(const gpu_field& field) noexcept;
 void upload_field(gpu_field& field, std::span<const real> concentrations);
 void fill_field(gpu_field& field, std::span<const real> uniform_values);
 void download_snapshot_field(gpu_field& field, std::span<real> concentrations);
-void prepare_standalone_context();
-void gpu_finish_pending_work();
-void gpu_release_standalone_context();
 
 } // namespace BioFVM

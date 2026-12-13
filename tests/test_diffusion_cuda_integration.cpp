@@ -1,6 +1,6 @@
 #include "cuda/batches.h"
 #include "cuda/cell/rules.cuh"
-#include "microenvironment/vector.h"
+#include "numerics/vector_math.h"
 
 #include <algorithm>
 #include <array>

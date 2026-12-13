@@ -1,8 +1,8 @@
 #include "model.h"
 
-#include "cell_model/cell.h"
+#include "cell_model/cell_definitions.h"
 #include "cell_model/standard_models.h"
-#include "microenvironment/microenvironment.h"
+#include "field/microenvironment.h"
 
 #include <algorithm>
 #include <cmath>

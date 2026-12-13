@@ -67,14 +67,16 @@
 
 #include <sstream>
 
-#include "cell.h"
+#include "cell_definitions.h"
 #include "cell_config.h"
 #include "constants.h"
-#include "microenvironment/vector.h"
+#include "config/numeric_list.h"
 
 #include <algorithm>
-#include <stdexcept>
+#include <cstring>
+#include <iostream>
 #include <iterator>
+#include <stdexcept>
 #include <unordered_set>
 
 namespace PhysiCell{
@@ -311,7 +313,7 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 
 		// get value(s)
 		std::string str_values = node1.get("value").as_string();
-		csv_to_vector( str_values.c_str() , values );
+		parse_numeric_list( str_values.c_str() , values );
 
 		// add variable if cell defaults
 		// if the custom data is not yet found, add it

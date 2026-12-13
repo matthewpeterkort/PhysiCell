@@ -1,6 +1,7 @@
 #pragma once
 
-#include "cuda/runtime.h"
+#include "cuda/cell.h"
+#include "cuda/field.h"
 
 namespace BioFVM
 {

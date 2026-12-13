@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../cell/contact_graph.cuh"
+#include "contact_graph_capture.cuh"
 #include "mechanics.cuh"
 
 #include <algorithm>

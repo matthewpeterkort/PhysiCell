@@ -1,5 +1,5 @@
 #include "output/snapshot_cells.h"
-#include "output/projection.h"
+#include "output/snapshot_projection.h"
 
 #include <array>
 #include <cassert>

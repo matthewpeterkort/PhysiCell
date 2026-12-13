@@ -1,4 +1,4 @@
-#include "cuda/parallel/stripes.h"
+#include "cuda/multi_gpu/stripes.h"
 #include "cuda/population.h"
 #include "cuda/population/control.h"
 

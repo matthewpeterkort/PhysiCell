@@ -10,17 +10,17 @@
 
 #include "run.h"
 
-#include "cell_model/cell.h"
+#include "cell_model/cell_definitions.h"
 #include "cell_model/signal_behavior.h"
-#include "checkpoint/inputs.h"
+#include "checkpoint/input_fingerprint.h"
 #include "extensions/model.h"
 #include "config/initial_cell_csv.h"
 #include "config/settings.h"
 #include "config/initial_tissue.h"
-#include "config/model_setup.h"
-#include "cuda/runtime.h"
+#include "config/configure_cell_model.h"
+#include "cuda/context.h"
 #include "cuda/motion_grid.h"
-#include "microenvironment/microenvironment.h"
+#include "field/microenvironment.h"
 #include "output/snapshot.h"
 #include "resident_population.h"
 

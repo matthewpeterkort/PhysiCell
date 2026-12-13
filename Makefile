@@ -43,14 +43,14 @@ EXTENSIONS ?= $(patsubst %/model.h,%,$(wildcard extensions/*/model.h))
 MODULE_DIRS := $(sort $(patsubst %/,%,$(EXTENSIONS)))
 MODULE_SOURCES := $(foreach dir,$(MODULE_DIRS),$(wildcard $(dir)/*.cpp))
 CATALOG := $(BUILD)/compiled_extensions.h
-FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/microenvironment/*.cpp))
-APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/*.cpp src/output/*.cpp src/engine/*.cpp src/checkpoint/*.cpp src/extensions/*.cpp) $(MODULE_SOURCES))
+FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/field/*.cpp))
+APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/*.cpp src/output/*.cpp src/engine/*.cpp src/checkpoint/*.cpp src/extensions/*.cpp src/numerics/*.cpp) $(MODULE_SOURCES))
 MAIN := $(BUILD)/src/main.o
 HOST := $(BUILD)/tests/cuda/components_host.o
 CUDA_COMPONENTS := $(BUILD)/tests/cuda/components.o
 CUDA_FIELD := $(BUILD)/src/cuda/field/transfer.o $(BUILD)/src/cuda/field/diffusion.o \
-              $(BUILD)/src/cuda/parallel/device_group.o
-CUDA := $(BUILD)/src/cuda/runtime.o $(CUDA_FIELD)
+              $(BUILD)/src/cuda/multi_gpu/device_group.o
+CUDA := $(BUILD)/src/cuda/population.o $(BUILD)/src/cuda/context.o $(CUDA_FIELD)
 CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive
 CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions
 TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs test_precision))
@@ -69,8 +69,8 @@ $(BUILD)/src/config/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
 $(BUILD)/src/output/snapshot.o: CPPFLAGS += -pthread
 
 # Only the configuration and launch translation units see the selected model types.
-$(BUILD)/src/extensions/registry.o $(BUILD)/src/cuda/runtime.o: $(CATALOG)
-$(BUILD)/src/extensions/registry.o $(BUILD)/src/cuda/runtime.o: CPPFLAGS += -I. -I$(BUILD)
+$(BUILD)/src/extensions/registry.o $(BUILD)/src/cuda/population.o: $(CATALOG)
+$(BUILD)/src/extensions/registry.o $(BUILD)/src/cuda/population.o: CPPFLAGS += -I. -I$(BUILD)
 
 empty :=
 space := $(empty) $(empty)
@@ -99,11 +99,11 @@ $(BUILD)/%.o: %.cu Makefile
 	@mkdir -p $(@D)
 	$(NVCC) $(CPPFLAGS) $(PRECISION_FLAGS) $(NVCC_FLAGS) -Isrc -MMD -MP -c $< -o $@
 
-$(BUILD)/test_diffusion_cuda_integration $(BUILD)/test_diffusion_cuda_integration_gpu: $(BUILD)/src/microenvironment/vector.o
+$(BUILD)/test_diffusion_cuda_integration $(BUILD)/test_diffusion_cuda_integration_gpu: $(BUILD)/src/numerics/vector_math.o
 $(BUILD)/test_checkpoint_archive: $(BUILD)/tests/test_checkpoint_archive.o $(BUILD)/src/checkpoint/archive.o
 	$(CXX) $(LDFLAGS) $^ -o $@
 
-$(BUILD)/test_matlab: $(BUILD)/src/microenvironment/matlab.o
+$(BUILD)/test_matlab: $(BUILD)/src/field/matlab.o
 $(BUILD)/test_snapshot_ids: $(BUILD)/tests/test_snapshot_ids.o $(BUILD)/src/output/snapshot_ids.o
 	$(CXX) $(LDFLAGS) $^ -o $@
 

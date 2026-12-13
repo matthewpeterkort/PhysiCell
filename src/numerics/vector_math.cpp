@@ -46,13 +46,117 @@
 #############################################################################
 */
 
-#ifndef __BioFVM_h__
-#define __BioFVM_h__
+#include "vector_math.h"
 
-#include <iostream>
-#include <fstream>
+/* some global BioFVM strings */ 
 
-#include "vector.h"
-#include "microenvironment.h"
+namespace BioFVM{
 
-#endif
+/* faster operator overloading. multiplication and division are element-wise (Hadamard) */ 
+
+void operator+=( std::vector<double>& v1, const std::vector<double>& v2 )
+{
+ const unsigned int n = v1.size();
+ double* __restrict__ p1 = v1.data();
+ const double* __restrict__ p2 = v2.data();
+ for( unsigned int i=0; i < n ; i++ )
+  p1[i] += p2[i];
+ return;
+}
+
+void operator/=( std::vector<double>& v1, const std::vector<double>& v2 )
+{
+ const unsigned int n = v1.size();
+ double* __restrict__ p1 = v1.data();
+ const double* __restrict__ p2 = v2.data();
+ for( unsigned int i=0; i < n ; i++ )
+  p1[i] /= p2[i];
+ return;
+}
+
+void operator*=( std::vector<double>& v1, const double& a )
+{
+ const unsigned int n = v1.size();
+ double* __restrict__ p1 = v1.data();
+ for( unsigned int i=0; i < n ; i++ )
+  p1[i] *= a;
+ return;
+}
+
+void operator/=( std::vector<double>& v1, const double& a )
+{
+ const double inv_a = 1.0 / a;
+ const unsigned int n = v1.size();
+ double* __restrict__ p1 = v1.data();
+ for( unsigned int i=0; i < n ; i++ )
+  p1[i] *= inv_a;
+ return;
+}
+
+/* other commonly needed operations on vectors */ 
+
+std::ostream& operator<<(std::ostream& os, const std::vector<double>& v )
+{
+ /*
+ if( v.size() == 3 )
+ {
+  os << "x=\"" << v[0] << "\" y=\"" << v[1] << "\" z=\"" << v[2] << "\"" ; 
+  return os; 
+ }
+ */
+
+ for( unsigned int i=0; i < v.size(); i++ )
+ { os << v[i] << " " ; }
+ return os; 
+}
+
+namespace
+{
+void normalize_components(double* values, std::size_t size)
+{
+ double norm = 1e-32;
+ for (std::size_t i = 0; i < size; ++i)
+  norm += values[i] * values[i];
+ norm = sqrt(norm);
+
+ for (std::size_t i = 0; i < size; ++i)
+  values[i] /= norm;
+
+ if (norm <= 1e-16)
+ {
+  static const bool warned = [] {
+   std::cout << "Warning and FYI: Very small vectors are normalized to 0 vector" << std::endl << std::endl;
+   return true;
+  }();
+  (void)warned;
+  for (std::size_t i = 0; i < size; ++i)
+   values[i] = 0.0;
+ }
+}
+}
+
+void normalize(std::array<double, 3>* values)
+{
+ normalize_components(values->data(), values->size());
+}
+
+void operator*=(std::array<double, 3>& values, double scale)
+{
+ for (auto& coordinate : values)
+  coordinate *= scale;
+}
+
+ 
+/* axpy and related BLAS-type operations */ 
+
+void axpy( std::vector<double>* y, const std::vector<double>& a , const std::vector<double>& x )
+{
+ const unsigned int n = (*y).size();
+ double* __restrict__ py = (*y).data();
+ const double* __restrict__ pa = a.data();
+ const double* __restrict__ px = x.data();
+ for( unsigned int i=0; i < n ; i++ )
+  py[i] += pa[i] * px[i];
+ return;
+}
+}

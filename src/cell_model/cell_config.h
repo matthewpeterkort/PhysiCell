@@ -1,7 +1,7 @@
 #ifndef PHYSICELL_CELL_CONFIG_H
 #define PHYSICELL_CELL_CONFIG_H
 
-#include "cell.h"
+#include "cell_definitions.h"
 
 namespace PhysiCell {
 

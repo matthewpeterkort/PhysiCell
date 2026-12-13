@@ -1,9 +1,9 @@
 #pragma once
 
 #include "../extensions/dispatch.cuh"
-#include "secretion.cuh"
-#include "phenotype_transfer.cuh"
-#include "../parallel/spatial_forces.cuh"
+#include "field_exchange.cuh"
+#include "phenotype_dispatch.cuh"
+#include "spatial_forces.cuh"
 
 #include <algorithm>
 #include <cub/device/device_radix_sort.cuh>

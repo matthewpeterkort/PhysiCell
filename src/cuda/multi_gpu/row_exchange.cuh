@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../population/secretion.cuh"
+#include "../population/field_exchange.cuh"
 
 #include <cstdint>
 

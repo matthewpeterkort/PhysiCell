@@ -69,7 +69,7 @@
 #include "output/snapshot.h"
 #include "config/initial_tissue.h"
 #include "resident_model_packing.h"
-#include "cuda/runtime.h"
+#include "cuda/context.h"
 #include "cuda/motion_grid.h"
 #include "run.h"
 

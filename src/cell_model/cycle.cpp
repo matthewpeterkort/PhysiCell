@@ -66,9 +66,9 @@
 */
 
 #include "phenotype.h"
-#include "cell.h"
+#include "cell_definitions.h"
 
-#include "microenvironment/field.h"
+#include "field/microenvironment.h"
 #include "constants.h"
 
 using namespace BioFVM;

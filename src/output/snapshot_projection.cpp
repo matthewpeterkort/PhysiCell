@@ -1,4 +1,4 @@
-#include "projection.h"
+#include "snapshot_projection.h"
 #include "snapshot.h"
 
 #include <algorithm>

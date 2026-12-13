@@ -66,7 +66,7 @@
 */
 
 #include "signal_behavior.h"
-#include "cell.h"
+#include "cell_definitions.h"
 
 using namespace BioFVM;
 

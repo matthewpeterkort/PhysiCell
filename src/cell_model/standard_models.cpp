@@ -66,7 +66,7 @@
 */
 
 #include "standard_models.h"
-#include "cell.h"
+#include "cell_definitions.h"
 #include <algorithm>
 
 namespace PhysiCell{

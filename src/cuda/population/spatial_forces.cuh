@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../population/mechanics.cuh"
+#include "mechanics.cuh"
 
 namespace BioFVM
 {

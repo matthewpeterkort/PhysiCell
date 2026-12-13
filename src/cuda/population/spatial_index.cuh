@@ -1,7 +1,7 @@
 #pragma once
 
 #include "lifecycle.cuh"
-#include "../parallel/voxel_sort.cuh"
+#include "../multi_gpu/voxel_sort.cuh"
 
 #include <algorithm>
 #include <array>

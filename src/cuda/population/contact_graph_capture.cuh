@@ -1,6 +1,6 @@
 #pragma once
 
-#include "forces.cuh"
+#include "../cell/forces.cuh"
 
 #include <cstddef>
 #include <type_traits>

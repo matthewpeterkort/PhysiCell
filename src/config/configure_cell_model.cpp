@@ -1,6 +1,6 @@
-#include "model_setup.h"
+#include "configure_cell_model.h"
 
-#include "cell_rules.h"
+#include "load_cell_rules.h"
 #include "yaml_config.h"
 #include "cell_model/model.h"
 

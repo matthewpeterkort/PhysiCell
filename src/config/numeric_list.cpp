@@ -46,46 +46,33 @@
 #############################################################################
 */
 
-#ifndef __BioFVM_vector_h__
-#define __BioFVM_vector_h__
+#include "numeric_list.h"
 
-#include <array>
-#include <iostream>
-#include <cstdlib>
-#include <vector> 
+#include <cctype>
 #include <cmath>
-#include <cstring>
+#include <cstdlib>
+#include <stdexcept>
 
-namespace BioFVM{
-
-/* faster operator overloading. multiplication and division are element-wise (Hadamard) */ 
-
-void operator+=( std::vector<double>& v1, const std::vector<double>& v2 ); 
-void operator/=( std::vector<double>& v1, const std::vector<double>& v2 ); 
-void operator*=( std::vector<double>& v1, const double& a );
-void operator*=(std::array<double, 3>& values, double scale);
-void operator/=( std::vector<double>& v1, const double& a );
-
-/* other commonly needed operations on vectors */ 
-
-std::ostream& operator<<(std::ostream& os, const std::vector<double>& v ); 
-
-void normalize(std::array<double, 3>* values);
-
-/* axpy and related BLAS-type operations */ 
-
-template<class Coordinates>
-void axpy(std::array<double, 3>* y, double a, const Coordinates& x)
+namespace PhysiCell
 {
- for (unsigned int axis = 0; axis < 3; ++axis)
-  (*y)[axis] += a * x[axis];
+void parse_numeric_list(const char* cursor, std::vector<double>& values)
+{
+    values.clear();
+    while (*cursor)
+    {
+        const auto character = static_cast<unsigned char>(*cursor);
+        if (!std::isdigit(character) && character != '.' && character != '-' &&
+            character != 'e' && character != 'E')
+        {
+            ++cursor;
+            continue;
+        }
+        char* end = nullptr;
+        const auto value = std::strtod(cursor, &end);
+        if (end == cursor || !std::isfinite(value))
+            throw std::invalid_argument("Invalid numeric value in configuration or CSV");
+        values.push_back(value);
+        cursor = end;
+    }
 }
-
-// y = y + a.*x
-void axpy( std::vector<double>* y, const std::vector<double>& a , const std::vector<double>& x ); 
-
-void csv_to_vector(const char* buffer, std::vector<double>& values);
-
 }
-
-#endif

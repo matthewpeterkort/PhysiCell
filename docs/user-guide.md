@@ -74,7 +74,7 @@ The table groups related keys under their parent. Use matching physical units th
 | `phenotype` | `mechanics`, `motility`, `secretion` | Set force strengths, adhesion range, motion, chemotaxis and per-substrate secretion, saturation, uptake and export. |
 | `phenotype` | `cell_interactions`, `cell_transformations` | Define target-type rates for ingestion, attack, fusion and type changes. |
 | `cell_definitions[].initial_parameter_distributions` | `enabled`, `distributions[]` | Each entry selects a behavior and a distribution. Supported names are `Uniform`, `LogUniform`, `Normal`, `LogNormal` and `Log10Normal`. Use `min` and `max` or `mu` and `sigma`, with optional bounds. |
-| `cell_rules[]` | `enabled`, `protocol`, `version`, `format`, `folder`, `filename` | Load a CBHG v3 CSV. See the [rule rows](../config/cell_rules.csv) and [parser](../src/config/cell_rules.cpp). |
+| `cell_rules[]` | `enabled`, `protocol`, `version`, `format`, `folder`, `filename` | Load a CBHG v3 CSV. See the [rule rows](../config/cell_rules.csv) and [parser](../src/config/load_cell_rules.cpp). |
 | `initial_conditions.cell_positions` | `enabled`, `type`, `folder`, `filename` | A [cell CSV](../config/cells.csv) supplies positions and types, optionally with supported behavior overrides. |
 | `cell_insertions[]` | `time`, `positions` | Insert a CSV batch at the first diffusion boundary at or after the requested simulation time. |
 | `extensions.glioblastoma` | `tumor`, `car_t_cells`, `break_distance` | Enable the [compiled glioblastoma module](#enable-the-glioblastoma-model-extension) and set its response and contact parameters. |
