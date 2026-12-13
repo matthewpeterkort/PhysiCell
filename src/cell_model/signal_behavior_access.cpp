@@ -66,7 +66,7 @@
 */
 
 #include "signal_behavior.h"
-#include "cell.h"
+#include "cell_definitions.h"
 
 using namespace BioFVM;
 
@@ -92,8 +92,13 @@ int Signal_Behavior::find_behavior_index(std::string_view name) const
     return found == behavior_to_int.end() ? -1 : found->second;
 }
 
-void Signal_Behavior::set_initial_behavior(Phenotype& phenotype, Custom_Cell_Data& custom,
-                                          bool& movable, int index, double parameter) const
+int Signal_Behavior::custom_scalar_index(int behavior) const
+{
+    return behavior >= first_custom_behavior && behavior < end_custom_behavior
+        ? behavior - first_custom_behavior : -1;
+}
+
+void Signal_Behavior::set_initial_behavior(Phenotype& phenotype, bool& movable, int index, double parameter) const
 {
 	const int m = field.number_of_densities();
 	const int n = definitions.cell_definition_indices_by_name.size();
@@ -247,12 +252,6 @@ void Signal_Behavior::set_initial_behavior(Phenotype& phenotype, Custom_Cell_Dat
 	const int first_asymmetric_division_index = find_behavior_index( "asymmetric division to " + definitions.ordered.at(definitions.parsed_by_type.at(0))->name );
 	if( index >= first_asymmetric_division_index && index < first_asymmetric_division_index + n )
 	{ phenotype.cycle.asymmetric_division.asymmetric_division_probabilities[index-first_asymmetric_division_index] = parameter; return; }
-
-	// custom behavior
-	const int first_custom_ind = find_behavior_index( "custom 0");
-	const int max_custom_ind = first_custom_ind + custom.scalar_count();
-	if( first_custom_ind >= 0 && index >= first_custom_ind && index < max_custom_ind )
-	{ custom[index-first_custom_ind] = parameter; }
 
 	// set cell to movable / not movable
 	const int movable_ind = find_behavior_index( "is_movable");

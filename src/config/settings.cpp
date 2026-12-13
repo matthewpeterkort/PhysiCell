@@ -67,7 +67,7 @@
  
 #include "settings.h"
 
-#include "microenvironment/microenvironment.h"
+#include "field/microenvironment.h"
 
 #include <algorithm>
 #include <array>
@@ -198,9 +198,8 @@ void configure_microenvironment(Config_Node root, BioFVM::Microenvironment& fiel
         throw std::invalid_argument("microenvironment_setup.substrates must contain at least one substrate");
 
     constexpr std::array<std::string_view, 6> faces{"xmin", "xmax", "ymin", "ymax", "zmin", "zmax"};
-    bool any_default_boundary = false;
-    bool any_fixed_face = false;
     options.initial_condition_vector.clear();
+    options.fixed_faces.clear();
     for (const auto substrate : substrates)
     {
         const auto name = substrate.get("name").as_string();
@@ -214,29 +213,36 @@ void configure_microenvironment(Config_Node root, BioFVM::Microenvironment& fiel
         field.decay_rates.back() = physical.get("decay_rate").as_double();
         options.initial_condition_vector.push_back(substrate.get("initial_condition").as_double());
 
-        const bool default_boundary = substrate.get("Dirichlet_boundary_condition").get("enabled").as_bool();
-        any_default_boundary |= default_boundary;
-        bool all_faces = default_boundary;
+        const auto boundary = substrate.get("Dirichlet_boundary_condition");
+        const auto default_value = boundary.get("value").as_double();
         std::array<bool, faces.size()> enabled;
-        enabled.fill(default_boundary);
+        std::array<double, faces.size()> values;
+        enabled.fill(boundary.get("enabled").as_bool());
+        values.fill(default_value);
         for (const auto override : substrate.get("Dirichlet_options").items())
         {
             const std::string_view id = override.get("ID").as_string();
-            const bool value = override.get("enabled").as_bool();
-            for (std::size_t face = 0; face < faces.size(); ++face)
-                if (id.find(faces[face]) != std::string_view::npos)
-                {
-                    enabled[face] = value;
-                    all_faces &= value;
-                }
+            const auto found = std::find(faces.begin(), faces.end(), id);
+            if (found == faces.end())
+                throw std::invalid_argument("Unknown fixed field face: " + std::string(id));
+            const auto face = found - faces.begin();
+            enabled[face] = override.get("enabled").as_bool();
+            values[face] = override.get("value").as_double(default_value);
         }
-        const auto end_face = options.simulate_2D ? enabled.begin() + 4 : enabled.end();
-        any_fixed_face |= all_faces || std::any_of(enabled.begin(), end_face, [](bool value) { return value; });
+        const auto face_count = options.simulate_2D ? std::size_t{4} : faces.size();
+        for (std::size_t face = 0; face < face_count; ++face)
+            if (enabled[face])
+            {
+                if (values[face] < 0 || values[face] > BioFVM::largest_real)
+                    throw std::invalid_argument("Fixed field concentration is outside the supported range");
+                options.fixed_faces.push_back({field.number_of_densities() - 1,
+                    static_cast<BioFVM::Field_Face>(face), static_cast<BioFVM::real>(values[face])});
+            }
     }
 
     const auto field_options = model.get("options");
-    options.fixed_boundaries = (any_default_boundary && any_fixed_face) ||
-        field_options.get("dirichlet_nodes").get("enabled").as_bool();
+    if (field_options.get("dirichlet_nodes").get("enabled").as_bool())
+        throw std::invalid_argument("Resident CUDA does not support fixed interior field nodes");
     options.track_internalized_substrates_in_each_agent =
         field_options.get("track_internalized_substrates_in_each_agent").as_bool();
 

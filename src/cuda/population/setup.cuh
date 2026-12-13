@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../extensions/dispatch.cuh"
 #include "interactions.cuh"
 #include "mechanics_setup.cuh"
 #include "seeding.cuh"
@@ -61,7 +62,9 @@ static population_plan configure_population(gpu_resident_cells& p,
         std::any_of(initial.types.begin(), initial.types.end(), [](const resident_type& type) {
             return type.attachment_limit != 0 && type.attach_rate > 0.0;
         }));
-    const auto spring_degree = (p.automated_springs || initial.attacks_enabled) ? initial.spring_degree : 0u;
+    p.ordered_contacts = initial.extensions.needs.spring_degree != 0;
+    const auto spring_degree = (p.automated_springs || initial.attacks_enabled || p.ordered_contacts)
+        ? initial.spring_degree : 0u;
     const bool linked_mechanics = initial.linked_mechanics();
     p.implicit_mechanics_bins = initial.stencil_size == 0;
     p.mechanics_voxels = initial.mechanics_voxels;
@@ -235,10 +238,13 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
     const auto plan = configure_population(p, initial, capacity);
     const column_requirements needs(initial, p.field.p.ns);
     const auto can_die = std::any_of(needs.can_die.begin(), needs.can_die.end(), [](bool value) { return value; });
-    p.refresh_work_rows = p.independent_events && plan.capacity >= 65'536 && (p.can_divide || can_die);
+    p.refresh_work_rows = p.independent_events && plan.capacity >= 65'536 &&
+        (p.can_divide || can_die || !initial.insertion_types.empty());
     p.columns.configure(plan.capacity, plan.count, p.refresh_work_rows, initial.report_phase_times);
     distribute_population(p);
     reserve_relationships(p, initial, plan);
+    if (initial.extensions.configuration)
+        p.extensions = std::make_unique<extensions::Devices>(*initial.extensions.configuration);
     initialize_membership(p, initial, plan);
 
     resident_profile_tables profiles;
@@ -253,6 +259,13 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
     // those profiles before publishing the tables to the device.
     if (!initial.generated_per_type)
         load_imports(p, initial, seeds_by_type, profiles);
+    if (!initial.insertion_types.empty())
+    {
+        if (seeds_by_type.empty())
+            for (const auto& cell : initial.insertion_types)
+                seeds_by_type.push_back(profiles.pack(cell));
+        p.insertion_seeds.upload(seeds_by_type);
+    }
     profiles.upload(p);
 
     prepare_force_strengths(p, initial);

@@ -24,7 +24,7 @@ from storage_cases import check_regrowth
 
 def launch(
     model, devices, destination, layout="legacy", *, capacity=None, host_slots=0, host_columns=False,
-    checkpoint=None, resume=None,
+    checkpoint=None, resume=None, snapshots=None,
 ):
     env = dict(os.environ, PHYSICELL_REPORT_PHASE_TIMES="1", PHYSICELL_REPORT_STATE="1")
     command = [
@@ -47,6 +47,8 @@ def launch(
         command.extend(("--host-volume-slots", str(host_slots)))
     if host_columns:
         command.extend(("--host-columns", "on"))
+    if snapshots is not None:
+        command.extend(("--snapshots", snapshots))
     return subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
 
 
@@ -119,7 +121,7 @@ def boundary_case(directory, case):
     return model
 
 
-def check_diffusion(directory, devices):
+def check_diffusion(directory, devices, *, fixed_faces=False):
     model, _ = configure(directory, "transport-order")
     config = read_model(model)
     # Keep the field over the distributed threshold. With two A100s
@@ -131,6 +133,11 @@ def check_diffusion(directory, devices):
     config["overall"]["max_time"] = "0.01"
     solute = config["microenvironment_setup"]["substrates"][2]
     solute["physical_parameter_set"].update(diffusion_coefficient="100", decay_rate="0")
+    if fixed_faces:
+        solute["Dirichlet_options"] = [
+            {"ID": "zmin", "enabled": "true", "value": "0.25"},
+            {"ID": "zmax", "enabled": "true", "value": "0.5"},
+        ]
     tumor = named(config["cell_definitions"], "tumor")["phenotype"]
     named(tumor["secretion"], solute["name"]).update(secretion_rate="100", secretion_target="2")
     (directory / "transport-order.csv").write_text("x,y,z,type\n65,65,127,tumor\n")
@@ -147,6 +154,66 @@ def check_diffusion(directory, devices):
             return struct.unpack("<" + scalar, field.read(itemsize))[0]
 
         assert value(63) > value(64) > value(65) > 0
+        if fixed_faces:
+            assert (value(0), value(127)) == (0.25, 0.5)
+
+
+@pytest.mark.gpu(peers=True)
+def test_peer_fixed_field(tmp_path, pytestconfig):
+    check_diffusion(tmp_path, pytestconfig.getoption("--gpus"), fixed_faces=True)
+
+
+@pytest.mark.gpu(peers=True)
+def test_peer_scheduled_insertion(tmp_path, pytestconfig):
+    devices = pytestconfig.getoption("--gpus")
+    # The initial empty prefix grows past the first GPU's share. Transport
+    # immediately reads and indexes the new rows on the peer devices.
+    capacity = 131_072 * devices
+    rows = 131_080
+    cfg = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    cell_type = cfg["cell_definitions"][0]["name"]
+    dose = tmp_path / "dose.csv"
+    with dose.open("w") as stream:
+        stream.write("x,y,z,type\n")
+        for i in range(rows):
+            stream.write(f"{5 + 10 * (i % 52)},{5 + 10 * (i // 52 % 52)},{5 + 10 * (i // 2704)},{cell_type}\n")
+    for axis in "xyz":
+        cfg["domain"][f"{axis}_min"] = "0"
+        cfg["domain"][f"{axis}_max"] = "600"
+    cfg["initial_conditions"]["cell_positions"]["enabled"] = "false"
+    cfg["user_parameters"]["number_of_cells"]["value"] = "0"
+    cfg["overall"].update(max_time="0.04", dt_diffusion="0.01")
+    cfg["cell_insertions"] = [{"time": "0.02", "positions": str(dose)}]
+    model = tmp_path / "distributed-dose.yaml"
+    write_model(cfg, model)
+    states = []
+    for n in (1, devices):
+        result = launch(model, n, tmp_path / f"dose-{n}", capacity=capacity, snapshots="off")
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert f"CUDA cell pages count {rows} " in result.stderr
+        states.append(next(line for line in result.stderr.splitlines() if line.startswith("CUDA state ")))
+    assert states[0] == states[1] and f"live {rows} dead 0 outside 0 " in states[1], states
+    work = re.findall(r"CUDA device (\d+) blocks (\d+) mapped bytes (\d+)", result.stderr)
+    assert len(work) == devices and sum(int(blocks) > 0 for _, blocks, _ in work) >= 2, work
+
+    # Exercise insertion into live linked bins and compare all saved frames.
+    model = boundary_case(tmp_path, "springs")
+    cfg = read_model(model)
+    cfg["overall"].update(max_time="0.21", dt_mechanics="0.1")
+    cfg["save"]["full_data"].update(interval="0.05", enable="true")
+    linked = tmp_path / "linked-dose.csv"
+    linked.write_text("x,y,z,type\n90,90,61,t_cell\n96,90,61,tumor\n")
+    cfg["cell_insertions"] = [{"time": "0.16", "positions": str(linked)}]
+    write_model(cfg, model)
+    expected = compare(model, devices, capacity=768)
+    state = tmp_path / "dose.pc"
+    original = launch(model, devices, tmp_path / "source-dose", capacity=768, checkpoint=state)
+    assert original.returncode == 0, original.stderr
+    resumed_path = tmp_path / "resumed-dose"
+    resumed = launch(model, devices, resumed_path, capacity=768, resume=state)
+    assert resumed.returncode == 0, resumed.stderr
+    for frame in expected.glob("final*"):
+        assert filecmp.cmp(frame, resumed_path / frame.name, shallow=False), frame.name
 
 
 @pytest.mark.gpu(peers=True)

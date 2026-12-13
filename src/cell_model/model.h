@@ -67,7 +67,7 @@
 
 #pragma once
 
-#include "cell.h"
+#include "cell_definitions.h"
 #include "constants.h"
 #include "phenotype.h"
 #include "rules.h"

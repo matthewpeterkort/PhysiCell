@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cell.h"
+#include "extensions/model.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,8 +16,6 @@ class Archive;
 namespace BioFVM {
 
 inline constexpr unsigned int resident_threads_per_block = 128;
-constexpr unsigned int resident_max_substrates = 8;
-constexpr unsigned int resident_death_models = 2;
 
 enum class resident_entry : unsigned char { none, live, apoptosis, necrosis, lysis };
 enum class resident_behavior : unsigned char { secretion, migration_speed, death_rate };
@@ -51,7 +50,7 @@ struct resident_type
     real attach_rate, detach_rate, elasticity, attack_damage, attack_duration;
     unsigned int attachment_limit;
     unsigned int phenotype_profile;
-    bool motile, wall, asymmetric;
+    bool motile, wall, asymmetric, deferred_motility;
 };
 
 struct resident_substrate
@@ -68,6 +67,12 @@ struct resident_rule
 
 using resident_type_index = std::uint16_t;
 
+struct scheduled_cell
+{
+    coordinate position[3];
+    resident_type_index type;
+};
+
 struct resident_cell_attributes
 {
     gpu_cell_id id;
@@ -80,6 +85,8 @@ struct resident_cell_attributes
     bool outside : 1;
     bool divide : 1;
     bool remove : 1;
+    bool motility_suppressed : 1;
+    bool exchange_pending : 1;
 };
 
 struct resident_cell : resident_cell_attributes
@@ -121,6 +128,7 @@ struct resident_population
     cell_slot host_volume_slots = 0;
     bool host_columns = false;
     std::vector<resident_cell> seed_types;
+    std::vector<resident_cell> insertion_types;
     resident_imports imports;
     std::vector<resident_cell> cells;
     std::vector<gpu_cell_location> locations;
@@ -136,6 +144,7 @@ struct resident_population
     std::vector<real> transformations, asymmetric_probabilities;
     std::vector<real> custom_defaults, custom_values;
     std::vector<unsigned char> conserved_custom;
+    extensions::Plan extensions;
     unsigned int mechanics_voxels = 0;
     unsigned int stencil_size = 0;
     bool report_phase_times = false;
@@ -155,7 +164,7 @@ struct resident_population
     // Contact events and spring limits observe the original bucket order.
     bool linked_mechanics() const
     {
-        return interactions_enabled || (springs_enabled && spring_degree);
+        return extensions.needs.spring_degree || interactions_enabled || (springs_enabled && spring_degree);
     }
 
     bool polarized() const
@@ -269,6 +278,7 @@ using resident_cells_handle = std::unique_ptr<gpu_resident_cells, resident_cells
 [[nodiscard]] resident_cells_handle make_resident_cells(gpu_field& field, const resident_population& initial,
                                                         cell_slot capacity);
 void advance_resident_cells(gpu_resident_cells&, double diffusion_dt, double phenotype_dt, double mechanics_dt);
+void insert_resident_cells(gpu_resident_cells&, std::span<const scheduled_cell>);
 cell_slot resident_cell_count(const gpu_resident_cells&);
 void report_resident_state(const gpu_resident_cells&);
 void checkpoint_resident_cells(gpu_resident_cells&, PhysiCell::checkpoint::Archive&);

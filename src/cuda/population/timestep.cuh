@@ -1,8 +1,9 @@
 #pragma once
 
-#include "secretion.cuh"
-#include "phenotype_transfer.cuh"
-#include "../parallel/spatial_forces.cuh"
+#include "../extensions/dispatch.cuh"
+#include "field_exchange.cuh"
+#include "phenotype_dispatch.cuh"
+#include "spatial_forces.cuh"
 
 #include <algorithm>
 #include <cub/device/device_radix_sort.cuh>
@@ -104,7 +105,7 @@ static void advance_phenotype(gpu_resident_cells& p, real phenotype_dt)
     }
 }
 
-static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt)
+static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phenotype_due)
 {
     const auto blocks = resident_blocks(p.work_rows);
     auto& field = p.field;
@@ -148,9 +149,9 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt)
     if (interactions)
         CUDA_CHECK(cudaMemsetAsync(p.interaction_claims.data(), 0xff,
             p.view.capacity * sizeof(unsigned long long)));
-    const auto launch_mechanics = [&](auto implicit, const auto& geometry) {
+    const auto launch_mechanics = [&](auto implicit, auto custom_motion, const auto& geometry) {
         field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
-            resident_mechanics<decltype(implicit)::value><<<count, resident_block>>>(
+            resident_mechanics<decltype(implicit)::value, decltype(custom_motion)::value><<<count, resident_block>>>(
                 first, p.view, geometry, p.velocities.data(), p.contact_counts,
                 field.concentrations.data(), field.p.nx, field.p.ny, field.p.nz, field.p.nv, p.spacing,
                 mechanics_dt, p.mechanics_epoch, p.interaction_events.data(), p.interaction_claims.data(),
@@ -167,7 +168,7 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt)
                 });
             const auto geometry = resident_fine_pairs(p, p.sorted_positions, cells);
             if (!p.velocities.data())
-                return launch_mechanics(std::true_type{}, geometry);
+                return launch_mechanics(std::true_type{}, std::false_type{}, geometry);
             field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
                 spatial_forces<<<count, resident_block>>>(first, p.view, geometry, p.velocities.data(),
                     p.contact_counts);
@@ -179,9 +180,13 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt)
                     field.p.nx, field.p.ny, field.p.nz, field.p.nv, p.spacing, mechanics_dt, p.mechanics_epoch, motion);
             });
     }
+    else if (p.ordered_contacts)
+        launch_mechanics(std::false_type{}, std::true_type{}, view);
     else
-        launch_mechanics(std::false_type{}, view);
+        launch_mechanics(std::false_type{}, std::false_type{}, view);
     CUDA_CHECK(cudaGetLastError());
+    if (p.ordered_contacts)
+        p.extensions->contacts(extensions::ContactPhase(p, mechanics_dt, phenotype_due));
     if (p.automated_springs && p.view.spring_degree)
     {
         resident_propose_detachment<<<blocks, resident_block>>>(p.view, p.detachments.data(), mechanics_dt, p.mechanics_epoch);
@@ -244,7 +249,7 @@ void advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double p
     if (phenotype_dt > 0.0)
         advance_phenotype(p, phenotype_dt);
     if (mechanics_dt > 0.0)
-        advance_mechanics(p, mechanics_dt);
+        advance_mechanics(p, mechanics_dt, phenotype_dt > 0.0);
 }
 
 cell_slot resident_cell_count(const gpu_resident_cells& population)

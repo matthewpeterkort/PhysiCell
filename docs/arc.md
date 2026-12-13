@@ -8,9 +8,14 @@ Connect with your ARC username. If you already have a checkout, use its root dir
 
 ```sh
 ssh YOUR_USERNAME@arc.ohsu.edu
-git clone --branch feature/legibility https://github.com/matthewpeterkort/PhysiCell.git
+git clone https://github.com/matthewpeterkort/PhysiCell.git
 cd PhysiCell
 git rev-parse HEAD
+```
+
+For a specific experiment, check out the same revision you used to prepare the inputs. Compare the output of `git rev-parse HEAD` on both machines. To test an open pull request, use `git switch --track origin/BRANCH` with its branch name in a fresh clone.
+
+```sh
 job=$(sbatch --parsable scripts/arc/run.sbatch config/settings.yaml --snapshots on)
 job=${job%%;*}
 echo "$job"
@@ -51,6 +56,22 @@ export RUN_ROOT=/path/to/your/project/physicell-runs
 sbatch --time=02:00:00 --mem=32G scripts/arc/run.sbatch config/settings.yaml --snapshots off
 ```
 
+## Run the 21-day glioblastoma example
+
+Choose the [synthetic benchmark](../examples/glioblastoma/README.md#rerun-the-simulation) or [reconstruct PBT025](../examples/glioblastoma/README.md#reconstruct-the-mixed-tissue). Prepare the inputs in the checkout before submitting. If you generated them elsewhere, copy the model and its input directory into the same relative paths on ARC.
+
+For a reconstructed simultaneous run with seed 17, submit the generated YAML on one A40.
+
+```sh
+job=$(sbatch --parsable --time=00:20:00 scripts/arc/run.sbatch \
+    output/glioblastoma/pbt025/simultaneous-17/model.yaml \
+    --capacity 100000 --snapshots on --snapshot-format legacy)
+job=${job%%;*}
+echo "${RUN_ROOT:-output}/arc-$job"
+```
+
+Use `scripts/arc/run.sbatch` with `examples/glioblastoma/model.yaml` for the synthetic run. The launcher writes to `$RUN_ROOT/arc-$job` or `output/arc-$job` by default. Pass that directory to the [day-21 counter](../examples/glioblastoma/README.md#count-marker-positive-cells). The reported benchmarks used node-local storage. Shared storage can change the wall time.
+
 ## Recover an interrupted run
 
 Choose a unique checkpoint path on persistent storage for each independent run. The interval uses the model's time units. For the bundled example, submit the second command only after the first job has stopped and written the file.
@@ -65,4 +86,4 @@ sbatch scripts/arc/run.sbatch config/settings.yaml --snapshots on --resume "$che
 
 Keep the same revision, inputs, build variant, storage layout and save settings. A resumed job gets its own output directory. See [checkpoint and restart](user-guide.md#checkpoint-and-restart) for compatibility details.
 
-For development checks use the [ARC GPU test suite](../CONTRIBUTING.md#gpu-checks-on-arc) instead of the simulation launcher.
+For development checks use the [ARC GPU test suite](CONTRIBUTING.md#gpu-checks-on-arc) instead of the simulation launcher.

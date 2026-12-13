@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../cell/contact_graph.cuh"
+#include "contact_graph_capture.cuh"
 #include "mechanics.cuh"
 
 #include <algorithm>
@@ -62,6 +62,7 @@ static __device__ unsigned int snapshot_bucket(const resident_cell_state& cell, 
     if (!dense_volume)
         bits ^= __double_as_longlong(cell.total_volume);
     return mix_random_bits(static_cast<std::uint64_t>(bits) ^
+        (static_cast<std::uint64_t>(cell.motility_suppressed) << 63) ^
         (static_cast<std::uint64_t>(cell.type) << 32) ^ cell.phase) & mask;
 }
 
@@ -102,6 +103,7 @@ struct snapshot_profiles
         const auto first = representatives[snapshot_bucket(cell, mask, dense_volume)];
         const auto& base = view.cells[first];
         if (slot == first || cell.type != base.type || cell.phase != base.phase || cell.death != base.death ||
+            cell.motility_suppressed != base.motility_suppressed ||
             !same_snapshot_bits(cell.elapsed, base.elapsed) ||
             (view.slot_profiles && !same_snapshot_bits(view.slot_profiles[slot], view.slot_profiles[first])) ||
             (view.nuclear_target && !same_snapshot_bits(view.nuclear_target[slot], view.nuclear_target[first])) ||
@@ -226,6 +228,12 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, residen
                   << " dense volume " << profiles.dense_volume << '\n';
     if (selected > count / 4)
         return 0;
+    if (selected == 1)
+    {
+        snapshot.profile_indices.assign(count, 0);
+        snapshot.dense_volume = profiles.dense_volume;
+        return selected;
+    }
     // The second half of the bucket buffer can always hold the compact
     // list of representatives. This frees the other key array for indices.
     auto* slots = snapshot_words(p.bin_keys) + buckets;

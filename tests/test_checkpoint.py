@@ -5,7 +5,7 @@ import os
 import subprocess
 
 import pytest
-from resident_cases import ROOT, configure, read_model, write_model
+from resident_cases import ROOT, configure, named, read_column, read_model, write_model
 from storage_cases import regrowth_model
 
 pytestmark = pytest.mark.gpu
@@ -155,3 +155,76 @@ def test_checkpoint_preserves_interval_remainder(tmp_path):
         "0.064",
     )
     assert not destination.exists()
+
+
+def test_scheduled_insertion(tmp_path):
+    model = model_for(tmp_path, "empty")
+    early = tmp_path / "early.csv"
+    late = tmp_path / "late.csv"
+    early.write_text("x,y,z,type\n2,2,2,t_cell\n")
+    late.write_text("x,y,z,type\n3,2,2,tumor\n4,2,2,tumor\n")
+    settings = read_model(model)
+    settings["cell_insertions"] = [
+        {"time": "0.18", "positions": str(late)},
+        {"time": "0", "positions": str(early)},
+        {"time": "0.051", "positions": str(early)},
+        {"time": "0.06", "positions": str(late)},
+    ]
+    write_model(settings, model)
+    original = tmp_path / "original"
+    before = tmp_path / "before.pc"
+    after = tmp_path / "after.pc"
+    fingerprint = execute(model, original, "--checkpoint", before, "--checkpoint-interval", "0.17")
+    assert "live 6 dead 0 outside 0 " in fingerprint
+    assert read_column(original, "ID", snapshot="initial") == ()
+    assert read_column(original, "ID", snapshot="output00000001") == (0,)
+    assert read_column(original, "ID", snapshot="output00000002") == (0, 1, 2, 3)
+    assert read_column(original, "ID") == tuple(range(6))
+    assert execute(model, tmp_path / "other", "--checkpoint", after, "--checkpoint-interval", "0.21") == fingerprint
+    for checkpoint in (before, after):
+        resumed = tmp_path / checkpoint.stem
+        assert execute(model, resumed, "--resume", checkpoint) == fingerprint
+        for expected in original.glob("final*"):
+            assert expected.read_bytes() == (resumed / expected.name).read_bytes()
+    failed = tmp_path / "too-small"
+    error = execute(model, failed, "--capacity", "5", success=False)
+    assert "Scheduled cell batch exceeds available slots or stable IDs" in error
+    assert not (failed / "final.json").exists()
+    late.write_text(late.read_text() + "5,2,2,tumor\n")
+    assert "model inputs" in execute(model, tmp_path / "changed", "--resume", before, success=False)
+
+
+def test_scheduled_insertion_crosses_page(tmp_path, pytestconfig):
+    model = model_for(tmp_path, "empty")
+    data = read_model(model)
+    data["overall"].update(max_time="0.04", dt_mechanics="0.1")
+    data["domain"].update(z_min="-40", z_max="40", dx="5", dy="5", dz="5")
+    seed = tmp_path / "seed.csv"
+    seed.write_text("x,y,z,type\n30,30,0,tumor\n")
+    data["initial_conditions"]["cell_positions"].update(enabled="true", folder=str(tmp_path), filename=seed.name)
+    tumor = named(data["cell_definitions"], "tumor")["phenotype"]
+    tumor["cycle"]["phase_transition_rates"][0].update(value="20", fixed_duration="true")
+    dose = tmp_path / "large-dose.csv"
+    rows = 131_080
+    dose.write_text("x,y,z,type\n" + "2,2,2,t_cell\n" * rows)
+    data["cell_insertions"] = [{"time": "0.02", "positions": str(dose)}]
+    write_model(data, model)
+    observed = execute(model, tmp_path / "cross-page", "--capacity", "196608", "--snapshots", "off",
+        memcheck=pytestconfig.getoption("--memcheck"))
+    assert f"live {rows + 2} dead 0 outside 0 " in observed
+
+
+def test_scheduled_insertion_at_horizon(tmp_path):
+    model = model_for(tmp_path, "empty")
+    data = read_model(model)
+    data["options"]["disable_automated_spring_adhesions"] = "false"
+    tumor = named(data["cell_definitions"], "tumor")["phenotype"]
+    tumor["mechanics"]["attachment_rate"] = "0.1"
+    dose = tmp_path / "late.csv"
+    dose.write_text("x,y,z,type\n20,20,2,tumor\n22,20,2,tumor\n")
+    data["cell_insertions"] = [{"time": "0.25", "positions": str(dose)}]
+    write_model(data, model)
+    result = execute(model, tmp_path / "last-dose")
+    assert "live 2 dead 0 outside 0 " in result
+    assert "diffusion_steps 26 " in result
+    assert read_column(tmp_path / "last-dose", "ID") == (0, 1)

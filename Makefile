@@ -38,19 +38,42 @@ else ifneq ($(SLOT_BITS),32)
 $(error SLOT_BITS must be 32 or 64)
 endif
 BUILD := build/$(PRECISION)$(SLOT_SUFFIX)
-FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/microenvironment/*.cpp))
-APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/*.cpp src/output/*.cpp src/engine/*.cpp src/checkpoint/*.cpp))
+TOOLCHAIN_STAMP := $(BUILD)/toolchain-settings
+
+# Snapshot global settings before target-specific CPPFLAGS can propagate to the stamp.
+STAMP_CXX := $(CXX)
+STAMP_CPPFLAGS := $(CPPFLAGS)
+STAMP_CXXFLAGS := $(CXXFLAGS)
+STAMP_HOST_WARNINGS := $(HOST_WARNINGS)
+STAMP_NVCC := $(NVCC)
+STAMP_NVCC_FLAGS := $(NVCC_FLAGS)
+STAMP_LDFLAGS := $(LDFLAGS)
+STAMP_CUDALIBS := $(CUDALIBS)
+STAMP_YAML_CFLAGS := $(YAML_CFLAGS)
+STAMP_YAML_LIBS := $(YAML_LIBS)
+STAMP_PRECISION_FLAGS := $(PRECISION_FLAGS)
+export STAMP_CXX STAMP_CPPFLAGS STAMP_CXXFLAGS STAMP_HOST_WARNINGS STAMP_NVCC
+export STAMP_NVCC_FLAGS STAMP_LDFLAGS STAMP_CUDALIBS STAMP_YAML_CFLAGS STAMP_YAML_LIBS
+export STAMP_PRECISION_FLAGS
+
+# Each directory supplies model.h and device.cuh. An empty list builds the core alone.
+EXTENSIONS ?= $(patsubst %/model.h,%,$(wildcard extensions/*/model.h))
+MODULE_DIRS := $(sort $(patsubst %/,%,$(EXTENSIONS)))
+MODULE_SOURCES := $(foreach dir,$(MODULE_DIRS),$(wildcard $(dir)/*.cpp))
+CATALOG := $(BUILD)/compiled_extensions.h
+FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/field/*.cpp))
+APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/*.cpp src/output/*.cpp src/engine/*.cpp src/checkpoint/*.cpp src/extensions/*.cpp src/numerics/*.cpp) $(MODULE_SOURCES))
 MAIN := $(BUILD)/src/main.o
 HOST := $(BUILD)/tests/cuda/components_host.o
 CUDA_COMPONENTS := $(BUILD)/tests/cuda/components.o
 CUDA_FIELD := $(BUILD)/src/cuda/field/transfer.o $(BUILD)/src/cuda/field/diffusion.o \
-              $(BUILD)/src/cuda/parallel/device_group.o
-CUDA := $(BUILD)/src/cuda/runtime.o $(CUDA_FIELD)
+              $(BUILD)/src/cuda/multi_gpu/device_group.o
+CUDA := $(BUILD)/src/cuda/population.o $(BUILD)/src/cuda/context.o $(CUDA_FIELD)
 CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive
 CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions
 TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs test_precision))
 
-.PHONY: all gpu project_gpu check check-analysis check-models check-gpu check-gpu-memcheck check-multi-gpu check-gpu-parity check-precision check-precision-gpu tidy-unused clean
+.PHONY: all gpu project_gpu check check-analysis check-models check-gpu check-gpu-memcheck check-multi-gpu check-gpu-parity check-precision check-precision-gpu tidy-unused clean force-toolchain-settings
 all: project_gpu
 gpu: project_gpu
 
@@ -63,23 +86,66 @@ $(BUILD)/project_gpu: $(MAIN) $(APP) $(FIELD) $(CUDA)
 $(BUILD)/src/config/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
 $(BUILD)/src/output/snapshot.o: CPPFLAGS += -pthread
 
-$(BUILD)/%.o: %.cpp Makefile
+# Make 3.81 compares timestamps at one-second resolution on macOS.
+$(TOOLCHAIN_STAMP): force-toolchain-settings
+	@mkdir -p $(@D)
+	@set -e; \
+	tmp='$@.tmp.'$$$$; \
+	trap 'rm -f "$$tmp"' 0; \
+	{ \
+	    printf '%s %s\n%s\n' CXX "$${#STAMP_CXX}" "$$STAMP_CXX"; \
+	    printf '%s %s\n%s\n' CPPFLAGS "$${#STAMP_CPPFLAGS}" "$$STAMP_CPPFLAGS"; \
+	    printf '%s %s\n%s\n' CXXFLAGS "$${#STAMP_CXXFLAGS}" "$$STAMP_CXXFLAGS"; \
+	    printf '%s %s\n%s\n' HOST_WARNINGS "$${#STAMP_HOST_WARNINGS}" "$$STAMP_HOST_WARNINGS"; \
+	    printf '%s %s\n%s\n' NVCC "$${#STAMP_NVCC}" "$$STAMP_NVCC"; \
+	    printf '%s %s\n%s\n' NVCC_FLAGS "$${#STAMP_NVCC_FLAGS}" "$$STAMP_NVCC_FLAGS"; \
+	    printf '%s %s\n%s\n' LDFLAGS "$${#STAMP_LDFLAGS}" "$$STAMP_LDFLAGS"; \
+	    printf '%s %s\n%s\n' CUDALIBS "$${#STAMP_CUDALIBS}" "$$STAMP_CUDALIBS"; \
+	    printf '%s %s\n%s\n' YAML_CFLAGS "$${#STAMP_YAML_CFLAGS}" "$$STAMP_YAML_CFLAGS"; \
+	    printf '%s %s\n%s\n' YAML_LIBS "$${#STAMP_YAML_LIBS}" "$$STAMP_YAML_LIBS"; \
+	    printf '%s %s\n%s\n' PRECISION_FLAGS "$${#STAMP_PRECISION_FLAGS}" "$$STAMP_PRECISION_FLAGS"; \
+	} > "$$tmp"; \
+	if cmp -s "$$tmp" "$@"; then :; else \
+	    if test -f "$@"; then sleep 1; touch "$$tmp"; fi; \
+	    mv -f "$$tmp" "$@"; \
+	fi
+
+# Only the configuration and launch translation units see the selected model types.
+$(BUILD)/src/extensions/registry.o $(BUILD)/src/cuda/population.o: $(CATALOG)
+$(BUILD)/src/extensions/registry.o $(BUILD)/src/cuda/population.o: CPPFLAGS += -I. -I$(BUILD)
+
+empty :=
+space := $(empty) $(empty)
+comma := ,
+MODULE_TYPES := $(addsuffix ::Model,$(notdir $(MODULE_DIRS)))
+.PHONY: force-catalog
+$(CATALOG): force-catalog
+	@mkdir -p $(@D)
+	@{ for dir in $(MODULE_DIRS); do \
+	       echo "#include \"$$dir/model.h\""; \
+	       echo '#ifdef __CUDACC__'; echo "#include \"$$dir/device.cuh\""; echo '#endif'; \
+	   done; \
+	   echo 'namespace BioFVM::extensions { using Installed = Catalog<$(subst $(space),$(comma) ,$(MODULE_TYPES))>; }'; \
+	} > $@.tmp
+	@cmp -s $@.tmp $@ && rm -f $@.tmp || mv -f $@.tmp $@
+
+$(BUILD)/%.o: %.cpp Makefile $(TOOLCHAIN_STAMP)
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) $(HOST_WARNINGS) -MMD -MP -c $< -o $@
 
-$(HOST): tests/cuda/components.cu Makefile
+$(HOST): tests/cuda/components.cu Makefile $(TOOLCHAIN_STAMP)
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) -MMD -MP -x c++ -c $< -o $@
 
-$(BUILD)/%.o: %.cu Makefile
+$(BUILD)/%.o: %.cu Makefile $(TOOLCHAIN_STAMP)
 	@mkdir -p $(@D)
 	$(NVCC) $(CPPFLAGS) $(PRECISION_FLAGS) $(NVCC_FLAGS) -Isrc -MMD -MP -c $< -o $@
 
-$(BUILD)/test_diffusion_cuda_integration $(BUILD)/test_diffusion_cuda_integration_gpu: $(BUILD)/src/microenvironment/vector.o
+$(BUILD)/test_diffusion_cuda_integration $(BUILD)/test_diffusion_cuda_integration_gpu: $(BUILD)/src/numerics/vector_math.o
 $(BUILD)/test_checkpoint_archive: $(BUILD)/tests/test_checkpoint_archive.o $(BUILD)/src/checkpoint/archive.o
 	$(CXX) $(LDFLAGS) $^ -o $@
 
-$(BUILD)/test_matlab: $(BUILD)/src/microenvironment/matlab.o
+$(BUILD)/test_matlab: $(BUILD)/src/field/matlab.o
 $(BUILD)/test_snapshot_ids: $(BUILD)/tests/test_snapshot_ids.o $(BUILD)/src/output/snapshot_ids.o
 	$(CXX) $(LDFLAGS) $^ -o $@
 
@@ -105,13 +171,14 @@ check-gpu: project_gpu $(BUILD)/test_repeated_runs_gpu $(addprefix $(BUILD)/,$(a
 	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do "$$test"; done
 	./project_gpu
 	$(PYTEST) --require-gpu --build-dir $(BUILD) tests/test_resident_model.py tests/test_replay.py tests/test_checkpoint.py \
-		tests/test_column_storage.py tests/test_python_bindings.py
+		tests/test_column_storage.py tests/test_python_bindings.py tests/test_glioblastoma.py -k "not peer_treatment"
 
 check-gpu-memcheck: project_gpu
-	$(PYTEST) --require-gpu --memcheck tests/test_column_storage.py tests/test_checkpoint.py::test_restart_without_snapshots
+	$(PYTEST) --require-gpu --memcheck tests/test_column_storage.py tests/test_checkpoint.py::test_restart_without_snapshots \
+		tests/test_glioblastoma.py::test_docking_before_and_after_a_kill
 
 check-multi-gpu: project_gpu
-	$(PYTEST) --require-gpu --gpus $(PEERS) tests/test_multi_gpu.py
+	$(PYTEST) --require-gpu --gpus $(PEERS) tests/test_multi_gpu.py tests/test_glioblastoma.py::test_peer_treatment
 
 check-gpu-parity:
 	PYTHONPATH="tests$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -c 'from resident_cases import linked_reference; linked_reference()'
@@ -125,10 +192,10 @@ check-precision check-precision-gpu:
 	$(MAKE) PRECISION=fp32 build/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
 	$(PYTHON) tests/compare_precision.py build/fp64$(SLOT_SUFFIX)/$(TEST_PROGRAM) build/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
 
-tidy-unused:
+tidy-unused: $(CATALOG)
 	$(CLANG_TIDY) --checks='-*,clang-diagnostic-unused-function,misc-unused-alias-decls,misc-unused-using-decls' \
 	    --warnings-as-errors='*' $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD) $(TEST_OBJECTS)) \
-	    -- -std=c++20 -Wunused-function -Isrc $(CPPFLAGS) $(PRECISION_FLAGS) $(YAML_CFLAGS)
+	    -- -std=c++20 -Wunused-function -Isrc -I. -I$(BUILD) $(CPPFLAGS) $(PRECISION_FLAGS) $(YAML_CFLAGS)
 
 clean:
 	rm -rf build project project_gpu

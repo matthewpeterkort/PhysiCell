@@ -67,8 +67,8 @@
 
 #include "resident_population.h"
 #include "cell_model/constants.h"
-#include "microenvironment/vector.h"
-#include "cell_model/cell.h"
+#include "numerics/vector_math.h"
+#include "cell_model/cell_definitions.h"
 #include "cell_model/signal_behavior.h"
 #include "run.h"
 
@@ -83,6 +83,11 @@
 using namespace BioFVM;
 
 namespace PhysiCell{
+
+void Resident_Population::insert(std::span<const BioFVM::scheduled_cell> batch)
+{
+    BioFVM::insert_resident_cells(*resident_cells, batch);
+}
 
 void Resident_Population::advance(double t)
 {

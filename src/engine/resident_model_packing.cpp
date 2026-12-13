@@ -66,7 +66,7 @@
 */
 
 #include "resident_model_packing.h"
-#include "cell_model/cell.h"
+#include "cell_model/cell_definitions.h"
 #include "cell_model/signal_behavior.h"
 
 #include <algorithm>
@@ -155,30 +155,20 @@ static void pack_resident_rules(const Microenvironment& field, const Signal_Beha
     type.last_rule = initial.rules.size();
 }
 
-static std::vector<BioFVM::real> pack_custom_cell_data_impl(const Custom_Cell_Data& custom,
-                                                std::vector<unsigned char>* conserved = nullptr)
+static void pack_custom_cell_data(const Custom_Cell_Data& custom, std::vector<BioFVM::real>& values,
+                                  std::vector<unsigned char>& conserved)
 {
-	std::vector<BioFVM::real> result;
-	for (int i = 0; i < custom.scalar_count(); ++i)
-	{
-		result.push_back(custom[i]);
-		if (conserved)
-			conserved->push_back(custom.scalar_metadata(i).conserved_quantity);
-	}
-	for (int i = 0; i < custom.vector_count(); ++i)
-	{
-		const auto& values = custom.vector_value(i);
-		result.insert(result.end(), values.begin(), values.end());
-		if (conserved)
-			conserved->insert(conserved->end(), values.size(), custom.vector_metadata(i).conserved_quantity);
-	}
-	return result;
-}
-
-
-std::vector<BioFVM::real> pack_custom_cell_data(const Custom_Cell_Data& custom)
-{
-    return pack_custom_cell_data_impl(custom);
+    for (int i = 0; i < custom.scalar_count(); ++i)
+    {
+        values.push_back(custom[i]);
+        conserved.push_back(custom.scalar_metadata(i).conserved_quantity);
+    }
+    for (int i = 0; i < custom.vector_count(); ++i)
+    {
+        const auto& vector = custom.vector_value(i);
+        values.insert(values.end(), vector.begin(), vector.end());
+        conserved.insert(conserved.end(), vector.size(), custom.vector_metadata(i).conserved_quantity);
+    }
 }
 
 Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
@@ -203,12 +193,11 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		    death.find_death_model_index(standard_models().necrosis.code) < 0)
 			throw std::invalid_argument("Unsupported resident CUDA cell definition " + definition->name);
 		std::vector<unsigned char> conserved;
-		const auto defaults = pack_custom_cell_data_impl(definition->custom_data, &conserved);
+		pack_custom_cell_data(definition->custom_data, initial.custom_defaults, conserved);
 		if (initial.types.empty())
 			initial.conserved_custom = conserved;
 		else if (conserved != initial.conserved_custom)
 			throw std::invalid_argument("Resident CUDA custom cells require a common data layout");
-		initial.custom_defaults.insert(initial.custom_defaults.end(), defaults.begin(), defaults.end());
 		if (mechanics.cell_adhesion_affinities.size() != types ||
 		    secretion.secretion_rates.size() != substrates || secretion.uptake_rates.size() != substrates ||
 		    secretion.saturation_densities.size() != substrates ||

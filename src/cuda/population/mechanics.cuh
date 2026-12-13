@@ -149,7 +149,8 @@ static void with_spatial_cells(gpu_resident_cells& p, Operation operation)
 
 static __device__ void resident_update_motility(resident_view view, cell_slot row,
     const real* density, unsigned int nx, unsigned int ny, unsigned int nz, unsigned int voxels,
-    gpu_gradient_spacing spacing, real dt, std::uint64_t epoch)
+    gpu_gradient_spacing spacing, real dt, std::uint64_t epoch,
+    direction_distribution distribution = direction_distribution::uniform_sphere)
 {
     const auto& cell = view.cells[row];
     const auto& type = view.types[cell.type];
@@ -166,7 +167,7 @@ static __device__ void resident_update_motility(resident_view view, cell_slot ro
                 input.bias_direction[axis] = view.bias_direction[row].axes[axis];
         gpu_motility_output motility;
         compute_motility(density, nx, ny, nz, voxels, spacing, input, view.chemotaxis, motility,
-                         {epoch, view.seed, dt, true});
+                         {epoch, view.seed, dt, true, distribution});
         if (motility.redrawn)
         {
             auto& direction = *view.motility_at(row);
@@ -180,7 +181,7 @@ static __device__ void resident_update_motility(resident_view view, cell_slot ro
     }
 }
 
-template<bool implicit_bins, class Cell, class Position, class Reach>
+template<bool implicit_bins, bool custom_motion, class Cell, class Position, class Reach>
 static __global__ void resident_mechanics(unsigned int first, resident_view view, pair_geometry<Cell, Position, Reach> pairs,
                                           resident_velocity* velocities, unsigned int* contact_counts,
                                           const real* density, unsigned int nx, unsigned int ny, unsigned int nz,
@@ -217,7 +218,8 @@ static __global__ void resident_mechanics(unsigned int first, resident_view view
         return;
     }
     auto& cell = view.cells[row];
-    resident_update_motility(view, row, density, nx, ny, nz, voxels, spacing, dt, epoch);
+    if (!custom_motion || !view.types[cell.type].deferred_motility)
+        resident_update_motility(view, row, density, nx, ny, nz, voxels, spacing, dt, epoch);
     gpu_pair_result result{};
     if (!implicit_bins && events && cell.death < 0)
     {

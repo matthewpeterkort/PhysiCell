@@ -69,7 +69,7 @@
 #include "output/snapshot.h"
 #include "config/initial_tissue.h"
 #include "resident_model_packing.h"
-#include "cuda/runtime.h"
+#include "cuda/context.h"
 #include "cuda/motion_grid.h"
 #include "run.h"
 
@@ -175,6 +175,47 @@ static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, uns
 	return row;
 }
 
+// Scalars precede vectors in every packed custom row. Fill gaps from the
+// cell type so sparse CSV columns and later distributions share one buffer.
+static void fill_custom_rows(resident_population& initial, std::size_t rows)
+{
+    auto& values = initial.custom_values;
+    const auto width = initial.conserved_custom.size();
+    if (values.empty())
+        values.reserve(checked_product(initial.imports.types.capacity(), width, "Initial custom cell data size"));
+    for (auto slot = values.size() / width; slot < rows; ++slot)
+    {
+        const auto first = initial.custom_defaults.begin() + initial.imports.types[slot] * width;
+        values.insert(values.end(), first, first + width);
+    }
+}
+
+static void finish_custom_rows(resident_population& initial, bool needs_values)
+{
+    const auto width = initial.conserved_custom.size();
+    if (!width)
+        return;
+    // Only the last assignment to a scalar counts. Default-only models can
+    // still share their values, even with repeated overrides in the input.
+    for (std::size_t slot = 0; !needs_values && slot < initial.custom_values.size() / width; ++slot)
+    {
+        const auto first = initial.custom_defaults.begin() + initial.imports.types[slot] * width;
+        if (!std::equal(first, first + width, initial.custom_values.begin() + slot * width))
+        {
+            needs_values = true;
+            break;
+        }
+    }
+    if (needs_values)
+        fill_custom_rows(initial, initial.imports.size());
+    else
+    {
+        initial.custom_values.clear();
+        initial.custom_defaults.clear();
+        initial.conserved_custom.clear();
+    }
+}
+
 struct Prepared_Population
 {
     resident_population initial{};
@@ -187,7 +228,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
     const Cell_Definitions& definitions, const Initial_Tissue& tissue, Host_Random& random, const Signal_Behavior& signals,
     const PhysiCell_Settings& settings, const Gpu_Runtime_Options& runtime_options,
     const std::string& initial_path,
-    const std::string& resident_snapshot_mesh, double time, Snapshot_Format format)
+    const std::string& resident_snapshot_mesh, double time, Snapshot_Format format, std::size_t scheduled_cells)
 {
 	if (microenvironment.options.simulate_2D || !microenvironment.mesh.regular_mesh)
 		throw std::invalid_argument("Resident CUDA cells require a regular 3D mesh and standard division");
@@ -217,8 +258,20 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	if (types && types - 1 > std::numeric_limits<decltype(resident_cell::type)>::max())
 		throw std::invalid_argument("CUDA models support at most 65536 cell types");
 	auto model = pack_resident_model(microenvironment, definitions, signals, substrates, initial);
+	initial.extensions = settings.extensions;
+	const auto& needs = initial.extensions.needs;
+	if (needs.spring_degree)
+	{
+		if (initial.springs_enabled || initial.interactions_enabled || initial.transformations_enabled ||
+		    initial.asymmetric_enabled)
+			throw std::invalid_argument("An ordered contact extension requires automated springs, generic interactions "
+			                            "and type changes to be disabled");
+		initial.spring_degree = settings.gpu_spring_degree.value_or(needs.spring_degree);
+		for (auto type : needs.deferred_motility)
+			initial.types.at(type).deferred_motility = true;
+	}
 	auto seed_defaults = std::move(model.seed_defaults);
-	bool store_custom = model.store_custom;
+	const bool store_custom = model.store_custom;
 	const bool division_enabled = resident_division_possible(initial);
 
 	const bool linked = initial.linked_mechanics();
@@ -245,6 +298,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	for (unsigned int type = 0; type < types; ++type)
 		initial.seed_types.push_back(pack_initial_cell(seed_defaults[type], 0, type, initial.types[type],
 		    definitions.ordered[type]->is_movable, true, false));
+	if (scheduled_cells)
+		initial.insertion_types = initial.seed_types;
 	if (generated && !tissue.positions && tissue.distributions.empty())
 	{
 		initial.generated_per_type = static_cast<cell_slot>(per_type);
@@ -312,8 +367,18 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		    },
 		    [&] { return imports.size(); },
 		    [&](std::size_t slot) { return definitions.ordered[imports.types[slot]]->type; },
-		    [&](std::size_t slot, int behavior, double value) { overrides[slot].emplace_back(behavior, value); },
+		    [&](std::size_t slot, int behavior, double value) {
+			    const int scalar = signals.custom_scalar_index(behavior);
+			    if (scalar < 0)
+				    overrides[slot].emplace_back(behavior, value);
+			    else if (scalar < definitions.ordered[imports.types[slot]]->custom_data.scalar_count())
+			    {
+				    fill_custom_rows(initial, slot + 1);
+				    initial.custom_values[slot * custom_width + scalar] = real(value);
+			    }
+		    },
 		    reserve_rows});
+		finish_custom_rows(initial, store_custom);
 		if (linked)
 			initial.membership = pack_mechanics_membership(underlying_mesh.voxel_count(), initial.locations);
 
@@ -335,11 +400,9 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		}
 
 		Phenotype seed_phenotype;
-		Custom_Cell_Data seed_custom;
 		const auto apply_overrides = [&](const resident_cell& cell, const gpu_cell_location& location,
 		    const std::vector<Behavior_Override>& changes) {
 			seed_phenotype = seed_defaults[cell.type];
-			seed_custom = definitions.ordered[cell.type]->custom_data;
 			bool movable = definitions.ordered[cell.type]->is_movable && !cell.outside;
 			for (const auto& change : changes)
 			{
@@ -352,7 +415,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 					grow_reach(location.mechanics_voxel, seed_phenotype);
 				}
 				else
-					signals.set_initial_behavior(seed_phenotype, seed_custom, movable, change.first, change.second);
+					signals.set_initial_behavior(seed_phenotype, movable, change.first, change.second);
 			}
 			return movable;
 		};
@@ -369,40 +432,11 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			    seed_phenotype.mechanics.maximum_number_of_attachments !=
 			        defaults.mechanics.maximum_number_of_attachments)
 				throw std::invalid_argument("Unsupported per-cell rate or mechanics override for resident CUDA");
-			const auto custom = pack_custom_cell_data(seed_custom);
 			auto& row = initial.cells[slot];
-			store_custom |= !std::equal(custom.begin(), custom.end(),
-			                            initial.custom_defaults.begin() + row.type * custom_width);
 			auto updated = pack_initial_cell(seed_phenotype, row.id, row.type, initial.types[row.type], movable,
 			                                row.active, row.outside);
 			std::copy_n(row.orientation, 3, updated.orientation);
 			row = updated;
-		}
-		if (store_custom)
-		{
-			initial.custom_values.reserve(checked_product(initial.locations.size(), custom_width,
-			                                                    "Initial custom cell data size"));
-			for (std::size_t slot = 0; slot < initial.locations.size(); ++slot)
-			{
-				const auto changes = overrides.find(slot);
-				if (changes != overrides.end())
-				{
-					apply_overrides(initial.cells[slot], initial.locations[slot], changes->second);
-					const auto custom = pack_custom_cell_data(seed_custom);
-					initial.custom_values.insert(initial.custom_values.end(), custom.begin(), custom.end());
-				}
-				else
-				{
-					const auto type = imports.empty() ? initial.cells[slot].type : imports.types[slot];
-					const auto first = initial.custom_defaults.begin() + type * custom_width;
-					initial.custom_values.insert(initial.custom_values.end(), first, first + custom_width);
-				}
-			}
-		}
-		else
-		{
-			initial.custom_defaults.clear();
-			initial.conserved_custom.clear();
 		}
 		if (!initial_path.empty() && !overrides.empty())
 		{
@@ -439,10 +473,12 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	std::size_t capacity;
 	if (runtime_options.cell_capacity)
 		capacity = *runtime_options.cell_capacity;
-	else if (division_enabled)
-		capacity = std::max<std::size_t>(64, checked_sum(count, count / 2, "Resident CUDA capacity headroom"));
 	else
-		capacity = std::max<std::size_t>(64, count);
+	{
+		const auto seeded = checked_sum(count, scheduled_cells, "Initial and scheduled cell count");
+		const auto headroom = division_enabled ? seeded / 2 : 0;
+		capacity = std::max<std::size_t>(64, checked_sum(seeded, headroom, "Resident CUDA capacity headroom"));
+	}
 	if (capacity < count || capacity == 0)
 		throw std::invalid_argument("Resident CUDA cell capacity must cover the initial population");
 	if (capacity > static_cast<std::size_t>(gpu_no_contact))
@@ -472,18 +508,19 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 void validate_population(Microenvironment& field, const Cell_Definitions& definitions,
                          const Initial_Tissue& tissue, Host_Random& random, const Signal_Behavior& signals,
                          const PhysiCell_Settings& settings, const Gpu_Runtime_Options& runtime_options,
-                         Snapshot_Format format)
+                         Snapshot_Format format, std::size_t scheduled_cells)
 {
     // An empty initial path keeps CSV overrides in memory, even for models with saves enabled.
     prepare_population(field, definitions, tissue, random, signals, settings, runtime_options,
-                       {}, {}, 0.0, format);
+                       {}, {}, 0.0, format, scheduled_cells);
 }
 
 Resident_Population::Resident_Population(Microenvironment& field, const Cell_Definitions& definitions,
                                          const Initial_Tissue& tissue, Host_Random& random,
                                          const Signal_Behavior& signals, const PhysiCell_Settings& settings,
                                          const Gpu_Runtime_Options& runtime_options, const std::string& initial_path,
-                                         double time, Snapshot_Format format, Async_Snapshot_Writer& writer)
+                                         double time, Snapshot_Format format, Async_Snapshot_Writer& writer,
+                                         std::size_t scheduled_cells)
     : resident_snapshot_mesh(settings.folder + "/initial_mesh0.mat"), snapshot_format(format), microenvironment(field),
       definitions(definitions), steps(settings.time_steps)
 {
@@ -494,7 +531,7 @@ Resident_Population::Resident_Population(Microenvironment& field, const Cell_Def
 	auto population = std::async(tissue.positions ? std::launch::async : std::launch::deferred, [&] {
 		const auto begin = std::chrono::steady_clock::now();
 		auto model = prepare_population(field, definitions, tissue, random, signals, settings, runtime_options,
-		                                initial_path, resident_snapshot_mesh, time, format);
+		                                initial_path, resident_snapshot_mesh, time, format, scheduled_cells);
 		host_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
 		return model;
 	});

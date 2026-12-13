@@ -5,6 +5,12 @@
 
 namespace BioFVM
 {
+struct Fixed_Face_Work
+{
+    Fixed_Field_Face boundary;
+    unsigned int later_faces;
+};
+
 // Device ownership common to the simulation and isolated kernel tests.
 struct gpu_field
 {
@@ -19,8 +25,11 @@ struct gpu_field
     device_buffer<real> diffusion_scale, decay;
     device_buffer<real> denom_x, cx, denom_y, cy, denom_z, cz;
     device_buffer<unsigned int> diffusing, non_diffusing;
+    device_buffer<Fixed_Face_Work> fixed_faces;
+    unsigned int fixed_face_blocks = 0;
     unsigned int nd = 0, nn = 0;
 };
 
+inline constexpr unsigned int fixed_face_threads = 128;
 void enqueue_3D_LOD(gpu_field* field);
 } // namespace BioFVM

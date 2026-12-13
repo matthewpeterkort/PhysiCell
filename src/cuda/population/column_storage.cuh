@@ -2,8 +2,8 @@
 
 #include "../cell.h"
 #include "../device_buffer.cuh"
-#include "../parallel/stripes.h"
-#include "../parallel/virtual_memory.cuh"
+#include "../multi_gpu/stripes.h"
+#include "../multi_gpu/virtual_memory.cuh"
 
 #include <algorithm>
 #include <bit>

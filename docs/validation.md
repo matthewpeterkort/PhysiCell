@@ -2,6 +2,13 @@
 
 The checks answer three different questions. Does the code preserve the data it claims to preserve? Does rounding stay within stated numerical limits? Do large populations show comparable aggregate behavior? Passing these checks does not establish biological validity for an arbitrary model.
 
+## Glioblastoma model
+
+The [notebook](../examples/glioblastoma/glioblastoma.ipynb) uses different inputs for the paper comparison and the synthetic benchmark.
+
+- The [PBT025 comparison](glioblastoma-validation.md) measures removal among 37,110 initially marker-positive cells. The [ten-seed results](../examples/glioblastoma/results/pbt025.csv) include two dose schedules, a shuffled control, and a separate two-hour CPU and CUDA check.
+- The [daily counts](../examples/glioblastoma/results/daily.csv) and [tissue projections](../examples/glioblastoma/results/maps.npz) describe the default synthetic run. The [performance comparison](../examples/glioblastoma/README.md#performance) separates the measured one-hour CPU speedup from the 21-day CPU projection.
+
 ## What runs where
 
 | Check | Where | What must agree |
@@ -9,14 +16,14 @@ The checks answer three different questions. Does the code preserve the data it 
 | `make check` | Linux or macOS | Solver against an independent scalar calculation, frozen pairs, small moves, MAT I/O, slots and identifiers |
 | `make check-precision` | Linux or macOS | Both host component adapters against the [kernel bounds](../tests/compare_precision.py) |
 | `make check-analysis` | Host Python | Snapshot decoding, fixture generation and XML migration |
-| `python -m pytest -m 'not gpu'` | Host Python | Analysis, documentation, comparison and launch checks. Model checks need a built executable. |
+| `python -m pytest -m 'not gpu' --ignore=tests/test_validation.py` | Host Python | Analysis, input generation, comparison, and launch checks without a built simulator |
 | `make check-models` | Linux with the executable | Model parsing and capacity validation without a visible GPU |
-| `make check-gpu` | One NVIDIA GPU | Real kernels, repeated runs, cell events, snapshots, host columns and Python integration |
-| `make check-gpu-memcheck` | One NVIDIA GPU | No invalid accesses in growth, compaction, regrowth or host-backed storage cases |
-| `make check-multi-gpu` | Peer-connected GPUs | [Selected models](../tests/test_multi_gpu.py) produce matching cell, graph and field results across device counts |
+| `make check-gpu` | One NVIDIA GPU | Real kernels, repeated runs, cell events, glioblastoma contacts, checkpoints, snapshots, host columns, and Python integration |
+| `make check-gpu-memcheck` | One NVIDIA GPU | Compute Sanitizer checks population storage, restart without snapshots, and docking before and after a kill |
+| `make check-multi-gpu` | Peer-connected GPUs | [Selected models](../tests/test_multi_gpu.py) and the [glioblastoma treatment case](../tests/test_glioblastoma.py) agree across device counts |
 | `make check-precision-gpu` | NVIDIA GPU | Actual CUDA results in both precisions against the same numerical bounds |
 
-[CI](../.github/workflows/ci.yml) also compiles CUDA targets, checks host code with sanitizers and clang-tidy, and verifies Markdown links. The optional pinned-binary replay in `make check-gpu-parity` requires a separately supplied reference. The standard GPU suite skips that replay. Compilation alone cannot verify device execution. Use the [ARC suite](../scripts/arc/check_gpu.sbatch) for that.
+[CI](../.github/workflows/ci.yml) also compiles CUDA targets, runs model validation with no visible GPU, checks host code with sanitizers and clang-tidy, and verifies Markdown links. The [ARC suite](../scripts/arc/check_gpu.sbatch) runs on hardware. The optional replay in `make check-gpu-parity` runs separately and requires a hash-pinned reference binary.
 
 ## Exact checks
 

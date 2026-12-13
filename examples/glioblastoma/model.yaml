@@ -1,0 +1,238 @@
+# Synthetic control based on the PBT025 parameter set in Li et al. (2026).
+# Generate the input CSVs with examples/glioblastoma/prepare.py from the repository root.
+domain:
+  x_min: -900
+  x_max: 900
+  y_min: -750
+  y_max: 750
+  z_min: -80
+  z_max: 80
+  dx: 20
+  dy: 20
+  dz: 20
+  use_2D: false
+overall:
+  max_time: 30240
+  time_units: min
+  space_units: micron
+  dt_diffusion: 0.01
+  dt_mechanics: 0.1
+  dt_phenotype: 6
+save:
+  folder: output/glioblastoma/run
+  full_data: {enable: true, interval: 1440}
+options:
+  legacy_random_points_on_sphere_in_divide: false
+  virtual_wall_at_domain_edge: true
+  random_seed: 17
+  disable_automated_spring_adhesions: true
+microenvironment_setup:
+  substrates:
+    - name: oxygen
+      units: mmHg
+      ID: 0
+      physical_parameter_set: {diffusion_coefficient: 100000, decay_rate: 0.1}
+      initial_condition: 78
+      Dirichlet_boundary_condition: {enabled: true, value: 78}
+    - name: "immunostimulatory factor"
+      units: dimensionless
+      ID: 1
+      physical_parameter_set: {diffusion_coefficient: 1000, decay_rate: 0.016}
+      initial_condition: 0
+      Dirichlet_boundary_condition: {enabled: false, value: 0}
+  options:
+    calculate_gradients: true
+    track_internalized_substrates_in_each_agent: false
+cell_definitions:
+  - name: "cancer cell"
+    ID: 0
+    phenotype:
+      cycle:
+        code: 5
+        name: live
+        phase_transition_rates:
+          - {start_index: 0, end_index: 0, fixed_duration: false, value: 0}
+      death:
+        - code: 100
+          name: apoptosis
+          death_rate: 0
+          phase_durations:
+            - {index: 0, fixed_duration: true, value: 240}
+          parameters:
+            unlysed_fluid_change_rate: 0.05
+            lysed_fluid_change_rate: 0
+            cytoplasmic_biomass_change_rate: 1.66667e-02
+            nuclear_biomass_change_rate: 5.83333e-03
+            calcification_rate: 0
+            relative_rupture_volume: 2.0
+        - code: 101
+          name: necrosis
+          death_rate: 0.0
+          phase_durations:
+            - {index: 0, fixed_duration: true, value: 0}
+            - {index: 1, fixed_duration: true, value: 86400}
+          parameters:
+            unlysed_fluid_change_rate: 0.05
+            lysed_fluid_change_rate: 0
+            cytoplasmic_biomass_change_rate: 1.66667e-02
+            nuclear_biomass_change_rate: 5.83333e-03
+            calcification_rate: 0
+            relative_rupture_volume: 2.0
+      volume:
+        total: 4239.8
+        fluid_fraction: 0.75
+        nuclear: 918.0
+        fluid_change_rate: 0.05
+        cytoplasmic_biomass_change_rate: 0.0045
+        nuclear_biomass_change_rate: 0.0055
+        calcified_fraction: 0
+        calcification_rate: 0
+        relative_rupture_volume: 2.0
+      mechanics:
+        cell_cell_adhesion_strength: 2
+        cell_cell_repulsion_strength: 10
+        relative_maximum_adhesion_distance: 1.25
+        options:
+          set_relative_equilibrium_distance: {enabled: false, value: 1.8}
+          set_absolute_equilibrium_distance: {enabled: false, value: 15.12}
+        attachment_elastic_constant: 0.01
+      motility:
+        speed: 0.25
+        persistence_time: 5
+        migration_bias: 0.5
+        options:
+          enabled: false
+          use_2D: false
+          chemotaxis: {enabled: false, substrate: "immunostimulatory factor", direction: 1}
+      secretion:
+        - name: oxygen
+          secretion_rate: 0
+          secretion_target: 38
+          uptake_rate: 10
+          net_export_rate: 0
+        - name: "immunostimulatory factor"
+          secretion_rate: 0
+          secretion_target: 1
+          uptake_rate: 0
+          net_export_rate: 0
+    custom_data:
+      oncoprotein: {units: dimensionless, value: 1.0}
+      EGFR_antigen_level: {units: dimensionless, value: 0}
+      IL13_antigen_level: {units: dimensionless, value: 0}
+      HER2_antigen_level: {units: dimensionless, value: 0}
+  - name: "immune cell EGFR"
+    ID: 1
+    parent_type: "cancer cell"
+    phenotype: &car_phenotype
+      cycle:
+        code: 5
+        name: live
+        phase_transition_rates:
+          - {start_index: 0, end_index: 0, fixed_duration: false, value: 0.0}
+      motility:
+        speed: 1
+        persistence_time: 10
+        migration_bias: 0.5
+        options:
+          enabled: true
+          use_2D: false
+          chemotaxis: {enabled: true, substrate: "immunostimulatory factor", direction: 1}
+      volume:
+        total: 2494
+        fluid_fraction: 0.75
+        nuclear: 540
+        fluid_change_rate: 0.05
+        cytoplasmic_biomass_change_rate: 0.0045
+        nuclear_biomass_change_rate: 0.0055
+        calcified_fraction: 0
+        calcification_rate: 0
+        relative_rupture_volume: 2.0
+      mechanics:
+        cell_cell_adhesion_strength: 0
+        cell_cell_repulsion_strength: 50
+        relative_maximum_adhesion_distance: 1.25
+        options:
+          set_relative_equilibrium_distance: {enabled: false, value: 1.8}
+          set_absolute_equilibrium_distance: {enabled: false, value: 15.12}
+        attachment_elastic_constant: 0.01
+      secretion:
+        - name: oxygen
+          secretion_rate: 0
+          secretion_target: 38
+          uptake_rate: 1
+          net_export_rate: 0
+        - name: "immunostimulatory factor"
+          secretion_rate: 0
+          secretion_target: 1
+          uptake_rate: 0
+          net_export_rate: 0
+    custom_data:
+      oncoprotein: {units: dimensionless, value: 0}
+  - name: "immune cell IL13"
+    ID: 2
+    parent_type: "cancer cell"
+    phenotype: *car_phenotype
+    custom_data:
+      oncoprotein: {units: dimensionless, value: 0}
+  - name: "immune cell HER2"
+    ID: 3
+    parent_type: "cancer cell"
+    phenotype: *car_phenotype
+    custom_data:
+      oncoprotein: {units: dimensionless, value: 0}
+user_parameters:
+  number_of_cells: {type: int, value: 0}
+initial_conditions:
+  cell_positions: {enabled: true, type: csv, folder: output/glioblastoma/input, filename: tumor.csv}
+cell_insertions:
+  - {time: 0, positions: output/glioblastoma/input/dose.csv}
+extensions:
+  glioblastoma:
+    tumor:
+      type: "cancer cell"
+      oxygen: oxygen
+      stimulant: "immunostimulatory factor"
+      oncoprotein: oncoprotein
+      proliferation_threshold: 5
+      proliferation_saturation: 38
+      necrosis_threshold: 5
+      necrosis_max: 2.5
+      necrosis_rate: 0.002777777777777778
+      deterministic_necrosis: true
+      stimulant_secretion: 10
+      exchange_after_kill: phenotype_refresh
+    break_distance: 18.0
+    car_t_cells:
+      - type: "immune cell EGFR"
+        antigen: EGFR_antigen_level
+        antigen_threshold: 45
+        max_motile_occupancy: 8
+        direction_distribution: uniform_polar_angle
+        antigen_saturation: 100.0
+        min_attachment_distance: 14.0
+        max_attachment_distance: 18.0
+        attachment_rate: 2
+        kill_rate: 0.15
+        attachment_lifetime: 60
+      - type: "immune cell IL13"
+        antigen: IL13_antigen_level
+        antigen_threshold: 55
+        max_motile_occupancy: 8
+        direction_distribution: uniform_polar_angle
+        antigen_saturation: 100.0
+        min_attachment_distance: 14.0
+        max_attachment_distance: 18.0
+        attachment_rate: 2
+        kill_rate: 0.15
+        attachment_lifetime: 60
+      - type: "immune cell HER2"
+        antigen: HER2_antigen_level
+        antigen_threshold: 40
+        max_motile_occupancy: 8
+        direction_distribution: uniform_polar_angle
+        antigen_saturation: 100.0
+        min_attachment_distance: 14.0
+        max_attachment_distance: 18.0
+        attachment_rate: 2
+        kill_rate: 0.15
+        attachment_lifetime: 60

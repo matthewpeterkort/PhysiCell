@@ -17,6 +17,8 @@
 
 namespace BioFVM
 {
+namespace extensions { struct Devices; }
+
 static constexpr unsigned int division_event = 1u;
 static constexpr unsigned int removal_event = 2u;
 
@@ -221,6 +223,7 @@ struct gpu_resident_cells
     device_buffer<resident_phenotype_profile> phenotype_profiles;
     device_buffer<resident_target_transitions> target_transitions;
     device_buffer<resident_profile_ids> profiles;
+    device_buffer<resident_seed> insertion_seeds;
     device_buffer<type_pair_strength> type_pair_strengths;
     device_buffer<resident_substrate> substrates;
     device_buffer<gpu_interaction_rates> interaction_rates;
@@ -268,6 +271,8 @@ struct gpu_resident_cells
     bool refresh_work_rows = false;
     bool report_phase_times = false;
     bool implicit_mechanics_bins = false;
+    std::unique_ptr<extensions::Devices> extensions;
+    bool ordered_contacts = false;
     device_buffer<unsigned int> spring_counts;
     device_buffer<cell_slot> spring_targets, detachments;
     device_buffer<resident_attack_state> attacks;

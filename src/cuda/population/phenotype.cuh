@@ -2,6 +2,7 @@
 
 #include "../cell/phenotype_and_interactions.cuh"
 #include "../cell/rules.cuh"
+#include "../extensions/phenotype.cuh"
 #include "columns.cuh"
 #include "profiles.cuh"
 
@@ -69,6 +70,29 @@ static __device__ real* resident_custom(resident_view view, cell_slot slot)
     return view.custom_values + static_cast<std::size_t>(slot) * view.custom_width;
 }
 
+static __device__ void stop_secretion(resident_view view, cell_slot slot)
+{
+    for (unsigned int s = 0; s < view.substrates_count; ++s)
+        resident_set_rate(view, slot, s, 0);
+}
+
+static __device__ void resident_start_death(resident_view view, cell_slot slot, const resident_type& type,
+                                            int model, real* cytoplasmic_target, bool defer_exchange = false)
+{
+    auto& cell = view.cells[slot];
+    cell.death = model;
+    cell.phase = type.deaths[model].first_phase;
+    cell.elapsed = 0;
+    if (auto* direction = view.motility_at(slot))
+        *direction = {};
+    // A kill between volume updates can leave the previous transport
+    // coefficients in force. The phenotype and death clock change now.
+    cell.exchange_pending = defer_exchange;
+    if (!defer_exchange)
+        stop_secretion(view, slot);
+    resident_enter(view, slot, type, view.phases[cell.phase].entry, cytoplasmic_target);
+}
+
 static __device__ void resident_change_type(resident_view view, cell_slot slot, unsigned int index)
 {
     auto& cell = view.cells[slot];
@@ -99,9 +123,11 @@ static __device__ void resident_change_type(resident_view view, cell_slot slot, 
     resident_store_rates(view, slot, type.secretion, type.death_rates);
 }
 
+template<class Rule>
 static __global__ void resident_phenotype(cell_slot first, resident_view view, const real* density, unsigned int voxels,
-                                         real dt, std::uint64_t epoch, cell_slot begin = 0, cell_slot rows = 0)
+                                         real dt, std::uint64_t epoch, cell_slot begin, cell_slot rows, Rule rule)
 {
+    constexpr bool custom = !std::is_same_v<Rule, extensions::NoPhenotype>;
     const auto local = (first + static_cast<cell_slot>(blockIdx.x)) * blockDim.x + threadIdx.x;
     if (rows && local >= rows)
         return;
@@ -109,6 +135,14 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
     if (slot >= view.control->count || view.control->exhausted || view.cells[slot].outside)
         return;
     auto& cell = view.cells[slot];
+    if constexpr (custom)
+    {
+        if (cell.exchange_pending)
+        {
+            stop_secretion(view, slot);
+            cell.exchange_pending = false;
+        }
+    }
     if (view.transformations && cell.death < 0)
     {
         const auto first_rate = cell.type * view.types_count;
@@ -141,6 +175,10 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
         }
     }
 
+    real cycle_multiplier = 1;
+    if constexpr (custom)
+        cycle_multiplier = rule(extensions::PhenotypeCell(view, slot, density, voxels, voxel));
+
     const auto updated = update_phenotype_values(resident_phenotype_input(view, slot), dt);
     cell.total_volume = updated.total;
     view.volumes[slot] = {updated.nuclear, updated.fluid, updated.nuclear_solid, updated.cytoplasmic_solid};
@@ -164,17 +202,10 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
     const real rupture = view.rupture_volume ? view.rupture_volume[slot] : real(0);
     const gpu_lifecycle_cell input{cell.total_volume, rupture, phase, cell.id,
         0, cell.death < 0 ? resident_death_models : 0};
-    const auto result = evaluate_lifecycle(input, view.links, choices, dt, view.seed, epoch);
+    const auto result = evaluate_lifecycle<custom>(input, view.links, choices, dt, view.seed, epoch,
+                                                        cycle_multiplier);
     if (result.death_model >= 0)
-    {
-        cell.death = result.death_model;
-        cell.phase = type.deaths[cell.death].first_phase;
-        if (auto* direction = view.motility_at(slot))
-            *direction = {};
-        for (unsigned int s = 0; s < view.substrates_count; ++s)
-            resident_set_rate(view, slot, s, 0.0);
-        resident_enter(view, slot, type, view.phases[cell.phase].entry, cytoplasmic_target);
-    }
+        resident_start_death(view, slot, type, result.death_model, cytoplasmic_target);
     cell.elapsed = result.elapsed;
     if (result.destination >= 0)
     {

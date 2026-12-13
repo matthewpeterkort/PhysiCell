@@ -1,0 +1,58 @@
+# Contributing
+
+## Development setup
+
+Check out the pinned repository skills with `git submodule update --init --recursive`. Install the test dependencies in a Python 3.10 or later environment with `python -m pip install -e '.[test]'`. Install a C++20 compiler, libyaml development headers and pkg-config. Linux GPU builds also need CUDA with CUB and a working NVIDIA driver.
+
+```sh
+make -j4 check
+make -j4 check PRECISION=fp64
+make -j4 check SLOT_BITS=64
+make -j4 check-precision
+make check-analysis
+python -m pytest -m 'not gpu' --ignore=tests/test_validation.py
+make tidy-unused
+ruff check python scripts tests examples
+python scripts/check_links.py
+```
+
+These host checks run without a CUDA installation. On Linux with the CUDA toolchain, use `make check-models` to run `tests/test_validation.py` against the built executable with no visible GPU. The [user guide](user-guide.md#build-and-choose-a-precision) describes precision and slot-width combinations. Validate both precisions whenever you change arithmetic or a device record. See [validation](validation.md) for the difference between exact comparisons and tolerance checks.
+
+To run the same Markdown checks as CI, use Node.js 24 from the repository root.
+
+```sh
+git ls-files -z '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.2 --config .github/.markdownlint-cli2.jsonc
+```
+
+The optional local hooks use pre-commit, Git’s clang-format helper, clang-format and Ruff. Put both LLVM tools on your PATH. Run `pre-commit install` from the checkout to enable them. Format changed code separately from behavioral work when a broad reformat would obscure the review.
+
+## GPU checks on ARC
+
+To run a simulation, follow the [ARC launch guide](arc.md). To test the engine, submit from the checkout on ARC with the test environment active. GitHub runners compile for A40 and A100 and validate models without a GPU. The Slurm suite copies the source and test inputs to a job-local directory, builds there, and runs the kernels on hardware. The job removes its temporary copy at exit. The Slurm log stays in the submission directory.
+
+```sh
+sbatch scripts/arc/check_gpu.sbatch
+```
+
+The default job requests two A100s. It runs the model, GPU, memory, peer and precision checks. To exercise wide slots, use `sbatch --export=ALL,SLOT_BITS=64 scripts/arc/check_gpu.sbatch`. For a single-device check on an A40, use the A40 target and omit the peer suite.
+
+```sh
+export NVCC_FLAGS="-O3 -std=c++20 -arch=sm_86"
+sbatch --partition=gpu --gpus=a40:1 scripts/arc/check_gpu.sbatch single
+```
+
+For a CUDA change, paste the final `GPU_CHECK` line, suite mode and slot width into the PR. Only exit code zero passes. Pair the result with the exact tested source. On Linux reproduce the source hash with the same command as the script.
+
+```sh
+find Makefile src extensions -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+```
+
+## Report a problem
+
+Open a [GitHub issue](https://github.com/matthewpeterkort/PhysiCell/issues) with the revision, command, smallest shareable input, expected behavior, and observed result. For a GPU problem include the card model, GPU count, CUDA version, precision, and slot width. For a new model capability, link a public reference and describe how to check the result.
+
+## Review and documentation
+
+Keep commits small and focused. Explain the change in behavior or ownership and include a regression check. Preserve applicable notices and the [BSD-3-Clause license](../LICENSE). Code removed before `c0697b5` can be recovered with `git show 3e222d2:<path>`.
+
+Document current behavior and supported models. Keep superseded experiments in Git history. Publish performance results only for a representative model, with inputs, precision, hardware, build hash, output policy, limitations and reproduction commands. Every benchmark data file needs a direct citation from a maintained page. Leave capacity experiments and machine-specific logs out of the repository.

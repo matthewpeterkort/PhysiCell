@@ -217,20 +217,28 @@ def test_initial_fields(tmp_path):
         assert result.returncode == 1 and message in result.stderr, result
 
 
+def test_fixed_field_snapshot(tmp_path):
+    filename, output = configure(tmp_path, "field-csv")
+    model = read_model(filename)
+    substrate = model["microenvironment_setup"]["substrates"][0]
+    substrate["Dirichlet_boundary_condition"] = {"enabled": "true", "value": "30"}
+    substrate["Dirichlet_options"] = [
+        {"ID": "xmin", "enabled": "false"},
+        {"ID": "zmax", "enabled": "true", "value": "50"},
+    ]
+    write_model(model, filename)
+    assert run_model(ROOT / "project_gpu", filename) == 0
+    width, count, values = load_mat(output / "final_microenvironment0.mat")
+    assert (width, count) == (9, 27)
+    for voxel in range(count):
+        x, y, z = voxel % 3, voxel // 3 % 3, voxel // 9
+        expected = 50 if z == 2 else 30 if x == 2 or y in (0, 2) or z == 0 else voxel
+        assert values[width * voxel + 4] == expected
+        assert values[width * voxel + 5] == voxel + 1 / 8
+
+
 def test_generated_cells(tmp_path):
     directory = tmp_path
-    filename, _ = configure(directory, "generated")
-    fixed = read_model(filename)
-    field_config = fixed["microenvironment_setup"]
-    field_config["substrates"][0]["Dirichlet_boundary_condition"]["enabled"] = True
-    field_config["substrates"][0]["Dirichlet_options"] = []
-    fixed_path = directory / "fixed-boundary.yaml"
-    write_model(fixed, fixed_path)
-    result = subprocess.run(
-        [str(ROOT / "project_gpu"), str(fixed_path)], cwd=ROOT, capture_output=True, text=True
-    )
-    assert result.returncode == 1 and "without fixed boundaries" in result.stderr, result
-
     count, generated = run(directory, "generated")
     assert count == 192
     width, voxels, values = load_mat(generated / "initial_microenvironment0.mat")

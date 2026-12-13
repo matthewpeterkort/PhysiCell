@@ -67,6 +67,7 @@
 
 #pragma once
 
+#include "extensions/model.h"
 #include "host_random.h"
 #include "yaml_config.h"
 
@@ -100,6 +101,7 @@ struct PhysiCell_Settings
     unsigned int gpu_mechanics_bin_width = 10;
     std::optional<unsigned int> gpu_spring_degree;
     std::size_t cells_per_type = 0;
+    BioFVM::extensions::Plan extensions;
 };
 
 void configure_run(Config_Node root, PhysiCell_Settings& settings,

@@ -85,6 +85,15 @@ struct column_requirements
                 break;
             }
         }
+        const auto& requested = initial.extensions.needs;
+        nuclear_target |= requested.nuclear_target;
+        for (unsigned int s = 0; s < substrates; ++s)
+            mutable_rates[s] |= requested.secretion[s];
+        for (unsigned int d = 0; d < resident_death_models; ++d)
+        {
+            can_die[d] |= requested.can_die[d];
+            mutable_rates[resident_max_substrates + d] |= requested.death_rates[d];
+        }
         for (const auto& type : initial.types)
         {
             bias |= initial.capture_bias_direction && type.motile && type.motility.mode != gpu_motility_bias::none;
@@ -167,6 +176,8 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const re
 
 static __device__ real resident_secretion_rate(resident_view view, cell_slot slot, unsigned int substrate)
 {
+    if (view.cells[slot].exchange_pending)
+        return 0;
     if (const auto* column = view.rates[substrate])
         return column[slot];
     const auto& cell = view.cells[slot];

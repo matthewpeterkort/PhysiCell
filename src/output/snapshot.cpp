@@ -66,7 +66,7 @@
 */
 
 #include "snapshot_cells.h"
-#include "projection.h"
+#include "snapshot_projection.h"
 #include "cell_model/model.h"
 
 #include <algorithm>

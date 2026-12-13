@@ -1,0 +1,425 @@
+{
+  "model_source": "https://github.com/tony1747/Physicell_Project/tree/ad79b80264541862905fd8916fea85349151ecdf",
+  "arc_gpu_build_sha256": "1ec02efb0a481f5292f4202383ac31d4ee21ca802d872e0dddf1749a17fe1006",
+  "sha256": {
+    "model.yaml": "e43433c71fdcc6d34f8808122c22e1ca9ad180b5c082f027dad149afe029f428",
+    "dose.csv": "7abfba39fb522fceaee66f77112f747a96c60cb8d778e84181e3af6fba20aa66",
+    "tumor.csv": "bb61822c43c3a58f1b29a8513147334b4297758a7ba2b7671b95c8623121b9e0"
+  },
+  "cpu": {
+    "model": "Intel Xeon Gold 6142 (2.60 GHz)",
+    "threads": 12,
+    "precision": "FP64",
+    "compiler": "GCC 13.3.1, -O3 -march=native -fopenmp -std=c++11",
+    "trials": [
+      {
+        "seed": 17,
+        "simulated_minutes": 60,
+        "viable_tumor": 79786,
+        "dying_tumor": 214,
+        "car_t": 300,
+        "attached": 31,
+        "oxygen_mmHg": 61.486947,
+        "stimulant": 0.81763928,
+        "car_radius_um": 46.15657,
+        "tumor_radius_um": 441.50654,
+        "engine_s": 58.828099316,
+        "process_s": 59.87,
+        "user_s": 693.46,
+        "system_s": 1.82,
+        "peak_rss_KiB": 620944
+      },
+      {
+        "seed": 25,
+        "simulated_minutes": 60,
+        "viable_tumor": 79777,
+        "dying_tumor": 223,
+        "car_t": 300,
+        "attached": 26,
+        "oxygen_mmHg": 61.487276,
+        "stimulant": 0.8176391,
+        "car_radius_um": 45.84152,
+        "tumor_radius_um": 441.54514,
+        "engine_s": 59.244367963,
+        "process_s": 60.29,
+        "user_s": 697.38,
+        "system_s": 1.6,
+        "peak_rss_KiB": 620688
+      },
+      {
+        "seed": 108,
+        "simulated_minutes": 60,
+        "viable_tumor": 79782,
+        "dying_tumor": 218,
+        "car_t": 300,
+        "attached": 33,
+        "oxygen_mmHg": 61.486791,
+        "stimulant": 0.81763987,
+        "car_radius_um": 46.19046,
+        "tumor_radius_um": 441.52397,
+        "engine_s": 58.855132479,
+        "process_s": 59.91,
+        "user_s": 695.59,
+        "system_s": 1.5,
+        "peak_rss_KiB": 621200
+      }
+    ]
+  },
+  "gpu": {
+    "model": "1 NVIDIA A100-SXM4-80GB",
+    "host": "Intel Xeon Gold 6326 (2.90 GHz)",
+    "cpu_cores_allocated": 8,
+    "compiler": "CUDA 13.0.88, -O3 -std=c++20 -arch=sm_80",
+    "precision": "FP32",
+    "slots": 100000,
+    "trials": [
+      {
+        "seed": 17,
+        "simulated_minutes": 60,
+        "viable_tumor": 79809,
+        "dying_tumor": 191,
+        "car_t": 300,
+        "attached": 25,
+        "oxygen_mmHg": 61.460053,
+        "stimulant": 0.81653477,
+        "car_radius_um": 46.212677,
+        "tumor_radius_um": 441.4089,
+        "engine_s": 0.816527522,
+        "process_s": 1.15,
+        "user_s": 0.44,
+        "system_s": 0.74,
+        "peak_rss_KiB": 215876,
+        "host_model_s": 0.0488543,
+        "resident_start_s": 0.225569
+      },
+      {
+        "seed": 25,
+        "simulated_minutes": 60,
+        "viable_tumor": 79791,
+        "dying_tumor": 209,
+        "car_t": 300,
+        "attached": 28,
+        "oxygen_mmHg": 61.461786,
+        "stimulant": 0.81653472,
+        "car_radius_um": 46.442303,
+        "tumor_radius_um": 441.48984,
+        "engine_s": 0.784627083,
+        "process_s": 1.06,
+        "user_s": 0.42,
+        "system_s": 0.67,
+        "peak_rss_KiB": 215620,
+        "host_model_s": 0.0490292,
+        "resident_start_s": 0.169151
+      },
+      {
+        "seed": 108,
+        "simulated_minutes": 60,
+        "viable_tumor": 79795,
+        "dying_tumor": 205,
+        "car_t": 300,
+        "attached": 34,
+        "oxygen_mmHg": 61.461765,
+        "stimulant": 0.81653463,
+        "car_radius_um": 46.131786,
+        "tumor_radius_um": 441.4769,
+        "engine_s": 0.788072619,
+        "process_s": 1.15,
+        "user_s": 0.41,
+        "system_s": 0.71,
+        "peak_rss_KiB": 215620,
+        "host_model_s": 0.0495208,
+        "resident_start_s": 0.252877
+      }
+    ],
+    "six_hour_trial": {
+      "seed": 17,
+      "simulated_minutes": 360,
+      "viable_tumor": 79637,
+      "dying_tumor": 129,
+      "car_t": 300,
+      "attached": 5,
+      "oxygen_mmHg": 61.097595,
+      "stimulant": 0.8687368,
+      "car_radius_um": 45.06411,
+      "tumor_radius_um": 448.32687,
+      "engine_s": 4.654606216,
+      "process_s": 4.93,
+      "user_s": 2.19,
+      "system_s": 2.77,
+      "peak_rss_KiB": 215620,
+      "host_model_s": 0.0493198,
+      "resident_start_s": 0.17216
+    }
+  },
+  "one_thread_check": [
+    {
+      "seed": 17,
+      "simulated_minutes": 60,
+      "viable_tumor": 79791,
+      "dying_tumor": 209,
+      "car_t": 300,
+      "attached": 23,
+      "oxygen_mmHg": 61.484811,
+      "stimulant": 0.81764005,
+      "car_radius_um": 46.12158,
+      "tumor_radius_um": 441.48078
+    },
+    {
+      "seed": 25,
+      "simulated_minutes": 60,
+      "viable_tumor": 79787,
+      "dying_tumor": 213,
+      "car_t": 300,
+      "attached": 34,
+      "oxygen_mmHg": 61.485957,
+      "stimulant": 0.81764005,
+      "car_radius_um": 46.29342,
+      "tumor_radius_um": 441.49504
+    },
+    {
+      "seed": 108,
+      "simulated_minutes": 60,
+      "viable_tumor": 79772,
+      "dying_tumor": 228,
+      "car_t": 300,
+      "attached": 26,
+      "oxygen_mmHg": 61.487103,
+      "stimulant": 0.8176394,
+      "car_radius_um": 46.15989,
+      "tumor_radius_um": 441.56901
+    }
+  ],
+  "full_run": {
+    "seed": 17,
+    "simulated_days": 21,
+    "snapshots": "initial, 21 daily and final, legacy format",
+    "engine_s": 339.636803382,
+    "process_s": 339.91,
+    "rss_KiB": 270808,
+    "peak_sampled_vram_MiB": 454,
+    "samples": 679,
+    "sample_interval_ms": 500,
+    "process_user_s": 163.68,
+    "process_system_s": 176.43,
+    "capture_s": 0.56626,
+    "wait_s": 0.033025,
+    "writer_drain_s": 1.6375e-05,
+    "diffusion_steps": 3024001,
+    "mechanics_steps": 302401,
+    "phenotype_steps": 5041,
+    "directory_apparent_bytes": 982331326,
+    "snapshot_files": 162,
+    "snapshot_bytes": 982322951,
+    "snapshot_digest_sha256": "b7f7e7e78b0fc77928097c629aa77ede181973023e4b399b93f0a1d48e127911",
+    "digest_input": "Python json.dumps({filename: lowercase_sha256_hex}, sort_keys=True).encode() over all output files except run.json"
+  },
+  "gpu_profile": {
+    "seed": 17,
+    "simulated_minutes": 60,
+    "snapshots": false,
+    "tool": "Nsight Systems",
+    "launches": 60055,
+    "sum_kernel_ms": 735.422752,
+    "kernel_ms": {
+      "Mechanics": 311.596989,
+      "Diffusion sweeps": 197.86813,
+      "Secretion and uptake": 54.021814,
+      "Fixed boundaries": 62.555018,
+      "Moved-cell rebinning": 32.231188,
+      "CAR T contact passes": 23.53974,
+      "Other kernels": 53.609873
+    },
+    "host_to_device_bytes": 4227876,
+    "device_to_host_bytes": 64
+  },
+  "a100_repeats": {
+    "seed": 17,
+    "repetitions": 5,
+    "statistic": "median, minimum, maximum",
+    "simulated_minutes": 60,
+    "snapshots": "Initial, 30 minutes, 60 minutes and final when enabled. The final frame repeats the 60-minute state.",
+    "off": {
+      "engine_s": [
+        0.7942,
+        0.790897,
+        0.812608
+      ],
+      "process_s": [
+        1.1,
+        1.07,
+        1.17
+      ],
+      "rss_MiB": [
+        210.570312,
+        210.554688,
+        210.574219
+      ]
+    },
+    "legacy": {
+      "engine_s": [
+        0.970429,
+        0.967622,
+        1.024407
+      ],
+      "process_s": [
+        1.21,
+        1.18,
+        1.28
+      ],
+      "rss_MiB": [
+        267.496094,
+        265.953125,
+        267.695312
+      ]
+    },
+    "compact": {
+      "engine_s": [
+        0.973894,
+        0.955997,
+        0.989387
+      ],
+      "process_s": [
+        1.16,
+        1.14,
+        1.29
+      ],
+      "rss_MiB": [
+        243.394531,
+        243.386719,
+        243.394531
+      ]
+    }
+  },
+  "fp32_comparison": {
+    "input": "Synthetic example, using the model and CSV hashes above",
+    "seed": 17,
+    "gpus_per_run": 1,
+    "slots": 100000,
+    "compiler": "CUDA 13.0, -O3 -std=c++20, sm_80 on A100 and sm_86 on A40",
+    "short_runs": {
+      "snapshots": false,
+      "warmups_per_gpu_per_case": 1,
+      "trials_after_warmup": [
+        {
+          "gpu": "A100",
+          "simulated_minutes": 60,
+          "engine_s": [
+            0.795322,
+            0.792535,
+            0.7942,
+            0.812608,
+            0.790897
+          ],
+          "process_s": [
+            1.07,
+            1.07,
+            1.17,
+            1.13,
+            1.1
+          ]
+        },
+        {
+          "gpu": "A100",
+          "simulated_minutes": 360,
+          "engine_s": [
+            4.647336,
+            4.602645,
+            4.601377,
+            4.602792,
+            4.671576
+          ],
+          "process_s": [
+            5.1,
+            4.88,
+            4.88,
+            4.88,
+            4.95
+          ]
+        },
+        {
+          "gpu": "A40",
+          "simulated_minutes": 60,
+          "engine_s": [
+            0.757812,
+            0.756447,
+            0.755714,
+            0.757013,
+            0.757616
+          ],
+          "process_s": [
+            0.99,
+            0.99,
+            0.98,
+            0.99,
+            0.98
+          ]
+        },
+        {
+          "gpu": "A40",
+          "simulated_minutes": 360,
+          "engine_s": [
+            4.554972,
+            4.548381,
+            4.545067,
+            4.533397,
+            4.542646
+          ],
+          "process_s": [
+            4.78,
+            4.78,
+            4.77,
+            4.76,
+            4.78
+          ]
+        }
+      ]
+    },
+    "a40_full_run": {
+      "simulated_days": 21,
+      "snapshots": "initial, 21 daily and final, legacy format",
+      "process_s": 304.59
+    },
+    "full_run_state_hashes_both_gpus": {
+      "cells_hash": "11677674703903393929",
+      "volumes_hash": "14915947814376808224",
+      "field_hash": "7688143051434793888"
+    },
+    "a40_profile": {
+      "simulated_minutes": 60,
+      "snapshots": false,
+      "tool": "Nsight Systems",
+      "launches": 60055,
+      "sum_kernel_ms": 718.020596,
+      "kernel_ms": {
+        "Mechanics": 363.045382,
+        "Diffusion sweeps": 145.162505,
+        "Fixed boundaries": 42.886356,
+        "Secretion and uptake": 42.333129,
+        "Moved-cell rebinning": 34.291713,
+        "CAR T contact passes": 27.546057,
+        "Other kernels": 62.755454
+      }
+    }
+  },
+  "pbt025": {
+    "input": "Figure 2 marker categories with estimated strengths. Original oncoprotein values and dose positions retained.",
+    "initial_positive": 37110,
+    "map_seed": 1801,
+    "shuffle_seed": 1701,
+    "sha256": {
+      "tumor.csv": "4edddcf4000161d0448b85eac5a16379cc37bd53e82e76d8e50ece66ed71bb32",
+      "shuffled_tumor.csv": "2d6b7776ad255a9b6dbb4831a8d293e3fc5e0da1929be72894b55ffcf86a0acc",
+      "combined_dose.csv": "7abfba39fb522fceaee66f77112f747a96c60cb8d778e84181e3af6fba20aa66"
+    },
+    "trials": "pbt025.csv",
+    "gpu": "1 NVIDIA A40",
+    "precision": "FP32",
+    "slots": 100000,
+    "simulated_days": 21,
+    "snapshots": "initial, 21 daily and final, legacy format",
+    "timing": "Process seconds including loading and daily output to node-local storage, excluding input generation, queue time, compilation and analysis.",
+    "remaining": "Day 21 tissue rows positive for at least one marker, including dying cells still present.",
+    "dead_2h": "Separate simultaneous runs, 12000 diffusion steps. Count of cells marked dead on 12 CPU threads or one A40. First run per seed.",
+    "cpu_reference": "Original model callbacks, 12 pinned OpenMP threads per trial on Xeon Gold 6326 or 6542Y. No measured 21-day CPU run."
+  }
+}

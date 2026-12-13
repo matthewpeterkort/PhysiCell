@@ -22,6 +22,7 @@ struct gpu_gradient_spacing
 };
 
 enum class gpu_motility_bias : unsigned char { none, single, weighted, normalized_weighted };
+enum class direction_distribution : unsigned char { uniform_sphere, uniform_polar_angle };
 
 struct gpu_motility_random
 {
@@ -29,6 +30,7 @@ struct gpu_motility_random
     unsigned int seed = 0;
     real dt = 0.0;
     bool enabled = false;
+    direction_distribution distribution = direction_distribution::uniform_sphere;
 };
 
 struct gpu_motility_draw

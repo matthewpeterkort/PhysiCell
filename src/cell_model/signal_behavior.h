@@ -82,7 +82,6 @@ namespace PhysiCell {
 
 class Cell_Definition;
 class Cell_Definitions;
-class Custom_Cell_Data;
 struct Phenotype;
 
 class Signal_Behavior
@@ -92,6 +91,8 @@ class Signal_Behavior
     std::map<std::string, int, std::less<>> signal_to_int;
     std::map<std::string, int, std::less<>> behavior_to_int;
     std::vector<double> signal_scales;
+    int first_custom_behavior = 0;
+    int end_custom_behavior = 0;
 
     double get_single_base_behavior(Cell_Definition& definition, int index) const;
 
@@ -100,8 +101,8 @@ public:
     int find_signal_index(std::string_view name) const;
     int find_behavior_index(std::string_view name) const;
     double signal_scale(int index) const;
-    void set_initial_behavior(Phenotype& phenotype, Custom_Cell_Data& custom,
-                              bool& movable, int index, double parameter) const;
+    int custom_scalar_index(int behavior) const;
+    void set_initial_behavior(Phenotype& phenotype, bool& movable, int index, double parameter) const;
     double get_single_base_behavior(Cell_Definition& definition, std::string_view name) const;
 };
 

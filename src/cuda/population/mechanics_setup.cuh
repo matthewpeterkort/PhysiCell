@@ -14,7 +14,9 @@ namespace BioFVM
 static void prepare_force_strengths(gpu_resident_cells& p, const resident_population& initial)
 {
     p.affinities.upload(initial.affinities);
-    if (!p.implicit_mechanics_bins)
+    // Ordered contact models also have fixed type affinities. Their target
+    // selection still follows the original membership links.
+    if (!p.implicit_mechanics_bins && !p.ordered_contacts)
         return;
     std::vector<type_pair_strength> table(initial.affinities.size());
     for (std::size_t source = 0; source < initial.types.size(); ++source)
