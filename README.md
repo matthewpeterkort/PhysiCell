@@ -8,12 +8,13 @@ PhysiCell CUDA is a GPU-resident implementation of PhysiCell-style tissue modeli
 
 ## Install Python bindings
 
-From the repository root with Python 3.10 or newer, run
+From the repository root, create a virtual environment with Python 3.10 or newer.
 
 ```sh
-pip install -e .
+python3 -m venv .venv
+.venv/bin/python -m pip install -e .
 ```
 
-Analyze saved snapshots with [Python](docs/user-guide.md#python-interface). To run simulations, [build the CUDA executable](docs/user-guide.md#build-and-choose-a-precision) on Linux.
+Use the [Python interface](docs/user-guide.md#python-interface) to analyze saved snapshots. See the [user guide](docs/user-guide.md#build-and-choose-a-precision) to run simulations on Linux.
 
 [Run on ARC](docs/arc.md) · [Architecture](docs/engine-architecture.md) · [Validation](docs/validation.md) · [Contributing](docs/CONTRIBUTING.md) · [Changelog](docs/CHANGELOG.md)

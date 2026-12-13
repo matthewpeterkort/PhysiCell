@@ -153,13 +153,15 @@ Use the `physicell` package to launch a YAML model and read its saved snapshots.
 
 ### Install
 
-Use Python 3.10 or newer. From the repository root, install the package into your notebook's Python environment.
+Use Python 3.10 or newer. From the repository root, create the environment once. Skip the first command if you already have `.venv`. Using the interpreter directly keeps installation and execution in the same environment even when your shell aliases `python` or `pip`.
 
 ```sh
-pip install -e .
+python3 -m venv .venv
+.venv/bin/python -m pip install -e .
+.venv/bin/python -c 'from physicell import Snapshot'
 ```
 
-The install includes NumPy. Editable mode picks up Python changes from the checkout.
+The install includes NumPy. Editable mode picks up Python changes from the checkout. Start Python with `.venv/bin/python` or select that interpreter in your editor.
 
 To run simulations, [build `project_gpu`](#build-and-choose-a-precision) on a Linux CUDA machine. You can analyze existing snapshots without CUDA.
 
@@ -269,7 +271,14 @@ Use the individual column and substrate methods for large runs. Opening a manife
 
 ### Inspect a snapshot in 3D
 
-Install `pip install -e '.[viz]'` for [PyVista](https://docs.pyvista.org/) or use `pip install -e '.[notebook]'` for Jupyter with interactive controls. The [glioblastoma notebook](../examples/glioblastoma/README.md#inspect-the-tissue-in-3d) includes a saved 3D frame you can explore without running a simulation.
+After [creating the virtual environment](#install), install [PyVista](https://docs.pyvista.org/) and open a saved 3D frame without running a simulation.
+
+```sh
+.venv/bin/python -m pip install -e '.[viz]'
+.venv/bin/python examples/glioblastoma/view.py
+```
+
+The [glioblastoma example](../examples/glioblastoma/README.md#inspect-the-tissue-in-3d) covers camera controls and Jupyter. For your own simulation, load a saved snapshot in the same environment.
 
 ```python
 import pyvista as pv
@@ -296,7 +305,7 @@ view.show()
 The [SVG renderer](../scripts/render_svg.py) draws the cells that intersect a horizontal plane. The radius of each circle depends on the cell radius and its distance from the plane. Add `--substrate` to color the nearest voxel layer.
 
 ```sh
-python scripts/render_svg.py output/python-demo/final.json --z 0 --substrate cytokine -o output/python-demo/center.svg
+.venv/bin/python scripts/render_svg.py output/python-demo/final.json --z 0 --substrate cytokine -o output/python-demo/center.svg
 ```
 
 ### Contacts and stable IDs

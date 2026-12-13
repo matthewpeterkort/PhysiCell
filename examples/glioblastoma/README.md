@@ -75,16 +75,27 @@ In a separate one-hour trace with output disabled, Nsight Systems recorded 60,05
 
 ## Rerun the analysis
 
-From the repository root, install the notebook dependencies into your Python environment and open the notebook.
+From the repository root, create the environment if needed and open the notebook. The notebook extra includes PyVista.
 
 ```sh
-python -m pip install -e '.[notebook]'
-jupyter lab examples/glioblastoma/glioblastoma.ipynb
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[notebook]'
+.venv/bin/python -m jupyterlab examples/glioblastoma/glioblastoma.ipynb
 ```
 
 The notebook reads the [daily observations](results/daily.csv), [projected counts and CAR T coordinates](results/maps.npz), [PBT025 trials](results/pbt025.csv), [3D frame](results/pbt025-day21.vtp) and [measurements](results/measurements.json). The measurements include the [build hash](../../docs/CONTRIBUTING.md#gpu-checks-on-arc), input hashes, compiler flags and individual trials. The plots run without CUDA or network access.
 
 ## Inspect the tissue in 3D
+
+From the repository root, install PyVista and launch the [desktop viewer](view.py). It opens the saved day-21 frame without Jupyter, CUDA or a new simulation. Skip the first command if you already have `.venv`. The explicit Python path works even with shell aliases.
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -e '.[viz]'
+.venv/bin/python examples/glioblastoma/view.py
+```
+
+Left-drag to rotate, scroll to zoom and Shift + left-drag to pan. Press `r` to reset the camera and `q` to close. Add `--slab` for the two views above or `--color-by cell_type` to distinguish the three CAR T populations. Pass a path such as `day21.vtp` to open another exported frame.
 
 In the notebook, find **What does the reconstructed tissue look like in 3D?** Set `interactive = True` and rerun that cell to rotate and zoom in Jupyter. GitHub displays the saved camera views. You can also open the [VTK point cloud](results/pbt025-day21.vtp) directly in ParaView.
 
@@ -114,13 +125,14 @@ These commands run the synthetic benchmark. To compare schedules, build the exec
 From the repository root on a Linux CUDA host, use a fresh run directory and leave at least 1 GiB free. Install the Python package for the [snapshot reader](../../docs/user-guide.md#read-saved-cells-and-fields). For the A40 build, use `sm_86` in place of `sm_80`.
 
 ```sh
-python -m pip install -e .
+python3 -m venv .venv
+.venv/bin/python -m pip install -e .
 make -j8 PRECISION=fp32 NVCC_FLAGS="-O3 -std=c++20 -arch=sm_80"
-python examples/glioblastoma/prepare.py
+.venv/bin/python examples/glioblastoma/prepare.py
 ./project_gpu --validate examples/glioblastoma/model.yaml
 ./project_gpu examples/glioblastoma/model.yaml --gpus 1 --capacity 100000 \
     --snapshots on --snapshot-format legacy --run-dir output/glioblastoma/run
-python examples/glioblastoma/summarize.py output/glioblastoma/run output/glioblastoma/analysis
+.venv/bin/python examples/glioblastoma/summarize.py output/glioblastoma/run output/glioblastoma/analysis
 ```
 
 The [summarizer](summarize.py) writes `daily.csv` and `maps.npz` for the synthetic run. It counts all tissue rows and expects all 300 CAR T cells after day 0. For either PBT025 schedule, use the [marker-positive counter](#count-marker-positive-cells) below.
@@ -142,12 +154,13 @@ For the separate fixed-seed output comparison, use seed 17, the same one-hour ho
 Build `project_gpu` as described [above](#rerun-the-simulation). The optional [PBT025 generator](pbt025.py) reads the upper-left panel of [Figure 2](https://pmc.ncbi.nlm.nih.gov/articles/PMC12873299/#Fig2) from a local copy of the [version 1 article PDF](https://pmc-oa-opendata.s3.amazonaws.com/PMC12873299.1/PMC12873299.1.pdf). From the repository root, use Poppler's `pdfimages` to extract the original JPEG. The generator verifies the marker layout and writes a separate model under `output/glioblastoma/pbt025`.
 
 ```sh
-python -m pip install -e . Pillow PyYAML
+python3 -m venv .venv
+.venv/bin/python -m pip install -e . Pillow PyYAML
 mkdir -p output/glioblastoma
 pdfimages -f 3 -l 3 -j PMC12873299.1.pdf output/glioblastoma/fig
 schedule=simultaneous
 seed=17
-python -m examples.glioblastoma.pbt025 output/glioblastoma/fig-000.jpg \
+.venv/bin/python -m examples.glioblastoma.pbt025 output/glioblastoma/fig-000.jpg \
     --schedule "$schedule" --seed "$seed"
 case_dir="output/glioblastoma/pbt025/$schedule-$seed"
 ./project_gpu --validate "$case_dir/model.yaml"
@@ -164,7 +177,7 @@ The simulation seed changes the stochastic trajectory. The generator fixes the m
 Run this from the repository root after a PBT025 run. For an ARC job, replace `"$case_dir/run"` with the directory printed by the launcher. Use the numbered snapshot at 30,240 minutes. The final snapshot includes one extra diffusion step.
 
 ```sh
-python - "$case_dir/run" <<'PY'
+.venv/bin/python - "$case_dir/run" <<'PY'
 import sys
 from pathlib import Path
 

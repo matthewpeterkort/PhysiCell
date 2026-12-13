@@ -74,7 +74,9 @@ def test_daily_counts_match_projected_cells():
 
 def test_pyvista_day21_matches_reconstructed_seed17():
     pv = pytest.importorskip("pyvista")
-    cloud = pv.read(RESULTS / "pbt025-day21.vtp")
+    from examples.glioblastoma.view import DAY_21, central_slab
+
+    cloud = pv.read(DAY_21)
     trials = np.genfromtxt(RESULTS / "pbt025.csv", names=True, delimiter=",")
     expected = trials["simultaneous_remaining"][trials["seed"] == 17].item()
     assert cloud.field_data["simulation_time"][0] == 30240
@@ -84,3 +86,7 @@ def test_pyvista_day21_matches_reconstructed_seed17():
     assert np.count_nonzero(cloud["marker_positive"]) == expected
     assert not cloud["marker_positive"][cloud["cell_type"] != 0].any()
     np.testing.assert_array_equal(np.unique(cloud["cell_type"], return_counts=True)[1], [65655, 100, 100, 100])
+    slab = central_slab(cloud)
+    assert slab.n_points == 997
+    assert np.count_nonzero(slab["cell_type"] != 0) == 15
+    assert (np.abs(slab.points) <= [240, 160, 20]).all()
