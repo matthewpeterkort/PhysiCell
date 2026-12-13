@@ -134,6 +134,9 @@ static void apply_domain_wall(const gpu_motion_grid& domain, const coordinate* p
         }
     }
 
+    if (!(distance < radius))
+        return;
+
     const auto x = domain.frame.world(position[0], 0);
     const auto y = domain.frame.world(position[1], 1);
     const auto z = domain.frame.world(position[2], 2);
@@ -156,15 +159,12 @@ static void apply_domain_wall(const gpu_motion_grid& domain, const coordinate* p
         if (face >= 0)
             result.displacement[face / 2] = face % 2 == 0 ? real(1) : -real(1);
     }
-    if (distance < radius)
-    {
-        real force = real(1) - distance / radius;
-        force *= force;
-        force *= 100.0;
-        if (!(fabs(force) < real(1e-16)))
-            for (int axis = 0; axis < 3; ++axis)
-                result.velocity[axis] += force * result.displacement[axis];
-    }
+    real force = real(1) - distance / radius;
+    force *= force;
+    force *= real(100);
+    if (!(fabs(force) < real(1e-16)))
+        for (int axis = 0; axis < 3; ++axis)
+            result.velocity[axis] += force * result.displacement[axis];
 }
 
 template<class Cell, class Position, class Reach>
@@ -198,6 +198,9 @@ static real pair_cell_reach(const Cell& cell, const resident_type* types)
     else
     {
 #if defined(__CUDA_ARCH__)
+        // Round each cell's reach before summing the two contact distances.
+        if constexpr (sizeof(real) == 4)
+            return __fmul_rn(cell.radius, types[cell.type].relative_reach);
         return __dmul_rn(cell.radius, types[cell.type].relative_reach);
 #else
         return cell.radius * types[cell.type].relative_reach;

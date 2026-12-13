@@ -437,8 +437,16 @@ static int test_pair_forces()
     const auto diagonal_tolerance = precision_tolerance(56.25, 8.0);
     const auto diagonal_ok = std::abs(batch.results[0].velocity[0] - diagonal) <= diagonal_tolerance &&
                              std::abs(batch.results[0].velocity[2] - diagonal) <= diagonal_tolerance;
-    std::printf("[Domain wall face and diagonal forces] %s\n", face_ok && diagonal_ok ? "PASS" : "FAIL");
-    return ok && layout_ok && shared_ok && positions_ok && handoff_ok && affinity_ok && springs_ok && face_ok && diagonal_ok ? 0 : 1;
+    const auto clear_of_wall = [&](real x) {
+        batch.positions[0].position[0] = x;
+        batch.positions[0].position[1] = batch.positions[0].position[2] = 0;
+        gpu_compute_pair_forces(field.get(), batch);
+        const auto& velocity = batch.results[0].velocity;
+        return velocity[0] == 0 && velocity[1] == 0 && velocity[2] == 0;
+    };
+    const bool wall_ok = face_ok && diagonal_ok && clear_of_wall(3) && clear_of_wall(1);
+    std::printf("[Domain wall face, diagonal, cutoff and interior] %s\n", wall_ok ? "PASS" : "FAIL");
+    return ok && layout_ok && shared_ok && positions_ok && handoff_ok && affinity_ok && springs_ok && wall_ok ? 0 : 1;
 }
 
 static int test_density_rules()
