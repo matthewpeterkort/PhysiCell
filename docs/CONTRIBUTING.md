@@ -28,7 +28,7 @@ The optional local hooks use pre-commit, Git’s clang-format helper, clang-form
 
 ## GPU checks on ARC
 
-To run a simulation, follow the [ARC launch guide](arc.md). To test the engine, submit from the checkout on ARC with the test environment active. GitHub runners compile for A40 and A100 and validate models without a GPU. The Slurm suite runs the kernels on hardware.
+To run a simulation, follow the [ARC launch guide](arc.md). To test the engine, submit from the checkout on ARC with the test environment active. GitHub runners compile for A40 and A100 and validate models without a GPU. The Slurm suite copies the source and test inputs to a job-local directory, builds there, and runs the kernels on hardware. The job removes its temporary copy at exit. The Slurm log stays in the submission directory.
 
 ```sh
 sbatch scripts/arc/check_gpu.sbatch

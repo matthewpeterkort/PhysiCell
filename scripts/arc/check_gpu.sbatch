@@ -9,17 +9,45 @@
 
 set -euo pipefail
 : "${SLURM_JOB_ID:?Submit this script through Slurm on ARC}"
-source scripts/arc/environment.sh
+checkout=$PWD
+source "$checkout/scripts/arc/environment.sh"
 
-export PYTHONPATH="$PWD/python:${PYTHONPATH:-}"
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONUNBUFFERED=1
 export NVCC_FLAGS="${NVCC_FLAGS:--O3 -std=c++20 -arch=sm_80}"
-build_id=$(find Makefile src extensions -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
-printf 'GPU checks for Slurm job %s, source %s\n' "$SLURM_JOB_ID" "$build_id"
 mode=${1:-all}
 export SLOT_BITS="${SLOT_BITS:-32}"
-trap 'printf "GPU_CHECK job=%s source=%s exit=%d mode=%s slots=%s\n" "$SLURM_JOB_ID" "$build_id" "$?" "$mode" "$SLOT_BITS"' EXIT
+
+work=$(mktemp -d "${SLURM_TMPDIR:-/tmp}/physicell-check-${SLURM_JOB_ID}.XXXXXXXX")
+build_id=
+cleanup() {
+    status=$?
+    trap - EXIT
+    if [[ -n "$build_id" ]]; then
+        printf 'GPU_CHECK job=%s source=%s exit=%d mode=%s slots=%s\n' \
+            "$SLURM_JOB_ID" "$build_id" "$status" "$mode" "$SLOT_BITS"
+    fi
+    rm -rf -- "$work"
+    exit "$status"
+}
+trap cleanup EXIT
+cp -R \
+    "$checkout/Makefile" \
+    "$checkout/pyproject.toml" \
+    "$checkout/src" \
+    "$checkout/extensions" \
+    "$checkout/tests" \
+    "$checkout/python" \
+    "$checkout/config" \
+    "$checkout/scripts" \
+    "$checkout/examples" \
+    "$work/"
+cd "$work"
+export PYTHONPATH="$PWD/python:${PYTHONPATH:-}"
+build_id=$(find Makefile src extensions -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
+
+printf 'GPU checks for Slurm job %s, source %s\n' "$SLURM_JOB_ID" "$build_id"
+
 case "$mode" in
     all) suites=(check-models check-gpu check-gpu-memcheck check-multi-gpu) ;;
     single) suites=(check-models check-gpu check-gpu-memcheck) ;;
@@ -34,4 +62,3 @@ for precision in fp64 fp32; do
     done
 done
 make -j"$jobs" check-precision-gpu
-make project_gpu

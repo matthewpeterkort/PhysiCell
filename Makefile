@@ -38,6 +38,24 @@ else ifneq ($(SLOT_BITS),32)
 $(error SLOT_BITS must be 32 or 64)
 endif
 BUILD := build/$(PRECISION)$(SLOT_SUFFIX)
+TOOLCHAIN_STAMP := $(BUILD)/toolchain-settings
+
+# Snapshot global settings before target-specific CPPFLAGS can propagate to the stamp.
+STAMP_CXX := $(CXX)
+STAMP_CPPFLAGS := $(CPPFLAGS)
+STAMP_CXXFLAGS := $(CXXFLAGS)
+STAMP_HOST_WARNINGS := $(HOST_WARNINGS)
+STAMP_NVCC := $(NVCC)
+STAMP_NVCC_FLAGS := $(NVCC_FLAGS)
+STAMP_LDFLAGS := $(LDFLAGS)
+STAMP_CUDALIBS := $(CUDALIBS)
+STAMP_YAML_CFLAGS := $(YAML_CFLAGS)
+STAMP_YAML_LIBS := $(YAML_LIBS)
+STAMP_PRECISION_FLAGS := $(PRECISION_FLAGS)
+export STAMP_CXX STAMP_CPPFLAGS STAMP_CXXFLAGS STAMP_HOST_WARNINGS STAMP_NVCC
+export STAMP_NVCC_FLAGS STAMP_LDFLAGS STAMP_CUDALIBS STAMP_YAML_CFLAGS STAMP_YAML_LIBS
+export STAMP_PRECISION_FLAGS
+
 # Each directory supplies model.h and device.cuh. An empty list builds the core alone.
 EXTENSIONS ?= $(patsubst %/model.h,%,$(wildcard extensions/*/model.h))
 MODULE_DIRS := $(sort $(patsubst %/,%,$(EXTENSIONS)))
@@ -55,7 +73,7 @@ CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions tes
 CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions
 TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs test_precision))
 
-.PHONY: all gpu project_gpu check check-analysis check-models check-gpu check-gpu-memcheck check-multi-gpu check-gpu-parity check-precision check-precision-gpu tidy-unused clean
+.PHONY: all gpu project_gpu check check-analysis check-models check-gpu check-gpu-memcheck check-multi-gpu check-gpu-parity check-precision check-precision-gpu tidy-unused clean force-toolchain-settings
 all: project_gpu
 gpu: project_gpu
 
@@ -67,6 +85,30 @@ $(BUILD)/project_gpu: $(MAIN) $(APP) $(FIELD) $(CUDA)
 
 $(BUILD)/src/config/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
 $(BUILD)/src/output/snapshot.o: CPPFLAGS += -pthread
+
+# Make 3.81 compares timestamps at one-second resolution on macOS.
+$(TOOLCHAIN_STAMP): force-toolchain-settings
+	@mkdir -p $(@D)
+	@set -e; \
+	tmp='$@.tmp.'$$$$; \
+	trap 'rm -f "$$tmp"' 0; \
+	{ \
+	    printf '%s %s\n%s\n' CXX "$${#STAMP_CXX}" "$$STAMP_CXX"; \
+	    printf '%s %s\n%s\n' CPPFLAGS "$${#STAMP_CPPFLAGS}" "$$STAMP_CPPFLAGS"; \
+	    printf '%s %s\n%s\n' CXXFLAGS "$${#STAMP_CXXFLAGS}" "$$STAMP_CXXFLAGS"; \
+	    printf '%s %s\n%s\n' HOST_WARNINGS "$${#STAMP_HOST_WARNINGS}" "$$STAMP_HOST_WARNINGS"; \
+	    printf '%s %s\n%s\n' NVCC "$${#STAMP_NVCC}" "$$STAMP_NVCC"; \
+	    printf '%s %s\n%s\n' NVCC_FLAGS "$${#STAMP_NVCC_FLAGS}" "$$STAMP_NVCC_FLAGS"; \
+	    printf '%s %s\n%s\n' LDFLAGS "$${#STAMP_LDFLAGS}" "$$STAMP_LDFLAGS"; \
+	    printf '%s %s\n%s\n' CUDALIBS "$${#STAMP_CUDALIBS}" "$$STAMP_CUDALIBS"; \
+	    printf '%s %s\n%s\n' YAML_CFLAGS "$${#STAMP_YAML_CFLAGS}" "$$STAMP_YAML_CFLAGS"; \
+	    printf '%s %s\n%s\n' YAML_LIBS "$${#STAMP_YAML_LIBS}" "$$STAMP_YAML_LIBS"; \
+	    printf '%s %s\n%s\n' PRECISION_FLAGS "$${#STAMP_PRECISION_FLAGS}" "$$STAMP_PRECISION_FLAGS"; \
+	} > "$$tmp"; \
+	if cmp -s "$$tmp" "$@"; then :; else \
+	    if test -f "$@"; then sleep 1; touch "$$tmp"; fi; \
+	    mv -f "$$tmp" "$@"; \
+	fi
 
 # Only the configuration and launch translation units see the selected model types.
 $(BUILD)/src/extensions/registry.o $(BUILD)/src/cuda/population.o: $(CATALOG)
@@ -87,15 +129,15 @@ $(CATALOG): force-catalog
 	} > $@.tmp
 	@cmp -s $@.tmp $@ && rm -f $@.tmp || mv -f $@.tmp $@
 
-$(BUILD)/%.o: %.cpp Makefile
+$(BUILD)/%.o: %.cpp Makefile $(TOOLCHAIN_STAMP)
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) $(HOST_WARNINGS) -MMD -MP -c $< -o $@
 
-$(HOST): tests/cuda/components.cu Makefile
+$(HOST): tests/cuda/components.cu Makefile $(TOOLCHAIN_STAMP)
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) -MMD -MP -x c++ -c $< -o $@
 
-$(BUILD)/%.o: %.cu Makefile
+$(BUILD)/%.o: %.cu Makefile $(TOOLCHAIN_STAMP)
 	@mkdir -p $(@D)
 	$(NVCC) $(CPPFLAGS) $(PRECISION_FLAGS) $(NVCC_FLAGS) -Isrc -MMD -MP -c $< -o $@
 

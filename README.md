@@ -6,7 +6,7 @@
 
 PhysiCell CUDA is a GPU-resident implementation of PhysiCell-style tissue modeling with configurable cell behavior and single-run multi-GPU support.
 
-## Install Python bindings
+## Install the Python interface
 
 From the repository root, create a virtual environment with Python 3.10 or newer.
 
@@ -15,6 +15,6 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -e .
 ```
 
-Use the [Python interface](docs/user-guide.md#python-interface) to analyze saved snapshots. See the [user guide](docs/user-guide.md#build-and-choose-a-precision) to run simulations on Linux.
+Use the [Python interface](docs/user-guide.md#python-interface) to analyze saved snapshots or launch the separately built CUDA executable. For a first look, open the bundled day-21 glioblastoma snapshot in the [local 3D viewer](examples/glioblastoma/README.md#inspect-the-tissue-in-3d). The viewer runs without CUDA. To run a simulation, follow the [Linux build guide](docs/user-guide.md#build-and-choose-a-precision).
 
-[Run on ARC](docs/arc.md) · [Architecture](docs/engine-architecture.md) · [Validation](docs/validation.md) · [Contributing](docs/CONTRIBUTING.md) · [Changelog](docs/CHANGELOG.md)
+[Run on ARC](docs/arc.md) · [Performance comparison](docs/performance-comparison.md) · [Architecture](docs/engine-architecture.md) · [Validation](docs/validation.md) · [Contributing](docs/CONTRIBUTING.md) · [Changelog](docs/CHANGELOG.md)

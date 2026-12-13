@@ -19,7 +19,7 @@ Open `output/demo/run.json` for the run summary. The [Python reader](#python-int
 | `make -j8 SLOT_BITS=64` | Larger resident index range, with extra index storage |
 | `make -j8 PRECISION=fp64 SLOT_BITS=64` | Reference calculation with wide slots |
 
-Each command installs the selected binary as `./project_gpu`. The variants remain in `build/fp32/`, `build/fp64/`, `build/fp32-wide/` and `build/fp64-wide/`. Pass a specific executable to Python when comparing variants. For an explicit CUDA target, set `NVCC_FLAGS="-O3 -std=c++20 -arch=sm_80"` for an A100 or use `sm_86` for an A40. Rebuild cleanly when changing compiler flags within one variant.
+Each command installs the selected binary as `./project_gpu`. The variants remain in `build/fp32/`, `build/fp64/`, `build/fp32-wide/` and `build/fp64-wide/`. Pass a specific executable to Python when comparing variants. For an explicit CUDA target, set `NVCC_FLAGS="-O3 -std=c++20 -arch=sm_80"` for an A100 or use `sm_86` for an A40. Make rebuilds the selected variant when its compiler command or flags change.
 
 [FP32 positions](engine-architecture.md#numerics-and-precision) are stored relative to the center of the domain in steps of 0.00001 µm. Check a reference run when very small steps, steep responses or long durations matter. FP32 output rounds absolute positions to floating point, so consecutive saved positions can look identical even when the internal coordinates moved.
 
