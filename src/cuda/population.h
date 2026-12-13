@@ -130,7 +130,8 @@ struct resident_population
     std::vector<double> transformations, asymmetric_probabilities;
     std::vector<double> custom_defaults, custom_values;
     std::vector<unsigned char> conserved_custom;
-    unsigned int mechanics_bin_width = 10;
+    unsigned int mechanics_voxels = 0;
+    unsigned int stencil_size = 0;
     bool report_phase_times = false;
     bool capture_contacts;
     bool compact_snapshots = false;
@@ -144,6 +145,12 @@ struct resident_population
     bool transformations_enabled, asymmetric_enabled;
     bool springs_enabled, attacks_enabled;
     unsigned int spring_degree;
+
+    // Contact events and spring limits observe the original bucket order.
+    bool linked_mechanics() const
+    {
+        return interactions_enabled || (springs_enabled && spring_degree);
+    }
 
     bool polarized() const
     {

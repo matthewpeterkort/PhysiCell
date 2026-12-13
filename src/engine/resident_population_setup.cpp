@@ -105,18 +105,18 @@ static gpu_motion_grid pack_motion_grid(const Cartesian_Mesh& mesh)
 	return grid;
 }
 
-static gpu_motion_grid pack_mechanics_grid(const std::vector<double>& bounds)
+static unsigned int stencil_size(const gpu_motion_grid& grid)
 {
-	gpu_motion_grid grid{};
-	for (int axis = 0; axis < 3; ++axis)
-	{
-		grid.minimum[axis] = bounds[axis];
-		grid.maximum[axis] = bounds[axis + 3];
-		grid.spacing[axis] = 30.0;
-		grid.extent[axis] = static_cast<unsigned int>(std::ceil(
-		    1e-16 + (grid.maximum[axis] - grid.minimum[axis]) / grid.spacing[axis]));
-	}
-	return grid;
+    unsigned int size = 1;
+    for (const auto extent : grid.extent)
+    {
+        // End voxels have one fewer neighbor on each axis.
+        const auto width = 3ULL * extent - 2;
+        if (width > std::numeric_limits<unsigned int>::max() / size)
+            throw std::length_error("Resident mechanics stencil exceeds the CUDA voxel index range");
+        size *= static_cast<unsigned int>(width);
+    }
+    return size;
 }
 
 static gpu_pair_membership pack_mechanics_membership(
@@ -186,7 +186,6 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	const unsigned int substrates = microenvironment.number_of_densities();
 	if (!substrates || substrates > resident_max_substrates)
 		throw std::invalid_argument("Unsupported substrate count for resident CUDA cells");
-	initial.motion.mechanics_grid = pack_mechanics_grid(bounds);
 	initial.motion.diffusion_grid = pack_motion_grid(microenvironment.mesh);
 	initial.spacing = {microenvironment.mesh.dx, microenvironment.mesh.dy, microenvironment.mesh.dz};
 	initial.voxel_volume = microenvironment.mesh.dV;
@@ -198,7 +197,6 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	initial.capture_bias_direction = settings.enable_full_saves;
 	initial.capture_cytoplasmic_target = settings.enable_full_saves;
 	initial.capture_cell_metadata = settings.enable_full_saves;
-	initial.mechanics_bin_width = settings.gpu_mechanics_bin_width;
 	initial.report_phase_times = runtime_options.report_phase_times;
 	initial.springs_enabled = !settings.disable_automated_spring_adhesions;
 	const auto types = definitions.ordered.size();
@@ -208,6 +206,16 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	auto seed_defaults = std::move(model.seed_defaults);
 	bool store_custom = model.store_custom;
 	const bool division_enabled = resident_division_possible(initial);
+
+	const bool linked = initial.linked_mechanics();
+	const double width = linked ? 30 : settings.gpu_mechanics_bin_width;
+	const bool host_bins = width == 30;
+	Cartesian_Mesh underlying_mesh;
+	underlying_mesh.resize(bounds[0], bounds[3], bounds[1], bounds[4], bounds[2], bounds[5], width, width, width);
+	initial.motion.mechanics_grid = pack_motion_grid(underlying_mesh);
+	initial.mechanics_voxels = underlying_mesh.voxel_count();
+	if (host_bins)
+		initial.stencil_size = stencil_size(initial.motion.mechanics_grid);
 
 	const auto custom_width = initial.conserved_custom.size();
 
@@ -231,14 +239,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	}
 	else
 	{
-		Cartesian_Mesh underlying_mesh;
-		const bool linked = initial.interactions_enabled || (initial.springs_enabled && initial.spring_degree);
-		const bool host_bins = linked || initial.mechanics_bin_width == 30;
 		if (host_bins)
-		{
-			underlying_mesh.resize(bounds[0], bounds[3], bounds[1], bounds[4], bounds[2], bounds[5], 30.0, 30.0, 30.0);
-			initial.voxel_reach.resize(underlying_mesh.voxel_count());
-		}
+			initial.voxel_reach.resize(initial.mechanics_voxels);
 		auto& imports = initial.imports;
 		const bool keep_orientation = initial.needs_orientation(division_enabled);
 		// Generated positions and parameter distributions consume the same RNG.
@@ -426,6 +428,16 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	slot_capacity = static_cast<unsigned int>(capacity);
 	prepared.seed_defaults = std::move(seed_defaults);
 	return prepared;
+}
+
+void validate_population(Microenvironment& field, const Cell_Definitions& definitions,
+                         const Initial_Tissue& tissue, Host_Random& random, const Signal_Behavior& signals,
+                         const PhysiCell_Settings& settings, const Gpu_Runtime_Options& runtime_options,
+                         Snapshot_Format format)
+{
+    // An empty initial path keeps CSV overrides in memory, even for models with saves enabled.
+    prepare_population(field, definitions, tissue, random, signals, settings, runtime_options,
+                       {}, {}, 0.0, format);
 }
 
 Resident_Population::Resident_Population(

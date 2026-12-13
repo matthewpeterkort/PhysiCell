@@ -3,6 +3,7 @@
 #include <charconv>
 #include <exception>
 #include <iostream>
+#include <string>
 #include <string_view>
 
 int main(int argc, char** argv)
@@ -10,9 +11,9 @@ int main(int argc, char** argv)
     const auto usage = [&]
     {
         std::cerr << "Usage: " << argv[0]
-                  << " [settings.yaml [--run-dir DIRECTORY] [--snapshots on|off]"
+                  << " [--validate] [settings.yaml] [--run-dir DIRECTORY] [--snapshots on|off]"
                      " [--snapshot-format legacy|compact] [--gpus COUNT] [--capacity COUNT]"
-                     " [--host-volume-slots COUNT] [--host-columns on|off]]\n";
+                     " [--host-volume-slots COUNT] [--host-columns on|off]\n";
         return 1;
     };
 
@@ -21,12 +22,25 @@ int main(int argc, char** argv)
         PhysiCell::Run_Options options;
         options.context = PhysiCell::Cuda_Context::standalone;
         bool format_specified = false;
-        for (int i = 2; i < argc; i += 2)
+        std::string path = "config/settings.yaml";
+        bool has_path = false;
+        for (int i = 1; i < argc; ++i)
         {
-            if (i + 1 == argc)
-                return usage();
             const std::string_view key = argv[i];
-            const std::string_view value = argv[i + 1];
+            if (key == "--validate" && !options.validate_only)
+            {
+                options.validate_only = true;
+                continue;
+            }
+            if (!key.starts_with('-') && !has_path)
+            {
+                path = key;
+                has_path = true;
+                continue;
+            }
+            if (++i == argc || std::string_view(argv[i]).starts_with("--"))
+                return usage();
+            const std::string_view value = argv[i];
             if (key == "--run-dir" && !options.output_directory && !value.empty())
                 options.output_directory = value;
             else if (key == "--snapshots" && !options.snapshots && (value == "on" || value == "off"))
@@ -58,7 +72,7 @@ int main(int argc, char** argv)
             else
                 return usage();
         }
-        PhysiCell::run_simulation(argc >= 2 ? argv[1] : "config/settings.yaml", options);
+        PhysiCell::run_simulation(path, options);
         return 0;
     }
     catch (const std::exception& error)

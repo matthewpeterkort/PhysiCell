@@ -54,7 +54,7 @@ static void prepare_interaction_reach(gpu_resident_cells& p, const resident_popu
         p.maximum_extent.reserve(1);
         CUDA_CHECK(cub::DeviceReduce::Max(nullptr, p.maximum_extent_bytes, p.voxel_reach.data(),
             p.maximum_extent.data(), p.mechanics_voxels));
-        const auto stencil_size = resident_grid_size(p.motion.mechanics_grid, true);
+        const auto stencil_size = initial.stencil_size;
         p.centers.reserve(p.mechanics_voxels);
         p.neighbor_offsets.reserve(static_cast<std::size_t>(p.mechanics_voxels) + 1);
         p.neighbors.reserve(stencil_size);

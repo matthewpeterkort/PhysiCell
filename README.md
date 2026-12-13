@@ -22,6 +22,8 @@ make -j8
 ./project_gpu config/settings.yaml
 ```
 
+Use `./project_gpu --validate config/settings.yaml` to check the model, imports, grid and slot limits without initializing a GPU or writing output. Validation does not estimate free memory or check peer access.
+
 Use `--capacity N` to set a total slot limit for the run. Leave space for daughter cells when the population can grow.
 
 Start with one GPU. For a larger model on one host, use `--gpus 2` or pass `gpus=2` to Python. Every selected pair must support direct peer memory access and native peer atomics. To compare GPU counts, use the same input and output schedule and include startup and the final write.

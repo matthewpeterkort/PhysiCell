@@ -11,6 +11,7 @@ enum class Cuda_Context { shared, standalone };
 
 struct Run_Options
 {
+    bool validate_only = false;
     std::optional<std::string> output_directory;
     std::optional<bool> snapshots;
     std::optional<unsigned int> devices;

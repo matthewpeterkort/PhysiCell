@@ -125,5 +125,6 @@ private:
 };
 
 void initialize_microenvironment(Microenvironment& field);
+gpu_solver_params resident_diffusion_parameters(const Microenvironment& field, double dt);
 
 }

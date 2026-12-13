@@ -83,6 +83,11 @@ class Signal_Behavior;
 class Async_Snapshot_Writer;
 struct Gpu_Runtime_Options;
 
+void validate_population(BioFVM::Microenvironment& field, const Cell_Definitions& definitions,
+                         const Initial_Tissue& tissue, Host_Random& random, const Signal_Behavior& signals,
+                         const PhysiCell_Settings& settings, const Gpu_Runtime_Options& runtime_options,
+                         Snapshot_Format format);
+
 class Resident_Population
 {
 	BioFVM::resident_cells_handle resident_cells;

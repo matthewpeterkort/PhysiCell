@@ -62,34 +62,42 @@ void run_simulation(const std::string& path, const Run_Options& options)
     PhysiCell_Settings settings;
     Host_Random random;
     Cell_Definitions definitions;
+    struct Prepared_Model
+    {
+        Signal_Behavior signals;
+        Initial_Tissue tissue;
+    };
+    const auto prepare_model = [&] {
+        Config_File config(path);
+        const auto model = config.root();
+        configure_run(model, settings, field, random, options.output_directory, options.snapshots);
+        if (!options.validate_only && (settings.enable_full_saves || options.output_directory))
+            create_output_directory(settings.folder);
+
+        finish_phase("configuration");
+        initialize_microenvironment(field);
+        finish_phase("host_field");
+        Prepared_Model prepared{
+            configure_cell_model(model, field, definitions),
+            configure_initial_tissue(model, settings.cells_per_type)
+        };
+        finish_phase("cell_types");
+        return prepared;
+    };
+    if (options.validate_only)
+    {
+        const auto prepared = prepare_model();
+        resident_diffusion_parameters(field, settings.time_steps.diffusion);
+        validate_population(field, definitions, prepared.tissue, random, prepared.signals, settings,
+                            runtime_options, options.snapshot_format);
+        std::cout << "Validated " << path << '\n';
+        return;
+    }
+
     Async_Snapshot_Writer writer;
     double time = 0.0;
     int snapshot_index = 0;
     auto cells = [&] {
-        struct Prepared_Model
-        {
-            Signal_Behavior signals;
-            Initial_Tissue tissue;
-        };
-
-        const auto prepare_model = [&] {
-            Config_File config(path);
-            const auto model = config.root();
-            configure_run(model, settings, field, random, options.output_directory, options.snapshots);
-            if (settings.enable_full_saves || options.output_directory)
-                create_output_directory(settings.folder);
-
-            finish_phase("configuration");
-            initialize_microenvironment(field);
-            finish_phase("host_field");
-            Prepared_Model prepared{
-                configure_cell_model(model, field, definitions),
-                configure_initial_tissue(model, settings.cells_per_type)
-            };
-            finish_phase("cell_types");
-            return prepared;
-        };
-
         const auto prepared = prepare_model();
         return Resident_Population(field, definitions, prepared.tissue, random, prepared.signals, settings,
             runtime_options, settings.enable_full_saves ? settings.folder + "/initial" : "", time,

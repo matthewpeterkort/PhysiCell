@@ -49,7 +49,9 @@
 #include "mesh.h"
 
 #include <cmath>
+#include <limits>
 #include <ostream>
+#include <stdexcept>
 #include <utility>
 
 namespace BioFVM{
@@ -90,9 +92,19 @@ void Cartesian_Mesh::resize(double x_start, double x_end, double y_start, double
     dy = dy_new;
     dz = dz_new;
     constexpr double tolerance = 1e-16;
-    const int x_nodes = static_cast<int>(std::ceil(tolerance + (x_end - x_start) / dx));
-    const int y_nodes = static_cast<int>(std::ceil(tolerance + (y_end - y_start) / dy));
-    const int z_nodes = static_cast<int>(std::ceil(tolerance + (z_end - z_start) / dz));
+    // Both location indexes use a signed int, with -1 for an outside cell.
+    constexpr int limit = std::numeric_limits<int>::max();
+    const auto extent = [](double start, double end, double spacing) {
+        const auto n = std::ceil(tolerance + (end - start) / spacing);
+        if (!(n >= 1 && n <= limit))
+            throw std::length_error("Grid extent exceeds the signed voxel index range");
+        return static_cast<int>(n);
+    };
+    const int x_nodes = extent(x_start, x_end, dx);
+    const int y_nodes = extent(y_start, y_end, dy);
+    const int z_nodes = extent(z_start, z_end, dz);
+    if (x_nodes > limit / y_nodes / z_nodes)
+        throw std::length_error("Grid size exceeds the signed voxel index range");
     uniform_mesh = std::abs(dx - dy) <= tolerance && std::abs(dy - dz) <= tolerance
                 && std::abs(dx - dz) <= tolerance;
     set_grid({x_start, y_start, z_start, x_end, y_end, z_end}, x_nodes, y_nodes, z_nodes);

@@ -10,8 +10,6 @@
 #include <cstddef>
 #include <cub/device/device_radix_sort.cuh>
 #include <cub/device/device_scan.cuh>
-#include <limits>
-#include <stdexcept>
 #include <thrust/iterator/reverse_iterator.h>
 #include <thrust/iterator/transform_iterator.h>
 
@@ -54,39 +52,6 @@ static __global__ void resident_build_stencil(gpu_motion_grid grid, unsigned int
                     neighbors[out++] = (k * ny + j) * nx + i;
     if (voxel == 0)
         offsets[voxels] = neighbor_count;
-}
-
-static unsigned int resident_grid_size(const gpu_motion_grid& grid, bool stencil)
-{
-    unsigned int result = 1;
-    for (const auto extent : grid.extent)
-    {
-        if (!extent)
-            throw std::invalid_argument("Resident mechanics grid requires nonzero extents");
-        const auto width = stencil ? 3ULL * extent - 2 : extent;
-        if (width > std::numeric_limits<unsigned int>::max() / result)
-            throw std::length_error("Resident mechanics grid exceeds the CUDA voxel index range");
-        result *= static_cast<unsigned int>(width);
-    }
-    return result;
-}
-
-static bool resident_configure_mechanics_bins(gpu_motion_grid& grid, bool linked, unsigned int bin_width)
-{
-    if (linked || bin_width == 30)
-        return false;
-    const double spacing = static_cast<double>(bin_width);
-    for (int axis = 0; axis < 3; ++axis)
-    {
-        const auto extent = std::ceil(1e-16 + (grid.maximum[axis] - grid.minimum[axis]) / spacing);
-        if (!(extent >= 1.0 && extent <= std::numeric_limits<int>::max()))
-            throw std::length_error("Resident mechanics grid exceeds the CUDA voxel index range");
-        grid.extent[axis] = static_cast<unsigned int>(extent);
-        grid.spacing[axis] = spacing;
-    }
-    if (resident_grid_size(grid, false) > static_cast<unsigned int>(std::numeric_limits<int>::max()))
-        throw std::length_error("Resident mechanics grid exceeds the CUDA voxel index range");
-    return true;
 }
 
 static __global__ void resident_mark_bin_offsets(unsigned int first, const unsigned int* keys, unsigned int count,

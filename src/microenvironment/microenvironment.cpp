@@ -123,9 +123,6 @@ void Microenvironment::set_initial_density(unsigned int voxel, unsigned int subs
     initial_field[static_cast<std::size_t>(substrate) * voxels + voxel] = value;
 }
 
-namespace
-{
-
 gpu_solver_params resident_diffusion_parameters(const Microenvironment& field, double dt)
 {
     gpu_solver_params params;
@@ -190,6 +187,9 @@ gpu_solver_params resident_diffusion_parameters(const Microenvironment& field, d
             params.diff_subs.push_back(s);
     return params;
 }
+
+namespace
+{
 
 static unsigned int record_initial_field_voxel(Microenvironment& microenvironment, std::vector<bool>& seen, double x, double y, double z)
 {
@@ -305,8 +305,6 @@ static void load_initial_conditions_from_csv(Microenvironment& microenvironment,
 
 Device_Field Microenvironment::prepare_device_field(double dt, unsigned int devices) const
 {
-    if (options.track_internalized_substrates_in_each_agent)
-        throw std::invalid_argument("Resident CUDA cells require a field without fixed boundaries or intracellular tracking");
     if (gpu_field_handle)
         throw std::logic_error("Resident CUDA cells must start before the first timestep");
     auto field = make_device_field(resident_diffusion_parameters(*this, dt), devices);
@@ -352,6 +350,8 @@ void initialize_microenvironment(Microenvironment& field)
 
     if (options.fixed_boundaries)
         throw std::invalid_argument("Resident CUDA cells require a field without fixed boundaries");
+    if (options.track_internalized_substrates_in_each_agent)
+        throw std::invalid_argument("Resident CUDA cells require a field without fixed boundaries or intracellular tracking");
     field.display_information(std::cout);
 }
 

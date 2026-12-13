@@ -61,11 +61,9 @@ static population_plan configure_population(gpu_resident_cells& p,
             return type.attachment_limit != 0 && type.attach_rate > 0.0;
         }));
     const auto spring_degree = (p.automated_springs || initial.attacks_enabled) ? initial.spring_degree : 0u;
-    // Contact events and spring limits observe the old bucket traversal order.
-    const bool linked_mechanics = initial.interactions_enabled || (initial.springs_enabled && initial.spring_degree);
-    p.implicit_mechanics_bins = resident_configure_mechanics_bins(
-        p.motion.mechanics_grid, linked_mechanics, initial.mechanics_bin_width);
-    p.mechanics_voxels = resident_grid_size(p.motion.mechanics_grid, false);
+    const bool linked_mechanics = initial.linked_mechanics();
+    p.implicit_mechanics_bins = initial.stencil_size == 0;
+    p.mechanics_voxels = initial.mechanics_voxels;
     p.independent_events = !linked_mechanics && !spring_degree && !initial.attacks_enabled;
     p.can_divide = resident_division_possible(initial);
     return {static_cast<unsigned int>(count), capacity, spring_degree, linked_mechanics};
