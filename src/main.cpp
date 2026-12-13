@@ -1,13 +1,3 @@
-////////
-// title: PhysiCell main
-//
-// language: C/C++
-// date: 2015-2025
-// license: BSD-3-Clause
-// author: Paul Macklin
-// modification: Elmar Bucher, Alexandre Bertin
-// original source code: https://github.com/MathCancer/PhysiCell
-
 #include "engine/run.h"
 
 #include <charconv>
