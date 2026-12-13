@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- [Save and resume a run](docs/user-guide.md#checkpoint-and-restart) from the command line or Python, or step a simulation directly in C++.
+- Use FP32 for pair reach in FP32 builds and skip wall direction calculations outside interaction range.
+
 ## 0.1.0
 
 - Run supported 3D models on one NVIDIA GPU or a peer-connected group on the same host.

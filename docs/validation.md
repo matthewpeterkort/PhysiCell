@@ -22,6 +22,8 @@ The checks answer three different questions. Does the code preserve the data it 
 
 IDs and graph references are integers. The [snapshot tests](../tests/test_snapshot.py) cover large IDs, malformed payloads and both scalar widths. Within one precision, the [integration tests](../tests/test_python_bindings.py) compare decoded compact and legacy values by their bits. The two file layouts have different bytes. A state fingerprint is a fast regression signal and cannot establish equality by itself.
 
+The [restart suite](../tests/test_checkpoint.py) starts a new process at a saved timestep and compares every subsequent snapshot payload and manifest byte for byte with an uninterrupted run. Cases include division, removal, attacks, springs, empty populations and host-backed columns. [Peer tests](../tests/test_multi_gpu.py) exercise restart on connected GPUs on a single host. These checks compare runs within each precision.
+
 ## Numerical checks
 
 The [component cases](../tests/test_precision.cpp) evaluate the field, rules, volume updates and lifecycle timing. The bounds below are test thresholds for these inputs. Choose model-specific tolerances before making a scientific comparison.

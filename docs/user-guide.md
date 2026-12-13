@@ -99,6 +99,9 @@ Choose the model in YAML and select resources at launch. CLI arguments and Pytho
 | Output directory | `save.folder` | `--run-dir PATH` | `output_dir` | Python requires a new directory | — |
 | Write snapshots | `save.full_data.enable` | `--snapshots on\|off` | `snapshots` | Model setting | — |
 | Save interval | `save.full_data.interval` | — | — | Model setting | — |
+| Checkpoint file | — | `--checkpoint PATH` | `output_dir/latest.pc` when enabled | Off | — |
+| Checkpoint interval | — | `--checkpoint-interval N` | `checkpoint_interval` | Off | — |
+| Restart file | — | `--resume PATH` | `resume_from` | Fresh run | — |
 | Cell file format | — | `--snapshot-format compact\|legacy` | `snapshot_format` | `compact` | — |
 | Number of GPUs | — | `--gpus N` | `gpus` | 1 | — |
 | Total cell slots | — | `--capacity N` | `cell_capacity` | At least 64, plus growth headroom when division is possible | — |
@@ -119,6 +122,30 @@ Every selected GPU pair must support peer memory access and native peer atomics.
 The [storage policy](engine-architecture.md#how-storage-is-chosen) determines which columns can move into pinned RAM. The volume tail cannot exceed the slot limit. Unoccupied host slots still count towards the host memory budget. Set the [diagnostic variables](engine-architecture.md#diagnostics) to `1` when needed. Unset them to turn diagnostics off. A value of `0` still enables the check.
 
 If the simulator exits with an error, `SimulationError` gives you its `returncode` and `log_path`. An optional `timeout` in seconds raises `subprocess.TimeoutExpired` and leaves the log and any output already written in place.
+
+## Checkpoint and restart
+
+Checkpoints let a new process continue a run. Use snapshots for analysis. The following commands save a checkpoint at 0.3 simulated minutes and replay the rest of the bundled model in a new directory.
+
+```sh
+./project_gpu config/settings.yaml --snapshots on --run-dir output/first \
+    --checkpoint output/first/latest.pc --checkpoint-interval 0.3
+./project_gpu config/settings.yaml --snapshots on --run-dir output/resumed \
+    --resume output/first/latest.pc
+```
+
+In Python, pass `checkpoint_interval=0.3` to `run()`. The result's `checkpoint_path` is `None` until the first completed save. If the job stopped early, look for `latest.pc` in the first output directory.
+
+```python
+from physicell import run
+
+resumed = run("config/settings.yaml", output_dir="output/python-resumed",
+              snapshots=True, resume_from="output/first/latest.pc")
+```
+
+- Keep the same executable, model and input files, capacity, host volume placement and snapshot settings. Load only checkpoints you trust.
+- The interval uses model time units, independent of snapshot cadence. Each checkpoint waits for any pending snapshot and synchronously replaces the previous checkpoint after writing the new file. Choose storage that survives the job.
+- The resumed run writes only subsequent frames and the final snapshot when saves are enabled. Supply a checkpoint interval again to continue periodic saves. On the CLI, also supply the new checkpoint path.
 
 ## Read saved cells and fields
 
