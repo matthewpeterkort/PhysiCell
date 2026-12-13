@@ -289,5 +289,137 @@
         243.394531
       ]
     }
+  },
+  "fp32_comparison": {
+    "input": "Synthetic example, using the model and CSV hashes above",
+    "seed": 17,
+    "gpus_per_run": 1,
+    "slots": 100000,
+    "compiler": "CUDA 13.0, -O3 -std=c++20, sm_80 on A100 and sm_86 on A40",
+    "short_runs": {
+      "snapshots": false,
+      "warmups_per_gpu_per_case": 1,
+      "trials_after_warmup": [
+        {
+          "gpu": "A100",
+          "simulated_minutes": 60,
+          "engine_s": [
+            0.795322,
+            0.792535,
+            0.7942,
+            0.812608,
+            0.790897
+          ],
+          "process_s": [
+            1.07,
+            1.07,
+            1.17,
+            1.13,
+            1.1
+          ]
+        },
+        {
+          "gpu": "A100",
+          "simulated_minutes": 360,
+          "engine_s": [
+            4.647336,
+            4.602645,
+            4.601377,
+            4.602792,
+            4.671576
+          ],
+          "process_s": [
+            5.1,
+            4.88,
+            4.88,
+            4.88,
+            4.95
+          ]
+        },
+        {
+          "gpu": "A40",
+          "simulated_minutes": 60,
+          "engine_s": [
+            0.757812,
+            0.756447,
+            0.755714,
+            0.757013,
+            0.757616
+          ],
+          "process_s": [
+            0.99,
+            0.99,
+            0.98,
+            0.99,
+            0.98
+          ]
+        },
+        {
+          "gpu": "A40",
+          "simulated_minutes": 360,
+          "engine_s": [
+            4.554972,
+            4.548381,
+            4.545067,
+            4.533397,
+            4.542646
+          ],
+          "process_s": [
+            4.78,
+            4.78,
+            4.77,
+            4.76,
+            4.78
+          ]
+        }
+      ]
+    },
+    "a40_full_run": {
+      "simulated_days": 21,
+      "snapshots": "initial, 21 daily and final, legacy format",
+      "process_s": 304.59
+    },
+    "full_run_state_hashes_both_gpus": {
+      "cells_hash": "11677674703903393929",
+      "volumes_hash": "14915947814376808224",
+      "field_hash": "7688143051434793888"
+    },
+    "a40_profile": {
+      "simulated_minutes": 60,
+      "snapshots": false,
+      "tool": "Nsight Systems",
+      "launches": 60055,
+      "sum_kernel_ms": 718.020596,
+      "kernel_ms": {
+        "Mechanics": 363.045382,
+        "Diffusion sweeps": 145.162505,
+        "Fixed boundaries": 42.886356,
+        "Secretion and uptake": 42.333129,
+        "Moved-cell rebinning": 34.291713,
+        "CAR T contact passes": 27.546057,
+        "Other kernels": 62.755454
+      }
+    }
+  },
+  "pbt025": {
+    "input": "Figure 2 marker categories with estimated strengths. Original oncoprotein values and dose positions retained.",
+    "initial_positive": 37110,
+    "map_seed": 1801,
+    "shuffle_seed": 1701,
+    "sha256": {
+      "tumor.csv": "4edddcf4000161d0448b85eac5a16379cc37bd53e82e76d8e50ece66ed71bb32",
+      "shuffled_tumor.csv": "2d6b7776ad255a9b6dbb4831a8d293e3fc5e0da1929be72894b55ffcf86a0acc",
+      "combined_dose.csv": "7abfba39fb522fceaee66f77112f747a96c60cb8d778e84181e3af6fba20aa66"
+    },
+    "trials": "pbt025.csv",
+    "gpu": "1 NVIDIA A40",
+    "precision": "FP32",
+    "slots": 100000,
+    "simulated_days": 21,
+    "snapshots": "initial, 21 daily and final, legacy format",
+    "timing": "Process seconds including loading and daily output to node-local storage, excluding input generation, queue time, compilation and analysis.",
+    "remaining": "Day 21 tissue rows positive for at least one marker, including dying cells still present.",
+    "dead_2h": "Separate simultaneous runs, 12000 diffusion steps. Count of cells marked dead on 12 CPU threads or one A40. First run per seed.",
+    "cpu_reference": "Original model callbacks, 12 pinned OpenMP threads per trial on Xeon Gold 6326 or 6542Y. No measured 21-day CPU run."
   }
 }

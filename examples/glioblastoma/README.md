@@ -1,6 +1,6 @@
 # Glioblastoma and CAR T cells in 3D
 
-[Open the executed notebook](glioblastoma.ipynb) to explore 21 simulated days on one A100. The example uses 80,000 synthetic tissue cells and 100 CAR T cells for each of three antigens. You can view the plots on GitHub or rerun the analysis on a laptop.
+[Open the executed notebook](glioblastoma.ipynb) to explore 21 simulated days with 80,000 tissue cells and 100 CAR T cells for each of three antigens. It shows the synthetic example on one A100, compares FP32 performance with one A40 and analyzes an optional reconstruction of the published tissue. You can rerun the analysis on a laptop.
 
 ![Tumor density and CAR T-cell positions projected through the full tissue on days 1, 7 and 21](results/tissue.png)
 
@@ -10,11 +10,21 @@ We used the domain, time steps and simultaneous dosing schedule from [Li et al. 
 
 The [published loader](https://github.com/tony1747/Physicell_Project/blob/ad79b80264541862905fd8916fea85349151ecdf/custom_modules/cancer_immune_3D.cpp#L726-L773) reads a local file with coordinates and antigen levels. We could not locate the patient maps in the public release. The day-21 frame contained **61,645 viable tissue cells and 104 awaiting removal**. This leaves 18,251 of 80,000 removed, or **22.8%**. The saved `viable_tumor` and `dying_tumor` columns count all type-0 cells.
 
-[Figure 2](https://pmc.ncbi.nlm.nih.gov/articles/PMC12873299/#Fig2) classifies cells below all three antigen thresholds as healthy. [Table 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC12873299/#Tab1) starts the mixed baseline with 37,110 cancer cells and reports a mean reduction of 36.0% across ten runs. The [authors’ driver](https://github.com/tony1747/Physicell_Project/blob/ad79b80264541862905fd8916fea85349151ecdf/main-cancer_immune_3D.cpp#L332-L410) records both all tissue cells and the subset positive for at least one antigen. The percentages answer different questions. See the [validation plan](../../docs/glioblastoma-port-plan.md).
+[Figure 2](https://pmc.ncbi.nlm.nih.gov/articles/PMC12873299/#Fig2) classifies cells below all three antigen thresholds as healthy. Using the [authors’ marker counter](https://github.com/tony1747/Physicell_Project/blob/ad79b80264541862905fd8916fea85349151ecdf/main-cancer_immune_3D.cpp#L332-L410), the same synthetic run removed 18,251 of 72,480 positive cells, or **25.18%**.
+
+The [PBT025 reconstruction](#reconstruct-the-mixed-tissue) starts with 37,110 marker-positive cells. Each row below averages ten runs. We counted dying cells still present at day 21 as remaining.
+
+| Schedule | [Published reduction](https://pmc.ncbi.nlm.nih.gov/articles/PMC12873299/#Tab1) | [CUDA reduction](results/pbt025.csv) | A40 median process time |
+| --- | ---: | ---: | ---: |
+| All three groups on day 0 | 36.0% | 36.84% | 303.12 s |
+| Groups on days 0, 7 and 14 | 23.3% | 25.35% | 315.78 s |
+| Day 0 with the same marker profiles shuffled across sites | — | 16.17% | 331.16 s |
+
+The spatial distribution mattered. Shuffling lowered removal in every paired run. The original continuous marker strengths and exact injection sites remain unknown. On identical reconstructed inputs at two simulated hours, the authors' CPU callbacks averaged 312.3 cells marked dead and CUDA averaged 300.9. These checks leave [scientific equivalence open](../../docs/glioblastoma-port-plan.md).
 
 ## Performance
 
-We measured both engines on OHSU ARC using the same synthetic tissue and dose files. The [authors' configuration](https://github.com/tony1747/Physicell_Project/blob/ad79b80264541862905fd8916fea85349151ecdf/config/PhysiCell_settings_025default1.xml#L95-L102) selects 12 OpenMP threads. We found no CPU model or wall-clock measurement in the paper or supplement.
+**The measured CPU comparison is 52.1× for one simulated hour.** We measured both engines on OHSU ARC using the same synthetic tissue and dose files. The [authors' configuration](https://github.com/tony1747/Physicell_Project/blob/ad79b80264541862905fd8916fea85349151ecdf/config/PhysiCell_settings_025default1.xml#L95-L102) selects 12 OpenMP threads. We found no CPU model or wall-clock measurement in the paper or supplement.
 
 | Simulated time | Output | 12 CPU threads | One A100 | Comparison |
 | --- | --- | ---: | ---: | --- |
@@ -25,7 +35,23 @@ We measured both engines on OHSU ARC using the same synthetic tissue and dose fi
 
 The one-hour rows are medians across seeds 17, 25 and 108. Each trial advanced 6,000 diffusion steps. Process time includes startup and shutdown and excludes compilation and queueing. The CPU engine timer covers stepping. The CUDA timer includes finalization. The [measurements](results/measurements.json) include input hashes, the CUDA source hash, three individual trials per engine and a separate five-run output comparison.
 
-The CPU allocation stopped at ten minutes. Only completed trials contribute. The projection multiplies 58.855 s of stepping by 504 simulated hours and adds 1.05 s of startup and shutdown once. It assumes constant throughput and excludes CPU snapshot writes. The population declines over time. The 21-day ratio compares different output policies and has no measured full-length CPU denominator.
+The CPU allocation stopped at ten minutes. The **8.24 h CPU projection** multiplies 58.855 s of stepping by 504 simulated hours and adds 1.05 s of startup and shutdown once. It assumes constant throughput as the population declines and excludes CPU snapshot writes. All 21-day GPU results include daily snapshots.
+
+Dividing that CPU estimate by the A40's **304.59 s** on the same synthetic input gives **97.4× projected**. Using the **303.12 s** median on the reconstructed tissue gives **97.9× (about 98×)**. This second ratio also compares different tissue inputs. Neither ratio has a measured 21-day CPU baseline.
+
+### A40 and A100 on the same synthetic input
+
+Both FP32 builds used seed 17 and one GPU. The short rows report medians of five timed runs per GPU after warm-up, separate from the three-seed CPU comparison. The full runs used separate ARC jobs with one observation per GPU. Their final cell, volume and field hashes matched.
+
+| Simulated time | Snapshots | A40 process | A100 process | A40 engine | A100 engine |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 hour | Off | 0.99 s | 1.10 s | 0.757 s | 0.794 s |
+| 6 hours | Off | 4.78 s | 4.88 s | 4.545 s | 4.603 s |
+| 21 days | Daily | 304.59 s | 339.91 s | — | 339.64 s |
+
+The A40 finished the long run in 10.4% less wall time. In separate one-hour traces the A40 spent less kernel time on diffusion sweeps (145 vs 198 ms), while the A100 ran mechanics faster (312 vs 363 ms). The host nodes and monitoring differed. These timings describe this workload and cannot rank the GPUs across models.
+
+### Synthetic run resources
 
 | Resource | CPU, 1 hour | A100, 1 hour | A100, 21 days |
 | --- | ---: | ---: | ---: |
@@ -50,11 +76,11 @@ python -m pip install -e '.[notebook]'
 jupyter lab examples/glioblastoma/glioblastoma.ipynb
 ```
 
-The notebook reads the [daily observations](results/daily.csv), [projected counts and CAR T coordinates](results/maps.npz) and [measurements](results/measurements.json). The measurements include the [build hash](../../CONTRIBUTING.md#gpu-checks-on-arc), input hashes, compiler flags and individual trials. The plots run without CUDA or network access.
+The notebook reads the [daily observations](results/daily.csv), [projected counts and CAR T coordinates](results/maps.npz), [PBT025 trials](results/pbt025.csv) and [measurements](results/measurements.json). The measurements include the [build hash](../../CONTRIBUTING.md#gpu-checks-on-arc), input hashes, compiler flags and individual trials. The plots run without CUDA or network access.
 
 ## Rerun the simulation
 
-From the repository root on a Linux CUDA host, use a fresh run directory and leave at least 1 GiB free. Install the Python package for the [snapshot reader](../../docs/user-guide.md#read-saved-cells-and-fields).
+From the repository root on a Linux CUDA host, use a fresh run directory and leave at least 1 GiB free. Install the Python package for the [snapshot reader](../../docs/user-guide.md#read-saved-cells-and-fields). For the A40 build, use `sm_86` in place of `sm_80`.
 
 ```sh
 python -m pip install -e .
