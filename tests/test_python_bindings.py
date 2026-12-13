@@ -15,8 +15,40 @@ ROOT = Path(__file__).resolve().parents[1]
 MODEL = ROOT / "config/settings.yaml"
 
 
+@pytest.mark.parametrize("interval", [0, -1, float("inf"), float("nan")])
+def test_invalid_checkpoint_interval(tmp_path, interval):
+    with pytest.raises(ValueError, match="checkpoint_interval"):
+        run(MODEL, output_dir=tmp_path / "invalid", checkpoint_interval=interval)
+    assert not (tmp_path / "invalid").exists()
+
+
+def test_checkpoint_paths_before_launch(tmp_path):
+    with pytest.raises(TypeError, match="checkpoint_interval"):
+        run(MODEL, output_dir=tmp_path / "invalid", checkpoint_interval=True)
+    with pytest.raises(FileNotFoundError):
+        run(MODEL, output_dir=tmp_path / "invalid", resume_from=tmp_path / "missing")
+    with pytest.raises(ValueError, match="resume_from"):
+        run(MODEL, output_dir=tmp_path / "invalid", resume_from=tmp_path)
+    assert not (tmp_path / "invalid").exists()
+
+
 @pytest.mark.gpu
 class TestPythonBindings:
+    def test_resume_in_new_directory(self, tmp_path):
+        first = run(MODEL, output_dir=tmp_path / "original", cwd=ROOT, snapshots=True, checkpoint_interval=0.3)
+        assert first.checkpoint_path == first.directory / "latest.pc"
+        second = run(
+            MODEL, output_dir=tmp_path / "resumed", cwd=ROOT, snapshots=True, resume_from=first.checkpoint_path
+        )
+        assert second.checkpoint_path is None
+        assert second.simulation_time == first.simulation_time
+        assert second.cell_count == first.cell_count
+        assert [frame.name for frame in second.snapshots] == ["output00000002.json", "final.json"]
+        assert second.final_snapshot is not None
+        self.assert_same_bits(first.final_snapshot.cells(), second.final_snapshot.cells())
+        self.assert_same_bits(first.final_snapshot.fields(), second.final_snapshot.fields())
+        self.assert_graphs_equal(first.final_snapshot, second.final_snapshot)
+
     def assert_same_bits(self, left, right):
         assert left.dtype == right.dtype
         integer_dtype = left.dtype.str.replace("f", "u")

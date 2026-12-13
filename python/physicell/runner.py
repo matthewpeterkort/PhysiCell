@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import shutil
 import struct
 import subprocess
 from dataclasses import dataclass
+from numbers import Real
 from operator import index
 from os import PathLike
 from pathlib import Path
@@ -38,6 +40,12 @@ class RunResult:
     snapshots: tuple[Path, ...]
 
     @property
+    def checkpoint_path(self) -> Path | None:
+        """Return the latest complete restart file in this run, if written."""
+        target = self.directory / "latest.pc"
+        return target if target.is_file() else None
+
+    @property
     def final_snapshot(self) -> Snapshot | None:
         """Open the final manifest if the run wrote snapshots."""
         return Snapshot(self.snapshots[-1]) if self.snapshots else None
@@ -55,6 +63,8 @@ def run(
     gpus: int | None = None,
     host_volume_slots: int = 0,
     host_columns: bool = False,
+    checkpoint_interval: float | None = None,
+    resume_from: str | PathLike[str] | None = None,
     timeout: float | None = None,
 ) -> RunResult:
     """Run a YAML model in a fresh process and write artifacts to a new directory.
@@ -67,9 +77,21 @@ def run(
     for the last N reserved slots. host_columns maps eligible observation
     and death-rate columns into pinned RAM. Both options default to device storage.
     snapshot_format selects the on-disk layout for saved snapshots.
+    checkpoint_interval writes latest.pc in output_dir at the specified
+    interval in simulation time units. resume_from loads a previous restart
+    file. Only the frames written by this process appear in the result.
     """
     if snapshot_format is not None and snapshot_format not in ("legacy", "compact"):
         raise ValueError("snapshot_format must be 'legacy' or 'compact'")
+    if checkpoint_interval is not None:
+        if isinstance(checkpoint_interval, bool) or not isinstance(checkpoint_interval, Real):
+            raise TypeError("checkpoint_interval must be a number")
+        checkpoint_interval = float(checkpoint_interval)
+        if not math.isfinite(checkpoint_interval) or checkpoint_interval <= 0:
+            raise ValueError("checkpoint_interval must be finite and positive")
+    source = Path(resume_from).resolve(strict=True) if resume_from is not None else None
+    if source is not None and not source.is_file():
+        raise ValueError("resume_from must refer to a checkpoint file")
     native_size_max = (1 << (8 * struct.calcsize("P"))) - 1
     if gpus is not None:
         if isinstance(gpus, bool):
@@ -122,6 +144,12 @@ def run(
         command.extend(("--snapshots", "on" if snapshots else "off"))
     if snapshot_format is not None:
         command.extend(("--snapshot-format", snapshot_format))
+    if checkpoint_interval is not None:
+        command.extend(
+            ("--checkpoint", str(directory / "latest.pc"), "--checkpoint-interval", str(checkpoint_interval))
+        )
+    if source is not None:
+        command.extend(("--resume", str(source)))
     with log_path.open("xb") as log:
         completed = subprocess.run(
             command, cwd=work_dir, stdout=log, stderr=subprocess.STDOUT, timeout=timeout
@@ -137,11 +165,8 @@ def run(
         numbered = [path for path in directory.glob("output*.json")
                     if re.fullmatch(r"output[0-9]+", path.stem)]
         numbered.sort(key=lambda path: int(path.stem.removeprefix("output")))
-        manifests = (
-            (directory / "initial.json").resolve(strict=True),
-            *numbered,
-            (directory / "final.json").resolve(strict=True),
-        )
+        initial = ((directory / "initial.json").resolve(strict=True),) if source is None else ()
+        manifests = (*initial, *numbered, (directory / "final.json").resolve(strict=True))
     return RunResult(
         directory=directory,
         log_path=log_path,
