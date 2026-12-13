@@ -11,6 +11,24 @@ On the [five-day spheroid with hourly snapshots](five-day.md), one A100 finished
 
 ## System RAM and growth
 
+### Loading the 90M-cell CSV
+
+For the [spheroid](../spheroid/README.md), [job 11678363](import-90m.csv) isolates startup on one A40. It uses seed 201, a 90M-row lattice, 180M slots and 15 µm mechanics bins. Snapshots and host offload are disabled. The model runs just two diffusion steps, one mechanics step and one phenotype update. The input file already exists when the timer starts.
+
+| Five paired trials, median | Before | After |
+|---|---:|---:|
+| Host model preparation | 12.559 s | 7.939 s |
+| Time from start to resident population | 14.021 s | 8.878 s |
+| Simulation loop | 1.124 s | 1.124 s |
+| Process | 15.499 s | 10.348 s |
+| Peak host RSS | 5,680 MiB | 3,105 MiB |
+
+The [importer](../../../src/engine/resident_population_setup.cpp) now stores the dense type index separately. It can skip 30 host bytes per cell in this case, or 2,700,000,000 bytes in total. Saving snapshots still retains all three FP64 orientation components. The [CUDA tests](../../../tests/test_column_storage.py) compare imported state with snapshots on and off, including mixed generated and imported rows, overrides and distributions. Job 11678362 passed Compute Sanitizer and matched a pinned build after voxel crossings.
+
+The two resource runs matched all three final fingerprints and had no outside or nonfinite cells. Both peaked at 23,694 MiB of process VRAM. The separate timed runs alternate build order and omit the final scan. The reported host model time is part of startup. Field upload and preparation can overlap.
+
+### Placing cell columns
+
 On one GPU or several peers, the [allocator](../../../src/cuda/population/column_storage.cuh) backs spare rows before births and returns unused pages after compaction. The previous contact graph and any pending removals keep the rows they still need. A startup warning flags a reservation that could exhaust a GPU before every slot is filled. See the [allocation rules and telemetry](../../engine-architecture.md#capacity-and-mechanics-settings) for eligibility and limits.
 
 [Regrowth tests](../../../tests/test_column_storage.py) start with 210,003 cells, remove 140,002 and then grow to 280,004. The tests check saved IDs and contact data through page release and reuse. ARC job 11678353 ran the CUDA tests and Compute Sanitizer on an A40. Reserving 400M slots triggered the growth warning in a separate check. The small population produced the same output as with 2M slots. The measurements below predate page reclamation and the wider contact IDs.

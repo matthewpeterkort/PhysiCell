@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from test_resident_model import ROOT, named, read_model, write_model
+from test_resident_model import ROOT, configure, named, read_model, write_model
 
 
 def simulate(model, directory, capacity, host_slots=0, *, snapshots=False, host_columns=False,
@@ -26,6 +26,28 @@ def simulate(model, directory, capacity, host_slots=0, *, snapshots=False, host_
     if memcheck:
         assert "ERROR SUMMARY: 0 errors" in result.stderr + result.stdout, result.stderr + result.stdout
     return result
+
+
+def check_imports(directory, *, memcheck=False):
+    """Snapshot capture must not affect imported positions or later random draws."""
+    for case in ("seed-v1", "seed-v2", "positions"):
+        model, _ = configure(directory, "seed-v1" if case == "positions" else case)
+        if case == "positions":
+            config = read_model(model)
+            config["user_parameters"]["number_of_cells"]["value"] = "0"
+            config["initial_conditions"]["cell_positions"]["filename"] = "positions.csv"
+            (directory / "positions.csv").write_text("x,y,z,type\n1,2,3,tumor\n72,5,0,t_cell\n")
+            write_model(config, model)
+        states = []
+        for save in (True, False):
+            target = directory / f"imports-{case}-{save}"
+            result = simulate(model, target, 64, snapshots=save, memcheck=memcheck)
+            assert result.returncode == 0, result.stderr
+            states.append(next(line for line in result.stderr.splitlines() if line.startswith("CUDA state ")))
+        assert states[0] == states[1], states
+        if case == "positions":
+            assert "live 2 dead 0 outside 1 " in states[0], states
+    print("Imported state matched with and without orientation capture, including distributed parameters.")
 
 
 def check_growth(directory, *, memcheck=False):
@@ -199,6 +221,7 @@ if __name__ == "__main__":
     memcheck = parser.parse_args().memcheck
     with tempfile.TemporaryDirectory(prefix="physicell-columns-") as temporary:
         directory = Path(temporary)
+        check_imports(directory, memcheck=memcheck)
         check_growth(directory, memcheck=memcheck)
         check_regrowth(directory, memcheck=memcheck)
         check_motility(directory, memcheck=memcheck)

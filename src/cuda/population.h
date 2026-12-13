@@ -3,7 +3,9 @@
 #include "cell.h"
 #include "mechanics_work.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <span>
 
 namespace BioFVM {
@@ -60,12 +62,14 @@ struct resident_rule
     unsigned int index;
 };
 
+using resident_type_index = std::uint16_t;
+
 struct resident_cell_attributes
 {
     gpu_cell_id id;
     double radius;
     unsigned int phase;
-    std::uint16_t type; // Dense index into the model, independent of the configured type ID.
+    resident_type_index type; // Dense index into the model, independent of the configured type ID.
     std::int8_t death;
     // The cell's owner updates these flags together. No concurrent bit writes.
     bool active : 1;
@@ -88,12 +92,19 @@ struct resident_cell : resident_cell_attributes
     double death_rates[resident_death_models];
 };
 
-// Imported rows without overrides inherit all other fields from their type.
-struct resident_import
+struct resident_direction
 {
-    double orientation[3];
-    unsigned int type;
-    bool outside;
+    double axes[3];
+};
+
+// Positions already carry the diffusion voxel, including the outside sentinel.
+struct resident_imports
+{
+    std::vector<resident_type_index> types;
+    std::vector<resident_direction> orientations;
+
+    bool empty() const noexcept { return types.empty(); }
+    std::size_t size() const noexcept { return types.size(); }
 };
 
 struct resident_population
@@ -106,7 +117,7 @@ struct resident_population
     unsigned int host_volume_slots = 0;
     bool host_columns = false;
     std::vector<resident_cell> seed_types;
-    std::vector<resident_import> imports;
+    resident_imports imports;
     std::vector<resident_cell> cells;
     std::vector<gpu_cell_location> locations;
     std::vector<resident_type> types;
@@ -136,6 +147,16 @@ struct resident_population
     bool transformations_enabled, asymmetric_enabled;
     bool springs_enabled, attacks_enabled;
     unsigned int spring_degree;
+
+    bool polarized() const
+    {
+        return std::any_of(types.begin(), types.end(), [](const auto& type) { return type.polarity != 0.0; });
+    }
+
+    bool needs_orientation(bool can_divide) const
+    {
+        return capture_orientation || (can_divide && polarized());
+    }
 };
 
 inline bool resident_division_possible(const resident_population& population)
@@ -182,7 +203,7 @@ struct resident_snapshot
     std::vector<gpu_cell_id> streamed_ids;
     bool dense_volume = false;
     std::vector<std::uint32_t> profile_indices;
-    std::vector<resident_import> imports;
+    resident_imports imports;
     std::vector<resident_cell> seed_types;
     std::vector<gpu_cell_location> locations;
     std::vector<gpu_cell_id> contact_ids;
@@ -209,11 +230,11 @@ struct resident_snapshot
     }
     const resident_cell& cell(std::size_t record) const
     {
-        return imports.empty() ? cells[record] : seed_types[imports[record].type];
+        return imports.empty() ? cells[record] : seed_types[imports.types[record]];
     }
     const double* orientation(std::size_t record) const
     {
-        return imports.empty() ? cells[record].orientation : imports[record].orientation;
+        return imports.empty() ? cells[record].orientation : imports.orientations[record].axes;
     }
 };
 

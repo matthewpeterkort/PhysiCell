@@ -22,6 +22,10 @@ The Linux runtime uses one NVIDIA GPU by default and can use a connected group o
 - [CUDA resource handling](../src/cuda/runtime.cu) releases field and population allocations when setup fails. CUDA errors carry the operation and runtime diagnostic through the CLI exception handler.
 - [Output](../src/output) writes JSON manifests, cell records, field data and contact graphs. The [binary writer](../src/output/binary_file.h) checks matrix dimensions, headers, payload writes, flush and close. The mesh and field share one [legacy matrix writer](../src/output/snapshot_field.cpp). The [MAT reader](../src/microenvironment/matlab.cpp) handles initial field imports.
 
+### Initial cell storage
+
+The [CSV importer](../src/engine/resident_population_setup.cpp) records each position, both voxel indexes and a 16-bit type index. A negative diffusion voxel marks a cell outside the domain. The [orientation column](../src/cuda/population.h) holds three FP64 values when snapshots or polarized division need them. Generated positions and parameter distributions share the host random stream, so the loader preserves their draw sequence even if it discards orientation. [Import timings](benchmarks/nvlink/README.md#loading-the-90m-cell-csv)
+
 ## CUDA source layout
 
 The [field](../src/cuda/field.h) and [population](../src/cuda/population.h) interfaces expose owning handles with custom deleters. The host never needs CUDA headers. The [population translation unit](../src/cuda/runtime.cu) links with separate objects for [diffusion](../src/cuda/field/diffusion.cu) and [transfers](../src/cuda/field/transfer.cu). The component tests and simulator use the same compiled field kernels. The build tracks headers for each object, so editing the diffusion source recompiles that file and relinks its callers.

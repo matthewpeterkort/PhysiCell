@@ -341,7 +341,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
             if (imported)
             {
                 const auto& position = snapshot.locations[slot].position;
-                const auto& direction = snapshot.imports[slot].orientation;
+                const auto* direction = snapshot.orientation(slot);
                 const std::array<double, 9> data{
                     static_cast<double>(slot), position[0], position[1], position[2],
                     static_cast<double>(definitions.ordered[type]->type),

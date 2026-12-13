@@ -23,7 +23,7 @@ struct column_requirements
     std::array<bool, resident_death_models> can_die{};
     bool speed{}, geometry{}, nuclei{}, bias{}, motility{}, damage{}, calcified{}, rupture{};
 
-    bool nuclear_target{}, cytoplasmic_target{}, polarized{};
+    bool nuclear_target{}, cytoplasmic_target{};
 
     static bool same_bits(double left, double right)
     {
@@ -91,7 +91,6 @@ struct column_requirements
         {
             bias |= initial.capture_bias_direction && type.motile && type.motility.mode != gpu_motility_bias::none;
             motility |= type.motile;
-            polarized |= type.polarity != 0.0;
             nuclear_target |= !std::isfinite(2 * type.transform_target_nuclear);
             cytoplasmic_target |= !std::isfinite(2 * (type.transform_target_nuclear * type.transform_target_ratio))
                                   || std::signbit(type.transform_target_ratio);
@@ -193,8 +192,8 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const re
         view.nuclear_target = columns.allocate<double>(slots);
     if (initial.capture_cytoplasmic_target && needs.cytoplasmic_target)
         view.cytoplasmic_target = columns.allocate<double>(slots);
-    if (initial.capture_orientation || (p.can_divide && needs.polarized))
-        view.orientation = columns.allocate<resident_direction>(slots, initial.host_columns && !needs.polarized);
+    if (initial.needs_orientation(p.can_divide))
+        view.orientation = columns.allocate<resident_direction>(slots, initial.host_columns && !initial.polarized());
     if (needs.geometry && (initial.capture_cell_metadata || p.can_divide))
         view.geometry_type = columns.allocate<unsigned int>(slots);
     if (needs.nuclei && initial.capture_cell_metadata)

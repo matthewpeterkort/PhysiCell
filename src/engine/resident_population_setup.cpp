@@ -81,6 +81,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <unordered_map>
+#include <utility>
 
 using namespace BioFVM;
 
@@ -193,6 +194,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	initial.capture_contacts = settings.enable_full_saves;
 	initial.compact_snapshots = settings.enable_full_saves && format == Snapshot_Format::compact;
 	initial.capture_pressure = settings.enable_full_saves;
+	initial.capture_orientation = settings.enable_full_saves;
 	initial.capture_bias_direction = settings.enable_full_saves;
 	initial.capture_cytoplasmic_target = settings.enable_full_saves;
 	initial.capture_cell_metadata = settings.enable_full_saves;
@@ -206,6 +208,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	auto model = pack_resident_model(microenvironment, definitions, signals, substrates, initial);
 	auto seed_defaults = std::move(model.seed_defaults);
 	bool store_custom = model.store_custom;
+	const bool division_enabled = resident_division_possible(initial);
 
 	const auto custom_width = initial.conserved_custom.size();
 
@@ -237,8 +240,17 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			underlying_mesh.resize(bounds[0], bounds[3], bounds[1], bounds[4], bounds[2], bounds[5], 30.0, 30.0, 30.0);
 			initial.voxel_reach.resize(underlying_mesh.voxel_count());
 		}
-		initial.imports.reserve(generated);
-		initial.locations.reserve(generated);
+		auto& imports = initial.imports;
+		const bool keep_orientation = initial.needs_orientation(division_enabled);
+		// Generated positions and parameter distributions consume the same RNG.
+		const bool keep_draws = keep_orientation || generated || !tissue.distributions.empty();
+		const auto reserve_rows = [&](std::size_t rows) {
+			imports.types.reserve(generated + rows);
+			if (keep_orientation)
+				imports.orientations.reserve(generated + rows);
+			initial.locations.reserve(generated + rows);
+		};
+		reserve_rows(0);
 		using Behavior_Override = std::pair<int, double>;
 		std::unordered_map<std::size_t, std::vector<Behavior_Override>> overrides;
 		const auto grow_reach = [&](int voxel, const Phenotype& phenotype) {
@@ -249,7 +261,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		};
 		load_initial_tissue(tissue, definitions, microenvironment, random, signals, {
 		    [&](Cell_Definition& definition, const std::array<double, 3>& position) {
-			    const auto id = initial.imports.size();
+			    const auto id = imports.size();
 			    if (id >= gpu_no_contact)
 				    throw std::invalid_argument("Initial resident CUDA population exceeds slot capacity");
 			    const auto type = find_cell_definition_index(definitions, definition.type);
@@ -257,41 +269,44 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			    const auto mechanics = host_bins ? underlying_mesh.nearest_voxel_index(x, y, z) : -1;
 			    auto& mesh = microenvironment.mesh;
 			    const auto diffusion = mesh.is_position_valid(x, y, z) ? mesh.nearest_voxel_index(x, y, z) : -1;
-			    // The classic constructor draws a default orientation before applying the chosen definition.
-			    random.uniform();
-			    random.uniform();
-			    const double theta = random.uniform() * 6.28318530717959;
-			    const double z_orientation = 2.0 * random.uniform() - 1.0;
-			    const double xy = std::sqrt(1.0 - z_orientation * z_orientation);
+			    if (keep_draws)
+			    {
+				    // Upstream draws a default orientation before the chosen definition.
+				    random.uniform();
+				    random.uniform();
+				    const double theta = random.uniform() * 6.28318530717959;
+				    const double z_orientation = 2.0 * random.uniform() - 1.0;
+				    if (keep_orientation)
+				    {
+					    const double xy = std::sqrt(1.0 - z_orientation * z_orientation);
+					    imports.orientations.push_back({{xy * std::cos(theta), xy * std::sin(theta), z_orientation}});
+				    }
+			    }
 			    grow_reach(mechanics, seed_defaults[type]);
-			    initial.imports.push_back({{xy * std::cos(theta), xy * std::sin(theta), z_orientation},
-			                               static_cast<unsigned int>(type), diffusion < 0});
+			    imports.types.push_back(static_cast<resident_type_index>(type));
 			    initial.locations.push_back({{x, y, z}, mechanics, diffusion});
 		    },
-		    [&] { return initial.imports.size(); },
-		    [&](std::size_t slot) { return definitions.ordered[initial.imports[slot].type]->type; },
+		    [&] { return imports.size(); },
+		    [&](std::size_t slot) { return definitions.ordered[imports.types[slot]]->type; },
 		    [&](std::size_t slot, int behavior, double value) { overrides[slot].emplace_back(behavior, value); },
-		    [&](std::size_t rows) {
-			    initial.imports.reserve(generated + rows);
-			    initial.locations.reserve(generated + rows);
-		    }});
+		    reserve_rows});
 		if (linked)
 			initial.membership = pack_mechanics_membership(underlying_mesh.voxel_count(), initial.locations);
 
 		if (!overrides.empty())
 		{
-			initial.cells.reserve(initial.imports.size());
-			for (const auto& imported : initial.imports)
+			initial.cells.reserve(imports.size());
+			for (std::size_t id = 0; id < imports.size(); ++id)
 			{
-				const auto id = static_cast<unsigned int>(initial.cells.size());
-				auto& row = initial.cells.emplace_back(initial.seed_types[imported.type]);
+				auto& row = initial.cells.emplace_back(initial.seed_types[imports.types[id]]);
 				row.id = id;
-				row.outside = imported.outside;
+				row.outside = initial.locations[id].diffusion_voxel < 0;
 				row.active = !row.outside;
 				row.movable &= !row.outside;
-				std::copy_n(imported.orientation, 3, row.orientation);
+				if (keep_orientation)
+					std::copy_n(imports.orientations[id].axes, 3, row.orientation);
 			}
-			std::vector<resident_import>{}.swap(initial.imports);
+			imports = {};
 			initial.seed_types.clear();
 		}
 
@@ -353,7 +368,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 				}
 				else
 				{
-					const auto type = initial.imports.empty() ? initial.cells[slot].type : initial.imports[slot].type;
+					const auto type = imports.empty() ? initial.cells[slot].type : imports.types[slot];
 					const auto first = initial.custom_defaults.begin() + type * custom_width;
 					initial.custom_values.insert(initial.custom_values.end(), first, first + custom_width);
 				}
@@ -395,8 +410,6 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		initial.spring_degree = *runtime_options.spring_degree;
 	}
 	const auto count = initial.generated_per_type ? generated : initial.locations.size();
-	const bool division_enabled = resident_division_possible(initial);
-	initial.capture_orientation = settings.enable_full_saves;
 	std::size_t capacity = std::max<std::size_t>(64, division_enabled ? count + count / 2 : count);
 	if (runtime_options.cell_capacity)
 		capacity = *runtime_options.cell_capacity;
@@ -458,7 +471,7 @@ Resident_Population::Resident_Population(
 			capture_snapshot_cells(*resident_cells, snapshot, initial_path);
 		else
 		{
-			snapshot.imports.swap(initial.imports);
+			snapshot.imports = std::move(initial.imports);
 			snapshot.seed_types.swap(initial.seed_types);
 			snapshot.locations.swap(initial.locations);
 			snapshot.custom_values.swap(initial.custom_values);

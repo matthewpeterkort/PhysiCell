@@ -5,33 +5,33 @@
 #include <algorithm>
 #include <cstddef>
 #include <span>
+#include <stdexcept>
 #include <vector>
 
 namespace BioFVM
 {
 static __global__ void resident_load_cells(resident_view view, const resident_seed* input,
     unsigned int offset, unsigned int count, gpu_motion_grid mechanics_grid, bool reindex,
-    const resident_import* imports = nullptr)
+    const resident_type_index* imports = nullptr)
 {
     const auto row = blockIdx.x * blockDim.x + threadIdx.x;
     if (row >= count)
         return;
     const auto slot = offset + row;
-    const auto& seed = input[imports ? imports[row].type : row];
+    const auto& seed = input[imports ? imports[row] : row];
     auto& cell = view.cells[slot];
     cell = seed.state;
     view.volumes.store(slot, seed.volume);
     cell.id = slot;
     if (imports)
     {
-        cell.outside = imports[row].outside;
+        cell.outside = view.locations[slot].diffusion_voxel < 0;
         cell.active = !cell.outside;
         cell.movable &= !cell.outside;
     }
     resident_seed_columns(view, slot, seed);
-    if (view.orientation)
-        for (unsigned int axis = 0; axis < 3; ++axis)
-            view.orientation[slot].axes[axis] = imports ? imports[row].orientation[axis] : seed.orientation.axes[axis];
+    if (view.orientation && !imports)
+        view.orientation[slot] = seed.orientation;
     if (view.attacks)
         view.attacks[slot] = {0.0, 0.0, gpu_no_contact};
     if (reindex)
@@ -151,12 +151,22 @@ static void load_imports(gpu_resident_cells& p, const resident_population& initi
     {
         device_buffer<resident_seed> seeds;
         const auto* templates = seeds.upload(seeds_by_type);
-        device_buffer<resident_import> staging;
+        if (initial.imports.size() != count)
+            throw std::invalid_argument("Initial cell type count differs from the location count");
+        if (p.view.orientation)
+        {
+            const auto& directions = initial.imports.orientations;
+            if (directions.size() != count)
+                throw std::invalid_argument("Initial cell orientation count differs from the location count");
+            CUDA_CHECK(cudaMemcpy(p.view.orientation, directions.data(),
+                                  directions.size() * sizeof(resident_direction), cudaMemcpyDefault));
+        }
+        device_buffer<resident_type_index> staging;
         staging.reserve(std::min(count, resident_transfer_rows));
         for (unsigned int offset = 0; offset < count; )
         {
             const auto rows = std::min(resident_transfer_rows, count - offset);
-            staging.upload(std::span{initial.imports}.subspan(offset, rows));
+            staging.upload(std::span{initial.imports.types}.subspan(offset, rows));
             resident_load_cells<<<resident_blocks(rows), resident_block>>>(p.view, templates, offset, rows,
                 p.motion.mechanics_grid, p.implicit_mechanics_bins, staging.data());
             CUDA_CHECK(cudaGetLastError());

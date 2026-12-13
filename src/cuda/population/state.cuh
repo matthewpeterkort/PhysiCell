@@ -52,11 +52,6 @@ struct resident_cell_state : resident_cell_attributes
     double previous_velocity[3], elapsed;
 };
 
-struct resident_direction
-{
-    double axes[3];
-};
-
 struct resident_profile_ids
 {
     unsigned int volume, phenotype;
