@@ -73,10 +73,68 @@ class TestSnapshot:
     def check_cells(self):
         snapshot = self.snapshot()
         assert snapshot.cells().tobytes() == self.cells.tobytes()
-        for name, column in [("ID", 0), ("cell_type", 1), ("velocity", slice(2, 5)), ("dead", 5)]:
+        ids = snapshot.cell_column("ID")
+        np.testing.assert_array_equal(ids, self.cells[:, 0].astype("<u8"))
+        assert ids.dtype == np.dtype("<u8")
+        assert not ids.flags.writeable
+        for name, column in [("cell_type", 1), ("velocity", slice(2, 5)), ("dead", 5)]:
             values = snapshot.cell_column(name)
             assert not values.flags.writeable
             assert values.tobytes() == self.cells[:, column].tobytes()
+
+    def test_exact_ids_and_sparse_wide_attack_targets(self):
+        ids = np.array([2**53, 2**53 + 1, 2**63 + 7], dtype="<u8")
+        attack_ids = [(0, 2**53 + 3)]
+        matrix = np.array([[2**53, np.nan], [np.nan, -1], [np.nan, 2**53]], dtype="<f8")
+        self.meta["cells"].update(
+            count=3,
+            width=2,
+            columns=[
+                {"name": "ID", "index": 0, "size": 1},
+                {"name": "attack_target", "index": 1, "size": 1},
+            ],
+            exact_ids={
+                "ID": {"file": "ids.bin", "layout": "u64-le", "count": 3},
+                "attack_target": {
+                    "file": "attack_ids.bin",
+                    "layout": "row-u32-id-u64-le",
+                    "count": 1,
+                },
+            },
+        )
+        write_mat(self.root / "cells.mat", matrix)
+        ids.tofile(self.root / "ids.bin")
+        records = np.array(attack_ids, dtype=[("row", "<u4"), ("id", "<u8")])
+        records.tofile(self.root / "attack_ids.bin")
+
+        snapshot = self.snapshot()
+        np.testing.assert_array_equal(snapshot.cell_column("ID"), ids)
+        np.testing.assert_array_equal(snapshot.cell_ids(), ids)
+        assert snapshot.cell_column("ID").dtype == np.dtype("<u8")
+        np.testing.assert_array_equal(
+            snapshot.cell_id_column("attack_target"),
+            np.array([2**53 + 3, 2**64 - 1, 2**53], dtype="<u8"),
+        )
+        assert np.isnan(snapshot.cells()[1:, 0]).all()
+        assert np.isnan(snapshot.cell_column("attack_target")[0])
+        assert snapshot.cell_column("attack_target")[1] == -1
+
+    def test_legacy_ids_above_float_exact_range_are_rejected(self):
+        self.cells[0, 0] = float(2**54)
+        write_mat(self.root / "cells.mat", self.cells)
+        with pytest.raises(ValueError, match="not provably exact"):
+            self.snapshot().cell_column("ID")
+
+    def test_exact_id_sidecar_must_match_the_compatibility_matrix(self):
+        ids = np.array([501, 19, 9], dtype="<u8")
+        self.meta["cells"]["exact_ids"] = {
+            "ID": {"file": "ids.bin", "layout": "u64-le", "count": 3}
+        }
+        ids.tofile(self.root / "ids.bin")
+        self.cells[0, 0] = 500
+        write_mat(self.root / "cells.mat", self.cells)
+        with pytest.raises(ValueError, match="disagrees with exact ID"):
+            self.snapshot().cell_column("ID")
 
     def test_legacy_text_graph_uses_ids_and_compact_graph_uses_slots(self):
         graph = self.root / "neighbors"

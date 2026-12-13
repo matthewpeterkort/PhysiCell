@@ -80,6 +80,7 @@
 
 namespace PhysiCell
 {
+
 static std::size_t write_cell_snapshot_column(std::span<double> output, int substrates, int type_count, int death_count,
     std::size_t slot,
     const resident_snapshot& snapshot, const std::vector<resident_type>& types,
@@ -124,7 +125,7 @@ static std::size_t write_cell_snapshot_column(std::span<double> output, int subs
 	// Cell identity, geometry, and state
 	if (snapshot.profile_indices.empty())
 	{
-		value(static_cast<double>(snapshot.id(slot)));
+		value(snapshot_id_matrix_value(snapshot.id(slot)));
 		for (int axis = 0; axis < 3; ++axis)
 			value(snapshot.frame.world(snapshot.locations[slot].position[axis], axis));
 	}
@@ -208,7 +209,7 @@ static std::size_t write_cell_snapshot_column(std::span<double> output, int subs
 	buffer_array(interactions.immunogenicities.data(), type_count);
 	double attack_id = -1.0;
 	if (attack.target != gpu_no_contact)
-		attack_id = snapshot.id(attack.target);
+		attack_id = snapshot_id_matrix_value(snapshot.id(attack.target));
 	value(attack_id);
 	value(interactions.attack_damage_rate);
 	value(interactions.attack_duration);
@@ -344,7 +345,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
                 const auto& position = snapshot.locations[slot].position;
                 const auto* direction = snapshot.orientation(slot);
                 const std::array<double, 9> data{
-                    static_cast<double>(slot), snapshot.frame.world(position[0], 0),
+                    snapshot_id_matrix_value(snapshot.id(slot)), snapshot.frame.world(position[0], 0),
                     snapshot.frame.world(position[1], 1), snapshot.frame.world(position[2], 2),
                     static_cast<double>(definitions.ordered[type]->type),
                     direction[0], direction[1], direction[2], cell.radius};

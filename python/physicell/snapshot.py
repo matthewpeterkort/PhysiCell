@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from numpy import float64, uint32
+    from numpy import float64, uint32, uint64
     from numpy.typing import NDArray
 
 _MAT_HEADER = struct.Struct("<5i")
@@ -41,6 +41,10 @@ class Snapshot:
 
     def cells(self) -> NDArray[float64]:
         """Return a matrix with one row per cell and columns described by the manifest."""
+        self._validate_id_columns()
+        return self._cells_matrix()
+
+    def _cells_matrix(self) -> NDArray[float64]:
         dense, shared, stored = self._cell_storage()
         if not shared:
             return stored
@@ -53,8 +57,46 @@ class Snapshot:
         rows.flags.writeable = False
         return rows
 
-    def cell_column(self, name: str) -> NDArray[float64]:
+    def cell_column(self, name: str) -> NDArray[float64] | NDArray[uint64]:
         """Return a named cell column or an array of its vector components."""
+        if name == "ID":
+            return self.cell_ids()
+        values = self._cell_column_values(name)
+        if name == "attack_target":
+            self.cell_id_column(name)
+        return values
+
+    def cell_ids(self) -> NDArray[uint64]:
+        """Return stable cell IDs as exact, read-only uint64 values."""
+        return self.cell_id_column("ID")
+
+    def cell_id_column(self, name: str) -> NDArray[uint64]:
+        """Return an exact ID-valued column. Missing attack targets use uint64 max."""
+        if name not in ("ID", "attack_target"):
+            raise KeyError(name)
+        values = self._cell_column_values(name)
+        exact = self.metadata["cells"].get("exact_ids", {})
+        if not isinstance(exact, dict) or any(key not in ("ID", "attack_target") for key in exact):
+            raise ValueError(f"{self.path}: invalid exact ID metadata")
+        layout = exact.get(name)
+        if name == "ID":
+            if layout is None:
+                return _legacy_ids(values, name, self.path)
+            if not isinstance(layout, dict) or not isinstance(layout.get("file"), str):
+                raise ValueError(f"{self.path}: invalid exact cell ID metadata")
+            return _mapped_cell_ids(self.path.parent / layout["file"], layout, values, self.cell_count, self.path)
+        if layout is None:
+            return _legacy_ids(values, name, self.path)
+        if not isinstance(layout, dict) or not isinstance(layout.get("file"), str):
+            raise ValueError(f"{self.path}: invalid exact attack target metadata")
+        return _mapped_attack_target_ids(self.path.parent / layout["file"], layout, values, self.cell_count, self.path)
+
+    def _validate_id_columns(self) -> None:
+        self.cell_ids()
+        if any(item.get("name") == "attack_target" for item in self.metadata["cells"]["columns"]):
+            self.cell_id_column("attack_target")
+
+    def _cell_column_values(self, name: str) -> NDArray[float64]:
         for item in self.metadata["cells"]["columns"]:
             if item["name"] == name:
                 index, size = item["index"], item["size"]
@@ -74,7 +116,7 @@ class Snapshot:
                         columns[batch] = values
                     columns.flags.writeable = False
                 else:
-                    columns = self.cells()[:, index:index + size]
+                    columns = self._cells_matrix()[:, index:index + size]
                 return columns[:, 0] if size == 1 else columns
         raise KeyError(name)
 
@@ -280,6 +322,95 @@ class Snapshot:
         targets = np.asarray(edges, dtype=np.uint32)
         offsets.flags.writeable = targets.flags.writeable = False
         return offsets, targets
+
+
+_MAX_EXACT_FLOAT_ID = 1 << 53
+_NO_TARGET_ID = (1 << 64) - 1
+_ID_BATCH_ROWS = 65_536
+
+
+def _legacy_ids(values, name: str, manifest: Path):
+    import numpy as np
+
+    result = np.empty(len(values), dtype="<u8")
+    for first in range(0, len(values), _ID_BATCH_ROWS):
+        stop = min(first + _ID_BATCH_ROWS, len(values))
+        block = values[first:stop]
+        missing = block == -1.0 if name == "attack_target" else np.zeros(len(block), dtype=bool)
+        valid = ~missing
+        if ((~np.isfinite(block) & valid).any() or (block[valid] < 0).any()
+                or (block[valid] > _MAX_EXACT_FLOAT_ID).any()
+                or (block[valid] != np.floor(block[valid])).any()):
+            raise ValueError(f"{manifest}: legacy {name} values are not provably exact integers")
+        target = result[first:stop]
+        target[missing] = _NO_TARGET_ID
+        target[valid] = block[valid].astype("<u8")
+    result.flags.writeable = False
+    return result
+
+
+def _mapped_cell_ids(path: Path, layout, values, count: int, manifest: Path):
+    import numpy as np
+
+    if (not isinstance(layout, dict) or layout.get("layout") != "u64-le"
+            or layout.get("count") != count or path.stat().st_size != count * 8):
+        raise ValueError(f"{path}: exact cell ID payload does not match the manifest")
+    if count == 0:
+        ids = np.empty(0, dtype="<u8")
+    else:
+        ids = np.memmap(path, dtype="<u8", mode="r", shape=(count,))
+    for first in range(0, count, _ID_BATCH_ROWS):
+        stop = min(first + _ID_BATCH_ROWS, count)
+        id_block = ids[first:stop]
+        matrix_block = values[first:stop]
+        if (id_block == _NO_TARGET_ID).any():
+            raise ValueError(f"{path}: reserved cell ID in exact payload")
+        high = id_block > _MAX_EXACT_FLOAT_ID
+        if not np.array_equal(np.isnan(matrix_block), high):
+            raise ValueError(f"{manifest}: ID matrix does not mark inexact values")
+        if not np.array_equal(matrix_block[~high], id_block[~high].astype("<f8")):
+            raise ValueError(f"{manifest}: ID matrix disagrees with exact ID payload")
+    ids.flags.writeable = False
+    return ids
+
+
+def _mapped_attack_target_ids(path: Path, layout, values, count: int, manifest: Path):
+    import numpy as np
+
+    target_count = layout.get("count") if isinstance(layout, dict) else None
+    record_dtype = np.dtype({"names": ["row", "id"], "formats": ["<u4", "<u8"],
+                             "offsets": [0, 4], "itemsize": 12})
+    if (not isinstance(layout, dict) or layout.get("layout") != "row-u32-id-u64-le"
+            or not isinstance(target_count, int) or target_count < 1
+            or path.stat().st_size != target_count * record_dtype.itemsize):
+        raise ValueError(f"{path}: exact attack target payload does not match the manifest")
+    records = np.memmap(path, dtype=record_dtype, mode="r", shape=(target_count,))
+    rows, ids = records["row"], records["id"]
+    if ((rows >= count).any() or (rows[1:] <= rows[:-1]).any()
+            or (ids <= _MAX_EXACT_FLOAT_ID).any() or (ids == _NO_TARGET_ID).any()):
+        raise ValueError(f"{path}: invalid exact attack target records")
+
+    result = np.empty(count, dtype="<u8")
+    for first in range(0, count, _ID_BATCH_ROWS):
+        stop = min(first + _ID_BATCH_ROWS, count)
+        block = values[first:stop]
+        record_first = np.searchsorted(rows, first, side="left")
+        record_stop = np.searchsorted(rows, stop, side="left")
+        high_rows = rows[record_first:record_stop]
+        if not np.array_equal(np.flatnonzero(np.isnan(block)) + first, high_rows):
+            raise ValueError(f"{manifest}: attack target matrix does not mark inexact values")
+        missing = block == -1.0
+        normal = ~np.isnan(block) & ~missing
+        if ((~np.isfinite(block) & ~np.isnan(block)).any() or (block[normal] < 0).any()
+                or (block[normal] > _MAX_EXACT_FLOAT_ID).any()
+                or (block[normal] != np.floor(block[normal])).any()):
+            raise ValueError(f"{manifest}: attack target matrix contains an inexact ID")
+        output = result[first:stop]
+        output[missing] = _NO_TARGET_ID
+        output[normal] = block[normal].astype("<u8")
+        output[high_rows.astype(np.intp) - first] = ids[record_first:record_stop]
+    result.flags.writeable = False
+    return result
 
 
 def _map_matrix(path: Path, width: int, count: int) -> NDArray[float64]:

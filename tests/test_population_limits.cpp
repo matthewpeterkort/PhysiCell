@@ -52,8 +52,14 @@ int main()
     assert(crossing.count == 4 && crossing.next_id == (std::uint64_t{1} << 32) + 1);
 
     BioFVM::resident_snapshot snapshot;
-    snapshot.projected.push_back({.id = 4294967296.0});
-    assert(snapshot.id(0) == (std::uint64_t{1} << 32));
+    constexpr auto wide_id = (std::uint64_t{1} << 53) + 1;
+    snapshot.projected.push_back({.id = wide_id});
+    assert(snapshot.id(0) == wide_id);
+    snapshot.projected.clear();
+    BioFVM::resident_cell row{};
+    row.id = wide_id;
+    snapshot.cells.push_back(row);
+    assert(snapshot.id(0) == wide_id);
     snapshot.streamed_ids = {crossing.next_id};
     assert(snapshot.id(0) == crossing.next_id);
 

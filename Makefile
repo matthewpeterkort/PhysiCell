@@ -39,7 +39,7 @@ CUDA_COMPONENTS := $(BUILD)/tests/cuda/components.o
 CUDA_FIELD := $(BUILD)/src/cuda/field/transfer.o $(BUILD)/src/cuda/field/diffusion.o \
               $(BUILD)/src/cuda/parallel/device_group.o
 CUDA := $(BUILD)/src/cuda/runtime.o $(CUDA_FIELD)
-CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions test_matlab test_population_limits
+CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions test_matlab test_population_limits test_snapshot_ids
 CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions
 TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs))
 
@@ -70,6 +70,8 @@ $(BUILD)/%.o: %.cu Makefile
 
 $(BUILD)/test_diffusion_cuda_integration $(BUILD)/test_diffusion_cuda_integration_gpu: $(BUILD)/src/microenvironment/vector.o
 $(BUILD)/test_matlab: $(BUILD)/src/microenvironment/matlab.o
+$(BUILD)/test_snapshot_ids: $(BUILD)/tests/test_snapshot_ids.o $(BUILD)/src/output/snapshot_ids.o
+	$(CXX) $(LDFLAGS) $^ -o $@
 
 $(BUILD)/%: $(BUILD)/tests/%.o $(HOST)
 	$(CXX) $(LDFLAGS) $^ -o $@

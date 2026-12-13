@@ -6,11 +6,20 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <span>
 
 namespace PhysiCell
 {
 using Volume_Row = std::array<double, 21>;
+using Projected_Row = std::array<double, 15>;
+
+inline constexpr auto max_exact_snapshot_id = BioFVM::gpu_cell_id{1} << std::numeric_limits<double>::digits;
+
+inline double snapshot_id_matrix_value(BioFVM::gpu_cell_id id) noexcept
+{
+    return id <= max_exact_snapshot_id ? static_cast<double>(id) : std::numeric_limits<double>::quiet_NaN();
+}
 
 inline double radius_from_volume(double volume)
 {

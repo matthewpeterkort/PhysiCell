@@ -252,8 +252,6 @@ unsigned int resident_cell_count(const gpu_resident_cells& population)
         throw std::runtime_error("Resident CUDA cell IDs exhausted");
     if (state.exhausted)
         throw std::runtime_error("Resident CUDA slot or spring degree capacity exhausted");
-    if (population.capture_contacts && state.next_id > (gpu_cell_id{1} << 53) + 1)
-        throw std::runtime_error("Snapshot cell IDs exceed the exact FP64 integer range");
     return state.count;
 }
 } // namespace BioFVM

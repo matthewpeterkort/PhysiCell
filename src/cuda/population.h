@@ -185,10 +185,10 @@ struct resident_attack_state
     unsigned int target;
 };
 
-// All columns in this record are dense FP64 columns in the compact MAT matrix.
 struct resident_snapshot_row
 {
-    double id, position[3], type, orientation[3], pressure;
+    gpu_cell_id id;
+    double position[3], type, orientation[3], pressure;
     double death_rates[resident_death_models], radius, motility[3];
 };
 
@@ -230,7 +230,7 @@ struct resident_snapshot
         if (!streamed_ids.empty())
             return streamed_ids[slot];
         if (!projected.empty())
-            return static_cast<gpu_cell_id>(projected[slot].id);
+            return projected[slot].id;
         return imports.empty() ? cells[slot].id : slot;
     }
     const resident_cell& cell(std::size_t record) const

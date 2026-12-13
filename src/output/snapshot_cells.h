@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstddef>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "cuda/population.h"
@@ -11,6 +12,15 @@
 
 namespace PhysiCell
 {
+
+struct Snapshot_Id_Files
+{
+    std::string cells;
+    std::string attack_targets;
+    std::size_t attack_target_count = 0;
+};
+
+Snapshot_Id_Files write_snapshot_ids(const std::string& base, const BioFVM::resident_snapshot& snapshot);
 
 std::size_t write_cell_snapshot(const std::string& cell_path, const std::string& shared_path,
     std::size_t width, std::span<const std::size_t> shared_columns,

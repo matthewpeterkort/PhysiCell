@@ -269,6 +269,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const auto shared_path = base + (profiles ? "_cell_profiles.bin" : "_cell_defaults.bin");
     const auto rows_per_batch = write_cell_snapshot(cell_path, shared_path, width, shared_columns,
         m, n, nd, snapshot, types, definitions, initial_phenotype);
+    const auto exact_ids = write_snapshot_ids(base, snapshot);
     const auto graph_files = graphs.get();
 
     const auto manifest_path = base + ".json";
@@ -332,6 +333,17 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     output << "\n  ]},\n  \"cells\": {\"file\": ";
     filename(cell_path);
     output << ", \"count\": " << snapshot.size() << ", \"width\": " << width;
+    output << ", \"exact_ids\": {\"ID\": {\"file\": ";
+    filename(exact_ids.cells);
+    output << ", \"layout\": \"u64-le\", \"count\": " << snapshot.size() << '}';
+    if (exact_ids.attack_target_count)
+    {
+        output << ", \"attack_target\": {\"file\": ";
+        filename(exact_ids.attack_targets);
+        output << ", \"layout\": \"row-u32-id-u64-le\", \"count\": "
+               << exact_ids.attack_target_count << '}';
+    }
+    output << '}';
     if (compact)
     {
         output << (profiles ? ", \"profiles\": {\"file\": " : ", \"type_defaults\": {\"file\": ");

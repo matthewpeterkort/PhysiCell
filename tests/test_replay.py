@@ -2,6 +2,7 @@
 
 import hashlib
 import math
+import struct
 import subprocess
 
 import pytest
@@ -50,8 +51,14 @@ def test_linked_parity(tmp_path, pytestconfig):
     assert manifests == sorted(path.stem for path in old.glob("*.json"))
     for name in manifests:
         manifest = read_manifest(new, name)
-        assert manifest == read_manifest(old, name), name
-        width, count, _ = load_mat(new / manifest["cells"]["file"])
+        reference = read_manifest(old, name)
+        width, count, matrix = load_mat(new / manifest["cells"]["file"])
+        if "exact_ids" not in reference["cells"]:
+            # Older manifests have only the FP64 column. This fixture uses small, exact IDs.
+            identity = manifest["cells"].pop("exact_ids")
+            ids = (new / identity["ID"]["file"]).read_bytes()
+            assert struct.unpack(f"<{count}Q", ids) == matrix[::width]
+        assert manifest == reference, name
         assert (manifest["cells"]["width"], manifest["cells"]["count"]) == (width, count)
         for filename in (manifest["mesh"]["file"], manifest["fields"]["file"], *manifest["graphs"].values()):
             assert (new / filename).is_file(), filename

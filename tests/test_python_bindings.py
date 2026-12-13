@@ -49,6 +49,9 @@ class TestPythonBindings:
         assert cells.shape == (48, snapshot.metadata["cells"]["width"])
         assert isinstance(cells, np.memmap)
         assert not cells.flags.writeable
+        ids = snapshot.cell_column("ID")
+        assert ids.dtype == np.dtype("<u8") and not ids.flags.writeable
+        np.testing.assert_array_equal(ids, cells[:, 0])
         positions = snapshot.cell_column("position")
         assert positions.shape == (48, 3)
         np.testing.assert_array_equal(positions, cells[:, 1:4])

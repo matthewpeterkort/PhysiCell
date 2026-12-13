@@ -19,7 +19,26 @@ void write_projected_rows(Binary_File& file, std::span<const resident_snapshot_r
 {
     if (volumes.empty())
     {
-        file.write(rows);
+        std::vector<Projected_Row> batch(8192);
+        for (std::size_t start = 0; start < rows.size();)
+        {
+            const auto count = std::min(batch.size(), rows.size() - start);
+            for (std::size_t i = 0; i < count; ++i)
+            {
+                const auto& row = rows[start + i];
+                auto& output = batch[i];
+                output[0] = snapshot_id_matrix_value(row.id);
+                std::copy_n(row.position, 3, output.begin() + 1);
+                output[4] = row.type;
+                std::copy_n(row.orientation, 3, output.begin() + 5);
+                output[8] = row.pressure;
+                std::copy_n(row.death_rates, BioFVM::resident_death_models, output.begin() + 9);
+                output[9 + BioFVM::resident_death_models] = row.radius;
+                std::copy_n(row.motility, 3, output.begin() + 10 + BioFVM::resident_death_models);
+            }
+            file.write(std::span<const Projected_Row>(batch.data(), count));
+            start += count;
+        }
         return;
     }
     if (volumes.size() != rows.size())
@@ -32,7 +51,7 @@ void write_projected_rows(Binary_File& file, std::span<const resident_snapshot_r
         {
             const auto& row = rows[start + i];
             const auto& v = volumes[start + i];
-            batch[i] = {row.id, row.position[0], row.position[1], row.position[2], v.total, row.type,
+            batch[i] = {snapshot_id_matrix_value(row.id), row.position[0], row.position[1], row.position[2], v.total, row.type,
                 v.nuclear, v.total - v.nuclear, v.fluid / (v.total + 1e-16),
                 row.orientation[0], row.orientation[1], row.orientation[2], row.pressure,
                 row.death_rates[0], row.death_rates[1], row.radius, radius_from_volume(v.nuclear),
@@ -79,7 +98,7 @@ void capture_snapshot_cells(BioFVM::gpu_resident_cells& cells, BioFVM::resident_
         previous = std::async(std::launch::async, [&file, &snapshot, &batch, offset] {
             // Contact graphs still need the current slot-to-ID mapping.
             for (std::size_t i = 0; i < batch.rows.size(); ++i)
-                snapshot.streamed_ids[offset + i] = static_cast<BioFVM::gpu_cell_id>(batch.rows[i].id);
+                snapshot.streamed_ids[offset + i] = batch.rows[i].id;
             write_projected_rows(file, batch.rows, batch.volumes);
         });
         offset += count;
