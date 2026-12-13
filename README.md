@@ -56,5 +56,6 @@ Use [CITATION.cff](CITATION.cff) and record the commit, build precision, model i
 - [User guide](docs/user-guide.md) covers YAML, run options, Python and file formats.
 - [Engine architecture](docs/engine-architecture.md) explains GPU state, scheduling and memory.
 - [Validation](docs/validation.md) describes what the checks establish.
-- [Contributing](CONTRIBUTING.md) covers local checks and ARC submissions.
+- [Run on OHSU ARC](docs/arc.md) covers Slurm submission, output and recovery.
+- [Contributing](CONTRIBUTING.md) covers local checks and the ARC GPU test suite.
 - [Changelog](CHANGELOG.md) describes release contents.

@@ -9,19 +9,7 @@
 
 set -euo pipefail
 : "${SLURM_JOB_ID:?Submit this script through Slurm on ARC}"
-if ! command -v nvcc >/dev/null; then
-    module load cuda/13.0.2
-fi
-if ! pkg-config --exists yaml-0.1; then
-    for metadata in /arc/software/*/spack/opt/spack/linux-x86_64_v3/libyaml-*/lib/pkgconfig/yaml-0.1.pc; do
-        [[ -r "$metadata" ]] || continue
-        libdir=$(dirname "$(dirname "$metadata")")
-        export PKG_CONFIG_PATH="$libdir/pkgconfig:${PKG_CONFIG_PATH:-}"
-        export LD_LIBRARY_PATH="$libdir:${LD_LIBRARY_PATH:-}"
-        break
-    done
-fi
-pkg-config --exists yaml-0.1
+source scripts/arc/environment.sh
 
 export PYTHONPATH="$PWD/python:${PYTHONPATH:-}"
 export PYTHONDONTWRITEBYTECODE=1

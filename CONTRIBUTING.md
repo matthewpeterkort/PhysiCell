@@ -22,7 +22,7 @@ The optional local hooks use pre-commit, Git’s clang-format helper, clang-form
 
 ## GPU checks on ARC
 
-Submit from the checkout on ARC with the test environment active. ARC runs GPU checks through Slurm. GitHub runners only compile the CUDA targets.
+To run a simulation, follow the [ARC launch guide](docs/arc.md). To test the engine, submit from the checkout on ARC with the test environment active. ARC runs GPU checks through Slurm. GitHub runners only compile the CUDA targets.
 
 ```sh
 sbatch scripts/arc/check_gpu.sbatch
