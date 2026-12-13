@@ -87,7 +87,7 @@ The notebook reads the [daily observations](results/daily.csv), [projected count
 
 ## Inspect the tissue in 3D
 
-From the repository root, install PyVista and launch the [desktop viewer](view.py). It opens the saved day-21 frame without Jupyter, CUDA or a new simulation. Skip the first command if you already have `.venv`. The explicit Python path works even with shell aliases.
+From the repository root, install the visualization extra and launch the [desktop viewer](view.py) in a local graphical session. The viewer opens the bundled day-21 frame without Jupyter, CUDA or a new simulation. If you already have `.venv`, start with the install command.
 
 ```sh
 python3 -m venv .venv
@@ -95,7 +95,11 @@ python3 -m venv .venv
 .venv/bin/python examples/glioblastoma/view.py
 ```
 
-Left-drag to rotate, scroll to zoom and Shift + left-drag to pan. Press `r` to reset the camera and `q` to close. Add `--slab` for the two views above or `--color-by cell_type` to distinguish the three CAR T populations. Pass a path such as `day21.vtp` to open another exported frame.
+- Switch between **Full tissue** and **Central slab**. Add `--slab` to open directly on the slab.
+- Check any combination of populations. The sidebar shows each population's count in the active view and how many cells are visible. Selections carry over between tabs. Add `--color-by cell_type` to group all tissue together while keeping the CAR T types separate.
+- Right-click a cell to inspect its ID, type, coordinates, radius, death flag, and tumor marker status where available. Left-drag to rotate, scroll to zoom, and Shift + left-drag to pan. Press `r` to reset the camera or `q` to close.
+
+Pass a different exported frame as a positional argument, for example `.venv/bin/python examples/glioblastoma/view.py day21.vtp`.
 
 In the notebook, find **What does the reconstructed tissue look like in 3D?** Set `interactive = True` and rerun that cell to rotate and zoom in Jupyter. GitHub displays the saved camera views. You can also open the [VTK point cloud](results/pbt025-day21.vtp) directly in ParaView.
 
