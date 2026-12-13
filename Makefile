@@ -41,9 +41,9 @@ CUDA_FIELD := $(BUILD)/src/cuda/field/transfer.o $(BUILD)/src/cuda/field/diffusi
 CUDA := $(BUILD)/src/cuda/runtime.o $(CUDA_FIELD)
 CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions test_matlab test_population_limits test_snapshot_ids
 CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions
-TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs))
+TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs test_precision))
 
-.PHONY: all gpu project_gpu check check-analysis check-models check-gpu check-gpu-memcheck check-multi-gpu check-gpu-parity tidy-unused clean
+.PHONY: all gpu project_gpu check check-analysis check-models check-gpu check-gpu-memcheck check-multi-gpu check-gpu-parity check-precision check-precision-gpu tidy-unused clean
 all: project_gpu
 gpu: project_gpu
 
@@ -107,6 +107,13 @@ check-gpu-parity:
 	PYTHONPATH="tests$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -c 'from resident_cases import linked_reference; linked_reference()'
 	$(MAKE) project_gpu
 	$(PYTEST) --require-gpu --check-linked tests/test_replay.py::test_linked_parity
+
+check-precision: TEST_PROGRAM := test_precision
+check-precision-gpu: TEST_PROGRAM := test_precision_gpu
+check-precision check-precision-gpu:
+	$(MAKE) PRECISION=fp64 build/fp64/$(TEST_PROGRAM)
+	$(MAKE) PRECISION=fp32 build/fp32/$(TEST_PROGRAM)
+	$(PYTHON) tests/compare_precision.py build/fp64/$(TEST_PROGRAM) build/fp32/$(TEST_PROGRAM)
 
 tidy-unused:
 	$(CLANG_TIDY) --checks='-*,clang-diagnostic-unused-function,misc-unused-alias-decls,misc-unused-using-decls' \

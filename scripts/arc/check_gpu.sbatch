@@ -30,6 +30,18 @@ export NVCC_FLAGS="${NVCC_FLAGS:--O3 -std=c++20 -arch=sm_80}"
 build_id=$(find Makefile src -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
 printf 'GPU checks for Slurm job %s, source %s\n' "$SLURM_JOB_ID" "$build_id"
 trap 'printf "GPU_CHECK job=%s source=%s exit=%d\\n" "$SLURM_JOB_ID" "$build_id" "$?"' EXIT
-for suite in check-models check-gpu check-gpu-memcheck check-multi-gpu; do
-    make -j"${SLURM_CPUS_PER_TASK:-1}" "$suite"
+case "${1:-all}" in
+    all) suites=(check-models check-gpu check-gpu-memcheck check-multi-gpu) ;;
+    single) suites=(check-models check-gpu check-gpu-memcheck) ;;
+    kernels) suites=(check-models) ;;
+    *) echo "Usage: sbatch scripts/arc/check_gpu.sbatch [all|single|kernels]" >&2; exit 2 ;;
+esac
+
+jobs=${SLURM_CPUS_PER_TASK:-1}
+for precision in fp64 fp32; do
+    for suite in "${suites[@]}"; do
+        make -j"$jobs" PRECISION="$precision" "$suite"
+    done
 done
+make -j"$jobs" check-precision-gpu
+make project_gpu
