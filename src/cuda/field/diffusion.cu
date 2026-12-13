@@ -126,7 +126,7 @@ void enqueue_3D_LOD(gpu_field* g)
     constexpr auto block = diffusion_block;
     if (g->nn)
     {
-        g->devices.dispatch((grid.nv - 1) / block + 1, [&](auto first, auto blocks) {
+        g->devices.dispatch(g->transport, (grid.nv - 1) / block + 1, [&](auto first, auto blocks) {
             k_decay<<<blocks, block>>>(
                 first, g->concentrations.data(), grid.nv, g->non_diffusing.data(), g->nn, g->decay.data());
         });
@@ -138,7 +138,7 @@ void enqueue_3D_LOD(gpu_field* g)
                            const double* denominator, const double* coefficient) {
         const auto lines = grid.nv / length;
         const auto work = static_cast<std::size_t>(lines) * g->nd;
-        g->devices.dispatch((work + block - 1) / block, [&](auto first, auto blocks) {
+        g->devices.dispatch(g->transport, (work + block - 1) / block, [&](auto first, auto blocks) {
             k_thomas_axis<<<blocks, block>>>(
                 first, g->concentrations.data(), grid.nv, grid.ns, length, stride, lines, denominator,
                 coefficient, g->diffusion_scale.data(), g->diffusing.data(), g->nd);
@@ -150,7 +150,7 @@ void enqueue_3D_LOD(gpu_field* g)
         const auto lines = grid.nv / grid.nx;
         const auto groups = 1 + (lines - 1) / tile_width;
         const auto work = static_cast<std::size_t>(groups) * g->nd;
-        g->devices.dispatch((work + warps - 1) / warps, [&](auto first, auto blocks) {
+        g->devices.dispatch(g->transport, (work + warps - 1) / warps, [&](auto first, auto blocks) {
             k_thomas_x<<<blocks, block>>>(first, g->concentrations.data(),
                 grid.nv, grid.ns, grid.nx, lines, groups, g->denom_x.data(), g->cx.data(),
                 g->diffusion_scale.data(), g->diffusing.data(), g->nd);

@@ -91,9 +91,10 @@ def boundary_case(directory, case):
 def check_diffusion(directory, devices):
     model, _ = configure(directory, "transport-order")
     config = read_model(model)
-    # Five 4 MiB planes. With two A100s, the third plane crosses the
-    # 10 MiB physical memory boundary exactly halfway along Z.
-    for axis, width in zip("xyz", (128, 128, 256)):
+    # Keep the field over the distributed threshold. With two A100s
+    # plane three crosses the 10 MiB stripe boundary halfway along Z.
+    nx = 64 * ((devices + 1) // 2)
+    for axis, width in zip("xyz", (2 * nx, 128, 256)):
         config["domain"][axis + "_max"] = str(width)
         config["domain"]["d" + axis] = "2"
     config["overall"]["max_time"] = "0.01"
@@ -106,10 +107,10 @@ def check_diffusion(directory, devices):
     output = compare(model, devices, distributed=True)
     with (output / "final_microenvironment0.mat").open("rb") as field:
         _, width, count, _, length = struct.unpack("<5i", field.read(20))
-        assert (width, count) == (9, 64 * 64 * 128)
+        assert (width, count) == (9, nx * 64 * 128)
 
         def value(z):
-            voxel = (z * 64 + 32) * 64 + 32
+            voxel = (z * 64 + 32) * nx + 32
             field.seek(20 + length + 8 * (voxel * width + 6))
             return struct.unpack("<d", field.read(8))[0]
 
@@ -174,6 +175,22 @@ def main(devices):
             assert f"host_slots {slots} host_bytes {32 * slots}" in trial.stderr
             observations.append(next(line for line in trial.stderr.splitlines() if line.startswith("CUDA state ")))
         assert len(set(observations)) == 1, observations
+
+        # Above the peer sort threshold, compare the partitioned path with
+        # one stable radix sort. The uneven population ends in a partial warp.
+        config["user_parameters"]["number_of_cells"]["value"] = str(350_001 * devices)
+        for axis in "xyz":
+            config["domain"][axis + "_max"] = "2460"
+        config["overall"]["max_time"] = "0.055"
+        write_model(config, model)
+        states = []
+        for n in (1, devices):
+            trial = launch(model, n, directory / f"partition-{n}", capacity=1_050_003 * devices)
+            assert trial.returncode == 0, trial.stderr
+            state = next(line for line in trial.stderr.splitlines() if line.startswith("CUDA state "))
+            assert f"live {1_050_003 * devices} dead 0 " in state, state
+            states.append(state)
+        assert states[0] == states[1], states
         for count in ("0", "-1", "2x", "999999"):
             bad = launch(model, count, directory / ("bad" + count))
             assert bad.returncode and ("--gpus" in bad.stderr or "visible" in bad.stderr), bad

@@ -2,7 +2,7 @@
 
 Start with one GPU for a growing spheroid. Use multiple cards for a population that needs the extra memory, then check whether the shorter loop offsets the cost of setup and communication. On the 90M fixed fixture, seven A100s cut a 0.613 s loop to 0.253 s. The whole process took 2.501 s with seven GPUs and 2.320 s with one. A longer run changes that tradeoff.
 
-On the [five-day spheroid with hourly snapshots](five-day.md), one A100 finished in 49.11 s through file sync and seven took 99.02 s. All 609 snapshot files matched. The population peaked early and spent most of the run below one million cells.
+On the [five-day spheroid with hourly snapshots](five-day.md), one A100 finished in 49.11 s through file sync. [Keeping small phases local](five-day.md#keeping-small-phases-local) cut the seven-card median from 99.44 s to 60.30 s. All 609 snapshot files matched. The population peaked early and spent most of the run below one million cells.
 
 ## Choose the workload
 

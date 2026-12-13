@@ -55,7 +55,7 @@ static void update_phenotype_rows(gpu_resident_cells& p, double dt)
         p.work_rows - split > static_cast<std::size_t>(group.size()) * volume_pipeline::batch_size;
     const auto active = stage ? resident_cell_count(p) : p.work_rows;
     const auto prefix = stage ? std::min(split, active) : active;
-    group.dispatch(resident_blocks(prefix), [&](auto first, auto count) {
+    group.dispatch(p.cell_scope, resident_blocks(prefix), [&](auto first, auto count) {
         resident_phenotype<<<count, resident_block>>>(first, p.view, field.concentrations.data(),
             field.p.nv, dt, p.phenotype_epoch, 0, prefix);
     });

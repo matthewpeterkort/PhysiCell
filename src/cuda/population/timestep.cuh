@@ -23,14 +23,14 @@ static void advance_transport(gpu_resident_cells& p, double diffusion_dt)
     auto& diffusion = p.diffusion_index;
     if (p.diffusion_index_dirty)
     {
-        field.devices.dispatch(blocks, [&](auto first, auto count) {
+        field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
             resident_pack_diffusion_keys<<<count, resident_block>>>(
                 first, p.view, field.p.nv, p.moved_slots,
                 p.partitions.active(p.work_rows) ? nullptr : diffusion.slots.front());
         });
         resident_build_index(p, diffusion, field.p.nv, blocks);
         if (auto* inputs = secretion_buffer(p); inputs && !diffusion.staged)
-            field.devices.dispatch(blocks, [&](auto first, auto count) {
+            field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
                 gather_secretion<<<count, resident_block>>>(first, p.view, diffusion.sorted_slots, inputs);
             });
         p.diffusion_index_dirty = false;
@@ -112,7 +112,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
     const auto& masks = p.mechanics_index.masks;
     if (masks.data())
         CUDA_CHECK(cudaMemsetAsync(masks.data(), 0, masks.capacity() * sizeof(*masks.data())));
-    field.devices.dispatch(blocks, [&](auto first, auto count) {
+    field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
         resident_pack_mechanics<<<count, resident_block>>>(first, blocks, p.view,
             p.spatial_work ? nullptr : p.pairs.data(), p.voxel_reach.data(), p.block_reach.data(),
             contacts, compact ? p.moved_slots : nullptr,
@@ -138,7 +138,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
             p.view.capacity * sizeof(unsigned long long)));
     const auto launch_mechanics = [&](auto implicit, const auto& geometry, resident_slab_rows slab = {}) {
         const auto work = slab.center_end ? resident_blocks(slab.center_end - slab.center) : blocks;
-        field.devices.dispatch(work, [&](auto first, auto count) {
+        field.devices.dispatch(p.cell_scope, work, [&](auto first, auto count) {
             resident_mechanics<decltype(implicit)::value><<<count, resident_block>>>(
                 first, p.view, geometry, p.velocities.data(), p.contact_counts,
                 field.concentrations.data(), field.p.nx, field.p.ny, field.p.nz, field.p.nv, p.spacing,
@@ -152,7 +152,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
             if (!field.devices.multiple())
                 return launch_mechanics(std::true_type{}, geometry, slab);
             const auto work = slab.center_end ? resident_blocks(slab.center_end - slab.center) : blocks;
-            field.devices.dispatch(work, [&](auto first, auto count) {
+            field.devices.dispatch(p.cell_scope, work, [&](auto first, auto count) {
                 spatial_forces<<<count, resident_block>>>(first, p.view, geometry, p.velocities.data(),
                     p.contact_counts, slab);
             });
@@ -164,7 +164,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
         {
             with_spatial_cells(p, [&](auto* cells) {
                 if (!p.mechanics_index.staged)
-                    field.devices.dispatch(blocks, [&](auto first, auto count) {
+                    field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
                         resident_pack_sorted_geometry<<<count, resident_block>>>(first, p.view,
                             p.mechanics_index.sorted_slots, cells, p.sorted_positions);
                     });
@@ -189,7 +189,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
             }
         }
         if (p.velocities.data())
-            field.devices.dispatch(blocks, [&](auto first, auto count) {
+            field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
                 integrate_rows<<<count, resident_block>>>(first, p.view, p.velocities.data(), field.concentrations.data(),
                     field.p.nx, field.p.ny, field.p.nz, field.p.nv, p.spacing, mechanics_dt, p.mechanics_epoch, motion);
             });
@@ -231,7 +231,7 @@ static void advance_mechanics(gpu_resident_cells& p, double mechanics_dt)
     }
     if (!p.spatial_work)
     {
-        field.devices.dispatch(blocks, [&](auto first, auto count) {
+        field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
             resident_move<<<count, resident_block>>>(first, p.view, p.velocities.data(),
                 motion, p.automated_springs && p.view.spring_degree);
         });

@@ -61,11 +61,13 @@ static __global__ void partition_rows(unsigned int first, voxel_partitions plan,
 static void prepare_partitions(gpu_resident_cells& p)
 {
     auto& group = p.field.devices;
-    if (!group.multiple() || group.size() > 32 || p.view.capacity < partition_workspace::minimum_rows)
+    if (!group.multiple() || group.size() > 32 ||
+        p.view.capacity / group.size() < partition_workspace::minimum_rows_per_device)
         return;
     auto& work = p.partitions;
     const auto capacity = p.view.capacity;
     const auto parts = group.size();
+    work.minimum_rows = parts * partition_workspace::minimum_rows_per_device;
     const auto words = ((static_cast<std::size_t>(capacity) + 31) / 32) * parts;
     work.boundaries.resize(parts + 1);
     auto* counts = p.diffusion_index.slots.front();

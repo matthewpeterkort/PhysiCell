@@ -210,8 +210,11 @@ struct partition_workspace
     std::size_t stride = 0;
     std::vector<unsigned int> boundaries;
 
-    static constexpr unsigned int minimum_rows = 65'536;
-    bool active(unsigned int rows) const { return !boundaries.empty() && rows >= minimum_rows; }
+    // A partitioned sort needs two scatters, a scan, and a host read of
+    // the partition boundaries before CUB can start its local sorts.
+    static constexpr unsigned int minimum_rows_per_device = 1u << 20;
+    unsigned int minimum_rows = 0;
+    bool active(unsigned int rows) const { return minimum_rows && rows >= minimum_rows; }
 };
 
 struct gpu_resident_cells
@@ -280,6 +283,7 @@ struct gpu_resident_cells
     bool independent_events = false, can_divide = false;
     // The allocation stride never changes. Only a dense prefix is scheduled.
     unsigned int work_rows = 0;
+    device_scope cell_scope = device_scope::all;
     unsigned int projected_count = 0;
     bool refresh_work_rows = false;
     bool report_phase_times = false;
@@ -308,5 +312,11 @@ static void schedule_population(gpu_resident_cells& p, unsigned int count, unsig
     if (count > rows || rows > p.columns.row_limit())
         throw std::logic_error("Scheduled population exceeds backed cell rows");
     p.work_rows = static_cast<unsigned int>(rows);
+    // Compaction fills the lowest rows. Once a small active prefix fits
+    // on the first device, a peer launch would read those rows remotely.
+    const auto& group = p.field.devices;
+    const bool local = group.multiple() && rows <= capacity / group.size() &&
+                       rows < partition_workspace::minimum_rows_per_device;
+    p.cell_scope = local ? device_scope::primary : device_scope::all;
 }
 } // namespace BioFVM

@@ -1,6 +1,6 @@
 # Five simulated days with hourly snapshots
 
-For this synthetic spheroid, **one A100 finished in 49.11 s, seven in 99.02 s** on [ce1faf8](https://github.com/matthewpeterkort/PhysiCell/commit/ce1faf8de56ad194e992e3405bcd4eee9b8ddefb). The seven-GPU process spent 0.033 s waiting for the previous writer and 0.035 s on the final file sync. The extra elapsed time came mainly from advancing the simulation.
+For this synthetic spheroid, **one A100 finished in 49.11 s**. With seven cards, [keeping small phases local](#keeping-small-phases-local) reduced elapsed time from 99.44 s to 60.30 s in a paired comparison. The original seven-card measurement was 99.02 s on [ce1faf8](https://github.com/matthewpeterkort/PhysiCell/commit/ce1faf8de56ad194e992e3405bcd4eee9b8ddefb). The seven-GPU process spent 0.033 s waiting for the previous writer and 0.035 s on the final file sync. The extra elapsed time came mainly from advancing the simulation.
 
 The model starts with one million cells in two million slots. The largest hourly observation was 1,677,324 cells at hour 9. By day three only 252,604 remained. By the final step only 59,900 remained, including dead cells awaiting removal. This is a test of population churn and output. It spends much of its time with little work per GPU.
 
@@ -77,6 +77,26 @@ Diffusion and the two index builds explain 39.94 s of the 47.46 s difference in 
 The compact writer worked for 7.63 s in the background. Writing cell data accounted for 6.33 s. Full matrices raised these figures to 64.84 s and 56.14 s. The writer overlapped most of that work with timesteps. Even the run with no snapshots took over 90 s. A faster device-to-disk path alone could not remove that baseline. [Readback and writer timers](writer-timing.csv)
 
 The [final fingerprints](output-checks.csv) matched in all three profiles. The compact files passed all 609 hash checks. For both formats we checked counts and times for every manifest and compared decoded cells and nutrient arrays at the initial state, hours 1 and 8, and the final state. This sampled comparison does not cover every graph edge across formats.
+
+## Keeping small phases local
+
+ARC job 11678164 repeated the five-day input on the same seven A100s. In the earlier build, every diffusion sweep dispatched kernels on all seven GPUs, then joined their streams. Sorting a small population also required a partition scan and a host read of the boundaries before each local sort. These costs persisted as the population shrank.
+
+The revised scheduler keeps small fields and sorts on the primary GPU. Once the compacted population fits in its first memory stripe, small cell updates can run there too. The other cards still participate when the work is large. The [four-GPU diagnostics](scheduling.csv) compare alternatives on the same inputs. Moving every cell calculation to the primary in the five-day probe took 62.35 s in the loop. Limiting that change to a small active prefix took 57.26 s. Each diagnostic was one instrumented run.
+
+The table compares uninstrumented trials with 122 compact snapshots, including file sync. Each row is a median of five paired trials. The order within pairs reversed on successive trials.
+
+| Seven A100s | Earlier scheduling | Revised scheduling |
+|---|---:|---:|
+| Loop | 96.48 s | 57.23 s |
+| Process through sync | 99.44 s | 60.30 s |
+| Range through sync | 98.83 to 99.68 s | 59.17 to 60.71 s |
+| User CPU time | 26.45 s | 10.45 s |
+| System CPU time | 10.45 s | 10.03 s |
+| Capture after startup | 4.20 s | 5.97 s |
+| Waiting on prior writes | 0.033 s | 0.036 s |
+
+Elapsed time fell 39.4%. The same job's one-GPU resource pass took 48.88 s. Each of the 12 runs reproduced all 609 reference digests. See the [per-run measurements](scheduling-runs.csv), [device samples](scheduling-gpus.csv) and [scheduling policy](../../engine-architecture.md#scheduling-small-phases). This comparison predates page reclamation and 64-bit lifetime IDs.
 
 ## Verification and reproduction
 

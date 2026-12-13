@@ -10,7 +10,14 @@ gpu_field::gpu_field(const gpu_solver_params& params, unsigned int count)
     const auto elements = static_cast<std::size_t>(params.nv) * params.ns;
     if (elements > std::numeric_limits<std::size_t>::max() / sizeof(double))
         throw std::length_error("CUDA field byte size overflows size_t");
-    concentrations.distribute(devices);
+    // Each sweep depends on the preceding one. For small planes, three
+    // groups of peer launches and joins cost more than the parallel solve.
+    constexpr std::size_t minimum_values_per_device = 1u << 20;
+    if (devices.multiple() && elements / devices.size() >= minimum_values_per_device)
+    {
+        concentrations.distribute(devices);
+        transport = device_scope::all;
+    }
     concentrations.reserve(elements);
     diffusion_scale.upload(params.c1);
     denom_x.upload(params.denom_x);
@@ -55,7 +62,7 @@ void fill_field(gpu_field& field, std::span<const double> values)
     constexpr unsigned int threads = 256;
     const auto voxels = field.p.nv;
     const auto blocks = static_cast<unsigned int>((static_cast<std::size_t>(voxels) + threads - 1) / threads);
-    field.devices.dispatch(blocks, [&](unsigned int first, unsigned int count) {
+    field.devices.dispatch(field.transport, blocks, [&](unsigned int first, unsigned int count) {
         const auto offset = first * threads;
         for (std::size_t s = 0; s < values.size(); ++s)
         {

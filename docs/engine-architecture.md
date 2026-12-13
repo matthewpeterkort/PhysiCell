@@ -41,6 +41,12 @@ The [device group](../src/cuda/parallel/device_group.cu) verifies virtual memory
 
 The [launcher](../src/cuda/parallel/device_group.cuh) divides independent blocks and joins the participating streams with CUDA events. A diffusion thread still owns a complete line through the field, even when it crosses a memory boundary. A secretion update owns a voxel and substrate pair. The primary commits births, removals, ordered interactions and spring changes. Concurrent proposals use system-scope atomics.
 
+### Scheduling small phases
+
+The [field allocator](../src/cuda/field/transfer.cu) keeps fields with fewer than 1,048,576 FP64 values per selected GPU on the primary device. It also runs the diffusion sweeps there. The [sort](../src/cuda/parallel/voxel_sort.cuh) uses a single stable sort below 1,048,576 scheduled rows per GPU. Secretion can run on the primary when both the field and sort are local.
+
+After compaction, [cell updates](../src/cuda/population/state.cuh) run on the primary when the scheduled prefix fits its share of the reserved rows and contains fewer than 1,048,576 rows. Larger updates use the group. These are scheduling heuristics tested on [ARC A100s](benchmarks/nvlink/five-day.md#keeping-small-phases-local). They do not change timesteps, voxel sizes, force laws or event ordering.
+
 For large populations the [voxel sort](../src/cuda/parallel/voxel_sort.cuh) groups rows by contiguous voxel ranges. Prefix sums over source warps and lane ranks preserve row order within each voxel. During that scan the source slot is the thread index. Its distributed row buffer holds the counts until the scatter completes. The host reads one 32-bit range start per GPU. Each GPU then runs a stable local CUB radix sort. Uneven occupancy can leave a GPU with an empty range or more work than its peers.
 
 The [row exchange](../src/cuda/parallel/row_exchange.cuh) sends the inputs needed for that local permutation. Force evaluation follows spatial rank and [movement](../src/cuda/parallel/spatial_forces.cuh) updates dense rows. A cell moving across a partition changes its work assignment at the next rebuild. Its slot stays in place until compaction. IDs, random streams, and both ends of an attachment remain in a shared index space.

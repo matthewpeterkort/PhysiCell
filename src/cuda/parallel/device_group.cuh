@@ -9,6 +9,8 @@
 
 namespace BioFVM
 {
+enum class device_scope { primary, all };
+
 // One run owns a group. Device zero in the group is the caller's device.
 // Dependent phases and ordered commits see one stream on that device.
 class device_group
@@ -49,9 +51,15 @@ public:
     template<class Launch>
     void dispatch(unsigned int blocks, Launch launch)
     {
+        dispatch(device_scope::all, blocks, launch);
+    }
+
+    template<class Launch>
+    void dispatch(device_scope scope, unsigned int blocks, Launch launch)
+    {
         if (!blocks)
             return;
-        const auto count = std::min(size(), blocks);
+        const auto count = scope == device_scope::primary ? 1u : std::min(size(), blocks);
         if (count == 1)
         {
             launch(0u, blocks);

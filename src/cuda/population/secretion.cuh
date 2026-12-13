@@ -94,7 +94,8 @@ static void enqueue_secretion(gpu_resident_cells& p, double dt)
     const auto& index = p.diffusion_index;
     auto& field = p.field;
     const std::size_t rows = sorted_keys ? p.work_rows : field.p.nv;
-    field.devices.dispatch(resident_blocks(rows * field.p.ns), [&](auto first, auto blocks) {
+    const auto scope = p.partitions.active(p.work_rows) ? device_scope::all : field.transport;
+    field.devices.dispatch(scope, resident_blocks(rows * field.p.ns), [&](auto first, auto blocks) {
         resident_secretion<sorted_keys><<<blocks, resident_block>>>(first, p.view, index.ranges,
             index.sorted_slots, secretion_buffer(p), field.concentrations.data(), field.p.nv, dt, p.voxel_volume);
     });

@@ -224,7 +224,7 @@ static void resident_build_index(gpu_resident_cells& p, resident_bin_index& inde
         resident_scan_masks(index, p.select_scratch.data());
     else if (index.layout == bin_layout::offsets)
         CUDA_CHECK(cudaMemsetAsync(offsets, 0xff, offset_count * sizeof(*offsets)));
-    p.field.devices.dispatch(blocks, [&](auto first, auto length) {
+    p.field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto length) {
         resident_mark_bin_offsets<<<length, resident_block>>>(
             first, keys.Current(), slots, voxels, offsets, index.occupied());
     });

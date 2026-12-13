@@ -11,6 +11,7 @@ struct gpu_field
     gpu_field(const gpu_solver_params& params, unsigned int count = 1);
 
     device_group devices;
+    device_scope transport = device_scope::primary;
 
     gpu_telemetry telemetry;
     struct { unsigned int nx, ny, nz, ns, nv; } p{};
