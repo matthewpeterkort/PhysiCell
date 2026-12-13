@@ -226,6 +226,12 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, residen
                   << " dense volume " << profiles.dense_volume << '\n';
     if (selected > count / 4)
         return 0;
+    if (selected == 1)
+    {
+        snapshot.profile_indices.assign(count, 0);
+        snapshot.dense_volume = profiles.dense_volume;
+        return selected;
+    }
     // The second half of the bucket buffer can always hold the compact
     // list of representatives. This frees the other key array for indices.
     auto* slots = snapshot_words(p.bin_keys) + buckets;
