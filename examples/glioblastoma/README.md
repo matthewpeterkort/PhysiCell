@@ -174,6 +174,13 @@ case_dir="output/glioblastoma/pbt025/$schedule-$seed"
 
 Set `schedule=sequential` for groups on days 0, 7, and 14. Use `schedule=shuffled` to keep simultaneous dosing and permute complete marker profiles. Repeat with the seeds in [pbt025.csv](results/pbt025.csv) to compare means. Use a fresh output directory for each repeat. To submit the generated model on ARC, follow the [Slurm instructions](../../docs/arc.md#run-the-21-day-glioblastoma-example).
 
+The generator copies the current 21.5 µm spring break distance from the [demo model](model.yaml). The trials in [pbt025.csv](results/pbt025.csv) and the reduction table above used 18 µm. To reproduce them, set the earlier value in the generated model after running the generator and before validating it. See the [cutoff comparison](../../docs/glioblastoma-validation.md#cpu-and-cuda-checks) for why the default changed.
+
+```sh
+sed -i.bak 's/^\( *break_distance:\) 21\.5$/\1 18.0/' "$case_dir/model.yaml"
+grep -n 'break_distance' "$case_dir/model.yaml"
+```
+
 The simulation seed changes the stochastic trajectory. The generator fixes the marker assignment seed at 1801 and the shuffle seed at 1701. Marker strengths use the midpoints of the reported five-unit bins and 90 for the highest bin. All cases use the same 300 distinct sites near the center.
 
 ## Count marker-positive cells
