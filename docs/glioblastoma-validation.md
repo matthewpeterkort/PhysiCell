@@ -1,6 +1,6 @@
 # Glioblastoma model validation
 
-The [executed notebook](../examples/glioblastoma/glioblastoma.ipynb) compares the CUDA model with [Li et al., Table 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC12873299/#Tab1) for one tissue, PBT025. The default synthetic run supplies the timing benchmark and the tissue projections. Use the [reconstructed tissue](../examples/glioblastoma/README.md#reconstruct-the-mixed-tissue) for the paper comparison.
+The [executed notebook](../examples/glioblastoma/glioblastoma.ipynb) compares the CUDA model with [Li et al., Table 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC12873299/#Tab1) for one tissue, PBT025. The tissue projections use the current 21.5 µm synthetic demo. The timing benchmarks use the same synthetic input at an 18 µm spring break distance. Use the [reconstructed tissue](../examples/glioblastoma/README.md#reconstruct-the-mixed-tissue) for the paper comparison.
 
 ## Day-21 endpoint
 
@@ -13,9 +13,9 @@ Compute the percentage removed as `100 × (initial positive − remaining positi
 | Simultaneous | 37,110 | 23,756.1 | 23,439.4 | 36.0% | 36.84% |
 | Sequential | 37,110 | 28,469.7 | 27,704.1 | 23.3% | 25.35% |
 
-Each mean covers ten runs. The [authors' workbook](https://github.com/tony1747/Physicell_Project/blob/ad79b80264541862905fd8916fea85349151ecdf/tumor%20volume%20summary.xlsx) records the simultaneous and sequential counts in columns I and D, rows 2 through 11. The [CUDA trials](../examples/glioblastoma/results/pbt025.csv) use the same ten simulation seeds across both schedules and the spatial control. The paper's trials are independent of our seeds.
+Each mean covers ten runs. The [authors' workbook](https://github.com/tony1747/Physicell_Project/blob/ad79b80264541862905fd8916fea85349151ecdf/tumor%20volume%20summary.xlsx) records the simultaneous and sequential counts in columns I and D, rows 2 through 11. The [CUDA trials](../examples/glioblastoma/results/pbt025.csv) use the same ten simulation seeds across both schedules and the spatial control, with an 18 µm break distance. The paper's trials are independent of our seeds.
 
-In the default synthetic run, 18,251 cells disappeared. Dividing by all 80,000 tissue cells gives 22.81%. Dividing by the 72,480 initially positive cells gives 25.18%. Both percentages describe the synthetic input alone.
+In the 21.5 µm synthetic demo, 18,010 cells disappeared. Dividing by all 80,000 tissue cells gives 22.51%. Dividing by the 72,480 initially positive cells gives 24.85%. Both percentages describe the synthetic input alone.
 
 ## What the reconstruction preserves
 
@@ -27,11 +27,21 @@ Shuffling the intact marker profiles across sites lowered mean removal to 16.17%
 
 ## CPU and CUDA checks
 
-On identical reconstructed inputs, the authors' CPU callbacks averaged 312.3 cells marked dead at two simulated hours. CUDA averaged 300.9. No positive cells had yet left either simulation. The [trial columns](../examples/glioblastoma/results/pbt025.csv) separate these early deaths from day-21 remaining counts.
+On identical reconstructed inputs, the authors' CPU callbacks averaged 312.3 cells marked dead at two simulated hours (sample SD 8.1). CUDA averaged 300.9 (sample SD 12.9). The CPU minus CUDA difference was 11.4 cells across ten runs per engine (Welch 95% CI 1.2–21.6 cells, two-sided p = 0.031). The engines use separate random streams, so the comparison treats the samples as independent. No positive cells had yet left either simulation. The [trial columns](../examples/glioblastoma/results/pbt025.csv) separate these early deaths from day-21 remaining counts.
 
 The [published docking callback](https://github.com/tony1747/Physicell_Project/blob/ad79b80264541862905fd8916fea85349151ecdf/custom_modules/cancer_immune_3D.cpp#L1299-L1414) searches the current mechanics voxel. It stops at the first eligible target even when the draw fails. The [CUDA extension](../extensions/glioblastoma/contacts.cuh) follows that rule. Eligibility requires a marker level strictly above the cutoff. The day-21 counter includes equality.
 
-The [example configuration](../examples/glioblastoma/model.yaml) sets the spring break distance to 18 µm. The [CPU callback](https://github.com/tony1747/Physicell_Project/blob/ad79b80264541862905fd8916fea85349151ecdf/custom_modules/cancer_immune_3D.cpp#L1652-L1672) caches a distance derived from its first caller. Random streams, precision, and event ordering also differ. A matched 21-day CPU ensemble and prespecified equivalence bounds remain [open work](TODO.md#glioblastoma-validation).
+The [demo configuration](../examples/glioblastoma/model.yaml) sets `extensions.glioblastoma.break_distance` to 21.5 µm. This rounds 21.4826974547 µm, the cached distance measured when a tumor initialized the callback in all 12 short CPU probes on ARC (job 11682761). The cutoff cached in the paper's original runs is unknown. The archived CUDA trials used 18 µm. Changing only their break distance to the probed value raised the ten-seed two-hour mean from 300.9 to 301.8 (jobs 11682760 and 11682764). Individual changes ranged from −24 to +18 deaths. The maximum distance for a new attachment was 18 µm in both configurations. [Published CPU callback](https://github.com/tony1747/Physicell_Project/blob/ad79b80264541862905fd8916fea85349151ecdf/custom_modules/cancer_immune_3D.cpp#L1652-L1672) · [Paper methods](https://www.nature.com/articles/s41540-025-00642-7#Sec7)
+
+The published CPU engine runs the custom callbacks in an OpenMP loop. CUDA uses the earliest lethal actor slot to decide which arrivals see a live target, then commits spring edits in slot order. Both engines append arrivals to each mechanics voxel and move the last occupant into a departing occupant's place. Comparing target order therefore requires checking which cells changed voxels and when, as well as which targets were alive when each actor searched. [Published CPU loop and voxel updates](https://github.com/tony1747/Physicell_Project/blob/ad79b80264541862905fd8916fea85349151ecdf/core/PhysiCell_cell_container.cpp#L205-L337) · [CUDA contact passes](../extensions/glioblastoma/contacts.cuh) · [CUDA voxel updates](../src/cuda/population/lifecycle.cuh)
+
+The CPU reference also draws from a process-wide mutable random generator without synchronization, including during parallel motility updates. A seed specifies the initial generator state. In a multithreaded run the thread interleaving can change the draws and race on that state. A one-thread CPU run removes this source of variation for a diagnostic comparison. [Published CPU random generator](https://github.com/tony1747/Physicell_Project/blob/ad79b80264541862905fd8916fea85349151ecdf/core/PhysiCell_utilities.cpp#L76-L111)
+
+In 30 instrumented reruns per configuration, the CPU averaged 304.5 deaths against 302.5 for FP32 at 18 µm (CPU minus CUDA 95% CI −3.1 to +7.1 cells). On the 20 new seeds, the gap was 0.6 deaths (95% CI −5.5 to +6.7). The original 11.4-cell gap did not reproduce.
+
+The longer break distance reduced FP32 stretch detachments from 101.1 to 47.6 per run, increased successful killing draws from 436.0 to 455.8, and raised mean deaths to 305.0. FP64 changed the mean by −0.8 cells at 18 µm (paired 95% CI −2.2 to +0.5) and by +0.4 cells at 21.4827 µm (paired 95% CI −0.7 to +1.5). Successful killing draws can include a tumor already marked dead. The CPU stretch counter counts break requests from either endpoint. The bond balance differed from the observed active bond count by one on a single seed. [Per-trial contact counts](../examples/glioblastoma/results/pbt025-contacts.csv) (ARC jobs 11683715, 11683719, and 11683720).
+
+The day-21 paper comparison uses reconstructed inputs and independent published trials. A matched 21-day CPU ensemble and prespecified equivalence bounds remain [open work](TODO.md#glioblastoma-validation).
 
 ## Implementation checks
 

@@ -201,7 +201,7 @@ extensions:
       deterministic_necrosis: true
       stimulant_secretion: 10
       exchange_after_kill: phenotype_refresh
-    break_distance: 18.0
+    break_distance: 21.5
     car_t_cells:
       - type: "immune cell EGFR"
         antigen: EGFR_antigen_level

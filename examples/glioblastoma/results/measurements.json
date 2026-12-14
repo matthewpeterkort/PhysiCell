@@ -149,7 +149,8 @@
       "peak_rss_KiB": 215620,
       "host_model_s": 0.0493198,
       "resident_start_s": 0.17216
-    }
+    },
+    "break_distance_um": 18.0
   },
   "one_thread_check": [
     {
@@ -420,6 +421,38 @@
     "timing": "Process seconds including loading and daily output to node-local storage, excluding input generation, queue time, compilation and analysis.",
     "remaining": "Day 21 tissue rows positive for at least one marker, including dying cells still present.",
     "dead_2h": "Separate simultaneous runs, 12000 diffusion steps. Count of cells marked dead on 12 CPU threads or one A40. First run per seed.",
-    "cpu_reference": "Original model callbacks, 12 pinned OpenMP threads per trial on Xeon Gold 6326 or 6542Y. No measured 21-day CPU run."
+    "cpu_reference": "Original model callbacks, 12 pinned OpenMP threads per trial on Xeon Gold 6326 or 6542Y. No measured 21-day CPU run.",
+    "break_distance_um": 18.0,
+    "day21_view": {
+      "arc_job_id": 11683748,
+      "seed": 17,
+      "break_distance_um": 21.5,
+      "schedule": "simultaneous",
+      "gpu": "NVIDIA A40",
+      "precision": "FP32",
+      "engine_revision": "f6406bc01ab7ccd0b40f8278b3ae1d33d8828b83",
+      "model_sha256": "9b474d9a7911b7dd5aa1aa0714c77604673d12bad119de755ef878f17bb5c83a",
+      "cells": 66421,
+      "remaining_positive": 23231,
+      "slab_cells": 950,
+      "slab_car_t": 16
+    }
+  },
+  "demo_run": {
+    "seed": 17,
+    "gpu": "NVIDIA A40",
+    "precision": "FP32",
+    "engine_revision": "f6406bc01ab7ccd0b40f8278b3ae1d33d8828b83",
+    "arc_job_id": 11683743,
+    "break_distance_um": 21.5,
+    "max_attachment_distance_um": 18.0,
+    "simulated_days": 21,
+    "sha256": {
+      "model.yaml": "84b72e35abc806c580b9d974134d01cf1856910b4c7f84d0a79e81ae99d42bf0",
+      "dose.csv": "7abfba39fb522fceaee66f77112f747a96c60cb8d778e84181e3af6fba20aa66",
+      "tumor.csv": "bb61822c43c3a58f1b29a8513147334b4297758a7ba2b7671b95c8623121b9e0"
+    },
+    "initial_positive": 72480,
+    "remaining_positive": 54470
   }
 }
