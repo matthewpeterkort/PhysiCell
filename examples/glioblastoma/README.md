@@ -4,7 +4,7 @@
 
 [![PyVista rendering of the reconstructed tissue on day 21 and a magnified 40 µm central slab](results/pbt025-day21.png)](glioblastoma.ipynb)
 
-**Day 21, simultaneous dosing, seed 17, 18 µm spring break distance.** The left panel shows all 65,955 cell centers in the reconstructed PBT025 tissue. The right panel looks down through the central 40 µm. Teal marks live marker-positive tissue, gray marker-negative tissue, gold dying tissue and red CAR T cells. [Explore the 3D data](#inspect-the-tissue-in-3d).
+**Day 21, simultaneous dosing, seed 17, 21.5 µm spring break distance.** The left panel shows all 66,421 cell centers in the reconstructed PBT025 tissue. The right panel looks down through the central 40 µm. Teal marks live marker-positive tissue, gray marker-negative tissue, gold dying tissue and red CAR T cells. [Explore the 3D data](#inspect-the-tissue-in-3d).
 
 ## What this reproduces
 
@@ -103,7 +103,7 @@ Pass a different exported frame as a positional argument, for example `.venv/bin
 
 In the notebook, find **What does the reconstructed tissue look like in 3D?** Set `interactive = True` and rerun that cell to rotate and zoom in Jupyter. GitHub displays the saved camera views. You can also open the [VTK point cloud](results/pbt025-day21.vtp) directly in ParaView.
 
-The file contains the scheduled day-21 cell positions, radii, IDs, types, death flags and a derived marker flag from a repeat of the simultaneous seed-17 run on one A40. It retains all 22,765 positive cells, including those awaiting removal. The central view selects the 997 cells with centers inside a 480 × 320 × 40 µm box. The white regions show gaps between visible cells in that selection.
+The file contains the scheduled day-21 cell positions, radii, IDs, types, death flags and a derived marker flag from a simultaneous seed-17 run on one A40 at 21.5 µm. It retains 23,231 of 37,110 marker-positive cells, including those awaiting removal (37.40% removed). The central view selects the 950 cells with centers inside a 480 × 320 × 40 µm box. The white regions show gaps between visible cells in that selection.
 
 To export your own frame after [running the reconstruction](#reconstruct-the-mixed-tissue), use the [PyVista extra](../../docs/user-guide.md#inspect-a-snapshot-in-3d) or the notebook environment. Replace the manifest path with the frame you want to inspect.
 
@@ -207,4 +207,4 @@ print(f"{remaining:,} of {initial:,} positive cells remain. Removal was {100 * (
 PY
 ```
 
-For simultaneous dosing with seed 17, the recorded A40 run retained **22,765 of 37,110** positive cells, a 38.66% reduction. The ten-seed mean was 36.84%.
+For simultaneous dosing with seed 17, the archived 18 µm A40 run retained **22,765 of 37,110** positive cells, a 38.66% reduction. The ten-seed mean was 36.84%.

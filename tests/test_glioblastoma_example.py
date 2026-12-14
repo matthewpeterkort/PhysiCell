@@ -82,16 +82,21 @@ def test_pyvista_day21_matches_reconstructed_seed17():
     from examples.glioblastoma.view import DAY_21, central_slab
 
     cloud = pv.read(DAY_21)
-    trials = np.genfromtxt(RESULTS / "pbt025.csv", names=True, delimiter=",")
-    expected = trials["simultaneous_remaining"][trials["seed"] == 17].item()
-    assert cloud.field_data["simulation_time"][0] == 30240
+    measurements = json.loads((RESULTS / "measurements.json").read_text())
+    view = measurements["pbt025"]["day21_view"]
+    assert cloud.field_data["simulation_time"][0] == pytest.approx(30240, abs=0.005)
     assert cloud.field_data["time_units"][0] == "min"
-    assert cloud.n_points == len(np.unique(cloud["ID"])) == 65955
+    assert cloud.field_data["random_seed"][0] == view["seed"] == 17
+    assert cloud.field_data["spring_break_distance_um"][0] == view["break_distance_um"]
+    assert view["break_distance_um"] == measurements["demo_run"]["break_distance_um"]
+    assert cloud.n_points == len(np.unique(cloud["ID"])) == view["cells"]
     assert np.isfinite(cloud.points).all() and (cloud["radius"] > 0).all()
-    assert np.count_nonzero(cloud["marker_positive"]) == expected
+    assert np.count_nonzero(cloud["marker_positive"]) == view["remaining_positive"]
     assert not cloud["marker_positive"][cloud["cell_type"] != 0].any()
-    np.testing.assert_array_equal(np.unique(cloud["cell_type"], return_counts=True)[1], [65655, 100, 100, 100])
+    np.testing.assert_array_equal(
+        np.unique(cloud["cell_type"], return_counts=True)[1], [view["cells"] - 300, 100, 100, 100]
+    )
     slab = central_slab(cloud)
-    assert slab.n_points == 997
-    assert np.count_nonzero(slab["cell_type"] != 0) == 15
+    assert slab.n_points == view["slab_cells"]
+    assert np.count_nonzero(slab["cell_type"] != 0) == view["slab_car_t"]
     assert (np.abs(slab.points) <= [240, 160, 20]).all()
