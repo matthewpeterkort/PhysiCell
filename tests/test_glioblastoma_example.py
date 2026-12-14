@@ -16,10 +16,15 @@ RESULTS = EXAMPLE / "results"
 
 
 def test_example_inputs_match_measured_run(tmp_path):
-    hashes = json.loads((RESULTS / "measurements.json").read_text())["sha256"]
+    demo = json.loads((RESULTS / "measurements.json").read_text())["demo_run"]
+    hashes = demo["sha256"]
     prepare(tmp_path)
     for path in [EXAMPLE / "model.yaml", tmp_path / "tumor.csv", tmp_path / "dose.csv"]:
         assert sha256(path.read_bytes()).hexdigest() == hashes[path.name]
+    model = yaml.safe_load((EXAMPLE / "model.yaml").read_text())
+    contacts = model["extensions"]["glioblastoma"]
+    assert contacts["break_distance"] == demo["break_distance_um"]
+    assert all(car["max_attachment_distance"] == 18 for car in contacts["car_t_cells"])
 
 
 def test_marker_estimates_respect_both_individual_and_joint_counts():
