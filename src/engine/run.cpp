@@ -34,6 +34,7 @@
 #include <limits>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 namespace PhysiCell
@@ -107,6 +108,7 @@ struct Run_Model
             return;
         const auto& bounds = field.mesh.bounding_box;
         gpu_motion_grid grid{};
+        grid.dimension = model_dimension(field.options.simulate_2D);
         set_grid_frame(grid, bounds.data());
         const auto dt = settings.time_steps.diffusion;
         const auto last_step = std::floor(std::nextafter(settings.max_time / dt,
@@ -126,17 +128,18 @@ struct Run_Model
                     const auto type = find_cell_definition_index(definitions, definition.type);
                     if (type < 0 || type > std::numeric_limits<resident_type_index>::max())
                         throw std::invalid_argument("Scheduled cell type exceeds the resident type range");
+                    const auto point = model_cell_position(grid.dimension, position);
                     if (!std::all_of(position.begin(), position.end(), [](double x) { return std::isfinite(x); }) ||
-                        !field.mesh.is_position_valid(position[0], position[1], position[2]))
+                        !field.mesh.is_position_valid(point[0], point[1], point[2]))
                         throw std::invalid_argument("Scheduled cell position lies outside the configured domain");
                     scheduled_cell row{.position = {}, .type = static_cast<resident_type_index>(type)};
                     for (int axis = 0; axis < 3; ++axis)
-                        row.position[axis] = import_coordinate(position[axis], bounds.data(), grid, axis);
+                        row.position[axis] = import_coordinate(point[axis], bounds.data(), grid, axis);
                     batch.push_back(row);
                 },
                 [&] { return batch.size(); },
                 [&](std::size_t row) { return definitions.ordered[batch[row].type]->type; },
-                [](std::size_t, int, double) {
+                [](std::size_t, int, double, std::string_view) {
                     throw std::invalid_argument("Scheduled cell CSV rows use cell-type defaults");
                 },
                 [&](std::size_t count) { batch.reserve(count); }, true});

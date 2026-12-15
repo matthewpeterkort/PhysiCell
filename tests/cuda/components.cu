@@ -62,7 +62,7 @@ const gpu_telemetry& batch_field_telemetry(const batch_field* field)
 
 void batch_solve_3D_LOD(batch_field* g)
 {
-    enqueue_3D_LOD(g);
+    enqueue_LOD(g);
     CUDA_CHECK(cudaDeviceSynchronize());
 }
 

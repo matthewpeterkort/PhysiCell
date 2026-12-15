@@ -208,7 +208,7 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, residen
 {
     // Reuse the two key buffers. Neither is live between index construction
     // and the next step, and contact capture keeps its own sorted geometry.
-    if (!p.compact_snapshots || !p.capture_contacts || p.view.custom_width || p.view.attacks ||
+    if (!p.compact_snapshots || !p.capture_contacts || p.view.custom_width || p.view.attacks || p.view.rule_state.rate_width ||
         !p.view.orientation || !p.view.pressure ||
         count < resident_transfer_rows)
         return 0;
@@ -354,6 +354,14 @@ static void resident_capture_cell_records(gpu_resident_cells& p, resident_snapsh
     {
         snapshot.attacks.resize(count);
         p.attacks.download(snapshot.attacks);
+    }
+    if (p.snapshot_rule_layout && count)
+    {
+        const auto rates = p.view.rule_state.saved_rates(count);
+        snapshot.rule_rates.layout = p.snapshot_rule_layout;
+        snapshot.rule_rates.width = p.view.rule_state.rate_width;
+        snapshot.rule_rates.values.resize(rates.size());
+        CUDA_CHECK(cudaMemcpy(snapshot.rule_rates.values.data(), rates.data(), rates.size_bytes(), cudaMemcpyDeviceToHost));
     }
     if (p.view.spring_degree)
     {

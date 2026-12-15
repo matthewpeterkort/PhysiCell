@@ -1,10 +1,9 @@
 #pragma once
 
 #include "../cell/phenotype_and_interactions.cuh"
-#include "../cell/rules.cuh"
 #include "../extensions/phenotype.cuh"
-#include "columns.cuh"
 #include "profiles.cuh"
+#include "rules.cuh"
 
 #include <cstddef>
 #include <cstdint>
@@ -121,6 +120,7 @@ static __device__ void resident_change_type(resident_view view, cell_slot slot, 
         for (int axis = 0; axis < 3; ++axis)
             view.bias_direction[slot].axes[axis] = type.motility.bias_direction[axis];
     resident_store_rates(view, slot, type.secretion, type.death_rates);
+    view.rule_state.change_type(slot);
 }
 
 template<class Rule>
@@ -143,35 +143,51 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
             cell.exchange_pending = false;
         }
     }
+    bool stop_attack = false;
     if (view.transformations && cell.death < 0)
     {
         const auto first_rate = cell.type * view.types_count;
         const gpu_transformation_cell input{cell.id, first_rate, first_rate + view.types_count};
-        const auto target = select_transformation(input, view.transformations, dt, view.seed, epoch);
+        const auto target = view.rule_program.rates.offsets
+            ? select_transformation_with_rates(input, dt, view.seed, epoch,
+                resident_transformation_rates{view, slot, first_rate})
+            : select_transformation(input, view.transformations, dt, view.seed, epoch);
         if (target >= 0)
         {
             resident_change_type(view, slot, target);
             if (view.attacks)
             {
-                view.attacks[slot].target = gpu_no_contact;
+                stop_attack = view.attacks[slot].target != gpu_no_contact;
                 view.attacks[slot].delivered = 0.0;
             }
         }
     }
     const auto& type = view.types[cell.type];
     const auto voxel = view.locations[slot].diffusion_voxel;
+    real cycle_entry_rate = no_rule_result;
     for (auto i = type.first_rule; voxel >= 0 && i < type.last_rule; ++i)
     {
-        const auto& rule = view.rules[i];
-        const gpu_rule_job job{static_cast<unsigned int>(voxel), i, cell.death >= 0};
-        const auto result = evaluate_density_rule(density, voxels, view.signals, rule.rule, job);
+        const auto& rule = view.rule_program.rules[i];
+        const resident_signal_reader read_signal{view, density, voxels, static_cast<unsigned int>(voxel), slot};
+        const auto result = evaluate_rule(view.rule_program.signals, rule.rule, cell.death >= 0, read_signal);
         if (result == no_rule_result)
             continue;
-        switch (rule.target)
+        switch (rule.target.behavior)
         {
         case resident_behavior::migration_speed: view.migration_speed[slot] = result; break;
-        case resident_behavior::death_rate: resident_set_rate(view, slot, resident_max_substrates + rule.index, result); break;
-        case resident_behavior::secretion: resident_set_rate(view, slot, rule.index, result); break;
+        case resident_behavior::death_rate: resident_set_rate(view, slot, resident_max_substrates + rule.target.index, result); break;
+        case resident_behavior::secretion: resident_set_rate(view, slot, rule.target.index, result); break;
+        case resident_behavior::cycle_entry:
+            if (cell.death < 0 && cell.phase == type.live_phase)
+            {
+                cycle_entry_rate = result;
+                view.rule_state.rates_at(slot)[rule.rate_column] = result;
+            }
+            break;
+        case resident_behavior::attack:
+        case resident_behavior::transformation:
+            view.rule_state.rates_at(slot)[rule.rate_column] = result;
+            break;
         }
     }
 
@@ -203,9 +219,13 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
     const gpu_lifecycle_cell input{cell.total_volume, rupture, phase, cell.id,
         0, cell.death < 0 ? resident_death_models : 0};
     const auto result = evaluate_lifecycle<custom>(input, view.links, choices, dt, view.seed, epoch,
-                                                        cycle_multiplier);
+        cycle_multiplier, cycle_entry_rate == no_rule_result ? nullptr : &cycle_entry_rate);
     if (result.death_model >= 0)
+    {
         resident_start_death(view, slot, type, result.death_model, cytoplasmic_target);
+        if (view.attacks)
+            stop_attack = view.attacks[slot].target != gpu_no_contact;
+    }
     cell.elapsed = result.elapsed;
     if (result.destination >= 0)
     {
@@ -215,8 +235,10 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
     }
     cell.divide = result.divide;
     cell.remove = result.remove;
-    if (result.divide || result.remove)
-        resident_set_bits(&view.control->population_events,
-            (result.divide ? division_event : 0u) | (result.remove ? removal_event : 0u), view.distributed);
+    cell.attack_stop_pending = stop_attack;
+    const auto events = (result.divide ? division_event : 0u) | (result.remove ? removal_event : 0u) |
+                        (stop_attack ? stop_attack_event : 0u);
+    if (events)
+        resident_set_bits(&view.control->population_events, events, view.distributed);
 }
 } // namespace BioFVM

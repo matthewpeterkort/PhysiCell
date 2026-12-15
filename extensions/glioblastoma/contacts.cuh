@@ -90,6 +90,8 @@ static __global__ void resolve_springs(unsigned int first, resident_view view, c
     const auto count = view.control->exhausted ? 0u : view.spring_counts[tumor];
     for (unsigned int i = 0; i < count; ++i)
     {
+        if (!resident_spring_owned_by(view, tumor, i, spring_owner::docking))
+            continue;
         const auto slot = links[i];
         const auto delta = displacement(view, tumor, slot);
         if (distance_squared(delta) > cutoff_squared)
@@ -119,7 +121,7 @@ static __global__ void resolve_springs(unsigned int first, resident_view view, c
     // A stretched spring breaks before the actor chooses whether to redock.
     // Expiry and killing consume the actor's turn, so they stay queued.
     while (broken != gpu_no_contact)
-        resident_detach(view, events.take_first(broken), tumor);
+        resident_detach(view, events.take_first(broken), tumor, spring_owner::docking);
     events.first_kill[tumor] = killer;
     events.next[tumor] = releases;
 }
@@ -127,7 +129,7 @@ static __global__ void resolve_springs(unsigned int first, resident_view view, c
 static __device__ bool suppress_motility(resident_view view, cell_slot slot, contact_events events,
     const Car& car, unsigned int tumor_type, real dt, std::uint64_t epoch)
 {
-    const bool attached = view.spring_counts[slot] != 0;
+    const bool attached = resident_first_owned_spring(view, slot, spring_owner::docking) != gpu_no_contact;
     if (attached && events.next[slot] == slot)
         return true;
     if (attached && !car.max_motile_occupancy)
@@ -198,9 +200,9 @@ static __global__ void commit_contacts(unsigned int first, resident_view view, c
     while (head != gpu_no_contact)
     {
         const auto actor = events.take_first(head);
-        if (view.spring_counts[actor])
-            resident_detach(view, actor, tumor);
-        else if (!resident_attach(view, actor, tumor))
+        if (resident_first_owned_spring(view, actor, spring_owner::docking) != gpu_no_contact)
+            resident_detach(view, actor, tumor, spring_owner::docking);
+        else if (!resident_attach(view, actor, tumor, spring_owner::docking))
             return;
     }
     if (events.first_kill[tumor] != gpu_no_contact && view.cells[tumor].death < 0)

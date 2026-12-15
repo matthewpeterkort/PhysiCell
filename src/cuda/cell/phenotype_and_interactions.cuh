@@ -43,19 +43,29 @@ static gpu_phenotype_output update_phenotype_values(const gpu_phenotype_input& i
     return result;
 }
 
+template<class ReadRate>
+#if defined(__CUDACC__)
+__host__ __device__
+#endif
+static int select_transformation_with_rates(const gpu_transformation_cell& cell, real dt,
+                                            unsigned int seed, std::uint64_t step, ReadRate read_rate)
+{
+    for (auto rate = cell.first_rate; rate < cell.end_rate; ++rate)
+    {
+        const auto type = rate - cell.first_rate;
+        if (event_occurs(read_rate(rate) * dt, seed, step, cell.id, 8, type, true))
+            return static_cast<int>(type);
+    }
+    return -1;
+}
+
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
 static int select_transformation(const gpu_transformation_cell& cell, const real* rates,
                                  real dt, unsigned int seed, std::uint64_t step)
 {
-    for (auto rate = cell.first_rate; rate < cell.end_rate; ++rate)
-    {
-        const auto type = rate - cell.first_rate;
-        if (event_occurs(rates[rate] * dt, seed, step, cell.id, 8, type, true))
-            return static_cast<int>(type);
-    }
-    return -1;
+    return select_transformation_with_rates(cell, dt, seed, step, [&](unsigned int i) { return rates[i]; });
 }
 
 template<bool modulated = false>
@@ -64,7 +74,8 @@ __host__ __device__
 #endif
 static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, const gpu_cycle_link* links,
                                                const gpu_death_choice* deaths, real dt, unsigned int seed,
-                                               std::uint64_t step, real cycle_multiplier = 1)
+                                               std::uint64_t step, real cycle_multiplier = 1,
+                                               const real* cycle_entry_rate = nullptr)
 {
     auto phase = cell.current_phase;
     auto rupture = cell.rupture_volume;
@@ -87,6 +98,8 @@ static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, c
         if (link.waits_for_rupture && cell.total_volume < rupture)
             continue;
         auto rate = link.rate;
+        if (cycle_entry_rate && result.death_model < 0 && i == phase.first_link)
+            rate = *cycle_entry_rate;
         if constexpr (modulated)
             if (cell.first_death != cell.end_death && result.death_model < 0)
                 rate *= cycle_multiplier;

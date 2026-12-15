@@ -81,6 +81,7 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -92,9 +93,10 @@ namespace PhysiCell
 
 
 
-static gpu_motion_grid pack_motion_grid(const Cartesian_Mesh& mesh)
+static gpu_motion_grid pack_motion_grid(const Cartesian_Mesh& mesh, spatial_dimension dimension)
 {
 	gpu_motion_grid grid{};
+	grid.dimension = dimension;
 	grid.spacing[0] = mesh.dx;
 	grid.spacing[1] = mesh.dy;
 	grid.spacing[2] = mesh.dz;
@@ -149,7 +151,7 @@ static std::size_t checked_sum(std::size_t a, std::size_t b, const char* descrip
 }
 
 static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, unsigned int type,
-    const resident_type& resident_defaults, bool movable, bool active, bool outside)
+    const resident_type& resident_defaults, bool movable, bool active, bool outside, bool planar)
 {
 	resident_cell row{};
 	row.phenotype = pack_phenotype_input(phenotype);
@@ -170,9 +172,82 @@ static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, uns
 	std::copy(phenotype.motility.motility_vector.begin(), phenotype.motility.motility_vector.end(), row.motility);
 	std::copy(phenotype.motility.migration_bias_direction.begin(),
 	          phenotype.motility.migration_bias_direction.end(), row.bias_direction);
+	if (planar)
+	{
+		row.bias_direction[2] = 0;
+		row.motility[2] = 0;
+	}
 	std::copy(phenotype.secretion.secretion_rates.begin(), phenotype.secretion.secretion_rates.end(), row.secretion);
 	std::copy(phenotype.death.rates.begin(), phenotype.death.rates.end(), row.death_rates);
 	return row;
+}
+
+enum class Resident_Initial_Override
+{
+	stored_per_cell,
+	custom_scalar,
+	unsupported,
+	unsupported_rate_or_mechanics,
+};
+
+static Resident_Initial_Override classify_resident_initial_override(int behavior,
+	const std::unordered_map<int, Resident_Initial_Override>& capabilities, const Signal_Behavior& signals)
+{
+	if (signals.custom_scalar_index(behavior) >= 0)
+		return Resident_Initial_Override::custom_scalar;
+
+	const auto found = capabilities.find(behavior);
+	return found == capabilities.end() ? Resident_Initial_Override::unsupported : found->second;
+}
+
+static std::unordered_map<int, Resident_Initial_Override> resident_initial_override_capabilities(
+	const Microenvironment& field, const Cell_Definitions& definitions, const Signal_Behavior& signals)
+{
+	std::unordered_map<int, Resident_Initial_Override> capabilities;
+	const auto add = [&](int index, Resident_Initial_Override support) {
+		if (index >= 0)
+			capabilities.emplace(index, support);
+	};
+
+	capabilities.emplace(initial_volume, Resident_Initial_Override::stored_per_cell);
+	add(signals.find_behavior_index("apoptosis"), Resident_Initial_Override::stored_per_cell);
+	add(signals.find_behavior_index("necrosis"), Resident_Initial_Override::stored_per_cell);
+	add(signals.find_behavior_index("migration speed"), Resident_Initial_Override::stored_per_cell);
+	add(signals.find_behavior_index("is_movable"), Resident_Initial_Override::stored_per_cell);
+	add(signals.find_behavior_index("damage rate"), Resident_Initial_Override::stored_per_cell);
+	add(signals.find_behavior_index("damage repair rate"), Resident_Initial_Override::stored_per_cell);
+	add(signals.find_behavior_index("maximum number of cell attachments"),
+	    Resident_Initial_Override::unsupported_rate_or_mechanics);
+	for (const auto& substrate : field.density_names)
+	{
+		add(signals.find_behavior_index(substrate + " secretion"), Resident_Initial_Override::stored_per_cell);
+		add(signals.find_behavior_index(substrate + " secretion target"),
+		    Resident_Initial_Override::unsupported_rate_or_mechanics);
+		add(signals.find_behavior_index(substrate + " uptake"),
+		    Resident_Initial_Override::unsupported_rate_or_mechanics);
+		add(signals.find_behavior_index(substrate + " export"),
+		    Resident_Initial_Override::unsupported_rate_or_mechanics);
+	}
+	for (const auto& definition : definitions.ordered)
+		add(signals.find_behavior_index("adhesive affinity to " + definition->name),
+		    Resident_Initial_Override::unsupported_rate_or_mechanics);
+	return capabilities;
+}
+
+static Resident_Initial_Override require_resident_initial_override(const Cell_Definition& definition, int behavior,
+	std::string_view label, const std::unordered_map<int, Resident_Initial_Override>& capabilities,
+	const Signal_Behavior& signals)
+{
+	const auto support = classify_resident_initial_override(behavior, capabilities, signals);
+	if (support == Resident_Initial_Override::custom_scalar &&
+		signals.custom_scalar_index(behavior) >= definition.custom_data.scalar_count())
+		throw std::invalid_argument("Unsupported per-cell override for resident CUDA: " + std::string(label));
+	if (support == Resident_Initial_Override::unsupported_rate_or_mechanics)
+		throw std::invalid_argument(
+			"Unsupported per-cell rate or mechanics override for resident CUDA: " + std::string(label));
+	if (support == Resident_Initial_Override::unsupported)
+		throw std::invalid_argument("Unsupported per-cell override for resident CUDA: " + std::string(label));
+	return support;
 }
 
 // Scalars precede vectors in every packed custom row. Fill gaps from the
@@ -230,8 +305,10 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
     const std::string& initial_path,
     const std::string& resident_snapshot_mesh, double time, Snapshot_Format format, std::size_t scheduled_cells)
 {
-	if (microenvironment.options.simulate_2D || !microenvironment.mesh.regular_mesh)
-		throw std::invalid_argument("Resident CUDA cells require a regular 3D mesh and standard division");
+	if (!microenvironment.mesh.regular_mesh)
+		throw std::invalid_argument("Resident CUDA cells require a regular mesh");
+	const auto dimension = model_dimension(microenvironment.options.simulate_2D);
+	const bool planar = is_planar(dimension);
 
 	const auto& bounds = microenvironment.mesh.bounding_box;
 
@@ -241,7 +318,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	const unsigned int substrates = microenvironment.number_of_densities();
 	if (!substrates || substrates > resident_max_substrates)
 		throw std::invalid_argument("Unsupported substrate count for resident CUDA cells");
-	initial.motion.diffusion_grid = pack_motion_grid(microenvironment.mesh);
+	initial.motion.diffusion_grid = pack_motion_grid(microenvironment.mesh, dimension);
 	initial.spacing = {real(microenvironment.mesh.dx), real(microenvironment.mesh.dy), real(microenvironment.mesh.dz)};
 	initial.voxel_volume = microenvironment.mesh.dV;
 	initial.seed = random.seed();
@@ -278,8 +355,9 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	const double width = linked ? 30 : settings.gpu_mechanics_bin_width;
 	const bool host_bins = width == 30;
 	Cartesian_Mesh underlying_mesh;
-	underlying_mesh.resize(bounds[0], bounds[3], bounds[1], bounds[4], bounds[2], bounds[5], width, width, width);
-	initial.motion.mechanics_grid = pack_motion_grid(underlying_mesh);
+	underlying_mesh.resize(bounds[0], bounds[3], bounds[1], bounds[4], bounds[2], bounds[5],
+	                       width, width, planar ? microenvironment.mesh.dz : width);
+	initial.motion.mechanics_grid = pack_motion_grid(underlying_mesh, dimension);
 	initial.mechanics_voxels = underlying_mesh.voxel_count();
 	if (host_bins)
 		initial.stencil_size = stencil_size(initial.motion.mechanics_grid);
@@ -297,7 +375,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	initial.seed_types.reserve(types);
 	for (unsigned int type = 0; type < types; ++type)
 		initial.seed_types.push_back(pack_initial_cell(seed_defaults[type], 0, type, initial.types[type],
-		    definitions.ordered[type]->is_movable, true, false));
+		    definitions.ordered[type]->is_movable, true, false, planar));
 	if (scheduled_cells)
 		initial.insertion_types = initial.seed_types;
 	if (generated && !tissue.positions && tissue.distributions.empty())
@@ -327,6 +405,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		reserve_rows(0);
 		using Behavior_Override = std::pair<int, double>;
 		std::unordered_map<std::size_t, std::vector<Behavior_Override>> overrides;
+		const auto override_capabilities = resident_initial_override_capabilities(microenvironment, definitions, signals);
 		const auto grow_reach = [&](int voxel, const Phenotype& phenotype) {
 			if (!host_bins)
 				return;
@@ -341,22 +420,24 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 				                                "Rebuild with SLOT_BITS=64 to support more than 32-bit slot counts.");
 			    const auto type = find_cell_definition_index(definitions, definition.type);
 			    const auto& grid = initial.motion.diffusion_grid;
+			    const auto point = model_cell_position(dimension, position);
 			    gpu_cell_location location{};
 			    for (int axis = 0; axis < 3; ++axis)
-				    location.position[axis] = import_coordinate(position[axis], bounds.data(), grid, axis);
+				    location.position[axis] = import_coordinate(point[axis], bounds.data(), grid, axis);
 			    location.diffusion_voxel = motion_voxel(grid, location.position);
 			    location.mechanics_voxel = host_bins ? motion_voxel(initial.motion.mechanics_grid, location.position) : -1;
 			    if (host_bins && location.mechanics_voxel < 0)
-				    location.mechanics_voxel = underlying_mesh.nearest_voxel_index(position[0], position[1], position[2]);
+				    location.mechanics_voxel = underlying_mesh.nearest_voxel_index(point[0], point[1], point[2]);
 			    if (keep_draws)
 			    {
 				    // Upstream draws a default orientation before the chosen definition.
 				    random.uniform();
 				    random.uniform();
 				    const double theta = random.uniform() * 6.28318530717959;
-				    const double z_orientation = 2.0 * random.uniform() - 1.0;
+				    const double z_draw = random.uniform();
 				    if (keep_orientation)
 				    {
+					    const double z_orientation = planar ? 0.0 : 2.0 * z_draw - 1.0;
 					    const double xy = std::sqrt(1.0 - z_orientation * z_orientation);
 					    imports.orientations.push_back({{real(xy * std::cos(theta)), real(xy * std::sin(theta)), real(z_orientation)}});
 				    }
@@ -367,17 +448,23 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		    },
 		    [&] { return imports.size(); },
 		    [&](std::size_t slot) { return definitions.ordered[imports.types[slot]]->type; },
-		    [&](std::size_t slot, int behavior, double value) {
-			    const int scalar = signals.custom_scalar_index(behavior);
-			    if (scalar < 0)
-				    overrides[slot].emplace_back(behavior, value);
-			    else if (scalar < definitions.ordered[imports.types[slot]]->custom_data.scalar_count())
+		    [&](std::size_t slot, int behavior, double value, std::string_view label) {
+			    const auto& definition = *definitions.ordered[imports.types[slot]];
+			    const auto support = require_resident_initial_override(
+			        definition, behavior, label, override_capabilities, signals);
+			    if (support == Resident_Initial_Override::custom_scalar)
 			    {
+				    const auto scalar = signals.custom_scalar_index(behavior);
 				    fill_custom_rows(initial, slot + 1);
 				    initial.custom_values[slot * custom_width + scalar] = real(value);
 			    }
+			    else
+				    overrides[slot].emplace_back(behavior, value);
 		    },
-		    reserve_rows});
+		    reserve_rows, false,
+		    [&](const Cell_Definition& definition, int behavior, std::string_view label) {
+			    require_resident_initial_override(definition, behavior, label, override_capabilities, signals);
+		    }});
 		finish_custom_rows(initial, store_custom);
 		if (linked)
 			initial.membership = pack_mechanics_membership(underlying_mesh.voxel_count(), initial.locations);
@@ -423,18 +510,9 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		{
 			const auto slot = entry.first;
 			const auto movable = apply_overrides(initial.cells[slot], initial.locations[slot], entry.second);
-			const auto& defaults = seed_defaults[initial.cells[slot].type];
-			if (seed_phenotype.secretion.uptake_rates != defaults.secretion.uptake_rates ||
-			    seed_phenotype.secretion.saturation_densities != defaults.secretion.saturation_densities ||
-			    seed_phenotype.secretion.net_export_rates != defaults.secretion.net_export_rates ||
-			    seed_phenotype.mechanics.cell_adhesion_affinities !=
-			        defaults.mechanics.cell_adhesion_affinities ||
-			    seed_phenotype.mechanics.maximum_number_of_attachments !=
-			        defaults.mechanics.maximum_number_of_attachments)
-				throw std::invalid_argument("Unsupported per-cell rate or mechanics override for resident CUDA");
 			auto& row = initial.cells[slot];
 			auto updated = pack_initial_cell(seed_phenotype, row.id, row.type, initial.types[row.type], movable,
-			                                row.active, row.outside);
+			                                 row.active, row.outside, planar);
 			std::copy_n(row.orientation, 3, updated.orientation);
 			row = updated;
 		}

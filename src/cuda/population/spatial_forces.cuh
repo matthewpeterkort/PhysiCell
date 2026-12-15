@@ -6,7 +6,7 @@ namespace BioFVM
 {
 // Spatial rank owns the force calculation. Dense row owns the mutable state.
 // Only the resulting force (and requested observations) crosses between them.
-template<class Cell>
+template<bool observe_contacts, class Cell>
 static __global__ void spatial_forces(unsigned int first, resident_view view,
     pair_geometry<Cell, spatial_xyz, float> pairs, resident_velocity* velocities,
     unsigned int* contact_counts)
@@ -15,6 +15,7 @@ static __global__ void spatial_forces(unsigned int first, resident_view view,
     if (rank >= view.control->count || view.control->exhausted)
         return;
     const auto row = pairs.voxel_cells[rank];
+    const auto observe = begin_rule_contacts<observe_contacts, true>(view, row, pairs.voxel_cells);
     const auto evaluate = [&] {
         if constexpr (std::is_same_v<Cell, single_type_radius>)
             return view.cells[row].movable && !view.cells[row].outside;
@@ -23,12 +24,14 @@ static __global__ void spatial_forces(unsigned int first, resident_view view,
     }();
     if (!evaluate)
     {
+        if constexpr (observe_contacts)
+            observe_stationary_contacts<true>(view, row, rank, pairs, observe);
         if (contact_counts)
             contact_counts[row] = 0;
         return;
     }
     gpu_pair_result result{};
-    visit_pairs<false, true>(pairs, rank, result, nullptr);
+    visit_pairs<false, true>(pairs, rank, result, nullptr, observe);
     velocities[row] = {{result.velocity[0], result.velocity[1], result.velocity[2]}};
     if (view.pressure)
         view.pressure[row] = result.pressure;
@@ -36,6 +39,7 @@ static __global__ void spatial_forces(unsigned int first, resident_view view,
         contact_counts[row] = result.contacts;
 }
 
+template<spatial_dimension dimension>
 static __global__ void integrate_rows(unsigned int first, resident_view view,
     const resident_velocity* velocities, const real* density, unsigned int nx, unsigned int ny,
     unsigned int nz, unsigned int voxels, gpu_gradient_spacing spacing, real dt,
@@ -46,6 +50,6 @@ static __global__ void integrate_rows(unsigned int first, resident_view view,
         !view.cells[row].movable || view.cells[row].outside)
         return;
     resident_update_motility(view, row, density, nx, ny, nz, voxels, spacing, dt, epoch);
-    resident_integrate_motion(view, row, velocities[row].axes, motion, false);
+    resident_integrate_motion(view, row, velocities[row].axes, motion, false, dimension);
 }
 } // namespace BioFVM

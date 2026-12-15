@@ -4,8 +4,11 @@ import math
 import re
 import struct
 import subprocess
+from copy import deepcopy
+from pathlib import Path
 
 import pytest
+from physicell import Snapshot
 from resident_cases import (
     ROOT,
     SOURCE,
@@ -217,6 +220,35 @@ def test_initial_fields(tmp_path):
         assert result.returncode == 1 and message in result.stderr, result
 
 
+def test_initial_csv_preserves_omitted_substrate_defaults(tmp_path):
+    filename, output = configure(tmp_path, "field-csv")
+    model = read_model(filename)
+    substrates = model["microenvironment_setup"]["substrates"]
+    defaults = [10 + index for index in range(len(substrates))]
+    for substrate, value in zip(substrates, defaults):
+        substrate["initial_condition"] = str(value)
+
+    field_file = Path(model["microenvironment_setup"]["options"]["initial_condition"]["filename"])
+    field_file.write_text(
+        "x,y,z," + substrates[0]["name"] + "\n" + "".join(
+            f"{x + 0.5},{y + 0.5},{z + 0.5},{100 + x + 3 * y + 9 * z}\n"
+            for z in range(3)
+            for y in range(3)
+            for x in range(3)
+        )
+    )
+    write_model(model, filename)
+    assert run_model(ROOT / "project_gpu", filename) == 0
+
+    width, voxels, values = load_mat(output / "initial_microenvironment0.mat")
+    assert (width, voxels) == (9, 27)
+    for voxel in range(voxels):
+        x, y, z = voxel % 3, voxel // 3 % 3, voxel // 9
+        assert values[width * voxel + 4] == 100 + x + 3 * y + 9 * z
+        for substrate in range(1, len(substrates)):
+            assert values[width * voxel + 4 + substrate] == defaults[substrate]
+
+
 def test_fixed_field_snapshot(tmp_path):
     filename, output = configure(tmp_path, "field-csv")
     model = read_model(filename)
@@ -252,6 +284,125 @@ def test_generated_cells(tmp_path):
         links = [int(target) for target in line.partition(":")[2].strip().split(",") if target]
         assert links == sorted(links)
     print("Device-generated seeding, ordered voxel membership, and replay passed")
+
+
+def set_rules(model, directory, rules):
+    path = directory / "rules.csv"
+    path.write_text(rules)
+    model["cell_rules"] = [
+        {"enabled": "true", "protocol": "CBHG", "version": "3.0", "format": "csv",
+         "folder": str(directory), "filename": path.name}
+    ]
+
+
+@pytest.mark.parametrize("generated", [False, True])
+def test_planar_model(tmp_path, generated):
+    model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    model["domain"]["use_2D"] = "true"
+    model["overall"]["max_time"] = "0.375"
+    output = tmp_path / "output"
+    model["save"]["folder"] = str(output)
+    nutrient = model["microenvironment_setup"]["substrates"][0]
+    nutrient["physical_parameter_set"]["decay_rate"] = "1"
+    nutrient["Dirichlet_options"] = [{"ID": "zmax", "enabled": "true", "value": "99"}]
+    phenotype = model["cell_definitions"][0]["phenotype"]
+    phenotype["secretion"][0]["uptake_rate"] = "0"
+    set_rules(model, tmp_path, "spheroid,nutrient,increases,cycle entry,10,0.1,1,0\n")
+    phenotype["motility"]["options"]["enabled"] = "true"
+    phenotype["motility"]["persistence_time"] = "0.1"
+
+    positions = model["initial_conditions"]["cell_positions"]
+    positions["enabled"] = str(not generated).lower()
+    positions["folder"] = str(tmp_path)
+    (tmp_path / "cells.csv").write_text("x,y,z,type\n0,0,17,spheroid\n")
+    model["user_parameters"]["number_of_cells"]["value"] = "1" if generated else "0"
+    insertion = tmp_path / "insert.csv"
+    insertion.write_text("x,y,z,type\n40,40,-17,spheroid\n")
+    model["cell_insertions"] = [{"time": "0.125", "positions": str(insertion)}]
+
+    filename = tmp_path / "planar.yaml"
+    write_model(model, filename)
+    assert run_model(ROOT / "project_gpu", filename) == 3
+    initial = Snapshot(output / "initial.json")
+    final = Snapshot(output / "final.json")
+    assert (initial.cell_column("position")[:, 2] == 0).all()
+    positions = final.cell_column("position")
+    assert (positions[:, 2] == 0).all()
+    assert (positions[0, :2] != initial.cell_column("position")[0, :2]).any()
+    assert final.cell_column("current_cycle_phase_exit_rate").max() > 0
+    assert final.substrate("nutrient").shape == (12 * 12,)
+    assert final.substrate("nutrient") == pytest.approx([1 / (1 + 0.125 / 2) ** 8] * (12 * 12))
+
+
+@pytest.mark.parametrize("behavior", ["attack", "transformation"])
+def test_rules_read_cell_signals(tmp_path, behavior):
+    model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    model["domain"]["use_2D"] = "true"
+    model["overall"].update(max_time="0.375", dt_phenotype="0.125", dt_mechanics="0.125")
+    output = tmp_path / "output"
+    model["save"]["folder"] = str(output)
+    model["initial_conditions"]["cell_positions"]["folder"] = str(tmp_path)
+    target = model["cell_definitions"][0]
+    for name in ("cell_cell_adhesion_strength", "cell_cell_repulsion_strength"):
+        target["phenotype"]["mechanics"][name] = "0"
+    actor = deepcopy(target)
+    actor.update(name="actor", ID="1")
+    model["cell_definitions"].append(actor)
+    (tmp_path / "cells.csv").write_text("x,y,z,type\n0,0,0,spheroid\n5,0,0,actor\n")
+
+    if behavior == "attack":
+        actor["phenotype"]["cell_interactions"] = {"attack_damage_rate": "100", "attack_duration": "100"}
+        set_rules(
+            model, tmp_path,
+            "actor,contact with spheroid,increases,attack spheroid,100,0.1,1,0\n"
+            "actor,pressure,increases,migration speed,4,0.1,1,0\n"
+            "spheroid,damage,increases,apoptosis,100,0.1,1,0\n"
+            "spheroid,dead,increases,nutrient secretion,2,0.1,1,1\n",
+        )
+    else:
+        named(target["phenotype"]["death"], "apoptosis")["death_rate"] = "100"
+        converted = deepcopy(actor)
+        converted.update(name="converted", ID="2")
+        model["cell_definitions"].append(converted)
+        set_rules(model, tmp_path, "actor,contact with dead cell,increases,transform to converted,100,0.1,1,0\n")
+
+    filename = tmp_path / "rules.yaml"
+    write_model(model, filename)
+    assert run_model(ROOT / "project_gpu", filename) == 2
+    final = Snapshot(output / "final.json")
+    assert final.cell_column("dead").tolist() == [1, 0]
+    if behavior == "attack":
+        assert final.cell_column("damage")[0] >= 12.5
+        assert final.cell_column("migration_speed")[1] > 1
+        assert final.cell_column("attack_rates")[1, 0] > 50
+        assert final.cell_column("secretion_rates")[0] > 1
+    else:
+        assert final.cell_column("cell_type").tolist() == [0, 2]
+
+
+@pytest.mark.parametrize("bin_width", ["10", "30"], ids=["spatial", "indexed"])
+def test_immovable_cells_observe_contact_rules(tmp_path, bin_width):
+    model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    model["domain"]["use_2D"] = "true"
+    model["overall"].update(max_time="0.375", dt_phenotype="0.125", dt_mechanics="0.125")
+    model["options"]["gpu_mechanics_bin_width"] = bin_width
+    output = tmp_path / "output"
+    model["save"]["folder"] = str(output)
+    model["initial_conditions"]["cell_positions"]["folder"] = str(tmp_path)
+    (tmp_path / "cells.csv").write_text(
+        "x,y,z,type,is_movable\n0,0,0,spheroid,0\n5,0,0,spheroid,1\n65,0,0,spheroid,0\n"
+    )
+    set_rules(model, tmp_path, "spheroid,contact with live cell,increases,nutrient secretion,2,0.1,1,0\n")
+    filename = tmp_path / "rules.yaml"
+    write_model(model, filename)
+
+    assert run_model(ROOT / "project_gpu", filename) == 3
+    final = Snapshot(output / "final.json")
+    assert final.cell_column("secretion_rates").ravel().tolist() == pytest.approx([2 / 1.1, 2 / 1.1, 0])
+    positions = final.cell_column("position")
+    assert positions[0].tolist() == [0, 0, 0]
+    assert positions[1, 0] > 5
+    assert positions[2].tolist() == [65, 0, 0]
 
 
 def test_contact_sets(tmp_path, fp32):
@@ -300,10 +451,42 @@ def test_secretion_order(tmp_path):
     print("Shared-voxel resident secretion order passed")
 
 
+@pytest.mark.parametrize("diffusion", ["0", "100"])
+def test_cell_exchange_preserves_fixed_faces(tmp_path, diffusion):
+    filename, output = configure(tmp_path, "transport-order")
+    model = read_model(filename)
+    model["overall"]["max_time"] = "0.02"
+    substrates = model["microenvironment_setup"]["substrates"]
+    for substrate in substrates:
+        substrate["physical_parameter_set"]["diffusion_coefficient"] = diffusion
+    substrate = named(substrates, "anti_tumoral_factor")
+    xmin = next(face for face in substrate["Dirichlet_options"] if face["ID"] == "xmin")
+    xmin.update(enabled="true", value="30")
+    write_model(model, filename)
+    assert run_model(ROOT / "project_gpu", filename) == 1
+    _, voxels, field = load_mat(output / "final_microenvironment0.mat")
+    assert voxels == 2 and field[4] == 30.0
+
+
 def test_removal_and_rate_columns(tmp_path, scalar):
     directory = tmp_path
     check_rate_columns_during_population_changes(directory, scalar)
     check_removal_order(directory)
+
+
+@pytest.mark.parametrize("ids", [(42, 0, 19), (10, 49, 3)])
+def test_asymmetric_division_with_sparse_type_ids(tmp_path, ids):
+    filename, output = configure(tmp_path, "asymmetric")
+    model = read_model(filename)
+    for definition, cell_type in zip(model["cell_definitions"], ids):
+        definition["ID"] = str(cell_type)
+    write_model(model, filename)
+
+    assert run_model(ROOT / "project_gpu", filename) == 64
+    final_types = read_column(output, "cell_type")
+    assert final_types.count(ids[0]) == 16
+    assert final_types.count(ids[1]) == 32
+    assert final_types.count(ids[2]) == 16
 
 
 @pytest.mark.parametrize(

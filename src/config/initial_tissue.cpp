@@ -65,6 +65,7 @@
 ###############################################################################
 */
 
+#include <cmath>
 #include <sstream>
 
 #include <filesystem>
@@ -73,6 +74,22 @@
 #include "initial_cell_csv.h"
 
 namespace PhysiCell{
+
+struct sampling_interval
+{
+    double lower, upper;
+};
+
+static sampling_interval normal_sampling_interval(const Initial_Distribution& distribution)
+{
+    const bool logarithmic = distribution.kind != Distribution_Kind::normal;
+    const sampling_interval bounds{distribution.lower.value_or(logarithmic ? 0.0 : -9e99),
+                                   distribution.upper.value_or(9e99)};
+    if (!(bounds.lower < bounds.upper) || (logarithmic && bounds.lower < 0))
+        throw std::invalid_argument("Empty or invalid sampling interval for " + distribution.behavior +
+                                    " in " + distribution.cell_type);
+    return bounds;
+}
 
 Initial_Tissue configure_initial_tissue(Config_Node root, std::size_t cells_per_type)
 {
@@ -120,13 +137,17 @@ Initial_Tissue configure_initial_tissue(Config_Node root, std::size_t cells_per_
 				value.lower = lower.as_double();
 			if (const auto upper = distribution.get("upper_bound"))
 				value.upper = upper.as_double();
+			if (value.kind != Distribution_Kind::uniform && value.kind != Distribution_Kind::log_uniform)
+			{
+				if (!(value.sigma > 0))
+					throw std::invalid_argument("Normal distribution sigma must be positive for " + value.behavior);
+				normal_sampling_interval(value);
+			}
 		}
 	}
 	return tissue;
 }
 
-static void get_log_normal_bounds(const Initial_Distribution&, const std::string&, Cell_Definition*,
-                                  double&, double&, double, bool);
 static void print_drawing_expectations(double, double, double, double, std::size_t);
 
 static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distribution& distribution,
@@ -148,6 +169,10 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 		base_value = signals.get_single_base_behavior(*pCD, behavior);
 	}
 	const bool check_base = distribution.check_base;
+	const auto validate_behavior = [&] {
+		if (loader.validate)
+			loader.validate(*pCD, behavior_index, behavior);
+	};
 	if (distribution.kind == Distribution_Kind::uniform)
 	{
 		double min = distribution.min;
@@ -169,6 +194,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 					  << "\tmin = " << min << ", max = " << max;
 			throw std::invalid_argument(message.str());
 		}
+		validate_behavior();
 		for (std::size_t i = 0; i < count; i++)
 		{
 			if (loader.type(i) != pCD->type)
@@ -176,7 +202,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 				continue;
 			}
 			double val = min + dv * random.uniform();
-			loader.set(i, behavior_index, val);
+			loader.set(i, behavior_index, val, behavior);
 		}
 	}
 	else if (distribution.kind == Distribution_Kind::log_uniform)
@@ -211,6 +237,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 					  << "\tmin = " << min << ", max = " << max;
 			throw std::invalid_argument(message.str());
 		}
+		validate_behavior();
 		for (std::size_t i = 0; i < count; i++)
 		{
 			if (loader.type(i) != pCD->type)
@@ -218,90 +245,54 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 				continue;
 			}
 			double val = exp(min + dv * random.uniform());
-			loader.set(i, behavior_index, val);
+			loader.set(i, behavior_index, val, behavior);
 		}
 	}
-	else if (distribution.kind == Distribution_Kind::normal)
+	else
 	{
-		double mu = distribution.mu;
-		double sigma = distribution.sigma;
-		double lb = -9e99;
-		double ub = 9e99;
-		if (distribution.lower)
-		{ lb = *distribution.lower; }
-		if (distribution.upper)
-		{ ub = *distribution.upper; }
-		if (lb > ub)
+		const auto [lower, upper] = normal_sampling_interval(distribution);
+		if (check_base && (base_value < lower || base_value > upper))
+			throw std::invalid_argument("The base value for " + behavior + " in " + pCD->name +
+			                            " is outside the sampling interval");
+		validate_behavior();
+
+		const auto sample_cells = [&](auto from_normal, auto to_normal)
 		{
-			std::ostringstream message;
-			message << "ERROR: The lower and upper bounds for " << behavior << " in " << pCD->name << " do not satisfy lb <= ub." << std::endl
-					  << "\tlb = " << lb << ", ub = " << ub;
-			throw std::invalid_argument(message.str());
-		}
-		if (check_base && (base_value < lb || base_value > ub))
-		{
-			std::ostringstream message;
-			message << "ERROR: The base value for " << behavior << " in " << pCD->name << " is " << base_value << std::endl
-					  << "\tThis value is outside the range of the truncated normal distribution." << std::endl
-					  << "\tExpecting values between " << lb << " and " << ub << "." << std::endl
-					  << "\tIf you want to allow the base value to be outside the range, set check_base to false.";
-			throw std::invalid_argument(message.str());
-		}
-		print_drawing_expectations(mu, sigma, lb, ub, count);
-		for (std::size_t i = 0; i < count; i++)
-		{
-			if (loader.type(i) != pCD->type)
+			constexpr unsigned int max_draws = 1u << 20;
+			print_drawing_expectations(distribution.mu, distribution.sigma, to_normal(lower), to_normal(upper), count);
+			for (std::size_t i = 0; i < count; ++i)
 			{
-				continue;
+				if (loader.type(i) != pCD->type)
+					continue;
+				unsigned int attempt = 0;
+				for (; attempt < max_draws; ++attempt)
+				{
+					const auto sample = from_normal(random.normal(distribution.mu, distribution.sigma));
+					if (sample > lower && sample < upper)
+					{
+						loader.set(i, behavior_index, sample, behavior);
+						break;
+					}
+				}
+				if (attempt == max_draws)
+					throw std::invalid_argument("Could not draw a value inside the sampling interval for " + behavior +
+					                            " in " + pCD->name + ". Check the bounds, mean, and sigma.");
 			}
-			double val=lb;
-			while (val<=lb || val>=ub)
-			{ val = random.normal(mu, sigma); }
-			loader.set(i, behavior_index, val);
+		};
+		if (distribution.kind == Distribution_Kind::normal)
+		{
+			const auto identity = [](double value) { return value; };
+			sample_cells(identity, identity);
+		}
+		else if (distribution.kind == Distribution_Kind::log_normal)
+			sample_cells([](double value) { return std::exp(value); }, [](double value) { return std::log(value); });
+		else
+		{
+			const double log_ten = std::log(10.0);
+			sample_cells([=](double value) { return std::exp(log_ten * value); },
+			             [](double value) { return std::log10(value); });
 		}
 	}
-	else if (distribution.kind == Distribution_Kind::log_normal)
-	{
-		double mu = distribution.mu;
-		double sigma = distribution.sigma;
-		double lb = 0;
-		double ub = 9e99;
-		get_log_normal_bounds(distribution, behavior, pCD, lb, ub, base_value, check_base);
-		print_drawing_expectations(mu, sigma, log(lb), log(ub), count);
-		for (std::size_t i = 0; i < count; i++)
-		{
-			if (loader.type(i) != pCD->type)
-			{
-				continue;
-			}
-			double val=lb;
-			while (val<=lb || val>=ub)
-			{ val = exp(random.normal(mu, sigma)); }
-			loader.set(i, behavior_index, val);
-		}
-	}
-	else if (distribution.kind == Distribution_Kind::log10_normal)
-	{
-		static double log10_ = log(10.0);
-		double mu = distribution.mu;
-		double sigma = distribution.sigma;
-		double lb = -9e99;
-		double ub = 9e99;
-		get_log_normal_bounds(distribution, behavior, pCD, lb, ub, base_value, check_base);
-		print_drawing_expectations(mu, sigma, log(lb), log(ub), count);
-		for (std::size_t i = 0; i < count; i++)
-		{
-			if (loader.type(i) != pCD->type)
-			{
-				continue;
-			}
-			double val=lb;
-			while (val<=lb || val>=ub)
-			{ val = exp(log10_ * random.normal(mu, sigma)); }
-			loader.set(i, behavior_index, val);
-		}
-	}
-	return;
 }
 
 void load_initial_tissue(const Initial_Tissue& tissue, const Cell_Definitions& definitions, Microenvironment& microenvironment,
@@ -329,43 +320,6 @@ void load_initial_tissue(const Initial_Tissue& tissue, const Cell_Definitions& d
 		load_initial_cells_csv(*tissue.positions, signals, definitions, loader);
 	for (const auto& distribution : tissue.distributions)
 		set_distributed_parameter(find_cell_definition(definitions, distribution.cell_type), distribution, random, signals, loader);
-}
-
-static void get_log_normal_bounds(const Initial_Distribution& distribution, const std::string& behavior, Cell_Definition *pCD, double &lb, double &ub, double base_value, bool check_base)
-{
-	if (distribution.lower)
-	{
-		lb = *distribution.lower;
-		if (lb < 0)
-		{
-			std::ostringstream message;
-			message << "ERROR: The lower bound for a lognormal/log10normal distribution only matters if it is non-negative." << std::endl
-					  << "\tThe lower bound for " << behavior << " in " << pCD->name << " is " << lb << "." << std::endl
-					  << "\tThe lower bound is for the actual assigned value while the mean and standard deviation are for the log/log10 of the value." << std::endl
-					  << "\tSince this seems to imply (understandable!) confusion about the lognormal/log10normal distribution, I'm going to exit.";
-			throw std::invalid_argument(message.str());
-		}
-	}
-	if (distribution.upper)
-	{
-		ub = *distribution.upper;
-	}
-	if (lb > ub)
-	{
-		std::ostringstream message;
-		message << "ERROR: The lower and upper bounds for " << behavior << " in " << pCD->name << " do not satisfy lb <= ub." << std::endl
-				  << "\tlb = " << lb << ", ub = " << ub;
-		throw std::invalid_argument(message.str());
-	}
-	if (check_base && (base_value < lb || base_value > ub))
-	{
-		std::ostringstream message;
-		message << "ERROR: The base value for " << behavior << " in " << pCD->name << " is " << base_value << std::endl
-				  << "\tThis value is outside the range of the lognormal/log10normal distribution." << std::endl
-				  << "\tExpecting values between " << lb << " and " << ub << "." << std::endl
-				  << "\tIf you want to allow the base value to be outside the range, set check_base to false.";
-		throw std::invalid_argument(message.str());
-	}
 }
 
 void print_drawing_expectations(double mu, double sigma, double lb, double ub, std::size_t n)

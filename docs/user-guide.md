@@ -33,10 +33,10 @@ This standalone simulator implements a subset of [PhysiCell 1.14.2](https://gith
 
 | Supported | Outside the current scope |
 | --- | --- |
-| Regular 3D Cartesian grids with up to eight substrates and fixed-concentration faces | 2D runs, fixed interior field nodes, intracellular substrate tracking |
+| Regular 2D and 3D Cartesian grids with up to eight substrates and fixed-concentration faces | Fixed interior field nodes, intracellular substrate tracking |
 | Live cycle, apoptosis, necrosis, built-in motility, springs, and cell interactions | Ki-67 cycles, custom C++ callbacks, intracellular plug-ins |
 | Scheduled cell insertion and the compiled glioblastoma model | Loading arbitrary device extensions at runtime |
-| Extracellular CBHG v3 rules targeting secretion, migration speed, or a death rate | Other CBHG signals and targets |
+| CBHG v3 rules with substrate, pressure, damage, dead-state, and contact-count signals. Targets include secretion, migration speed, apoptosis, necrosis, cycle entry, attack, and cell-type transitions. | Other CBHG signals and targets |
 | YAML models, CSV cell positions, CSV or MAT initial fields, compact and legacy snapshot layouts | Native XML loading, MultiCellDS output, direct PhysiCell Studio integration |
 
 Use the [XML converter](../scripts/convert_model_xml.py) to migrate settings, then validate the resulting YAML. Models that depend on host callbacks, unsupported cycle types, or plugins still need a model port.
@@ -54,31 +54,17 @@ Validation parses the model, reads inputs and checks dimensions, feature support
 
 ### YAML reference
 
-The table groups related keys under their parent. Use matching physical units throughout. The unit labels do not convert input numbers.
+See the [PhysiCell settings reference](settings-reference.md) for XML-to-YAML mappings, supported settings and upstream compatibility gaps.
 
-| Section | Keys | Meaning |
-| --- | --- | --- |
-| `domain` | `x_min`, `x_max`, `y_min`, `y_max`, `z_min`, `z_max`, `dx`, `dy`, `dz`, `use_2D` | Set increasing bounds and positive spacing on all three axes. Use a uniform 3D mesh and leave 2D disabled. |
-| `overall` | `max_time`, `time_units`, `space_units` | The loop starts a step while time is at or below the limit. Read the actual stop time from the summary. |
-| `overall` | `dt_diffusion`, `dt_mechanics`, `dt_phenotype` | Positive step lengths. Defaults are 0.01, 0.1 and 6. Mechanics and phenotype first run on the initial step. |
-| `save` | `folder`, `full_data.enable`, `full_data.interval` | Full saves include initial, scheduled and final frames. Use a positive interval when enabled. |
-| `options` | `random_seed` | Use an unsigned integer to repeat the draw stream. `random` and `system_clock` request a seed from the clock. |
-| `options` | `virtual_wall_at_domain_edge`, `disable_automated_spring_adhesions` | Enable wall forces or disable dynamic springs. A wall is a force. It cannot guarantee that every cell stays inside. |
-| `options` | `legacy_cell_defaults_copy`, `legacy_random_points_on_sphere_in_divide` | The first changes inheritance of cell defaults. Leave the second false. |
-| `options` | `gpu_mechanics_bin_width`, `gpu_spring_degree` | Choose a supported width for spatial traversal or raise the positive spring budget. See launch settings below. |
-| `microenvironment_setup.substrates[]` | `name`, `units`, `initial_condition`, `physical_parameter_set.diffusion_coefficient`, `physical_parameter_set.decay_rate` | Define up to eight extracellular fields. Match names used by cells and rules. The substrate order determines field storage. |
-| Substrate boundaries | `Dirichlet_boundary_condition`, `Dirichlet_options` | Enable a substrate's default boundary to set all six faces, then override individual faces by `ID`. Unset faces use no flux. |
-| `microenvironment_setup.options` | `initial_condition.enabled`, `type`, `filename` | Load an initial field from CSV or MATLAB v4. Supply voxel coordinates and a value per substrate. Leave `dirichlet_nodes.enabled` and `track_internalized_substrates_in_each_agent` off. |
-| `cell_definitions[]` | `name`, `ID`, `parent_type`, `phenotype`, `custom_data` | Names and configured type IDs identify cell types. Put a parent before any derived type. |
-| `phenotype` | `cycle`, `death`, `volume`, `geometry` | Configure the live cycle, phase rates or durations, division, apoptosis, necrosis, initial volumes and geometry. |
-| `phenotype` | `mechanics`, `motility`, `secretion` | Set force strengths, adhesion range, motion, chemotaxis and per-substrate secretion, saturation, uptake and export. |
-| `phenotype` | `cell_interactions`, `cell_transformations` | Define target-type rates for ingestion, attack, fusion and type changes. |
-| `cell_definitions[].initial_parameter_distributions` | `enabled`, `distributions[]` | Each entry selects a behavior and a distribution. Supported names are `Uniform`, `LogUniform`, `Normal`, `LogNormal` and `Log10Normal`. Use `min` and `max` or `mu` and `sigma`, with optional bounds. |
-| `cell_rules[]` | `enabled`, `protocol`, `version`, `format`, `folder`, `filename` | Load a CBHG v3 CSV. See the [rule rows](../config/cell_rules.csv) and [parser](../src/config/load_cell_rules.cpp). |
-| `initial_conditions.cell_positions` | `enabled`, `type`, `folder`, `filename` | A [cell CSV](../config/cells.csv) supplies positions and types, optionally with supported behavior overrides. |
-| `cell_insertions[]` | `time`, `positions` | Insert a CSV batch at the first diffusion boundary at or after the requested simulation time. |
-| `extensions.glioblastoma` | `tumor`, `car_t_cells`, `break_distance` | Enable the [compiled glioblastoma module](#enable-the-glioblastoma-model-extension) and set its response and contact parameters. |
-| `user_parameters` | `number_of_cells`, `random_seed` | Set `number_of_cells` as a typed integer parameter with a value **per type**. Set it to zero for CSV-only seeding. An integer seed here overrides the seed under `options`. |
+### Configure a 2D domain
+
+Set `domain.use_2D: true` and use equal `dx` and `dy`. The field uses a single XY layer of thickness `dz` centered at zero. Only X and Y faces can fix field concentrations. Generated, imported, and scheduled cells start at `z = 0`, and motion and division stay in that plane. Cell radii and volume parameters retain their usual units.
+
+### Use cell behavior rules
+
+The CUDA evaluator can read extracellular concentrations, `pressure`, `damage`, and `dead`. Contact counts include `contact with live cell`, `contact with dead cell`, and `contact with <cell type>`. Pressure and contacts come from the most recent mechanics pass. A type-specific count includes both live and dead neighbors of that type.
+
+Rules run during the phenotype update. A cycle-entry rule applies to the current live-cycle update. Attack rates are available to subsequent mechanics passes. The next phenotype update uses the stored transformation rates before evaluating rules for the cell's current type. The [extended tumor–immune example](../examples/tumor_immune_extended/README.md) uses these rules together.
 
 ### Schedule cell insertion
 

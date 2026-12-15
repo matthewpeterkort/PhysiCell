@@ -99,35 +99,86 @@ static __device__ int resident_secretion_voxel(resident_view view, cell_slot slo
 
 static __host__ __device__ cell_slot* resident_springs(resident_view view, cell_slot slot)
 {
-    return view.spring_targets + static_cast<std::size_t>(slot) * view.spring_degree;
+    return view.spring_targets + spring_row_offset(slot, view.spring_degree);
 }
 
-static __host__ __device__ void resident_detach_one(resident_view view, cell_slot source, cell_slot target)
+enum class spring_owner : unsigned char
+{
+    adhesion = 1, attack = 2, docking = 4,
+    generic_force = adhesion | attack,
+    all = generic_force | docking,
+};
+
+static __host__ __device__ unsigned char* resident_spring_owners(resident_view view, cell_slot slot)
+{
+    return view.spring_owners + spring_row_offset(slot, view.spring_degree);
+}
+
+static __host__ __device__ bool resident_spring_owned_by(resident_view view, cell_slot slot,
+                                                       unsigned int edge, spring_owner owner)
+{
+    return !view.spring_owners ||
+        (resident_spring_owners(view, slot)[edge] & static_cast<unsigned char>(owner)) != 0;
+}
+
+static __host__ __device__ cell_slot resident_first_owned_spring(resident_view view, cell_slot slot, spring_owner owner)
+{
+    const auto* edges = resident_springs(view, slot);
+    for (unsigned int i = 0; i < view.spring_counts[slot]; ++i)
+        if (resident_spring_owned_by(view, slot, i, owner))
+            return edges[i];
+    return gpu_no_contact;
+}
+
+static __host__ __device__ void resident_detach_one(resident_view view, cell_slot source, cell_slot target,
+                                                    spring_owner owner = spring_owner::all)
 {
     auto* edges = resident_springs(view, source);
     auto& count = view.spring_counts[source];
     for (unsigned int i = 0; i < count; ++i)
         if (edges[i] == target)
         {
+            if (view.spring_owners)
+            {
+                auto* owners = resident_spring_owners(view, source);
+                owners[i] &= ~static_cast<unsigned char>(owner);
+                if (owners[i])
+                    return;
+                owners[i] = owners[count - 1];
+            }
             edges[i] = edges[--count];
             return;
         }
 }
 
-static __host__ __device__ void resident_detach(resident_view view, cell_slot a, cell_slot b)
+static __host__ __device__ void resident_detach(resident_view view, cell_slot a, cell_slot b, spring_owner owner)
 {
-    resident_detach_one(view, a, b);
-    resident_detach_one(view, b, a);
+    resident_detach_one(view, a, b, owner);
+    resident_detach_one(view, b, a, owner);
 }
 
-static __host__ __device__ bool resident_attach(resident_view view, cell_slot a, cell_slot b)
+static __host__ __device__ bool resident_attach(resident_view view, cell_slot a, cell_slot b, spring_owner owner)
 {
     auto& degree_a = view.spring_counts[a];
     auto& degree_b = view.spring_counts[b];
     auto* edges_a = resident_springs(view, a);
+    auto* edges_b = resident_springs(view, b);
+    const auto flag = static_cast<unsigned char>(owner);
     for (unsigned int i = 0; i < degree_a; ++i)
         if (edges_a[i] == b)
+        {
+            if (view.spring_owners)
+            {
+                resident_spring_owners(view, a)[i] |= flag;
+                for (unsigned int j = 0; j < degree_b; ++j)
+                    if (edges_b[j] == a)
+                    {
+                        resident_spring_owners(view, b)[j] |= flag;
+                        break;
+                    }
+            }
             return true;
+        }
     if (degree_a == view.spring_degree || degree_b == view.spring_degree)
     {
 #ifdef __CUDA_ARCH__
@@ -137,13 +188,27 @@ static __host__ __device__ bool resident_attach(resident_view view, cell_slot a,
 #endif
         return false;
     }
+    if (view.spring_owners)
+    {
+        resident_spring_owners(view, a)[degree_a] = flag;
+        resident_spring_owners(view, b)[degree_b] = flag;
+    }
     edges_a[degree_a++] = b;
-    resident_springs(view, b)[degree_b++] = a;
+    edges_b[degree_b++] = a;
     return true;
+}
+
+static __device__ void resident_stop_attack(resident_view view, cell_slot source)
+{
+    const auto target = view.attacks.stop(source);
+    if (target != gpu_no_contact && view.attacks[target].target != source)
+        resident_detach(view, source, target, spring_owner::attack);
 }
 
 static __device__ void resident_disconnect(resident_view view, cell_slot slot)
 {
+    if (view.attacks)
+        view.attacks.disconnect(slot);
     if (!view.spring_counts)
         return;
     auto* edges = resident_springs(view, slot);
@@ -163,18 +228,16 @@ static __device__ void resident_relocate_edges(resident_view view, cell_slot fro
         for (unsigned int i = 0; i < count; ++i)
         {
             const auto other = new_edges[i] = old_edges[i];
+            if (view.spring_owners)
+                resident_spring_owners(view, to)[i] = resident_spring_owners(view, from)[i];
             auto* neighbors = resident_springs(view, other);
             for (unsigned int edge = 0; edge < view.spring_counts[other]; ++edge)
                 if (neighbors[edge] == from)
                     neighbors[edge] = to;
         }
     }
-    if (!view.attacks)
-        return;
-    view.attacks[to] = view.attacks[from];
-    for (cell_slot slot = 0; slot < view.control->count; ++slot)
-        if (view.attacks[slot].target == from)
-            view.attacks[slot].target = to;
+    if (view.attacks)
+        view.attacks.relocate(from, to);
 }
 
 static __device__ void resident_divide_cell(resident_view view, gpu_motion_step grids,
@@ -189,7 +252,8 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
     const auto geometry = view.geometry_type ? view.geometry_type[slot] : parent.type;
     const gpu_division_input input{{orientation.axes[0], orientation.axes[1], orientation.axes[2]},
         parent.radius, view.types[geometry].polarity, parent.id};
-    const auto split = compute_division_displacement(input, view.seed, epoch);
+    const auto dimension = grids.diffusion_grid.dimension;
+    const auto split = compute_division_displacement(input, view.seed, epoch, dimension);
     parent.total_volume *= real(0.5);
     volume.nuclear *= real(0.5);
     volume.fluid *= real(0.5);
@@ -205,6 +269,7 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
     if (view.cytoplasmic_target)
         view.cytoplasmic_target[slot] *= real(0.5);
     resident_copy_columns(view, slot, daughter_slot);
+    view.rule_state.inherit(slot, daughter_slot);
     daughter.id = daughter_id;
     if (view.custom_width)
     {
@@ -222,7 +287,7 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
     if (view.attacks)
     {
         view.attacks[slot].time = 0.0;
-        view.attacks[daughter_slot] = view.attacks[slot];
+        view.attacks.seed(daughter_slot);
     }
     if (view.pressure)
         view.pressure[daughter_slot] = 0.0;
@@ -240,8 +305,6 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
                 if (type != parent.type)
                 {
                     resident_change_type(view, daughter_slot, type);
-                    if (view.attacks)
-                        view.attacks[daughter_slot] = {0.0, 0.0, gpu_no_contact};
                 }
                 break;
             }
@@ -252,7 +315,7 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
         velocity = 0.0;
     if (view.orientation)
         random_unit_direction(cell_random(view.seed, epoch, daughter.id, 12, 0),
-                              cell_random(view.seed, epoch, daughter.id, 12, 1), false,
+                              cell_random(view.seed, epoch, daughter.id, 12, 1), is_planar(dimension),
                               view.orientation[daughter_slot].axes);
     auto& parent_location = view.locations[slot];
     auto& daughter_location = view.locations[daughter_slot];
@@ -271,14 +334,15 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
 struct resident_population_event
 {
     resident_view view;
-    unsigned int mask = division_event | removal_event;
+    unsigned int mask = division_event | removal_event | stop_attack_event;
 
     __device__ bool operator()(cell_slot row) const
     {
         if (!(view.control->population_events & mask) || view.control->exhausted || row >= view.control->count)
             return false;
         return ((mask & division_event) && view.cells[row].divide) ||
-               ((mask & removal_event) && view.cells[row].remove);
+               ((mask & removal_event) && view.cells[row].remove) ||
+               ((mask & stop_attack_event) && view.cells[row].attack_stop_pending);
     }
 };
 
@@ -324,6 +388,7 @@ static __device__ void resident_move_tail(resident_view view, cell_slot tail, ce
     }
     view.cells[slot] = view.cells[tail];
     resident_copy_columns(view, tail, slot);
+    view.rule_state.relocate(tail, slot);
     if (view.nuclei)
         view.nuclei[slot] = view.nuclei[tail];
     if (view.pressure)
@@ -414,6 +479,11 @@ static __global__ void resident_commit_population(resident_view view, gpu_motion
         for (cell_slot event = 0; event < events; ++event)
         {
             const auto row = removals[event];
+            if (view.cells[row].attack_stop_pending)
+            {
+                resident_stop_attack(view, row);
+                view.cells[row].attack_stop_pending = false;
+            }
             if (view.cells[row].divide)
             {
                 if (!control.reserve_daughters(view.capacity, 1))
@@ -437,10 +507,6 @@ static __global__ void resident_commit_population(resident_view view, gpu_motion
     {
         const auto slot = removals[i];
         resident_disconnect(view, slot);
-        if (view.attacks)
-            for (cell_slot i = 0; i < control.count; ++i)
-                if (view.attacks[i].target == slot)
-                    view.attacks[i].target = gpu_no_contact;
         resident_remove_from_bin(view, slot);
         const auto tail = --control.count;
         if (slot != tail)

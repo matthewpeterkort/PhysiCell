@@ -61,50 +61,61 @@ class Checkpoint_Columns
         range(pointer, pointer, pointer ? rows : 0);
     }
 
-    void springs(const resident_view& view, std::size_t rows)
+    template<class T, class Valid> void spring_column(const resident_view& view, std::size_t rows,
+                                                     T* column, T unused, Valid valid)
     {
-        if (!view.spring_degree)
+        if (!column)
             return;
         const auto degree = view.spring_degree;
-        const auto per_batch = std::max<std::size_t>(1, batch_bytes / sizeof(cell_slot) / degree);
+        const auto per_batch = std::max<std::size_t>(1, batch_bytes / sizeof(T) / degree);
         std::vector<unsigned int> counts(std::min(per_batch, rows));
-        std::vector<cell_slot> targets(std::min(per_batch, rows) * degree);
+        std::vector<T> values(std::min(per_batch, rows) * degree);
         for (std::size_t start = 0; start < rows; start += per_batch)
         {
             const auto active = std::min(per_batch, rows - start);
             CUDA_CHECK(cudaMemcpy(counts.data(), view.spring_counts + start, active * sizeof(unsigned int),
                                   cudaMemcpyDefault));
-            const auto bytes = active * degree * sizeof(cell_slot);
-            auto* chunk = view.spring_targets + start * degree;
+            const auto bytes = active * degree * sizeof(T);
+            auto* chunk = column + start * degree;
             if (!archive.loading())
-                CUDA_CHECK(cudaMemcpy(targets.data(), chunk, bytes, cudaMemcpyDefault));
+                CUDA_CHECK(cudaMemcpy(values.data(), chunk, bytes, cudaMemcpyDefault));
             std::size_t used = 0;
             for (std::size_t i = 0; i < active; ++i)
             {
                 if (counts[i] > degree)
                     throw std::runtime_error("Invalid checkpoint spring degree");
                 if (!archive.loading() && counts[i])
-                    std::memmove(targets.data() + used, targets.data() + i * degree, counts[i] * sizeof(cell_slot));
+                    std::memmove(values.data() + used, values.data() + i * degree, counts[i] * sizeof(T));
                 used += counts[i];
             }
-            // Serialize one contiguous block of live endpoints per batch. On
-            // load, expand backwards so no unread endpoint can be overwritten.
-            auto edges = std::span(targets).first(used);
+            // Expand live edge data backwards on load so it can share the staging buffer.
+            auto edges = std::span(values).first(used);
             archive.transfer(std::as_writable_bytes(edges));
-            for (const auto slot : edges)
-                if (slot >= rows)
-                    throw std::runtime_error("Invalid checkpoint spring endpoint");
+            if (!std::all_of(edges.begin(), edges.end(), valid))
+                throw std::runtime_error("Invalid checkpoint spring data");
             if (archive.loading())
             {
                 for (std::size_t i = active; i-- > 0;)
                 {
                     used -= counts[i];
-                    auto* row = targets.data() + i * degree;
-                    std::memmove(row, targets.data() + used, counts[i] * sizeof(cell_slot));
-                    std::fill(row + counts[i], row + degree, gpu_no_contact);
+                    auto* row = values.data() + i * degree;
+                    std::memmove(row, values.data() + used, counts[i] * sizeof(T));
+                    std::fill(row + counts[i], row + degree, unused);
                 }
-                CUDA_CHECK(cudaMemcpy(chunk, targets.data(), bytes, cudaMemcpyDefault));
+                CUDA_CHECK(cudaMemcpy(chunk, values.data(), bytes, cudaMemcpyDefault));
             }
+        }
+    }
+
+    void springs(const resident_view& view, std::size_t rows)
+    {
+        spring_column(view, rows, view.spring_targets, gpu_no_contact, [=](cell_slot slot) { return slot < rows; });
+        if (view.spring_owners)
+        {
+            archive.expect<std::uint32_t>(0x53505231, "spring ownership format");
+            constexpr auto owners = static_cast<unsigned char>(spring_owner::all);
+            spring_column(view, rows, view.spring_owners, static_cast<unsigned char>(0),
+                [](unsigned char mask) { return mask != 0 && !(mask & ~owners); });
         }
     }
 };
@@ -140,8 +151,9 @@ void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_
     stream.column(v.nuclei, count);
     for (auto* rates : v.rates)
         stream.column(rates, count);
+    v.rule_state.checkpoint(stream, count);
     stream.column(v.custom_values, static_cast<std::size_t>(count) * v.custom_width);
-    stream.column(v.attacks, count);
+    stream.column(v.attacks.records, count);
     stream.column(v.spring_counts, count);
     stream.springs(v, count);
 
@@ -204,6 +216,26 @@ void checkpoint_contacts(Archive& archive, Checkpoint_Columns& stream, gpu_resid
 }
 } // namespace
 
+static __global__ void rebuild_attack_index(resident_attack_graph graph, cell_slot count,
+                                            resident_control* control, bool distributed)
+{
+    const auto rank = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (rank >= count)
+        return;
+    const auto slot = static_cast<cell_slot>(rank);
+    const auto target = graph[slot].target;
+    if (target == gpu_no_contact)
+        return;
+    if (target >= count || target == slot)
+    {
+        resident_set_bits(&control->exhausted, 1u, distributed);
+        return;
+    }
+    auto* head = &graph.links[target].first_attacker;
+    const auto previous = distributed ? atomicExch_system(head, slot) : atomicExch(head, slot);
+    graph.link_before(slot, previous);
+}
+
 void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Archive& archive)
 {
     gpu_finish_pending_work();
@@ -220,8 +252,12 @@ void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Arc
     archive.value(p.diffusion_epoch);
     archive.value(p.phenotype_epoch);
     archive.value(p.mechanics_epoch);
-    archive.value(p.motion.current_scale);
-    archive.value(p.motion.previous_scale);
+    // Keep the checkpoint's equal-step weights as the encoding for the last interval.
+    auto weights = adams_bashforth_weights(p.previous_mechanics_dt, p.previous_mechanics_dt);
+    archive.value(weights.current);
+    archive.value(weights.previous);
+    if (archive.loading())
+        p.previous_mechanics_dt = -real(2) * weights.previous;
     archive.value(p.contact_rows);
     resident_control control{};
     if (!archive.loading())
@@ -249,6 +285,13 @@ void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Arc
     if (archive.loading())
     {
         CUDA_CHECK(cudaMemcpy(p.control.data(), &control, sizeof(control), cudaMemcpyHostToDevice));
+        if (p.view.attacks && count)
+        {
+            CUDA_CHECK(cudaMemsetAsync(p.view.attacks.links, 0xff, static_cast<std::size_t>(count) * sizeof(attack_links)));
+            rebuild_attack_index<<<resident_blocks(count), resident_block>>>(
+                p.view.attacks, count, p.control.data(), p.view.distributed);
+            CUDA_CHECK(cudaGetLastError());
+        }
         p.diffusion_index_dirty = true;
         p.projected_count = 0;
     }

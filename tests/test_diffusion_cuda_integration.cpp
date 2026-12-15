@@ -1,5 +1,5 @@
 #include "cuda/batches.h"
-#include "cuda/cell/rules.cuh"
+#include "cuda/rule_program.h"
 #include "numerics/vector_math.h"
 
 #include <algorithm>
@@ -433,7 +433,7 @@ static int test_pair_forces()
     const auto face_ok = batch.results[0].velocity[0] == -56.25 && batch.results[0].velocity[1] == 0;
     batch.positions[0].position[1] = batch.positions[0].position[2] = 3.75;
     gpu_compute_pair_forces(field.get(), batch);
-    const auto diagonal = -56.25 * 0.57735026919;
+    const auto diagonal = -56.25 / std::sqrt(3.0);
     const auto diagonal_tolerance = precision_tolerance(56.25, 8.0);
     const auto diagonal_ok = std::abs(batch.results[0].velocity[0] - diagonal) <= diagonal_tolerance &&
                              std::abs(batch.results[0].velocity[2] - diagonal) <= diagonal_tolerance;
@@ -446,7 +446,69 @@ static int test_pair_forces()
     };
     const bool wall_ok = face_ok && diagonal_ok && clear_of_wall(3) && clear_of_wall(1);
     std::printf("[Domain wall face, diagonal, cutoff and interior] %s\n", wall_ok ? "PASS" : "FAIL");
-    return ok && layout_ok && shared_ok && positions_ok && handoff_ok && affinity_ok && springs_ok && wall_ok ? 0 : 1;
+
+    batch.domain.dimension = spatial_dimension::plane_xy;
+    batch.domain.minimum[2] = -0.125;
+    batch.domain.maximum[2] = 0.125;
+    const bool planar_interior = clear_of_wall(1);
+    batch.positions[0].position[0] = 3.75;
+    gpu_compute_pair_forces(field.get(), batch);
+    const auto& planar_velocity = batch.results[0].velocity;
+    const bool planar_wall_ok = planar_interior && planar_velocity[0] == -56.25 &&
+                                planar_velocity[1] == 0 && planar_velocity[2] == 0;
+    std::printf("[Planar wall ignores Z faces] %s\n", planar_wall_ok ? "PASS" : "FAIL");
+
+    // World bounds are [10, 18] on X and [8, 16] on Y.
+    batch.domain.frame.origin[0] = 14;
+    batch.domain.frame.origin[1] = 12;
+    const auto check_planar_wall = [&](real x, real y, real vx, real vy) {
+        batch.positions[0].position[0] = x;
+        batch.positions[0].position[1] = y;
+        gpu_compute_pair_forces(field.get(), batch);
+        const auto& velocity = batch.results[0].velocity;
+        return std::abs(velocity[0] - vx) <= diagonal_tolerance &&
+               std::abs(velocity[1] - vy) <= diagonal_tolerance && velocity[2] == 0;
+    };
+    const real corner = 56.25 / std::sqrt(2.0);
+    const bool shifted_wall_ok = check_planar_wall(-3.75, -1.75, 56.25, 0) &&
+                                 check_planar_wall(-3.75, 3.5, 56.25, 0) &&
+                                 check_planar_wall(-3.75, -3.75, corner, corner) &&
+                                 check_planar_wall(-3.75, 3.75, corner, -corner) &&
+                                 check_planar_wall(3.75, -3.75, -corner, corner) &&
+                                 check_planar_wall(3.75, 3.75, -corner, -corner);
+    std::printf("[Planar wall points inward at shifted faces and corners] %s\n",
+                shifted_wall_ok ? "PASS" : "FAIL");
+
+    batch.domain.dimension = spatial_dimension::space_xyz;
+    batch.domain.minimum[2] = -4;
+    batch.domain.maximum[2] = 4;
+    batch.domain.frame.origin[2] = 10;
+    const auto check_3d_wall = [&](real x, real y, real z, real vx, real vy, real vz) {
+        batch.positions[0].position[0] = x;
+        batch.positions[0].position[1] = y;
+        batch.positions[0].position[2] = z;
+        gpu_compute_pair_forces(field.get(), batch);
+        const auto& velocity = batch.results[0].velocity;
+        return std::abs(velocity[0] - vx) <= diagonal_tolerance &&
+               std::abs(velocity[1] - vy) <= diagonal_tolerance &&
+               std::abs(velocity[2] - vz) <= diagonal_tolerance;
+    };
+    const real edge_force = 56.25 / std::sqrt(2.0);
+    const real corner_force_3d = 56.25 / std::sqrt(3.0);
+    const bool shifted_3d_wall_ok =
+        check_3d_wall(3.75, 3.75, 3.75, -corner_force_3d, -corner_force_3d, -corner_force_3d) &&
+        check_3d_wall(3.75, -3.75, 0, -edge_force, edge_force, 0) &&
+        check_3d_wall(0, 2, 4, 0, 0, -100);
+    batch.domain.minimum[0] = -0.5;
+    batch.domain.maximum[0] = 0.5;
+    const bool opposite_face_tie_ok = check_3d_wall(0, 0, 0, 0, 0, 0);
+    batch.domain.minimum[0] = -4;
+    batch.domain.maximum[0] = 4;
+    const bool wall_3d_ok = shifted_3d_wall_ok && opposite_face_tie_ok;
+    std::printf("[3D wall follows shifted physical faces, edges and corners] %s\n",
+                wall_3d_ok ? "PASS" : "FAIL");
+    return ok && layout_ok && shared_ok && positions_ok && handoff_ok && affinity_ok &&
+               springs_ok && wall_ok && planar_wall_ok && shifted_wall_ok && wall_3d_ok ? 0 : 1;
 }
 
 static int test_density_rules()
@@ -467,6 +529,45 @@ static int test_density_rules()
     const bool ok = batch.values == std::vector<real>({3, 1, no_rule_result}) &&
                     gpu_batch_telemetry(field.get()).rule_evaluations - count == (gpu_backend_is_cuda() ? batch.jobs.size() : 0);
     std::printf("[Density rules with up/down regulation and dead-cell masks] %s\n", ok ? "PASS" : "FAIL");
+    return ok ? 0 : 1;
+}
+
+static int test_mixed_rule_signals()
+{
+    const gpu_rule_signal signals[]{
+        {2, 1, 1, 0, true, false, gpu_rule_input::pressure},
+        {1, 1, 1, 0, false, false, gpu_rule_input::contact},
+        {1, 1, 1, 0, true, true, gpu_rule_input::dead},
+    };
+    const gpu_rule rule{2, 0, 10, 0, 3};
+    const auto run = [&](bool dead) {
+        return evaluate_rule(signals, rule, dead, [dead](const gpu_rule_signal& input) {
+            if (input.source == gpu_rule_input::pressure)
+                return real(2);
+            return input.source == gpu_rule_input::contact || dead ? real(1) : real(0);
+        });
+    };
+    const bool ok = run(false) == real(3) && run(true) == real(6);
+    std::printf("[Cell rules combine scaled signals and dead-cell masks] %s\n", ok ? "PASS" : "FAIL");
+    return ok ? 0 : 1;
+}
+
+static int test_compiled_rule_rates()
+{
+    const rule_target cycle{resident_behavior::cycle_entry, 0};
+    const rule_target attack{resident_behavior::attack, 1};
+    const rule_target other_attack{resident_behavior::attack, 0};
+    const rule_rate_layout layout{{0, 3, 3}, {{cycle.key(), 0}, {attack.key(), 1}, {attack.key(), 2}}};
+    const auto index = layout.view();
+    real values[]{2, 3, no_rule_result};
+    const bool fallback = index.resolve(0, other_attack, values, 7.0) == 7.0 &&
+                          index.resolve(1, attack, values, 7.0) == 7.0;
+    const bool first = index.resolve(0, attack, values, 7.0) == 3.0;
+    values[2] = 5;
+    const bool last = index.resolve(0, attack, values, 7.0) == 5.0 &&
+                      index.resolve(0, cycle, values, 7.0) == 2.0;
+    const bool ok = fallback && first && last;
+    std::printf("[Compiled rule rates preserve defaults and alias precedence] %s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
 }
 
@@ -681,6 +782,8 @@ int main()
     rc |= test_motion_integration();
     rc |= test_pair_forces();
     rc |= test_density_rules();
+    rc |= test_mixed_rule_signals();
+    rc |= test_compiled_rule_rates();
     rc |= test_device_motility_randomness();
     rc |= test_standard_phenotype_update();
     rc |= test_lifecycle_decisions();

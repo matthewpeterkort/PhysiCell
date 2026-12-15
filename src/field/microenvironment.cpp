@@ -134,6 +134,7 @@ gpu_solver_params resident_diffusion_parameters(const Microenvironment& field, d
     params.ns = field.number_of_densities();
     params.nv = field.number_of_voxels();
     params.fixed_faces = field.options.fixed_faces;
+    params.dimension = model_dimension(field.options.simulate_2D);
 
     // Keep the operation order of the reference LOD coefficient setup.
     params.c1 = field.diffusion_coefficients;
@@ -142,7 +143,7 @@ gpu_solver_params resident_diffusion_parameters(const Microenvironment& field, d
     params.c1 /= field.mesh.dx;
     auto decay = field.decay_rates;
     decay *= dt;
-    decay /= 3.0;
+    decay /= active_axes(params.dimension);
     params.axis_decay = decay;
 
     std::vector<double> center(params.ns, 1.0);
@@ -178,14 +179,15 @@ gpu_solver_params resident_diffusion_parameters(const Microenvironment& field, d
     };
     setup_axis(params.nx, params.denom_x, params.cx);
     setup_axis(params.ny, params.denom_y, params.cy);
-    setup_axis(params.nz, params.denom_z, params.cz);
+    if (!is_planar(params.dimension))
+        setup_axis(params.nz, params.denom_z, params.cz);
 
     for (unsigned int s = 0; s < params.ns; ++s)
         if (field.diffusion_coefficients[s] == 0.0)
         {
             const auto factor = 1.0 + decay[s];
             params.nodiff_subs.push_back(s);
-            params.nodiff_decay.push_back(1.0 / (factor * factor * factor));
+            params.nodiff_decay.push_back(1.0 / (factor * factor * (is_planar(params.dimension) ? 1.0 : factor)));
         }
         else
             params.diff_subs.push_back(s);
@@ -345,12 +347,14 @@ void initialize_microenvironment(Microenvironment& field)
     field.mesh.resize(options.X_range[0], options.X_range[1], options.Y_range[0], options.Y_range[1],
                       options.Z_range[0], options.Z_range[1], options.dx, options.dy, options.dz);
 
-    if (!options.initial_field_file)
-        field.set_uniform_initial_density(options.initial_condition_vector);
-    else if (options.initial_field_file->format == Initial_Field_Format::matlab)
-        load_initial_conditions_from_matlab(field, options.initial_field_file->path);
-    else
-        load_initial_conditions_from_csv(field, options.initial_field_file->path);
+    field.set_uniform_initial_density(options.initial_condition_vector);
+    if (options.initial_field_file)
+    {
+        if (options.initial_field_file->format == Initial_Field_Format::matlab)
+            load_initial_conditions_from_matlab(field, options.initial_field_file->path);
+        else
+            load_initial_conditions_from_csv(field, options.initial_field_file->path);
+    }
 
     if (options.track_internalized_substrates_in_each_agent)
         throw std::invalid_argument("Resident CUDA cells require a field without intracellular tracking");

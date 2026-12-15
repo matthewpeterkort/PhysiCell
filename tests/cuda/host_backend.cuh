@@ -295,7 +295,8 @@ void batch_solve_3D_LOD( batch_field* g )
     };
     sweep(p.nx, 1, g->coefficients.x);
     sweep(p.ny, p.nx, g->coefficients.y);
-    sweep(p.nz, p.nx * p.ny, g->coefficients.z);
+    if (!is_planar(p.dimension))
+        sweep(p.nz, p.nx * p.ny, g->coefficients.z);
 }
 
 bool gpu_backend_is_cuda() { return false; }

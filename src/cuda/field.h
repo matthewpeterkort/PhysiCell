@@ -1,5 +1,6 @@
 #pragma once
 
+#include "geometry.h"
 #include "precision.h"
 
 // Field storage, diffusion solver, and transfer telemetry API.
@@ -44,7 +45,7 @@ struct gpu_solver_params
 
     // Per-substrate constant c1 = dt*D/dx^2 (length ns).
     std::vector<double> c1;
-    std::vector<double> axis_decay; // dt * decay rate / 3, before elimination.
+    std::vector<double> axis_decay; // dt * decay rate divided by the number of sweeps.
 
     // Thomas forward-elimination denominators and back-substitution coeffs,
     // flattened [coord*ns + s] for each axis.
@@ -56,8 +57,9 @@ struct gpu_solver_params
     // these. Non-diffusing substrates get a scalar decay factor instead.
     std::vector<unsigned int> diff_subs;
     std::vector<unsigned int> nodiff_subs;
-    std::vector<double>       nodiff_decay; // per nodiff substrate: 1/(1+c2)^3
+    std::vector<double>       nodiff_decay; // Per-substrate product of the sweep decay factors.
     std::vector<Fixed_Field_Face> fixed_faces;
+    spatial_dimension dimension = spatial_dimension::space_xyz;
 };
 
 struct gpu_telemetry

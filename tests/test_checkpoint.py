@@ -3,8 +3,10 @@
 import json
 import os
 import subprocess
+from copy import deepcopy
 
 import pytest
+from physicell import Snapshot
 from resident_cases import ROOT, configure, named, read_column, read_model, write_model
 from storage_cases import regrowth_model
 
@@ -83,6 +85,145 @@ def test_restart(tmp_path, case, layout):
             json.loads((resumed / "run.json").read_text())[name]
             == json.loads((reference / "run.json").read_text())[name]
         )
+
+
+def attack_model(directory):
+    model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    model["overall"].update(max_time="0.125", dt_phenotype="0.125", dt_mechanics="0.125")
+    model["save"]["full_data"]["interval"] = "0.125"
+    model["initial_conditions"]["cell_positions"]["folder"] = str(directory)
+    actor = deepcopy(model["cell_definitions"][0])
+    actor.update(name="actor", ID="1")
+    actor["phenotype"]["cell_interactions"] = {
+        "attack_rates": [{"name": "spheroid", "value": "100"}],
+        "attack_damage_rate": "4",
+        "attack_duration": "1000000",
+    }
+    model["cell_definitions"].append(actor)
+    return model
+
+
+@pytest.mark.parametrize("ordinary_spring", [False, True])
+def test_attack_ends_on_transformation_after_restart(tmp_path, ordinary_spring):
+    model = attack_model(tmp_path)
+    model["options"]["disable_automated_spring_adhesions"] = "false"
+    converted = deepcopy(model["cell_definitions"][0])
+    converted.update(name="converted", ID="2")
+    model["cell_definitions"].append(converted)
+    if ordinary_spring:
+        for definition in model["cell_definitions"]:
+            mechanics = definition["phenotype"]["mechanics"]
+            mechanics.update(maximum_number_of_attachments="2", detachment_rate="0",
+                             attachment_rate="100" if definition["name"] == "actor" else "0")
+    model["cell_rules"] = [{"enabled": "true", "folder": str(tmp_path), "filename": "rules.csv"}]
+    (tmp_path / "rules.csv").write_text(
+        "actor,nutrient,increases,transform to converted,100,0.1,1,0\n"
+    )
+    (tmp_path / "cells.csv").write_text("x,y,z,type\n0,0,0,spheroid\n5,0,0,actor\n")
+    filename = tmp_path / "model.yaml"
+    write_model(model, filename)
+
+    checkpoint = tmp_path / "attack.pc"
+    source = tmp_path / "source"
+    resumed = tmp_path / "resumed"
+    original = execute(filename, source, "--checkpoint", checkpoint, "--checkpoint-interval", "0.17")
+    assert execute(filename, resumed, "--resume", checkpoint) == original
+    assert Snapshot(source / "output00000001.json").cell_column("attack_target").tolist() == [-1, 0]
+    assert (source / "output00000001_springs.bin").is_file()
+    for path in (source, resumed):
+        final = Snapshot(path / "final.json")
+        assert final.cell_column("cell_type").tolist() == [0, 2]
+        assert final.cell_column("attack_target").tolist() == [-1, -1]
+        assert final.cell_column("damage")[0] == pytest.approx(0.5)
+        assert (path / "final_springs.bin").exists() == ordinary_spring
+
+
+def test_attack_retains_target_id_after_compaction(tmp_path):
+    model = attack_model(tmp_path)
+    target = model["cell_definitions"][0]
+    transient = deepcopy(target)
+    transient.update(name="transient", ID="2")
+    apoptosis = named(transient["phenotype"]["death"], "apoptosis")
+    apoptosis["death_rate"] = "100"
+    apoptosis["phase_durations"] = [{"index": "0", "fixed_duration": "true", "value": "0.25"}]
+    model["cell_definitions"].append(transient)
+    (tmp_path / "cells.csv").write_text(
+        "x,y,z,type\n60,60,0,transient\n0,0,0,actor\n5,0,0,spheroid\n"
+    )
+    filename = tmp_path / "model.yaml"
+    write_model(model, filename)
+
+    output = tmp_path / "compacted"
+    execute(filename, output)
+    first = Snapshot(output / "output00000001.json")
+    assert first.cell_column("attack_target").tolist() == [-1, 2, -1]
+    final = Snapshot(output / "final.json")
+    assert final.cell_ids().tolist() == [2, 1]
+    assert final.cell_column("attack_target").tolist() == [-1, 2]
+    assert final.cell_column("damage")[0] == pytest.approx(1.0)
+
+
+def test_batched_attack_damage_matches_ordered_commit(tmp_path):
+    model = attack_model(tmp_path)
+    model["overall"]["max_time"] = "0.625"
+    second_actor = deepcopy(model["cell_definitions"][1])
+    second_actor.update(name="second_actor", ID="2")
+    second_actor["phenotype"]["cell_interactions"]["attack_damage_rate"] = "11.4"
+    bystander = deepcopy(model["cell_definitions"][0])
+    bystander.update(name="bystander", ID="3")
+    model["cell_definitions"].extend([second_actor, bystander])
+    (tmp_path / "cells.csv").write_text(
+        "x,y,z,type\n0,0,0,spheroid\n5,0,0,actor\n-5,0,0,second_actor\n"
+    )
+    config = tmp_path / "attack.yaml"
+    write_model(model, config)
+    batched = tmp_path / "batched"
+    state = execute(config, batched)
+
+    bystander["phenotype"]["cell_interactions"] = {
+        "live_phagocytosis_rates": [{"name": "spheroid", "value": "1"}]
+    }
+    write_model(model, config)
+    ordered = tmp_path / "ordered"
+    assert execute(config, ordered) == state
+    batch = Snapshot(batched / "final.json")
+    serial = Snapshot(ordered / "final.json")
+    assert batch.cell_column("attack_target").tolist() == [-1, 0, 0]
+    for column in ("damage", "total_attack_time", "attack_total_damage_delivered"):
+        assert batch.cell_column(column).tolist() == serial.cell_column(column).tolist()
+
+
+def test_mechanics_uses_actual_interval_after_restart(tmp_path):
+    model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    model["overall"].update(max_time="0.25", dt_mechanics="0.2")
+    model["save"]["full_data"]["interval"] = "0.125"
+    model["initial_conditions"]["cell_positions"]["folder"] = str(tmp_path)
+    start_x = 113.0
+    (tmp_path / "cells.csv").write_text(f"x,y,z,type\n{start_x},0,0,spheroid\n")
+    filename = tmp_path / "model.yaml"
+    write_model(model, filename)
+
+    checkpoint = tmp_path / "motion.pc"
+    source = tmp_path / "source"
+    resumed = tmp_path / "resumed"
+    original = execute(filename, source, "--checkpoint", checkpoint, "--checkpoint-interval", "0.25")
+    assert execute(filename, resumed, "--resume", checkpoint) == original
+    first = Snapshot(source / "output00000001.json")
+    final = Snapshot(resumed / "final.json")
+    first_position = float(first.cell_column("position")[0, 0])
+
+    def wall_velocity(position, snapshot):
+        radius = float(snapshot.cell_column("radius")[0])
+        return -100 * max(0, 1 - (120 - position) / radius) ** 2
+
+    first_velocity = wall_velocity(start_x, first)
+    current_velocity = wall_velocity(first_position, final)
+    step = 0.25
+    correction = 0.5 * step**2 / 0.2
+    assert first_position == pytest.approx(start_x + 0.3 * first_velocity, abs=2e-5)
+    assert float(final.cell_column("position")[0, 0]) == pytest.approx(
+        first_position + (step + correction) * current_velocity - correction * first_velocity, abs=2e-5
+    )
 
 
 def test_restart_without_snapshots(tmp_path, pytestconfig):

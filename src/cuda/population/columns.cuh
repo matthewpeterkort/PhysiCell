@@ -19,7 +19,7 @@ struct column_requirements
 {
     std::array<bool, resident_rate_count> mutable_rates{};
     std::array<bool, resident_death_models> can_die{};
-    bool speed{}, geometry{}, nuclei{}, bias{}, motility{}, damage{}, calcified{}, rupture{};
+    bool speed{}, geometry{}, nuclei{}, bias{}, motility{}, damage{}, pressure{}, calcified{}, rupture{};
 
     bool nuclear_target{}, cytoplasmic_target{};
 
@@ -69,21 +69,30 @@ struct column_requirements
         nuclear_target = initial.interactions_enabled || initial.asymmetric_enabled;
         for (const auto& phase : initial.phases)
             nuclear_target |= phase.cycle.divide != (phase.entry == resident_entry::live);
-        for (const auto& rule : initial.rules)
+        for (const auto& rule : initial.rule_program.rules)
         {
-            switch (rule.target)
+            switch (rule.target.behavior)
             {
             case resident_behavior::migration_speed:
                 speed = true;
                 break;
             case resident_behavior::secretion:
-                mutable_rates[rule.index] = true;
+                mutable_rates[rule.target.index] = true;
                 break;
             case resident_behavior::death_rate:
-                can_die[rule.index] = true;
-                mutable_rates[resident_max_substrates + rule.index] = true;
+                can_die[rule.target.index] = true;
+                mutable_rates[resident_max_substrates + rule.target.index] = true;
+                break;
+            case resident_behavior::cycle_entry:
+            case resident_behavior::attack:
+            case resident_behavior::transformation:
                 break;
             }
+        }
+        for (const auto& signal : initial.rule_program.signals)
+        {
+            pressure |= signal.source == gpu_rule_input::pressure;
+            damage |= signal.source == gpu_rule_input::damage;
         }
         const auto& requested = initial.extensions.needs;
         nuclear_target |= requested.nuclear_target;
@@ -154,8 +163,8 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const re
         view.calcified = columns.allocate<real>(slots);
     if (needs.speed)
         view.migration_speed = columns.allocate<real>(slots);
-    if (initial.capture_pressure)
-        view.pressure = columns.allocate<real>(slots, initial.host_columns);
+    if (initial.capture_pressure || needs.pressure)
+        view.pressure = columns.allocate<real>(slots, initial.host_columns && !needs.pressure);
     if (needs.nuclear_target)
         view.nuclear_target = columns.allocate<real>(slots);
     if (initial.capture_cytoplasmic_target && needs.cytoplasmic_target)
@@ -240,6 +249,7 @@ static __device__ void resident_seed_columns(resident_view view, cell_slot slot,
     if (view.cytoplasmic_target)
         view.cytoplasmic_target[slot] = seed.cytoplasmic_target;
     resident_store_rates(view, slot, seed.secretion, seed.death_rates);
+    view.rule_state.seed(slot);
 }
 
 // These columns follow their owner both on inheritance and on swap removal.

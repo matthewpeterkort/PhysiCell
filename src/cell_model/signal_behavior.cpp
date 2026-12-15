@@ -76,7 +76,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
     : definitions(definitions), field(microenvironment)
 {
 	int m = microenvironment.number_of_densities();
-	int n = definitions.cell_definition_indices_by_name.size();
+	const int n = static_cast<int>(definitions.ordered.size());
 
 
 	// construct signals
@@ -131,7 +131,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++;
-		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		Cell_Definition* pCD = definitions.ordered.at(i).get();
 		std::string temp =  "contact with " + pCD->name;
 		signal_to_int[temp] = map_index;
 		// synonym
@@ -241,7 +241,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++;
-		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		Cell_Definition* pCD = definitions.ordered.at(i).get();
 		std::string temp =  "immunogenicity to " + pCD->name;
 		signal_to_int[temp] = map_index;
 				// synonyms
@@ -348,7 +348,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++;
-		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		Cell_Definition* pCD = definitions.ordered.at(i).get();
 		std::string temp =  "adhesive affinity to " + pCD->name;
 		behavior_to_int[temp] = map_index;
 
@@ -407,7 +407,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++;
-		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		Cell_Definition* pCD = definitions.ordered.at(i).get();
 		std::string temp =  "phagocytose " + pCD->name;
 		behavior_to_int[temp] = map_index;
 
@@ -424,7 +424,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++;
-		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		Cell_Definition* pCD = definitions.ordered.at(i).get();
 		std::string temp =  "attack " + pCD->name;
 		behavior_to_int[temp] = map_index;
 		// synonym
@@ -436,7 +436,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++;
-		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		Cell_Definition* pCD = definitions.ordered.at(i).get();
 		std::string temp =  "fuse to " + pCD->name;
 		behavior_to_int[temp] = map_index;
 		// synonym
@@ -448,7 +448,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++;
-		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		Cell_Definition* pCD = definitions.ordered.at(i).get();
 		// std::string temp =  "transform to " + pCD->name;
 		std::string temp =  "transition to " + pCD->name;
 		behavior_to_int[temp] = map_index;
@@ -471,7 +471,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++;
-		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		Cell_Definition* pCD = definitions.ordered.at(i).get();
 		std::string temp =  "asymmetric division to " + pCD->name;
 		behavior_to_int[temp] = map_index;
 	}
@@ -507,7 +507,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	for( int i=0; i < n ; i++ )
 	{
 		map_index++;
-		Cell_Definition* pCD = definitions.ordered.at(definitions.parsed_by_type.at(i)).get();
+		Cell_Definition* pCD = definitions.ordered.at(i).get();
 		std::string map_name =  "immunogenicity to " + pCD->name;
 		behavior_to_int[map_name ] = map_index;
 

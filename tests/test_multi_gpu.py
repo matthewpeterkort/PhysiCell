@@ -217,9 +217,10 @@ def test_peer_scheduled_insertion(tmp_path, pytestconfig):
 
 
 @pytest.mark.gpu(peers=True)
-def test_peer_restart(tmp_path, pytestconfig):
+@pytest.mark.parametrize("case", ["springs", "attack"])
+def test_peer_restart(tmp_path, pytestconfig, case):
     devices = pytestconfig.getoption("--gpus")
-    model = boundary_case(tmp_path, "springs")
+    model = boundary_case(tmp_path, case)
     cfg = read_model(model)
     cfg["overall"].update(max_time="0.25", dt_mechanics="0.1")
     cfg["save"]["full_data"].update(enable="true", interval="0.05")
@@ -230,6 +231,8 @@ def test_peer_restart(tmp_path, pytestconfig):
     assert initial.returncode == 0, initial.stderr
     resumed = launch(model, devices, restored, "compact", capacity=768, resume=state)
     assert resumed.returncode == 0, resumed.stderr
+    if case == "attack":
+        assert 256 in read_column(source, "attack_target")
     for label in ("output00000004", "final"):
         frames = list(source.glob(f"{label}*"))
         assert frames

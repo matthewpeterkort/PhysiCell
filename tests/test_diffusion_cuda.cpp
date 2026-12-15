@@ -29,12 +29,17 @@ static void build_params( gpu_solver_params& P,
     P.axis_decay.resize(ns);
     P.denom_x.resize(nx*ns); P.cx.resize(nx*ns);
     P.denom_y.resize(ny*ns); P.cy.resize(ny*ns);
-    P.denom_z.resize(nz*ns); P.cz.resize(nz*ns);
+    if (!is_planar(P.dimension))
+    {
+        P.denom_z.resize(nz * ns);
+        P.cz.resize(nz * ns);
+    }
+    const int sweeps = active_axes(P.dimension);
 
     for( unsigned int s=0; s<ns; ++s )
     {
         const double c1  = dt*D[s]/(dx*dx);          // constant1
-        const double c2  = dt*lambda[s]/3.0;          // constant2 (split 3 ways)
+        const double c2  = dt*lambda[s]/sweeps;       // constant2 (split over active axes)
         const double c3  = 1.0 + 2.0*c1 + c2;          // interior diagonal
         const double c3a = 1.0 + c1 + c2;              // boundary diagonal
         P.c1[s] = c1;
@@ -44,7 +49,7 @@ static void build_params( gpu_solver_params& P,
         {
             P.nodiff_subs.push_back(s);
             const double f = 1.0 + c2;
-            P.nodiff_decay.push_back( 1.0/(f*f*f) );
+            P.nodiff_decay.push_back(std::pow(f, -sweeps));
             continue;
         }
         P.diff_subs.push_back(s);
@@ -65,7 +70,8 @@ static void build_params( gpu_solver_params& P,
         };
         build_axis( nx, P.denom_x, P.cx );
         build_axis( ny, P.denom_y, P.cy );
-        build_axis( nz, P.denom_z, P.cz );
+        if (!is_planar(P.dimension))
+            build_axis(nz, P.denom_z, P.cz);
     }
 }
 
@@ -125,6 +131,8 @@ static void reference_solve( const gpu_solver_params& P, std::vector<double>& f 
             for( int j=(int)ny-2;j>=0;--j){ size_t n=n0+(size_t)j*jj;
                 f[s*nv+n]-=P.cy[j*ns+s]*f[s*nv+n+jj]; } }
         reset(s);
+        if (is_planar(P.dimension))
+            continue;
         // z
         for( unsigned int j=0;j<ny;++j) for( unsigned int i=0;i<nx;++i){
             size_t n0=idx(i,j,0); f[s*nv+n0]/=P.denom_z[0*ns+s];
@@ -136,14 +144,20 @@ static void reference_solve( const gpu_solver_params& P, std::vector<double>& f 
     }
 }
 
-static bool check_grid(unsigned int nx, unsigned int ny, unsigned int nz, bool fixed = false)
+static bool check_grid(unsigned int nx, unsigned int ny, unsigned int nz, bool fixed = false, bool planar = false)
 {
     gpu_solver_params params;
+    params.dimension = model_dimension(planar);
     build_params(params, nx, ny, nz, {1000., 0., 100.}, {.1, .5, 0.}, 20., .01);
     if (fixed)
         params.fixed_faces = {{0, Field_Face::xmin, 1}, {0, Field_Face::xmax, 2},
             {0, Field_Face::ymin, 3}, {0, Field_Face::ymax, 4},
-            {0, Field_Face::zmin, 5}, {0, Field_Face::zmax, 6}, {1, Field_Face::xmax, 7}};
+            {1, Field_Face::xmax, 7}};
+    if (fixed && !planar)
+    {
+        params.fixed_faces.push_back({0, Field_Face::zmin, 5});
+        params.fixed_faces.push_back({0, Field_Face::zmax, 6});
+    }
     std::vector<double> values(static_cast<std::size_t>(params.nv) * params.ns);
     std::mt19937 rng(12345);
     std::uniform_real_distribution<double> distribution(0., 10.);
@@ -220,8 +234,11 @@ int main()
     for (auto width : {1u, 15u, 16u, 23u, 31u, 32u, 33u, 64u, 65u, 127u, 128u, 129u, 150u, 596u})
         if (!check_grid(width, 17, 19) || !check_grid(width, 4, 8))
             return EXIT_FAILURE;
+    if (!check_grid(1, 7, 1, false, true) || !check_grid(33, 17, 1, false, true))
+        return EXIT_FAILURE;
     if (gpu_backend_is_cuda() && (!check_grid(1, 7, 9, true) || !check_grid(33, 4, 7, true) ||
-                                  !check_grid(90, 75, 8, true) || !check_grid(17, 128, 33, true)))
+                                  !check_grid(90, 75, 8, true) || !check_grid(17, 128, 33, true) ||
+                                  !check_grid(33, 17, 1, true, true)))
         return EXIT_FAILURE;
     return EXIT_SUCCESS;
 }
