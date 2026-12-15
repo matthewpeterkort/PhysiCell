@@ -66,6 +66,7 @@
 */
 
 #include "output/snapshot_cells.h"
+#include "cuda/cell/rules.cuh"
 #include "output/binary_file.h"
 #include "snapshot_projection.h"
 
@@ -121,6 +122,20 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 			throw std::runtime_error("Cell snapshot column exceeds buffer");
 		output[index++] = datum;
 	};
+	const auto rule_rate = [&](resident_behavior behavior, unsigned int target, double rate) {
+		if (!snapshot.rule_rates.empty())
+		{
+			const auto& type = types[row.type];
+			const auto* rates = snapshot.rule_rates.data() + slot * snapshot.rule_rate_width;
+			for (auto i = type.first_rule; i < type.last_rule; ++i)
+			{
+				const auto& rule = snapshot.rules[i];
+				if (rule.target == behavior && rule.index == target && rates[rule.rate_column] != no_rule_result)
+					rate = rates[rule.rate_column];
+			}
+		}
+		return rate;
+	};
 
 	// Cell identity, geometry, and state
 	if (snapshot.profile_indices.empty())
@@ -152,7 +167,8 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(false);
 
 	// Cycle, death, and volume
-	value(model.phase_links[phase].empty() ? 0.0 : cycle.exit_rate(phase));
+	const auto cycle_rate = model.phase_links[phase].empty() ? 0.0 : cycle.exit_rate(phase);
+	value(!dead && phase == 0 ? rule_rate(resident_behavior::cycle_entry, 0, cycle_rate) : cycle_rate);
 	value(elapsed);
 	value(dead);
 	value(death_index);
@@ -205,7 +221,8 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(interactions.necrotic_phagocytosis_rate);
 	value(interactions.other_dead_phagocytosis_rate);
 	buffer_array(interactions.live_phagocytosis_rates.data(), type_count);
-	buffer_array(interactions.attack_rates.data(), type_count);
+	for (int i = 0; i < type_count; ++i)
+		value(rule_rate(resident_behavior::attack, i, interactions.attack_rates[i]));
 	buffer_array(interactions.immunogenicities.data(), type_count);
 	double attack_id = -1.0;
 	if (attack.target != gpu_no_contact)
@@ -215,7 +232,8 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(interactions.attack_duration);
 	value(attack.delivered);
 	buffer_array(interactions.fusion_rates.data(), type_count);
-	buffer_array(phenotype.cell_transformations.transformation_rates.data(), type_count);
+	for (int i = 0; i < type_count; ++i)
+		value(rule_rate(resident_behavior::transformation, i, phenotype.cell_transformations.transformation_rates[i]));
 	buffer_array(phenotype.cycle.asymmetric_division.asymmetric_division_probabilities.data(), type_count);
 	value(row.phenotype.damage);
 	value(phenotype.cell_integrity.damage_rate);

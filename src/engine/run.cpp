@@ -126,12 +126,14 @@ struct Run_Model
                     const auto type = find_cell_definition_index(definitions, definition.type);
                     if (type < 0 || type > std::numeric_limits<resident_type_index>::max())
                         throw std::invalid_argument("Scheduled cell type exceeds the resident type range");
+                    const double z = field.options.simulate_2D ? 0.0 : position[2];
                     if (!std::all_of(position.begin(), position.end(), [](double x) { return std::isfinite(x); }) ||
-                        !field.mesh.is_position_valid(position[0], position[1], position[2]))
+                        !field.mesh.is_position_valid(position[0], position[1], z))
                         throw std::invalid_argument("Scheduled cell position lies outside the configured domain");
                     scheduled_cell row{.position = {}, .type = static_cast<resident_type_index>(type)};
-                    for (int axis = 0; axis < 3; ++axis)
+                    for (int axis = 0; axis < 2; ++axis)
                         row.position[axis] = import_coordinate(position[axis], bounds.data(), grid, axis);
+                    row.position[2] = import_coordinate(z, bounds.data(), grid, 2);
                     batch.push_back(row);
                 },
                 [&] { return batch.size(); },

@@ -9,7 +9,7 @@
 namespace BioFVM
 {
 gpu_field::gpu_field(const gpu_solver_params& params, unsigned int count)
-    : devices(count), p{params.nx, params.ny, params.nz, params.ns, params.nv}
+    : devices(count), p{params.nx, params.ny, params.nz, params.ns, params.nv}, planar(params.planar)
 {
     if (params.ns && static_cast<std::size_t>(params.nv) > std::numeric_limits<std::size_t>::max() / params.ns)
         throw std::length_error("CUDA field dimensions overflow size_t");

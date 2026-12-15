@@ -19,7 +19,7 @@ namespace BioFVM
 static void advance_transport(gpu_resident_cells& p, real diffusion_dt, bool reuse_inputs)
 {
     auto& field = p.field;
-    enqueue_3D_LOD(&field);
+    enqueue_LOD(&field);
     const auto blocks = resident_blocks(p.work_rows);
     auto& diffusion = p.diffusion_index;
     auto* inputs = secretion_buffer(p);

@@ -42,6 +42,7 @@ static bool independent_interaction_types(const resident_population& initial)
 struct resident_contact_event
 {
     resident_view view;
+    cell_slot slot;
     const resident_cell_state& actor;
     real dt;
     std::uint64_t epoch;
@@ -64,7 +65,8 @@ struct resident_contact_event
         if (target.death < 0 && view.attacks && event.attack == gpu_no_contact)
         {
             const auto immunogenicity = view.interaction_rates[target.type * view.types_count + actor.type].immunogenicity;
-            if (event_occurs(rates.attack * immunogenicity * dt, view.seed, epoch, actor.id, 5, draw))
+            const auto attack = resident_rule_rate(view, slot, resident_behavior::attack, target.type, rates.attack);
+            if (event_occurs(attack * immunogenicity * dt, view.seed, epoch, actor.id, 5, draw))
                 event.attack = target_slot;
         }
         if (target.death < 0 && event.fuse == gpu_no_contact &&

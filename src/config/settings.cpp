@@ -184,6 +184,8 @@ void configure_domain(Config_Node domain, BioFVM::Microenvironment_Options& fiel
         field.X_range[1] <= field.X_range[0] || field.Y_range[1] <= field.Y_range[0] ||
         field.Z_range[1] <= field.Z_range[0])
         throw std::invalid_argument("Domain spacing must be positive and each maximum must exceed its minimum");
+    if (field.simulate_2D && field.dx != field.dy)
+        throw std::invalid_argument("Planar diffusion requires equal dx and dy");
 }
 
 void configure_microenvironment(Config_Node root, BioFVM::Microenvironment& field)

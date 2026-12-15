@@ -7,7 +7,7 @@
 
 namespace BioFVM
 {
-// For a no-flux line, let a = dt D/dx² and b = 1 + dt decay/3. Normalize
+// For a no-flux line, let a = dt D/dx² and b = 1 + dt decay per sweep. Normalize
 // each eliminated equation by its row sum. Its forward value is a weighted
 // average of the decayed input and the previous forward value. Backward
 // substitution is a second weighted average. Equal inputs stay equal in FP32.

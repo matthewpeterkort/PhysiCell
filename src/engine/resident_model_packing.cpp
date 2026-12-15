@@ -78,18 +78,52 @@ using namespace BioFVM;
 namespace PhysiCell
 {
 
-static gpu_rule pack_density_rule(const Microenvironment& field, const Signal_Behavior& dictionary,
-                                  const Hypothesis_Rule& rule, std::vector<gpu_rule_signal>& signals)
+static gpu_rule pack_rule(const Microenvironment& field, const Signal_Behavior& dictionary,
+                          const Cell_Definitions& definitions, const Hypothesis_Rule& rule,
+                          resident_population& initial)
 {
+    auto& signals = initial.signals;
     const auto first = static_cast<unsigned int>(signals.size());
     for (const auto& input : rule.signals)
     {
         const auto substrate = field.find_density_index(input.name);
         const auto signal = dictionary.find_signal_index(input.name);
-        if (substrate < 0 || signal < 0)
-            throw std::invalid_argument("Unsupported resident CUDA signal in rule " + rule.behavior);
-        signals.push_back({real(dictionary.signal_scale(signal)), real(input.half_max), real(input.hill_power),
-                           static_cast<unsigned int>(substrate), input.increases, input.applies_to_dead});
+        if (signal < 0)
+            throw std::invalid_argument("Unknown resident CUDA signal " + input.name);
+        gpu_rule_signal packed{real(dictionary.signal_scale(signal)), real(input.half_max), real(input.hill_power),
+                               0, input.increases, input.applies_to_dead};
+        if (substrate >= 0)
+            packed.index = static_cast<unsigned int>(substrate);
+        else if (signal == dictionary.find_signal_index("pressure"))
+            packed.source = gpu_rule_input::pressure;
+        else if (signal == dictionary.find_signal_index("damage"))
+            packed.source = gpu_rule_input::damage;
+        else if (signal == dictionary.find_signal_index("dead"))
+            packed.source = gpu_rule_input::dead;
+        else
+        {
+            contact_signal contact{};
+            if (signal == dictionary.find_signal_index("contact with dead cell"))
+                contact.kind = contact_kind::dead;
+            else if (signal == dictionary.find_signal_index("contact with live cell"))
+                contact.kind = contact_kind::live;
+            else
+            {
+                const auto match = std::find_if(definitions.ordered.begin(), definitions.ordered.end(), [&](const auto& type) {
+                    return signal == dictionary.find_signal_index("contact with " + type->name);
+                });
+                if (match == definitions.ordered.end())
+                    throw std::invalid_argument("Unsupported resident CUDA signal " + input.name + " in rule " + rule.behavior);
+                contact = {contact_kind::cell_type, static_cast<unsigned int>(match - definitions.ordered.begin())};
+            }
+            auto& contacts = initial.rule_contacts;
+            auto existing = std::find(contacts.begin(), contacts.end(), contact);
+            packed.source = gpu_rule_input::contact;
+            packed.index = static_cast<unsigned int>(existing - contacts.begin());
+            if (existing == contacts.end())
+                contacts.push_back(contact);
+        }
+        signals.push_back(packed);
     }
     return {real(rule.base_value), real(rule.min_value), real(rule.max_value), first, static_cast<unsigned int>(signals.size())};
 }
@@ -123,9 +157,11 @@ static unsigned int pack_resident_cycle(resident_population& initial, const Cycl
 }
 
 static void pack_resident_rules(const Microenvironment& field, const Signal_Behavior& dictionary,
-                                resident_population& initial, Cell_Definition& definition, resident_type& type)
+                                const Cell_Definitions& definitions, resident_population& initial,
+                                Cell_Definition& definition, resident_type& type)
 {
     type.first_rule = initial.rules.size();
+    unsigned int rate_width = 0;
     for (const auto& rule : definition.rules)
     {
         resident_rule compiled{};
@@ -138,6 +174,28 @@ static void pack_resident_rules(const Microenvironment& field, const Signal_Beha
             const auto code = rule.behavior == "apoptosis" ? models.apoptosis.code : models.necrosis.code;
             compiled.index = definition.phenotype.death.find_death_model_index(code);
         }
+        else if (dictionary.find_behavior_index(rule.behavior) == dictionary.find_behavior_index("cycle entry"))
+        {
+            compiled.target = resident_behavior::cycle_entry;
+            compiled.rate_column = rate_width++;
+        }
+        else if (rule.behavior.starts_with("attack ") || rule.behavior.starts_with("transform to ") ||
+                 rule.behavior.starts_with("transition to "))
+        {
+            const bool attack = rule.behavior.starts_with("attack ");
+            const auto behavior = dictionary.find_behavior_index(rule.behavior);
+            const auto match = std::find_if(definitions.ordered.begin(), definitions.ordered.end(), [&](const auto& target) {
+                return behavior == dictionary.find_behavior_index((attack ? "attack " : "transform to ") + target->name);
+            });
+            if (match == definitions.ordered.end())
+                throw std::invalid_argument("Unsupported resident CUDA rule behavior " + rule.behavior);
+            compiled.target = attack ? resident_behavior::attack : resident_behavior::transformation;
+            compiled.index = static_cast<unsigned int>(match - definitions.ordered.begin());
+            compiled.rate_column = rate_width++;
+            initial.attacks_enabled |= attack;
+            initial.interactions_enabled |= attack;
+            initial.transformations_enabled |= !attack;
+        }
         else
         {
             const auto& names = field.density_names;
@@ -149,10 +207,11 @@ static void pack_resident_rules(const Microenvironment& field, const Signal_Beha
             compiled.target = resident_behavior::secretion;
             compiled.index = std::distance(names.begin(), target);
         }
-        compiled.rule = pack_density_rule(field, dictionary, rule, initial.signals);
+        compiled.rule = pack_rule(field, dictionary, definitions, rule, initial);
         initial.rules.push_back(compiled);
     }
     type.last_rule = initial.rules.size();
+    initial.rule_rate_width = std::max(initial.rule_rate_width, rate_width);
 }
 
 static void pack_custom_cell_data(const Custom_Cell_Data& custom, std::vector<BioFVM::real>& values,
@@ -239,6 +298,8 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		type.motility.speed = motility.migration_speed;
 		std::copy(motility.migration_bias_direction.begin(), motility.migration_bias_direction.end(),
 		          type.motility.bias_direction);
+		if (microenvironment.options.simulate_2D)
+			type.motility.bias_direction[2] = 0;
 		const auto& volume = phenotype.volume;
 		type.transform_target_fluid = volume.target_fluid_fraction;
 		type.transform_target_nuclear = volume.target_solid_nuclear;
@@ -276,7 +337,8 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 			probabilities.assign(types, 0.0);
 		initial.asymmetric_probabilities.insert(initial.asymmetric_probabilities.end(),
 		                                        probabilities.begin(), probabilities.end());
-		type.motility.draw = {real(motility.persistence_time), 0, motility.restrict_to_2D};
+		type.motility.draw = {real(motility.persistence_time), 0,
+		                      microenvironment.options.simulate_2D || motility.restrict_to_2D};
 		type.motility.weight_offset = initial.chemotaxis.size();
 		type.motility.weight_count = motility.chemotactic_sensitivities.size();
 		initial.chemotaxis.insert(initial.chemotaxis.end(), motility.chemotactic_sensitivities.begin(),
@@ -305,7 +367,7 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 			    real(parameters.lysed_fluid_change_rate), real(parameters.nuclear_biomass_change_rate),
 			    real(parameters.cytoplasmic_biomass_change_rate), real(parameters.calcification_rate)};
 		}
-		pack_resident_rules(microenvironment, signals, initial, *definition, type);
+		pack_resident_rules(microenvironment, signals, definitions, initial, *definition, type);
 		initial.types.push_back(type);
 		seed_defaults.push_back(phenotype);
 		seed_defaults.back().geometry.update(seed_defaults.back().volume);

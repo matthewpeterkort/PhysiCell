@@ -446,7 +446,19 @@ static int test_pair_forces()
     };
     const bool wall_ok = face_ok && diagonal_ok && clear_of_wall(3) && clear_of_wall(1);
     std::printf("[Domain wall face, diagonal, cutoff and interior] %s\n", wall_ok ? "PASS" : "FAIL");
-    return ok && layout_ok && shared_ok && positions_ok && handoff_ok && affinity_ok && springs_ok && wall_ok ? 0 : 1;
+
+    batch.domain.planar = true;
+    batch.domain.minimum[2] = -0.125;
+    batch.domain.maximum[2] = 0.125;
+    const bool planar_interior = clear_of_wall(1);
+    batch.positions[0].position[0] = 3.75;
+    gpu_compute_pair_forces(field.get(), batch);
+    const auto& planar_velocity = batch.results[0].velocity;
+    const bool planar_wall_ok = planar_interior && planar_velocity[0] == -56.25 &&
+                                planar_velocity[1] == 0 && planar_velocity[2] == 0;
+    std::printf("[Planar wall ignores Z faces] %s\n", planar_wall_ok ? "PASS" : "FAIL");
+    return ok && layout_ok && shared_ok && positions_ok && handoff_ok && affinity_ok &&
+               springs_ok && wall_ok && planar_wall_ok ? 0 : 1;
 }
 
 static int test_density_rules()
@@ -467,6 +479,26 @@ static int test_density_rules()
     const bool ok = batch.values == std::vector<real>({3, 1, no_rule_result}) &&
                     gpu_batch_telemetry(field.get()).rule_evaluations - count == (gpu_backend_is_cuda() ? batch.jobs.size() : 0);
     std::printf("[Density rules with up/down regulation and dead-cell masks] %s\n", ok ? "PASS" : "FAIL");
+    return ok ? 0 : 1;
+}
+
+static int test_mixed_rule_signals()
+{
+    const gpu_rule_signal signals[]{
+        {2, 1, 1, 0, true, false, gpu_rule_input::pressure},
+        {1, 1, 1, 0, false, false, gpu_rule_input::contact},
+        {1, 1, 1, 0, true, true, gpu_rule_input::dead},
+    };
+    const gpu_rule rule{2, 0, 10, 0, 3};
+    const auto run = [&](bool dead) {
+        return evaluate_rule(signals, rule, dead, [dead](const gpu_rule_signal& input) {
+            if (input.source == gpu_rule_input::pressure)
+                return real(2);
+            return input.source == gpu_rule_input::contact || dead ? real(1) : real(0);
+        });
+    };
+    const bool ok = run(false) == real(3) && run(true) == real(6);
+    std::printf("[Cell rules combine scaled signals and dead-cell masks] %s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
 }
 
@@ -681,6 +713,7 @@ int main()
     rc |= test_motion_integration();
     rc |= test_pair_forces();
     rc |= test_density_rules();
+    rc |= test_mixed_rule_signals();
     rc |= test_device_motility_randomness();
     rc |= test_standard_phenotype_update();
     rc |= test_lifecycle_decisions();

@@ -118,13 +118,15 @@ static __device__ void resident_integrate_motion(resident_view view, cell_slot r
         return;
     auto& location = view.locations[row];
     const auto motility = springs ? resident_direction{} : view.motility_or_zero(row);
-    for (int axis = 0; axis < 3; ++axis)
+    for (int axis = 0; axis < (motion.diffusion_grid.planar ? 2 : 3); ++axis)
     {
         const auto velocity = springs ? force[axis] : force[axis] + motility.axes[axis];
         move_coordinate(location.position[axis], motion.current_scale * velocity,
                         motion.previous_scale * cell.previous_velocity[axis]);
         cell.previous_velocity[axis] = velocity;
     }
+    if (motion.diffusion_grid.planar)
+        cell.previous_velocity[2] = 0;
     resident_rebin(view, location, cell, motion);
 }
 
@@ -181,6 +183,19 @@ static __device__ void resident_update_motility(resident_view view, cell_slot ro
     }
 }
 
+template<bool sorted>
+struct resident_mechanics_contact
+{
+    resident_rule_contacts<sorted> observe;
+    resident_contact_event propose;
+
+    __host__ __device__ void operator()(cell_slot other, unsigned int draw)
+    {
+        observe(other, draw);
+        propose(other, draw);
+    }
+};
+
 template<bool implicit_bins, bool custom_motion, class Cell, class Position, class Reach>
 static __global__ void resident_mechanics(unsigned int first, resident_view view, pair_geometry<Cell, Position, Reach> pairs,
                                           resident_velocity* velocities, unsigned int* contact_counts,
@@ -202,6 +217,7 @@ static __global__ void resident_mechanics(unsigned int first, resident_view view
     }
     if (row >= view.control->count || view.control->exhausted)
         return;
+    resident_clear_rule_contacts(view, row);
     const auto geometry_row = spatial_geometry ? rank : row;
     if (!view.cells[row].movable || view.cells[row].outside)
     {
@@ -221,12 +237,14 @@ static __global__ void resident_mechanics(unsigned int first, resident_view view
     if (!custom_motion || !view.types[cell.type].deferred_motility)
         resident_update_motility(view, row, density, nx, ny, nz, voxels, spacing, dt, epoch);
     gpu_pair_result result{};
+    const resident_rule_contacts<spatial_geometry> observe{view, row, pairs.voxel_cells};
     if (!implicit_bins && events && cell.death < 0)
     {
         events[row] = {gpu_no_contact, gpu_no_contact, view.attacks ? view.attacks[row].target : gpu_no_contact, false};
         bool blocked = false;
-        resident_contact_event contact{view, cell, dt, epoch, events[row], blocked};
-        visit_pairs<false, implicit_bins>(pairs, geometry_row, result, nullptr, contact);
+        resident_contact_event contact{view, row, cell, dt, epoch, events[row], blocked};
+        visit_pairs<false, implicit_bins>(pairs, geometry_row, result, nullptr,
+            resident_mechanics_contact<spatial_geometry>{observe, contact});
         const auto submit = [&](cell_slot target) {
             if (target == gpu_no_contact)
                 return;
@@ -243,7 +261,7 @@ static __global__ void resident_mechanics(unsigned int first, resident_view view
             order[row] = cell.id;
     }
     else
-        visit_pairs<false, implicit_bins>(pairs, geometry_row, result, nullptr);
+        visit_pairs<false, implicit_bins>(pairs, geometry_row, result, nullptr, observe);
     if (view.pressure)
         view.pressure[row] = result.pressure;
     if constexpr (spatial_geometry)

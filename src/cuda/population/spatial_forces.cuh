@@ -15,6 +15,7 @@ static __global__ void spatial_forces(unsigned int first, resident_view view,
     if (rank >= view.control->count || view.control->exhausted)
         return;
     const auto row = pairs.voxel_cells[rank];
+    resident_clear_rule_contacts(view, row);
     const auto evaluate = [&] {
         if constexpr (std::is_same_v<Cell, single_type_radius>)
             return view.cells[row].movable && !view.cells[row].outside;
@@ -28,7 +29,8 @@ static __global__ void spatial_forces(unsigned int first, resident_view view,
         return;
     }
     gpu_pair_result result{};
-    visit_pairs<false, true>(pairs, rank, result, nullptr);
+    const resident_rule_contacts<true> observe{view, row, pairs.voxel_cells};
+    visit_pairs<false, true>(pairs, rank, result, nullptr, observe);
     velocities[row] = {{result.velocity[0], result.velocity[1], result.velocity[2]}};
     if (view.pressure)
         view.pressure[row] = result.pressure;

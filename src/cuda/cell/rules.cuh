@@ -28,21 +28,20 @@ inline real hill_term(real signal, real half, real power)
     return exp(exponent > cap ? cap : exponent);
 }
 
+template<class ReadSignal>
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-inline real evaluate_density_rule(const real* density, unsigned int voxels,
-                                    const gpu_rule_signal* signals, const gpu_rule& rule,
-                                    const gpu_rule_job& job)
+inline real evaluate_rule(const gpu_rule_signal* signals, const gpu_rule& rule,
+                          bool dead, ReadSignal read_signal)
 {
     real up = 0.0, down = 0.0;
     bool applies = false;
     for (auto i = rule.first_signal; i < rule.end_signal; ++i)
     {
         const auto& input = signals[i];
-        const bool use_signal = !job.dead || input.applies_to_dead;
-        const auto offset = static_cast<std::size_t>(input.substrate) * voxels + job.voxel;
-        const real signal = use_signal ? density[offset] / input.scale : real(0);
+        const bool use_signal = !dead || input.applies_to_dead;
+        const real signal = use_signal ? read_signal(input) / input.scale : real(0);
         const real term = hill_term(signal, input.half, input.power);
         if (input.increases)
             up += term;
@@ -54,5 +53,17 @@ inline real evaluate_density_rule(const real* density, unsigned int voxels,
         return no_rule_result;
     const real raised = rule.base + (rule.maximum - rule.base) * (up / (real(1) + up));
     return raised + (rule.minimum - raised) * (down / (real(1) + down));
+}
+
+#if defined(__CUDACC__)
+__host__ __device__
+#endif
+inline real evaluate_density_rule(const real* density, unsigned int voxels,
+                                  const gpu_rule_signal* signals, const gpu_rule& rule,
+                                  const gpu_rule_job& job)
+{
+    return evaluate_rule(signals, rule, job.dead, [&](const gpu_rule_signal& input) {
+        return density[static_cast<std::size_t>(input.index) * voxels + job.voxel];
+    });
 }
 } // namespace BioFVM

@@ -92,9 +92,10 @@ namespace PhysiCell
 
 
 
-static gpu_motion_grid pack_motion_grid(const Cartesian_Mesh& mesh)
+static gpu_motion_grid pack_motion_grid(const Cartesian_Mesh& mesh, bool planar)
 {
 	gpu_motion_grid grid{};
+	grid.planar = planar;
 	grid.spacing[0] = mesh.dx;
 	grid.spacing[1] = mesh.dy;
 	grid.spacing[2] = mesh.dz;
@@ -149,7 +150,7 @@ static std::size_t checked_sum(std::size_t a, std::size_t b, const char* descrip
 }
 
 static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, unsigned int type,
-    const resident_type& resident_defaults, bool movable, bool active, bool outside)
+    const resident_type& resident_defaults, bool movable, bool active, bool outside, bool planar)
 {
 	resident_cell row{};
 	row.phenotype = pack_phenotype_input(phenotype);
@@ -170,6 +171,11 @@ static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, uns
 	std::copy(phenotype.motility.motility_vector.begin(), phenotype.motility.motility_vector.end(), row.motility);
 	std::copy(phenotype.motility.migration_bias_direction.begin(),
 	          phenotype.motility.migration_bias_direction.end(), row.bias_direction);
+	if (planar)
+	{
+		row.bias_direction[2] = 0;
+		row.motility[2] = 0;
+	}
 	std::copy(phenotype.secretion.secretion_rates.begin(), phenotype.secretion.secretion_rates.end(), row.secretion);
 	std::copy(phenotype.death.rates.begin(), phenotype.death.rates.end(), row.death_rates);
 	return row;
@@ -230,8 +236,9 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
     const std::string& initial_path,
     const std::string& resident_snapshot_mesh, double time, Snapshot_Format format, std::size_t scheduled_cells)
 {
-	if (microenvironment.options.simulate_2D || !microenvironment.mesh.regular_mesh)
-		throw std::invalid_argument("Resident CUDA cells require a regular 3D mesh and standard division");
+	if (!microenvironment.mesh.regular_mesh)
+		throw std::invalid_argument("Resident CUDA cells require a regular mesh");
+	const bool planar = microenvironment.options.simulate_2D;
 
 	const auto& bounds = microenvironment.mesh.bounding_box;
 
@@ -241,7 +248,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	const unsigned int substrates = microenvironment.number_of_densities();
 	if (!substrates || substrates > resident_max_substrates)
 		throw std::invalid_argument("Unsupported substrate count for resident CUDA cells");
-	initial.motion.diffusion_grid = pack_motion_grid(microenvironment.mesh);
+	initial.motion.diffusion_grid = pack_motion_grid(microenvironment.mesh, planar);
 	initial.spacing = {real(microenvironment.mesh.dx), real(microenvironment.mesh.dy), real(microenvironment.mesh.dz)};
 	initial.voxel_volume = microenvironment.mesh.dV;
 	initial.seed = random.seed();
@@ -278,8 +285,9 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	const double width = linked ? 30 : settings.gpu_mechanics_bin_width;
 	const bool host_bins = width == 30;
 	Cartesian_Mesh underlying_mesh;
-	underlying_mesh.resize(bounds[0], bounds[3], bounds[1], bounds[4], bounds[2], bounds[5], width, width, width);
-	initial.motion.mechanics_grid = pack_motion_grid(underlying_mesh);
+	underlying_mesh.resize(bounds[0], bounds[3], bounds[1], bounds[4], bounds[2], bounds[5],
+	                       width, width, planar ? microenvironment.mesh.dz : width);
+	initial.motion.mechanics_grid = pack_motion_grid(underlying_mesh, planar);
 	initial.mechanics_voxels = underlying_mesh.voxel_count();
 	if (host_bins)
 		initial.stencil_size = stencil_size(initial.motion.mechanics_grid);
@@ -297,7 +305,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	initial.seed_types.reserve(types);
 	for (unsigned int type = 0; type < types; ++type)
 		initial.seed_types.push_back(pack_initial_cell(seed_defaults[type], 0, type, initial.types[type],
-		    definitions.ordered[type]->is_movable, true, false));
+		    definitions.ordered[type]->is_movable, true, false, planar));
 	if (scheduled_cells)
 		initial.insertion_types = initial.seed_types;
 	if (generated && !tissue.positions && tissue.distributions.empty())
@@ -343,7 +351,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			    const auto& grid = initial.motion.diffusion_grid;
 			    gpu_cell_location location{};
 			    for (int axis = 0; axis < 3; ++axis)
-				    location.position[axis] = import_coordinate(position[axis], bounds.data(), grid, axis);
+				    location.position[axis] = import_coordinate(planar && axis == 2 ? 0.0 : position[axis],
+				                                                bounds.data(), grid, axis);
 			    location.diffusion_voxel = motion_voxel(grid, location.position);
 			    location.mechanics_voxel = host_bins ? motion_voxel(initial.motion.mechanics_grid, location.position) : -1;
 			    if (host_bins && location.mechanics_voxel < 0)
@@ -354,9 +363,10 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 				    random.uniform();
 				    random.uniform();
 				    const double theta = random.uniform() * 6.28318530717959;
-				    const double z_orientation = 2.0 * random.uniform() - 1.0;
+				    const double z_draw = random.uniform();
 				    if (keep_orientation)
 				    {
+					    const double z_orientation = planar ? 0.0 : 2.0 * z_draw - 1.0;
 					    const double xy = std::sqrt(1.0 - z_orientation * z_orientation);
 					    imports.orientations.push_back({{real(xy * std::cos(theta)), real(xy * std::sin(theta)), real(z_orientation)}});
 				    }
@@ -434,7 +444,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 				throw std::invalid_argument("Unsupported per-cell rate or mechanics override for resident CUDA");
 			auto& row = initial.cells[slot];
 			auto updated = pack_initial_cell(seed_phenotype, row.id, row.type, initial.types[row.type], movable,
-			                                row.active, row.outside);
+			                                 row.active, row.outside, planar);
 			std::copy_n(row.orientation, 3, updated.orientation);
 			row = updated;
 		}

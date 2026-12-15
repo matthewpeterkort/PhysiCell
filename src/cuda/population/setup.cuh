@@ -192,6 +192,11 @@ static resident_view initialize_columns(gpu_resident_cells& p, const resident_po
             p.asymmetric_probabilities.upload(initial.asymmetric_probabilities) : nullptr,
         .rules = p.rules.upload(initial.rules),
         .signals = p.signals.upload(initial.signals),
+        .rule_contacts = p.rule_contacts.upload(initial.rule_contacts),
+        .rule_contact_counts = p.columns.allocate<unsigned int>(plan.capacity, false, initial.rule_contacts.size()),
+        .rule_contact_width = static_cast<unsigned int>(initial.rule_contacts.size()),
+        .rule_rates = p.columns.allocate<real>(plan.capacity, false, initial.rule_rate_width),
+        .rule_rate_width = initial.rule_rate_width,
         .phases = p.phases.upload(initial.phases),
         .links = p.links.upload(initial.links),
         .substrates_count = p.field.p.ns,
@@ -250,6 +255,8 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
     resident_profile_tables profiles;
     const auto types = prepare_profile_types(initial, profiles);
     p.view = initialize_columns(p, initial, plan, types, needs);
+    if (initial.rule_rate_width && initial.capture_cell_metadata)
+        p.snapshot_rules = initial.rules;
     std::vector<resident_seed> seeds_by_type;
     seeds_by_type.reserve(initial.seed_types.size());
     for (const auto& cell : initial.seed_types)

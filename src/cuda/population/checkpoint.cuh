@@ -140,6 +140,10 @@ void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_
     stream.column(v.nuclei, count);
     for (auto* rates : v.rates)
         stream.column(rates, count);
+    if (v.rule_rate_width)
+        stream.column(v.rule_rates, static_cast<std::size_t>(count) * v.rule_rate_width);
+    if (v.rule_contact_width)
+        stream.column(v.rule_contact_counts, static_cast<std::size_t>(count) * v.rule_contact_width);
     stream.column(v.custom_values, static_cast<std::size_t>(count) * v.custom_width);
     stream.column(v.attacks, count);
     stream.column(v.spring_counts, count);

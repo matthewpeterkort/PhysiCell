@@ -1,10 +1,9 @@
 #pragma once
 
 #include "../cell/phenotype_and_interactions.cuh"
-#include "../cell/rules.cuh"
 #include "../extensions/phenotype.cuh"
-#include "columns.cuh"
 #include "profiles.cuh"
+#include "rules.cuh"
 
 #include <cstddef>
 #include <cstdint>
@@ -121,6 +120,7 @@ static __device__ void resident_change_type(resident_view view, cell_slot slot, 
         for (int axis = 0; axis < 3; ++axis)
             view.bias_direction[slot].axes[axis] = type.motility.bias_direction[axis];
     resident_store_rates(view, slot, type.secretion, type.death_rates);
+    resident_reset_rule_rates(view, slot);
 }
 
 template<class Rule>
@@ -147,7 +147,8 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
     {
         const auto first_rate = cell.type * view.types_count;
         const gpu_transformation_cell input{cell.id, first_rate, first_rate + view.types_count};
-        const auto target = select_transformation(input, view.transformations, dt, view.seed, epoch);
+        const auto target = select_transformation_with_rates(input, dt, view.seed, epoch,
+            resident_transformation_rates{view, slot, first_rate});
         if (target >= 0)
         {
             resident_change_type(view, slot, target);
@@ -160,11 +161,12 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
     }
     const auto& type = view.types[cell.type];
     const auto voxel = view.locations[slot].diffusion_voxel;
+    real cycle_entry_rate = no_rule_result;
     for (auto i = type.first_rule; voxel >= 0 && i < type.last_rule; ++i)
     {
         const auto& rule = view.rules[i];
-        const gpu_rule_job job{static_cast<unsigned int>(voxel), i, cell.death >= 0};
-        const auto result = evaluate_density_rule(density, voxels, view.signals, rule.rule, job);
+        const resident_signal_reader read_signal{view, density, voxels, static_cast<unsigned int>(voxel), slot};
+        const auto result = evaluate_rule(view.signals, rule.rule, cell.death >= 0, read_signal);
         if (result == no_rule_result)
             continue;
         switch (rule.target)
@@ -172,6 +174,17 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
         case resident_behavior::migration_speed: view.migration_speed[slot] = result; break;
         case resident_behavior::death_rate: resident_set_rate(view, slot, resident_max_substrates + rule.index, result); break;
         case resident_behavior::secretion: resident_set_rate(view, slot, rule.index, result); break;
+        case resident_behavior::cycle_entry:
+            if (cell.death < 0 && cell.phase == type.live_phase)
+            {
+                cycle_entry_rate = result;
+                view.rule_rates[static_cast<std::size_t>(slot) * view.rule_rate_width + rule.rate_column] = result;
+            }
+            break;
+        case resident_behavior::attack:
+        case resident_behavior::transformation:
+            view.rule_rates[static_cast<std::size_t>(slot) * view.rule_rate_width + rule.rate_column] = result;
+            break;
         }
     }
 
@@ -203,7 +216,7 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
     const gpu_lifecycle_cell input{cell.total_volume, rupture, phase, cell.id,
         0, cell.death < 0 ? resident_death_models : 0};
     const auto result = evaluate_lifecycle<custom>(input, view.links, choices, dt, view.seed, epoch,
-                                                        cycle_multiplier);
+        cycle_multiplier, cycle_entry_rate == no_rule_result ? nullptr : &cycle_entry_rate);
     if (result.death_model >= 0)
         resident_start_death(view, slot, type, result.death_model, cytoplasmic_target);
     cell.elapsed = result.elapsed;

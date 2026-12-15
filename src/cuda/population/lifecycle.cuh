@@ -189,7 +189,8 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
     const auto geometry = view.geometry_type ? view.geometry_type[slot] : parent.type;
     const gpu_division_input input{{orientation.axes[0], orientation.axes[1], orientation.axes[2]},
         parent.radius, view.types[geometry].polarity, parent.id};
-    const auto split = compute_division_displacement(input, view.seed, epoch);
+    const bool planar = grids.diffusion_grid.planar;
+    const auto split = compute_division_displacement(input, view.seed, epoch, planar);
     parent.total_volume *= real(0.5);
     volume.nuclear *= real(0.5);
     volume.fluid *= real(0.5);
@@ -205,6 +206,7 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
     if (view.cytoplasmic_target)
         view.cytoplasmic_target[slot] *= real(0.5);
     resident_copy_columns(view, slot, daughter_slot);
+    resident_clear_rule_contacts(view, daughter_slot);
     daughter.id = daughter_id;
     if (view.custom_width)
     {
@@ -252,7 +254,7 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
         velocity = 0.0;
     if (view.orientation)
         random_unit_direction(cell_random(view.seed, epoch, daughter.id, 12, 0),
-                              cell_random(view.seed, epoch, daughter.id, 12, 1), false,
+                              cell_random(view.seed, epoch, daughter.id, 12, 1), planar,
                               view.orientation[daughter_slot].axes);
     auto& parent_location = view.locations[slot];
     auto& daughter_location = view.locations[daughter_slot];

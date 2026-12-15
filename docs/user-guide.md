@@ -33,10 +33,10 @@ This standalone simulator implements a subset of [PhysiCell 1.14.2](https://gith
 
 | Supported | Outside the current scope |
 | --- | --- |
-| Regular 3D Cartesian grids with up to eight substrates and fixed-concentration faces | 2D runs, fixed interior field nodes, intracellular substrate tracking |
+| Regular 2D and 3D Cartesian grids with up to eight substrates and fixed-concentration faces | Fixed interior field nodes, intracellular substrate tracking |
 | Live cycle, apoptosis, necrosis, built-in motility, springs, and cell interactions | Ki-67 cycles, custom C++ callbacks, intracellular plug-ins |
 | Scheduled cell insertion and the compiled glioblastoma model | Loading arbitrary device extensions at runtime |
-| Extracellular CBHG v3 rules targeting secretion, migration speed, or a death rate | Other CBHG signals and targets |
+| CBHG v3 rules with substrate, pressure, damage, dead-state, and contact-count signals. Targets include secretion, migration speed, apoptosis, necrosis, cycle entry, attack, and cell-type transitions. | Other CBHG signals and targets |
 | YAML models, CSV cell positions, CSV or MAT initial fields, compact and legacy snapshot layouts | Native XML loading, MultiCellDS output, direct PhysiCell Studio integration |
 
 Use the [XML converter](../scripts/convert_model_xml.py) to migrate settings, then validate the resulting YAML. Models that depend on host callbacks, unsupported cycle types, or plugins still need a model port.
@@ -58,7 +58,7 @@ The table groups related keys under their parent. Use matching physical units th
 
 | Section | Keys | Meaning |
 | --- | --- | --- |
-| `domain` | `x_min`, `x_max`, `y_min`, `y_max`, `z_min`, `z_max`, `dx`, `dy`, `dz`, `use_2D` | Set increasing bounds and positive spacing on all three axes. Use a uniform 3D mesh and leave 2D disabled. |
+| `domain` | `x_min`, `x_max`, `y_min`, `y_max`, `z_min`, `z_max`, `dx`, `dy`, `dz`, `use_2D` | Use uniform spacing on the active axes. Set `use_2D: true` for planar geometry. |
 | `overall` | `max_time`, `time_units`, `space_units` | The loop starts a step while time is at or below the limit. Read the actual stop time from the summary. |
 | `overall` | `dt_diffusion`, `dt_mechanics`, `dt_phenotype` | Positive step lengths. Defaults are 0.01, 0.1 and 6. Mechanics and phenotype first run on the initial step. |
 | `save` | `folder`, `full_data.enable`, `full_data.interval` | Full saves include initial, scheduled and final frames. Use a positive interval when enabled. |
@@ -79,6 +79,16 @@ The table groups related keys under their parent. Use matching physical units th
 | `cell_insertions[]` | `time`, `positions` | Insert a CSV batch at the first diffusion boundary at or after the requested simulation time. |
 | `extensions.glioblastoma` | `tumor`, `car_t_cells`, `break_distance` | Enable the [compiled glioblastoma module](#enable-the-glioblastoma-model-extension) and set its response and contact parameters. |
 | `user_parameters` | `number_of_cells`, `random_seed` | Set `number_of_cells` as a typed integer parameter with a value **per type**. Set it to zero for CSV-only seeding. An integer seed here overrides the seed under `options`. |
+
+### Configure a 2D domain
+
+Set `domain.use_2D: true` and use equal `dx` and `dy`. The field uses a single XY layer of thickness `dz` centered at zero. Only X and Y faces can fix field concentrations. Generated, imported, and scheduled cells start at `z = 0`, and motion and division stay in that plane. Cell radii and volume parameters retain their usual units.
+
+### Use cell behavior rules
+
+The CUDA evaluator can read extracellular concentrations, `pressure`, `damage`, and `dead`. Contact counts include `contact with live cell`, `contact with dead cell`, and `contact with <cell type>`. Pressure and contacts come from the most recent mechanics pass. A type-specific count includes both live and dead neighbors of that type.
+
+Rules run during the phenotype update. A cycle-entry rule applies to the current live-cycle update. Attack rates are available to subsequent mechanics passes. The next phenotype update uses the stored transformation rates before evaluating rules for the cell's current type. The [extended tumor–immune example](../examples/tumor_immune_extended/README.md) uses these rules together.
 
 ### Schedule cell insertion
 

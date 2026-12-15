@@ -321,11 +321,14 @@ static void enqueue_diffusion(gpu_field* g)
     reset_boundary();
     sweep(std::false_type{}, grid.ny, grid.nx, g->denom_y.data(), g->cy.data());
     reset_boundary();
-    sweep(std::false_type{}, grid.nz, grid.nx * grid.ny, g->denom_z.data(), g->cz.data());
-    reset_boundary();
+    if (!g->planar)
+    {
+        sweep(std::false_type{}, grid.nz, grid.nx * grid.ny, g->denom_z.data(), g->cz.data());
+        reset_boundary();
+    }
 }
 
-void enqueue_3D_LOD(gpu_field* g)
+void enqueue_LOD(gpu_field* g)
 {
     if (g->fixed_face_blocks)
         enqueue_diffusion<true>(g);

@@ -21,6 +21,7 @@ struct gpu_field
 
     gpu_telemetry telemetry;
     struct { unsigned int nx, ny, nz, ns, nv; } p{};
+    bool planar = false;
     device_buffer<real> concentrations;
     device_buffer<real> diffusion_scale, decay;
     device_buffer<real> denom_x, cx, denom_y, cy, denom_z, cz;
@@ -31,5 +32,5 @@ struct gpu_field
 };
 
 inline constexpr unsigned int fixed_face_threads = 128;
-void enqueue_3D_LOD(gpu_field* field);
+void enqueue_LOD(gpu_field* field);
 } // namespace BioFVM

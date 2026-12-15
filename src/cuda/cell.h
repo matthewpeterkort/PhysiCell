@@ -71,6 +71,7 @@ struct gpu_motion_grid
     std::int32_t first_tick[3]{}, last_tick[3]{};
     unsigned int bin_ticks[3]{};
     real padding{};
+    bool planar = false;
 };
 
 struct gpu_motion_step
@@ -184,11 +185,14 @@ struct gpu_lifecycle_result
     bool divide, remove;
 };
 
+enum class gpu_rule_input : unsigned char { substrate, pressure, damage, dead, contact };
+
 struct gpu_rule_signal
 {
     real scale, half, power;
-    unsigned int substrate;
+    unsigned int index;
     bool increases, applies_to_dead;
+    gpu_rule_input source = gpu_rule_input::substrate;
 };
 
 struct gpu_rule

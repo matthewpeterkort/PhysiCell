@@ -101,6 +101,11 @@ struct resident_view
     const real* asymmetric_probabilities;
     const resident_rule* rules;
     const gpu_rule_signal* signals;
+    const contact_signal* rule_contacts;
+    unsigned int* rule_contact_counts;
+    unsigned int rule_contact_width;
+    real* rule_rates;
+    unsigned int rule_rate_width;
     const resident_phase* phases;
     const gpu_cycle_link* links;
     const resident_volume_profile* volume_profiles;
@@ -237,6 +242,8 @@ struct gpu_resident_cells
     std::size_t maximum_extent_bytes = 0;
     device_buffer<resident_rule> rules;
     device_buffer<gpu_rule_signal> signals;
+    device_buffer<contact_signal> rule_contacts;
+    std::vector<resident_rule> snapshot_rules;
     device_buffer<resident_phase> phases;
     device_buffer<gpu_cycle_link> links;
     device_buffer<gpu_pair_voxel_center> centers;

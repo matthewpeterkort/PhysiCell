@@ -26,16 +26,16 @@ static void normalize_motility(real (&vector)[3])
 __host__ __device__
 #endif
 static gpu_division_output compute_division_displacement(const gpu_division_input& input,
-                                                          unsigned int seed, std::uint64_t step)
+                                                          unsigned int seed, std::uint64_t step, bool planar = false)
 {
     gpu_division_output result{};
     random_unit_direction(cell_random(seed, step, input.id, 11, 0),
-                           cell_random(seed, step, input.id, 11, 1), false, result.displacement);
+                           cell_random(seed, step, input.id, 11, 1), planar, result.displacement);
     const auto& orientation = input.orientation;
     const auto& draw = result.displacement;
     const auto projection = input.polarity * (draw[0] * orientation[0] + draw[1] * orientation[1] +
                                                draw[2] * orientation[2]);
-    for (int axis = 0; axis < 3; ++axis)
+    for (int axis = 0; axis < (planar ? 2 : 3); ++axis)
         result.displacement[axis] = (draw[axis] - projection * orientation[axis]) * input.radius;
     return result;
 }
