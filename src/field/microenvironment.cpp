@@ -134,7 +134,7 @@ gpu_solver_params resident_diffusion_parameters(const Microenvironment& field, d
     params.ns = field.number_of_densities();
     params.nv = field.number_of_voxels();
     params.fixed_faces = field.options.fixed_faces;
-    params.planar = field.options.simulate_2D;
+    params.dimension = model_dimension(field.options.simulate_2D);
 
     // Keep the operation order of the reference LOD coefficient setup.
     params.c1 = field.diffusion_coefficients;
@@ -143,7 +143,7 @@ gpu_solver_params resident_diffusion_parameters(const Microenvironment& field, d
     params.c1 /= field.mesh.dx;
     auto decay = field.decay_rates;
     decay *= dt;
-    decay /= params.planar ? 2.0 : 3.0;
+    decay /= active_axes(params.dimension);
     params.axis_decay = decay;
 
     std::vector<double> center(params.ns, 1.0);
@@ -179,7 +179,7 @@ gpu_solver_params resident_diffusion_parameters(const Microenvironment& field, d
     };
     setup_axis(params.nx, params.denom_x, params.cx);
     setup_axis(params.ny, params.denom_y, params.cy);
-    if (!params.planar)
+    if (!is_planar(params.dimension))
         setup_axis(params.nz, params.denom_z, params.cz);
 
     for (unsigned int s = 0; s < params.ns; ++s)
@@ -187,7 +187,7 @@ gpu_solver_params resident_diffusion_parameters(const Microenvironment& field, d
         {
             const auto factor = 1.0 + decay[s];
             params.nodiff_subs.push_back(s);
-            params.nodiff_decay.push_back(1.0 / (factor * factor * (params.planar ? 1.0 : factor)));
+            params.nodiff_decay.push_back(1.0 / (factor * factor * (is_planar(params.dimension) ? 1.0 : factor)));
         }
         else
             params.diff_subs.push_back(s);

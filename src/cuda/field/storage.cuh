@@ -21,7 +21,7 @@ struct gpu_field
 
     gpu_telemetry telemetry;
     struct { unsigned int nx, ny, nz, ns, nv; } p{};
-    bool planar = false;
+    spatial_dimension dimension;
     device_buffer<real> concentrations;
     device_buffer<real> diffusion_scale, decay;
     device_buffer<real> denom_x, cx, denom_y, cy, denom_z, cz;

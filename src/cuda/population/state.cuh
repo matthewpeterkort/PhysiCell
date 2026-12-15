@@ -5,6 +5,7 @@
 #include "../field/storage.cuh"
 #include "column_storage.cuh"
 #include "control.h"
+#include "rule_state.cuh"
 #include "volume_storage.cuh"
 
 #include <algorithm>
@@ -99,13 +100,8 @@ struct resident_view
     const real* chemotaxis;
     const real* transformations;
     const real* asymmetric_probabilities;
-    const resident_rule* rules;
-    const gpu_rule_signal* signals;
-    const contact_signal* rule_contacts;
-    unsigned int* rule_contact_counts;
-    unsigned int rule_contact_width;
-    real* rule_rates;
-    unsigned int rule_rate_width;
+    resident_rule_program_view rule_program;
+    resident_rule_state rule_state;
     const resident_phase* phases;
     const gpu_cycle_link* links;
     const resident_volume_profile* volume_profiles;
@@ -242,8 +238,10 @@ struct gpu_resident_cells
     std::size_t maximum_extent_bytes = 0;
     device_buffer<resident_rule> rules;
     device_buffer<gpu_rule_signal> signals;
-    device_buffer<contact_signal> rule_contacts;
-    std::vector<resident_rule> snapshot_rules;
+    device_buffer<unsigned int> contact_by_type, rule_rate_offsets;
+    device_buffer<rule_rate_binding> rule_rate_bindings;
+    std::shared_ptr<const rule_rate_layout> snapshot_rule_layout;
+    bool rule_driven_attacks = false;
     device_buffer<resident_phase> phases;
     device_buffer<gpu_cycle_link> links;
     device_buffer<gpu_pair_voxel_center> centers;

@@ -321,7 +321,7 @@ static void enqueue_diffusion(gpu_field* g)
     reset_boundary();
     sweep(std::false_type{}, grid.ny, grid.nx, g->denom_y.data(), g->cy.data());
     reset_boundary();
-    if (!g->planar)
+    if (!is_planar(g->dimension))
     {
         sweep(std::false_type{}, grid.nz, grid.nx * grid.ny, g->denom_z.data(), g->cz.data());
         reset_boundary();

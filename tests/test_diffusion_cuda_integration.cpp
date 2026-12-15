@@ -1,5 +1,5 @@
 #include "cuda/batches.h"
-#include "cuda/cell/rules.cuh"
+#include "cuda/rule_program.h"
 #include "numerics/vector_math.h"
 
 #include <algorithm>
@@ -447,7 +447,7 @@ static int test_pair_forces()
     const bool wall_ok = face_ok && diagonal_ok && clear_of_wall(3) && clear_of_wall(1);
     std::printf("[Domain wall face, diagonal, cutoff and interior] %s\n", wall_ok ? "PASS" : "FAIL");
 
-    batch.domain.planar = true;
+    batch.domain.dimension = spatial_dimension::plane_xy;
     batch.domain.minimum[2] = -0.125;
     batch.domain.maximum[2] = 0.125;
     const bool planar_interior = clear_of_wall(1);
@@ -499,6 +499,25 @@ static int test_mixed_rule_signals()
     };
     const bool ok = run(false) == real(3) && run(true) == real(6);
     std::printf("[Cell rules combine scaled signals and dead-cell masks] %s\n", ok ? "PASS" : "FAIL");
+    return ok ? 0 : 1;
+}
+
+static int test_compiled_rule_rates()
+{
+    const rule_target cycle{resident_behavior::cycle_entry, 0};
+    const rule_target attack{resident_behavior::attack, 1};
+    const rule_target other_attack{resident_behavior::attack, 0};
+    const rule_rate_layout layout{{0, 3, 3}, {{cycle.key(), 0}, {attack.key(), 1}, {attack.key(), 2}}};
+    const auto index = layout.view();
+    real values[]{2, 3, no_rule_result};
+    const bool fallback = index.resolve(0, other_attack, values, 7.0) == 7.0 &&
+                          index.resolve(1, attack, values, 7.0) == 7.0;
+    const bool first = index.resolve(0, attack, values, 7.0) == 3.0;
+    values[2] = 5;
+    const bool last = index.resolve(0, attack, values, 7.0) == 5.0 &&
+                      index.resolve(0, cycle, values, 7.0) == 2.0;
+    const bool ok = fallback && first && last;
+    std::printf("[Compiled rule rates preserve defaults and alias precedence] %s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
 }
 
@@ -714,6 +733,7 @@ int main()
     rc |= test_pair_forces();
     rc |= test_density_rules();
     rc |= test_mixed_rule_signals();
+    rc |= test_compiled_rule_rates();
     rc |= test_device_motility_randomness();
     rc |= test_standard_phenotype_update();
     rc |= test_lifecycle_decisions();

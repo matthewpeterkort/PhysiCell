@@ -29,12 +29,12 @@ static void build_params( gpu_solver_params& P,
     P.axis_decay.resize(ns);
     P.denom_x.resize(nx*ns); P.cx.resize(nx*ns);
     P.denom_y.resize(ny*ns); P.cy.resize(ny*ns);
-    if (!P.planar)
+    if (!is_planar(P.dimension))
     {
         P.denom_z.resize(nz * ns);
         P.cz.resize(nz * ns);
     }
-    const int sweeps = P.planar ? 2 : 3;
+    const int sweeps = active_axes(P.dimension);
 
     for( unsigned int s=0; s<ns; ++s )
     {
@@ -70,7 +70,7 @@ static void build_params( gpu_solver_params& P,
         };
         build_axis( nx, P.denom_x, P.cx );
         build_axis( ny, P.denom_y, P.cy );
-        if (!P.planar)
+        if (!is_planar(P.dimension))
             build_axis(nz, P.denom_z, P.cz);
     }
 }
@@ -131,7 +131,7 @@ static void reference_solve( const gpu_solver_params& P, std::vector<double>& f 
             for( int j=(int)ny-2;j>=0;--j){ size_t n=n0+(size_t)j*jj;
                 f[s*nv+n]-=P.cy[j*ns+s]*f[s*nv+n+jj]; } }
         reset(s);
-        if (P.planar)
+        if (is_planar(P.dimension))
             continue;
         // z
         for( unsigned int j=0;j<ny;++j) for( unsigned int i=0;i<nx;++i){
@@ -147,7 +147,7 @@ static void reference_solve( const gpu_solver_params& P, std::vector<double>& f 
 static bool check_grid(unsigned int nx, unsigned int ny, unsigned int nz, bool fixed = false, bool planar = false)
 {
     gpu_solver_params params;
-    params.planar = planar;
+    params.dimension = model_dimension(planar);
     build_params(params, nx, ny, nz, {1000., 0., 100.}, {.1, .5, 0.}, 20., .01);
     if (fixed)
         params.fixed_faces = {{0, Field_Face::xmin, 1}, {0, Field_Face::xmax, 2},

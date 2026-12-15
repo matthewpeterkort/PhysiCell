@@ -66,7 +66,6 @@
 */
 
 #include "output/snapshot_cells.h"
-#include "cuda/cell/rules.cuh"
 #include "output/binary_file.h"
 #include "snapshot_projection.h"
 
@@ -123,18 +122,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		output[index++] = datum;
 	};
 	const auto rule_rate = [&](resident_behavior behavior, unsigned int target, double rate) {
-		if (!snapshot.rule_rates.empty())
-		{
-			const auto& type = types[row.type];
-			const auto* rates = snapshot.rule_rates.data() + slot * snapshot.rule_rate_width;
-			for (auto i = type.first_rule; i < type.last_rule; ++i)
-			{
-				const auto& rule = snapshot.rules[i];
-				if (rule.target == behavior && rule.index == target && rates[rule.rate_column] != no_rule_result)
-					rate = rates[rule.rate_column];
-			}
-		}
-		return rate;
+		return snapshot.rule_rates.resolve(slot, row.type, {behavior, target}, rate);
 	};
 
 	// Cell identity, geometry, and state

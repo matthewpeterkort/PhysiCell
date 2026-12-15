@@ -1,6 +1,6 @@
 #pragma once
 
-#include "cell.h"
+#include "rule_program.h"
 #include "extensions/model.h"
 
 #include <algorithm>
@@ -18,16 +18,6 @@ namespace BioFVM {
 inline constexpr unsigned int resident_threads_per_block = 128;
 
 enum class resident_entry : unsigned char { none, live, apoptosis, necrosis, lysis };
-enum class resident_behavior : unsigned char { secretion, migration_speed, death_rate, cycle_entry, attack, transformation };
-enum class contact_kind : unsigned char { cell_type, live, dead };
-
-struct contact_signal
-{
-    contact_kind kind;
-    unsigned int type = 0;
-    bool operator==(const contact_signal&) const = default;
-};
-
 struct resident_phase
 {
     gpu_cycle_phase cycle;
@@ -64,14 +54,6 @@ struct resident_type
 struct resident_substrate
 {
     real uptake, saturation, export_rate;
-};
-
-struct resident_rule
-{
-    gpu_rule rule;
-    resident_behavior target;
-    unsigned int index;
-    unsigned int rate_column = 0;
 };
 
 using resident_type_index = std::uint16_t;
@@ -145,10 +127,7 @@ struct resident_population
     std::vector<resident_substrate> substrates;
     std::vector<real> chemotaxis, affinities, voxel_reach;
     gpu_pair_membership membership;
-    std::vector<resident_rule> rules;
-    std::vector<gpu_rule_signal> signals;
-    std::vector<contact_signal> rule_contacts;
-    unsigned int rule_rate_width = 0;
+    resident_rule_program rule_program;
     std::vector<resident_phase> phases;
     std::vector<gpu_cycle_link> links;
     std::vector<gpu_interaction_rates> interaction_rates;
@@ -191,8 +170,8 @@ struct resident_population
 
 inline bool resident_division_possible(const resident_population& population)
 {
-    for (const auto& rule : population.rules)
-        if (rule.target == resident_behavior::cycle_entry &&
+    for (const auto& rule : population.rule_program.rules)
+        if (rule.target.behavior == resident_behavior::cycle_entry &&
             (rule.rule.maximum > 0 || rule.rule.base > 0 || rule.rule.minimum > 0))
             return true;
     for (const auto& phase : population.phases)
@@ -246,9 +225,7 @@ struct resident_snapshot
     std::vector<unsigned int> spring_offsets, springs;
     std::vector<resident_attack_state> attacks;
     std::vector<real> custom_values;
-    std::vector<resident_rule> rules;
-    std::vector<real> rule_rates;
-    unsigned int rule_rate_width = 0;
+    snapshot_rule_rates rule_rates;
 
     std::size_t size() const
     {
@@ -282,7 +259,6 @@ static_assert(sizeof(resident_death) == (sizeof(real) == 4 ? 36 : 64));
 static_assert(sizeof(resident_phase) == (sizeof(real) == 4 ? 20 : 32));
 static_assert(sizeof(resident_substrate) == 3 * sizeof(real));
 static_assert(sizeof(resident_attack_state) == 2 * sizeof(real) + std::max(sizeof(real), sizeof(cell_slot)));
-static_assert(sizeof(resident_rule) == (sizeof(real) == 4 ? 32 : 48));
 
 struct gpu_resident_cells;
 

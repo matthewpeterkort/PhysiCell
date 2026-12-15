@@ -1,7 +1,6 @@
 #pragma once
 
 #include "state.cuh"
-#include "../cell/rules.cuh"
 
 #include <algorithm>
 #include <array>
@@ -70,19 +69,19 @@ struct column_requirements
         nuclear_target = initial.interactions_enabled || initial.asymmetric_enabled;
         for (const auto& phase : initial.phases)
             nuclear_target |= phase.cycle.divide != (phase.entry == resident_entry::live);
-        for (const auto& rule : initial.rules)
+        for (const auto& rule : initial.rule_program.rules)
         {
-            switch (rule.target)
+            switch (rule.target.behavior)
             {
             case resident_behavior::migration_speed:
                 speed = true;
                 break;
             case resident_behavior::secretion:
-                mutable_rates[rule.index] = true;
+                mutable_rates[rule.target.index] = true;
                 break;
             case resident_behavior::death_rate:
-                can_die[rule.index] = true;
-                mutable_rates[resident_max_substrates + rule.index] = true;
+                can_die[rule.target.index] = true;
+                mutable_rates[resident_max_substrates + rule.target.index] = true;
                 break;
             case resident_behavior::cycle_entry:
             case resident_behavior::attack:
@@ -90,7 +89,7 @@ struct column_requirements
                 break;
             }
         }
-        for (const auto& signal : initial.signals)
+        for (const auto& signal : initial.rule_program.signals)
         {
             pressure |= signal.source == gpu_rule_input::pressure;
             damage |= signal.source == gpu_rule_input::damage;
@@ -223,18 +222,6 @@ static __device__ void resident_store_rates(resident_view view, cell_slot slot,
         resident_set_rate(view, slot, resident_max_substrates + d, death[d]);
 }
 
-static __device__ void resident_reset_rule_rates(resident_view view, cell_slot slot)
-{
-    for (unsigned int column = 0; column < view.rule_rate_width; ++column)
-        view.rule_rates[static_cast<std::size_t>(slot) * view.rule_rate_width + column] = no_rule_result;
-}
-
-static __device__ void resident_clear_rule_contacts(resident_view view, cell_slot slot)
-{
-    for (unsigned int column = 0; column < view.rule_contact_width; ++column)
-        view.rule_contact_counts[static_cast<std::size_t>(slot) * view.rule_contact_width + column] = 0;
-}
-
 static __device__ void resident_seed_columns(resident_view view, cell_slot slot, const resident_seed& seed)
 {
     if (view.slot_profiles)
@@ -262,8 +249,7 @@ static __device__ void resident_seed_columns(resident_view view, cell_slot slot,
     if (view.cytoplasmic_target)
         view.cytoplasmic_target[slot] = seed.cytoplasmic_target;
     resident_store_rates(view, slot, seed.secretion, seed.death_rates);
-    resident_reset_rule_rates(view, slot);
-    resident_clear_rule_contacts(view, slot);
+    view.rule_state.seed(slot);
 }
 
 // These columns follow their owner both on inheritance and on swap removal.
@@ -291,11 +277,5 @@ static __device__ void resident_copy_columns(resident_view view, cell_slot from,
     if (view.cytoplasmic_target)
         view.cytoplasmic_target[to] = view.cytoplasmic_target[from];
     resident_copy_rates(view, from, to);
-    for (unsigned int column = 0; column < view.rule_rate_width; ++column)
-        view.rule_rates[static_cast<std::size_t>(to) * view.rule_rate_width + column] =
-            view.rule_rates[static_cast<std::size_t>(from) * view.rule_rate_width + column];
-    for (unsigned int column = 0; column < view.rule_contact_width; ++column)
-        view.rule_contact_counts[static_cast<std::size_t>(to) * view.rule_contact_width + column] =
-            view.rule_contact_counts[static_cast<std::size_t>(from) * view.rule_contact_width + column];
 }
 } // namespace BioFVM

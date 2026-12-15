@@ -295,7 +295,7 @@ void batch_solve_3D_LOD( batch_field* g )
     };
     sweep(p.nx, 1, g->coefficients.x);
     sweep(p.ny, p.nx, g->coefficients.y);
-    if (!p.planar)
+    if (!is_planar(p.dimension))
         sweep(p.nz, p.nx * p.ny, g->coefficients.z);
 }
 

@@ -71,7 +71,7 @@ struct gpu_motion_grid
     std::int32_t first_tick[3]{}, last_tick[3]{};
     unsigned int bin_ticks[3]{};
     real padding{};
-    bool planar = false;
+    spatial_dimension dimension = spatial_dimension::space_xyz;
 };
 
 struct gpu_motion_step

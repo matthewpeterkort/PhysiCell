@@ -39,6 +39,7 @@ static bool independent_interaction_types(const resident_population& initial)
     return true;
 }
 
+template<bool rule_driven_attack>
 struct resident_contact_event
 {
     resident_view view;
@@ -65,7 +66,9 @@ struct resident_contact_event
         if (target.death < 0 && view.attacks && event.attack == gpu_no_contact)
         {
             const auto immunogenicity = view.interaction_rates[target.type * view.types_count + actor.type].immunogenicity;
-            const auto attack = resident_rule_rate(view, slot, resident_behavior::attack, target.type, rates.attack);
+            auto attack = rates.attack;
+            if constexpr (rule_driven_attack)
+                attack = resident_rule_rate(view, slot, resident_behavior::attack, target.type, attack);
             if (event_occurs(attack * immunogenicity * dt, view.seed, epoch, actor.id, 5, draw))
                 event.attack = target_slot;
         }

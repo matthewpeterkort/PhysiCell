@@ -118,7 +118,7 @@ static void apply_domain_wall(const gpu_motion_grid& domain, const coordinate* p
 {
     real distance = largest_real;
     int face = -1;
-    for (int axis = 0; axis < (domain.planar ? 2 : 3); ++axis)
+    for (int axis = 0; axis < active_axes(domain.dimension); ++axis)
     {
         const real lower = lower_wall_distance(domain, position[axis], axis);
         const real upper = upper_wall_distance(domain, position[axis], axis);
@@ -142,14 +142,14 @@ static void apply_domain_wall(const gpu_motion_grid& domain, const coordinate* p
     const auto z = domain.frame.world(position[2], 2);
     constexpr real tolerance = 1e-7;
     constexpr real one_over_sqrt_3 = 0.57735026919;
-    if (domain.planar && x != 0 && y != 0 && fabs(x - y) < tolerance)
+    if (is_planar(domain.dimension) && x != 0 && y != 0 && fabs(x - y) < tolerance)
     {
         constexpr real one_over_sqrt_2 = 0.70710678118;
         result.displacement[0] = x > 0 ? -one_over_sqrt_2 : one_over_sqrt_2;
         result.displacement[1] = y > 0 ? -one_over_sqrt_2 : one_over_sqrt_2;
         result.displacement[2] = 0;
     }
-    else if (!domain.planar && fabs(x - y) < tolerance && fabs(y - z) < tolerance && fabs(x - z) < tolerance)
+    else if (!is_planar(domain.dimension) && fabs(x - y) < tolerance && fabs(y - z) < tolerance && fabs(x - z) < tolerance)
     {
         // Preserve the 3D diagonal direction used by distance_to_domain_edge.
         if (x != 0 && y != 0)

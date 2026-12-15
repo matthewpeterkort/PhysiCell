@@ -165,6 +165,8 @@ static resident_view initialize_columns(gpu_resident_cells& p, const resident_po
         CUDA_CHECK(cudaMemcpy(custom, initial.custom_values.data(), initial.custom_values.size() * sizeof(real),
                               cudaMemcpyHostToDevice));
     }
+    const auto& rules = initial.rule_program;
+    const auto& contacts = rules.contacts;
     resident_view view{
         .cells = cells,
         .volumes = volumes,
@@ -190,13 +192,15 @@ static resident_view initialize_columns(gpu_resident_cells& p, const resident_po
         .transformations = initial.transformations_enabled ? p.transformations.upload(initial.transformations) : nullptr,
         .asymmetric_probabilities = initial.asymmetric_enabled ?
             p.asymmetric_probabilities.upload(initial.asymmetric_probabilities) : nullptr,
-        .rules = p.rules.upload(initial.rules),
-        .signals = p.signals.upload(initial.signals),
-        .rule_contacts = p.rule_contacts.upload(initial.rule_contacts),
-        .rule_contact_counts = p.columns.allocate<unsigned int>(plan.capacity, false, initial.rule_contacts.size()),
-        .rule_contact_width = static_cast<unsigned int>(initial.rule_contacts.size()),
-        .rule_rates = p.columns.allocate<real>(plan.capacity, false, initial.rule_rate_width),
-        .rule_rate_width = initial.rule_rate_width,
+        .rule_program = {
+            p.rules.upload(rules.rules), p.signals.upload(rules.signals),
+            {rules.rates.bindings.empty() ? nullptr : p.rule_rate_offsets.upload(rules.rates.offsets),
+             p.rule_rate_bindings.upload(rules.rates.bindings)}},
+        .rule_state = {
+            p.columns.allocate<real>(plan.capacity, false, rules.rate_width),
+            p.columns.allocate<unsigned int>(plan.capacity, false, contacts.width),
+            p.contact_by_type.upload(contacts.by_type),
+            rules.rate_width, contacts.width, contacts.live, contacts.dead},
         .phases = p.phases.upload(initial.phases),
         .links = p.links.upload(initial.links),
         .substrates_count = p.field.p.ns,
@@ -255,8 +259,9 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
     resident_profile_tables profiles;
     const auto types = prepare_profile_types(initial, profiles);
     p.view = initialize_columns(p, initial, plan, types, needs);
-    if (initial.rule_rate_width && initial.capture_cell_metadata)
-        p.snapshot_rules = initial.rules;
+    p.rule_driven_attacks = initial.rule_program.changes_attack_rates;
+    if (initial.rule_program.rate_width && initial.capture_cell_metadata)
+        p.snapshot_rule_layout = std::make_shared<const rule_rate_layout>(initial.rule_program.rates);
     std::vector<resident_seed> seeds_by_type;
     seeds_by_type.reserve(initial.seed_types.size());
     for (const auto& cell : initial.seed_types)

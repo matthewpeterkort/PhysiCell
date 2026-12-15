@@ -22,7 +22,7 @@ struct resident_signal_reader
         case gpu_rule_input::damage: return view.damage[slot];
         case gpu_rule_input::dead: return view.cells[slot].death >= 0 ? real(1) : real(0);
         case gpu_rule_input::contact:
-            return real(view.rule_contact_counts[static_cast<std::size_t>(slot) * view.rule_contact_width + input.index]);
+            return real(view.rule_state.contacts_at(slot)[input.index]);
         }
         return 0;
     }
@@ -33,18 +33,8 @@ struct resident_signal_reader
 static __host__ __device__ real resident_rule_rate(const resident_view& view, cell_slot slot,
                                           resident_behavior behavior, unsigned int index, real base)
 {
-    if (view.rule_rate_width)
-    {
-        const auto& type = view.types[view.cells[slot].type];
-        const auto* rates = view.rule_rates + static_cast<std::size_t>(slot) * view.rule_rate_width;
-        for (auto i = type.first_rule; i < type.last_rule; ++i)
-        {
-            const auto& rule = view.rules[i];
-            if (rule.target == behavior && rule.index == index && rates[rule.rate_column] != no_rule_result)
-                base = rates[rule.rate_column];
-        }
-    }
-    return base;
+    return view.rule_program.rates.resolve(view.cells[slot].type, {behavior, index},
+                                           view.rule_state.rates_at(slot), base);
 }
 
 struct resident_transformation_rates
@@ -63,26 +53,22 @@ struct resident_transformation_rates
 template<bool sorted>
 struct resident_rule_contacts
 {
-    const resident_view& view;
-    cell_slot slot;
+    const resident_cell_state* cells;
     const cell_slot* sorted_slots;
+    rule_contact_observation observation;
 
     __host__ __device__ void operator()(cell_slot other, unsigned int) const
     {
-        if (!view.rule_contact_width)
-            return;
-        const auto& neighbor = view.cells[sorted ? sorted_slots[other] : other];
-        auto* counts = view.rule_contact_counts + static_cast<std::size_t>(slot) * view.rule_contact_width;
-        for (unsigned int i = 0; i < view.rule_contact_width; ++i)
-        {
-            const auto& contact = view.rule_contacts[i];
-            switch (contact.kind)
-            {
-            case contact_kind::cell_type: counts[i] += neighbor.type == contact.type; break;
-            case contact_kind::live: counts[i] += neighbor.death < 0; break;
-            case contact_kind::dead: counts[i] += neighbor.death >= 0; break;
-            }
-        }
+        const auto& neighbor = cells[sorted ? sorted_slots[other] : other];
+        observation.add(neighbor.type, neighbor.death >= 0);
     }
 };
+template<bool enabled, bool sorted>
+static __device__ auto begin_rule_contacts(const resident_view& view, cell_slot row, const cell_slot* sorted_slots)
+{
+    if constexpr (enabled)
+        return resident_rule_contacts<sorted>{view.cells, sorted_slots, view.rule_state.observe(row)};
+    else
+        return ignore_pair_contact{};
+}
 } // namespace BioFVM

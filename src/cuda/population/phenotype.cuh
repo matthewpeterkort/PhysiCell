@@ -120,7 +120,7 @@ static __device__ void resident_change_type(resident_view view, cell_slot slot, 
         for (int axis = 0; axis < 3; ++axis)
             view.bias_direction[slot].axes[axis] = type.motility.bias_direction[axis];
     resident_store_rates(view, slot, type.secretion, type.death_rates);
-    resident_reset_rule_rates(view, slot);
+    view.rule_state.change_type(slot);
 }
 
 template<class Rule>
@@ -147,8 +147,10 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
     {
         const auto first_rate = cell.type * view.types_count;
         const gpu_transformation_cell input{cell.id, first_rate, first_rate + view.types_count};
-        const auto target = select_transformation_with_rates(input, dt, view.seed, epoch,
-            resident_transformation_rates{view, slot, first_rate});
+        const auto target = view.rule_program.rates.offsets
+            ? select_transformation_with_rates(input, dt, view.seed, epoch,
+                resident_transformation_rates{view, slot, first_rate})
+            : select_transformation(input, view.transformations, dt, view.seed, epoch);
         if (target >= 0)
         {
             resident_change_type(view, slot, target);
@@ -164,26 +166,26 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
     real cycle_entry_rate = no_rule_result;
     for (auto i = type.first_rule; voxel >= 0 && i < type.last_rule; ++i)
     {
-        const auto& rule = view.rules[i];
+        const auto& rule = view.rule_program.rules[i];
         const resident_signal_reader read_signal{view, density, voxels, static_cast<unsigned int>(voxel), slot};
-        const auto result = evaluate_rule(view.signals, rule.rule, cell.death >= 0, read_signal);
+        const auto result = evaluate_rule(view.rule_program.signals, rule.rule, cell.death >= 0, read_signal);
         if (result == no_rule_result)
             continue;
-        switch (rule.target)
+        switch (rule.target.behavior)
         {
         case resident_behavior::migration_speed: view.migration_speed[slot] = result; break;
-        case resident_behavior::death_rate: resident_set_rate(view, slot, resident_max_substrates + rule.index, result); break;
-        case resident_behavior::secretion: resident_set_rate(view, slot, rule.index, result); break;
+        case resident_behavior::death_rate: resident_set_rate(view, slot, resident_max_substrates + rule.target.index, result); break;
+        case resident_behavior::secretion: resident_set_rate(view, slot, rule.target.index, result); break;
         case resident_behavior::cycle_entry:
             if (cell.death < 0 && cell.phase == type.live_phase)
             {
                 cycle_entry_rate = result;
-                view.rule_rates[static_cast<std::size_t>(slot) * view.rule_rate_width + rule.rate_column] = result;
+                view.rule_state.rates_at(slot)[rule.rate_column] = result;
             }
             break;
         case resident_behavior::attack:
         case resident_behavior::transformation:
-            view.rule_rates[static_cast<std::size_t>(slot) * view.rule_rate_width + rule.rate_column] = result;
+            view.rule_state.rates_at(slot)[rule.rate_column] = result;
             break;
         }
     }

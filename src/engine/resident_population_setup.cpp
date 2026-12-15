@@ -92,10 +92,10 @@ namespace PhysiCell
 
 
 
-static gpu_motion_grid pack_motion_grid(const Cartesian_Mesh& mesh, bool planar)
+static gpu_motion_grid pack_motion_grid(const Cartesian_Mesh& mesh, spatial_dimension dimension)
 {
 	gpu_motion_grid grid{};
-	grid.planar = planar;
+	grid.dimension = dimension;
 	grid.spacing[0] = mesh.dx;
 	grid.spacing[1] = mesh.dy;
 	grid.spacing[2] = mesh.dz;
@@ -238,7 +238,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 {
 	if (!microenvironment.mesh.regular_mesh)
 		throw std::invalid_argument("Resident CUDA cells require a regular mesh");
-	const bool planar = microenvironment.options.simulate_2D;
+	const auto dimension = model_dimension(microenvironment.options.simulate_2D);
+	const bool planar = is_planar(dimension);
 
 	const auto& bounds = microenvironment.mesh.bounding_box;
 
@@ -248,7 +249,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	const unsigned int substrates = microenvironment.number_of_densities();
 	if (!substrates || substrates > resident_max_substrates)
 		throw std::invalid_argument("Unsupported substrate count for resident CUDA cells");
-	initial.motion.diffusion_grid = pack_motion_grid(microenvironment.mesh, planar);
+	initial.motion.diffusion_grid = pack_motion_grid(microenvironment.mesh, dimension);
 	initial.spacing = {real(microenvironment.mesh.dx), real(microenvironment.mesh.dy), real(microenvironment.mesh.dz)};
 	initial.voxel_volume = microenvironment.mesh.dV;
 	initial.seed = random.seed();
@@ -287,7 +288,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	Cartesian_Mesh underlying_mesh;
 	underlying_mesh.resize(bounds[0], bounds[3], bounds[1], bounds[4], bounds[2], bounds[5],
 	                       width, width, planar ? microenvironment.mesh.dz : width);
-	initial.motion.mechanics_grid = pack_motion_grid(underlying_mesh, planar);
+	initial.motion.mechanics_grid = pack_motion_grid(underlying_mesh, dimension);
 	initial.mechanics_voxels = underlying_mesh.voxel_count();
 	if (host_bins)
 		initial.stencil_size = stencil_size(initial.motion.mechanics_grid);
@@ -349,14 +350,14 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 				                                "Rebuild with SLOT_BITS=64 to support more than 32-bit slot counts.");
 			    const auto type = find_cell_definition_index(definitions, definition.type);
 			    const auto& grid = initial.motion.diffusion_grid;
+			    const auto point = model_cell_position(dimension, position);
 			    gpu_cell_location location{};
 			    for (int axis = 0; axis < 3; ++axis)
-				    location.position[axis] = import_coordinate(planar && axis == 2 ? 0.0 : position[axis],
-				                                                bounds.data(), grid, axis);
+				    location.position[axis] = import_coordinate(point[axis], bounds.data(), grid, axis);
 			    location.diffusion_voxel = motion_voxel(grid, location.position);
 			    location.mechanics_voxel = host_bins ? motion_voxel(initial.motion.mechanics_grid, location.position) : -1;
 			    if (host_bins && location.mechanics_voxel < 0)
-				    location.mechanics_voxel = underlying_mesh.nearest_voxel_index(position[0], position[1], position[2]);
+				    location.mechanics_voxel = underlying_mesh.nearest_voxel_index(point[0], point[1], point[2]);
 			    if (keep_draws)
 			    {
 				    // Upstream draws a default orientation before the chosen definition.

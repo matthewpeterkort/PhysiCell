@@ -80,9 +80,9 @@ namespace PhysiCell
 
 static gpu_rule pack_rule(const Microenvironment& field, const Signal_Behavior& dictionary,
                           const Cell_Definitions& definitions, const Hypothesis_Rule& rule,
-                          resident_population& initial)
+                          resident_rule_program& program)
 {
-    auto& signals = initial.signals;
+    auto& signals = program.signals;
     const auto first = static_cast<unsigned int>(signals.size());
     for (const auto& input : rule.signals)
     {
@@ -102,26 +102,25 @@ static gpu_rule pack_rule(const Microenvironment& field, const Signal_Behavior& 
             packed.source = gpu_rule_input::dead;
         else
         {
-            contact_signal contact{};
+            auto& contacts = program.contacts;
+            auto* column = &contacts.live;
             if (signal == dictionary.find_signal_index("contact with dead cell"))
-                contact.kind = contact_kind::dead;
-            else if (signal == dictionary.find_signal_index("contact with live cell"))
-                contact.kind = contact_kind::live;
-            else
+                column = &contacts.dead;
+            else if (signal != dictionary.find_signal_index("contact with live cell"))
             {
                 const auto match = std::find_if(definitions.ordered.begin(), definitions.ordered.end(), [&](const auto& type) {
                     return signal == dictionary.find_signal_index("contact with " + type->name);
                 });
                 if (match == definitions.ordered.end())
                     throw std::invalid_argument("Unsupported resident CUDA signal " + input.name + " in rule " + rule.behavior);
-                contact = {contact_kind::cell_type, static_cast<unsigned int>(match - definitions.ordered.begin())};
+                if (contacts.by_type.empty())
+                    contacts.by_type.resize(definitions.ordered.size(), no_rule_column);
+                column = &contacts.by_type[match - definitions.ordered.begin()];
             }
-            auto& contacts = initial.rule_contacts;
-            auto existing = std::find(contacts.begin(), contacts.end(), contact);
+            if (*column == no_rule_column)
+                *column = contacts.width++;
             packed.source = gpu_rule_input::contact;
-            packed.index = static_cast<unsigned int>(existing - contacts.begin());
-            if (existing == contacts.end())
-                contacts.push_back(contact);
+            packed.index = *column;
         }
         signals.push_back(packed);
     }
@@ -160,23 +159,27 @@ static void pack_resident_rules(const Microenvironment& field, const Signal_Beha
                                 const Cell_Definitions& definitions, resident_population& initial,
                                 Cell_Definition& definition, resident_type& type)
 {
-    type.first_rule = initial.rules.size();
+    auto& program = initial.rule_program;
+    auto& rates = program.rates;
+    const auto first_binding = rates.bindings.size();
+    rates.offsets.push_back(first_binding);
+    type.first_rule = program.rules.size();
     unsigned int rate_width = 0;
     for (const auto& rule : definition.rules)
     {
         resident_rule compiled{};
         if (rule.behavior == "migration speed")
-            compiled.target = resident_behavior::migration_speed;
+            compiled.target.behavior = resident_behavior::migration_speed;
         else if (rule.behavior == "apoptosis" || rule.behavior == "necrosis")
         {
-            compiled.target = resident_behavior::death_rate;
+            compiled.target.behavior = resident_behavior::death_rate;
             const auto& models = standard_models();
             const auto code = rule.behavior == "apoptosis" ? models.apoptosis.code : models.necrosis.code;
-            compiled.index = definition.phenotype.death.find_death_model_index(code);
+            compiled.target.index = definition.phenotype.death.find_death_model_index(code);
         }
         else if (dictionary.find_behavior_index(rule.behavior) == dictionary.find_behavior_index("cycle entry"))
         {
-            compiled.target = resident_behavior::cycle_entry;
+            compiled.target.behavior = resident_behavior::cycle_entry;
             compiled.rate_column = rate_width++;
         }
         else if (rule.behavior.starts_with("attack ") || rule.behavior.starts_with("transform to ") ||
@@ -189,10 +192,11 @@ static void pack_resident_rules(const Microenvironment& field, const Signal_Beha
             });
             if (match == definitions.ordered.end())
                 throw std::invalid_argument("Unsupported resident CUDA rule behavior " + rule.behavior);
-            compiled.target = attack ? resident_behavior::attack : resident_behavior::transformation;
-            compiled.index = static_cast<unsigned int>(match - definitions.ordered.begin());
+            compiled.target.behavior = attack ? resident_behavior::attack : resident_behavior::transformation;
+            compiled.target.index = static_cast<unsigned int>(match - definitions.ordered.begin());
             compiled.rate_column = rate_width++;
             initial.attacks_enabled |= attack;
+            program.changes_attack_rates |= attack;
             initial.interactions_enabled |= attack;
             initial.transformations_enabled |= !attack;
         }
@@ -204,14 +208,20 @@ static void pack_resident_rules(const Microenvironment& field, const Signal_Beha
             });
             if (target == names.end())
                 throw std::invalid_argument("Unsupported resident CUDA rule behavior " + rule.behavior);
-            compiled.target = resident_behavior::secretion;
-            compiled.index = std::distance(names.begin(), target);
+            compiled.target.behavior = resident_behavior::secretion;
+            compiled.target.index = std::distance(names.begin(), target);
         }
-        compiled.rule = pack_rule(field, dictionary, definitions, rule, initial);
-        initial.rules.push_back(compiled);
+        if (compiled.target.behavior == resident_behavior::cycle_entry ||
+            compiled.target.behavior == resident_behavior::attack ||
+            compiled.target.behavior == resident_behavior::transformation)
+            rates.bindings.push_back({compiled.target.key(), compiled.rate_column});
+        compiled.rule = pack_rule(field, dictionary, definitions, rule, program);
+        program.rules.push_back(compiled);
     }
-    type.last_rule = initial.rules.size();
-    initial.rule_rate_width = std::max(initial.rule_rate_width, rate_width);
+    std::stable_sort(rates.bindings.begin() + first_binding, rates.bindings.end(),
+        [](const auto& left, const auto& right) { return left.key < right.key; });
+    type.last_rule = program.rules.size();
+    program.rate_width = std::max(program.rate_width, rate_width);
 }
 
 static void pack_custom_cell_data(const Custom_Cell_Data& custom, std::vector<BioFVM::real>& values,
@@ -373,6 +383,10 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		seed_defaults.back().geometry.update(seed_defaults.back().volume);
 	}
 
+	auto& program = initial.rule_program;
+	program.rates.offsets.push_back(program.rates.bindings.size());
+	if (program.contacts.width && program.contacts.by_type.empty())
+		program.contacts.by_type.resize(types, no_rule_column);
 	packed.store_custom = std::any_of(initial.conserved_custom.begin(), initial.conserved_custom.end(),
 	    [](unsigned char conserved) { return conserved != 0; });
 	return packed;

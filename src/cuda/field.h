@@ -1,5 +1,6 @@
 #pragma once
 
+#include "geometry.h"
 #include "precision.h"
 
 // Field storage, diffusion solver, and transfer telemetry API.
@@ -58,7 +59,7 @@ struct gpu_solver_params
     std::vector<unsigned int> nodiff_subs;
     std::vector<double>       nodiff_decay; // Per-substrate product of the sweep decay factors.
     std::vector<Fixed_Field_Face> fixed_faces;
-    bool planar = false;
+    spatial_dimension dimension = spatial_dimension::space_xyz;
 };
 
 struct gpu_telemetry

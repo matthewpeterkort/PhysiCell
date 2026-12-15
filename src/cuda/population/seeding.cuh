@@ -60,7 +60,7 @@ static __global__ void resident_generate_cells(cell_slot first, resident_view vi
     const auto& bounds = grids.diffusion_grid;
     for (unsigned int axis = 0; axis < 3; ++axis)
     {
-        if (bounds.planar && axis == 2)
+        if (is_planar(bounds.dimension) && axis == 2)
         {
             location.position[axis] = coordinate{0.0};
             continue;
@@ -78,7 +78,7 @@ static __global__ void resident_generate_cells(cell_slot first, resident_view vi
     }
     if (view.orientation)
         random_unit_direction(cell_random(view.seed, 0, slot, 15, 3),
-                              cell_random(view.seed, 0, slot, 15, 4), bounds.planar, view.orientation[slot].axes);
+                              cell_random(view.seed, 0, slot, 15, 4), is_planar(bounds.dimension), view.orientation[slot].axes);
     resident_rebin(view, location, cell, grids);
 
     if (view.members)
@@ -249,7 +249,7 @@ static __global__ void seed_insertions(resident_view view, gpu_motion_step grids
     resident_rebin(view, location, cell, grids);
     if (view.orientation)
         random_unit_direction(cell_random(view.seed, 0, cell.id, 15, 3),
-                              cell_random(view.seed, 0, cell.id, 15, 4), grids.diffusion_grid.planar,
+                              cell_random(view.seed, 0, cell.id, 15, 4), is_planar(grids.diffusion_grid.dimension),
                               view.orientation[slot].axes);
     if (view.spring_counts)
         view.spring_counts[slot] = 0;
