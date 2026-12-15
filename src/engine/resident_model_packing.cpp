@@ -162,6 +162,7 @@ static void pack_resident_rules(const Microenvironment& field, const Signal_Beha
     auto& program = initial.rule_program;
     auto& rates = program.rates;
     const auto first_binding = rates.bindings.size();
+    const auto first_signal = program.signals.size();
     rates.offsets.push_back(first_binding);
     type.first_rule = program.rules.size();
     unsigned int rate_width = 0;
@@ -221,6 +222,8 @@ static void pack_resident_rules(const Microenvironment& field, const Signal_Beha
     std::stable_sort(rates.bindings.begin() + first_binding, rates.bindings.end(),
         [](const auto& left, const auto& right) { return left.key < right.key; });
     type.last_rule = program.rules.size();
+    type.observes_contacts = std::any_of(program.signals.begin() + first_signal, program.signals.end(),
+        [](const gpu_rule_signal& signal) { return signal.source == gpu_rule_input::contact; });
     program.rate_width = std::max(program.rate_width, rate_width);
 }
 

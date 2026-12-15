@@ -382,44 +382,18 @@ static unsigned int visit_implicit_bins(const pair_geometry<Cell, Position, Reac
     return count;
 }
 
-template<bool write_contacts, bool implicit_bins = false, class Cell, class Position, class Reach, class Contact = ignore_pair_contact>
+template<bool write_contacts, bool implicit_bins, class Cell, class Position, class Reach, class Contact>
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
-static void visit_pairs(const pair_geometry<Cell, Position, Reach>& view, cell_slot i, gpu_pair_result& result, unsigned int* contacts,
-                        Contact contact = {})
+static unsigned int visit_neighbor_cells(const pair_geometry<Cell, Position, Reach>& view, cell_slot i,
+                                         gpu_pair_result& result, unsigned int* contacts, Contact& contact)
 {
     const auto& cell = view.cells[i];
-    if constexpr (!write_contacts)
-    {
-        result = {};
-        if constexpr (requires { cell.velocity; cell.displacement; })
-            for (int axis = 0; axis < 3; ++axis)
-            {
-                result.velocity[axis] = cell.velocity[axis];
-                result.displacement[axis] = cell.displacement[axis];
-            }
-    }
     const auto& position = view.positions[i];
-    if constexpr (std::is_same_v<Cell, single_type_radius>)
-    {
-        if (!write_contacts && view.mechanical_types[0].wall)
-            apply_domain_wall(view.domain, position.position, cell.radius, result);
-    }
-    else
-    {
-        if (!cell.evaluate)
-            return;
-        if (!write_contacts && cell.domain_wall)
-            apply_domain_wall(view.domain, position.position, cell.radius, result);
-    }
 
     if constexpr (implicit_bins)
-    {
-        const auto count = visit_implicit_bins<write_contacts>(view, i, result, contacts, contact);
-        if (!write_contacts)
-            result.contacts = count;
-    }
+        return visit_implicit_bins<write_contacts>(view, i, result, contacts, contact);
     else
     {
         unsigned int count = 0;
@@ -475,8 +449,43 @@ static void visit_pairs(const pair_geometry<Cell, Position, Reach>& view, cell_s
                         }
             }
         }
-        if (!write_contacts)
-            result.contacts = count;
+        return count;
     }
+}
+
+template<bool write_contacts, bool implicit_bins = false, class Cell, class Position, class Reach, class Contact = ignore_pair_contact>
+#if defined(__CUDACC__)
+__host__ __device__
+#endif
+static void visit_pairs(const pair_geometry<Cell, Position, Reach>& view, cell_slot i, gpu_pair_result& result, unsigned int* contacts,
+                        Contact contact = {})
+{
+    const auto& cell = view.cells[i];
+    if constexpr (!write_contacts)
+    {
+        result = {};
+        if constexpr (requires { cell.velocity; cell.displacement; })
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                result.velocity[axis] = cell.velocity[axis];
+                result.displacement[axis] = cell.displacement[axis];
+            }
+    }
+    const auto& position = view.positions[i];
+    if constexpr (std::is_same_v<Cell, single_type_radius>)
+    {
+        if (!write_contacts && view.mechanical_types[0].wall)
+            apply_domain_wall(view.domain, position.position, cell.radius, result);
+    }
+    else
+    {
+        if (!cell.evaluate)
+            return;
+        if (!write_contacts && cell.domain_wall)
+            apply_domain_wall(view.domain, position.position, cell.radius, result);
+    }
+    const auto count = visit_neighbor_cells<write_contacts, implicit_bins>(view, i, result, contacts, contact);
+    if constexpr (!write_contacts)
+        result.contacts = count;
 }
 } // namespace BioFVM

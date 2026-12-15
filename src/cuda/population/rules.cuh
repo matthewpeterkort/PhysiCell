@@ -71,4 +71,15 @@ static __device__ auto begin_rule_contacts(const resident_view& view, cell_slot 
     else
         return ignore_pair_contact{};
 }
+
+template<bool implicit_bins, class Geometry, bool sorted>
+static __device__ void observe_stationary_contacts(const resident_view& view, cell_slot row, cell_slot geometry_row,
+    const Geometry& pairs, resident_rule_contacts<sorted> observe)
+{
+    const auto& cell = view.cells[row];
+    if (cell.outside || !view.types[cell.type].observes_contacts)
+        return;
+    gpu_pair_result result{};
+    visit_neighbor_cells<true, implicit_bins>(pairs, geometry_row, result, nullptr, observe);
+}
 } // namespace BioFVM

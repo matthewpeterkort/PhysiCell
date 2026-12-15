@@ -380,6 +380,31 @@ def test_rules_read_cell_signals(tmp_path, behavior):
         assert final.cell_column("cell_type").tolist() == [0, 2]
 
 
+@pytest.mark.parametrize("bin_width", ["10", "30"], ids=["spatial", "indexed"])
+def test_immovable_cells_observe_contact_rules(tmp_path, bin_width):
+    model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    model["domain"]["use_2D"] = "true"
+    model["overall"].update(max_time="0.375", dt_phenotype="0.125", dt_mechanics="0.125")
+    model["options"]["gpu_mechanics_bin_width"] = bin_width
+    output = tmp_path / "output"
+    model["save"]["folder"] = str(output)
+    model["initial_conditions"]["cell_positions"]["folder"] = str(tmp_path)
+    (tmp_path / "cells.csv").write_text(
+        "x,y,z,type,is_movable\n0,0,0,spheroid,0\n5,0,0,spheroid,1\n65,0,0,spheroid,0\n"
+    )
+    set_rules(model, tmp_path, "spheroid,contact with live cell,increases,nutrient secretion,2,0.1,1,0\n")
+    filename = tmp_path / "rules.yaml"
+    write_model(model, filename)
+
+    assert run_model(ROOT / "project_gpu", filename) == 3
+    final = Snapshot(output / "final.json")
+    assert final.cell_column("secretion_rates").ravel().tolist() == pytest.approx([2 / 1.1, 2 / 1.1, 0])
+    positions = final.cell_column("position")
+    assert positions[0].tolist() == [0, 0, 0]
+    assert positions[1, 0] > 5
+    assert positions[2].tolist() == [65, 0, 0]
+
+
 def test_contact_sets(tmp_path, fp32):
     directory = tmp_path
     count, sparse = run(directory, "compact-bins")

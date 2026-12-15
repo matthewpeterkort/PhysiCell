@@ -48,7 +48,9 @@ struct resident_type
     real attach_rate, detach_rate, elasticity, attack_damage, attack_duration;
     unsigned int attachment_limit;
     unsigned int phenotype_profile;
-    bool motile, wall, asymmetric, deferred_motility;
+    bool motile, wall, asymmetric;
+    bool deferred_motility : 1;
+    bool observes_contacts : 1;
 };
 
 struct resident_substrate

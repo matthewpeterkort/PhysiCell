@@ -222,6 +222,8 @@ static __global__ void resident_mechanics(unsigned int first, resident_view view
     const auto geometry_row = spatial_geometry ? rank : row;
     if (!view.cells[row].movable || view.cells[row].outside)
     {
+        if constexpr (observe_contacts)
+            observe_stationary_contacts<implicit_bins>(view, row, geometry_row, pairs, observe);
         if constexpr (!spatial_geometry)
             velocities[row] = {};
         if (contact_counts)

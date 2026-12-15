@@ -24,6 +24,8 @@ static __global__ void spatial_forces(unsigned int first, resident_view view,
     }();
     if (!evaluate)
     {
+        if constexpr (observe_contacts)
+            observe_stationary_contacts<true>(view, row, rank, pairs, observe);
         if (contact_counts)
             contact_counts[row] = 0;
         return;
