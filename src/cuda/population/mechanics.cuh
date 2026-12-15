@@ -284,7 +284,7 @@ static __global__ void resident_propose_detachment(resident_view view, cell_slot
     const auto& cell = view.cells[slot];
     const auto probability = view.types[cell.type].detach_rate * dt;
     const auto* edges = resident_springs(view, slot);
-    auto* targets = candidates + static_cast<cell_slot>(slot) * view.spring_degree;
+    auto* targets = candidates + spring_row_offset(slot, view.spring_degree);
     unsigned int count = 0;
     for (unsigned int edge = 0; !cell.outside && edge < view.spring_counts[slot]; ++edge)
         if (event_occurs(probability, view.seed, epoch, cell.id, 9, edge, true))
@@ -320,7 +320,7 @@ static __global__ void resident_commit_springs(resident_view view, resident_pair
 {
     for (cell_slot slot = 0; slot < view.control->count; ++slot)
     {
-        const auto* candidates = detach + static_cast<cell_slot>(slot) * view.spring_degree;
+        const auto* candidates = detach + spring_row_offset(slot, view.spring_degree);
         for (unsigned int i = 0; i < view.spring_degree && candidates[i] != gpu_no_contact; ++i)
             resident_detach(view, slot, candidates[i]);
     }

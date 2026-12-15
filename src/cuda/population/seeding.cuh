@@ -36,7 +36,7 @@ static __global__ void resident_load_cells(resident_view view, const resident_se
     if (view.orientation && !imports)
         view.orientation[slot] = seed.orientation;
     if (view.attacks)
-        view.attacks[slot] = {0.0, 0.0, gpu_no_contact};
+        view.attacks.seed(slot);
     if (reindex)
     {
         auto& location = view.locations[slot];
@@ -91,7 +91,7 @@ static __global__ void resident_generate_cells(cell_slot first, resident_view vi
     }
 
     if (view.attacks)
-        view.attacks[slot] = {0.0, 0.0, gpu_no_contact};
+        view.attacks.seed(slot);
     if (view.custom_width)
     {
         const auto* defaults = view.custom_defaults + static_cast<std::size_t>(type) * view.custom_width;
@@ -254,7 +254,7 @@ static __global__ void seed_insertions(resident_view view, gpu_motion_step grids
     if (view.spring_counts)
         view.spring_counts[slot] = 0;
     if (view.attacks)
-        view.attacks[slot] = {0.0, 0.0, gpu_no_contact};
+        view.attacks.seed(slot);
     if (view.custom_width)
     {
         auto* values = resident_custom(view, slot);

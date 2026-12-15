@@ -88,7 +88,7 @@ Relative displacements round to ticks before addition. Differences widen to sign
 
 ### Field, rules and randomness
 
-- Diffusion sweeps X, Y, and, in 3D, Z. The solver divides decay across the active axes. The primary GPU reapplies fixed concentrations before each sweep and after the final sweep. At an edge or corner, the last enabled face in `xmin`, `xmax`, `ymin`, `ymax`, `zmin`, `zmax` order wins for that substrate. Models without fixed faces use the zero-flux sweeps. The [FP32 Thomas solve](../src/cuda/field/thomas.h) normalizes eliminated rows so equal neighbors stay equal without decay. The FP64 reference uses the direct recurrence.
+- Diffusion sweeps X, Y, and, in 3D, Z. The solver divides decay across the active axes. The primary GPU applies fixed concentrations before each sweep and after cell exchange. At an edge or corner, the last enabled face in `xmin`, `xmax`, `ymin`, `ymax`, `zmin`, `zmax` order wins for that substrate. Models without fixed faces use the zero-flux sweeps. The [FP32 Thomas solve](../src/cuda/field/thomas.h) normalizes eliminated rows so equal neighbors stay equal without decay. The FP64 reference uses the direct recurrence.
 - [Uptake](../src/cuda/field/exchange.h) applies small implicit changes as increments in FP32. Cells sharing a voxel still update it in row order.
 - The [Hill evaluator](../src/cuda/cell/rules.cuh) bounds large exponents. The [random stream](../src/cuda/cell/random.cuh) is keyed by seed, event epoch, cell ID, purpose and draw. FP32 uses 24 random bits for continuous draws and 32-bit thresholds for events. The same seed does not guarantee the same trajectory across precisions.
 - [Validation](validation.md) distinguishes exact invariants, bounded numerical differences and population statistics.
@@ -100,6 +100,8 @@ Relative displacements round to ticks before addition. Differences widen to sign
 The [device group](../src/cuda/multi_gpu/device_group.cu) verifies virtual memory support, all-pairs peer access and native peer atomics. It maps large columns to contiguous addresses backed by equal, page-aligned pieces of GPU memory. Small tables and control data live on the primary. See NVIDIA’s [virtual memory management API](https://docs.nvidia.com/cuda/cuda-driver-api/group__CUDA__VA.html).
 
 The [launcher](../src/cuda/multi_gpu/device_group.cuh) divides independent blocks and joins the participating streams with CUDA events. A diffusion thread still owns a complete line through the field, even when it crosses a memory boundary. A secretion update owns a voxel and substrate pair. The primary commits births, removals, general cell interactions and automated springs. Concurrent proposals use system-scope atomics.
+
+The [attack graph](../src/cuda/population/attack_graph.cuh) indexes attackers by target. Removal and slot relocation visit the attacks on that cell. Ending an attack updates its spring during the serial commit. Only attack-enabled models allocate the index.
 
 For [CAR T-cell contacts](../extensions/glioblastoma/contacts.cuh), each tumor owns the changes to its links on whichever GPU processes its row. This relies on each CAR T cell binding at most one tumor. Each parallel pass finishes on all participating GPUs before the next begins.
 
@@ -133,7 +135,7 @@ Ordered contact extensions use the same velocity buffer between mechanics passes
 
 1. The engine initializes the field and resident cells. When full saves are enabled, it writes the `initial` snapshot at time zero.
 2. The engine advances through `overall.max_time`. Due cell batches are inserted at the start of a step. Diffusion runs next, followed by secretion and uptake. When due, phenotype and its population changes run before mechanics.
-3. Phenotype and mechanics both run on the first step with their configured intervals. On later steps, a phase runs when the elapsed time since its last update exceeds its configured interval minus half a diffusion step. The phase receives the elapsed time.
+3. Phenotype and mechanics both run on the first step with their configured intervals. On later steps, a phase runs when the elapsed time since its last update exceeds its configured interval minus half a diffusion step. The phase receives the elapsed time. Movement uses the current and previous mechanics intervals to integrate velocity.
 4. The engine advances the clock by one diffusion step. With full saves enabled, it subtracts that step from the time until the next snapshot. When the remainder is less than half a diffusion step, it writes a numbered snapshot such as `output00000001` and adds one save interval to the remainder.
 5. When the loop ends, the engine waits for pending CUDA work and writes the `final` snapshot if full saves are enabled. It then reports final time and cell count. The reported time is the clock after the last step.
 
@@ -197,7 +199,7 @@ Compact mechanics uses 10 µm bins by default. `options.gpu_mechanics_bin_width`
 
 [`Simulation`](../src/engine/run.h) owns one run. `advance(until)` stops at a diffusion boundary or the model horizon. `checkpoint(path)` saves a consistent state after pending writes finish. To resume, call `restore(path)` on a fresh simulation before advancing it. `finish()` completes the remaining steps and publishes output. The [CLI and Python guide](user-guide.md#checkpoint-and-restart) covers periodic saves.
 
-The [checkpoint writer](../src/cuda/population/checkpoint.cuh) streams active columns and the field through a 4 MiB staging buffer. It preserves previous contact geometry, spring endpoints, phase clocks, random epochs and the next cell ID. Restore rebuilds the diffusion index before its next use. The [archive](../src/checkpoint/archive.cpp) checks the payload and [model inputs](../src/checkpoint/input_fingerprint.h). Its binary layout depends on the build.
+The [checkpoint writer](../src/cuda/population/checkpoint.cuh) streams active columns and the field through a 4 MiB staging buffer. It preserves previous contact geometry, spring endpoints, phase clocks, random epochs and the next cell ID. Restore rebuilds the attack index from the saved targets. It rebuilds the diffusion index before its next use. The [archive](../src/checkpoint/archive.cpp) checks the payload and [model inputs](../src/checkpoint/input_fingerprint.h). Its binary layout depends on the build.
 
 ## Validation
 

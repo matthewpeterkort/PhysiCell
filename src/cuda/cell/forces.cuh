@@ -110,62 +110,56 @@ static bool pair_neighbor_voxel(const gpu_cell_location& position, real reach,
     return dimensions == 1 ? !(fabs(delta) > limit) : !(squared > limit * limit);
 }
 
+struct wall_face_sample
+{
+    real distance;
+    real inward_normal;
+};
+
+#if defined(__CUDACC__)
+__host__ __device__
+#endif
+static wall_face_sample nearest_wall_on_axis(const gpu_motion_grid& domain, coordinate position, int axis)
+{
+    const real lower = lower_wall_distance(domain, position, axis);
+    const real upper = upper_wall_distance(domain, position, axis);
+    if (lower < upper)
+        return {lower, real(1)};
+    if (upper < lower)
+        return {upper, real(-1)};
+    return {lower, real(0)};
+}
+
 #if defined(__CUDACC__)
 __host__ __device__
 #endif
 static void apply_domain_wall(const gpu_motion_grid& domain, const coordinate* position,
                               real radius, gpu_pair_result& result)
 {
-    real distance = largest_real;
-    int face = -1;
-    for (int axis = 0; axis < active_axes(domain.dimension); ++axis)
-    {
-        const real lower = lower_wall_distance(domain, position[axis], axis);
-        const real upper = upper_wall_distance(domain, position[axis], axis);
-        if (lower < distance)
-        {
-            distance = lower;
-            face = 2 * axis;
-        }
-        if (upper < distance)
-        {
-            distance = upper;
-            face = 2 * axis + 1;
-        }
-    }
-
+    constexpr real tolerance = 1e-7;
+    constexpr real inverse_sqrt_2 = 0.7071067811865475244;
+    constexpr real inverse_sqrt_3 = 0.5773502691896257645;
+    const auto x_face = nearest_wall_on_axis(domain, position[0], 0);
+    const auto y_face = nearest_wall_on_axis(domain, position[1], 1);
+    const auto z_face = is_planar(domain.dimension) ? wall_face_sample{largest_real, real(0)} :
+                                                      nearest_wall_on_axis(domain, position[2], 2);
+    const real nearest_xy = x_face.distance < y_face.distance ? x_face.distance : y_face.distance;
+    const real distance = nearest_xy < z_face.distance ? nearest_xy : z_face.distance;
     if (!(distance < radius))
         return;
 
-    const auto x = domain.frame.world(position[0], 0);
-    const auto y = domain.frame.world(position[1], 1);
-    const auto z = domain.frame.world(position[2], 2);
-    constexpr real tolerance = 1e-7;
-    constexpr real one_over_sqrt_3 = 0.57735026919;
-    if (is_planar(domain.dimension) && x != 0 && y != 0 && fabs(x - y) < tolerance)
-    {
-        constexpr real one_over_sqrt_2 = 0.70710678118;
-        result.displacement[0] = x > 0 ? -one_over_sqrt_2 : one_over_sqrt_2;
-        result.displacement[1] = y > 0 ? -one_over_sqrt_2 : one_over_sqrt_2;
-        result.displacement[2] = 0;
-    }
-    else if (!is_planar(domain.dimension) && fabs(x - y) < tolerance && fabs(y - z) < tolerance && fabs(x - z) < tolerance)
-    {
-        // Preserve the 3D diagonal direction used by distance_to_domain_edge.
-        if (x != 0 && y != 0)
-        {
-            result.displacement[0] = x > 0 ? -one_over_sqrt_3 : one_over_sqrt_3;
-            result.displacement[1] = y > 0 ? -one_over_sqrt_3 : one_over_sqrt_3;
-            result.displacement[2] = result.displacement[0];
-        }
-    }
-    else
-    {
-        for (real& value : result.displacement)
-            value = 0.0;
-        if (face >= 0)
-            result.displacement[face / 2] = face % 2 == 0 ? real(1) : -real(1);
-    }
+    const bool nearest_x = x_face.inward_normal != 0 && x_face.distance < radius &&
+                           fabs(x_face.distance - distance) < tolerance;
+    const bool nearest_y = y_face.inward_normal != 0 && y_face.distance < radius &&
+                           fabs(y_face.distance - distance) < tolerance;
+    const bool nearest_z = z_face.inward_normal != 0 && z_face.distance < radius &&
+                           fabs(z_face.distance - distance) < tolerance;
+    const int normal_axes = nearest_x + nearest_y + nearest_z;
+    const real normal_scale = normal_axes == 3 ? inverse_sqrt_3 :
+                             normal_axes == 2 ? inverse_sqrt_2 : real(1);
+    result.displacement[0] = nearest_x ? x_face.inward_normal * normal_scale : real(0);
+    result.displacement[1] = nearest_y ? y_face.inward_normal * normal_scale : real(0);
+    result.displacement[2] = nearest_z ? z_face.inward_normal * normal_scale : real(0);
     real force = real(1) - distance / radius;
     force *= force;
     force *= real(100);

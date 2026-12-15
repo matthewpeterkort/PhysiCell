@@ -99,7 +99,7 @@ static __device__ int resident_secretion_voxel(resident_view view, cell_slot slo
 
 static __host__ __device__ cell_slot* resident_springs(resident_view view, cell_slot slot)
 {
-    return view.spring_targets + static_cast<std::size_t>(slot) * view.spring_degree;
+    return view.spring_targets + spring_row_offset(slot, view.spring_degree);
 }
 
 static __host__ __device__ void resident_detach_one(resident_view view, cell_slot source, cell_slot target)
@@ -142,8 +142,17 @@ static __host__ __device__ bool resident_attach(resident_view view, cell_slot a,
     return true;
 }
 
+static __device__ void resident_stop_attack(resident_view view, cell_slot source)
+{
+    const auto target = view.attacks.stop(source);
+    if (target != gpu_no_contact && view.attacks[target].target != source)
+        resident_detach(view, source, target);
+}
+
 static __device__ void resident_disconnect(resident_view view, cell_slot slot)
 {
+    if (view.attacks)
+        view.attacks.disconnect(slot);
     if (!view.spring_counts)
         return;
     auto* edges = resident_springs(view, slot);
@@ -169,12 +178,8 @@ static __device__ void resident_relocate_edges(resident_view view, cell_slot fro
                     neighbors[edge] = to;
         }
     }
-    if (!view.attacks)
-        return;
-    view.attacks[to] = view.attacks[from];
-    for (cell_slot slot = 0; slot < view.control->count; ++slot)
-        if (view.attacks[slot].target == from)
-            view.attacks[slot].target = to;
+    if (view.attacks)
+        view.attacks.relocate(from, to);
 }
 
 static __device__ void resident_divide_cell(resident_view view, gpu_motion_step grids,
@@ -224,7 +229,7 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
     if (view.attacks)
     {
         view.attacks[slot].time = 0.0;
-        view.attacks[daughter_slot] = view.attacks[slot];
+        view.attacks.seed(daughter_slot);
     }
     if (view.pressure)
         view.pressure[daughter_slot] = 0.0;
@@ -242,8 +247,6 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
                 if (type != parent.type)
                 {
                     resident_change_type(view, daughter_slot, type);
-                    if (view.attacks)
-                        view.attacks[daughter_slot] = {0.0, 0.0, gpu_no_contact};
                 }
                 break;
             }
@@ -273,14 +276,15 @@ static __device__ void resident_divide_cell(resident_view view, gpu_motion_step 
 struct resident_population_event
 {
     resident_view view;
-    unsigned int mask = division_event | removal_event;
+    unsigned int mask = division_event | removal_event | stop_attack_event;
 
     __device__ bool operator()(cell_slot row) const
     {
         if (!(view.control->population_events & mask) || view.control->exhausted || row >= view.control->count)
             return false;
         return ((mask & division_event) && view.cells[row].divide) ||
-               ((mask & removal_event) && view.cells[row].remove);
+               ((mask & removal_event) && view.cells[row].remove) ||
+               ((mask & stop_attack_event) && view.cells[row].attack_stop_pending);
     }
 };
 
@@ -417,6 +421,11 @@ static __global__ void resident_commit_population(resident_view view, gpu_motion
         for (cell_slot event = 0; event < events; ++event)
         {
             const auto row = removals[event];
+            if (view.cells[row].attack_stop_pending)
+            {
+                resident_stop_attack(view, row);
+                view.cells[row].attack_stop_pending = false;
+            }
             if (view.cells[row].divide)
             {
                 if (!control.reserve_daughters(view.capacity, 1))
@@ -440,10 +449,6 @@ static __global__ void resident_commit_population(resident_view view, gpu_motion
     {
         const auto slot = removals[i];
         resident_disconnect(view, slot);
-        if (view.attacks)
-            for (cell_slot i = 0; i < control.count; ++i)
-                if (view.attacks[i].target == slot)
-                    view.attacks[i].target = gpu_no_contact;
         resident_remove_from_bin(view, slot);
         const auto tail = --control.count;
         if (slot != tail)

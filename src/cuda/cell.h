@@ -4,6 +4,8 @@
 #include "field.h"
 #include "coordinates.h"
 
+#include <cstddef>
+
 namespace BioFVM {
 
 // IDs follow a cell through compaction. Slots and contact targets are row indices.
@@ -15,6 +17,14 @@ using cell_slot = unsigned long long;
 using cell_slot = unsigned int;
 #endif
 constexpr gpu_cell_id gpu_no_cell = ~gpu_cell_id{0};
+
+#if defined(__CUDACC__)
+__host__ __device__
+#endif
+inline constexpr std::size_t spring_row_offset(cell_slot slot, unsigned int degree)
+{
+    return static_cast<std::size_t>(slot) * degree;
+}
 
 struct gpu_gradient_spacing
 {
@@ -73,6 +83,19 @@ struct gpu_motion_grid
     real padding{};
     spatial_dimension dimension = spatial_dimension::space_xyz;
 };
+
+struct motion_weights
+{
+    real current, previous;
+};
+
+inline constexpr motion_weights adams_bashforth_weights(real dt, real previous_dt)
+{
+    if (previous_dt == 0 || previous_dt == dt)
+        return {real(1.5) * dt, -real(0.5) * dt};
+    const real correction = real(0.5) * dt * (dt / previous_dt);
+    return {dt + correction, -correction};
+}
 
 struct gpu_motion_step
 {

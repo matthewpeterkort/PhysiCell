@@ -1,5 +1,6 @@
 #pragma once
 
+#include "attack_graph.cuh"
 #include "../population.h"
 #include "../cell/forces.cuh"
 #include "../field/storage.cuh"
@@ -22,6 +23,7 @@ namespace extensions { struct Devices; }
 
 static constexpr unsigned int division_event = 1u;
 static constexpr unsigned int removal_event = 2u;
+static constexpr unsigned int stop_attack_event = 4u;
 
 static constexpr unsigned int resident_rate_count = resident_max_substrates + resident_death_models;
 
@@ -87,7 +89,7 @@ struct resident_view
     resident_control* control;
     unsigned int* spring_counts;
     cell_slot* spring_targets;
-    resident_attack_state* attacks;
+    resident_attack_graph attacks;
     unsigned int spring_degree;
     real* custom_values;
     const real* custom_defaults;
@@ -265,7 +267,8 @@ struct gpu_resident_cells
     device_buffer<unsigned char> select_scratch;
     std::size_t select_bytes = 0, population_select_bytes = 0;
     unsigned int mechanics_voxels = 0, types_count = 0;
-    bool capture_contacts = false, automated_springs = false;
+    real previous_mechanics_dt = 0;
+    bool capture_contacts = false, generic_spring_forces = false;
     bool compact_snapshots = false;
     bool independent_events = false, can_divide = false;
     // The allocation stride never changes. Only a dense prefix is scheduled.
@@ -281,6 +284,7 @@ struct gpu_resident_cells
     device_buffer<unsigned int> spring_counts;
     device_buffer<cell_slot> spring_targets, detachments;
     device_buffer<resident_attack_state> attacks;
+    device_buffer<attack_links> attack_index;
     device_buffer<real> custom_defaults;
     device_buffer<unsigned char> conserved_custom;
     device_buffer<gpu_cell_location> contact_locations;

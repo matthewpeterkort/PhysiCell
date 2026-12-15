@@ -158,11 +158,9 @@ static __global__ void resident_apply_interactions(resident_view view, const gpu
         if (view.attacks && event.attack != gpu_no_contact && view.attacks[slot].target == gpu_no_contact)
         {
             const auto& target = view.cells[event.attack];
-            if (target.death < 0 && target.total_volume >= real(1e-15))
-            {
-                resident_attach(view, slot, event.attack);
-                view.attacks[slot].target = event.attack;
-            }
+            if (target.death < 0 && target.total_volume >= real(1e-15) &&
+                resident_attach(view, slot, event.attack))
+                view.attacks.start(slot, event.attack);
         }
         resident_combine(view, slot, event.fuse, true, removals);
         if (!view.attacks || view.attacks[slot].target == gpu_no_contact)
@@ -179,10 +177,7 @@ static __global__ void resident_apply_interactions(resident_view view, const gpu
             attack.delivered += damage;
         }
         if (!target_live || event_occurs(dt / (real(1e-15) + type.attack_duration), view.seed, epoch, cell.id, 7, 0))
-        {
-            resident_detach(view, slot, attack.target);
-            attack.target = gpu_no_contact;
-        }
+            resident_stop_attack(view, slot);
     }
 }
 

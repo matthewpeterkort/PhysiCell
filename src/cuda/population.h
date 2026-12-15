@@ -78,6 +78,7 @@ struct resident_cell_attributes
     bool remove : 1;
     bool motility_suppressed : 1;
     bool exchange_pending : 1;
+    bool attack_stop_pending : 1;
 };
 
 struct resident_cell : resident_cell_attributes

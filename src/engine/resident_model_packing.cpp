@@ -330,14 +330,12 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		auto probabilities = phenotype.cycle.asymmetric_division.asymmetric_division_probabilities;
 		if (type.asymmetric)
 		{
-			if (definition->type != static_cast<int>(initial.types.size()) || probabilities.size() != types)
-				throw std::invalid_argument("Resident CUDA asymmetric division requires contiguous type IDs");
-			for (const auto& entry : definitions.ordered)
-				if (entry->type != find_cell_definition_index(definitions, entry->type))
-					throw std::invalid_argument("Resident CUDA asymmetric division requires contiguous type IDs");
+			const auto definition_index = find_cell_definition_index(definitions, definition->type);
+			if (definition_index < 0 || probabilities.size() != types)
+				throw std::invalid_argument("Invalid resident CUDA asymmetric division probabilities for " + definition->name);
 			const auto total = phenotype.cycle.asymmetric_division.probabilities_total();
 			if (total > 1.0)
-				probabilities[definition->type] += 1.0 - total;
+				probabilities[definition_index] += 1.0 - total;
 			if (std::any_of(probabilities.begin(), probabilities.end(),
 			        [](double probability) { return probability < 0.0; }))
 				throw std::invalid_argument("Invalid resident CUDA asymmetric division probabilities");

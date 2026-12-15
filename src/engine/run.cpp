@@ -34,6 +34,7 @@
 #include <limits>
 #include <sstream>
 #include <stdexcept>
+#include <string_view>
 #include <utility>
 
 namespace PhysiCell
@@ -138,7 +139,7 @@ struct Run_Model
                 },
                 [&] { return batch.size(); },
                 [&](std::size_t row) { return definitions.ordered[batch[row].type]->type; },
-                [](std::size_t, int, double) {
+                [](std::size_t, int, double, std::string_view) {
                     throw std::invalid_argument("Scheduled cell CSV rows use cell-type defaults");
                 },
                 [&](std::size_t count) { batch.reserve(count); }, true});

@@ -5,6 +5,7 @@ import re
 import struct
 import subprocess
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 from physicell import Snapshot
@@ -219,6 +220,35 @@ def test_initial_fields(tmp_path):
         assert result.returncode == 1 and message in result.stderr, result
 
 
+def test_initial_csv_preserves_omitted_substrate_defaults(tmp_path):
+    filename, output = configure(tmp_path, "field-csv")
+    model = read_model(filename)
+    substrates = model["microenvironment_setup"]["substrates"]
+    defaults = [10 + index for index in range(len(substrates))]
+    for substrate, value in zip(substrates, defaults):
+        substrate["initial_condition"] = str(value)
+
+    field_file = Path(model["microenvironment_setup"]["options"]["initial_condition"]["filename"])
+    field_file.write_text(
+        "x,y,z," + substrates[0]["name"] + "\n" + "".join(
+            f"{x + 0.5},{y + 0.5},{z + 0.5},{100 + x + 3 * y + 9 * z}\n"
+            for z in range(3)
+            for y in range(3)
+            for x in range(3)
+        )
+    )
+    write_model(model, filename)
+    assert run_model(ROOT / "project_gpu", filename) == 0
+
+    width, voxels, values = load_mat(output / "initial_microenvironment0.mat")
+    assert (width, voxels) == (9, 27)
+    for voxel in range(voxels):
+        x, y, z = voxel % 3, voxel // 3 % 3, voxel // 9
+        assert values[width * voxel + 4] == 100 + x + 3 * y + 9 * z
+        for substrate in range(1, len(substrates)):
+            assert values[width * voxel + 4 + substrate] == defaults[substrate]
+
+
 def test_fixed_field_snapshot(tmp_path):
     filename, output = configure(tmp_path, "field-csv")
     model = read_model(filename)
@@ -396,10 +426,42 @@ def test_secretion_order(tmp_path):
     print("Shared-voxel resident secretion order passed")
 
 
+@pytest.mark.parametrize("diffusion", ["0", "100"])
+def test_cell_exchange_preserves_fixed_faces(tmp_path, diffusion):
+    filename, output = configure(tmp_path, "transport-order")
+    model = read_model(filename)
+    model["overall"]["max_time"] = "0.02"
+    substrates = model["microenvironment_setup"]["substrates"]
+    for substrate in substrates:
+        substrate["physical_parameter_set"]["diffusion_coefficient"] = diffusion
+    substrate = named(substrates, "anti_tumoral_factor")
+    xmin = next(face for face in substrate["Dirichlet_options"] if face["ID"] == "xmin")
+    xmin.update(enabled="true", value="30")
+    write_model(model, filename)
+    assert run_model(ROOT / "project_gpu", filename) == 1
+    _, voxels, field = load_mat(output / "final_microenvironment0.mat")
+    assert voxels == 2 and field[4] == 30.0
+
+
 def test_removal_and_rate_columns(tmp_path, scalar):
     directory = tmp_path
     check_rate_columns_during_population_changes(directory, scalar)
     check_removal_order(directory)
+
+
+@pytest.mark.parametrize("ids", [(42, 0, 19), (10, 49, 3)])
+def test_asymmetric_division_with_sparse_type_ids(tmp_path, ids):
+    filename, output = configure(tmp_path, "asymmetric")
+    model = read_model(filename)
+    for definition, cell_type in zip(model["cell_definitions"], ids):
+        definition["ID"] = str(cell_type)
+    write_model(model, filename)
+
+    assert run_model(ROOT / "project_gpu", filename) == 64
+    final_types = read_column(output, "cell_type")
+    assert final_types.count(ids[0]) == 16
+    assert final_types.count(ids[1]) == 32
+    assert final_types.count(ids[2]) == 16
 
 
 @pytest.mark.parametrize(

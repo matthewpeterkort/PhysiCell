@@ -225,7 +225,7 @@ static void process_csv_v2_line(std::string_view line, const std::vector<Cell_Co
             continue;
         }
         if (behavior)
-            loader.set(slot, *behavior, parse_cell_csv_number(value, label));
+            loader.set(slot, *behavior, parse_cell_csv_number(value, label), label);
         else
             std::cout << "\tWarning: I don't know how to process " << label << " so I skipped it.\n";
     }

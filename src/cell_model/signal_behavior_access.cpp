@@ -101,7 +101,7 @@ int Signal_Behavior::custom_scalar_index(int behavior) const
 void Signal_Behavior::set_initial_behavior(Phenotype& phenotype, bool& movable, int index, double parameter) const
 {
 	const int m = field.number_of_densities();
-	const int n = definitions.cell_definition_indices_by_name.size();
+	const int n = static_cast<int>(definitions.ordered.size());
 
 	if( index < 0 )
 	{
@@ -189,7 +189,7 @@ void Signal_Behavior::set_initial_behavior(Phenotype& phenotype, bool& movable, 
 	{ phenotype.mechanics.attachment_elastic_constant = parameter; return; }
 
     // cell adhesion affinities
-	const int first_affinity_index = find_behavior_index( "adhesive affinity to " + definitions.ordered.at(definitions.parsed_by_type.at(0))->name );
+	const int first_affinity_index = find_behavior_index( "adhesive affinity to " + definitions.ordered.front()->name );
 	if( index >= first_affinity_index && index < first_affinity_index + n )
 	{ phenotype.mechanics.cell_adhesion_affinities[index-first_affinity_index] = parameter; return; }
 
@@ -229,27 +229,27 @@ void Signal_Behavior::set_initial_behavior(Phenotype& phenotype, bool& movable, 
 	{ phenotype.cell_interactions.other_dead_phagocytosis_rate = parameter; return; }
 
     // phagocytosis of each live cell type
-	const int first_phagocytosis_index = find_behavior_index( "phagocytose " + definitions.ordered.at(definitions.parsed_by_type.at(0))->name );
+	const int first_phagocytosis_index = find_behavior_index( "phagocytose " + definitions.ordered.front()->name );
 	if( index >= first_phagocytosis_index && index < first_phagocytosis_index + n )
 	{ phenotype.cell_interactions.live_phagocytosis_rates[index-first_phagocytosis_index] = parameter ; return; }
 
 	// attack of each live cell type
-	const int first_attack_index = find_behavior_index( "attack " + definitions.ordered.at(definitions.parsed_by_type.at(0))->name );
+	const int first_attack_index = find_behavior_index( "attack " + definitions.ordered.front()->name );
 	if( index >= first_attack_index && index < first_attack_index + n )
 	{ phenotype.cell_interactions.attack_rates[index-first_attack_index] = parameter; return; }
 
 	// fusion
-	const int first_fusion_index = find_behavior_index( "fuse to " + definitions.ordered.at(definitions.parsed_by_type.at(0))->name );
+	const int first_fusion_index = find_behavior_index( "fuse to " + definitions.ordered.front()->name );
 	if( index >= first_fusion_index && index < first_fusion_index + n )
 	{ phenotype.cell_interactions.fusion_rates[index-first_fusion_index] = parameter; return; }
 
 	// transformation
-	const int first_transformation_index = find_behavior_index( "transform to " + definitions.ordered.at(definitions.parsed_by_type.at(0))->name );
+	const int first_transformation_index = find_behavior_index( "transform to " + definitions.ordered.front()->name );
 	if( index >= first_transformation_index && index < first_transformation_index + n )
 	{ phenotype.cell_transformations.transformation_rates[index-first_transformation_index] = parameter; return; }
 
 	// asymmetric division
-	const int first_asymmetric_division_index = find_behavior_index( "asymmetric division to " + definitions.ordered.at(definitions.parsed_by_type.at(0))->name );
+	const int first_asymmetric_division_index = find_behavior_index( "asymmetric division to " + definitions.ordered.front()->name );
 	if( index >= first_asymmetric_division_index && index < first_asymmetric_division_index + n )
 	{ phenotype.cycle.asymmetric_division.asymmetric_division_probabilities[index-first_asymmetric_division_index] = parameter; return; }
 
@@ -264,7 +264,7 @@ void Signal_Behavior::set_initial_behavior(Phenotype& phenotype, bool& movable, 
 	}
 
     // immunogenicity to each cell type
-	const int first_immunogenicity_index = find_behavior_index( "immunogenicity to " + definitions.ordered.at(definitions.parsed_by_type.at(0))->name );
+	const int first_immunogenicity_index = find_behavior_index( "immunogenicity to " + definitions.ordered.front()->name );
 	if( index >= first_immunogenicity_index && index < first_immunogenicity_index + n )
 	{ phenotype.cell_interactions.immunogenicities[index-first_immunogenicity_index] = parameter ; return; }
 
@@ -311,7 +311,7 @@ double Signal_Behavior::get_single_base_behavior(Cell_Definition& definition, in
 {
 	auto* pCD = &definition;
 	const int m = field.number_of_densities();
-	const int n = definitions.cell_definition_indices_by_name.size();
+	const int n = static_cast<int>(definitions.ordered.size());
 
 	// Cell_Definition* pCD = find_cell_definition( pCell->type_name() );
 
@@ -406,7 +406,7 @@ double Signal_Behavior::get_single_base_behavior(Cell_Definition& definition, in
 	{ return pCD->phenotype.mechanics.attachment_elastic_constant; }
 
     // cell adhesion affinities
-	const int first_affinity_index = find_behavior_index("adhesive affinity to " + definitions.ordered.at(definitions.parsed_by_type.at(0))->name );
+	const int first_affinity_index = find_behavior_index("adhesive affinity to " + definitions.ordered.front()->name );
 	if( index >= first_affinity_index && index < first_affinity_index + n )
 	{ return pCD->phenotype.mechanics.cell_adhesion_affinities[index-first_affinity_index]; }
 
@@ -446,27 +446,27 @@ double Signal_Behavior::get_single_base_behavior(Cell_Definition& definition, in
 	{ return pCD->phenotype.cell_interactions.other_dead_phagocytosis_rate; }
 
     // phagocytosis of each live cell type
-	const int first_phagocytosis_index = find_behavior_index( "phagocytose " + definitions.ordered.at(definitions.parsed_by_type.at(0))->name );
+	const int first_phagocytosis_index = find_behavior_index( "phagocytose " + definitions.ordered.front()->name );
 	if( index >= first_phagocytosis_index && index < first_phagocytosis_index + n )
 	{ return pCD->phenotype.cell_interactions.live_phagocytosis_rates[index-first_phagocytosis_index]; }
 
 	// attack of each live cell type
-	const int first_attack_index = find_behavior_index( "attack " + definitions.ordered.at(definitions.parsed_by_type.at(0))->name );
+	const int first_attack_index = find_behavior_index( "attack " + definitions.ordered.front()->name );
 	if( index >= first_attack_index && index < first_attack_index + n )
 	{ return pCD->phenotype.cell_interactions.attack_rates[index-first_attack_index]; }
 
 	// fusion
-	const int first_fusion_index = find_behavior_index( "fuse to " + definitions.ordered.at(definitions.parsed_by_type.at(0))->name );
+	const int first_fusion_index = find_behavior_index( "fuse to " + definitions.ordered.front()->name );
 	if( index >= first_fusion_index && index < first_fusion_index + n )
 	{ return pCD->phenotype.cell_interactions.fusion_rates[index-first_fusion_index]; }
 
 	// transformation
-	const int first_transformation_index = find_behavior_index( "transform to " + definitions.ordered.at(definitions.parsed_by_type.at(0))->name );
+	const int first_transformation_index = find_behavior_index( "transform to " + definitions.ordered.front()->name );
 	if( index >= first_transformation_index && index < first_transformation_index + n )
 	{ return pCD->phenotype.cell_transformations.transformation_rates[index-first_transformation_index]; }
 
 	// asymmetric division
-	const int first_asymmetric_division_index = find_behavior_index( "asymmetric division to " + definitions.ordered.at(definitions.parsed_by_type.at(0))->name );
+	const int first_asymmetric_division_index = find_behavior_index( "asymmetric division to " + definitions.ordered.front()->name );
 	if( index >= first_asymmetric_division_index && index < first_asymmetric_division_index + n )
 	{ return pCD->phenotype.cycle.asymmetric_division.asymmetric_division_probabilities[index-first_asymmetric_division_index]; }
 
@@ -487,7 +487,7 @@ double Signal_Behavior::get_single_base_behavior(Cell_Definition& definition, in
 	}
 
 	// vector of immunogenicity behaviors
-	const int start_immunogenicity_ind = find_behavior_index( "immunogenicity to " + definitions.ordered.at(definitions.parsed_by_type.at(0))->name );
+	const int start_immunogenicity_ind = find_behavior_index( "immunogenicity to " + definitions.ordered.front()->name );
 	const int max_immunogenicity_ind = start_immunogenicity_ind + n;
 	if( start_immunogenicity_ind > -1 && index >= start_immunogenicity_ind && index < max_immunogenicity_ind )
 	{ return pCD->phenotype.cell_interactions.immunogenicities[index-start_immunogenicity_ind]; }

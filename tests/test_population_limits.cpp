@@ -1,6 +1,7 @@
 #include "cuda/multi_gpu/stripes.h"
 #include "cuda/population.h"
 #include "cuda/population/control.h"
+#include "cuda/population/attack_graph.cuh"
 
 #include <array>
 #include <cassert>
@@ -29,9 +30,41 @@ static void check_stripe_owners()
     assert(locate_stripe(widths, 3, 20, 21).bytes == 1);
 }
 
+static void check_attack_relations()
+{
+    using namespace BioFVM;
+    std::array<resident_attack_state, 6> attacks{};
+    std::array<attack_links, 6> links{};
+    const resident_attack_graph graph{attacks.data(), links.data()};
+    for (cell_slot slot = 0; slot < attacks.size(); ++slot)
+        graph.seed(slot);
+
+    graph.start(0, 4);
+    graph.start(5, 4);
+    graph.start(2, 4);
+    graph.start(4, 3);
+    graph.start(3, 5);
+    graph.disconnect(1);
+    graph.relocate(5, 1);
+    assert(graph[3].target == 1 && graph[1].target == 4);
+    graph.seed(5);
+    graph.relocate(4, 5);
+    assert(graph[0].target == 5 && graph[1].target == 5 && graph[2].target == 5);
+    const auto previous_target = graph.stop(1);
+    assert(previous_target == 5 && graph[1].target == gpu_no_contact);
+    graph.disconnect(5);
+    assert(graph[0].target == gpu_no_contact && graph[2].target == gpu_no_contact);
+    assert(graph[3].target == 1 && graph[5].target == gpu_no_contact);
+}
 int main()
 {
     check_stripe_owners();
+    check_attack_relations();
+    static_assert(BioFVM::spring_row_offset(268'435'456, 16) == 4'294'967'296ULL);
+    constexpr auto first_step = BioFVM::adams_bashforth_weights(0.25, 0);
+    constexpr auto longer_step = BioFVM::adams_bashforth_weights(0.5, 0.25);
+    static_assert(first_step.current == 0.375 && first_step.previous == -0.125);
+    static_assert(longer_step.current == 1.0 && longer_step.previous == -0.5);
 #if PHYSICELL_FP32
     static_assert(sizeof(BioFVM::real) == 4);
 #else

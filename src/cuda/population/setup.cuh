@@ -35,7 +35,7 @@ static void distribute_population(gpu_resident_cells& p)
     const auto spread = [&](auto&... columns) { (columns.distribute(devices), ...); };
     spread(p.profiles, p.pairs, p.spatial_scratch, p.velocities, p.voxel_reach, p.block_reach,
         p.centers, p.neighbor_offsets, p.neighbors, p.heads, p.tails, p.members);
-    spread(p.spring_counts, p.spring_targets, p.detachments, p.attacks, p.interaction_events,
+    spread(p.spring_counts, p.spring_targets, p.detachments, p.attacks, p.attack_index, p.interaction_events,
         p.interaction_claims, p.interaction_keys, p.ordered_interaction_keys);
     spread(p.contact_locations, p.contact_members, p.contact_heads);
     for (auto* index : {&p.diffusion_index, &p.mechanics_index})
@@ -58,12 +58,12 @@ static population_plan configure_population(gpu_resident_cells& p,
     p.capture_contacts = initial.capture_contacts;
     p.compact_snapshots = initial.compact_snapshots;
     p.report_phase_times = initial.report_phase_times;
-    p.automated_springs = initial.springs_enabled && (initial.attacks_enabled ||
+    p.generic_spring_forces = initial.springs_enabled && (initial.attacks_enabled ||
         std::any_of(initial.types.begin(), initial.types.end(), [](const resident_type& type) {
             return type.attachment_limit != 0 && type.attach_rate > 0.0;
         }));
     p.ordered_contacts = initial.extensions.needs.spring_degree != 0;
-    const auto spring_degree = (p.automated_springs || initial.attacks_enabled || p.ordered_contacts)
+    const auto spring_degree = (p.generic_spring_forces || initial.attacks_enabled || p.ordered_contacts)
         ? initial.spring_degree : 0u;
     const bool linked_mechanics = initial.linked_mechanics();
     p.implicit_mechanics_bins = initial.stencil_size == 0;
@@ -82,13 +82,21 @@ static void reserve_relationships(gpu_resident_cells& p, const resident_populati
     {
         p.spring_counts.reserve(capacity);
         CUDA_CHECK(cudaMemset(p.spring_counts.data(), 0, capacity * sizeof(unsigned int)));
-        const auto edges = static_cast<std::size_t>(capacity) * spring_degree;
+        if (capacity > std::numeric_limits<std::size_t>::max() / spring_degree)
+            throw std::length_error("Spring storage exceeds the addressable slot range");
+        const auto edges = spring_row_offset(capacity, spring_degree);
         p.spring_targets.reserve(edges);
-        if (p.automated_springs)
+        if (p.generic_spring_forces &&
+            std::any_of(initial.types.begin(), initial.types.end(), [](const resident_type& type) {
+                return type.detach_rate > 0.0 || (type.attachment_limit != 0 && type.attach_rate > 0.0);
+            }))
             p.detachments.reserve(edges);
     }
     if (initial.attacks_enabled)
+    {
         p.attacks.reserve(capacity);
+        p.attack_index.reserve(capacity);
+    }
     if (p.capture_contacts)
     {
         p.contact_counts = p.columns.allocate<unsigned int>(capacity, initial.host_columns);
@@ -178,7 +186,7 @@ static resident_view initialize_columns(gpu_resident_cells& p, const resident_po
         .control = p.control.data(),
         .spring_counts = p.spring_counts.data(),
         .spring_targets = p.spring_targets.data(),
-        .attacks = p.attacks.data(),
+        .attacks = {p.attacks.data(), p.attack_index.data()},
         .spring_degree = plan.spring_degree,
         .custom_values = custom,
         .custom_defaults = p.custom_defaults.upload(initial.custom_defaults),

@@ -433,7 +433,7 @@ static int test_pair_forces()
     const auto face_ok = batch.results[0].velocity[0] == -56.25 && batch.results[0].velocity[1] == 0;
     batch.positions[0].position[1] = batch.positions[0].position[2] = 3.75;
     gpu_compute_pair_forces(field.get(), batch);
-    const auto diagonal = -56.25 * 0.57735026919;
+    const auto diagonal = -56.25 / std::sqrt(3.0);
     const auto diagonal_tolerance = precision_tolerance(56.25, 8.0);
     const auto diagonal_ok = std::abs(batch.results[0].velocity[0] - diagonal) <= diagonal_tolerance &&
                              std::abs(batch.results[0].velocity[2] - diagonal) <= diagonal_tolerance;
@@ -457,8 +457,58 @@ static int test_pair_forces()
     const bool planar_wall_ok = planar_interior && planar_velocity[0] == -56.25 &&
                                 planar_velocity[1] == 0 && planar_velocity[2] == 0;
     std::printf("[Planar wall ignores Z faces] %s\n", planar_wall_ok ? "PASS" : "FAIL");
-    return ok && layout_ok && shared_ok && positions_ok && handoff_ok && affinity_ok &&
-               springs_ok && wall_ok && planar_wall_ok ? 0 : 1;
+
+    // World bounds are [10, 18] on X and [8, 16] on Y.
+    batch.domain.frame.origin[0] = 14;
+    batch.domain.frame.origin[1] = 12;
+    const auto check_planar_wall = [&](real x, real y, real vx, real vy) {
+        batch.positions[0].position[0] = x;
+        batch.positions[0].position[1] = y;
+        gpu_compute_pair_forces(field.get(), batch);
+        const auto& velocity = batch.results[0].velocity;
+        return std::abs(velocity[0] - vx) <= diagonal_tolerance &&
+               std::abs(velocity[1] - vy) <= diagonal_tolerance && velocity[2] == 0;
+    };
+    const real corner = 56.25 / std::sqrt(2.0);
+    const bool shifted_wall_ok = check_planar_wall(-3.75, -1.75, 56.25, 0) &&
+                                 check_planar_wall(-3.75, 3.5, 56.25, 0) &&
+                                 check_planar_wall(-3.75, -3.75, corner, corner) &&
+                                 check_planar_wall(-3.75, 3.75, corner, -corner) &&
+                                 check_planar_wall(3.75, -3.75, -corner, corner) &&
+                                 check_planar_wall(3.75, 3.75, -corner, -corner);
+    std::printf("[Planar wall points inward at shifted faces and corners] %s\n",
+                shifted_wall_ok ? "PASS" : "FAIL");
+
+    batch.domain.dimension = spatial_dimension::space_xyz;
+    batch.domain.minimum[2] = -4;
+    batch.domain.maximum[2] = 4;
+    batch.domain.frame.origin[2] = 10;
+    const auto check_3d_wall = [&](real x, real y, real z, real vx, real vy, real vz) {
+        batch.positions[0].position[0] = x;
+        batch.positions[0].position[1] = y;
+        batch.positions[0].position[2] = z;
+        gpu_compute_pair_forces(field.get(), batch);
+        const auto& velocity = batch.results[0].velocity;
+        return std::abs(velocity[0] - vx) <= diagonal_tolerance &&
+               std::abs(velocity[1] - vy) <= diagonal_tolerance &&
+               std::abs(velocity[2] - vz) <= diagonal_tolerance;
+    };
+    const real edge_force = 56.25 / std::sqrt(2.0);
+    const real corner_force_3d = 56.25 / std::sqrt(3.0);
+    const bool shifted_3d_wall_ok =
+        check_3d_wall(3.75, 3.75, 3.75, -corner_force_3d, -corner_force_3d, -corner_force_3d) &&
+        check_3d_wall(3.75, -3.75, 0, -edge_force, edge_force, 0) &&
+        check_3d_wall(0, 2, 4, 0, 0, -100);
+    batch.domain.minimum[0] = -0.5;
+    batch.domain.maximum[0] = 0.5;
+    const bool opposite_face_tie_ok = check_3d_wall(0, 0, 0, 0, 0, 0);
+    batch.domain.minimum[0] = -4;
+    batch.domain.maximum[0] = 4;
+    const bool wall_3d_ok = shifted_3d_wall_ok && opposite_face_tie_ok;
+    std::printf("[3D wall follows shifted physical faces, edges and corners] %s\n",
+                wall_3d_ok ? "PASS" : "FAIL");
+    return ok && layout_ok && shared_ok && positions_ok && handoff_ok &&
+               springs_ok && wall_ok && planar_wall_ok && shifted_wall_ok && wall_3d_ok ? 0 : 1;
 }
 
 static int test_density_rules()

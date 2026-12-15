@@ -142,7 +142,7 @@ void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_
         stream.column(rates, count);
     v.rule_state.checkpoint(stream, count);
     stream.column(v.custom_values, static_cast<std::size_t>(count) * v.custom_width);
-    stream.column(v.attacks, count);
+    stream.column(v.attacks.records, count);
     stream.column(v.spring_counts, count);
     stream.springs(v, count);
 
@@ -205,6 +205,26 @@ void checkpoint_contacts(Archive& archive, Checkpoint_Columns& stream, gpu_resid
 }
 } // namespace
 
+static __global__ void rebuild_attack_index(resident_attack_graph graph, cell_slot count,
+                                            resident_control* control, bool distributed)
+{
+    const auto rank = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
+    if (rank >= count)
+        return;
+    const auto slot = static_cast<cell_slot>(rank);
+    const auto target = graph[slot].target;
+    if (target == gpu_no_contact)
+        return;
+    if (target >= count || target == slot)
+    {
+        resident_set_bits(&control->exhausted, 1u, distributed);
+        return;
+    }
+    auto* head = &graph.links[target].first_attacker;
+    const auto previous = distributed ? atomicExch_system(head, slot) : atomicExch(head, slot);
+    graph.link_before(slot, previous);
+}
+
 void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Archive& archive)
 {
     gpu_finish_pending_work();
@@ -221,8 +241,12 @@ void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Arc
     archive.value(p.diffusion_epoch);
     archive.value(p.phenotype_epoch);
     archive.value(p.mechanics_epoch);
-    archive.value(p.motion.current_scale);
-    archive.value(p.motion.previous_scale);
+    // Keep the checkpoint's equal-step weights as the encoding for the last interval.
+    auto weights = adams_bashforth_weights(p.previous_mechanics_dt, p.previous_mechanics_dt);
+    archive.value(weights.current);
+    archive.value(weights.previous);
+    if (archive.loading())
+        p.previous_mechanics_dt = -real(2) * weights.previous;
     archive.value(p.contact_rows);
     resident_control control{};
     if (!archive.loading())
@@ -250,6 +274,13 @@ void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Arc
     if (archive.loading())
     {
         CUDA_CHECK(cudaMemcpy(p.control.data(), &control, sizeof(control), cudaMemcpyHostToDevice));
+        if (p.view.attacks && count)
+        {
+            CUDA_CHECK(cudaMemsetAsync(p.view.attacks.links, 0xff, static_cast<std::size_t>(count) * sizeof(attack_links)));
+            rebuild_attack_index<<<resident_blocks(count), resident_block>>>(
+                p.view.attacks, count, p.control.data(), p.view.distributed);
+            CUDA_CHECK(cudaGetLastError());
+        }
         p.diffusion_index_dirty = true;
         p.projected_count = 0;
     }

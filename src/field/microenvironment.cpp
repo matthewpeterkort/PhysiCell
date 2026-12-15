@@ -347,12 +347,14 @@ void initialize_microenvironment(Microenvironment& field)
     field.mesh.resize(options.X_range[0], options.X_range[1], options.Y_range[0], options.Y_range[1],
                       options.Z_range[0], options.Z_range[1], options.dx, options.dy, options.dz);
 
-    if (!options.initial_field_file)
-        field.set_uniform_initial_density(options.initial_condition_vector);
-    else if (options.initial_field_file->format == Initial_Field_Format::matlab)
-        load_initial_conditions_from_matlab(field, options.initial_field_file->path);
-    else
-        load_initial_conditions_from_csv(field, options.initial_field_file->path);
+    field.set_uniform_initial_density(options.initial_condition_vector);
+    if (options.initial_field_file)
+    {
+        if (options.initial_field_file->format == Initial_Field_Format::matlab)
+            load_initial_conditions_from_matlab(field, options.initial_field_file->path);
+        else
+            load_initial_conditions_from_csv(field, options.initial_field_file->path);
+    }
 
     if (options.track_internalized_substrates_in_each_agent)
         throw std::invalid_argument("Resident CUDA cells require a field without intracellular tracking");

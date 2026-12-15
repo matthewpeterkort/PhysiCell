@@ -73,7 +73,6 @@
 #include "config/numeric_list.h"
 
 #include <algorithm>
-#include <cstring>
 #include <iostream>
 #include <iterator>
 #include <stdexcept>
@@ -171,16 +170,15 @@ Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, int t
 }
 
 static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool legacy_defaults,
-                                                   Microenvironment& microenvironment, Cell_Definitions& definitions)
+                                                   Microenvironment& microenvironment, Cell_Definitions& definitions,
+                                                   bool first_definition)
 {
 	Cell_Definition* pCD;
 
-	// if this is not "default" then create a new one
-	if( std::strcmp( cd_node.get( "name" ).as_string() , "default" ) != 0
-	    && cd_node.get("ID").as_int() != 0 )
-	{ pCD = &definitions.add(microenvironment); }
+	if (first_definition)
+		pCD = &default_cell_definition(definitions);
 	else
-	{ pCD = &default_cell_definition(definitions); }
+		pCD = &definitions.add(microenvironment);
 
 	// set the name
 	pCD->name = cd_node.get("name").as_string();
@@ -363,10 +361,11 @@ void configure_cell_definitions(Config_Node root, Microenvironment& microenviron
 	if (definitions_config.empty())
 		throw std::invalid_argument("Model configuration requires at least one cell definition");
 	prebuild_cell_definition_index_maps(definitions_config, definitions);
-	for (const auto definition : definitions_config)
+	for (std::size_t index = 0; index < definitions_config.size(); ++index)
 	{
+		const auto definition = definitions_config[index];
 		std::cout << "Processing " << definition.get("name").as_string() << " ... " << std::endl;
-		initialize_cell_definition(definition, legacy_defaults, microenvironment, definitions);
+		initialize_cell_definition(definition, legacy_defaults, microenvironment, definitions, index == 0);
 		build_cell_definitions_maps(definitions);
 	}
 }

@@ -36,6 +36,7 @@ Track engine changes, scientific validation and the checks each stage must pass 
 - [x] [Compare complete snapshots](../tests/test_multi_gpu.py) with one and two devices. Exercise transport across a memory boundary, springs, contested ingestion, division, removal, and cells crossing in both directions.
 - [x] [Scale a single simulation](engine-architecture.md#one-simulation-across-gpus) across peer-connected GPUs on one host. Check population, field and cell fingerprints on the fixed workload.
 - [ ] Profile peer traffic by phase on large, nonuniform, growing populations. Keep position, event, and graph checks when changing spatial ownership. Check whether an extra GPU saves enough elapsed time to justify its use.
+- [ ] Profile the serial attack commit on a large tumor–immune run. If it dominates, group active attack events by target and commit different targets in parallel, following the [glioblastoma contact ownership pattern](../extensions/glioblastoma/contacts.cuh). Preserve actor order within each target. Check simultaneous attacks, attacker type changes, and link cleanup when a macrophage engulfs a target. Measure commit time and scratch space against the serial path.
 
 ### One simulation across the cluster
 

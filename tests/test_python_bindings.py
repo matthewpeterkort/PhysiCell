@@ -247,10 +247,10 @@ class TestPythonBindings:
         with pytest.raises(ValueError, match="payload does not match"):
             new.substrate("cytokine")
 
-    def test_compact_cells_preserve_type_overrides(self, tmp_path):
+    def test_compact_cells_preserve_supported_per_cell_overrides(self, tmp_path):
         directory = tmp_path
         (directory / "overrides.csv").write_text(
-            "x,y,z,type,migration bias\n10,10,0,tumor,0.2\n20,20,0,tumor,0.8\n40,40,0,t_cell,0.4\n",
+            "x,y,z,type,damage rate\n10,10,0,tumor,0.2\n20,20,0,tumor,0.8\n40,40,0,t_cell,0.4\n",
             encoding="utf-8",
         )
         model = directory / "model.yaml"
@@ -262,13 +262,13 @@ class TestPythonBindings:
         )
         result = run(model, cwd=ROOT, output_dir=directory / "compact", snapshots=True)
         snapshot = Snapshot(result.snapshots[0])
-        bias = snapshot.cell_column("migration_bias")
-        expected = np.array([0.2, 0.8, 0.4], dtype=bias.dtype)
-        np.testing.assert_array_equal(bias, expected)
+        rate = snapshot.cell_column("damage_rate")
+        expected = np.array([0.2, 0.8, 0.4], dtype=rate.dtype)
+        np.testing.assert_array_equal(rate, expected)
         defaults = snapshot.metadata["cells"]["type_defaults"]
         count = len(snapshot.metadata["cells"]["types"]) * len(defaults["columns"])
         with (snapshot.path.parent / defaults["file"]).open("rb") as stream:
-            stream.seek(count * bias.itemsize)
+            stream.seek(count * rate.itemsize)
             assert int.from_bytes(stream.read(4), "little") == 1
 
     @staticmethod

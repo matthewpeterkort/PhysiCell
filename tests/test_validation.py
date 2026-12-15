@@ -101,6 +101,78 @@ def test_imported_overrides_cannot_write_a_snapshot(tmp_path):
     )
 
 
+@pytest.mark.parametrize("source", ["csv", "distribution"])
+def test_unsupported_initial_override_is_rejected(tmp_path, source):
+    model = model_with_cell_count(tmp_path, 1)
+    config = yaml.load(model.read_text(), Loader=yaml.BaseLoader)
+    if source == "csv":
+        seed = tmp_path / "cells.csv"
+        seed.write_text("x,y,z,type,cycle entry\n30,30,0,tumor,0.5\n")
+        config["initial_conditions"]["cell_positions"].update(
+            enabled="true", folder=str(tmp_path), filename=seed.name
+        )
+    else:
+        config["cell_definitions"][0]["initial_parameter_distributions"] = {
+            "distributions": [{
+                "behavior": "cycle entry",
+                "type": "Uniform",
+                "min": "0.25",
+                "max": "0.50",
+                "check_base": "false",
+            }]
+        }
+    model.write_text(yaml.safe_dump(config, sort_keys=False))
+    result = validate("--validate", model)
+    assert result.returncode == 1 and "Unsupported per-cell override for resident CUDA: cycle entry" in result.stderr
+
+
+def test_unknown_initial_cell_column_remains_ignored(tmp_path):
+    model = model_with_cell_count(tmp_path, 0)
+    config = yaml.load(model.read_text(), Loader=yaml.BaseLoader)
+    cells = tmp_path / "cells.csv"
+    cells.write_text("x,y,z,type,extension-only\n30,30,0,tumor,1\n")
+    config["initial_conditions"]["cell_positions"].update(
+        enabled="true", folder=str(tmp_path), filename=cells.name
+    )
+    model.write_text(yaml.safe_dump(config, sort_keys=False))
+
+    result = validate("--validate", model)
+    assert result.returncode == 0, result.stderr
+    assert "I don't know how to process extension-only so I skipped it." in result.stdout
+
+
+def test_behavior_base_values_follow_cell_definition_order(tmp_path):
+    model = model_with_cell_count(tmp_path, 2)
+    config = yaml.load(model.read_text(), Loader=yaml.BaseLoader)
+    definitions = config["cell_definitions"]
+    for definition, type_id in zip(definitions, ("0", "2", "1")):
+        definition["ID"] = type_id
+
+    tumor = next(definition for definition in definitions if definition["name"] == "tumor")
+    affinities = tumor["phenotype"]["mechanics"]["cell_adhesion_affinities"]
+    for affinity in affinities:
+        affinity["value"] = {"tumor": "0.1", "t_cell": "0.2", "macrophage": "0.8"}[affinity["name"]]
+    tumor["initial_parameter_distributions"] = {
+        "enabled": "true",
+        "distributions": [
+            {
+                "type": "Uniform",
+                "behavior": "adhesive affinity to t_cell",
+                "min": "0.15",
+                "max": "0.25",
+                "check_base": "true",
+            }
+        ],
+    }
+    model.write_text(yaml.safe_dump(config, sort_keys=False))
+
+    result = validate("--validate", model)
+    assert result.returncode != 0
+    assert "Unsupported per-cell rate or mechanics override" in result.stderr, result
+    assert "adhesive affinity to t_cell" in result.stderr, result
+    assert "outside the range" not in result.stderr, result
+
+
 @pytest.mark.parametrize(
     ("args", "error"),
     [
@@ -172,6 +244,7 @@ def test_cell_count_multiplication_overflow_is_rejected(tmp_path):
     [
         ("x_max: 63.0", "x_max: 1e30", "Grid extent"),
         ("x_max: 63.0", "x_max: 1e7", "Grid size"),
+        ("dy: 1.0", "dy: 2.0", "3D diffusion requires equal dx, dy, and dz"),
         (
             "track_internalized_substrates_in_each_agent: false",
             "track_internalized_substrates_in_each_agent: true",
@@ -184,6 +257,34 @@ def test_invalid_field(tmp_path, before, after, error):
     model.write_text(SOURCE.read_text().replace(before, after))
     result = validate("--validate", model)
     assert result.returncode != 0 and error in result.stderr, result
+
+
+@pytest.mark.parametrize(
+    ("kind", "lower", "upper", "error"),
+    [
+        ("Normal", "1", "1", "Empty or invalid sampling interval"),
+        ("LogNormal", "1", "1", "Empty or invalid sampling interval"),
+        ("Log10Normal", "1", "1", "Empty or invalid sampling interval"),
+        ("Normal", "100", "101", "Could not draw a value inside the sampling interval"),
+    ],
+)
+def test_impossible_initial_distribution_finishes(tmp_path, kind, lower, upper, error):
+    path = model_with_cell_count(tmp_path, 1)
+    model = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+    model["cell_definitions"][0]["initial_parameter_distributions"] = {
+        "distributions": [{
+            "behavior": "migration speed",
+            "type": kind,
+            "check_base": "false",
+            "mu": "0",
+            "sigma": "1",
+            "lower_bound": lower,
+            "upper_bound": upper,
+        }]
+    }
+    path.write_text(yaml.safe_dump(model, sort_keys=False))
+    result = validate("--validate", path)
+    assert result.returncode == 1 and error in result.stderr, result
 
 
 def test_fixed_field_faces(tmp_path):

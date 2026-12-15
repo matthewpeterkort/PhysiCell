@@ -81,6 +81,7 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -179,6 +180,58 @@ static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, uns
 	std::copy(phenotype.secretion.secretion_rates.begin(), phenotype.secretion.secretion_rates.end(), row.secretion);
 	std::copy(phenotype.death.rates.begin(), phenotype.death.rates.end(), row.death_rates);
 	return row;
+}
+
+enum class Resident_Initial_Override
+{
+	stored_per_cell,
+	custom_scalar,
+	unsupported,
+	unsupported_rate_or_mechanics,
+};
+
+static Resident_Initial_Override classify_resident_initial_override(int behavior,
+	const std::unordered_map<int, Resident_Initial_Override>& capabilities, const Signal_Behavior& signals)
+{
+	if (signals.custom_scalar_index(behavior) >= 0)
+		return Resident_Initial_Override::custom_scalar;
+
+	const auto found = capabilities.find(behavior);
+	return found == capabilities.end() ? Resident_Initial_Override::unsupported : found->second;
+}
+
+static std::unordered_map<int, Resident_Initial_Override> resident_initial_override_capabilities(
+	const Microenvironment& field, const Cell_Definitions& definitions, const Signal_Behavior& signals)
+{
+	std::unordered_map<int, Resident_Initial_Override> capabilities;
+	const auto add = [&](int index, Resident_Initial_Override support) {
+		if (index >= 0)
+			capabilities.emplace(index, support);
+	};
+
+	capabilities.emplace(initial_volume, Resident_Initial_Override::stored_per_cell);
+	add(signals.find_behavior_index("apoptosis"), Resident_Initial_Override::stored_per_cell);
+	add(signals.find_behavior_index("necrosis"), Resident_Initial_Override::stored_per_cell);
+	add(signals.find_behavior_index("migration speed"), Resident_Initial_Override::stored_per_cell);
+	add(signals.find_behavior_index("is_movable"), Resident_Initial_Override::stored_per_cell);
+	add(signals.find_behavior_index("damage rate"), Resident_Initial_Override::stored_per_cell);
+	add(signals.find_behavior_index("damage repair rate"), Resident_Initial_Override::stored_per_cell);
+	add(signals.find_behavior_index("maximum number of cell attachments"),
+	    Resident_Initial_Override::unsupported_rate_or_mechanics);
+	for (const auto& substrate : field.density_names)
+	{
+		add(signals.find_behavior_index(substrate + " secretion"), Resident_Initial_Override::stored_per_cell);
+		add(signals.find_behavior_index(substrate + " secretion target"),
+		    Resident_Initial_Override::unsupported_rate_or_mechanics);
+		add(signals.find_behavior_index(substrate + " uptake"),
+		    Resident_Initial_Override::unsupported_rate_or_mechanics);
+		add(signals.find_behavior_index(substrate + " export"),
+		    Resident_Initial_Override::unsupported_rate_or_mechanics);
+	}
+	for (const auto& definition : definitions.ordered)
+		add(signals.find_behavior_index("adhesive affinity to " + definition->name),
+		    Resident_Initial_Override::unsupported_rate_or_mechanics);
+	return capabilities;
 }
 
 // Scalars precede vectors in every packed custom row. Fill gaps from the
@@ -336,6 +389,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		reserve_rows(0);
 		using Behavior_Override = std::pair<int, double>;
 		std::unordered_map<std::size_t, std::vector<Behavior_Override>> overrides;
+		const auto override_capabilities = resident_initial_override_capabilities(microenvironment, definitions, signals);
 		const auto grow_reach = [&](int voxel, const Phenotype& phenotype) {
 			if (!host_bins)
 				return;
@@ -378,15 +432,22 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		    },
 		    [&] { return imports.size(); },
 		    [&](std::size_t slot) { return definitions.ordered[imports.types[slot]]->type; },
-		    [&](std::size_t slot, int behavior, double value) {
-			    const int scalar = signals.custom_scalar_index(behavior);
-			    if (scalar < 0)
-				    overrides[slot].emplace_back(behavior, value);
-			    else if (scalar < definitions.ordered[imports.types[slot]]->custom_data.scalar_count())
+		    [&](std::size_t slot, int behavior, double value, std::string_view label) {
+			    const auto support = classify_resident_initial_override(behavior, override_capabilities, signals);
+			    if (support == Resident_Initial_Override::custom_scalar)
 			    {
+				    const auto scalar = signals.custom_scalar_index(behavior);
+				    if (scalar >= definitions.ordered[imports.types[slot]]->custom_data.scalar_count())
+					    throw std::invalid_argument("Unsupported per-cell override for resident CUDA: " + std::string(label));
 				    fill_custom_rows(initial, slot + 1);
 				    initial.custom_values[slot * custom_width + scalar] = real(value);
 			    }
+			    else if (support == Resident_Initial_Override::stored_per_cell)
+				    overrides[slot].emplace_back(behavior, value);
+			    else if (support == Resident_Initial_Override::unsupported_rate_or_mechanics)
+				    throw std::invalid_argument("Unsupported per-cell rate or mechanics override for resident CUDA: " + std::string(label));
+			    else
+				    throw std::invalid_argument("Unsupported per-cell override for resident CUDA: " + std::string(label));
 		    },
 		    reserve_rows});
 		finish_custom_rows(initial, store_custom);
@@ -434,15 +495,6 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		{
 			const auto slot = entry.first;
 			const auto movable = apply_overrides(initial.cells[slot], initial.locations[slot], entry.second);
-			const auto& defaults = seed_defaults[initial.cells[slot].type];
-			if (seed_phenotype.secretion.uptake_rates != defaults.secretion.uptake_rates ||
-			    seed_phenotype.secretion.saturation_densities != defaults.secretion.saturation_densities ||
-			    seed_phenotype.secretion.net_export_rates != defaults.secretion.net_export_rates ||
-			    seed_phenotype.mechanics.cell_adhesion_affinities !=
-			        defaults.mechanics.cell_adhesion_affinities ||
-			    seed_phenotype.mechanics.maximum_number_of_attachments !=
-			        defaults.mechanics.maximum_number_of_attachments)
-				throw std::invalid_argument("Unsupported per-cell rate or mechanics override for resident CUDA");
 			auto& row = initial.cells[slot];
 			auto updated = pack_initial_cell(seed_phenotype, row.id, row.type, initial.types[row.type], movable,
 			                                 row.active, row.outside, planar);

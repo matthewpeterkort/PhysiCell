@@ -19,7 +19,7 @@ namespace BioFVM
 static void advance_transport(gpu_resident_cells& p, real diffusion_dt, bool reuse_inputs)
 {
     auto& field = p.field;
-    enqueue_LOD(&field);
+    enqueue_LOD(&field, fixed_face_finalization::after_exchange);
     const auto blocks = resident_blocks(p.work_rows);
     auto& diffusion = p.diffusion_index;
     auto* inputs = secretion_buffer(p);
@@ -44,6 +44,7 @@ static void advance_transport(gpu_resident_cells& p, real diffusion_dt, bool reu
         enqueue_secretion<true>(p, diffusion_dt, inputs);
     else
         enqueue_secretion<false>(p, diffusion_dt, inputs);
+    enqueue_fixed_field_faces(field);
 }
 
 static void advance_phenotype(gpu_resident_cells& p, real phenotype_dt)
@@ -98,7 +99,7 @@ static void advance_phenotype(gpu_resident_cells& p, real phenotype_dt)
     }
     else
     {
-        select_events(division_event | removal_event);
+        select_events(division_event | removal_event | stop_attack_event);
         resident_commit_population<<<1, 32>>>(p.view, p.motion, p.phenotype_epoch, true,
             pending, p.moved_count.data());
         CUDA_CHECK(cudaGetLastError());
@@ -111,12 +112,11 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phe
     auto& field = p.field;
     p.diffusion_index_dirty = true;
     auto motion = p.motion;
-    if (p.mechanics_epoch++ == 0)
-    {
-        p.motion.current_scale = real(1.5) * mechanics_dt;
-        p.motion.previous_scale = -real(0.5) * mechanics_dt;
-        motion = p.motion;
-    }
+    const auto weights = adams_bashforth_weights(mechanics_dt, p.previous_mechanics_dt);
+    motion.current_scale = weights.current;
+    motion.previous_scale = weights.previous;
+    p.previous_mechanics_dt = mechanics_dt;
+    ++p.mechanics_epoch;
     if (p.capture_contacts)
         p.contact_rows = p.work_rows;
     const resident_contact_geometry contacts{p.contact_locations.data(), p.contact_members.data(),
@@ -213,13 +213,17 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phe
     CUDA_CHECK(cudaGetLastError());
     if (p.ordered_contacts)
         p.extensions->contacts(extensions::ContactPhase(p, mechanics_dt, phenotype_due));
-    if (p.automated_springs && p.view.spring_degree)
+    if (p.detachments.data())
     {
         resident_propose_detachment<<<blocks, resident_block>>>(p.view, p.detachments.data(), mechanics_dt, p.mechanics_epoch);
         CUDA_CHECK(cudaGetLastError());
         resident_commit_springs<<<1, 1>>>(p.view, view, p.detachments.data(),
             mechanics_dt, p.mechanics_epoch);
         CUDA_CHECK(cudaGetLastError());
+    }
+    const bool spring_forces = p.generic_spring_forces && p.view.spring_degree;
+    if (spring_forces)
+    {
         resident_spring_forces<<<blocks, resident_block>>>(p.view, view, p.velocities.data());
         CUDA_CHECK(cudaGetLastError());
     }
@@ -248,7 +252,7 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phe
     {
         field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
             resident_move<<<count, resident_block>>>(first, p.view, p.velocities.data(),
-                motion, p.automated_springs && p.view.spring_degree);
+                motion, spring_forces);
         });
     }
     if (interactions)

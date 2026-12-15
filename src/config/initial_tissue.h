@@ -73,6 +73,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <sstream>
 
@@ -87,7 +88,7 @@ struct Initial_Cell_Loader
 	std::function<void(Cell_Definition&, const std::array<double, 3>&)> append;
 	std::function<std::size_t()> size;
 	std::function<int(std::size_t)> type;
-	std::function<void(std::size_t, int, double)> set;
+	std::function<void(std::size_t, int, double, std::string_view)> set;
 	std::function<void(std::size_t)> reserve;
 	bool strict_positions = false;
 };

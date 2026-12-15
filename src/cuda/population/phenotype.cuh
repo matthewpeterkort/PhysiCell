@@ -143,6 +143,7 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
             cell.exchange_pending = false;
         }
     }
+    bool stop_attack = false;
     if (view.transformations && cell.death < 0)
     {
         const auto first_rate = cell.type * view.types_count;
@@ -156,7 +157,7 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
             resident_change_type(view, slot, target);
             if (view.attacks)
             {
-                view.attacks[slot].target = gpu_no_contact;
+                stop_attack = view.attacks[slot].target != gpu_no_contact;
                 view.attacks[slot].delivered = 0.0;
             }
         }
@@ -220,7 +221,11 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
     const auto result = evaluate_lifecycle<custom>(input, view.links, choices, dt, view.seed, epoch,
         cycle_multiplier, cycle_entry_rate == no_rule_result ? nullptr : &cycle_entry_rate);
     if (result.death_model >= 0)
+    {
         resident_start_death(view, slot, type, result.death_model, cytoplasmic_target);
+        if (view.attacks)
+            stop_attack = view.attacks[slot].target != gpu_no_contact;
+    }
     cell.elapsed = result.elapsed;
     if (result.destination >= 0)
     {
@@ -230,8 +235,10 @@ static __global__ void resident_phenotype(cell_slot first, resident_view view, c
     }
     cell.divide = result.divide;
     cell.remove = result.remove;
-    if (result.divide || result.remove)
-        resident_set_bits(&view.control->population_events,
-            (result.divide ? division_event : 0u) | (result.remove ? removal_event : 0u), view.distributed);
+    cell.attack_stop_pending = stop_attack;
+    const auto events = (result.divide ? division_event : 0u) | (result.remove ? removal_event : 0u) |
+                        (stop_attack ? stop_attack_event : 0u);
+    if (events)
+        resident_set_bits(&view.control->population_events, events, view.distributed);
 }
 } // namespace BioFVM

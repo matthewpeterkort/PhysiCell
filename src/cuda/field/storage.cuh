@@ -32,5 +32,8 @@ struct gpu_field
 };
 
 inline constexpr unsigned int fixed_face_threads = 128;
-void enqueue_LOD(gpu_field* field);
+enum class fixed_face_finalization { after_lod, after_exchange };
+void enqueue_fixed_field_faces(gpu_field& field);
+void enqueue_LOD(gpu_field* field,
+    fixed_face_finalization finalization = fixed_face_finalization::after_lod);
 } // namespace BioFVM

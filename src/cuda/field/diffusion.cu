@@ -34,6 +34,18 @@ static __global__ void set_fixed_faces(real* field, unsigned int nx, unsigned in
     field[static_cast<std::size_t>(boundary.substrate) * voxels + voxel] = boundary.value;
 }
 
+void enqueue_fixed_field_faces(gpu_field& g)
+{
+    if (!g.fixed_face_blocks)
+        return;
+    const auto& grid = g.p;
+    g.devices.dispatch(device_scope::primary, g.fixed_face_blocks, [&](auto, auto blocks) {
+        const dim3 launch(blocks, static_cast<unsigned int>(g.fixed_faces.capacity()));
+        set_fixed_faces<<<launch, fixed_face_threads>>>(g.concentrations.data(), grid.nx, grid.ny,
+            grid.nz, grid.nv, g.fixed_faces.data());
+    });
+}
+
 static __global__ void k_decay(unsigned int first, real* field, unsigned int voxels,
     const unsigned int* non_diffusing, unsigned int count, const real* decay)
 {
@@ -256,19 +268,13 @@ static __global__ void k_thomas_lines(unsigned int first_block, real* __restrict
 }
 
 template<bool Fixed_Boundaries>
-static void enqueue_diffusion(gpu_field* g)
+static void enqueue_diffusion(gpu_field* g, bool final_reset)
 {
     const auto& grid = g->p;
     constexpr auto block = diffusion_block;
     const auto reset_boundary = [&] {
         if constexpr (Fixed_Boundaries)
-        {
-            g->devices.dispatch(device_scope::primary, g->fixed_face_blocks, [&](auto, auto blocks) {
-                const dim3 launch(blocks, static_cast<unsigned int>(g->fixed_faces.capacity()));
-                set_fixed_faces<<<launch, fixed_face_threads>>>(g->concentrations.data(), grid.nx, grid.ny,
-                    grid.nz, grid.nv, g->fixed_faces.data());
-            });
-        }
+            enqueue_fixed_field_faces(*g);
     };
     if (g->nn)
     {
@@ -279,7 +285,9 @@ static void enqueue_diffusion(gpu_field* g)
     }
     if (!g->nd)
     {
-        reset_boundary();
+        if constexpr (Fixed_Boundaries)
+            if (final_reset)
+                reset_boundary();
         return;
     }
 
@@ -320,19 +328,22 @@ static void enqueue_diffusion(gpu_field* g)
     sweep(std::true_type{}, grid.nx, 1, g->denom_x.data(), g->cx.data());
     reset_boundary();
     sweep(std::false_type{}, grid.ny, grid.nx, g->denom_y.data(), g->cy.data());
-    reset_boundary();
     if (!is_planar(g->dimension))
     {
-        sweep(std::false_type{}, grid.nz, grid.nx * grid.ny, g->denom_z.data(), g->cz.data());
         reset_boundary();
+        sweep(std::false_type{}, grid.nz, grid.nx * grid.ny, g->denom_z.data(), g->cz.data());
     }
+    if constexpr (Fixed_Boundaries)
+        if (final_reset)
+            reset_boundary();
 }
 
-void enqueue_LOD(gpu_field* g)
+void enqueue_LOD(gpu_field* g, fixed_face_finalization finalization)
 {
+    const auto enforce_after_lod = finalization == fixed_face_finalization::after_lod;
     if (g->fixed_face_blocks)
-        enqueue_diffusion<true>(g);
+        enqueue_diffusion<true>(g, enforce_after_lod);
     else
-        enqueue_diffusion<false>(g);
+        enqueue_diffusion<false>(g, true);
 }
 } // namespace BioFVM
