@@ -91,6 +91,7 @@ struct Initial_Cell_Loader
 	std::function<void(std::size_t, int, double, std::string_view)> set;
 	std::function<void(std::size_t)> reserve;
 	bool strict_positions = false;
+	std::function<void(const Cell_Definition&, int, std::string_view)> validate;
 };
 
 constexpr int initial_volume = -1;

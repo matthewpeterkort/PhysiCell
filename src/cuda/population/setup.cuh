@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../extensions/dispatch.cuh"
-#include "interactions.cuh"
+#include "attack_commit.cuh"
 #include "mechanics_setup.cuh"
 #include "seeding.cuh"
 
@@ -25,6 +25,7 @@ struct population_plan
     cell_slot count, capacity;
     unsigned int spring_degree;
     bool linked_mechanics;
+    bool automatic_springs;
 };
 
 static void distribute_population(gpu_resident_cells& p)
@@ -35,7 +36,7 @@ static void distribute_population(gpu_resident_cells& p)
     const auto spread = [&](auto&... columns) { (columns.distribute(devices), ...); };
     spread(p.profiles, p.pairs, p.spatial_scratch, p.velocities, p.voxel_reach, p.block_reach,
         p.centers, p.neighbor_offsets, p.neighbors, p.heads, p.tails, p.members);
-    spread(p.spring_counts, p.spring_targets, p.detachments, p.attacks, p.attack_index, p.interaction_events,
+    spread(p.spring_counts, p.spring_targets, p.spring_owners, p.detachments, p.attacks, p.attack_index, p.interaction_events,
         p.interaction_claims, p.interaction_keys, p.ordered_interaction_keys);
     spread(p.contact_locations, p.contact_members, p.contact_heads);
     for (auto* index : {&p.diffusion_index, &p.mechanics_index})
@@ -58,10 +59,11 @@ static population_plan configure_population(gpu_resident_cells& p,
     p.capture_contacts = initial.capture_contacts;
     p.compact_snapshots = initial.compact_snapshots;
     p.report_phase_times = initial.report_phase_times;
-    p.generic_spring_forces = initial.springs_enabled && (initial.attacks_enabled ||
+    const bool automatic_springs = initial.springs_enabled &&
         std::any_of(initial.types.begin(), initial.types.end(), [](const resident_type& type) {
             return type.attachment_limit != 0 && type.attach_rate > 0.0;
-        }));
+        });
+    p.generic_spring_forces = automatic_springs || (initial.springs_enabled && initial.attacks_enabled);
     p.ordered_contacts = initial.extensions.needs.spring_degree != 0;
     const auto spring_degree = (p.generic_spring_forces || initial.attacks_enabled || p.ordered_contacts)
         ? initial.spring_degree : 0u;
@@ -70,7 +72,7 @@ static population_plan configure_population(gpu_resident_cells& p,
     p.mechanics_voxels = initial.mechanics_voxels;
     p.independent_events = !linked_mechanics && !spring_degree && !initial.attacks_enabled;
     p.can_divide = resident_division_possible(initial);
-    return {static_cast<cell_slot>(count), capacity, spring_degree, linked_mechanics};
+    return {static_cast<cell_slot>(count), capacity, spring_degree, linked_mechanics, automatic_springs};
 }
 
 static void reserve_relationships(gpu_resident_cells& p, const resident_population& initial,
@@ -86,11 +88,10 @@ static void reserve_relationships(gpu_resident_cells& p, const resident_populati
             throw std::length_error("Spring storage exceeds the addressable slot range");
         const auto edges = spring_row_offset(capacity, spring_degree);
         p.spring_targets.reserve(edges);
-        if (p.generic_spring_forces &&
-            std::any_of(initial.types.begin(), initial.types.end(), [](const resident_type& type) {
-                return type.detach_rate > 0.0 || (type.attachment_limit != 0 && type.attach_rate > 0.0);
-            }))
+        if (plan.automatic_springs)
             p.detachments.reserve(edges);
+        if (int(plan.automatic_springs) + int(initial.attacks_enabled) + int(p.ordered_contacts) > 1)
+            p.spring_owners.reserve(edges);
     }
     if (initial.attacks_enabled)
     {
@@ -186,6 +187,7 @@ static resident_view initialize_columns(gpu_resident_cells& p, const resident_po
         .control = p.control.data(),
         .spring_counts = p.spring_counts.data(),
         .spring_targets = p.spring_targets.data(),
+        .spring_owners = p.spring_owners.data(),
         .attacks = {p.attacks.data(), p.attack_index.data()},
         .spring_degree = plan.spring_degree,
         .custom_values = custom,
@@ -231,18 +233,25 @@ static void reserve_event_scratch(gpu_resident_cells& p, const resident_populati
             p.moved_slots, p.moved_count.data(), capacity, resident_moved_voxel{p.view}));
     if (initial.interactions_enabled)
     {
+        const bool batched_attacks = attack_only_interactions(initial);
         p.interaction_events.reserve(capacity);
-        p.interaction_claims.reserve(capacity);
-        // After sorting, each idle key holds up to two removal targets.
-        p.interaction_keys.reserve(static_cast<std::size_t>(capacity) * (2 * sizeof(cell_slot) / sizeof(gpu_cell_id)));
+        if (!batched_attacks)
+            p.interaction_claims.reserve(capacity);
+        const auto keys_per_slot = batched_attacks ? 1 : 2 * sizeof(cell_slot) / sizeof(gpu_cell_id);
+        p.interaction_keys.reserve(static_cast<std::size_t>(capacity) * keys_per_slot);
         p.ordered_interaction_keys.reserve(capacity);
         CUDA_CHECK(cub::DeviceRadixSort::SortPairs(nullptr, p.interaction_sort_bytes,
             p.interaction_keys.data(), p.ordered_interaction_keys.data(), p.moved_slots, p.bin_keys, capacity));
-        if (independent_interaction_types(initial))
+        if (batched_attacks)
+        {
+            CUDA_CHECK(select_attack_changes(p, nullptr));
+            CUDA_CHECK(sort_attacks_by_target(p, nullptr));
+        }
+        else if (independent_interaction_types(initial))
             CUDA_CHECK(select_interaction_removals(p, nullptr));
     }
     p.select_scratch.reserve(std::max({p.select_bytes, p.population_select_bytes,
-        p.interaction_sort_bytes, p.interaction_select_bytes,
+        p.interaction_sort_bytes, p.interaction_select_bytes, p.attack_batch.sort_bytes, p.attack_batch.select_bytes,
         p.mechanics_index.sort_bytes, p.mechanics_index.scan_bytes, p.diffusion_index.sort_bytes,
         p.diffusion_index.scan_bytes, p.partitions.scan_bytes, p.maximum_extent_bytes}));
 }

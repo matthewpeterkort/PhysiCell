@@ -11,6 +11,9 @@ Track engine changes, scientific validation and the checks each stage must pass 
 
 - [ ] Compare device counts and precision on a representative growing model with realistic saves. Record peak VRAM, startup, step times, snapshot costs and run-to-run spread before publishing GPU selection guidance.
 - [ ] If profiling warrants it, test sharing geometry within a warp or block and reusing unchanged voxel ranges. Include packing, invalidation and peak memory. Verify contacts, force and pressure, field mass, event order and [population observables](validation.md#reproduce-the-large-population-check).
+- [ ] Reduce GPU memory for automatic adhesion. With 32-bit slot indices and a spring budget of 12, one billion allocated cell slots reserve 52 GB for spring counts and neighbors, plus 48 GB for detachment candidates. Allocate detachment scratch only when a configured type can detach. Evaluate a more compact spring layout if the resident table limits capacity. [Current spring allocation](../src/cuda/population/setup.cuh)
+
+  Both Figure 4 models skip automatic adhesion because all attachment rates are zero. Defer this work until a representative adhesion workload shows memory pressure or a bottleneck in the serial spring commit. Compare peak GPU memory and mechanics step time. Check that spring edits preserve attachment limits, event order, and checkpoint replay. Gathering attachment proposals during mechanics could trade a second neighbor walk for more scratch storage. Evaluate that tradeoff on the same workload. [Figure 4 reproduction](../examples/tumor_immune_extended/README.md) · [Spring commit](../src/cuda/population/mechanics.cuh)
 
 ## Glioblastoma validation
 
@@ -36,7 +39,7 @@ Track engine changes, scientific validation and the checks each stage must pass 
 - [x] [Compare complete snapshots](../tests/test_multi_gpu.py) with one and two devices. Exercise transport across a memory boundary, springs, contested ingestion, division, removal, and cells crossing in both directions.
 - [x] [Scale a single simulation](engine-architecture.md#one-simulation-across-gpus) across peer-connected GPUs on one host. Check population, field and cell fingerprints on the fixed workload.
 - [ ] Profile peer traffic by phase on large, nonuniform, growing populations. Keep position, event, and graph checks when changing spatial ownership. Check whether an extra GPU saves enough elapsed time to justify its use.
-- [ ] Profile the serial attack commit on a large tumor–immune run. If it dominates, group active attack events by target and commit different targets in parallel, following the [glioblastoma contact ownership pattern](../extensions/glioblastoma/contacts.cuh). Preserve actor order within each target. Check simultaneous attacks, attacker type changes, and link cleanup when a macrophage engulfs a target. Measure commit time and scratch space against the serial path.
+- [ ] Profile the ordered commit on a large tumor–immune run that combines attacks and ingestion. Attack-only models batch damage by target. Extending that path to mixed interactions requires preserving the order in which ingestion and fusion remove cells and invalidate attacks.
 
 ### One simulation across the cluster
 

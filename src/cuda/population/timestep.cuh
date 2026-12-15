@@ -146,7 +146,7 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phe
         p.mechanics_index.ranges, p.mechanics_index.sorted_slots, p.neighbor_offsets.data(), p.neighbors.data(), p.affinities.data(), nullptr,
         p.types_count, p.heads.data(), p.members.data(), p.maximum_extent.data(), p.view.types, p.type_pair_strengths.data()};
     const bool interactions = p.interaction_events.data() != nullptr;
-    if (interactions)
+    if (p.interaction_claims.data())
         CUDA_CHECK(cudaMemsetAsync(p.interaction_claims.data(), 0xff,
             p.view.capacity * sizeof(unsigned long long)));
     const auto with_contact_observation = [&](auto launch) {
@@ -233,7 +233,9 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phe
         // stay intact and removals can overwrite the input slots after sorting.
         CUDA_CHECK(cub::DeviceRadixSort::SortPairs(p.select_scratch.data(), p.interaction_sort_bytes,
             p.interaction_keys.data(), p.ordered_interaction_keys.data(), p.moved_slots, p.bin_keys, p.view.capacity));
-        if (p.interaction_select_bytes)
+        if (p.attack_batch.sort_bytes)
+            enqueue_attack_batch(p, mechanics_dt);
+        else if (p.interaction_select_bytes)
         {
             resident_apply_independent_interactions<<<blocks, resident_block>>>(p.view, p.ordered_interaction_keys.data(),
                 p.bin_keys, p.interaction_claims.data(), p.interaction_events.data(),
@@ -255,7 +257,7 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phe
                 motion, spring_forces);
         });
     }
-    if (interactions)
+    if (interactions && !p.attack_batch.sort_bytes)
     {
         resident_commit_population<<<1, 32>>>(p.view, p.motion, p.mechanics_epoch, false,
             resident_removals{p.moved_slots, p.bin_keys},

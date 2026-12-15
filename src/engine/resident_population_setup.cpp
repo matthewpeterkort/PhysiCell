@@ -234,6 +234,22 @@ static std::unordered_map<int, Resident_Initial_Override> resident_initial_overr
 	return capabilities;
 }
 
+static Resident_Initial_Override require_resident_initial_override(const Cell_Definition& definition, int behavior,
+	std::string_view label, const std::unordered_map<int, Resident_Initial_Override>& capabilities,
+	const Signal_Behavior& signals)
+{
+	const auto support = classify_resident_initial_override(behavior, capabilities, signals);
+	if (support == Resident_Initial_Override::custom_scalar &&
+		signals.custom_scalar_index(behavior) >= definition.custom_data.scalar_count())
+		throw std::invalid_argument("Unsupported per-cell override for resident CUDA: " + std::string(label));
+	if (support == Resident_Initial_Override::unsupported_rate_or_mechanics)
+		throw std::invalid_argument(
+			"Unsupported per-cell rate or mechanics override for resident CUDA: " + std::string(label));
+	if (support == Resident_Initial_Override::unsupported)
+		throw std::invalid_argument("Unsupported per-cell override for resident CUDA: " + std::string(label));
+	return support;
+}
+
 // Scalars precede vectors in every packed custom row. Fill gaps from the
 // cell type so sparse CSV columns and later distributions share one buffer.
 static void fill_custom_rows(resident_population& initial, std::size_t rows)
@@ -433,23 +449,22 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		    [&] { return imports.size(); },
 		    [&](std::size_t slot) { return definitions.ordered[imports.types[slot]]->type; },
 		    [&](std::size_t slot, int behavior, double value, std::string_view label) {
-			    const auto support = classify_resident_initial_override(behavior, override_capabilities, signals);
+			    const auto& definition = *definitions.ordered[imports.types[slot]];
+			    const auto support = require_resident_initial_override(
+			        definition, behavior, label, override_capabilities, signals);
 			    if (support == Resident_Initial_Override::custom_scalar)
 			    {
 				    const auto scalar = signals.custom_scalar_index(behavior);
-				    if (scalar >= definitions.ordered[imports.types[slot]]->custom_data.scalar_count())
-					    throw std::invalid_argument("Unsupported per-cell override for resident CUDA: " + std::string(label));
 				    fill_custom_rows(initial, slot + 1);
 				    initial.custom_values[slot * custom_width + scalar] = real(value);
 			    }
-			    else if (support == Resident_Initial_Override::stored_per_cell)
-				    overrides[slot].emplace_back(behavior, value);
-			    else if (support == Resident_Initial_Override::unsupported_rate_or_mechanics)
-				    throw std::invalid_argument("Unsupported per-cell rate or mechanics override for resident CUDA: " + std::string(label));
 			    else
-				    throw std::invalid_argument("Unsupported per-cell override for resident CUDA: " + std::string(label));
+				    overrides[slot].emplace_back(behavior, value);
 		    },
-		    reserve_rows});
+		    reserve_rows, false,
+		    [&](const Cell_Definition& definition, int behavior, std::string_view label) {
+			    require_resident_initial_override(definition, behavior, label, override_capabilities, signals);
+		    }});
 		finish_custom_rows(initial, store_custom);
 		if (linked)
 			initial.membership = pack_mechanics_membership(underlying_mesh.voxel_count(), initial.locations);

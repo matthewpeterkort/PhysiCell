@@ -141,6 +141,25 @@ static __device__ void resident_combine(resident_view view, cell_slot source, ce
     view.control->population_events = removal_event;
 }
 
+static __device__ bool live_attack_target(resident_view view, cell_slot slot)
+{
+    return slot != gpu_no_contact && view.cells[slot].death < 0 && view.cells[slot].total_volume >= real(1e-15);
+}
+
+static __device__ bool attack_expires(resident_view view, cell_slot actor, real dt, std::uint64_t epoch)
+{
+    const auto& cell = view.cells[actor];
+    return event_occurs(dt / (real(1e-15) + view.types[cell.type].attack_duration), view.seed, epoch, cell.id, 7, 0);
+}
+
+static __device__ bool resident_start_attack(resident_view view, cell_slot actor, cell_slot target)
+{
+    if (!live_attack_target(view, target) || !resident_attach(view, actor, target, spring_owner::attack))
+        return false;
+    view.attacks.start(actor, target);
+    return true;
+}
+
 static __global__ void resident_apply_interactions(resident_view view, const gpu_cell_id* order,
     const cell_slot* ordered_slots, const unsigned long long* claims, const gpu_interaction_result* events, real dt, std::uint64_t epoch,
     cell_slot* removals)
@@ -156,19 +175,13 @@ static __global__ void resident_apply_interactions(resident_view view, const gpu
         filter_interaction_claims(event, cell.id, claims);
         resident_combine(view, slot, event.ingest, false, removals);
         if (view.attacks && event.attack != gpu_no_contact && view.attacks[slot].target == gpu_no_contact)
-        {
-            const auto& target = view.cells[event.attack];
-            if (target.death < 0 && target.total_volume >= real(1e-15) &&
-                resident_attach(view, slot, event.attack))
-                view.attacks.start(slot, event.attack);
-        }
+            resident_start_attack(view, slot, event.attack);
         resident_combine(view, slot, event.fuse, true, removals);
         if (!view.attacks || view.attacks[slot].target == gpu_no_contact)
             continue;
         auto& attack = view.attacks[slot];
-        auto& target = view.cells[attack.target];
         const auto& type = view.types[cell.type];
-        const bool target_live = target.death < 0 && target.total_volume >= real(1e-15);
+        const bool target_live = live_attack_target(view, attack.target);
         if (target_live)
         {
             const auto damage = type.attack_damage * dt;
@@ -176,7 +189,7 @@ static __global__ void resident_apply_interactions(resident_view view, const gpu
             view.attacks[attack.target].time += dt;
             attack.delivered += damage;
         }
-        if (!target_live || event_occurs(dt / (real(1e-15) + type.attack_duration), view.seed, epoch, cell.id, 7, 0))
+        if (!target_live || attack_expires(view, slot, dt, epoch))
             resident_stop_attack(view, slot);
     }
 }

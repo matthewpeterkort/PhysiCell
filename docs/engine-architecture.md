@@ -103,6 +103,8 @@ The [launcher](../src/cuda/multi_gpu/device_group.cuh) divides independent block
 
 The [attack graph](../src/cuda/population/attack_graph.cuh) indexes attackers by target. Removal and slot relocation visit the attacks on that cell. Ending an attack updates its spring during the serial commit. Only attack-enabled models allocate the index.
 
+An edge can persist for several reasons. Ending an attack releases its ownership while automatic adhesion or extension docking can keep the same spring. Only models with multiple spring owners allocate ownership flags. Attack-only interactions batch damage by target and preserve actor ID order within each target. Models with ingestion or fusion use the ordered interaction commit because an earlier actor can remove a later one.
+
 For [CAR T-cell contacts](../extensions/glioblastoma/contacts.cuh), each tumor owns the changes to its links on whichever GPU processes its row. This relies on each CAR T cell binding at most one tumor. Each parallel pass finishes on all participating GPUs before the next begins.
 
 1. Process current springs in their stored order. Remove overstretched links in actor slot order. Record the earliest lethal actor and queue releases from killing or expiry.

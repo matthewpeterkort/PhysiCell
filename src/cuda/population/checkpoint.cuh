@@ -61,50 +61,61 @@ class Checkpoint_Columns
         range(pointer, pointer, pointer ? rows : 0);
     }
 
-    void springs(const resident_view& view, std::size_t rows)
+    template<class T, class Valid> void spring_column(const resident_view& view, std::size_t rows,
+                                                     T* column, T unused, Valid valid)
     {
-        if (!view.spring_degree)
+        if (!column)
             return;
         const auto degree = view.spring_degree;
-        const auto per_batch = std::max<std::size_t>(1, batch_bytes / sizeof(cell_slot) / degree);
+        const auto per_batch = std::max<std::size_t>(1, batch_bytes / sizeof(T) / degree);
         std::vector<unsigned int> counts(std::min(per_batch, rows));
-        std::vector<cell_slot> targets(std::min(per_batch, rows) * degree);
+        std::vector<T> values(std::min(per_batch, rows) * degree);
         for (std::size_t start = 0; start < rows; start += per_batch)
         {
             const auto active = std::min(per_batch, rows - start);
             CUDA_CHECK(cudaMemcpy(counts.data(), view.spring_counts + start, active * sizeof(unsigned int),
                                   cudaMemcpyDefault));
-            const auto bytes = active * degree * sizeof(cell_slot);
-            auto* chunk = view.spring_targets + start * degree;
+            const auto bytes = active * degree * sizeof(T);
+            auto* chunk = column + start * degree;
             if (!archive.loading())
-                CUDA_CHECK(cudaMemcpy(targets.data(), chunk, bytes, cudaMemcpyDefault));
+                CUDA_CHECK(cudaMemcpy(values.data(), chunk, bytes, cudaMemcpyDefault));
             std::size_t used = 0;
             for (std::size_t i = 0; i < active; ++i)
             {
                 if (counts[i] > degree)
                     throw std::runtime_error("Invalid checkpoint spring degree");
                 if (!archive.loading() && counts[i])
-                    std::memmove(targets.data() + used, targets.data() + i * degree, counts[i] * sizeof(cell_slot));
+                    std::memmove(values.data() + used, values.data() + i * degree, counts[i] * sizeof(T));
                 used += counts[i];
             }
-            // Serialize one contiguous block of live endpoints per batch. On
-            // load, expand backwards so no unread endpoint can be overwritten.
-            auto edges = std::span(targets).first(used);
+            // Expand live edge data backwards on load so it can share the staging buffer.
+            auto edges = std::span(values).first(used);
             archive.transfer(std::as_writable_bytes(edges));
-            for (const auto slot : edges)
-                if (slot >= rows)
-                    throw std::runtime_error("Invalid checkpoint spring endpoint");
+            if (!std::all_of(edges.begin(), edges.end(), valid))
+                throw std::runtime_error("Invalid checkpoint spring data");
             if (archive.loading())
             {
                 for (std::size_t i = active; i-- > 0;)
                 {
                     used -= counts[i];
-                    auto* row = targets.data() + i * degree;
-                    std::memmove(row, targets.data() + used, counts[i] * sizeof(cell_slot));
-                    std::fill(row + counts[i], row + degree, gpu_no_contact);
+                    auto* row = values.data() + i * degree;
+                    std::memmove(row, values.data() + used, counts[i] * sizeof(T));
+                    std::fill(row + counts[i], row + degree, unused);
                 }
-                CUDA_CHECK(cudaMemcpy(chunk, targets.data(), bytes, cudaMemcpyDefault));
+                CUDA_CHECK(cudaMemcpy(chunk, values.data(), bytes, cudaMemcpyDefault));
             }
+        }
+    }
+
+    void springs(const resident_view& view, std::size_t rows)
+    {
+        spring_column(view, rows, view.spring_targets, gpu_no_contact, [=](cell_slot slot) { return slot < rows; });
+        if (view.spring_owners)
+        {
+            archive.expect<std::uint32_t>(0x53505231, "spring ownership format");
+            constexpr auto owners = static_cast<unsigned char>(spring_owner::all);
+            spring_column(view, rows, view.spring_owners, static_cast<unsigned char>(0),
+                [](unsigned char mask) { return mask != 0 && !(mask & ~owners); });
         }
     }
 };

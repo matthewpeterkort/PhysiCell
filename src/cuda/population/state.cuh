@@ -89,6 +89,7 @@ struct resident_view
     resident_control* control;
     unsigned int* spring_counts;
     cell_slot* spring_targets;
+    unsigned char* spring_owners;
     resident_attack_graph attacks;
     unsigned int spring_degree;
     real* custom_values;
@@ -234,6 +235,10 @@ struct gpu_resident_cells
     device_buffer<unsigned long long> interaction_claims;
     device_buffer<std::uint64_t> interaction_keys, ordered_interaction_keys;
     std::size_t interaction_sort_bytes = 0, interaction_select_bytes = 0;
+    struct
+    {
+        std::size_t sort_bytes = 0, select_bytes = 0;
+    } attack_batch;
     device_buffer<real> affinities, chemotaxis, voxel_reach, transformations, asymmetric_probabilities;
     device_buffer<real> maximum_extent;
     device_buffer<float> block_reach, compact_maximum_extent;
@@ -283,6 +288,7 @@ struct gpu_resident_cells
     bool ordered_contacts = false;
     device_buffer<unsigned int> spring_counts;
     device_buffer<cell_slot> spring_targets, detachments;
+    device_buffer<unsigned char> spring_owners;
     device_buffer<resident_attack_state> attacks;
     device_buffer<attack_links> attack_index;
     device_buffer<real> custom_defaults;

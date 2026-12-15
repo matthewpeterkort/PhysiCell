@@ -103,12 +103,18 @@ def attack_model(directory):
     return model
 
 
-def test_attack_ends_on_transformation_after_restart(tmp_path):
+@pytest.mark.parametrize("ordinary_spring", [False, True])
+def test_attack_ends_on_transformation_after_restart(tmp_path, ordinary_spring):
     model = attack_model(tmp_path)
     model["options"]["disable_automated_spring_adhesions"] = "false"
     converted = deepcopy(model["cell_definitions"][0])
     converted.update(name="converted", ID="2")
     model["cell_definitions"].append(converted)
+    if ordinary_spring:
+        for definition in model["cell_definitions"]:
+            mechanics = definition["phenotype"]["mechanics"]
+            mechanics.update(maximum_number_of_attachments="2", detachment_rate="0",
+                             attachment_rate="100" if definition["name"] == "actor" else "0")
     model["cell_rules"] = [{"enabled": "true", "folder": str(tmp_path), "filename": "rules.csv"}]
     (tmp_path / "rules.csv").write_text(
         "actor,nutrient,increases,transform to converted,100,0.1,1,0\n"
@@ -129,7 +135,7 @@ def test_attack_ends_on_transformation_after_restart(tmp_path):
         assert final.cell_column("cell_type").tolist() == [0, 2]
         assert final.cell_column("attack_target").tolist() == [-1, -1]
         assert final.cell_column("damage")[0] == pytest.approx(0.5)
-        assert not (path / "final_springs.bin").exists()
+        assert (path / "final_springs.bin").exists() == ordinary_spring
 
 
 def test_attack_retains_target_id_after_compaction(tmp_path):
@@ -155,6 +161,36 @@ def test_attack_retains_target_id_after_compaction(tmp_path):
     assert final.cell_ids().tolist() == [2, 1]
     assert final.cell_column("attack_target").tolist() == [-1, 2]
     assert final.cell_column("damage")[0] == pytest.approx(1.0)
+
+
+def test_batched_attack_damage_matches_ordered_commit(tmp_path):
+    model = attack_model(tmp_path)
+    model["overall"]["max_time"] = "0.625"
+    second_actor = deepcopy(model["cell_definitions"][1])
+    second_actor.update(name="second_actor", ID="2")
+    second_actor["phenotype"]["cell_interactions"]["attack_damage_rate"] = "11.4"
+    bystander = deepcopy(model["cell_definitions"][0])
+    bystander.update(name="bystander", ID="3")
+    model["cell_definitions"].extend([second_actor, bystander])
+    (tmp_path / "cells.csv").write_text(
+        "x,y,z,type\n0,0,0,spheroid\n5,0,0,actor\n-5,0,0,second_actor\n"
+    )
+    config = tmp_path / "attack.yaml"
+    write_model(model, config)
+    batched = tmp_path / "batched"
+    state = execute(config, batched)
+
+    bystander["phenotype"]["cell_interactions"] = {
+        "live_phagocytosis_rates": [{"name": "spheroid", "value": "1"}]
+    }
+    write_model(model, config)
+    ordered = tmp_path / "ordered"
+    assert execute(config, ordered) == state
+    batch = Snapshot(batched / "final.json")
+    serial = Snapshot(ordered / "final.json")
+    assert batch.cell_column("attack_target").tolist() == [-1, 0, 0]
+    for column in ("damage", "total_attack_time", "attack_total_damage_delivered"):
+        assert batch.cell_column(column).tolist() == serial.cell_column(column).tolist()
 
 
 def test_mechanics_uses_actual_interval_after_restart(tmp_path):

@@ -507,7 +507,7 @@ static int test_pair_forces()
     const bool wall_3d_ok = shifted_3d_wall_ok && opposite_face_tie_ok;
     std::printf("[3D wall follows shifted physical faces, edges and corners] %s\n",
                 wall_3d_ok ? "PASS" : "FAIL");
-    return ok && layout_ok && shared_ok && positions_ok && handoff_ok &&
+    return ok && layout_ok && shared_ok && positions_ok && handoff_ok && affinity_ok &&
                springs_ok && wall_ok && planar_wall_ok && shifted_wall_ok && wall_3d_ok ? 0 : 1;
 }
 

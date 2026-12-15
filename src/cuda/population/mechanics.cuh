@@ -287,7 +287,8 @@ static __global__ void resident_propose_detachment(resident_view view, cell_slot
     auto* targets = candidates + spring_row_offset(slot, view.spring_degree);
     unsigned int count = 0;
     for (unsigned int edge = 0; !cell.outside && edge < view.spring_counts[slot]; ++edge)
-        if (event_occurs(probability, view.seed, epoch, cell.id, 9, edge, true))
+        if (resident_spring_owned_by(view, slot, edge, spring_owner::adhesion) &&
+            event_occurs(probability, view.seed, epoch, cell.id, 9, edge, true))
             targets[count++] = edges[edge];
     if (count < view.spring_degree)
         targets[count] = gpu_no_contact;
@@ -310,7 +311,7 @@ struct resident_spring_contact
             view.spring_counts[other] < view.types[target.type].attachment_limit &&
             event_occurs(type.attach_rate * dt * pair_affinity(pairs, slot, target.type),
                          view.seed, epoch, actor.id, 10, draw, true))
-            resident_attach(view, slot, other);
+            resident_attach(view, slot, other, spring_owner::adhesion);
     }
 };
 
@@ -322,7 +323,7 @@ static __global__ void resident_commit_springs(resident_view view, resident_pair
     {
         const auto* candidates = detach + spring_row_offset(slot, view.spring_degree);
         for (unsigned int i = 0; i < view.spring_degree && candidates[i] != gpu_no_contact; ++i)
-            resident_detach(view, slot, candidates[i]);
+            resident_detach(view, slot, candidates[i], spring_owner::adhesion);
     }
     for (cell_slot slot = 0; slot < view.control->count; ++slot)
     {
@@ -349,6 +350,8 @@ static __global__ void resident_spring_forces(resident_view view, resident_pair_
     const auto* targets = resident_springs(view, slot);
     for (unsigned int i = 0; i < view.spring_counts[slot]; ++i)
     {
+        if (!resident_spring_owned_by(view, slot, i, spring_owner::generic_force))
+            continue;
         const auto other = targets[i];
         const auto other_type = view.cells[other].type;
         const auto own = elasticity * pair_affinity(pairs, slot, other_type);

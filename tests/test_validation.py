@@ -126,6 +126,25 @@ def test_unsupported_initial_override_is_rejected(tmp_path, source):
     assert result.returncode == 1 and "Unsupported per-cell override for resident CUDA: cycle entry" in result.stderr
 
 
+def test_unsupported_distribution_is_rejected_with_no_initial_cells(tmp_path):
+    model = model_with_cell_count(tmp_path, 0)
+    config = yaml.load(model.read_text(), Loader=yaml.BaseLoader)
+    config["cell_definitions"][0]["initial_parameter_distributions"] = {
+        "distributions": [{
+            "behavior": "cycle entry",
+            "type": "Uniform",
+            "min": "0.25",
+            "max": "0.50",
+            "check_base": "false",
+        }]
+    }
+    model.write_text(yaml.safe_dump(config, sort_keys=False))
+
+    result = validate("--validate", model)
+    assert result.returncode == 1
+    assert "Unsupported per-cell override for resident CUDA: cycle entry" in result.stderr
+
+
 def test_unknown_initial_cell_column_remains_ignored(tmp_path):
     model = model_with_cell_count(tmp_path, 0)
     config = yaml.load(model.read_text(), Loader=yaml.BaseLoader)

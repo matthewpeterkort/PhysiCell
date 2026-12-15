@@ -169,6 +169,10 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 		base_value = signals.get_single_base_behavior(*pCD, behavior);
 	}
 	const bool check_base = distribution.check_base;
+	const auto validate_behavior = [&] {
+		if (loader.validate)
+			loader.validate(*pCD, behavior_index, behavior);
+	};
 	if (distribution.kind == Distribution_Kind::uniform)
 	{
 		double min = distribution.min;
@@ -190,6 +194,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 					  << "\tmin = " << min << ", max = " << max;
 			throw std::invalid_argument(message.str());
 		}
+		validate_behavior();
 		for (std::size_t i = 0; i < count; i++)
 		{
 			if (loader.type(i) != pCD->type)
@@ -232,6 +237,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 					  << "\tmin = " << min << ", max = " << max;
 			throw std::invalid_argument(message.str());
 		}
+		validate_behavior();
 		for (std::size_t i = 0; i < count; i++)
 		{
 			if (loader.type(i) != pCD->type)
@@ -248,6 +254,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 		if (check_base && (base_value < lower || base_value > upper))
 			throw std::invalid_argument("The base value for " + behavior + " in " + pCD->name +
 			                            " is outside the sampling interval");
+		validate_behavior();
 
 		const auto sample_cells = [&](auto from_normal, auto to_normal)
 		{
