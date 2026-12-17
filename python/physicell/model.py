@@ -5,7 +5,7 @@ from __future__ import annotations
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping, Sequence
 from copy import deepcopy
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from os import PathLike
 from pathlib import Path, PurePath
 from typing import Any, Literal
@@ -97,32 +97,6 @@ class Substrate:
         }
 
 
-@dataclass(kw_only=True)
-class CellType:
-    """A named cell type and its phenotype and custom settings."""
-
-    name: str
-    id: int
-    phenotype: Phenotype | Mapping[str, Any] = field(default_factory=Phenotype)
-    custom_data: Mapping[str, Any] = field(default_factory=dict)
-    parent_type: str | None = None
-    initial_parameter_distributions: Mapping[str, Any] = field(default_factory=dict)
-
-    def _settings(self) -> dict[str, Any]:
-        phenotype = self.phenotype
-        settings = {
-            "name": self.name,
-            "ID": self.id,
-            "phenotype": phenotype._settings() if isinstance(phenotype, Phenotype) else dict(phenotype),
-            "custom_data": dict(self.custom_data),
-        }
-        if self.parent_type is not None:
-            settings["parent_type"] = self.parent_type
-        if self.initial_parameter_distributions:
-            settings["initial_parameter_distributions"] = dict(self.initial_parameter_distributions)
-        return settings
-
-
 def _merge_settings(target: dict[str, Any], updates: dict[str, Any]) -> None:
     for key, value in updates.items():
         if isinstance(target.get(key), dict) and isinstance(value, dict):
@@ -131,11 +105,36 @@ def _merge_settings(target: dict[str, Any], updates: dict[str, Any]) -> None:
             target[key] = value
 
 
-class CellTypeEditor:
-    """A cell type in a model. Changes apply to the model immediately."""
+class CellType:
+    """A named cell type. Configure it before or after adding it to a model."""
 
-    def __init__(self, definition: dict[str, Any]):
-        self._definition = definition
+    def __init__(
+        self,
+        *,
+        name: str,
+        id: int,
+        phenotype: Phenotype | Mapping[str, Any] | None = None,
+        custom_data: Mapping[str, Any] | None = None,
+        parent_type: str | None = None,
+        initial_parameter_distributions: Mapping[str, Any] | None = None,
+    ):
+        phenotype_settings = phenotype._settings() if isinstance(phenotype, Phenotype) else dict(phenotype or {})
+        self._definition: dict[str, Any] = {
+            "name": name,
+            "ID": id,
+            "phenotype": deepcopy(phenotype_settings),
+            "custom_data": deepcopy(dict(custom_data or {})),
+        }
+        if parent_type is not None:
+            self._definition["parent_type"] = parent_type
+        if initial_parameter_distributions:
+            self._definition["initial_parameter_distributions"] = deepcopy(dict(initial_parameter_distributions))
+
+    @classmethod
+    def _from_settings(cls, definition: dict[str, Any]) -> CellType:
+        cell_type = cls.__new__(cls)
+        cell_type._definition = definition
+        return cell_type
 
     @property
     def name(self) -> str:
@@ -144,6 +143,11 @@ class CellTypeEditor:
     @property
     def id(self) -> int:
         return int(self._definition["ID"])
+
+    @property
+    def phenotype(self) -> Mapping[str, Any]:
+        """The configured phenotype as represented in the engine settings."""
+        return self._definition.get("phenotype", {})
 
     def configure(
         self,
@@ -156,13 +160,10 @@ class CellTypeEditor:
         secretion: Sequence[Secretion] | None = None,
     ) -> None:
         """Update supplied settings. A cycle or sequence replaces its previous value."""
-        self._configure(Phenotype(
+        updates = Phenotype(
             cycle=cycle, death=death, motility=motility, volume=volume, mechanics=mechanics, secretion=secretion
-        ))
-
-    def _configure(self, phenotype: Phenotype) -> None:
+        )._settings()
         existing = self._definition.setdefault("phenotype", {})
-        updates = phenotype._settings()
         if "cycle" in updates:
             existing["cycle"] = updates.pop("cycle")
         _merge_settings(existing, updates)
@@ -212,7 +213,7 @@ class Model:
             ]
         if cell_types is not None:
             self.settings["cell_definitions"] = [
-                deepcopy(item._settings() if isinstance(item, CellType) else dict(item))
+                item._definition if isinstance(item, CellType) else deepcopy(dict(item))
                 for item in cell_types
             ]
         if (
@@ -229,21 +230,18 @@ class Model:
             self.settings.setdefault("options", {})["random_seed"] = seed
 
     @property
-    def cell_types(self) -> tuple[CellTypeEditor, ...]:
+    def cell_types(self) -> tuple[CellType, ...]:
         """Cell types in model order."""
-        return tuple(CellTypeEditor(definition) for definition in self.settings.get("cell_definitions", ()))
+        return tuple(CellType._from_settings(definition) for definition in self.settings.get("cell_definitions", ()))
 
-    def get_cell_type(self, name: str) -> CellTypeEditor:
+    def get_cell_type(self, name: str) -> CellType:
         """Find a cell type by name."""
-        for cell_type in self.cell_types:
+        cell_types = self.cell_types
+        for cell_type in cell_types:
             if cell_type.name == name:
                 return cell_type
-        available = ", ".join(cell_type.name for cell_type in self.cell_types)
+        available = ", ".join(cell_type.name for cell_type in cell_types)
         raise KeyError(f"Unknown cell type {name!r}. Available cell types: {available or '(none)'}")
-
-    def configure_cell_type(self, name: str, phenotype: Phenotype) -> None:
-        """Update a cell type by name."""
-        self.get_cell_type(name)._configure(phenotype)
 
     def configure_initial_conditions(self, conditions: InitialConditions) -> None:
         """Change the starting population or positions file."""

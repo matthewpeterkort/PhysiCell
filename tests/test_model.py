@@ -123,6 +123,18 @@ class TestModel(unittest.TestCase):
         self.assertEqual(Model.from_yaml(saved).to_yaml(), saved_yaml)
         self.assertEqual(model.settings["initial_conditions"]["cell_positions"]["filename"], "cells.csv")
 
+    def test_authored_cell_type_can_edit_its_model(self):
+        cell_type = CellType(name="default", id=0)
+        model = Model(cell_types=[cell_type])
+        cell_type.configure(motility=Motility(speed=0.2))
+        selected = model.get_cell_type("default")
+        self.assertIsInstance(selected, CellType)
+        self.assertEqual(selected.phenotype["motility"]["speed"], 0.2)
+        selected.configure(motility=Motility(enabled=True))
+        self.assertEqual(cell_type.phenotype["motility"], {"speed": 0.2, "options": {"enabled": True}})
+        settings = yaml.safe_load(model.to_yaml())
+        self.assertEqual(settings["cell_definitions"][0]["phenotype"]["motility"]["speed"], "0.2")
+
     def test_typed_phenotype_edits_preserve_other_settings(self):
         model = Model.from_yaml(Path(__file__).parent / "fixtures/growing/model.yaml", input_root=self.root)
         original = model.settings["cell_definitions"][0]["phenotype"]

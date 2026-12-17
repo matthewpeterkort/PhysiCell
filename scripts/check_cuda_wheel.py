@@ -3,7 +3,7 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from physicell import CellType, Domain, Model, Substrate, TimeSettings
+from physicell import CellType, Domain, InitialConditions, Model, Substrate, TimeSettings
 
 
 def main():
@@ -12,7 +12,7 @@ def main():
         time=TimeSettings(duration=0.1),
         substrates=[Substrate(name="nutrient", initial_concentration=1)],
         cell_types=[CellType(name="default", id=0)],
-        cells_per_type=5,
+        initial_conditions=InitialConditions(cells_per_type=5),
         seed=42,
     )
 

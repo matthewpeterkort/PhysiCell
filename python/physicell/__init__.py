@@ -15,14 +15,13 @@ from .config import (
     Secretion,
     Volume,
 )
-from .model import CellType, CellTypeEditor, Domain, Model, Substrate, TimeSettings
+from .model import CellType, Domain, Model, Substrate, TimeSettings
 from .runner import RunResult, SimulationError, run
 from .snapshot import Snapshot
 
 __all__ = [
     "AdvancedChemotaxis",
     "CellType",
-    "CellTypeEditor",
     "Chemotaxis",
     "Cycle",
     "DeathModel",

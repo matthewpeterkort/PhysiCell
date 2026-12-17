@@ -195,7 +195,7 @@ result = model.simulate(output_dir="output/python-import", snapshots=True)
 
 Use `Model.from_xml("path/to/PhysiCell_settings.xml")` for a legacy file. Both loaders resolve relative input paths from the file's directory by default. Pass `input_root` if the project uses a different base directory. A model built in Python defaults to the directory where you construct it. XML import uses the [existing converter](settings-reference.md#convert-an-xml-model) and follows the engine's [settings support](settings-reference.md#support-gaps).
 
-Use `Phenotype` to set cell behavior when defining a `CellType`. Use the same classes to edit a cell type after loading a model.
+A `CellType` you create in Python can be configured before or after you pass it to `Model`. Loaded models expose the same `CellType` interface. Browse their cell types, then select one to edit.
 
 ```python
 from physicell import Motility
