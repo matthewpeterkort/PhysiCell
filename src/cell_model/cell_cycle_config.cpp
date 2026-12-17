@@ -89,69 +89,55 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
 	node = node.get( "cycle" );
 	if( node )
 	{
-		int model; // = node.get("code").as_int() ;
-		if( strlen( node.get("code").as_string() ) > 0 )
-		{ model = node.get("code").as_int(); }
+		const auto code = node.get("code");
+		const auto name = node.get("name").as_string();
+		const auto model = *code.as_string() ? code.as_int() : find_cycle_model_code(name);
+		if (model < 0)
+			throw std::invalid_argument("Unable to identify cycle model " + std::string(name));
+
+		if (model == PhysiCell_constants::advanced_Ki67_cycle_model)
+		{
+			cell.cycle_model = standard_models().Ki67_advanced;
+		}
+		else if (model == PhysiCell_constants::basic_Ki67_cycle_model)
+		{
+			cell.cycle_model = standard_models().Ki67_basic;
+		}
+		else if (model == PhysiCell_constants::flow_cytometry_cycle_model)
+		{
+			cell.cycle_model = standard_models().flow_cytometry_cycle_model;
+		}
+		else if (model == PhysiCell_constants::live_apoptotic_cycle_model) // ?
+		{
+			cell.cycle_model = standard_models().live;  // ?
+			std::cout << "Warning: live_apoptotic_cycle_model not directly supported." << std::endl
+						<< "         Substituting standard_models().live cells model. Set death rates=0." << std::endl;
+		}
+		else if (model == PhysiCell_constants::total_cells_cycle_model)
+		{
+			cell.cycle_model = standard_models().live;
+			std::cout << "Warning: total_cells_cycle_model not directly supported." << std::endl
+						<< "         Substituting standard_models().live cells model. Set death rates=0." << std::endl;
+		}
+		else if (model == PhysiCell_constants::live_cells_cycle_model)
+		{
+			cell.cycle_model = standard_models().live;
+		}
+		else if (model == PhysiCell_constants::flow_cytometry_separated_cycle_model)
+		{
+			cell.cycle_model = standard_models().flow_cytometry_separated_cycle_model;
+		}
+		else if (model == PhysiCell_constants::cycling_quiescent_model)
+		{
+			cell.cycle_model = standard_models().cycling_quiescent;
+		}
 		else
-		{ model = find_cycle_model_code( node.get("name").as_string() ); }
-		if( model < 0 )
 		{
 			std::ostringstream message;
-			message << "Error. Unable to identify cycle model "
-				<< node.get("name").as_string()
-				<< " (" << node.get("code").as_string() << ")";
+			message << "Warning: Unknown cycle model ";
 			throw std::invalid_argument(message.str());
 		}
-
-		// Set the model, but only if it was specified.
-		if( strlen( node.get("code").as_string() ) > 0 )
-		{
-			// set the model
-			//switch( model )   // do not use a switch stmt to avoid compile errors related to "static const int" on various compilers
-			if (model == PhysiCell_constants::advanced_Ki67_cycle_model)
-            {
-                cell.cycle_model = standard_models().Ki67_advanced;
-            }
-			else if (model == PhysiCell_constants::basic_Ki67_cycle_model)
-            {
-                cell.cycle_model = standard_models().Ki67_basic;
-            }
-            else if (model == PhysiCell_constants::flow_cytometry_cycle_model)
-            {
-                cell.cycle_model = standard_models().flow_cytometry_cycle_model;
-            }
-            else if (model == PhysiCell_constants::live_apoptotic_cycle_model) // ?
-            {
-                cell.cycle_model = standard_models().live;  // ?
-                std::cout << "Warning: live_apoptotic_cycle_model not directly supported." << std::endl
-                            << "         Substituting standard_models().live cells model. Set death rates=0." << std::endl;
-            }
-            else if (model == PhysiCell_constants::total_cells_cycle_model)
-            {
-                cell.cycle_model = standard_models().live;
-                std::cout << "Warning: total_cells_cycle_model not directly supported." << std::endl
-                            << "         Substituting standard_models().live cells model. Set death rates=0." << std::endl;
-            }
-            else if (model == PhysiCell_constants::live_cells_cycle_model)
-            {
-                cell.cycle_model = standard_models().live;
-            }
-            else if (model == PhysiCell_constants::flow_cytometry_separated_cycle_model)
-            {
-                cell.cycle_model = standard_models().flow_cytometry_separated_cycle_model;
-            }
-            else if (model == PhysiCell_constants::cycling_quiescent_model)
-            {
-                cell.cycle_model = standard_models().cycling_quiescent;
-            }
-            else
-            {
-                std::ostringstream message;
-                message << "Warning: Unknown cycle model ";
-                throw std::invalid_argument(message.str());
-            }
-			cell.phenotype.cycle.sync_to_cycle_model( cell.cycle_model );
-		}
+		cell.phenotype.cycle.sync_to_cycle_model(cell.cycle_model);
 
 		// now, if we inherited from another cell, AND
 		// if that parent type has the same cylce model,

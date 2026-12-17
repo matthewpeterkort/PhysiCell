@@ -76,6 +76,43 @@ def test_python_authored_model(tmp_path):
 
 
 @pytest.mark.parametrize(
+    ("code", "name", "outcome"),
+    [
+        (0, "Ki67 (advanced)", "supported"),
+        (1, "Ki67 (basic)", "unsupported"),
+        (2, "Flow cytometry model (basic)", "unsupported"),
+        (3, None, "legacy alias"),
+        (4, None, "legacy alias"),
+        (5, "Live", "supported"),
+        (6, "Flow cytometry model (separated)", "unsupported"),
+        (7, "Cycling-Quiescent model", "unsupported"),
+    ],
+)
+def test_cell_cycle_configurations(tmp_path, code, name, outcome):
+    model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
+    model.settings["initial_conditions"]["cell_positions"]["enabled"] = False
+    model.settings["user_parameters"]["number_of_cells"]["value"] = 1
+    phenotype = model.settings["cell_definitions"][0]["phenotype"]
+    selectors = [{"code": code}]
+    if name is not None:
+        selectors.append({"name": name})
+        selectors.append({"name": name.lower()})
+    path = tmp_path / "cycle.yaml"
+    for selector in selectors:
+        phenotype["cycle"] = selector
+        path.write_text(model.to_yaml(), encoding="utf-8")
+        result = validate("--validate", path, cwd=tmp_path)
+        if outcome == "unsupported":
+            assert result.returncode == 1, (selector, result.stderr)
+            assert f"Unsupported resident CUDA cycle {name}" in result.stderr
+        else:
+            assert result.returncode == 0, (selector, result.stderr)
+            assert f"Validated {path}" in result.stdout
+            if outcome == "legacy alias":
+                assert "Substituting standard_models().live" in result.stdout
+
+
+@pytest.mark.parametrize(
     "key,value",
     [
         ("exchange_after_kill", "gradual"),
