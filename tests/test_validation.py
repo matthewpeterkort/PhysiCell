@@ -76,6 +76,76 @@ def test_python_authored_model(tmp_path):
 
 
 @pytest.mark.parametrize(
+    ("sections", "stdout", "error"),
+    [
+        pytest.param({}, "", "", id="engine-defaults"),
+        pytest.param({"domain": {"use_2D": True, "dz": 10}}, "", "", id="planar-unequal-dz"),
+        pytest.param({"domain": {"dz": 10}}, "", "3D diffusion requires equal", id="3d-unequal-dz"),
+        pytest.param(
+            {"domain": {"use_2D": True, "dy": 10}}, "", "Planar diffusion requires equal", id="planar-unequal-dy"
+        ),
+        pytest.param({"domain": {"dx": 0}}, "", "Domain spacing must be positive", id="zero-spacing"),
+        pytest.param({"overall": {"max_time": -1}}, "", "Invalid simulation time", id="negative-duration"),
+        *[
+            pytest.param({"overall": {step: 0}}, "", "Invalid simulation time", id=f"zero-{step}")
+            for step in ("dt_diffusion", "dt_mechanics", "dt_phenotype")
+        ],
+        pytest.param({"overall": {"dt_mechanics": 0.2, "dt_phenotype": 2}}, "", "", id="explicit-time-steps"),
+        pytest.param({"save": {"full_data": {"enable": True}}}, "", "", id="default-snapshot-interval"),
+        pytest.param(
+            {"save": {"full_data": {"enable": False, "interval": 0}}}, "", "", id="disabled-snapshot-interval"
+        ),
+        pytest.param(
+            {"save": {"full_data": {"enable": True, "interval": 0}}},
+            "", "Invalid simulation time", id="enabled-snapshot-interval",
+        ),
+        pytest.param({"options": {"random_seed": 0}}, "", "", id="integer-seed"),
+        pytest.param({"options": {"random_seed": -1}}, "", "options.random_seed", id="negative-seed"),
+        *[
+            pytest.param({"options": options}, "Using system clock for random seed", "", id=case)
+            for case, options in (
+                ("omitted-seed-with-options", {}),
+                ("random-seed", {"random_seed": "random"}),
+                ("system-clock-seed", {"random_seed": "system_clock"}),
+            )
+        ],
+        pytest.param(
+            {"options": {"virtual_wall_at_domain_edge": True, "disable_automated_spring_adhesions": True}},
+            "Disabling automated spring adhesions", "", id="wall-and-disabled-springs",
+        ),
+        pytest.param(
+            {"options": {"legacy_random_points_on_sphere_in_divide": True}},
+            "", "Legacy random division orientation is unsupported", id="unsupported-legacy-division",
+        ),
+    ],
+)
+def test_domain_clock_and_output_settings(tmp_path, sections, stdout, error):
+    model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
+    settings = model.settings
+    settings["domain"].pop("use_2D")
+    settings["overall"] = {"max_time": 0}
+    settings.pop("save")
+    settings.pop("options")
+    settings["initial_conditions"]["cell_positions"]["enabled"] = False
+    settings["user_parameters"]["number_of_cells"]["value"] = 1
+    for section, values in sections.items():
+        settings.setdefault(section, {}).update(values)
+    path = tmp_path / "settings.yaml"
+    path.write_text(model.to_yaml(), encoding="utf-8")
+
+    output = tmp_path / "unused"
+    result = validate("--validate", path, "--run-dir", output, cwd=tmp_path)
+    assert not output.exists()
+    if error:
+        assert result.returncode == 1 and error in result.stderr, result
+    else:
+        assert result.returncode == 0, result.stderr
+        assert f"Validated {path}" in result.stdout
+        if stdout:
+            assert stdout in result.stdout
+
+
+@pytest.mark.parametrize(
     ("code", "name", "outcome"),
     [
         (0, "Ki67 (advanced)", "supported"),

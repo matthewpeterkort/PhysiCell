@@ -25,7 +25,7 @@ The [notebook](../examples/glioblastoma/glioblastoma.ipynb) uses different input
 
 [CI](../.github/workflows/ci.yml) also compiles CUDA targets, runs model validation with no visible GPU, checks host code with sanitizers and clang-tidy, and verifies Markdown links. The [ARC suite](../scripts/arc/check_gpu.sbatch) runs on hardware. The optional replay in `make check-gpu-parity` runs separately and requires a hash-pinned reference binary.
 
-The [model validation suite](../tests/test_validation.py) checks the default cell cycle and each recognized cycle code and name. Its cases distinguish supported cycles, legacy aliases, and rejected cycles. Extend this matrix when adding a cycle. For other settings, the [settings reference](settings-reference.md) records the runtime support contract. Add a representative model for each new setting or interaction and a GPU test when the setting changes simulation behavior.
+The [model validation suite](../tests/test_validation.py) checks the default cell cycle and each recognized cycle code and name. Its cases distinguish supported cycles, legacy aliases, and rejected cycles. The same suite exercises domain geometry, time steps, snapshot settings, random seeds, and selected CUDA options. Extend the corresponding matrix when adding a setting or a cycle. For other settings, the [settings reference](settings-reference.md) records the runtime support contract. Add a representative model for each new setting or interaction and a GPU test when the setting changes simulation behavior.
 
 ## Exact checks
 
