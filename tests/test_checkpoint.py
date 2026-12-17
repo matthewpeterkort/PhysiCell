@@ -87,6 +87,51 @@ def test_restart(tmp_path, case, layout):
         )
 
 
+def test_advanced_ki67_division_and_restart(tmp_path):
+    model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    model["overall"].update(max_time="0.625", dt_phenotype="0.125", dt_mechanics="0.125")
+    model["save"]["full_data"]["interval"] = "0.125"
+    model["initial_conditions"]["cell_positions"]["enabled"] = "false"
+    model["user_parameters"]["number_of_cells"]["value"] = "1"
+    model["cell_definitions"][0]["phenotype"]["cycle"] = {
+        "code": "0",
+        "phase_durations": [
+            {"index": index, "fixed_duration": "true", "value": "0.25"} for index in range(3)
+        ],
+    }
+    source = tmp_path / "ki67.yaml"
+    write_model(model, source)
+    reference = tmp_path / "reference"
+    state = tmp_path / "restart.pc"
+    execute(source, reference, "--capacity", "16", "--checkpoint", state, "--checkpoint-interval", "0.625")
+
+    initial = Snapshot(reference / "initial.json")
+    targets = ("target_solid_nuclear", "target_solid_cytoplasmic")
+    initial_targets = [initial.cell_column(target)[0] for target in targets]
+    assert all(value > 0 for value in initial_targets)
+    for step, phase, elapsed, count in (
+        (1, 3, 0.125, 1),
+        (2, 0, 0, 1),
+        (3, 0, 0.125, 1),
+        (4, 1, 0, 2),
+        (5, 1, 0.125, 2),
+        (6, 3, 0, 2),
+    ):
+        frame = Snapshot(reference / f"output{step:08}.json")
+        assert tuple(frame.cell_column("cycle_model")) == (0,) * count
+        assert tuple(frame.cell_column("current_phase")) == (phase,) * count
+        assert tuple(frame.cell_column("elapsed_time_in_phase")) == (elapsed,) * count
+        for target, value in zip(targets, initial_targets, strict=True):
+            expected = value * (2 if phase == 0 else 1)
+            assert tuple(frame.cell_column(target)) == pytest.approx((expected,) * count)
+
+    resumed = tmp_path / "resumed"
+    execute(source, resumed, "--capacity", "16", "--resume", state)
+    frame = Snapshot(resumed / "output00000006.json")
+    assert tuple(frame.cell_column("current_phase")) == (3, 3)
+    assert tuple(frame.cell_column("elapsed_time_in_phase")) == (0, 0)
+
+
 def attack_model(directory):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
     model["overall"].update(max_time="0.125", dt_phenotype="0.125", dt_mechanics="0.125")

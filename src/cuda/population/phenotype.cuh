@@ -38,7 +38,7 @@ static __device__ void resident_enter(resident_view view, cell_slot slot, const 
                                       resident_entry entry, real* cytoplasmic_target)
 {
     auto& cell = view.cells[slot];
-    if (entry == resident_entry::live)
+    if (entry == resident_entry::double_volume_targets)
     {
         if (view.nuclear_target)
             view.nuclear_target[slot] *= real(2);

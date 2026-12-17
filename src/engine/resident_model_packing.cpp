@@ -260,7 +260,11 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		const auto& secretion = phenotype.secretion;
 		auto& death = phenotype.death;
 		const auto mode = behavior.motility_bias;
-		if (phenotype.cycle.model().code != standard_models().live.code || phenotype.death.dead ||
+		const auto cycle_code = phenotype.cycle.model().code;
+		if (cycle_code != standard_models().live.code && cycle_code != standard_models().Ki67_advanced.code)
+			throw std::invalid_argument("Unsupported resident CUDA cycle " + phenotype.cycle.model().name +
+			                            " for cell definition " + definition->name);
+		if (phenotype.death.dead ||
 		    death.rates.size() != resident_death_models || death.find_death_model_index(standard_models().apoptosis.code) < 0 ||
 		    death.find_death_model_index(standard_models().necrosis.code) < 0)
 			throw std::invalid_argument("Unsupported resident CUDA cell definition " + definition->name);

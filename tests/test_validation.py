@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 import yaml
+from physicell import CellType, Domain, Model, Substrate, TimeSettings
 
 from examples.glioblastoma.prepare import INPUTS, prepare
-from physicell import CellType, Domain, Model, Substrate, TimeSettings
 
 ROOT = Path(__file__).resolve().parents[1]
 EXECUTABLE = ROOT / "project_gpu"

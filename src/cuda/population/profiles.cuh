@@ -164,7 +164,7 @@ static bool resolve_phase_profiles(const resident_population& model, std::span<c
         {
             const auto visit = [&](unsigned int phase, resident_profile_ids previous) {
                 const auto entry = model.phases[phase].entry;
-                const auto next = entry == resident_entry::none || entry == resident_entry::live ?
+                const auto next = entry == resident_entry::none || entry == resident_entry::double_volume_targets ?
                     previous : death_profiles(entry, death, tables.transition(previous.phenotype));
                 auto& current = rows[phase];
                 if (current.volume == missing)

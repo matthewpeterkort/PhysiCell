@@ -68,7 +68,7 @@ struct column_requirements
         // changes and nonstandard cycles need independent per-cell values.
         nuclear_target = initial.interactions_enabled || initial.asymmetric_enabled;
         for (const auto& phase : initial.phases)
-            nuclear_target |= phase.cycle.divide != (phase.entry == resident_entry::live);
+            nuclear_target |= phase.cycle.divide != (phase.entry == resident_entry::double_volume_targets);
         for (const auto& rule : initial.rule_program.rules)
         {
             switch (rule.target.behavior)

@@ -34,7 +34,7 @@ This standalone simulator implements a subset of [PhysiCell 1.14.2](https://gith
 | Supported | Outside the current scope |
 | --- | --- |
 | Regular 2D and 3D Cartesian grids with up to eight substrates and fixed-concentration faces | Fixed interior field nodes, intracellular substrate tracking |
-| Live cycle, apoptosis, necrosis, built-in motility, springs, and cell interactions | Ki-67 cycles, custom C++ callbacks, intracellular plug-ins |
+| Live and advanced Ki67 cycles, apoptosis, necrosis, built-in motility, springs, and cell interactions | Other cell cycles, custom C++ callbacks, intracellular plug-ins |
 | Scheduled cell insertion and the compiled glioblastoma model | Loading arbitrary device extensions at runtime |
 | CBHG v3 rules with substrate, pressure, damage, dead-state, and contact-count signals. Targets include secretion, migration speed, apoptosis, necrosis, cycle entry, attack, and cell-type transitions. | Other CBHG signals and targets |
 | YAML models, CSV cell positions, CSV or MAT initial fields, compact and legacy snapshot layouts | Native XML loading, MultiCellDS output, direct PhysiCell Studio integration |

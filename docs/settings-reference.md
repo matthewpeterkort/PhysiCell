@@ -79,9 +79,9 @@ Set a unique `name` and nonnegative unique integer `ID` on each entry in `cell_d
 
 | YAML path | Support and effect |
 | --- | --- |
-| `phenotype.cycle.{code,name}` | Limited to the live cycle (code `5`). |
-| `phenotype.cycle.phase_transition_rates[].{start_index,end_index,fixed_duration,value}` | Supported for the live cycle. `value` is a transition rate per unit time. |
-| `phenotype.cycle.phase_durations[].{index,fixed_duration,value}` | Supported for the live cycle. Use a phase duration in simulation time units. Durations are applied after transition rates if both are present. |
+| `phenotype.cycle.{code,name}` | Supports Live (code `5`) and advanced Ki67 (code `0`). Cell definitions inherit the advanced Ki67 default unless an ancestor or the definition supplies a cycle. |
+| `phenotype.cycle.phase_transition_rates[].{start_index,end_index,fixed_duration,value}` | Supported for Live and advanced Ki67. `value` is a transition rate per unit time. |
+| `phenotype.cycle.phase_durations[].{index,fixed_duration,value}` | Supported for Live and advanced Ki67. Use a phase duration in simulation time units. Durations are applied after transition rates if both are present. |
 | `phenotype.cycle.standard_asymmetric_division.enabled` and `probabilities[].{name,value}` | Supported. The entries set daughter type probabilities by target name. |
 | `phenotype.death[].{code,name,death_rate}` | Limited to the standard apoptosis (code `100`) and necrosis (code `101`) models. Both models must be present in the resolved phenotype, with zero rates allowed. |
 | `phenotype.death[].{phase_transition_rates,phase_durations}` | Supported for standard death phases. Entries use the same rate and duration shape as `cycle`. YAML also accepts the legacy `transition_rates` spelling here. |
@@ -137,7 +137,7 @@ Pressure and contacts come from the most recent mechanics pass. A contact count 
 | `microenvironment_setup.options.dirichlet_nodes.enabled` | Rejected when enabled. | Apply fixed concentrations at interior mesh nodes during diffusion. |
 | `microenvironment_setup.options.track_internalized_substrates_in_each_agent` | Rejected when enabled in resident CUDA. | Store intracellular substrate amounts and account for uptake, release and division. |
 | `options.legacy_random_points_on_sphere_in_divide` | Rejected when true. | Implement the legacy orientation sampler. |
-| Additional cell cycle and death models | Resident CUDA rejects models outside the live/apoptosis/necrosis set. | Implement the phase entry, exit and transition behavior for each model. |
+| Additional cell cycle and death models | Resident CUDA rejects models outside the Live, advanced Ki67, apoptosis, and necrosis set. | Implement the phase entry, exit and transition behavior for each model. |
 | `phenotype.cell_interactions.other_dead_phagocytosis_rate` | Parsed by the host config. CUDA simulates phagocytosis for apoptotic and necrotic cells. | Add support for other death states and use this rate when a target is in one of them. |
 | `phenotype.mechanics.{cell_BM_adhesion_strength,cell_BM_repulsion_strength}` | Parsed by the host config. Resident CUDA does not use these coefficients. | Implement basement membrane forces and bind their coefficients. |
 | `phenotype.cell_interactions.damage_rate` in older templates | Ignored under this name. Set damage dealt by attacks with `cell_interactions.attack_damage_rate`. Set intrinsic damage and repair under `cell_integrity`. | An import alias would need an explicit choice of semantics. |

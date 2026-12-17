@@ -17,7 +17,7 @@ namespace BioFVM {
 
 inline constexpr unsigned int resident_threads_per_block = 128;
 
-enum class resident_entry : unsigned char { none, live, apoptosis, necrosis, lysis };
+enum class resident_entry : unsigned char { none, double_volume_targets, apoptosis, necrosis, lysis };
 struct resident_phase
 {
     gpu_cycle_phase cycle;

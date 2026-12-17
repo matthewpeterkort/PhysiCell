@@ -1,13 +1,12 @@
 import json
 import tempfile
-from os import fsdecode
 import unittest
+from os import fsdecode
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 import yaml
-
 from physicell import CellType, Domain, Model, Substrate, TimeSettings
 
 
