@@ -1,10 +1,12 @@
 # PhysiCell settings support
 
-Use this reference when writing a YAML model or moving a PhysiCell 1.14.2 model to the CUDA engine. The baseline is the upstream release and its example XML. [Archived PhysiCell user guide (PDF)](https://raw.githubusercontent.com/MathCancer/PhysiCell/1.14.2/documentation-deprecated/User_Guide.pdf) · [PhysiCell 1.14.2 settings example](https://github.com/MathCancer/PhysiCell/blob/1.14.2/config/PhysiCell_settings.xml)
+Use this reference when setting keys in Python's `Model.settings`, writing YAML, or moving a PhysiCell 1.14.2 model to the CUDA engine. The baseline is the upstream release and its example XML. [Archived PhysiCell user guide (PDF)](https://raw.githubusercontent.com/MathCancer/PhysiCell/1.14.2/documentation-deprecated/User_Guide.pdf) · [PhysiCell 1.14.2 settings example](https://github.com/MathCancer/PhysiCell/blob/1.14.2/config/PhysiCell_settings.xml)
 
 **Supported** settings affect the CUDA run. **Limited** settings work within the documented constraints. The [support gaps](#support-gaps) table records settings that are ignored or rejected and what would be required to support them. Arbitrary project parameters and plug-in settings depend on the project that reads them.
 
 ## Convert an XML model
+
+Use `Model.from_xml(path)` to import XML in [Python](user-guide.md#simulate-a-model). To produce a standalone YAML file, use the converter script.
 
 ```sh
 python3 scripts/convert_model_xml.py path/to/PhysiCell_settings.xml path/to/model.yaml
@@ -57,7 +59,7 @@ domain:
 | `overall.{dt_diffusion,dt_mechanics,dt_phenotype}` | Supported. Positive step lengths. Defaults are 0.01, 0.1 and 6, respectively. |
 | `save.folder` | Supported. Defaults to `output`. Override with `--run-dir`. |
 | `save.full_data.{enable,interval}` | Supported. Saves are off unless enabled or overridden with `--snapshots on`. The default interval is 60 simulated time units. Enabled saves include initial, scheduled and final frames. |
-| `options.random_seed` | Supported. Use an unsigned integer, `random` or `system_clock`. With no `options` block the seed is 0. An `options` mapping without a seed uses the clock. A typed integer `user_parameters.random_seed` takes precedence. A common seed does not guarantee the same CPU and CUDA trajectories. |
+| `options.random_seed` | Supported. Use an unsigned integer, `random` or `system_clock`. With no `options` block the seed is 0. An `options` mapping without a seed uses the clock. A typed integer `user_parameters.random_seed` takes precedence in existing files. Passing `seed=` explicitly to Python's `Model` replaces this legacy override. A common seed does not guarantee the same CPU and CUDA trajectories. |
 | `options.{virtual_wall_at_domain_edge,disable_automated_spring_adhesions}` | Supported. The wall applies forces near the domain edge. Disabling automated springs turns off the built-in attachment/detachment mechanism. |
 | `options.legacy_cell_defaults_copy` | Supported. Enables legacy copying of implicit default-cell settings during type inheritance. |
 
@@ -77,9 +79,9 @@ Set a unique `name` and nonnegative unique integer `ID` on each entry in `cell_d
 
 | YAML path | Support and effect |
 | --- | --- |
-| `phenotype.cycle.{code,name}` | Limited to the live cycle (code `5`). |
-| `phenotype.cycle.phase_transition_rates[].{start_index,end_index,fixed_duration,value}` | Supported for the live cycle. `value` is a transition rate per unit time. |
-| `phenotype.cycle.phase_durations[].{index,fixed_duration,value}` | Supported for the live cycle. Use a phase duration in simulation time units. Durations are applied after transition rates if both are present. |
+| `phenotype.cycle.{code,name}` | Supports Live (code `5`) and advanced Ki67 (code `0`). Cell definitions inherit the advanced Ki67 default unless an ancestor or the definition supplies a cycle. |
+| `phenotype.cycle.phase_transition_rates[].{start_index,end_index,fixed_duration,value}` | Supported for Live and advanced Ki67. `value` is a transition rate per unit time. |
+| `phenotype.cycle.phase_durations[].{index,fixed_duration,value}` | Supported for Live and advanced Ki67. Use a phase duration in simulation time units. Durations are applied after transition rates if both are present. |
 | `phenotype.cycle.standard_asymmetric_division.enabled` and `probabilities[].{name,value}` | Supported. The entries set daughter type probabilities by target name. |
 | `phenotype.death[].{code,name,death_rate}` | Limited to the standard apoptosis (code `100`) and necrosis (code `101`) models. Both models must be present in the resolved phenotype, with zero rates allowed. |
 | `phenotype.death[].{phase_transition_rates,phase_durations}` | Supported for standard death phases. Entries use the same rate and duration shape as `cycle`. YAML also accepts the legacy `transition_rates` spelling here. |
@@ -122,6 +124,8 @@ Resident CUDA accepts per-cell volume, custom scalars, secretion rates, apoptosi
 | Inputs | Extracellular substrate names, `pressure`, `damage`, `dead`, `contact with live cell`, `contact with dead cell`, `contact with <cell type>` |
 | Targets | `<substrate> secretion`, `migration speed`, `apoptosis`, `necrosis`, `cycle entry`, `attack <cell type>`, `transform to <cell type>` and its `transition to <cell type>` synonym |
 
+Behavior aliases share one rule per cell type and target. Their signals are processed in file order.
+
 Pressure and contacts come from the most recent mechanics pass. A contact count for a named type includes live and dead neighbors of that type. Rules evaluate during phenotype updates. Cycle-entry rates apply to the current live-cycle update, attack rates to subsequent mechanics passes, and transformation rates to the next phenotype update. See the [extended tumor–immune example](../examples/tumor_immune_extended/README.md) for a model that uses these inputs.
 
 ## Support gaps
@@ -135,7 +139,7 @@ Pressure and contacts come from the most recent mechanics pass. A contact count 
 | `microenvironment_setup.options.dirichlet_nodes.enabled` | Rejected when enabled. | Apply fixed concentrations at interior mesh nodes during diffusion. |
 | `microenvironment_setup.options.track_internalized_substrates_in_each_agent` | Rejected when enabled in resident CUDA. | Store intracellular substrate amounts and account for uptake, release and division. |
 | `options.legacy_random_points_on_sphere_in_divide` | Rejected when true. | Implement the legacy orientation sampler. |
-| Additional cell cycle and death models | Resident CUDA rejects models outside the live/apoptosis/necrosis set. | Implement the phase entry, exit and transition behavior for each model. |
+| Additional cell cycle and death models | Resident CUDA rejects models outside the Live, advanced Ki67, apoptosis, and necrosis set. | Implement the phase entry, exit and transition behavior for each model. |
 | `phenotype.cell_interactions.other_dead_phagocytosis_rate` | Parsed by the host config. CUDA simulates phagocytosis for apoptotic and necrotic cells. | Add support for other death states and use this rate when a target is in one of them. |
 | `phenotype.mechanics.{cell_BM_adhesion_strength,cell_BM_repulsion_strength}` | Parsed by the host config. Resident CUDA does not use these coefficients. | Implement basement membrane forces and bind their coefficients. |
 | `phenotype.cell_interactions.damage_rate` in older templates | Ignored under this name. Set damage dealt by attacks with `cell_interactions.attack_damage_rate`. Set intrinsic damage and repair under `cell_integrity`. | An import alias would need an explicit choice of semantics. |

@@ -158,6 +158,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const bool imported = !snapshot.imports.empty() && snapshot.custom_values.empty();
     const bool projected = !snapshot.profile_indices.empty() || imported;
     const bool shared_volume = projected && !snapshot.dense_volume;
+    const bool compact = format == Snapshot_Format::compact;
     int width = 0;
     std::vector<Snapshot_Label> labels;
     const auto add = [&](std::string name, std::string units, int size, std::optional<bool> shared = {}) {
@@ -183,7 +184,8 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     add("total_attack_time", "min", 1);
     add("contact_with_basement_membrane", "none", 1, true);
     add("current_cycle_phase_exit_rate", "1/min", 1);
-    add("elapsed_time_in_phase", "min", 1);
+    if (!compact)
+        add("elapsed_time_in_phase", "min", 1);
     add("dead", "none", 1);
     add("current_death_model", "none", 1);
     add("death_rates", "1/min", nd, imported);
@@ -252,7 +254,6 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     }
 
     const auto cell_path = base + "_cells.mat";
-    const bool compact = format == Snapshot_Format::compact;
     const auto field_path = base + (compact ? "_concentrations.bin" : "_microenvironment0.mat");
     const auto policy = snapshot.size() >= 65536 ? std::launch::async : std::launch::deferred;
     auto graphs = std::async(policy, [&] { return write_snapshot_graphs(snapshot, base, format); });
@@ -268,7 +269,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const bool profiles = !snapshot.profile_indices.empty();
     const auto shared_path = base + (profiles ? "_cell_profiles.bin" : "_cell_defaults.bin");
     const auto rows_per_batch = write_cell_snapshot(cell_path, shared_path, width, shared_columns,
-        m, n, nd, snapshot, types, definitions, initial_phenotype);
+        m, n, nd, snapshot, types, definitions, initial_phenotype, !compact);
     const auto exact_ids = write_snapshot_ids(base, snapshot);
     const auto graph_files = graphs.get();
 
@@ -284,7 +285,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
                    .lexically_relative(directory)
                    .generic_string());
     };
-    output << "{\n  \"schema_version\": " << (compact ? 3 : 1)
+    output << "{\n  \"schema_version\": " << (compact ? 4 : 1)
            << ",\n  \"simulation_time\": " << time << ",\n  \"time_units\": ";
     string(field.time_units);
     output << ",\n  \"program\": {\"name\": \"PhysiCell\", \"version\": ";

@@ -71,6 +71,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 #include <unordered_set>
@@ -78,6 +79,40 @@
 using namespace BioFVM;
 
 namespace PhysiCell {
+
+namespace
+{
+void configure_phase_times(Cycle_Model& model, Cycle_Data& data,
+    std::span<const Config_Node> transitions, std::span<const Config_Node> durations)
+{
+    const auto valid_phase = [&](int index) {
+        return index >= 0 && static_cast<std::size_t>(index) < model.phases.size();
+    };
+    for (const auto transition : transitions)
+    {
+        const auto start = transition.get("start_index").as_int();
+        const auto end = transition.get("end_index").as_int();
+        if (!valid_phase(start) || !valid_phase(end))
+            throw std::invalid_argument("Invalid transition phase index in " + model.name);
+        auto& links = model.phase_links[start];
+        const auto link = std::find_if(links.begin(), links.end(),
+            [end](const Phase_Link& candidate) { return candidate.end_phase_index == end; });
+        if (link == links.end())
+            throw std::invalid_argument("No transition from phase " + std::to_string(start) +
+                                        " to phase " + std::to_string(end) + " in " + model.name);
+        data.transition_rate(start, end) = transition.get("value").as_double();
+        link->fixed_duration = transition.get("fixed_duration").as_bool();
+    }
+    for (const auto duration : durations)
+    {
+        const auto index = duration.get("index").as_int();
+        if (!valid_phase(index) || model.phase_links[index].empty())
+            throw std::invalid_argument("Invalid duration phase index in " + model.name);
+        data.exit_rate(index) = 1.0 / (duration.get("value").as_double() + 1e-16);
+        model.phase_links[index][0].fixed_duration = duration.get("fixed_duration").as_bool();
+    }
+}
+}
 
 void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
                                Config_Node cd_node, const Cell_Definitions& definitions)
@@ -89,69 +124,55 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
 	node = node.get( "cycle" );
 	if( node )
 	{
-		int model; // = node.get("code").as_int() ;
-		if( strlen( node.get("code").as_string() ) > 0 )
-		{ model = node.get("code").as_int(); }
+		const auto code = node.get("code");
+		const auto name = node.get("name").as_string();
+		const auto model = *code.as_string() ? code.as_int() : find_cycle_model_code(name);
+		if (model < 0)
+			throw std::invalid_argument("Unable to identify cycle model " + std::string(name));
+
+		if (model == PhysiCell_constants::advanced_Ki67_cycle_model)
+		{
+			cell.cycle_model = standard_models().Ki67_advanced;
+		}
+		else if (model == PhysiCell_constants::basic_Ki67_cycle_model)
+		{
+			cell.cycle_model = standard_models().Ki67_basic;
+		}
+		else if (model == PhysiCell_constants::flow_cytometry_cycle_model)
+		{
+			cell.cycle_model = standard_models().flow_cytometry_cycle_model;
+		}
+		else if (model == PhysiCell_constants::live_apoptotic_cycle_model) // ?
+		{
+			cell.cycle_model = standard_models().live;  // ?
+			std::cout << "Warning: live_apoptotic_cycle_model not directly supported." << std::endl
+						<< "         Substituting standard_models().live cells model. Set death rates=0." << std::endl;
+		}
+		else if (model == PhysiCell_constants::total_cells_cycle_model)
+		{
+			cell.cycle_model = standard_models().live;
+			std::cout << "Warning: total_cells_cycle_model not directly supported." << std::endl
+						<< "         Substituting standard_models().live cells model. Set death rates=0." << std::endl;
+		}
+		else if (model == PhysiCell_constants::live_cells_cycle_model)
+		{
+			cell.cycle_model = standard_models().live;
+		}
+		else if (model == PhysiCell_constants::flow_cytometry_separated_cycle_model)
+		{
+			cell.cycle_model = standard_models().flow_cytometry_separated_cycle_model;
+		}
+		else if (model == PhysiCell_constants::cycling_quiescent_model)
+		{
+			cell.cycle_model = standard_models().cycling_quiescent;
+		}
 		else
-		{ model = find_cycle_model_code( node.get("name").as_string() ); }
-		if( model < 0 )
 		{
 			std::ostringstream message;
-			message << "Error. Unable to identify cycle model "
-				<< node.get("name").as_string()
-				<< " (" << node.get("code").as_string() << ")";
+			message << "Warning: Unknown cycle model ";
 			throw std::invalid_argument(message.str());
 		}
-
-		// Set the model, but only if it was specified.
-		if( strlen( node.get("code").as_string() ) > 0 )
-		{
-			// set the model
-			//switch( model )   // do not use a switch stmt to avoid compile errors related to "static const int" on various compilers
-			if (model == PhysiCell_constants::advanced_Ki67_cycle_model)
-            {
-                cell.cycle_model = standard_models().Ki67_advanced;
-            }
-			else if (model == PhysiCell_constants::basic_Ki67_cycle_model)
-            {
-                cell.cycle_model = standard_models().Ki67_basic;
-            }
-            else if (model == PhysiCell_constants::flow_cytometry_cycle_model)
-            {
-                cell.cycle_model = standard_models().flow_cytometry_cycle_model;
-            }
-            else if (model == PhysiCell_constants::live_apoptotic_cycle_model) // ?
-            {
-                cell.cycle_model = standard_models().live;  // ?
-                std::cout << "Warning: live_apoptotic_cycle_model not directly supported." << std::endl
-                            << "         Substituting standard_models().live cells model. Set death rates=0." << std::endl;
-            }
-            else if (model == PhysiCell_constants::total_cells_cycle_model)
-            {
-                cell.cycle_model = standard_models().live;
-                std::cout << "Warning: total_cells_cycle_model not directly supported." << std::endl
-                            << "         Substituting standard_models().live cells model. Set death rates=0." << std::endl;
-            }
-            else if (model == PhysiCell_constants::live_cells_cycle_model)
-            {
-                cell.cycle_model = standard_models().live;
-            }
-            else if (model == PhysiCell_constants::flow_cytometry_separated_cycle_model)
-            {
-                cell.cycle_model = standard_models().flow_cytometry_separated_cycle_model;
-            }
-            else if (model == PhysiCell_constants::cycling_quiescent_model)
-            {
-                cell.cycle_model = standard_models().cycling_quiescent;
-            }
-            else
-            {
-                std::ostringstream message;
-                message << "Warning: Unknown cycle model ";
-                throw std::invalid_argument(message.str());
-            }
-			cell.phenotype.cycle.sync_to_cycle_model( cell.cycle_model );
-		}
+		cell.phenotype.cycle.sync_to_cycle_model(cell.cycle_model);
 
 		// now, if we inherited from another cell, AND
 		// if that parent type has the same cylce model,
@@ -167,56 +188,10 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
 			}
 		}
 
-		// set the transition rates
-		const auto transitions = node.get("phase_transition_rates");
-		if (transitions)
-		{
-			for (const auto node : transitions.items())
-			{
-				// which rate
-				int start = node.get("start_index").as_int();
-				int end = node.get("end_index").as_int();
-				// fixed duration?
-				bool fixed = false;
-				if( node.get( "fixed_duration" ) )
-				{ fixed = node.get("fixed_duration").as_bool(); }
-				// actual value of transition rate
-				double value = node.get("value").as_double();
+		auto& cycle = cell.phenotype.cycle;
+		configure_phase_times(cycle.model(), cycle.data,
+		                      node.get("phase_transition_rates").items(), node.get("phase_durations").items());
 
-				// set the transition rate
-				cell.phenotype.cycle.data.transition_rate(start,end) = value;
-				// set it to fixed / non-fixed
-				cell.phenotype.cycle.model().phase_link(start,end).fixed_duration = fixed;
-
-			}
-		}
-
-		node = cd_node.get( "phenotype" );
-		node = node.get( "cycle" );
-		// Check for phase durations (as an alternative to transition rates)
-		if (const auto durations = node.get("phase_durations"))
-		{
-			for (const auto node : durations.items())
-			{
-				// which duration?
-				int start = node.get("index").as_int();
-				// fixed duration?
-				bool fixed = false;
-				if( node.get( "fixed_duration" ) )
-				{ fixed = node.get("fixed_duration").as_bool(); }
-				// actual value of the duration
-				double value = node.get("value").as_double();
-
-				// set the transition rate
-				cell.phenotype.cycle.data.exit_rate(start) = 1.0 / (value+1e-16);
-				// set it to fixed / non-fixed
-				cell.phenotype.cycle.model().phase_links[start][0].fixed_duration = fixed;
-
-			}
-		}
-
-		node = cd_node.get( "phenotype" );
-		node = node.get( "cycle" );
 		node = node.get( "standard_asymmetric_division" );
 		if( node && node.get("enabled").as_bool() )
 		{
@@ -396,65 +371,18 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
                 throw std::invalid_argument(message.str());
             }
 
-			// now get transition rates within the death model
-			// set the rates
-			// node = node.get( "transition_rates" );
-
-
-			Config_Node node_death_transitions = node.get( "phase_transition_rates" );
-			if( node.get( "transition_rates" ) )
+			auto transition_node = node.get("phase_transition_rates");
+			if (const auto legacy = node.get("transition_rates"))
 			{
-				node_death_transitions = node.get("transition_rates");
-				std::cout << "Warning: " << "transition_rates"
-					<< " is deprecated. Use death.model.phase_transition_rates."
-					<< std::endl;
+				transition_node = legacy;
+				std::cout << "Warning: transition_rates is deprecated. Use death.model.phase_transition_rates.\n";
 			}
-
-
-			if( node_death_transitions )
+			const auto transitions = transition_node.items();
+			const auto durations = node.get("phase_durations").items();
+			if (!transitions.empty() || !durations.empty())
 			{
-				for (const auto node1 : node_death_transitions.items())
-				{
-					// which rate
-					int start = node1.get("start_index").as_int();
-					int end = node1.get("end_index").as_int();
-					// fixed duration?
-					bool fixed = false;
-					if( node1.get( "fixed_duration" ) )
-					{ fixed = node1.get("fixed_duration").as_bool(); }
-					// actual value of transition rate
-					double value = node1.get("value").as_double();
-
-					// set the transition rate
-					pD->edit_model(death_index).transition_rate(start,end) = value;
-					// set it to fixed / non-fixed
-					pD->edit_model(death_index).phase_link(start,end).fixed_duration = fixed;
-
-				}
-			}
-
-			if( node.get( "phase_durations" ) )
-			{
-				for (const auto node : node.get("phase_durations").items())
-				{
-					// which duration?
-					int start = node.get("index").as_int();
-					// fixed duration?
-					bool fixed = false;
-					if( node.get( "fixed_duration" ) )
-					{ fixed = node.get("fixed_duration").as_bool(); }
-					// actual value of the duration
-					double value = node.get("value").as_double();
-
-					// set the transition rate
-					pD->edit_model(death_index).data.exit_rate(start)
-						= 1.0 / (value+1e-16);
-					// set it to fixed / non-fixed
-					pD->edit_model(death_index).phase_links[start][0].fixed_duration
-						= fixed;
-
-				}
-
+				auto& model = pD->edit_model(death_index);
+				configure_phase_times(model, model.data, transitions, durations);
 			}
 
 		}

@@ -95,25 +95,17 @@ const int PhysiCell_constants::Ki67_positive_postmitotic=1;
 const int PhysiCell_constants::Ki67_positive=2; 
 const int PhysiCell_constants::Ki67_negative=3; 
 const int PhysiCell_constants::G0G1_phase=4;
-const int PhysiCell_constants::G0_phase=5;
-const int PhysiCell_constants::G1_phase=6; 
-const int PhysiCell_constants::G1a_phase=7; 
-const int PhysiCell_constants::G1b_phase=8;
-const int PhysiCell_constants::G1c_phase=9;
 const int PhysiCell_constants::S_phase=10;
 const int PhysiCell_constants::G2M_phase=11;
 const int PhysiCell_constants::G2_phase=12;
 const int PhysiCell_constants::M_phase=13;
 const int PhysiCell_constants::live=14;
 
-const int PhysiCell_constants::G1pm_phase = 15;
-const int PhysiCell_constants::G1ps_phase = 16; 
 
 const int PhysiCell_constants::cycling = 17; 
 const int PhysiCell_constants::quiescent = 18; 
 
 
-const int PhysiCell_constants::custom_phase = 9999;
 // death phases
 const int PhysiCell_constants::apoptotic=100;
 const int PhysiCell_constants::necrotic_swelling=101;

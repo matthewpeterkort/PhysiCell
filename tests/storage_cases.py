@@ -4,9 +4,8 @@ import filecmp
 import json
 import os
 import re
-import subprocess
 
-from resident_cases import ROOT, named, read_model, write_model
+from resident_cases import ROOT, launch, named, read_model, write_model
 
 
 def simulate(
@@ -21,28 +20,16 @@ def simulate(
     devices=1,
 ):
     env = dict(os.environ, PHYSICELL_REPORT_PHASE_TIMES="1", PHYSICELL_REPORT_STATE="1")
-    command = [
-        str(ROOT / "project_gpu"),
-        str(model),
-        "--gpus",
-        str(devices),
-        "--capacity",
-        str(capacity),
-        "--run-dir",
-        str(directory),
-        "--snapshots",
-        "on" if snapshots else "off",
-        "--host-columns",
-        "on" if host_columns else "off",
+    options = [
+        "--gpus", str(devices),
+        "--capacity", str(capacity),
+        "--run-dir", str(directory),
+        "--snapshots", "on" if snapshots else "off",
+        "--host-columns", "on" if host_columns else "off",
     ]
     if host_slots:
-        command.extend(("--host-volume-slots", str(host_slots)))
-    if memcheck:
-        command = ["compute-sanitizer", "--tool", "memcheck", "--error-exitcode", "91", *command]
-    result = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
-    if memcheck:
-        assert "ERROR SUMMARY: 0 errors" in result.stderr + result.stdout, result.stderr + result.stdout
-    return result
+        options.extend(("--host-volume-slots", str(host_slots)))
+    return launch(ROOT / "project_gpu", model, *options, env=env, memcheck=memcheck)
 
 
 def compare_frames(reference, target):

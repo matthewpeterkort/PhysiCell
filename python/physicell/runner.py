@@ -1,30 +1,20 @@
-"""Process-isolated runs of the native simulator."""
+"""Launch simulations and read their artifacts."""
 
 from __future__ import annotations
 
 import json
 import math
 import re
-import shutil
 import struct
-import subprocess
 from dataclasses import dataclass
+from importlib import import_module
 from numbers import Real
 from operator import index
-from os import PathLike
+from os import PathLike, fsencode
 from pathlib import Path
 from typing import Literal
 
 from .snapshot import Snapshot
-
-
-class SimulationError(RuntimeError):
-    """The simulator exited unsuccessfully. Its output is in log_path."""
-
-    def __init__(self, returncode: int, log_path: Path):
-        self.returncode = returncode
-        self.log_path = log_path
-        super().__init__(f"PhysiCell exited with status {returncode}. See {log_path}")
 
 
 @dataclass(frozen=True)
@@ -32,7 +22,6 @@ class RunResult:
     """Summary and artifact paths for one completed run."""
 
     directory: Path
-    log_path: Path
     simulation_time: float
     time_units: str
     cell_count: int
@@ -51,12 +40,10 @@ class RunResult:
         return Snapshot(self.snapshots[-1]) if self.snapshots else None
 
 
-def run(
-    model: str | PathLike[str],
+def _simulate(
+    model_yaml: str,
     *,
     output_dir: str | PathLike[str],
-    executable: str | PathLike[str] | None = None,
-    cwd: str | PathLike[str] | None = None,
     snapshots: bool | None = None,
     snapshot_format: Literal["legacy", "compact"] | None = None,
     cell_capacity: int | None = None,
@@ -65,22 +52,7 @@ def run(
     host_columns: bool = False,
     checkpoint_interval: float | None = None,
     resume_from: str | PathLike[str] | None = None,
-    timeout: float | None = None,
 ) -> RunResult:
-    """Run a YAML model in a fresh process and write artifacts to a new directory.
-
-    Relative paths passed to this function resolve from the Python working
-    directory. The simulator resolves paths inside the YAML relative to cwd.
-    cell_capacity overrides the total CUDA slot count across all devices.
-    gpus selects how many visible, peer-connected GPUs share this simulation.
-    host_volume_slots puts four volume components in pinned host memory
-    for the last N reserved slots. host_columns maps eligible observation
-    and death-rate columns into pinned RAM. Both options default to device storage.
-    snapshot_format selects the on-disk layout for saved snapshots.
-    checkpoint_interval writes latest.pc in output_dir at the specified
-    interval in simulation time units. resume_from loads a previous restart
-    file. Only the frames written by this process appear in the result.
-    """
     if snapshot_format is not None and snapshot_format not in ("legacy", "compact"):
         raise ValueError("snapshot_format must be 'legacy' or 'compact'")
     if checkpoint_interval is not None:
@@ -116,47 +88,35 @@ def run(
     if cell_capacity is not None and host_volume_slots > capacity:
         raise ValueError("host_volume_slots cannot exceed cell_capacity")
 
-    work_dir = Path(cwd).resolve(strict=True) if cwd is not None else Path.cwd()
-    if not work_dir.is_dir():
-        raise NotADirectoryError(work_dir)
-    model_path = Path(model).resolve(strict=True)
-    if executable is None:
-        local = work_dir / "project_gpu"
-        binary = local if local.is_file() else shutil.which("project_gpu")
-        if binary is None:
-            raise FileNotFoundError("Build project_gpu or pass its path as executable")
-    else:
-        binary = Path(executable).resolve(strict=True)
-
     directory = Path(output_dir).resolve()
-    directory.mkdir(parents=True)
-    log_path = directory / "run.log"
-    command = [str(binary), str(model_path), "--run-dir", str(directory)]
-    if cell_capacity is not None:
-        command.extend(("--capacity", str(capacity)))
-    if gpus is not None:
-        command.extend(("--gpus", str(gpus)))
-    if host_columns:
-        command.extend(("--host-columns", "on"))
-    if host_volume_slots:
-        command.extend(("--host-volume-slots", str(host_volume_slots)))
-    if snapshots is not None:
-        command.extend(("--snapshots", "on" if snapshots else "off"))
-    if snapshot_format is not None:
-        command.extend(("--snapshot-format", snapshot_format))
-    if checkpoint_interval is not None:
-        command.extend(
-            ("--checkpoint", str(directory / "latest.pc"), "--checkpoint-interval", str(checkpoint_interval))
-        )
-    if source is not None:
-        command.extend(("--resume", str(source)))
-    with log_path.open("xb") as log:
-        completed = subprocess.run(
-            command, cwd=work_dir, stdout=log, stderr=subprocess.STDOUT, timeout=timeout
-        )
-    if completed.returncode:
-        raise SimulationError(completed.returncode, log_path)
+    try:
+        native = import_module("._native", __package__)
+    except ModuleNotFoundError as error:
+        if error.name != f"{__package__}._native":
+            raise
+        raise RuntimeError("Install a PhysiCell CUDA wheel to simulate models.") from error
+    except ImportError as error:
+        raise RuntimeError(f"Could not load the PhysiCell CUDA engine: {error}") from error
 
+    directory.mkdir(parents=True)
+    model_path = directory / "model.yaml"
+    model_path.write_text(model_yaml, encoding="utf-8")
+    native.simulate(
+        fsencode(model_path),
+        fsencode(directory),
+        fsencode(source) if source is not None else None,
+        checkpoint_interval or 0.0,
+        -1 if snapshots is None else int(bool(snapshots)),
+        snapshot_format == "legacy",
+        gpus or 0,
+        host_volume_slots,
+        capacity if cell_capacity is not None else 0,
+        host_columns,
+    )
+    return _read_result(directory, source)
+
+
+def _read_result(directory: Path, source: Path | None) -> RunResult:
     summary = json.loads((directory / "run.json").read_text(encoding="utf-8"))
     if summary.get("schema_version") != 1:
         raise ValueError("Unsupported PhysiCell run summary schema version")
@@ -169,7 +129,6 @@ def run(
         manifests = (*initial, *numbered, (directory / "final.json").resolve(strict=True))
     return RunResult(
         directory=directory,
-        log_path=log_path,
         simulation_time=summary["simulation_time"],
         time_units=summary["time_units"],
         cell_count=summary["cell_count"],

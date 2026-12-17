@@ -18,6 +18,7 @@
 #include "config/settings.h"
 #include "config/initial_tissue.h"
 #include "config/configure_cell_model.h"
+#include "config/load_cell_rules.h"
 #include "cuda/context.h"
 #include "cuda/motion_grid.h"
 #include "field/microenvironment.h"
@@ -153,34 +154,34 @@ struct Run_Model
             [](const auto& a, const auto& b) { return a.step < b.step; });
     }
 
-    Prepared_Model prepare_model(const std::string& path, const Run_Options& options)
+    Prepared_Model prepare_model(const std::string& path, const Run_Options& options, bool validate_only)
     {
         run_started = phase_start = clock::now();
         Config_File config(path);
         const auto model = config.root();
         configure_run(model, settings, field, random, options.output_directory, options.snapshots);
-        if (!options.validate_only && (settings.enable_full_saves || options.output_directory))
+        if (!validate_only && (settings.enable_full_saves || options.output_directory))
             create_output_directory(settings.folder);
 
         finish_phase("configuration");
         initialize_microenvironment(field);
         finish_phase("host_field");
-        Prepared_Model prepared{configure_cell_model(model, field, definitions),
+        auto signals = configure_cell_model(model, field, definitions);
+        const auto rule_paths = setup_cell_rules(model.get("cell_rules"), signals, definitions);
+        Prepared_Model prepared{std::move(signals),
                                 configure_initial_tissue(model, settings.cells_per_type), {}, 0};
-        if (!options.validate_only)
+        if (!validate_only)
         {
             inputs.add(path);
             if (prepared.tissue.positions)
                 inputs.add(*prepared.tissue.positions);
             if (field.options.initial_field_file)
                 inputs.add(field.options.initial_field_file->path);
-            for (const auto rule : model.get("cell_rules").items())
-                if (rule.get("enabled").as_bool())
-                    inputs.add(std::filesystem::path(rule.get("folder").as_string()) /
-                               rule.get("filename").as_string());
+            for (const auto& rule_path : rule_paths)
+                inputs.add(rule_path);
         }
         settings.extensions = extensions::configure({model.get("extensions"), definitions, field});
-        prepare_insertions(model.get("cell_insertions"), prepared, options.validate_only);
+        prepare_insertions(model.get("cell_insertions"), prepared, validate_only);
         finish_phase("cell_types");
         return prepared;
     }
@@ -206,8 +207,6 @@ struct Simulation::State : Run_Model
     State(std::string model, const Run_Options& requested)
         : Run_Model(requested), path(std::move(model)), options(requested)
     {
-        if (options.validate_only)
-            throw std::invalid_argument("A stepping simulation requires an executable model");
         if (options.checkpoint_interval.has_value() != options.checkpoint_path.has_value() ||
             (options.checkpoint_interval &&
              (!std::isfinite(*options.checkpoint_interval) || *options.checkpoint_interval <= 0)))
@@ -221,7 +220,7 @@ struct Simulation::State : Run_Model
         if (cells)
             return;
         closed = true;
-        auto prepared = prepare_model(path, options);
+        auto prepared = prepare_model(path, options, false);
         insertions = std::move(prepared.insertions);
         until_snapshot = settings.full_save_interval;
         until_checkpoint = options.checkpoint_interval.value_or(0);
@@ -456,18 +455,18 @@ void Simulation::finish()
 
 void run_simulation(const std::string& path, const Run_Options& options)
 {
-    if (!options.validate_only)
-    {
-        Simulation simulation(path, options);
-        if (options.resume_from)
-            simulation.restore(*options.resume_from);
-        simulation.finish();
-        return;
-    }
+    Simulation simulation(path, options);
+    if (options.resume_from)
+        simulation.restore(*options.resume_from);
+    simulation.finish();
+}
+
+void validate_model(const std::string& path, const Run_Options& options)
+{
     if (options.resume_from || options.checkpoint_path || options.checkpoint_interval)
         throw std::invalid_argument("Checkpoint and resume options require a simulation run");
     Run_Model model(options);
-    const auto prepared = model.prepare_model(path, options);
+    const auto prepared = model.prepare_model(path, options, true);
     resident_diffusion_parameters(model.field, model.settings.time_steps.diffusion);
     validate_population(model.field, model.definitions, prepared.tissue, model.random, prepared.signals, model.settings,
                         model.runtime_options, options.snapshot_format, prepared.insertion_count);

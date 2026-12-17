@@ -30,12 +30,13 @@ int main(int argc, char** argv)
         bool format_specified = false;
         std::string path = "config/settings.yaml";
         bool has_path = false;
+        bool validate_only = false;
         for (int i = 1; i < argc; ++i)
         {
             const std::string_view key = argv[i];
-            if (key == "--validate" && !options.validate_only)
+            if (key == "--validate" && !validate_only)
             {
-                options.validate_only = true;
+                validate_only = true;
                 continue;
             }
             if (!key.starts_with('-') && !has_path)
@@ -94,7 +95,10 @@ int main(int argc, char** argv)
             else
                 return usage();
         }
-        PhysiCell::run_simulation(path, options);
+        if (validate_only)
+            PhysiCell::validate_model(path, options);
+        else
+            PhysiCell::run_simulation(path, options);
         return 0;
     }
     catch (const std::exception& error)

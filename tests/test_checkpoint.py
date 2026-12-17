@@ -2,31 +2,22 @@
 
 import json
 import os
-import subprocess
 from copy import deepcopy
 
 import pytest
 from physicell import Snapshot
-from resident_cases import ROOT, configure, named, read_column, read_model, write_model
+from resident_cases import ROOT, configure, launch, named, read_column, read_model, write_model
 from storage_cases import regrowth_model
 
 pytestmark = pytest.mark.gpu
+MISSING_TARGET = 2**64 - 1
 
 
 def execute(model, destination, *flags, success=True, memcheck=False):
-    command = [ROOT / "project_gpu", model, "--run-dir", destination, *flags]
-    if memcheck:
-        command = ["compute-sanitizer", "--tool", "memcheck", "--error-exitcode", "91", *command]
-    result = subprocess.run(
-        command,
-        cwd=ROOT,
-        env=dict(os.environ, PHYSICELL_REPORT_STATE="1"),
-        capture_output=True,
-        text=True,
-        timeout=120,
+    result = launch(
+        ROOT / "project_gpu", model, "--run-dir", destination, *flags,
+        env=dict(os.environ, PHYSICELL_REPORT_STATE="1"), timeout=120, memcheck=memcheck,
     )
-    if memcheck:
-        assert "ERROR SUMMARY: 0 errors" in result.stderr + result.stdout, result.stderr + result.stdout
     if not success:
         assert result.returncode == 1, result
         return result.stderr
@@ -87,6 +78,51 @@ def test_restart(tmp_path, case, layout):
         )
 
 
+def test_advanced_ki67_division_and_restart(tmp_path):
+    model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    model["overall"].update(max_time="0.625", dt_phenotype="0.125", dt_mechanics="0.125")
+    model["save"]["full_data"]["interval"] = "0.125"
+    model["initial_conditions"]["cell_positions"]["enabled"] = "false"
+    model["user_parameters"]["number_of_cells"]["value"] = "1"
+    model["cell_definitions"][0]["phenotype"]["cycle"] = {
+        "code": "0",
+        "phase_durations": [
+            {"index": index, "fixed_duration": "true", "value": "0.25"} for index in range(3)
+        ],
+    }
+    source = tmp_path / "ki67.yaml"
+    write_model(model, source)
+    reference = tmp_path / "reference"
+    state = tmp_path / "restart.pc"
+    execute(source, reference, "--capacity", "16", "--checkpoint", state, "--checkpoint-interval", "0.625")
+
+    initial = Snapshot(reference / "initial.json")
+    targets = ("target_solid_nuclear", "target_solid_cytoplasmic")
+    initial_targets = [initial.cell_column(target)[0] for target in targets]
+    assert all(value > 0 for value in initial_targets)
+    for step, phase, elapsed, count in (
+        (1, 3, 0.125, 1),
+        (2, 0, 0, 1),
+        (3, 0, 0.125, 1),
+        (4, 1, 0, 2),
+        (5, 1, 0.125, 2),
+        (6, 3, 0, 2),
+    ):
+        frame = Snapshot(reference / f"output{step:08}.json")
+        assert tuple(frame.cell_column("cycle_model")) == (0,) * count
+        assert tuple(frame.cell_column("current_phase")) == (phase,) * count
+        assert tuple(frame.cell_column("elapsed_time_in_phase")) == (elapsed,) * count
+        for target, value in zip(targets, initial_targets, strict=True):
+            expected = value * (2 if phase == 0 else 1)
+            assert tuple(frame.cell_column(target)) == pytest.approx((expected,) * count)
+
+    resumed = tmp_path / "resumed"
+    execute(source, resumed, "--capacity", "16", "--resume", state)
+    frame = Snapshot(resumed / "output00000006.json")
+    assert tuple(frame.cell_column("current_phase")) == (3, 3)
+    assert tuple(frame.cell_column("elapsed_time_in_phase")) == (0, 0)
+
+
 def attack_model(directory):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
     model["overall"].update(max_time="0.125", dt_phenotype="0.125", dt_mechanics="0.125")
@@ -128,12 +164,12 @@ def test_attack_ends_on_transformation_after_restart(tmp_path, ordinary_spring):
     resumed = tmp_path / "resumed"
     original = execute(filename, source, "--checkpoint", checkpoint, "--checkpoint-interval", "0.17")
     assert execute(filename, resumed, "--resume", checkpoint) == original
-    assert Snapshot(source / "output00000001.json").cell_column("attack_target").tolist() == [-1, 0]
+    assert Snapshot(source / "output00000001.json").cell_column("attack_target").tolist() == [MISSING_TARGET, 0]
     assert (source / "output00000001_springs.bin").is_file()
     for path in (source, resumed):
         final = Snapshot(path / "final.json")
         assert final.cell_column("cell_type").tolist() == [0, 2]
-        assert final.cell_column("attack_target").tolist() == [-1, -1]
+        assert final.cell_column("attack_target").tolist() == [MISSING_TARGET, MISSING_TARGET]
         assert final.cell_column("damage")[0] == pytest.approx(0.5)
         assert (path / "final_springs.bin").exists() == ordinary_spring
 
@@ -156,10 +192,10 @@ def test_attack_retains_target_id_after_compaction(tmp_path):
     output = tmp_path / "compacted"
     execute(filename, output)
     first = Snapshot(output / "output00000001.json")
-    assert first.cell_column("attack_target").tolist() == [-1, 2, -1]
+    assert first.cell_column("attack_target").tolist() == [MISSING_TARGET, 2, MISSING_TARGET]
     final = Snapshot(output / "final.json")
-    assert final.cell_ids().tolist() == [2, 1]
-    assert final.cell_column("attack_target").tolist() == [-1, 2]
+    assert final.cell_column("ID").tolist() == [2, 1]
+    assert final.cell_column("attack_target").tolist() == [MISSING_TARGET, 2]
     assert final.cell_column("damage")[0] == pytest.approx(1.0)
 
 
@@ -188,7 +224,7 @@ def test_batched_attack_damage_matches_ordered_commit(tmp_path):
     assert execute(config, ordered) == state
     batch = Snapshot(batched / "final.json")
     serial = Snapshot(ordered / "final.json")
-    assert batch.cell_column("attack_target").tolist() == [-1, 0, 0]
+    assert batch.cell_column("attack_target").tolist() == [MISSING_TARGET, 0, 0]
     for column in ("damage", "total_attack_time", "attack_total_damage_delivered"):
         assert batch.cell_column(column).tolist() == serial.cell_column(column).tolist()
 

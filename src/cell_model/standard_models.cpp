@@ -104,6 +104,7 @@ static void create_ki67_models(Standard_Models& models)
 	models.Ki67_advanced.add_phase( PhysiCell_constants::Ki67_positive_postmitotic , "Ki67+ (postmitotic)" );
 
 	models.Ki67_advanced.phases[1].division_at_phase_exit = true;
+	models.Ki67_advanced.phases[1].entry = resident_entry::double_volume_targets;
 
 	models.Ki67_advanced.add_phase_link( 0 , 1 ); // - to +
 	models.Ki67_advanced.add_phase_link( 1 , 2 ); // + (pre-mitotic) to + (post-mitotic)
@@ -134,7 +135,7 @@ static void create_live_model(Standard_Models& models)
 	
 	models.live.transition_rate(0,0) = 0.0432 / 60.0; // MCF10A have ~0.04 1/hr net birth rate
 	
-	models.live.phases[0].entry = resident_entry::live;
+	models.live.phases[0].entry = resident_entry::double_volume_targets;
 		
 	return; 
 }

@@ -2,42 +2,16 @@
 """Render a cross-section from a PhysiCell snapshot."""
 
 import argparse
-import json
 import math
-import os
-import struct
+import sys
 import xml.etree.ElementTree as ET
-from bisect import bisect_left
+from itertools import chain
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
+from physicell import Snapshot
+
 PALETTE = ("#0072b2", "#d55e00", "#009e73", "#cc79a7", "#e69f00", "#56b4e9", "#7851a9")
-
-
-def mat_columns(path, minimum_rows, start=0, count=None, scalar_type="f64-le"):
-    """Read columns from a little-endian MAT v4 export."""
-    with path.open("rb") as stream:
-        header = stream.read(20)
-        if len(header) != 20:
-            raise ValueError(f"{path}: incomplete MAT v4 header")
-        mode, rows, columns, imaginary, name_size = struct.unpack("<5i", header)
-        offset = 20 + name_size
-        if scalar_type not in ("f32-le", "f64-le"):
-            raise ValueError(f"{path}: unsupported scalar type")
-        expected_mode, kind = (10, "f") if scalar_type == "f32-le" else (0, "d")
-        if mode != expected_mode or imaginary != 0 or rows < minimum_rows or columns < 0 or name_size < 1:
-            raise ValueError(f"{path}: MAT v4 type or shape does not match the manifest")
-        column = struct.Struct(f"<{rows}{kind}")
-        if offset + columns * column.size != os.fstat(stream.fileno()).st_size:
-            raise ValueError(f"{path}: MAT v4 size does not match its header")
-        stop = columns if count is None else start + count
-        if not 0 <= start <= stop <= columns:
-            raise ValueError(f"{path}: requested columns are outside the matrix")
-        stream.seek(offset + start * column.size)
-        for _ in range(start, stop):
-            record = stream.read(column.size)
-            if len(record) != column.size:
-                raise ValueError(f"{path}: incomplete MAT v4 data")
-            yield column.unpack(record)
 
 
 def element(parent, tag, **attrs):
@@ -53,45 +27,12 @@ def field_color(fraction):
     return "#" + "".join(f"{round(a + (b - a) * fraction):02x}" for a, b in zip(low, high))
 
 
-def concentration_slice(path, fields, row, start, count, voxels, schema, scalar_type="f64-le"):
-    width = len(fields["substrates"])
-    if not 4 <= row < 4 + width:
-        raise ValueError(f"{path}: invalid substrate index")
-    if schema == 1:
-        return [column[row] for column in mat_columns(path, row + 1, start, count, scalar_type)]
-
-    if scalar_type not in ("f32-le", "f64-le"):
-        raise ValueError(f"{path}: unsupported scalar type")
-    kind = "f" if scalar_type == "f32-le" else "d"
-    itemsize = 4 if kind == "f" else 8
-    record = struct.Struct(f"<{width}{kind}")
-    with path.open("rb") as stream:
-        if fields.get("layout") == f"uniform-{scalar_type}":
-            if os.fstat(stream.fileno()).st_size != record.size:
-                raise ValueError(f"{path}: invalid uniform field size")
-            return [record.unpack(stream.read(record.size))[row - 4]] * count
-        if fields.get("layout") == f"substrate-major-{scalar_type}":
-            if os.fstat(stream.fileno()).st_size != voxels * record.size:
-                raise ValueError(f"{path}: invalid field size")
-            stream.seek(((row - 4) * voxels + start) * itemsize)
-            return list(struct.unpack(f"<{count}{kind}", stream.read(count * itemsize)))
-        if (fields.get("layout") != f"voxel-major-{scalar_type}"
-                or os.fstat(stream.fileno()).st_size != voxels * record.size):
-            raise ValueError(f"{path}: concentration payload does not match the manifest")
-        stream.seek(start * record.size)
-        data = stream.read(count * record.size)
-        if len(data) != count * record.size:
-            raise ValueError(f"{path}: incomplete concentration slice")
-        return [column[row - 4] for column in record.iter_unpack(data)]
-
-
-def render_field(plot, snapshot, fields, mesh, substrate, z, bounds, schema, scalar_type):
+def render_field(plot, snapshot, fields, mesh, substrate, z, bounds):
     variables = fields["substrates"]
     variable = next((item for item in variables if item.get("name") == substrate), None)
     if variable is None:
         names = ", ".join(item["name"] for item in variables)
         raise ValueError(f"unknown substrate {substrate!r}. Available substrates: {names}")
-    row = variable["index"]
     coordinates = [mesh[f"{axis}_coordinates"] for axis in "xyz"]
     nx, ny = map(len, coordinates[:2])
     layers = coordinates[2]
@@ -99,8 +40,7 @@ def render_field(plot, snapshot, fields, mesh, substrate, z, bounds, schema, sca
         raise ValueError("a substrate overlay requires a uniform Cartesian mesh")
     layer = min(range(len(layers)), key=lambda i: abs(layers[i] - z))
     size = nx * ny
-    values = concentration_slice(snapshot.parent / fields["file"], fields, row,
-                                 layer * size, size, len(layers) * size, schema, scalar_type)
+    values = snapshot.substrate(substrate)[layer * size:(layer + 1) * size].tolist()
     if not all(map(math.isfinite, values)):
         raise ValueError(f"{substrate!r} has non-finite concentrations in this slice")
     low, high = min(values), max(values)
@@ -115,14 +55,9 @@ def render_field(plot, snapshot, fields, mesh, substrate, z, bounds, schema, sca
 
 
 def render(snapshot, z, substrate):
-    root = json.loads(snapshot.read_text(encoding="utf-8"))
-    schema = root["schema_version"]
-    if schema not in (1, 2, 3):
-        raise ValueError("unsupported PhysiCell snapshot schema version")
+    frame = Snapshot(snapshot)
+    root = frame.metadata
     mesh, cells = root["mesh"], root["cells"]
-    scalar_type = cells.get("scalar_type", "f64-le")
-    if scalar_type not in ("f32-le", "f64-le"):
-        raise ValueError("unsupported snapshot scalar type")
     bounds = mesh["bounding_box"]
     if len(bounds) != 6 or not all(map(math.isfinite, bounds)):
         raise ValueError("invalid mesh bounds")
@@ -133,12 +68,6 @@ def render(snapshot, z, substrate):
     if not zmin <= z <= zmax:
         raise ValueError(f"z must be within the domain [{zmin:g}, {zmax:g}]")
 
-    shared = cells.get("profiles", cells.get("type_defaults", {})).get("columns", [])
-    labels = {label["name"]: label["index"] - bisect_left(shared, label["index"])
-              for label in cells["columns"] if label["index"] not in shared}
-    position, radius, cell_type = (labels[name] for name in ("position", "radius", "cell_type"))
-    if min(position, radius, cell_type) < 0:
-        raise ValueError("invalid cell data row")
     names = {item["id"]: item["name"] for item in cells["types"]}
     colors = {kind: PALETTE[i % len(PALETTE)] for i, kind in enumerate(sorted(names))}
 
@@ -157,13 +86,11 @@ def render(snapshot, z, substrate):
     plot = element(svg, "svg", x=20, y=44, width=plot_width, height=plot_height,
                    viewBox=f"0 0 {width:.12g} {height:.12g}", overflow="hidden")
     element(plot, "rect", width=width, height=height, fill="#f4f7fa")
-    field = render_field(plot, snapshot, root["fields"], mesh, substrate, z, bounds, schema,
-                         scalar_type) if substrate else None
+    field = render_field(plot, frame, root["fields"], mesh, substrate, z, bounds) if substrate else None
     visible = set()
-    for record in mat_columns(snapshot.parent / cells["file"], max(position + 2, radius, cell_type) + 1,
-                              scalar_type=scalar_type):
-        x, y, center_z = record[position:position + 3]
-        r = record[radius]
+    columns = (("position", 3), ("radius", 1), ("cell_type", 1))
+    blocks = (data.tolist() for _, data in frame._cell_blocks(columns, 8192))
+    for x, y, center_z, r, cell_type in chain.from_iterable(blocks):
         if not all(map(math.isfinite, (x, y, center_z, r))) or r < 0:
             raise ValueError("invalid cell position or radius")
         distance = abs(center_z - z)
@@ -172,7 +99,7 @@ def render(snapshot, z, substrate):
         section_radius = math.sqrt((r - distance) * (r + distance))
         if x + section_radius <= xmin or x - section_radius >= xmax or y + section_radius <= ymin or y - section_radius >= ymax:
             continue
-        kind = int(record[cell_type])
+        kind = int(cell_type)
         visible.add(kind)
         element(plot, "circle", cx=x - xmin, cy=ymax - y, r=section_radius,
                 fill=colors.get(kind, "#687782"), stroke="#20303a",

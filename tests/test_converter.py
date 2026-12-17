@@ -1,5 +1,7 @@
 """Conversion must preserve rule order, units and strings with YAML meanings."""
 
+import subprocess
+import sys
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -48,3 +50,13 @@ def test_reject_invalid_model(tmp_path, xml):
     with pytest.raises(ValueError):
         dump_model(ET.fromstring(xml), output)
     assert not output.exists()
+
+
+def test_extended_example_can_start():
+    result = subprocess.run(
+        [sys.executable, "-m", "examples.tumor_immune_extended.prepare", "--help"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "Convert the upstream extended" in result.stdout

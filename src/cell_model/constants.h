@@ -125,25 +125,17 @@ class PhysiCell_constants
 	static const int Ki67_positive; 
 	static const int Ki67_negative; 
 	static const int G0G1_phase;
-	static const int G0_phase;
-	static const int G1_phase; 
-	static const int G1a_phase; 
-	static const int G1b_phase;
-	static const int G1c_phase;
 	static const int S_phase;
 	static const int G2M_phase;
 	static const int G2_phase;
 	static const int M_phase;
 	static const int live;
 	
-	static const int G1pm_phase ;
-	static const int G1ps_phase ; 
 	
 	static const int cycling ; 
 	static const int quiescent ; 
 	
 	
-	static const int custom_phase ;
 	// death phases
 	static const int apoptotic;
 	static const int necrotic_swelling;

@@ -1,44 +1,61 @@
-"""Exercise the Python interface against the native CUDA executable."""
+"""Exercise the Python binding against the native CUDA engine."""
 
 import os
 import subprocess
 import sys
 from copy import deepcopy
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
 import numpy as np
 import pytest
 import yaml
-from physicell import SimulationError, Snapshot, run
+from physicell import Model, Snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = ROOT / "config/settings.yaml"
 
 
+def load_model(path=MODEL):
+    return Model.from_yaml(path, input_root=ROOT)
+
+
+@pytest.fixture
+def native_extension(monkeypatch):
+    path = os.environ.get("PHYSICELL_TEST_EXTENSION")
+    if path is not None:
+        name = "physicell._native"
+        spec = spec_from_file_location(name, path)
+        module = module_from_spec(spec)
+        spec.loader.exec_module(module)
+        monkeypatch.setitem(sys.modules, name, module)
+
+
 @pytest.mark.parametrize("interval", [0, -1, float("inf"), float("nan")])
 def test_invalid_checkpoint_interval(tmp_path, interval):
     with pytest.raises(ValueError, match="checkpoint_interval"):
-        run(MODEL, output_dir=tmp_path / "invalid", checkpoint_interval=interval)
+        load_model().simulate(output_dir=tmp_path / "invalid", checkpoint_interval=interval)
     assert not (tmp_path / "invalid").exists()
 
 
 def test_checkpoint_paths_before_launch(tmp_path):
     with pytest.raises(TypeError, match="checkpoint_interval"):
-        run(MODEL, output_dir=tmp_path / "invalid", checkpoint_interval=True)
+        load_model().simulate(output_dir=tmp_path / "invalid", checkpoint_interval=True)
     with pytest.raises(FileNotFoundError):
-        run(MODEL, output_dir=tmp_path / "invalid", resume_from=tmp_path / "missing")
+        load_model().simulate(output_dir=tmp_path / "invalid", resume_from=tmp_path / "missing")
     with pytest.raises(ValueError, match="resume_from"):
-        run(MODEL, output_dir=tmp_path / "invalid", resume_from=tmp_path)
+        load_model().simulate(output_dir=tmp_path / "invalid", resume_from=tmp_path)
     assert not (tmp_path / "invalid").exists()
 
 
 @pytest.mark.gpu
+@pytest.mark.usefixtures("native_extension")
 class TestPythonBindings:
     def test_resume_in_new_directory(self, tmp_path):
-        first = run(MODEL, output_dir=tmp_path / "original", cwd=ROOT, snapshots=True, checkpoint_interval=0.3)
+        first = load_model().simulate(output_dir=tmp_path / "original", snapshots=True, checkpoint_interval=0.3)
         assert first.checkpoint_path == first.directory / "latest.pc"
-        second = run(
-            MODEL, output_dir=tmp_path / "resumed", cwd=ROOT, snapshots=True, resume_from=first.checkpoint_path
+        second = load_model().simulate(
+            output_dir=tmp_path / "resumed", snapshots=True, resume_from=first.checkpoint_path
         )
         assert second.checkpoint_path is None
         assert second.simulation_time == first.simulation_time
@@ -54,6 +71,17 @@ class TestPythonBindings:
         integer_dtype = left.dtype.str.replace("f", "u")
         np.testing.assert_array_equal(left.view(integer_dtype), right.view(integer_dtype))
 
+    def assert_cell_layouts_equal(self, legacy, compact):
+        old_labels = legacy.metadata["cells"]["columns"]
+        timers = [label["index"] for label in old_labels if label["name"] == "elapsed_time_in_phase"]
+        assert len(timers) == 2
+        expected = [
+            dict(label, index=label["index"] - (label["index"] > timers[1]))
+            for label in old_labels if label["index"] != timers[1]
+        ]
+        assert compact.metadata["cells"]["columns"] == expected
+        self.assert_same_bits(np.delete(legacy.cells(), timers[1], axis=1), compact.cells())
+
     def assert_graphs_equal(self, legacy, compact):
         assert legacy.metadata["graphs"].keys() == compact.metadata["graphs"].keys()
         for graph in legacy.metadata["graphs"]:
@@ -65,8 +93,8 @@ class TestPythonBindings:
 
     def test_run_and_read_snapshots(self, tmp_path):
         directory = tmp_path
-        result = run(
-            MODEL, cwd=ROOT, output_dir=directory / "saved run", snapshots=True, snapshot_format="legacy"
+        result = load_model().simulate(
+            output_dir=directory / "saved run", snapshots=True, snapshot_format="legacy"
         )
 
         assert result.cell_count == 48
@@ -74,9 +102,7 @@ class TestPythonBindings:
         assert result.snapshots[0].name == "initial.json"
         assert result.snapshots[-1].name == "final.json"
         assert "output00000001.json" in [path.name for path in result.snapshots]
-        log = result.log_path.read_text()
-        assert "Simulated" in log
-        assert "Snapshot final drain wall time:" in log
+        assert (result.directory / "run.json").is_file()
         snapshot = result.final_snapshot
         assert snapshot.cell_count == result.cell_count
         assert snapshot.simulation_time == result.simulation_time
@@ -106,26 +132,24 @@ class TestPythonBindings:
         )
         assert source != configured
         model_with_saves.write_text(configured, encoding="utf-8")
-        repeated = run(model_with_saves, cwd=ROOT, output_dir=directory / "compact", snapshots=False)
+        repeated = load_model(model_with_saves).simulate(output_dir=directory / "compact", snapshots=False)
         assert repeated.cell_count == result.cell_count
         assert repeated.simulation_time == result.simulation_time
         assert repeated.snapshots == ()
         assert repeated.final_snapshot is None
         assert not (repeated.directory / "final.json").exists()
-        assert "Snapshot final drain wall time:" not in repeated.log_path.read_text()
         with pytest.raises(FileExistsError):
-            run(MODEL, cwd=ROOT, output_dir=repeated.directory)
+            load_model().simulate(output_dir=repeated.directory)
 
-    def test_device_count_is_scoped_to_the_child(self, tmp_path):
+    def test_device_count_applies_per_simulation(self, tmp_path):
         output = tmp_path
         for devices, error in ((False, TypeError), (0, ValueError), (-1, ValueError)):
             with pytest.raises(error):
-                run(MODEL, cwd=ROOT, output_dir=output / "invalid", gpus=devices)
+                load_model().simulate(output_dir=output / "invalid", gpus=devices)
         assert not (output / "invalid").exists()
-        with pytest.raises(SimulationError) as caught:
-            run(MODEL, cwd=ROOT, output_dir=output / "unavailable", gpus=999999)
-        assert "visible" in caught.value.log_path.read_text()
-        result = run(MODEL, cwd=ROOT, output_dir=output / "one", gpus=1)
+        with pytest.raises(ValueError, match="visible"):
+            load_model().simulate(output_dir=output / "unavailable", gpus=999999)
+        result = load_model().simulate(output_dir=output / "one", gpus=1)
         assert result.cell_count == 48
 
     def test_host_volume_storage(self, tmp_path):
@@ -138,15 +162,13 @@ class TestPythonBindings:
             (65, ValueError),
         ):
             with pytest.raises(error):
-                run(MODEL, cwd=ROOT, output_dir=output / "invalid", cell_capacity=64, host_volume_slots=slots)
+                load_model().simulate(output_dir=output / "invalid", cell_capacity=64, host_volume_slots=slots)
         assert not (output / "invalid").exists()
-        reference = run(MODEL, cwd=ROOT, output_dir=output / "device", cell_capacity=64, snapshots=True)
+        reference = load_model().simulate(output_dir=output / "device", cell_capacity=64, snapshots=True)
         with pytest.raises(TypeError):
-            run(MODEL, cwd=ROOT, output_dir=output / "invalid", host_columns="off")
+            load_model().simulate(output_dir=output / "invalid", host_columns="off")
         for slots, host_columns in ((33, False), (64, False), (0, True), (33, True)):
-            trial = run(
-                MODEL,
-                cwd=ROOT,
+            trial = load_model().simulate(
                 output_dir=output / f"{slots}-{host_columns}",
                 cell_capacity=64,
                 host_volume_slots=slots,
@@ -161,12 +183,11 @@ class TestPythonBindings:
     def test_explicit_cell_capacity(self, tmp_path):
         output = tmp_path
         with pytest.raises(ValueError):
-            run(MODEL, cwd=ROOT, output_dir=output / "invalid", cell_capacity=0)
+            load_model().simulate(output_dir=output / "invalid", cell_capacity=0)
         assert not (output / "invalid").exists()
-        with pytest.raises(SimulationError) as caught:
-            run(MODEL, cwd=ROOT, output_dir=output / "too-small", cell_capacity=47)
-        assert "capacity must cover the initial population" in caught.value.log_path.read_text()
-        result = run(MODEL, cwd=ROOT, output_dir=output / "sufficient", cell_capacity=48)
+        with pytest.raises(ValueError, match="capacity must cover the initial population"):
+            load_model().simulate(output_dir=output / "too-small", cell_capacity=47)
+        result = load_model().simulate(output_dir=output / "sufficient", cell_capacity=48)
         assert result.cell_count == 48
 
     def test_growth_is_independent_of_reserved_capacity(self, tmp_path):
@@ -182,7 +203,7 @@ class TestPythonBindings:
 
         # Force three generations, crossing two 128-thread boundaries.
         fixed, active = (
-            run(model, cwd=ROOT, output_dir=directory / str(slots), cell_capacity=slots, snapshots=True)
+            load_model(model).simulate(output_dir=directory / str(slots), cell_capacity=slots, snapshots=True)
             for slots in (512, 65_537)
         )
         assert fixed.cell_count == 33 * 2**3
@@ -197,15 +218,15 @@ class TestPythonBindings:
 
     def test_compact_snapshots_decode_like_legacy(self, tmp_path):
         directory = tmp_path
-        legacy = run(
-            MODEL, cwd=ROOT, output_dir=directory / "legacy", snapshots=True, snapshot_format="legacy"
+        legacy = load_model().simulate(
+            output_dir=directory / "legacy", snapshots=True, snapshot_format="legacy"
         )
-        compact = run(MODEL, cwd=ROOT, output_dir=directory / "compact", snapshots=True)
+        compact = load_model().simulate(output_dir=directory / "compact", snapshots=True)
         assert len(legacy.snapshots) == len(compact.snapshots)
         for old_path, new_path in zip(legacy.snapshots, compact.snapshots):
             old, new = Snapshot(old_path), Snapshot(new_path)
             assert old.simulation_time == new.simulation_time
-            assert new.metadata["schema_version"] == 3
+            assert new.metadata["schema_version"] == 4
             scalar_type = new.metadata["cells"]["scalar_type"]
             scalar_size = 4 if scalar_type == "f32-le" else 8
             scalar_dtype = np.dtype("<f4" if scalar_size == 4 else "<f8")
@@ -220,7 +241,7 @@ class TestPythonBindings:
                     assert isinstance(actual, np.memmap)
                 assert not actual.flags.writeable
                 self.assert_same_bits(old.substrate(substrate["name"]), actual)
-            self.assert_same_bits(old.cells(), new.cells())
+            self.assert_cell_layouts_equal(old, new)
             assert isinstance(new.cell_column("position"), np.memmap)
             np.testing.assert_array_equal(new.cell_column("velocity"), old.cell_column("velocity"))
             self.assert_graphs_equal(old, new)
@@ -260,7 +281,7 @@ class TestPythonBindings:
             ),
             encoding="utf-8",
         )
-        result = run(model, cwd=ROOT, output_dir=directory / "compact", snapshots=True)
+        result = load_model(model).simulate(output_dir=directory / "compact", snapshots=True)
         snapshot = Snapshot(result.snapshots[0])
         rate = snapshot.cell_column("damage_rate")
         expected = np.array([0.2, 0.8, 0.4], dtype=rate.dtype)
@@ -298,9 +319,7 @@ class TestPythonBindings:
         model = directory / "model.yaml"
         model.write_text(yaml.safe_dump(config, sort_keys=False))
         compact, legacy = (
-            run(
-                model,
-                cwd=ROOT,
+            load_model(model).simulate(
                 output_dir=directory / fmt,
                 cell_capacity=3 * count,
                 snapshots=True,
@@ -311,7 +330,7 @@ class TestPythonBindings:
         cells = compact.metadata["cells"]
         total = next(c["index"] for c in cells["columns"] if c["name"] == "total_volume")
         assert total not in cells["profiles"]["columns"]
-        self.assert_same_bits(compact.cells(), legacy.cells())
+        self.assert_cell_layouts_equal(legacy, compact)
         self.assert_same_bits(compact.fields(), legacy.fields())
         self.assert_graphs_equal(legacy, compact)
 
@@ -335,7 +354,7 @@ class TestPythonBindings:
 
         count = self.write_population(directory, mixed=True)
         compact, legacy = (
-            run(model, cwd=ROOT, output_dir=directory / fmt, snapshots=True, snapshot_format=fmt)
+            load_model(model).simulate(output_dir=directory / fmt, snapshots=True, snapshot_format=fmt)
             for fmt in ("compact", "legacy")
         )
         assert compact.cell_count > count
@@ -344,11 +363,10 @@ class TestPythonBindings:
         for path, original in zip(compact.snapshots, legacy.snapshots):
             frame, full = Snapshot(path), Snapshot(original)
             assert frame.simulation_time == full.simulation_time
-            assert frame.metadata["cells"]["columns"] == full.metadata["cells"]["columns"]
             assert (path.parent / frame.metadata["cells"]["file"]).stat().st_size < (
                 original.parent / full.metadata["cells"]["file"]
             ).stat().st_size // 2
-            self.assert_same_bits(frame.cells(), full.cells())
+            self.assert_cell_layouts_equal(full, frame)
             self.assert_same_bits(frame.fields(), full.fields())
             self.assert_graphs_equal(full, frame)
 
@@ -372,12 +390,11 @@ class TestPythonBindings:
         with pytest.raises(ValueError, match="invalid graph target"):
             frame.graph()
 
-    def test_native_failure_preserves_log(self, tmp_path):
-        directory = tmp_path
-        malformed = directory / "invalid.yaml"
-        malformed.write_text("overall: [\n", encoding="utf-8")
-        with pytest.raises(SimulationError) as caught:
-            run(malformed, cwd=ROOT, output_dir=directory / "failed")
-        assert caught.value.returncode == 1
-        assert "YAML line" in caught.value.log_path.read_text()
-        assert not (caught.value.log_path.parent / "run.json").exists()
+    def test_native_failure_preserves_model(self, tmp_path):
+        model = load_model()
+        model.duration = -1
+        output = tmp_path / "failed"
+        with pytest.raises(ValueError, match="Invalid simulation time"):
+            model.simulate(output_dir=output)
+        assert (output / "model.yaml").is_file()
+        assert not (output / "run.json").exists()

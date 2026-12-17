@@ -68,6 +68,8 @@
 #include "signal_behavior.h"
 #include "cell_definitions.h"
 
+#include <stdexcept>
+
 using namespace BioFVM;
 
 namespace PhysiCell{
@@ -92,223 +94,79 @@ int Signal_Behavior::find_behavior_index(std::string_view name) const
     return found == behavior_to_int.end() ? -1 : found->second;
 }
 
+Behavior_Descriptor Signal_Behavior::describe_behavior(int index) const
+{
+    if (index < 0 || static_cast<std::size_t>(index) >= behaviors.size())
+        return {};
+    return behaviors[index];
+}
+
 int Signal_Behavior::custom_scalar_index(int behavior) const
 {
-    return behavior >= first_custom_behavior && behavior < end_custom_behavior
-        ? behavior - first_custom_behavior : -1;
+    const auto descriptor = describe_behavior(behavior);
+    return descriptor.kind == Behavior_Kind::custom_scalar ? static_cast<int>(descriptor.target) : -1;
+}
+
+namespace
+{
+double* stored_behavior(Phenotype& phenotype, Behavior_Descriptor behavior)
+{
+    switch (behavior.kind)
+    {
+    case Behavior_Kind::secretion:
+        return &phenotype.secretion.secretion_rates[behavior.target];
+    case Behavior_Kind::apoptosis:
+    case Behavior_Kind::necrosis:
+    {
+        const auto code = behavior.kind == Behavior_Kind::apoptosis ?
+            PhysiCell_constants::apoptosis_death_model : PhysiCell_constants::necrosis_death_model;
+        const auto model = phenotype.death.find_death_model_index(code);
+        if (model < 0)
+            throw std::invalid_argument("Behavior requires the corresponding death model");
+        return &phenotype.death.rates[model];
+    }
+    case Behavior_Kind::migration_speed:
+        return &phenotype.motility.migration_speed;
+    case Behavior_Kind::damage_rate:
+        return &phenotype.cell_integrity.damage_rate;
+    case Behavior_Kind::damage_repair_rate:
+        return &phenotype.cell_integrity.damage_repair_rate;
+    default:
+        return nullptr;
+    }
+}
 }
 
 void Signal_Behavior::set_initial_behavior(Phenotype& phenotype, bool& movable, int index, double parameter) const
 {
-	const int m = field.number_of_densities();
-	const int n = static_cast<int>(definitions.ordered.size());
-
-	if( index < 0 )
-	{
-		std::cout << "Warning! Tried to set behavior of unknown index " << index << "!" << std::endl
-				  << "         I'll ignore it, but you should fix it!" << std::endl;
-		return;
-	}
-
-	// substrate-related behaviors
-
-	// first m entries are secretion
-	const int first_secretion_index = find_behavior_index( field.density_names[0] + " secretion" ); // 0;
-	if( index >= first_secretion_index && index < first_secretion_index + m )
-	{ phenotype.secretion.secretion_rates[index-first_secretion_index] = parameter; return; }
-
-	// next m entries are secretion targets
-	const int first_secretion_target_index = find_behavior_index( field.density_names[0] + " secretion target" ); // m;
-	if( index >= first_secretion_target_index && index < first_secretion_target_index + m )
-	{ phenotype.secretion.saturation_densities[index-first_secretion_target_index] = parameter; return; }
-
-	// next m entries are uptake rates
-	const int first_uptake_index = find_behavior_index( field.density_names[0] + " uptake" );  // 2*m;
-	if( index >= first_uptake_index && index < first_uptake_index + m )
-	{ phenotype.secretion.uptake_rates[index-first_uptake_index] = parameter; return; }
-
-	// next m entries are net export rates
-	const int first_export_index = find_behavior_index( field.density_names[0] + " export" ); //  3*m;
-	if( index >= first_export_index && index < first_export_index + m )
-	{ phenotype.secretion.net_export_rates[index-first_export_index] = parameter; return; }
-
-	// cycle entry (exit from phase 0) and exit from up to 5 more phases
-	const int first_cycle_index = find_behavior_index("exit from cycle phase 0" ); //  4*m;
-	if( index >= first_cycle_index && index < first_cycle_index+6 && !phenotype.death.dead )
-	{
-		int max_cycle_index = phenotype.cycle.model().phases.size();
-		if( index < first_cycle_index + max_cycle_index )
-		{ phenotype.cycle.data.exit_rate(index-first_cycle_index) = parameter; return; }
-		std::cout << "Warning: Attempted to set a cycle exit rate outside the bounds of the cell's cycle model" << std::endl
-			<<        "         Ignoring it, but you should fix this." << std::endl;
-		return;
-	}
-
-	// death rates
-
-	// apoptosis
-	const int apoptosis_model_index = phenotype.death.find_death_model_index( PhysiCell_constants::apoptosis_death_model );
-	const int apoptosis_parameter_index = find_behavior_index( "apoptosis");
-	if( index == apoptosis_parameter_index )
-	{ phenotype.death.rates[apoptosis_model_index] = parameter; return; }
-
-	// necrosis
-	const int necrosis_model_index = phenotype.death.find_death_model_index( PhysiCell_constants::necrosis_death_model );
-	const int necrosis_parameter_index = find_behavior_index( "necrosis");
-	if( index == necrosis_parameter_index )
-	{ phenotype.death.rates[necrosis_model_index] = parameter; return; }
-
-	// migration speed
-	const int migration_speed_index = find_behavior_index( "migration speed");
-	if( index == migration_speed_index )
-	{ phenotype.motility.migration_speed = parameter; return; }
-
-	// migration bias
-	const int migration_bias_index = find_behavior_index( "migration bias");
-	if( index == migration_bias_index )
-	{ phenotype.motility.migration_bias = parameter; return; }
-
-	// migration persistence time
-	const int persistence_time_index = find_behavior_index( "migration persistence time");
-	if( index == persistence_time_index )
-	{ phenotype.motility.persistence_time = parameter; return; }
-
-	// chemotactic sensitivities
-	const int first_chemotaxis_index = find_behavior_index( "chemotactic response to " + field.density_names[0] );
-	if( index >= first_chemotaxis_index && index < first_chemotaxis_index + m )
-	{ phenotype.motility.chemotactic_sensitivities[index-first_chemotaxis_index] = parameter; return; }
-
-	// cell-cell adhesion
-	const int cca_index = find_behavior_index( "cell-cell adhesion");
-	if( index == cca_index )
-	{ phenotype.mechanics.cell_cell_adhesion_strength = parameter; return; }
-
-	// cell-cell "springs"
-	const int elastic_index = find_behavior_index( "cell-cell adhesion elastic constant");
-	if( index == elastic_index )
-	{ phenotype.mechanics.attachment_elastic_constant = parameter; return; }
-
-    // cell adhesion affinities
-	const int first_affinity_index = find_behavior_index( "adhesive affinity to " + definitions.ordered.front()->name );
-	if( index >= first_affinity_index && index < first_affinity_index + n )
-	{ phenotype.mechanics.cell_adhesion_affinities[index-first_affinity_index] = parameter; return; }
-
-	// max relative maximum adhesion distance
-	const int max_adh_distance_index = find_behavior_index( "relative maximum adhesion distance" );
-	if( index == max_adh_distance_index )
-	{ phenotype.mechanics.relative_maximum_adhesion_distance = parameter; return; }
-
-	// cell-cell repulsion
-	const int ccr_index = find_behavior_index( "cell-cell repulsion" );
-	if( index == ccr_index )
-	{ phenotype.mechanics.cell_cell_repulsion_strength = parameter; return; }
-
-	// cell-BM adhesion
-	const int cba_index = find_behavior_index( "cell-BM adhesion" );
-	if( index == cba_index )
-	{ phenotype.mechanics.cell_BM_adhesion_strength = parameter; return; }
-
-	// cell-BM repulsion
-	const int cbr_index = find_behavior_index( "cell-BM repulsion" );
-	if( index == cbr_index )
-	{ phenotype.mechanics.cell_BM_repulsion_strength = parameter; return; }
-
-	// apoptotic cell phagocytosis
-	const int apop_phago_index = find_behavior_index( "phagocytose apoptotic cell" );
-	if( index == apop_phago_index )
-	{ phenotype.cell_interactions.apoptotic_phagocytosis_rate = parameter; return; }
-
-	// necrotic cell phagocytosis
-	const int necro_phago_index = find_behavior_index( "phagocytose necrotic cell" );
-	if( index == necro_phago_index )
-	{ phenotype.cell_interactions.necrotic_phagocytosis_rate = parameter; return; }
-
-	// other dead cell phagocytosis
-	const int other_dead_phago_index = find_behavior_index( "phagocytose other dead cell" );
-	if( index == other_dead_phago_index )
-	{ phenotype.cell_interactions.other_dead_phagocytosis_rate = parameter; return; }
-
-    // phagocytosis of each live cell type
-	const int first_phagocytosis_index = find_behavior_index( "phagocytose " + definitions.ordered.front()->name );
-	if( index >= first_phagocytosis_index && index < first_phagocytosis_index + n )
-	{ phenotype.cell_interactions.live_phagocytosis_rates[index-first_phagocytosis_index] = parameter ; return; }
-
-	// attack of each live cell type
-	const int first_attack_index = find_behavior_index( "attack " + definitions.ordered.front()->name );
-	if( index >= first_attack_index && index < first_attack_index + n )
-	{ phenotype.cell_interactions.attack_rates[index-first_attack_index] = parameter; return; }
-
-	// fusion
-	const int first_fusion_index = find_behavior_index( "fuse to " + definitions.ordered.front()->name );
-	if( index >= first_fusion_index && index < first_fusion_index + n )
-	{ phenotype.cell_interactions.fusion_rates[index-first_fusion_index] = parameter; return; }
-
-	// transformation
-	const int first_transformation_index = find_behavior_index( "transform to " + definitions.ordered.front()->name );
-	if( index >= first_transformation_index && index < first_transformation_index + n )
-	{ phenotype.cell_transformations.transformation_rates[index-first_transformation_index] = parameter; return; }
-
-	// asymmetric division
-	const int first_asymmetric_division_index = find_behavior_index( "asymmetric division to " + definitions.ordered.front()->name );
-	if( index >= first_asymmetric_division_index && index < first_asymmetric_division_index + n )
-	{ phenotype.cycle.asymmetric_division.asymmetric_division_probabilities[index-first_asymmetric_division_index] = parameter; return; }
-
-	// set cell to movable / not movable
-	const int movable_ind = find_behavior_index( "is_movable");
-	if( index == movable_ind )
-	{
-		if( parameter > 0.5 )
-		{ movable = true; }
-		else
-		{ movable = false; }
-	}
-
-    // immunogenicity to each cell type
-	const int first_immunogenicity_index = find_behavior_index( "immunogenicity to " + definitions.ordered.front()->name );
-	if( index >= first_immunogenicity_index && index < first_immunogenicity_index + n )
-	{ phenotype.cell_interactions.immunogenicities[index-first_immunogenicity_index] = parameter ; return; }
-
-
-	// set cell attachment rate
-	const int attachment_rate_ind = find_behavior_index( "cell attachment rate");
-	if( index == attachment_rate_ind )
-	{ phenotype.mechanics.attachment_rate = parameter; }
-
-	// set cell detachment rate
-	const int detachment_rate_ind = find_behavior_index( "cell detachment rate");
-	if( index == detachment_rate_ind )
-	{ phenotype.mechanics.detachment_rate = parameter; }
-
-	// maximum number of cell attachments
-	const int max_attachments_ind = find_behavior_index( "maximum number of cell attachments");
-	if( index == max_attachments_ind )
-	{ phenotype.mechanics.maximum_number_of_attachments = (int) parameter; }
-
-	// cell damage rate (for effector attack)
-	const int attack_damage_rate_ind = find_behavior_index( "attack damage rate");
-	if( index == attack_damage_rate_ind )
-	{ phenotype.cell_interactions.attack_damage_rate = parameter; }
-
-    // attack duration (for effector attack)
-    const int attack_duration_ind = find_behavior_index( "attack duration");
-	if( index == attack_duration_ind )
-    { phenotype.cell_interactions.attack_duration = parameter; }
-
-    // damage rate (non-effector)
-    const int damage_rate_ind = find_behavior_index( "damage rate");
-	if( index == damage_rate_ind )
-    { phenotype.cell_integrity.damage_rate = parameter; }
-
-    // damage repair rate (non-effector)
-    const int damage_repair_rate_ind = find_behavior_index( "damage repair rate");
-	if( index == damage_repair_rate_ind )
-    { phenotype.cell_integrity.damage_repair_rate = parameter; }
-
-	return;
+    const auto behavior = describe_behavior(index);
+    if (behavior.kind == Behavior_Kind::movable)
+        movable = parameter > 0.5;
+    else if (auto* value = stored_behavior(phenotype, behavior))
+        *value = parameter;
+    else
+        throw std::logic_error("Initial behavior was not validated");
 }
 
 double Signal_Behavior::get_single_base_behavior(Cell_Definition& definition, int index) const
 {
+    const auto behavior = describe_behavior(index);
+    if (const auto* value = stored_behavior(definition.phenotype, behavior))
+        return *value;
+    switch (behavior.kind)
+    {
+    case Behavior_Kind::movable:
+        return definition.is_movable;
+    case Behavior_Kind::attack:
+        return definition.phenotype.cell_interactions.attack_rates[behavior.target];
+    case Behavior_Kind::transformation:
+        return definition.phenotype.cell_transformations.transformation_rates[behavior.target];
+    case Behavior_Kind::custom_scalar:
+        return definition.custom_data[behavior.target];
+    default:
+        break;
+    }
+
 	auto* pCD = &definition;
 	const int m = field.number_of_densities();
 	const int n = static_cast<int>(definitions.ordered.size());
@@ -323,11 +181,6 @@ double Signal_Behavior::get_single_base_behavior(Cell_Definition& definition, in
 	}
 
 	// substrate-related behaviors
-
-	// first m entries are secretion
-	const int first_secretion_index = find_behavior_index( field.density_names[0] + " secretion" ); // 0;
-	if( index >= first_secretion_index && index < first_secretion_index + m )
-	{ return pCD->phenotype.secretion.secretion_rates[index-first_secretion_index]; }
 
 	// next m entries are secretion targets
 	const int first_secretion_target_index = find_behavior_index( field.density_names[0] + " secretion target" ); // m;
@@ -360,25 +213,6 @@ double Signal_Behavior::get_single_base_behavior(Cell_Definition& definition, in
 		{ return pCD->phenotype.cycle.data.exit_rate( ind ); }
 		return 0.0;
 	}
-
-	const int apoptosis_index = pCD->phenotype.death.find_death_model_index( PhysiCell_constants::apoptosis_death_model );
-	const int necrosis_index = pCD->phenotype.death.find_death_model_index( PhysiCell_constants::necrosis_death_model );
-
-	const int apop_param_index = find_behavior_index( "apoptosis");
-	const int necr_param_index = find_behavior_index( "necrosis");
-
-	// apoptosis
-	if( index == apop_param_index )
-	{ return pCD->phenotype.death.rates[apoptosis_index]; }
-
-	// necrosis
-	if( index == necr_param_index )
-	{ return pCD->phenotype.death.rates[necrosis_index]; }
-
-	// migration speed
-	const int migr_spd_index = find_behavior_index( "migration speed");
-	if( index == migr_spd_index )
-	{ return pCD->phenotype.motility.migration_speed; }
 
 	// migration bias
 	const int migr_bias_index = find_behavior_index( "migration bias");
@@ -450,20 +284,10 @@ double Signal_Behavior::get_single_base_behavior(Cell_Definition& definition, in
 	if( index >= first_phagocytosis_index && index < first_phagocytosis_index + n )
 	{ return pCD->phenotype.cell_interactions.live_phagocytosis_rates[index-first_phagocytosis_index]; }
 
-	// attack of each live cell type
-	const int first_attack_index = find_behavior_index( "attack " + definitions.ordered.front()->name );
-	if( index >= first_attack_index && index < first_attack_index + n )
-	{ return pCD->phenotype.cell_interactions.attack_rates[index-first_attack_index]; }
-
 	// fusion
 	const int first_fusion_index = find_behavior_index( "fuse to " + definitions.ordered.front()->name );
 	if( index >= first_fusion_index && index < first_fusion_index + n )
 	{ return pCD->phenotype.cell_interactions.fusion_rates[index-first_fusion_index]; }
-
-	// transformation
-	const int first_transformation_index = find_behavior_index( "transform to " + definitions.ordered.front()->name );
-	if( index >= first_transformation_index && index < first_transformation_index + n )
-	{ return pCD->phenotype.cell_transformations.transformation_rates[index-first_transformation_index]; }
 
 	// asymmetric division
 	const int first_asymmetric_division_index = find_behavior_index( "asymmetric division to " + definitions.ordered.front()->name );
@@ -471,21 +295,6 @@ double Signal_Behavior::get_single_base_behavior(Cell_Definition& definition, in
 	{ return pCD->phenotype.cycle.asymmetric_division.asymmetric_division_probabilities[index-first_asymmetric_division_index]; }
 
 	// custom behavior
-	const int first_custom_ind = find_behavior_index( "custom 0");
-	const int max_custom_ind = first_custom_ind + pCD->custom_data.scalar_count();
-	if( first_custom_ind >= 0 && index >= first_custom_ind && index < max_custom_ind )
-	{ return pCD->custom_data[index-first_custom_ind]; }
-
-	// is the cell movable / not movable
-	const int movable_ind = find_behavior_index( "is_movable");
-	if( index == movable_ind )
-	{
-		if( pCD->is_movable == true )
-		{ return 1.0; }
-		else
-		{ return 0.0; }
-	}
-
 	// vector of immunogenicity behaviors
 	const int start_immunogenicity_ind = find_behavior_index( "immunogenicity to " + definitions.ordered.front()->name );
 	const int max_immunogenicity_ind = start_immunogenicity_ind + n;
@@ -517,22 +326,10 @@ double Signal_Behavior::get_single_base_behavior(Cell_Definition& definition, in
 	if( index == attack_duration_ind )
 	{ return pCD->phenotype.cell_interactions.attack_duration; }
 
-	// damage rate (non-effector)
-	const int damage_rate_ind = find_behavior_index( "damage rate");
-	if( index == damage_rate_ind )
-	{ return pCD->phenotype.cell_integrity.damage_rate; }
-
-	// damage repair rate (non-effector)
-	const int damage_repair_rate_ind = find_behavior_index( "damage repair rate");
-	if( index == damage_repair_rate_ind )
-	{ return pCD->phenotype.cell_integrity.damage_repair_rate; }
 
 	return -1;
 }
 
-double Signal_Behavior::get_single_base_behavior(Cell_Definition& definition, std::string_view name) const
-{
-    return get_single_base_behavior(definition, find_behavior_index(name));
-}
+
 
 }

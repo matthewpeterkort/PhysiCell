@@ -169,10 +169,6 @@ class Cycle_Model
 	int add_phase( int code, const std::string& name ); // done
 
 	int add_phase_link(int start_index, int end_index, bool arrest_until_rupture = false); // done
-	int add_phase_link(int start_index, int end_index, double rate, bool arrest_until_rupture = false); // done
-
-	int find_phase_index( int code ); // done
-	int find_phase_index( const std::string& name ); // done
 
 	double& transition_rate( int start_index , int end_index ); // done
 	Phase_Link& phase_link(int start_index,int end_index ); // done

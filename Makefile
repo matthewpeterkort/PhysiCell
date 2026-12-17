@@ -83,6 +83,13 @@ project_gpu: $(BUILD)/project_gpu
 $(BUILD)/project_gpu: $(MAIN) $(APP) $(FIELD) $(CUDA)
 	$(NVCC) $(NVCC_FLAGS) -Xcompiler=-pthread $^ $(CUDALIBS) -lcuda $(YAML_LIBS) -o $@
 
+.PHONY: python-extension
+python-extension: $(BUILD)/_native.so
+
+$(BUILD)/src/python_module.o: CPPFLAGS += $(PYTHON_CFLAGS)
+$(BUILD)/_native.so: $(BUILD)/src/python_module.o $(APP) $(FIELD) $(CUDA)
+	$(NVCC) $(NVCC_FLAGS) -shared -cudart=static -Xcompiler=-pthread $(LDFLAGS) $^ $(CUDALIBS) -lcuda $(YAML_LIBS) -o $@
+
 $(BUILD)/src/config/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
 $(BUILD)/src/output/snapshot.o: CPPFLAGS += -pthread
 
@@ -167,10 +174,16 @@ check-models: project_gpu
 $(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/test_repeated_runs.o $(APP) $(FIELD) $(CUDA)
 	$(NVCC) $(NVCC_FLAGS) -Xcompiler=-pthread $^ $(CUDALIBS) -lcuda $(YAML_LIBS) -o $@
 
+PYTHON_GPU_BUILD := $(BUILD)/python
+
 check-gpu: project_gpu $(BUILD)/test_repeated_runs_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
+	$(MAKE) python-extension BUILD="$(PYTHON_GPU_BUILD)" CXXFLAGS="$(CXXFLAGS) -fPIC" \
+		NVCC_FLAGS="$(NVCC_FLAGS) -Xcompiler=-fPIC" \
+		PYTHON_CFLAGS="-I$$($(PYTHON) -c 'import sysconfig; print(sysconfig.get_path("include"))') -DPy_LIMITED_API=0x030A0000"
 	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do "$$test"; done
 	./project_gpu
-	$(PYTEST) --require-gpu --build-dir $(BUILD) tests/test_resident_model.py tests/test_replay.py tests/test_checkpoint.py \
+	PHYSICELL_TEST_EXTENSION="$(abspath $(PYTHON_GPU_BUILD)/_native.so)" \
+		$(PYTEST) --require-gpu --build-dir $(BUILD) tests/test_resident_model.py tests/test_replay.py tests/test_checkpoint.py \
 		tests/test_column_storage.py tests/test_python_bindings.py tests/test_glioblastoma.py -k "not peer_treatment"
 
 check-gpu-memcheck: project_gpu
@@ -202,3 +215,4 @@ clean:
 
 .SECONDARY: $(HOST) $(CUDA_COMPONENTS) $(TEST_OBJECTS)
 -include $(patsubst %.o,%.d,$(MAIN) $(APP) $(FIELD) $(HOST) $(CUDA) $(CUDA_COMPONENTS) $(TEST_OBJECTS))
+-include $(BUILD)/src/python_module.d

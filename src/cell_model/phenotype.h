@@ -92,22 +92,6 @@ class Phenotype;
 
 class Cell_Definition; 
 
-/*
-// future use?
-class BM_Point
-{
- private:
- public:
-	std::vector<double> position; 
-	std::vector<double> unit_normal; 
-		
-	BM_Point(); 
-	
-	double distance_from_point( std::vector<double>& point ); 
-	void displacement_from_point( std::vector<double>& point, std::vector<double>& displacement ); 
-};
-*/
-
 class Volume
 {
  private:
@@ -250,23 +234,12 @@ public:
     void sync_to_microenvironment(Microenvironment* field);
 };
 
-class Molecular
-{
-public:
-    std::vector<double> internalized_total_substrates;
-    std::vector<double> fraction_released_at_death;
-    std::vector<double> fraction_transferred_when_ingested;
-
-    void sync_to_microenvironment(Microenvironment* field);
-};
-
 class Cell_Interactions
 {
  private:
  public: 
 	// phagocytosis parameters (e.g., macrophages)
 	// generic dead phagocytosis rate
-	// double dead_phagocytosis_rate; // deprecated 
 
 	// specific dead phagocytosis rates
 	double apoptotic_phagocytosis_rate;
@@ -327,21 +300,6 @@ class Cell_Integrity
 	double damage_repair_rate; 
 
 
-/*
-	// lipid damage (e.g, cell membrane, organelles)
-	double lipid_damage; 
-	double lipid_damage_rate; 
-	double lipid_damage_repair_rate; 
-
-	// DNA damage 
-	double DNA_damage; 
-	double DNA_damage_rate; 
-	double DNA_damage_repair_rate; 
-
-	// other damages?
-	// mitochondrial? spindle? other? 
-*/	
-
 	Cell_Integrity(); 
 
 };
@@ -359,8 +317,6 @@ class Phenotype
 	Motility motility; 
 	Secretion secretion; 
 	
-	Molecular molecular; 
-
 	Cell_Integrity cell_integrity; 
 
 	
@@ -369,10 +325,7 @@ class Phenotype
 	
 	Phenotype(); // done 
 
-	void sync_to_microenvironment( Microenvironment* pMicroenvironment ); 
 	
-	// make sure cycle, death, etc. are synced to the defaults. 
-	void sync_to_default_functions( void ); // done 
 };
 
 };

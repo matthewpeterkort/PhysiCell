@@ -84,7 +84,7 @@ namespace PhysiCell
 static std::size_t write_cell_snapshot_column(std::span<real> output, int substrates, int type_count, int death_count,
     std::size_t slot,
     const resident_snapshot& snapshot, const std::vector<resident_type>& types,
-    const Cell_Definitions& definitions, const Initial_Snapshot_Phenotype& initial_phenotype)
+    const Cell_Definitions& definitions, const Initial_Snapshot_Phenotype& initial_phenotype, bool legacy_phase_timer)
 {
 	const auto& row = snapshot.cell(slot);
 	const auto& definition = definitions.ordered[row.type];
@@ -157,7 +157,8 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	// Cycle, death, and volume
 	const auto cycle_rate = model.phase_links[phase].empty() ? 0.0 : cycle.exit_rate(phase);
 	value(!dead && phase == 0 ? rule_rate(resident_behavior::cycle_entry, 0, cycle_rate) : cycle_rate);
-	value(elapsed);
+	if (legacy_phase_timer)
+		value(elapsed);
 	value(dead);
 	value(death_index);
 	buffer_array(row.death_rates, death_count);
@@ -200,9 +201,10 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	buffer_array(secretion.saturation_densities.data(), substrates);
 	for (int s = 0; s < substrates; ++s)
 		value(dead ? 0.0 : secretion.net_export_rates[s]);
-	buffer_array(phenotype.molecular.internalized_total_substrates.data(), substrates);
-	buffer_array(phenotype.molecular.fraction_released_at_death.data(), substrates);
-	buffer_array(phenotype.molecular.fraction_transferred_when_ingested.data(), substrates);
+	// Intracellular tracking is unavailable. Retain its placeholder columns in saved files.
+	for (const auto placeholder : {0.0, 0.0, 1.0})
+		for (int s = 0; s < substrates; ++s)
+			value(placeholder);
 
 	// Interactions, transitions, and integrity
 	value(interactions.apoptotic_phagocytosis_rate);
@@ -269,7 +271,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
     std::size_t width, std::span<const std::size_t> shared_columns,
     int substrates, int type_count, int death_count, const resident_snapshot& snapshot,
     const std::vector<resident_type>& types, const Cell_Definitions& definitions,
-    const Initial_Snapshot_Phenotype& initial_phenotype)
+    const Initial_Snapshot_Phenotype& initial_phenotype, bool legacy_phase_timer)
 {
     const auto count = snapshot.size();
     const auto shared_width = shared_columns.size();
@@ -301,7 +303,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
         for (std::size_t record = 0; record < snapshot.cells.size(); ++record)
         {
             const auto written = write_cell_snapshot_column(batch, substrates, type_count, death_count,
-                record, snapshot, types, definitions, initial_phenotype);
+                record, snapshot, types, definitions, initial_phenotype, legacy_phase_timer);
             if (written != width)
                 throw std::runtime_error("Invalid cell profile width in " + shared_path);
             for (auto column : shared_columns)
@@ -362,7 +364,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
             auto* values = batch.data() + (shared_width ? 0 : row * width);
             const auto written = write_cell_snapshot_column(
                 std::span<real>(values, width), substrates, type_count, death_count,
-                slot, snapshot, types, definitions, initial_phenotype);
+                slot, snapshot, types, definitions, initial_phenotype, legacy_phase_timer);
             if (written != width)
                 throw std::runtime_error("Invalid cell snapshot row width in " + cell_path);
             if (!shared_width)

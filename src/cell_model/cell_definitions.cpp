@@ -88,7 +88,6 @@ Cell_Definition::Cell_Definition(Microenvironment& field, const Cell_Definitions
     phenotype.cycle.asymmetric_division.sync_to_cell_definitions(definitions);
     phenotype.motility.sync_to_microenvironment(&field);
     phenotype.secretion.sync_to_microenvironment(&field);
-    phenotype.molecular.sync_to_microenvironment(&field);
     phenotype.mechanics.sync_to_cell_definitions(definitions);
 }
 
@@ -284,7 +283,6 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 
 	// pCD->phenotype.secretion.sync_to_current_microenvironment();
 	pCD->phenotype.secretion.sync_to_microenvironment( (pCD->pMicroenvironment) );
-	pCD->phenotype.molecular.sync_to_microenvironment( (pCD->pMicroenvironment) );
 
 	// make sure that interactions and transfomations are correctly sized
 	// this requires that prebuild_cell_definition_index_maps was already run

@@ -19,7 +19,7 @@ Open `output/demo/run.json` for the run summary. The [Python reader](#python-int
 | `make -j8 SLOT_BITS=64` | Larger resident index range, with extra index storage |
 | `make -j8 PRECISION=fp64 SLOT_BITS=64` | Reference calculation with wide slots |
 
-Each command installs the selected binary as `./project_gpu`. The variants remain in `build/fp32/`, `build/fp64/`, `build/fp32-wide/` and `build/fp64-wide/`. Pass a specific executable to Python when comparing variants. For an explicit CUDA target, set `NVCC_FLAGS="-O3 -std=c++20 -arch=sm_80"` for an A100 or use `sm_86` for an A40. Make rebuilds the selected variant when its compiler command or flags change.
+Each command installs the selected binary as `./project_gpu`. The variants remain in `build/fp32/`, `build/fp64/`, `build/fp32-wide/` and `build/fp64-wide/`. For an explicit CUDA target, set `NVCC_FLAGS="-O3 -std=c++20 -arch=sm_80"` for an A100 or use `sm_86` for an A40. Make rebuilds the selected variant when its compiler command or flags change.
 
 [FP32 positions](engine-architecture.md#numerics-and-precision) are stored relative to the center of the domain in steps of 0.00001 µm. Check a reference run when very small steps, steep responses or long durations matter. FP32 output rounds absolute positions to floating point, so consecutive saved positions can look identical even when the internal coordinates moved.
 
@@ -34,7 +34,7 @@ This standalone simulator implements a subset of [PhysiCell 1.14.2](https://gith
 | Supported | Outside the current scope |
 | --- | --- |
 | Regular 2D and 3D Cartesian grids with up to eight substrates and fixed-concentration faces | Fixed interior field nodes, intracellular substrate tracking |
-| Live cycle, apoptosis, necrosis, built-in motility, springs, and cell interactions | Ki-67 cycles, custom C++ callbacks, intracellular plug-ins |
+| Live and advanced Ki67 cycles, apoptosis, necrosis, built-in motility, springs, and cell interactions | Other cell cycles, custom C++ callbacks, intracellular plug-ins |
 | Scheduled cell insertion and the compiled glioblastoma model | Loading arbitrary device extensions at runtime |
 | CBHG v3 rules with substrate, pressure, damage, dead-state, and contact-count signals. Targets include secretion, migration speed, apoptosis, necrosis, cycle entry, attack, and cell-type transitions. | Other CBHG signals and targets |
 | YAML models, CSV cell positions, CSV or MAT initial fields, compact and legacy snapshot layouts | Native XML loading, MultiCellDS output, direct PhysiCell Studio integration |
@@ -135,7 +135,7 @@ The `is_motile` column reflects suppression at the last mechanics update. Distin
 
 ## Python interface
 
-Use the `physicell` package to launch a YAML model and read its saved snapshots. Each call to `run()` launches its own `project_gpu` process, so a notebook can run several models without sharing engine state. The API runs each model to completion. For time-series analysis, use the snapshots the run produces at its configured cadence.
+Define a model in Python, load an existing settings file, or read snapshots from a saved run. `Model.simulate()` calls the C++ engine in the Python process and returns when the simulation finishes. For time-series analysis, use the snapshots saved at the model's configured interval.
 
 ### Install
 
@@ -147,35 +147,78 @@ python3 -m venv .venv
 .venv/bin/python -c 'from physicell import Snapshot'
 ```
 
-The install includes NumPy. Editable mode picks up Python changes from the checkout. Start Python with `.venv/bin/python` or select that interpreter in your editor.
+The install includes NumPy and PyYAML. Editable mode picks up Python changes from the checkout. Start Python with `.venv/bin/python` or select that interpreter in your editor.
 
-To run simulations, [build `project_gpu`](#build-and-choose-a-precision) on a Linux CUDA machine. You can analyze existing snapshots without CUDA.
+The editable install above supports model authoring and snapshot analysis without CUDA. To simulate, install the Linux CUDA wheel on a machine with a compatible NVIDIA driver. The [CUDA wheel workflow](../.github/workflows/cuda-wheel.yml) builds a wheel with CUDA 13.0.2 for Linux x86-64 with glibc 2.39 or newer and CPython 3.10 or newer. It runs on pull requests that change the package or its native build. Download the wheel artifact and install it in your Python environment.
 
-### Run a model
-
-Run this example from the repository root. Use a new output directory for each run.
-
-```python
-from physicell import run
-
-result = run(
-    "config/settings.yaml",
-    output_dir="output/python-demo",
-    snapshots=True,
-)
-print(result.simulation_time, result.time_units, result.cell_count)
-print(result.log_path)
+```sh
+python -m pip install /path/to/physicell-*.whl
 ```
 
-By default, `run()` looks for `project_gpu` in the simulator's working directory and then on `PATH`. You can pass an explicit `executable` path. Set `cwd` to the directory from which the simulator should resolve model inputs such as CSV files. Paths passed as arguments to `run()` resolve from Python's working directory.
+On a Linux machine with a CUDA toolkit, a host C++ compiler, and the libyaml headers, you can also build the extension from this checkout.
 
-The output directory contains `run.json` with the final time, cell count, and simulation loop wall time. The timer starts after initialization and includes scheduled and final snapshots. Standard output and errors go to `run.log`.
+```sh
+PHYSICELL_BUILD_CUDA=1 python -m pip install .
+```
+
+On a CUDA host, run `python -I /path/to/scripts/check_cuda_wheel.py` with the installed wheel to check that you can simulate twice in the same Python process.
+
+### Simulate a model
+
+Define a small model in Python and simulate it.
+
+```python
+from physicell import CellType, Domain, InitialConditions, Model, Substrate, TimeSettings
+
+model = Model(
+    domain=Domain(use_2d=True),
+    time=TimeSettings(duration=10),
+    substrates=[Substrate(name="nutrient", initial_concentration=1)],
+    cell_types=[CellType(name="default", id=0)],
+    initial_conditions=InitialConditions(cells_per_type=5),
+    seed=42,
+)
+
+result = model.simulate(output_dir="output/python-demo", snapshots=True)
+print(result.simulation_time, result.time_units, result.cell_count)
+final = result.final_snapshot
+```
+
+Load a YAML or legacy XML model if you already have one. You can inspect or edit the model before simulating it.
+
+```python
+# This bundled model has CSV paths relative to the repository root.
+model = Model.from_yaml("config/settings.yaml", input_root=".")
+model.duration = 2
+result = model.simulate(output_dir="output/python-import", snapshots=True)
+```
+
+Use `Model.from_xml("path/to/PhysiCell_settings.xml")` for a legacy file. Both loaders resolve relative input paths from the file's directory by default. Pass `input_root` if the project uses a different base directory. A model built in Python defaults to the directory where you construct it. XML import uses the [existing converter](settings-reference.md#convert-an-xml-model) and follows the engine's [settings support](settings-reference.md#support-gaps).
+
+A `CellType` you create in Python can be configured before or after you pass it to `Model`. Loaded models expose the same `CellType` interface. Browse their cell types, then select one to edit.
+
+```python
+from physicell import Motility
+
+for cell_type in model.cell_types:
+    print(cell_type.name)
+
+tumor = model.get_cell_type("tumor")
+print(tumor.phenotype.motility.speed)
+tumor.configure(motility=Motility(enabled=True, speed=0.2))
+```
+
+Typed reads describe explicitly configured fields. They return detached values and do not resolve inheritance or engine defaults. Call `configure()` to apply changes. Typed settings also cover death, volume, mechanics, secretion, and chemotaxis. A supplied cycle or sequence replaces the previous value. Other phenotype fields are kept unless you supply an update. Choose one chemotaxis mode and one way to specify adhesion. Specify each phase exit by rate or by duration. Use `model.configure_initial_conditions(InitialConditions(positions="config/cells.csv"))` to select a positions file relative to the model's input root.
+
+The `model.settings` dictionary holds the engine settings. Use it for options such as cell rules, boundary conditions, and extension settings. Use the [settings reference](settings-reference.md) for the dictionary keys. Typed constructor arguments take precedence over the corresponding dictionary entries. Imported scalar values in the dictionary are strings. Properties such as `model.duration` return numbers.
+
+Use a new output directory for each simulation. The directory contains `model.yaml` with the settings passed to the engine and `run.json` with the run summary. The engine writes diagnostics to the Python process's console. The saved YAML records absolute paths for the engine's input CSV and field files. Keep those inputs available when resuming from a checkpoint.
 
 ## Launch settings
 
-Choose the model in YAML and select resources at launch. CLI arguments and Python keywords override YAML only where both are available. An em dash means there is no separate control on that interface. Diagnostic variables affect the process environment. Python inherits it when launching the executable.
+Choose the model settings and select compute resources at launch. CLI arguments and Python keywords override YAML only where both are available. An em dash means there is no separate control on that interface. Diagnostic variables affect the process environment. The native engine reads the Python process environment.
 
-| Setting | YAML | CLI | Python `run()` | Default | Environment |
+| Setting | YAML | CLI | Python `Model.simulate()` | Default | Environment |
 | --- | --- | --- | --- | --- | --- |
 | Output directory | `save.folder` | `--run-dir PATH` | `output_dir` | Python requires a new directory | — |
 | Write snapshots | `save.full_data.enable` | `--snapshots on\|off` | `snapshots` | Model setting | — |
@@ -190,9 +233,8 @@ Choose the model in YAML and select resources at launch. CLI arguments and Pytho
 | Volume slots in host memory | — | `--host-volume-slots N` | `host_volume_slots` | 0 | — |
 | Mechanics bin width in µm | `options.gpu_mechanics_bin_width` | — | — | Spatial traversal defaults to 10 and accepts 15 or 30. Ordered contacts use 30. | — |
 | Spring adjacency budget | `options.gpu_spring_degree` | — | — | Model requirement | — |
-| Model | File contents | Positional path | `model` | CLI uses `config/settings.yaml` | — |
+| Model | File contents | Positional path | `Model` instance | CLI uses `config/settings.yaml` | — |
 | Validate only | — | `--validate` | — | Off | — |
-| Executable and working directory | — | Invocation path and directory | `executable`, `cwd` | See Python interface | — |
 | Timeout in seconds | — | — | `timeout` | None | — |
 | Phase timings | — | — | — | Off | `PHYSICELL_REPORT_PHASE_TIMES` |
 | Final state scan | — | — | — | Off | `PHYSICELL_REPORT_STATE` |
@@ -204,7 +246,7 @@ Single-GPU FP32 [spatial movement](engine-architecture.md#spatial-forces-and-mov
 
 The [storage policy](engine-architecture.md#how-storage-is-chosen) determines which columns can move into pinned RAM. The volume tail cannot exceed the slot limit. Unoccupied host slots still count towards the host memory budget. Set the [diagnostic variables](engine-architecture.md#diagnostics) to `1` when needed. Unset them to turn diagnostics off. A value of `0` still enables the check.
 
-If the simulator exits with an error, `SimulationError` gives you its `returncode` and `log_path`. An optional `timeout` in seconds raises `subprocess.TimeoutExpired` and leaves the log and any output already written in place.
+If the native engine rejects the model or launch options, `model.simulate()` raises the corresponding Python error. Once a run directory has been created, it retains the serialized model and any snapshots already written.
 
 ## Checkpoint and restart
 
@@ -217,13 +259,14 @@ Checkpoints let a new process continue a run. Use snapshots for analysis. The fo
     --resume output/first/latest.pc
 ```
 
-In Python, pass `checkpoint_interval=0.3` to `run()`. The result's `checkpoint_path` is `None` until the first completed save. If the job stopped early, look for `latest.pc` in the first output directory.
+In Python, pass `checkpoint_interval=0.3` to `model.simulate()`. The result's `checkpoint_path` is `None` until the first completed save. If the job stopped early, look for `latest.pc` in the first output directory.
 
 ```python
-from physicell import run
+from physicell import Model
 
-resumed = run("config/settings.yaml", output_dir="output/python-resumed",
-              snapshots=True, resume_from="output/first/latest.pc")
+model = Model.from_yaml("config/settings.yaml", input_root=".")
+first = model.simulate(output_dir="output/python-first", snapshots=True, checkpoint_interval=0.3)
+resumed = model.simulate(output_dir="output/python-resumed", snapshots=True, resume_from=first.checkpoint_path)
 ```
 
 - Keep the same executable, model and input files, capacity, host volume placement and snapshot settings. Load only checkpoints you trust.
@@ -296,7 +339,7 @@ The [SVG renderer](../scripts/render_svg.py) draws the cells that intersect a ho
 
 ### Contacts and stable IDs
 
-Use `snapshot.cell_ids()` for exact, read-only `uint64` IDs. The optional `snapshot.cell_id_column("attack_target")` uses the largest `uint64` value for no target. Matrix entries above the consecutive integer range of FP32 (2²⁴) or FP64 (2⁵³) contain NaN. The `cells.exact_ids` files preserve those identifiers. Do not cast the matrix column back to integers.
+Use `snapshot.cell_column("ID")` for exact, read-only `uint64` IDs. The optional `snapshot.cell_column("attack_target")` uses the largest `uint64` value for no target. Matrix entries above the consecutive integer range of FP32 (2²⁴) or FP64 (2⁵³) contain NaN. The `cells.exact_ids` files preserve those identifiers. Do not cast the matrix column back to integers.
 
 A graph uses rows in this snapshot. Rows can change after cell removal. Track cells across snapshots by the `ID` column. For example, to recover the stable IDs of the neighbors for the first row in a nonempty snapshot, use
 
@@ -311,7 +354,7 @@ The same method accepts `"attached"` and `"springs"`. It returns read-only array
 
 ### File layouts
 
-The JSON manifest describes how to reconstruct the logical matrices. The Python reader supports all three versions.
+The JSON manifest describes how to reconstruct the logical matrices. The Python reader supports versions 1 through 4. Compact snapshots use version 4 and write one elapsed phase time column. The legacy layout retains both columns for compatibility.
 
 | Version | Cells | Fields | Graphs |
 | --- | --- | --- | --- |

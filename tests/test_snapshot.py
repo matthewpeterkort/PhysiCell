@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 from physicell import Snapshot
 
-from scripts.render_svg import concentration_slice, mat_columns
+from scripts.render_svg import render
 
 
 def write_mat(path, data):
@@ -112,15 +112,14 @@ class TestSnapshot:
 
         snapshot = self.snapshot()
         np.testing.assert_array_equal(snapshot.cell_column("ID"), ids)
-        np.testing.assert_array_equal(snapshot.cell_ids(), ids)
         assert snapshot.cell_column("ID").dtype == np.dtype("<u8")
         np.testing.assert_array_equal(
-            snapshot.cell_id_column("attack_target"),
+            snapshot.cell_column("attack_target"),
             np.array([2**53 + 3, 2**64 - 1, 2**53], dtype="<u8"),
         )
         assert np.isnan(snapshot.cells()[1:, 0]).all()
-        assert np.isnan(snapshot.cell_column("attack_target")[0])
-        assert snapshot.cell_column("attack_target")[1] == -1
+        assert np.isnan(snapshot.cells()[0, 1])
+        assert snapshot.cells()[1, 1] == -1
 
     def test_legacy_ids_above_float_exact_range_are_rejected(self):
         self.cells[0, 0] = float(2**54)
@@ -148,8 +147,8 @@ class TestSnapshot:
         np.array([(1, 2**24 + 2)], dtype=[("row", "<u4"), ("id", "<u8")]).tofile(self.root / "attack_ids.bin")
 
         snapshot = self.snapshot()
-        np.testing.assert_array_equal(snapshot.cell_ids(), ids)
-        np.testing.assert_array_equal(snapshot.cell_id_column("attack_target"),
+        np.testing.assert_array_equal(snapshot.cell_column("ID"), ids)
+        np.testing.assert_array_equal(snapshot.cell_column("attack_target"),
                                       [2**24, 2**24 + 2, 2**64 - 1])
         assert snapshot.cells().dtype == np.dtype("<f4")
 
@@ -174,7 +173,7 @@ class TestSnapshot:
 
     def test_legacy_text_graph_uses_ids_and_compact_graph_uses_slots(self):
         graph = self.root / "neighbors"
-        for version in (1, 2, 3):
+        for version in (1, 2, 3, 4):
             self.meta["schema_version"] = version
             if version < 3:
                 graph.write_text("501:9,19\n19:\n9:501\n")
@@ -358,20 +357,24 @@ class TestSnapshot:
             assert snapshot.fields().dtype == np.dtype("<f4")
             np.testing.assert_array_equal(snapshot.substrate("signal"), expected[:, 5])
 
-    def test_fp32_svg_readers(self):
-        cells = self.cells.astype("<f4")
+    def test_svg_uses_snapshot_decoder_for_fp32_cells_and_field(self):
+        cells = np.asarray([[501, 8, 5, 0, 0, 2], [19, 41, 15, 0, 0, 2]], dtype="<f4")
         write_mat(self.root / "cells.mat", cells)
-        self.meta["cells"]["scalar_type"] = "f32-le"
-        columns = list(mat_columns(self.root / "cells.mat", 6, scalar_type="f32-le"))
-        np.testing.assert_array_equal(columns, cells)
+        self.meta["schema_version"] = 4
+        self.meta["cells"].update(count=2, scalar_type="f32-le")
+        self.meta["cells"]["columns"][2]["name"] = "position"
+        self.meta["cells"]["columns"][3]["name"] = "radius"
+        self.meta["cells"]["types"] = [{"id": 41, "name": "second"}, {"id": 8, "name": "first"}]
+        self.meta["mesh"].update(uniform=True, bounding_box=[0, -10, -5, 20, 10, 5])
+        self.meta["fields"]["layout"] = "uniform-f32-le"
+        np.array([0.25, 0.75], dtype="<f4").tofile(self.root / "field")
+        frame = self.snapshot()
 
-        fields = {"substrates": [{"name": "oxygen"}, {"name": "signal"}], "layout": "uniform-f32-le"}
-        payload = cells[0, 4:].copy()
-        payload.tofile(self.root / "field")
-        np.testing.assert_array_equal(
-            concentration_slice(self.root / "field", fields, 5, 0, 4, 4, 3, "f32-le"),
-            [payload[1]] * 4,
-        )
+        tree = render(frame.path, z=0, substrate="signal")
+        cells = [item for item in tree.findall(".//circle") if item.get("vector-effect") == "non-scaling-stroke"]
+        assert len(cells) == 2
+        assert [float(item.get("r")) for item in cells] == [2, 2]
+        assert any("signal" in (item.text or "") for item in tree.findall(".//text"))
 
     def test_empty_population(self):
         self.meta["cells"]["count"] = 0

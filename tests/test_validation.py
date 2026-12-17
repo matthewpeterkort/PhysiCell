@@ -7,6 +7,19 @@ from pathlib import Path
 
 import pytest
 import yaml
+from physicell import (
+    CellType,
+    Cycle,
+    DeathModel,
+    Domain,
+    InitialConditions,
+    Model,
+    Motility,
+    PhaseTransition,
+    Phenotype,
+    Substrate,
+    TimeSettings,
+)
 
 from examples.glioblastoma.prepare import INPUTS, prepare
 
@@ -56,6 +69,172 @@ def test_models(model, tmp_path):
     assert result.returncode == 0, result.stderr
     assert f"Validated {model}" in result.stdout
     assert not output.exists()
+
+
+@pytest.mark.parametrize("typed_phenotype", [False, True], ids=["engine-default", "typed-phenotype"])
+def test_python_authored_model(tmp_path, typed_phenotype):
+    phenotype = Phenotype()
+    if typed_phenotype:
+        phenotype = Phenotype(
+            cycle=Cycle(model="live", transitions=[PhaseTransition(start_index=0, end_index=0, rate=0)]),
+            death=[DeathModel(model="apoptosis", rate=0), DeathModel(model="necrosis", rate=0)],
+            motility=Motility(speed=0, enabled=False),
+        )
+    model = Model(
+        domain=Domain(use_2d=True),
+        time=TimeSettings(duration=10),
+        substrates=[Substrate(name="nutrient", initial_concentration=1)],
+        cell_types=[CellType(name="default", id=0, phenotype=phenotype)],
+        initial_conditions=InitialConditions(cells_per_type=5),
+        seed=42,
+    )
+    source = tmp_path / "model.yaml"
+    source.write_text(model.to_yaml(), encoding="utf-8")
+    result = validate("--validate", source, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert f"Validated {source}" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("sections", "stdout", "error"),
+    [
+        pytest.param({}, "", "", id="engine-defaults"),
+        pytest.param({"domain": {"use_2D": True, "dz": 10}}, "", "", id="planar-unequal-dz"),
+        pytest.param({"domain": {"dz": 10}}, "", "3D diffusion requires equal", id="3d-unequal-dz"),
+        pytest.param(
+            {"domain": {"use_2D": True, "dy": 10}}, "", "Planar diffusion requires equal", id="planar-unequal-dy"
+        ),
+        pytest.param({"domain": {"dx": 0}}, "", "Domain spacing must be positive", id="zero-spacing"),
+        pytest.param({"overall": {"max_time": -1}}, "", "Invalid simulation time", id="negative-duration"),
+        *[
+            pytest.param({"overall": {step: 0}}, "", "Invalid simulation time", id=f"zero-{step}")
+            for step in ("dt_diffusion", "dt_mechanics", "dt_phenotype")
+        ],
+        pytest.param({"overall": {"dt_mechanics": 0.2, "dt_phenotype": 2}}, "", "", id="explicit-time-steps"),
+        pytest.param({"save": {"full_data": {"enable": True}}}, "", "", id="default-snapshot-interval"),
+        pytest.param(
+            {"save": {"full_data": {"enable": False, "interval": 0}}}, "", "", id="disabled-snapshot-interval"
+        ),
+        pytest.param(
+            {"save": {"full_data": {"enable": True, "interval": 0}}},
+            "", "Invalid simulation time", id="enabled-snapshot-interval",
+        ),
+        pytest.param({"options": {"random_seed": 0}}, "", "", id="integer-seed"),
+        pytest.param({"options": {"random_seed": -1}}, "", "options.random_seed", id="negative-seed"),
+        *[
+            pytest.param({"options": options}, "Using system clock for random seed", "", id=case)
+            for case, options in (
+                ("omitted-seed-with-options", {}),
+                ("random-seed", {"random_seed": "random"}),
+                ("system-clock-seed", {"random_seed": "system_clock"}),
+            )
+        ],
+        pytest.param(
+            {"options": {"virtual_wall_at_domain_edge": True, "disable_automated_spring_adhesions": True}},
+            "Disabling automated spring adhesions", "", id="wall-and-disabled-springs",
+        ),
+        pytest.param(
+            {"options": {"legacy_random_points_on_sphere_in_divide": True}},
+            "", "Legacy random division orientation is unsupported", id="unsupported-legacy-division",
+        ),
+    ],
+)
+def test_domain_clock_and_output_settings(tmp_path, sections, stdout, error):
+    model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
+    settings = model.settings
+    settings["domain"].pop("use_2D")
+    settings["overall"] = {"max_time": 0}
+    settings.pop("save")
+    settings.pop("options")
+    settings["initial_conditions"]["cell_positions"]["enabled"] = False
+    settings["user_parameters"]["number_of_cells"]["value"] = 1
+    for section, values in sections.items():
+        settings.setdefault(section, {}).update(values)
+    path = tmp_path / "settings.yaml"
+    path.write_text(model.to_yaml(), encoding="utf-8")
+
+    output = tmp_path / "unused"
+    result = validate("--validate", path, "--run-dir", output, cwd=tmp_path)
+    assert not output.exists()
+    if error:
+        assert result.returncode == 1 and error in result.stderr, result
+    else:
+        assert result.returncode == 0, result.stderr
+        assert f"Validated {path}" in result.stdout
+        if stdout:
+            assert stdout in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("code", "name", "outcome"),
+    [
+        (0, "Ki67 (advanced)", "supported"),
+        (1, "Ki67 (basic)", "unsupported"),
+        (2, "Flow cytometry model (basic)", "unsupported"),
+        (3, None, "legacy alias"),
+        (4, None, "legacy alias"),
+        (5, "Live", "supported"),
+        (6, "Flow cytometry model (separated)", "unsupported"),
+        (7, "Cycling-Quiescent model", "unsupported"),
+    ],
+)
+def test_cell_cycle_configurations(tmp_path, code, name, outcome):
+    model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
+    model.settings["initial_conditions"]["cell_positions"]["enabled"] = False
+    model.settings["user_parameters"]["number_of_cells"]["value"] = 1
+    phenotype = model.settings["cell_definitions"][0]["phenotype"]
+    selectors = [{"code": code}]
+    if name is not None:
+        selectors.append({"name": name})
+        selectors.append({"name": name.lower()})
+    path = tmp_path / "cycle.yaml"
+    for selector in selectors:
+        phenotype["cycle"] = selector
+        path.write_text(model.to_yaml(), encoding="utf-8")
+        result = validate("--validate", path, cwd=tmp_path)
+        if outcome == "unsupported":
+            assert result.returncode == 1, (selector, result.stderr)
+            assert f"Unsupported resident CUDA cycle {name}" in result.stderr
+        else:
+            assert result.returncode == 0, (selector, result.stderr)
+            assert f"Validated {path}" in result.stdout
+            if outcome == "legacy alias":
+                assert "Substituting standard_models().live" in result.stdout
+
+
+@pytest.mark.parametrize(("start", "end", "death"), [(0, 2, False), (1, 0, True)])
+def test_rejects_missing_phase_links(tmp_path, start, end, death):
+    model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
+    cell = model.get_cell_type("spheroid")
+    transition = PhaseTransition(start_index=start, end_index=end, rate=0.5)
+    if death:
+        cell.configure(death=[DeathModel(model="apoptosis", rate=0, transitions=[transition])])
+    else:
+        cell.configure(cycle=Cycle(model="advanced_ki67", transitions=[transition]))
+    path = tmp_path / "model.yaml"
+    path.write_text(model.to_yaml(), encoding="utf-8")
+
+    result = validate("--validate", path, cwd=tmp_path)
+    assert result.returncode == 1, result
+    assert f"No transition from phase {start} to phase {end}" in result.stderr
+
+
+def test_rule_aliases_share_one_target(tmp_path):
+    model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
+    model.settings["initial_conditions"]["cell_positions"]["enabled"] = False
+    model.settings["cell_rules"] = [{"enabled": True, "filename": str(tmp_path / "rules.csv")}]
+    source = tmp_path / "model.yaml"
+    source.write_text(model.to_yaml(), encoding="utf-8")
+    rules = tmp_path / "rules.csv"
+    first = "spheroid,nutrient,increases,cycle entry,1,0.1,1,0\n"
+    rules.write_text(first + "spheroid,pressure,decreases,exit from cycle phase 0,0,0.1,1,0\n", encoding="utf-8")
+    result = validate("--validate", source, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+
+    rules.write_text(first + first.replace("cycle entry", "exit from cycle phase 0"), encoding="utf-8")
+    result = validate("--validate", source, cwd=tmp_path)
+    assert result.returncode == 1
+    assert "Duplicate signal nutrient for behavior cycle entry" in result.stderr
 
 
 @pytest.mark.parametrize(

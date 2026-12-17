@@ -15,11 +15,7 @@ def cell_cloud(snapshot: Snapshot, *columns: str) -> pv.PolyData:
     """Return one point per cell with stable IDs, radii, type, death flag and requested columns."""
     cloud = pv.PolyData(snapshot.cell_column("position").copy())
     for name in dict.fromkeys(("ID", "radius", "cell_type", "dead", *columns)):
-        if name == "attack_target":
-            values = snapshot.cell_id_column(name)
-        else:
-            values = snapshot.cell_column(name)
-        cloud.point_data[name] = values.copy()
+        cloud.point_data[name] = snapshot.cell_column(name).copy()
     _set_units(cloud, snapshot)
     return cloud
 

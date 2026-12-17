@@ -7,7 +7,7 @@ import sys
 
 import numpy as np
 import pytest
-import yaml
+from physicell import Model
 
 sys.path.insert(0, "scripts")
 from compare_populations import compare_summaries, main, summarize_run
@@ -18,10 +18,10 @@ def test_precision_inputs_only_differ_by_seed(tmp_path):
     for seed in (5, 6):
         path = tmp_path / f"model-{seed}.yaml"
         assert main(["prepare", "--seed", str(seed), "--output", str(path)]) == 0
-        model = yaml.safe_load(path.read_text())
-        assert model["options"].pop("random_seed") == seed
-        assert not model["initial_conditions"]["cell_positions"]["enabled"]
-        assert model["user_parameters"]["number_of_cells"]["value"] == 10_000_000
+        model = Model.from_yaml(path).settings
+        assert int(model["options"].pop("random_seed")) == seed
+        assert model["initial_conditions"]["cell_positions"]["enabled"] == "false"
+        assert int(model["user_parameters"]["number_of_cells"]["value"]) == 10_000_000
         models.append(model)
     assert models[0] == models[1]
 

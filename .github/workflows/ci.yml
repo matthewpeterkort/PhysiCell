@@ -15,48 +15,32 @@ concurrency:
 
 jobs:
   host:
-    name: host-${{ matrix.platform }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {platform: linux, runner: ubuntu-latest, extras: 'test,viz'}
-          - {platform: macos, runner: macos-latest, extras: test}
-    runs-on: ${{ matrix.runner }}
+    name: host-linux
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: ${{ matrix.platform == 'linux' }}
+          submodules: true
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
           cache: pip
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y make g++ clang-tidy libyaml-dev pkg-config
-      - if: runner.os == 'macOS'
-        run: brew install libyaml pkgconf
-      - run: python -m pip install -e '.[${{ matrix.extras }}]'
+      - run: sudo apt-get update && sudo apt-get install -y make g++ clang-tidy libyaml-dev pkg-config
+      - run: python -m pip install -e '.[test,viz]'
       - run: make -j3 check
       - run: make -j3 check PRECISION=fp64 SLOT_BITS=64
-      - if: runner.os == 'macOS'
-        run: make check-analysis
-      - if: runner.os == 'Linux'
-        uses: actions/setup-node@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: '24'
-      - if: runner.os == 'Linux'
-        name: Precision comparison
+      - name: Precision comparison
         run: make -j3 check-precision
-      - if: runner.os == 'Linux'
-        name: Python tests and lint
+      - name: Python tests and lint
         run: |
           ruff check python scripts tests examples
           python -m pytest -m 'not gpu' --ignore=tests/test_validation.py
-      - if: runner.os == 'Linux'
-        name: C++ lint
+      - name: C++ lint
         run: make tidy-unused
-      - if: runner.os == 'Linux'
-        name: Documentation checks
+      - name: Documentation checks
         run: |
           python scripts/check_links.py
           git ls-files -z '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.2 --config .github/.markdownlint-cli2.jsonc
