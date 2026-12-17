@@ -1,4 +1,4 @@
-"""Process-isolated runs of the native simulator."""
+"""Launch simulations and read their artifacts."""
 
 from __future__ import annotations
 
@@ -9,9 +9,10 @@ import shutil
 import struct
 import subprocess
 from dataclasses import dataclass
+from importlib import import_module
 from numbers import Real
 from operator import index
-from os import PathLike
+from os import PathLike, fsencode
 from pathlib import Path
 from typing import Literal
 
@@ -32,7 +33,7 @@ class RunResult:
     """Summary and artifact paths for one completed run."""
 
     directory: Path
-    log_path: Path
+    log_path: Path | None
     simulation_time: float
     time_units: str
     cell_count: int
@@ -51,8 +52,13 @@ class RunResult:
         return Snapshot(self.snapshots[-1]) if self.snapshots else None
 
 
+@dataclass(frozen=True)
+class _ModelInput:
+    yaml: str
+
+
 def run(
-    model: str | PathLike[str],
+    model: str | PathLike[str] | _ModelInput,
     *,
     output_dir: str | PathLike[str],
     executable: str | PathLike[str] | None = None,
@@ -116,6 +122,34 @@ def run(
     if cell_capacity is not None and host_volume_slots > capacity:
         raise ValueError("host_volume_slots cannot exceed cell_capacity")
 
+    directory = Path(output_dir).resolve()
+    if isinstance(model, _ModelInput):
+        try:
+            native = import_module("._native", __package__)
+        except ModuleNotFoundError as error:
+            if error.name != f"{__package__}._native":
+                raise
+            raise RuntimeError("Install a PhysiCell CUDA wheel to simulate models.") from error
+        except ImportError as error:
+            raise RuntimeError(f"Could not load the PhysiCell CUDA engine: {error}") from error
+
+        directory.mkdir(parents=True)
+        model_path = directory / "model.yaml"
+        model_path.write_text(model.yaml, encoding="utf-8")
+        native.simulate(
+            fsencode(model_path),
+            fsencode(directory),
+            fsencode(source) if source is not None else None,
+            checkpoint_interval or 0.0,
+            -1 if snapshots is None else int(bool(snapshots)),
+            snapshot_format == "legacy",
+            gpus or 0,
+            host_volume_slots,
+            capacity if cell_capacity is not None else 0,
+            host_columns,
+        )
+        return _read_result(directory, None, source)
+
     work_dir = Path(cwd).resolve(strict=True) if cwd is not None else Path.cwd()
     if not work_dir.is_dir():
         raise NotADirectoryError(work_dir)
@@ -128,7 +162,6 @@ def run(
     else:
         binary = Path(executable).resolve(strict=True)
 
-    directory = Path(output_dir).resolve()
     directory.mkdir(parents=True)
     log_path = directory / "run.log"
     command = [str(binary), str(model_path), "--run-dir", str(directory)]
@@ -157,6 +190,10 @@ def run(
     if completed.returncode:
         raise SimulationError(completed.returncode, log_path)
 
+    return _read_result(directory, log_path, source)
+
+
+def _read_result(directory: Path, log_path: Path | None, source: Path | None) -> RunResult:
     summary = json.loads((directory / "run.json").read_text(encoding="utf-8"))
     if summary.get("schema_version") != 1:
         raise ValueError("Unsupported PhysiCell run summary schema version")

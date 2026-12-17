@@ -83,6 +83,13 @@ project_gpu: $(BUILD)/project_gpu
 $(BUILD)/project_gpu: $(MAIN) $(APP) $(FIELD) $(CUDA)
 	$(NVCC) $(NVCC_FLAGS) -Xcompiler=-pthread $^ $(CUDALIBS) -lcuda $(YAML_LIBS) -o $@
 
+.PHONY: python-extension
+python-extension: $(BUILD)/_native.so
+
+$(BUILD)/src/python_module.o: CPPFLAGS += $(PYTHON_CFLAGS)
+$(BUILD)/_native.so: $(BUILD)/src/python_module.o $(APP) $(FIELD) $(CUDA)
+	$(NVCC) $(NVCC_FLAGS) -shared -cudart=static -Xcompiler=-pthread $(LDFLAGS) $^ $(CUDALIBS) -lcuda $(YAML_LIBS) -o $@
+
 $(BUILD)/src/config/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
 $(BUILD)/src/output/snapshot.o: CPPFLAGS += -pthread
 
@@ -202,3 +209,4 @@ clean:
 
 .SECONDARY: $(HOST) $(CUDA_COMPONENTS) $(TEST_OBJECTS)
 -include $(patsubst %.o,%.d,$(MAIN) $(APP) $(FIELD) $(HOST) $(CUDA) $(CUDA_COMPONENTS) $(TEST_OBJECTS))
+-include $(BUILD)/src/python_module.d

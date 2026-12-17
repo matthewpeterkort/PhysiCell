@@ -9,6 +9,7 @@ import pytest
 import yaml
 
 from examples.glioblastoma.prepare import INPUTS, prepare
+from physicell import CellType, Domain, Model, Substrate, TimeSettings
 
 ROOT = Path(__file__).resolve().parents[1]
 EXECUTABLE = ROOT / "project_gpu"
@@ -56,6 +57,22 @@ def test_models(model, tmp_path):
     assert result.returncode == 0, result.stderr
     assert f"Validated {model}" in result.stdout
     assert not output.exists()
+
+
+def test_python_authored_model(tmp_path):
+    model = Model(
+        domain=Domain(use_2d=True),
+        time=TimeSettings(duration=10),
+        substrates=[Substrate(name="nutrient", initial_concentration=1)],
+        cell_types=[CellType(name="default", id=0)],
+        cells_per_type=5,
+        seed=42,
+    )
+    source = tmp_path / "model.yaml"
+    source.write_text(model.to_yaml(), encoding="utf-8")
+    result = validate("--validate", source, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert f"Validated {source}" in result.stdout
 
 
 @pytest.mark.parametrize(

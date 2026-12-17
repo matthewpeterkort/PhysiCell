@@ -1,10 +1,12 @@
 # PhysiCell settings support
 
-Use this reference when writing a YAML model or moving a PhysiCell 1.14.2 model to the CUDA engine. The baseline is the upstream release and its example XML. [Archived PhysiCell user guide (PDF)](https://raw.githubusercontent.com/MathCancer/PhysiCell/1.14.2/documentation-deprecated/User_Guide.pdf) · [PhysiCell 1.14.2 settings example](https://github.com/MathCancer/PhysiCell/blob/1.14.2/config/PhysiCell_settings.xml)
+Use this reference when setting keys in Python's `Model.settings`, writing YAML, or moving a PhysiCell 1.14.2 model to the CUDA engine. The baseline is the upstream release and its example XML. [Archived PhysiCell user guide (PDF)](https://raw.githubusercontent.com/MathCancer/PhysiCell/1.14.2/documentation-deprecated/User_Guide.pdf) · [PhysiCell 1.14.2 settings example](https://github.com/MathCancer/PhysiCell/blob/1.14.2/config/PhysiCell_settings.xml)
 
 **Supported** settings affect the CUDA run. **Limited** settings work within the documented constraints. The [support gaps](#support-gaps) table records settings that are ignored or rejected and what would be required to support them. Arbitrary project parameters and plug-in settings depend on the project that reads them.
 
 ## Convert an XML model
+
+Use `Model.from_xml(path)` to import XML in [Python](user-guide.md#simulate-a-model). To produce a standalone YAML file, use the converter script.
 
 ```sh
 python3 scripts/convert_model_xml.py path/to/PhysiCell_settings.xml path/to/model.yaml

@@ -5,14 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "physicell"
 version = "0.1.0"
-description = "Python interface for the standalone PhysiCell CUDA simulator"
+description = "Python interface for the PhysiCell CUDA engine"
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.24"]
+dependencies = ["numpy>=1.24", "PyYAML>=6"]
 
 [project.optional-dependencies]
 viz = ["pyvista>=0.46"]
 notebook = ["jupyterlab>=4", "matplotlib>=3.7", "pyvista[jupyter]>=0.46"]
-test = ["pytest>=8", "PyYAML>=6", "ruff>=0.10"]
+test = ["pytest>=8", "ruff>=0.10"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
