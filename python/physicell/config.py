@@ -275,7 +275,7 @@ def _enabled(settings: Mapping[str, Any], key: str = "enabled") -> bool:
     return str(settings.get(key, False)).lower() == "true"
 
 
-def _read_phases(settings):
+def _read_phases(settings, *, transition_key="phase_transition_rates"):
     durations = [
         PhaseDuration(index=int(row["index"]), duration=float(row["value"]),
                       fixed_duration=_enabled(row, "fixed_duration"))
@@ -285,7 +285,7 @@ def _read_phases(settings):
     transitions = [
         PhaseTransition(start_index=int(row["start_index"]), end_index=int(row["end_index"]),
                         rate=float(row["value"]), fixed_duration=_enabled(row, "fixed_duration"))
-        for row in settings.get("phase_transition_rates", settings.get("transition_rates", ()))
+        for row in settings.get(transition_key, ())
         if int(row["start_index"]) not in timed
     ]
     return {"transitions": transitions or None, "durations": durations or None}
@@ -317,11 +317,12 @@ def _read_death(settings: Mapping[str, Any]) -> DeathModel | None:
     else:
         return None
     parameters = settings.get("parameters")
+    transition_key = "transition_rates" if "transition_rates" in settings else "phase_transition_rates"
     return DeathModel(
         model=model,
         rate=float(settings.get("death_rate", 0)),
         parameters=DeathParameters(**_number_fields(DeathParameters, parameters)) if parameters is not None else None,
-        **_read_phases(settings),
+        **_read_phases(settings, transition_key=transition_key),
     )
 
 

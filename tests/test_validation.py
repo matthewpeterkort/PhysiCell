@@ -202,6 +202,23 @@ def test_cell_cycle_configurations(tmp_path, code, name, outcome):
                 assert "Substituting standard_models().live" in result.stdout
 
 
+@pytest.mark.parametrize(("start", "end", "death"), [(0, 2, False), (1, 0, True)])
+def test_rejects_missing_phase_links(tmp_path, start, end, death):
+    model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
+    cell = model.get_cell_type("spheroid")
+    transition = PhaseTransition(start_index=start, end_index=end, rate=0.5)
+    if death:
+        cell.configure(death=[DeathModel(model="apoptosis", rate=0, transitions=[transition])])
+    else:
+        cell.configure(cycle=Cycle(model="advanced_ki67", transitions=[transition]))
+    path = tmp_path / "model.yaml"
+    path.write_text(model.to_yaml(), encoding="utf-8")
+
+    result = validate("--validate", path, cwd=tmp_path)
+    assert result.returncode == 1, result
+    assert f"No transition from phase {start} to phase {end}" in result.stderr
+
+
 def test_rule_aliases_share_one_target(tmp_path):
     model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
     model.settings["initial_conditions"]["cell_positions"]["enabled"] = False

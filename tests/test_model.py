@@ -182,6 +182,21 @@ class TestModel(unittest.TestCase):
         cell.configure(motility=read.motility)
         self.assertEqual(cell.phenotype.motility.speed, 0.3)
 
+    def test_typed_death_edit_preserves_legacy_transition_precedence(self):
+        model = Model.from_yaml(Path(__file__).parent / "fixtures/growing/model.yaml")
+        definition = model.settings["cell_definitions"][0]
+        death = definition["phenotype"]["death"][0]
+        death["phase_transition_rates"] = [{"start_index": 0, "end_index": 1, "value": 0.25}]
+        death["transition_rates"] = [{"start_index": 0, "end_index": 1, "value": 0.5}]
+
+        cell = model.get_cell_type("spheroid")
+        typed_death = cell.phenotype.death
+        self.assertEqual(typed_death[0].transitions[0].rate, 0.5)
+        cell.configure(death=typed_death)
+        saved_death = definition["phenotype"]["death"][0]
+        self.assertEqual(saved_death["phase_transition_rates"][0]["value"], 0.5)
+        self.assertNotIn("transition_rates", saved_death)
+
     def test_typed_choices_reject_conflicts(self):
         cell = CellType(name="default", id=0)
         with self.assertRaisesRegex(ValueError, "rate or duration"):

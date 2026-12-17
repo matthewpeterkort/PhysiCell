@@ -94,8 +94,14 @@ void configure_phase_times(Cycle_Model& model, Cycle_Data& data,
         const auto end = transition.get("end_index").as_int();
         if (!valid_phase(start) || !valid_phase(end))
             throw std::invalid_argument("Invalid transition phase index in " + model.name);
+        auto& links = model.phase_links[start];
+        const auto link = std::find_if(links.begin(), links.end(),
+            [end](const Phase_Link& candidate) { return candidate.end_phase_index == end; });
+        if (link == links.end())
+            throw std::invalid_argument("No transition from phase " + std::to_string(start) +
+                                        " to phase " + std::to_string(end) + " in " + model.name);
         data.transition_rate(start, end) = transition.get("value").as_double();
-        model.phase_link(start, end).fixed_duration = transition.get("fixed_duration").as_bool();
+        link->fixed_duration = transition.get("fixed_duration").as_bool();
     }
     for (const auto duration : durations)
     {
