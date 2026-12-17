@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cuda/function.h"
+
 // Cell motion, mechanics, phenotype, rules, and secretion API.
 #include "field.h"
 #include "coordinates.h"
@@ -18,9 +20,7 @@ using cell_slot = unsigned int;
 #endif
 constexpr gpu_cell_id gpu_no_cell = ~gpu_cell_id{0};
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 inline constexpr std::size_t spring_row_offset(cell_slot slot, unsigned int degree)
 {
     return static_cast<std::size_t>(slot) * degree;

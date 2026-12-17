@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cuda/function.h"
+
 #include "../cell.h"
 
 #include <cmath>
@@ -13,9 +15,7 @@ inline constexpr real no_rule_result = -largest_real;
 inline constexpr real no_rule_result = -9e99;
 #endif
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 inline real hill_term(real signal, real half, real power)
 {
     if (signal == 0)
@@ -29,9 +29,7 @@ inline real hill_term(real signal, real half, real power)
 }
 
 template<class ReadSignal>
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 inline real evaluate_rule(const gpu_rule_signal* signals, const gpu_rule& rule,
                           bool dead, ReadSignal read_signal)
 {
@@ -55,9 +53,7 @@ inline real evaluate_rule(const gpu_rule_signal* signals, const gpu_rule& rule,
     return raised + (rule.minimum - raised) * (down / (real(1) + down));
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 inline real evaluate_density_rule(const real* density, unsigned int voxels,
                                   const gpu_rule_signal* signals, const gpu_rule& rule,
                                   const gpu_rule_job& job)

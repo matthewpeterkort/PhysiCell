@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cuda/function.h"
+
 #include "../field.h"
 
 #include <cstddef>
@@ -61,18 +63,14 @@ inline thomas_coefficients make_thomas_coefficients(const gpu_solver_params& par
     return result;
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 inline real thomas_blend(real current, real adjacent, real weight)
 {
     const auto delta = adjacent - current;
     return weight < 0 ? adjacent + weight * delta : current + weight * delta;
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 inline real thomas_forward(real value, real previous, real scale, real coefficient)
 {
     if constexpr (sizeof(real) == 4)
@@ -80,9 +78,7 @@ inline real thomas_forward(real value, real previous, real scale, real coefficie
     return (value + scale * previous) / coefficient;
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 inline real thomas_backward(real value, real previous, real coefficient)
 {
     if constexpr (sizeof(real) == 4)

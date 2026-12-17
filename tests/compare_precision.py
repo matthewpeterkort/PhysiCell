@@ -55,7 +55,7 @@ def load_run(executable: Path) -> dict[str, object]:
         kind = fields[0]
         try:
             if kind == "META" and len(fields) == 3:
-                metadata = (fields[1], int(fields[2]))
+                metadata = (fields[1].lower(), int(fields[2]))
             elif kind == "SAMPLE" and len(fields) == 4:
                 kernel, raw_index, raw_value = fields[1:]
                 index, value = int(raw_index), float(raw_value)
@@ -84,7 +84,7 @@ def load_run(executable: Path) -> dict[str, object]:
             raise ValueError(f"{executable}, output line {line_number}: {error}") from error
 
     expected_counts = {"diffusion": DIFFUSION_COUNT, "rule": RULE_COUNT, "volume": VOLUME_COUNT}
-    if metadata is None or metadata[0] not in {"host", "cuda"}:
+    if metadata is None or metadata[0] not in {"host", "cuda", "sycl"}:
         raise ValueError(f"{executable} did not identify its backend")
     if mass is None or not sentinel or len(lifecycle) != LIFECYCLE_COUNT:
         raise ValueError(f"{executable} omitted mass, sentinel, or lifecycle output")

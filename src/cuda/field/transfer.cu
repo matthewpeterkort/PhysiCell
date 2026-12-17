@@ -1,3 +1,4 @@
+#include "cuda/execution.cuh"
 #include "storage.cuh"
 #include "thomas.h"
 
@@ -71,11 +72,13 @@ void Gpu_Field_Deleter::operator()(gpu_field* g) const noexcept
     delete g;
 }
 
-static __global__ void fill_field_plane(real* plane, unsigned int voxels, real value)
+static void fill_field_plane(std::size_t work_items, real* plane, unsigned int voxels, real value)
 {
-    const auto index = blockIdx.x * blockDim.x + threadIdx.x;
-    if (index < voxels)
-        plane[index] = value;
+    Kokkos::parallel_for("fill_field_plane", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto index = flat;
+        if (index < voxels)
+            plane[index] = value;
+    });
 }
 
 void fill_field(gpu_field& field, std::span<const real> values)
@@ -89,10 +92,9 @@ void fill_field(gpu_field& field, std::span<const real> values)
         const auto offset = first * threads;
         for (std::size_t s = 0; s < values.size(); ++s)
         {
-            fill_field_plane<<<count, threads>>>(
+            fill_field_plane(static_cast<std::size_t>(count) * threads,
                 field.concentrations.data() + s * voxels + offset, voxels - offset,
                 values[s]);
-            CUDA_CHECK(cudaGetLastError());
         }
     });
 }

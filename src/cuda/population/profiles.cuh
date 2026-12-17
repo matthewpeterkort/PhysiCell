@@ -34,7 +34,7 @@ struct resident_profile_table
 
     static key_type key(const Profile& profile)
     {
-        return std::bit_cast<key_type>(profile);
+        return Kokkos::bit_cast<key_type>(profile);
     }
 
     unsigned int intern(const Profile& profile)
@@ -51,7 +51,7 @@ static resident_volume_profile volume_profile(const gpu_phenotype_input& input)
     return {input.fluid_rate, input.nuclear_rate, input.cytoplasmic_rate, input.calcification_rate};
 }
 
-static __host__ __device__ resident_profile_ids death_profiles(resident_entry entry,
+static KOKKOS_FUNCTION resident_profile_ids death_profiles(resident_entry entry,
     const resident_death& death, const resident_target_transitions& targets)
 {
     if (entry == resident_entry::lysis)

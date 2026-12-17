@@ -14,35 +14,33 @@ template<class Rule>
 static void update_host_volumes(gpu_resident_cells& p, real dt, cell_slot first, cell_slot end, Rule rule)
 {
     auto& pipeline = p.volume_staging.local_pipeline();
-    CUDA_CHECK(cudaEventRecord(pipeline.ready));
+    pipeline.ready.record(pipeline.owner);
     std::size_t submitted = 0;
     while (first < end)
     {
         const auto rows = std::min<cell_slot>(volume_pipeline::batch_size, end - first);
-        auto& batch = pipeline.batches[submitted % pipeline.batches.size()];
-        if (submitted < pipeline.batches.size())
-            CUDA_CHECK(cudaStreamWaitEvent(batch.stream, pipeline.ready, 0));
+        const auto index = submitted % pipeline.buffers.size();
+        const auto& space = pipeline.spaces[index];
+        if (submitted < pipeline.spaces.size())
+            pipeline.ready.wait(space);
         auto* host = p.view.volumes.tail + (first - p.view.volumes.first_host);
-        auto* device = batch.contents.data();
-        const auto bytes = static_cast<std::size_t>(rows) * sizeof(volume_components);
-        CUDA_CHECK(cudaMemcpyAsync(device, host, bytes, cudaMemcpyHostToDevice, batch.stream));
+        auto* device = pipeline.buffers[index].data();
+        Kokkos::View<volume_components*, Kokkos::SharedHostPinnedSpace, Kokkos::MemoryUnmanaged> source(host, rows);
+        Kokkos::View<volume_components*, DeviceSpace, Kokkos::MemoryUnmanaged> staging(device, rows);
+        Kokkos::deep_copy(space, staging, source);
         auto view = p.view;
         view.volumes = {.tail = device, .first_host = first};
-        resident_phenotype<<<resident_blocks(rows), resident_block, 0, batch.stream>>>(
+        resident_phenotype(space, rows,
             0, view, p.field.concentrations.data(), p.field.p.nv, dt, p.phenotype_epoch, first, rows, rule);
-        CUDA_CHECK(cudaGetLastError());
-        CUDA_CHECK(cudaMemcpyAsync(host, device, bytes, cudaMemcpyDeviceToHost, batch.stream));
+        Kokkos::deep_copy(space, source, staging);
         ++submitted;
         first += rows;
     }
 
-    // The default stream joins each queue before any birth, removal or
-    // interaction can copy or change an endpoint in the host column.
-    for (std::size_t i = 0; i < std::min(pipeline.batches.size(), submitted); ++i)
+    for (std::size_t i = 0; i < std::min(submitted, pipeline.spaces.size()); ++i)
     {
-        auto& batch = pipeline.batches[i];
-        CUDA_CHECK(cudaEventRecord(batch.finished, batch.stream));
-        CUDA_CHECK(cudaStreamWaitEvent(nullptr, batch.finished, 0));
+        pipeline.completed[i].record(pipeline.spaces[i]);
+        pipeline.completed[i].wait(pipeline.owner);
     }
 }
 
@@ -60,7 +58,7 @@ static void dispatch_phenotype_rows(gpu_resident_cells& p, real dt, Rule rule)
     const auto active = stage ? resident_cell_count(p) : p.work_rows;
     const auto prefix = stage ? std::min(split, active) : active;
     group.dispatch(p.cell_scope, resident_blocks(prefix), [&](auto first, auto count) {
-        resident_phenotype<<<count, resident_block>>>(first, p.view, field.concentrations.data(),
+        resident_phenotype(execution(), static_cast<std::size_t>(count) * resident_block, first, p.view, field.concentrations.data(),
             field.p.nv, dt, p.phenotype_epoch, 0, prefix, rule);
     });
     if (prefix == active)

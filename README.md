@@ -1,10 +1,10 @@
-# PhysiCell CUDA
+# PhysiCell GPU
 
 [![CI](https://github.com/matthewpeterkort/PhysiCell/actions/workflows/ci.yml/badge.svg)](https://github.com/matthewpeterkort/PhysiCell/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-BSD--3--Clause-blue)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/matthewpeterkort/PhysiCell)](https://github.com/matthewpeterkort/PhysiCell/releases)
 
-PhysiCell runs tissue simulations on Linux with NVIDIA CUDA or the experimental [Intel SYCL backend](docs/user-guide.md#intel-gpus-with-sycl). Both builds use the same model settings and Python interface.
+PhysiCell runs tissue simulations on Linux with NVIDIA CUDA or the experimental [Intel SYCL backend](docs/user-guide.md#intel-gpus-with-sycl). Both builds use the same Kokkos kernels, model settings and Python interface.
 
 ## Install the Python interface
 

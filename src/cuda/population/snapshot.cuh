@@ -7,75 +7,77 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cub/device/device_select.cuh>
 #include <future>
 #include <iostream>
 #include <limits>
 #include <span>
 #include <stdexcept>
-#include <thrust/iterator/counting_iterator.h>
 #include <type_traits>
 #include <vector>
 
 namespace BioFVM
 {
-static __global__ void resident_read_cells(resident_view view, resident_cell* output,
+static void resident_read_cells(std::size_t work_items, resident_view view, resident_cell* output,
                                            unsigned int offset, unsigned int count, const unsigned int* selected)
 {
-    const auto row = blockIdx.x * blockDim.x + threadIdx.x;
-    if (row >= count)
-        return;
-    const auto slot = selected ? selected[offset + row] : offset + row;
-    auto& cell = output[row];
-    const auto& state = view.cells[slot];
-    static_cast<resident_cell_attributes&>(cell) = state;
-    cell.radius = state.radius;
-    cell.elapsed = state.elapsed;
-    cell.rupture_volume = view.rupture_volume ? view.rupture_volume[slot] : real(0);
-    cell.phenotype = resident_phenotype_input(view, slot);
-    cell.pressure = view.pressure ? view.pressure[slot] : real(0);
-    cell.geometry_type = view.geometry_type ? view.geometry_type[slot] : state.type;
-    cell.nuclei = view.nuclei ? view.nuclei[slot] : 1;
-    cell.speed = view.migration_speed ? view.migration_speed[slot] : view.types[state.type].motility.speed;
-    cell.cytoplasmic_target = view.cytoplasmic_target ? view.cytoplasmic_target[slot] :
-        cell.phenotype.target_nuclear * cell.phenotype.target_ratio;
-    const auto motility = view.motility_or_zero(slot);
-    for (int axis = 0; axis < 3; ++axis)
-    {
-        cell.motility[axis] = motility.axes[axis];
-        cell.previous_velocity[axis] = state.previous_velocity[axis];
-        cell.orientation[axis] = view.orientation ? view.orientation[slot].axes[axis] : real(0);
-        cell.bias_direction[axis] = view.bias_direction ? view.bias_direction[slot].axes[axis]
-                                                       : view.types[state.type].motility.bias_direction[axis];
-    }
-    for (unsigned int s = 0; s < resident_max_substrates; ++s)
-        cell.secretion[s] = s < view.substrates_count ? resident_secretion_rate(view, slot, s) : real(0);
-    for (unsigned int d = 0; d < resident_death_models; ++d)
-        cell.death_rates[d] = resident_death_rate(view, slot, d);
+    Kokkos::parallel_for("resident_read_cells", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto row = flat;
+        if (row >= count)
+            return;
+        const auto slot = selected ? selected[offset + row] : offset + row;
+        auto& cell = output[row];
+        const auto& state = view.cells[slot];
+        static_cast<resident_cell_attributes&>(cell) = state;
+        cell.radius = state.radius;
+        cell.elapsed = state.elapsed;
+        cell.rupture_volume = view.rupture_volume ? view.rupture_volume[slot] : real(0);
+        cell.phenotype = resident_phenotype_input(view, slot);
+        cell.pressure = view.pressure ? view.pressure[slot] : real(0);
+        cell.geometry_type = view.geometry_type ? view.geometry_type[slot] : state.type;
+        cell.nuclei = view.nuclei ? view.nuclei[slot] : 1;
+        cell.speed = view.migration_speed ? view.migration_speed[slot] : view.types[state.type].motility.speed;
+        cell.cytoplasmic_target = view.cytoplasmic_target ? view.cytoplasmic_target[slot] :
+            cell.phenotype.target_nuclear * cell.phenotype.target_ratio;
+        const auto motility = view.motility_or_zero(slot);
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            cell.motility[axis] = motility.axes[axis];
+            cell.previous_velocity[axis] = state.previous_velocity[axis];
+            cell.orientation[axis] = view.orientation ? view.orientation[slot].axes[axis] : real(0);
+            cell.bias_direction[axis] = view.bias_direction ? view.bias_direction[slot].axes[axis]
+                                                           : view.types[state.type].motility.bias_direction[axis];
+        }
+        for (unsigned int s = 0; s < resident_max_substrates; ++s)
+            cell.secretion[s] = s < view.substrates_count ? resident_secretion_rate(view, slot, s) : real(0);
+        for (unsigned int d = 0; d < resident_death_models; ++d)
+            cell.death_rates[d] = resident_death_rate(view, slot, d);
+    });
 }
 
 // Hashing only proposes a match. A collision with a different state gets
 // its own complete record, and a high-entropy snapshot uses the full path.
-static __device__ unsigned int snapshot_bucket(const resident_cell_state& cell, unsigned int mask, bool dense_volume)
+static KOKKOS_FUNCTION unsigned int snapshot_bucket(const resident_cell_state& cell, unsigned int mask, bool dense_volume)
 {
-    auto bits = __double_as_longlong(cell.elapsed);
+    auto bits = Kokkos::bit_cast<std::uint64_t>(static_cast<double>(cell.elapsed));
     if (!dense_volume)
-        bits ^= __double_as_longlong(cell.total_volume);
+        bits ^= Kokkos::bit_cast<std::uint64_t>(static_cast<double>(cell.total_volume));
     return mix_random_bits(static_cast<std::uint64_t>(bits) ^
         (static_cast<std::uint64_t>(cell.motility_suppressed) << 63) ^
         (static_cast<std::uint64_t>(cell.type) << 32) ^ cell.phase) & mask;
 }
 
-static __global__ void resident_snapshot_representatives(resident_view view, unsigned int* representatives,
+static void resident_snapshot_representatives(std::size_t work_items, resident_view view, unsigned int* representatives,
                                                          unsigned int mask, bool dense_volume)
 {
-    const auto slot = blockIdx.x * blockDim.x + threadIdx.x;
-    if (slot < view.control->count)
-        atomicMin(representatives + snapshot_bucket(view.cells[slot], mask, dense_volume), slot);
+    Kokkos::parallel_for("resident_snapshot_representatives", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto slot = static_cast<unsigned int>(flat);
+        if (slot < view.control->count)
+            Kokkos::atomic_fetch_min(representatives + snapshot_bucket(view.cells[slot], mask, dense_volume), slot);
+    });
 }
 
 template<class T>
-static __device__ bool same_snapshot_bits(const T& a, const T& b)
+static KOKKOS_FUNCTION bool same_snapshot_bits(const T& a, const T& b)
 {
     static_assert(std::is_trivially_copyable_v<T> && sizeof(T) % sizeof(std::uint32_t) == 0);
     constexpr auto words = sizeof(T) / sizeof(std::uint32_t);
@@ -97,7 +99,7 @@ struct snapshot_profiles
     unsigned int mask;
     bool dense_volume;
 
-    __device__ unsigned int representative(unsigned int slot) const
+    KOKKOS_FUNCTION unsigned int representative(unsigned int slot) const
     {
         const auto& cell = view.cells[slot];
         const auto first = representatives[snapshot_bucket(cell, mask, dense_volume)];
@@ -123,52 +125,56 @@ struct snapshot_profiles
         return first;
     }
 
-    __device__ bool operator()(unsigned int slot) const { return representative(slot) == slot; }
+    KOKKOS_FUNCTION bool operator()(unsigned int slot) const { return representative(slot) == slot; }
 };
 
-static __global__ void resident_map_profiles(snapshot_profiles profiles, const unsigned int* selected,
+static void resident_map_profiles(std::size_t work_items, snapshot_profiles profiles, const unsigned int* selected,
                                              unsigned int size, unsigned int* indices)
 {
-    const auto slot = blockIdx.x * blockDim.x + threadIdx.x;
-    if (slot >= profiles.view.control->count)
-        return;
-    // CUB selects in slot order, so this index is reproducible even when
-    // several blocks compete to choose the first cell in the same bucket.
-    const auto target = profiles.representative(slot);
-    unsigned int lower = 0, upper = size;
-    while (lower < upper)
-    {
-        const auto mid = lower + (upper - lower) / 2;
-        if (selected[mid] < target)
-            lower = mid + 1;
-        else
-            upper = mid;
-    }
-    indices[slot] = lower;
+    Kokkos::parallel_for("resident_map_profiles", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto slot = static_cast<unsigned int>(flat);
+        if (slot >= profiles.view.control->count)
+            return;
+        // CUB selects in slot order, so this index is reproducible even when
+        // several blocks compete to choose the first cell in the same bucket.
+        const auto target = profiles.representative(slot);
+        unsigned int lower = 0, upper = size;
+        while (lower < upper)
+        {
+            const auto mid = lower + (upper - lower) / 2;
+            if (selected[mid] < target)
+                lower = mid + 1;
+            else
+                upper = mid;
+        }
+        indices[slot] = lower;
+    });
 }
 
-static __global__ void resident_project_snapshot(resident_view view, resident_snapshot_row* output,
+static void resident_project_snapshot(std::size_t work_items, resident_view view, resident_snapshot_row* output,
                                                 unsigned int offset, unsigned int rows)
 {
-    const auto row = blockIdx.x * blockDim.x + threadIdx.x;
-    if (row >= rows)
-        return;
-    const auto slot = offset + row;
-    const auto& cell = view.cells[slot];
-    auto& record = output[row];
-    record.id = cell.id;
-    record.type = view.types[cell.type].id;
-    const auto motility = view.motility_or_zero(slot);
-    for (unsigned int axis = 0; axis < 3; ++axis)
-    {
-        record.position[axis] = view.frame.world(view.locations[slot].position[axis], axis);
-        record.orientation[axis] = view.orientation[slot].axes[axis];
-        record.motility[axis] = motility.axes[axis];
-    }
-    record.pressure = view.pressure[slot];
-    for (unsigned int d = 0; d < resident_death_models; ++d)
-        record.death_rates[d] = resident_death_rate(view, slot, d);
-    record.radius = cell.radius;
+    Kokkos::parallel_for("resident_project_snapshot", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto row = flat;
+        if (row >= rows)
+            return;
+        const auto slot = offset + row;
+        const auto& cell = view.cells[slot];
+        auto& record = output[row];
+        record.id = cell.id;
+        record.type = view.types[cell.type].id;
+        const auto motility = view.motility_or_zero(slot);
+        for (unsigned int axis = 0; axis < 3; ++axis)
+        {
+            record.position[axis] = view.frame.world(view.locations[slot].position[axis], axis);
+            record.orientation[axis] = view.orientation[slot].axes[axis];
+            record.motility[axis] = motility.axes[axis];
+        }
+        record.pressure = view.pressure[slot];
+        for (unsigned int d = 0; d < resident_death_models; ++d)
+            record.death_rates[d] = resident_death_rate(view, slot, d);
+        record.radius = cell.radius;
+    });
 }
 
 // MAT v4 caps saved populations at INT32_MAX. Reuse the idle bin buffers
@@ -187,20 +193,12 @@ static unsigned int snapshot_count(cell_slot rows)
 
 static unsigned int select_profiles(gpu_resident_cells& p, unsigned int count, snapshot_profiles profiles)
 {
-    CUDA_CHECK(cudaMemsetAsync(snapshot_words(p.bin_keys), 0xff, (profiles.mask + 1) * sizeof(unsigned int)));
-    resident_snapshot_representatives<<<resident_blocks(count), resident_block>>>(
+    fill_bytes(snapshot_words(p.bin_keys), 0xff, (profiles.mask + 1) * sizeof(unsigned int));
+    resident_snapshot_representatives(static_cast<std::size_t>(resident_blocks(count)) * resident_block,
         p.view, snapshot_words(p.bin_keys), profiles.mask, profiles.dense_volume);
-    CUDA_CHECK(cudaGetLastError());
-    std::size_t bytes = 0;
-    const auto select = [&](void* scratch) {
-        CUDA_CHECK(cub::DeviceSelect::If(scratch, bytes, thrust::make_counting_iterator(0u),
-            snapshot_words(p.moved_slots), p.moved_count.data(), count, profiles));
-    };
-    select(nullptr);
-    p.select_scratch.reserve(bytes);
-    select(p.select_scratch.data());
+    select_rows<unsigned int>(nullptr, snapshot_words(p.moved_slots), p.moved_count.data(), count, profiles);
     cell_slot selected = 0;
-    CUDA_CHECK(cudaMemcpy(&selected, p.moved_count.data(), sizeof(selected), cudaMemcpyDeviceToHost));
+    download_bytes(&selected, p.moved_count.data(), sizeof(selected));
     return snapshot_count(selected);
 }
 
@@ -237,12 +235,11 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, residen
     // The second half of the bucket buffer can always hold the compact
     // list of representatives. This frees the other key array for indices.
     auto* slots = snapshot_words(p.bin_keys) + buckets;
-    CUDA_CHECK(cudaMemcpyAsync(slots, snapshot_words(p.moved_slots), selected * sizeof(unsigned int), cudaMemcpyDeviceToDevice));
-    resident_map_profiles<<<resident_blocks(count), resident_block>>>(profiles, slots, selected, snapshot_words(p.moved_slots));
-    CUDA_CHECK(cudaGetLastError());
+    copy_device(slots, snapshot_words(p.moved_slots), selected * sizeof(unsigned int));
+    resident_map_profiles(static_cast<std::size_t>(resident_blocks(count)) * resident_block, profiles, slots, selected, snapshot_words(p.moved_slots));
     snapshot.profile_indices.resize(count);
-    CUDA_CHECK(cudaMemcpy(snapshot.profile_indices.data(), snapshot_words(p.moved_slots),
-                          count * sizeof(unsigned int), cudaMemcpyDeviceToHost));
+    download_bytes(snapshot.profile_indices.data(), snapshot_words(p.moved_slots),
+                          count * sizeof(unsigned int));
     snapshot.dense_volume = profiles.dense_volume;
     return selected;
 }
@@ -276,14 +273,16 @@ struct snapshot_staging
     }
 };
 
-static __global__ void resident_project_volumes(resident_view view, resident_snapshot_volume* output,
+static void resident_project_volumes(std::size_t work_items, resident_view view, resident_snapshot_volume* output,
                                                unsigned int offset, unsigned int rows)
 {
-    const auto row = blockIdx.x * blockDim.x + threadIdx.x;
-    if (row >= rows)
-        return;
-    const auto& v = view.volume(offset + row);
-    output[row] = {view.cells[offset + row].total_volume, v.nuclear, v.fluid};
+    Kokkos::parallel_for("resident_project_volumes", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto row = flat;
+        if (row >= rows)
+            return;
+        const auto& v = view.volume(offset + row);
+        output[row] = {view.cells[offset + row].total_volume, v.nuclear, v.fluid};
+    });
 }
 
 template<class Row>
@@ -295,11 +294,10 @@ static void resident_download_projection(gpu_resident_cells& p, unsigned int fir
     {
         const auto rows = std::min(staging.size, count - offset);
         if constexpr (std::is_same_v<Row, resident_snapshot_row>)
-            resident_project_snapshot<<<resident_blocks(rows), resident_block>>>(p.view, staging.data(), first + offset, rows);
+            resident_project_snapshot(static_cast<std::size_t>(resident_blocks(rows)) * resident_block, p.view, staging.data(), first + offset, rows);
         else
-            resident_project_volumes<<<resident_blocks(rows), resident_block>>>(p.view, staging.data(), first + offset, rows);
-        CUDA_CHECK(cudaGetLastError());
-        CUDA_CHECK(cudaMemcpy(output.data() + offset, staging.data(), rows * sizeof(Row), cudaMemcpyDeviceToHost));
+            resident_project_volumes(static_cast<std::size_t>(resident_blocks(rows)) * resident_block, p.view, staging.data(), first + offset, rows);
+        download_bytes(output.data() + offset, staging.data(), rows * sizeof(Row));
         offset += rows;
     }
 }
@@ -329,10 +327,9 @@ static void resident_capture_cell_records(gpu_resident_cells& p, resident_snapsh
         for (unsigned int offset = 0; offset < records; )
         {
             const auto rows = std::min(staging.size, records - offset);
-            resident_read_cells<<<resident_blocks(rows), resident_block>>>(p.view, staging.data(), offset, rows, selected);
-            CUDA_CHECK(cudaGetLastError());
+            resident_read_cells(static_cast<std::size_t>(resident_blocks(rows)) * resident_block, p.view, staging.data(), offset, rows, selected);
             const auto bytes = rows * sizeof(resident_cell);
-            CUDA_CHECK(cudaMemcpy(snapshot.cells.data() + offset, staging.data(), bytes, cudaMemcpyDeviceToHost));
+            download_bytes(snapshot.cells.data() + offset, staging.data(), bytes);
             offset += rows;
         }
     }
@@ -340,15 +337,15 @@ static void resident_capture_cell_records(gpu_resident_cells& p, resident_snapsh
     {
         snapshot.locations.resize(count);
         if (count)
-            CUDA_CHECK(cudaMemcpy(snapshot.locations.data(), p.view.locations,
-                                  count * sizeof(*p.view.locations), cudaMemcpyDeviceToHost));
+            download_bytes(snapshot.locations.data(), p.view.locations,
+                                  count * sizeof(*p.view.locations));
     }
     if (p.view.custom_width)
     {
         snapshot.custom_values.resize(static_cast<std::size_t>(count) * p.view.custom_width);
         if (count)
-            CUDA_CHECK(cudaMemcpy(snapshot.custom_values.data(), p.view.custom_values,
-                                  snapshot.custom_values.size() * sizeof(real), cudaMemcpyDeviceToHost));
+            download_bytes(snapshot.custom_values.data(), p.view.custom_values,
+                                  snapshot.custom_values.size() * sizeof(real));
     }
     if (p.attacks.data())
     {
@@ -361,7 +358,7 @@ static void resident_capture_cell_records(gpu_resident_cells& p, resident_snapsh
         snapshot.rule_rates.layout = p.snapshot_rule_layout;
         snapshot.rule_rates.width = p.view.rule_state.rate_width;
         snapshot.rule_rates.values.resize(rates.size());
-        CUDA_CHECK(cudaMemcpy(snapshot.rule_rates.values.data(), rates.data(), rates.size_bytes(), cudaMemcpyDeviceToHost));
+        download_bytes(snapshot.rule_rates.values.data(), rates.data(), rates.size_bytes());
     }
     if (p.view.spring_degree)
     {
@@ -409,8 +406,7 @@ static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& 
     const auto previous_count = snapshot_count(contact_count.front());
     std::vector<unsigned int> counts(previous_count);
     if (previous_count)
-        CUDA_CHECK(cudaMemcpy(counts.data(), p.contact_counts, previous_count * sizeof(unsigned int),
-                              cudaMemcpyDefault));
+        download_bytes(counts.data(), p.contact_counts, previous_count * sizeof(unsigned int));
     snapshot.contact_offsets.assign(previous_count + 1, 0);
     for (unsigned int row = 0; row < previous_count; ++row)
     {
@@ -426,13 +422,12 @@ static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& 
     // for the CSR offsets and the other for whole rows of edges. A cell can
     // have at most capacity - 1 distinct neighbors, so every row fits.
     const auto& offsets = snapshot.contact_offsets;
-    CUDA_CHECK(cudaMemcpy(snapshot_words(p.bin_keys), offsets.data(), offsets.size() * sizeof(unsigned int), cudaMemcpyHostToDevice));
+    upload_bytes(snapshot_words(p.bin_keys), offsets.data(), offsets.size() * sizeof(unsigned int));
     const resident_pair_view view{p.motion.mechanics_grid, p.pairs.data(), p.contact_locations.data(), p.centers.data(),
         p.voxel_reach.data(), p.mechanics_index.ranges, p.mechanics_index.sorted_slots, p.neighbor_offsets.data(), p.neighbors.data(), p.affinities.data(), nullptr,
         p.types_count, p.contact_heads.data(), p.contact_members.data(), p.maximum_extent.data(), p.view.types, p.type_pair_strengths.data()};
     snapshot.contact_ids.resize(previous_count);
-    CUDA_CHECK(cudaMemcpy(snapshot.contact_ids.data(), p.contact_ids, previous_count * sizeof(gpu_cell_id),
-                          cudaMemcpyDefault));
+    download_bytes(snapshot.contact_ids.data(), p.contact_ids, previous_count * sizeof(gpu_cell_id));
     const auto blocks = resident_blocks(previous_count);
     for (unsigned int first = 0; first < previous_count;)
     {
@@ -444,14 +439,13 @@ static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& 
         if (p.implicit_mechanics_bins)
             with_spatial_cells(p, [&](const auto* cells) {
                 const auto geometry = resident_fine_pairs(p, p.sorted_positions, cells);
-                write_pair_contacts<true><<<blocks, resident_block>>>(
+                write_pair_contacts<true>(static_cast<std::size_t>(blocks) * resident_block,
                     geometry, previous_count, snapshot_words(p.bin_keys), snapshot_words(p.moved_slots), first, end);
             });
         else
-            write_pair_contacts<<<blocks, resident_block>>>(view, previous_count, snapshot_words(p.bin_keys), snapshot_words(p.moved_slots), first, end);
-        CUDA_CHECK(cudaGetLastError());
+            write_pair_contacts(static_cast<std::size_t>(blocks) * resident_block, view, previous_count, snapshot_words(p.bin_keys), snapshot_words(p.moved_slots), first, end);
         const auto bytes = (offsets[end] - offsets[first]) * sizeof(unsigned int);
-        CUDA_CHECK(cudaMemcpy(snapshot.contacts.data() + offsets[first], snapshot_words(p.moved_slots), bytes, cudaMemcpyDeviceToHost));
+        download_bytes(snapshot.contacts.data() + offsets[first], snapshot_words(p.moved_slots), bytes);
         first = end;
     }
 }

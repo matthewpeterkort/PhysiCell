@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <cub/device/device_select.cuh>
 #include <vector>
 
 namespace BioFVM
@@ -50,7 +49,7 @@ struct resident_contact_event
     gpu_interaction_result& event;
     bool& blocked;
 
-    __host__ __device__ void operator()(cell_slot target_slot, unsigned int draw)
+    KOKKOS_FUNCTION void operator()(cell_slot target_slot, unsigned int draw)
     {
         const auto& target = view.cells[target_slot];
         if (target.total_volume < real(1e-15))
@@ -78,7 +77,7 @@ struct resident_contact_event
     }
 };
 
-static __device__ bool resident_absorb(resident_view view, cell_slot source, cell_slot target, bool fuse)
+static KOKKOS_FUNCTION bool resident_absorb(const resident_view& view, cell_slot source, cell_slot target, bool fuse)
 {
     if (target == gpu_no_contact)
         return false;
@@ -131,7 +130,7 @@ static __device__ bool resident_absorb(resident_view view, cell_slot source, cel
     return true;
 }
 
-static __device__ void resident_combine(resident_view view, cell_slot source, cell_slot target, bool fuse,
+static KOKKOS_FUNCTION void resident_combine(const resident_view& view, cell_slot source, cell_slot target, bool fuse,
                                         cell_slot* removals)
 {
     if (!resident_absorb(view, source, target, fuse))
@@ -141,18 +140,18 @@ static __device__ void resident_combine(resident_view view, cell_slot source, ce
     view.control->population_events = removal_event;
 }
 
-static __device__ bool live_attack_target(resident_view view, cell_slot slot)
+static KOKKOS_FUNCTION bool live_attack_target(const resident_view& view, cell_slot slot)
 {
     return slot != gpu_no_contact && view.cells[slot].death < 0 && view.cells[slot].total_volume >= real(1e-15);
 }
 
-static __device__ bool attack_expires(resident_view view, cell_slot actor, real dt, std::uint64_t epoch)
+static KOKKOS_FUNCTION bool attack_expires(const resident_view& view, cell_slot actor, real dt, std::uint64_t epoch)
 {
     const auto& cell = view.cells[actor];
     return event_occurs(dt / (real(1e-15) + view.types[cell.type].attack_duration), view.seed, epoch, cell.id, 7, 0);
 }
 
-static __device__ bool resident_start_attack(resident_view view, cell_slot actor, cell_slot target)
+static KOKKOS_FUNCTION bool resident_start_attack(const resident_view& view, cell_slot actor, cell_slot target)
 {
     if (!live_attack_target(view, target) || !resident_attach(view, actor, target, spring_owner::attack))
         return false;
@@ -160,77 +159,81 @@ static __device__ bool resident_start_attack(resident_view view, cell_slot actor
     return true;
 }
 
-static __global__ void resident_apply_interactions(resident_view view, const gpu_cell_id* order,
+static void resident_apply_interactions(resident_view view, const gpu_cell_id* order,
     const cell_slot* ordered_slots, const unsigned long long* claims, const gpu_interaction_result* events, real dt, std::uint64_t epoch,
     cell_slot* removals)
 {
-    view.control->interaction_removals = 0;
-    for (cell_slot i = 0; i < view.control->count && order[i] != gpu_no_cell; ++i)
-    {
-        const auto slot = ordered_slots[i];
-        const auto& cell = view.cells[slot];
-        if (cell.death >= 0 || cell.total_volume < real(1e-15))
-            continue;
-        auto event = events[slot];
-        filter_interaction_claims(event, cell.id, claims);
-        resident_combine(view, slot, event.ingest, false, removals);
-        if (view.attacks && event.attack != gpu_no_contact && view.attacks[slot].target == gpu_no_contact)
-            resident_start_attack(view, slot, event.attack);
-        resident_combine(view, slot, event.fuse, true, removals);
-        if (!view.attacks || view.attacks[slot].target == gpu_no_contact)
-            continue;
-        auto& attack = view.attacks[slot];
-        const auto& type = view.types[cell.type];
-        const bool target_live = live_attack_target(view, attack.target);
-        if (target_live)
+    Kokkos::parallel_for("resident_apply_interactions", RowRange(execution(), 0, 1), KOKKOS_LAMBDA(std::size_t) {
+        view.control->interaction_removals = 0;
+        for (cell_slot i = 0; i < view.control->count && order[i] != gpu_no_cell; ++i)
         {
-            const auto damage = type.attack_damage * dt;
-            view.damage[attack.target] += damage;
-            view.attacks[attack.target].time += dt;
-            attack.delivered += damage;
+            const auto slot = ordered_slots[i];
+            const auto& cell = view.cells[slot];
+            if (cell.death >= 0 || cell.total_volume < real(1e-15))
+                continue;
+            auto event = events[slot];
+            filter_interaction_claims(event, cell.id, claims);
+            resident_combine(view, slot, event.ingest, false, removals);
+            if (view.attacks && event.attack != gpu_no_contact && view.attacks[slot].target == gpu_no_contact)
+                resident_start_attack(view, slot, event.attack);
+            resident_combine(view, slot, event.fuse, true, removals);
+            if (!view.attacks || view.attacks[slot].target == gpu_no_contact)
+                continue;
+            auto& attack = view.attacks[slot];
+            const auto& type = view.types[cell.type];
+            const bool target_live = live_attack_target(view, attack.target);
+            if (target_live)
+            {
+                const auto damage = type.attack_damage * dt;
+                view.damage[attack.target] += damage;
+                view.attacks[attack.target].time += dt;
+                attack.delivered += damage;
+            }
+            if (!target_live || attack_expires(view, slot, dt, epoch))
+                resident_stop_attack(view, slot);
         }
-        if (!target_live || attack_expires(view, slot, dt, epoch))
-            resident_stop_attack(view, slot);
-    }
+    });
 }
 
-static __global__ void resident_apply_independent_interactions(resident_view view, const gpu_cell_id* order,
+static void resident_apply_independent_interactions(std::size_t work_items, resident_view view, const gpu_cell_id* order,
     const cell_slot* ordered_slots, const unsigned long long* claims, const gpu_interaction_result* events,
     cell_slot* targets)
 {
-    const auto rank = static_cast<cell_slot>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (rank >= view.capacity)
-        return;
-    const auto target_index = static_cast<std::size_t>(rank) * 2;
-    targets[target_index] = gpu_no_contact;
-    targets[target_index + 1] = gpu_no_contact;
-    if (rank >= view.control->count || order[rank] == gpu_no_cell || view.control->exhausted)
-        return;
+    Kokkos::parallel_for("resident_apply_independent_interactions", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto rank = static_cast<cell_slot>(flat);
+        if (rank >= view.capacity)
+            return;
+        const auto target_index = static_cast<std::size_t>(rank) * 2;
+        targets[target_index] = gpu_no_contact;
+        targets[target_index + 1] = gpu_no_contact;
+        if (rank >= view.control->count || order[rank] == gpu_no_cell || view.control->exhausted)
+            return;
 
-    const auto slot = ordered_slots[rank];
-    const auto& cell = view.cells[slot];
-    if (cell.death >= 0 || cell.total_volume < real(1e-15))
-        return;
-    auto event = events[slot];
-    filter_interaction_claims(event, cell.id, claims);
-    const auto ingest = resident_absorb(view, slot, event.ingest, false) ? event.ingest : gpu_no_contact;
-    const auto fuse = resident_absorb(view, slot, event.fuse, true) ? event.fuse : gpu_no_contact;
-    targets[target_index] = ingest;
-    targets[target_index + 1] = fuse;
+        const auto slot = ordered_slots[rank];
+        const auto& cell = view.cells[slot];
+        if (cell.death >= 0 || cell.total_volume < real(1e-15))
+            return;
+        auto event = events[slot];
+        filter_interaction_claims(event, cell.id, claims);
+        const auto ingest = resident_absorb(view, slot, event.ingest, false) ? event.ingest : gpu_no_contact;
+        const auto fuse = resident_absorb(view, slot, event.fuse, true) ? event.fuse : gpu_no_contact;
+        targets[target_index] = ingest;
+        targets[target_index + 1] = fuse;
+    });
 }
 
 struct resident_has_target
 {
-    __host__ __device__ bool operator()(cell_slot target) const { return target != gpu_no_contact; }
+    KOKKOS_FUNCTION bool operator()(cell_slot target) const { return target != gpu_no_contact; }
 };
 
-static cudaError_t select_interaction_removals(gpu_resident_cells& population, void* scratch)
+static void select_interaction_removals(gpu_resident_cells& population)
 {
     const auto capacity = static_cast<std::size_t>(population.view.capacity);
     if (capacity > std::numeric_limits<std::size_t>::max() / 2)
-        return cudaErrorInvalidValue;
+        throw std::length_error("Interaction targets exceed size_t");
     const auto* targets = reinterpret_cast<const cell_slot*>(population.interaction_keys.data());
-    return cub::DeviceSelect::If(scratch, population.interaction_select_bytes, targets,
+    select_rows(targets,
         population.moved_slots, population.moved_count.data(),
         capacity * 2, resident_has_target{});
 }

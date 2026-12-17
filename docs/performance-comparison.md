@@ -1,6 +1,14 @@
 # Performance and memory layout
 
-## Current glioblastoma timings
+## Comparing the Kokkos build
+
+The saved GPU timings below predate the Kokkos migration. The new CUDA and SYCL builds still need hardware measurements.
+
+To measure the cost of the migration, compare the previous CUDA executable with Kokkos CUDA on the same GPU. Use the same compiler, target architecture, precision, slot width, input files, random seed and snapshot settings. Run the [one-hour glioblastoma case](../examples/glioblastoma/README.md#performance) once to warm up each executable. Alternate the executables across repeated trials and report both the median and spread of wall times. Check the final cell counts and field values before comparing speed. Record peak device memory too, since the stable sort uses temporary storage.
+
+Measure Intel SYCL separately on the target device. Report the first run separately from runs with a warm SYCL kernel cache.
+
+## Glioblastoma timings before Kokkos
 
 The synthetic glioblastoma comparison advanced one simulated hour on OHSU ARC. The process medians are 59.91 s for the CPU reference driver and 1.15 s for one A100, or 52.1×. Both use the same synthetic tissue and dose files, with snapshots disabled. The CPU driver uses the model authors' original field solver, cell container, and callbacks in FP64 on 12 Xeon Gold 6142 cores. The CUDA run uses FP32 on an A100-SXM4-80GB with eight Xeon Gold 6326 host cores. [Example benchmark](../examples/glioblastoma/README.md#performance) · [Saved measurements](../examples/glioblastoma/results/measurements.json)
 

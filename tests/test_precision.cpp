@@ -222,7 +222,7 @@ bool lifecycle(Field& field)
 int main()
 {
     std::cout << std::setprecision(std::numeric_limits<double>::max_digits10);
-    std::cout << "META " << (gpu_backend_is_cuda() ? "cuda" : "host") << ' ' << sizeof(real) * 8 << '\n';
+    std::cout << "META " << (uses_kokkos() ? batch_backend() : "host") << ' ' << sizeof(real) * 8 << '\n';
     try
     {
         auto params = make_diffusion_params();

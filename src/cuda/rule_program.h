@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cuda/function.h"
+
 #include "cell.h"
 #include "cell/rules.cuh"
 
@@ -15,9 +17,7 @@ struct rule_target
     resident_behavior behavior;
     unsigned int index;
 
-#if defined(__CUDACC__)
-    __host__ __device__
-#endif
+    PC_FUNCTION
     unsigned int key() const
     {
         return (static_cast<unsigned int>(behavior) << 16) | index;
@@ -54,9 +54,7 @@ struct rule_rate_index
     const rule_rate_binding* bindings;
 
     template<class Rate>
-#if defined(__CUDACC__)
-    __host__ __device__
-#endif
+    PC_FUNCTION
     Rate resolve(unsigned int type, rule_target target, const real* values, Rate base) const
     {
         const auto key = target.key();

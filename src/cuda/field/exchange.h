@@ -1,12 +1,12 @@
 #pragma once
 
+#include "cuda/function.h"
+
 #include "../precision.h"
 
 namespace BioFVM
 {
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 inline real implicit_exchange(real value, real source, real secretion, real uptake)
 {
     if constexpr (sizeof(real) == 4)

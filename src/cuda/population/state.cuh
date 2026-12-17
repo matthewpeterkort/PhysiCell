@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../algorithms.cuh"
+
 #include "attack_graph.cuh"
 #include "../population.h"
 #include "../cell/forces.cuh"
@@ -77,7 +79,7 @@ struct resident_view
 {
     resident_cell_state* cells;
     volume_column volumes;
-    __device__ const volume_components& volume(cell_slot slot) const
+    KOKKOS_FUNCTION const volume_components& volume(cell_slot slot) const
     {
         return volumes[slot];
     }
@@ -117,12 +119,12 @@ struct resident_view
     resident_direction* bias_direction;
     resident_direction* motility_values;
 
-    __device__ resident_direction* motility_at(cell_slot slot) const
+    KOKKOS_FUNCTION resident_direction* motility_at(cell_slot slot) const
     {
         return motility_values ? motility_values + slot : nullptr;
     }
 
-    __device__ resident_direction motility_or_zero(cell_slot slot) const
+    KOKKOS_FUNCTION resident_direction motility_or_zero(cell_slot slot) const
     {
         const auto* value = motility_at(slot);
         return value ? *value : resident_direction{};
@@ -145,12 +147,9 @@ struct resident_view
 
 // A word may receive proposals from several devices in the same phase.
 // Device-scope atomics suffice when all proposals run on one GPU.
-static __device__ void resident_set_bits(unsigned int* word, unsigned int bits, bool distributed)
+static KOKKOS_FUNCTION void resident_set_bits(unsigned int* word, unsigned int bits, bool distributed)
 {
-    if (distributed)
-        atomicOr_system(word, bits);
-    else
-        atomicOr(word, bits);
+    set_bits(word, bits, distributed);
 }
 
 struct resident_pair_cell
@@ -160,7 +159,7 @@ struct resident_pair_cell
     bool evaluate, domain_wall;
 };
 
-static __device__ resident_pair_cell resident_force_input(const resident_view& view, cell_slot slot)
+static KOKKOS_FUNCTION resident_pair_cell resident_force_input(const resident_view& view, cell_slot slot)
 {
     const auto& cell = view.cells[slot];
     return {cell.radius, cell.type,
@@ -189,21 +188,16 @@ struct resident_bin_index
     std::array<cell_slot*, 2> slots{};
     const cell_slot* sorted_slots = nullptr;
     bool staged = false;
-    std::size_t sort_bytes = 0, scan_bytes = 0;
-    int key_bits = 0;
 
     occupied_bins occupied() const { return {masks.data(), prefixes.data()}; }
 };
 
 struct partition_workspace
 {
-    device_buffer<unsigned char> radix;
-    std::size_t scan_bytes = 0;
-    std::size_t stride = 0;
     std::vector<cell_slot> boundaries;
 
     // A partitioned sort needs two scatters, a scan, and a host read of
-    // the partition boundaries before CUB can start its local sorts.
+    // the partition boundaries before the local sorts.
     cell_slot minimum_rows = 0;
     bool active(cell_slot rows) const { return minimum_rows && rows >= minimum_rows; }
 };
@@ -234,15 +228,11 @@ struct gpu_resident_cells
     device_buffer<gpu_interaction_result> interaction_events;
     device_buffer<unsigned long long> interaction_claims;
     device_buffer<std::uint64_t> interaction_keys, ordered_interaction_keys;
-    std::size_t interaction_sort_bytes = 0, interaction_select_bytes = 0;
-    struct
-    {
-        std::size_t sort_bytes = 0, select_bytes = 0;
-    } attack_batch;
+    bool batched_attacks = false;
+    bool independent_interactions = false;
     device_buffer<real> affinities, chemotaxis, voxel_reach, transformations, asymmetric_probabilities;
     device_buffer<real> maximum_extent;
     device_buffer<float> block_reach, compact_maximum_extent;
-    std::size_t maximum_extent_bytes = 0;
     device_buffer<resident_rule> rules;
     device_buffer<gpu_rule_signal> signals;
     device_buffer<unsigned int> contact_by_type, rule_rate_offsets;
@@ -269,8 +259,6 @@ struct gpu_resident_cells
     resident_bin_index mechanics_index, diffusion_index;
     partition_workspace partitions;
     bool diffusion_index_dirty = true;
-    device_buffer<unsigned char> select_scratch;
-    std::size_t select_bytes = 0, population_select_bytes = 0;
     unsigned int mechanics_voxels = 0, types_count = 0;
     real previous_mechanics_dt = 0;
     bool capture_contacts = false, generic_spring_forces = false;

@@ -190,7 +190,7 @@ static bool check_grid(unsigned int nx, unsigned int ny, unsigned int nz, bool f
         ? 64.0 * std::numeric_limits<float>::epsilon() * reference_scale
         : 1e-10;
     std::printf("%s %s diffusion on %ux%ux%u, maximum error %.3e\n",
-                gpu_backend_is_cuda() ? "CUDA" : "Host adapter", fixed ? "fixed boundary" : "zero flux",
+                batch_backend(), fixed ? "fixed boundary" : "zero flux",
                 nx, ny, nz, maximum_error);
     return maximum_error <= tolerance;
 }
@@ -236,7 +236,7 @@ int main()
             return EXIT_FAILURE;
     if (!check_grid(1, 7, 1, false, true) || !check_grid(33, 17, 1, false, true))
         return EXIT_FAILURE;
-    if (gpu_backend_is_cuda() && (!check_grid(1, 7, 9, true) || !check_grid(33, 4, 7, true) ||
+    if (uses_kokkos() && (!check_grid(1, 7, 9, true) || !check_grid(33, 4, 7, true) ||
                                   !check_grid(90, 75, 8, true) || !check_grid(17, 128, 33, true) ||
                                   !check_grid(33, 17, 1, true, true)))
         return EXIT_FAILURE;

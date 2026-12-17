@@ -6,11 +6,7 @@
 #include "spatial_forces.cuh"
 
 #include <algorithm>
-#include <cub/device/device_radix_sort.cuh>
-#include <cub/device/device_reduce.cuh>
-#include <cub/device/device_select.cuh>
 #include <stdexcept>
-#include <thrust/iterator/counting_iterator.h>
 #include <type_traits>
 #include <utility>
 
@@ -29,14 +25,14 @@ static void advance_transport(gpu_resident_cells& p, real diffusion_dt, bool reu
         if (!reuse_inputs && !field.devices.multiple())
             inputs = nullptr;
         field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
-            resident_pack_diffusion_keys<<<count, resident_block>>>(
+            resident_pack_diffusion_keys(static_cast<std::size_t>(count) * resident_block,
                 first, p.view, field.p.nv, p.moved_slots,
                 p.partitions.active(p.work_rows) ? nullptr : diffusion.slots.front());
         });
         resident_build_index(p, diffusion, field.p.nv, blocks);
         if (inputs && !diffusion.staged)
             field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
-                gather_secretion<<<count, resident_block>>>(first, p.view, diffusion.sorted_slots, inputs);
+                gather_secretion(static_cast<std::size_t>(count) * resident_block, first, p.view, diffusion.sorted_slots, inputs);
             });
         p.diffusion_index_dirty = false;
     }
@@ -54,10 +50,8 @@ static void advance_phenotype(gpu_resident_cells& p, real phenotype_dt)
     ++p.phenotype_epoch;
     update_phenotype_rows(p, phenotype_dt);
     const auto select_events = [&](unsigned int mask) {
-        auto available = p.select_scratch.capacity();
-        CUDA_CHECK(cub::DeviceSelect::If(p.select_scratch.data(), available,
-            thrust::make_counting_iterator(cell_slot{0}), p.moved_slots, p.moved_count.data(), p.work_rows,
-            resident_population_event{p.view, mask}));
+        select_rows<cell_slot>(nullptr, p.moved_slots, p.moved_count.data(), p.work_rows,
+                               resident_population_event{p.view, mask});
     };
     const resident_removals pending{p.moved_slots, p.bin_keys};
     if (p.independent_events)
@@ -67,8 +61,7 @@ static void advance_phenotype(gpu_resident_cells& p, real phenotype_dt)
         if (p.can_divide)
         {
             select_events(division_event);
-            resident_reserve_births<<<1, 1>>>(p.view, p.moved_count.data());
-            CUDA_CHECK(cudaGetLastError());
+            resident_reserve_births(p.view, p.moved_count.data());
             if (reserve_pages)
             {
                 // Reserve IDs first. Back every daughter row before the first
@@ -76,17 +69,14 @@ static void advance_phenotype(gpu_resident_cells& p, real phenotype_dt)
                 reserved = resident_cell_count(p);
                 p.columns.resize(reserved, std::max(p.work_rows, p.contact_rows));
             }
-            resident_apply_births<<<blocks, resident_block>>>(p.view, p.motion, p.phenotype_epoch,
+            resident_apply_births(static_cast<std::size_t>(blocks) * resident_block, p.view, p.motion, p.phenotype_epoch,
                 p.moved_slots, p.moved_count.data());
-            CUDA_CHECK(cudaGetLastError());
         }
         // New daughters cannot be marked for removal in their birth phase.
         // Scan the original prefix before updating the next launch size.
         select_events(removal_event);
-        resident_index_removals<<<blocks, resident_block>>>(p.view, pending, p.moved_count.data());
-        CUDA_CHECK(cudaGetLastError());
-        resident_fill_vacancies<<<blocks, resident_block>>>(p.view, pending, p.moved_count.data());
-        CUDA_CHECK(cudaGetLastError());
+        resident_index_removals(static_cast<std::size_t>(blocks) * resident_block, p.view, pending, p.moved_count.data());
+        resident_fill_vacancies(static_cast<std::size_t>(blocks) * resident_block, p.view, pending, p.moved_count.data());
         if (p.refresh_work_rows)
         {
             // Reserve-before-birth and post-compaction counts both join prior
@@ -100,9 +90,8 @@ static void advance_phenotype(gpu_resident_cells& p, real phenotype_dt)
     else
     {
         select_events(division_event | removal_event | stop_attack_event);
-        resident_commit_population<<<1, 32>>>(p.view, p.motion, p.phenotype_epoch, true,
+        resident_commit_population(p.view, p.motion, p.phenotype_epoch, true,
             pending, p.moved_count.data());
-        CUDA_CHECK(cudaGetLastError());
     }
 }
 
@@ -124,22 +113,19 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phe
     const auto compact = !p.view.members;
     const auto& masks = p.mechanics_index.masks;
     if (masks.data())
-        CUDA_CHECK(cudaMemsetAsync(masks.data(), 0, masks.capacity() * sizeof(*masks.data())));
+        fill_bytes(masks.data(), 0, masks.capacity() * sizeof(*masks.data()));
+    const pack_mechanics_row pack{blocks, p.view, p.implicit_mechanics_bins ? nullptr : p.pairs.data(),
+        p.voxel_reach.data(), contacts, compact ? p.moved_slots : nullptr,
+        p.partitions.active(p.work_rows) ? nullptr : p.mechanics_index.slots.front(), masks.data()};
     field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
-        resident_pack_mechanics<<<count, resident_block>>>(first, blocks, p.view,
-            p.implicit_mechanics_bins ? nullptr : p.pairs.data(), p.voxel_reach.data(), p.block_reach.data(),
-            contacts, compact ? p.moved_slots : nullptr,
-            p.partitions.active(p.work_rows) ? nullptr : p.mechanics_index.slots.front(), masks.data());
+        resident_pack_mechanics(first, count, pack, p.block_reach.data());
     });
     if (p.implicit_mechanics_bins)
     {
-        auto available = p.select_scratch.capacity();
-        CUDA_CHECK(cub::DeviceReduce::Max(p.select_scratch.data(), available,
-            p.block_reach.data(), p.compact_maximum_extent.data(), blocks));
+        maximum_reach(p.block_reach.data(), p.compact_maximum_extent.data(), blocks);
     }
     else
-        CUDA_CHECK(cub::DeviceReduce::Max(p.select_scratch.data(), p.maximum_extent_bytes, p.voxel_reach.data(),
-            p.maximum_extent.data(), p.mechanics_voxels));
+        maximum_reach(p.voxel_reach.data(), p.maximum_extent.data(), p.mechanics_voxels);
     if (compact)
         resident_build_index(p, p.mechanics_index, p.mechanics_voxels, blocks);
     const resident_pair_view view{p.motion.mechanics_grid, p.pairs.data(), p.view.locations, p.centers.data(), p.voxel_reach.data(),
@@ -147,8 +133,8 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phe
         p.types_count, p.heads.data(), p.members.data(), p.maximum_extent.data(), p.view.types, p.type_pair_strengths.data()};
     const bool interactions = p.interaction_events.data() != nullptr;
     if (p.interaction_claims.data())
-        CUDA_CHECK(cudaMemsetAsync(p.interaction_claims.data(), 0xff,
-            p.view.capacity * sizeof(unsigned long long)));
+        fill_bytes(p.interaction_claims.data(), 0xff,
+            p.view.capacity * sizeof(unsigned long long));
     const auto with_contact_observation = [&](auto launch) {
         if (p.view.rule_state.observes_contacts())
             launch(std::true_type{});
@@ -160,7 +146,7 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phe
             const auto launch = [&](auto attack) {
                 field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
                     resident_mechanics<decltype(implicit)::value, decltype(custom_motion)::value,
-                        decltype(observe)::value, decltype(attack)::value><<<count, resident_block>>>(
+                        decltype(observe)::value, decltype(attack)::value>(static_cast<std::size_t>(count) * resident_block,
                         first, p.view, geometry, p.velocities.data(), p.contact_counts,
                         field.concentrations.data(), field.p.nx, field.p.ny, field.p.nz, field.p.nv, p.spacing,
                         mechanics_dt, p.mechanics_epoch, p.interaction_events.data(), p.interaction_claims.data(),
@@ -178,7 +164,7 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phe
         with_spatial_cells(p, [&](auto* cells) {
             if (!p.mechanics_index.staged)
                 field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
-                    resident_pack_sorted_geometry<<<count, resident_block>>>(first, p.view,
+                    resident_pack_sorted_geometry(static_cast<std::size_t>(count) * resident_block, first, p.view,
                         p.mechanics_index.sorted_slots, cells, p.sorted_positions);
                 });
             const auto geometry = resident_fine_pairs(p, p.sorted_positions, cells);
@@ -186,7 +172,7 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phe
                 return launch_mechanics(std::true_type{}, std::false_type{}, geometry);
             with_contact_observation([&](auto observe) {
                 field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
-                    spatial_forces<decltype(observe)::value><<<count, resident_block>>>(
+                    spatial_forces<decltype(observe)::value>(static_cast<std::size_t>(count) * resident_block,
                         first, p.view, geometry, p.velocities.data(), p.contact_counts);
                 });
             });
@@ -195,7 +181,7 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phe
         {
             const auto launch_movement = [&](auto dimension) {
                 field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
-                    integrate_rows<decltype(dimension)::value><<<count, resident_block>>>(
+                    integrate_rows<decltype(dimension)::value>(static_cast<std::size_t>(count) * resident_block,
                         first, p.view, p.velocities.data(), field.concentrations.data(),
                         field.p.nx, field.p.ny, field.p.nz, field.p.nv, p.spacing, mechanics_dt, p.mechanics_epoch, motion);
                 });
@@ -210,66 +196,57 @@ static void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phe
         launch_mechanics(std::false_type{}, std::true_type{}, view);
     else
         launch_mechanics(std::false_type{}, std::false_type{}, view);
-    CUDA_CHECK(cudaGetLastError());
     if (p.ordered_contacts)
         p.extensions->contacts(extensions::ContactPhase(p, mechanics_dt, phenotype_due));
     if (p.detachments.data())
     {
-        resident_propose_detachment<<<blocks, resident_block>>>(p.view, p.detachments.data(), mechanics_dt, p.mechanics_epoch);
-        CUDA_CHECK(cudaGetLastError());
-        resident_commit_springs<<<1, 1>>>(p.view, view, p.detachments.data(),
+        resident_propose_detachment(static_cast<std::size_t>(blocks) * resident_block, p.view, p.detachments.data(), mechanics_dt, p.mechanics_epoch);
+        resident_commit_springs(p.view, view, p.detachments.data(),
             mechanics_dt, p.mechanics_epoch);
-        CUDA_CHECK(cudaGetLastError());
     }
     const bool spring_forces = p.generic_spring_forces && p.view.spring_degree;
     if (spring_forces)
     {
-        resident_spring_forces<<<blocks, resident_block>>>(p.view, view, p.velocities.data());
-        CUDA_CHECK(cudaGetLastError());
+        resident_spring_forces(static_cast<std::size_t>(blocks) * resident_block, p.view, view, p.velocities.data());
     }
     if (interactions)
     {
         // Reuse the idle voxel key buffers for the slot permutation. IDs
         // stay intact and removals can overwrite the input slots after sorting.
-        CUDA_CHECK(cub::DeviceRadixSort::SortPairs(p.select_scratch.data(), p.interaction_sort_bytes,
-            p.interaction_keys.data(), p.ordered_interaction_keys.data(), p.moved_slots, p.bin_keys, p.view.capacity));
-        if (p.attack_batch.sort_bytes)
+        order_events(p.interaction_keys.data(), p.ordered_interaction_keys.data(),
+                     p.moved_slots, p.bin_keys, p.view.capacity);
+        if (p.batched_attacks)
             enqueue_attack_batch(p, mechanics_dt);
-        else if (p.interaction_select_bytes)
+        else if (p.independent_interactions)
         {
-            resident_apply_independent_interactions<<<blocks, resident_block>>>(p.view, p.ordered_interaction_keys.data(),
+            resident_apply_independent_interactions(static_cast<std::size_t>(blocks) * resident_block, p.view, p.ordered_interaction_keys.data(),
                 p.bin_keys, p.interaction_claims.data(), p.interaction_events.data(),
                 reinterpret_cast<cell_slot*>(p.interaction_keys.data()));
-            CUDA_CHECK(cudaGetLastError());
-            CUDA_CHECK(select_interaction_removals(p, p.select_scratch.data()));
+            select_interaction_removals(p);
         }
         else
         {
-            resident_apply_interactions<<<1, 1>>>(p.view, p.ordered_interaction_keys.data(),
+            resident_apply_interactions(p.view, p.ordered_interaction_keys.data(),
                 p.bin_keys, p.interaction_claims.data(), p.interaction_events.data(), mechanics_dt, p.mechanics_epoch, p.moved_slots);
-            CUDA_CHECK(cudaGetLastError());
         }
     }
     if (!p.implicit_mechanics_bins)
     {
         field.devices.dispatch(p.cell_scope, blocks, [&](auto first, auto count) {
-            resident_move<<<count, resident_block>>>(first, p.view, p.velocities.data(),
+            resident_move(static_cast<std::size_t>(count) * resident_block, first, p.view, p.velocities.data(),
                 motion, spring_forces);
         });
     }
-    if (interactions && !p.attack_batch.sort_bytes)
+    if (interactions && !p.batched_attacks)
     {
-        resident_commit_population<<<1, 32>>>(p.view, p.motion, p.mechanics_epoch, false,
+        resident_commit_population(p.view, p.motion, p.mechanics_epoch, false,
             resident_removals{p.moved_slots, p.bin_keys},
-            p.interaction_select_bytes ? p.moved_count.data() : nullptr);
-        CUDA_CHECK(cudaGetLastError());
+            p.independent_interactions ? p.moved_count.data() : nullptr);
     }
     if (p.view.members)
     {
-        CUDA_CHECK(cub::DeviceSelect::If(p.select_scratch.data(), p.select_bytes, thrust::make_counting_iterator(cell_slot{0}),
-            p.moved_slots, p.moved_count.data(), p.view.capacity, resident_moved_voxel{p.view}));
-        resident_commit_moved_bins<<<1, 1>>>(p.view, p.moved_slots, p.moved_count.data());
-        CUDA_CHECK(cudaGetLastError());
+        select_rows<cell_slot>(nullptr, p.moved_slots, p.moved_count.data(), p.view.capacity, resident_moved_voxel{p.view});
+        resident_commit_moved_bins(p.view, p.moved_slots, p.moved_count.data());
     }
 }
 
@@ -287,7 +264,7 @@ void advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double p
 cell_slot resident_cell_count(const gpu_resident_cells& population)
 {
     resident_control state{};
-    CUDA_CHECK(cudaMemcpy(&state, population.control.data(), sizeof(state), cudaMemcpyDeviceToHost));
+    download_bytes(&state, population.control.data(), sizeof(state));
     if (state.position_error)
         throw std::overflow_error("Cell moved outside the fixed-point coordinate range. Use PRECISION=fp64.");
     if (state.ids_exhausted)

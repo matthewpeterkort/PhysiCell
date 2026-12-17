@@ -1,11 +1,7 @@
 // Adapter for testing kernels on explicit input batches. This target is
 // independent of the production engine and shares its numerical functions.
-#if defined(__CUDACC__)
-#include <cuda_runtime.h>
-#include <cub/device/device_scan.cuh>
-#include <thrust/device_ptr.h>
-#include <thrust/iterator/transform_iterator.h>
-#include <thrust/sort.h>
+#ifdef PHYSICELL_KOKKOS
+#include "cuda/execution.cuh"
 #endif
 
 #include "batches.h"
@@ -24,7 +20,7 @@
 #include "pair_batch.cuh"
 #include "secretion_layout.cuh"
 
-#if defined(__CUDACC__)
+#if defined(PHYSICELL_KOKKOS)
 
 #include "cuda/device_buffer.cuh"
 #include "cuda/field/storage.cuh"
@@ -63,10 +59,11 @@ const gpu_telemetry& batch_field_telemetry(const batch_field* field)
 void batch_solve_3D_LOD(batch_field* g)
 {
     enqueue_LOD(g);
-    CUDA_CHECK(cudaDeviceSynchronize());
+    execution().fence();
 }
 
-bool gpu_backend_is_cuda() { return true; }
+bool uses_kokkos() { return true; }
+const char* batch_backend() { return ExecutionSpace::name(); }
 
 } // namespace BioFVM
 

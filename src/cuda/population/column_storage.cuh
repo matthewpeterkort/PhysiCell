@@ -24,7 +24,7 @@ class column_storage
 {
     struct region
     {
-        CUdeviceptr base{};
+        device_address base{};
         std::size_t reserved{}, stride{}, mapped{};
         std::vector<std::size_t> stripes;
         std::vector<std::size_t> segments;
@@ -32,7 +32,7 @@ class column_storage
 
     struct unpin
     {
-        void operator()(void* ptr) const noexcept { (void)cudaFreeHost(ptr); }
+        void operator()(void* ptr) const noexcept { (void)Kokkos::kokkos_free<Kokkos::SharedHostPinnedSpace>(ptr); }
     };
 
     device_group& devices;
@@ -41,7 +41,7 @@ class column_storage
     std::vector<region> ranges;
     std::size_t pinned_bytes = 0;
     std::size_t page = 0;
-    std::vector<CUmemAccessDesc> access;
+    std::vector<page_access> access;
     cell_slot capacity = 0, backed = 0, peak_rows = 0;
     cell_slot initial_rows = 0;
     std::size_t batch = 65'536;
@@ -100,7 +100,7 @@ class column_storage
                 throw;
             }
             column.mapped += length;
-#ifndef PHYSICELL_SYCL
+#ifdef KOKKOS_ENABLE_CUDA
             check_driver(cuMemSetAccess(address, length, access.data(), access.size()), "grant cell column access");
 #endif
         }
@@ -133,15 +133,10 @@ class column_storage
     void* map_host(std::size_t bytes)
     {
         auto& owner = pinned.emplace_back();
-        void* host = nullptr;
-        CUDA_CHECK(cudaHostAlloc(&host, bytes, cudaHostAllocMapped | cudaHostAllocPortable));
+        auto* host = Kokkos::kokkos_malloc<Kokkos::SharedHostPinnedSpace>("mapped column", bytes);
         owner.reset(host);
-        void* alias = nullptr;
-        CUDA_CHECK(cudaHostGetDevicePointer(&alias, host, 0));
-        if (host != alias)
-            throw std::runtime_error("Mapped cell columns require unified virtual addressing");
         pinned_bytes += bytes;
-        return alias;
+        return host;
     }
 
 public:
@@ -153,7 +148,7 @@ public:
     {
         // The primary stream has joined all streams that can touch these columns.
         if (!ranges.empty() || !pinned.empty())
-            (void)cudaDeviceSynchronize();
+            execution().fence();
         for (const auto& column : ranges)
         {
             auto address = column.base;

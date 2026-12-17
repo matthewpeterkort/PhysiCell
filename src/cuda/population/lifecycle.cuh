@@ -9,16 +9,13 @@
 
 namespace BioFVM
 {
-static __device__ void resident_rebin(resident_view view, gpu_cell_location& location,
+static KOKKOS_FUNCTION void resident_rebin(const resident_view& view, gpu_cell_location& location,
                                       resident_cell_state& cell, const gpu_motion_step& grids)
 {
     for (auto point : location.position)
         if (!valid_coordinate(point))
         {
-            if (view.distributed)
-                atomicExch_system(&view.control->position_error, 1u);
-            else
-                atomicExch(&view.control->position_error, 1u);
+            exchange_slot(&view.control->position_error, 1u, view.distributed);
         }
     location.mechanics_voxel = motion_voxel(grids.mechanics_grid, location.position);
     location.diffusion_voxel = motion_voxel(grids.diffusion_grid, location.position);
@@ -27,7 +24,7 @@ static __device__ void resident_rebin(resident_view view, gpu_cell_location& loc
     cell.movable &= !cell.outside;
 }
 
-static __device__ void resident_replace_bin_slot(resident_view view, cell_slot slot,
+static KOKKOS_FUNCTION void resident_replace_bin_slot(const resident_view& view, cell_slot slot,
                                                  mechanics_membership_link link)
 {
     if (link.voxel < 0)
@@ -42,7 +39,7 @@ static __device__ void resident_replace_bin_slot(resident_view view, cell_slot s
         view.members[link.next].previous = slot;
 }
 
-static __device__ void resident_remove_from_bin(resident_view view, cell_slot slot)
+static KOKKOS_FUNCTION void resident_remove_from_bin(const resident_view& view, cell_slot slot)
 {
     if (!view.members)
         return;
@@ -64,7 +61,7 @@ static __device__ void resident_remove_from_bin(resident_view view, cell_slot sl
     member = {gpu_no_contact, gpu_no_contact, -1};
 }
 
-static __device__ void resident_append_to_bin(resident_view view, cell_slot slot, int voxel)
+static KOKKOS_FUNCTION void resident_append_to_bin(const resident_view& view, cell_slot slot, int voxel)
 {
     if (!view.members)
         return;
@@ -82,7 +79,7 @@ static __device__ void resident_append_to_bin(resident_view view, cell_slot slot
     view.tails[voxel] = slot;
 }
 
-static __device__ void resident_commit_bin(resident_view view, cell_slot slot)
+static KOKKOS_FUNCTION void resident_commit_bin(const resident_view& view, cell_slot slot)
 {
     const auto voxel = view.locations[slot].mechanics_voxel;
     if (!view.members || view.members[slot].voxel == voxel)
@@ -91,13 +88,13 @@ static __device__ void resident_commit_bin(resident_view view, cell_slot slot)
     resident_append_to_bin(view, slot, voxel);
 }
 
-static __device__ int resident_secretion_voxel(resident_view view, cell_slot slot)
+static KOKKOS_FUNCTION int resident_secretion_voxel(const resident_view& view, cell_slot slot)
 {
     const auto& cell = view.cells[slot];
     return cell.active && !cell.outside ? view.locations[slot].diffusion_voxel : -1;
 }
 
-static __host__ __device__ cell_slot* resident_springs(resident_view view, cell_slot slot)
+static KOKKOS_FUNCTION cell_slot* resident_springs(const resident_view& view, cell_slot slot)
 {
     return view.spring_targets + spring_row_offset(slot, view.spring_degree);
 }
@@ -109,19 +106,19 @@ enum class spring_owner : unsigned char
     all = generic_force | docking,
 };
 
-static __host__ __device__ unsigned char* resident_spring_owners(resident_view view, cell_slot slot)
+static KOKKOS_FUNCTION unsigned char* resident_spring_owners(const resident_view& view, cell_slot slot)
 {
     return view.spring_owners + spring_row_offset(slot, view.spring_degree);
 }
 
-static __host__ __device__ bool resident_spring_owned_by(resident_view view, cell_slot slot,
+static KOKKOS_FUNCTION bool resident_spring_owned_by(const resident_view& view, cell_slot slot,
                                                        unsigned int edge, spring_owner owner)
 {
     return !view.spring_owners ||
         (resident_spring_owners(view, slot)[edge] & static_cast<unsigned char>(owner)) != 0;
 }
 
-static __host__ __device__ cell_slot resident_first_owned_spring(resident_view view, cell_slot slot, spring_owner owner)
+static KOKKOS_FUNCTION cell_slot resident_first_owned_spring(const resident_view& view, cell_slot slot, spring_owner owner)
 {
     const auto* edges = resident_springs(view, slot);
     for (unsigned int i = 0; i < view.spring_counts[slot]; ++i)
@@ -130,7 +127,7 @@ static __host__ __device__ cell_slot resident_first_owned_spring(resident_view v
     return gpu_no_contact;
 }
 
-static __host__ __device__ void resident_detach_one(resident_view view, cell_slot source, cell_slot target,
+static KOKKOS_FUNCTION void resident_detach_one(const resident_view& view, cell_slot source, cell_slot target,
                                                     spring_owner owner = spring_owner::all)
 {
     auto* edges = resident_springs(view, source);
@@ -151,13 +148,13 @@ static __host__ __device__ void resident_detach_one(resident_view view, cell_slo
         }
 }
 
-static __host__ __device__ void resident_detach(resident_view view, cell_slot a, cell_slot b, spring_owner owner)
+static KOKKOS_FUNCTION void resident_detach(const resident_view& view, cell_slot a, cell_slot b, spring_owner owner)
 {
     resident_detach_one(view, a, b, owner);
     resident_detach_one(view, b, a, owner);
 }
 
-static __host__ __device__ bool resident_attach(resident_view view, cell_slot a, cell_slot b, spring_owner owner)
+static KOKKOS_FUNCTION bool resident_attach(const resident_view& view, cell_slot a, cell_slot b, spring_owner owner)
 {
     auto& degree_a = view.spring_counts[a];
     auto& degree_b = view.spring_counts[b];
@@ -181,11 +178,7 @@ static __host__ __device__ bool resident_attach(resident_view view, cell_slot a,
         }
     if (degree_a == view.spring_degree || degree_b == view.spring_degree)
     {
-#if defined(__CUDA_ARCH__) || defined(PHYSICELL_SYCL)
         resident_set_bits(&view.control->exhausted, 1u, view.distributed);
-#else
-        view.control->exhausted = true;
-#endif
         return false;
     }
     if (view.spring_owners)
@@ -198,14 +191,14 @@ static __host__ __device__ bool resident_attach(resident_view view, cell_slot a,
     return true;
 }
 
-static __device__ void resident_stop_attack(resident_view view, cell_slot source)
+static KOKKOS_FUNCTION void resident_stop_attack(const resident_view& view, cell_slot source)
 {
     const auto target = view.attacks.stop(source);
     if (target != gpu_no_contact && view.attacks[target].target != source)
         resident_detach(view, source, target, spring_owner::attack);
 }
 
-static __device__ void resident_disconnect(resident_view view, cell_slot slot)
+static KOKKOS_FUNCTION void resident_disconnect(const resident_view& view, cell_slot slot)
 {
     if (view.attacks)
         view.attacks.disconnect(slot);
@@ -217,7 +210,7 @@ static __device__ void resident_disconnect(resident_view view, cell_slot slot)
         resident_detach_one(view, edges[--count], slot);
 }
 
-static __device__ void resident_relocate_edges(resident_view view, cell_slot from, cell_slot to)
+static KOKKOS_FUNCTION void resident_relocate_edges(const resident_view& view, cell_slot from, cell_slot to)
 {
     if (view.spring_counts)
     {
@@ -240,7 +233,7 @@ static __device__ void resident_relocate_edges(resident_view view, cell_slot fro
         view.attacks.relocate(from, to);
 }
 
-static __device__ void resident_divide_cell(resident_view view, gpu_motion_step grids,
+static KOKKOS_FUNCTION void resident_divide_cell(const resident_view& view, gpu_motion_step grids,
                                             std::uint64_t epoch, cell_slot slot,
                                             cell_slot daughter_slot, gpu_cell_id daughter_id)
 {
@@ -336,7 +329,7 @@ struct resident_population_event
     resident_view view;
     unsigned int mask = division_event | removal_event | stop_attack_event;
 
-    __device__ bool operator()(cell_slot row) const
+    KOKKOS_FUNCTION bool operator()(cell_slot row) const
     {
         if (!(view.control->population_events & mask) || view.control->exhausted || row >= view.control->count)
             return false;
@@ -348,25 +341,29 @@ struct resident_population_event
 
 // Selection is stable. Reserve the entire range once so daughter IDs, slots and
 // random streams are independent of the order in which blocks execute.
-static __global__ void resident_reserve_births(resident_view view, const cell_slot* selected_count)
+static void resident_reserve_births(resident_view view, const cell_slot* selected_count)
 {
-    if (!view.control->exhausted)
-    {
-        view.control->reserve_daughters(view.capacity, *selected_count);
-        view.control->population_events &= ~division_event;
-    }
+    Kokkos::parallel_for("resident_reserve_births", RowRange(execution(), 0, 1), KOKKOS_LAMBDA(std::size_t) {
+        if (!view.control->exhausted)
+        {
+            view.control->reserve_daughters(view.capacity, *selected_count);
+            view.control->population_events &= ~division_event;
+        }
+    });
 }
 
-static __global__ void resident_apply_births(resident_view view, gpu_motion_step grids, std::uint64_t epoch,
+static void resident_apply_births(std::size_t work_items, resident_view view, gpu_motion_step grids, std::uint64_t epoch,
                                              const cell_slot* parents, const cell_slot* selected_count)
 {
-    const auto rank = static_cast<cell_slot>(blockIdx.x) * blockDim.x + threadIdx.x;
-    const auto births = *selected_count;
-    const auto& control = *view.control;
-    if (rank >= births || control.exhausted)
-        return;
-    resident_divide_cell(view, grids, epoch, parents[rank],
-                         control.count - births + rank, control.next_id - births + rank);
+    Kokkos::parallel_for("resident_apply_births", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto rank = static_cast<cell_slot>(flat);
+        const auto births = *selected_count;
+        const auto& control = *view.control;
+        if (rank >= births || control.exhausted)
+            return;
+        resident_divide_cell(view, grids, epoch, parents[rank],
+                             control.count - births + rank, control.next_id - births + rank);
+    });
 }
 
 // The radix keys are dead during commit. Use them as a reverse index for
@@ -377,7 +374,7 @@ struct resident_removals
     cell_slot* indices;
 };
 
-static __device__ void resident_move_tail(resident_view view, cell_slot tail, cell_slot slot)
+static KOKKOS_FUNCTION void resident_move_tail(const resident_view& view, cell_slot tail, cell_slot slot)
 {
     if (view.custom_width)
     {
@@ -400,145 +397,123 @@ static __device__ void resident_move_tail(resident_view view, cell_slot tail, ce
 
 // These removals are in ascending slot order. Rank i would normally take
 // the cell at old_count - 1 - i. Store the inverse of that assignment.
-static __global__ void resident_index_removals(resident_view view, resident_removals pending,
+static void resident_index_removals(std::size_t work_items, resident_view view, resident_removals pending,
                                                const cell_slot* selected_count)
 {
-    const auto rank = static_cast<cell_slot>(blockIdx.x) * blockDim.x + threadIdx.x;
-    const auto removed = *selected_count;
-    if (view.control->exhausted || rank >= removed)
-        return;
-    pending.indices[pending.slots[rank]] = rank;
-    if (rank == 0)
-    {
-        view.control->count -= removed;
-        view.control->population_events = 0;
-    }
+    Kokkos::parallel_for("resident_index_removals", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto rank = static_cast<cell_slot>(flat);
+        const auto removed = *selected_count;
+        if (view.control->exhausted || rank >= removed)
+            return;
+        pending.indices[pending.slots[rank]] = rank;
+        if (rank == 0)
+        {
+            view.control->count -= removed;
+            view.control->population_events = 0;
+        }
+    });
 }
 
-static __global__ void resident_fill_vacancies(resident_view view, resident_removals pending,
+static void resident_fill_vacancies(std::size_t work_items, resident_view view, resident_removals pending,
                                                const cell_slot* selected_count)
 {
-    const auto rank = static_cast<cell_slot>(blockIdx.x) * blockDim.x + threadIdx.x;
-    const auto removed = *selected_count;
-    if (view.control->exhausted || rank >= removed)
-        return;
-    const auto slot = pending.slots[rank];
-    const auto keep = view.control->count;
-    if (slot >= keep)
-        return;
+    Kokkos::parallel_for("resident_fill_vacancies", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto rank = static_cast<cell_slot>(flat);
+        const auto removed = *selected_count;
+        if (view.control->exhausted || rank >= removed)
+            return;
+        const auto slot = pending.slots[rank];
+        const auto keep = view.control->count;
+        if (slot >= keep)
+            return;
 
-    // Only the retained prefix is written. Each missing slot follows a
-    // disjoint chain through the immutable tail until it finds a survivor.
-    // This produces the same permutation as sequential swap removal.
-    // The old tail stays mapped until every vacancy is filled. The new
-    // count bounds destinations only. The old count bounds every source.
-    const auto last = keep + removed - 1;
-    auto source = last - rank;
-    while (view.cells[source].remove)
-        source = last - pending.indices[source];
-    resident_move_tail(view, source, slot);
+        // Only the retained prefix is written. Each missing slot follows a
+        // disjoint chain through the immutable tail until it finds a survivor.
+        // This produces the same permutation as sequential swap removal.
+        // The old tail stays mapped until every vacancy is filled. The new
+        // count bounds destinations only. The old count bounds every source.
+        const auto last = keep + removed - 1;
+        auto source = last - rank;
+        while (view.cells[source].remove)
+            source = last - pending.indices[source];
+        resident_move_tail(view, source, slot);
+    });
 }
 
 // Linked mechanics and swap-removal mutate state shared by multiple events.
-static __global__ void resident_commit_population(resident_view view, gpu_motion_step grids, std::uint64_t epoch,
+static void resident_commit_population(resident_view view, gpu_motion_step grids, std::uint64_t epoch,
                                                   bool divide, resident_removals pending,
                                                   const cell_slot* selected_count = nullptr)
 {
-    constexpr unsigned int warp_size = 32;
-    constexpr unsigned int full_warp = 0xffffffffu;
-    const auto lane = threadIdx.x;
-    auto& control = *view.control;
-    const bool ordered_removals = !divide && selected_count;
-    cell_slot removal_count = 0;
-    if (lane == 0)
-        removal_count = ordered_removals ? *selected_count : control.interaction_removals;
-#ifdef PHYSICELL_SYCL
-    const auto group = intel_gpu::item().get_group();
-    removal_count = sycl::group_broadcast(group, removal_count);
-#else
-    removal_count = __shfl_sync(full_warp, removal_count, 0);
-#endif
-    const auto ready = lane == 0 && !control.exhausted &&
-        (ordered_removals ? removal_count != 0 : control.population_events != 0);
-#ifdef PHYSICELL_SYCL
-    if (!sycl::group_broadcast(group, static_cast<unsigned int>(ready)))
-#else
-    if (!__shfl_sync(full_warp, static_cast<unsigned int>(ready), 0))
-#endif
-        return;
-    if (lane == 0)
+    Kokkos::parallel_for("resident_commit_population", RowRange(execution(), 0, 1), KOKKOS_LAMBDA(std::size_t) {
+        auto& control = *view.control;
+        const bool ordered_removals = !divide && selected_count;
+        auto removal_count = ordered_removals ? *selected_count : control.interaction_removals;
+        if (control.exhausted || !(ordered_removals ? removal_count : control.population_events))
+            return;
         control.population_events = 0;
+        auto* removals = pending.slots;
+        if (!divide)
+            for (cell_slot i = 0; i < removal_count; ++i)
+            {
+                const auto slot = removals[i];
+                view.cells[slot].remove = true;
+                pending.indices[slot] = i;
+            }
+        if (divide)
+        {
+            const auto events = *selected_count;
+            for (cell_slot event = 0; event < events; ++event)
+            {
+                const auto row = removals[event];
+                if (view.cells[row].attack_stop_pending)
+                {
+                    resident_stop_attack(view, row);
+                    view.cells[row].attack_stop_pending = false;
+                }
+                if (view.cells[row].divide)
+                {
+                    if (!control.reserve_daughters(view.capacity, 1))
+                        return;
+                    resident_divide_cell(view, grids, epoch, row, control.count - 1, control.next_id - 1);
+                }
+            }
+            removal_count = 0;
+            for (cell_slot event = 0; event < events; ++event)
+            {
+                const auto row = removals[event];
+                if (view.cells[row].remove)
+                {
+                    pending.indices[row] = removal_count;
+                    removals[removal_count++] = row;
+                }
+            }
+        }
 
-    auto* removals = pending.slots;
-    if (!divide)
-    {
-        for (cell_slot i = lane; i < removal_count; i += warp_size)
+        for (cell_slot i = 0; i < removal_count; ++i)
         {
             const auto slot = removals[i];
-            view.cells[slot].remove = true;
-            pending.indices[slot] = i;
-        }
-#ifdef PHYSICELL_SYCL
-        sycl::group_barrier(group);
-#else
-        __syncwarp(full_warp);
-#endif
-    }
-    if (lane != 0)
-        return;
-    if (divide)
-    {
-        const auto events = *selected_count;
-        for (cell_slot event = 0; event < events; ++event)
-        {
-            const auto row = removals[event];
-            if (view.cells[row].attack_stop_pending)
+            resident_disconnect(view, slot);
+            resident_remove_from_bin(view, slot);
+            const auto tail = --control.count;
+            if (slot != tail)
             {
-                resident_stop_attack(view, row);
-                view.cells[row].attack_stop_pending = false;
-            }
-            if (view.cells[row].divide)
-            {
-                if (!control.reserve_daughters(view.capacity, 1))
-                    return;
-                resident_divide_cell(view, grids, epoch, row, control.count - 1, control.next_id - 1);
+                if (view.cells[tail].remove)
+                {
+                    const auto tail_removal = pending.indices[tail];
+                    removals[tail_removal] = slot;
+                    pending.indices[slot] = tail_removal;
+                }
+                resident_relocate_edges(view, tail, slot);
+                resident_move_tail(view, tail, slot);
+                if (view.members)
+                {
+                    const auto member = view.members[tail];
+                    view.members[slot] = member;
+                    resident_replace_bin_slot(view, slot, member);
+                }
             }
         }
-        removal_count = 0;
-        for (cell_slot event = 0; event < events; ++event)
-        {
-            const auto row = removals[event];
-            if (view.cells[row].remove)
-            {
-                pending.indices[row] = removal_count;
-                removals[removal_count++] = row;
-            }
-        }
-    }
-
-    for (cell_slot i = 0; i < removal_count; ++i)
-    {
-        const auto slot = removals[i];
-        resident_disconnect(view, slot);
-        resident_remove_from_bin(view, slot);
-        const auto tail = --control.count;
-        if (slot != tail)
-        {
-            if (view.cells[tail].remove)
-            {
-                const auto tail_removal = pending.indices[tail];
-                removals[tail_removal] = slot;
-                pending.indices[slot] = tail_removal;
-            }
-            resident_relocate_edges(view, tail, slot);
-            resident_move_tail(view, tail, slot);
-            if (view.members)
-            {
-                const auto member = view.members[tail];
-                view.members[slot] = member;
-                resident_replace_bin_slot(view, slot, member);
-            }
-        }
-    }
+    });
 }
 } // namespace BioFVM

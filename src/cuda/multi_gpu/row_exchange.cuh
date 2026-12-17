@@ -22,7 +22,7 @@ struct row_exchange
     staged_row<resident_pair_cell>* pairs = nullptr;
     spatial_xyz* positions = nullptr;
 
-    __device__ cell_slot send(const resident_view& view, cell_slot slot, cell_slot index) const
+    KOKKOS_FUNCTION cell_slot send(const resident_view& view, cell_slot slot, cell_slot index) const
     {
         if (secretion)
         {
@@ -65,42 +65,46 @@ static row_exchange prepare_exchange(gpu_resident_cells& p, const resident_bin_i
     return {};
 }
 
-static __global__ void order_inputs(unsigned int first, cell_slot rows, row_exchange exchange,
+static void order_inputs(std::size_t work_items, unsigned int first, cell_slot rows, row_exchange exchange,
     cell_slot* slots, cell_slot* position_order, secretion_input* secretion,
     resident_pair_cell* pairs, single_type_radius* radii)
 {
-    const auto thread_rank = (static_cast<std::uint64_t>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
-    if (thread_rank >= rows)
-        return;
-    const auto rank = static_cast<cell_slot>(thread_rank);
-    const auto index = slots[rank];
-    if (exchange.secretion)
-    {
-        const auto data = exchange.secretion[index];
-        slots[rank] = data.slot;
-        secretion[rank] = data.value;
-    }
-    else
-    {
-        const auto data = exchange.pairs[index];
-        slots[rank] = data.slot;
-        position_order[rank] = index;
-        if (radii)
-            radii[rank] = {data.value.radius};
+    Kokkos::parallel_for("order_inputs", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto thread_rank = static_cast<std::uint64_t>(first) * resident_block + static_cast<std::uint64_t>(flat);
+        if (thread_rank >= rows)
+            return;
+        const auto rank = static_cast<cell_slot>(thread_rank);
+        const auto index = slots[rank];
+        if (exchange.secretion)
+        {
+            const auto data = exchange.secretion[index];
+            slots[rank] = data.slot;
+            secretion[rank] = data.value;
+        }
         else
-            pairs[rank] = data.value;
-    }
+        {
+            const auto data = exchange.pairs[index];
+            slots[rank] = data.slot;
+            position_order[rank] = index;
+            if (radii)
+                radii[rank] = {data.value.radius};
+            else
+                pairs[rank] = data.value;
+        }
+    });
 }
 
-static __global__ void order_positions(unsigned int first, const resident_control* control,
+static void order_positions(std::size_t work_items, unsigned int first, const resident_control* control,
     const cell_slot* order, const spatial_xyz* input, spatial_xyz* output)
 {
-    const auto thread_rank = (static_cast<std::uint64_t>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
-    if (thread_rank < control->count)
-    {
-        const auto rank = static_cast<cell_slot>(thread_rank);
-        output[rank] = input[order[rank]];
-    }
+    Kokkos::parallel_for("order_positions", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto thread_rank = static_cast<std::uint64_t>(first) * resident_block + static_cast<std::uint64_t>(flat);
+        if (thread_rank < control->count)
+        {
+            const auto rank = static_cast<cell_slot>(thread_rank);
+            output[rank] = input[order[rank]];
+        }
+    });
 }
 
 static void finish_exchange(gpu_resident_cells& p, row_exchange exchange,
@@ -109,14 +113,14 @@ static void finish_exchange(gpu_resident_cells& p, row_exchange exchange,
     auto& devices = p.field.devices;
     const auto blocks = resident_blocks(p.work_rows);
     devices.dispatch(blocks, [&](auto first, auto count) {
-        order_inputs<<<count, resident_block>>>(first, p.work_rows, exchange, slots, alternate_keys,
+        order_inputs(static_cast<std::size_t>(count) * resident_block, first, p.work_rows, exchange, slots, alternate_keys,
             secretion_buffer(p), p.pairs.data(), p.radii);
     });
     // All readers of staged pairs have finished. Replace that same memory
     // with the pre-move positions. The movement buffer is then free again.
     if (exchange.positions)
         devices.dispatch(blocks, [&](auto first, auto count) {
-            order_positions<<<count, resident_block>>>(first, p.view.control, alternate_keys,
+            order_positions(static_cast<std::size_t>(count) * resident_block, first, p.view.control, alternate_keys,
                 exchange.positions, p.sorted_positions);
         });
 }

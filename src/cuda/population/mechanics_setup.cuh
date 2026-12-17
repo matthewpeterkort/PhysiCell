@@ -5,7 +5,6 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
-#include <cub/device/device_reduce.cuh>
 #include <iostream>
 #include <vector>
 
@@ -44,26 +43,21 @@ static void prepare_interaction_reach(gpu_resident_cells& p, const resident_popu
         const auto blocks = resident_blocks(capacity);
         p.block_reach.reserve(blocks);
         p.compact_maximum_extent.reserve(1);
-        CUDA_CHECK(cub::DeviceReduce::Max(nullptr, p.maximum_extent_bytes, p.block_reach.data(),
-            p.compact_maximum_extent.data(), blocks));
     }
     else
     {
         p.voxel_reach.reserve(p.mechanics_voxels);
         if (initial.voxel_reach.empty())
-            CUDA_CHECK(cudaMemsetAsync(p.voxel_reach.data(), 0, p.mechanics_voxels * sizeof(real)));
+            fill_bytes(p.voxel_reach.data(), 0, p.mechanics_voxels * sizeof(real));
         else
             p.voxel_reach.upload(initial.voxel_reach);
         p.maximum_extent.reserve(1);
-        CUDA_CHECK(cub::DeviceReduce::Max(nullptr, p.maximum_extent_bytes, p.voxel_reach.data(),
-            p.maximum_extent.data(), p.mechanics_voxels));
         const auto stencil_size = initial.stencil_size;
         p.centers.reserve(p.mechanics_voxels);
         p.neighbor_offsets.reserve(static_cast<std::size_t>(p.mechanics_voxels) + 1);
         p.neighbors.reserve(stencil_size);
-        resident_build_stencil<<<resident_blocks(p.mechanics_voxels), resident_block>>>(p.motion.mechanics_grid,
+        resident_build_stencil(static_cast<std::size_t>(resident_blocks(p.mechanics_voxels)) * resident_block, p.motion.mechanics_grid,
             p.mechanics_voxels, p.centers.data(), p.neighbor_offsets.data(), p.neighbors.data(), stencil_size);
-        CUDA_CHECK(cudaGetLastError());
     }
 }
 
@@ -78,13 +72,12 @@ static void try_stage_motion(gpu_resident_cells& p)
 
     if (p.view.capacity <= p.columns.free_after_growth() / (2 * sizeof(resident_velocity)))
     {
-        const auto status = p.velocities.try_reserve(p.view.capacity);
-        if (status != cudaErrorMemoryAllocation)
+        try
         {
-            CUDA_CHECK(status);
+            p.velocities.reserve(p.view.capacity);
             return;
         }
-        (void)cudaGetLastError();
+        catch (const std::bad_alloc&) {}
     }
     std::cerr << "Warning: using fused movement to preserve GPU memory for growth and output. "
                  "Scattered cell updates may be slower.\n";

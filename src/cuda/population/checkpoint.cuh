@@ -46,12 +46,10 @@ class Checkpoint_Columns
             const auto size = std::min(bytes - offset, buffer.size());
             auto batch = std::span(buffer).first(size);
             if (!archive.loading())
-                CUDA_CHECK(cudaMemcpy(batch.data(), reinterpret_cast<const std::byte*>(source) + offset, size,
-                                      cudaMemcpyDefault));
+                download_bytes(batch.data(), reinterpret_cast<const std::byte*>(source) + offset, size);
             archive.transfer(batch);
             if (archive.loading())
-                CUDA_CHECK(cudaMemcpy(reinterpret_cast<std::byte*>(destination) + offset, batch.data(), size,
-                                      cudaMemcpyDefault));
+                upload_bytes(reinterpret_cast<std::byte*>(destination) + offset, batch.data(), size);
             offset += size;
         }
     }
@@ -73,12 +71,11 @@ class Checkpoint_Columns
         for (std::size_t start = 0; start < rows; start += per_batch)
         {
             const auto active = std::min(per_batch, rows - start);
-            CUDA_CHECK(cudaMemcpy(counts.data(), view.spring_counts + start, active * sizeof(unsigned int),
-                                  cudaMemcpyDefault));
+            download_bytes(counts.data(), view.spring_counts + start, active * sizeof(unsigned int));
             const auto bytes = active * degree * sizeof(T);
             auto* chunk = column + start * degree;
             if (!archive.loading())
-                CUDA_CHECK(cudaMemcpy(values.data(), chunk, bytes, cudaMemcpyDefault));
+                download_bytes(values.data(), chunk, bytes);
             std::size_t used = 0;
             for (std::size_t i = 0; i < active; ++i)
             {
@@ -102,7 +99,7 @@ class Checkpoint_Columns
                     std::memmove(row, values.data() + used, counts[i] * sizeof(T));
                     std::fill(row + counts[i], row + degree, unused);
                 }
-                CUDA_CHECK(cudaMemcpy(chunk, values.data(), bytes, cudaMemcpyDefault));
+                upload_bytes(chunk, values.data(), bytes);
             }
         }
     }
@@ -123,7 +120,7 @@ class Checkpoint_Columns
 template <class T> T read_scalar(const T* device)
 {
     T result{};
-    CUDA_CHECK(cudaMemcpy(&result, device, sizeof(T), cudaMemcpyDefault));
+    download_bytes(&result, device, sizeof(T));
     return result;
 }
 
@@ -177,7 +174,7 @@ void checkpoint_contacts(Archive& archive, Checkpoint_Columns& stream, gpu_resid
     if (count > p.contact_rows || p.contact_rows > p.columns.row_limit())
         throw std::runtime_error("Invalid checkpoint contact population");
     if (archive.loading())
-        CUDA_CHECK(cudaMemcpy(p.contact_population.data(), &count, sizeof(count), cudaMemcpyHostToDevice));
+        upload_bytes(p.contact_population.data(), &count, sizeof(count));
 
     stream.column(p.contact_counts, count);
     stream.column(p.contact_ids, count);
@@ -216,24 +213,26 @@ void checkpoint_contacts(Archive& archive, Checkpoint_Columns& stream, gpu_resid
 }
 } // namespace
 
-static __global__ void rebuild_attack_index(resident_attack_graph graph, cell_slot count,
+static void rebuild_attack_index(std::size_t work_items, resident_attack_graph graph, cell_slot count,
                                             resident_control* control, bool distributed)
 {
-    const auto rank = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (rank >= count)
-        return;
-    const auto slot = static_cast<cell_slot>(rank);
-    const auto target = graph[slot].target;
-    if (target == gpu_no_contact)
-        return;
-    if (target >= count || target == slot)
-    {
-        resident_set_bits(&control->exhausted, 1u, distributed);
-        return;
-    }
-    auto* head = &graph.links[target].first_attacker;
-    const auto previous = distributed ? atomicExch_system(head, slot) : atomicExch(head, slot);
-    graph.link_before(slot, previous);
+    Kokkos::parallel_for("rebuild_attack_index", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto rank = static_cast<std::size_t>(flat);
+        if (rank >= count)
+            return;
+        const auto slot = static_cast<cell_slot>(rank);
+        const auto target = graph[slot].target;
+        if (target == gpu_no_contact)
+            return;
+        if (target >= count || target == slot)
+        {
+            resident_set_bits(&control->exhausted, 1u, distributed);
+            return;
+        }
+        auto* head = &graph.links[target].first_attacker;
+        const auto previous = exchange_slot(head, slot, distributed);
+        graph.link_before(slot, previous);
+    });
 }
 
 void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Archive& archive)
@@ -284,13 +283,12 @@ void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Arc
     checkpoint_contacts(archive, stream, p);
     if (archive.loading())
     {
-        CUDA_CHECK(cudaMemcpy(p.control.data(), &control, sizeof(control), cudaMemcpyHostToDevice));
+        upload_bytes(p.control.data(), &control, sizeof(control));
         if (p.view.attacks && count)
         {
-            CUDA_CHECK(cudaMemsetAsync(p.view.attacks.links, 0xff, static_cast<std::size_t>(count) * sizeof(attack_links)));
-            rebuild_attack_index<<<resident_blocks(count), resident_block>>>(
+            fill_bytes(p.view.attacks.links, 0xff, static_cast<std::size_t>(count) * sizeof(attack_links));
+            rebuild_attack_index(static_cast<std::size_t>(resident_blocks(count)) * resident_block,
                 p.view.attacks, count, p.control.data(), p.view.distributed);
-            CUDA_CHECK(cudaGetLastError());
         }
         p.diffusion_index_dirty = true;
         p.projected_count = 0;

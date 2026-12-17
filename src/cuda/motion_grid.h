@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cuda/function.h"
+
 #include "cell.h"
 
 #include <algorithm>
@@ -44,9 +46,7 @@ inline coordinate import_coordinate(double value, const double* bounds, const gp
     return point;
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 inline real lower_wall_distance(const gpu_motion_grid& grid, coordinate point, int axis)
 {
 #if PHYSICELL_FP32
@@ -56,9 +56,7 @@ inline real lower_wall_distance(const gpu_motion_grid& grid, coordinate point, i
     return local_real(point) - grid.minimum[axis];
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 inline real upper_wall_distance(const gpu_motion_grid& grid, coordinate point, int axis)
 {
 #if PHYSICELL_FP32
@@ -69,9 +67,7 @@ inline real upper_wall_distance(const gpu_motion_grid& grid, coordinate point, i
 }
 
 template<class T>
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 inline int motion_voxel(const gpu_motion_grid& grid, const T (&position)[3])
 {
     unsigned int coordinates[3];

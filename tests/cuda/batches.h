@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cuda/function.h"
+
 #include "cuda/cell.h"
 #include "cuda/field.h"
 
@@ -82,7 +84,8 @@ const gpu_telemetry& batch_field_telemetry(const batch_field* field);
 const batch_telemetry& gpu_batch_telemetry(const batch_field* field);
 void batch_download(batch_field* field, double* host_soa);
 void batch_solve_3D_LOD(batch_field* field);
-bool gpu_backend_is_cuda();
+bool uses_kokkos();
+const char* batch_backend();
 
 struct gpu_pair_topology
 {
@@ -210,9 +213,7 @@ void gpu_evaluate_rules(batch_field* g, gpu_rule_batch& batch);
 //
 // Rows are ordered by voxel, then by the simulation's agent order.
 // Sorting these keys groups by voxel and preserves the original order within a voxel.
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 constexpr std::uint64_t gpu_secretion_key(unsigned int voxel, unsigned int row)
 {
     return (static_cast<std::uint64_t>(voxel) << 32) | row;

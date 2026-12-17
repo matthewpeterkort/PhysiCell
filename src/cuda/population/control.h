@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cuda/function.h"
+
 #include "../cell.h"
 
 namespace BioFVM
@@ -14,9 +16,7 @@ struct resident_control
 
     // Slots can be reused after a removal, IDs cannot. The all-ones value
     // marks an empty interaction key and must never be assigned to a daughter.
-#if defined(__CUDACC__)
-    __host__ __device__
-#endif
+    PC_FUNCTION
     constexpr bool reserve_daughters(cell_slot capacity, cell_slot births)
     {
         if (exhausted)

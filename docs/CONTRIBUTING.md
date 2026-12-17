@@ -2,7 +2,7 @@
 
 ## Development setup
 
-Check out the pinned repository skills with `git submodule update --init --recursive`. Install the test dependencies in a Python 3.10 or later environment with `python -m pip install -e '.[test]'`. Install a C++20 compiler, libyaml development headers and pkg-config. Linux GPU builds also need CUDA with CUB and a working NVIDIA driver.
+Check out the pinned repository skills with `git submodule update --init --recursive`. Install the test dependencies in a Python 3.10 or later environment with `python -m pip install -e '.[test]'`. Install a C++20 compiler, libyaml development headers and pkg-config. The [Kokkos build](user-guide.md#build-and-choose-a-precision) needs CMake and Git. Use `make check` for host reference tests and `make check-kokkos` for the shared kernels on CUDA or SYCL.
 
 ```sh
 make -j4 check

@@ -41,7 +41,6 @@ struct batch_field final : gpu_field
     device_buffer<gpu_attachment_rates> attachment_rates;
     device_buffer<unsigned char> attachment_proposals, detachment_proposals;
     device_buffer<unsigned int> pair_contact_offsets, pair_contacts;
-    device_buffer<unsigned char> pair_contact_scan_scratch;
     device_buffer<gpu_rule_signal> rule_signals;
     device_buffer<gpu_rule> rules;
     device_buffer<gpu_rule_job> rule_jobs;

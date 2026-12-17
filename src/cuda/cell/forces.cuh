@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cuda/function.h"
+
 #include "../population.h"
 #include "../motion_grid.h"
 
@@ -42,9 +44,7 @@ struct occupied_bins
     const unsigned int* masks = nullptr;
     const unsigned int* prefixes = nullptr;
 
-#if defined(__CUDACC__)
-    __host__ __device__
-#endif
+    PC_FUNCTION
     static unsigned int popcount(unsigned int bits)
     {
 #if defined(__CUDA_ARCH__)
@@ -54,9 +54,7 @@ struct occupied_bins
 #endif
     }
 
-#if defined(__CUDACC__)
-    __host__ __device__
-#endif
+    PC_FUNCTION
     unsigned int rank(unsigned int voxel) const
     {
         if (!masks)
@@ -88,9 +86,7 @@ struct pair_geometry
     occupied_bins occupied{};
 };
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static bool pair_neighbor_voxel(const gpu_cell_location& position, real reach,
                                 const gpu_pair_voxel_center& home, const gpu_pair_voxel_center& other,
                                 real other_reach)
@@ -116,9 +112,7 @@ struct wall_face_sample
     real inward_normal;
 };
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static wall_face_sample nearest_wall_on_axis(const gpu_motion_grid& domain, coordinate position, int axis)
 {
     const real lower = lower_wall_distance(domain, position, axis);
@@ -130,9 +124,7 @@ static wall_face_sample nearest_wall_on_axis(const gpu_motion_grid& domain, coor
     return {lower, real(0)};
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static void apply_domain_wall(const gpu_motion_grid& domain, const coordinate* position,
                               real radius, gpu_pair_result& result)
 {
@@ -169,9 +161,7 @@ static void apply_domain_wall(const gpu_motion_grid& domain, const coordinate* p
 }
 
 template<class Cell, class Position, class Reach>
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static real pair_affinity(const pair_geometry<Cell, Position, Reach>& view, cell_slot slot, int target_type)
 {
     const auto override_row = view.affinity_overrides ? view.affinity_overrides[slot] : 0;
@@ -182,16 +172,12 @@ static real pair_affinity(const pair_geometry<Cell, Position, Reach>& view, cell
 
 struct ignore_pair_contact
 {
-#if defined(__CUDACC__)
-    __host__ __device__
-#endif
+    PC_FUNCTION
     void operator()(cell_slot, unsigned int) const {}
 };
 
 template<class Cell>
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static real pair_cell_reach(const Cell& cell, const resident_type* types)
 {
     if constexpr (requires { cell.reach; })
@@ -210,9 +196,7 @@ static real pair_cell_reach(const Cell& cell, const resident_type* types)
 }
 
 template<bool write_contacts, bool compact_ranges = false, class Cell, class Position, class Reach, class Contact>
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, cell_slot i, unsigned int voxel,
                            gpu_pair_result& result, unsigned int* contacts, Contact& contact, unsigned int& count,
                            unsigned int range_end = 0)
@@ -323,17 +307,13 @@ static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, cel
     }
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static unsigned int clamped_bin(real coordinate, unsigned int extent)
 {
     return static_cast<unsigned int>(fmin(fmax(floor(coordinate), real(0)), real(extent - 1)));
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static real bin_axis_distance_squared(real origin, real spacing, unsigned int bin)
 {
     const auto lower = bin * spacing;
@@ -342,9 +322,7 @@ static real bin_axis_distance_squared(real origin, real spacing, unsigned int bi
 }
 
 template<bool write_contacts, class Cell, class Position, class Reach, class Contact>
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static unsigned int visit_implicit_bins(const pair_geometry<Cell, Position, Reach>& view, cell_slot i,
     gpu_pair_result& result, unsigned int* contacts, Contact& contact)
 {
@@ -383,9 +361,7 @@ static unsigned int visit_implicit_bins(const pair_geometry<Cell, Position, Reac
 }
 
 template<bool write_contacts, bool implicit_bins, class Cell, class Position, class Reach, class Contact>
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static unsigned int visit_neighbor_cells(const pair_geometry<Cell, Position, Reach>& view, cell_slot i,
                                          gpu_pair_result& result, unsigned int* contacts, Contact& contact)
 {
@@ -454,9 +430,7 @@ static unsigned int visit_neighbor_cells(const pair_geometry<Cell, Position, Rea
 }
 
 template<bool write_contacts, bool implicit_bins = false, class Cell, class Position, class Reach, class Contact = ignore_pair_contact>
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static void visit_pairs(const pair_geometry<Cell, Position, Reach>& view, cell_slot i, gpu_pair_result& result, unsigned int* contacts,
                         Contact contact = {})
 {

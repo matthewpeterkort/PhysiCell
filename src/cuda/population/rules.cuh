@@ -12,7 +12,7 @@ struct resident_signal_reader
     unsigned int voxel;
     cell_slot slot;
 
-    __host__ __device__ real operator()(const gpu_rule_signal& input) const
+    KOKKOS_FUNCTION real operator()(const gpu_rule_signal& input) const
     {
         switch (input.source)
         {
@@ -30,7 +30,7 @@ struct resident_signal_reader
 
 // Attack and transformation rates are updated at phenotype time and retain
 // their values until the next evaluation or a type change.
-static __host__ __device__ real resident_rule_rate(const resident_view& view, cell_slot slot,
+static KOKKOS_FUNCTION real resident_rule_rate(const resident_view& view, cell_slot slot,
                                           resident_behavior behavior, unsigned int index, real base)
 {
     return view.rule_program.rates.resolve(view.cells[slot].type, {behavior, index},
@@ -43,7 +43,7 @@ struct resident_transformation_rates
     cell_slot slot;
     unsigned int first_rate;
 
-    __host__ __device__ real operator()(unsigned int rate) const
+    KOKKOS_FUNCTION real operator()(unsigned int rate) const
     {
         return resident_rule_rate(view, slot, resident_behavior::transformation,
                                   rate - first_rate, view.transformations[rate]);
@@ -57,14 +57,14 @@ struct resident_rule_contacts
     const cell_slot* sorted_slots;
     rule_contact_observation observation;
 
-    __host__ __device__ void operator()(cell_slot other, unsigned int) const
+    KOKKOS_FUNCTION void operator()(cell_slot other, unsigned int) const
     {
         const auto& neighbor = cells[sorted ? sorted_slots[other] : other];
         observation.add(neighbor.type, neighbor.death >= 0);
     }
 };
 template<bool enabled, bool sorted>
-static __device__ auto begin_rule_contacts(const resident_view& view, cell_slot row, const cell_slot* sorted_slots)
+static KOKKOS_FUNCTION auto begin_rule_contacts(const resident_view& view, cell_slot row, const cell_slot* sorted_slots)
 {
     if constexpr (enabled)
         return resident_rule_contacts<sorted>{view.cells, sorted_slots, view.rule_state.observe(row)};
@@ -73,7 +73,7 @@ static __device__ auto begin_rule_contacts(const resident_view& view, cell_slot 
 }
 
 template<bool implicit_bins, class Geometry, bool sorted>
-static __device__ void observe_stationary_contacts(const resident_view& view, cell_slot row, cell_slot geometry_row,
+static KOKKOS_FUNCTION void observe_stationary_contacts(const resident_view& view, cell_slot row, cell_slot geometry_row,
     const Geometry& pairs, resident_rule_contacts<sorted> observe)
 {
     const auto& cell = view.cells[row];

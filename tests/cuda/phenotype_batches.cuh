@@ -3,23 +3,27 @@
 namespace BioFVM
 {
 // Private CUDA implementation detail. Included in the runtime translation unit.
-static __global__ void gather_gradients(const real* field, unsigned int nx, unsigned int ny,
+static void gather_gradients(std::size_t work_items, const real* field, unsigned int nx, unsigned int ny,
                                         unsigned int nz, unsigned int nv, unsigned int ns,
                                         const unsigned int* voxels, std::size_t count,
                                         gpu_gradient_spacing spacing, real* values)
 {
-    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (i >= count)
-        return;
-    sample_gradient(field, nx, ny, nz, nv, voxels[i / ns], i % ns, spacing, values + 3 * i);
+    Kokkos::parallel_for("gather_gradients", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto i = static_cast<std::size_t>(flat);
+        if (i >= count)
+            return;
+        sample_gradient(field, nx, ny, nz, nv, voxels[i / ns], i % ns, spacing, values + 3 * i);
+    });
 }
 
-static __global__ void update_phenotype_rows(const gpu_phenotype_input* inputs, gpu_phenotype_output* results,
+static void update_phenotype_rows(std::size_t work_items, const gpu_phenotype_input* inputs, gpu_phenotype_output* results,
                                               std::size_t count, real dt)
 {
-    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (i < count)
-        results[i] = update_phenotype_values(inputs[i], dt);
+    Kokkos::parallel_for("update_phenotype_rows", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto i = static_cast<std::size_t>(flat);
+        if (i < count)
+            results[i] = update_phenotype_values(inputs[i], dt);
+    });
 }
 
 void gpu_update_phenotype(batch_field* g, real dt, const std::vector<gpu_phenotype_input>& inputs,
@@ -31,19 +35,19 @@ void gpu_update_phenotype(batch_field* g, real dt, const std::vector<gpu_phenoty
         return;
     const auto* rows = g->phenotype_inputs.upload(inputs);
     g->phenotype_results.reserve(count);
-    constexpr unsigned int threads = 128;
-    update_phenotype_rows<<<(count + threads - 1) / threads, threads>>>(rows, g->phenotype_results.data(), count, dt);
-    CUDA_CHECK(cudaGetLastError());
+    update_phenotype_rows(count, rows, g->phenotype_results.data(), count, dt);
     g->phenotype_results.download(results);
     g->batches.phenotype_bytes += count * (sizeof(gpu_phenotype_input) + sizeof(gpu_phenotype_output));
 }
 
-static __global__ void compute_division_rows(const gpu_division_input* inputs, gpu_division_output* results,
+static void compute_division_rows(std::size_t work_items, const gpu_division_input* inputs, gpu_division_output* results,
                                               std::size_t count, unsigned int seed, std::uint64_t step)
 {
-    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (i < count)
-        results[i] = compute_division_displacement(inputs[i], seed, step);
+    Kokkos::parallel_for("compute_division_rows", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto i = static_cast<std::size_t>(flat);
+        if (i < count)
+            results[i] = compute_division_displacement(inputs[i], seed, step);
+    });
 }
 
 void gpu_compute_division_displacements(batch_field* g, unsigned int seed, std::uint64_t step,
@@ -56,21 +60,21 @@ void gpu_compute_division_displacements(batch_field* g, unsigned int seed, std::
         return;
     const auto* rows = g->division_inputs.upload(inputs);
     g->division_results.reserve(count);
-    constexpr unsigned int threads = 128;
-    compute_division_rows<<<(count + threads - 1) / threads, threads>>>(
+    compute_division_rows(count,
         rows, g->division_results.data(), count, seed, step);
-    CUDA_CHECK(cudaGetLastError());
     g->division_results.download(results);
     g->batches.lifecycle_bytes += count * (sizeof(gpu_division_input) + sizeof(gpu_division_output));
 }
 
-static __global__ void select_transformation_rows(const gpu_transformation_cell* cells, const real* rates,
+static void select_transformation_rows(std::size_t work_items, const gpu_transformation_cell* cells, const real* rates,
                                                    int* targets, std::size_t count, real dt,
                                                    unsigned int seed, std::uint64_t step)
 {
-    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (i < count)
-        targets[i] = select_transformation(cells[i], rates, dt, seed, step);
+    Kokkos::parallel_for("select_transformation_rows", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto i = static_cast<std::size_t>(flat);
+        if (i < count)
+            targets[i] = select_transformation(cells[i], rates, dt, seed, step);
+    });
 }
 
 void gpu_evaluate_transformations(batch_field* g, real dt, unsigned int seed, std::uint64_t step,
@@ -83,21 +87,21 @@ void gpu_evaluate_transformations(batch_field* g, real dt, unsigned int seed, st
     const auto* cells = g->transformation_cells.upload(batch.cells);
     const auto* rates = g->transformation_rates.upload(batch.rates);
     g->transformation_targets.reserve(count);
-    constexpr unsigned int threads = 128;
-    select_transformation_rows<<<(count + threads - 1) / threads, threads>>>(
+    select_transformation_rows(count,
         cells, rates, g->transformation_targets.data(), count, dt, seed, step);
-    CUDA_CHECK(cudaGetLastError());
     g->transformation_targets.download(batch.targets);
     g->batches.lifecycle_bytes += count * (sizeof(gpu_transformation_cell) + sizeof(int)) + batch.rates.size() * sizeof(real);
 }
 
-static __global__ void evaluate_lifecycle_rows(const gpu_lifecycle_cell* cells, const gpu_cycle_link* links,
+static void evaluate_lifecycle_rows(std::size_t work_items, const gpu_lifecycle_cell* cells, const gpu_cycle_link* links,
                                                 const gpu_death_choice* deaths, gpu_lifecycle_result* results,
                                                 std::size_t count, real dt, unsigned int seed, std::uint64_t step)
 {
-    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (i < count)
-        results[i] = evaluate_lifecycle(cells[i], links, deaths, dt, seed, step);
+    Kokkos::parallel_for("evaluate_lifecycle_rows", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto i = static_cast<std::size_t>(flat);
+        if (i < count)
+            results[i] = evaluate_lifecycle(cells[i], links, deaths, dt, seed, step);
+    });
 }
 
 void gpu_evaluate_lifecycle(batch_field* g, real dt, unsigned int seed, std::uint64_t step,
@@ -111,22 +115,22 @@ void gpu_evaluate_lifecycle(batch_field* g, real dt, unsigned int seed, std::uin
     const auto* links = g->lifecycle_links.upload(batch.links);
     const auto* deaths = g->lifecycle_deaths.upload(batch.deaths);
     g->lifecycle_results.reserve(count);
-    constexpr unsigned int threads = 128;
-    evaluate_lifecycle_rows<<<(count + threads - 1) / threads, threads>>>(
+    evaluate_lifecycle_rows(count,
         cells, links, deaths, g->lifecycle_results.data(), count, dt, seed, step);
-    CUDA_CHECK(cudaGetLastError());
     g->lifecycle_results.download(batch.results);
     g->batches.lifecycle_bytes += count * (sizeof(gpu_lifecycle_cell) + sizeof(gpu_lifecycle_result)) +
         batch.links.size() * sizeof(gpu_cycle_link) + batch.deaths.size() * sizeof(gpu_death_choice);
 }
 
-static __global__ void evaluate_rule_jobs(const real* density, unsigned int voxels,
+static void evaluate_rule_jobs(std::size_t work_items, const real* density, unsigned int voxels,
                                            const gpu_rule_signal* signals, const gpu_rule* rules,
                                            const gpu_rule_job* jobs, real* values, std::size_t count)
 {
-    const auto i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x;
-    if (i < count)
-        values[i] = evaluate_density_rule(density, voxels, signals, rules[jobs[i].rule], jobs[i]);
+    Kokkos::parallel_for("evaluate_rule_jobs", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto i = static_cast<std::size_t>(flat);
+        if (i < count)
+            values[i] = evaluate_density_rule(density, voxels, signals, rules[jobs[i].rule], jobs[i]);
+    });
 }
 
 void gpu_evaluate_rules(batch_field* g, gpu_rule_batch& batch)
@@ -139,10 +143,8 @@ void gpu_evaluate_rules(batch_field* g, gpu_rule_batch& batch)
     const auto* rules = g->rules.upload(batch.rules);
     const auto* jobs = g->rule_jobs.upload(batch.jobs);
     g->rule_values.reserve(count);
-    constexpr unsigned int threads = 128;
-    evaluate_rule_jobs<<<(count + threads - 1) / threads, threads>>>(
+    evaluate_rule_jobs(count,
         g->concentrations.data(), g->p.nv, signals, rules, jobs, g->rule_values.data(), count);
-    CUDA_CHECK(cudaGetLastError());
     g->rule_values.download(batch.values);
     g->batches.rule_evaluations += count;
     g->batches.rule_bytes += batch.signals.size() * sizeof(gpu_rule_signal) + batch.rules.size() * sizeof(gpu_rule) +

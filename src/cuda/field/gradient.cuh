@@ -1,14 +1,14 @@
 #pragma once
 
+#include "cuda/function.h"
+
 #include "../cell.h"
 
 #include <cstddef>
 
 namespace BioFVM
 {
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static real axis_gradient(const real* center, unsigned int coordinate, unsigned int extent,
                           std::ptrdiff_t stride, real spacing)
 {
@@ -18,9 +18,7 @@ static real axis_gradient(const real* center, unsigned int coordinate, unsigned 
     return (center[high ? 0 : stride] - center[low ? 0 : -stride]) * scale;
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static void sample_gradient(const real* field, unsigned int nx, unsigned int ny, unsigned int nz,
                             unsigned int nv, unsigned int voxel, unsigned int substrate,
                             gpu_gradient_spacing spacing, real* values)

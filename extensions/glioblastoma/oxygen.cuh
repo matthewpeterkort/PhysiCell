@@ -5,7 +5,7 @@
 
 namespace BioFVM::extensions::glioblastoma
 {
-static __device__ real ramp(real value, real lower, real upper)
+static KOKKOS_FUNCTION real ramp(real value, real lower, real upper)
 {
     return fmin(real(1), fmax(real(0), (value - lower) / (upper - lower)));
 }
@@ -14,7 +14,7 @@ struct OxygenResponse
 {
     Tumor tumor;
 
-    __device__ real operator()(const PhenotypeCell& cell) const
+    KOKKOS_FUNCTION real operator()(const PhenotypeCell& cell) const
     {
         if (cell.type() != tumor.type)
             return 1;

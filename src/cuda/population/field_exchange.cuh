@@ -17,20 +17,22 @@ struct secretion_input
 
 static_assert(sizeof(secretion_input) == (sizeof(real) == 4 ? 8 : 16));
 
-static __device__ secretion_input secretion_state(const resident_cell_state& cell)
+static KOKKOS_FUNCTION secretion_input secretion_state(const resident_cell_state& cell)
 {
     return {cell.total_volume, cell.type, cell.death < 0 || cell.exchange_pending};
 }
 
-static __global__ void gather_secretion(unsigned int first, resident_view view,
+static void gather_secretion(std::size_t work_items, unsigned int first, resident_view view,
     const cell_slot* slots, secretion_input* inputs)
 {
-    const auto thread_rank = (static_cast<std::uint64_t>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
-    if (thread_rank < view.control->count)
-    {
-        const auto rank = static_cast<cell_slot>(thread_rank);
-        inputs[rank] = secretion_state(view.cells[slots[rank]]);
-    }
+    Kokkos::parallel_for("gather_secretion", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto thread_rank = static_cast<std::uint64_t>(first) * resident_block + static_cast<std::uint64_t>(flat);
+        if (thread_rank < view.control->count)
+        {
+            const auto rank = static_cast<cell_slot>(thread_rank);
+            inputs[rank] = secretion_state(view.cells[slots[rank]]);
+        }
+    });
 }
 
 static secretion_input* secretion_buffer(gpu_resident_cells& p)
@@ -47,56 +49,58 @@ static secretion_input* secretion_buffer(gpu_resident_cells& p)
 }
 
 template<bool sorted_keys>
-static __global__ void resident_secretion(unsigned int first_block, resident_view view,
+static void resident_secretion(std::size_t work_items, unsigned int first_block, resident_view view,
                                           const cell_slot* ranges, const cell_slot* slots,
                                           const secretion_input* inputs,
                                           real* density, unsigned int voxels, real dt, real voxel_volume)
 {
-    const auto thread = (static_cast<std::uint64_t>(first_block) + blockIdx.x) * blockDim.x + threadIdx.x;
-    const auto thread_row = thread / view.substrates_count;
-    unsigned int voxel;
-    cell_slot first, end, row;
-    if constexpr (sorted_keys)
-    {
-        // On sparse grids one thread per run of equal keys owns the voxel.
-        // It applies the original stable order, including repeated uptake.
-        if (thread_row >= view.control->count)
-            return;
-        row = static_cast<cell_slot>(thread_row);
-        voxel = static_cast<unsigned int>(ranges[row]);
-        if (voxel >= voxels || (row && ranges[row - 1] == voxel))
-            return;
-        first = row;
-        end = view.control->count;
-    }
-    else
-    {
-        if (thread_row >= voxels || ranges[thread_row] == ranges[thread_row + 1])
-            return;
-        voxel = static_cast<unsigned int>(thread_row);
-        first = ranges[thread_row];
-        end = ranges[thread_row + 1];
-    }
-    const auto substrate = static_cast<unsigned int>(thread % view.substrates_count);
-    auto& destination = density[static_cast<std::size_t>(substrate) * voxels + voxel];
-    real value = destination;
-    for (auto index = first; index < end; ++index)
-    {
-        if constexpr (sorted_keys)
-            if (ranges[index] != voxel)
-                break;
-        const auto cell = inputs ? inputs[index] : secretion_state(view.cells[slots[index]]);
-        const auto& rates = view.substrates[cell.type * view.substrates_count + substrate];
-        const auto* column = view.rates[substrate];
-        const auto secretion = column ? column[slots[index]] :
-            cell.live_exchange ? view.types[cell.type].secretion[substrate] : real(0);
-        const auto uptake = cell.live_exchange ? rates.uptake : rates.uptake * real(0.10);
-        const auto weight = dt * cell.volume / voxel_volume;
-        const auto source = ((real(0) + secretion) * rates.saturation) * weight;
-        const auto exported = cell.live_exchange ? (rates.export_rate * dt) * (real(1) / voxel_volume) : real(0);
-        value = implicit_exchange(value, source, weight * secretion, weight * uptake) + exported;
-    }
-    destination = value;
+    Kokkos::parallel_for("resident_secretion", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto thread = static_cast<std::uint64_t>(first_block) * resident_block + static_cast<std::uint64_t>(flat);
+        const auto thread_row = thread / view.substrates_count;
+        unsigned int voxel;
+        cell_slot first, end, row;
+        if (sorted_keys)
+        {
+            // On sparse grids one thread per run of equal keys owns the voxel.
+            // It applies the original stable order, including repeated uptake.
+            if (thread_row >= view.control->count)
+                return;
+            row = static_cast<cell_slot>(thread_row);
+            voxel = static_cast<unsigned int>(ranges[row]);
+            if (voxel >= voxels || (row && ranges[row - 1] == voxel))
+                return;
+            first = row;
+            end = view.control->count;
+        }
+        else
+        {
+            if (thread_row >= voxels || ranges[thread_row] == ranges[thread_row + 1])
+                return;
+            voxel = static_cast<unsigned int>(thread_row);
+            first = ranges[thread_row];
+            end = ranges[thread_row + 1];
+        }
+        const auto substrate = static_cast<unsigned int>(thread % view.substrates_count);
+        auto& destination = density[static_cast<std::size_t>(substrate) * voxels + voxel];
+        real value = destination;
+        for (auto index = first; index < end; ++index)
+        {
+            if (sorted_keys)
+                if (ranges[index] != voxel)
+                    break;
+            const auto cell = inputs ? inputs[index] : secretion_state(view.cells[slots[index]]);
+            const auto& rates = view.substrates[cell.type * view.substrates_count + substrate];
+            const auto* column = view.rates[substrate];
+            const auto secretion = column ? column[slots[index]] :
+                cell.live_exchange ? view.types[cell.type].secretion[substrate] : real(0);
+            const auto uptake = cell.live_exchange ? rates.uptake : rates.uptake * real(0.10);
+            const auto weight = dt * cell.volume / voxel_volume;
+            const auto source = ((real(0) + secretion) * rates.saturation) * weight;
+            const auto exported = cell.live_exchange ? (rates.export_rate * dt) * (real(1) / voxel_volume) : real(0);
+            value = implicit_exchange(value, source, weight * secretion, weight * uptake) + exported;
+        }
+        destination = value;
+    });
 }
 
 template <bool sorted_keys> static void enqueue_secretion(gpu_resident_cells& p, real dt, const secretion_input* inputs)
@@ -109,7 +113,7 @@ template <bool sorted_keys> static void enqueue_secretion(gpu_resident_cells& p,
     field.devices.dispatch(scope, resident_blocks(rows * field.p.ns),
                            [&](auto first, auto blocks)
                            {
-                               resident_secretion<sorted_keys><<<blocks, resident_block>>>(
+                               resident_secretion<sorted_keys>(static_cast<std::size_t>(blocks) * resident_block,
                                    first, p.view, index.ranges, index.sorted_slots, inputs, field.concentrations.data(),
                                    field.p.nv, dt, p.voxel_volume);
                            });

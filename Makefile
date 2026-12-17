@@ -38,28 +38,38 @@ else ifneq ($(SLOT_BITS),32)
 $(error SLOT_BITS must be 32 or 64)
 endif
 BACKEND ?= cuda
+KOKKOS_ARCH ?= TURING75
+KOKKOS_SRC ?= build/kokkos-src
+KOKKOS_BUILD = build/kokkos-$(BACKEND)$(if $(filter cuda,$(BACKEND)),-$(KOKKOS_ARCH))
+KOKKOS_PREFIX ?= $(abspath $(KOKKOS_BUILD)/install)
+KOKKOS_OPTIONS := -DCMAKE_INSTALL_PREFIX=$(KOKKOS_PREFIX) -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_BUILD_TYPE=Release
+KOKKOS_CORE := $(KOKKOS_PREFIX)/lib/libkokkoscore.a
+GPU_CPPFLAGS := -DPHYSICELL_KOKKOS -DPHYSICELL_EXPECT_$(BACKEND) -isystem $(KOKKOS_PREFIX)/include
+GPU_LIBS := -L$(KOKKOS_PREFIX)/lib -lkokkoscontainers -lkokkoscore -ldl
+GPU_SHARED := -shared
 ifeq ($(BACKEND),sycl)
 BUILD_ROOT := build/sycl
 SYCL_CXX ?= icpx
 SYCL_FLAGS ?= -O3 -std=c++20 -fsycl -ffp-contract=off
-GPU_LINK = $(SYCL_CXX) $(SYCL_FLAGS) -pthread
-GPU_LIBS :=
-GPU_SHARED := -shared
+GPU_CXX = $(SYCL_CXX) $(SYCL_FLAGS) -pthread
+KOKKOS_OPTIONS += -DCMAKE_CXX_COMPILER=$(SYCL_CXX) -DKokkos_ENABLE_SYCL=ON
 else ifeq ($(BACKEND),cuda)
 BUILD_ROOT := build
-GPU_LINK = $(NVCC) $(NVCC_FLAGS) -Xcompiler=-pthread
-GPU_LIBS = $(CUDALIBS) -lcuda
-GPU_SHARED := -shared -cudart=static
+GPU_CXX = $(NVCC) $(NVCC_FLAGS) --extended-lambda --expt-relaxed-constexpr -Xcompiler=-pthread
+GPU_LIBS += $(CUDALIBS) -lcuda
+GPU_SHARED += -cudart=static
+KOKKOS_OPTIONS += -DCMAKE_CXX_COMPILER=$(abspath $(KOKKOS_SRC))/bin/nvcc_wrapper -DKokkos_ENABLE_CUDA=ON -DKokkos_ARCH_$(KOKKOS_ARCH)=ON
 else
 $(error BACKEND must be cuda or sycl)
 endif
+GPU_LINK = $(GPU_CXX)
 BUILD := $(BUILD_ROOT)/$(PRECISION)$(SLOT_SUFFIX)
 export PHYSICELL_BACKEND := $(BACKEND)
 TOOLCHAIN_STAMP := $(BUILD)/toolchain-settings
 
 # Snapshot global settings before target-specific CPPFLAGS can propagate to the stamp.
 STAMP_CXX := $(CXX)
-STAMP_CPPFLAGS := $(CPPFLAGS)
+STAMP_CPPFLAGS := $(CPPFLAGS) $(GPU_CPPFLAGS)
 STAMP_CXXFLAGS := $(CXXFLAGS)
 STAMP_HOST_WARNINGS := $(HOST_WARNINGS)
 STAMP_NVCC := $(if $(filter sycl,$(BACKEND)),$(SYCL_CXX),$(NVCC))
@@ -87,7 +97,7 @@ CUDA_FIELD := $(BUILD)/src/cuda/field/transfer.o $(BUILD)/src/cuda/field/diffusi
               $(BUILD)/src/cuda/multi_gpu/device_group.o
 CUDA := $(BUILD)/src/cuda/population.o $(BUILD)/src/cuda/context.o $(CUDA_FIELD)
 CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive
-CUDA_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions
+KOKKOS_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions
 TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs test_precision))
 
 .PHONY: all gpu project_gpu check check-analysis check-models check-gpu check-gpu-memcheck check-multi-gpu check-gpu-parity check-precision check-precision-gpu tidy-unused clean force-toolchain-settings
@@ -147,7 +157,7 @@ $(CATALOG): force-catalog
 	@mkdir -p $(@D)
 	@{ for dir in $(MODULE_DIRS); do \
 	       echo "#include \"$$dir/model.h\""; \
-	       echo '#if defined(__CUDACC__) || defined(PHYSICELL_SYCL)'; echo "#include \"$$dir/device.cuh\""; echo '#endif'; \
+	       echo '#ifdef PHYSICELL_KOKKOS'; echo "#include \"$$dir/device.cuh\""; echo '#endif'; \
 	   done; \
 	   echo 'namespace BioFVM::extensions { using Installed = Catalog<$(subst $(space),$(comma) ,$(MODULE_TYPES))>; }'; \
 	} > $@.tmp
@@ -161,20 +171,19 @@ $(HOST): tests/cuda/components.cu Makefile $(TOOLCHAIN_STAMP)
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) -MMD -MP -x c++ -c $< -o $@
 
-ifeq ($(BACKEND),sycl)
-SYCL_TREE := $(BUILD)/generated
-$(SYCL_TREE)/stamp: src/sycl/generate.py $(shell find src/cuda $(wildcard tests/cuda extensions) -type f \( -name '*.cu' -o -name '*.cuh' -o -name '*.h' \))
-	$(PYTHON) src/sycl/generate.py $(SYCL_TREE)
-	touch $@
+ifeq ($(origin KOKKOS_PREFIX),file)
+$(KOKKOS_SRC)/CMakeLists.txt:
+	git clone --depth 1 --branch 5.3.1 https://github.com/kokkos/kokkos.git $(KOKKOS_SRC)
+	test "$$(git -C $(KOKKOS_SRC) rev-parse HEAD)" = ede7b0af80069e31121da93db0b9c16e31bfae9c
 
-$(BUILD)/%.o: %.cu Makefile $(TOOLCHAIN_STAMP) $(SYCL_TREE)/stamp
-	@mkdir -p $(@D)
-	$(SYCL_CXX) $(SYCL_FLAGS) -DPHYSICELL_SYCL $(PRECISION_FLAGS) -I$(SYCL_TREE)/src -I$(SYCL_TREE) $(CPPFLAGS) -Isrc -MMD -MP -x c++ -c $(SYCL_TREE)/$< -o $@
-else
-$(BUILD)/%.o: %.cu Makefile $(TOOLCHAIN_STAMP)
-	@mkdir -p $(@D)
-	$(NVCC) $(CPPFLAGS) $(PRECISION_FLAGS) $(NVCC_FLAGS) -Isrc -MMD -MP -c $< -o $@
+$(KOKKOS_CORE): $(KOKKOS_SRC)/CMakeLists.txt
+	cmake -S $(KOKKOS_SRC) -B $(KOKKOS_BUILD) $(KOKKOS_OPTIONS) -DCMAKE_INSTALL_LIBDIR=lib
+	+cmake --build $(KOKKOS_BUILD) --target install
 endif
+
+$(BUILD)/%.o: %.cu Makefile $(TOOLCHAIN_STAMP) $(KOKKOS_CORE)
+	@mkdir -p $(@D)
+	$(GPU_CXX) $(GPU_CPPFLAGS) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc -MMD -MP $(if $(filter-out cuda,$(BACKEND)),-x c++) -c $< -o $@
 
 $(BUILD)/test_diffusion_cuda_integration $(BUILD)/test_diffusion_cuda_integration_gpu: $(BUILD)/src/numerics/vector_math.o
 $(BUILD)/test_checkpoint_archive: $(BUILD)/tests/test_checkpoint_archive.o $(BUILD)/src/checkpoint/archive.o
@@ -187,7 +196,7 @@ $(BUILD)/test_snapshot_ids: $(BUILD)/tests/test_snapshot_ids.o $(BUILD)/src/outp
 $(BUILD)/%: $(BUILD)/tests/%.o $(HOST)
 	$(CXX) $(LDFLAGS) $^ -o $@
 
-$(BUILD)/%_gpu: $(BUILD)/tests/%.o $(CUDA_COMPONENTS) $(CUDA_FIELD)
+$(BUILD)/%_gpu: $(BUILD)/tests/%.o $(CUDA_COMPONENTS) $(CUDA_FIELD) $(BUILD)/src/cuda/context.o
 	$(GPU_LINK) $^ $(GPU_LIBS) -o $@
 
 check: $(addprefix $(BUILD)/,$(CHECKS))
@@ -204,12 +213,15 @@ $(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/test_repeated_runs.o $(APP) $(FI
 
 PYTHON_GPU_BUILD := $(BUILD)/python
 
-check-gpu: project_gpu $(BUILD)/test_repeated_runs_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
+.PHONY: check-kokkos
+check-kokkos: project_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(KOKKOS_CHECKS)))
+	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(KOKKOS_CHECKS))); do "$$test"; done
+
+check-gpu: check-kokkos $(BUILD)/test_repeated_runs_gpu
 	$(MAKE) python-extension BUILD="$(PYTHON_GPU_BUILD)" CXXFLAGS="$(CXXFLAGS) -fPIC" \
 		NVCC_FLAGS="$(NVCC_FLAGS) -Xcompiler=-fPIC" \
 		SYCL_FLAGS="$(SYCL_FLAGS) -fPIC" \
 		PYTHON_CFLAGS="-I$$($(PYTHON) -c 'import sysconfig; print(sysconfig.get_path("include"))') -DPy_LIMITED_API=0x030A0000"
-	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do "$$test"; done
 	./project_gpu
 	PHYSICELL_TEST_EXTENSION="$(abspath $(PYTHON_GPU_BUILD)/_native.so)" \
 		$(PYTEST) --require-gpu --build-dir $(BUILD) tests/test_resident_model.py tests/test_replay.py tests/test_checkpoint.py \

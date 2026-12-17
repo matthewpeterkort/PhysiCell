@@ -14,14 +14,14 @@ struct contact_events
     // itself, which cannot occur in a list of distinct actors.
     cell_slot* next;
 
-    __device__ void propose(cell_slot tumor, cell_slot actor, bool distributed) const
+    KOKKOS_FUNCTION void propose(cell_slot tumor, cell_slot actor, bool distributed) const
     {
-        next[actor] = distributed ? atomicExch_system(next + tumor, actor) : atomicExch(next + tumor, actor);
+        next[actor] = exchange_slot(next + tumor, actor, distributed);
     }
 
     // Swap-removal makes event order observable in subsequent spring forces.
     // Only actors editing this one tumor need to observe slot order.
-    __device__ cell_slot take_first(cell_slot& head) const
+    KOKKOS_FUNCTION cell_slot take_first(cell_slot& head) const
     {
         auto first = head;
         auto previous = gpu_no_contact;
@@ -43,7 +43,7 @@ struct contact_events
 
 static constexpr unsigned int draw_purpose = 14;
 
-static __device__ resident_velocity displacement(resident_view view, cell_slot from, cell_slot to)
+static KOKKOS_FUNCTION resident_velocity displacement(resident_view view, cell_slot from, cell_slot to)
 {
     resident_velocity delta{};
     for (int axis = 0; axis < 3; ++axis)
@@ -51,20 +51,20 @@ static __device__ resident_velocity displacement(resident_view view, cell_slot f
     return delta;
 }
 
-static __device__ real distance_squared(const resident_velocity& delta)
+static KOKKOS_FUNCTION real distance_squared(const resident_velocity& delta)
 {
     const auto& d = delta.axes;
     return d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
 }
 
-static __device__ real antigen(resident_view view, cell_slot tumor, const Car& car)
+static KOKKOS_FUNCTION real antigen(resident_view view, cell_slot tumor, const Car& car)
 {
     return view.custom_width
         ? view.custom_values[static_cast<std::size_t>(tumor) * view.custom_width + car.antigen]
         : car.antigen_default;
 }
 
-static __device__ void add_force(resident_view view, resident_velocity* velocities, cell_slot slot,
+static KOKKOS_FUNCTION void add_force(resident_view view, resident_velocity* velocities, cell_slot slot,
                                  const resident_velocity& delta)
 {
     const auto& cell = view.cells[slot];
@@ -75,58 +75,60 @@ static __device__ void add_force(resident_view view, resident_velocity* velociti
         velocities[slot].axes[axis] += elasticity * delta.axes[axis];
 }
 
-static __global__ void resolve_springs(unsigned int first, resident_view view, contact_events events,
+static void resolve_springs(std::size_t work_items, unsigned int first, resident_view view, contact_events events,
     const Car* cars, unsigned int tumor_type, real cutoff_squared, resident_velocity* velocities,
     real dt, std::uint64_t epoch)
 {
-    const auto tumor = (static_cast<cell_slot>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
-    if (tumor >= view.control->count || view.cells[tumor].type != tumor_type)
-        return;
+    Kokkos::parallel_for("resolve_springs", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto tumor = static_cast<cell_slot>(first) * resident_block + static_cast<cell_slot>(flat);
+        if (tumor >= view.control->count || view.cells[tumor].type != tumor_type)
+            return;
 
-    auto killer = gpu_no_contact;
-    auto broken = gpu_no_contact;
-    auto releases = gpu_no_contact;
-    const auto* links = resident_springs(view, tumor);
-    const auto count = view.control->exhausted ? 0u : view.spring_counts[tumor];
-    for (unsigned int i = 0; i < count; ++i)
-    {
-        if (!resident_spring_owned_by(view, tumor, i, spring_owner::docking))
-            continue;
-        const auto slot = links[i];
-        const auto delta = displacement(view, tumor, slot);
-        if (distance_squared(delta) > cutoff_squared)
+        auto killer = gpu_no_contact;
+        auto broken = gpu_no_contact;
+        auto releases = gpu_no_contact;
+        const auto* links = resident_springs(view, tumor);
+        const auto count = view.control->exhausted ? 0u : view.spring_counts[tumor];
+        for (unsigned int i = 0; i < count; ++i)
         {
-            events.next[slot] = broken;
-            broken = slot;
-            continue;
-        }
-        add_force(view, velocities, tumor, delta);
-        add_force(view, velocities, slot, displacement(view, slot, tumor));
+            if (!resident_spring_owned_by(view, tumor, i, spring_owner::docking))
+                continue;
+            const auto slot = links[i];
+            const auto delta = displacement(view, tumor, slot);
+            if (distance_squared(delta) > cutoff_squared)
+            {
+                events.next[slot] = broken;
+                broken = slot;
+                continue;
+            }
+            add_force(view, velocities, tumor, delta);
+            add_force(view, velocities, slot, displacement(view, slot, tumor));
 
-        const auto& actor = view.cells[slot];
-        events.next[slot] = slot;
-        if (actor.death >= 0 || actor.outside)
-            continue;
-        const auto& car = cars[actor.type];
-        const auto scale = ramp(antigen(view, tumor, car), car.threshold, car.saturation);
-        const bool kill = event_occurs(car.kill_rate * dt * scale, view.seed, epoch, actor.id, draw_purpose, 0);
-        if (kill && slot < killer)
-            killer = slot;
-        if (kill || event_occurs(dt / car.lifetime, view.seed, epoch, actor.id, draw_purpose, 1))
-        {
-            events.next[slot] = releases;
-            releases = slot;
+            const auto& actor = view.cells[slot];
+            events.next[slot] = slot;
+            if (actor.death >= 0 || actor.outside)
+                continue;
+            const auto& car = cars[actor.type];
+            const auto scale = ramp(antigen(view, tumor, car), car.threshold, car.saturation);
+            const bool kill = event_occurs(car.kill_rate * dt * scale, view.seed, epoch, actor.id, draw_purpose, 0);
+            if (kill && slot < killer)
+                killer = slot;
+            if (kill || event_occurs(dt / car.lifetime, view.seed, epoch, actor.id, draw_purpose, 1))
+            {
+                events.next[slot] = releases;
+                releases = slot;
+            }
         }
-    }
-    // A stretched spring breaks before the actor chooses whether to redock.
-    // Expiry and killing consume the actor's turn, so they stay queued.
-    while (broken != gpu_no_contact)
-        resident_detach(view, events.take_first(broken), tumor, spring_owner::docking);
-    events.first_kill[tumor] = killer;
-    events.next[tumor] = releases;
+        // A stretched spring breaks before the actor chooses whether to redock.
+        // Expiry and killing consume the actor's turn, so they stay queued.
+        while (broken != gpu_no_contact)
+            resident_detach(view, events.take_first(broken), tumor, spring_owner::docking);
+        events.first_kill[tumor] = killer;
+        events.next[tumor] = releases;
+    });
 }
 
-static __device__ bool suppress_motility(resident_view view, cell_slot slot, contact_events events,
+static KOKKOS_FUNCTION bool suppress_motility(resident_view view, cell_slot slot, contact_events events,
     const Car& car, unsigned int tumor_type, real dt, std::uint64_t epoch)
 {
     const bool attached = resident_first_owned_spring(view, slot, spring_owner::docking) != gpu_no_contact;
@@ -172,44 +174,48 @@ static __device__ bool suppress_motility(resident_view view, cell_slot slot, con
     return car.max_motile_occupancy && occupants > car.max_motile_occupancy;
 }
 
-static __global__ void dock_and_update_motility(unsigned int first, resident_view view, contact_events events,
+static void dock_and_update_motility(std::size_t work_items, unsigned int first, resident_view view, contact_events events,
     const Car* cars, unsigned int tumor_type, const real* density, unsigned int nx, unsigned int ny,
     unsigned int nz, unsigned int voxels, gpu_gradient_spacing spacing, real dt, std::uint64_t epoch)
 {
-    const auto slot = (static_cast<cell_slot>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
-    if (slot >= view.control->count || view.control->exhausted)
-        return;
-    auto& cell = view.cells[slot];
-    const auto& car = cars[cell.type];
-    if (car.antigen < 0 || cell.death >= 0 || cell.outside)
-        return;
-    cell.motility_suppressed = suppress_motility(view, slot, events, car, tumor_type, dt, epoch);
-    if (cell.motility_suppressed)
-        *view.motility_at(slot) = {};
-    else
-        resident_update_motility(view, slot, density, nx, ny, nz, voxels, spacing, dt, epoch, car.directions);
+    Kokkos::parallel_for("dock_and_update_motility", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto slot = static_cast<cell_slot>(first) * resident_block + static_cast<cell_slot>(flat);
+        if (slot >= view.control->count || view.control->exhausted)
+            return;
+        auto& cell = view.cells[slot];
+        const auto& car = cars[cell.type];
+        if (car.antigen < 0 || cell.death >= 0 || cell.outside)
+            return;
+        cell.motility_suppressed = suppress_motility(view, slot, events, car, tumor_type, dt, epoch);
+        if (cell.motility_suppressed)
+            *view.motility_at(slot) = {};
+        else
+            resident_update_motility(view, slot, density, nx, ny, nz, voxels, spacing, dt, epoch, car.directions);
+    });
 }
 
-static __global__ void commit_contacts(unsigned int first, resident_view view, contact_events events,
+static void commit_contacts(std::size_t work_items, unsigned int first, resident_view view, contact_events events,
                                        unsigned int tumor_type, unsigned int apoptosis, bool defer_exchange)
 {
-    const auto tumor = (static_cast<cell_slot>(first) + blockIdx.x) * blockDim.x + threadIdx.x;
-    if (tumor >= view.control->count || view.cells[tumor].type != tumor_type)
-        return;
-    auto head = events.next[tumor];
-    while (head != gpu_no_contact)
-    {
-        const auto actor = events.take_first(head);
-        if (resident_first_owned_spring(view, actor, spring_owner::docking) != gpu_no_contact)
-            resident_detach(view, actor, tumor, spring_owner::docking);
-        else if (!resident_attach(view, actor, tumor, spring_owner::docking))
+    Kokkos::parallel_for("commit_contacts", RowRange(execution(), 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto tumor = static_cast<cell_slot>(first) * resident_block + static_cast<cell_slot>(flat);
+        if (tumor >= view.control->count || view.cells[tumor].type != tumor_type)
             return;
-    }
-    if (events.first_kill[tumor] != gpu_no_contact && view.cells[tumor].death < 0)
-    {
-        auto* cytoplasmic = view.cytoplasmic_target ? view.cytoplasmic_target + tumor : nullptr;
-        resident_start_death(view, tumor, view.types[tumor_type], apoptosis, cytoplasmic, defer_exchange);
-    }
+        auto head = events.next[tumor];
+        while (head != gpu_no_contact)
+        {
+            const auto actor = events.take_first(head);
+            if (resident_first_owned_spring(view, actor, spring_owner::docking) != gpu_no_contact)
+                resident_detach(view, actor, tumor, spring_owner::docking);
+            else if (!resident_attach(view, actor, tumor, spring_owner::docking))
+                return;
+        }
+        if (events.first_kill[tumor] != gpu_no_contact && view.cells[tumor].death < 0)
+        {
+            auto* cytoplasmic = view.cytoplasmic_target ? view.cytoplasmic_target + tumor : nullptr;
+            resident_start_death(view, tumor, view.types[tumor_type], apoptosis, cytoplasmic, defer_exchange);
+        }
+    });
 }
 
 } // namespace BioFVM::extensions::glioblastoma

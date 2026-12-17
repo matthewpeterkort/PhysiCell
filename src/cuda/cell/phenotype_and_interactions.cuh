@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cuda/function.h"
+
 #include "../cell.h"
 #include "random.cuh"
 
@@ -8,9 +10,7 @@
 
 namespace BioFVM
 {
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static gpu_phenotype_output update_phenotype_values(const gpu_phenotype_input& input, real dt)
 {
     gpu_phenotype_output result{};
@@ -44,9 +44,7 @@ static gpu_phenotype_output update_phenotype_values(const gpu_phenotype_input& i
 }
 
 template<class ReadRate>
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static int select_transformation_with_rates(const gpu_transformation_cell& cell, real dt,
                                             unsigned int seed, std::uint64_t step, ReadRate read_rate)
 {
@@ -59,9 +57,7 @@ static int select_transformation_with_rates(const gpu_transformation_cell& cell,
     return -1;
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static int select_transformation(const gpu_transformation_cell& cell, const real* rates,
                                  real dt, unsigned int seed, std::uint64_t step)
 {
@@ -69,9 +65,7 @@ static int select_transformation(const gpu_transformation_cell& cell, const real
 }
 
 template<bool modulated = false>
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, const gpu_cycle_link* links,
                                                const gpu_death_choice* deaths, real dt, unsigned int seed,
                                                std::uint64_t step, real cycle_multiplier = 1,
@@ -120,9 +114,7 @@ static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, c
     return result;
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static void filter_interaction_claims(gpu_interaction_result& result, gpu_cell_id id,
                                        const unsigned long long* claimed)
 {

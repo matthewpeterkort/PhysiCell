@@ -2,7 +2,11 @@
 
 ## Build and choose a precision
 
-On Linux, install Make, a C++20 compiler, the CUDA toolkit with CUB, an NVIDIA driver, libyaml development headers and pkg-config. Build and run the bundled model from the repository root.
+Install Make, CMake, Git, a C++20 compiler, libyaml development headers and pkg-config. The default Linux build also requires the CUDA toolkit and NVIDIA driver. For Intel hardware, follow [Intel GPUs with SYCL](#intel-gpus-with-sycl).
+
+The first build fetches [Kokkos 5.3.1](https://github.com/kokkos/kokkos/releases/tag/5.3.1) into `build/kokkos-src` and builds it once per backend. CLI and native Python builds use the same dependency. To build offline, set `KOKKOS_SRC` to a local source checkout or `KOKKOS_PREFIX` to an existing installation with matching execution space, position-independent static libraries in `lib/` and headers in `include/`. The analysis-only Python package and `make check` need no Kokkos installation. On ARC, run `make build/kokkos-src/CMakeLists.txt` on a login node before submitting jobs. Both Slurm scripts use that source tree when present.
+
+Build and run the bundled model from the repository root.
 
 ```sh
 make -j8
@@ -19,13 +23,13 @@ Open `output/demo/run.json` for the run summary. The [Python reader](#python-int
 | `make -j8 SLOT_BITS=64` | Larger resident index range, with extra index storage |
 | `make -j8 PRECISION=fp64 SLOT_BITS=64` | Reference calculation with wide slots |
 
-Each command installs the selected binary as `./project_gpu`. The variants remain in `build/fp32/`, `build/fp64/`, `build/fp32-wide/` and `build/fp64-wide/`. For an explicit CUDA target, set `NVCC_FLAGS="-O3 -std=c++20 -arch=sm_80"` for an A100 or use `sm_86` for an A40. Make rebuilds the selected variant when its compiler command or flags change.
+Each command installs the selected binary as `./project_gpu`. The variants remain in `build/fp32/`, `build/fp64/`, `build/fp32-wide/` and `build/fp64-wide/`. For an explicit CUDA target, set `KOKKOS_ARCH=AMPERE80 NVCC_FLAGS="-O3 -std=c++20 -arch=sm_80"` for an A100 or use `AMPERE86` and `sm_86` for an A40. Make rebuilds the selected variant when its compiler command or flags change.
 
 [FP32 positions](engine-architecture.md#numerics-and-precision) are stored relative to the center of the domain in steps of 0.00001 µm. Check a reference run when very small steps, steep responses or long durations matter. FP32 output rounds absolute positions to floating point, so consecutive saved positions can look identical even when the internal coordinates moved.
 
 ## Intel GPUs with SYCL
 
-The experimental Linux backend targets Intel GPUs through Level Zero. Install the Intel GPU driver and Level Zero runtime, Intel oneAPI DPC++/C++ compiler, oneDPL, Make, a C++20 host compiler, Python 3, libyaml development headers and pkg-config. The compiler and library packages in Intel's APT repository are `intel-oneapi-compiler-dpcpp-cpp` and `intel-oneapi-libdpstd-devel`.
+The experimental Linux backend targets Intel GPUs through Level Zero. Install the Intel GPU driver and Level Zero runtime, Intel oneAPI DPC++/C++ compiler, oneDPL, Make, CMake, Git, a C++20 host compiler, Python 3, libyaml development headers and pkg-config. The compiler and library packages in Intel's APT repository are `intel-oneapi-compiler-dpcpp-cpp` and `intel-oneapi-libdpstd-devel`.
 
 Run these commands from the repository root. Check that `sycl-ls` lists the Arc Pro B70 under `level_zero:gpu`. On machines with multiple Intel GPUs, use `ONEAPI_DEVICE_SELECTOR` to select the desired device, for example `level_zero:0` for the first Level Zero device.
 

@@ -10,7 +10,6 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
-#include <string>
 #include <vector>
 using namespace BioFVM;
 
@@ -50,9 +49,9 @@ static Field create_field(unsigned int nx, unsigned int ny, unsigned int nz, uns
     return Field(batch_field_alloc(params), batch_field_free);
 }
 
-static int test_cuda_allocation_failure_recovery()
+static int test_allocation_failure_recovery()
 {
-    if (!gpu_backend_is_cuda())
+    if (!uses_kokkos())
         return 0;
 
     gpu_solver_params impossible;
@@ -66,13 +65,13 @@ static int test_cuda_allocation_failure_recovery()
     {
         std::unique_ptr<batch_field, decltype(&batch_field_free)> field(batch_field_alloc(impossible), batch_field_free);
     }
-    catch (const std::runtime_error& error)
+    catch (const std::bad_alloc&)
     {
-        allocation_failed = std::string(error.what()).find("cudaMalloc") != std::string::npos;
+        allocation_failed = true;
     }
     if (!allocation_failed)
     {
-        std::fprintf(stderr, "A multi-terabyte CUDA field allocation did not fail with an allocation diagnostic\n");
+        std::fprintf(stderr, "Oversized field allocation did not report an allocation failure\n");
         return 1;
     }
 
@@ -88,7 +87,7 @@ static int test_cuda_allocation_failure_recovery()
     batch_download(field.get(), result.data());
     if (!std::all_of(result.begin(), result.end(), [](double value) { return value == 3.0; }))
         return 1;
-    std::puts("[CUDA allocation failure recovery] PASS");
+    std::puts("[Field allocation failure recovery] PASS");
     return 0;
 }
 
@@ -215,7 +214,7 @@ static int test_motility()
     gpu_compute_motility(field.get(), gradient_spacing, inputs, weights, results);
     bool ok = results.size() == inputs.size() && batch_field_telemetry(field.get()).downloads == downloads &&
               gpu_batch_telemetry(field.get()).gradient_snapshot_downloads == snapshots &&
-              gpu_batch_telemetry(field.get()).motility_updates == updates + (gpu_backend_is_cuda() ? inputs.size() : 0);
+              gpu_batch_telemetry(field.get()).motility_updates == updates + (uses_kokkos() ? inputs.size() : 0);
     if (!ok)
         return 1;
 
@@ -279,7 +278,7 @@ static int test_motion_integration()
     const bool ok = rows[0].position[0] == 2.0 && rows[0].mechanics_voxel == 1 && rows[0].diffusion_voxel == 22 &&
                     rows[1].position[0] == 4.0 && rows[1].mechanics_voxel == 7 && rows[1].diffusion_voxel == 63 &&
                     rows[2].position[0] == 4.5 && rows[2].mechanics_voxel == -1 && rows[2].diffusion_voxel == -1 &&
-                    gpu_batch_telemetry(field.get()).motion_updates - count == (gpu_backend_is_cuda() ? rows.size() : 0);
+                    gpu_batch_telemetry(field.get()).motion_updates - count == (uses_kokkos() ? rows.size() : 0);
     std::printf("[Motion integration and independent voxel grids] %s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
 }
@@ -324,7 +323,7 @@ static int test_pair_forces()
                     batch.results[1].contacts == 0 &&
                     batch.contact_offsets == std::vector<unsigned int>({0, 2, 2, 4}) &&
                     batch.contact_cells == std::vector<unsigned int>({2, 1, 0, 1}) &&
-                    gpu_batch_telemetry(field.get()).pair_forces - calls == (gpu_backend_is_cuda() ? batch.cells.size() : 0);
+                    gpu_batch_telemetry(field.get()).pair_forces - calls == (uses_kokkos() ? batch.cells.size() : 0);
     std::printf("[Pair forces, pressure and ordered contacts] %s\n", ok ? "PASS" : "FAIL");
 
     const auto before_reuse = gpu_batch_telemetry(field.get()).pair_bytes;
@@ -333,7 +332,7 @@ static int test_pair_forces()
                                  batch.membership->offsets.size() + batch.membership->cells.size()) *
         sizeof(unsigned int) + batch.topology->centers.size() * sizeof(gpu_pair_voxel_center);
     const bool layout_ok = initial_upload - (gpu_batch_telemetry(field.get()).pair_bytes - before_reuse) ==
-                           (gpu_backend_is_cuda() ? reusable_bytes : 0);
+                           (uses_kokkos() ? reusable_bytes : 0);
     std::printf("[Unchanged mechanics layout is reused] %s\n", layout_ok ? "PASS" : "FAIL");
 
     const gpu_motion_grid mechanics{{0, 0, 0}, {4, 4, 4}, {2, 2, 2}, {2, 2, 2}};
@@ -348,7 +347,7 @@ static int test_pair_forces()
     const bool shared_ok = near_position(moved.position[0], 0.40625) &&
         moved.mechanics_voxel == 0 && moved.diffusion_voxel == 20 &&
         near_position(batch.motion_outputs[1].position[0], 2.0) &&
-        gpu_batch_telemetry(field.get()).shared_motion_bytes - shared_bytes == (gpu_backend_is_cuda() ? expected_bytes : 0);
+        gpu_batch_telemetry(field.get()).shared_motion_bytes - shared_bytes == (uses_kokkos() ? expected_bytes : 0);
     std::printf("[Motion reuses pair inputs and forces on the device] %s\n", shared_ok ? "PASS" : "FAIL");
 
     gpu_secretion_batch secretion;
@@ -376,7 +375,7 @@ static int test_pair_forces()
         for (std::size_t i = 0; i < expected.size(); ++i)
             values_match &= std::abs(expected[i] - actual_field[i]) <= precision_tolerance(expected[i]);
         return values_match && gpu_batch_telemetry(field.get()).secretion_motion_rebuilds - previous == from_motion &&
-            gpu_batch_telemetry(field.get()).secretion_bytes - bytes == (gpu_backend_is_cuda() ? expected_upload : 0);
+            gpu_batch_telemetry(field.get()).secretion_bytes - bytes == (uses_kokkos() ? expected_upload : 0);
     };
     const auto full_key_bytes = secretion.keys.size() * sizeof(std::uint64_t);
     const bool motion_secretion_ok = check_secretion(true, 2 * secretion.keys.size() * sizeof(real));
@@ -390,7 +389,7 @@ static int test_pair_forces()
     const auto reconciled_bytes = gpu_batch_telemetry(field.get()).pair_bytes - before_reconcile;
     const bool positions_ok = batch.results[0].velocity[0] == -0.8125 &&
         initial_upload - reconciled_bytes ==
-            (gpu_backend_is_cuda() ? reusable_bytes + 2 * sizeof(gpu_cell_location) : 0);
+            (uses_kokkos() ? reusable_bytes + 2 * sizeof(gpu_cell_location) : 0);
     std::printf("[Resident positions patch only changed rows] %s\n", positions_ok ? "PASS" : "FAIL");
     const bool stale_secretion_ok = check_secretion(false, full_key_bytes);
     const bool handoff_ok = motion_secretion_ok && edited_secretion_ok && stale_secretion_ok;
@@ -527,7 +526,7 @@ static int test_density_rules()
     const auto count = gpu_batch_telemetry(field.get()).rule_evaluations;
     gpu_evaluate_rules(field.get(), batch);
     const bool ok = batch.values == std::vector<real>({3, 1, no_rule_result}) &&
-                    gpu_batch_telemetry(field.get()).rule_evaluations - count == (gpu_backend_is_cuda() ? batch.jobs.size() : 0);
+                    gpu_batch_telemetry(field.get()).rule_evaluations - count == (uses_kokkos() ? batch.jobs.size() : 0);
     std::printf("[Density rules with up/down regulation and dead-cell masks] %s\n", ok ? "PASS" : "FAIL");
     return ok ? 0 : 1;
 }
@@ -773,9 +772,9 @@ static int test_interaction_claims()
 
 int main()
 {
-    std::printf( "backend            : %s\n", gpu_backend_is_cuda() ? "CUDA" : "Host adapter" );
+    std::printf( "backend            : %s\n", batch_backend() );
     int rc = 0;
-    rc |= test_cuda_allocation_failure_recovery();
+    rc |= test_allocation_failure_recovery();
     rc |= test_ordered_secretion();
     rc |= test_sparse_gradients();
     rc |= test_motility();

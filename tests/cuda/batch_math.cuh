@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cuda/function.h"
+
 #include "batches.h"
 #include "cuda/cell/forces.cuh"
 #include "cuda/cell/motion.cuh"
@@ -10,9 +12,7 @@ namespace BioFVM
 {
 using pair_view = pair_geometry<gpu_pair_cell>;
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static void integrate_motion(const gpu_motion_step& step, gpu_motion_row& row)
 {
     for (int axis = 0; axis < 3; ++axis)
@@ -24,9 +24,7 @@ static void integrate_motion(const gpu_motion_step& step, gpu_motion_row& row)
     row.diffusion_voxel = motion_voxel(step.diffusion_grid, row.position);
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static gpu_cell_location integrate_pair_motion(const gpu_motion_step& step, const gpu_pair_cell& cell,
                                                     const gpu_cell_location& position, const gpu_pair_result& pair,
                                                     const gpu_pair_motion_input& input, bool velocity_includes_motility)
@@ -45,9 +43,7 @@ static gpu_cell_location integrate_pair_motion(const gpu_motion_step& step, cons
     return result;
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static gpu_interaction_result propose_interactions(unsigned int slot, const gpu_interaction_cell* cells,
                                                    const gpu_interaction_rates* rates, unsigned int types,
                                                    const unsigned int* offsets, const unsigned int* contacts,
@@ -93,9 +89,7 @@ static gpu_interaction_result propose_interactions(unsigned int slot, const gpu_
     return result;
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static void propose_attachments(const pair_view& view, unsigned int slot, const gpu_attachment_rates* rates,
                                 const unsigned int* offsets, const unsigned int* contact_offsets,
                                 const unsigned int* contacts, unsigned char* attach, unsigned char* detach,
@@ -114,9 +108,7 @@ static void propose_attachments(const pair_view& view, unsigned int slot, const 
     }
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static gpu_spring_velocity apply_pair_springs(const pair_view& view, unsigned int slot, gpu_pair_result& pair,
                                                const gpu_pair_motion_input& motion, const real* elasticity,
                                                const unsigned int* offsets, const unsigned int* targets)

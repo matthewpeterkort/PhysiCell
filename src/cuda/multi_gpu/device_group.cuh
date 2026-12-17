@@ -1,8 +1,9 @@
 #pragma once
 
-#include "../error.cuh"
+#include "../phase_event.cuh"
 
-#include <cuda.h>
+#include "virtual_memory.cuh"
+#include <optional>
 
 #include <algorithm>
 #include <cstddef>
@@ -21,7 +22,8 @@ class device_group
     struct participant
     {
         int ordinal;
-        cudaEvent_t ready{};
+        std::optional<ExecutionSpace> space;
+        std::unique_ptr<phase_event> ready;
         bool enabled_peer = false;
         std::uint64_t blocks = 0;
     };
@@ -33,6 +35,7 @@ class device_group
     void initialize(unsigned int count);
     void release() noexcept;
     void drain() noexcept;
+    void activate(participant& device);
 
 public:
     explicit device_group(unsigned int count);
@@ -47,7 +50,7 @@ public:
 
     // Physical memory remains entirely on the selected GPUs. Small columns
     // use the primary device, accessible to its peers, to avoid page waste.
-    std::vector<CUmemAccessDesc> memory_access() const;
+    std::vector<page_access> memory_access() const;
     std::size_t free_bytes(unsigned int rank) const;
     std::size_t stripe_size(std::size_t bytes) const;
     void* map(std::span<const std::size_t> stripes);
@@ -68,7 +71,6 @@ public:
         if (count == 1)
         {
             launch(0u, blocks);
-            CUDA_CHECK(cudaGetLastError());
             if (multiple())
                 devices.front().blocks += blocks;
             return;
@@ -76,28 +78,25 @@ public:
         const auto first = [=](unsigned int rank) {
             return static_cast<unsigned int>(static_cast<std::uint64_t>(blocks) * rank / count);
         };
-        // Event generations are captured when the wait is enqueued. No host
-        // synchronization is needed to use the same events at the next phase.
-        const auto& root = devices.front();
-        CUDA_CHECK(cudaEventRecord(root.ready));
+        const auto root = execution();
+        devices.front().ready->record(root);
         try
         {
             for (unsigned int rank = count; rank-- > 0;)
             {
                 auto& device = devices[rank];
-                CUDA_CHECK(cudaSetDevice(device.ordinal));
+                activate(device);
                 if (rank)
-                    CUDA_CHECK(cudaStreamWaitEvent(nullptr, root.ready, 0));
+                    devices.front().ready->wait(execution());
                 const auto begin = first(rank);
                 const auto length = first(rank + 1) - begin;
                 launch(begin, length);
-                CUDA_CHECK(cudaGetLastError());
                 device.blocks += length;
                 if (rank)
-                    CUDA_CHECK(cudaEventRecord(device.ready));
+                    device.ready->record(execution());
             }
             for (unsigned int rank = 1; rank < count; ++rank)
-                CUDA_CHECK(cudaStreamWaitEvent(nullptr, devices[rank].ready, 0));
+                devices[rank].ready->wait(root);
         }
         catch (...)
         {

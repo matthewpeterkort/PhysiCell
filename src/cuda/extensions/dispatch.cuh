@@ -22,7 +22,7 @@ struct RuleSlot
         return device ? RuleSlot{device->phenotype, true} : RuleSlot{};
     }
 
-    __device__ real apply(const PhenotypeCell& cell) const
+    KOKKOS_FUNCTION real apply(const PhenotypeCell& cell) const
     {
         if constexpr (std::is_same_v<Rule, NoPhenotype>)
             return 1;
@@ -34,7 +34,7 @@ struct RuleSlot
 template<class... Models>
 struct Rules : RuleSlot<Models>...
 {
-    __device__ real operator()(const PhenotypeCell& cell) const
+    KOKKOS_FUNCTION real operator()(const PhenotypeCell& cell) const
     {
         real multiplier = 1;
         ((multiplier *= RuleSlot<Models>::apply(cell)), ...);

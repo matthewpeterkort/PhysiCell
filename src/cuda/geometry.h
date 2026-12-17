@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cuda/function.h"
+
 #include <array>
 
 namespace BioFVM
@@ -11,17 +13,13 @@ constexpr spatial_dimension model_dimension(bool use_2d)
     return use_2d ? spatial_dimension::plane_xy : spatial_dimension::space_xyz;
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 constexpr int active_axes(spatial_dimension dimension)
 {
     return static_cast<int>(dimension);
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 constexpr bool is_planar(spatial_dimension dimension)
 {
     return dimension == spatial_dimension::plane_xy;

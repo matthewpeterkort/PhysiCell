@@ -1,10 +1,11 @@
 #pragma once
 
-#include <cuda_runtime.h>
+#include "cuda/execution.cuh"
 
 #include <stdexcept>
 #include <string>
 
+#ifdef KOKKOS_ENABLE_CUDA
 namespace BioFVM
 {
 inline void check_cuda(cudaError_t status, const char* operation, const char* file, int line)
@@ -19,3 +20,4 @@ inline void check_cuda(cudaError_t status, const char* operation, const char* fi
 #define CUDA_CHECK(call)                                                       \
     check_cuda((call), #call, __FILE__, __LINE__)
 } // namespace BioFVM
+#endif

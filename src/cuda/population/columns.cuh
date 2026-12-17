@@ -25,7 +25,7 @@ struct column_requirements
 
     static bool same_bits(real left, real right)
     {
-        return std::bit_cast<real_bits>(left) == std::bit_cast<real_bits>(right);
+        return Kokkos::bit_cast<real_bits>(left) == Kokkos::bit_cast<real_bits>(right);
     }
 
     void inspect_seed(const resident_cell& cell, const resident_type& type, unsigned int substrates)
@@ -183,7 +183,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const re
             view.rates[i] = columns.allocate<real>(slots, initial.host_columns && i >= resident_max_substrates);
 }
 
-static __device__ real resident_secretion_rate(resident_view view, cell_slot slot, unsigned int substrate)
+static KOKKOS_FUNCTION real resident_secretion_rate(const resident_view& view, cell_slot slot, unsigned int substrate)
 {
     if (view.cells[slot].exchange_pending)
         return 0;
@@ -193,27 +193,27 @@ static __device__ real resident_secretion_rate(resident_view view, cell_slot slo
     return cell.death < 0 ? view.types[cell.type].secretion[substrate] : real(0);
 }
 
-static __device__ real resident_death_rate(resident_view view, cell_slot slot, unsigned int model)
+static KOKKOS_FUNCTION real resident_death_rate(const resident_view& view, cell_slot slot, unsigned int model)
 {
     if (const auto* column = view.rates[resident_max_substrates + model])
         return column[slot];
     return view.types[view.cells[slot].type].death_rates[model];
 }
 
-static __device__ void resident_set_rate(resident_view view, cell_slot slot, unsigned int index, real value)
+static KOKKOS_FUNCTION void resident_set_rate(const resident_view& view, cell_slot slot, unsigned int index, real value)
 {
     if (auto* column = view.rates[index])
         column[slot] = value;
 }
 
-static __device__ void resident_copy_rates(resident_view view, cell_slot from, cell_slot to)
+static KOKKOS_FUNCTION void resident_copy_rates(const resident_view& view, cell_slot from, cell_slot to)
 {
     for (auto* column : view.rates)
         if (column)
             column[to] = column[from];
 }
 
-static __device__ void resident_store_rates(resident_view view, cell_slot slot,
+static KOKKOS_FUNCTION void resident_store_rates(const resident_view& view, cell_slot slot,
                                             const real* secretion, const real* death)
 {
     for (unsigned int s = 0; s < view.substrates_count; ++s)
@@ -223,7 +223,7 @@ static __device__ void resident_store_rates(resident_view view, cell_slot slot,
 }
 
 template <class Transfer>
-static __device__ void resident_inherited_columns(resident_view view, Transfer transfer)
+static KOKKOS_FUNCTION void resident_inherited_columns(const resident_view& view, Transfer transfer)
 {
     transfer(view.slot_profiles, &resident_seed::profiles);
     transfer(view.geometry_type, &resident_seed::geometry_type);
@@ -236,7 +236,7 @@ static __device__ void resident_inherited_columns(resident_view view, Transfer t
     transfer(view.cytoplasmic_target, &resident_seed::cytoplasmic_target);
 }
 
-static __device__ void resident_seed_columns(resident_view view, cell_slot slot, const resident_seed& seed)
+static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cell_slot slot, const resident_seed& seed)
 {
     resident_inherited_columns(view, [&](auto* column, auto member) {
         if (column)
@@ -253,7 +253,7 @@ static __device__ void resident_seed_columns(resident_view view, cell_slot slot,
 }
 
 // These columns follow their owner both on inheritance and on swap removal.
-static __device__ void resident_copy_columns(resident_view view, cell_slot from, cell_slot to)
+static KOKKOS_FUNCTION void resident_copy_columns(const resident_view& view, cell_slot from, cell_slot to)
 {
     view.volumes[to] = view.volumes[from];
     resident_inherited_columns(view, [&](auto* column, auto) {

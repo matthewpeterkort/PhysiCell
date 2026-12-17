@@ -20,16 +20,15 @@ class pinned_snapshot_transfer
 {
     static constexpr std::size_t max_bytes = 4 * 1024 * 1024;
     std::size_t capacity;
-    void* staging = nullptr;
+    Kokkos::View<unsigned char*, Kokkos::SharedHostPinnedSpace> staging;
 
 public:
     explicit pinned_snapshot_transfer(std::size_t bytes) : capacity(std::min(bytes, max_bytes))
     {
-        CUDA_CHECK(cudaMallocHost(&staging, capacity));
+        staging = decltype(staging)(Kokkos::view_alloc(Kokkos::WithoutInitializing, "snapshot"), capacity);
     }
     pinned_snapshot_transfer(const pinned_snapshot_transfer&) = delete;
     pinned_snapshot_transfer& operator=(const pinned_snapshot_transfer&) = delete;
-    ~pinned_snapshot_transfer() { cudaFreeHost(staging); }
 
     void download(void* destination, const void* source, std::size_t bytes) const
     {
@@ -38,8 +37,8 @@ public:
         for (std::size_t offset = 0; offset < bytes;)
         {
             const auto count = std::min(capacity, bytes - offset);
-            CUDA_CHECK(cudaMemcpy(staging, input + offset, count, cudaMemcpyDeviceToHost));
-            std::memcpy(output + offset, staging, count);
+            download_bytes(staging.data(), input + offset, count);
+            std::memcpy(output + offset, staging.data(), count);
             offset += count;
         }
     }
@@ -51,93 +50,65 @@ template<class T>
 class device_buffer
 {
     static_assert(std::is_trivially_copyable_v<T>);
-    struct deleter
+    using Storage = Kokkos::View<T*, DeviceSpace>;
+    Storage storage;
+    struct striped_deleter
     {
         device_group* group = nullptr;
         std::vector<std::size_t> stripes;
-
-        void operator()(T* ptr) const noexcept
-        {
-            if (!stripes.empty())
-                group->unmap(ptr, stripes);
-            else
-                (void)cudaFree(ptr);
-        }
+        void operator()(T* ptr) const noexcept { group->unmap(ptr, stripes); }
     };
-    std::unique_ptr<T, deleter> storage;
+    std::unique_ptr<T, striped_deleter> mapped;
     std::size_t allocated = 0;
 
 public:
-    [[nodiscard]] T* data() const noexcept { return storage.get(); }
-    [[nodiscard]] std::size_t capacity() const noexcept { return storage ? allocated : 0; }
+    [[nodiscard]] T* data() const noexcept { return mapped ? mapped.get() : storage.data(); }
+    [[nodiscard]] std::size_t capacity() const noexcept { return data() ? allocated : 0; }
 
     void distribute(device_group& group)
     {
-        if (storage)
+        if (data())
             throw std::logic_error("Select device placement before reserving storage");
-        storage.get_deleter().group = &group;
+        mapped.get_deleter().group = &group;
     }
 
-    [[nodiscard]] cudaError_t try_reserve(std::size_t count, std::size_t occupied = 0)
+    void reserve(std::size_t count, std::size_t occupied = 0)
     {
         if (count <= capacity())
-            return cudaSuccess;
+            return;
         if (count > std::numeric_limits<std::size_t>::max() / sizeof(T))
-            throw std::length_error("CUDA buffer size overflows size_t");
-        auto& placement = storage.get_deleter();
-        if (storage && placement.stripes.empty())
-        {
-            // Release scratch first to avoid a transient double allocation.
-            CUDA_CHECK(cudaFree(storage.release()));
-        }
-        else
-            storage.reset();
+            throw std::length_error("Device buffer size overflows size_t");
+        storage = Storage{};
+        mapped.reset();
+        auto& placement = mapped.get_deleter();
         const auto bytes = count * sizeof(T);
-        placement.stripes.clear();
         if (placement.group)
         {
             const auto prefix = std::min(count, occupied) * sizeof(T);
             placement.stripes = memory_stripes(placement.group->stripe_size(bytes),
                                               placement.group->stripe_size(prefix));
         }
-        if (!placement.stripes.empty())
+        if (placement.stripes.empty())
         {
             try
             {
-                storage.reset(static_cast<T*>(placement.group->map(placement.stripes)));
-                allocated = count;
-                return cudaSuccess;
+                storage = Storage(Kokkos::view_alloc(execution(), Kokkos::WithoutInitializing, "population"), count);
             }
-            catch (const std::bad_alloc&)
+            catch (const Kokkos::Experimental::BadAlloc&)
             {
-                return cudaErrorMemoryAllocation;
+                throw std::bad_alloc{};
             }
         }
-        T* next = nullptr;
-        const auto status = cudaMalloc(&next, bytes);
-        if (status == cudaSuccess)
-        {
-            storage.reset(next);
-            allocated = count;
-        }
-        return status;
-    }
-
-    void reserve(std::size_t count, std::size_t occupied = 0)
-    {
-        const auto status = try_reserve(count, occupied);
-        if (status != cudaSuccess)
-        {
-            const auto allocation = "cudaMalloc(" + std::to_string(count * sizeof(T)) + " bytes)";
-            check_cuda(status, allocation.c_str(), __FILE__, __LINE__);
-        }
+        else
+            mapped.reset(static_cast<T*>(placement.group->map(placement.stripes)));
+        allocated = count;
     }
 
     const T* upload(std::span<const T> values)
     {
         reserve(values.size());
         if (!values.empty())
-            CUDA_CHECK(cudaMemcpy(data(), values.data(), values.size_bytes(), cudaMemcpyHostToDevice));
+            upload_bytes(data(), values.data(), values.size_bytes());
         return data();
     }
 
@@ -146,10 +117,10 @@ public:
         if (values.size() > capacity())
             throw std::length_error("CUDA download exceeds buffer capacity");
         if (!values.empty())
-            CUDA_CHECK(cudaMemcpy(values.data(), data(), values.size_bytes(), cudaMemcpyDeviceToHost));
+            download_bytes(values.data(), data(), values.size_bytes());
     }
 };
 
 static_assert(!std::is_copy_constructible_v<device_buffer<double>>);
-static_assert(std::is_nothrow_move_constructible_v<device_buffer<double>>);
+static_assert(std::is_move_constructible_v<device_buffer<double>>);
 } // namespace BioFVM

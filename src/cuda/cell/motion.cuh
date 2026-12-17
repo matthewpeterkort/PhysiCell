@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cuda/function.h"
+
 #include "../motion_grid.h"
 #include "../field/gradient.cuh"
 #include "random.cuh"
@@ -9,9 +11,7 @@
 
 namespace BioFVM
 {
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static void normalize_motility(real (&vector)[3])
 {
     real squared = 1e-32;
@@ -22,9 +22,7 @@ static void normalize_motility(real (&vector)[3])
         v = magnitude <= real(1e-16) ? real(0) : v / magnitude;
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static gpu_division_output compute_division_displacement(const gpu_division_input& input,
                                                           unsigned int seed, std::uint64_t step, spatial_dimension dimension = spatial_dimension::space_xyz)
 {
@@ -40,9 +38,7 @@ static gpu_division_output compute_division_displacement(const gpu_division_inpu
     return result;
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static void compute_motility(const real* field, unsigned int nx, unsigned int ny, unsigned int nz,
                              unsigned int nv, gpu_gradient_spacing spacing,
                              const gpu_motility_input& input, const real* weights,

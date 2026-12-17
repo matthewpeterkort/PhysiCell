@@ -16,3 +16,9 @@ if ! pkg-config --exists yaml-0.1; then
     echo "libyaml development files missing. Set PKG_CONFIG_PATH to the directory containing yaml-0.1.pc." >&2
     exit 1
 fi
+
+# Slurm jobs build in private directories. Reuse a checkout on the shared
+# filesystem when the compute node cannot reach GitHub.
+if [[ -z ${KOKKOS_SRC:-} && -f "$PWD/build/kokkos-src/CMakeLists.txt" ]]; then
+    export KOKKOS_SRC="$PWD/build/kokkos-src"
+fi

@@ -299,7 +299,8 @@ void batch_solve_3D_LOD( batch_field* g )
         sweep(p.nz, p.nx * p.ny, g->coefficients.z);
 }
 
-bool gpu_backend_is_cuda() { return false; }
+bool uses_kokkos() { return false; }
+const char* batch_backend() { return "Host adapter"; }
 
 const gpu_telemetry& batch_field_telemetry(const batch_field* g)
 {

@@ -8,14 +8,11 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cub/device/device_radix_sort.cuh>
-#include <cub/device/device_select.cuh>
 #include <iostream>
 #include <limits>
 #include <memory>
 #include <span>
 #include <stdexcept>
-#include <thrust/iterator/counting_iterator.h>
 #include <vector>
 
 namespace BioFVM
@@ -83,7 +80,7 @@ static void reserve_relationships(gpu_resident_cells& p, const resident_populati
     if (spring_degree)
     {
         p.spring_counts.reserve(capacity);
-        CUDA_CHECK(cudaMemset(p.spring_counts.data(), 0, capacity * sizeof(unsigned int)));
+        fill_bytes(p.spring_counts.data(), 0, capacity * sizeof(unsigned int));
         if (capacity > std::numeric_limits<std::size_t>::max() / spring_degree)
             throw std::length_error("Spring storage exceeds the addressable slot range");
         const auto edges = spring_row_offset(capacity, spring_degree);
@@ -123,8 +120,8 @@ static void initialize_membership(gpu_resident_cells& p, const resident_populati
     {
         p.heads.reserve(p.mechanics_voxels);
         p.tails.reserve(p.mechanics_voxels);
-        CUDA_CHECK(cudaMemset(p.heads.data(), 0xff, p.mechanics_voxels * sizeof(cell_slot)));
-        CUDA_CHECK(cudaMemset(p.tails.data(), 0xff, p.mechanics_voxels * sizeof(cell_slot)));
+        fill_bytes(p.heads.data(), 0xff, p.mechanics_voxels * sizeof(cell_slot));
+        fill_bytes(p.tails.data(), 0xff, p.mechanics_voxels * sizeof(cell_slot));
         return;
     }
     std::vector<mechanics_membership_link> members(plan.count, {gpu_no_contact, gpu_no_contact, -1});
@@ -162,8 +159,7 @@ static resident_view initialize_columns(gpu_resident_cells& p, const resident_po
                   << initial.host_volume_slots * sizeof(volume_components) << '\n';
     auto* locations = p.columns.allocate<gpu_cell_location>(plan.capacity);
     if (!initial.locations.empty())
-        CUDA_CHECK(cudaMemcpy(locations, initial.locations.data(), initial.locations.size() * sizeof(*locations),
-                              cudaMemcpyHostToDevice));
+        upload_bytes(locations, initial.locations.data(), initial.locations.size() * sizeof(*locations));
     p.control.upload(std::array{resident_control{.count = plan.count, .next_id = plan.count}});
     const auto width = initial.conserved_custom.size();
     auto* custom = p.columns.allocate<real>(plan.capacity, false, width);
@@ -171,8 +167,7 @@ static resident_view initialize_columns(gpu_resident_cells& p, const resident_po
     {
         if (initial.custom_values.size() != plan.count * width)
             throw std::invalid_argument("Custom values do not match the initial population");
-        CUDA_CHECK(cudaMemcpy(custom, initial.custom_values.data(), initial.custom_values.size() * sizeof(real),
-                              cudaMemcpyHostToDevice));
+        upload_bytes(custom, initial.custom_values.data(), initial.custom_values.size() * sizeof(real));
     }
     const auto& rules = initial.rule_program;
     const auto& contacts = rules.contacts;
@@ -226,11 +221,6 @@ static void reserve_event_scratch(gpu_resident_cells& p, const resident_populati
 {
     const auto capacity = p.view.capacity;
     resident_prepare_indices(p);
-    CUDA_CHECK(cub::DeviceSelect::If(nullptr, p.population_select_bytes, thrust::make_counting_iterator(cell_slot{0}),
-        p.moved_slots, p.moved_count.data(), capacity, resident_population_event{p.view}));
-    if (p.view.members)
-        CUDA_CHECK(cub::DeviceSelect::If(nullptr, p.select_bytes, thrust::make_counting_iterator(cell_slot{0}),
-            p.moved_slots, p.moved_count.data(), capacity, resident_moved_voxel{p.view}));
     if (initial.interactions_enabled)
     {
         const bool batched_attacks = attack_only_interactions(initial);
@@ -240,20 +230,9 @@ static void reserve_event_scratch(gpu_resident_cells& p, const resident_populati
         const auto keys_per_slot = batched_attacks ? 1 : 2 * sizeof(cell_slot) / sizeof(gpu_cell_id);
         p.interaction_keys.reserve(static_cast<std::size_t>(capacity) * keys_per_slot);
         p.ordered_interaction_keys.reserve(capacity);
-        CUDA_CHECK(cub::DeviceRadixSort::SortPairs(nullptr, p.interaction_sort_bytes,
-            p.interaction_keys.data(), p.ordered_interaction_keys.data(), p.moved_slots, p.bin_keys, capacity));
-        if (batched_attacks)
-        {
-            CUDA_CHECK(select_attack_changes(p, nullptr));
-            CUDA_CHECK(sort_attacks_by_target(p, nullptr));
-        }
-        else if (independent_interaction_types(initial))
-            CUDA_CHECK(select_interaction_removals(p, nullptr));
+        p.batched_attacks = batched_attacks;
+        p.independent_interactions = !batched_attacks && independent_interaction_types(initial);
     }
-    p.select_scratch.reserve(std::max({p.select_bytes, p.population_select_bytes,
-        p.interaction_sort_bytes, p.interaction_select_bytes, p.attack_batch.sort_bytes, p.attack_batch.select_bytes,
-        p.mechanics_index.sort_bytes, p.mechanics_index.scan_bytes, p.diffusion_index.sort_bytes,
-        p.diffusion_index.scan_bytes, p.partitions.scan_bytes, p.maximum_extent_bytes}));
 }
 
 resident_cells_handle make_resident_cells(gpu_field& field, const resident_population& initial,
@@ -314,10 +293,8 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
                   << " mechanics " << mechanics << " can_divide " << p.can_divide << " can_die " << can_die
                   << " rate_columns "
                   << std::count(needs.mutable_rates.begin(), needs.mutable_rates.end(), true) << '\n';
-        std::clog << "CUDA scratch selection_bytes " << p.select_scratch.capacity()
-                  << " spatial_bytes " << p.spatial_scratch.capacity()
-                  << " velocity_bytes " << p.velocities.capacity() * sizeof(resident_velocity)
-                  << " partition_bytes " << p.partitions.radix.capacity() << '\n';
+        std::clog << "CUDA scratch spatial_bytes " << p.spatial_scratch.capacity()
+                  << " velocity_bytes " << p.velocities.capacity() * sizeof(resident_velocity) << '\n';
     }
     if (initial.generated_per_type)
         generate_population(p, plan.count, initial.generated_per_type, seeds_by_type);

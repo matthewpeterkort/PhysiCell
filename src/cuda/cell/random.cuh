@@ -1,5 +1,7 @@
 #pragma once
 
+#include "cuda/function.h"
+
 #include "../cell.h"
 
 #include <cmath>
@@ -7,9 +9,7 @@
 
 namespace BioFVM
 {
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static std::uint64_t mix_random_bits(std::uint64_t value)
 {
     value = (value ^ (value >> 30)) * 0xbf58476d1ce4e5b9ULL;
@@ -17,9 +17,7 @@ static std::uint64_t mix_random_bits(std::uint64_t value)
     return value ^ (value >> 31);
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static std::uint64_t cell_random_bits(unsigned int seed, std::uint64_t step, gpu_cell_id cell,
                           unsigned int purpose, unsigned int draw)
 {
@@ -34,9 +32,7 @@ static std::uint64_t cell_random_bits(unsigned int seed, std::uint64_t step, gpu
     return mix_random_bits(stream ^ phase ^ purpose_draw);
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static real cell_random(unsigned int seed, std::uint64_t step, gpu_cell_id cell,
                           unsigned int purpose, unsigned int draw)
 {
@@ -46,9 +42,7 @@ static real cell_random(unsigned int seed, std::uint64_t step, gpu_cell_id cell,
     return static_cast<real>(bits >> 11) * 0x1.0p-53;
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static bool event_occurs(real probability, unsigned int seed, std::uint64_t step,
                          gpu_cell_id cell, unsigned int purpose, unsigned int draw, bool inclusive = false)
 {
@@ -66,9 +60,7 @@ static bool event_occurs(real probability, unsigned int seed, std::uint64_t step
 #endif
 }
 
-#if defined(__CUDACC__)
-__host__ __device__
-#endif
+PC_FUNCTION
 static void random_unit_direction(real z_draw, real angle_draw, bool flat, real (&direction)[3])
 {
     constexpr real two_pi = 6.283185307179586476925286766559;
