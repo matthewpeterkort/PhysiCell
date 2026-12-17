@@ -169,49 +169,42 @@ static void pack_resident_rules(const Microenvironment& field, const Signal_Beha
     for (const auto& rule : definition.rules)
     {
         resident_rule compiled{};
-        const auto behavior = rule.behavior_index;
-        if (behavior == dictionary.find_behavior_index("migration speed"))
+        const auto descriptor = dictionary.describe_behavior(rule.behavior_index);
+        switch (descriptor.kind)
+        {
+        case Behavior_Kind::migration_speed:
             compiled.target.behavior = resident_behavior::migration_speed;
-        else if (behavior == dictionary.find_behavior_index("apoptosis") ||
-                 behavior == dictionary.find_behavior_index("necrosis"))
+            break;
+        case Behavior_Kind::apoptosis:
+        case Behavior_Kind::necrosis:
         {
-            compiled.target.behavior = resident_behavior::death_rate;
             const auto& models = standard_models();
-            const auto code = behavior == dictionary.find_behavior_index("apoptosis") ? models.apoptosis.code : models.necrosis.code;
-            compiled.target.index = definition.phenotype.death.find_death_model_index(code);
+            const auto code = descriptor.kind == Behavior_Kind::apoptosis ? models.apoptosis.code : models.necrosis.code;
+            compiled.target = {resident_behavior::death_rate,
+                static_cast<unsigned int>(definition.phenotype.death.find_death_model_index(code))};
+            break;
         }
-        else if (behavior == dictionary.find_behavior_index("cycle entry"))
-        {
+        case Behavior_Kind::cycle_entry:
             compiled.target.behavior = resident_behavior::cycle_entry;
             compiled.rate_column = rate_width++;
-        }
-        else if (rule.behavior.starts_with("attack ") || rule.behavior.starts_with("transform to ") ||
-                 rule.behavior.starts_with("transition to "))
-        {
-            const bool attack = rule.behavior.starts_with("attack ");
-            const auto match = std::find_if(definitions.ordered.begin(), definitions.ordered.end(), [&](const auto& target) {
-                return behavior == dictionary.find_behavior_index((attack ? "attack " : "transform to ") + target->name);
-            });
-            if (match == definitions.ordered.end())
-                throw std::invalid_argument("Unsupported resident CUDA rule behavior " + rule.behavior);
-            compiled.target.behavior = attack ? resident_behavior::attack : resident_behavior::transformation;
-            compiled.target.index = static_cast<unsigned int>(match - definitions.ordered.begin());
+            break;
+        case Behavior_Kind::attack:
+            compiled.target = {resident_behavior::attack, descriptor.target};
             compiled.rate_column = rate_width++;
-            initial.attacks_enabled |= attack;
-            program.changes_attack_rates |= attack;
-            initial.interactions_enabled |= attack;
-            initial.transformations_enabled |= !attack;
-        }
-        else
-        {
-            const auto& names = field.density_names;
-            const auto target = std::find_if(names.begin(), names.end(), [&](const std::string& name) {
-                return behavior == dictionary.find_behavior_index(name + " secretion");
-            });
-            if (target == names.end())
-                throw std::invalid_argument("Unsupported resident CUDA rule behavior " + rule.behavior);
-            compiled.target.behavior = resident_behavior::secretion;
-            compiled.target.index = std::distance(names.begin(), target);
+            initial.attacks_enabled = true;
+            program.changes_attack_rates = true;
+            initial.interactions_enabled = true;
+            break;
+        case Behavior_Kind::transformation:
+            compiled.target = {resident_behavior::transformation, descriptor.target};
+            compiled.rate_column = rate_width++;
+            initial.transformations_enabled = true;
+            break;
+        case Behavior_Kind::secretion:
+            compiled.target = {resident_behavior::secretion, descriptor.target};
+            break;
+        default:
+            throw std::invalid_argument("Unsupported resident CUDA rule behavior " + rule.behavior);
         }
         if (compiled.target.behavior == resident_behavior::cycle_entry ||
             compiled.target.behavior == resident_behavior::attack ||

@@ -182,70 +182,18 @@ static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, uns
 	return row;
 }
 
-enum class Resident_Initial_Override
+static Initial_Override require_resident_initial_override(const Cell_Definition& definition, int behavior,
+	std::string_view label, const Signal_Behavior& signals)
 {
-	stored_per_cell,
-	custom_scalar,
-	unsupported,
-	unsupported_rate_or_mechanics,
-};
-
-static Resident_Initial_Override classify_resident_initial_override(int behavior,
-	const std::unordered_map<int, Resident_Initial_Override>& capabilities, const Signal_Behavior& signals)
-{
-	if (signals.custom_scalar_index(behavior) >= 0)
-		return Resident_Initial_Override::custom_scalar;
-
-	const auto found = capabilities.find(behavior);
-	return found == capabilities.end() ? Resident_Initial_Override::unsupported : found->second;
-}
-
-static std::unordered_map<int, Resident_Initial_Override> resident_initial_override_capabilities(
-	const Microenvironment& field, const Cell_Definitions& definitions, const Signal_Behavior& signals)
-{
-	std::unordered_map<int, Resident_Initial_Override> capabilities;
-	const auto add = [&](int index, Resident_Initial_Override support) {
-		if (index >= 0)
-			capabilities.emplace(index, support);
-	};
-
-	capabilities.emplace(initial_volume, Resident_Initial_Override::stored_per_cell);
-	add(signals.find_behavior_index("apoptosis"), Resident_Initial_Override::stored_per_cell);
-	add(signals.find_behavior_index("necrosis"), Resident_Initial_Override::stored_per_cell);
-	add(signals.find_behavior_index("migration speed"), Resident_Initial_Override::stored_per_cell);
-	add(signals.find_behavior_index("is_movable"), Resident_Initial_Override::stored_per_cell);
-	add(signals.find_behavior_index("damage rate"), Resident_Initial_Override::stored_per_cell);
-	add(signals.find_behavior_index("damage repair rate"), Resident_Initial_Override::stored_per_cell);
-	add(signals.find_behavior_index("maximum number of cell attachments"),
-	    Resident_Initial_Override::unsupported_rate_or_mechanics);
-	for (const auto& substrate : field.density_names)
-	{
-		add(signals.find_behavior_index(substrate + " secretion"), Resident_Initial_Override::stored_per_cell);
-		add(signals.find_behavior_index(substrate + " secretion target"),
-		    Resident_Initial_Override::unsupported_rate_or_mechanics);
-		add(signals.find_behavior_index(substrate + " uptake"),
-		    Resident_Initial_Override::unsupported_rate_or_mechanics);
-		add(signals.find_behavior_index(substrate + " export"),
-		    Resident_Initial_Override::unsupported_rate_or_mechanics);
-	}
-	for (const auto& definition : definitions.ordered)
-		add(signals.find_behavior_index("adhesive affinity to " + definition->name),
-		    Resident_Initial_Override::unsupported_rate_or_mechanics);
-	return capabilities;
-}
-
-static Resident_Initial_Override require_resident_initial_override(const Cell_Definition& definition, int behavior,
-	std::string_view label, const std::unordered_map<int, Resident_Initial_Override>& capabilities,
-	const Signal_Behavior& signals)
-{
-	const auto support = classify_resident_initial_override(behavior, capabilities, signals);
-	if (support == Resident_Initial_Override::custom_scalar &&
+	const auto support = behavior == initial_volume ? Initial_Override::stored_per_cell :
+	    signals.describe_behavior(behavior).initial;
+	if (support == Initial_Override::custom_scalar &&
 		signals.custom_scalar_index(behavior) >= definition.custom_data.scalar_count())
 		throw std::invalid_argument("Unsupported per-cell override for resident CUDA: " + std::string(label));
-	if (support == Resident_Initial_Override::unsupported_rate_or_mechanics)
+	if (support == Initial_Override::unsupported_rate_or_mechanics)
 		throw std::invalid_argument(
 			"Unsupported per-cell rate or mechanics override for resident CUDA: " + std::string(label));
-	if (support == Resident_Initial_Override::unsupported)
+	if (support == Initial_Override::unsupported)
 		throw std::invalid_argument("Unsupported per-cell override for resident CUDA: " + std::string(label));
 	return support;
 }
@@ -405,7 +353,6 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		reserve_rows(0);
 		using Behavior_Override = std::pair<int, double>;
 		std::unordered_map<std::size_t, std::vector<Behavior_Override>> overrides;
-		const auto override_capabilities = resident_initial_override_capabilities(microenvironment, definitions, signals);
 		const auto grow_reach = [&](int voxel, const Phenotype& phenotype) {
 			if (!host_bins)
 				return;
@@ -451,8 +398,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		    [&](std::size_t slot, int behavior, double value, std::string_view label) {
 			    const auto& definition = *definitions.ordered[imports.types[slot]];
 			    const auto support = require_resident_initial_override(
-			        definition, behavior, label, override_capabilities, signals);
-			    if (support == Resident_Initial_Override::custom_scalar)
+			        definition, behavior, label, signals);
+			    if (support == Initial_Override::custom_scalar)
 			    {
 				    const auto scalar = signals.custom_scalar_index(behavior);
 				    fill_custom_rows(initial, slot + 1);
@@ -463,7 +410,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		    },
 		    reserve_rows, false,
 		    [&](const Cell_Definition& definition, int behavior, std::string_view label) {
-			    require_resident_initial_override(definition, behavior, label, override_capabilities, signals);
+			    require_resident_initial_override(definition, behavior, label, signals);
 		    }});
 		finish_custom_rows(initial, store_custom);
 		if (linked)

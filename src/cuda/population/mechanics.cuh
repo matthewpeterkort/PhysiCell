@@ -6,7 +6,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cub/block/block_reduce.cuh>
-#include <cuda/functional>
 #include <cuda/std/bit>
 #include <limits>
 #include <type_traits>
@@ -78,7 +77,8 @@ static __global__ void resident_pack_mechanics(unsigned int first, unsigned int 
         // search bound outward when narrowing from FP64.
         using Reduction = cub::BlockReduce<float, resident_block>;
         __shared__ typename Reduction::TempStorage scratch;
-        const auto maximum = Reduction(scratch).Reduce(__double2float_ru(extent), cuda::maximum<>{});
+        const auto maximum = Reduction(scratch).Reduce(__double2float_ru(extent),
+            [](float left, float right) { return left < right ? right : left; });
         if (threadIdx.x == 0)
             block_reach[block] = maximum;
     }

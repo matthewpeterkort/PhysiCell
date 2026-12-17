@@ -84,6 +84,24 @@ class Cell_Definition;
 class Cell_Definitions;
 struct Phenotype;
 
+enum class Behavior_Kind
+{
+    other, secretion, cycle_entry, apoptosis, necrosis, migration_speed, attack, transformation,
+    custom_scalar, movable, damage_rate, damage_repair_rate
+};
+
+enum class Initial_Override
+{
+    unsupported, stored_per_cell, custom_scalar, unsupported_rate_or_mechanics
+};
+
+struct Behavior_Descriptor
+{
+    Behavior_Kind kind = Behavior_Kind::other;
+    unsigned int target = 0;
+    Initial_Override initial = Initial_Override::unsupported;
+};
+
 class Signal_Behavior
 {
     const Cell_Definitions& definitions;
@@ -91,14 +109,14 @@ class Signal_Behavior
     std::map<std::string, int, std::less<>> signal_to_int;
     std::map<std::string, int, std::less<>> behavior_to_int;
     std::vector<double> signal_scales;
-    int first_custom_behavior = 0;
-    int end_custom_behavior = 0;
+    std::vector<Behavior_Descriptor> behaviors;
 
 public:
     Signal_Behavior(const Cell_Definitions& definitions, BioFVM::Microenvironment& field);
     int find_signal_index(std::string_view name) const;
     int find_behavior_index(std::string_view name) const;
     double signal_scale(int index) const;
+    Behavior_Descriptor describe_behavior(int index) const;
     int custom_scalar_index(int behavior) const;
     void set_initial_behavior(Phenotype& phenotype, bool& movable, int index, double parameter) const;
     double get_single_base_behavior(Cell_Definition& definition, int index) const;

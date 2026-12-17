@@ -255,6 +255,14 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	signal_scales.assign(static_cast<std::size_t>(map_index) + 1, 1.0);
 
 
+    const auto describe = [&](Behavior_Kind kind, Initial_Override initial = Initial_Override::unsupported,
+                              unsigned int target = 0) {
+        const auto index = static_cast<std::size_t>(map_index);
+        if (behaviors.size() <= index)
+            behaviors.resize(index + 1);
+        behaviors[index] = {kind, target, initial};
+    };
+
 	// construct behaviors
 	std::string name;
 	std::string map_name;
@@ -267,11 +275,13 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 
 		// secretion rate
 		behavior_to_int[ map_name ] = map_index;
+        describe(Behavior_Kind::secretion, Initial_Override::stored_per_cell, i);
 
 		// secretion target
 		map_index = m+i;
 		map_name = name + " " + "secretion target";
 		behavior_to_int[ map_name ] = map_index;
+        describe(Behavior_Kind::other, Initial_Override::unsupported_rate_or_mechanics);
 			// synonym
 			map_name = name + " " + "secretion saturation density";
 			behavior_to_int[ map_name ] = map_index;
@@ -280,16 +290,19 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 		map_index = 2*m+i;
 		map_name = name + " " + "uptake";
 		behavior_to_int[ map_name ] = map_index;
+        describe(Behavior_Kind::other, Initial_Override::unsupported_rate_or_mechanics);
 
 		// net export rate
 		map_index = 3*m+i;
 		map_name = name + " " + "export";
 		behavior_to_int[ map_name ] = map_index;
+        describe(Behavior_Kind::other, Initial_Override::unsupported_rate_or_mechanics);
 	}
 
 	map_index = 4*m;
 	map_name = "cycle entry";
 	behavior_to_int[ map_name ] = map_index;
+    describe(Behavior_Kind::cycle_entry, Initial_Override::unsupported);
 
 		// synonym
 		map_name = "exit from cycle phase 0";
@@ -306,14 +319,17 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	map_index++;
 	map_name = "apoptosis";
 	behavior_to_int[ map_name ] = map_index;
+    describe(Behavior_Kind::apoptosis, Initial_Override::stored_per_cell);
 
 	map_index++;
 	map_name = "necrosis";
 	behavior_to_int[ map_name ] = map_index;
+    describe(Behavior_Kind::necrosis, Initial_Override::stored_per_cell);
 
 	map_index++;
 	map_name = "migration speed";
 	behavior_to_int[ map_name ] = map_index;
+    describe(Behavior_Kind::migration_speed, Initial_Override::stored_per_cell);
 
 	map_index++;
 	map_name = "migration bias";
@@ -351,6 +367,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 		Cell_Definition* pCD = definitions.ordered.at(i).get();
 		std::string temp =  "adhesive affinity to " + pCD->name;
 		behavior_to_int[temp] = map_index;
+        describe(Behavior_Kind::other, Initial_Override::unsupported_rate_or_mechanics, i);
 
 		// synonym
 		temp = "adhesive affinity to cell type " + std::to_string(pCD->type);
@@ -427,6 +444,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 		Cell_Definition* pCD = definitions.ordered.at(i).get();
 		std::string temp =  "attack " + pCD->name;
 		behavior_to_int[temp] = map_index;
+        describe(Behavior_Kind::attack, Initial_Override::unsupported, i);
 		// synonym
 		temp = "attack cell type " + std::to_string(pCD->type);
 		behavior_to_int[temp] = map_index;
@@ -452,6 +470,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 		// std::string temp =  "transform to " + pCD->name;
 		std::string temp =  "transition to " + pCD->name;
 		behavior_to_int[temp] = map_index;
+        describe(Behavior_Kind::transformation, Initial_Override::unsupported, i);
 
 
 		// synonym
@@ -477,7 +496,6 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	}
 
 	// custom behaviors
-	first_custom_behavior = map_index + 1;
 	for( int nc=0 ; nc < definitions.ordered.front()->custom_data.scalar_count() ; nc++ )
 	{
 		map_index++;
@@ -493,12 +511,13 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 		custom_behavior_name = "custom " ;
 		custom_behavior_name += std::to_string(nc);
 		behavior_to_int[custom_behavior_name] = map_index;
+        describe(Behavior_Kind::custom_scalar, Initial_Override::custom_scalar, nc);
 	}
 
-	end_custom_behavior = map_index + 1;
 	map_index++;
 	map_name = "is_movable";
 	behavior_to_int[map_name ] = map_index;
+    describe(Behavior_Kind::movable, Initial_Override::stored_per_cell);
 	// synonyms
 	behavior_to_int["movable"] = map_index;
 	behavior_to_int["is movable"] = map_index;
@@ -527,6 +546,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	map_index++;
 	map_name = "maximum number of cell attachments";
 	behavior_to_int[map_name ] = map_index;
+    describe(Behavior_Kind::other, Initial_Override::unsupported_rate_or_mechanics);
 
 	map_index++;
 	map_name = "attack damage rate";
@@ -539,10 +559,12 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	map_index++;
 	map_name = "damage rate";
 	behavior_to_int[map_name ] = map_index;
+    describe(Behavior_Kind::damage_rate, Initial_Override::stored_per_cell);
 
 	map_index++;
 	map_name = "damage repair rate";
 	behavior_to_int[map_name ] = map_index;
+    describe(Behavior_Kind::damage_repair_rate, Initial_Override::stored_per_cell);
 
 	/* add new behaviors above this line */
 
