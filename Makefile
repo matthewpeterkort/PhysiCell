@@ -83,7 +83,7 @@ export STAMP_CXX STAMP_CPPFLAGS STAMP_CXXFLAGS STAMP_HOST_WARNINGS STAMP_NVCC
 export STAMP_NVCC_FLAGS STAMP_LDFLAGS STAMP_CUDALIBS STAMP_YAML_CFLAGS STAMP_YAML_LIBS
 export STAMP_PRECISION_FLAGS
 
-# Each directory supplies model.h and device.cuh. An empty list builds the core alone.
+# Each directory supplies model.h and device.h. An empty list builds the core alone.
 EXTENSIONS ?= $(patsubst %/model.h,%,$(wildcard extensions/*/model.h))
 MODULE_DIRS := $(sort $(patsubst %/,%,$(EXTENSIONS)))
 MODULE_SOURCES := $(foreach dir,$(MODULE_DIRS),$(wildcard $(dir)/*.cpp))
@@ -91,13 +91,14 @@ CATALOG := $(BUILD)/compiled_extensions.h
 FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/field/*.cpp))
 APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/*.cpp src/output/*.cpp src/engine/*.cpp src/checkpoint/*.cpp src/extensions/*.cpp src/numerics/*.cpp) $(MODULE_SOURCES))
 MAIN := $(BUILD)/src/main.o
-HOST := $(BUILD)/tests/cuda/components_host.o
-CUDA_COMPONENTS := $(BUILD)/tests/cuda/components.o
-CUDA_FIELD := $(BUILD)/src/cuda/field/transfer.o $(BUILD)/src/cuda/field/diffusion.o \
-              $(BUILD)/src/cuda/multi_gpu/device_group.o
-CUDA := $(BUILD)/src/cuda/population.o $(BUILD)/src/cuda/context.o $(CUDA_FIELD)
-CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive
-KOKKOS_CHECKS := test_diffusion_cuda test_diffusion_cuda_integration test_positions
+HOST := $(BUILD)/tests/components/components_host.o
+KOKKOS_COMPONENTS := $(BUILD)/tests/components/components.o
+GPU_RUNTIME := $(BUILD)/src/gpu/context.o $(BUILD)/src/gpu/$(BACKEND)/context.o \
+               $(BUILD)/src/gpu/multi_gpu/device_group.o
+KOKKOS_FIELD := $(BUILD)/src/simulation/field/transfer.o $(BUILD)/src/simulation/field/diffusion.o
+KOKKOS_ENGINE := $(BUILD)/src/simulation/population.o $(KOKKOS_FIELD) $(GPU_RUNTIME)
+CHECKS := test_diffusion test_diffusion_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive
+KOKKOS_CHECKS := test_diffusion test_diffusion_integration test_positions
 TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs test_precision))
 
 .PHONY: all gpu project_gpu check check-analysis check-models check-gpu check-gpu-memcheck check-multi-gpu check-gpu-parity check-precision check-precision-gpu tidy-unused clean force-toolchain-settings
@@ -107,14 +108,14 @@ gpu: project_gpu
 project_gpu: $(BUILD)/project_gpu
 	cp -f $< $@
 
-$(BUILD)/project_gpu: $(MAIN) $(APP) $(FIELD) $(CUDA)
+$(BUILD)/project_gpu: $(MAIN) $(APP) $(FIELD) $(KOKKOS_ENGINE)
 	$(GPU_LINK) $^ $(GPU_LIBS) $(YAML_LIBS) -o $@
 
 .PHONY: python-extension
 python-extension: $(BUILD)/_native.so
 
 $(BUILD)/src/python_module.o: CPPFLAGS += $(PYTHON_CFLAGS)
-$(BUILD)/_native.so: $(BUILD)/src/python_module.o $(APP) $(FIELD) $(CUDA)
+$(BUILD)/_native.so: $(BUILD)/src/python_module.o $(APP) $(FIELD) $(KOKKOS_ENGINE)
 	$(GPU_LINK) $(GPU_SHARED) $(LDFLAGS) $^ $(GPU_LIBS) $(YAML_LIBS) -o $@
 
 $(BUILD)/src/config/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
@@ -145,8 +146,8 @@ $(TOOLCHAIN_STAMP): force-toolchain-settings
 	fi
 
 # Only the configuration and launch translation units see the selected model types.
-$(BUILD)/src/extensions/registry.o $(BUILD)/src/cuda/population.o: $(CATALOG)
-$(BUILD)/src/extensions/registry.o $(BUILD)/src/cuda/population.o: CPPFLAGS += -I. -I$(BUILD)
+$(BUILD)/src/extensions/registry.o $(BUILD)/src/simulation/population.o: $(CATALOG)
+$(BUILD)/src/extensions/registry.o $(BUILD)/src/simulation/population.o: CPPFLAGS += -I. -I$(BUILD)
 
 empty :=
 space := $(empty) $(empty)
@@ -157,7 +158,7 @@ $(CATALOG): force-catalog
 	@mkdir -p $(@D)
 	@{ for dir in $(MODULE_DIRS); do \
 	       echo "#include \"$$dir/model.h\""; \
-	       echo '#ifdef PHYSICELL_KOKKOS'; echo "#include \"$$dir/device.cuh\""; echo '#endif'; \
+	       echo '#ifdef PHYSICELL_KOKKOS'; echo "#include \"$$dir/device.h\""; echo '#endif'; \
 	   done; \
 	   echo 'namespace BioFVM::extensions { using Installed = Catalog<$(subst $(space),$(comma) ,$(MODULE_TYPES))>; }'; \
 	} > $@.tmp
@@ -167,9 +168,9 @@ $(BUILD)/%.o: %.cpp Makefile $(TOOLCHAIN_STAMP)
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) $(HOST_WARNINGS) -MMD -MP -c $< -o $@
 
-$(HOST): tests/cuda/components.cu Makefile $(TOOLCHAIN_STAMP)
+$(HOST): tests/components/components.cpp Makefile $(TOOLCHAIN_STAMP)
 	@mkdir -p $(@D)
-	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) -MMD -MP -x c++ -c $< -o $@
+	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) -MMD -MP -c $< -o $@
 
 ifeq ($(origin KOKKOS_PREFIX),file)
 $(KOKKOS_SRC)/CMakeLists.txt:
@@ -181,11 +182,11 @@ $(KOKKOS_CORE): $(KOKKOS_SRC)/CMakeLists.txt
 	+cmake --build $(KOKKOS_BUILD) --target install
 endif
 
-$(BUILD)/%.o: %.cu Makefile $(TOOLCHAIN_STAMP) $(KOKKOS_CORE)
+$(KOKKOS_ENGINE) $(KOKKOS_COMPONENTS): $(BUILD)/%.o: %.cpp Makefile $(TOOLCHAIN_STAMP) $(KOKKOS_CORE)
 	@mkdir -p $(@D)
-	$(GPU_CXX) $(GPU_CPPFLAGS) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc -MMD -MP $(if $(filter-out cuda,$(BACKEND)),-x c++) -c $< -o $@
+	$(GPU_CXX) $(GPU_CPPFLAGS) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc -MMD -MP $(if $(filter cuda,$(BACKEND)),-x cu) -c $< -o $@
 
-$(BUILD)/test_diffusion_cuda_integration $(BUILD)/test_diffusion_cuda_integration_gpu: $(BUILD)/src/numerics/vector_math.o
+$(BUILD)/test_diffusion_integration $(BUILD)/test_diffusion_integration_gpu: $(BUILD)/src/numerics/vector_math.o
 $(BUILD)/test_checkpoint_archive: $(BUILD)/tests/test_checkpoint_archive.o $(BUILD)/src/checkpoint/archive.o
 	$(CXX) $(LDFLAGS) $^ -o $@
 
@@ -196,7 +197,7 @@ $(BUILD)/test_snapshot_ids: $(BUILD)/tests/test_snapshot_ids.o $(BUILD)/src/outp
 $(BUILD)/%: $(BUILD)/tests/%.o $(HOST)
 	$(CXX) $(LDFLAGS) $^ -o $@
 
-$(BUILD)/%_gpu: $(BUILD)/tests/%.o $(CUDA_COMPONENTS) $(CUDA_FIELD) $(BUILD)/src/cuda/context.o
+$(BUILD)/%_gpu: $(BUILD)/tests/%.o $(KOKKOS_COMPONENTS) $(KOKKOS_FIELD) $(GPU_RUNTIME)
 	$(GPU_LINK) $^ $(GPU_LIBS) -o $@
 
 check: $(addprefix $(BUILD)/,$(CHECKS))
@@ -208,7 +209,7 @@ check-analysis:
 check-models: project_gpu
 	SLOT_BITS=$(SLOT_BITS) $(PYTEST) tests/test_validation.py
 
-$(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/test_repeated_runs.o $(APP) $(FIELD) $(CUDA)
+$(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/test_repeated_runs.o $(APP) $(FIELD) $(KOKKOS_ENGINE)
 	$(GPU_LINK) $^ $(GPU_LIBS) $(YAML_LIBS) -o $@
 
 PYTHON_GPU_BUILD := $(BUILD)/python
@@ -254,6 +255,6 @@ tidy-unused: $(CATALOG)
 clean:
 	rm -rf build project project_gpu
 
-.SECONDARY: $(HOST) $(CUDA_COMPONENTS) $(TEST_OBJECTS)
--include $(patsubst %.o,%.d,$(MAIN) $(APP) $(FIELD) $(HOST) $(CUDA) $(CUDA_COMPONENTS) $(TEST_OBJECTS))
+.SECONDARY: $(HOST) $(KOKKOS_COMPONENTS) $(TEST_OBJECTS)
+-include $(patsubst %.o,%.d,$(MAIN) $(APP) $(FIELD) $(HOST) $(KOKKOS_ENGINE) $(KOKKOS_COMPONENTS) $(TEST_OBJECTS))
 -include $(BUILD)/src/python_module.d

@@ -19,8 +19,8 @@
 #include "config/initial_tissue.h"
 #include "config/configure_cell_model.h"
 #include "config/load_cell_rules.h"
-#include "cuda/context.h"
-#include "cuda/motion_grid.h"
+#include "gpu/context.h"
+#include "simulation/motion_grid.h"
 #include "field/microenvironment.h"
 #include "output/snapshot.h"
 #include "resident_population.h"
@@ -412,8 +412,8 @@ void Simulation::State::finish()
         report_device_work(field.device_field());
     if (settings.enable_full_saves)
     {
-        // Only the standalone executable owns the CUDA context. Its last
-        // snapshot now owns everything needed to finish writing on the host.
+        // The host snapshot owns everything needed for the final write.
+        // A standalone run can release its device storage now.
         if (options.context == Cuda_Context::standalone)
         {
             const auto releasing = clock::now();

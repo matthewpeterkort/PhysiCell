@@ -13,7 +13,7 @@
 #include <type_traits>
 #include <utility>
 
-#include "cuda/precision.h"
+#include "simulation/precision.h"
 
 #ifdef __linux__
 #include <fcntl.h>

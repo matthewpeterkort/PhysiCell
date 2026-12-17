@@ -1,6 +1,6 @@
-#include "cuda/batches.h"
-#include "cuda/motion_grid.h"
-#include "cuda/cell/random.cuh"
+#include "components/batches.h"
+#include "simulation/motion_grid.h"
+#include "simulation/cell/random.h"
 
 #include <array>
 #include <cassert>

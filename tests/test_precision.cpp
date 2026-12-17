@@ -1,4 +1,4 @@
-#include "cuda/batches.h"
+#include "components/batches.h"
 
 #include <array>
 #include <cmath>

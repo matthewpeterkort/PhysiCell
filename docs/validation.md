@@ -42,12 +42,12 @@ The [component cases](../tests/test_precision.cpp) evaluate the field, rules, vo
 | --- | --- |
 | Diffusion, 10,000 steps | Relative L2 and maximum-norm errors at most 0.02 |
 | Mass in the closed diffusion test | Each run drifts by at most 0.01 relative to its initial mass. The cross-build difference is at most 0.02. |
-| Uniform concentration without decay | Exactly unchanged in FP32 in the [uniform-field test](../tests/test_diffusion_cuda.cpp) |
+| Uniform concentration without decay | Exactly unchanged in FP32 in the [uniform-field test](../tests/test_diffusion.cpp) |
 | Hill and rule response | Maximum absolute error at most 0.00005 |
 | Volume update | Maximum scaled error at most 0.000005 |
 | Fixed-duration transitions | At most one phenotype step apart |
 
-[Position tests](../tests/test_positions.cpp) check motion close to force balance, grid boundaries and event draws. [Mechanics tests](../tests/test_diffusion_cuda_integration.cpp) check forces, pressure and movement. Discrete choices near a threshold can diverge even when the numerical values are close.
+[Position tests](../tests/test_positions.cpp) check motion close to force balance, grid boundaries and event draws. [Mechanics tests](../tests/test_diffusion_integration.cpp) check forces, pressure and movement. Discrete choices near a threshold can diverge even when the numerical values are close.
 
 ## Reproduce the large population check
 

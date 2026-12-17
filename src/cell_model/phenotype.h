@@ -81,7 +81,7 @@
 
 using namespace BioFVM; 
 
-#include "cuda/population.h"
+#include "simulation/population.h"
 #include "cycle.h"
 
 namespace PhysiCell{

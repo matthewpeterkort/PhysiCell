@@ -1,7 +1,7 @@
 #pragma once
 
 #include "binary_file.h"
-#include "cuda/population.h"
+#include "simulation/population.h"
 
 #include <array>
 #include <cmath>
