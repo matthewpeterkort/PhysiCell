@@ -19,7 +19,7 @@ permissions:
 jobs:
   linux-x86-64:
     runs-on: ubuntu-24.04
-    container: nvidia/cuda:12.8.1-devel-ubuntu22.04
+    container: nvidia/cuda:13.0.2-devel-ubuntu24.04@sha256:5dc1bca23d05bd37b011be68ec470c03b403a5da07ec3a86e41af9470e9d0cc6
     env:
       PHYSICELL_BUILD_CUDA: "1"
       CUDALIBS: "-L/usr/local/cuda/lib64/stubs"
@@ -40,7 +40,7 @@ jobs:
       - name: Build and repair wheel
         run: |
           MAKEFLAGS="-j$(nproc)" /tmp/wheel-env/bin/python -m build --wheel
-          /tmp/wheel-env/bin/auditwheel repair --exclude libcuda.so.1 --plat manylinux_2_35_x86_64 dist/*.whl
+          /tmp/wheel-env/bin/auditwheel repair --exclude libcuda.so.1 --plat manylinux_2_39_x86_64 dist/*.whl
       - name: Verify wheel installation
         run: |
           python3 -m venv /tmp/wheel-smoke

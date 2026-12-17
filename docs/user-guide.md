@@ -149,7 +149,7 @@ python3 -m venv .venv
 
 The install includes NumPy and PyYAML. Editable mode picks up Python changes from the checkout. Start Python with `.venv/bin/python` or select that interpreter in your editor.
 
-The editable install above supports model authoring and snapshot analysis without CUDA. To simulate, install the Linux CUDA wheel on a machine with a compatible NVIDIA driver. The [CUDA wheel workflow](../.github/workflows/cuda-wheel.yml) builds a wheel for Linux x86-64 and CPython 3.10 or newer. It runs on pull requests that change the package or its native build. Download the wheel artifact and install it in your Python environment.
+The editable install above supports model authoring and snapshot analysis without CUDA. To simulate, install the Linux CUDA wheel on a machine with a compatible NVIDIA driver. The [CUDA wheel workflow](../.github/workflows/cuda-wheel.yml) builds a wheel with CUDA 13.0.2 for Linux x86-64 with glibc 2.39 or newer and CPython 3.10 or newer. It runs on pull requests that change the package or its native build. Download the wheel artifact and install it in your Python environment.
 
 ```sh
 python -m pip install /path/to/physicell-*.whl
