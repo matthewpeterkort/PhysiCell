@@ -125,12 +125,11 @@ void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definit
     const double hill_power = parse_number(input[6]);
     const bool use_for_dead = parse_number(input[7]) != 0.0;
 
-	// add_rule(cell_type,signal,behavior,response);
-
     auto* definition = find_cell_definition(definitions, cell_type);
     if (!definition)
         throw std::invalid_argument("Unknown cell type " + cell_type);
-    if (signals.find_behavior_index(behavior) < 0)
+    const auto behavior_index = signals.find_behavior_index(behavior);
+    if (behavior_index < 0)
         throw std::invalid_argument("Unknown behavior " + behavior);
     if (signals.find_signal_index(signal) < 0)
         throw std::invalid_argument("Unknown signal " + signal);
@@ -139,10 +138,10 @@ void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definit
     // of its signals so CUDA accumulates the same terms in the same order.
     auto& rules = definition->rules;
     const auto found = std::find_if(rules.begin(), rules.end(), [&](const Hypothesis_Rule& rule) {
-        return rule.behavior == behavior;
+        return rule.behavior_index == behavior_index;
     });
     auto& rule = found == rules.end()
-        ? rules.emplace_back(Hypothesis_Rule{behavior, signals.get_single_base_behavior(*definition, behavior)})
+        ? rules.emplace_back(Hypothesis_Rule{behavior, behavior_index, signals.get_single_base_behavior(*definition, behavior_index)})
         : *found;
     rule.add_signal(signal, response, max_response, half_max, hill_power, use_for_dead);
 }
@@ -178,8 +177,10 @@ void parse_csv_rules_v3(const Signal_Behavior& signals, Cell_Definitions& defini
 
 }
 
-void setup_cell_rules(Config_Node rules, const Signal_Behavior& signals, Cell_Definitions& definitions)
+std::vector<std::filesystem::path> setup_cell_rules(
+    Config_Node rules, const Signal_Behavior& signals, Cell_Definitions& definitions)
 {
+    std::vector<std::filesystem::path> paths;
 	for (const auto rule : rules.items())
 	{
 		if (!rule.get("enabled").as_bool())
@@ -193,8 +194,11 @@ void setup_cell_rules(Config_Node rules, const Signal_Behavior& signals, Cell_De
 		if (filename.empty())
 			throw std::invalid_argument("An enabled cell ruleset requires a filename");
 		const std::filesystem::path folder = rule.get("folder").as_string();
-		parse_csv_rules_v3(signals, definitions, (folder / filename).string());
+		const auto path = folder / filename;
+		parse_csv_rules_v3(signals, definitions, path.string());
+		paths.push_back(path);
 	}
+	return paths;
 }
 
 }

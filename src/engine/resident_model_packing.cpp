@@ -169,16 +169,18 @@ static void pack_resident_rules(const Microenvironment& field, const Signal_Beha
     for (const auto& rule : definition.rules)
     {
         resident_rule compiled{};
-        if (rule.behavior == "migration speed")
+        const auto behavior = rule.behavior_index;
+        if (behavior == dictionary.find_behavior_index("migration speed"))
             compiled.target.behavior = resident_behavior::migration_speed;
-        else if (rule.behavior == "apoptosis" || rule.behavior == "necrosis")
+        else if (behavior == dictionary.find_behavior_index("apoptosis") ||
+                 behavior == dictionary.find_behavior_index("necrosis"))
         {
             compiled.target.behavior = resident_behavior::death_rate;
             const auto& models = standard_models();
-            const auto code = rule.behavior == "apoptosis" ? models.apoptosis.code : models.necrosis.code;
+            const auto code = behavior == dictionary.find_behavior_index("apoptosis") ? models.apoptosis.code : models.necrosis.code;
             compiled.target.index = definition.phenotype.death.find_death_model_index(code);
         }
-        else if (dictionary.find_behavior_index(rule.behavior) == dictionary.find_behavior_index("cycle entry"))
+        else if (behavior == dictionary.find_behavior_index("cycle entry"))
         {
             compiled.target.behavior = resident_behavior::cycle_entry;
             compiled.rate_column = rate_width++;
@@ -187,7 +189,6 @@ static void pack_resident_rules(const Microenvironment& field, const Signal_Beha
                  rule.behavior.starts_with("transition to "))
         {
             const bool attack = rule.behavior.starts_with("attack ");
-            const auto behavior = dictionary.find_behavior_index(rule.behavior);
             const auto match = std::find_if(definitions.ordered.begin(), definitions.ordered.end(), [&](const auto& target) {
                 return behavior == dictionary.find_behavior_index((attack ? "attack " : "transform to ") + target->name);
             });
@@ -205,7 +206,7 @@ static void pack_resident_rules(const Microenvironment& field, const Signal_Beha
         {
             const auto& names = field.density_names;
             const auto target = std::find_if(names.begin(), names.end(), [&](const std::string& name) {
-                return rule.behavior == name + " secretion";
+                return behavior == dictionary.find_behavior_index(name + " secretion");
             });
             if (target == names.end())
                 throw std::invalid_argument("Unsupported resident CUDA rule behavior " + rule.behavior);

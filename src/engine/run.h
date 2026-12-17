@@ -19,7 +19,6 @@ enum class Cuda_Context
 
 struct Run_Options
 {
-    bool validate_only = false;
     std::optional<std::string> output_directory;
     std::optional<std::filesystem::path> checkpoint_path, resume_from;
     std::optional<double> checkpoint_interval;
@@ -66,5 +65,6 @@ class Simulation
 };
 
 void run_simulation(const std::string& path, const Run_Options& options = {});
+void validate_model(const std::string& path, const Run_Options& options = {});
 
 } // namespace PhysiCell

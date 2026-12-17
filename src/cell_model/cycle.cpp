@@ -222,34 +222,6 @@ int Cycle_Model::add_phase_link( int start_index, int end_index ,
 	return n;
 }
 
-int Cycle_Model::add_phase_link( int start_index, int end_index , double rate ,
-	bool arrest_until_rupture)
-{
-	int n = add_phase_link( start_index , end_index , arrest_until_rupture );
-	data.transition_rate( start_index , end_index ) = rate;
-	return n;
-}
-
-int Cycle_Model::find_phase_index( int code )
-{
-	for( int i=0 ; i < phases.size() ; i++ )
-	{
-		if( phases[i].code == code )
-		{ return i; }
-	}
-	return 0;
-}
-
-int Cycle_Model::find_phase_index( const std::string& name )
-{
-	for( int i=0 ; i < phases.size() ; i++ )
-	{
-		if( phases[i].name == name )
-		{ return i; }
-	}
-	return 0;
-}
-
 double& Cycle_Model::transition_rate( int start_index , int end_index )
 {
 	return data.transition_rate( start_index , end_index );

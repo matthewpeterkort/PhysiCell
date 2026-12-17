@@ -141,37 +141,10 @@ void configure_secretion_and_interactions(Cell_Definition& cell, Config_Node cd_
 	{
 		Cell_Interactions* pCI = &(cell.phenotype.cell_interactions);
 
-		// dead_phagocytosis_rate
-		Config_Node node_dpr = node.get("dead_phagocytosis_rate");
-		double dead_phagocytosis_rate = 0.0;
-		if( node_dpr )
-		{
-			// pCI->dead_phagocytosis_rate = node_dpr.as_double();
-			dead_phagocytosis_rate = node_dpr.as_double();
-		}
-/*
-		pCI->apoptotic_phagocytosis_rate = pCI->dead_phagocytosis_rate;
-		pCI->necrotic_phagocytosis_rate = pCI->dead_phagocytosis_rate;
-		pCI->other_dead_phagocytosis_rate = pCI->dead_phagocytosis_rate;
-*/
-		pCI->apoptotic_phagocytosis_rate = dead_phagocytosis_rate;
-		pCI->necrotic_phagocytosis_rate = dead_phagocytosis_rate;
-		pCI->other_dead_phagocytosis_rate = dead_phagocytosis_rate;
-
-		// if specific apoptotic rate is specified, overwrite
-		Config_Node node_apr = node.get("apoptotic_phagocytosis_rate");
-		if( node_apr )
-		{ pCI->apoptotic_phagocytosis_rate = node_apr.as_double();  }
-
-		// if specific necrotic rate is specified, overwrite
-		Config_Node node_npr = node.get("necrotic_phagocytosis_rate");
-		if( node_npr )
-		{ pCI->necrotic_phagocytosis_rate = node_npr.as_double();  }
-
-		// if specific necrotic rate is specified, overwrite
-		Config_Node node_odpr = node.get("other_dead_phagocytosis_rate");
-		if( node_odpr )
-		{ pCI->other_dead_phagocytosis_rate = node_odpr.as_double();  }
+		const auto dead_rate = node.get("dead_phagocytosis_rate").as_double();
+		pCI->apoptotic_phagocytosis_rate = node.get("apoptotic_phagocytosis_rate").as_double(dead_rate);
+		pCI->necrotic_phagocytosis_rate = node.get("necrotic_phagocytosis_rate").as_double(dead_rate);
+		pCI->other_dead_phagocytosis_rate = node.get("other_dead_phagocytosis_rate").as_double(dead_rate);
 
 		// live phagocytosis rates
 		for (const auto node_lpcr : node.get("live_phagocytosis_rates").items())

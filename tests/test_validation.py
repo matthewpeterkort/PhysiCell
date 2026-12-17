@@ -202,6 +202,24 @@ def test_cell_cycle_configurations(tmp_path, code, name, outcome):
                 assert "Substituting standard_models().live" in result.stdout
 
 
+def test_rule_aliases_share_one_target(tmp_path):
+    model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
+    model.settings["initial_conditions"]["cell_positions"]["enabled"] = False
+    model.settings["cell_rules"] = [{"enabled": True, "filename": str(tmp_path / "rules.csv")}]
+    source = tmp_path / "model.yaml"
+    source.write_text(model.to_yaml(), encoding="utf-8")
+    rules = tmp_path / "rules.csv"
+    first = "spheroid,nutrient,increases,cycle entry,1,0.1,1,0\n"
+    rules.write_text(first + "spheroid,pressure,decreases,exit from cycle phase 0,0,0.1,1,0\n", encoding="utf-8")
+    result = validate("--validate", source, cwd=tmp_path)
+    assert result.returncode == 0, result.stderr
+
+    rules.write_text(first + first.replace("cycle entry", "exit from cycle phase 0"), encoding="utf-8")
+    result = validate("--validate", source, cwd=tmp_path)
+    assert result.returncode == 1
+    assert "Duplicate signal nutrient for behavior cycle entry" in result.stderr
+
+
 @pytest.mark.parametrize(
     "key,value",
     [

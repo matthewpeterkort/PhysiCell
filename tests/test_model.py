@@ -8,15 +8,18 @@ from unittest.mock import patch
 
 import yaml
 from physicell import (
+    AdvancedChemotaxis,
     CellType,
     Chemotaxis,
     Cycle,
     DeathModel,
     Domain,
     InitialConditions,
+    Mechanics,
     Model,
     Motility,
     PhaseDuration,
+    PhaseTransition,
     Substrate,
     TimeSettings,
 )
@@ -35,7 +38,7 @@ class TestModel(unittest.TestCase):
             substrates=[Substrate(name="on", initial_concentration=0.25, diffusion_coefficient=1e-4)],
             cell_types=[CellType(name="default", id=0)],
             seed=5,
-            cells_per_type=2,
+            initial_conditions=InitialConditions(cells_per_type=2),
             input_root=self.root,
         )
         source = self.root / "model.xml"
@@ -112,7 +115,6 @@ class TestModel(unittest.TestCase):
             result = model.simulate(output_dir=output)
             with self.assertRaises(FileExistsError):
                 model.simulate(output_dir=output)
-        self.assertIsNone(result.log_path)
         self.assertEqual((result.simulation_time, result.cell_count), (2, 1))
         saved = output / "model.yaml"
         saved_yaml = saved.read_text(encoding="utf-8")
@@ -129,9 +131,9 @@ class TestModel(unittest.TestCase):
         cell_type.configure(motility=Motility(speed=0.2))
         selected = model.get_cell_type("default")
         self.assertIsInstance(selected, CellType)
-        self.assertEqual(selected.phenotype["motility"]["speed"], 0.2)
+        self.assertEqual(selected.phenotype.motility.speed, 0.2)
         selected.configure(motility=Motility(enabled=True))
-        self.assertEqual(cell_type.phenotype["motility"], {"speed": 0.2, "options": {"enabled": True}})
+        self.assertEqual(cell_type.phenotype.motility, Motility(speed=0.2, enabled=True))
         settings = yaml.safe_load(model.to_yaml())
         self.assertEqual(settings["cell_definitions"][0]["phenotype"]["motility"]["speed"], "0.2")
 
@@ -160,11 +162,66 @@ class TestModel(unittest.TestCase):
         self.assertEqual(motility["speed"], "0")
         self.assertIn("persistence_time", motility)
         self.assertEqual(motility["options"]["chemotaxis"]["substrate"], "nutrient")
-        self.assertEqual(motility["options"]["advanced_chemotaxis"], {"enabled": "false"})
+        self.assertNotIn("advanced_chemotaxis", motility["options"])
         self.assertIn("volume", phenotype)
         positions = settings["initial_conditions"]["cell_positions"]
         self.assertEqual(positions["filename"], str(self.root / "seeds.csv"))
         self.assertEqual(settings["user_parameters"]["number_of_cells"]["value"], "0")
+
+    def test_typed_phenotype_read_is_detached(self):
+        model = Model.from_yaml(Path(__file__).parent / "fixtures/growing/model.yaml")
+        cell = model.get_cell_type("spheroid")
+        read = cell.phenotype
+        self.assertEqual(read.cycle.model, "live")
+        self.assertEqual(read.cycle.transitions[0].rate, 0)
+        self.assertEqual(read.death[0].model, "apoptosis")
+        self.assertEqual(read.volume.total, 2494)
+        self.assertEqual(read.secretion[0].name, "nutrient")
+        read.motility.speed = 0.3
+        self.assertEqual(cell.phenotype.motility.speed, 0.1)
+        cell.configure(motility=read.motility)
+        self.assertEqual(cell.phenotype.motility.speed, 0.3)
+
+    def test_typed_choices_reject_conflicts(self):
+        cell = CellType(name="default", id=0)
+        with self.assertRaisesRegex(ValueError, "rate or duration"):
+            cell.configure(cycle=Cycle(
+                model="live",
+                transitions=[PhaseTransition(start_index=0, end_index=0, rate=1)],
+                durations=[PhaseDuration(index=0, duration=2)],
+            ))
+        with self.assertRaisesRegex(ValueError, "either chemotaxis or advanced_chemotaxis"):
+            cell.configure(motility=Motility(
+                chemotaxis=Chemotaxis(substrate="nutrient"),
+                advanced_chemotaxis=AdvancedChemotaxis(sensitivities={"nutrient": 1}),
+            ))
+        with self.assertRaisesRegex(ValueError, "adhesion strength or one equilibrium distance"):
+            cell.configure(mechanics=Mechanics(cell_cell_adhesion_strength=1, relative_equilibrium_distance=2))
+
+    def test_typed_edits_select_one_mechanics_or_chemotaxis_mode(self):
+        cell = CellType(name="default", id=0)
+        cell.configure(
+            motility=Motility(advanced_chemotaxis=AdvancedChemotaxis(sensitivities={"nutrient": 1})),
+            mechanics=Mechanics(absolute_equilibrium_distance=8),
+        )
+        cell.configure(
+            motility=Motility(chemotaxis=Chemotaxis(substrate="nutrient")),
+            mechanics=Mechanics(cell_cell_adhesion_strength=0.5),
+        )
+        self.assertIsNone(cell.phenotype.motility.advanced_chemotaxis)
+        self.assertIsNone(cell.phenotype.mechanics.absolute_equilibrium_distance)
+        self.assertEqual(cell.phenotype.mechanics.cell_cell_adhesion_strength, 0.5)
+
+    def test_explicit_seed_overrides_legacy_integer_seed(self):
+        settings = {
+            "options": {"random_seed": 3},
+            "user_parameters": {"random_seed": {"type": "int", "value": 9}, "other": {"value": 2}},
+        }
+        self.assertEqual(Model(settings=settings).settings, settings)
+        overridden = Model(settings=settings, seed=0).settings
+        self.assertEqual(overridden["options"]["random_seed"], 0)
+        self.assertEqual(overridden["user_parameters"], {"other": {"value": 2}})
+        self.assertEqual(settings["user_parameters"]["random_seed"]["value"], 9)
 
     def test_yaml_retains_scalar_text(self):
         source = self.root / "model.yaml"

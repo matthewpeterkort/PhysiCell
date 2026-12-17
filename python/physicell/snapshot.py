@@ -28,7 +28,7 @@ class Snapshot:
     def __init__(self, manifest: str | PathLike[str]):
         self.path = Path(manifest).resolve(strict=True)
         self.metadata = json.loads(self.path.read_text(encoding="utf-8"))
-        if self.metadata.get("schema_version") not in (1, 2, 3):
+        if self.metadata.get("schema_version") not in (1, 2, 3, 4):
             raise ValueError(f"{self.path}: unsupported PhysiCell snapshot schema version")
 
     @property
@@ -70,21 +70,11 @@ class Snapshot:
 
     def cell_column(self, name: str) -> NDArray[float32] | NDArray[float64] | NDArray[uint64]:
         """Return a named cell column or an array of its vector components."""
-        if name == "ID":
-            return self.cell_ids()
-        values = self._cell_column_values(name)
-        if name == "attack_target":
-            self.cell_id_column(name)
-        return values
+        if name in ("ID", "attack_target"):
+            return self._exact_id_column(name)
+        return self._cell_column_values(name)
 
-    def cell_ids(self) -> NDArray[uint64]:
-        """Return stable cell IDs as exact, read-only uint64 values."""
-        return self.cell_id_column("ID")
-
-    def cell_id_column(self, name: str) -> NDArray[uint64]:
-        """Return an exact ID-valued column. Missing attack targets use uint64 max."""
-        if name not in ("ID", "attack_target"):
-            raise KeyError(name)
+    def _exact_id_column(self, name: str) -> NDArray[uint64]:
         values = self._cell_column_values(name)
         exact = self.metadata["cells"].get("exact_ids", {})
         if not isinstance(exact, dict) or any(key not in ("ID", "attack_target") for key in exact):
@@ -103,33 +93,71 @@ class Snapshot:
         return _mapped_attack_target_ids(self.path.parent / layout["file"], layout, values, self.cell_count, self.path)
 
     def _validate_id_columns(self) -> None:
-        self.cell_ids()
+        self._exact_id_column("ID")
         if any(item.get("name") == "attack_target" for item in self.metadata["cells"]["columns"]):
-            self.cell_id_column("attack_target")
+            self._exact_id_column("attack_target")
 
-    def _cell_column_values(self, name: str) -> NDArray[float32] | NDArray[float64]:
-        for item in self.metadata["cells"]["columns"]:
+    def _cell_column_indices(self, name: str) -> range:
+        cells = self.metadata["cells"]
+        for item in cells["columns"]:
             if item["name"] == name:
                 index, size = item["index"], item["size"]
-                if index < 0 or size < 1 or index + size > self.metadata["cells"]["width"]:
+                if index < 0 or size < 1 or index + size > cells["width"]:
                     raise ValueError(f"{self.path}: invalid cell column {name!r}")
-                dense, shared, stored = self._cell_storage()
-                indices = range(index, index + size)
-                if all(col in dense for col in indices):
-                    first = dense.index(index)
-                    columns = stored[:, first:first + size]
-                elif all(col in shared for col in indices):
-                    import numpy as np
-
-                    columns = np.empty((self.cell_count, size), dtype=self._scalar_format()["dtype"])
-                    requested = [shared.index(col) for col in indices]
-                    for batch, values in self._shared_batches(dense, stored, requested):
-                        columns[batch] = values
-                    columns.flags.writeable = False
-                else:
-                    columns = self._cells_matrix()[:, index:index + size]
-                return columns[:, 0] if size == 1 else columns
+                return range(index, index + size)
         raise KeyError(name)
+
+    def _cell_column_values(self, name: str) -> NDArray[float32] | NDArray[float64]:
+        indices = self._cell_column_indices(name)
+        dense, shared, stored = self._cell_storage()
+        size = len(indices)
+        if all(col in dense for col in indices):
+            first = dense.index(indices.start)
+            columns = stored[:, first:first + size]
+        elif all(col in shared for col in indices):
+            import numpy as np
+
+            columns = np.empty((self.cell_count, size), dtype=self._scalar_format()["dtype"])
+            requested = [shared.index(col) for col in indices]
+            for batch, values in self._shared_batches(dense, stored, requested):
+                columns[batch] = values
+            columns.flags.writeable = False
+        else:
+            columns = self._cells_matrix()[:, indices.start:indices.stop]
+        return columns[:, 0] if size == 1 else columns
+
+    def _cell_blocks(self, names, block_rows):
+        """Stream selected matrix columns in cell row order."""
+        import numpy as np
+
+        dense, shared, stored = self._cell_storage()
+        indices = []
+        for name, size in names:
+            try:
+                columns = self._cell_column_indices(name)
+            except KeyError as error:
+                raise ValueError(f"{self.path}: required cell column {name!r} is missing") from error
+            if len(columns) != size:
+                raise ValueError(f"{self.path}: {name} must have {size} component(s)")
+            indices.extend(columns)
+        shared_indices = [col for col in indices if col in shared]
+        shared_position = {col: i for i, col in enumerate(shared_indices)}
+        dense_position = {col: i for i, col in enumerate(dense)}
+        if shared_indices:
+            batches = self._shared_batches(dense, stored, [shared.index(col) for col in shared_indices])
+        else:
+            batches = (
+                (slice(start, min(start + block_rows, self.cell_count)), None)
+                for start in range(0, self.cell_count, block_rows)
+            )
+        for rows, shared_values in batches:
+            result = np.empty((rows.stop - rows.start, len(indices)), dtype=np.float64)
+            for out, col in enumerate(indices):
+                if col in dense_position:
+                    result[:, out] = stored[rows, dense_position[col]]
+                else:
+                    result[:, out] = shared_values[:, shared_position[col]]
+            yield rows, result
 
     def _cell_storage(self):
         cells = self.metadata["cells"]

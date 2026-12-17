@@ -16,7 +16,7 @@ from .config import (
     Volume,
 )
 from .model import CellType, Domain, Model, Substrate, TimeSettings
-from .runner import RunResult, SimulationError, run
+from .runner import RunResult
 from .snapshot import Snapshot
 
 __all__ = [
@@ -36,10 +36,8 @@ __all__ = [
     "Phenotype",
     "RunResult",
     "Secretion",
-    "SimulationError",
     "Snapshot",
     "Substrate",
     "TimeSettings",
     "Volume",
-    "run",
 ]

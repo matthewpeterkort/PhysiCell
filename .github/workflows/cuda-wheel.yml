@@ -2,6 +2,16 @@ name: CUDA wheel
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/cuda-wheel.yml
+      - Makefile
+      - MANIFEST.in
+      - pyproject.toml
+      - setup.py
+      - python/**
+      - src/**
+      - extensions/**
 
 permissions:
   contents: read

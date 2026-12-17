@@ -282,14 +282,6 @@ void Secretion::sync_to_microenvironment(Microenvironment* field)
     net_export_rates.resize(count, 0.0);
 }
 
-void Molecular::sync_to_microenvironment(Microenvironment* field)
-{
-    const auto count = field->number_of_densities();
-    internalized_total_substrates.resize(count, 0.0);
-    fraction_released_at_death.resize(count, 0.0);
-    fraction_transferred_when_ingested.resize(count, 1.0);
-}
-
 Phenotype::Phenotype()
 {
 
@@ -297,17 +289,8 @@ Phenotype::Phenotype()
 	return; 
 }
 
-void Phenotype::sync_to_microenvironment( Microenvironment* pMicroenvironment )
-{
-	secretion.sync_to_microenvironment( pMicroenvironment ); 
-	molecular.sync_to_microenvironment( pMicroenvironment ); 
-
-	return; 
-}
-
 Cell_Interactions::Cell_Interactions()
 {
-	// dead_phagocytosis_rate = 0.0; 
 
 	apoptotic_phagocytosis_rate = 0.0; 
 	necrotic_phagocytosis_rate = 0.0; 
@@ -396,16 +379,6 @@ Cell_Integrity::Cell_Integrity()
 	damage_rate = 0.0; 
 	damage_repair_rate = 0.0; 
 
-/*
-	lipid_damage = 0.0; 
-	lipid_damage_rate = 0.0; 
-	lipid_damage_repair_rate = 0.0; 
-
-	// DNA damage 
-	DNA_damage = 0.0; 
-	DNA_damage_rate = 0.0; 
-	DNA_damage_repair_rate = 0.0; 
-*/
 
 	return; 
 }

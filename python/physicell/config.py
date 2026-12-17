@@ -44,6 +44,10 @@ class PhaseDuration:
 def _phases(
     transitions: Sequence[PhaseTransition] | None, durations: Sequence[PhaseDuration] | None
 ) -> dict[str, Any]:
+    if transitions is not None and durations is not None:
+        overlap = {transition.start_index for transition in transitions} & {duration.index for duration in durations}
+        if overlap:
+            raise ValueError(f"Specify a rate or duration for each phase. Both were supplied for {sorted(overlap)}.")
     settings = {}
     if transitions is not None:
         settings["phase_transition_rates"] = [transition._settings() for transition in transitions]
@@ -143,6 +147,8 @@ class Motility:
     advanced_chemotaxis: AdvancedChemotaxis | None = None
 
     def _settings(self) -> dict[str, Any]:
+        if self.chemotaxis is not None and self.advanced_chemotaxis is not None:
+            raise ValueError("Select either chemotaxis or advanced_chemotaxis")
         settings = _specified(self)
         options = {}
         for field_name, yaml_key in (("enabled", "enabled"), ("use_2d", "use_2D")):
@@ -184,9 +190,27 @@ class Mechanics:
     attachment_rate: float | None = None
     detachment_rate: float | None = None
     maximum_number_of_attachments: int | None = None
+    relative_equilibrium_distance: float | None = None
+    absolute_equilibrium_distance: float | None = None
 
     def _settings(self) -> dict[str, Any]:
+        if sum(value is not None for value in (
+            self.cell_cell_adhesion_strength, self.relative_equilibrium_distance, self.absolute_equilibrium_distance
+        )) > 1:
+            raise ValueError("Specify adhesion strength or one equilibrium distance")
         settings = _specified(self)
+        if any(value is not None for value in (
+            self.cell_cell_adhesion_strength, self.relative_equilibrium_distance, self.absolute_equilibrium_distance
+        )):
+            settings["options"] = {
+                f"set_{key}": {"enabled": False} if value is None else {"enabled": True, "value": value}
+                for key, value in (
+                    ("relative_equilibrium_distance", self.relative_equilibrium_distance),
+                    ("absolute_equilibrium_distance", self.absolute_equilibrium_distance),
+                )
+            }
+            settings.pop("relative_equilibrium_distance", None)
+            settings.pop("absolute_equilibrium_distance", None)
         if self.cell_adhesion_affinities is not None:
             settings["cell_adhesion_affinities"] = [
                 {"name": name, "value": affinity} for name, affinity in self.cell_adhesion_affinities.items()
@@ -237,3 +261,122 @@ class InitialConditions:
     cells_per_type: int | None = None
     positions: str | PathLike[str] | None = None
     load_positions: bool | None = None
+
+
+def _number_fields(config_type, settings, *, omit=(), integers=()):
+    return {
+        item.name: (int if item.name in integers else float)(settings[item.name])
+        for item in fields(config_type)
+        if item.name not in omit and item.name in settings
+    }
+
+
+def _enabled(settings: Mapping[str, Any], key: str = "enabled") -> bool:
+    return str(settings.get(key, False)).lower() == "true"
+
+
+def _read_phases(settings):
+    durations = [
+        PhaseDuration(index=int(row["index"]), duration=float(row["value"]),
+                      fixed_duration=_enabled(row, "fixed_duration"))
+        for row in settings.get("phase_durations", ())
+    ]
+    timed = {duration.index for duration in durations}
+    transitions = [
+        PhaseTransition(start_index=int(row["start_index"]), end_index=int(row["end_index"]),
+                        rate=float(row["value"]), fixed_duration=_enabled(row, "fixed_duration"))
+        for row in settings.get("phase_transition_rates", settings.get("transition_rates", ()))
+        if int(row["start_index"]) not in timed
+    ]
+    return {"transitions": transitions or None, "durations": durations or None}
+
+
+def _read_cycle(settings: Mapping[str, Any]) -> Cycle | None:
+    code = str(settings.get("code", ""))
+    name = str(settings.get("name", "")).lower()
+    if code in ("3", "4", "5") or (not code and name == "live"):
+        cycle = "live"
+    elif code == "0" or (not code and name == "ki67 (advanced)"):
+        cycle = "advanced_ki67"
+    else:
+        return None
+    asymmetric = settings.get("standard_asymmetric_division", {})
+    probabilities = {
+        row["name"]: float(row["value"]) for row in asymmetric.get("probabilities", ())
+    } if _enabled(asymmetric) else None
+    return Cycle(model=cycle, asymmetric_division=probabilities, **_read_phases(settings))
+
+
+def _read_death(settings: Mapping[str, Any]) -> DeathModel | None:
+    code = str(settings.get("code", ""))
+    name = str(settings.get("name", "")).lower()
+    if code == "100" or (not code and name == "apoptosis"):
+        model = "apoptosis"
+    elif code == "101" or (not code and name == "necrosis"):
+        model = "necrosis"
+    else:
+        return None
+    parameters = settings.get("parameters")
+    return DeathModel(
+        model=model,
+        rate=float(settings.get("death_rate", 0)),
+        parameters=DeathParameters(**_number_fields(DeathParameters, parameters)) if parameters is not None else None,
+        **_read_phases(settings),
+    )
+
+
+def _read_motility(settings: Mapping[str, Any]) -> Motility:
+    options = settings.get("options", {})
+    values = _number_fields(Motility, settings, omit=("enabled", "use_2d", "chemotaxis", "advanced_chemotaxis"))
+    for name, key in (("enabled", "enabled"), ("use_2d", "use_2D")):
+        if key in options:
+            values[name] = _enabled(options, key)
+    advanced = options.get("advanced_chemotaxis", {})
+    simple = options.get("chemotaxis", {})
+    if _enabled(advanced):
+        values["advanced_chemotaxis"] = AdvancedChemotaxis(
+            sensitivities={row["substrate"]: float(row["value"]) for row in advanced.get("chemotactic_sensitivities", ())},
+            normalize_each_gradient=_enabled(advanced, "normalize_each_gradient"),
+        )
+    elif "substrate" in simple:
+        values["chemotaxis"] = Chemotaxis(
+            substrate=simple["substrate"], direction=int(simple.get("direction", 1)), enabled=_enabled(simple)
+        )
+    return Motility(**values)
+
+
+def _read_mechanics(settings: Mapping[str, Any]) -> Mechanics:
+    values = _number_fields(
+        Mechanics,
+        settings,
+        omit=("cell_adhesion_affinities", "relative_equilibrium_distance", "absolute_equilibrium_distance"),
+        integers=("maximum_number_of_attachments",),
+    )
+    if "cell_adhesion_affinities" in settings:
+        values["cell_adhesion_affinities"] = {
+            row["name"]: float(row["value"]) for row in settings["cell_adhesion_affinities"]
+        }
+    options = settings.get("options", {})
+    for key in ("absolute_equilibrium_distance", "relative_equilibrium_distance"):
+        distance = options.get(f"set_{key}", {})
+        if _enabled(distance):
+            values.pop("cell_cell_adhesion_strength", None)
+            values[key] = float(distance["value"])
+            break
+    return Mechanics(**values)
+
+
+def _read_phenotype(settings: Mapping[str, Any]) -> Phenotype:
+    return Phenotype(
+        cycle=_read_cycle(settings["cycle"]) if "cycle" in settings else None,
+        death=[
+            model for row in settings["death"] if (model := _read_death(row)) is not None
+        ] if "death" in settings else None,
+        motility=_read_motility(settings["motility"]) if "motility" in settings else None,
+        volume=Volume(**_number_fields(Volume, settings["volume"])) if "volume" in settings else None,
+        mechanics=_read_mechanics(settings["mechanics"]) if "mechanics" in settings else None,
+        secretion=[
+            Secretion(name=row["name"], **_number_fields(Secretion, row, omit=("name",)))
+            for row in settings["secretion"]
+        ] if "secretion" in settings else None,
+    )

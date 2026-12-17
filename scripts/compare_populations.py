@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python"))
-from physicell import Snapshot
+from physicell import InitialConditions, Model, Snapshot
 
 SCHEMA = 1
 NECROSIS_CODE = 101
@@ -24,44 +24,6 @@ PRESSURE_EDGES = [-1e6, -1000.0, -100.0, -10.0, -1.0, -0.1, 0.0, 0.1, 1.0, 10.0,
 def finite(values, label):
     if not np.isfinite(values).all():
         raise ValueError(f"{label} contains a non-finite value")
-
-
-def column_index(snapshot, name, size=1):
-    for column in snapshot.metadata["cells"]["columns"]:
-        if column["name"] == name:
-            index = column["index"]
-            if column["size"] != size or index < 0 or index + size > snapshot.metadata["cells"]["width"]:
-                raise ValueError(f"{snapshot.path}: {name} must have {size} component(s)")
-            return index
-    raise ValueError(f"{snapshot.path}: required cell column {name!r} is missing")
-
-
-def cell_blocks(snapshot, names, block_rows):
-    """Use mapped Snapshot storage in blocks because cell_column materializes full columns."""
-    dense, shared, stored = snapshot._cell_storage()
-    indices = []
-    for name, size in names:
-        first = column_index(snapshot, name, size)
-        indices.extend(range(first, first + size))
-    shared_indices = [col for col in indices if col in shared]
-    shared_position = {col: i for i, col in enumerate(shared_indices)}
-    dense_position = {col: i for i, col in enumerate(dense)}
-    if shared_indices:
-        batches = snapshot._shared_batches(dense, stored, [shared.index(col) for col in shared_indices])
-    else:
-        batches = (
-            (slice(start, min(start + block_rows, snapshot.cell_count)), None)
-            for start in range(0, snapshot.cell_count, block_rows)
-        )
-    for rows, shared_values in batches:
-        result = np.empty((rows.stop - rows.start, len(indices)), dtype=np.float64)
-        for out, col in enumerate(indices):
-            if col in dense_position:
-                result[:, out] = stored[rows, dense_position[col]]
-            else:
-                result[:, out] = shared_values[:, shared_position[col]]
-        finite(result, f"{snapshot.path}: selected cell columns")
-        yield rows, result
 
 
 def snapshots_in(directory):
@@ -165,7 +127,8 @@ def summarize_snapshot(snapshot, grid, block_rows, shell_volume):
     pressure_counts = np.zeros(len(PRESSURE_EDGES) + 1, dtype=np.int64)
     contact_counts = np.zeros(CONTACT_MAX + 1, dtype=np.int64)
     live = dead = necrotic = 0
-    for rows, data in cell_blocks(snapshot, names, block_rows):
+    for rows, data in snapshot._cell_blocks(names, block_rows):
+        finite(data, f"{snapshot.path}: selected cell columns")
         position = data[:, :3]
         if not np.isin(data[:, 3], (0.0, 1.0)).all():
             raise ValueError(f"{snapshot.path}: dead column must contain only zero or one")
@@ -363,19 +326,16 @@ def compare_summaries(path_a, path_b, path_32):
 
 def prepare_model(seed: int) -> str:
     """Scale the one-type fixture without changing any rate or timestep."""
-    import yaml
-
     source = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "growing" / "model.yaml"
-    model = yaml.safe_load(source.read_text(encoding="utf-8"))
-    if len(model["cell_definitions"]) != 1:
+    original = Model.from_yaml(source)
+    model = Model(settings=original.settings, input_root=original.input_root, seed=seed)
+    if len(model.cell_types) != 1:
         raise ValueError("The precision fixture must define exactly one cell type")
     for axis in "xyz":
-        model["domain"][f"{axis}_min"] = -1800
-        model["domain"][f"{axis}_max"] = 1800
-    model["initial_conditions"]["cell_positions"]["enabled"] = False
-    model["user_parameters"]["number_of_cells"]["value"] = 10_000_000
-    model["options"]["random_seed"] = seed
-    return yaml.safe_dump(model, sort_keys=False)
+        model.settings["domain"][f"{axis}_min"] = -1800
+        model.settings["domain"][f"{axis}_max"] = 1800
+    model.configure_initial_conditions(InitialConditions(cells_per_type=10_000_000, load_positions=False))
+    return model.to_yaml()
 
 
 def main(argv=None):

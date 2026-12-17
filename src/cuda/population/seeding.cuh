@@ -13,6 +13,29 @@
 
 namespace BioFVM
 {
+static __device__ resident_cell_state& seed_resident_row(resident_view view, cell_slot slot,
+    const resident_seed& seed, gpu_cell_id id)
+{
+    auto& cell = view.cells[slot];
+    cell = seed.state;
+    cell.id = id;
+    view.volumes[slot] = seed.volume;
+    resident_seed_columns(view, slot, seed);
+    if (view.attacks)
+        view.attacks.seed(slot);
+    return cell;
+}
+
+static __device__ void seed_default_custom_values(resident_view view, cell_slot slot, unsigned int type)
+{
+    if (!view.custom_width)
+        return;
+    const auto* defaults = view.custom_defaults + static_cast<std::size_t>(type) * view.custom_width;
+    auto* custom = resident_custom(view, slot);
+    for (unsigned int i = 0; i < view.custom_width; ++i)
+        custom[i] = defaults[i];
+}
+
 static __global__ void resident_load_cells(resident_view view, const resident_seed* input,
     cell_slot offset, cell_slot count, gpu_motion_grid mechanics_grid, bool reindex,
     const resident_type_index* imports = nullptr)
@@ -22,21 +45,15 @@ static __global__ void resident_load_cells(resident_view view, const resident_se
         return;
     const auto slot = offset + row;
     const auto& seed = input[imports ? imports[row] : row];
-    auto& cell = view.cells[slot];
-    cell = seed.state;
-    view.volumes[slot] = seed.volume;
-    cell.id = slot;
+    auto& cell = seed_resident_row(view, slot, seed, slot);
     if (imports)
     {
         cell.outside = view.locations[slot].diffusion_voxel < 0;
         cell.active = !cell.outside;
         cell.movable &= !cell.outside;
     }
-    resident_seed_columns(view, slot, seed);
     if (view.orientation && !imports)
         view.orientation[slot] = seed.orientation;
-    if (view.attacks)
-        view.attacks.seed(slot);
     if (reindex)
     {
         auto& location = view.locations[slot];
@@ -51,11 +68,7 @@ static __global__ void resident_generate_cells(cell_slot first, resident_view vi
     if (slot >= view.control->count)
         return;
     const auto type = static_cast<unsigned int>(slot / per_type);
-    auto& cell = view.cells[slot];
-    cell = seeds[type].state;
-    view.volumes[slot] = seeds[type].volume;
-    resident_seed_columns(view, slot, seeds[type]);
-    cell.id = slot;
+    auto& cell = seed_resident_row(view, slot, seeds[type], slot);
     auto& location = view.locations[slot];
     const auto& bounds = grids.diffusion_grid;
     for (unsigned int axis = 0; axis < 3; ++axis)
@@ -90,15 +103,7 @@ static __global__ void resident_generate_cells(cell_slot first, resident_view vi
                                                         atomicExch(view.heads + mechanics, slot);
     }
 
-    if (view.attacks)
-        view.attacks.seed(slot);
-    if (view.custom_width)
-    {
-        const auto* defaults = view.custom_defaults + static_cast<std::size_t>(type) * view.custom_width;
-        auto* custom = resident_custom(view, slot);
-        for (unsigned int i = 0; i < view.custom_width; ++i)
-            custom[i] = defaults[i];
-    }
+    seed_default_custom_values(view, slot, type);
 }
 
 // Merge each voxel's unordered list in place. Row order controls the accumulation
@@ -238,11 +243,7 @@ static __global__ void seed_insertions(resident_view view, gpu_motion_step grids
     const auto slot = first + row;
     const auto& inserted = input[row];
     const auto& seed = templates[inserted.type];
-    auto& cell = view.cells[slot];
-    cell = seed.state;
-    cell.id = first_id + row;
-    view.volumes[slot] = seed.volume;
-    resident_seed_columns(view, slot, seed);
+    auto& cell = seed_resident_row(view, slot, seed, first_id + row);
     auto& location = view.locations[slot];
     for (int axis = 0; axis < 3; ++axis)
         location.position[axis] = inserted.position[axis];
@@ -253,15 +254,7 @@ static __global__ void seed_insertions(resident_view view, gpu_motion_step grids
                               view.orientation[slot].axes);
     if (view.spring_counts)
         view.spring_counts[slot] = 0;
-    if (view.attacks)
-        view.attacks.seed(slot);
-    if (view.custom_width)
-    {
-        auto* values = resident_custom(view, slot);
-        const auto first_value = static_cast<std::size_t>(inserted.type) * view.custom_width;
-        for (unsigned int i = 0; i < view.custom_width; ++i)
-            values[i] = view.custom_defaults[first_value + i];
-    }
+    seed_default_custom_values(view, slot, inserted.type);
 }
 
 static __global__ void link_insertions(resident_view view, cell_slot first, cell_slot end)

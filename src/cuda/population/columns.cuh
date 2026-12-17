@@ -222,32 +222,32 @@ static __device__ void resident_store_rates(resident_view view, cell_slot slot,
         resident_set_rate(view, slot, resident_max_substrates + d, death[d]);
 }
 
+template <class Transfer>
+static __device__ void resident_inherited_columns(resident_view view, Transfer transfer)
+{
+    transfer(view.slot_profiles, &resident_seed::profiles);
+    transfer(view.geometry_type, &resident_seed::geometry_type);
+    transfer(view.migration_speed, &resident_seed::speed);
+    transfer(view.damage, &resident_seed::damage);
+    transfer(view.calcified, &resident_seed::calcified);
+    transfer(view.rupture_volume, &resident_seed::rupture_volume);
+    transfer(view.bias_direction, &resident_seed::bias_direction);
+    transfer(view.nuclear_target, &resident_seed::nuclear_target);
+    transfer(view.cytoplasmic_target, &resident_seed::cytoplasmic_target);
+}
+
 static __device__ void resident_seed_columns(resident_view view, cell_slot slot, const resident_seed& seed)
 {
-    if (view.slot_profiles)
-        view.slot_profiles[slot] = seed.profiles;
-    if (view.geometry_type)
-        view.geometry_type[slot] = seed.geometry_type;
+    resident_inherited_columns(view, [&](auto* column, auto member) {
+        if (column)
+            column[slot] = seed.*member;
+    });
     if (view.nuclei)
         view.nuclei[slot] = seed.nuclei;
-    if (view.migration_speed)
-        view.migration_speed[slot] = seed.speed;
-    if (auto* direction = view.motility_at(slot))
-        *direction = seed.motility;
-    if (view.damage)
-        view.damage[slot] = seed.damage;
-    if (view.calcified)
-        view.calcified[slot] = seed.calcified;
-    if (view.rupture_volume)
-        view.rupture_volume[slot] = seed.rupture_volume;
     if (view.pressure)
         view.pressure[slot] = seed.pressure;
-    if (view.bias_direction)
-        view.bias_direction[slot] = seed.bias_direction;
-    if (view.nuclear_target)
-        view.nuclear_target[slot] = seed.nuclear_target;
-    if (view.cytoplasmic_target)
-        view.cytoplasmic_target[slot] = seed.cytoplasmic_target;
+    if (auto* direction = view.motility_at(slot))
+        *direction = seed.motility;
     resident_store_rates(view, slot, seed.secretion, seed.death_rates);
     view.rule_state.seed(slot);
 }
@@ -256,26 +256,12 @@ static __device__ void resident_seed_columns(resident_view view, cell_slot slot,
 static __device__ void resident_copy_columns(resident_view view, cell_slot from, cell_slot to)
 {
     view.volumes[to] = view.volumes[from];
-    if (view.slot_profiles)
-        view.slot_profiles[to] = view.slot_profiles[from];
-    if (view.migration_speed)
-        view.migration_speed[to] = view.migration_speed[from];
+    resident_inherited_columns(view, [&](auto* column, auto) {
+        if (column)
+            column[to] = column[from];
+    });
     if (auto* direction = view.motility_at(to))
         *direction = view.motility_or_zero(from);
-    if (view.damage)
-        view.damage[to] = view.damage[from];
-    if (view.calcified)
-        view.calcified[to] = view.calcified[from];
-    if (view.rupture_volume)
-        view.rupture_volume[to] = view.rupture_volume[from];
-    if (view.bias_direction)
-        view.bias_direction[to] = view.bias_direction[from];
-    if (view.geometry_type)
-        view.geometry_type[to] = view.geometry_type[from];
-    if (view.nuclear_target)
-        view.nuclear_target[to] = view.nuclear_target[from];
-    if (view.cytoplasmic_target)
-        view.cytoplasmic_target[to] = view.cytoplasmic_target[from];
     resident_copy_rates(view, from, to);
 }
 } // namespace BioFVM

@@ -244,37 +244,49 @@ def load_mat(path):
 
 def read_manifest(output, snapshot):
     manifest = json.loads((output / (snapshot + ".json")).read_text(encoding="utf-8"))
-    assert manifest["schema_version"] in (1, 2, 3)
+    assert manifest["schema_version"] in (1, 2, 3, 4)
     return manifest
 
 
 def read_column(output, key, *, snapshot="final"):
-    manifest_path = output / (snapshot + ".json")
-    if key in ("ID", "attack_target"):
-        return tuple(Snapshot(manifest_path).cell_column(key))
-    cells = read_manifest(output, snapshot)["cells"]
-    index = next(label["index"] for label in cells["columns"] if label["name"] == key)
-    width, _, values = load_mat(output / cells["file"])
-    return values[index::width]
+    values = Snapshot(output / (snapshot + ".json")).cell_column(key)
+    if values.ndim == 2:
+        values = values[:, 0]
+    return tuple(values.tolist())
+
+
+def launch(executable, model, *arguments, env=None, memcheck=False, timeout=None):
+    command = [executable, model, *arguments]
+    if memcheck:
+        command = ["compute-sanitizer", "--tool", "memcheck", "--error-exitcode", "91", *command]
+    completed = subprocess.run(
+        command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=timeout
+    )
+    if memcheck:
+        assert "ERROR SUMMARY: 0 errors" in completed.stderr + completed.stdout, completed.stderr
+    return completed
 
 
 def run_model(executable, filename):
-    env = os.environ.copy()
-    env["BIOFVM_REPORT_TRANSFERS"] = "1"
-    command = [str(executable), str(filename)]
-    completed = subprocess.run(
-        [*command, "--snapshot-format", "legacy"], cwd=ROOT, env=env, capture_output=True, text=True
-    )
+    env = dict(os.environ, BIOFVM_REPORT_TRANSFERS="1")
+    options = ["--snapshot-format", "legacy"]
+    current = executable == ROOT / "project_gpu"
+    if current:
+        output = ROOT / read_model(filename).get("save", {}).get("folder", "output")
+        options.extend(("--run-dir", output))
+    completed = launch(executable, filename, *options, env=env)
     # A pinned build predating format selection already writes full matrices.
     if (
         completed.returncode
-        and executable != ROOT / "project_gpu"
+        and not current
         and completed.stderr.startswith("Usage:")
         and "--snapshot-format" not in completed.stderr
     ):
-        completed = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True)
+        completed = launch(executable, filename, env=env)
     if completed.returncode:
         raise RuntimeError(completed.stdout + completed.stderr)
+    if current:
+        return json.loads((output / "run.json").read_text(encoding="utf-8"))["cell_count"]
     count = re.search(r"Simulated .* with (\d+) cells", completed.stdout)
     if not count:
         raise AssertionError(completed.stdout)

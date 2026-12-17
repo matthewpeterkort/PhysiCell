@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
+from physicell import Model
 
 from examples.glioblastoma.pbt025 import COUNTS, CUTOFF, estimate_levels, marker_presence, write_model
 from examples.glioblastoma.prepare import prepare
@@ -47,16 +48,16 @@ def test_reconstructed_schedule_preserves_the_dose_and_engine_settings(tmp_path)
     levels = np.zeros((8000, 3))
     levels[0] = [47.5, 57.5, 42.5]
     write_model(tmp_path, levels, "sequential", 108)
-    model = yaml.safe_load((tmp_path / "model.yaml").read_text())
-    original = yaml.safe_load((EXAMPLE / "model.yaml").read_text())
+    model = Model.from_yaml(tmp_path / "model.yaml").settings
+    original = Model.from_yaml(EXAMPLE / "model.yaml").settings
     for section in ("domain", "overall", "cell_definitions", "extensions", "microenvironment_setup"):
         assert model[section] == original[section]
-    assert model["options"]["random_seed"] == 108
+    assert int(model["options"]["random_seed"]) == 108
     inputs = tmp_path / "input"
     assert sha256((inputs / "dose.csv").read_bytes()).hexdigest() == json.loads(
         (RESULTS / "measurements.json").read_text()
     )["sha256"]["dose.csv"]
-    assert [event["time"] for event in model["cell_insertions"]] == [0, 10080, 20160]
+    assert [int(event["time"]) for event in model["cell_insertions"]] == [0, 10080, 20160]
     for event, marker in zip(model["cell_insertions"], ("IL13", "HER2", "EGFR"), strict=True):
         group = Path(event["positions"]).read_text().splitlines()[1:]
         assert len(group) == 100 and all(row.endswith("immune cell " + marker) for row in group)

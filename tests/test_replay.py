@@ -46,7 +46,7 @@ def test_linked_parity(tmp_path, pytestconfig):
         write_model(config, model)
         assert run_model(executable, model) == 6000
     check_initial_snapshot(old, new)
-    manifests = sorted(path.stem for path in new.glob("*.json"))
+    manifests = sorted(path.stem for path in new.glob("*.json") if path.name != "run.json")
     assert "initial" in manifests and "final" in manifests
     assert manifests == sorted(path.stem for path in old.glob("*.json"))
     for name in manifests:

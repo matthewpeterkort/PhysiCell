@@ -86,6 +86,7 @@ struct Rule_Signal
 struct Hypothesis_Rule
 {
     std::string behavior;
+    int behavior_index;
     double base_value;
     double min_value = 9e99;
     double max_value = -9e99;

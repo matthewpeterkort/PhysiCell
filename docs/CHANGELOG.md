@@ -10,6 +10,18 @@
 - Use FP32 for pair reach in FP32 builds and skip wall direction calculations outside interaction range.
 - Update consecutive cell rows during single-GPU FP32 spatial movement when memory permits. Reuse the velocity buffer for secretion and uptake.
 
+### Removed
+
+- Run from Python with `Model.simulate()`. The Python subprocess runner has been removed. The standalone CLI remains available.
+
+- Compact snapshots use schema version 4 and omit the duplicate elapsed phase time column. The legacy writer and older readers remain supported.
+
+- Use `Snapshot.cell_column("ID")` and `Snapshot.cell_column("attack_target")` for exact IDs. The separate ID accessors have been removed.
+- Pass the starting population through `InitialConditions(cells_per_type=...)`. The duplicate `Model(cells_per_type=...)` argument has been removed.
+- Removed unused C++ phase lookup methods, the rate-taking `Cycle_Model::add_phase_link` overload, the unused `Phenotype::sync_to_microenvironment` wrapper, and the unimplemented declaration of `Phenotype::sync_to_default_functions`.
+- Removed unused C++ phase constants `G0_phase`, `G1_phase`, `G1a_phase`, `G1b_phase`, `G1c_phase`, `G1pm_phase`, `G1ps_phase`, and `custom_phase`.
+- Removed the unused host molecular vectors. Existing snapshot columns still carry their fixed placeholder values.
+
 ## 0.1.0
 
 - Run supported 3D models on one NVIDIA GPU or a peer-connected group on the same host.

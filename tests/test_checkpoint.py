@@ -2,31 +2,22 @@
 
 import json
 import os
-import subprocess
 from copy import deepcopy
 
 import pytest
 from physicell import Snapshot
-from resident_cases import ROOT, configure, named, read_column, read_model, write_model
+from resident_cases import ROOT, configure, launch, named, read_column, read_model, write_model
 from storage_cases import regrowth_model
 
 pytestmark = pytest.mark.gpu
+MISSING_TARGET = 2**64 - 1
 
 
 def execute(model, destination, *flags, success=True, memcheck=False):
-    command = [ROOT / "project_gpu", model, "--run-dir", destination, *flags]
-    if memcheck:
-        command = ["compute-sanitizer", "--tool", "memcheck", "--error-exitcode", "91", *command]
-    result = subprocess.run(
-        command,
-        cwd=ROOT,
-        env=dict(os.environ, PHYSICELL_REPORT_STATE="1"),
-        capture_output=True,
-        text=True,
-        timeout=120,
+    result = launch(
+        ROOT / "project_gpu", model, "--run-dir", destination, *flags,
+        env=dict(os.environ, PHYSICELL_REPORT_STATE="1"), timeout=120, memcheck=memcheck,
     )
-    if memcheck:
-        assert "ERROR SUMMARY: 0 errors" in result.stderr + result.stdout, result.stderr + result.stdout
     if not success:
         assert result.returncode == 1, result
         return result.stderr
@@ -173,12 +164,12 @@ def test_attack_ends_on_transformation_after_restart(tmp_path, ordinary_spring):
     resumed = tmp_path / "resumed"
     original = execute(filename, source, "--checkpoint", checkpoint, "--checkpoint-interval", "0.17")
     assert execute(filename, resumed, "--resume", checkpoint) == original
-    assert Snapshot(source / "output00000001.json").cell_column("attack_target").tolist() == [-1, 0]
+    assert Snapshot(source / "output00000001.json").cell_column("attack_target").tolist() == [MISSING_TARGET, 0]
     assert (source / "output00000001_springs.bin").is_file()
     for path in (source, resumed):
         final = Snapshot(path / "final.json")
         assert final.cell_column("cell_type").tolist() == [0, 2]
-        assert final.cell_column("attack_target").tolist() == [-1, -1]
+        assert final.cell_column("attack_target").tolist() == [MISSING_TARGET, MISSING_TARGET]
         assert final.cell_column("damage")[0] == pytest.approx(0.5)
         assert (path / "final_springs.bin").exists() == ordinary_spring
 
@@ -201,10 +192,10 @@ def test_attack_retains_target_id_after_compaction(tmp_path):
     output = tmp_path / "compacted"
     execute(filename, output)
     first = Snapshot(output / "output00000001.json")
-    assert first.cell_column("attack_target").tolist() == [-1, 2, -1]
+    assert first.cell_column("attack_target").tolist() == [MISSING_TARGET, 2, MISSING_TARGET]
     final = Snapshot(output / "final.json")
-    assert final.cell_ids().tolist() == [2, 1]
-    assert final.cell_column("attack_target").tolist() == [-1, 2]
+    assert final.cell_column("ID").tolist() == [2, 1]
+    assert final.cell_column("attack_target").tolist() == [MISSING_TARGET, 2]
     assert final.cell_column("damage")[0] == pytest.approx(1.0)
 
 
@@ -233,7 +224,7 @@ def test_batched_attack_damage_matches_ordered_commit(tmp_path):
     assert execute(config, ordered) == state
     batch = Snapshot(batched / "final.json")
     serial = Snapshot(ordered / "final.json")
-    assert batch.cell_column("attack_target").tolist() == [-1, 0, 0]
+    assert batch.cell_column("attack_target").tolist() == [MISSING_TARGET, 0, 0]
     for column in ("damage", "total_attack_time", "attack_total_damage_delivered"):
         assert batch.cell_column(column).tolist() == serial.cell_column(column).tolist()
 

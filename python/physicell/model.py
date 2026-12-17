@@ -13,8 +13,18 @@ from typing import Any, Literal
 import yaml
 
 from ._xml import xml_to_yaml
-from .config import Cycle, DeathModel, InitialConditions, Mechanics, Motility, Phenotype, Secretion, Volume
-from .runner import RunResult, _ModelInput, run
+from .config import (
+    Cycle,
+    DeathModel,
+    InitialConditions,
+    Mechanics,
+    Motility,
+    Phenotype,
+    Secretion,
+    Volume,
+    _read_phenotype,
+)
+from .runner import RunResult, _simulate
 
 
 class _ModelLoader(yaml.BaseLoader):
@@ -145,9 +155,9 @@ class CellType:
         return int(self._definition["ID"])
 
     @property
-    def phenotype(self) -> Mapping[str, Any]:
-        """The configured phenotype as represented in the engine settings."""
-        return self._definition.get("phenotype", {})
+    def phenotype(self) -> Phenotype:
+        """Read configured fields as a detached value. Use configure() to apply edits."""
+        return _read_phenotype(self._definition.get("phenotype", {}))
 
     def configure(
         self,
@@ -166,6 +176,11 @@ class CellType:
         existing = self._definition.setdefault("phenotype", {})
         if "cycle" in updates:
             existing["cycle"] = updates.pop("cycle")
+        motility_options = updates.get("motility", {}).get("options", {})
+        existing_options = existing.get("motility", {}).get("options", {})
+        for selected, other in (("chemotaxis", "advanced_chemotaxis"), ("advanced_chemotaxis", "chemotaxis")):
+            if motility_options.get(selected, {}).get("enabled"):
+                existing_options.pop(other, None)
         _merge_settings(existing, updates)
 
 
@@ -195,7 +210,6 @@ class Model:
         substrates: Sequence[Substrate | Mapping[str, Any]] | None = None,
         cell_types: Sequence[CellType | Mapping[str, Any]] | None = None,
         seed: int | Literal["random", "system_clock"] | None = None,
-        cells_per_type: int | None = None,
         initial_conditions: InitialConditions | None = None,
         settings: Mapping[str, Any] | None = None,
         input_root: str | PathLike[str] | None = None,
@@ -216,17 +230,13 @@ class Model:
                 item._definition if isinstance(item, CellType) else deepcopy(dict(item))
                 for item in cell_types
             ]
-        if (
-            initial_conditions is not None
-            and cells_per_type is not None
-            and initial_conditions.cells_per_type is not None
-        ):
-            raise ValueError("Specify cells_per_type once")
-        if cells_per_type is not None:
-            self.configure_initial_conditions(InitialConditions(cells_per_type=cells_per_type))
         if initial_conditions is not None:
             self.configure_initial_conditions(initial_conditions)
         if seed is not None:
+            parameters = self.settings.get("user_parameters", {})
+            legacy_seed = parameters.get("random_seed", {})
+            if legacy_seed.get("type") == "int":
+                parameters.pop("random_seed")
             self.settings.setdefault("options", {})["random_seed"] = seed
 
     @property
@@ -329,8 +339,8 @@ class Model:
         resume_from: str | PathLike[str] | None = None,
     ) -> RunResult:
         """Simulate the model and save the settings and results in a new directory."""
-        return run(
-            _ModelInput(self.to_yaml()),
+        return _simulate(
+            self.to_yaml(),
             output_dir=output_dir,
             snapshots=snapshots,
             snapshot_format=snapshot_format,

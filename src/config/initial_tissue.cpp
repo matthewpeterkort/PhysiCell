@@ -166,7 +166,7 @@ static void set_distributed_parameter(Cell_Definition *pCD, const Initial_Distri
 	}
 	else
 	{
-		base_value = signals.get_single_base_behavior(*pCD, behavior);
+		base_value = signals.get_single_base_behavior(*pCD, behavior_index);
 	}
 	const bool check_base = distribution.check_base;
 	const auto validate_behavior = [&] {

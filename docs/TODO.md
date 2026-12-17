@@ -56,7 +56,7 @@ The planning scenario assumes 16 A100s on two hosts at 200 Gbit/s per host and 9
 
 #### Stage 0. Independent simulations
 
-- [ ] Wrap `physicell.run()` in a Ray task with `num_gpus=1`, one run per card. Write to node-local scratch and copy completed snapshot directories to shared storage as a unit.
+- [ ] Wrap `Model.simulate()` in a Ray task with `num_gpus=1`, one run per card. Write to node-local scratch and copy completed snapshot directories to shared storage as a unit.
 - [ ] Add a resumable seed and parameter sweep driver (`scripts/ray_sweep.py`). Use Ray Tune for calibration. Report simulated hours per GPU-hour and the failure rate per node.
 
 #### Stage 1. Checkpoint and restart

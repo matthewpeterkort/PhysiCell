@@ -8,7 +8,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python" / "physicell"))
 try:
+    from _xml import convert as convert
     from _xml import xml_to_yaml
+    from _xml import yaml_lines as yaml_lines
 finally:
     sys.path.pop(0)
 

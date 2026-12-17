@@ -530,9 +530,6 @@ double Signal_Behavior::get_single_base_behavior(Cell_Definition& definition, in
 	return -1;
 }
 
-double Signal_Behavior::get_single_base_behavior(Cell_Definition& definition, std::string_view name) const
-{
-    return get_single_base_behavior(definition, find_behavior_index(name));
-}
+
 
 }

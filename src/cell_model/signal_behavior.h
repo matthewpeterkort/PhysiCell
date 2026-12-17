@@ -94,8 +94,6 @@ class Signal_Behavior
     int first_custom_behavior = 0;
     int end_custom_behavior = 0;
 
-    double get_single_base_behavior(Cell_Definition& definition, int index) const;
-
 public:
     Signal_Behavior(const Cell_Definitions& definitions, BioFVM::Microenvironment& field);
     int find_signal_index(std::string_view name) const;
@@ -103,7 +101,7 @@ public:
     double signal_scale(int index) const;
     int custom_scalar_index(int behavior) const;
     void set_initial_behavior(Phenotype& phenotype, bool& movable, int index, double parameter) const;
-    double get_single_base_behavior(Cell_Definition& definition, std::string_view name) const;
+    double get_single_base_behavior(Cell_Definition& definition, int index) const;
 };
 
 }; 

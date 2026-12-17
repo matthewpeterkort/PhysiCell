@@ -59,7 +59,7 @@ domain:
 | `overall.{dt_diffusion,dt_mechanics,dt_phenotype}` | Supported. Positive step lengths. Defaults are 0.01, 0.1 and 6, respectively. |
 | `save.folder` | Supported. Defaults to `output`. Override with `--run-dir`. |
 | `save.full_data.{enable,interval}` | Supported. Saves are off unless enabled or overridden with `--snapshots on`. The default interval is 60 simulated time units. Enabled saves include initial, scheduled and final frames. |
-| `options.random_seed` | Supported. Use an unsigned integer, `random` or `system_clock`. With no `options` block the seed is 0. An `options` mapping without a seed uses the clock. A typed integer `user_parameters.random_seed` takes precedence. A common seed does not guarantee the same CPU and CUDA trajectories. |
+| `options.random_seed` | Supported. Use an unsigned integer, `random` or `system_clock`. With no `options` block the seed is 0. An `options` mapping without a seed uses the clock. A typed integer `user_parameters.random_seed` takes precedence in existing files. Passing `seed=` explicitly to Python's `Model` replaces this legacy override. A common seed does not guarantee the same CPU and CUDA trajectories. |
 | `options.{virtual_wall_at_domain_edge,disable_automated_spring_adhesions}` | Supported. The wall applies forces near the domain edge. Disabling automated springs turns off the built-in attachment/detachment mechanism. |
 | `options.legacy_cell_defaults_copy` | Supported. Enables legacy copying of implicit default-cell settings during type inheritance. |
 
@@ -123,6 +123,8 @@ Resident CUDA accepts per-cell volume, custom scalars, secretion rates, apoptosi
 | --- | --- |
 | Inputs | Extracellular substrate names, `pressure`, `damage`, `dead`, `contact with live cell`, `contact with dead cell`, `contact with <cell type>` |
 | Targets | `<substrate> secretion`, `migration speed`, `apoptosis`, `necrosis`, `cycle entry`, `attack <cell type>`, `transform to <cell type>` and its `transition to <cell type>` synonym |
+
+Behavior aliases share one rule per cell type and target. Their signals are processed in file order.
 
 Pressure and contacts come from the most recent mechanics pass. A contact count for a named type includes live and dead neighbors of that type. Rules evaluate during phenotype updates. Cycle-entry rates apply to the current live-cycle update, attack rates to subsequent mechanics passes, and transformation rates to the next phenotype update. See the [extended tumor–immune example](../examples/tumor_immune_extended/README.md) for a model that uses these inputs.
 

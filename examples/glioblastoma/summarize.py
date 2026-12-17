@@ -29,7 +29,7 @@ def summarize(run: Path, destination: Path) -> None:
         viable = tumor & ~dead
         if not np.isfinite(xyz).all() or not np.isfinite(frame.fields()).all():
             raise ValueError(f"Nonfinite data in {path}")
-        if len(np.unique(frame.cell_ids())) != frame.cell_count:
+        if len(np.unique(frame.cell_column("ID"))) != frame.cell_count:
             raise ValueError(f"Duplicate cell ID in {path}")
         car = ~tumor
         if any(np.count_nonzero(types == i) != (100 if day else 0) for i in (1, 2, 3)):
