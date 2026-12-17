@@ -13,6 +13,7 @@ from typing import Any, Literal
 import yaml
 
 from ._xml import xml_to_yaml
+from .config import Cycle, DeathModel, InitialConditions, Mechanics, Motility, Phenotype, Secretion, Volume
 from .runner import RunResult, _ModelInput, run
 
 
@@ -102,16 +103,17 @@ class CellType:
 
     name: str
     id: int
-    phenotype: Mapping[str, Any] = field(default_factory=dict)
+    phenotype: Phenotype | Mapping[str, Any] = field(default_factory=Phenotype)
     custom_data: Mapping[str, Any] = field(default_factory=dict)
     parent_type: str | None = None
     initial_parameter_distributions: Mapping[str, Any] = field(default_factory=dict)
 
     def _settings(self) -> dict[str, Any]:
+        phenotype = self.phenotype
         settings = {
             "name": self.name,
             "ID": self.id,
-            "phenotype": dict(self.phenotype),
+            "phenotype": phenotype._settings() if isinstance(phenotype, Phenotype) else dict(phenotype),
             "custom_data": dict(self.custom_data),
         }
         if self.parent_type is not None:
@@ -119,6 +121,51 @@ class CellType:
         if self.initial_parameter_distributions:
             settings["initial_parameter_distributions"] = dict(self.initial_parameter_distributions)
         return settings
+
+
+def _merge_settings(target: dict[str, Any], updates: dict[str, Any]) -> None:
+    for key, value in updates.items():
+        if isinstance(target.get(key), dict) and isinstance(value, dict):
+            _merge_settings(target[key], value)
+        else:
+            target[key] = value
+
+
+class CellTypeEditor:
+    """A cell type in a model. Changes apply to the model immediately."""
+
+    def __init__(self, definition: dict[str, Any]):
+        self._definition = definition
+
+    @property
+    def name(self) -> str:
+        return self._definition["name"]
+
+    @property
+    def id(self) -> int:
+        return int(self._definition["ID"])
+
+    def configure(
+        self,
+        *,
+        cycle: Cycle | None = None,
+        death: Sequence[DeathModel] | None = None,
+        motility: Motility | None = None,
+        volume: Volume | None = None,
+        mechanics: Mechanics | None = None,
+        secretion: Sequence[Secretion] | None = None,
+    ) -> None:
+        """Update supplied settings. A cycle or sequence replaces its previous value."""
+        self._configure(Phenotype(
+            cycle=cycle, death=death, motility=motility, volume=volume, mechanics=mechanics, secretion=secretion
+        ))
+
+    def _configure(self, phenotype: Phenotype) -> None:
+        existing = self._definition.setdefault("phenotype", {})
+        updates = phenotype._settings()
+        if "cycle" in updates:
+            existing["cycle"] = updates.pop("cycle")
+        _merge_settings(existing, updates)
 
 
 def _resolve_filename(section: Any, root: Path, *, key: str = "filename", use_folder: bool = False) -> None:
@@ -148,6 +195,7 @@ class Model:
         cell_types: Sequence[CellType | Mapping[str, Any]] | None = None,
         seed: int | Literal["random", "system_clock"] | None = None,
         cells_per_type: int | None = None,
+        initial_conditions: InitialConditions | None = None,
         settings: Mapping[str, Any] | None = None,
         input_root: str | PathLike[str] | None = None,
     ):
@@ -167,13 +215,54 @@ class Model:
                 deepcopy(item._settings() if isinstance(item, CellType) else dict(item))
                 for item in cell_types
             ]
+        if (
+            initial_conditions is not None
+            and cells_per_type is not None
+            and initial_conditions.cells_per_type is not None
+        ):
+            raise ValueError("Specify cells_per_type once")
         if cells_per_type is not None:
-            self.settings.setdefault("user_parameters", {})["number_of_cells"] = {
-                "type": "int",
-                "value": cells_per_type,
-            }
+            self.configure_initial_conditions(InitialConditions(cells_per_type=cells_per_type))
+        if initial_conditions is not None:
+            self.configure_initial_conditions(initial_conditions)
         if seed is not None:
             self.settings.setdefault("options", {})["random_seed"] = seed
+
+    @property
+    def cell_types(self) -> tuple[CellTypeEditor, ...]:
+        """Cell types in model order."""
+        return tuple(CellTypeEditor(definition) for definition in self.settings.get("cell_definitions", ()))
+
+    def get_cell_type(self, name: str) -> CellTypeEditor:
+        """Find a cell type by name."""
+        for cell_type in self.cell_types:
+            if cell_type.name == name:
+                return cell_type
+        available = ", ".join(cell_type.name for cell_type in self.cell_types)
+        raise KeyError(f"Unknown cell type {name!r}. Available cell types: {available or '(none)'}")
+
+    def configure_cell_type(self, name: str, phenotype: Phenotype) -> None:
+        """Update a cell type by name."""
+        self.get_cell_type(name)._configure(phenotype)
+
+    def configure_initial_conditions(self, conditions: InitialConditions) -> None:
+        """Change the starting population or positions file."""
+        if conditions.cells_per_type is not None:
+            self.settings.setdefault("user_parameters", {})["number_of_cells"] = {
+                "type": "int",
+                "value": conditions.cells_per_type,
+            }
+        elif conditions.positions is not None:
+            self.settings.setdefault("user_parameters", {}).setdefault(
+                "number_of_cells", {"type": "int", "value": 0}
+            )
+        if conditions.positions is not None or conditions.load_positions is not None:
+            positions = self.settings.setdefault("initial_conditions", {}).setdefault("cell_positions", {})
+            if conditions.positions is not None:
+                positions.update(type="csv", filename=Path(conditions.positions), enabled=True)
+                positions.pop("folder", None)
+            if conditions.load_positions is not None:
+                positions["enabled"] = conditions.load_positions
 
     @property
     def duration(self) -> float:

@@ -7,7 +7,19 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import yaml
-from physicell import CellType, Domain, Model, Substrate, TimeSettings
+from physicell import (
+    CellType,
+    Chemotaxis,
+    Cycle,
+    DeathModel,
+    Domain,
+    InitialConditions,
+    Model,
+    Motility,
+    PhaseDuration,
+    Substrate,
+    TimeSettings,
+)
 
 
 class TestModel(unittest.TestCase):
@@ -110,6 +122,37 @@ class TestModel(unittest.TestCase):
         self.assertEqual(settings["extensions"], {"off": {"parameter": "2026-12-17"}})
         self.assertEqual(Model.from_yaml(saved).to_yaml(), saved_yaml)
         self.assertEqual(model.settings["initial_conditions"]["cell_positions"]["filename"], "cells.csv")
+
+    def test_typed_phenotype_edits_preserve_other_settings(self):
+        model = Model.from_yaml(Path(__file__).parent / "fixtures/growing/model.yaml", input_root=self.root)
+        original = model.settings["cell_definitions"][0]["phenotype"]
+        original["motility"]["options"]["advanced_chemotaxis"] = {"enabled": False}
+        self.assertEqual([cell.name for cell in model.cell_types], ["spheroid"])
+        with self.assertRaisesRegex(KeyError, "Available cell types: spheroid"):
+            model.get_cell_type("unknown")
+        cell_type = model.get_cell_type("spheroid")
+        self.assertEqual((cell_type.name, cell_type.id), ("spheroid", 0))
+        cell_type.configure(
+            cycle=Cycle(model="advanced_ki67", durations=[PhaseDuration(index=1, duration=2)]),
+            death=[DeathModel(model="apoptosis", rate=0), DeathModel(model="necrosis", rate=0)],
+            motility=Motility(speed=0, enabled=True, chemotaxis=Chemotaxis(substrate="nutrient")),
+        )
+        model.configure_initial_conditions(InitialConditions(cells_per_type=0, positions=Path("seeds.csv")))
+        settings = yaml.safe_load(model.to_yaml())
+        phenotype = settings["cell_definitions"][0]["phenotype"]
+        self.assertEqual(phenotype["cycle"], {
+            "code": "0", "phase_durations": [{"index": "1", "value": "2", "fixed_duration": "true"}],
+        })
+        self.assertEqual([entry["code"] for entry in phenotype["death"]], ["100", "101"])
+        motility = phenotype["motility"]
+        self.assertEqual(motility["speed"], "0")
+        self.assertIn("persistence_time", motility)
+        self.assertEqual(motility["options"]["chemotaxis"]["substrate"], "nutrient")
+        self.assertEqual(motility["options"]["advanced_chemotaxis"], {"enabled": "false"})
+        self.assertIn("volume", phenotype)
+        positions = settings["initial_conditions"]["cell_positions"]
+        self.assertEqual(positions["filename"], str(self.root / "seeds.csv"))
+        self.assertEqual(settings["user_parameters"]["number_of_cells"]["value"], "0")
 
     def test_yaml_retains_scalar_text(self):
         source = self.root / "model.yaml"

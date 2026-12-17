@@ -7,7 +7,19 @@ from pathlib import Path
 
 import pytest
 import yaml
-from physicell import CellType, Domain, Model, Substrate, TimeSettings
+from physicell import (
+    CellType,
+    Cycle,
+    DeathModel,
+    Domain,
+    InitialConditions,
+    Model,
+    Motility,
+    PhaseTransition,
+    Phenotype,
+    Substrate,
+    TimeSettings,
+)
 
 from examples.glioblastoma.prepare import INPUTS, prepare
 
@@ -59,13 +71,21 @@ def test_models(model, tmp_path):
     assert not output.exists()
 
 
-def test_python_authored_model(tmp_path):
+@pytest.mark.parametrize("typed_phenotype", [False, True], ids=["engine-default", "typed-phenotype"])
+def test_python_authored_model(tmp_path, typed_phenotype):
+    phenotype = Phenotype()
+    if typed_phenotype:
+        phenotype = Phenotype(
+            cycle=Cycle(model="live", transitions=[PhaseTransition(start_index=0, end_index=0, rate=0)]),
+            death=[DeathModel(model="apoptosis", rate=0), DeathModel(model="necrosis", rate=0)],
+            motility=Motility(speed=0, enabled=False),
+        )
     model = Model(
         domain=Domain(use_2d=True),
         time=TimeSettings(duration=10),
         substrates=[Substrate(name="nutrient", initial_concentration=1)],
-        cell_types=[CellType(name="default", id=0)],
-        cells_per_type=5,
+        cell_types=[CellType(name="default", id=0, phenotype=phenotype)],
+        initial_conditions=InitialConditions(cells_per_type=5),
         seed=42,
     )
     source = tmp_path / "model.yaml"

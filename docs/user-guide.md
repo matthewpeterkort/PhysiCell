@@ -168,14 +168,14 @@ On a CUDA host, run `python -I /path/to/scripts/check_cuda_wheel.py` with the in
 Define a small model in Python and simulate it.
 
 ```python
-from physicell import CellType, Domain, Model, Substrate, TimeSettings
+from physicell import CellType, Domain, InitialConditions, Model, Substrate, TimeSettings
 
 model = Model(
     domain=Domain(use_2d=True),
     time=TimeSettings(duration=10),
     substrates=[Substrate(name="nutrient", initial_concentration=1)],
     cell_types=[CellType(name="default", id=0)],
-    cells_per_type=5,
+    initial_conditions=InitialConditions(cells_per_type=5),
     seed=42,
 )
 
@@ -195,7 +195,21 @@ result = model.simulate(output_dir="output/python-import", snapshots=True)
 
 Use `Model.from_xml("path/to/PhysiCell_settings.xml")` for a legacy file. Both loaders resolve relative input paths from the file's directory by default. Pass `input_root` if the project uses a different base directory. A model built in Python defaults to the directory where you construct it. XML import uses the [existing converter](settings-reference.md#convert-an-xml-model) and follows the engine's [settings support](settings-reference.md#support-gaps).
 
-The `model.settings` dictionary holds the engine settings. You can edit it after loading a model or pass `settings=` to the constructor for options such as cell rules, boundary conditions, and extension settings. Use the [settings reference](settings-reference.md) for the dictionary keys. Typed constructor arguments take precedence over the corresponding dictionary entries. Imported scalar values in the dictionary are strings. Properties such as `model.duration` return numbers.
+Use `Phenotype` to set cell behavior when defining a `CellType`. Use the same classes to edit a cell type after loading a model.
+
+```python
+from physicell import Motility
+
+for cell_type in model.cell_types:
+    print(cell_type.name)
+
+tumor = model.get_cell_type("tumor")
+tumor.configure(motility=Motility(enabled=True, speed=0.2))
+```
+
+Typed edits also cover death, volume, mechanics, secretion, and chemotaxis. A supplied cycle or sequence replaces the previous value. Other phenotype fields are kept unless you supply an update. Use `model.configure_initial_conditions(InitialConditions(positions="config/cells.csv"))` to select a positions file relative to the model's input root.
+
+The `model.settings` dictionary holds the engine settings. Use it for options such as cell rules, boundary conditions, and extension settings. Use the [settings reference](settings-reference.md) for the dictionary keys. Typed constructor arguments take precedence over the corresponding dictionary entries. Imported scalar values in the dictionary are strings. Properties such as `model.duration` return numbers.
 
 Use a new output directory for each simulation. The directory contains `model.yaml` with the settings passed to the engine and `run.json` with the run summary. The engine writes diagnostics to the Python process's console. The saved YAML records absolute paths for the engine's input CSV and field files. Keep those inputs available when resuming from a checkpoint.
 
