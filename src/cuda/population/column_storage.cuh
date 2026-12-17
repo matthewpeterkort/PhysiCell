@@ -100,7 +100,9 @@ class column_storage
                 throw;
             }
             column.mapped += length;
+#ifndef PHYSICELL_SYCL
             check_driver(cuMemSetAccess(address, length, access.data(), access.size()), "grant cell column access");
+#endif
         }
     }
 
@@ -113,7 +115,7 @@ class column_storage
             const auto start = column.mapped - length;
             if (start < keep)
                 break;
-            check_driver(cuMemUnmap(column.base + start, length), "release unused cell pages");
+            unmap_pages(column.base + start, length);
             column.segments.pop_back();
             column.mapped = start;
             reclaimed += length;
@@ -157,11 +159,11 @@ public:
             auto address = column.base;
             for (const auto length : column.segments)
             {
-                (void)cuMemUnmap(address, length);
+                discard_pages(address, length);
                 address += length;
             }
             if (column.base)
-                (void)cuMemAddressFree(column.base, column.reserved);
+                release_pages(column.base, column.reserved);
         }
     }
 
@@ -175,15 +177,9 @@ public:
         page = devices.page_size();
         if (!devices.multiple())
         {
-            const auto ordinal = access.front().location.id;
-            int supported = 0;
-            check_driver(cuDeviceGetAttribute(&supported, CU_DEVICE_ATTRIBUTE_VIRTUAL_MEMORY_MANAGEMENT_SUPPORTED,
-                                              ordinal), "query cell column paging");
-            if (!supported)
+            page = page_granularity(access.front().location.id);
+            if (!page)
                 return;
-            const auto prop = device_memory_properties(ordinal);
-            check_driver(cuMemGetAllocationGranularity(&page, &prop, CU_MEM_ALLOC_GRANULARITY_MINIMUM),
-                         "query device page size");
         }
         // Bound the number of driver mappings for very large reservations.
         batch = std::max(batch, std::bit_floor(static_cast<std::size_t>(slots) / devices.size() / 32));
@@ -257,7 +253,7 @@ public:
             column.stripes = memory_stripes(devices.stripe_size(bytes), devices.stripe_size(prefix));
             if (column.stripes.empty())
                 column.stripes.push_back(column.reserved);
-            check_driver(cuMemAddressReserve(&column.base, column.reserved, 0, 0, 0), "reserve cell column");
+            reserve_pages(column.base, column.reserved);
             extend(column, backed);
             peak_bytes += column.mapped;
             return reinterpret_cast<T*>(column.base);

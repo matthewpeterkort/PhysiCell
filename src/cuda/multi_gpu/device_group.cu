@@ -13,12 +13,19 @@ namespace
 {
 void require_access(int reader, int owner)
 {
+#ifdef PHYSICELL_SYCL
+    auto source = intel_gpu::queues()[reader].get_device();
+    const auto target = intel_gpu::queues()[owner].get_device();
+    const bool access = source.ext_oneapi_can_access_peer(target);
+    const bool native = source.ext_oneapi_can_access_peer(target, sycl::ext::oneapi::peer_access::atomics_supported);
+#else
     int access = 0, native = 0;
     CUDA_CHECK(cudaDeviceCanAccessPeer(&access, reader, owner));
     CUDA_CHECK(cudaDeviceGetP2PAttribute(&native, cudaDevP2PAttrNativeAtomicSupported, reader, owner));
+#endif
     if (!access || !native)
         throw std::runtime_error("GPUs " + std::to_string(reader) + " and " + std::to_string(owner) +
-            " need direct peer access and native peer atomics. Select a connected group with CUDA_VISIBLE_DEVICES.");
+            " need direct peer access and native peer atomics. Select a connected group.");
 }
 } // namespace
 
@@ -26,6 +33,12 @@ device_group::device_group(unsigned int count)
 {
     if (!count)
         throw std::invalid_argument("CUDA device count must be positive");
+#ifdef PHYSICELL_SYCL
+    const auto& available = intel_gpu::queues();
+    for (unsigned int i = 0; i < std::min<std::size_t>(count, available.size()); ++i)
+        std::clog << "SYCL device " << i << ": "
+                  << available[i].get_device().get_info<sycl::info::device::name>() << '\n';
+#endif
     if (count == 1)
     {
         devices.push_back({0});
@@ -45,7 +58,11 @@ device_group::device_group(unsigned int count)
 void device_group::initialize(unsigned int count)
 {
     int visible = 0, primary = 0;
+#ifdef PHYSICELL_SYCL
+    visible = intel_gpu::queues().size();
+#else
     CUDA_CHECK(cudaGetDeviceCount(&visible));
+#endif
     if (count > static_cast<unsigned int>(visible))
         throw std::invalid_argument("Requested " + std::to_string(count) +
             " GPUs but only " + std::to_string(visible) + " are visible");
@@ -62,15 +79,9 @@ void device_group::initialize(unsigned int count)
         for (const auto& other : devices)
             if (device.ordinal != other.ordinal)
                 require_access(device.ordinal, other.ordinal);
-        int vmm = 0;
-        check_driver(cuDeviceGetAttribute(&vmm, CU_DEVICE_ATTRIBUTE_VIRTUAL_MEMORY_MANAGEMENT_SUPPORTED,
-                                          device.ordinal), "query virtual memory capability");
-        if (!vmm)
-            throw std::runtime_error("Multi-GPU storage requires CUDA virtual memory management");
-        std::size_t minimum = 0;
-        const auto prop = device_memory_properties(device.ordinal);
-        check_driver(cuMemGetAllocationGranularity(&minimum, &prop, CU_MEM_ALLOC_GRANULARITY_MINIMUM),
-                     "query allocation granularity");
+        const auto minimum = page_granularity(device.ordinal);
+        if (!minimum)
+            throw std::runtime_error("Multi-GPU storage requires virtual memory management");
         page_bytes = std::lcm(page_bytes, minimum);
     }
 
@@ -82,6 +93,10 @@ void device_group::initialize(unsigned int count)
             continue;
         // Small read-only tables and the event control record live on the
         // primary. VMM grants access to the distributed arrays separately.
+#ifdef PHYSICELL_SYCL
+        intel_gpu::queue().get_device().ext_oneapi_enable_peer_access(intel_gpu::queues()[primary].get_device());
+        device.enabled_peer = true;
+#else
         const auto status = cudaDeviceEnablePeerAccess(primary, 0);
         if (status == cudaErrorPeerAccessAlreadyEnabled)
             (void)cudaGetLastError();
@@ -90,6 +105,7 @@ void device_group::initialize(unsigned int count)
             CUDA_CHECK(status);
             device.enabled_peer = true;
         }
+#endif
     }
     CUDA_CHECK(cudaSetDevice(primary));
 }
@@ -112,7 +128,11 @@ void device_group::release() noexcept
             continue;
         (void)cudaEventDestroy(it->ready);
         if (it->enabled_peer)
+#ifdef PHYSICELL_SYCL
+            intel_gpu::queue().get_device().ext_oneapi_disable_peer_access(intel_gpu::queues()[primary].get_device());
+#else
             (void)cudaDeviceDisablePeerAccess(primary);
+#endif
     }
     (void)cudaSetDevice(primary);
 }
@@ -129,6 +149,12 @@ std::size_t device_group::stripe_size(std::size_t bytes) const
 
 std::size_t device_group::free_bytes(unsigned int rank) const
 {
+#ifdef PHYSICELL_SYCL
+    const auto device = intel_gpu::queues()[devices.at(rank).ordinal].get_device();
+    if (device.has(sycl::aspect::ext_intel_free_memory))
+        return device.get_info<sycl::ext::intel::info::device::free_memory>();
+    return device.get_info<sycl::info::device::global_mem_size>();
+#else
     if (rank)
         CUDA_CHECK(cudaSetDevice(devices.at(rank).ordinal));
     std::size_t available = 0, total = 0;
@@ -137,13 +163,18 @@ std::size_t device_group::free_bytes(unsigned int rank) const
         CUDA_CHECK(cudaSetDevice(devices.front().ordinal));
     CUDA_CHECK(result);
     return available;
+#endif
 }
 
 std::vector<CUmemAccessDesc> device_group::memory_access() const
 {
     std::vector<CUmemAccessDesc> access;
     for (const auto& device : devices)
+#ifdef PHYSICELL_SYCL
+        access.push_back({{device.ordinal}});
+#else
         access.push_back({{CU_MEM_LOCATION_TYPE_DEVICE, device.ordinal}, CU_MEM_ACCESS_FLAGS_PROT_READWRITE});
+#endif
     if (!multiple())
         CUDA_CHECK(cudaGetDevice(&access.front().location.id));
     return access;
@@ -158,7 +189,7 @@ void release_stripes(CUdeviceptr base, std::size_t mapped, std::span<const std::
     for (const auto stripe : stripes)
         for (unsigned int i = 0; i < devices && offset < mapped; ++i)
         {
-            (void)cuMemUnmap(base + offset, stripe);
+            discard_pages(base + offset, stripe);
             offset += stripe;
         }
 }
@@ -168,9 +199,8 @@ void* device_group::map(std::span<const std::size_t> stripes)
 {
     const auto per_device = std::accumulate(stripes.begin(), stripes.end(), std::size_t{});
     const auto bytes = per_device * size();
-    const auto access = memory_access();
     CUdeviceptr base = 0;
-    check_driver(cuMemAddressReserve(&base, bytes, 0, 0, 0), "reserve address range");
+    reserve_pages(base, bytes);
     std::size_t mapped = 0;
     try
     {
@@ -180,12 +210,15 @@ void* device_group::map(std::span<const std::size_t> stripes)
                 map_device_pages(base + mapped, stripe, device.ordinal);
                 mapped += stripe;
             }
+#ifndef PHYSICELL_SYCL
+        const auto access = memory_access();
         check_driver(cuMemSetAccess(base, bytes, access.data(), access.size()), "grant peer access");
+#endif
     }
     catch (...)
     {
         release_stripes(base, mapped, stripes, size());
-        (void)cuMemAddressFree(base, bytes);
+        release_pages(base, bytes);
         throw;
     }
     mapped_per_device += per_device;
@@ -201,7 +234,7 @@ void device_group::unmap(void* ptr, std::span<const std::size_t> stripes) noexce
     const auto per_device = std::accumulate(stripes.begin(), stripes.end(), std::size_t{});
     const auto bytes = per_device * size();
     release_stripes(base, bytes, stripes, size());
-    (void)cuMemAddressFree(base, bytes);
+    release_pages(base, bytes);
     mapped_per_device -= per_device;
 }
 

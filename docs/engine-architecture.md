@@ -6,7 +6,9 @@ The engine owns one simulation run, from model setup to the final snapshot. Each
 
 `./project_gpu model.yaml` runs the model and reports simulated time, final population, and wall time. The CLI handles arguments and exit status. It calls [`PhysiCell::run_simulation(path)`](../src/engine/run.h). The integration and parity tests use the same executable.
 
-The Linux runtime uses one NVIDIA GPU by default and can use a connected group of GPUs on one host. On macOS, use `make check` for the host checks and the [Python package](user-guide.md) for analysis. To run a local model on a cluster, copy the YAML and its input files to the CUDA host, keeping their paths relative to the job working directory. Submit the run through the cluster scheduler. Copy the snapshot directory back as a unit so the manifests can resolve their payload files.
+The Linux runtime uses one GPU by default and can use a connected group of GPUs on one host. On macOS, use `make check` for the host checks and the [Python package](user-guide.md) for analysis. To run a local model on a cluster, copy the YAML and its input files to the GPU host, keeping their paths relative to the job working directory. Submit the run through the cluster scheduler. Copy the snapshot directory back as a unit so the manifests can resolve their payload files.
+
+The [Intel build](user-guide.md#intel-gpus-with-sycl) runs a [source generator](../src/sycl/generate.py) over the shared kernels, extensions and test adapters. It handles the launch syntax and qualifiers used here. Edit the original sources and rebuild to regenerate the files. The [SYCL runtime](../src/sycl/runtime.h) submits work to in-order queues. [oneDPL algorithms](../src/sycl/algorithms.h) implement stable sorts, selection and scans. Diffusion uses the shared line solver for all axes. CUDA additionally uses warp-tiled solvers. The existing CUDA-prefixed diagnostic records keep their format for the analysis scripts.
 
 ## Where to change the code
 

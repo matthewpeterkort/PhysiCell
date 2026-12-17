@@ -1,3 +1,4 @@
 include Makefile
+include src/sycl/generate.py
 recursive-include src *.cpp *.h *.cu *.cuh
 recursive-include extensions *.cpp *.h *.cuh

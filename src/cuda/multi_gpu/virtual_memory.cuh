@@ -1,5 +1,8 @@
 #pragma once
 
+#ifdef PHYSICELL_SYCL
+#include "sycl/memory.h"
+#else
 #include <cuda.h>
 
 #include <cstddef>
@@ -40,4 +43,37 @@ inline void map_device_pages(CUdeviceptr address, std::size_t bytes, int ordinal
     (void)cuMemRelease(allocation);
     check_driver(mapped, "map device pages");
 }
+inline std::size_t page_granularity(int ordinal)
+{
+    int supported = 0;
+    check_driver(cuDeviceGetAttribute(&supported, CU_DEVICE_ATTRIBUTE_VIRTUAL_MEMORY_MANAGEMENT_SUPPORTED,
+                                      ordinal), "query virtual memory capability");
+    if (!supported)
+        return 0;
+    const auto prop = device_memory_properties(ordinal);
+    std::size_t page = 0;
+    check_driver(cuMemGetAllocationGranularity(&page, &prop, CU_MEM_ALLOC_GRANULARITY_MINIMUM),
+                 "query allocation granularity");
+    return page;
+}
+
+inline void reserve_pages(CUdeviceptr& address, std::size_t bytes)
+{
+    check_driver(cuMemAddressReserve(&address, bytes, 0, 0, 0), "reserve address range");
+}
+
+inline void release_pages(CUdeviceptr address, std::size_t bytes)
+{
+    (void)cuMemAddressFree(address, bytes);
+}
+
+inline void unmap_pages(CUdeviceptr address, std::size_t bytes)
+{
+    check_driver(cuMemUnmap(address, bytes), "release unused cell pages");
+}
+inline void discard_pages(CUdeviceptr address, std::size_t bytes) noexcept
+{
+    (void)cuMemUnmap(address, bytes);
+}
 } // namespace BioFVM
+#endif

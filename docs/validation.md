@@ -19,6 +19,7 @@ The [notebook](../examples/glioblastoma/glioblastoma.ipynb) uses different input
 | `python -m pytest -m 'not gpu' --ignore=tests/test_validation.py` | Host Python | Analysis, input generation, comparison, and launch checks without a built simulator |
 | `make check-models` | Linux with the executable | Model parsing and capacity validation without a visible GPU |
 | `make check-gpu` | One NVIDIA GPU | Real kernels, repeated runs, cell events, glioblastoma contacts, checkpoints, snapshots, host columns, and Python integration |
+| `make BACKEND=sycl check-gpu` | One Intel GPU | The same integration suite using the [SYCL build](user-guide.md#intel-gpus-with-sycl). CI runs a subset on a SYCL CPU device. |
 | `make check-gpu-memcheck` | One NVIDIA GPU | Compute Sanitizer checks population storage, restart without snapshots, and docking before and after a kill |
 | `make check-multi-gpu` | Peer-connected GPUs | [Selected models](../tests/test_multi_gpu.py) and the [glioblastoma treatment case](../tests/test_glioblastoma.py) agree across device counts |
 | `make check-precision-gpu` | NVIDIA GPU | Actual CUDA results in both precisions against the same numerical bounds |

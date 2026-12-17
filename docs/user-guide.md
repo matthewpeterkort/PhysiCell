@@ -23,13 +23,38 @@ Each command installs the selected binary as `./project_gpu`. The variants remai
 
 [FP32 positions](engine-architecture.md#numerics-and-precision) are stored relative to the center of the domain in steps of 0.00001 µm. Check a reference run when very small steps, steep responses or long durations matter. FP32 output rounds absolute positions to floating point, so consecutive saved positions can look identical even when the internal coordinates moved.
 
+## Intel GPUs with SYCL
+
+The experimental Linux backend targets Intel GPUs through Level Zero. Install the Intel GPU driver and Level Zero runtime, Intel oneAPI DPC++/C++ compiler, oneDPL, Make, a C++20 host compiler, Python 3, libyaml development headers and pkg-config. The compiler and library packages in Intel's APT repository are `intel-oneapi-compiler-dpcpp-cpp` and `intel-oneapi-libdpstd-devel`.
+
+Run these commands from the repository root. Check that `sycl-ls` lists the Arc Pro B70 under `level_zero:gpu`. On machines with multiple Intel GPUs, use `ONEAPI_DEVICE_SELECTOR` to select the desired device, for example `level_zero:0` for the first Level Zero device.
+
+```sh
+source /opt/intel/oneapi/setvars.sh
+sycl-ls
+make -j4 BACKEND=sycl
+./project_gpu config/settings.yaml --run-dir output/intel-demo --snapshots on
+```
+
+The simulator prints the selected SYCL device name at startup. The default requires a Level Zero GPU with FP64, 64-bit atomics, and device and host USM. The FP32 build also uses double precision for some calculations. The first run compiles device code for the selected GPU. Set `SYCL_CACHE_PERSISTENT=1` to reuse compiled kernels across runs.
+
+To build the Python binding in a virtual environment, use the same oneAPI environment and install Python development headers. Keep the oneAPI runtime available when importing the extension.
+
+```sh
+PHYSICELL_BUILD_SYCL=1 python -m pip install .
+```
+
+Use `Model.simulate()` as in the [Python interface](#python-interface). Each native build selects one backend. Rebuild with `BACKEND=sycl` when switching the CLI back from CUDA. The SYCL build uses its own directory under `build/sycl/`.
+
+Use `make -j4 BACKEND=sycl check-gpu` for the [hardware tests](validation.md). On systems with multiple peer-connected GPUs, use `make BACKEND=sycl check-multi-gpu PEERS=2`. Multiple devices require peer access, peer atomics and virtual memory support. Set `PHYSICELL_SYCL_DEVICE=cpu` only for explicit CPU testing with the oneAPI CPU runtime.
+
 ## Choose GPUs and reserve space
 
 Start with one GPU. If the model needs more memory, try `--gpus 2` on one host with peer access and native peer atomics between each pair. Use `--capacity N` for the total number of slots, including expected growth. Measure a representative interval with the intended snapshot cadence and include the final write. More GPUs can increase communication time. See [one simulation across GPUs](engine-architecture.md#one-simulation-across-gpus).
 
 ## Model support
 
-This standalone simulator implements a subset of [PhysiCell 1.14.2](https://github.com/MathCancer/PhysiCell) and builds on [Dante-Berth's fork](https://github.com/Dante-Berth/PhysiCell_vroom_vroom). You can edit models, run `make check`, and analyze saved snapshots on macOS. The simulation runs on Linux with CUDA.
+This standalone simulator implements a subset of [PhysiCell 1.14.2](https://github.com/MathCancer/PhysiCell) and builds on [Dante-Berth's fork](https://github.com/Dante-Berth/PhysiCell_vroom_vroom). You can edit models, run `make check`, and analyze saved snapshots on macOS. The simulation runs on Linux with CUDA or SYCL.
 
 | Supported | Outside the current scope |
 | --- | --- |

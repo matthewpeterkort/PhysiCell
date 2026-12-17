@@ -181,7 +181,7 @@ static __host__ __device__ bool resident_attach(resident_view view, cell_slot a,
         }
     if (degree_a == view.spring_degree || degree_b == view.spring_degree)
     {
-#ifdef __CUDA_ARCH__
+#if defined(__CUDA_ARCH__) || defined(PHYSICELL_SYCL)
         resident_set_bits(&view.control->exhausted, 1u, view.distributed);
 #else
         view.control->exhausted = true;
@@ -452,10 +452,19 @@ static __global__ void resident_commit_population(resident_view view, gpu_motion
     cell_slot removal_count = 0;
     if (lane == 0)
         removal_count = ordered_removals ? *selected_count : control.interaction_removals;
+#ifdef PHYSICELL_SYCL
+    const auto group = intel_gpu::item().get_group();
+    removal_count = sycl::group_broadcast(group, removal_count);
+#else
     removal_count = __shfl_sync(full_warp, removal_count, 0);
+#endif
     const auto ready = lane == 0 && !control.exhausted &&
         (ordered_removals ? removal_count != 0 : control.population_events != 0);
+#ifdef PHYSICELL_SYCL
+    if (!sycl::group_broadcast(group, static_cast<unsigned int>(ready)))
+#else
     if (!__shfl_sync(full_warp, static_cast<unsigned int>(ready), 0))
+#endif
         return;
     if (lane == 0)
         control.population_events = 0;
@@ -469,7 +478,11 @@ static __global__ void resident_commit_population(resident_view view, gpu_motion
             view.cells[slot].remove = true;
             pending.indices[slot] = i;
         }
+#ifdef PHYSICELL_SYCL
+        sycl::group_barrier(group);
+#else
         __syncwarp(full_warp);
+#endif
     }
     if (lane != 0)
         return;

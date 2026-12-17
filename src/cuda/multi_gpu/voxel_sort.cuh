@@ -39,6 +39,29 @@ static __global__ void partition_rows(unsigned int first, voxel_partitions plan,
     const bool active = thread_row < plan.rows;
     const auto key = active ? keys[row] : cell_slot{0};
     const auto owner = active ? plan.owner(static_cast<unsigned int>(key)) : plan.parts;
+#ifdef PHYSICELL_SYCL
+    // Use a 32-item work-group so the partition layout is independent of
+    // the subgroup width selected by the Intel compiler.
+    const auto group = intel_gpu::item().get_group();
+    const auto target = scatter ? owner : lane;
+    cell_slot rank = 0;
+    for (unsigned int i = 0; i < 32; ++i)
+    {
+        const auto other = sycl::group_broadcast(group, owner, i);
+        rank += other == target && (!scatter || i < lane);
+    }
+    if constexpr (scatter)
+    {
+        if (active)
+        {
+            const auto index = offsets[static_cast<std::size_t>(owner) * warps + warp] + rank;
+            out_keys[index] = key;
+            out_slots[index] = exchange.send(view, row, index);
+        }
+    }
+    else if (lane < plan.parts)
+        offsets[static_cast<std::size_t>(lane) * warps + warp] = rank;
+#else
     if constexpr (scatter)
     {
         const auto mask = __match_any_sync(0xffffffffu, owner);
@@ -59,6 +82,7 @@ static __global__ void partition_rows(unsigned int first, voxel_partitions plan,
                 offsets[static_cast<std::size_t>(part) * warps + warp] = __popc(mask);
         }
     }
+#endif
 }
 
 static void prepare_partitions(gpu_resident_cells& p)
@@ -97,8 +121,13 @@ static void sort_partitions(gpu_resident_cells& p, unsigned int voxels, resident
     // alternate array, then local sorts can reuse both after the join.
     auto* counts = rows.Current();
     const auto split = [&](auto scatter) {
-        devices.dispatch(resident_blocks(plan.rows), [&](auto first, auto blocks) {
-            partition_rows<decltype(scatter)::value><<<blocks, resident_block>>>(
+#ifdef PHYSICELL_SYCL
+        constexpr unsigned int threads = 32;
+#else
+        constexpr unsigned int threads = resident_block;
+#endif
+        devices.dispatch((plan.rows - 1) / threads + 1, [&](auto first, auto blocks) {
+            partition_rows<decltype(scatter)::value><<<blocks, threads>>>(
                 first, plan, warps, p.view, exchange, counts, keys.Current(), keys.Alternate(), rows.Alternate());
         });
     };

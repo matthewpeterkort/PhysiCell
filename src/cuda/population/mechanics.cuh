@@ -76,9 +76,14 @@ static __global__ void resident_pack_mechanics(unsigned int first, unsigned int 
     {
         // Every thread participates, including spare slots. Round the
         // search bound outward when narrowing from FP64.
+#ifdef PHYSICELL_SYCL
+        const auto rounded = sycl::vec<double, 1>(extent).convert<float, sycl::rounding_mode::rtp>()[0];
+        const auto maximum = sycl::reduce_over_group(intel_gpu::item().get_group(), float(rounded), sycl::maximum<float>{});
+#else
         using Reduction = cub::BlockReduce<float, resident_block>;
         __shared__ typename Reduction::TempStorage scratch;
         const auto maximum = Reduction(scratch).Reduce(__double2float_ru(extent), cuda::maximum<>{});
+#endif
         if (threadIdx.x == 0)
             block_reach[block] = maximum;
     }

@@ -78,9 +78,13 @@ static __global__ void observe_state(unsigned int first, unsigned int blocks, re
         result.field ^= mix_random_bits(mix_random_bits(i) ^
             static_cast<std::uint64_t>(__double_as_longlong(value)));
     }
+#ifdef PHYSICELL_SYCL
+    const auto total = intel_gpu::reduce_block<resident_block>(result, combine_observations{});
+#else
     using reduction = cub::BlockReduce<state_observation, resident_block>;
     __shared__ typename reduction::TempStorage scratch;
     const auto total = reduction(scratch).Reduce(result, combine_observations{});
+#endif
     if (threadIdx.x == 0)
         partials[block] = total;
 }

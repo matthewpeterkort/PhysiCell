@@ -94,9 +94,9 @@ def _simulate(
     except ModuleNotFoundError as error:
         if error.name != f"{__package__}._native":
             raise
-        raise RuntimeError("Install a PhysiCell CUDA wheel to simulate models.") from error
+        raise RuntimeError("Install PhysiCell with CUDA or SYCL support to simulate models.") from error
     except ImportError as error:
-        raise RuntimeError(f"Could not load the PhysiCell CUDA engine: {error}") from error
+        raise RuntimeError(f"Could not load the PhysiCell GPU engine: {error}") from error
 
     directory.mkdir(parents=True)
     model_path = directory / "model.yaml"

@@ -93,6 +93,7 @@ static __global__ void k_thomas_axis(unsigned int first_block, real* __restrict_
 // then each lane solves one line in the original order. The extra column
 // keeps lanes on different banks during the transposed access.
 static constexpr unsigned int diffusion_block = 128;
+#ifndef PHYSICELL_SYCL
 static constexpr unsigned int tile_width = 32;
 
 static __global__ void k_thomas_x(unsigned int first_block, real* __restrict__ field, unsigned int voxels,
@@ -267,6 +268,8 @@ static __global__ void k_thomas_lines(unsigned int first_block, real* __restrict
     }
 }
 
+#endif
+
 template<bool Fixed_Boundaries>
 static void enqueue_diffusion(gpu_field* g, bool final_reset)
 {
@@ -296,6 +299,7 @@ static void enqueue_diffusion(gpu_field* g, bool final_reset)
                            const real* denominator, const real* coefficient) {
         constexpr bool x_axis = decltype(contiguous)::value;
         const auto lines = grid.nv / length;
+#ifndef PHYSICELL_SYCL
         const auto groups = 1 + (lines - 1) / tile_width;
         // Short lines do too little work to amortize staging. Longer lines
         // keep the streaming kernels' bounded shared-memory footprint.
@@ -318,6 +322,7 @@ static void enqueue_diffusion(gpu_field* g, bool final_reset)
             });
             return;
         }
+#endif
         const auto work = static_cast<std::size_t>(lines) * g->nd;
         g->devices.dispatch(g->transport, (work + block - 1) / block, [&](auto first, auto blocks) {
             k_thomas_axis<<<blocks, block>>>(

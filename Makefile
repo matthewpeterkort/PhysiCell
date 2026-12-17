@@ -37,7 +37,24 @@ SLOT_SUFFIX := -wide
 else ifneq ($(SLOT_BITS),32)
 $(error SLOT_BITS must be 32 or 64)
 endif
-BUILD := build/$(PRECISION)$(SLOT_SUFFIX)
+BACKEND ?= cuda
+ifeq ($(BACKEND),sycl)
+BUILD_ROOT := build/sycl
+SYCL_CXX ?= icpx
+SYCL_FLAGS ?= -O3 -std=c++20 -fsycl -ffp-contract=off
+GPU_LINK = $(SYCL_CXX) $(SYCL_FLAGS) -pthread
+GPU_LIBS :=
+GPU_SHARED := -shared
+else ifeq ($(BACKEND),cuda)
+BUILD_ROOT := build
+GPU_LINK = $(NVCC) $(NVCC_FLAGS) -Xcompiler=-pthread
+GPU_LIBS = $(CUDALIBS) -lcuda
+GPU_SHARED := -shared -cudart=static
+else
+$(error BACKEND must be cuda or sycl)
+endif
+BUILD := $(BUILD_ROOT)/$(PRECISION)$(SLOT_SUFFIX)
+export PHYSICELL_BACKEND := $(BACKEND)
 TOOLCHAIN_STAMP := $(BUILD)/toolchain-settings
 
 # Snapshot global settings before target-specific CPPFLAGS can propagate to the stamp.
@@ -45,8 +62,8 @@ STAMP_CXX := $(CXX)
 STAMP_CPPFLAGS := $(CPPFLAGS)
 STAMP_CXXFLAGS := $(CXXFLAGS)
 STAMP_HOST_WARNINGS := $(HOST_WARNINGS)
-STAMP_NVCC := $(NVCC)
-STAMP_NVCC_FLAGS := $(NVCC_FLAGS)
+STAMP_NVCC := $(if $(filter sycl,$(BACKEND)),$(SYCL_CXX),$(NVCC))
+STAMP_NVCC_FLAGS := $(if $(filter sycl,$(BACKEND)),$(SYCL_FLAGS),$(NVCC_FLAGS))
 STAMP_LDFLAGS := $(LDFLAGS)
 STAMP_CUDALIBS := $(CUDALIBS)
 STAMP_YAML_CFLAGS := $(YAML_CFLAGS)
@@ -81,14 +98,14 @@ project_gpu: $(BUILD)/project_gpu
 	cp -f $< $@
 
 $(BUILD)/project_gpu: $(MAIN) $(APP) $(FIELD) $(CUDA)
-	$(NVCC) $(NVCC_FLAGS) -Xcompiler=-pthread $^ $(CUDALIBS) -lcuda $(YAML_LIBS) -o $@
+	$(GPU_LINK) $^ $(GPU_LIBS) $(YAML_LIBS) -o $@
 
 .PHONY: python-extension
 python-extension: $(BUILD)/_native.so
 
 $(BUILD)/src/python_module.o: CPPFLAGS += $(PYTHON_CFLAGS)
 $(BUILD)/_native.so: $(BUILD)/src/python_module.o $(APP) $(FIELD) $(CUDA)
-	$(NVCC) $(NVCC_FLAGS) -shared -cudart=static -Xcompiler=-pthread $(LDFLAGS) $^ $(CUDALIBS) -lcuda $(YAML_LIBS) -o $@
+	$(GPU_LINK) $(GPU_SHARED) $(LDFLAGS) $^ $(GPU_LIBS) $(YAML_LIBS) -o $@
 
 $(BUILD)/src/config/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
 $(BUILD)/src/output/snapshot.o: CPPFLAGS += -pthread
@@ -130,7 +147,7 @@ $(CATALOG): force-catalog
 	@mkdir -p $(@D)
 	@{ for dir in $(MODULE_DIRS); do \
 	       echo "#include \"$$dir/model.h\""; \
-	       echo '#ifdef __CUDACC__'; echo "#include \"$$dir/device.cuh\""; echo '#endif'; \
+	       echo '#if defined(__CUDACC__) || defined(PHYSICELL_SYCL)'; echo "#include \"$$dir/device.cuh\""; echo '#endif'; \
 	   done; \
 	   echo 'namespace BioFVM::extensions { using Installed = Catalog<$(subst $(space),$(comma) ,$(MODULE_TYPES))>; }'; \
 	} > $@.tmp
@@ -144,9 +161,20 @@ $(HOST): tests/cuda/components.cu Makefile $(TOOLCHAIN_STAMP)
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) -MMD -MP -x c++ -c $< -o $@
 
+ifeq ($(BACKEND),sycl)
+SYCL_TREE := $(BUILD)/generated
+$(SYCL_TREE)/stamp: src/sycl/generate.py $(shell find src/cuda $(wildcard tests/cuda extensions) -type f \( -name '*.cu' -o -name '*.cuh' -o -name '*.h' \))
+	$(PYTHON) src/sycl/generate.py $(SYCL_TREE)
+	touch $@
+
+$(BUILD)/%.o: %.cu Makefile $(TOOLCHAIN_STAMP) $(SYCL_TREE)/stamp
+	@mkdir -p $(@D)
+	$(SYCL_CXX) $(SYCL_FLAGS) -DPHYSICELL_SYCL $(PRECISION_FLAGS) -I$(SYCL_TREE)/src -I$(SYCL_TREE) $(CPPFLAGS) -Isrc -MMD -MP -x c++ -c $(SYCL_TREE)/$< -o $@
+else
 $(BUILD)/%.o: %.cu Makefile $(TOOLCHAIN_STAMP)
 	@mkdir -p $(@D)
 	$(NVCC) $(CPPFLAGS) $(PRECISION_FLAGS) $(NVCC_FLAGS) -Isrc -MMD -MP -c $< -o $@
+endif
 
 $(BUILD)/test_diffusion_cuda_integration $(BUILD)/test_diffusion_cuda_integration_gpu: $(BUILD)/src/numerics/vector_math.o
 $(BUILD)/test_checkpoint_archive: $(BUILD)/tests/test_checkpoint_archive.o $(BUILD)/src/checkpoint/archive.o
@@ -160,7 +188,7 @@ $(BUILD)/%: $(BUILD)/tests/%.o $(HOST)
 	$(CXX) $(LDFLAGS) $^ -o $@
 
 $(BUILD)/%_gpu: $(BUILD)/tests/%.o $(CUDA_COMPONENTS) $(CUDA_FIELD)
-	$(NVCC) $(NVCC_FLAGS) $^ $(CUDALIBS) -lcuda -o $@
+	$(GPU_LINK) $^ $(GPU_LIBS) -o $@
 
 check: $(addprefix $(BUILD)/,$(CHECKS))
 	@set -e; for test in $(addprefix $(BUILD)/,$(CHECKS)); do "$$test"; done
@@ -172,13 +200,14 @@ check-models: project_gpu
 	SLOT_BITS=$(SLOT_BITS) $(PYTEST) tests/test_validation.py
 
 $(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/test_repeated_runs.o $(APP) $(FIELD) $(CUDA)
-	$(NVCC) $(NVCC_FLAGS) -Xcompiler=-pthread $^ $(CUDALIBS) -lcuda $(YAML_LIBS) -o $@
+	$(GPU_LINK) $^ $(GPU_LIBS) $(YAML_LIBS) -o $@
 
 PYTHON_GPU_BUILD := $(BUILD)/python
 
 check-gpu: project_gpu $(BUILD)/test_repeated_runs_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS)))
 	$(MAKE) python-extension BUILD="$(PYTHON_GPU_BUILD)" CXXFLAGS="$(CXXFLAGS) -fPIC" \
 		NVCC_FLAGS="$(NVCC_FLAGS) -Xcompiler=-fPIC" \
+		SYCL_FLAGS="$(SYCL_FLAGS) -fPIC" \
 		PYTHON_CFLAGS="-I$$($(PYTHON) -c 'import sysconfig; print(sysconfig.get_path("include"))') -DPy_LIMITED_API=0x030A0000"
 	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(CUDA_CHECKS))); do "$$test"; done
 	./project_gpu
@@ -201,9 +230,9 @@ check-gpu-parity:
 check-precision: TEST_PROGRAM := test_precision
 check-precision-gpu: TEST_PROGRAM := test_precision_gpu
 check-precision check-precision-gpu:
-	$(MAKE) PRECISION=fp64 build/fp64$(SLOT_SUFFIX)/$(TEST_PROGRAM)
-	$(MAKE) PRECISION=fp32 build/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
-	$(PYTHON) tests/compare_precision.py build/fp64$(SLOT_SUFFIX)/$(TEST_PROGRAM) build/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
+	$(MAKE) PRECISION=fp64 $(BUILD_ROOT)/fp64$(SLOT_SUFFIX)/$(TEST_PROGRAM)
+	$(MAKE) PRECISION=fp32 $(BUILD_ROOT)/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
+	$(PYTHON) tests/compare_precision.py $(BUILD_ROOT)/fp64$(SLOT_SUFFIX)/$(TEST_PROGRAM) $(BUILD_ROOT)/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
 
 tidy-unused: $(CATALOG)
 	$(CLANG_TIDY) --checks='-*,clang-diagnostic-unused-function,misc-unused-alias-decls,misc-unused-using-decls' \
