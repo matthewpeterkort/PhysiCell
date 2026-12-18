@@ -28,6 +28,7 @@ struct resident_contact_geometry
     cell_slot* population;
     gpu_cell_id* ids;
     unsigned int voxels;
+    real* reach;
 };
 
 struct pack_mechanics_row
@@ -79,8 +80,12 @@ struct pack_mechanics_row
         {
             const auto& cell = view.cells[row];
             const auto& type = view.types[cell.type];
+            const auto relative = view.rule_value(row, resident_behavior::adhesion_distance, 0, type.relative_reach);
+            const auto reach = gpu::rounded_product(cell.radius, relative);
+            if (contacts.reach)
+                contacts.reach[row] = reach;
             if (voxel >= 0)
-                extent = fmax(cell.radius, cell.radius * type.relative_reach);
+                extent = fmax(cell.radius, reach);
             if (pairs)
                 pairs[row] = {cell.radius, cell.type, cell.movable && !cell.outside, type.wall};
         }
@@ -172,8 +177,10 @@ static pair_geometry<Cell, Position, float> resident_fine_pairs(
 {
     return {p.motion.mechanics_grid, cells, positions, nullptr, nullptr,
         p.mechanics_index.ranges, p.mechanics_index.sorted_slots, nullptr, nullptr,
-        p.affinities.data(), nullptr, p.types_count, nullptr, nullptr, p.compact_maximum_extent.data(),
-        p.view.types, p.type_pair_strengths.data(), p.mechanics_index.occupied()};
+        p.affinities.data(), p.view.affinity_profiles, p.types_count, nullptr, nullptr, p.compact_maximum_extent.data(),
+        p.view.types, p.type_pair_strengths.data(), p.mechanics_index.occupied(),
+        p.view.rule_program.changes_pair_strengths ? p.view.rule_program.rates : rule_rate_index{},
+        p.view.rule_state.rates, p.view.rule_state.rate_width};
 }
 
 template<class Operation>
@@ -199,12 +206,26 @@ static KOKKOS_FUNCTION void resident_update_motility(const resident_view& view, 
         input.voxel = static_cast<unsigned int>(voxel);
         if (view.migration_speed)
             input.speed = view.migration_speed[row];
+        input.bias = resident_rule_rate(view, row, resident_behavior::migration_bias, 0, input.bias);
+        input.draw.persistence_time = resident_rule_rate(
+            view, row, resident_behavior::persistence_time, 0, input.draw.persistence_time);
         input.draw.cell_id = cell.id;
         if (input.mode == gpu_motility_bias::none && view.bias_direction)
             for (int axis = 0; axis < 3; ++axis)
                 input.bias_direction[axis] = view.bias_direction[row].axes[axis];
         gpu_motility_output motility;
-        compute_motility(density, nx, ny, nz, voxels, spacing, input, view.chemotaxis, motility,
+        const auto* sensitivities = view.chemotaxis;
+        real effective[resident_max_substrates];
+        if (view.rule_program.changes_chemotaxis &&
+            (input.mode == gpu_motility_bias::weighted || input.mode == gpu_motility_bias::normalized_weighted))
+        {
+            for (unsigned int s = 0; s < input.weight_count; ++s)
+                effective[s] = resident_rule_rate(view, row, resident_behavior::chemotaxis, s,
+                                                 sensitivities[input.weight_offset + s]);
+            input.weight_offset = 0;
+            sensitivities = effective;
+        }
+        compute_motility(density, nx, ny, nz, voxels, spacing, input, sensitivities, motility,
                          {epoch, view.seed, dt, true, distribution});
         if (motility.redrawn)
         {
@@ -232,7 +253,7 @@ struct resident_mechanics_contact
     }
 };
 
-template <bool implicit_bins, bool custom_motion, bool observe_contacts, bool rule_driven_attack, class Cell,
+template <bool implicit_bins, bool custom_motion, bool observe_contacts, bool rule_driven_attack, bool dynamic_parameters, class Cell,
           class Position, class Reach>
 static void resident_mechanics(const ExecutionSpace& space, std::size_t work_items, unsigned int first,
                                resident_view view, pair_geometry<Cell, Position, Reach> pairs,
@@ -260,7 +281,7 @@ static void resident_mechanics(const ExecutionSpace& space, std::size_t work_ite
         if (!view.cells[row].movable || view.cells[row].outside)
         {
             if constexpr (observe_contacts)
-                observe_stationary_contacts<implicit_bins>(view, row, geometry_row, pairs, observe);
+                observe_stationary_contacts<implicit_bins, dynamic_parameters>(view, row, geometry_row, pairs, observe);
             if (!spatial_geometry)
                 velocities[row] = {};
             if (contact_counts)
@@ -283,10 +304,10 @@ static void resident_mechanics(const ExecutionSpace& space, std::size_t work_ite
             bool blocked = false;
             resident_contact_event<rule_driven_attack> contact{view, row, cell, dt, epoch, events[row], blocked};
             if constexpr (observe_contacts)
-                visit_pairs<false, implicit_bins>(pairs, geometry_row, result, nullptr,
+                visit_pairs<false, implicit_bins, dynamic_parameters>(pairs, geometry_row, result, nullptr,
                     resident_mechanics_contact<spatial_geometry, rule_driven_attack>{observe, contact});
             else
-                visit_pairs<false, implicit_bins>(pairs, geometry_row, result, nullptr, contact);
+                visit_pairs<false, implicit_bins, dynamic_parameters>(pairs, geometry_row, result, nullptr, contact);
             const auto submit = [&](cell_slot target) {
                 if (target == gpu_no_contact)
                     return;
@@ -300,7 +321,7 @@ static void resident_mechanics(const ExecutionSpace& space, std::size_t work_ite
                 order[row] = cell.id;
         }
         else
-            visit_pairs<false, implicit_bins>(pairs, geometry_row, result, nullptr, observe);
+            visit_pairs<false, implicit_bins, dynamic_parameters>(pairs, geometry_row, result, nullptr, observe);
         if (view.pressure)
             view.pressure[row] = result.pressure;
         if (spatial_geometry)

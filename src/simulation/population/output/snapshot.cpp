@@ -29,6 +29,9 @@ static void resident_read_cells(std::size_t work_items, resident_view view, resi
         auto& cell = output[row];
         const auto& state = view.cells[slot];
         static_cast<resident_cell_attributes&>(cell) = state;
+        cell.substrate_profile = view.substrate_profiles ? view.substrate_profiles[slot] : 0;
+        cell.affinity_profile = view.affinity_profiles ? view.affinity_profiles[slot] : 0;
+        cell.attachment_limit = view.attachment_limit(slot);
         cell.radius = state.radius;
         cell.elapsed = state.elapsed;
         cell.rupture_volume = view.rupture_volume ? view.rupture_volume[slot] : real(0);
@@ -208,6 +211,7 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, residen
     // Reuse the two key buffers. Neither is live between index construction
     // and the next step, and contact capture keeps its own sorted geometry.
     if (!p.compact_snapshots || !p.capture_contacts || p.view.custom_width || p.view.attacks || p.view.rule_state.rate_width ||
+        p.view.substrate_profiles || p.view.affinity_profiles || p.view.attachment_limits || p.view.internalized_substrates ||
         !p.view.orientation || !p.view.pressure ||
         count < resident_transfer_rows)
         return 0;
@@ -424,9 +428,10 @@ static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& 
     // have at most capacity - 1 distinct neighbors, so every row fits.
     const auto& offsets = snapshot.contact_offsets;
     upload_bytes(snapshot_words(p.bin_keys), offsets.data(), offsets.size() * sizeof(unsigned int));
-    const resident_pair_view view{p.motion.mechanics_grid, p.pairs.data(), p.contact_locations.data(), p.centers.data(),
+    resident_pair_view view{p.motion.mechanics_grid, p.pairs.data(), p.contact_locations.data(), p.centers.data(),
         p.voxel_reach.data(), p.mechanics_index.ranges, p.mechanics_index.sorted_slots, p.neighbor_offsets.data(), p.neighbors.data(), p.affinities.data(), nullptr,
         p.types_count, p.contact_heads.data(), p.contact_members.data(), p.maximum_extent.data(), p.view.types, p.type_pair_strengths.data()};
+    view.saved_reach = p.contact_reach;
     snapshot.contact_ids.resize(previous_count);
     download_bytes(snapshot.contact_ids.data(), p.contact_ids, previous_count * sizeof(gpu_cell_id));
     const auto blocks = resident_blocks(previous_count);
@@ -439,7 +444,10 @@ static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& 
             throw std::logic_error("Contact row exceeds population capacity");
         if (p.implicit_mechanics_bins)
             with_spatial_cells(p, [&](const auto* cells) {
-                const auto geometry = resident_fine_pairs(p, p.sorted_positions, cells);
+                auto geometry = resident_fine_pairs(p, p.sorted_positions, cells);
+                geometry.rule_rates = {};
+                geometry.affinity_overrides = nullptr;
+                geometry.saved_reach = p.contact_reach;
                 write_pair_contacts<true>(static_cast<std::size_t>(blocks) * resident_block,
                     geometry, previous_count, snapshot_words(p.bin_keys), snapshot_words(p.moved_slots), first, end);
             });
@@ -455,8 +463,18 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
 {
     const auto count = snapshot_count(resident_cell_count(p));
     snapshot.frame = p.view.frame;
+    snapshot.substrate_profiles = p.snapshot_substrate_profiles;
+    snapshot.affinity_profiles = p.snapshot_affinity_profiles;
     if (count > p.columns.row_limit())
         throw std::logic_error("Snapshot exceeds backed cell rows");
+    if (p.view.internalized_substrates)
+    {
+        snapshot.internalized_substrates.resize(static_cast<std::size_t>(count) * p.view.substrates_count);
+        download_bytes(snapshot.internalized_substrates.data(), p.view.internalized_substrates,
+                       snapshot.internalized_substrates.size() * sizeof(real));
+    }
+    else
+        snapshot.internalized_substrates.clear();
     const auto selected = resident_select_snapshot_rows(p, snapshot, count);
     p.projected_count = selected ? count : 0;
     const bool dense_volume = snapshot.dense_volume;

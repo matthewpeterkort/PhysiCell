@@ -60,9 +60,12 @@ static population_plan configure_population(gpu_resident_cells& p,
     p.compact_snapshots = initial.observation.compact;
     p.report_phase_times = initial.observation.phase_times;
     const bool automatic_springs = initial.springs_enabled &&
-        std::any_of(initial.types.begin(), initial.types.end(), [](const resident_type& type) {
+        ((initial.spring_degree && initial.rule_program.changes_attachments) ||
+         std::any_of(initial.types.begin(), initial.types.end(), [](const resident_type& type) {
             return type.attachment_limit != 0 && type.attach_rate > 0.0;
-        });
+        }) || std::any_of(initial.cells.begin(), initial.cells.end(), [&](const resident_cell& cell) {
+            return cell.attachment_limit != 0 && initial.types[cell.type].attach_rate > 0.0;
+        }));
     p.generic_spring_forces = automatic_springs || (initial.springs_enabled && initial.attacks_enabled);
     p.ordered_contacts = initial.extensions.needs.spring_degree != 0;
     const auto spring_degree = (p.generic_spring_forces || initial.attacks_enabled || p.ordered_contacts)
@@ -109,6 +112,8 @@ static void reserve_relationships(gpu_resident_cells& p, const Population_Setup&
             p.contact_heads.reserve(p.mechanics_voxels);
         }
         p.contact_ids = p.columns.allocate<gpu_cell_id>(capacity, initial.host_columns);
+        if (initial.rule_program.changes_adhesion_distance)
+            p.contact_reach = p.columns.allocate<real>(capacity);
         p.contact_population.reserve(1);
     }
 }
@@ -203,12 +208,13 @@ static resident_view initialize_columns(gpu_resident_cells& p, const Population_
         .rule_program = {
             p.rules.upload(rules.rules), p.signals.upload(rules.signals),
             {rules.rates.bindings.empty() ? nullptr : p.rule_rate_offsets.upload(rules.rates.offsets),
-             p.rule_rate_bindings.upload(rules.rates.bindings)}},
+             p.rule_rate_bindings.upload(rules.rates.bindings)}, rules.changes_exchange_parameters,
+            rules.changes_chemotaxis, rules.changes_pair_strengths},
         .rule_state = {
             p.columns.allocate<real>(plan.capacity, false, rules.rate_width),
             p.columns.allocate<unsigned int>(plan.capacity, false, contacts.width),
             p.contact_by_type.upload(contacts.by_type),
-            rules.rate_width, contacts.width, contacts.live, contacts.dead},
+            rules.rate_width, contacts.width, contacts.live, contacts.dead, contacts.apoptotic, contacts.necrotic},
         .phases = p.phases.upload(initial.phases),
         .links = p.links.upload(initial.links),
         .substrates_count = p.field.p.ns,
@@ -226,7 +232,7 @@ static void reserve_event_scratch(gpu_resident_cells& p, const Population_Setup&
     resident_prepare_indices(p);
     if (initial.interactions_enabled)
     {
-        const bool batched_attacks = attack_only_interactions(initial);
+        const bool batched_attacks = !initial.rule_program.changes_consumption && attack_only_interactions(initial);
         p.interaction_events.reserve(capacity);
         if (!batched_attacks)
             p.interaction_claims.reserve(capacity);
@@ -234,7 +240,8 @@ static void reserve_event_scratch(gpu_resident_cells& p, const Population_Setup&
         p.interaction_keys.reserve(static_cast<std::size_t>(capacity) * keys_per_slot);
         p.ordered_interaction_keys.reserve(capacity);
         p.batched_attacks = batched_attacks;
-        p.independent_interactions = !batched_attacks && independent_interaction_types(initial);
+        p.independent_interactions = !batched_attacks && !initial.rule_program.changes_consumption &&
+            independent_interaction_types(initial);
     }
 }
 

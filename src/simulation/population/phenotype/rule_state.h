@@ -10,9 +10,9 @@ struct rule_contact_observation
 {
     unsigned int* counts;
     const unsigned int* by_type;
-    unsigned int live, dead;
+    unsigned int live, dead, apoptotic, necrotic;
 
-    KOKKOS_FUNCTION void add(unsigned int type, bool is_dead) const
+    KOKKOS_FUNCTION void add(unsigned int type, bool is_dead, bool is_apoptotic) const
     {
         const auto type_column = by_type[type];
         if (type_column != no_rule_column)
@@ -20,6 +20,12 @@ struct rule_contact_observation
         const auto liveness_column = is_dead ? dead : live;
         if (liveness_column != no_rule_column)
             ++counts[liveness_column];
+        if (is_dead)
+        {
+            const auto category = is_apoptotic ? apoptotic : necrotic;
+            if (category != no_rule_column)
+                ++counts[category];
+        }
     }
 };
 
@@ -28,7 +34,7 @@ struct resident_rule_state
     real* rates;
     unsigned int* contacts;
     const unsigned int* contact_by_type;
-    unsigned int rate_width, contact_width, live_contact, dead_contact;
+    unsigned int rate_width, contact_width, live_contact, dead_contact, apoptotic_contact, necrotic_contact;
 
     bool observes_contacts() const { return contact_width != 0; }
 
@@ -51,7 +57,7 @@ struct resident_rule_state
     KOKKOS_FUNCTION rule_contact_observation observe(cell_slot slot) const
     {
         clear_contacts(slot);
-        return {contacts_at(slot), contact_by_type, live_contact, dead_contact};
+        return {contacts_at(slot), contact_by_type, live_contact, dead_contact, apoptotic_contact, necrotic_contact};
     }
 
     KOKKOS_FUNCTION void change_type(cell_slot slot) const

@@ -4,6 +4,7 @@ import json
 import os
 from copy import deepcopy
 
+import numpy as np
 import pytest
 from physicell import Snapshot
 from resident_cases import ROOT, configure, launch, named, read_column, read_model, write_model
@@ -78,49 +79,101 @@ def test_restart(tmp_path, case, layout):
         )
 
 
-def test_advanced_ki67_division_and_restart(tmp_path):
+@pytest.mark.parametrize(("code", "phases", "division_index"), [
+    (0, (3, 0, 1), 1),
+    (1, (3, 2), 1),
+    (2, (4, 10, 11), 2),
+    (6, (4, 10, 12, 13), 3),
+    (7, (18, 17), 1),
+])
+def test_standard_cycle_division_and_restart(tmp_path, code, phases, division_index):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
-    model["overall"].update(max_time="0.625", dt_phenotype="0.125", dt_mechanics="0.125")
+    steps = 2 * len(phases)
+    end = str((steps - 1) * 0.125)
+    model["overall"].update(max_time=end, dt_phenotype="0.125", dt_mechanics="0.125")
     model["save"]["full_data"]["interval"] = "0.125"
     model["initial_conditions"]["cell_positions"]["enabled"] = "false"
     model["user_parameters"]["number_of_cells"]["value"] = "1"
     model["cell_definitions"][0]["phenotype"]["cycle"] = {
-        "code": "0",
+        "code": str(code),
         "phase_durations": [
-            {"index": index, "fixed_duration": "true", "value": "0.25"} for index in range(3)
+            {"index": index, "fixed_duration": "true", "value": "0.25"} for index in range(len(phases))
         ],
     }
-    source = tmp_path / "ki67.yaml"
+    source = tmp_path / "cycle.yaml"
     write_model(model, source)
     reference = tmp_path / "reference"
     state = tmp_path / "restart.pc"
-    execute(source, reference, "--capacity", "16", "--checkpoint", state, "--checkpoint-interval", "0.625")
+    execute(source, reference, "--capacity", "16", "--checkpoint", state, "--checkpoint-interval", end)
 
     initial = Snapshot(reference / "initial.json")
     targets = ("target_solid_nuclear", "target_solid_cytoplasmic")
     initial_targets = [initial.cell_column(target)[0] for target in targets]
     assert all(value > 0 for value in initial_targets)
-    for step, phase, elapsed, count in (
-        (1, 3, 0.125, 1),
-        (2, 0, 0, 1),
-        (3, 0, 0.125, 1),
-        (4, 1, 0, 2),
-        (5, 1, 0.125, 2),
-        (6, 3, 0, 2),
-    ):
+    for step in range(1, steps + 1):
+        index = (step // 2) % len(phases)
+        count = 1 if step < 2 * (division_index + 1) else 2
         frame = Snapshot(reference / f"output{step:08}.json")
-        assert tuple(frame.cell_column("cycle_model")) == (0,) * count
-        assert tuple(frame.cell_column("current_phase")) == (phase,) * count
-        assert tuple(frame.cell_column("elapsed_time_in_phase")) == (elapsed,) * count
+        assert tuple(frame.cell_column("cycle_model")) == (code,) * count
+        assert tuple(frame.cell_column("current_phase")) == (phases[index],) * count
+        assert tuple(frame.cell_column("elapsed_time_in_phase")) == ((step % 2) * 0.125,) * count
         for target, value in zip(targets, initial_targets, strict=True):
-            expected = value * (2 if phase == 0 else 1)
+            expected = value * (2 if 1 <= index <= division_index else 1)
             assert tuple(frame.cell_column(target)) == pytest.approx((expected,) * count)
 
     resumed = tmp_path / "resumed"
     execute(source, resumed, "--capacity", "16", "--resume", state)
-    frame = Snapshot(resumed / "output00000006.json")
-    assert tuple(frame.cell_column("current_phase")) == (3, 3)
+    frame = Snapshot(resumed / f"output{steps:08}.json")
+    assert tuple(frame.cell_column("current_phase")) == (phases[0],) * 2
     assert tuple(frame.cell_column("elapsed_time_in_phase")) == (0, 0)
+
+
+def test_per_cell_parameters_drive_exchange_and_survive_restart(tmp_path):
+    source = model_for(tmp_path, "empty")
+    model = read_model(source)
+    for axis in "xyz":
+        model["domain"].update({f"{axis}_max": "60", f"d{axis}": "10"})
+    model["overall"].update(max_time="0.25", dt_diffusion="0.01")
+    substrate = model["microenvironment_setup"]["substrates"][0]
+    solute = substrate["name"]
+    substrate["initial_condition"] = "1"
+    substrate["physical_parameter_set"].update(diffusion_coefficient="0", decay_rate="0")
+    model["microenvironment_setup"]["options"]["track_internalized_substrates_in_each_agent"] = "true"
+    tumor = named(model["cell_definitions"], "tumor")["phenotype"]
+    named(tumor["secretion"], solute).update(
+        secretion_rate="1", secretion_target="1", uptake_rate="0", net_export_rate="0"
+    )
+    positions = tmp_path / "overrides.csv"
+    positions.write_text(
+        f"x,y,z,type,{solute} uptake,{solute} secretion target,{solute} export,"
+        "adhesive affinity to t_cell,maximum number of cell attachments\n"
+        "2,2,2,tumor,2,0.5,1,0.25,2\n"
+        "42,42,2,tumor,,,,,\n"
+    )
+    model["initial_conditions"]["cell_positions"].update(
+        enabled="true", folder=str(tmp_path), filename=positions.name
+    )
+    write_model(model, source)
+    original, resumed = tmp_path / "original", tmp_path / "resumed"
+    state = tmp_path / "state.pc"
+    execute(source, original, "--checkpoint", state, "--checkpoint-interval", "0.15")
+    execute(source, resumed, "--resume", state)
+    final = Snapshot(original / "final.json")
+    restored = Snapshot(resumed / "final.json")
+    np.testing.assert_array_equal(final.cells(), restored.cells())
+    np.testing.assert_array_equal(final.fields(), restored.fields())
+    assert final.cell_column("uptake_rates")[:, 0] == pytest.approx([2, 0])
+    assert final.cell_column("saturation_densities")[:, 0] == pytest.approx([0.5, 1])
+    assert final.cell_column("net_export_rates")[:, 0] == pytest.approx([1, 0])
+    assert final.cell_column("cell_adhesion_affinities")[0, 1] == pytest.approx(0.25)
+    assert final.cell_column("maximum_number_of_attachments")[0] == 2
+    assert final.substrate(solute).min() < 1
+    initial = Snapshot(original / "initial.json")
+    voxel_volume = np.prod([float(model["domain"][f"d{axis}"]) for axis in "xyz"])
+    extracellular_loss = np.sum(initial.substrate(solute) - final.substrate(solute), dtype=np.float64)
+    assert final.cell_column("internalized_total_substrates")[:, 0] == pytest.approx(
+        [extracellular_loss * voxel_volume, 0], abs=1e-5
+    )
 
 
 def attack_model(directory):

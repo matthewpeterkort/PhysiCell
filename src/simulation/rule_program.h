@@ -10,7 +10,15 @@
 
 namespace BioFVM
 {
-enum class resident_behavior : unsigned char { secretion, migration_speed, death_rate, cycle_entry, attack, transformation };
+enum class resident_behavior : unsigned char
+{
+    secretion, migration_speed, death_rate, cycle_entry, attack, transformation,
+    uptake, secretion_target, export_rate, custom_scalar, movable, damage_rate, damage_repair_rate,
+    migration_bias, persistence_time, chemotaxis, live_phagocytosis, dead_phagocytosis, fusion,
+    immunogenicity, attack_damage, attack_duration, attachment_rate, detachment_rate, max_attachments,
+    spring_elasticity, asymmetric_division, adhesion, repulsion, adhesion_affinity, adhesion_distance,
+    basement_adhesion, basement_repulsion
+};
 
 struct rule_target
 {
@@ -38,6 +46,8 @@ struct contact_layout
     std::vector<unsigned int> by_type;
     unsigned int live = no_rule_column;
     unsigned int dead = no_rule_column;
+    unsigned int apoptotic = no_rule_column;
+    unsigned int necrotic = no_rule_column;
     unsigned int width = 0;
 };
 
@@ -98,6 +108,12 @@ struct resident_rule_program
     rule_rate_layout rates;
     unsigned int rate_width = 0;
     bool changes_attack_rates = false;
+    bool changes_exchange_parameters = false;
+    bool changes_chemotaxis = false;
+    bool changes_consumption = false;
+    bool changes_attachments = false;
+    bool changes_pair_strengths = false;
+    bool changes_adhesion_distance = false;
 };
 
 struct resident_rule_program_view
@@ -105,6 +121,9 @@ struct resident_rule_program_view
     const resident_rule* rules;
     const gpu_rule_signal* signals;
     rule_rate_index rates;
+    bool changes_exchange_parameters;
+    bool changes_chemotaxis;
+    bool changes_pair_strengths;
 };
 
 struct snapshot_rule_rates

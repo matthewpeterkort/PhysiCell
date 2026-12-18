@@ -47,6 +47,12 @@ struct resident_type
     bool motile, wall, asymmetric;
     bool deferred_motility : 1;
     bool observes_contacts : 1;
+    bool apoptosis_first : 1;
+
+    PC_HOST_DEVICE bool is_apoptotic(int death) const
+    {
+        return death == (apoptosis_first ? 0 : 1);
+    }
 };
 
 struct resident_substrate
@@ -91,6 +97,8 @@ struct resident_cell : resident_cell_attributes
     real pressure;
     real secretion[resident_max_substrates];
     real death_rates[resident_death_models];
+    unsigned int substrate_profile, affinity_profile;
+    unsigned int attachment_limit;
 };
 
 struct resident_direction
@@ -143,6 +151,7 @@ struct Population_Setup
         bool phase_times = false;
     } observation;
     bool death_requires_rupture[resident_death_models]{};
+    bool track_internalized_substrates = false;
     bool interactions_enabled;
     bool transformations_enabled, asymmetric_enabled;
     bool springs_enabled, attacks_enabled;
@@ -222,6 +231,9 @@ struct resident_snapshot
     std::vector<unsigned int> spring_offsets, springs;
     std::vector<resident_attack_state> attacks;
     std::vector<real> custom_values;
+    std::vector<real> internalized_substrates;
+    std::shared_ptr<const std::vector<resident_substrate>> substrate_profiles;
+    std::shared_ptr<const std::vector<real>> affinity_profiles;
     snapshot_rule_rates rule_rates;
 
     std::size_t size() const
@@ -250,8 +262,8 @@ struct resident_snapshot
     }
 };
 
-static_assert(sizeof(resident_cell) == (sizeof(real) == 4 ? 200 : 376));
 static_assert(sizeof(resident_type) == (sizeof(real) == 4 ? 296 : 488));
+static_assert(sizeof(resident_cell) == (sizeof(real) == 4 ? 216 : 392));
 static_assert(sizeof(resident_death) == (sizeof(real) == 4 ? 36 : 64));
 static_assert(sizeof(resident_phase) == (sizeof(real) == 4 ? 20 : 32));
 static_assert(sizeof(resident_substrate) == 3 * sizeof(real));
@@ -269,7 +281,7 @@ using resident_cells_handle = std::unique_ptr<gpu_resident_cells, resident_cells
 
 [[nodiscard]] resident_cells_handle make_resident_cells(gpu_field& field, const Population_Setup& initial,
                                                         cell_slot capacity);
-void advance_resident_cells(gpu_resident_cells&, double diffusion_dt, double phenotype_dt, double mechanics_dt);
+void advance_resident_cells(gpu_resident_cells&, double diffusion_dt, double phenotype_dt, double mechanics_dt, double time);
 void insert_resident_cells(gpu_resident_cells&, std::span<const scheduled_cell>);
 cell_slot resident_cell_count(const gpu_resident_cells&);
 void report_resident_state(const gpu_resident_cells&);

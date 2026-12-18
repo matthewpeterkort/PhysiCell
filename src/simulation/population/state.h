@@ -65,13 +65,13 @@ struct resident_seed
     unsigned int geometry_type, nuclei;
     real secretion[resident_max_substrates];
     real death_rates[resident_death_models];
+    unsigned int substrate_profile, affinity_profile, attachment_limit;
 };
 
 static_assert(resident_death_models <= std::numeric_limits<std::int8_t>::max());
 static_assert(sizeof(resident_cell_attributes) == 16);
 static_assert(sizeof(resident_volume_profile) == 4 * sizeof(real));
 static_assert(sizeof(resident_phenotype_profile) == 4 * sizeof(real));
-static_assert(sizeof(resident_seed) == (sizeof(real) == 4 ? 176 : 320));
 static_assert(sizeof(spatial_xyz) == 3 * sizeof(coordinate));
 static_assert(sizeof(resident_cell_state) == (sizeof(real) == 4 ? 40 : 64));
 
@@ -100,6 +100,14 @@ struct resident_view
     unsigned int custom_width;
     const resident_type* types;
     const resident_substrate* substrates;
+    unsigned int* substrate_profiles;
+    unsigned int* affinity_profiles;
+    unsigned int* attachment_limits;
+    real* internalized_substrates;
+    KOKKOS_FUNCTION real* internalized_at(cell_slot slot) const
+    {
+        return internalized_substrates + static_cast<std::size_t>(slot) * substrates_count;
+    }
     const gpu_interaction_rates* interaction_rates;
     unsigned int types_count;
     const real* chemotaxis;
@@ -143,6 +151,20 @@ struct resident_view
     unsigned int seed;
     real* rates[resident_rate_count]{};
     bool distributed;
+
+    KOKKOS_FUNCTION real rule_value(cell_slot slot, resident_behavior behavior, unsigned int index, real base) const
+    {
+        const auto& cache = rule_program.rates;
+        return cache.offsets ? cache.resolve(cells[slot].type, {behavior, index}, rule_state.rates_at(slot), base) : base;
+    }
+
+    KOKKOS_FUNCTION unsigned int attachment_limit(cell_slot slot) const
+    {
+        const auto base = attachment_limits ? attachment_limits[slot] : types[cells[slot].type].attachment_limit;
+        const auto& cache = rule_program.rates;
+        return cache.offsets ? cache.resolve(cells[slot].type, {resident_behavior::max_attachments, 0},
+                                             rule_state.rates_at(slot), base) : base;
+    }
 };
 
 // A word may receive proposals from several devices in the same phase.
@@ -226,6 +248,8 @@ struct gpu_resident_cells
     device_buffer<resident_seed> insertion_seeds;
     device_buffer<type_pair_strength> type_pair_strengths;
     device_buffer<resident_substrate> substrates;
+    std::shared_ptr<const std::vector<resident_substrate>> snapshot_substrate_profiles;
+    std::shared_ptr<const std::vector<real>> snapshot_affinity_profiles;
     device_buffer<gpu_interaction_rates> interaction_rates;
     device_buffer<gpu_interaction_result> interaction_events;
     device_buffer<unsigned long long> interaction_claims;
@@ -251,6 +275,7 @@ struct gpu_resident_cells
     device_buffer<resident_velocity> velocities;
     unsigned int* contact_counts = nullptr;
     gpu_cell_id* contact_ids = nullptr;
+    real* contact_reach = nullptr;
     device_buffer<unsigned int> neighbor_offsets, neighbors;
     device_buffer<cell_slot> heads, tails, moved_count;
     device_buffer<mechanics_membership_link> members;

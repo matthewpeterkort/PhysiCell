@@ -297,6 +297,61 @@ def set_rules(model, directory, rules):
     ]
 
 
+def test_other_dead_phagocytosis_rule_preserves_spatial_mechanics(tmp_path, monkeypatch):
+    model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    model["overall"]["max_time"] = "0"
+    model["initial_conditions"]["cell_positions"]["enabled"] = "false"
+    model["user_parameters"]["number_of_cells"]["value"] = "1"
+    set_rules(model, tmp_path, "spheroid,volume,increases,phagocytose other dead cell,1,1,1,0\n")
+    filename = tmp_path / "rules.yaml"
+    write_model(model, filename)
+    monkeypatch.setenv("PHYSICELL_REPORT_PHASE_TIMES", "1")
+
+    result = subprocess.run(
+        [ROOT / "project_gpu", filename, "--run-dir", tmp_path / "output", "--snapshots", "off"],
+        cwd=ROOT, capture_output=True, text=True, check=True,
+    )
+    assert "mechanics spatial" in result.stderr
+
+
+def test_volume_rule_drives_substrate_uptake(tmp_path):
+    model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    model["overall"]["max_time"] = "0.25"
+    model["save"]["folder"] = str(tmp_path / "output")
+    model["initial_conditions"]["cell_positions"]["folder"] = str(tmp_path)
+    (tmp_path / "cells.csv").write_text("x,y,z,type\n0,0,0,spheroid\n")
+    model["user_parameters"]["number_of_cells"]["value"] = "0"
+    model["cell_definitions"][0]["phenotype"]["secretion"][0].update(uptake_rate="0", secretion_rate="0")
+    set_rules(model, tmp_path, "spheroid,volume,increases,nutrient uptake,2,1,1,0\n")
+    filename = tmp_path / "rules.yaml"
+    write_model(model, filename)
+
+    assert run_model(ROOT / "project_gpu", filename) == 1
+    final = Snapshot(tmp_path / "output" / "final.json")
+    assert final.cell_column("uptake_rates")[0] > 1
+    assert final.substrate("nutrient").min() < 1
+
+
+@pytest.mark.parametrize("width", ["10", "30"])
+def test_rule_expands_mechanics_contact_search(tmp_path, width):
+    model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    model["overall"]["max_time"] = "0.125"
+    model["options"]["gpu_mechanics_bin_width"] = width
+    output = tmp_path / "output"
+    model["save"]["folder"] = str(output)
+    model["initial_conditions"]["cell_positions"]["folder"] = str(tmp_path)
+    (tmp_path / "cells.csv").write_text("x,y,z,type\n-15,0,0,spheroid\n35,0,0,spheroid\n")
+    model["user_parameters"]["number_of_cells"]["value"] = "0"
+    set_rules(model, tmp_path, "spheroid,volume,increases,relative maximum adhesion distance,8,1,1,0\n")
+    filename = tmp_path / "rules.yaml"
+    write_model(model, filename)
+
+    assert run_model(ROOT / "project_gpu", filename) == 2
+    final = Snapshot(output / "final.json")
+    assert min(final.cell_column("relative_maximum_adhesion_distance")) > 7
+    assert contact_sets(output / "final_cell_neighbor_graph.txt") == {0: {1}, 1: {0}}
+
+
 @pytest.mark.parametrize("generated", [False, True])
 def test_planar_model(tmp_path, generated):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
@@ -359,7 +414,9 @@ def test_rules_read_cell_signals(tmp_path, behavior):
             "actor,contact with spheroid,increases,attack spheroid,100,0.1,1,0\n"
             "actor,pressure,increases,migration speed,4,0.1,1,0\n"
             "spheroid,damage,increases,apoptosis,100,0.1,1,0\n"
-            "spheroid,dead,increases,nutrient secretion,2,0.1,1,1\n",
+            "spheroid,dead,increases,nutrient secretion,2,0.1,1,1\n"
+            "spheroid,dead,increases,nutrient uptake,2,0.1,1,1\n"
+            "spheroid,dead,increases,nutrient export,2,0.1,1,1\n",
         )
     else:
         named(target["phenotype"]["death"], "apoptosis")["death_rate"] = "100"
@@ -378,6 +435,8 @@ def test_rules_read_cell_signals(tmp_path, behavior):
         assert final.cell_column("migration_speed")[1] > 1
         assert final.cell_column("attack_rates")[1, 0] > 50
         assert final.cell_column("secretion_rates")[0] > 1
+        assert final.cell_column("uptake_rates")[0] > 1
+        assert final.cell_column("net_export_rates")[0] > 1
     else:
         assert final.cell_column("cell_type").tolist() == [0, 2]
 
@@ -451,6 +510,69 @@ def test_secretion_order(tmp_path):
     # and the second divides it by 2. Reversing the order would produce 1.
     assert math.isclose(field[4], 0.5, rel_tol=1e-10) and field[width + 4] == 0.0
     print("Shared-voxel resident secretion order passed")
+
+
+@pytest.mark.parametrize(("event", "count"), [("division", 2), ("fusion", 1), ("ingest", 1)])
+def test_internalized_substrates_follow_cell_events(tmp_path, event, count):
+    filename, output = configure(tmp_path, event)
+    model = read_model(filename)
+    model["overall"].update(max_time="0", dt_diffusion="0.01", dt_phenotype="0.1", dt_mechanics="0.1")
+    for axis in "xyz":
+        model["domain"].update({f"{axis}_max": "60", f"d{axis}": "10"})
+    model["user_parameters"]["number_of_cells"]["value"] = "0"
+    positions = model["initial_conditions"]["cell_positions"]
+    positions.update(enabled="true", folder=str(tmp_path), filename="cells.csv")
+    cells = "x,y,z,type\n27,27,27,tumor\n"
+    if event != "division":
+        cells += "28,27,27,t_cell\n"
+    (tmp_path / "cells.csv").write_text(cells)
+
+    microenvironment = model["microenvironment_setup"]
+    microenvironment["options"]["track_internalized_substrates_in_each_agent"] = "true"
+    substrate = microenvironment["substrates"][0]
+    solute = substrate["name"]
+    substrate["initial_condition"] = "1"
+    substrate["physical_parameter_set"].update(diffusion_coefficient="0", decay_rate="0")
+    for definition in model["cell_definitions"]:
+        named(definition["phenotype"]["secretion"], solute).update(
+            secretion_rate="0", uptake_rate="1", net_export_rate="0"
+        )
+    if event == "division":
+        tumor = named(model["cell_definitions"], "tumor")["phenotype"]
+        tumor["cycle"]["phase_transition_rates"][0].update(value="100", fixed_duration="true")
+    write_model(model, filename)
+
+    assert run_model(ROOT / "project_gpu", filename) == count
+    initial = Snapshot(output / "initial.json")
+    final = Snapshot(output / "final.json")
+    loss = (initial.substrate(solute) - final.substrate(solute)).sum(dtype="float64") * 1000
+    amounts = final.cell_column("internalized_total_substrates")[:, 0]
+    assert loss > 0
+    assert amounts == pytest.approx([loss / count] * count, rel=1e-6)
+
+
+def test_per_cell_attachment_limits_enable_springs(tmp_path):
+    filename, output = configure(tmp_path, "empty")
+    model = read_model(filename)
+    for axis in "xyz":
+        model["domain"].update({f"{axis}_max": "60", f"d{axis}": "10"})
+    model["options"]["disable_automated_spring_adhesions"] = "false"
+    for definition in model["cell_definitions"]:
+        definition["phenotype"]["mechanics"].update(
+            maximum_number_of_attachments="0", attachment_rate="1000", detachment_rate="0"
+        )
+    model["initial_conditions"]["cell_positions"].update(
+        enabled="true", folder=str(tmp_path), filename="cells.csv"
+    )
+    (tmp_path / "cells.csv").write_text(
+        "x,y,z,type,maximum number of cell attachments\n"
+        "27,27,27,tumor,1\n"
+        "28,27,27,tumor,1\n"
+    )
+    write_model(model, filename)
+
+    assert run_model(ROOT / "project_gpu", filename) == 2
+    assert contact_sets(output / "final_spring_attached_cells_graph.txt") == {0: {1}, 1: {0}}
 
 
 @pytest.mark.parametrize("diffusion", ["0", "100"])

@@ -2,7 +2,7 @@
 
 Use this reference when setting keys in Python's `Model.settings`, writing YAML, or moving a PhysiCell 1.14.2 model to the CUDA engine. The baseline is the upstream release and its example XML. [Archived PhysiCell user guide (PDF)](https://raw.githubusercontent.com/MathCancer/PhysiCell/1.14.2/documentation-deprecated/User_Guide.pdf) · [PhysiCell 1.14.2 settings example](https://github.com/MathCancer/PhysiCell/blob/1.14.2/config/PhysiCell_settings.xml)
 
-**Supported** settings affect the CUDA run. **Limited** settings work within the documented constraints. The [support gaps](#support-gaps) table records settings that are ignored or rejected and what would be required to support them. Arbitrary project parameters and plug-in settings depend on the project that reads them.
+**Supported** settings affect the CUDA run. **Limited** settings work within the documented constraints. Arbitrary project parameters and plug-in settings depend on the project that reads them.
 
 ## Convert an XML model
 
@@ -72,6 +72,7 @@ domain:
 | `substrates[].Dirichlet_boundary_condition.{enabled,value}` | Supported. Sets a fixed concentration on exterior faces for that substrate. The engine reapplies it after cell exchange. Disabled faces use no flux. |
 | `substrates[].Dirichlet_options[].{ID,enabled,value}` | Supported. Overrides each named face using `xmin`, `xmax`, `ymin`, `ymax`, `zmin` or `zmax`. In 2D, only XY faces affect the field. An omitted value uses the substrate boundary default. |
 | `microenvironment_setup.options.initial_condition.{enabled,type,filename}` | Supported. Load a spatially varying field from `csv` (also `CSV`) or MATLAB v4 (`type: matlab`). Supply voxel coordinates and concentrations. Substrates omitted from CSV use their configured initial concentrations. |
+| `microenvironment_setup.options.track_internalized_substrates_in_each_agent` | Supported. Tracks net substrate exchange per cell, splits the amounts on division, and transfers them on ingestion and fusion. The stock molecular defaults release zero on removal. |
 
 ## Cell definitions
 
@@ -79,9 +80,9 @@ Set a unique `name` and nonnegative unique integer `ID` on each entry in `cell_d
 
 | YAML path | Support and effect |
 | --- | --- |
-| `phenotype.cycle.{code,name}` | Supports Live (code `5`) and advanced Ki67 (code `0`). Cell definitions inherit the advanced Ki67 default unless an ancestor or the definition supplies a cycle. |
-| `phenotype.cycle.phase_transition_rates[].{start_index,end_index,fixed_duration,value}` | Supported for Live and advanced Ki67. `value` is a transition rate per unit time. |
-| `phenotype.cycle.phase_durations[].{index,fixed_duration,value}` | Supported for Live and advanced Ki67. Use a phase duration in simulation time units. Durations are applied after transition rates if both are present. |
+| `phenotype.cycle.{code,name}` | Supports advanced Ki67 (`0`), basic Ki67 (`1`), basic flow cytometry (`2`), Live (`5`), separated flow cytometry (`6`), and cycling–quiescent (`7`). Legacy codes `3` and `4` use Live. Cell definitions inherit the advanced Ki67 default unless an ancestor or the definition supplies a cycle. |
+| `phenotype.cycle.phase_transition_rates[].{start_index,end_index,fixed_duration,value}` | Supported for all standard cycles. `value` is a transition rate per unit time. |
+| `phenotype.cycle.phase_durations[].{index,fixed_duration,value}` | Supported for all standard cycles. Use a phase duration in simulation time units. Durations are applied after transition rates if both are present. |
 | `phenotype.cycle.standard_asymmetric_division.enabled` and `probabilities[].{name,value}` | Supported. The entries set daughter type probabilities by target name. |
 | `phenotype.death[].{code,name,death_rate}` | Limited to the standard apoptosis (code `100`) and necrosis (code `101`) models. Both models must be present in the resolved phenotype, with zero rates allowed. |
 | `phenotype.death[].{phase_transition_rates,phase_durations}` | Supported for standard death phases. Entries use the same rate and duration shape as `cycle`. YAML also accepts the legacy `transition_rates` spelling here. |
@@ -109,11 +110,11 @@ Set a unique `name` and nonnegative unique integer `ID` on each entry in `cell_d
 | YAML path | Support and effect |
 | --- | --- |
 | `user_parameters.number_of_cells.{type,value}` | Required. Use `type: int` and the number of randomly generated cells **per cell type**. Use zero for CSV-only initialization. |
-| `initial_conditions.cell_positions.{enabled,type,folder,filename}` | Supported for `csv`. Use the bundled [cell CSV](../examples/tumor_immune/cells.csv) as a format example. A detailed CSV can also set supported per-cell behavior and custom values. |
+| `initial_conditions.cell_positions.{enabled,type,folder,filename}` | Supported for `csv`. Use the bundled [cell CSV](../examples/tumor_immune/cells.csv) as a format example. Detailed CSVs can set per-cell uptake, secretion targets, net export, adhesion affinities, attachment limits, and other supported behavior and custom values. |
 | `cell_definitions[].initial_parameter_distributions.enabled` and `distributions[].{enabled,behavior,type,check_base}` | Limited to supported initial overrides. Both `enabled` fields and `check_base` default to true when absent. `check_base` enables checking the configured base behavior against the sampling range. |
 | `distributions[].{min,max,mu,sigma,lower_bound,upper_bound}` | Use `min` and `max` for `Uniform` or `LogUniform`. Use `mu` and `sigma` for `Normal`, `LogNormal` or `Log10Normal`, with optional truncation bounds. Normal distributions require positive `sigma` and an open sampling interval. |
 
-Resident CUDA accepts per-cell volume, custom scalars, secretion rates, apoptosis and necrosis rates, migration speed, movability, and damage and repair rates. Recognized overrides outside this list, including per-cell migration bias and cycle entry, cause a validation error.
+The engine accepts per-cell volume, custom scalars, secretion and uptake rates, secretion targets, net export, adhesion affinities, attachment limits, apoptosis and necrosis rates, migration speed, movability, and damage and repair rates. Per-cell migration bias and cycle entry still produce a validation error.
 
 ## Cell behavior rules
 
@@ -121,32 +122,12 @@ Resident CUDA accepts per-cell volume, custom scalars, secretion rates, apoptosi
 
 | Kind | Supported names |
 | --- | --- |
-| Inputs | Extracellular substrate names, `pressure`, `damage`, `dead`, `contact with live cell`, `contact with dead cell`, `contact with <cell type>` |
-| Targets | `<substrate> secretion`, `migration speed`, `apoptosis`, `necrosis`, `cycle entry`, `attack <cell type>`, `transform to <cell type>` and its `transition to <cell type>` synonym |
+| Inputs | Extracellular substrate concentrations, internalized amounts, gradient magnitude, volume, time, custom scalars, pressure, damage, damage delivered, attacking, total attack time, death state, and live, dead, apoptotic, necrotic, and cell-type contacts. Basement membrane and other-dead contacts read zero in stock models. |
+| Targets | Substrate exchange, custom scalars, cycle entry and phase exit rates, apoptosis and necrosis, motility and chemotaxis, movability, damage and repair, adhesion and repulsion, attachment and detachment, phagocytosis, fusion, attack settings, immunogenicity, type transformation, and asymmetric division probabilities. |
 
 Behavior aliases share one rule per cell type and target. Their signals are processed in file order.
 
-Pressure and contacts come from the most recent mechanics pass. A contact count for a named type includes live and dead neighbors of that type. Rules evaluate during phenotype updates. Cycle-entry rates apply to the current live-cycle update, attack rates to subsequent mechanics passes, and transformation rates to the next phenotype update. See the [extended tumor–immune example](../examples/tumor_immune_extended/README.md) for a model that uses these inputs.
-
-## Support gaps
-
-| Upstream setting or feature | Current behavior | Work needed for support |
-| --- | --- | --- |
-| `parallel.omp_num_threads` | Ignored. The CUDA run selects devices with `--gpus`. | A CPU/OpenMP execution path would be needed to apply this setting. |
-| `save.SVG`, including `plot_substrate` and its `substrate`, `min_conc`, `max_conc` and `colormap` fields, and `save.legacy_data` | Ignored. CUDA snapshots use this engine's compact or legacy format. | Implement upstream SVG or legacy output writers. |
-| Native XML and upstream MultiCellDS output | Use the XML converter and the engine's snapshot reader. | Native XML input and MultiCellDS export would each need a matching reader or writer. |
-| `microenvironment_setup.options.calculate_gradients` | Ignored as a switch. CUDA obtains gradients as required by the model. | Implement an explicit global gradient policy if needed. |
-| `microenvironment_setup.options.dirichlet_nodes.enabled` | Rejected when enabled. | Apply fixed concentrations at interior mesh nodes during diffusion. |
-| `microenvironment_setup.options.track_internalized_substrates_in_each_agent` | Rejected when enabled in resident CUDA. | Store intracellular substrate amounts and account for uptake, release and division. |
-| `options.legacy_random_points_on_sphere_in_divide` | Rejected when true. | Implement the legacy orientation sampler. |
-| Additional cell cycle and death models | Resident CUDA rejects models outside the Live, advanced Ki67, apoptosis, and necrosis set. | Implement the phase entry, exit and transition behavior for each model. |
-| `phenotype.cell_interactions.other_dead_phagocytosis_rate` | Parsed by the host config. CUDA simulates phagocytosis for apoptotic and necrotic cells. | Add support for other death states and use this rate when a target is in one of them. |
-| `phenotype.mechanics.{cell_BM_adhesion_strength,cell_BM_repulsion_strength}` | Parsed by the host config. Resident CUDA does not use these coefficients. | Implement basement membrane forces and bind their coefficients. |
-| `phenotype.cell_interactions.damage_rate` in older templates | Ignored under this name. Set damage dealt by attacks with `cell_interactions.attack_damage_rate`. Set intrinsic damage and repair under `cell_integrity`. | An import alias would need an explicit choice of semantics. |
-| `phenotype.intracellular` and arbitrary model callbacks | Intracellular blocks are rejected. Project C++ callbacks do not load with YAML. | Port the intracellular solver or callback behavior and wire its model settings into the engine. |
-| `cell_rules.settings`, other rule protocols and more CBHG targets/signals | The converter extracts rulesets. Enabled unsupported protocols, targets and signals are rejected. | Add mappings and runtime support for each additional protocol, signal or target. |
-| Other `user_parameters.<name>` entries | Read and logged. Only `number_of_cells` and the legacy `random_seed` drive standalone engine behavior. | Model-specific settings need a runtime consumer. For example, the extended tumor–immune model uses a preparation script for upstream custom seeding. |
-| Per-cell uptake, secretion saturation, net export, adhesion affinities and attachment limits | Supported as type defaults. Resident CUDA rejects initial overrides that alter these values per cell. | Add per-cell storage and use it in the corresponding kernels. |
+Pressure and contacts come from the most recent mechanics pass. A contact count for a named type includes live and dead neighbors of that type. Rules evaluate during phenotype updates. Cycle rates apply to the current live-cycle update, substrate rates to subsequent field exchange, attack rates to subsequent mechanics passes, and transformation rates to the next phenotype update. See the [extended tumor–immune example](../examples/tumor_immune_extended/README.md) for a model that uses these inputs.
 
 ## CUDA-specific settings
 

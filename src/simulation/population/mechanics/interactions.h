@@ -69,14 +69,18 @@ struct resident_contact_event
         if (blocked || actor.death >= 0)
             return;
         const auto& rates = view.interaction_rates[actor.type * view.types_count + target.type];
-        const auto phagocytosis = target.death < 0 ? rates.phagocytosis :
-            view.types[actor.type].dead_phagocytosis[target.death];
+        const auto category = view.types[target.type].is_apoptotic(target.death) ? 0u : 1u;
+        const auto phagocytosis = target.death < 0 ?
+            view.rule_value(slot, resident_behavior::live_phagocytosis, target.type, rates.phagocytosis) :
+            view.rule_value(slot, resident_behavior::dead_phagocytosis, category,
+                            view.types[actor.type].dead_phagocytosis[category]);
         if (event.ingest == gpu_no_contact &&
             event_occurs(phagocytosis * dt, view.seed, epoch, actor.id, 4, draw))
             event.ingest = target_slot;
         if (target.death < 0 && view.attacks && event.attack == gpu_no_contact)
         {
-            const auto immunogenicity = view.interaction_rates[target.type * view.types_count + actor.type].immunogenicity;
+            const auto base = view.interaction_rates[target.type * view.types_count + actor.type].immunogenicity;
+            const auto immunogenicity = view.rule_value(target_slot, resident_behavior::immunogenicity, actor.type, base);
             auto attack = rates.attack;
             if constexpr (rule_driven_attack)
                 attack = resident_rule_rate(view, slot, resident_behavior::attack, target.type, attack);
@@ -84,7 +88,8 @@ struct resident_contact_event
                 event.attack = target_slot;
         }
         if (target.death < 0 && event.fuse == gpu_no_contact &&
-            event_occurs(rates.fusion * dt, view.seed, epoch, actor.id, 6, draw))
+            event_occurs(view.rule_value(slot, resident_behavior::fusion, target.type, rates.fusion) * dt,
+                         view.seed, epoch, actor.id, 6, draw))
             event.fuse = target_slot;
     }
 };
@@ -135,6 +140,13 @@ static KOKKOS_FUNCTION bool resident_absorb(const resident_view& view, cell_slot
             if (view.conserved_custom[i])
                 totals[i] += absorbed_values[i];
     }
+    // Stock PhysiCell transfers the full amount on ingestion and fusion.
+    if (view.internalized_substrates)
+        for (unsigned int s = 0; s < view.substrates_count; ++s)
+        {
+            view.internalized_at(source)[s] += view.internalized_at(target)[s];
+            view.internalized_at(target)[s] = real(0);
+        }
     resident_disconnect(view, target);
     absorbed.active = false;
     absorbed.movable = false;
@@ -160,7 +172,8 @@ static KOKKOS_FUNCTION bool live_attack_target(const resident_view& view, cell_s
 static KOKKOS_FUNCTION bool attack_expires(const resident_view& view, cell_slot actor, real dt, std::uint64_t epoch)
 {
     const auto& cell = view.cells[actor];
-    return event_occurs(dt / (real(1e-15) + view.types[cell.type].attack_duration), view.seed, epoch, cell.id, 7, 0);
+    const auto duration = view.rule_value(actor, resident_behavior::attack_duration, 0, view.types[cell.type].attack_duration);
+    return event_occurs(dt / (real(1e-15) + duration), view.seed, epoch, cell.id, 7, 0);
 }
 
 static KOKKOS_FUNCTION bool resident_start_attack(const resident_view& view, cell_slot actor, cell_slot target)
@@ -196,7 +209,7 @@ static void resident_apply_interactions(resident_view view, const gpu_cell_id* o
             const bool target_live = live_attack_target(view, attack.target);
             if (target_live)
             {
-                const auto damage = type.attack_damage * dt;
+                const auto damage = view.rule_value(slot, resident_behavior::attack_damage, 0, type.attack_damage) * dt;
                 view.damage[attack.target] += damage;
                 view.attacks[attack.target].time += dt;
                 attack.delivered += damage;

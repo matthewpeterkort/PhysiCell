@@ -69,6 +69,7 @@
 #include "signal_behavior.h"
 #include "cell_definitions.h"
 
+#include <limits>
 #include <stdexcept>
 
 using namespace BioFVM;
@@ -113,6 +114,14 @@ double* stored_behavior(Phenotype& phenotype, Behavior_Descriptor behavior)
     {
     case Behavior_Kind::secretion:
         return &phenotype.secretion.secretion_rates[behavior.target];
+    case Behavior_Kind::secretion_target:
+        return &phenotype.secretion.saturation_densities[behavior.target];
+    case Behavior_Kind::uptake:
+        return &phenotype.secretion.uptake_rates[behavior.target];
+    case Behavior_Kind::export_rate:
+        return &phenotype.secretion.net_export_rates[behavior.target];
+    case Behavior_Kind::adhesion_affinity:
+        return &phenotype.mechanics.cell_adhesion_affinities[behavior.target];
     case Behavior_Kind::apoptosis:
     case Behavior_Kind::necrosis:
     {
@@ -140,6 +149,12 @@ void Signal_Behavior::set_initial_behavior(Phenotype& phenotype, bool& movable, 
     const auto behavior = describe_behavior(index);
     if (behavior.kind == Behavior_Kind::movable)
         movable = parameter > 0.5;
+    else if (behavior.kind == Behavior_Kind::max_attachments)
+    {
+        if (!(parameter >= 0 && parameter <= std::numeric_limits<int>::max()))
+            throw std::invalid_argument("Maximum attachments exceeds the supported range");
+        phenotype.mechanics.maximum_number_of_attachments = static_cast<int>(parameter);
+    }
     else if (auto* value = stored_behavior(phenotype, behavior))
         *value = parameter;
     else
@@ -159,9 +174,6 @@ double Signal_Behavior::get_single_base_behavior(Cell_Definition& definition, in
     case Behavior_Kind::attack: return phenotype.cell_interactions.attack_rates[target];
     case Behavior_Kind::transformation: return phenotype.cell_transformations.transformation_rates[target];
     case Behavior_Kind::custom_scalar: return definition.custom_data[target];
-    case Behavior_Kind::secretion_target: return phenotype.secretion.saturation_densities[target];
-    case Behavior_Kind::uptake: return phenotype.secretion.uptake_rates[target];
-    case Behavior_Kind::export_rate: return phenotype.secretion.net_export_rates[target];
     case Behavior_Kind::cycle_entry:
     case Behavior_Kind::cycle_exit:
         return target < phenotype.cycle.model().phases.size() ? phenotype.cycle.data.exit_rate(target) : 0.0;
@@ -170,7 +182,6 @@ double Signal_Behavior::get_single_base_behavior(Cell_Definition& definition, in
     case Behavior_Kind::chemotaxis: return phenotype.motility.chemotactic_sensitivities[target];
     case Behavior_Kind::adhesion: return phenotype.mechanics.cell_cell_adhesion_strength;
     case Behavior_Kind::spring_elasticity: return phenotype.mechanics.attachment_elastic_constant;
-    case Behavior_Kind::adhesion_affinity: return phenotype.mechanics.cell_adhesion_affinities[target];
     case Behavior_Kind::adhesion_distance: return phenotype.mechanics.relative_maximum_adhesion_distance;
     case Behavior_Kind::repulsion: return phenotype.mechanics.cell_cell_repulsion_strength;
     case Behavior_Kind::basement_adhesion: return phenotype.mechanics.cell_BM_adhesion_strength;

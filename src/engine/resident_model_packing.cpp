@@ -96,6 +96,17 @@ static gpu_rule pack_rule(const Hypothesis_Rule& rule, std::size_t type_count, r
         {
         case Signal_Kind::substrate: packed.index = input.source.target; break;
         case Signal_Kind::pressure: packed.source = gpu_rule_input::pressure; break;
+        case Signal_Kind::internalized: packed.source = gpu_rule_input::internalized; packed.index = input.source.target; break;
+        case Signal_Kind::gradient: packed.source = gpu_rule_input::gradient; packed.index = input.source.target; break;
+        case Signal_Kind::volume: packed.source = gpu_rule_input::volume; break;
+        case Signal_Kind::custom_scalar: packed.source = gpu_rule_input::custom_scalar; packed.index = input.source.target; break;
+        case Signal_Kind::time: packed.source = gpu_rule_input::time; break;
+        case Signal_Kind::attacking: packed.source = gpu_rule_input::attacking; break;
+        case Signal_Kind::damage_delivered: packed.source = gpu_rule_input::damage_delivered; break;
+        case Signal_Kind::total_attack_time: packed.source = gpu_rule_input::total_attack_time; break;
+        case Signal_Kind::apoptotic: packed.source = gpu_rule_input::apoptotic; break;
+        case Signal_Kind::necrotic: packed.source = gpu_rule_input::necrotic; break;
+        case Signal_Kind::constant_zero: packed.source = gpu_rule_input::constant_zero; break;
         case Signal_Kind::damage: packed.source = gpu_rule_input::damage; break;
         case Signal_Kind::dead: packed.source = gpu_rule_input::dead; break;
         case Signal_Kind::contact_live:
@@ -105,6 +116,14 @@ static gpu_rule pack_rule(const Hypothesis_Rule& rule, std::size_t type_count, r
         case Signal_Kind::contact_dead:
             packed.source = gpu_rule_input::contact;
             packed.index = bind_contact(contacts.dead);
+            break;
+        case Signal_Kind::contact_apoptotic:
+            packed.source = gpu_rule_input::contact;
+            packed.index = bind_contact(contacts.apoptotic);
+            break;
+        case Signal_Kind::contact_necrotic:
+            packed.source = gpu_rule_input::contact;
+            packed.index = bind_contact(contacts.necrotic);
             break;
         case Signal_Kind::contact_type:
             if (contacts.by_type.empty())
@@ -188,6 +207,7 @@ static void pack_resident_rules(const Signal_Behavior& dictionary,
     for (const auto& rule : definition.rules)
     {
         resident_rule compiled{};
+        compiled.rate_column = no_rule_column;
         const auto descriptor = dictionary.describe_behavior(rule.behavior_index);
         switch (descriptor.kind)
         {
@@ -204,7 +224,11 @@ static void pack_resident_rules(const Signal_Behavior& dictionary,
             break;
         }
         case Behavior_Kind::cycle_entry:
-            compiled.target.behavior = resident_behavior::cycle_entry;
+        case Behavior_Kind::cycle_exit:
+            if (descriptor.target >= definition.phenotype.cycle.model().phase_links.size() ||
+                definition.phenotype.cycle.model().phase_links[descriptor.target].empty())
+                throw std::invalid_argument("Rule targets an unavailable cycle phase in " + definition.name);
+            compiled.target = {resident_behavior::cycle_entry, descriptor.target};
             compiled.rate_column = rate_width++;
             break;
         case Behavior_Kind::attack:
@@ -222,12 +246,128 @@ static void pack_resident_rules(const Signal_Behavior& dictionary,
         case Behavior_Kind::secretion:
             compiled.target = {resident_behavior::secretion, descriptor.target};
             break;
+        case Behavior_Kind::uptake:
+        case Behavior_Kind::secretion_target:
+        case Behavior_Kind::export_rate:
+            compiled.target = {descriptor.kind == Behavior_Kind::uptake ? resident_behavior::uptake :
+                descriptor.kind == Behavior_Kind::secretion_target ? resident_behavior::secretion_target :
+                resident_behavior::export_rate, descriptor.target};
+            compiled.rate_column = rate_width++;
+            program.changes_exchange_parameters = true;
+            break;
+        case Behavior_Kind::custom_scalar:
+            compiled.target = {resident_behavior::custom_scalar, descriptor.target};
+            break;
+        case Behavior_Kind::movable:
+            compiled.target.behavior = resident_behavior::movable;
+            break;
+        case Behavior_Kind::damage_rate:
+            compiled.target.behavior = resident_behavior::damage_rate;
+            compiled.rate_column = rate_width++;
+            break;
+        case Behavior_Kind::damage_repair_rate:
+            compiled.target.behavior = resident_behavior::damage_repair_rate;
+            compiled.rate_column = rate_width++;
+            break;
+        case Behavior_Kind::migration_bias:
+            compiled.target.behavior = resident_behavior::migration_bias;
+            compiled.rate_column = rate_width++;
+            break;
+        case Behavior_Kind::persistence_time:
+            compiled.target.behavior = resident_behavior::persistence_time;
+            compiled.rate_column = rate_width++;
+            break;
+        case Behavior_Kind::chemotaxis:
+            compiled.target = {resident_behavior::chemotaxis, descriptor.target};
+            compiled.rate_column = rate_width++;
+            program.changes_chemotaxis = true;
+            break;
+        case Behavior_Kind::live_phagocytosis:
+        case Behavior_Kind::fusion:
+            compiled.target = {descriptor.kind == Behavior_Kind::fusion ?
+                resident_behavior::fusion : resident_behavior::live_phagocytosis, descriptor.target};
+            compiled.rate_column = rate_width++;
+            initial.interactions_enabled = true;
+            program.changes_consumption = true;
+            break;
+        case Behavior_Kind::apoptotic_phagocytosis:
+        case Behavior_Kind::necrotic_phagocytosis:
+            compiled.target = {resident_behavior::dead_phagocytosis,
+                descriptor.kind == Behavior_Kind::apoptotic_phagocytosis ? 0u : 1u};
+            compiled.rate_column = rate_width++;
+            initial.interactions_enabled = true;
+            program.changes_consumption = true;
+            break;
+        case Behavior_Kind::other_dead_phagocytosis:
+            // Retain the rule value for output. Standard death models never use this rate.
+            compiled.target = {resident_behavior::dead_phagocytosis, 2u};
+            compiled.rate_column = rate_width++;
+            break;
+        case Behavior_Kind::immunogenicity:
+            compiled.target = {resident_behavior::immunogenicity, descriptor.target};
+            compiled.rate_column = rate_width++;
+            break;
+        case Behavior_Kind::attack_damage:
+        case Behavior_Kind::attack_duration:
+            compiled.target.behavior = descriptor.kind == Behavior_Kind::attack_damage ?
+                resident_behavior::attack_damage : resident_behavior::attack_duration;
+            compiled.rate_column = rate_width++;
+            break;
+        case Behavior_Kind::attachment_rate:
+        case Behavior_Kind::detachment_rate:
+        case Behavior_Kind::spring_elasticity:
+            compiled.target.behavior = descriptor.kind == Behavior_Kind::attachment_rate ?
+                resident_behavior::attachment_rate : descriptor.kind == Behavior_Kind::detachment_rate ?
+                resident_behavior::detachment_rate : resident_behavior::spring_elasticity;
+            compiled.rate_column = rate_width++;
+            program.changes_attachments |= descriptor.kind == Behavior_Kind::attachment_rate;
+            break;
+        case Behavior_Kind::max_attachments:
+        {
+            const auto maximum = std::max({rule.base_value, rule.min_value, rule.max_value});
+            if (std::min({rule.base_value, rule.min_value, rule.max_value}) < 0 ||
+                maximum > std::numeric_limits<int>::max())
+                throw std::invalid_argument("Attachment limit rule exceeds the supported range in " + definition.name);
+            if (initial.springs_enabled)
+                initial.spring_degree = std::max(initial.spring_degree, static_cast<unsigned int>(real(maximum)));
+            compiled.target.behavior = resident_behavior::max_attachments;
+            compiled.rate_column = rate_width++;
+            program.changes_attachments = true;
+            break;
+        }
+        case Behavior_Kind::asymmetric_division:
+            if (rule.base_value < 0 || rule.min_value < 0 || rule.max_value < 0)
+                throw std::invalid_argument("Asymmetric division rule probabilities must be nonnegative in " +
+                                            definition.name);
+            compiled.target = {resident_behavior::asymmetric_division, descriptor.target};
+            compiled.rate_column = rate_width++;
+            break;
+        case Behavior_Kind::adhesion:
+        case Behavior_Kind::repulsion:
+        case Behavior_Kind::adhesion_affinity:
+            compiled.target = {descriptor.kind == Behavior_Kind::adhesion ? resident_behavior::adhesion :
+                descriptor.kind == Behavior_Kind::repulsion ? resident_behavior::repulsion :
+                resident_behavior::adhesion_affinity, descriptor.target};
+            compiled.rate_column = rate_width++;
+            program.changes_pair_strengths = true;
+            break;
+        case Behavior_Kind::adhesion_distance:
+            compiled.target.behavior = resident_behavior::adhesion_distance;
+            compiled.rate_column = rate_width++;
+            program.changes_pair_strengths = true;
+            program.changes_adhesion_distance = true;
+            break;
+        case Behavior_Kind::basement_adhesion:
+        case Behavior_Kind::basement_repulsion:
+            // Stock models expose these settings without installing a membrane callback.
+            compiled.target.behavior = descriptor.kind == Behavior_Kind::basement_adhesion ?
+                resident_behavior::basement_adhesion : resident_behavior::basement_repulsion;
+            compiled.rate_column = rate_width++;
+            break;
         default:
             throw std::invalid_argument("Unsupported resident CUDA rule behavior " + rule.behavior);
         }
-        if (compiled.target.behavior == resident_behavior::cycle_entry ||
-            compiled.target.behavior == resident_behavior::attack ||
-            compiled.target.behavior == resident_behavior::transformation)
+        if (compiled.rate_column != no_rule_column)
             rates.bindings.push_back({compiled.target.key(), compiled.rate_column});
         compiled.rule = pack_rule(rule, definitions.ordered.size(), program);
         program.rules.push_back(compiled);
@@ -273,10 +413,6 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		const auto& secretion = phenotype.secretion;
 		auto& death = phenotype.death;
 		const auto mode = pack_motility_bias(behavior.motility_bias);
-		const auto cycle_code = phenotype.cycle.model().code;
-		if (cycle_code != standard_models().live.code && cycle_code != standard_models().Ki67_advanced.code)
-			throw std::invalid_argument("Unsupported resident CUDA cycle " + phenotype.cycle.model().name +
-			                            " for cell definition " + definition->name);
 		if (phenotype.death.dead ||
 		    death.rates.size() != resident_death_models || death.find_death_model_index(standard_models().apoptosis.code) < 0 ||
 		    death.find_death_model_index(standard_models().necrosis.code) < 0)
@@ -296,12 +432,13 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 			throw std::invalid_argument("Invalid resident CUDA per-type parameters for " + definition->name);
 		resident_type type{};
 		type.id = definition->type;
+		type.apoptosis_first = death.find_death_model_index(standard_models().apoptosis.code) == 0;
 		const auto& interactions = phenotype.cell_interactions;
 		if (interactions.live_phagocytosis_rates.size() != types || interactions.fusion_rates.size() != types ||
 		    interactions.attack_rates.size() != types || interactions.immunogenicities.size() != types)
 			throw std::invalid_argument("Invalid resident CUDA interaction rates for " + definition->name);
-		type.dead_phagocytosis[death.find_death_model_index(standard_models().apoptosis.code)] = interactions.apoptotic_phagocytosis_rate;
-		type.dead_phagocytosis[death.find_death_model_index(standard_models().necrosis.code)] = interactions.necrotic_phagocytosis_rate;
+		type.dead_phagocytosis[0] = interactions.apoptotic_phagocytosis_rate;
+		type.dead_phagocytosis[1] = interactions.necrotic_phagocytosis_rate;
 		type.attachment_limit = mechanics.maximum_number_of_attachments;
 		type.attach_rate = mechanics.attachment_rate;
 		type.detach_rate = mechanics.detachment_rate;
@@ -406,7 +543,11 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 	if (program.contacts.width && program.contacts.by_type.empty())
 		program.contacts.by_type.resize(types, no_rule_column);
 	packed.store_custom = std::any_of(initial.conserved_custom.begin(), initial.conserved_custom.end(),
-	    [](unsigned char conserved) { return conserved != 0; });
+	    [](unsigned char conserved) { return conserved != 0; }) ||
+	    std::any_of(program.signals.begin(), program.signals.end(),
+	        [](const auto& signal) { return signal.source == gpu_rule_input::custom_scalar; }) ||
+	    std::any_of(program.rules.begin(), program.rules.end(),
+	        [](const auto& rule) { return rule.target.behavior == resident_behavior::custom_scalar; });
 	return packed;
 
 }

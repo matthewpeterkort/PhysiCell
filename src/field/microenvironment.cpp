@@ -258,8 +258,6 @@ void initialize_microenvironment(Microenvironment& field)
             load_initial_conditions_from_csv(field, options.initial_field_file->path);
     }
 
-    if (options.track_internalized_substrates_in_each_agent)
-        throw std::invalid_argument("Resident CUDA cells require a field without intracellular tracking");
     field.display_information(std::cout);
 }
 

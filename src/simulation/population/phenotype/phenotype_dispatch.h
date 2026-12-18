@@ -11,7 +11,8 @@ namespace BioFVM
 // The slot remains global even when only a batch of its volume column
 // is on device. Cell IDs, rates, positions and RNG keys use that slot.
 template<class Rule>
-static void update_host_volumes(const ExecutionSpace& owner, gpu_resident_cells& p, real dt, cell_slot first, cell_slot end, Rule rule)
+static void update_host_volumes(const ExecutionSpace& owner, gpu_resident_cells& p, real dt, real time,
+                                cell_slot first, cell_slot end, Rule rule)
 {
     auto& pipeline = p.volume_staging.local_pipeline(owner);
     pipeline.ready.record(pipeline.owner);
@@ -31,7 +32,8 @@ static void update_host_volumes(const ExecutionSpace& owner, gpu_resident_cells&
         auto view = p.view;
         view.volumes = {.tail = device, .first_host = first};
         resident_phenotype(space, rows,
-            0, view, p.field.concentrations.data(), p.field.p.nv, dt, p.phenotype_epoch, first, rows, rule);
+            0, view, p.field.concentrations.data(), p.field.p.nv, dt, p.phenotype_epoch, first, rows, rule,
+            p.field.p.nx, p.field.p.ny, p.field.p.nz, p.spacing, time);
         Kokkos::deep_copy(space, source, staging);
         ++submitted;
         first += rows;
@@ -45,7 +47,7 @@ static void update_host_volumes(const ExecutionSpace& owner, gpu_resident_cells&
 }
 
 template<class Rule>
-static void dispatch_phenotype_rows(gpu_resident_cells& p, real dt, Rule rule)
+static void dispatch_phenotype_rows(gpu_resident_cells& p, real dt, real time, Rule rule)
 {
     static_assert(std::is_trivially_copyable_v<Rule>, "Device rules must be passed by value");
     auto& field = p.field;
@@ -62,7 +64,7 @@ static void dispatch_phenotype_rows(gpu_resident_cells& p, real dt, Rule rule)
                    {
                        resident_phenotype(space, static_cast<std::size_t>(count) * resident_block, first, p.view,
                                           field.concentrations.data(), field.p.nv, dt, p.phenotype_epoch, 0, prefix,
-                                          rule);
+                                          rule, field.p.nx, field.p.ny, field.p.nz, p.spacing, time);
                    });
     if (prefix == active)
         return;
@@ -70,14 +72,14 @@ static void dispatch_phenotype_rows(gpu_resident_cells& p, real dt, Rule rule)
         const auto first_block = static_cast<cell_slot>(first);
         const auto end = std::min<cell_slot>(active, split +
             (first_block + blocks) * resident_block);
-        update_host_volumes(space, p, dt, split + first_block * resident_block, end, rule);
+        update_host_volumes(space, p, dt, time, split + first_block * resident_block, end, rule);
     });
 }
-static void update_phenotype_rows(gpu_resident_cells& p, real dt)
+static void update_phenotype_rows(gpu_resident_cells& p, real dt, real time)
 {
     if (p.extensions)
-        dispatch_phenotype_rows(p, dt, p.extensions->phenotype());
+        dispatch_phenotype_rows(p, dt, time, p.extensions->phenotype());
     else
-        dispatch_phenotype_rows(p, dt, extensions::NoPhenotype{});
+        dispatch_phenotype_rows(p, dt, time, extensions::NoPhenotype{});
 }
 } // namespace BioFVM

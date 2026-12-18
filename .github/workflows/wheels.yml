@@ -148,12 +148,17 @@ jobs:
         if: matrix.backend == 'xpu'
         run: |
           source /opt/intel/oneapi/setvars.sh
+          # Give the OpenCL CPU JIT more stack when compiling mechanics kernels.
+          ulimit -S -s 65536
           export PHYSICELL_SYCL_DEVICE=cpu ONEAPI_DEVICE_SELECTOR=opencl:cpu
+          # Avoid the OpenCL CPU vectorizer crash in the mechanics regressions.
+          export CL_CONFIG_USE_VECTORIZER=false
           export SYCL_CACHE_PERSISTENT=1
           /tmp/wheel-smoke/bin/python -m pip install pytest
           ln -s /tmp/package/project_gpu project_gpu
           /tmp/wheel-smoke/bin/python -m pytest -q tests/test_validation.py tests/test_resident_model.py \
-            tests/test_glioblastoma.py tests/test_checkpoint.py::test_advanced_ki67_division_and_restart \
+            tests/test_glioblastoma.py tests/test_checkpoint.py::test_standard_cycle_division_and_restart \
+            tests/test_checkpoint.py::test_per_cell_parameters_drive_exchange_and_survive_restart \
             tests/test_python_bindings.py::TestPythonBindings::test_resume_in_new_directory \
             --require-gpu -k 'not peer_treatment'
       - uses: actions/upload-artifact@v4

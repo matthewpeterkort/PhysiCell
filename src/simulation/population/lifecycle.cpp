@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 namespace BioFVM
 {
@@ -38,6 +39,9 @@ static KOKKOS_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
     daughter = parent;
     if (view.cytoplasmic_target)
         view.cytoplasmic_target[slot] *= real(0.5);
+    if (view.internalized_substrates)
+        for (unsigned int s = 0; s < view.substrates_count; ++s)
+            view.internalized_at(slot)[s] *= real(0.5);
     resident_copy_columns(view, slot, daughter_slot);
     view.rule_state.inherit(slot, daughter_slot);
     daughter.id = daughter_id;
@@ -68,9 +72,24 @@ static KOKKOS_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
     {
         auto random = cell_random(view.seed, epoch, daughter.id, 13, 0);
         const auto* probabilities = view.asymmetric_probabilities + parent.type * view.types_count;
+        real symmetric_adjustment = 0;
+        if (view.rule_program.rates.offsets)
+        {
+            real total = 0;
+            for (unsigned int type = 0; type < view.types_count; ++type)
+                total += view.rule_value(slot, resident_behavior::asymmetric_division, type, probabilities[type]);
+            symmetric_adjustment = Kokkos::max(real(0), total - real(1));
+            const auto symmetric = view.rule_value(slot, resident_behavior::asymmetric_division, parent.type,
+                                                   probabilities[parent.type]);
+            if (symmetric_adjustment > symmetric + real(8) * std::numeric_limits<real>::epsilon())
+                resident_set_bits(&view.control->exhausted, invalid_division_probabilities, view.distributed);
+        }
         for (unsigned int type = 0; type < view.types_count; ++type)
         {
-            if (random <= probabilities[type])
+            auto probability = view.rule_value(slot, resident_behavior::asymmetric_division, type, probabilities[type]);
+            if (type == parent.type)
+                probability = Kokkos::max(real(0), probability - symmetric_adjustment);
+            if (random <= probability)
             {
                 if (type != parent.type)
                 {
@@ -78,7 +97,7 @@ static KOKKOS_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
                 }
                 break;
             }
-            random -= probabilities[type];
+            random -= probability;
         }
     }
     for (auto& velocity : daughter.previous_velocity)

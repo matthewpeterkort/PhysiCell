@@ -22,7 +22,9 @@ static KOKKOS_FUNCTION gpu_phenotype_input resident_phenotype_input(const reside
     return {cell.total_volume, state.nuclear, state.fluid, state.nuclear_solid, state.cytoplasmic_solid,
         view.calcified ? view.calcified[slot] : real(0), profile.target_fluid, nuclear_target, profile.target_ratio,
         rates.fluid, rates.nuclear, rates.cytoplasmic, rates.calcification,
-        view.damage ? view.damage[slot] : real(0), profile.damage, profile.repair};
+        view.damage ? view.damage[slot] : real(0),
+        resident_rule_rate(view, slot, resident_behavior::damage_rate, 0, profile.damage),
+        resident_rule_rate(view, slot, resident_behavior::damage_repair_rate, 0, profile.repair)};
 }
 
 static KOKKOS_FUNCTION real inactive_rupture_volume(real total)
@@ -68,6 +70,23 @@ static KOKKOS_FUNCTION void stop_secretion(const resident_view& view, cell_slot 
 {
     for (unsigned int s = 0; s < view.substrates_count; ++s)
         resident_set_rate(view, slot, s, 0);
+    if (view.rule_program.changes_exchange_parameters)
+    {
+        const auto& type = view.types[view.cells[slot].type];
+        auto* values = view.rule_state.rates_at(slot);
+        for (auto i = type.first_rule; i < type.last_rule; ++i)
+        {
+            const auto& rule = view.rule_program.rules[i];
+            if (rule.target.behavior == resident_behavior::uptake)
+            {
+                auto& rate = values[rule.rate_column];
+                if (rate != no_rule_result)
+                    rate *= real(0.10);
+            }
+            else if (rule.target.behavior == resident_behavior::export_rate)
+                values[rule.rate_column] = 0;
+        }
+    }
 }
 
 static KOKKOS_FUNCTION void resident_start_death(const resident_view& view, cell_slot slot, const resident_type& type,
@@ -115,13 +134,20 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
         for (int axis = 0; axis < 3; ++axis)
             view.bias_direction[slot].axes[axis] = type.motility.bias_direction[axis];
     resident_store_rates(view, slot, type.secretion, type.death_rates);
+    if (view.substrate_profiles)
+        view.substrate_profiles[slot] = 0;
+    if (view.affinity_profiles)
+        view.affinity_profiles[slot] = 0;
+    if (view.attachment_limits)
+        view.attachment_limits[slot] = type.attachment_limit;
     view.rule_state.change_type(slot);
 }
 
 template <class Rule>
 static void resident_phenotype(const ExecutionSpace& space, std::size_t work_items, cell_slot first, resident_view view,
                                const real* density, unsigned int voxels, real dt, std::uint64_t epoch, cell_slot begin,
-                               cell_slot rows, Rule rule)
+                               cell_slot rows, Rule rule, unsigned int nx, unsigned int ny, unsigned int nz,
+                               gpu_gradient_spacing spacing, real time)
 {
     Kokkos::parallel_for("resident_phenotype", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         constexpr bool custom = !std::is_same_v<Rule, extensions::NoPhenotype>;
@@ -165,7 +191,8 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
         for (auto i = type.first_rule; voxel >= 0 && i < type.last_rule; ++i)
         {
             const auto& rule = view.rule_program.rules[i];
-            const resident_signal_reader read_signal{view, density, voxels, static_cast<unsigned int>(voxel), slot};
+            const resident_signal_reader read_signal{
+                view, density, voxels, static_cast<unsigned int>(voxel), slot, nx, ny, nz, spacing, time};
             const auto result = evaluate_rule(view.rule_program.signals, rule.rule, cell.death >= 0, read_signal);
             if (result == no_rule_result)
                 continue;
@@ -174,8 +201,10 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
             case resident_behavior::migration_speed: view.migration_speed[slot] = result; break;
             case resident_behavior::death_rate: resident_set_rate(view, slot, resident_max_substrates + rule.target.index, result); break;
             case resident_behavior::secretion: resident_set_rate(view, slot, rule.target.index, result); break;
+            case resident_behavior::custom_scalar: resident_custom(view, slot)[rule.target.index] = result; break;
+            case resident_behavior::movable: cell.movable = result > real(0.5); break;
             case resident_behavior::cycle_entry:
-                if (cell.death < 0 && cell.phase == type.live_phase)
+                if (cell.death < 0 && cell.phase == type.live_phase + rule.target.index)
                 {
                     cycle_entry_rate = result;
                     view.rule_state.rates_at(slot)[rule.rate_column] = result;
@@ -183,6 +212,31 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
                 break;
             case resident_behavior::attack:
             case resident_behavior::transformation:
+            case resident_behavior::uptake:
+            case resident_behavior::secretion_target:
+            case resident_behavior::export_rate:
+            case resident_behavior::damage_rate:
+            case resident_behavior::damage_repair_rate:
+            case resident_behavior::migration_bias:
+            case resident_behavior::persistence_time:
+            case resident_behavior::chemotaxis:
+            case resident_behavior::live_phagocytosis:
+            case resident_behavior::dead_phagocytosis:
+            case resident_behavior::fusion:
+            case resident_behavior::immunogenicity:
+            case resident_behavior::attack_damage:
+            case resident_behavior::attack_duration:
+            case resident_behavior::attachment_rate:
+            case resident_behavior::detachment_rate:
+            case resident_behavior::max_attachments:
+            case resident_behavior::spring_elasticity:
+            case resident_behavior::asymmetric_division:
+            case resident_behavior::adhesion:
+            case resident_behavior::repulsion:
+            case resident_behavior::adhesion_affinity:
+            case resident_behavior::adhesion_distance:
+            case resident_behavior::basement_adhesion:
+            case resident_behavior::basement_repulsion:
                 view.rule_state.rates_at(slot)[rule.rate_column] = result;
                 break;
             }

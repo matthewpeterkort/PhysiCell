@@ -98,7 +98,7 @@ void Resident_Population::advance(double t)
 	    cycle_elapsed > steps.phenotype - 0.5 * steps.diffusion ? cycle_elapsed : 0.0;
 	const auto mechanics_step = !initialized ? steps.mechanics :
 	    mechanics_elapsed > steps.mechanics - 0.5 * steps.diffusion ? mechanics_elapsed : 0.0;
-	advance_resident_cells(*resident_cells, steps.diffusion, cycle_step, mechanics_step);
+	advance_resident_cells(*resident_cells, steps.diffusion, cycle_step, mechanics_step, t);
 	if (cycle_step > 0.0)
 		last_cell_cycle_time = t;
 	if (mechanics_step > 0.0)

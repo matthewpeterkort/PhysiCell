@@ -64,13 +64,13 @@ This standalone simulator implements a subset of [PhysiCell 1.14.2](https://gith
 
 | Supported | Outside the current scope |
 | --- | --- |
-| Regular 2D and 3D Cartesian grids with up to eight substrates and fixed-concentration faces | Fixed interior field nodes, intracellular substrate tracking |
-| Live and advanced Ki67 cycles, apoptosis, necrosis, built-in motility, springs, and cell interactions | Other cell cycles, custom C++ callbacks, intracellular plug-ins |
+| Regular 2D and 3D Cartesian grids with up to eight substrates, fixed-concentration faces, and optional per-cell substrate tracking | Fixed interior field nodes |
+| Standard cell cycles, apoptosis, necrosis, built-in motility, springs, and cell interactions | Custom C++ callbacks and intracellular plug-ins |
 | Scheduled cell insertion and the compiled glioblastoma model | Loading arbitrary device extensions at runtime |
-| CBHG v3 rules with substrate, pressure, damage, dead-state, and contact-count signals. Targets include secretion, migration speed, apoptosis, necrosis, cycle entry, attack, and cell-type transitions. | Other CBHG signals and targets |
+| [CBHG v3 cell behavior rules](settings-reference.md#cell-behavior-rules), including substrate exchange, cycle rates, custom data, mechanics, and cell interactions | Other rule protocols |
 | YAML models, CSV cell positions, CSV or MAT initial fields, compact and legacy snapshot layouts | Native XML loading, MultiCellDS output, direct PhysiCell Studio integration |
 
-Use the [XML converter](../scripts/convert_model_xml.py) to migrate settings, then validate the resulting YAML. Models that depend on host callbacks, unsupported cycle types, or plugins still need a model port.
+Use the [XML converter](../scripts/convert_model_xml.py) to migrate settings, then validate the resulting YAML. Models that depend on host callbacks or plugins still need a model port.
 
 ## Configure a model
 
@@ -85,7 +85,7 @@ Validation parses the model, reads inputs and checks dimensions, feature support
 
 ### YAML reference
 
-See the [PhysiCell settings reference](settings-reference.md) for XML-to-YAML mappings, supported settings and upstream compatibility gaps.
+See the [PhysiCell settings reference](settings-reference.md) for XML-to-YAML mappings and supported settings.
 
 ### Configure a 2D domain
 
@@ -236,7 +236,7 @@ model.duration = 2
 result = model.simulate(output_dir="output/python-import", snapshots=True)
 ```
 
-Use `Model.from_xml("path/to/PhysiCell_settings.xml")` for a legacy file. Both loaders resolve relative input paths from the file's directory by default. Pass `input_root` if the project uses a different base directory. A model built in Python defaults to the directory where you construct it. XML import uses the [existing converter](settings-reference.md#convert-an-xml-model) and follows the engine's [settings support](settings-reference.md#support-gaps).
+Use `Model.from_xml("path/to/PhysiCell_settings.xml")` for a legacy file. Both loaders resolve relative input paths from the file's directory by default. Pass `input_root` if the project uses a different base directory. A model built in Python defaults to the directory where you construct it. XML import uses the [existing converter](settings-reference.md#convert-an-xml-model) and follows the [settings reference](settings-reference.md).
 
 A `CellType` you create in Python can be configured before or after you pass it to `Model`. Loaded models expose the same `CellType` interface. Browse their cell types, then select one to edit.
 

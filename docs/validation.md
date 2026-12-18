@@ -34,6 +34,8 @@ The [wheel workflow](../.github/workflows/wheels.yml) builds the base package an
 
 The Intel OpenCL CPU runtime has produced incorrect prefix sums in a standalone Kokkos 5.3.1 test with oneAPI 2026.3. The 2,048-element case passed, while the 3,376-element case first diverged at index 2,049. Incorrect offsets can cause a crash during neighbor search. The SYCL CPU path uses a single work item for engine scans to avoid the faulty cross-work-group operation. CUDA and physical SYCL GPUs keep the parallel scan.
 
+The wheel workflow disables the OpenCL CPU vectorizer for its engine and binding regressions. The 4,096-cell motility cases reproduced the crash with vectorization enabled. The CPU device uses a stable host sort because oneDPL's device radix sort requires subgroup vectorization.
+
 ## Exact checks
 
 IDs and graph references are integers. The [snapshot tests](../tests/test_snapshot.py) cover large IDs, malformed payloads and both scalar widths. Within one precision, the [integration tests](../tests/test_python_bindings.py) compare decoded compact and legacy values by their bits. The two file layouts have different bytes. A state fingerprint is a fast regression signal and cannot establish equality by itself.

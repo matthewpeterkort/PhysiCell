@@ -26,7 +26,7 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phenotype_
     if (p.capture_contacts)
         p.contact_rows = p.work_rows;
     const resident_contact_geometry contacts{p.contact_locations.data(), p.contact_members.data(),
-        p.contact_heads.data(), p.contact_population.data(), p.contact_ids, p.mechanics_voxels};
+        p.contact_heads.data(), p.contact_population.data(), p.contact_ids, p.mechanics_voxels, p.contact_reach};
     const auto compact = !p.view.members;
     const auto& masks = p.mechanics_index.masks;
     if (masks.data())
@@ -46,8 +46,11 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phenotype_
     if (compact)
         resident_build_index(p, p.mechanics_index, p.mechanics_voxels, blocks);
     const resident_pair_view view{p.motion.mechanics_grid, p.pairs.data(), p.view.locations, p.centers.data(), p.voxel_reach.data(),
-        p.mechanics_index.ranges, p.mechanics_index.sorted_slots, p.neighbor_offsets.data(), p.neighbors.data(), p.affinities.data(), nullptr,
-        p.types_count, p.heads.data(), p.members.data(), p.maximum_extent.data(), p.view.types, p.type_pair_strengths.data()};
+        p.mechanics_index.ranges, p.mechanics_index.sorted_slots, p.neighbor_offsets.data(), p.neighbors.data(),
+        p.affinities.data(), p.view.affinity_profiles,
+        p.types_count, p.heads.data(), p.members.data(), p.maximum_extent.data(), p.view.types, p.type_pair_strengths.data(), {},
+        p.view.rule_program.changes_pair_strengths ? p.view.rule_program.rates : rule_rate_index{},
+        p.view.rule_state.rates, p.view.rule_state.rate_width};
     const bool interactions = p.interaction_events.data() != nullptr;
     if (p.interaction_claims.data())
         fill_bytes(p.interaction_claims.data(), 0xff,
@@ -58,7 +61,13 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phenotype_
         else
             launch(std::false_type{});
     };
-    const auto launch_mechanics = [&](auto implicit, auto custom_motion, const auto& geometry)
+    const auto with_pair_parameters = [&](auto launch) {
+        if (p.view.affinity_profiles || p.view.rule_program.changes_pair_strengths)
+            launch(std::true_type{});
+        else
+            launch(std::false_type{});
+    };
+    const auto launch_mechanics = [&](auto implicit, auto custom_motion, const auto& geometry, auto parameters)
     {
         with_contact_observation(
             [&](auto observe)
@@ -70,7 +79,7 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phenotype_
                         [&](const ExecutionSpace& space, auto first, auto count)
                         {
                             resident_mechanics<decltype(implicit)::value, decltype(custom_motion)::value,
-                                               decltype(observe)::value, decltype(attack)::value>(
+                                               decltype(observe)::value, decltype(attack)::value, decltype(parameters)::value>(
                                 space, static_cast<std::size_t>(count) * resident_block, first, p.view, geometry,
                                 p.velocities.data(), p.contact_counts, field.concentrations.data(), field.p.nx,
                                 field.p.ny, field.p.nz, field.p.nv, p.spacing, mechanics_dt, p.mechanics_epoch,
@@ -96,19 +105,21 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phenotype_
                                                p.mechanics_index.sorted_slots, cells, p.sorted_positions);
                                        });
             const auto geometry = resident_fine_pairs(p, p.sorted_positions, cells);
-            if (!p.velocities.data())
-                return launch_mechanics(std::true_type{}, std::false_type{}, geometry);
-            with_contact_observation(
-                [&](auto observe)
-                {
-                    field.devices.dispatch(p.cell_scope, blocks,
-                                           [&](const ExecutionSpace& space, auto first, auto count)
-                                           {
-                                               spatial_forces<decltype(observe)::value>(
-                                                   space, static_cast<std::size_t>(count) * resident_block, first,
-                                                   p.view, geometry, p.velocities.data(), p.contact_counts);
-                                           });
-                });
+            with_pair_parameters([&](auto parameters) {
+                if (!p.velocities.data())
+                    return launch_mechanics(std::true_type{}, std::false_type{}, geometry, parameters);
+                with_contact_observation(
+                    [&](auto observe)
+                    {
+                        field.devices.dispatch(p.cell_scope, blocks,
+                                               [&](const ExecutionSpace& space, auto first, auto count)
+                                               {
+                                                   spatial_forces<decltype(observe)::value, decltype(parameters)::value>(
+                                                       space, static_cast<std::size_t>(count) * resident_block, first,
+                                                       p.view, geometry, p.velocities.data(), p.contact_counts);
+                                               });
+                    });
+            });
         });
         if (p.velocities.data())
         {
@@ -130,10 +141,13 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phenotype_
                 launch_movement(std::integral_constant<spatial_dimension, spatial_dimension::space_xyz>{});
         }
     }
-    else if (p.ordered_contacts)
-        launch_mechanics(std::false_type{}, std::true_type{}, view);
     else
-        launch_mechanics(std::false_type{}, std::false_type{}, view);
+        with_pair_parameters([&](auto parameters) {
+            if (p.ordered_contacts)
+                launch_mechanics(std::false_type{}, std::true_type{}, view, parameters);
+            else
+                launch_mechanics(std::false_type{}, std::false_type{}, view, parameters);
+        });
     if (p.ordered_contacts)
         p.extensions->contacts(extensions::ContactPhase(p, mechanics_dt, phenotype_due));
     if (p.detachments.data())

@@ -156,7 +156,8 @@ static void resident_propose_detachment(std::size_t work_items, resident_view vi
         if (slot >= view.control->count)
             return;
         const auto& cell = view.cells[slot];
-        const auto probability = view.types[cell.type].detach_rate * dt;
+        const auto probability = view.rule_value(slot, resident_behavior::detachment_rate, 0,
+                                                 view.types[cell.type].detach_rate) * dt;
         const auto* edges = resident_springs(view, slot);
         auto* targets = candidates + spring_row_offset(slot, view.spring_degree);
         unsigned int count = 0;
@@ -182,9 +183,10 @@ struct resident_spring_contact
         const auto& actor = view.cells[slot];
         const auto& type = view.types[actor.type];
         const auto& target = view.cells[other];
-        if (view.spring_counts[slot] < type.attachment_limit &&
-            view.spring_counts[other] < view.types[target.type].attachment_limit &&
-            event_occurs(type.attach_rate * dt * pair_affinity(pairs, slot, target.type),
+        if (view.spring_counts[slot] < view.attachment_limit(slot) &&
+            view.spring_counts[other] < view.attachment_limit(other) &&
+            event_occurs(view.rule_value(slot, resident_behavior::attachment_rate, 0, type.attach_rate) *
+                         dt * pair_affinity(pairs, slot, target.type),
                          view.seed, epoch, actor.id, 10, draw, true))
             resident_attach(view, slot, other, spring_owner::adhesion);
     }
@@ -204,7 +206,8 @@ static void resident_commit_springs(resident_view view, resident_pair_view pairs
         for (cell_slot slot = 0; slot < view.control->count; ++slot)
         {
             const auto& type = view.types[view.cells[slot].type];
-            if (type.attach_rate > 0.0 && view.spring_counts[slot] < type.attachment_limit)
+            if (view.rule_value(slot, resident_behavior::attachment_rate, 0, type.attach_rate) > 0.0 &&
+                view.spring_counts[slot] < view.attachment_limit(slot))
             {
                 gpu_pair_result result{};
                 visit_pairs<true>(pairs, slot, result, nullptr, resident_spring_contact{view, pairs, slot, dt, epoch});
@@ -221,7 +224,7 @@ static void resident_spring_forces(std::size_t work_items, resident_view view, r
             return;
         auto& velocity = velocities[slot].axes;
         const auto type = view.cells[slot].type;
-        const auto elasticity = view.types[type].elasticity;
+        const auto elasticity = view.rule_value(slot, resident_behavior::spring_elasticity, 0, view.types[type].elasticity);
         const auto motility = view.motility_or_zero(slot);
         for (int axis = 0; axis < 3; ++axis)
             velocity[axis] += motility.axes[axis];
@@ -233,7 +236,8 @@ static void resident_spring_forces(std::size_t work_items, resident_view view, r
             const auto other = targets[i];
             const auto other_type = view.cells[other].type;
             const auto own = elasticity * pair_affinity(pairs, slot, other_type);
-            const auto their = view.types[other_type].elasticity * pair_affinity(pairs, other, type);
+            const auto their = view.rule_value(other, resident_behavior::spring_elasticity, 0, view.types[other_type].elasticity) *
+                pair_affinity(pairs, other, type);
             const auto strength = sqrt(own * their);
             for (int axis = 0; axis < 3; ++axis)
                 velocity[axis] += strength * coordinate_delta(view.locations[other].position[axis],
