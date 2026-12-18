@@ -78,7 +78,7 @@
 #include <stdexcept>
 #include "output/snapshot.h"
 #include "checkpoint/archive.h"
-#include "config/initial_tissue.h"
+#include "config/initial/initial_tissue.h"
 
 using namespace BioFVM;
 

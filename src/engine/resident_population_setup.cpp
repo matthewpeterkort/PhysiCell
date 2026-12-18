@@ -67,7 +67,7 @@
 
 #include "resident_population.h"
 #include "output/snapshot.h"
-#include "config/initial_tissue.h"
+#include "config/initial/initial_tissue.h"
 #include "resident_model_packing.h"
 #include "gpu/context.h"
 #include "simulation/motion_grid.h"

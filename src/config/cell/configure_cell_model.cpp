@@ -1,6 +1,8 @@
 #include "configure_cell_model.h"
 
-#include "yaml_config.h"
+#include "cell_config.h"
+
+#include "config/yaml_config.h"
 #include "cell_model/model.h"
 
 namespace PhysiCell {

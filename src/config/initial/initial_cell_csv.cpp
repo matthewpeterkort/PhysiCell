@@ -65,7 +65,7 @@
 ###############################################################################
 */
 
-#include "config/initial_cell_csv.h"
+#include "config/initial/initial_cell_csv.h"
 
 #include "cell_model/cell_definitions.h"
 #include "cell_model/signal_behavior.h"

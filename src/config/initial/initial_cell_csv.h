@@ -2,7 +2,7 @@
 
 #include <string>
 
-#include "config/initial_tissue.h"
+#include "config/initial/initial_tissue.h"
 
 namespace PhysiCell
 {

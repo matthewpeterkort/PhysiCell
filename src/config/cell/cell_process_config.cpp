@@ -66,7 +66,7 @@
 */
 
 #include "cell_config.h"
-#include "constants.h"
+#include "cell_model/constants.h"
 #include "numerics/vector_math.h"
 
 #include <algorithm>

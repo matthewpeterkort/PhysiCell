@@ -68,7 +68,7 @@
 #pragma once
 
 #include "extensions/model.h"
-#include "host_random.h"
+#include "config/initial/host_random.h"
 #include "yaml_config.h"
 
 #include <optional>

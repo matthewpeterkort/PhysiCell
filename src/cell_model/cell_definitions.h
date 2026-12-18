@@ -81,8 +81,6 @@
 #include "phenotype.h"
 #include "constants.h"
 
-#include "config/settings.h"
-
 #include "standard_models.h"
 #include "rules.h"
 
@@ -131,10 +129,6 @@ public:
     std::unordered_map<std::string, int> cell_definition_indices_by_name;
     std::unordered_map<int, int> cell_definition_indices_by_type;
 };
-
-class Config_Node;
-void configure_cell_definitions(Config_Node root, BioFVM::Microenvironment& microenvironment,
-                                Cell_Definitions& definitions);
 
 Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, const std::string& search_string);
 Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, int search_type);
