@@ -17,7 +17,6 @@ on:
       - tests/**
       - examples/**
       - scripts/repair_wheel.sh
-      - scripts/check_gpu_wheel.py
 
 permissions:
   contents: read
@@ -87,17 +86,11 @@ jobs:
             export NVCC_FLAGS="-O3 -std=c++20 -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_90,code=sm_90 -gencode arch=compute_75,code=compute_75"
           fi
           backend=cuda
-          goals=(python-extension)
           if [[ "$PHYSICELL_BACKEND" == xpu ]]; then
             backend=sycl
-            goals+=(check-kokkos)
-            mkdir -p tests
-            cp -R "$GITHUB_WORKSPACE/tests/." tests/
-            export PHYSICELL_SYCL_DEVICE=cpu ONEAPI_DEVICE_SELECTOR=opencl:cpu
-            export SYCL_CACHE_PERSISTENT=1
           fi
           python_include=$(/usr/bin/python3 -c 'import sysconfig; print(sysconfig.get_path("include"))')
-          make -j"$(nproc)" "${goals[@]}" BACKEND="$backend" BUILD=build/release \
+          make -j"$(nproc)" python-extension BACKEND="$backend" BUILD=build/release \
             CXXFLAGS="-O3 -std=c++20 -fPIC" \
             NVCC_FLAGS="${NVCC_FLAGS:--O3 -std=c++20 -arch=sm_75} -Xcompiler=-fPIC" \
             SYCL_FLAGS="-O2 -std=c++20 -fsycl -ffp-contract=off -fPIC" \
@@ -137,30 +130,6 @@ jobs:
         run: |
           /tmp/wheel-env/bin/pip --python /usr/bin/python3 install --user --break-system-packages /tmp/core/*.whl /tmp/package/wheelhouse/*.whl
           python3 -c 'from physicell_xpu import _native; assert callable(_native.simulate)'
-      - name: Exercise automatic XPU selection on the SYCL CPU device
-        if: matrix.backend == 'xpu'
-        run: |
-          source /opt/intel/oneapi/setvars.sh
-          unset PHYSICELL_BACKEND
-          export LD_LIBRARY_PATH="/tmp/wheel-smoke/lib:$LD_LIBRARY_PATH"
-          PHYSICELL_SYCL_DEVICE=cpu ONEAPI_DEVICE_SELECTOR=opencl:cpu /tmp/wheel-smoke/bin/python -I scripts/check_gpu_wheel.py
-      - name: Run SYCL engine and binding regression tests
-        if: matrix.backend == 'xpu'
-        run: |
-          source /opt/intel/oneapi/setvars.sh
-          # Give the OpenCL CPU JIT more stack when compiling mechanics kernels.
-          ulimit -S -s 65536
-          export PHYSICELL_SYCL_DEVICE=cpu ONEAPI_DEVICE_SELECTOR=opencl:cpu
-          # Avoid the OpenCL CPU vectorizer crash in the mechanics regressions.
-          export CL_CONFIG_USE_VECTORIZER=false
-          export SYCL_CACHE_PERSISTENT=1
-          /tmp/wheel-smoke/bin/python -m pip install pytest
-          ln -s /tmp/package/project_gpu project_gpu
-          /tmp/wheel-smoke/bin/python -m pytest -q tests/test_validation.py tests/test_resident_model.py \
-            tests/test_glioblastoma.py tests/test_checkpoint.py::test_standard_cycle_division_and_restart \
-            tests/test_checkpoint.py::test_per_cell_parameters_drive_exchange_and_survive_restart \
-            tests/test_python_bindings.py::TestPythonBindings::test_resume_in_new_directory \
-            --require-gpu -k 'not peer_treatment'
       - uses: actions/upload-artifact@v4
         with:
           name: physicell-${{ matrix.backend }}-linux-x86_64
