@@ -33,6 +33,11 @@ class BuildGpuExtension(build_ext):
         objects = (Path(self.build_temp) / f"physicell-{backend}").resolve()
         output = Path(self.get_ext_fullpath(ext.name))
         output.parent.mkdir(parents=True, exist_ok=True)
+        prebuilt = os.environ.get("PHYSICELL_PREBUILT_EXTENSION")
+        if prebuilt:
+            shutil.copyfile(Path(prebuilt).resolve(strict=True), output)
+            return
+
         include = sysconfig.get_path("include")
         platform_include = sysconfig.get_path("platinclude")
         includes = " ".join(f"-I{shlex.quote(path)}" for path in dict.fromkeys((include, platform_include)))

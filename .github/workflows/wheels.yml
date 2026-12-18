@@ -2,6 +2,8 @@ name: Python wheels
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
   pull_request:
     paths:
       - .github/workflows/wheels.yml
@@ -12,6 +14,9 @@ on:
       - python/**
       - src/**
       - extensions/**
+      - tests/**
+      - config/**
+      - examples/**
       - scripts/repair_wheel.sh
       - scripts/check_gpu_wheel.py
 
@@ -73,7 +78,7 @@ jobs:
       - name: Install Intel oneAPI compiler and oneDPL
         if: matrix.backend == 'xpu'
         run: bash .github/actions/oneapi/install.sh
-      - name: Build native wheel from the source distribution
+      - name: Compile the engine from the source distribution
         working-directory: /tmp/package
         run: |
           if [[ "$PHYSICELL_BACKEND" == xpu ]]; then
@@ -82,8 +87,32 @@ jobs:
             export CUDALIBS="-L/usr/local/cuda/lib64/stubs"
             export NVCC_FLAGS="-O3 -std=c++20 -gencode arch=compute_75,code=sm_75 -gencode arch=compute_80,code=sm_80 -gencode arch=compute_90,code=sm_90 -gencode arch=compute_75,code=compute_75"
           fi
+          backend=cuda
+          goals=(python-extension)
+          if [[ "$PHYSICELL_BACKEND" == xpu ]]; then
+            backend=sycl
+            goals+=(check-kokkos)
+            export PHYSICELL_SYCL_DEVICE=cpu ONEAPI_DEVICE_SELECTOR=opencl:cpu
+            export SYCL_CACHE_PERSISTENT=1
+          fi
+          python_include=$(/usr/bin/python3 -c 'import sysconfig; print(sysconfig.get_path("include"))')
+          make -j"$(nproc)" "${goals[@]}" BACKEND="$backend" BUILD=build/release \
+            CXXFLAGS="-O3 -std=c++20 -fPIC" \
+            NVCC_FLAGS="${NVCC_FLAGS:--O3 -std=c++20 -arch=sm_75} -Xcompiler=-fPIC" \
+            SYCL_FLAGS="-O2 -std=c++20 -fsycl -ffp-contract=off -fPIC" \
+            PYTHON_CFLAGS="-I$python_include -DPy_LIMITED_API=0x030A0000"
+      - name: Package the compiled extension
+        working-directory: /tmp/package
+        run: |
+          if [[ "$PHYSICELL_BACKEND" == xpu ]]; then
+            source /opt/intel/oneapi/setvars.sh
+          else
+            mkdir -p /tmp/cuda-driver-stub
+            ln -sf /usr/local/cuda/lib64/stubs/libcuda.so /tmp/cuda-driver-stub/libcuda.so.1
+            export LD_LIBRARY_PATH="/tmp/cuda-driver-stub:${LD_LIBRARY_PATH:-}"
+          fi
           export PATH="/tmp/wheel-env/bin:$PATH"
-          MAKEFLAGS="-j$(nproc)" python -m build --wheel --outdir dist python/native
+          PHYSICELL_PREBUILT_EXTENSION="$PWD/build/release/_native.so" python -m build --wheel --outdir dist python/native
           bash "$GITHUB_WORKSPACE/scripts/repair_wheel.sh"
           twine check --strict wheelhouse/*.whl
       - name: Install the extra and import without a compiler environment
@@ -95,7 +124,7 @@ jobs:
           /tmp/wheel-smoke/bin/pip check
           if [[ "$PHYSICELL_BACKEND" == cuda ]]; then
             mkdir -p /tmp/cuda-driver-stub
-            ln -s /usr/local/cuda/lib64/stubs/libcuda.so /tmp/cuda-driver-stub/libcuda.so.1
+            ln -sf /usr/local/cuda/lib64/stubs/libcuda.so /tmp/cuda-driver-stub/libcuda.so.1
             export LD_LIBRARY_PATH=/tmp/cuda-driver-stub
           fi
           /tmp/wheel-smoke/bin/python -I -c "from physicell_${PHYSICELL_BACKEND} import _native; assert callable(_native.simulate) and callable(_native.check_device)"
@@ -114,6 +143,18 @@ jobs:
           unset PHYSICELL_BACKEND
           export LD_LIBRARY_PATH="/tmp/wheel-smoke/lib:$LD_LIBRARY_PATH"
           PHYSICELL_SYCL_DEVICE=cpu ONEAPI_DEVICE_SELECTOR=opencl:cpu /tmp/wheel-smoke/bin/python -I scripts/check_gpu_wheel.py
+      - name: Run SYCL engine and binding regression tests
+        if: matrix.backend == 'xpu'
+        run: |
+          source /opt/intel/oneapi/setvars.sh
+          export PHYSICELL_SYCL_DEVICE=cpu ONEAPI_DEVICE_SELECTOR=opencl:cpu
+          export SYCL_CACHE_PERSISTENT=1
+          /tmp/wheel-smoke/bin/python -m pip install pytest
+          ln -s /tmp/package/project_gpu project_gpu
+          /tmp/wheel-smoke/bin/python -m pytest -q tests/test_validation.py tests/test_resident_model.py \
+            tests/test_glioblastoma.py tests/test_checkpoint.py::test_advanced_ki67_division_and_restart \
+            tests/test_python_bindings.py::TestPythonBindings::test_resume_in_new_directory \
+            --require-gpu -k 'not peer_treatment'
       - uses: actions/upload-artifact@v4
         with:
           name: physicell-${{ matrix.backend }}-linux-x86_64
