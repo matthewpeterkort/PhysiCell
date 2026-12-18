@@ -292,12 +292,16 @@ static void pack_resident_rules(const Signal_Behavior& dictionary,
             break;
         case Behavior_Kind::apoptotic_phagocytosis:
         case Behavior_Kind::necrotic_phagocytosis:
-        case Behavior_Kind::other_dead_phagocytosis:
-            compiled.target = {resident_behavior::dead_phagocytosis, descriptor.kind == Behavior_Kind::apoptotic_phagocytosis ?
-                0u : descriptor.kind == Behavior_Kind::necrotic_phagocytosis ? 1u : 2u};
+            compiled.target = {resident_behavior::dead_phagocytosis,
+                descriptor.kind == Behavior_Kind::apoptotic_phagocytosis ? 0u : 1u};
             compiled.rate_column = rate_width++;
             initial.interactions_enabled = true;
             program.changes_consumption = true;
+            break;
+        case Behavior_Kind::other_dead_phagocytosis:
+            // Retain the rule value for output. Standard death models never use this rate.
+            compiled.target = {resident_behavior::dead_phagocytosis, 2u};
+            compiled.rate_column = rate_width++;
             break;
         case Behavior_Kind::immunogenicity:
             compiled.target = {resident_behavior::immunogenicity, descriptor.target};
@@ -332,6 +336,9 @@ static void pack_resident_rules(const Signal_Behavior& dictionary,
             break;
         }
         case Behavior_Kind::asymmetric_division:
+            if (rule.base_value < 0 || rule.min_value < 0 || rule.max_value < 0)
+                throw std::invalid_argument("Asymmetric division rule probabilities must be nonnegative in " +
+                                            definition.name);
             compiled.target = {resident_behavior::asymmetric_division, descriptor.target};
             compiled.rate_column = rate_width++;
             break;

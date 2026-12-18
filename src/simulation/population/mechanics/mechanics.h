@@ -253,7 +253,7 @@ struct resident_mechanics_contact
     }
 };
 
-template <bool implicit_bins, bool custom_motion, bool observe_contacts, bool rule_driven_attack, class Cell,
+template <bool implicit_bins, bool custom_motion, bool observe_contacts, bool rule_driven_attack, bool dynamic_parameters, class Cell,
           class Position, class Reach>
 static void resident_mechanics(const ExecutionSpace& space, std::size_t work_items, unsigned int first,
                                resident_view view, pair_geometry<Cell, Position, Reach> pairs,
@@ -281,7 +281,7 @@ static void resident_mechanics(const ExecutionSpace& space, std::size_t work_ite
         if (!view.cells[row].movable || view.cells[row].outside)
         {
             if constexpr (observe_contacts)
-                observe_stationary_contacts<implicit_bins>(view, row, geometry_row, pairs, observe);
+                observe_stationary_contacts<implicit_bins, dynamic_parameters>(view, row, geometry_row, pairs, observe);
             if (!spatial_geometry)
                 velocities[row] = {};
             if (contact_counts)
@@ -304,10 +304,10 @@ static void resident_mechanics(const ExecutionSpace& space, std::size_t work_ite
             bool blocked = false;
             resident_contact_event<rule_driven_attack> contact{view, row, cell, dt, epoch, events[row], blocked};
             if constexpr (observe_contacts)
-                visit_pairs<false, implicit_bins>(pairs, geometry_row, result, nullptr,
+                visit_pairs<false, implicit_bins, dynamic_parameters>(pairs, geometry_row, result, nullptr,
                     resident_mechanics_contact<spatial_geometry, rule_driven_attack>{observe, contact});
             else
-                visit_pairs<false, implicit_bins>(pairs, geometry_row, result, nullptr, contact);
+                visit_pairs<false, implicit_bins, dynamic_parameters>(pairs, geometry_row, result, nullptr, contact);
             const auto submit = [&](cell_slot target) {
                 if (target == gpu_no_contact)
                     return;
@@ -321,7 +321,7 @@ static void resident_mechanics(const ExecutionSpace& space, std::size_t work_ite
                 order[row] = cell.id;
         }
         else
-            visit_pairs<false, implicit_bins>(pairs, geometry_row, result, nullptr, observe);
+            visit_pairs<false, implicit_bins, dynamic_parameters>(pairs, geometry_row, result, nullptr, observe);
         if (view.pressure)
             view.pressure[row] = result.pressure;
         if (spatial_geometry)

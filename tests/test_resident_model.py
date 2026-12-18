@@ -297,6 +297,23 @@ def set_rules(model, directory, rules):
     ]
 
 
+def test_other_dead_phagocytosis_rule_preserves_spatial_mechanics(tmp_path, monkeypatch):
+    model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    model["overall"]["max_time"] = "0"
+    model["initial_conditions"]["cell_positions"]["enabled"] = "false"
+    model["user_parameters"]["number_of_cells"]["value"] = "1"
+    set_rules(model, tmp_path, "spheroid,volume,increases,phagocytose other dead cell,1,1,1,0\n")
+    filename = tmp_path / "rules.yaml"
+    write_model(model, filename)
+    monkeypatch.setenv("PHYSICELL_REPORT_PHASE_TIMES", "1")
+
+    result = subprocess.run(
+        [ROOT / "project_gpu", filename, "--run-dir", tmp_path / "output", "--snapshots", "off"],
+        cwd=ROOT, capture_output=True, text=True, check=True,
+    )
+    assert "mechanics spatial" in result.stderr
+
+
 def test_volume_rule_drives_substrate_uptake(tmp_path):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
     model["overall"]["max_time"] = "0.25"

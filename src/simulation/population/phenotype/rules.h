@@ -101,7 +101,7 @@ static KOKKOS_FUNCTION auto begin_rule_contacts(const resident_view& view, cell_
         return ignore_pair_contact{};
 }
 
-template<bool implicit_bins, class Geometry, bool sorted>
+template<bool implicit_bins, bool dynamic_parameters, class Geometry, bool sorted>
 static KOKKOS_FUNCTION void observe_stationary_contacts(const resident_view& view, cell_slot row, cell_slot geometry_row,
     const Geometry& pairs, resident_rule_contacts<sorted> observe)
 {
@@ -109,6 +109,6 @@ static KOKKOS_FUNCTION void observe_stationary_contacts(const resident_view& vie
     if (cell.outside || !view.types[cell.type].observes_contacts)
         return;
     gpu_pair_result result{};
-    visit_neighbor_cells<true, implicit_bins>(pairs, geometry_row, result, nullptr, observe);
+    visit_neighbor_cells<true, implicit_bins, dynamic_parameters>(pairs, geometry_row, result, nullptr, observe);
 }
 } // namespace BioFVM

@@ -159,12 +159,12 @@ static void apply_domain_wall(const gpu_motion_grid& domain, const coordinate* p
             result.velocity[axis] += force * result.displacement[axis];
 }
 
-template<class Cell, class Position, class Reach>
+template<bool dynamic_parameters = true, class Cell, class Position, class Reach>
 PC_HOST_DEVICE
 static real pair_parameter(const pair_geometry<Cell, Position, Reach>& view, cell_slot row,
                            resident_behavior behavior, unsigned int index, real base)
 {
-    if (!view.rule_rates.offsets)
+    if (!dynamic_parameters || !view.rule_rates.offsets)
         return base;
     constexpr bool sorted = std::is_same_v<Position, spatial_xyz>;
     const auto slot = sorted ? view.voxel_cells[row] : row;
@@ -172,16 +172,16 @@ static real pair_parameter(const pair_geometry<Cell, Position, Reach>& view, cel
         view.rule_values + static_cast<std::size_t>(slot) * view.rule_width, base);
 }
 
-template<class Cell, class Position, class Reach>
+template<bool dynamic_parameters = true, class Cell, class Position, class Reach>
 PC_HOST_DEVICE
 static real pair_affinity(const pair_geometry<Cell, Position, Reach>& view, cell_slot slot, int target_type)
 {
     constexpr bool sorted = std::is_same_v<Position, spatial_xyz>;
-    const auto override_row = view.affinity_overrides ?
+    const auto override_row = dynamic_parameters && view.affinity_overrides ?
         view.affinity_overrides[sorted ? view.voxel_cells[slot] : slot] : 0;
     const auto row = override_row ? override_row - 1 :
         static_cast<unsigned int>(view.cells[slot].type);
-    return pair_parameter(view, slot, resident_behavior::adhesion_affinity, target_type,
+    return pair_parameter<dynamic_parameters>(view, slot, resident_behavior::adhesion_affinity, target_type,
                           view.affinities[static_cast<std::size_t>(row) * view.types + target_type]);
 }
 
@@ -191,7 +191,7 @@ struct ignore_pair_contact
     void operator()(cell_slot, unsigned int) const {}
 };
 
-template<class Cell, class Position, class Reach>
+template<bool dynamic_parameters = true, class Cell, class Position, class Reach>
 PC_HOST_DEVICE
 static real pair_cell_reach(const pair_geometry<Cell, Position, Reach>& view, cell_slot row)
 {
@@ -200,18 +200,18 @@ static real pair_cell_reach(const pair_geometry<Cell, Position, Reach>& view, ce
         return cell.reach;
     else
     {
-        if (view.saved_reach)
+        if (dynamic_parameters && view.saved_reach)
         {
             constexpr bool sorted = std::is_same_v<Position, spatial_xyz>;
             return view.saved_reach[sorted ? view.voxel_cells[row] : row];
         }
-        const auto relative = pair_parameter(view, row, resident_behavior::adhesion_distance, 0,
+        const auto relative = pair_parameter<dynamic_parameters>(view, row, resident_behavior::adhesion_distance, 0,
                                              view.mechanical_types[cell.type].relative_reach);
         return gpu::rounded_product(cell.radius, relative);
     }
 }
 
-template<bool write_contacts, bool compact_ranges = false, class Cell, class Position, class Reach, class Contact>
+template<bool write_contacts, bool compact_ranges, bool dynamic_parameters, class Cell, class Position, class Reach, class Contact>
 PC_HOST_DEVICE
 static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, cell_slot i, unsigned int voxel,
                            gpu_pair_result& result, unsigned int* contacts, Contact& contact, unsigned int& count,
@@ -247,7 +247,7 @@ static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, cel
                     ticks = delta;
             }
             const real separation = real(ticks) / fixed_coordinate::scale;
-            const real extent = fmax(cell.radius, pair_cell_reach(view, i));
+            const real extent = fmax(cell.radius, pair_cell_reach<dynamic_parameters>(view, i));
             const real bound = extent + view.voxel_reach[voxel];
             if (separation * separation > bound * bound * (real(1) + search_margin))
                 continue;
@@ -263,7 +263,7 @@ static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, cel
             if (!write_contacts)
                 result.displacement[axis] = displacement[axis];
         }
-        const real reach = pair_cell_reach(view, i) + pair_cell_reach(view, other_index);
+        const real reach = pair_cell_reach<dynamic_parameters>(view, i) + pair_cell_reach<dynamic_parameters>(view, other_index);
         const real radius = cell.radius + other.radius;
         const auto& own_strength = [&]() -> const auto& {
             if constexpr (requires { cell.adhesion; cell.repulsion; }) return cell;
@@ -275,8 +275,8 @@ static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, cel
         }();
         const auto* type_pairs = view.type_pair_strengths;
         const real repulsion = type_pairs ? real(0) :
-            pair_parameter(view, i, resident_behavior::repulsion, 0, own_strength.repulsion) *
-            pair_parameter(view, other_index, resident_behavior::repulsion, 0, other_strength.repulsion);
+            pair_parameter<dynamic_parameters>(view, i, resident_behavior::repulsion, 0, own_strength.repulsion) *
+            pair_parameter<dynamic_parameters>(view, other_index, resident_behavior::repulsion, 0, other_strength.repulsion);
         const real limit = radius > reach ? radius : reach;
         if (distance_squared > limit * limit * (real(1) + search_margin) &&
             repulsion >= 0.0 && repulsion <= largest_real)
@@ -314,10 +314,10 @@ static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, cel
                 adhesion *= strengths->adhesion;
             else
             {
-                const auto my_affinity = pair_affinity(view, i, other.type);
-                const auto their_affinity = pair_affinity(view, other_index, cell.type);
-                const auto mine = pair_parameter(view, i, resident_behavior::adhesion, 0, own_strength.adhesion);
-                const auto theirs = pair_parameter(view, other_index, resident_behavior::adhesion, 0, other_strength.adhesion);
+                const auto my_affinity = pair_affinity<dynamic_parameters>(view, i, other.type);
+                const auto their_affinity = pair_affinity<dynamic_parameters>(view, other_index, cell.type);
+                const auto mine = pair_parameter<dynamic_parameters>(view, i, resident_behavior::adhesion, 0, own_strength.adhesion);
+                const auto theirs = pair_parameter<dynamic_parameters>(view, other_index, resident_behavior::adhesion, 0, other_strength.adhesion);
                 adhesion *= sqrt((mine * my_affinity) * (theirs * their_affinity));
             }
             force -= adhesion;
@@ -345,14 +345,14 @@ static real bin_axis_distance_squared(real origin, real spacing, unsigned int bi
     return delta * delta;
 }
 
-template<bool write_contacts, class Cell, class Position, class Reach, class Contact>
+template<bool write_contacts, bool dynamic_parameters, class Cell, class Position, class Reach, class Contact>
 PC_HOST_DEVICE
 static unsigned int visit_implicit_bins(const pair_geometry<Cell, Position, Reach>& view, cell_slot i,
     gpu_pair_result& result, unsigned int* contacts, Contact& contact)
 {
     const auto& cell = view.cells[i];
     const auto& grid = view.domain;
-    const auto extent = fmax(cell.radius, pair_cell_reach(view, i));
+    const auto extent = fmax(cell.radius, pair_cell_reach<dynamic_parameters>(view, i));
     // Round only the candidate search outward. The pair cutoff still uses the measured separation.
     const auto reach = extent + *view.maximum_extent + view.domain.padding;
     real origin[3];
@@ -378,13 +378,13 @@ static unsigned int visit_implicit_bins(const pair_geometry<Cell, Position, Reac
             const auto offset = (z * grid.extent[1] + y) * grid.extent[0];
             const auto first = view.occupied.rank(offset + lower[0]);
             const auto end = view.occupied.rank(offset + upper[0] + 1);
-            visit_pair_bin<write_contacts, true>(view, i, first, result, contacts, contact, count, end);
+            visit_pair_bin<write_contacts, true, dynamic_parameters>(view, i, first, result, contacts, contact, count, end);
         }
     }
     return count;
 }
 
-template<bool write_contacts, bool implicit_bins, class Cell, class Position, class Reach, class Contact>
+template<bool write_contacts, bool implicit_bins, bool dynamic_parameters, class Cell, class Position, class Reach, class Contact>
 PC_HOST_DEVICE
 static unsigned int visit_neighbor_cells(const pair_geometry<Cell, Position, Reach>& view, cell_slot i,
                                          gpu_pair_result& result, unsigned int* contacts, Contact& contact)
@@ -393,12 +393,12 @@ static unsigned int visit_neighbor_cells(const pair_geometry<Cell, Position, Rea
     const auto& position = view.positions[i];
 
     if constexpr (implicit_bins)
-        return visit_implicit_bins<write_contacts>(view, i, result, contacts, contact);
+        return visit_implicit_bins<write_contacts, dynamic_parameters>(view, i, result, contacts, contact);
     else
     {
         unsigned int count = 0;
         const auto home = static_cast<unsigned int>(position.mechanics_voxel);
-        const auto cell_reach = pair_cell_reach(view, i);
+        const auto cell_reach = pair_cell_reach<dynamic_parameters>(view, i);
         const auto local_extent = view.maximum_extent ? fmax(cell.radius, cell_reach) : cell_reach;
         for (auto bin = view.neighbor_offsets[home]; bin < view.neighbor_offsets[home + 1]; ++bin)
         {
@@ -409,7 +409,7 @@ static unsigned int visit_neighbor_cells(const pair_geometry<Cell, Position, Rea
                 continue;
             if (voxel == home || pair_neighbor_voxel(position, local_extent, view.centers[home], view.centers[voxel],
                                                       view.voxel_reach[voxel]))
-                visit_pair_bin<write_contacts>(view, i, voxel, result, contacts, contact, count);
+                visit_pair_bin<write_contacts, false, dynamic_parameters>(view, i, voxel, result, contacts, contact, count);
         }
         if (view.maximum_extent)
         {
@@ -446,7 +446,7 @@ static unsigned int visit_neighbor_cells(const pair_geometry<Cell, Position, Rea
                                 squared += delta * delta;
                             }
                             if (squared <= bound * bound * (real(1) + search_margin))
-                                visit_pair_bin<write_contacts>(view, i, voxel, result, contacts, contact, count);
+                                visit_pair_bin<write_contacts, false, dynamic_parameters>(view, i, voxel, result, contacts, contact, count);
                         }
             }
         }
@@ -454,7 +454,7 @@ static unsigned int visit_neighbor_cells(const pair_geometry<Cell, Position, Rea
     }
 }
 
-template<bool write_contacts, bool implicit_bins = false, class Cell, class Position, class Reach, class Contact = ignore_pair_contact>
+template<bool write_contacts, bool implicit_bins = false, bool dynamic_parameters = true, class Cell, class Position, class Reach, class Contact = ignore_pair_contact>
 PC_HOST_DEVICE
 static void visit_pairs(const pair_geometry<Cell, Position, Reach>& view, cell_slot i, gpu_pair_result& result, unsigned int* contacts,
                         Contact contact = {})
@@ -483,7 +483,7 @@ static void visit_pairs(const pair_geometry<Cell, Position, Reach>& view, cell_s
         if (!write_contacts && cell.domain_wall)
             apply_domain_wall(view.domain, position.position, cell.radius, result);
     }
-    const auto count = visit_neighbor_cells<write_contacts, implicit_bins>(view, i, result, contacts, contact);
+    const auto count = visit_neighbor_cells<write_contacts, implicit_bins, dynamic_parameters>(view, i, result, contacts, contact);
     if constexpr (!write_contacts)
         result.contacts = count;
 }

@@ -6,7 +6,7 @@ namespace BioFVM
 {
 // Spatial rank owns the force calculation. Dense row owns the mutable state.
 // Only the resulting force (and requested observations) crosses between them.
-template <bool observe_contacts, class Cell>
+template <bool observe_contacts, bool dynamic_parameters, class Cell>
 static void spatial_forces(const ExecutionSpace& space, std::size_t work_items, unsigned int first, resident_view view,
                            pair_geometry<Cell, spatial_xyz, float> pairs, resident_velocity* velocities,
                            unsigned int* contact_counts)
@@ -26,13 +26,13 @@ static void spatial_forces(const ExecutionSpace& space, std::size_t work_items, 
         if (!evaluate)
         {
             if constexpr (observe_contacts)
-                observe_stationary_contacts<true>(view, row, rank, pairs, observe);
+                observe_stationary_contacts<true, dynamic_parameters>(view, row, rank, pairs, observe);
             if (contact_counts)
                 contact_counts[row] = 0;
             return;
         }
         gpu_pair_result result{};
-        visit_pairs<false, true>(pairs, rank, result, nullptr, observe);
+        visit_pairs<false, true, dynamic_parameters>(pairs, rank, result, nullptr, observe);
         velocities[row] = {{result.velocity[0], result.velocity[1], result.velocity[2]}};
         if (view.pressure)
             view.pressure[row] = result.pressure;

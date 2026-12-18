@@ -411,6 +411,26 @@ def test_unknown_initial_cell_column_remains_ignored(tmp_path):
     assert "I don't know how to process extension-only so I skipped it." in result.stdout
 
 
+def test_asymmetric_division_rule_rejects_negative_probability(tmp_path):
+    path = tmp_path / "growing.yaml"
+    model = yaml.load((ROOT / "tests/fixtures/growing/model.yaml").read_text(), Loader=yaml.BaseLoader)
+    model["initial_conditions"]["cell_positions"]["enabled"] = "false"
+    model["cell_definitions"][0]["phenotype"]["cycle"]["standard_asymmetric_division"] = {
+        "enabled": "true", "probabilities": [{"name": "spheroid", "value": "1"}],
+    }
+    rules = tmp_path / "rules.csv"
+    rules.write_text("spheroid,volume,decreases,asymmetric division to spheroid,-0.25,1,1,0\n")
+    model["cell_rules"] = [
+        {"enabled": "true", "protocol": "CBHG", "version": "3.0", "format": "csv",
+         "folder": str(tmp_path), "filename": rules.name},
+    ]
+    path.write_text(yaml.safe_dump(model, sort_keys=False))
+
+    result = validate("--validate", path)
+    assert result.returncode == 1, result
+    assert "Asymmetric division rule probabilities must be nonnegative" in result.stderr
+
+
 def test_behavior_base_values_follow_cell_definition_order(tmp_path):
     model = model_with_cell_count(tmp_path, 2)
     config = yaml.load(model.read_text(), Loader=yaml.BaseLoader)
