@@ -2,6 +2,7 @@
 #include <Python.h>
 
 #include "engine/run.h"
+#include "gpu/context.h"
 
 #include <exception>
 #include <limits>
@@ -23,6 +24,20 @@ class Released_Gil
 };
 
 std::mutex simulation_mutex;
+
+PyObject* check_device(PyObject*, PyObject*)
+{
+    try
+    {
+        BioFVM::check_device();
+        Py_RETURN_NONE;
+    }
+    catch (const std::exception& error)
+    {
+        PyErr_SetString(PyExc_RuntimeError, error.what());
+        return nullptr;
+    }
+}
 
 PyObject* simulate(PyObject*, PyObject* args)
 {
@@ -96,6 +111,7 @@ PyObject* simulate(PyObject*, PyObject* args)
 }
 
 PyMethodDef methods[] = {
+    {"check_device", check_device, METH_NOARGS, "Raise if the linked backend has no usable device."},
     {"simulate", simulate, METH_VARARGS, "Run the linked PhysiCell engine."},
     {nullptr, nullptr, 0, nullptr},
 };

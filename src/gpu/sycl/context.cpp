@@ -1,3 +1,4 @@
+#include "gpu/context.h"
 #include "gpu/multi_gpu/device_group.h"
 
 #include <cstdlib>
@@ -8,9 +9,8 @@
 
 namespace BioFVM
 {
-void initialize_backend()
+static int selected_device()
 {
-    Kokkos::InitializationSettings settings;
     const auto* requested = std::getenv("PHYSICELL_SYCL_DEVICE");
     const std::string_view target = requested ? requested : "gpu";
     if (target != "gpu" && target != "cpu")
@@ -26,7 +26,15 @@ void initialize_backend()
     if (!selected->has(sycl::aspect::fp64) || !selected->has(sycl::aspect::atomic64) ||
         !selected->has(sycl::aspect::usm_device_allocations) || !selected->has(sycl::aspect::usm_host_allocations))
         throw std::runtime_error("SYCL requires FP64, atomic64, and device and host USM");
-    settings.set_device_id(static_cast<int>(selected - devices.begin()));
+    return static_cast<int>(selected - devices.begin());
+}
+
+void check_device() { (void)selected_device(); }
+
+void initialize_backend()
+{
+    Kokkos::InitializationSettings settings;
+    settings.set_device_id(selected_device());
     Kokkos::initialize(settings);
 }
 

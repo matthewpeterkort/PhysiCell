@@ -1,7 +1,6 @@
-#pragma once
-
 #include "simulation/extensions/dispatch.h"
 #include "mechanics/attack_commit.h"
+#include "storage/columns.h"
 #include "mechanics/mechanics_setup.h"
 #include "phenotype/profiles.h"
 #include "seeding.h"
@@ -18,6 +17,9 @@
 
 namespace BioFVM
 {
+gpu_resident_cells::gpu_resident_cells(gpu_field& source) : field(source), columns(source.devices) {}
+gpu_resident_cells::~gpu_resident_cells() = default;
+
 struct population_plan
 {
     cell_slot count, capacity;
@@ -295,6 +297,7 @@ resident_cells_handle make_resident_cells(gpu_field& field, const resident_popul
                   << " rate_columns "
                   << std::count(needs.mutable_rates.begin(), needs.mutable_rates.end(), true) << '\n';
         std::clog << "CUDA scratch spatial_bytes " << p.spatial_scratch.capacity()
+                  << " voxel_sort_workspace_bytes " << p.voxel_sort.bytes()
                   << " velocity_bytes " << p.velocities.capacity() * sizeof(resident_velocity) << '\n';
     }
     if (initial.generated_per_type)

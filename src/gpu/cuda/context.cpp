@@ -1,3 +1,4 @@
+#include "gpu/context.h"
 #include "gpu/multi_gpu/device_group.h"
 
 #include <iostream>
@@ -10,12 +11,20 @@ void initialize_backend() { Kokkos::initialize(); }
 
 int device_group::primary_ordinal() { return ExecutionSpace{}.cuda_device(); }
 
-int device_group::visible_devices()
+static int device_count()
 {
     int count = 0;
     CUDA_CHECK(cudaGetDeviceCount(&count));
     return count;
 }
+
+void check_device()
+{
+    if (device_count() == 0)
+        throw std::runtime_error("No CUDA device is visible");
+}
+
+int device_group::visible_devices() { return device_count(); }
 
 void device_group::require_access(int reader, int owner)
 {

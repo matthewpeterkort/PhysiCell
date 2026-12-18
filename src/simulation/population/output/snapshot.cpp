@@ -1,5 +1,3 @@
-#pragma once
-
 #include "contact_graph_capture.h"
 #include "simulation/population/mechanics/mechanics.h"
 #include "simulation/population/phenotype/phenotype.h"

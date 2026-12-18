@@ -111,7 +111,7 @@ class TestModel(unittest.TestCase):
             (directory / "run.json").write_text(json.dumps(summary), encoding="utf-8")
 
         output = self.root / "experiment"
-        with patch.dict("sys.modules", {"physicell._native": SimpleNamespace(simulate=simulate)}):
+        with patch("physicell.runner._select_backend", return_value=SimpleNamespace(simulate=simulate)):
             result = model.simulate(output_dir=output)
             with self.assertRaises(FileExistsError):
                 model.simulate(output_dir=output)

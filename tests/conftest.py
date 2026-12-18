@@ -20,7 +20,7 @@ def pytest_addoption(parser):
 
 @pytest.fixture(scope="session")
 def visible_devices():
-    if os.environ.get("PHYSICELL_BACKEND") == "sycl":
+    if os.environ.get("PHYSICELL_BACKEND") == "xpu":
         devices = subprocess.check_output(["sycl-ls"], text=True)
         if os.environ.get("PHYSICELL_SYCL_DEVICE") == "cpu":
             return int(":cpu]" in devices)

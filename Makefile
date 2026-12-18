@@ -64,7 +64,7 @@ $(error BACKEND must be cuda or sycl)
 endif
 GPU_LINK = $(GPU_CXX)
 BUILD := $(BUILD_ROOT)/$(PRECISION)$(SLOT_SUFFIX)
-export PHYSICELL_BACKEND := $(BACKEND)
+export PHYSICELL_BACKEND := $(if $(filter sycl,$(BACKEND)),xpu,cuda)
 TOOLCHAIN_STAMP := $(BUILD)/toolchain-settings
 
 # Snapshot global settings before target-specific CPPFLAGS can propagate to the stamp.
@@ -96,7 +96,9 @@ KOKKOS_COMPONENTS := $(BUILD)/tests/components/components.o
 GPU_RUNTIME := $(BUILD)/src/gpu/context.o $(BUILD)/src/gpu/$(BACKEND)/context.o \
                $(BUILD)/src/gpu/multi_gpu/device_group.o
 KOKKOS_FIELD := $(BUILD)/src/simulation/field/transfer.o $(BUILD)/src/simulation/field/diffusion.o
-KOKKOS_ENGINE := $(BUILD)/src/simulation/population.o $(KOKKOS_FIELD) $(GPU_RUNTIME)
+KOKKOS_POPULATION := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/simulation/population/*.cpp \
+    src/simulation/population/*/*.cpp src/simulation/spatial/*.cpp))
+KOKKOS_ENGINE := $(KOKKOS_POPULATION) $(KOKKOS_FIELD) $(GPU_RUNTIME)
 CHECKS := test_diffusion test_diffusion_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive
 KOKKOS_CHECKS := test_diffusion test_diffusion_integration test_positions
 TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs test_precision))
@@ -146,8 +148,10 @@ $(TOOLCHAIN_STAMP): force-toolchain-settings
 	fi
 
 # Only the configuration and launch translation units see the selected model types.
-$(BUILD)/src/extensions/registry.o $(BUILD)/src/simulation/population.o: $(CATALOG)
-$(BUILD)/src/extensions/registry.o $(BUILD)/src/simulation/population.o: CPPFLAGS += -I. -I$(BUILD)
+EXTENSION_OBJECTS := $(BUILD)/src/extensions/registry.o $(BUILD)/src/simulation/population/setup.o \
+    $(BUILD)/src/simulation/population/mechanics/advance.o $(BUILD)/src/simulation/population/phenotype/advance.o
+$(EXTENSION_OBJECTS): $(CATALOG)
+$(EXTENSION_OBJECTS): CPPFLAGS += -I. -I$(BUILD)
 
 empty :=
 space := $(empty) $(empty)

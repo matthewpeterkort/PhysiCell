@@ -182,6 +182,7 @@ enum class bin_layout { offsets, occupied, sorted_keys };
 struct resident_bin_index
 {
     bin_layout layout = bin_layout::offsets;
+    int key_bits = 0;
     device_buffer<cell_slot> offsets;
     device_buffer<unsigned int> masks, prefixes;
     const cell_slot* ranges = nullptr;
@@ -204,7 +205,8 @@ struct partition_workspace
 
 struct gpu_resident_cells
 {
-    explicit gpu_resident_cells(gpu_field& source) : field(source), columns(source.devices) {}
+    explicit gpu_resident_cells(gpu_field& source);
+    ~gpu_resident_cells();
 
     gpu_field& field;
     resident_view view{};
@@ -253,6 +255,7 @@ struct gpu_resident_cells
     device_buffer<cell_slot> heads, tails, moved_count;
     device_buffer<mechanics_membership_link> members;
     std::array<device_buffer<cell_slot>, 2> key_storage;
+    gpu::voxel_sort_workspace<cell_slot, cell_slot> voxel_sort;
     cell_slot* moved_slots = nullptr;
     cell_slot* bin_keys = nullptr;
     std::array<device_buffer<cell_slot>, 2> bin_rows, snapshot_bin_rows;

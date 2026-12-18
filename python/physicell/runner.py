@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from importlib import import_module
 from numbers import Real
 from operator import index
-from os import PathLike, fsencode
+from os import PathLike, environ, fsencode
 from pathlib import Path
 from typing import Literal
 
@@ -38,6 +38,31 @@ class RunResult:
     def final_snapshot(self) -> Snapshot | None:
         """Open the final manifest if the run wrote snapshots."""
         return Snapshot(self.snapshots[-1]) if self.snapshots else None
+
+
+def _select_backend():
+    requested = environ.get("PHYSICELL_BACKEND")
+    backends = ("cuda", "xpu")
+    if requested is not None:
+        if requested not in backends:
+            raise ValueError("PHYSICELL_BACKEND must be cuda or xpu")
+        backends = (requested,)
+
+    errors = []
+    for backend in backends:
+        package = f"physicell_{backend}"
+        try:
+            native = import_module(f"{package}._native")
+            native.check_device()
+        except ModuleNotFoundError as error:
+            if error.name not in {package, f"{package}._native"}:
+                raise
+            errors.append(f"Install 'physicell[{backend}]' for {backend.upper()} support.")
+        except (ImportError, RuntimeError) as error:
+            errors.append(f"{backend.upper()} unavailable: {error}")
+        else:
+            return native
+    raise RuntimeError("No usable PhysiCell GPU backend. " + " ".join(errors))
 
 
 def _simulate(
@@ -89,14 +114,7 @@ def _simulate(
         raise ValueError("host_volume_slots cannot exceed cell_capacity")
 
     directory = Path(output_dir).resolve()
-    try:
-        native = import_module("._native", __package__)
-    except ModuleNotFoundError as error:
-        if error.name != f"{__package__}._native":
-            raise
-        raise RuntimeError("Install PhysiCell with CUDA or SYCL support to simulate models.") from error
-    except ImportError as error:
-        raise RuntimeError(f"Could not load the PhysiCell GPU engine: {error}") from error
+    native = _select_backend()
 
     directory.mkdir(parents=True)
     model_path = directory / "model.yaml"

@@ -1,3 +1,4 @@
 include Makefile
+include python/native/pyproject.toml python/native/setup.py
 recursive-include src *.cpp *.h
 recursive-include extensions *.cpp *.h

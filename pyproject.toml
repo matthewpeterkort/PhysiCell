@@ -5,14 +5,21 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "physicell"
 version = "0.1.0"
-description = "Python interface for the PhysiCell GPU engine"
+description = "Agent-based tissue simulation with PhysiCell and Kokkos"
+readme = "python/README.md"
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.24", "PyYAML>=6"]
 
 [project.optional-dependencies]
+cuda = ["physicell-cuda==0.1.0"]
+xpu = ["physicell-xpu==0.1.0"]
 viz = ["pyvista>=0.46"]
 notebook = ["jupyterlab>=4", "matplotlib>=3.7", "pyvista[jupyter]>=0.46"]
 test = ["pytest>=8", "ruff>=0.10"]
+
+[project.urls]
+Repository = "https://github.com/matthewpeterkort/PhysiCell"
+Documentation = "https://github.com/matthewpeterkort/PhysiCell/blob/main/docs/user-guide.md"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -29,3 +36,4 @@ select = ["E4", "E7", "E9", "F", "I", "UP"]
 
 [tool.setuptools.packages.find]
 where = ["python"]
+include = ["physicell", "physicell.*"]

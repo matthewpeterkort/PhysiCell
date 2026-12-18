@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Build the simulator and Python extension from [shared Kokkos kernels](engine-architecture.md#how-physicell-uses-kokkos). NVIDIA CUDA remains the default. The experimental [Intel GPU backend](user-guide.md#intel-gpus-with-sycl) uses SYCL and Level Zero.
+
+- Install the Python interface and [optional CUDA and XPU backends](user-guide.md#install) separately. When both are installed, `Model.simulate()` prefers CUDA. Set `PHYSICELL_BACKEND=xpu` to require Intel. Source installs now use `PHYSICELL_BACKEND=cuda python -m pip install . ./python/native` or the equivalent with `xpu`.
 - [Inspect saved simulations in 3D](user-guide.md#inspect-a-snapshot-in-3d) with optional PyVista support for cells and concentration fields.
 - Run the [3D glioblastoma example](../examples/glioblastoma/README.md) with a compiled model extension, fixed field boundaries and scheduled cell insertion.
 - [Reconstruct the PBT025 marker layout](../examples/glioblastoma/README.md#reconstruct-the-mixed-tissue) from a local copy of Figure 2. The notebook compares two schedules and a spatial control across ten seeds.

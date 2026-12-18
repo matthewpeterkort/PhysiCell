@@ -1,10 +1,10 @@
 cff-version: 1.2.0
 message: "Please cite the software revision you used and the original PhysiCell paper."
-title: PhysiCell CUDA
+title: PhysiCell GPU
 type: software
 version: "0.1.0"
 authors:
-  - name: PhysiCell CUDA contributors
+  - name: PhysiCell GPU contributors
 repository-code: "https://github.com/matthewpeterkort/PhysiCell"
 license: BSD-3-Clause
 references:
@@ -27,3 +27,9 @@ references:
     issue: 2
     start: e1005991
     doi: 10.1371/journal.pcbi.1005991
+  - type: software
+    title: Kokkos
+    authors:
+      - name: The Kokkos authors
+    repository-code: "https://github.com/kokkos/kokkos"
+    url: "https://kokkos.org/citing-kokkos/"

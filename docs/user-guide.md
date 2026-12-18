@@ -1,5 +1,7 @@
 # User guide
 
+PhysiCell GPU uses [Kokkos Core](https://kokkos.org/projects/kokkos-core/) to run the same C++ simulation code on NVIDIA and Intel GPUs. Choose a backend when building the simulator or the native Python extension. You can use the same model settings and [Python API](#python-interface) with either build.
+
 ## Build and choose a precision
 
 Install Make, CMake, Git, a C++20 compiler, libyaml development headers and pkg-config. The default Linux build also requires the CUDA toolkit and NVIDIA driver. For Intel hardware, follow [Intel GPUs with SYCL](#intel-gpus-with-sycl).
@@ -31,7 +33,7 @@ Each command installs the selected binary as `./project_gpu`. The variants remai
 
 The experimental Linux backend targets Intel GPUs through Level Zero. Install the Intel GPU driver and Level Zero runtime, Intel oneAPI DPC++/C++ compiler, oneDPL, Make, CMake, Git, a C++20 host compiler, Python 3, libyaml development headers and pkg-config. The compiler and library packages in Intel's APT repository are `intel-oneapi-compiler-dpcpp-cpp` and `intel-oneapi-libdpstd-devel`.
 
-Run these commands from the repository root. Check that `sycl-ls` lists the Arc Pro B70 under `level_zero:gpu`. On machines with multiple Intel GPUs, use `ONEAPI_DEVICE_SELECTOR` to select the desired device, for example `level_zero:0` for the first Level Zero device.
+Run these commands from the repository root. Check that `sycl-ls` lists your Intel GPU under `level_zero:gpu`. On machines with multiple Intel GPUs, use `ONEAPI_DEVICE_SELECTOR` to select the desired device, for example `level_zero:0` for the first Level Zero device.
 
 ```sh
 source /opt/intel/oneapi/setvars.sh
@@ -45,10 +47,10 @@ The simulator prints the selected SYCL device name at startup. The default requi
 To build the Python binding in a virtual environment, use the same oneAPI environment and install Python development headers. Keep the oneAPI runtime available when importing the extension.
 
 ```sh
-PHYSICELL_BUILD_SYCL=1 python -m pip install .
+PHYSICELL_BACKEND=xpu python -m pip install . ./python/native
 ```
 
-Use `Model.simulate()` as in the [Python interface](#python-interface). Each native build selects one backend. Rebuild with `BACKEND=sycl` when switching the CLI back from CUDA. The SYCL build uses its own directory under `build/sycl/`.
+Use `Model.simulate()` as in the [Python interface](#python-interface). The Python package calls this backend XPU. The Makefile calls its programming model SYCL. Rebuild with `BACKEND=sycl` when switching the CLI back from CUDA. The SYCL build uses its own directory under `build/sycl/`.
 
 Use `make -j4 BACKEND=sycl check-gpu` for the [hardware tests](validation.md). On systems with multiple peer-connected GPUs, use `make BACKEND=sycl check-multi-gpu PEERS=2`. Multiple devices require peer access, peer atomics and virtual memory support. Set `PHYSICELL_SYCL_DEVICE=cpu` only for explicit CPU testing with the oneAPI CPU runtime.
 
@@ -178,19 +180,31 @@ python3 -m venv .venv
 
 The install includes NumPy and PyYAML. Editable mode picks up Python changes from the checkout. Start Python with `.venv/bin/python` or select that interpreter in your editor.
 
-The editable install above supports model authoring and snapshot analysis without CUDA. To simulate, install the Linux CUDA wheel on a machine with a compatible NVIDIA driver. The [CUDA wheel workflow](../.github/workflows/cuda-wheel.yml) builds a wheel with CUDA 13.0.2 for Linux x86-64 with glibc 2.39 or newer and CPython 3.10 or newer. It runs on pull requests that change the package or its native build. Download the wheel artifact and install it in your Python environment.
+The base package supports model authoring and snapshot analysis. Simulation also requires a native backend. The [wheel workflow](../.github/workflows/wheels.yml) builds three distributions from the same source revision. All three use the same `import physicell` interface.
+
+| Python requirement | What it installs | System requirements |
+| --- | --- | --- |
+| `physicell` | Python interface, NumPy and PyYAML | Python 3.10 or newer |
+| `physicell[cuda]` | Base package and `physicell-cuda` | NVIDIA driver compatible with CUDA 13.0.2 |
+| `physicell[xpu]` | Base package, `physicell-xpu` and Intel SYCL runtime | Intel GPU driver and Level Zero |
+
+The native wheels target Linux x86-64, glibc 2.39 or newer and CPython 3.10 or newer. The workflow produces CI artifacts and does not publish to PyPI. To try a build, download the `physicell` artifact and either `physicell-cuda-linux-x86_64` or `physicell-xpu-linux-x86_64` from the same workflow run. Extract the wheel files into an empty `wheels/` directory. You can include both native wheels.
 
 ```sh
-python -m pip install /path/to/physicell-*.whl
+.venv/bin/python -m pip install wheels/*.whl
 ```
 
-On a Linux machine with a CUDA toolkit, a host C++ compiler, and the libyaml headers, you can also build the extension from this checkout.
+To build from the repository instead, install the [CUDA prerequisites](#build-and-choose-a-precision) and Python development headers, or follow the [Intel build instructions](#intel-gpus-with-sycl). For CUDA, run the following from the repository root.
 
 ```sh
-PHYSICELL_BUILD_CUDA=1 python -m pip install .
+PHYSICELL_BACKEND=cuda .venv/bin/python -m pip install . ./python/native
 ```
 
-On a CUDA host, run `python -I /path/to/scripts/check_cuda_wheel.py` with the installed wheel to check that you can simulate twice in the same Python process.
+### Select a GPU backend
+
+`Model.simulate()` checks the installed backends before creating the output directory. It tries CUDA first, then Intel XPU if CUDA is missing, cannot load or has no visible device. To require a particular backend, set `PHYSICELL_BACKEND=cuda` or `PHYSICELL_BACKEND=xpu` in the environment that runs Python. An explicit selection disables fallback. Once a simulation starts, errors propagate to the caller without retrying on another GPU.
+
+Use `gpus=2` to request two connected devices of the selected backend for one run. You cannot combine NVIDIA and Intel devices in the same simulation. To exercise an installed wheel on hardware, run `.venv/bin/python -I scripts/check_gpu_wheel.py` from the repository root. The script runs a five-cell model twice and checks both snapshots.
 
 ### Simulate a model
 

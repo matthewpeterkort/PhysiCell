@@ -28,6 +28,12 @@ The [notebook](../examples/glioblastoma/glioblastoma.ipynb) uses different input
 
 The [model validation suite](../tests/test_validation.py) checks the default cell cycle and each recognized cycle code and name. Its cases distinguish supported cycles, legacy aliases, and rejected cycles. The same suite exercises domain geometry, time steps, snapshot settings, random seeds, and selected CUDA options. Extend the corresponding matrix when adding a setting or a cycle. For other settings, the [settings reference](settings-reference.md) records the runtime support contract. Add a representative model for each new setting or interaction and a GPU test when the setting changes simulation behavior.
 
+### Python wheels
+
+The [wheel workflow](../.github/workflows/wheels.yml) builds the base package and both native backends from one source archive. It checks the distribution metadata and installs each extra in a fresh environment. The CUDA check imports the extension with a driver stub. The Intel check imports the extension before loading the test driver, then runs [two simulations](../scripts/check_gpu_wheel.py) on a SYCL CPU device. Use `make check-gpu` on the target GPU for hardware validation.
+
+The Intel OpenCL CPU runtime has produced incorrect prefix sums in a standalone Kokkos 5.3.1 test with oneAPI 2026.3. The 2,048-element case passed, while the 3,376-element case first diverged at index 2,049. Incorrect offsets can cause a crash during neighbor search. The effect on Intel GPU execution remains unverified.
+
 ## Exact checks
 
 IDs and graph references are integers. The [snapshot tests](../tests/test_snapshot.py) cover large IDs, malformed payloads and both scalar widths. Within one precision, the [integration tests](../tests/test_python_bindings.py) compare decoded compact and legacy values by their bits. The two file layouts have different bytes. A state fingerprint is a fast regression signal and cannot establish equality by itself.
