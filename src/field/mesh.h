@@ -82,7 +82,7 @@ public:
     void resize(double x_start, double x_end, double y_start, double y_end, double z_start, double z_end,
                 double dx, double dy, double dz);
 
-    bool is_position_valid(double x, double y, double z);
+    bool is_position_valid(double x, double y, double z) const;
     int nearest_voxel_index(double x, double y, double z);
 
     void display_information(std::ostream& os);

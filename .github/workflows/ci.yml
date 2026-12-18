@@ -38,8 +38,8 @@ jobs:
         run: |
           ruff check python scripts tests examples
           python -m pytest -m 'not gpu' --ignore=tests/test_validation.py
-      - name: C++ lint
-        run: make tidy-unused
+      - name: C++ unused code and move safety
+        run: make -j3 tidy-unused
       - name: Documentation checks
         run: |
           python scripts/check_links.py

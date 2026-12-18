@@ -1,0 +1,106 @@
+#include "insertion_schedule.h"
+
+#include "cell_model/cell_definitions.h"
+#include "checkpoint/input_fingerprint.h"
+#include "config/initial/initial_cell_csv.h"
+#include "config/yaml_config.h"
+#include "field/microenvironment.h"
+#include "resident_population.h"
+#include "simulation/motion_grid.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+#include <stdexcept>
+
+namespace PhysiCell
+{
+using namespace BioFVM;
+
+Insertion_Schedule Insertion_Schedule::load(Config_Node schedule, const Microenvironment& field,
+                                            const Cell_Definitions& definitions, const PhysiCell_Settings& settings,
+                                            checkpoint::Inputs* inputs)
+{
+    Insertion_Schedule result;
+    if (!schedule)
+        return result;
+    const auto events = schedule.items();
+    if (events.empty())
+        return result;
+    const auto& bounds = field.mesh.bounding_box;
+    gpu_motion_grid grid{};
+    grid.dimension = model_dimension(field.options.simulate_2D);
+    set_grid_frame(grid, bounds.data());
+    const auto dt = settings.time_steps.diffusion;
+    const auto last_step = std::floor(std::nextafter(settings.max_time / dt,
+        std::numeric_limits<double>::infinity()));
+    for (const auto event : events)
+    {
+        const auto at = event.require("time").as_double();
+        const auto step = std::ceil(std::nextafter(at / dt, 0.0));
+        if (at < 0 || !std::isfinite(step) || step > last_step)
+            throw std::invalid_argument("Scheduled cell time must be within the simulation horizon");
+        const std::string path = event.require("positions").as_string();
+        if (inputs)
+            inputs->add(path);
+        auto& batch = result.batches.emplace_back(Batch{step, {}}).cells;
+        load_scheduled_positions_csv(path, [&](std::string_view name, const std::array<double, 3>& position) {
+            const auto* definition = definitions.find_loaded(std::string(name));
+            if (!definition)
+                throw std::invalid_argument("Unknown scheduled cell type " + std::string(name));
+            const auto type = definitions.declared_index(definition->type);
+            if (type < 0 || type > std::numeric_limits<resident_type_index>::max())
+                throw std::invalid_argument("Scheduled cell type exceeds the resident type range");
+            const auto point = model_cell_position(grid.dimension, position);
+            if (!field.mesh.is_position_valid(point[0], point[1], point[2]))
+                throw std::invalid_argument("Scheduled cell position lies outside the configured domain");
+            scheduled_cell row{.position = {}, .type = static_cast<resident_type_index>(type)};
+            for (int axis = 0; axis < 3; ++axis)
+                row.position[axis] = import_coordinate(point[axis], bounds.data(), grid, axis);
+            batch.push_back(row);
+        }, [&](std::size_t count) { batch.reserve(count); });
+        if (batch.empty())
+            throw std::invalid_argument("Scheduled cell CSV contains no cells");
+        if (batch.size() > std::numeric_limits<std::size_t>::max() - result.count)
+            throw std::length_error("Scheduled cell count overflows size_t");
+        result.count += batch.size();
+    }
+    std::stable_sort(result.batches.begin(), result.batches.end(),
+        [](const auto& a, const auto& b) { return a.step < b.step; });
+    return result;
+}
+
+void Insertion_Schedule::apply_due(Resident_Population& cells, double time, double dt)
+{
+    if (next == batches.size())
+        return;
+    const auto step = std::round(time / dt);
+    while (next < batches.size() && batches[next].step <= step)
+    {
+        cells.insert(batches[next].cells);
+        std::vector<scheduled_cell>{}.swap(batches[next].cells);
+        ++next;
+    }
+}
+
+bool Insertion_Schedule::due_at(double time, double dt) const
+{
+    return next < batches.size() && batches[next].step == std::round(time / dt);
+}
+
+void Insertion_Schedule::transfer_cursor(checkpoint::Archive& archive, double time, double dt)
+{
+    if (batches.empty())
+        return;
+    archive.value(next);
+    if (!archive.loading())
+        return;
+    const auto step = std::round(time / dt);
+    const auto due = std::lower_bound(batches.begin(), batches.end(), step,
+        [](const Batch& batch, double boundary) { return batch.step < boundary; });
+    if (next != static_cast<std::uint64_t>(due - batches.begin()))
+        throw std::runtime_error("Invalid checkpoint scheduled insertion cursor");
+    for (auto batch = batches.begin(); batch != due; ++batch)
+        std::vector<scheduled_cell>{}.swap(batch->cells);
+}
+}

@@ -78,6 +78,8 @@
 #include <optional>
 #include <stdexcept>
 
+using namespace BioFVM;
+
 namespace PhysiCell
 {
 

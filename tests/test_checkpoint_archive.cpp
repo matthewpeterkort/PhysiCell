@@ -1,7 +1,9 @@
 #include "checkpoint/archive.h"
+#include "checkpoint/input_fingerprint.h"
 
 #include <array>
 #include <cassert>
+#include <chrono>
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
@@ -100,5 +102,12 @@ int main()
     reject([&] { save(unrelated, 19); });
     after.include(unrelated);
     assert(before.value() == after.value());
+    Inputs observed;
+    observed.add(unrelated);
+    const auto read_time = fs::last_write_time(unrelated);
+    std::ofstream(unrelated, std::ios::app) << "overall: {}\n";
+    fs::last_write_time(unrelated, read_time + std::chrono::seconds(2));
+    reject([&] { observed.fingerprint(); });
+
     std::cout << "Checkpoint replacement and integrity checks passed\n";
 }

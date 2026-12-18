@@ -65,13 +65,18 @@
 ###############################################################################
 */
 
+#include "cell_model/cell_definitions.h"
+#include "cell_model/signal_behavior.h"
+#include "config/initial/host_random.h"
 #include "resident_population.h"
 #include "output/snapshot.h"
-#include "config/initial_tissue.h"
+#include "config/initial/initial_tissue.h"
 #include "resident_model_packing.h"
+#include "resident_field.h"
 #include "gpu/context.h"
 #include "simulation/motion_grid.h"
 #include "run.h"
+#include "output/snapshot_paths.h"
 
 #include <algorithm>
 #include <chrono>
@@ -200,7 +205,7 @@ static Initial_Override require_resident_initial_override(const Cell_Definition&
 
 // Scalars precede vectors in every packed custom row. Fill gaps from the
 // cell type so sparse CSV columns and later distributions share one buffer.
-static void fill_custom_rows(resident_population& initial, std::size_t rows)
+static void fill_custom_rows(Population_Setup& initial, std::size_t rows)
 {
     auto& values = initial.custom_values;
     const auto width = initial.conserved_custom.size();
@@ -213,7 +218,7 @@ static void fill_custom_rows(resident_population& initial, std::size_t rows)
     }
 }
 
-static void finish_custom_rows(resident_population& initial, bool needs_values)
+static void finish_custom_rows(Population_Setup& initial, bool needs_values)
 {
     const auto width = initial.conserved_custom.size();
     if (!width)
@@ -241,7 +246,7 @@ static void finish_custom_rows(resident_population& initial, bool needs_values)
 
 struct Prepared_Population
 {
-    resident_population initial{};
+    Population_Setup initial{};
     std::vector<Phenotype> seed_defaults;
     cell_slot capacity = 0;
     bool initial_written = false;
@@ -270,14 +275,11 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	initial.spacing = {real(microenvironment.mesh.dx), real(microenvironment.mesh.dy), real(microenvironment.mesh.dz)};
 	initial.voxel_volume = microenvironment.mesh.dV;
 	initial.seed = random.seed();
-	initial.capture_contacts = settings.enable_full_saves;
-	initial.compact_snapshots = settings.enable_full_saves && format == Snapshot_Format::compact;
-	initial.capture_pressure = settings.enable_full_saves;
-	initial.capture_orientation = settings.enable_full_saves;
-	initial.capture_bias_direction = settings.enable_full_saves;
-	initial.capture_cytoplasmic_target = settings.enable_full_saves;
-	initial.capture_cell_metadata = settings.enable_full_saves;
-	initial.report_phase_times = runtime_options.report_phase_times;
+    initial.observation = {
+        .snapshots = settings.enable_full_saves,
+        .compact = settings.enable_full_saves && format == Snapshot_Format::compact,
+        .phase_times = runtime_options.report_phase_times,
+    };
 	initial.springs_enabled = !settings.disable_automated_spring_adhesions;
 	const auto types = definitions.ordered.size();
 	if (types && types - 1 > std::numeric_limits<decltype(resident_cell::type)>::max())
@@ -365,7 +367,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			    if (id >= static_cast<std::size_t>(gpu_no_contact))
 				    throw std::invalid_argument("Initial resident CUDA population exceeds the slot range. "
 				                                "Rebuild with SLOT_BITS=64 to support more than 32-bit slot counts.");
-			    const auto type = find_cell_definition_index(definitions, definition.type);
+			    const auto type = definitions.declared_index(definition.type);
 			    const auto& grid = initial.motion.diffusion_grid;
 			    const auto point = model_cell_position(dimension, position);
 			    gpu_cell_location location{};
@@ -408,7 +410,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			    else
 				    overrides[slot].emplace_back(behavior, value);
 		    },
-		    reserve_rows, false,
+		    reserve_rows,
 		    [&](const Cell_Definition& definition, int behavior, std::string_view label) {
 			    require_resident_initial_override(definition, behavior, label, signals);
 		    }});
@@ -546,7 +548,8 @@ Resident_Population::Resident_Population(Microenvironment& field, const Cell_Def
                                          const Gpu_Runtime_Options& runtime_options, const std::string& initial_path,
                                          double time, Snapshot_Format format, Async_Snapshot_Writer& writer,
                                          std::size_t scheduled_cells)
-    : resident_snapshot_mesh(settings.folder + "/initial_mesh0.mat"), snapshot_format(format), microenvironment(field),
+    : resident_snapshot_mesh(snapshot_paths::path((std::filesystem::path(settings.folder) / snapshot_paths::initial).string(),
+                             snapshot_paths::File::mesh)), snapshot_format(format), microenvironment(field),
       definitions(definitions), steps(settings.time_steps)
 {
 	const auto started = std::chrono::steady_clock::now();
@@ -560,14 +563,12 @@ Resident_Population::Resident_Population(Microenvironment& field, const Cell_Def
 		host_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
 		return model;
 	});
-	if (runtime_options.context == Cuda_Context::standalone)
-		prepare_standalone_context();
-	auto device_field = microenvironment.prepare_device_field(steps.diffusion, runtime_options.devices);
+	resident_field = prepare_device_field(microenvironment, steps.diffusion, runtime_options.devices);
 	const auto field_ready = std::chrono::steady_clock::now();
 	auto [initial, seed_defaults, capacity, initial_written] = population.get();
-	auto initial_field = microenvironment.activate_device_field(std::move(device_field));
+	auto initial_field = microenvironment.take_initial_concentrations();
 	const auto upload = std::chrono::steady_clock::now();
-	resident_cells = make_resident_cells(microenvironment.device_field(), initial, capacity);
+	resident_cells = make_resident_cells(*resident_field, initial, capacity);
 	if (runtime_options.report_phase_times)
 	{
 		const auto cells_ready = std::chrono::steady_clock::now();
@@ -593,7 +594,7 @@ Resident_Population::Resident_Population(Microenvironment& field, const Cell_Def
 		writer.enqueue(initial_path, resident_snapshot_mesh, microenvironment, definitions, time,
 		               std::move(snapshot), initial.types, format, std::move(seed_defaults), std::move(initial_field));
 	}
-	if (initial.capture_contacts)
+	if (initial.observation.snapshots)
 		resident_snapshot_types = std::move(initial.types);
 }
 

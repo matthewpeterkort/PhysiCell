@@ -1,5 +1,7 @@
+#include "simulation/population/output/snapshot.h"
 #include "snapshot_projection.h"
 #include "snapshot.h"
+#include "output/snapshot_paths.h"
 
 #include <algorithm>
 #include <array>
@@ -98,7 +100,7 @@ void capture_snapshot_cells(BioFVM::gpu_resident_cells& cells, BioFVM::resident_
         return;
 
     const auto width = snapshot.dense_volume ? Volume_Row{}.size() : Projected_Row{}.size();
-    auto file = open_matlab_matrix(base + "_cells.mat", width, snapshot.size(), "cells");
+    auto file = open_matlab_matrix(snapshot_paths::path(base, snapshot_paths::File::cells), width, snapshot.size(), "cells");
     std::array<Cell_Batch, 2> batches;
     std::future<void> previous;
     std::size_t next = 0;

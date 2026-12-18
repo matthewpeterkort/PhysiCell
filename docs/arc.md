@@ -19,7 +19,7 @@ Fetch the pinned Kokkos source on the login node so the compute job can build of
 For a specific experiment, check out the same revision you used to prepare the inputs. Compare the output of `git rev-parse HEAD` on both machines. To test an open pull request, use `git switch --track origin/BRANCH` with its branch name in a fresh clone.
 
 ```sh
-job=$(sbatch --parsable scripts/arc/run.sbatch config/settings.yaml --snapshots on)
+job=$(sbatch --parsable scripts/arc/run.sbatch examples/tumor_immune/model.yaml --snapshots on)
 job=${job%%;*}
 echo "$job"
 squeue --jobs="$job"
@@ -44,10 +44,10 @@ Put Slurm options before the script and simulator options after it. The launcher
 
 ```sh
 # One A100
-sbatch --partition=a100 --gpus=a100:1 scripts/arc/run.sbatch config/settings.yaml
+sbatch --partition=a100 --gpus=a100:1 scripts/arc/run.sbatch examples/tumor_immune/model.yaml
 
 # Two peer-connected A100s on one host
-sbatch --partition=a100 --gpus=a100:2 scripts/arc/run.sbatch config/settings.yaml
+sbatch --partition=a100 --gpus=a100:2 scripts/arc/run.sbatch examples/tumor_immune/model.yaml
 ```
 
 Use a single A40 per simulation. A multi-GPU run requires peer access and native peer atomics. Request enough time and host RAM for your inputs and saves with `--time` and `--mem`. Set `--capacity` after the model path if you need extra room for growth. See [launch settings](user-guide.md#launch-settings) for defaults.
@@ -56,7 +56,7 @@ The default output root is `output` in your checkout. For larger jobs set `RUN_R
 
 ```sh
 export RUN_ROOT=/path/to/your/project/physicell-runs
-sbatch --time=02:00:00 --mem=32G scripts/arc/run.sbatch config/settings.yaml --snapshots off
+sbatch --time=02:00:00 --mem=32G scripts/arc/run.sbatch examples/tumor_immune/model.yaml --snapshots off
 ```
 
 ## Run the 21-day glioblastoma example
@@ -82,9 +82,9 @@ Choose a unique checkpoint path on persistent storage for each independent run. 
 ```sh
 mkdir -p "${RUN_ROOT:-output}"
 checkpoint="${RUN_ROOT:-output}/demo.pc"
-sbatch scripts/arc/run.sbatch config/settings.yaml --snapshots on \
+sbatch scripts/arc/run.sbatch examples/tumor_immune/model.yaml --snapshots on \
     --checkpoint "$checkpoint" --checkpoint-interval 0.3
-sbatch scripts/arc/run.sbatch config/settings.yaml --snapshots on --resume "$checkpoint"
+sbatch scripts/arc/run.sbatch examples/tumor_immune/model.yaml --snapshots on --resume "$checkpoint"
 ```
 
 Keep the same revision, inputs, build variant, storage layout and save settings. A resumed job gets its own output directory. See [checkpoint and restart](user-guide.md#checkpoint-and-restart) for compatibility details.

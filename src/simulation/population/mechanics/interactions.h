@@ -22,7 +22,7 @@ void order_events(const Key* input, Key* keys, const Value* slots, Value* ordere
     gpu::stable_sort_by_key(ExecutionSpace{}, keys, ordered, count);
 }
 
-static bool independent_interaction_types(const resident_population& initial)
+static bool independent_interaction_types(const Population_Setup& initial)
 {
     if (initial.spring_degree || initial.attacks_enabled)
         return false;

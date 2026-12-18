@@ -9,31 +9,34 @@
 // original source code: https://github.com/MathCancer/PhysiCell
 
 #include "run.h"
+#include "output/snapshot_paths.h"
 
 #include "cell_model/cell_definitions.h"
 #include "cell_model/signal_behavior.h"
 #include "checkpoint/input_fingerprint.h"
 #include "extensions/model.h"
-#include "config/initial_cell_csv.h"
 #include "config/settings.h"
-#include "config/initial_tissue.h"
-#include "config/configure_cell_model.h"
-#include "config/load_cell_rules.h"
+#include "config/initial/host_random.h"
+#include "config/yaml_config.h"
+#include "config/initial/initial_tissue.h"
+#include "config/cell/configure_cell_model.h"
+#include "config/cell/load_cell_rules.h"
 #include "gpu/context.h"
-#include "simulation/motion_grid.h"
 #include "field/microenvironment.h"
 #include "output/snapshot.h"
 #include "resident_population.h"
+#include "resident_field.h"
+#include "run_output.h"
+#include "insertion_schedule.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <iomanip>
+#include <filesystem>
 #include <iostream>
 #include <limits>
-#include <sstream>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -41,17 +44,16 @@
 namespace PhysiCell
 {
 
-static Gpu_Runtime_Options gpu_options(const Run_Options& options)
+static Gpu_Runtime_Options gpu_options(const Run_Options& options, bool diagnostics = true)
 {
     return {
         .devices = options.devices.value_or(1),
         .host_columns = options.host_columns.value_or(false),
         .host_volume_slots = options.host_volume_slots,
         .cell_capacity = options.cell_capacity,
-        .context = options.context,
-        .report_phase_times = std::getenv("PHYSICELL_REPORT_PHASE_TIMES") != nullptr,
-        .report_field_transfers = std::getenv("BIOFVM_REPORT_TRANSFERS") != nullptr,
-        .report_state = std::getenv("PHYSICELL_REPORT_STATE") != nullptr,
+        .report_phase_times = diagnostics && std::getenv("PHYSICELL_REPORT_PHASE_TIMES") != nullptr,
+        .report_field_transfers = diagnostics && std::getenv("BIOFVM_REPORT_TRANSFERS") != nullptr,
+        .report_state = diagnostics && std::getenv("PHYSICELL_REPORT_STATE") != nullptr,
     };
 }
 
@@ -60,18 +62,19 @@ namespace
 using clock = std::chrono::steady_clock;
 using namespace BioFVM;
 
-struct Scheduled_Insertion
+void apply_output_options(PhysiCell_Settings& settings, const Run_Options& options)
 {
-    double step;
-    std::vector<scheduled_cell> cells;
-};
+    settings.folder = options.output_directory.value_or(settings.folder);
+    settings.enable_full_saves = options.snapshots.value_or(settings.enable_full_saves);
+    if (settings.enable_full_saves && settings.full_save_interval <= 0)
+        throw std::invalid_argument("Invalid simulation time, step, or snapshot interval");
+}
 
 struct Prepared_Model
 {
     Signal_Behavior signals;
     Initial_Tissue tissue;
-    std::vector<Scheduled_Insertion> insertions;
-    std::size_t insertion_count = 0;
+    Insertion_Schedule insertions;
 };
 
 struct Run_Model
@@ -79,14 +82,13 @@ struct Run_Model
     Microenvironment field;
     PhysiCell_Settings settings;
     Host_Random random;
-    checkpoint::Inputs inputs;
     Cell_Definitions definitions;
     clock::time_point run_started{}, phase_start{};
     const Gpu_Runtime_Options runtime_options;
     const bool report_phases;
 
-    explicit Run_Model(const Run_Options& options)
-        : runtime_options(gpu_options(options)), report_phases(runtime_options.report_phase_times)
+    explicit Run_Model(Gpu_Runtime_Options runtime)
+        : runtime_options(std::move(runtime)), report_phases(runtime_options.report_phase_times)
     {
     }
 
@@ -100,90 +102,33 @@ struct Run_Model
         phase_start = now;
     }
 
-    void prepare_insertions(Config_Node schedule, Prepared_Model& prepared, bool validate_only)
-    {
-        if (!schedule)
-            return;
-        const auto events = schedule.items();
-        if (events.empty())
-            return;
-        const auto& bounds = field.mesh.bounding_box;
-        gpu_motion_grid grid{};
-        grid.dimension = model_dimension(field.options.simulate_2D);
-        set_grid_frame(grid, bounds.data());
-        const auto dt = settings.time_steps.diffusion;
-        const auto last_step = std::floor(std::nextafter(settings.max_time / dt,
-            std::numeric_limits<double>::infinity()));
-        for (const auto event : events)
-        {
-            const auto at = event.require("time").as_double();
-            const auto step = std::ceil(std::nextafter(at / dt, 0.0));
-            if (at < 0 || !std::isfinite(step) || step > last_step)
-                throw std::invalid_argument("Scheduled cell time must be within the simulation horizon");
-            const std::string path = event.require("positions").as_string();
-            if (!validate_only)
-                inputs.add(path);
-            auto& batch = prepared.insertions.emplace_back(Scheduled_Insertion{step, {}}).cells;
-            load_initial_cells_csv(path, prepared.signals, definitions, {
-                [&](const Cell_Definition& definition, const std::array<double, 3>& position) {
-                    const auto type = find_cell_definition_index(definitions, definition.type);
-                    if (type < 0 || type > std::numeric_limits<resident_type_index>::max())
-                        throw std::invalid_argument("Scheduled cell type exceeds the resident type range");
-                    const auto point = model_cell_position(grid.dimension, position);
-                    if (!std::all_of(position.begin(), position.end(), [](double x) { return std::isfinite(x); }) ||
-                        !field.mesh.is_position_valid(point[0], point[1], point[2]))
-                        throw std::invalid_argument("Scheduled cell position lies outside the configured domain");
-                    scheduled_cell row{.position = {}, .type = static_cast<resident_type_index>(type)};
-                    for (int axis = 0; axis < 3; ++axis)
-                        row.position[axis] = import_coordinate(point[axis], bounds.data(), grid, axis);
-                    batch.push_back(row);
-                },
-                [&] { return batch.size(); },
-                [&](std::size_t row) { return definitions.ordered[batch[row].type]->type; },
-                [](std::size_t, int, double, std::string_view) {
-                    throw std::invalid_argument("Scheduled cell CSV rows use cell-type defaults");
-                },
-                [&](std::size_t count) { batch.reserve(count); }, true});
-            if (batch.empty())
-                throw std::invalid_argument("Scheduled cell CSV contains no cells");
-            if (batch.size() > std::numeric_limits<std::size_t>::max() - prepared.insertion_count)
-                throw std::length_error("Scheduled cell count overflows size_t");
-            prepared.insertion_count += batch.size();
-        }
-        std::stable_sort(prepared.insertions.begin(), prepared.insertions.end(),
-            [](const auto& a, const auto& b) { return a.step < b.step; });
-    }
-
-    Prepared_Model prepare_model(const std::string& path, const Run_Options& options, bool validate_only)
+    Prepared_Model prepare_model(const std::string& path, checkpoint::Inputs* inputs = nullptr)
     {
         run_started = phase_start = clock::now();
+        const auto before_read = [inputs](const std::filesystem::path& input) {
+            if (inputs)
+                inputs->add(input);
+        };
+        before_read(path);
         Config_File config(path);
         const auto model = config.root();
-        configure_run(model, settings, field, random, options.output_directory, options.snapshots);
-        if (!validate_only && (settings.enable_full_saves || options.output_directory))
-            create_output_directory(settings.folder);
+        configure_run(model, settings, field, random);
+        auto tissue = configure_initial_tissue(model, settings.cells_per_type);
+        // Preserve the checkpoint fingerprint's established input order.
+        if (tissue.positions)
+            before_read(*tissue.positions);
+        if (field.options.initial_field_file)
+            before_read(field.options.initial_field_file->path);
 
         finish_phase("configuration");
         initialize_microenvironment(field);
         finish_phase("host_field");
         auto signals = configure_cell_model(model, field, definitions);
-        const auto rule_paths = setup_cell_rules(model.get("cell_rules"), signals, definitions);
-        Prepared_Model prepared{std::move(signals),
-                                configure_initial_tissue(model, settings.cells_per_type), {}, 0};
-        if (!validate_only)
-        {
-            inputs.add(path);
-            if (prepared.tissue.positions)
-                inputs.add(*prepared.tissue.positions);
-            if (field.options.initial_field_file)
-                inputs.add(field.options.initial_field_file->path);
-            for (const auto& rule_path : rule_paths)
-                inputs.add(rule_path);
-        }
+        setup_cell_rules(model.get("cell_rules"), signals, definitions, before_read);
         settings.extensions = extensions::configure({model.get("extensions"), definitions, field});
-        prepare_insertions(model.get("cell_insertions"), prepared, validate_only);
+        auto insertions = Insertion_Schedule::load(model.get("cell_insertions"), field, definitions, settings, inputs);
         finish_phase("cell_types");
-        return prepared;
+        return {std::move(signals), std::move(tissue), std::move(insertions)};
     }
 };
 } // namespace
@@ -192,20 +137,17 @@ struct Simulation::State : Run_Model
 {
     const std::string path;
     const Run_Options options;
-    Async_Snapshot_Writer writer;
+    Run_Output output;
+    checkpoint::Inputs inputs;
     std::unique_ptr<Resident_Population> cells;
-    std::vector<Scheduled_Insertion> insertions;
-    std::uint64_t next_insertion = 0;
+    Insertion_Schedule insertions;
     double time = 0;
-    double until_snapshot = 0;
-    double until_checkpoint = 0;
-    std::uint64_t snapshot_index = 0;
-    double snapshot_wait = 0, snapshot_capture = 0;
     clock::duration loop_time{};
-    bool closed = false;
+    enum class Lifecycle { fresh, in_progress, active, failed, finished };
+    Lifecycle lifecycle = Lifecycle::fresh;
 
     State(std::string model, const Run_Options& requested)
-        : Run_Model(requested), path(std::move(model)), options(requested)
+        : Run_Model(gpu_options(requested)), path(std::move(model)), options(requested)
     {
         if (options.checkpoint_interval.has_value() != options.checkpoint_path.has_value() ||
             (options.checkpoint_interval &&
@@ -213,32 +155,43 @@ struct Simulation::State : Run_Model
             throw std::invalid_argument("Supply a checkpoint path and a positive finite checkpoint interval together");
     }
 
-    void start(checkpoint::Archive* resume = nullptr)
+    void start(checkpoint::Archive* resume = nullptr, const std::filesystem::path* manual_checkpoint = nullptr) try
     {
-        if (closed)
-            throw std::logic_error("Simulation is closed");
-        if (cells)
+        if (lifecycle == Lifecycle::active)
             return;
-        closed = true;
-        auto prepared = prepare_model(path, options, false);
+        if (lifecycle != Lifecycle::fresh)
+            throw std::logic_error("Simulation is closed");
+        lifecycle = Lifecycle::in_progress;
+        auto prepared = prepare_model(path, &inputs);
+        apply_output_options(settings, options);
+        if (options.checkpoint_path)
+            output.check_checkpoint_path(*options.checkpoint_path, settings, options.output_directory.has_value());
+        if (manual_checkpoint)
+            output.check_checkpoint_path(*manual_checkpoint, settings, options.output_directory.has_value());
         insertions = std::move(prepared.insertions);
-        until_snapshot = settings.full_save_interval;
-        until_checkpoint = options.checkpoint_interval.value_or(0);
+        output.start(settings, options);
         if (resume)
             transfer_clock(*resume);
         cells = std::make_unique<Resident_Population>(
             field, definitions, prepared.tissue, random, prepared.signals, settings, runtime_options,
-            !resume && settings.enable_full_saves ? settings.folder + "/initial" : "", time, options.snapshot_format,
-            writer, prepared.insertion_count);
+            !resume && settings.enable_full_saves ? (std::filesystem::path(settings.folder) / snapshot_paths::initial).string() : "", time, options.snapshot_format,
+            output.writer, insertions.cell_count());
         if (resume)
         {
             cells->transfer_state(*resume);
             resume->finish();
             if (settings.enable_full_saves && options.snapshot_format == Snapshot_Format::legacy)
-                write_snapshot_mesh(settings.folder + "/initial_mesh0.mat", field.mesh);
+                write_snapshot_mesh(snapshot_paths::path((std::filesystem::path(settings.folder) / snapshot_paths::initial).string(),
+                             snapshot_paths::File::mesh), field.mesh);
         }
         finish_phase("resident_start");
-        closed = false;
+        lifecycle = Lifecycle::active;
+    }
+    catch (...)
+    {
+        if (lifecycle == Lifecycle::in_progress)
+            lifecycle = Lifecycle::failed;
+        throw;
     }
 
     void transfer_clock(checkpoint::Archive& archive)
@@ -251,49 +204,20 @@ struct Simulation::State : Run_Model
         if (archive.loading())
             random.set_seed(seed);
         archive.value(time);
-        archive.value(until_snapshot);
-        archive.value(snapshot_index);
-        auto interval = options.checkpoint_interval.value_or(0);
-        auto remaining = until_checkpoint;
-        archive.value(interval);
-        archive.value(remaining);
-        if (archive.loading() && interval == options.checkpoint_interval.value_or(0))
-            until_checkpoint = remaining;
-        if (!std::isfinite(time) || time < 0 || !std::isfinite(until_snapshot) || !std::isfinite(until_checkpoint))
+        output.transfer_schedule(archive, options.checkpoint_interval.value_or(0));
+        if (!std::isfinite(time) || time < 0)
             throw std::runtime_error("Invalid checkpoint simulation clock");
-        if (!insertions.empty())
-        {
-            archive.value(next_insertion);
-            if (archive.loading())
-            {
-                const auto step = std::round(time / settings.time_steps.diffusion);
-                const auto due = std::lower_bound(insertions.begin(), insertions.end(), step,
-                    [](const auto& event, double boundary) { return event.step < boundary; });
-                if (next_insertion != static_cast<std::uint64_t>(due - insertions.begin()))
-                    throw std::runtime_error("Invalid checkpoint scheduled insertion cursor");
-                for (auto event = insertions.begin(); event != due; ++event)
-                    std::vector<scheduled_cell>{}.swap(event->cells);
-            }
-        }
+        insertions.transfer_cursor(archive, time, settings.time_steps.diffusion);
     }
 
     void save_checkpoint(const std::filesystem::path& destination)
     {
-        writer.finish();
+        output.check_checkpoint_path(destination, settings, options.output_directory.has_value());
+        output.writer.finish();
         checkpoint::Archive archive(destination, checkpoint::Archive::Mode::write);
         transfer_clock(archive);
         cells->transfer_state(archive);
         archive.finish();
-    }
-
-    void save_snapshot(const std::string& name)
-    {
-        const auto requested = clock::now();
-        writer.finish();
-        const auto ready = clock::now();
-        cells->write_snapshot(settings.folder + "/" + name, time, writer);
-        snapshot_wait += std::chrono::duration<double>(ready - requested).count();
-        snapshot_capture += std::chrono::duration<double>(clock::now() - ready).count();
     }
 
     void step()
@@ -301,39 +225,13 @@ struct Simulation::State : Run_Model
         const auto dt = settings.time_steps.diffusion;
         if (!(time + dt > time))
             throw std::overflow_error("Diffusion step no longer advances the simulation clock");
-        if (next_insertion < insertions.size())
-        {
-            const auto step = std::round(time / dt);
-            while (next_insertion < insertions.size() && insertions[next_insertion].step <= step)
-            {
-                auto& batch = insertions[next_insertion].cells;
-                cells->insert(batch);
-                std::vector<scheduled_cell>{}.swap(batch);
-                ++next_insertion;
-            }
-        }
+        insertions.apply_due(*cells, time, dt);
         cells->advance(time);
         time += dt;
-        if (settings.enable_full_saves)
-        {
-            until_snapshot -= dt;
-            if (until_snapshot < 0.5 * dt)
-            {
-                until_snapshot += settings.full_save_interval;
-                std::ostringstream name;
-                name << "output" << std::setw(8) << std::setfill('0') << ++snapshot_index;
-                save_snapshot(name.str());
-            }
-        }
-        if (options.checkpoint_interval)
-        {
-            until_checkpoint -= dt;
-            if (until_checkpoint < 0.5 * dt)
-            {
-                until_checkpoint += std::max(*options.checkpoint_interval, dt);
-                save_checkpoint(*options.checkpoint_path);
-            }
-        }
+        if (const auto snapshot = output.next_snapshot(settings, dt))
+            output.save_snapshot(*cells, settings.folder, *snapshot, time);
+        if (output.checkpoint_due(options.checkpoint_interval, dt))
+            save_checkpoint(*options.checkpoint_path);
     }
 
     bool in_horizon() const
@@ -341,8 +239,7 @@ struct Simulation::State : Run_Model
         if (time <= settings.max_time)
             return true;
         // An accumulated clock can round just beyond a configured final dose.
-        return next_insertion < insertions.size() &&
-            insertions[next_insertion].step == std::round(time / settings.time_steps.diffusion);
+        return insertions.due_at(time, settings.time_steps.diffusion);
     }
 
     void finish();
@@ -360,40 +257,46 @@ double Simulation::time() const noexcept
     return state->time;
 }
 
-void Simulation::advance(double until)
+void Simulation::advance(double until) try
 {
     if (!std::isfinite(until) || until < 0)
         throw std::invalid_argument("Advance time must be finite and nonnegative");
     auto& run = *state;
     run.start();
-    run.closed = true;
+    run.lifecycle = State::Lifecycle::in_progress;
     const auto started = clock::now();
     while (run.time < until && run.in_horizon())
         run.step();
     BioFVM::gpu_finish_pending_work();
     run.loop_time += clock::now() - started;
-    run.closed = false;
+    run.lifecycle = State::Lifecycle::active;
+}
+catch (...)
+{
+    if (state->lifecycle == State::Lifecycle::in_progress)
+        state->lifecycle = State::Lifecycle::failed;
+    throw;
 }
 
 void Simulation::checkpoint(const std::filesystem::path& path)
 {
-    state->start();
+    state->start(nullptr, &path);
     state->save_checkpoint(path);
 }
 
 void Simulation::restore(const std::filesystem::path& path)
 {
-    if (state->cells || state->closed)
+    if (state->lifecycle != State::Lifecycle::fresh)
         throw std::logic_error("Restore requires a fresh simulation");
     checkpoint::Archive archive(path, checkpoint::Archive::Mode::read);
     state->start(&archive);
 }
 
-void Simulation::State::finish()
+void Simulation::State::finish() try
 {
     using namespace BioFVM;
     start();
-    closed = true;
+    lifecycle = Lifecycle::in_progress;
     const auto started = clock::now();
     // The configured horizon is inclusive, including the step at time zero.
     while (in_horizon())
@@ -403,37 +306,35 @@ void Simulation::State::finish()
         std::clog << "Phase wall time final_state_from_start "
                   << std::chrono::duration<double>(clock::now() - run_started).count() << " s\n";
     if (settings.enable_full_saves)
-        save_snapshot("final");
+        output.save_snapshot(*cells, settings.folder, std::string(snapshot_paths::final), time);
     const auto final_count = cells->cell_count();
-    const auto telemetry = field_telemetry(field.device_field());
+    const auto telemetry = field_telemetry(cells->device_field());
     if (runtime_options.report_state)
         cells->report_state();
     if (report_phases)
-        report_device_work(field.device_field());
+        report_device_work(cells->device_field());
     if (settings.enable_full_saves)
     {
         // The host snapshot owns everything needed for the final write.
         // A standalone run can release its device storage now.
-        if (options.context == Cuda_Context::standalone)
+        if (options.release_device_before_output_drain)
         {
             const auto releasing = clock::now();
-            cells->release_device_cells();
-            field.release_device_field();
-            gpu_release_standalone_context();
+            cells->release_device_state();
+            gpu_finish_pending_work();
             if (report_phases)
                 std::clog << "Phase wall time cuda_shutdown "
                           << std::chrono::duration<double>(clock::now() - releasing).count() << " s\n";
         }
         const auto draining = clock::now();
-        writer.finish();
+        output.writer.finish();
         const auto drained = clock::now();
-        std::cout << "Snapshot capture wall time: " << snapshot_capture << " s\n"
-                  << "Snapshot queue wait wall time: " << snapshot_wait << " s\n"
+        std::cout << "Snapshot capture wall time: " << output.capture_seconds << " s\n"
+                  << "Snapshot queue wait wall time: " << output.wait_seconds << " s\n"
                   << "Snapshot final drain wall time: " << std::chrono::duration<double>(drained - draining).count()
                   << " s\n";
     }
     cells.reset();
-    field.release_device_field();
     std::cout << "Simulated " << time << ' ' << settings.time_units << " with ";
     std::cout << final_count << " cells\n";
     const std::chrono::duration<double> elapsed = loop_time + (clock::now() - started);
@@ -444,8 +345,15 @@ void Simulation::State::finish()
                   << ", field bytes " << telemetry.field_bytes << '\n';
     }
     if (options.output_directory)
-        write_run_summary(settings.folder + "/run.json",
+        write_run_summary((std::filesystem::path(settings.folder) / snapshot_paths::run_summary).string(),
                           {time, settings.time_units, final_count, elapsed.count(), settings.enable_full_saves});
+    lifecycle = Lifecycle::finished;
+}
+catch (...)
+{
+    if (lifecycle == Lifecycle::in_progress)
+        lifecycle = Lifecycle::failed;
+    throw;
 }
 
 void Simulation::finish()
@@ -465,11 +373,12 @@ void validate_model(const std::string& path, const Run_Options& options)
 {
     if (options.resume_from || options.checkpoint_path || options.checkpoint_interval)
         throw std::invalid_argument("Checkpoint and resume options require a simulation run");
-    Run_Model model(options);
-    const auto prepared = model.prepare_model(path, options, true);
+    Run_Model model(gpu_options(options, false));
+    const auto prepared = model.prepare_model(path);
+    apply_output_options(model.settings, options);
     resident_diffusion_parameters(model.field, model.settings.time_steps.diffusion);
     validate_population(model.field, model.definitions, prepared.tissue, model.random, prepared.signals, model.settings,
-                        model.runtime_options, options.snapshot_format, prepared.insertion_count);
+                        model.runtime_options, options.snapshot_format, prepared.insertions.cell_count());
     std::cout << "Validated " << path << " (fp" << sizeof(BioFVM::real) * 8 << ")\n";
 }
 

@@ -1,5 +1,6 @@
 #include "snapshot.h"
 #include "binary_file.h"
+#include "output/snapshot_paths.h"
 
 #include <algorithm>
 #include <array>
@@ -274,7 +275,7 @@ Snapshot_Graph_Files write_snapshot_graphs(const resident_snapshot& snapshot,
         Snapshot_Graph_Files paths;
         if (has_neighbors)
         {
-            paths.neighbors = base + "_neighbors.bin";
+            paths.neighbors = snapshot_paths::path(base, snapshot_paths::File::neighbors);
             if (contacts_aligned(snapshot))
                 write_csr(paths.neighbors, snapshot.contact_offsets, snapshot.contacts);
             else
@@ -282,13 +283,13 @@ Snapshot_Graph_Files write_snapshot_graphs(const resident_snapshot& snapshot,
         }
         if (has_springs)
         {
-            paths.springs = base + "_springs.bin";
+            paths.springs = snapshot_paths::path(base, snapshot_paths::File::springs);
             write_csr(paths.springs, snapshot.spring_offsets, snapshot.springs);
         }
         return paths;
     }
-    Snapshot_Graph_Files paths{base + "_cell_neighbor_graph.txt", base + "_attached_cells_graph.txt",
-                               base + "_spring_attached_cells_graph.txt"};
+    Snapshot_Graph_Files paths{snapshot_paths::path(base, snapshot_paths::File::legacy_neighbors), snapshot_paths::path(base, snapshot_paths::File::legacy_attached),
+                               snapshot_paths::path(base, snapshot_paths::File::legacy_springs)};
     Binary_File neighbors(paths.neighbors), attached(paths.attached), springs(paths.springs);
     write_graph_rows(snapshot, attached, has_neighbors ? nullptr : &neighbors,
                      has_springs ? nullptr : &springs, false, false);

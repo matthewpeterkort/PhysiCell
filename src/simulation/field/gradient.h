@@ -2,7 +2,7 @@
 
 #include "gpu/host_device.h"
 
-#include "simulation/cell.h"
+#include "spacing.h"
 
 #include <cstddef>
 

@@ -14,10 +14,10 @@ struct Resident_Model_Packing
     bool store_custom = false;
 };
 
-Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
+Resident_Model_Packing pack_resident_model(BioFVM::Microenvironment& microenvironment,
     const Cell_Definitions& definitions, const Signal_Behavior& signals,
-    unsigned int substrates, resident_population& initial);
+    unsigned int substrates, BioFVM::Population_Setup& initial);
 
-gpu_phenotype_input pack_phenotype_input(const Phenotype& phenotype);
+BioFVM::gpu_phenotype_input pack_phenotype_input(const Phenotype& phenotype);
 
 }

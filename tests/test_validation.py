@@ -25,12 +25,11 @@ from examples.glioblastoma.prepare import INPUTS, prepare
 
 ROOT = Path(__file__).resolve().parents[1]
 EXECUTABLE = ROOT / "project_gpu"
-SOURCE = ROOT / "config/settings.yaml"
+SOURCE = ROOT / "examples/tumor_immune/model.yaml"
 GLIOBLASTOMA = ROOT / "examples/glioblastoma/model.yaml"
 MODELS = sorted(
     path
-    for folder in ("config", "examples")
-    for path in (ROOT / folder).rglob("*")
+    for path in (ROOT / "examples").rglob("*")
     if path.suffix in {".yaml", ".yml"}
 )
 pytestmark = pytest.mark.skipif(
@@ -49,6 +48,74 @@ def validate(*args, cwd=ROOT):
     )
 
 
+@pytest.mark.parametrize("published", ["initial.json", "output00000001.json", "final.json", "run.json"])
+def test_run_preserves_published_output(tmp_path, published):
+    output = tmp_path / "existing"
+    output.mkdir()
+    payload = output / "initial_mesh0.mat"
+    payload.write_bytes(b"existing snapshot data")
+    manifest = output / published
+    manifest.write_bytes(b'{"mesh": "initial_mesh0.mat"}')
+
+    result = validate(SOURCE, "--run-dir", output, "--snapshots", "on")
+
+    assert result.returncode != 0
+    assert "already contains published results" in result.stderr
+    assert manifest.read_bytes() == b'{"mesh": "initial_mesh0.mat"}'
+    assert payload.read_bytes() == b"existing snapshot data"
+    assert set(output.iterdir()) == {manifest, payload}
+
+
+def test_run_respects_an_existing_output_reservation(tmp_path):
+    output = tmp_path / "existing"
+    reservation = output / ".physicell-writing"
+    reservation.mkdir(parents=True)
+
+    result = validate(SOURCE, "--run-dir", output, "--snapshots", "on")
+
+    assert result.returncode != 0
+    assert "reserved for writing" in result.stderr
+    assert set(output.iterdir()) == {reservation}
+
+
+@pytest.mark.parametrize(
+    ("filename", "snapshots"),
+    [
+        ("final.json", "on"),
+        ("initial_mesh0.mat", "on"),
+        ("output00000042_cells.mat", "on"),
+        ("output00000042_attack_target_ids.bin", "on"),
+        ("run.json", "off"),
+        (".physicell-writing/latest.pc", "off"),
+    ],
+)
+def test_checkpoint_path_cannot_shadow_run_output(tmp_path, filename, snapshots):
+    output = tmp_path / "new-output"
+    result = validate(
+        SOURCE, "--run-dir", output, "--snapshots", snapshots,
+        "--checkpoint", output / filename, "--checkpoint-interval", "0.1",
+    )
+
+    assert result.returncode != 0
+    assert "Checkpoint path conflicts with simulation output" in result.stderr
+    assert not output.exists()
+
+
+def test_checkpoint_path_resolves_output_directory_alias(tmp_path):
+    output = tmp_path / "new-output"
+    output.mkdir()
+    alias = tmp_path / "alias"
+    alias.symlink_to(output, target_is_directory=True)
+    result = validate(
+        SOURCE, "--run-dir", alias, "--snapshots", "on",
+        "--checkpoint", output / "final.json", "--checkpoint-interval", "0.1",
+    )
+
+    assert result.returncode != 0
+    assert "Checkpoint path conflicts with simulation output" in result.stderr
+    assert list(output.iterdir()) == []
+
+
 def model_with_cell_count(tmp_path, count):
     config = yaml.load(SOURCE.read_text(), Loader=yaml.BaseLoader)
     config["user_parameters"]["number_of_cells"]["value"] = str(count)
@@ -56,6 +123,12 @@ def model_with_cell_count(tmp_path, count):
     model = tmp_path / f"cells-{count}.yaml"
     model.write_text(yaml.safe_dump(config, sort_keys=False))
     return model
+
+
+def test_default_model_is_the_bundled_example():
+    result = validate("--validate")
+    assert result.returncode == 0, result.stderr
+    assert "Validated examples/tumor_immune/model.yaml" in result.stdout
 
 
 @pytest.mark.parametrize("model", MODELS, ids=lambda path: str(path.relative_to(ROOT)))

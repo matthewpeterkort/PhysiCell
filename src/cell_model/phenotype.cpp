@@ -71,6 +71,8 @@
 #include "field/microenvironment.h"
 #include "constants.h"
 
+#include <cmath>
+
 using namespace BioFVM; 
 
 namespace PhysiCell{
@@ -190,7 +192,7 @@ Mechanics::Mechanics()
 void Mechanics::sync_to_cell_definitions(const Cell_Definitions& definitions)
 {
 
-	int number_of_cell_defs = definitions.cell_definition_indices_by_name.size();
+	int number_of_cell_defs = definitions.declared_count();
 	
 	if( cell_adhesion_affinities.size() != number_of_cell_defs )
 	{ cell_adhesion_affinities.resize( number_of_cell_defs, 1.0); }
@@ -314,7 +316,7 @@ Cell_Interactions::Cell_Interactions()
 void Cell_Interactions::sync_to_cell_definitions(const Cell_Definitions& definitions)
 {
 
-	int number_of_cell_defs = definitions.cell_definition_indices_by_name.size();
+	int number_of_cell_defs = definitions.declared_count();
 	
 	if( live_phagocytosis_rates.size() != number_of_cell_defs )
 	{
@@ -338,7 +340,7 @@ Cell_Transformations::Cell_Transformations()
 void Cell_Transformations::sync_to_cell_definitions(const Cell_Definitions& definitions)
 {
 
-	int number_of_cell_defs = definitions.cell_definition_indices_by_name.size();
+	int number_of_cell_defs = definitions.declared_count();
 	
 	if( transformation_rates.size() != number_of_cell_defs )
 	{ transformation_rates.resize( number_of_cell_defs, 0.0); }
@@ -355,7 +357,7 @@ Asymmetric_Division::Asymmetric_Division()
 void Asymmetric_Division::sync_to_cell_definitions(const Cell_Definitions& definitions)
 {
 
-	int number_of_cell_defs = definitions.cell_definition_indices_by_name.size();
+	int number_of_cell_defs = definitions.declared_count();
 	
 	if( asymmetric_division_probabilities.size() != number_of_cell_defs )
 	{ asymmetric_division_probabilities.resize( number_of_cell_defs, 0.0); }

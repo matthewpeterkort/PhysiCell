@@ -39,7 +39,6 @@ cp -R \
     "$checkout/extensions" \
     "$checkout/tests" \
     "$checkout/python" \
-    "$checkout/config" \
     "$checkout/scripts" \
     "$checkout/examples" \
     "$work/"

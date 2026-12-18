@@ -71,13 +71,16 @@
 #include <memory>
 #include <string>
 #include <vector>
-#include "config/settings.h"
+#include "engine/run_settings.h"
 #include "simulation/population.h"
+#include "simulation/field.h"
 #include "output/snapshot_format.h"
 
 namespace PhysiCell{
 
 struct Initial_Tissue;
+class Host_Random;
+namespace checkpoint { class Archive; }
 class Cell_Definitions;
 class Signal_Behavior;
 class Async_Snapshot_Writer;
@@ -90,6 +93,7 @@ void validate_population(BioFVM::Microenvironment& field, const Cell_Definitions
 
 class Resident_Population
 {
+	BioFVM::Device_Field resident_field;
 	BioFVM::resident_cells_handle resident_cells;
 	std::vector<BioFVM::resident_type> resident_snapshot_types;
 	std::string resident_snapshot_mesh;
@@ -114,7 +118,12 @@ public:
     void write_snapshot(const std::string& path, double time, Async_Snapshot_Writer& writer) const;
     std::size_t cell_count() const;
     void report_state() const { BioFVM::report_resident_state(*resident_cells); }
-    void release_device_cells() { resident_cells.reset(); }
+    const BioFVM::gpu_field& device_field() const { return *resident_field; }
+    void release_device_state()
+    {
+        resident_cells.reset();
+        resident_field.reset();
+    }
 };
 
 }

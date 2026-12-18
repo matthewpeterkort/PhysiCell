@@ -7,8 +7,8 @@
 
 namespace PhysiCell::checkpoint
 {
-// Only checkpoint users pay to hash input bytes. Remember timestamps at
-// setup so a later edit cannot silently rebind an in-progress simulation.
+// Record timestamps before the loaders read their inputs. Only checkpoint
+// users pay to hash input bytes.
 class Inputs
 {
     struct Source

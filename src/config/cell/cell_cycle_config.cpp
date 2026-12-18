@@ -66,7 +66,7 @@
 */
 
 #include "cell_config.h"
-#include "constants.h"
+#include "cell_model/constants.h"
 #include "numerics/vector_math.h"
 
 #include <algorithm>
@@ -203,12 +203,9 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
 				// get the name of the target cell type
 				std::string target_name = node_adp.get("name").as_string();
 				// now find its index
-				auto search = definitions.cell_definition_indices_by_name.find(target_name);
-				// safety first!
-				if( search != definitions.cell_definition_indices_by_name.end() )
+				const auto target_index = definitions.declared_index(target_name);
+				if (target_index >= 0)
 				{
-					// if the target is found, set the appropriate rate
-					int target_index = search->second;
 
 					double asymmetric_division_probability = node_adp.get("value").as_double();
 					pAD->asymmetric_division_probabilities[target_index] = asymmetric_division_probability;

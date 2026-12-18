@@ -316,6 +316,13 @@ class TestSnapshot:
         path = self.root / "profiles"
         path.write_bytes(table + struct.pack("<3I", 0, 1, 0))
         self.check_cells()
+        frame = self.snapshot()
+        blocks = list(frame.iter_cell_blocks((("velocity", 3), ("dead", 1)), block_rows=2))
+        assert [(rows.start, rows.stop) for rows, _ in blocks] == [(0, 2), (2, 3)]
+        assert all(not values.flags.writeable for _, values in blocks)
+        np.testing.assert_array_equal(np.concatenate([values for _, values in blocks]), frame.cells()[:, 2:])
+        with pytest.raises(ValueError, match="exact IDs"):
+            list(frame.iter_cell_blocks((("ID", 1),)))
         path.write_bytes(table + struct.pack("<3I", 0, 2, 0))
         with pytest.raises(ValueError, match="invalid cell profile"):
             self.snapshot().cell_column("dead")

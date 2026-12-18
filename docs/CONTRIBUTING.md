@@ -16,6 +16,10 @@ ruff check python scripts tests examples
 python scripts/check_links.py
 ```
 
+`make tidy-unused` uses clang-tidy on host sources, the Python binding, and host test sources. CI rejects unused declarations, dead stores, and reads after a move. The check works per translation unit, so it cannot identify an externally visible function with no callers across the program.
+
+Backend compiler rules enable the unused-variable and set-but-unused-variable checks as errors. CUDA passes the flags to its host compiler. The SYCL compiler applies them directly. The existing backend build jobs run these checks.
+
 These host checks run without a CUDA installation. On Linux with the CUDA toolchain, use `make check-models` to run `tests/test_validation.py` against the built executable with no visible GPU. The [user guide](user-guide.md#build-and-choose-a-precision) describes precision and slot-width combinations. Validate both precisions whenever you change arithmetic or a device record. See [validation](validation.md) for the difference between exact comparisons and tolerance checks.
 
 To run the same Markdown checks as CI, use Node.js 24 from the repository root.

@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import math
 import struct
+from dataclasses import dataclass
+from operator import index
 from os import PathLike, fstat
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -20,6 +22,21 @@ _SCALAR_TYPES = {
     "f32-le": {"dtype": "<f4", "size": 4, "mat_mode": 10, "exact_id_max": 1 << 24},
     "f64-le": {"dtype": "<f8", "size": 8, "mat_mode": 0, "exact_id_max": 1 << 53},
 }
+
+
+@dataclass(frozen=True)
+class SnapshotMesh:
+    bounding_box: tuple[float, ...]
+    coordinates: tuple[tuple[float, ...], ...]
+    voxel_volume: float
+    units: str
+    uniform: bool
+
+
+@dataclass(frozen=True)
+class SnapshotSubstrate:
+    name: str
+    units: str
 
 
 class Snapshot:
@@ -42,6 +59,34 @@ class Snapshot:
     @property
     def cell_count(self) -> int:
         return self.metadata["cells"]["count"]
+
+    @property
+    def space_units(self) -> str:
+        return self.metadata["mesh"].get("units", "")
+
+    @property
+    def mesh(self) -> SnapshotMesh:
+        mesh = self.metadata["mesh"]
+        bounds = tuple(mesh["bounding_box"])
+        coords = tuple(tuple(mesh[f"{axis}_coordinates"]) for axis in "xyz")
+        if len(bounds) != 6 or not all(map(math.isfinite, bounds)):
+            raise ValueError(f"{self.path}: invalid mesh bounding box")
+        if any(not axis or not all(map(math.isfinite, axis)) for axis in coords):
+            raise ValueError(f"{self.path}: invalid mesh coordinates")
+        return SnapshotMesh(bounds, coords, float(mesh["voxel_volume"]), self.space_units, mesh.get("uniform", False))
+
+    @property
+    def substrates(self) -> tuple[SnapshotSubstrate, ...]:
+        return tuple(SnapshotSubstrate(item["name"], item.get("units", ""))
+                     for item in self.metadata["fields"]["substrates"])
+
+    @property
+    def cell_types(self) -> dict[int, str]:
+        return {item["id"]: item["name"] for item in self.metadata["cells"]["types"]}
+
+    @property
+    def graph_names(self) -> tuple[str, ...]:
+        return tuple(name for name, payload in self.metadata.get("graphs", {}).items() if payload is not None)
 
     def _scalar_format(self):
         scalar_type = self.metadata["cells"].get("scalar_type", "f64-le")
@@ -126,13 +171,21 @@ class Snapshot:
             columns = self._cells_matrix()[:, indices.start:indices.stop]
         return columns[:, 0] if size == 1 else columns
 
-    def _cell_blocks(self, names, block_rows):
-        """Stream selected matrix columns in cell row order."""
+    def iter_cell_blocks(self, columns, *, block_rows: int = 8192):
+        """Yield row slices and read-only numeric matrices for (name, width) pairs.
+
+        Each matrix has at most block_rows rows. Use cell_column for exact IDs.
+        """
         import numpy as np
 
+        block_rows = index(block_rows)
+        if block_rows <= 0:
+            raise ValueError("block_rows must be positive")
         dense, shared, stored = self._cell_storage()
         indices = []
-        for name, size in names:
+        for name, size in columns:
+            if name in ("ID", "attack_target"):
+                raise ValueError(f"Use cell_column({name!r}) for exact IDs")
             try:
                 columns = self._cell_column_indices(name)
             except KeyError as error:
@@ -144,20 +197,24 @@ class Snapshot:
         shared_position = {col: i for i, col in enumerate(shared_indices)}
         dense_position = {col: i for i, col in enumerate(dense)}
         if shared_indices:
-            batches = self._shared_batches(dense, stored, [shared.index(col) for col in shared_indices])
+            batches = self._shared_batches(dense, stored, [shared.index(col) for col in shared_indices], block_rows)
         else:
             batches = (
                 (slice(start, min(start + block_rows, self.cell_count)), None)
                 for start in range(0, self.cell_count, block_rows)
             )
-        for rows, shared_values in batches:
-            result = np.empty((rows.stop - rows.start, len(indices)), dtype=np.float64)
-            for out, col in enumerate(indices):
-                if col in dense_position:
-                    result[:, out] = stored[rows, dense_position[col]]
-                else:
-                    result[:, out] = shared_values[:, shared_position[col]]
-            yield rows, result
+        for batch, shared_values in batches:
+            for start in range(batch.start, batch.stop, block_rows):
+                stop = min(start + block_rows, batch.stop)
+                rows = slice(start, stop)
+                result = np.empty((stop - start, len(indices)), dtype=np.float64)
+                for out, col in enumerate(indices):
+                    if col in dense_position:
+                        result[:, out] = stored[rows, dense_position[col]]
+                    else:
+                        result[:, out] = shared_values[start - batch.start:stop - batch.start, shared_position[col]]
+                result.flags.writeable = False
+                yield rows, result
 
     def _cell_storage(self):
         cells = self.metadata["cells"]
@@ -169,7 +226,7 @@ class Snapshot:
             self.path.parent / cells["file"], len(dense), cells["count"], self._scalar_format()
         )
 
-    def _profile_batches(self, layout, requested):
+    def _profile_batches(self, layout, requested, max_rows=None):
         import numpy as np
 
         path = self.path.parent / layout["file"]
@@ -186,6 +243,8 @@ class Snapshot:
         indices = np.memmap(path, dtype="<u4", mode="r", offset=index_offset, shape=(self.cell_count,))
         columns = np.asarray(requested, dtype=np.intp)
         batch_size = max(1, (1024 * 1024) // (len(requested) * scalar["size"]))
+        if max_rows is not None:
+            batch_size = min(batch_size, max_rows)
         for start in range(0, self.cell_count, batch_size):
             batch = slice(start, min(start + batch_size, self.cell_count))
             rows = indices[batch]
@@ -193,12 +252,12 @@ class Snapshot:
                 raise ValueError(f"{path}: invalid cell profile index")
             yield batch, table[rows[:, None], columns[None, :]]
 
-    def _shared_batches(self, dense, stored, requested):
+    def _shared_batches(self, dense, stored, requested, max_rows=None):
         import numpy as np
 
         cells = self.metadata["cells"]
         if "profiles" in cells:
-            yield from self._profile_batches(cells["profiles"], requested)
+            yield from self._profile_batches(cells["profiles"], requested, max_rows)
             return
         layout = cells["type_defaults"]
         path = self.path.parent / layout["file"]

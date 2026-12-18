@@ -77,22 +77,21 @@
 
 #include "custom.h"
 
-#include "field/microenvironment.h"
 #include "phenotype.h"
 #include "constants.h"
-
-#include "config/settings.h"
 
 #include "standard_models.h"
 #include "rules.h"
 
-using namespace BioFVM; 
+namespace BioFVM { class Microenvironment; }
 
 namespace PhysiCell{
 
+enum class Motility_Bias { none, single, weighted, normalized_weighted };
+
 struct Cell_Behavior
 {
-	BioFVM::gpu_motility_bias motility_bias = BioFVM::gpu_motility_bias::none;
+	Motility_Bias motility_bias = Motility_Bias::none;
 	bool asymmetric_division = false;
 	bool virtual_wall = false;
 };
@@ -108,7 +107,6 @@ class Cell_Definition
 
 	bool is_movable; 
  
-	Microenvironment* pMicroenvironment; 
 	
 	Custom_Cell_Data custom_data; 
 	Cell_Behavior behavior;
@@ -126,21 +124,21 @@ class Cell_Definitions
 public:
     Cell_Definition& add(BioFVM::Microenvironment& field);
     std::vector<std::unique_ptr<Cell_Definition>> ordered;
-    std::unordered_map<std::string, std::size_t> parsed_by_name;
-    std::unordered_map<int, std::size_t> parsed_by_type;
-    std::unordered_map<std::string, int> cell_definition_indices_by_name;
-    std::unordered_map<int, int> cell_definition_indices_by_type;
+    void declare_type(const std::string& name, int type, int index);
+    void register_loaded(const Cell_Definition& definition);
+    int declared_count() const { return static_cast<int>(indices_by_name.size()); }
+    int declared_index(const std::string& name) const;
+    int declared_index(int type) const;
+    Cell_Definition* find_loaded(const std::string& name) const;
+    Cell_Definition* find_loaded(int type) const;
+
+private:
+    std::unordered_map<std::string, int> indices_by_name;
+    std::unordered_map<int, int> indices_by_type;
+    std::size_t loaded_count = 0;
 };
 
-class Config_Node;
-void configure_cell_definitions(Config_Node root, BioFVM::Microenvironment& microenvironment,
-                                Cell_Definitions& definitions);
 
-Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, const std::string& search_string);
-Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, int search_type);
-
-int find_cell_definition_index(const Cell_Definitions& definitions, const std::string& search_string);
-int find_cell_definition_index(const Cell_Definitions& definitions, int search_type);
 
 
 

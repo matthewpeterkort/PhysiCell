@@ -63,7 +63,7 @@ const int mesh_min_z_index=2;
 const int mesh_max_x_index=3;
 const int mesh_max_y_index=4;
 const int mesh_max_z_index=5;	
-bool Cartesian_Mesh::is_position_valid(double x, double y, double z)
+bool Cartesian_Mesh::is_position_valid(double x, double y, double z) const
 {
 	if(x< bounding_box[mesh_min_x_index] || x>bounding_box[mesh_max_x_index])
 		return false;

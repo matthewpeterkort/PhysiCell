@@ -71,7 +71,10 @@
 #ifndef __PhysiCell_signal_response__
 #define __PhysiCell_signal_response__
 
+#include "rules.h"
+
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -87,7 +90,12 @@ struct Phenotype;
 enum class Behavior_Kind
 {
     other, secretion, cycle_entry, apoptosis, necrosis, migration_speed, attack, transformation,
-    custom_scalar, movable, damage_rate, damage_repair_rate
+    custom_scalar, movable, damage_rate, damage_repair_rate, secretion_target, uptake, export_rate,
+    cycle_exit, migration_bias, persistence_time, chemotaxis, adhesion, spring_elasticity,
+    adhesion_affinity, adhesion_distance, repulsion, basement_adhesion, basement_repulsion,
+    apoptotic_phagocytosis, necrotic_phagocytosis, other_dead_phagocytosis, live_phagocytosis,
+    fusion, asymmetric_division, immunogenicity, attachment_rate, detachment_rate,
+    max_attachments, attack_damage, attack_duration
 };
 
 enum class Initial_Override
@@ -104,18 +112,16 @@ struct Behavior_Descriptor
 
 class Signal_Behavior
 {
-    const Cell_Definitions& definitions;
     BioFVM::Microenvironment& field;
     std::map<std::string, int, std::less<>> signal_to_int;
     std::map<std::string, int, std::less<>> behavior_to_int;
-    std::vector<double> signal_scales;
+    std::vector<Signal_Descriptor> signals;
     std::vector<Behavior_Descriptor> behaviors;
 
 public:
     Signal_Behavior(const Cell_Definitions& definitions, BioFVM::Microenvironment& field);
-    int find_signal_index(std::string_view name) const;
+    std::optional<Signal_Descriptor> resolve_signal(std::string_view name) const;
     int find_behavior_index(std::string_view name) const;
-    double signal_scale(int index) const;
     Behavior_Descriptor describe_behavior(int index) const;
     int custom_scalar_index(int behavior) const;
     void set_initial_behavior(Phenotype& phenotype, bool& movable, int index, double parameter) const;

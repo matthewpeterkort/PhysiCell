@@ -65,6 +65,7 @@
 ###############################################################################
 */
 
+#include "simulation/population/output/checkpoint.h"
 #include "resident_population.h"
 #include "cell_model/constants.h"
 #include "numerics/vector_math.h"
@@ -78,7 +79,7 @@
 #include <stdexcept>
 #include "output/snapshot.h"
 #include "checkpoint/archive.h"
-#include "config/initial_tissue.h"
+#include "config/initial/initial_tissue.h"
 
 using namespace BioFVM;
 
@@ -126,8 +127,11 @@ void Resident_Population::write_snapshot(const std::string& path, double time, A
 {
 	auto snapshot = writer.begin_capture();
 	capture_snapshot_cells(*resident_cells, snapshot, path);
+	auto values = writer.take_field_buffer();
+	values.resize(static_cast<std::size_t>(microenvironment.number_of_voxels()) * microenvironment.number_of_densities());
+	download_snapshot_field(*resident_field, values);
 	writer.enqueue(path, resident_snapshot_mesh, microenvironment, definitions, time,
-	               std::move(snapshot), resident_snapshot_types, snapshot_format, {}, {});
+	               std::move(snapshot), resident_snapshot_types, snapshot_format, {}, std::move(values));
 }
 
 }

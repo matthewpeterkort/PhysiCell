@@ -51,10 +51,12 @@ ifeq ($(BACKEND),sycl)
 BUILD_ROOT := build/sycl
 SYCL_CXX ?= icpx
 SYCL_FLAGS ?= -O3 -std=c++20 -fsycl -ffp-contract=off
+GPU_WARNINGS := -Werror=unused-variable -Werror=unused-but-set-variable
 GPU_CXX = $(SYCL_CXX) $(SYCL_FLAGS) -pthread
 KOKKOS_OPTIONS += -DCMAKE_CXX_COMPILER=$(SYCL_CXX) -DKokkos_ENABLE_SYCL=ON
 else ifeq ($(BACKEND),cuda)
 BUILD_ROOT := build
+GPU_WARNINGS := -Xcompiler=-Werror=unused-variable,-Werror=unused-but-set-variable
 GPU_CXX = $(NVCC) $(NVCC_FLAGS) --extended-lambda --expt-relaxed-constexpr -Xcompiler=-pthread
 GPU_LIBS += $(CUDALIBS) -lcuda
 GPU_SHARED += -cudart=static
@@ -73,7 +75,7 @@ STAMP_CPPFLAGS := $(CPPFLAGS) $(GPU_CPPFLAGS)
 STAMP_CXXFLAGS := $(CXXFLAGS)
 STAMP_HOST_WARNINGS := $(HOST_WARNINGS)
 STAMP_NVCC := $(if $(filter sycl,$(BACKEND)),$(SYCL_CXX),$(NVCC))
-STAMP_NVCC_FLAGS := $(if $(filter sycl,$(BACKEND)),$(SYCL_FLAGS),$(NVCC_FLAGS))
+STAMP_NVCC_FLAGS := $(if $(filter sycl,$(BACKEND)),$(SYCL_FLAGS),$(NVCC_FLAGS)) $(GPU_WARNINGS)
 STAMP_LDFLAGS := $(LDFLAGS)
 STAMP_CUDALIBS := $(CUDALIBS)
 STAMP_YAML_CFLAGS := $(YAML_CFLAGS)
@@ -89,7 +91,7 @@ MODULE_DIRS := $(sort $(patsubst %/,%,$(EXTENSIONS)))
 MODULE_SOURCES := $(foreach dir,$(MODULE_DIRS),$(wildcard $(dir)/*.cpp))
 CATALOG := $(BUILD)/compiled_extensions.h
 FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/field/*.cpp))
-APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/*.cpp src/output/*.cpp src/engine/*.cpp src/checkpoint/*.cpp src/extensions/*.cpp src/numerics/*.cpp) $(MODULE_SOURCES))
+APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/*.cpp src/config/cell/*.cpp src/config/initial/*.cpp src/output/*.cpp src/engine/*.cpp src/checkpoint/*.cpp src/extensions/*.cpp src/numerics/*.cpp) $(MODULE_SOURCES))
 MAIN := $(BUILD)/src/main.o
 HOST := $(BUILD)/tests/components/components_host.o
 KOKKOS_COMPONENTS := $(BUILD)/tests/components/components.o
@@ -188,7 +190,7 @@ endif
 
 $(KOKKOS_ENGINE) $(KOKKOS_COMPONENTS): $(BUILD)/%.o: %.cpp Makefile $(TOOLCHAIN_STAMP) $(KOKKOS_CORE)
 	@mkdir -p $(@D)
-	$(GPU_CXX) $(GPU_CPPFLAGS) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc -MMD -MP $(if $(filter cuda,$(BACKEND)),-x cu) -c $< -o $@
+	$(GPU_CXX) $(GPU_WARNINGS) $(GPU_CPPFLAGS) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc -MMD -MP $(if $(filter cuda,$(BACKEND)),-x cu) -c $< -o $@
 
 $(BUILD)/test_diffusion_integration $(BUILD)/test_diffusion_integration_gpu: $(BUILD)/src/numerics/vector_math.o
 $(BUILD)/test_checkpoint_archive: $(BUILD)/tests/test_checkpoint_archive.o $(BUILD)/src/checkpoint/archive.o
@@ -251,10 +253,17 @@ check-precision check-precision-gpu:
 	$(MAKE) PRECISION=fp32 $(BUILD_ROOT)/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
 	$(PYTHON) tests/compare_precision.py $(BUILD_ROOT)/fp64$(SLOT_SUFFIX)/$(TEST_PROGRAM) $(BUILD_ROOT)/fp32$(SLOT_SUFFIX)/$(TEST_PROGRAM)
 
-tidy-unused: $(CATALOG)
-	$(CLANG_TIDY) --checks='-*,clang-diagnostic-unused-function,misc-unused-alias-decls,misc-unused-using-decls' \
-	    --warnings-as-errors='*' $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD) $(TEST_OBJECTS)) \
-	    -- -std=c++20 -Wunused-function -Isrc -I. -I$(BUILD) $(CPPFLAGS) $(PRECISION_FLAGS) $(YAML_CFLAGS)
+TIDY_SOURCES := $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD) $(TEST_OBJECTS)) src/python_module.cpp
+TIDY_TARGETS := $(addprefix tidy/,$(TIDY_SOURCES))
+
+.PHONY: $(TIDY_TARGETS)
+tidy-unused: $(TIDY_TARGETS)
+tidy/src/python_module.cpp: TIDY_PYTHON_FLAGS = -I"$$($(PYTHON) -c 'import sysconfig; print(sysconfig.get_path("include"))')" -DPy_LIMITED_API=0x030A0000
+$(TIDY_TARGETS): tidy/%: % | $(CATALOG)
+	$(CLANG_TIDY) --checks='-*,clang-diagnostic-unused-*,clang-analyzer-deadcode.DeadStores,bugprone-use-after-move,misc-unused-alias-decls,misc-unused-using-decls' \
+	    --warnings-as-errors='*' --header-filter='(^|/)src/' $< \
+	    -- -std=c++20 -Wunused-function -Wunused-but-set-variable -Wunused-private-field \
+	    -Isrc -I. -I$(BUILD) $(CPPFLAGS) $(PRECISION_FLAGS) $(YAML_CFLAGS) $(TIDY_PYTHON_FLAGS)
 
 clean:
 	rm -rf build project project_gpu

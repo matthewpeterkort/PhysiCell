@@ -117,7 +117,7 @@ struct resident_profile_tables
     }
 };
 
-static std::vector<resident_type> prepare_profile_types(const resident_population& initial,
+static std::vector<resident_type> prepare_profile_types(const Population_Setup& initial,
                                                         resident_profile_tables& profiles)
 {
     auto types = initial.types;
@@ -139,7 +139,7 @@ static std::vector<resident_type> prepare_profile_types(const resident_populatio
 // When a phase uniquely determines both coefficient rows, its index is
 // already sufficient. Walk the configured death transitions once and reject
 // sharing if two histories can reach one phase with different coefficients.
-static bool resolve_phase_profiles(const resident_population& model, std::span<const resident_type> types,
+static bool resolve_phase_profiles(const Population_Setup& model, std::span<const resident_type> types,
     std::span<const resident_seed> seeds, resident_profile_tables& tables, std::vector<resident_profile_ids>& rows)
 {
     if (!model.cells.empty() || model.transformations_enabled || model.asymmetric_enabled ||
@@ -192,7 +192,7 @@ static bool resolve_phase_profiles(const resident_population& model, std::span<c
     return true;
 }
 
-static void bind_profiles(gpu_resident_cells& p, const resident_population& model,
+static void bind_profiles(gpu_resident_cells& p, const Population_Setup& model,
     std::span<const resident_type> types, std::span<const resident_seed> seeds, resident_profile_tables& tables)
 {
     std::vector<resident_profile_ids> by_phase;

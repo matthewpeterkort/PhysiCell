@@ -67,45 +67,17 @@
 
 #pragma once
 
-#include "extensions/model.h"
-#include "host_random.h"
-#include "yaml_config.h"
+#include "engine/run_settings.h"
 
-#include <optional>
-#include <cstddef>
-#include <string>
-#include <string_view>
 
 namespace BioFVM { class Microenvironment; }
 
 namespace PhysiCell
 {
-
-struct Time_Steps
-{
-    double diffusion = 0.01;
-    double mechanics = 0.1;
-    double phenotype = 6.0;
-};
-
-struct PhysiCell_Settings
-{
-    double max_time = 60 * 24 * 45;
-    Time_Steps time_steps;
-    std::string time_units = "min";
-    std::string space_units = "micron";
-    std::string folder = ".";
-    double full_save_interval = 60;
-    bool enable_full_saves = false;
-    bool disable_automated_spring_adhesions = false;
-    unsigned int gpu_mechanics_bin_width = 10;
-    std::optional<unsigned int> gpu_spring_degree;
-    std::size_t cells_per_type = 0;
-    BioFVM::extensions::Plan extensions;
-};
+class Config_Node;
+class Host_Random;
 
 void configure_run(Config_Node root, PhysiCell_Settings& settings,
-                   BioFVM::Microenvironment& field, Host_Random& random,
-                   const std::optional<std::string>& output_directory, std::optional<bool> snapshots);
+                   BioFVM::Microenvironment& field, Host_Random& random);
 
 } // namespace PhysiCell

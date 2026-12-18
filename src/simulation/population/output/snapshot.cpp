@@ -1,3 +1,4 @@
+#include "simulation/population/output/snapshot.h"
 #include "gpu/execution.h"
 #include "contact_graph_capture.h"
 #include "simulation/population/mechanics/mechanics.h"

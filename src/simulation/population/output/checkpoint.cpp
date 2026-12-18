@@ -1,3 +1,4 @@
+#include "simulation/population/output/checkpoint.h"
 #include "simulation/population/mechanics/springs.h"
 #include "gpu/context.h"
 #include "checkpoint/archive.h"

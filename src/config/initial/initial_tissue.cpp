@@ -71,7 +71,13 @@
 #include <filesystem>
 #include <stdexcept>
 #include "initial_tissue.h"
+#include "host_random.h"
+#include "cell_model/model.h"
+#include "config/yaml_config.h"
+#include "field/microenvironment.h"
 #include "initial_cell_csv.h"
+
+using namespace BioFVM;
 
 namespace PhysiCell{
 
@@ -319,7 +325,7 @@ void load_initial_tissue(const Initial_Tissue& tissue, const Cell_Definitions& d
 	if (tissue.positions)
 		load_initial_cells_csv(*tissue.positions, signals, definitions, loader);
 	for (const auto& distribution : tissue.distributions)
-		set_distributed_parameter(find_cell_definition(definitions, distribution.cell_type), distribution, random, signals, loader);
+		set_distributed_parameter(definitions.find_loaded(distribution.cell_type), distribution, random, signals, loader);
 }
 
 void print_drawing_expectations(double mu, double sigma, double lb, double ub, std::size_t n)

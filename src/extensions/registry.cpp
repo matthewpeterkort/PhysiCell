@@ -1,3 +1,4 @@
+#include "model.h"
 #include "registry.h"
 
 #include <stdexcept>

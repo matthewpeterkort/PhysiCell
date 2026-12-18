@@ -6,13 +6,6 @@
 
 namespace BioFVM
 {
-template<class T>
-struct staged_row
-{
-    T value;
-    cell_slot slot;
-};
-
 // The coarse partition already sends rows to the GPU that will consume
 // them. Send just the needed values with that transfer so the local radix
 // permutation never needs to gather a full population from peer memory.
@@ -50,18 +43,16 @@ static row_exchange prepare_exchange(gpu_resident_cells& p, const resident_bin_i
     // Full spatial scratch has one position per slot. It is unoccupied
     // before packing forces. Snapshot runs retain that geometry through
     // transport, so they must never stage secretion inputs there.
-    static_assert(sizeof(spatial_xyz) == sizeof(resident_velocity));
     // In the wide FP32 build some rows exceed the available stride. In
     // that case sort slot indices and gather directly from the owner.
     if (!p.implicit_mechanics_bins)
         return {};
-    auto* space = p.sorted_positions;
     if (&index == &p.mechanics_index && sizeof(staged_row<resident_pair_cell>) <= sizeof(spatial_xyz))
-        return {.pairs = reinterpret_cast<staged_row<resident_pair_cell>*>(space),
-                .positions = reinterpret_cast<spatial_xyz*>(p.velocities.data())};
-    if (&index == &p.diffusion_index && !p.capture_contacts && secretion_buffer(p) &&
+        return {.pairs = mechanics_pair_staging(p),
+                .positions = mechanics_position_staging(p)};
+    if (&index == &p.diffusion_index && !p.capture_contacts && transport_secretion_scratch(p) &&
         sizeof(staged_row<secretion_input>) <= sizeof(spatial_xyz))
-        return {.secretion = reinterpret_cast<staged_row<secretion_input>*>(space)};
+        return {.secretion = transport_row_staging(p)};
     return {};
 }
 
@@ -117,7 +108,7 @@ static void finish_exchange(gpu_resident_cells& p, row_exchange exchange,
                      [&](const ExecutionSpace& space, auto first, auto count)
                      {
                          order_inputs(space, static_cast<std::size_t>(count) * resident_block, first, p.work_rows,
-                                      exchange, slots, alternate_keys, secretion_buffer(p), p.pairs.data(), p.radii);
+                                      exchange, slots, alternate_keys, transport_secretion_scratch(p), p.pairs.data(), p.radii);
                      });
     // All readers of staged pairs have finished. Replace that same memory
     // with the pre-move positions. The movement buffer is then free again.

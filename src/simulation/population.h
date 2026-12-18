@@ -1,17 +1,13 @@
 #pragma once
 
+#include <memory>
 #include "rule_program.h"
-#include "extensions/model.h"
+#include "extensions/plan.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <span>
-
-namespace PhysiCell::checkpoint
-{
-class Archive;
-}
 
 namespace BioFVM {
 
@@ -112,7 +108,7 @@ struct resident_imports
     std::size_t size() const noexcept { return types.size(); }
 };
 
-struct resident_population
+struct Population_Setup
 {
     gpu_motion_step motion;
     gpu_gradient_spacing spacing;
@@ -140,14 +136,12 @@ struct resident_population
     extensions::Plan extensions;
     unsigned int mechanics_voxels = 0;
     unsigned int stencil_size = 0;
-    bool report_phase_times = false;
-    bool capture_contacts;
-    bool compact_snapshots = false;
-    bool capture_pressure = true;
-    bool capture_orientation = true;
-    bool capture_bias_direction = true;
-    bool capture_cytoplasmic_target = true;
-    bool capture_cell_metadata = true;
+    struct Observation
+    {
+        bool snapshots = false;
+        bool compact = false;
+        bool phase_times = false;
+    } observation;
     bool death_requires_rupture[resident_death_models]{};
     bool interactions_enabled;
     bool transformations_enabled, asymmetric_enabled;
@@ -167,11 +161,11 @@ struct resident_population
 
     bool needs_orientation(bool can_divide) const
     {
-        return capture_orientation || (can_divide && polarized());
+        return observation.snapshots || (can_divide && polarized());
     }
 };
 
-inline bool resident_division_possible(const resident_population& population)
+inline bool resident_division_possible(const Population_Setup& population)
 {
     for (const auto& rule : population.rule_program.rules)
         if (rule.target.behavior == resident_behavior::cycle_entry &&
@@ -263,6 +257,7 @@ static_assert(sizeof(resident_phase) == (sizeof(real) == 4 ? 20 : 32));
 static_assert(sizeof(resident_substrate) == 3 * sizeof(real));
 static_assert(sizeof(resident_attack_state) == 2 * sizeof(real) + std::max(sizeof(real), sizeof(cell_slot)));
 
+struct gpu_field;
 struct gpu_resident_cells;
 
 struct resident_cells_deleter
@@ -272,15 +267,11 @@ struct resident_cells_deleter
 
 using resident_cells_handle = std::unique_ptr<gpu_resident_cells, resident_cells_deleter>;
 
-[[nodiscard]] resident_cells_handle make_resident_cells(gpu_field& field, const resident_population& initial,
+[[nodiscard]] resident_cells_handle make_resident_cells(gpu_field& field, const Population_Setup& initial,
                                                         cell_slot capacity);
 void advance_resident_cells(gpu_resident_cells&, double diffusion_dt, double phenotype_dt, double mechanics_dt);
 void insert_resident_cells(gpu_resident_cells&, std::span<const scheduled_cell>);
 cell_slot resident_cell_count(const gpu_resident_cells&);
 void report_resident_state(const gpu_resident_cells&);
-void checkpoint_resident_cells(gpu_resident_cells&, PhysiCell::checkpoint::Archive&);
-void capture_resident_cells(gpu_resident_cells&, resident_snapshot&, std::size_t buffered_rows);
-void read_projected_rows(gpu_resident_cells&, unsigned int offset,
-                         std::span<resident_snapshot_row>, std::span<resident_snapshot_volume>);
 
 } // namespace BioFVM

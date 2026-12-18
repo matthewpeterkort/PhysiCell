@@ -13,7 +13,7 @@ import yaml
 from physicell import Model, Snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
-MODEL = ROOT / "config/settings.yaml"
+MODEL = ROOT / "examples/tumor_immune/model.yaml"
 
 
 def load_model(path=MODEL):

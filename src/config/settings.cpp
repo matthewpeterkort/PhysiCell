@@ -67,6 +67,9 @@
  
 #include "settings.h"
 
+#include "initial/host_random.h"
+#include "yaml_config.h"
+
 #include "field/microenvironment.h"
 
 #include <algorithm>
@@ -265,8 +268,7 @@ void configure_microenvironment(Config_Node root, BioFVM::Microenvironment& fiel
 } // namespace
 
 void configure_run(Config_Node root, PhysiCell_Settings& settings,
-                   BioFVM::Microenvironment& field, Host_Random& random,
-                   const std::optional<std::string>& output_directory, std::optional<bool> snapshots)
+                   BioFVM::Microenvironment& field, Host_Random& random)
 {
     const auto overall = root.require("overall");
     settings.max_time = overall.require("max_time").as_double();
@@ -279,9 +281,9 @@ void configure_run(Config_Node root, PhysiCell_Settings& settings,
 
     const auto save = root.get("save");
     const auto full = save.get("full_data");
-    settings.folder = output_directory.value_or(save.get("folder").as_string("output"));
+    settings.folder = save.get("folder").as_string("output");
     settings.full_save_interval = full.get("interval").as_double(settings.full_save_interval);
-    settings.enable_full_saves = snapshots.value_or(full.get("enable").as_bool());
+    settings.enable_full_saves = full.get("enable").as_bool();
 
     configure_options(root.get("options"), settings, random);
     configure_domain(root.require("domain"), field.options);
@@ -289,8 +291,7 @@ void configure_run(Config_Node root, PhysiCell_Settings& settings,
     settings.cells_per_type = read_user_parameters(root, random);
 
     // Scalar conversion has already rejected non-finite numbers.
-    if (dt.diffusion <= 0 || dt.mechanics <= 0 || dt.phenotype <= 0 || settings.max_time < 0 ||
-        (settings.enable_full_saves && settings.full_save_interval <= 0))
+    if (dt.diffusion <= 0 || dt.mechanics <= 0 || dt.phenotype <= 0 || settings.max_time < 0)
         throw std::invalid_argument("Invalid simulation time, step, or snapshot interval");
 }
 

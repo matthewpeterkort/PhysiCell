@@ -29,7 +29,6 @@ void initialize_execution()
     static Runtime runtime;
 }
 
-void prepare_standalone_context() { initialize_execution(); }
 
 void gpu_finish_pending_work()
 {
@@ -37,5 +36,4 @@ void gpu_finish_pending_work()
         Kokkos::fence("PhysiCell run complete");
 }
 
-void gpu_release_standalone_context() { gpu_finish_pending_work(); }
 } // namespace BioFVM

@@ -73,7 +73,7 @@
 namespace PhysiCell
 {
 
-void Hypothesis_Rule::add_signal(const std::string& name, std::string_view response, double limit,
+void Hypothesis_Rule::add_signal(const std::string& name, Signal_Descriptor source, std::string_view response, double limit,
                                  double half_max, double hill_power, bool applies_to_dead)
 {
     const bool increases = response == "increases" || response == "increase" || response == "promotes";
@@ -88,7 +88,7 @@ void Hypothesis_Rule::add_signal(const std::string& name, std::string_view respo
     const bool upper = response == "increases";
     min_value = std::min(min_value, upper ? base_value : limit);
     max_value = std::max(max_value, upper ? limit : base_value);
-    signals.push_back({name, half_max, hill_power, increases, applies_to_dead});
+    signals.push_back({name, source, half_max, hill_power, increases, applies_to_dead});
 }
 
 } // namespace PhysiCell
