@@ -100,7 +100,7 @@ enum class Behavior_Kind
 
 enum class Initial_Override
 {
-    unsupported, stored_per_cell, custom_scalar, unsupported_rate_or_mechanics
+    unsupported, stored_per_cell, custom_scalar
 };
 
 struct Behavior_Descriptor

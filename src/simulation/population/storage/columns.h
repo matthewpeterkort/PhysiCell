@@ -60,7 +60,9 @@ struct column_requirements
         if (initial.asymmetric_enabled)
             std::fill_n(mutable_rates.begin(), substrates, true);
         geometry = initial.transformations_enabled || initial.asymmetric_enabled;
-        nuclei = std::any_of(initial.interaction_rates.begin(), initial.interaction_rates.end(),
+        nuclei = std::any_of(initial.rule_program.rules.begin(), initial.rule_program.rules.end(),
+            [](const resident_rule& rule) { return rule.target.behavior == resident_behavior::fusion; }) ||
+            std::any_of(initial.interaction_rates.begin(), initial.interaction_rates.end(),
             [](const gpu_interaction_rates& rate) { return rate.fusion != 0.0; });
         damage = initial.attacks_enabled;
         // A standard live transition doubles both targets, then divides them
@@ -83,9 +85,38 @@ struct column_requirements
                 can_die[rule.target.index] = true;
                 mutable_rates[resident_max_substrates + rule.target.index] = true;
                 break;
+            case resident_behavior::damage_rate:
+            case resident_behavior::damage_repair_rate:
+                damage = true;
+                break;
             case resident_behavior::cycle_entry:
             case resident_behavior::attack:
             case resident_behavior::transformation:
+            case resident_behavior::uptake:
+            case resident_behavior::secretion_target:
+            case resident_behavior::export_rate:
+            case resident_behavior::custom_scalar:
+            case resident_behavior::movable:
+            case resident_behavior::migration_bias:
+            case resident_behavior::persistence_time:
+            case resident_behavior::chemotaxis:
+            case resident_behavior::live_phagocytosis:
+            case resident_behavior::dead_phagocytosis:
+            case resident_behavior::fusion:
+            case resident_behavior::immunogenicity:
+            case resident_behavior::attack_damage:
+            case resident_behavior::attack_duration:
+            case resident_behavior::attachment_rate:
+            case resident_behavior::detachment_rate:
+            case resident_behavior::max_attachments:
+            case resident_behavior::spring_elasticity:
+            case resident_behavior::asymmetric_division:
+            case resident_behavior::adhesion:
+            case resident_behavior::repulsion:
+            case resident_behavior::adhesion_affinity:
+            case resident_behavior::adhesion_distance:
+            case resident_behavior::basement_adhesion:
+            case resident_behavior::basement_repulsion:
                 break;
             }
         }
@@ -153,6 +184,24 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     const auto slots = view.capacity;
 
     auto& columns = p.columns;
+    if (initial.track_internalized_substrates)
+        view.internalized_substrates = columns.allocate<real>(slots, false, view.substrates_count);
+    if (initial.substrates.size() > initial.types.size() * view.substrates_count)
+    {
+        view.substrate_profiles = columns.allocate<unsigned int>(slots);
+        if (initial.observation.snapshots)
+            p.snapshot_substrate_profiles = std::make_shared<const std::vector<resident_substrate>>(initial.substrates);
+    }
+    if (initial.affinities.size() > initial.types.size() * initial.types.size())
+    {
+        view.affinity_profiles = columns.allocate<unsigned int>(slots);
+        if (initial.observation.snapshots)
+            p.snapshot_affinity_profiles = std::make_shared<const std::vector<real>>(initial.affinities);
+    }
+    if (std::any_of(initial.cells.begin(), initial.cells.end(), [&](const resident_cell& cell) {
+            return cell.attachment_limit != initial.types[cell.type].attachment_limit;
+        }))
+        view.attachment_limits = columns.allocate<unsigned int>(slots);
     if (needs.rupture)
         view.rupture_volume = columns.allocate<real>(slots);
     if (needs.motility)
@@ -231,6 +280,9 @@ template <class Transfer>
 static KOKKOS_FUNCTION void resident_inherited_columns(const resident_view& view, Transfer transfer)
 {
     transfer(view.slot_profiles, &resident_seed::profiles);
+    transfer(view.substrate_profiles, &resident_seed::substrate_profile);
+    transfer(view.affinity_profiles, &resident_seed::affinity_profile);
+    transfer(view.attachment_limits, &resident_seed::attachment_limit);
     transfer(view.geometry_type, &resident_seed::geometry_type);
     transfer(view.migration_speed, &resident_seed::speed);
     transfer(view.damage, &resident_seed::damage);
@@ -254,6 +306,9 @@ static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cel
     if (auto* direction = view.motility_at(slot))
         *direction = seed.motility;
     resident_store_rates(view, slot, seed.secretion, seed.death_rates);
+    if (view.internalized_substrates)
+        for (unsigned int s = 0; s < view.substrates_count; ++s)
+            view.internalized_at(slot)[s] = real(0);
     view.rule_state.seed(slot);
 }
 
@@ -268,5 +323,8 @@ static KOKKOS_FUNCTION void resident_copy_columns(const resident_view& view, cel
     if (auto* direction = view.motility_at(to))
         *direction = view.motility_or_zero(from);
     resident_copy_rates(view, from, to);
+    if (view.internalized_substrates)
+        for (unsigned int s = 0; s < view.substrates_count; ++s)
+            view.internalized_at(to)[s] = view.internalized_at(from)[s];
 }
 } // namespace BioFVM

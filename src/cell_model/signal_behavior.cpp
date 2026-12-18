@@ -105,6 +105,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 		// synonym
 		name = "internalized " + microenvironment.density_names[i];
 		signal_to_int[ name ] = m+i;
+        describe_signal(m + i, Signal_Kind::internalized, i);
 	}
 
     // substrate gradients
@@ -113,6 +114,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	{
 		std::string name = microenvironment.density_names[i] + " gradient";
 		signal_to_int[ name ] = map_index;
+        describe_signal(map_index, Signal_Kind::gradient, i);
 
         // synonym
         name = "grad(" + microenvironment.density_names[i] +")";
@@ -134,6 +136,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 
 	map_index++;
 	signal_to_int[ "volume"] = map_index;
+    describe_signal(map_index, Signal_Kind::volume);
 
 	// contact with each cell type
 	for( int i=0; i < n ; i++ )
@@ -165,24 +168,28 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	// contact with apoptotic cell
 	map_index++;
 	signal_to_int["contact with apoptotic cell"] = map_index;
+    describe_signal(map_index, Signal_Kind::contact_apoptotic);
 		// synonym
 	signal_to_int["contact with apoptotic cells"] = map_index;
 
 	// contact with necrotic cell
 	map_index++;
 	signal_to_int["contact with necrotic cell"] = map_index;
+    describe_signal(map_index, Signal_Kind::contact_necrotic);
 		// synonym
 	signal_to_int["contact with necrotic cells"] = map_index;
 
 	// contact with other dead cell
 	map_index++;
 	signal_to_int["contact with other dead cell"] = map_index;
+    describe_signal(map_index, Signal_Kind::constant_zero);
 		// synonym
 	signal_to_int["contact with other dead cells"] = map_index;
 
 	// contact with basement membrane
 	map_index++;
 	signal_to_int["contact with basement membrane"] = map_index;
+    describe_signal(map_index, Signal_Kind::constant_zero);
 	// synonym
 	signal_to_int["contact with BM"] = map_index;
 
@@ -194,12 +201,14 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 
 	map_index++;
 	signal_to_int["damage delivered"] = map_index;
+    describe_signal(map_index, Signal_Kind::damage_delivered);
 	// synonym
 	signal_to_int["total damage delivered"] = map_index;
 
 	// attacking yes/no?
 	map_index++;
 	signal_to_int["attacking"] = map_index;
+    describe_signal(map_index, Signal_Kind::attacking);
 	// synonym
 	signal_to_int["is attacking"] = map_index;
 
@@ -213,10 +222,12 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	// total attack time
 	map_index++;
 	signal_to_int["total attack time"] = map_index;
+    describe_signal(map_index, Signal_Kind::total_attack_time);
 
 	// current time
 	map_index++;
 	signal_to_int["time"] = map_index;
+    describe_signal(map_index, Signal_Kind::time);
 	// synonyms
 	signal_to_int["current time"] = map_index;
 	signal_to_int["global time"] = map_index;
@@ -228,6 +239,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 		std::string custom_signal_name = "custom:" ;
 		custom_signal_name += definitions.ordered.front()->custom_data.scalar_metadata(nc).name;
 		signal_to_int[custom_signal_name] = map_index;
+        describe_signal(map_index, Signal_Kind::custom_scalar, nc);
 
 		// synonyms
 		custom_signal_name = "custom: " ;
@@ -241,11 +253,13 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 
 	map_index++;
 	signal_to_int["apoptotic"] = map_index;
+    describe_signal(map_index, Signal_Kind::apoptotic);
 	// synonyms
 	signal_to_int["is_apoptotic"] = map_index;
 
 	map_index++;
 	signal_to_int["necrotic"] = map_index;
+    describe_signal(map_index, Signal_Kind::necrotic);
 	// synonyms
 	signal_to_int["is_necrotic"] = map_index;
 
@@ -294,7 +308,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 		map_index = m+i;
 		map_name = name + " " + "secretion target";
 		behavior_to_int[ map_name ] = map_index;
-        describe(Behavior_Kind::secretion_target, Initial_Override::unsupported_rate_or_mechanics, i);
+        describe(Behavior_Kind::secretion_target, Initial_Override::stored_per_cell, i);
 			// synonym
 			map_name = name + " " + "secretion saturation density";
 			behavior_to_int[ map_name ] = map_index;
@@ -303,13 +317,13 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 		map_index = 2*m+i;
 		map_name = name + " " + "uptake";
 		behavior_to_int[ map_name ] = map_index;
-        describe(Behavior_Kind::uptake, Initial_Override::unsupported_rate_or_mechanics, i);
+        describe(Behavior_Kind::uptake, Initial_Override::stored_per_cell, i);
 
 		// net export rate
 		map_index = 3*m+i;
 		map_name = name + " " + "export";
 		behavior_to_int[ map_name ] = map_index;
-        describe(Behavior_Kind::export_rate, Initial_Override::unsupported_rate_or_mechanics, i);
+        describe(Behavior_Kind::export_rate, Initial_Override::stored_per_cell, i);
 	}
 
 	map_index = 4*m;
@@ -386,7 +400,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 		Cell_Definition* pCD = definitions.ordered.at(i).get();
 		std::string temp =  "adhesive affinity to " + pCD->name;
 		behavior_to_int[temp] = map_index;
-        describe(Behavior_Kind::adhesion_affinity, Initial_Override::unsupported_rate_or_mechanics, i);
+        describe(Behavior_Kind::adhesion_affinity, Initial_Override::stored_per_cell, i);
 
 		// synonym
 		temp = "adhesive affinity to cell type " + std::to_string(pCD->type);
@@ -578,7 +592,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	map_index++;
 	map_name = "maximum number of cell attachments";
 	behavior_to_int[map_name ] = map_index;
-    describe(Behavior_Kind::max_attachments, Initial_Override::unsupported_rate_or_mechanics);
+    describe(Behavior_Kind::max_attachments, Initial_Override::stored_per_cell);
 
 	map_index++;
 	map_name = "attack damage rate";

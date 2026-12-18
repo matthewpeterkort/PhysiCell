@@ -15,7 +15,8 @@ static void prepare_force_strengths(gpu_resident_cells& p, const Population_Setu
     p.affinities.upload(initial.affinities);
     // Ordered contact models also have fixed type affinities. Their target
     // selection still follows the original membership links.
-    if (!p.implicit_mechanics_bins && !p.ordered_contacts)
+    if (p.view.affinity_profiles || p.view.rule_program.changes_pair_strengths ||
+        (!p.implicit_mechanics_bins && !p.ordered_contacts))
         return;
     std::vector<type_pair_strength> table(initial.affinities.size());
     for (std::size_t source = 0; source < initial.types.size(); ++source)

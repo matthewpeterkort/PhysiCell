@@ -8,6 +8,16 @@ from os import PathLike
 from typing import Any, Literal
 
 
+_CYCLE_MODELS = {
+    "advanced_ki67": (0, "ki67 (advanced)"),
+    "basic_ki67": (1, "ki67 (basic)"),
+    "flow_cytometry": (2, "flow cytometry model (basic)"),
+    "live": (5, "live"),
+    "separated_flow_cytometry": (6, "flow cytometry model (separated)"),
+    "cycling_quiescent": (7, "cycling-quiescent model"),
+}
+
+
 def _specified(config: Any) -> dict[str, Any]:
     return {
         item.name: value for item in fields(config)
@@ -60,14 +70,15 @@ def _phases(
 class Cycle:
     """Select a cell cycle and optionally customize its transitions."""
 
-    model: Literal["live", "advanced_ki67"]
+    model: Literal["live", "advanced_ki67", "basic_ki67", "flow_cytometry",
+                   "separated_flow_cytometry", "cycling_quiescent"]
     transitions: Sequence[PhaseTransition] | None = None
     durations: Sequence[PhaseDuration] | None = None
     asymmetric_division: Mapping[str, float] | None = None
 
     def _settings(self) -> dict[str, Any]:
         settings = _phases(self.transitions, self.durations)
-        settings["code"] = {"live": 5, "advanced_ki67": 0}[self.model]
+        settings["code"] = _CYCLE_MODELS[self.model][0]
         if self.asymmetric_division is not None:
             settings["standard_asymmetric_division"] = {
                 "enabled": bool(self.asymmetric_division),
@@ -294,11 +305,11 @@ def _read_phases(settings, *, transition_key="phase_transition_rates"):
 def _read_cycle(settings: Mapping[str, Any]) -> Cycle | None:
     code = str(settings.get("code", ""))
     name = str(settings.get("name", "")).lower()
-    if code in ("3", "4", "5") or (not code and name == "live"):
-        cycle = "live"
-    elif code == "0" or (not code and name == "ki67 (advanced)"):
-        cycle = "advanced_ki67"
-    else:
+    if code in ("3", "4"):
+        code = "5"
+    cycle = next((model for model, (model_code, model_name) in _CYCLE_MODELS.items()
+                  if code == str(model_code) or (not code and name == model_name)), None)
+    if cycle is None:
         return None
     asymmetric = settings.get("standard_asymmetric_division", {})
     probabilities = {

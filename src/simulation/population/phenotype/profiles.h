@@ -90,6 +90,9 @@ struct resident_profile_tables
     resident_seed pack(const resident_cell& cell)
     {
         resident_seed result{};
+        result.substrate_profile = cell.substrate_profile;
+        result.affinity_profile = cell.affinity_profile;
+        result.attachment_limit = cell.attachment_limit;
         static_cast<resident_cell_attributes&>(result.state) = cell;
         result.state.radius = cell.radius;
         result.state.elapsed = cell.elapsed;

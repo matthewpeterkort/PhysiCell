@@ -83,7 +83,8 @@ static void accumulate_attack_damage(const ExecutionSpace& space, std::size_t wo
         for (auto edge = rank; edge < view.control->count && targets[edge] == target; ++edge)
         {
             const auto actor = actors[edge];
-            const auto delivered = view.types[view.cells[actor].type].attack_damage * dt;
+            const auto base = view.types[view.cells[actor].type].attack_damage;
+            const auto delivered = view.rule_value(actor, resident_behavior::attack_damage, 0, base) * dt;
             damage += delivered;
             time += dt;
             view.attacks[actor].delivered += delivered;

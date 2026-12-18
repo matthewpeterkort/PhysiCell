@@ -68,15 +68,33 @@ static void resident_secretion(const ExecutionSpace& space, std::size_t work_ite
                 if (ranges[index] != voxel)
                     break;
             const auto cell = inputs ? inputs[index] : secretion_state(view.cells[slots[index]]);
-            const auto& rates = view.substrates[cell.type * view.substrates_count + substrate];
+            const auto slot = slots[index];
+            const auto profile = view.substrate_profiles ? view.substrate_profiles[slot] : 0;
+            const auto rates_row = profile ? profile - 1 : cell.type;
+            auto rates = view.substrates[static_cast<std::size_t>(rates_row) * view.substrates_count + substrate];
+            if (!cell.live_exchange)
+            {
+                rates.uptake *= real(0.10);
+                rates.export_rate = 0;
+            }
+            if (view.rule_program.changes_exchange_parameters)
+            {
+                const auto& cache = view.rule_program.rates;
+                const auto* values = view.rule_state.rates_at(slot);
+                rates.uptake = cache.resolve(cell.type, {resident_behavior::uptake, substrate}, values, rates.uptake);
+                rates.saturation = cache.resolve(cell.type, {resident_behavior::secretion_target, substrate}, values, rates.saturation);
+                rates.export_rate = cache.resolve(cell.type, {resident_behavior::export_rate, substrate}, values, rates.export_rate);
+            }
             const auto* column = view.rates[substrate];
-            const auto secretion = column ? column[slots[index]] :
+            const auto secretion = column ? column[slot] :
                 cell.live_exchange ? view.types[cell.type].secretion[substrate] : real(0);
-            const auto uptake = cell.live_exchange ? rates.uptake : rates.uptake * real(0.10);
             const auto weight = dt * cell.volume / voxel_volume;
             const auto source = ((real(0) + secretion) * rates.saturation) * weight;
-            const auto exported = cell.live_exchange ? (rates.export_rate * dt) * (real(1) / voxel_volume) : real(0);
-            value = implicit_exchange(value, source, weight * secretion, weight * uptake) + exported;
+            const auto exported = (rates.export_rate * dt) * (real(1) / voxel_volume);
+            const auto next = implicit_exchange(value, source, weight * secretion, weight * rates.uptake) + exported;
+            if (view.internalized_substrates)
+                view.internalized_at(slot)[substrate] += (value - next) * voxel_volume;
+            value = next;
         }
         destination = value;
     });

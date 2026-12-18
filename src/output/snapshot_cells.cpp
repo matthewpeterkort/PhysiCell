@@ -158,7 +158,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 
 	// Cycle, death, and volume
 	const auto cycle_rate = model.phase_links[phase].empty() ? 0.0 : cycle.exit_rate(phase);
-	value(!dead && phase == 0 ? rule_rate(resident_behavior::cycle_entry, 0, cycle_rate) : cycle_rate);
+	value(!dead ? rule_rate(resident_behavior::cycle_entry, phase, cycle_rate) : cycle_rate);
 	if (legacy_phase_timer)
 		value(elapsed);
 	value(dead);
@@ -176,60 +176,84 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(total / radius_from_volume(total) * 3.0);
 
 	// Mechanics
-	value(mechanics.cell_cell_adhesion_strength);
-	value(mechanics.cell_BM_adhesion_strength);
-	value(mechanics.cell_cell_repulsion_strength);
-	value(mechanics.cell_BM_repulsion_strength);
-	buffer_array(mechanics.cell_adhesion_affinities.data(), type_count);
-	value(mechanics.relative_maximum_adhesion_distance);
-	value(mechanics.maximum_number_of_attachments);
-	value(mechanics.attachment_elastic_constant);
-	value(mechanics.attachment_rate);
-	value(mechanics.detachment_rate);
+	value(rule_rate(resident_behavior::adhesion, 0, mechanics.cell_cell_adhesion_strength));
+	value(rule_rate(resident_behavior::basement_adhesion, 0, mechanics.cell_BM_adhesion_strength));
+	value(rule_rate(resident_behavior::repulsion, 0, mechanics.cell_cell_repulsion_strength));
+	value(rule_rate(resident_behavior::basement_repulsion, 0, mechanics.cell_BM_repulsion_strength));
+	const auto* affinities = !initial_phenotype && row.affinity_profile ?
+	    snapshot.affinity_profiles->data() + static_cast<std::size_t>(row.affinity_profile - 1) * type_count : nullptr;
+	for (int i = 0; i < type_count; ++i)
+		value(rule_rate(resident_behavior::adhesion_affinity, i,
+		    affinities ? double(affinities[i]) : mechanics.cell_adhesion_affinities[i]));
+	value(rule_rate(resident_behavior::adhesion_distance, 0, mechanics.relative_maximum_adhesion_distance));
+	value(initial_phenotype ? double(mechanics.maximum_number_of_attachments) : double(row.attachment_limit));
+	value(rule_rate(resident_behavior::spring_elasticity, 0, mechanics.attachment_elastic_constant));
+	value(rule_rate(resident_behavior::attachment_rate, 0, mechanics.attachment_rate));
+	value(rule_rate(resident_behavior::detachment_rate, 0, mechanics.detachment_rate));
 
 	// Motility, secretion, and molecular state
 	value(motility.is_motile && !dead && !row.motility_suppressed);
-	value(motility.persistence_time);
+	value(rule_rate(resident_behavior::persistence_time, 0, motility.persistence_time));
 	value(row.speed);
 	buffer_array(row.bias_direction, 3);
-	value(motility.migration_bias);
+	value(rule_rate(resident_behavior::migration_bias, 0, motility.migration_bias));
 	buffer_array(row.motility, 3);
 	value(motility.chemotaxis_index);
 	value(motility.chemotaxis_direction);
-	buffer_array(motility.chemotactic_sensitivities.data(), substrates);
+	for (int s = 0; s < substrates; ++s)
+		value(rule_rate(resident_behavior::chemotaxis, s, motility.chemotactic_sensitivities[s]));
 	buffer_array(row.secretion, substrates);
+	const auto* exchange = !initial_phenotype && row.substrate_profile ?
+	    snapshot.substrate_profiles->data() + static_cast<std::size_t>(row.substrate_profile - 1) * substrates : nullptr;
 	for (int s = 0; s < substrates; ++s)
-		value(dead ? secretion.uptake_rates[s] * 0.10 : secretion.uptake_rates[s]);
-	buffer_array(secretion.saturation_densities.data(), substrates);
+	{
+		const double uptake = exchange ? double(exchange[s].uptake) : secretion.uptake_rates[s];
+		value(rule_rate(resident_behavior::uptake, s, dead ? uptake * 0.10 : uptake));
+	}
 	for (int s = 0; s < substrates; ++s)
-		value(dead ? 0.0 : secretion.net_export_rates[s]);
-	// Intracellular tracking is unavailable. Retain its placeholder columns in saved files.
-	for (const auto placeholder : {0.0, 0.0, 1.0})
+		value(rule_rate(resident_behavior::secretion_target, s,
+		    exchange ? double(exchange[s].saturation) : secretion.saturation_densities[s]));
+	for (int s = 0; s < substrates; ++s)
+		value(rule_rate(resident_behavior::export_rate, s,
+		    dead ? 0.0 : exchange ? double(exchange[s].export_rate) : secretion.net_export_rates[s]));
+	if (snapshot.internalized_substrates.empty())
 		for (int s = 0; s < substrates; ++s)
-			value(placeholder);
+			value(0.0);
+	else
+		buffer_array(snapshot.internalized_substrates.data() + slot * substrates, substrates);
+	// Stock molecular defaults release zero on removal and transfer all on ingestion.
+	for (int s = 0; s < substrates; ++s)
+		value(0.0);
+	for (int s = 0; s < substrates; ++s)
+		value(1.0);
 
 	// Interactions, transitions, and integrity
-	value(interactions.apoptotic_phagocytosis_rate);
-	value(interactions.necrotic_phagocytosis_rate);
-	value(interactions.other_dead_phagocytosis_rate);
-	buffer_array(interactions.live_phagocytosis_rates.data(), type_count);
+	value(rule_rate(resident_behavior::dead_phagocytosis, 0, interactions.apoptotic_phagocytosis_rate));
+	value(rule_rate(resident_behavior::dead_phagocytosis, 1, interactions.necrotic_phagocytosis_rate));
+	value(rule_rate(resident_behavior::dead_phagocytosis, 2, interactions.other_dead_phagocytosis_rate));
+	for (int i = 0; i < type_count; ++i)
+		value(rule_rate(resident_behavior::live_phagocytosis, i, interactions.live_phagocytosis_rates[i]));
 	for (int i = 0; i < type_count; ++i)
 		value(rule_rate(resident_behavior::attack, i, interactions.attack_rates[i]));
-	buffer_array(interactions.immunogenicities.data(), type_count);
+	for (int i = 0; i < type_count; ++i)
+		value(rule_rate(resident_behavior::immunogenicity, i, interactions.immunogenicities[i]));
 	double attack_id = -1.0;
 	if (attack.target != gpu_no_contact)
 		attack_id = snapshot_id_matrix_value(snapshot.id(attack.target));
 	value(attack_id);
-	value(interactions.attack_damage_rate);
-	value(interactions.attack_duration);
+	value(rule_rate(resident_behavior::attack_damage, 0, interactions.attack_damage_rate));
+	value(rule_rate(resident_behavior::attack_duration, 0, interactions.attack_duration));
 	value(attack.delivered);
-	buffer_array(interactions.fusion_rates.data(), type_count);
+	for (int i = 0; i < type_count; ++i)
+		value(rule_rate(resident_behavior::fusion, i, interactions.fusion_rates[i]));
 	for (int i = 0; i < type_count; ++i)
 		value(rule_rate(resident_behavior::transformation, i, phenotype.cell_transformations.transformation_rates[i]));
-	buffer_array(phenotype.cycle.asymmetric_division.asymmetric_division_probabilities.data(), type_count);
+	for (int i = 0; i < type_count; ++i)
+		value(rule_rate(resident_behavior::asymmetric_division, i,
+		    phenotype.cycle.asymmetric_division.asymmetric_division_probabilities[i]));
 	value(row.phenotype.damage);
-	value(phenotype.cell_integrity.damage_rate);
-	value(phenotype.cell_integrity.damage_repair_rate);
+	value(rule_rate(resident_behavior::damage_rate, 0, phenotype.cell_integrity.damage_rate));
+	value(rule_rate(resident_behavior::damage_repair_rate, 0, phenotype.cell_integrity.damage_repair_rate));
 
 	if (!snapshot.custom_values.empty())
 	{

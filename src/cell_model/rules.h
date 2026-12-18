@@ -74,7 +74,12 @@
 namespace PhysiCell
 {
 
-enum class Signal_Kind { unsupported, substrate, pressure, damage, dead, contact_live, contact_dead, contact_type };
+enum class Signal_Kind
+{
+    unsupported, substrate, internalized, gradient, pressure, volume, damage, dead, contact_live, contact_dead,
+    contact_type, contact_apoptotic, contact_necrotic, constant_zero, custom_scalar, time, attacking,
+    damage_delivered, total_attack_time, apoptotic, necrotic
+};
 
 struct Signal_Descriptor
 {

@@ -84,6 +84,7 @@ static void create_ki67_models(Standard_Models& models)
 	models.Ki67_basic.add_phase( PhysiCell_constants::Ki67_positive , "Ki67+" );
 
 	models.Ki67_basic.phases[1].division_at_phase_exit = true;
+	models.Ki67_basic.phases[1].entry = Phase_Entry_Action::double_volume_targets;
 	
 	models.Ki67_basic.add_phase_link( 0 , 1 ); // - to +
 	models.Ki67_basic.add_phase_link( 1 , 0 ); // + to -
@@ -152,6 +153,7 @@ static void create_cytometry_cycle_models(Standard_Models& models)
 	models.flow_cytometry_cycle_model.add_phase( PhysiCell_constants::G2M_phase , "G2/M" );
 
 	models.flow_cytometry_cycle_model.phases[2].division_at_phase_exit = true;
+	models.flow_cytometry_cycle_model.phases[1].entry = Phase_Entry_Action::double_volume_targets;
 	
 	models.flow_cytometry_cycle_model.add_phase_link( 0 , 1 ); // G0/G1 to S
 	models.flow_cytometry_cycle_model.add_phase_link( 1 , 2 ); // S to G2/M
@@ -178,6 +180,7 @@ static void create_cytometry_cycle_models(Standard_Models& models)
 	
 	
 	models.flow_cytometry_separated_cycle_model.phases[3].division_at_phase_exit = true;
+	models.flow_cytometry_separated_cycle_model.phases[1].entry = Phase_Entry_Action::double_volume_targets;
 	
 	models.flow_cytometry_separated_cycle_model.add_phase_link( 0 , 1 ); // G0/G1 to S
 	models.flow_cytometry_separated_cycle_model.add_phase_link( 1 , 2 ); // S to G2
@@ -206,6 +209,7 @@ static void create_cycling_quiescent_model(Standard_Models& models)
 	models.cycling_quiescent.add_phase( PhysiCell_constants::cycling , "Cycling" );
 
 	models.cycling_quiescent.phases[1].division_at_phase_exit = true;
+	models.cycling_quiescent.phases[1].entry = Phase_Entry_Action::double_volume_targets;
 	
 	models.cycling_quiescent.add_phase_link( 0 , 1 ); // Q to C
 	models.cycling_quiescent.add_phase_link( 1 , 0 ); // C to Q

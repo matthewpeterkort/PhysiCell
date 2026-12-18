@@ -88,7 +88,7 @@
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
-#include <unordered_map>
+#include <map>
 #include <utility>
 
 using namespace BioFVM;
@@ -169,6 +169,7 @@ static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, uns
 	row.rupture_volume = phenotype.volume.rupture_volume;
 	row.elapsed = phenotype.cycle.data.elapsed_time_in_phase;
 	row.speed = phenotype.motility.migration_speed;
+	row.attachment_limit = phenotype.mechanics.maximum_number_of_attachments;
 	row.nuclei = 1;
 	row.cytoplasmic_target = phenotype.volume.target_solid_cytoplasmic;
 	row.active = active;
@@ -195,9 +196,6 @@ static Initial_Override require_resident_initial_override(const Cell_Definition&
 	if (support == Initial_Override::custom_scalar &&
 		signals.custom_scalar_index(behavior) >= definition.custom_data.scalar_count())
 		throw std::invalid_argument("Unsupported per-cell override for resident CUDA: " + std::string(label));
-	if (support == Initial_Override::unsupported_rate_or_mechanics)
-		throw std::invalid_argument(
-			"Unsupported per-cell rate or mechanics override for resident CUDA: " + std::string(label));
 	if (support == Initial_Override::unsupported)
 		throw std::invalid_argument("Unsupported per-cell override for resident CUDA: " + std::string(label));
 	return support;
@@ -274,6 +272,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	initial.motion.diffusion_grid = pack_motion_grid(microenvironment.mesh, dimension);
 	initial.spacing = {real(microenvironment.mesh.dx), real(microenvironment.mesh.dy), real(microenvironment.mesh.dz)};
 	initial.voxel_volume = microenvironment.mesh.dV;
+	initial.track_internalized_substrates = microenvironment.options.track_internalized_substrates_in_each_agent;
 	initial.seed = random.seed();
     initial.observation = {
         .snapshots = settings.enable_full_saves,
@@ -354,7 +353,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		};
 		reserve_rows(0);
 		using Behavior_Override = std::pair<int, double>;
-		std::unordered_map<std::size_t, std::vector<Behavior_Override>> overrides;
+		std::map<std::size_t, std::vector<Behavior_Override>> overrides;
 		const auto grow_reach = [&](int voxel, const Phenotype& phenotype) {
 			if (!host_bins)
 				return;
@@ -415,9 +414,6 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			    require_resident_initial_override(definition, behavior, label, signals);
 		    }});
 		finish_custom_rows(initial, store_custom);
-		if (linked)
-			initial.membership = pack_mechanics_membership(underlying_mesh.voxel_count(), initial.locations);
-
 		if (!overrides.empty())
 		{
 			initial.cells.reserve(imports.size());
@@ -462,8 +458,69 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			auto& row = initial.cells[slot];
 			auto updated = pack_initial_cell(seed_phenotype, row.id, row.type, initial.types[row.type], movable,
 			                                 row.active, row.outside, planar);
+			const auto& exchange = seed_phenotype.secretion;
+			const auto defaults = initial.substrates.begin() + row.type * substrates;
+			bool changed = false;
+			for (unsigned int s = 0; s < substrates; ++s)
+			{
+				const auto& base = defaults[s];
+				changed |= real(exchange.uptake_rates[s]) != base.uptake ||
+				           real(exchange.saturation_densities[s]) != base.saturation ||
+				           real(exchange.net_export_rates[s]) != base.export_rate;
+			}
+			if (changed)
+			{
+				const auto profile = initial.substrates.size() / substrates;
+				if (profile >= std::numeric_limits<unsigned int>::max())
+					throw std::length_error("Too many per-cell substrate profiles");
+				updated.substrate_profile = static_cast<unsigned int>(profile + 1);
+				for (unsigned int s = 0; s < substrates; ++s)
+					initial.substrates.push_back({real(exchange.uptake_rates[s]), real(exchange.saturation_densities[s]),
+					                              real(exchange.net_export_rates[s])});
+			}
+			const auto& affinities = seed_phenotype.mechanics.cell_adhesion_affinities;
+			const auto affinity_defaults = initial.affinities.begin() + row.type * types;
+			if (!std::equal(affinities.begin(), affinities.end(), affinity_defaults,
+			                [](double value, real base) { return real(value) == base; }))
+			{
+				const auto profile = initial.affinities.size() / types;
+				if (profile >= std::numeric_limits<unsigned int>::max())
+					throw std::length_error("Too many per-cell adhesion affinity profiles");
+				updated.affinity_profile = static_cast<unsigned int>(profile + 1);
+				initial.affinities.insert(initial.affinities.end(), affinities.begin(), affinities.end());
+			}
+			if (initial.springs_enabled)
+				initial.spring_degree = std::max(initial.spring_degree, updated.attachment_limit);
 			std::copy_n(row.orientation, 3, updated.orientation);
 			row = updated;
+		}
+		if (initial.linked_mechanics())
+		{
+			if (!host_bins)
+			{
+				underlying_mesh.resize(bounds[0], bounds[3], bounds[1], bounds[4], bounds[2], bounds[5],
+				                      30, 30, planar ? microenvironment.mesh.dz : 30);
+				initial.motion.mechanics_grid = pack_motion_grid(underlying_mesh, dimension);
+				initial.mechanics_voxels = underlying_mesh.voxel_count();
+				initial.stencil_size = stencil_size(initial.motion.mechanics_grid);
+				initial.voxel_reach.assign(initial.mechanics_voxels, real(0));
+				for (std::size_t slot = 0; slot < initial.locations.size(); ++slot)
+				{
+					auto& location = initial.locations[slot];
+					location.mechanics_voxel = motion_voxel(initial.motion.mechanics_grid, location.position);
+					if (location.mechanics_voxel < 0)
+					{
+						const auto& frame = initial.motion.mechanics_grid.frame;
+						location.mechanics_voxel = underlying_mesh.nearest_voxel_index(
+						    frame.world(location.position[0], 0), frame.world(location.position[1], 1),
+						    frame.world(location.position[2], 2));
+					}
+					const auto& cell = initial.cells[slot];
+					auto& reach = initial.voxel_reach[location.mechanics_voxel];
+					reach = std::max(reach, cell.radius * initial.types[cell.type].relative_reach);
+				}
+			}
+			initial.membership = pack_mechanics_membership(underlying_mesh.voxel_count(), initial.locations);
 		}
 		if (!initial_path.empty() && !overrides.empty())
 		{

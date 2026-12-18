@@ -4,6 +4,7 @@
 
 namespace BioFVM
 {
+inline constexpr unsigned int invalid_division_probabilities = 2u;
 struct resident_population_event
 {
     resident_view view;

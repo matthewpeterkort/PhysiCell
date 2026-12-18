@@ -26,7 +26,7 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phenotype_
     if (p.capture_contacts)
         p.contact_rows = p.work_rows;
     const resident_contact_geometry contacts{p.contact_locations.data(), p.contact_members.data(),
-        p.contact_heads.data(), p.contact_population.data(), p.contact_ids, p.mechanics_voxels};
+        p.contact_heads.data(), p.contact_population.data(), p.contact_ids, p.mechanics_voxels, p.contact_reach};
     const auto compact = !p.view.members;
     const auto& masks = p.mechanics_index.masks;
     if (masks.data())
@@ -46,8 +46,11 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phenotype_
     if (compact)
         resident_build_index(p, p.mechanics_index, p.mechanics_voxels, blocks);
     const resident_pair_view view{p.motion.mechanics_grid, p.pairs.data(), p.view.locations, p.centers.data(), p.voxel_reach.data(),
-        p.mechanics_index.ranges, p.mechanics_index.sorted_slots, p.neighbor_offsets.data(), p.neighbors.data(), p.affinities.data(), nullptr,
-        p.types_count, p.heads.data(), p.members.data(), p.maximum_extent.data(), p.view.types, p.type_pair_strengths.data()};
+        p.mechanics_index.ranges, p.mechanics_index.sorted_slots, p.neighbor_offsets.data(), p.neighbors.data(),
+        p.affinities.data(), p.view.affinity_profiles,
+        p.types_count, p.heads.data(), p.members.data(), p.maximum_extent.data(), p.view.types, p.type_pair_strengths.data(), {},
+        p.view.rule_program.changes_pair_strengths ? p.view.rule_program.rates : rule_rate_index{},
+        p.view.rule_state.rates, p.view.rule_state.rate_width};
     const bool interactions = p.interaction_events.data() != nullptr;
     if (p.interaction_claims.data())
         fill_bytes(p.interaction_claims.data(), 0xff,

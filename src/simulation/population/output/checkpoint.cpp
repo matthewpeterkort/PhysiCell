@@ -159,6 +159,14 @@ void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_
     stream.column(v.tails, p.mechanics_voxels);
     stream.column(v.members, count);
     stream.column(p.voxel_reach.data(), p.mechanics_voxels);
+    if (v.substrate_profiles)
+        stream.column(v.substrate_profiles, count);
+    if (v.affinity_profiles)
+        stream.column(v.affinity_profiles, count);
+    if (v.attachment_limits)
+        stream.column(v.attachment_limits, count);
+    if (v.internalized_substrates)
+        stream.column(v.internalized_substrates, static_cast<std::size_t>(count) * v.substrates_count);
 }
 
 // A snapshot may precede the next mechanics pass. Keep the geometry from
@@ -177,6 +185,8 @@ void checkpoint_contacts(Archive& archive, Checkpoint_Columns& stream, gpu_resid
 
     stream.column(p.contact_counts, count);
     stream.column(p.contact_ids, count);
+    if (p.contact_reach)
+        stream.column(p.contact_reach, count);
     stream.column(p.contact_locations.data(), count);
     stream.column(p.contact_heads.data(), p.mechanics_voxels);
     stream.column(p.contact_members.data(), count);

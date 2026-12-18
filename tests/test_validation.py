@@ -239,19 +239,19 @@ def test_domain_clock_and_output_settings(tmp_path, sections, stdout, error):
 
 
 @pytest.mark.parametrize(
-    ("code", "name", "outcome"),
+    ("code", "name", "typed_name"),
     [
-        (0, "Ki67 (advanced)", "supported"),
-        (1, "Ki67 (basic)", "unsupported"),
-        (2, "Flow cytometry model (basic)", "unsupported"),
-        (3, None, "legacy alias"),
-        (4, None, "legacy alias"),
-        (5, "Live", "supported"),
-        (6, "Flow cytometry model (separated)", "unsupported"),
-        (7, "Cycling-Quiescent model", "unsupported"),
+        (0, "Ki67 (advanced)", "advanced_ki67"),
+        (1, "Ki67 (basic)", "basic_ki67"),
+        (2, "Flow cytometry model (basic)", "flow_cytometry"),
+        (3, None, "live"),
+        (4, None, "live"),
+        (5, "Live", "live"),
+        (6, "Flow cytometry model (separated)", "separated_flow_cytometry"),
+        (7, "Cycling-Quiescent model", "cycling_quiescent"),
     ],
 )
-def test_cell_cycle_configurations(tmp_path, code, name, outcome):
+def test_cell_cycle_configurations(tmp_path, code, name, typed_name):
     model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
     model.settings["initial_conditions"]["cell_positions"]["enabled"] = False
     model.settings["user_parameters"]["number_of_cells"]["value"] = 1
@@ -265,14 +265,13 @@ def test_cell_cycle_configurations(tmp_path, code, name, outcome):
         phenotype["cycle"] = selector
         path.write_text(model.to_yaml(), encoding="utf-8")
         result = validate("--validate", path, cwd=tmp_path)
-        if outcome == "unsupported":
-            assert result.returncode == 1, (selector, result.stderr)
-            assert f"Unsupported resident CUDA cycle {name}" in result.stderr
-        else:
-            assert result.returncode == 0, (selector, result.stderr)
-            assert f"Validated {path}" in result.stdout
-            if outcome == "legacy alias":
-                assert "Substituting standard_models().live" in result.stdout
+        assert result.returncode == 0, (selector, result.stderr)
+        assert f"Validated {path}" in result.stdout
+        if name is None:
+            assert "Substituting standard_models().live" in result.stdout
+        assert model.get_cell_type("spheroid").phenotype.cycle.model == typed_name
+    model.get_cell_type("spheroid").configure(cycle=Cycle(model=typed_name))
+    assert phenotype["cycle"]["code"] == (5 if name is None else code)
 
 
 @pytest.mark.parametrize(("start", "end", "death"), [(0, 2, False), (1, 0, True)])
@@ -438,10 +437,7 @@ def test_behavior_base_values_follow_cell_definition_order(tmp_path):
     model.write_text(yaml.safe_dump(config, sort_keys=False))
 
     result = validate("--validate", model)
-    assert result.returncode != 0
-    assert "Unsupported per-cell rate or mechanics override" in result.stderr, result
-    assert "adhesive affinity to t_cell" in result.stderr, result
-    assert "outside the range" not in result.stderr, result
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize(
@@ -516,11 +512,6 @@ def test_cell_count_multiplication_overflow_is_rejected(tmp_path):
         ("x_max: 63.0", "x_max: 1e30", "Grid extent"),
         ("x_max: 63.0", "x_max: 1e7", "Grid size"),
         ("dy: 1.0", "dy: 2.0", "3D diffusion requires equal dx, dy, and dz"),
-        (
-            "track_internalized_substrates_in_each_agent: false",
-            "track_internalized_substrates_in_each_agent: true",
-            "intracellular tracking",
-        ),
     ],
 )
 def test_invalid_field(tmp_path, before, after, error):
