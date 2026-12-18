@@ -1,5 +1,7 @@
 #pragma once
 
+#include "gpu/algorithms.h"
+
 namespace BioFVM
 {
 static void evaluate_pair_forces(std::size_t work_items, pair_view view, gpu_pair_result* results, std::size_t count)
@@ -17,7 +19,7 @@ static const unsigned int* build_device_contact_offsets(batch_field* g, std::siz
     auto* offsets = g->pair_contact_offsets.data();
     const auto* results = g->pair_results.data();
     fill_bytes(offsets, 0, sizeof(*offsets));
-    Kokkos::parallel_scan("contact_offsets", RowRange(ExecutionSpace{}, 0, count),
+    scan_rows<unsigned int>("contact_offsets", count,
         KOKKOS_LAMBDA(std::size_t i, unsigned int& total, bool final) {
             total += results[i].contacts;
             if (final)

@@ -99,6 +99,14 @@ jobs:
             export LD_LIBRARY_PATH=/tmp/cuda-driver-stub
           fi
           /tmp/wheel-smoke/bin/python -I -c "from physicell_${PHYSICELL_BACKEND} import _native; assert callable(_native.simulate) and callable(_native.check_device)"
+      - name: Import the XPU wheel from a user install
+        if: matrix.backend == 'xpu'
+        working-directory: /tmp
+        env:
+          PYTHONUSERBASE: /tmp/xpu-user-install
+        run: |
+          /tmp/wheel-env/bin/pip --python /usr/bin/python3 install --user --break-system-packages /tmp/core/*.whl /tmp/package/wheelhouse/*.whl
+          python3 -c 'from physicell_xpu import _native; assert callable(_native.simulate)'
       - name: Exercise automatic XPU selection on the SYCL CPU device
         if: matrix.backend == 'xpu'
         run: |

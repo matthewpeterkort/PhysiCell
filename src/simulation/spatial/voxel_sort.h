@@ -79,7 +79,7 @@ static void sort_partitions(gpu_resident_cells& p, unsigned int voxels, resident
         });
     };
     split(std::false_type{});
-    Kokkos::parallel_scan("partition_offsets", RowRange(ExecutionSpace{}, 0, std::size_t(warps) * plan.parts),
+    scan_rows<cell_slot>("partition_offsets", std::size_t(warps) * plan.parts,
         KOKKOS_LAMBDA(std::size_t i, cell_slot& sum, bool final) {
             const auto count = counts[i];
             if (final)

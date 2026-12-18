@@ -75,7 +75,7 @@ static void resident_scan_masks(resident_bin_index& index)
 {
     const auto* masks = index.masks.data();
     auto* prefixes = index.prefixes.data();
-    Kokkos::parallel_scan("occupied_bins", RowRange(ExecutionSpace{}, 0, index.masks.capacity()),
+    scan_rows<unsigned int>("occupied_bins", index.masks.capacity(),
         KOKKOS_LAMBDA(std::size_t i, unsigned int& total, bool final) {
             if (final)
                 prefixes[i] = total;
@@ -209,7 +209,7 @@ void resident_build_index(gpu_resident_cells& p, resident_bin_index& index,
                              });
     if (index.layout != bin_layout::offsets)
         return;
-    Kokkos::parallel_scan("fill_offsets", RowRange(ExecutionSpace{}, 0, offset_count), fill_offsets{offsets, offset_count - 1});
+    scan_rows<cell_slot>("fill_offsets", offset_count, fill_offsets{offsets, offset_count - 1});
 }
 
 void resident_commit_moved_bins(resident_view view, const cell_slot* rows, const cell_slot* count)

@@ -32,7 +32,7 @@ The [model validation suite](../tests/test_validation.py) checks the default cel
 
 The [wheel workflow](../.github/workflows/wheels.yml) builds the base package and both native backends from one source archive. It checks the distribution metadata and installs each extra in a fresh environment. The CUDA check imports the extension with a driver stub. The Intel check imports the extension before loading the test driver, then runs [two simulations](../scripts/check_gpu_wheel.py) on a SYCL CPU device. Use `make check-gpu` on the target GPU for hardware validation.
 
-The Intel OpenCL CPU runtime has produced incorrect prefix sums in a standalone Kokkos 5.3.1 test with oneAPI 2026.3. The 2,048-element case passed, while the 3,376-element case first diverged at index 2,049. Incorrect offsets can cause a crash during neighbor search. The effect on Intel GPU execution remains unverified.
+The Intel OpenCL CPU runtime has produced incorrect prefix sums in a standalone Kokkos 5.3.1 test with oneAPI 2026.3. The 2,048-element case passed, while the 3,376-element case first diverged at index 2,049. Incorrect offsets can cause a crash during neighbor search. The SYCL CPU path uses a single work item for engine scans to avoid the faulty cross-work-group operation. CUDA and physical SYCL GPUs keep the parallel scan.
 
 ## Exact checks
 

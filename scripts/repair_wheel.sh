@@ -15,8 +15,8 @@ case "${PHYSICELL_BACKEND:?Choose cuda or xpu}" in
             --exclude libsycl.so.9 --exclude libsvml.so --exclude libirng.so \
             --exclude libimf.so --exclude libintlc.so.5 dist/physicell_xpu-*.whl
         wheel unpack -d "$tmp" "$tmp"/*.whl
-        # From site-packages/physicell_xpu, look in the environment's lib/.
-        patchelf --add-rpath '$ORIGIN/../../..' "$tmp"/physicell_xpu-*/physicell_xpu/_native*.so
+        # Intel wheel data lands in lib/ for a venv and lib/pythonX.Y/ for --user.
+        patchelf --add-rpath '$ORIGIN/../../..:$ORIGIN/../..' "$tmp"/physicell_xpu-*/physicell_xpu/_native*.so
         mkdir -p wheelhouse
         wheel pack -d wheelhouse "$tmp"/physicell_xpu-*/
         ;;
