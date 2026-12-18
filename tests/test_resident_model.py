@@ -278,7 +278,9 @@ def test_generated_cells(tmp_path):
     assert read_column(generated, "ID", snapshot="initial") == tuple(range(192))
     assert read_column(generated, "cell_type", snapshot="initial") == (0.0,) * 64 + (1.0,) * 64 + (2.0,) * 64
     reference = {f.name: f.read_bytes() for f in generated.iterdir() if f.suffix in (".mat", ".txt")}
-    _, replay = run(directory, "generated")
+    replay_dir = directory / "replay"
+    replay_dir.mkdir()
+    _, replay = run(replay_dir, "generated")
     assert all((replay / name).read_bytes() == data for name, data in reference.items())
     for line in (generated / "final_cell_neighbor_graph.txt").read_text().splitlines():
         links = [int(target) for target in line.partition(":")[2].strip().split(",") if target]
