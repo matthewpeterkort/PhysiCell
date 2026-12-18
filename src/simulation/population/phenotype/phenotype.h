@@ -64,11 +64,6 @@ static KOKKOS_FUNCTION void resident_enter(const resident_view& view, cell_slot 
                                           : cell.total_volume * death.relative_rupture;
 }
 
-static KOKKOS_FUNCTION real* resident_custom(const resident_view& view, cell_slot slot)
-{
-    return view.custom_values + static_cast<std::size_t>(slot) * view.custom_width;
-}
-
 static KOKKOS_FUNCTION void stop_secretion(const resident_view& view, cell_slot slot)
 {
     for (unsigned int s = 0; s < view.substrates_count; ++s)

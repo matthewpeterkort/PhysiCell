@@ -1,6 +1,6 @@
 #pragma once
 
-#include "columns.h"
+#include "storage/columns.h"
 #include "simulation/field/exchange.h"
 
 #include <cstddef>

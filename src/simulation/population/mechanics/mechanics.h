@@ -1,6 +1,8 @@
 #pragma once
 
 #include "interactions.h"
+#include "simulation/cell/motion.h"
+#include "simulation/spatial/bin_membership.h"
 
 #include <cmath>
 #include <cstddef>
@@ -307,100 +309,6 @@ static void resident_mechanics(const ExecutionSpace& space, std::size_t work_ite
             velocities[row] = {{result.velocity[0], result.velocity[1], result.velocity[2]}};
         if (contact_counts)
             contact_counts[row] = result.contacts;
-    });
-}
-
-static void resident_propose_detachment(std::size_t work_items, resident_view view, cell_slot* candidates,
-                                                    real dt, std::uint64_t epoch)
-{
-    Kokkos::parallel_for("resident_propose_detachment", RowRange(ExecutionSpace{}, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
-        const auto slot = static_cast<cell_slot>(flat);
-        if (slot >= view.control->count)
-            return;
-        const auto& cell = view.cells[slot];
-        const auto probability = view.types[cell.type].detach_rate * dt;
-        const auto* edges = resident_springs(view, slot);
-        auto* targets = candidates + spring_row_offset(slot, view.spring_degree);
-        unsigned int count = 0;
-        for (unsigned int edge = 0; !cell.outside && edge < view.spring_counts[slot]; ++edge)
-            if (resident_spring_owned_by(view, slot, edge, spring_owner::adhesion) &&
-                event_occurs(probability, view.seed, epoch, cell.id, 9, edge, true))
-                targets[count++] = edges[edge];
-        if (count < view.spring_degree)
-            targets[count] = gpu_no_contact;
-    });
-}
-
-struct resident_spring_contact
-{
-    resident_view view;
-    resident_pair_view pairs;
-    cell_slot slot;
-    real dt;
-    std::uint64_t epoch;
-
-    KOKKOS_FUNCTION void operator()(cell_slot other, unsigned int draw) const
-    {
-        const auto& actor = view.cells[slot];
-        const auto& type = view.types[actor.type];
-        const auto& target = view.cells[other];
-        if (view.spring_counts[slot] < type.attachment_limit &&
-            view.spring_counts[other] < view.types[target.type].attachment_limit &&
-            event_occurs(type.attach_rate * dt * pair_affinity(pairs, slot, target.type),
-                         view.seed, epoch, actor.id, 10, draw, true))
-            resident_attach(view, slot, other, spring_owner::adhesion);
-    }
-};
-
-static void resident_commit_springs(resident_view view, resident_pair_view pairs,
-                                              const cell_slot* detach,
-                                              real dt, std::uint64_t epoch)
-{
-    Kokkos::parallel_for("resident_commit_springs", RowRange(ExecutionSpace{}, 0, 1), KOKKOS_LAMBDA(std::size_t) {
-        for (cell_slot slot = 0; slot < view.control->count; ++slot)
-        {
-            const auto* candidates = detach + spring_row_offset(slot, view.spring_degree);
-            for (unsigned int i = 0; i < view.spring_degree && candidates[i] != gpu_no_contact; ++i)
-                resident_detach(view, slot, candidates[i], spring_owner::adhesion);
-        }
-        for (cell_slot slot = 0; slot < view.control->count; ++slot)
-        {
-            const auto& type = view.types[view.cells[slot].type];
-            if (type.attach_rate > 0.0 && view.spring_counts[slot] < type.attachment_limit)
-            {
-                gpu_pair_result result{};
-                visit_pairs<true>(pairs, slot, result, nullptr, resident_spring_contact{view, pairs, slot, dt, epoch});
-            }
-        }
-    });
-}
-
-static void resident_spring_forces(std::size_t work_items, resident_view view, resident_pair_view pairs, resident_velocity* velocities)
-{
-    Kokkos::parallel_for("resident_spring_forces", RowRange(ExecutionSpace{}, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
-        const auto slot = static_cast<cell_slot>(flat);
-        if (slot >= view.control->count || !pairs.cells[slot].evaluate)
-            return;
-        auto& velocity = velocities[slot].axes;
-        const auto type = view.cells[slot].type;
-        const auto elasticity = view.types[type].elasticity;
-        const auto motility = view.motility_or_zero(slot);
-        for (int axis = 0; axis < 3; ++axis)
-            velocity[axis] += motility.axes[axis];
-        const auto* targets = resident_springs(view, slot);
-        for (unsigned int i = 0; i < view.spring_counts[slot]; ++i)
-        {
-            if (!resident_spring_owned_by(view, slot, i, spring_owner::generic_force))
-                continue;
-            const auto other = targets[i];
-            const auto other_type = view.cells[other].type;
-            const auto own = elasticity * pair_affinity(pairs, slot, other_type);
-            const auto their = view.types[other_type].elasticity * pair_affinity(pairs, other, type);
-            const auto strength = sqrt(own * their);
-            for (int axis = 0; axis < 3; ++axis)
-                velocity[axis] += strength * coordinate_delta(view.locations[other].position[axis],
-                                                              view.locations[slot].position[axis]);
-        }
     });
 }
 

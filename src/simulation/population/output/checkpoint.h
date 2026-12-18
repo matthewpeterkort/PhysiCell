@@ -1,6 +1,6 @@
 #pragma once
 
-#include "state.h"
+#include "simulation/population/state.h"
 #include "gpu/context.h"
 #include "checkpoint/archive.h"
 

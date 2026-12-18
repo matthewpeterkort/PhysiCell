@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/population/lifecycle.h"
+#include "bin_membership.h"
 #include "voxel_sort.h"
 
 #include <algorithm>

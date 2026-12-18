@@ -1,8 +1,9 @@
 #pragma once
 
 #include "simulation/extensions/dispatch.h"
-#include "attack_commit.h"
-#include "mechanics_setup.h"
+#include "mechanics/attack_commit.h"
+#include "mechanics/mechanics_setup.h"
+#include "phenotype/profiles.h"
 #include "seeding.h"
 
 #include <algorithm>

@@ -2,14 +2,14 @@
 
 #include "gpu/algorithms.h"
 
-#include "attack_graph.h"
+#include "mechanics/attack_graph.h"
+#include "phenotype/rule_state.h"
 #include "simulation/population.h"
 #include "simulation/cell/forces.h"
 #include "simulation/field/storage.h"
-#include "column_storage.h"
-#include "control.h"
-#include "rule_state.h"
-#include "volume_storage.h"
+#include "storage/column_storage.h"
+#include "storage/control.h"
+#include "storage/volume_storage.h"
 
 #include <algorithm>
 #include <array>

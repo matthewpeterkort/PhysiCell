@@ -1,6 +1,6 @@
 #pragma once
 
-#include "columns.h"
+#include "simulation/population/storage/columns.h"
 
 namespace BioFVM
 {

@@ -1,7 +1,7 @@
 #include "gpu/multi_gpu/stripes.h"
 #include "simulation/population.h"
-#include "simulation/population/control.h"
-#include "simulation/population/attack_graph.h"
+#include "simulation/population/storage/control.h"
+#include "simulation/population/mechanics/attack_graph.h"
 
 #include <array>
 #include <cassert>

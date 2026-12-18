@@ -1,9 +1,14 @@
 #pragma once
 
-#include "simulation/extensions/dispatch.h"
 #include "field_exchange.h"
-#include "phenotype_dispatch.h"
+#include "lifecycle.h"
+#include "mechanics/attack_commit.h"
+#include "mechanics/mechanics.h"
+#include "mechanics/springs.h"
+#include "phenotype/phenotype_dispatch.h"
+#include "simulation/extensions/dispatch.h"
 #include "simulation/spatial/spatial_forces.h"
+#include "simulation/spatial/spatial_index.h"
 
 #include <algorithm>
 #include <stdexcept>

@@ -1,6 +1,8 @@
 #pragma once
 
-#include "lifecycle.h"
+#include "storage/columns.h"
+#include "simulation/cell/random.h"
+#include "simulation/spatial/bin_membership.h"
 
 #include <algorithm>
 #include <chrono>

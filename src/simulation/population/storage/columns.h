@@ -1,6 +1,6 @@
 #pragma once
 
-#include "state.h"
+#include "simulation/population/state.h"
 
 #include <algorithm>
 #include <array>
@@ -181,6 +181,11 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const re
     for (unsigned int i = 0; i < resident_rate_count; ++i)
         if (needs.mutable_rates[i])
             view.rates[i] = columns.allocate<real>(slots, initial.host_columns && i >= resident_max_substrates);
+}
+
+static KOKKOS_FUNCTION real* resident_custom(const resident_view& view, cell_slot slot)
+{
+    return view.custom_values + static_cast<std::size_t>(slot) * view.custom_width;
 }
 
 static KOKKOS_FUNCTION real resident_secretion_rate(const resident_view& view, cell_slot slot, unsigned int substrate)

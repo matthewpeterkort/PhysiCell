@@ -1,6 +1,9 @@
 #pragma once
 
-#include "lifecycle.h"
+#include "springs.h"
+#include "simulation/cell/phenotype_and_interactions.h"
+#include "simulation/cell/random.h"
+#include "simulation/population/phenotype/rules.h"
 
 #include <cmath>
 #include <cstddef>
