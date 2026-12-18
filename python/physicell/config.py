@@ -7,7 +7,6 @@ from dataclasses import dataclass, fields
 from os import PathLike
 from typing import Any, Literal
 
-
 _CYCLE_MODELS = {
     "advanced_ki67": (0, "ki67 (advanced)"),
     "basic_ki67": (1, "ki67 (basic)"),
