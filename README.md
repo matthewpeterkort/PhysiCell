@@ -20,8 +20,8 @@ The command-line simulator and `Model.simulate()` in Python use the same C++ eng
 The first native build fetches [Kokkos 5.3.1](https://github.com/kokkos/kokkos/releases/tag/5.3.1). After building the simulator, run the bundled model from the repository root.
 
 ```sh
-./project_gpu --validate config/settings.yaml
-./project_gpu config/settings.yaml --run-dir output/demo --snapshots on
+./project_gpu --validate examples/tumor_immune/model.yaml
+./project_gpu examples/tumor_immune/model.yaml --run-dir output/demo --snapshots on
 ```
 
 The [Python tutorial](docs/user-guide.md#simulate-a-model) works with either backend. The Python extras are `physicell[cuda]` for NVIDIA and `physicell[xpu]` for Intel. If both are installed, `Model.simulate()` prefers a visible CUDA device and falls back to Intel XPU. Set `PHYSICELL_BACKEND=xpu` to select Intel explicitly.

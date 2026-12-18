@@ -3,7 +3,7 @@ cell_rules:
     version: 3.0
     format: csv
     enabled: true
-    folder: "./config"
+    folder: examples/tumor_immune
     filename: cell_rules.csv
 domain:
   x_min: 0.0
@@ -101,8 +101,8 @@ microenvironment_setup:
   options:
     calculate_gradients: true
     track_internalized_substrates_in_each_agent: false
-    initial_condition: {type: matlab, enabled: false, filename: "./config/initial.mat"}
-    dirichlet_nodes: {type: matlab, enabled: false, filename: "./config/dirichlet.mat"}
+    initial_condition: {type: matlab, enabled: false}
+    dirichlet_nodes: {type: matlab, enabled: false}
 cell_definitions:
   - name: tumor
     ID: 0
@@ -510,6 +510,6 @@ cell_definitions:
       sample: {conserved: false, units: dimensionless, value: 0.0}
     initial_parameter_distributions: {enabled: false}
 initial_conditions:
-  cell_positions: {type: csv, enabled: true, folder: "./config", filename: cells.csv}
+  cell_positions: {type: csv, enabled: true, folder: examples/tumor_immune, filename: cells.csv}
 user_parameters:
   number_of_cells: {type: int, units: none, value: 0}

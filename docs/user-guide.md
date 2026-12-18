@@ -12,8 +12,8 @@ Build and run the bundled model from the repository root.
 
 ```sh
 make -j8
-./project_gpu --validate config/settings.yaml
-./project_gpu config/settings.yaml --run-dir output/demo --snapshots on
+./project_gpu --validate examples/tumor_immune/model.yaml
+./project_gpu examples/tumor_immune/model.yaml --run-dir output/demo --snapshots on
 ```
 
 Open `output/demo/run.json` for the run summary. Choose a different output directory for each run or checkpoint resume. The CLI rejects directories that already contain a snapshot manifest or run summary. A run reserves its directory while writing. If a process is killed and leaves a reservation behind, choose a fresh directory for the next run. The [Python reader](#python-interface) and host tests also work on macOS.
@@ -39,7 +39,7 @@ Run these commands from the repository root. Check that `sycl-ls` lists your Int
 source /opt/intel/oneapi/setvars.sh
 sycl-ls
 make -j4 BACKEND=sycl
-./project_gpu config/settings.yaml --run-dir output/intel-demo --snapshots on
+./project_gpu examples/tumor_immune/model.yaml --run-dir output/intel-demo --snapshots on
 ```
 
 The simulator prints the selected SYCL device name at startup. The default requires a Level Zero GPU with FP64, 64-bit atomics, and device and host USM. The FP32 build also uses double precision for some calculations. The first run compiles device code for the selected GPU. Set `SYCL_CACHE_PERSISTENT=1` to reuse compiled kernels across runs.
@@ -74,11 +74,11 @@ Use the [XML converter](../scripts/convert_model_xml.py) to migrate settings, th
 
 ## Configure a model
 
-Edit [settings.yaml](../config/settings.yaml) and its referenced CSV files. Run from the repository root for these relative paths. Changing a YAML model requires no recompilation. See the [supported model features](#model-support) before converting a model.
+Edit [the bundled tumor–immune model](../examples/tumor_immune/model.yaml) and its referenced CSV files. Run from the repository root for these relative paths. Changing a YAML model requires no recompilation. See the [supported model features](#model-support) before converting a model.
 
 ```sh
-./project_gpu --validate config/settings.yaml
-./project_gpu config/settings.yaml --snapshots on --run-dir output/first
+./project_gpu --validate examples/tumor_immune/model.yaml
+./project_gpu examples/tumor_immune/model.yaml --snapshots on --run-dir output/first
 ```
 
 Validation parses the model, reads inputs and checks dimensions, feature support and numeric limits. It does not start a GPU. Available memory and peer capability are checked when execution begins. Use a different directory for each run. The CLI can reuse a path and overwrite files with the same names.
@@ -102,9 +102,9 @@ Rules run during the phenotype update. A cycle-entry rule applies to the current
 ```yaml
 cell_insertions:
   - time: 60
-    positions: config/first-dose.csv
+    positions: inputs/first-dose.csv
   - time: 120
-    positions: config/second-dose.csv
+    positions: inputs/second-dose.csv
 ```
 
 Each file has an `x,y,z,type` header. Supply positions inside the domain and names from `cell_definitions`. Inserted cells start with their type defaults. Entries due at the same boundary execute in YAML order, and IDs follow CSV row order within a batch.
@@ -231,7 +231,7 @@ Load a YAML or legacy XML model if you already have one. You can inspect or edit
 
 ```python
 # This bundled model has CSV paths relative to the repository root.
-model = Model.from_yaml("config/settings.yaml", input_root=".")
+model = Model.from_yaml("examples/tumor_immune/model.yaml", input_root=".")
 model.duration = 2
 result = model.simulate(output_dir="output/python-import", snapshots=True)
 ```
@@ -251,7 +251,7 @@ print(tumor.phenotype.motility.speed)
 tumor.configure(motility=Motility(enabled=True, speed=0.2))
 ```
 
-Typed reads describe explicitly configured fields. They return detached values and do not resolve inheritance or engine defaults. Call `configure()` to apply changes. Typed settings also cover death, volume, mechanics, secretion, and chemotaxis. A supplied cycle or sequence replaces the previous value. Other phenotype fields are kept unless you supply an update. Choose one chemotaxis mode and one way to specify adhesion. Specify each phase exit by rate or by duration. Use `model.configure_initial_conditions(InitialConditions(positions="config/cells.csv"))` to select a positions file relative to the model's input root.
+Typed reads describe explicitly configured fields. They return detached values and do not resolve inheritance or engine defaults. Call `configure()` to apply changes. Typed settings also cover death, volume, mechanics, secretion, and chemotaxis. A supplied cycle or sequence replaces the previous value. Other phenotype fields are kept unless you supply an update. Choose one chemotaxis mode and one way to specify adhesion. Specify each phase exit by rate or by duration. Use `model.configure_initial_conditions(InitialConditions(positions="examples/tumor_immune/cells.csv"))` to select a positions file relative to the model's input root.
 
 The `model.settings` dictionary holds the engine settings. Use it for options such as cell rules, boundary conditions, and extension settings. Use the [settings reference](settings-reference.md) for the dictionary keys. Typed constructor arguments take precedence over the corresponding dictionary entries. Imported scalar values in the dictionary are strings. Properties such as `model.duration` return numbers.
 
@@ -276,7 +276,7 @@ Choose the model settings and select compute resources at launch. CLI arguments 
 | Volume slots in host memory | — | `--host-volume-slots N` | `host_volume_slots` | 0 | — |
 | Mechanics bin width in µm | `options.gpu_mechanics_bin_width` | — | — | Spatial traversal defaults to 10 and accepts 15 or 30. Ordered contacts use 30. | — |
 | Spring adjacency budget | `options.gpu_spring_degree` | — | — | Model requirement | — |
-| Model | File contents | Positional path | `Model` instance | CLI uses `config/settings.yaml` | — |
+| Model | File contents | Positional path | `Model` instance | CLI uses `examples/tumor_immune/model.yaml` | — |
 | Validate only | — | `--validate` | — | Off | — |
 | Timeout in seconds | — | — | `timeout` | None | — |
 | Phase timings | — | — | — | Off | `PHYSICELL_REPORT_PHASE_TIMES` |
@@ -296,9 +296,9 @@ If the native engine rejects the model or launch options, `model.simulate()` rai
 Checkpoints let a new process continue a run. Use snapshots for analysis. The following commands save a checkpoint at 0.3 simulated minutes and replay the rest of the bundled model in a new directory.
 
 ```sh
-./project_gpu config/settings.yaml --snapshots on --run-dir output/first \
+./project_gpu examples/tumor_immune/model.yaml --snapshots on --run-dir output/first \
     --checkpoint output/first/latest.pc --checkpoint-interval 0.3
-./project_gpu config/settings.yaml --snapshots on --run-dir output/resumed \
+./project_gpu examples/tumor_immune/model.yaml --snapshots on --run-dir output/resumed \
     --resume output/first/latest.pc
 ```
 
@@ -309,7 +309,7 @@ In Python, pass `checkpoint_interval=0.3` to `model.simulate()`. The result's `c
 ```python
 from physicell import Model
 
-model = Model.from_yaml("config/settings.yaml", input_root=".")
+model = Model.from_yaml("examples/tumor_immune/model.yaml", input_root=".")
 first = model.simulate(output_dir="output/python-first", snapshots=True, checkpoint_interval=0.3)
 resumed = model.simulate(output_dir="output/python-resumed", snapshots=True, resume_from=first.checkpoint_path)
 ```

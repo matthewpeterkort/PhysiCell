@@ -25,12 +25,11 @@ from examples.glioblastoma.prepare import INPUTS, prepare
 
 ROOT = Path(__file__).resolve().parents[1]
 EXECUTABLE = ROOT / "project_gpu"
-SOURCE = ROOT / "config/settings.yaml"
+SOURCE = ROOT / "examples/tumor_immune/model.yaml"
 GLIOBLASTOMA = ROOT / "examples/glioblastoma/model.yaml"
 MODELS = sorted(
     path
-    for folder in ("config", "examples")
-    for path in (ROOT / folder).rglob("*")
+    for path in (ROOT / "examples").rglob("*")
     if path.suffix in {".yaml", ".yml"}
 )
 pytestmark = pytest.mark.skipif(
@@ -124,6 +123,12 @@ def model_with_cell_count(tmp_path, count):
     model = tmp_path / f"cells-{count}.yaml"
     model.write_text(yaml.safe_dump(config, sort_keys=False))
     return model
+
+
+def test_default_model_is_the_bundled_example():
+    result = validate("--validate")
+    assert result.returncode == 0, result.stderr
+    assert "Validated examples/tumor_immune/model.yaml" in result.stdout
 
 
 @pytest.mark.parametrize("model", MODELS, ids=lambda path: str(path.relative_to(ROOT)))

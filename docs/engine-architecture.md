@@ -329,6 +329,6 @@ The [checkpoint writer](../src/simulation/population/output/checkpoint.cpp) stre
 - `make check` exercises host component math, an independent [diffusion reference](../tests/test_diffusion.cpp), MAT input and [capacity, ID and layout limits](../tests/test_population_limits.cpp).
 - `make check-analysis` tests the lattice generator, model converter and snapshot reader.
 - `make check-gpu` runs the Kokkos components, repeated model loads, [cell storage checks](../tests/test_column_storage.py), [restart cases](../tests/test_checkpoint.py), [glioblastoma tests](../tests/test_glioblastoma.py), and [Python integration](../tests/test_python_bindings.py).
-- `make check-models` builds the executable and validates the YAML files under `config/` and `examples/` with no visible GPU. The [validation guide](validation.md#what-runs-where) also lists the memory and peer checks.
+- `make check-models` builds the executable and validates the model YAML files under `examples/` with no visible GPU. The [validation guide](validation.md#what-runs-where) also lists the memory and peer checks.
 
 Code from the original import that was removed before `c0697b5` can be recovered with `git show 3e222d2:<path>`.

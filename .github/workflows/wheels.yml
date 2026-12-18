@@ -15,7 +15,6 @@ on:
       - src/**
       - extensions/**
       - tests/**
-      - config/**
       - examples/**
       - scripts/repair_wheel.sh
       - scripts/check_gpu_wheel.py
