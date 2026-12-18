@@ -76,7 +76,7 @@
 #include <vector>
 
 #include "field/microenvironment.h"
-#include "cuda/population.h"
+#include "simulation/population.h"
 #include "snapshot_format.h"
 
 namespace PhysiCell

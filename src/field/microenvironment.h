@@ -55,7 +55,7 @@
 #include <vector>
 
 #include "mesh.h"
-#include "cuda/field.h"
+#include "simulation/field.h"
 
 namespace BioFVM
 {

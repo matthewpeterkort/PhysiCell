@@ -19,13 +19,20 @@ The [notebook](../examples/glioblastoma/glioblastoma.ipynb) uses different input
 | `python -m pytest -m 'not gpu' --ignore=tests/test_validation.py` | Host Python | Analysis, input generation, comparison, and launch checks without a built simulator |
 | `make check-models` | Linux with the executable | Model parsing and capacity validation without a visible GPU |
 | `make check-gpu` | One NVIDIA GPU | Real kernels, repeated runs, cell events, glioblastoma contacts, checkpoints, snapshots, host columns, and Python integration |
+| `make BACKEND=sycl check-gpu` | One Intel GPU | The same integration suite using the [SYCL build](user-guide.md#intel-gpus-with-sycl). CI runs a subset on a SYCL CPU device. |
 | `make check-gpu-memcheck` | One NVIDIA GPU | Compute Sanitizer checks population storage, restart without snapshots, and docking before and after a kill |
 | `make check-multi-gpu` | Peer-connected GPUs | [Selected models](../tests/test_multi_gpu.py) and the [glioblastoma treatment case](../tests/test_glioblastoma.py) agree across device counts |
 | `make check-precision-gpu` | NVIDIA GPU | Actual CUDA results in both precisions against the same numerical bounds |
 
-[CI](../.github/workflows/ci.yml) also compiles CUDA targets, runs model validation with no visible GPU, checks host code with sanitizers and clang-tidy, and verifies Markdown links. The [ARC suite](../scripts/arc/check_gpu.sbatch) runs on hardware. The optional replay in `make check-gpu-parity` runs separately and requires a hash-pinned reference binary.
+`make check-kokkos` runs the shared component tests with CUDA by default or SYCL with `BACKEND=sycl`. The host reference tests run separately with `make check`. [CI](../.github/workflows/ci.yml) runs CUDA model validation with no visible GPU, checks host code with sanitizers and clang-tidy, and verifies Markdown links. The Python wheel workflow runs the SYCL regression suite on the oneAPI CPU device. The [ARC suite](../scripts/arc/check_gpu.sbatch) runs on hardware. The optional replay in `make check-gpu-parity` runs separately and requires a hash-pinned reference binary.
 
 The [model validation suite](../tests/test_validation.py) checks the default cell cycle and each recognized cycle code and name. Its cases distinguish supported cycles, legacy aliases, and rejected cycles. The same suite exercises domain geometry, time steps, snapshot settings, random seeds, and selected CUDA options. Extend the corresponding matrix when adding a setting or a cycle. For other settings, the [settings reference](settings-reference.md) records the runtime support contract. Add a representative model for each new setting or interaction and a GPU test when the setting changes simulation behavior.
+
+### Python wheels
+
+The [wheel workflow](../.github/workflows/wheels.yml) builds the base package and both native backends from one source archive. The SYCL job compiles one set of engine objects for the CLI, component tests and Python extension. It packages the compiled extension, checks the distribution metadata and installs the wheel in a fresh environment. The same job runs the SYCL CLI regressions and exercises the installed binding. The CUDA check imports the extension with a driver stub. The Intel check imports the extension before loading the test driver, then runs [two simulations](../scripts/check_gpu_wheel.py) on a SYCL CPU device. Use `make check-gpu` on the target GPU for hardware validation.
+
+The Intel OpenCL CPU runtime has produced incorrect prefix sums in a standalone Kokkos 5.3.1 test with oneAPI 2026.3. The 2,048-element case passed, while the 3,376-element case first diverged at index 2,049. Incorrect offsets can cause a crash during neighbor search. The SYCL CPU path uses a single work item for engine scans to avoid the faulty cross-work-group operation. CUDA and physical SYCL GPUs keep the parallel scan.
 
 ## Exact checks
 
@@ -41,12 +48,12 @@ The [component cases](../tests/test_precision.cpp) evaluate the field, rules, vo
 | --- | --- |
 | Diffusion, 10,000 steps | Relative L2 and maximum-norm errors at most 0.02 |
 | Mass in the closed diffusion test | Each run drifts by at most 0.01 relative to its initial mass. The cross-build difference is at most 0.02. |
-| Uniform concentration without decay | Exactly unchanged in FP32 in the [uniform-field test](../tests/test_diffusion_cuda.cpp) |
+| Uniform concentration without decay | Exactly unchanged in FP32 in the [uniform-field test](../tests/test_diffusion.cpp) |
 | Hill and rule response | Maximum absolute error at most 0.00005 |
 | Volume update | Maximum scaled error at most 0.000005 |
 | Fixed-duration transitions | At most one phenotype step apart |
 
-[Position tests](../tests/test_positions.cpp) check motion close to force balance, grid boundaries and event draws. [Mechanics tests](../tests/test_diffusion_cuda_integration.cpp) check forces, pressure and movement. Discrete choices near a threshold can diverge even when the numerical values are close.
+[Position tests](../tests/test_positions.cpp) check motion close to force balance, grid boundaries and event draws. [Mechanics tests](../tests/test_diffusion_integration.cpp) check forces, pressure and movement. Discrete choices near a threshold can diverge even when the numerical values are close.
 
 ## Reproduce the large population check
 

@@ -1,0 +1,295 @@
+#include "simulation/population/mechanics/springs.h"
+#include "gpu/context.h"
+#include "checkpoint/archive.h"
+
+#include <algorithm>
+#include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <span>
+#include <stdexcept>
+#include <type_traits>
+#include <vector>
+
+namespace BioFVM
+{
+namespace
+{
+using PhysiCell::checkpoint::Archive;
+
+// A single bounded staging buffer serves both mapped and device columns.
+// All kernels have joined the primary stream before the first transfer.
+class Checkpoint_Columns
+{
+    Archive& archive;
+    static constexpr std::size_t batch_bytes = 4u * 1024 * 1024;
+    std::vector<std::byte> buffer{batch_bytes};
+
+  public:
+    explicit Checkpoint_Columns(Archive& file) : archive(file) {}
+
+    template <class T> void range(const T* source, T* destination, std::size_t count)
+    {
+        static_assert(std::is_trivially_copyable_v<T> && !std::is_pointer_v<T>);
+        if (count > std::numeric_limits<std::size_t>::max() / sizeof(T))
+            throw std::length_error("Checkpoint column size overflows size_t");
+        if (count && !(archive.loading() ? destination : source))
+            throw std::logic_error("Missing active checkpoint column");
+        const auto bytes = count * sizeof(T);
+        archive.expect<std::uint64_t>(bytes, "column size");
+        for (std::size_t offset = 0; offset < bytes;)
+        {
+            const auto size = std::min(bytes - offset, buffer.size());
+            auto batch = std::span(buffer).first(size);
+            if (!archive.loading())
+                download_bytes(batch.data(), reinterpret_cast<const std::byte*>(source) + offset, size);
+            archive.transfer(batch);
+            if (archive.loading())
+                upload_bytes(reinterpret_cast<std::byte*>(destination) + offset, batch.data(), size);
+            offset += size;
+        }
+    }
+
+    template <class T> void column(T* pointer, std::size_t rows)
+    {
+        range(pointer, pointer, pointer ? rows : 0);
+    }
+
+    template<class T, class Valid> void spring_column(const resident_view& view, std::size_t rows,
+                                                     T* column, T unused, Valid valid)
+    {
+        if (!column)
+            return;
+        const auto degree = view.spring_degree;
+        const auto per_batch = std::max<std::size_t>(1, batch_bytes / sizeof(T) / degree);
+        std::vector<unsigned int> counts(std::min(per_batch, rows));
+        std::vector<T> values(std::min(per_batch, rows) * degree);
+        for (std::size_t start = 0; start < rows; start += per_batch)
+        {
+            const auto active = std::min(per_batch, rows - start);
+            download_bytes(counts.data(), view.spring_counts + start, active * sizeof(unsigned int));
+            const auto bytes = active * degree * sizeof(T);
+            auto* chunk = column + start * degree;
+            if (!archive.loading())
+                download_bytes(values.data(), chunk, bytes);
+            std::size_t used = 0;
+            for (std::size_t i = 0; i < active; ++i)
+            {
+                if (counts[i] > degree)
+                    throw std::runtime_error("Invalid checkpoint spring degree");
+                if (!archive.loading() && counts[i])
+                    std::memmove(values.data() + used, values.data() + i * degree, counts[i] * sizeof(T));
+                used += counts[i];
+            }
+            // Expand live edge data backwards on load so it can share the staging buffer.
+            auto edges = std::span(values).first(used);
+            archive.transfer(std::as_writable_bytes(edges));
+            if (!std::all_of(edges.begin(), edges.end(), valid))
+                throw std::runtime_error("Invalid checkpoint spring data");
+            if (archive.loading())
+            {
+                for (std::size_t i = active; i-- > 0;)
+                {
+                    used -= counts[i];
+                    auto* row = values.data() + i * degree;
+                    std::memmove(row, values.data() + used, counts[i] * sizeof(T));
+                    std::fill(row + counts[i], row + degree, unused);
+                }
+                upload_bytes(chunk, values.data(), bytes);
+            }
+        }
+    }
+
+    void springs(const resident_view& view, std::size_t rows)
+    {
+        spring_column(view, rows, view.spring_targets, gpu_no_contact, [=](cell_slot slot) { return slot < rows; });
+        if (view.spring_owners)
+        {
+            archive.expect<std::uint32_t>(0x53505231, "spring ownership format");
+            constexpr auto owners = static_cast<unsigned char>(spring_owner::all);
+            spring_column(view, rows, view.spring_owners, static_cast<unsigned char>(0),
+                [](unsigned char mask) { return mask != 0 && !(mask & ~owners); });
+        }
+    }
+};
+
+template <class T> T read_scalar(const T* device)
+{
+    T result{};
+    download_bytes(&result, device, sizeof(T));
+    return result;
+}
+
+void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_slot count)
+{
+    auto& v = p.view;
+    stream.column(p.field.concentrations.data(), p.field.concentrations.capacity());
+    stream.column(v.cells, count);
+    stream.column(v.locations, count);
+    const auto prefix = std::min(v.volumes.first_host, count);
+    stream.column(v.volumes.device, prefix);
+    stream.column(v.volumes.tail, count - prefix);
+    stream.column(v.slot_profiles, count);
+    stream.column(v.pressure, count);
+    stream.column(v.orientation, count);
+    stream.column(v.motility_values, count);
+    stream.column(v.bias_direction, count);
+    stream.column(v.damage, count);
+    stream.column(v.calcified, count);
+    stream.column(v.rupture_volume, count);
+    stream.column(v.nuclear_target, count);
+    stream.column(v.cytoplasmic_target, count);
+    stream.column(v.migration_speed, count);
+    stream.column(v.geometry_type, count);
+    stream.column(v.nuclei, count);
+    for (auto* rates : v.rates)
+        stream.column(rates, count);
+    v.rule_state.checkpoint(stream, count);
+    stream.column(v.custom_values, static_cast<std::size_t>(count) * v.custom_width);
+    stream.column(v.attacks.records, count);
+    stream.column(v.spring_counts, count);
+    stream.springs(v, count);
+
+    // Linked traversal determines event priority. Rebuilding these lists from
+    // the current positions could choose a different target after restart.
+    stream.column(v.heads, p.mechanics_voxels);
+    stream.column(v.tails, p.mechanics_voxels);
+    stream.column(v.members, count);
+    stream.column(p.voxel_reach.data(), p.mechanics_voxels);
+}
+
+// A snapshot may precede the next mechanics pass. Keep the geometry from
+// the previous pass, including any cells removed since it ran. Rebuild
+// transient secretion ranges and sort workspace from the current locations.
+void checkpoint_contacts(Archive& archive, Checkpoint_Columns& stream, gpu_resident_cells& p)
+{
+    if (!p.capture_contacts || !p.mechanics_epoch)
+        return;
+    cell_slot count = archive.loading() ? 0 : read_scalar(p.contact_population.data());
+    archive.value(count);
+    if (count > p.contact_rows || p.contact_rows > p.columns.row_limit())
+        throw std::runtime_error("Invalid checkpoint contact population");
+    if (archive.loading())
+        upload_bytes(p.contact_population.data(), &count, sizeof(count));
+
+    stream.column(p.contact_counts, count);
+    stream.column(p.contact_ids, count);
+    stream.column(p.contact_locations.data(), count);
+    stream.column(p.contact_heads.data(), p.mechanics_voxels);
+    stream.column(p.contact_members.data(), count);
+    stream.column(p.pairs.data(), count);
+    stream.column(p.radii, count);
+    stream.column(p.sorted_positions, count);
+    stream.column(p.maximum_extent.data(), 1);
+    stream.column(p.compact_maximum_extent.data(), 1);
+    if (p.view.members)
+        return;
+
+    auto& index = p.mechanics_index;
+    auto* slots = index.slots[0];
+    auto* ranges = index.offsets.data() ? index.offsets.data() : index.slots[1];
+    stream.range(index.sorted_slots, slots, count);
+    std::size_t bins = p.mechanics_voxels;
+    if (index.layout == bin_layout::occupied)
+    {
+        const auto words = index.masks.capacity();
+        stream.column(index.masks.data(), words);
+        stream.column(index.prefixes.data(), words);
+        bins = static_cast<std::size_t>(read_scalar(index.prefixes.data() + words - 1)) +
+               std::popcount(read_scalar(index.masks.data() + words - 1));
+        if (bins > count || bins > p.mechanics_voxels)
+            throw std::runtime_error("Invalid occupied bin count in checkpoint");
+    }
+    stream.range(index.ranges, ranges, bins + 1);
+    if (archive.loading())
+    {
+        index.sorted_slots = slots;
+        index.ranges = ranges;
+    }
+}
+} // namespace
+
+static void rebuild_attack_index(std::size_t work_items, resident_attack_graph graph, cell_slot count,
+                                            resident_control* control, bool distributed)
+{
+    Kokkos::parallel_for("rebuild_attack_index", RowRange(ExecutionSpace{}, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto rank = static_cast<std::size_t>(flat);
+        if (rank >= count)
+            return;
+        const auto slot = static_cast<cell_slot>(rank);
+        const auto target = graph[slot].target;
+        if (target == gpu_no_contact)
+            return;
+        if (target >= count || target == slot)
+        {
+            resident_set_bits(&control->exhausted, 1u, distributed);
+            return;
+        }
+        auto* head = &graph.links[target].first_attacker;
+        const auto previous = exchange_slot(head, slot, distributed);
+        graph.link_before(slot, previous);
+    });
+}
+
+void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Archive& archive)
+{
+    gpu_finish_pending_work();
+    archive.expect(p.view.capacity, "slot capacity");
+    archive.expect(p.view.volumes.first_host, "host volume placement");
+    archive.expect(p.view.spring_degree, "spring budget");
+    archive.expect(p.view.custom_width, "custom values");
+    archive.expect(p.mechanics_voxels, "mechanics mesh");
+    archive.expect<std::uint32_t>(p.capture_contacts, "snapshot setting");
+    archive.expect<std::uint32_t>(p.compact_snapshots, "snapshot format");
+    archive.expect<std::uint32_t>(p.view.members != nullptr, "traversal mode");
+    archive.expect<std::uint64_t>(p.volume_profiles.capacity(), "volume profiles");
+    archive.expect<std::uint64_t>(p.phenotype_profiles.capacity(), "phenotype profiles");
+    archive.value(p.diffusion_epoch);
+    archive.value(p.phenotype_epoch);
+    archive.value(p.mechanics_epoch);
+    // Keep the checkpoint's equal-step weights as the encoding for the last interval.
+    auto weights = adams_bashforth_weights(p.previous_mechanics_dt, p.previous_mechanics_dt);
+    archive.value(weights.current);
+    archive.value(weights.previous);
+    if (archive.loading())
+        p.previous_mechanics_dt = -real(2) * weights.previous;
+    archive.value(p.contact_rows);
+    resident_control control{};
+    if (!archive.loading())
+    {
+        resident_cell_count(p);
+        control = read_scalar(p.control.data());
+    }
+    archive.value(control.count);
+    archive.value(control.next_id);
+    archive.value(control.population_events);
+    archive.value(control.interaction_removals);
+    const auto count = control.count;
+    if (count > p.view.capacity || control.next_id < count || p.contact_rows > p.view.capacity ||
+        control.interaction_removals > p.view.capacity)
+        throw std::runtime_error("Invalid checkpoint population counters");
+    if (archive.loading())
+    {
+        if (p.columns.paged())
+            p.columns.resize(std::max(count, p.contact_rows), 0);
+        schedule_population(p, p.refresh_work_rows ? count : p.view.capacity, p.view.capacity);
+    }
+    Checkpoint_Columns stream(archive);
+    checkpoint_columns(stream, p, count);
+    checkpoint_contacts(archive, stream, p);
+    if (archive.loading())
+    {
+        upload_bytes(p.control.data(), &control, sizeof(control));
+        if (p.view.attacks && count)
+        {
+            fill_bytes(p.view.attacks.links, 0xff, static_cast<std::size_t>(count) * sizeof(attack_links));
+            rebuild_attack_index(static_cast<std::size_t>(resident_blocks(count)) * resident_block,
+                p.view.attacks, count, p.control.data(), p.view.distributed);
+        }
+        p.diffusion_index_dirty = true;
+        p.projected_count = 0;
+    }
+}
+} // namespace BioFVM

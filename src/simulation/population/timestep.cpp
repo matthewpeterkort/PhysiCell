@@ -1,0 +1,31 @@
+#include "phases.h"
+#include "state.h"
+
+#include <stdexcept>
+
+namespace BioFVM
+{
+void advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double phenotype_dt, double mechanics_dt)
+{
+    p.projected_count = 0;
+    advance_transport(p, diffusion_dt, !(phenotype_dt > 0.0 || mechanics_dt > 0.0));
+    ++p.diffusion_epoch;
+    if (phenotype_dt > 0.0)
+        advance_phenotype(p, phenotype_dt);
+    if (mechanics_dt > 0.0)
+        advance_mechanics(p, mechanics_dt, phenotype_dt > 0.0);
+}
+
+cell_slot resident_cell_count(const gpu_resident_cells& population)
+{
+    resident_control state{};
+    download_bytes(&state, population.control.data(), sizeof(state));
+    if (state.position_error)
+        throw std::overflow_error("Cell moved outside the fixed-point coordinate range. Use PRECISION=fp64.");
+    if (state.ids_exhausted)
+        throw std::runtime_error("Resident CUDA cell IDs exhausted");
+    if (state.exhausted)
+        throw std::runtime_error("Resident CUDA slot or spring degree capacity exhausted");
+    return state.count;
+}
+} // namespace BioFVM

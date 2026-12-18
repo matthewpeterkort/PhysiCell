@@ -1,4 +1,4 @@
-"""Exercise the Python binding against the native CUDA engine."""
+"""Exercise the Python binding against the selected native engine."""
 
 import os
 import subprocess
@@ -24,7 +24,7 @@ def load_model(path=MODEL):
 def native_extension(monkeypatch):
     path = os.environ.get("PHYSICELL_TEST_EXTENSION")
     if path is not None:
-        name = "physicell._native"
+        name = f"physicell_{os.environ['PHYSICELL_BACKEND']}._native"
         spec = spec_from_file_location(name, path)
         module = module_from_spec(spec)
         spec.loader.exec_module(module)

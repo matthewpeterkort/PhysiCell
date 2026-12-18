@@ -25,7 +25,7 @@ work=$(mktemp -d "${SLURM_TMPDIR:-/tmp}/physicell.XXXXXXXX")
 trap 'rm -rf -- "$work"' EXIT
 cp -R Makefile src extensions "$work/"
 make -C "$work" -j"${SLURM_CPUS_PER_TASK:-1}" project_gpu \
-    NVCC_FLAGS="-O3 -std=c++20 -arch=$arch" PRECISION="${PRECISION:-fp32}" SLOT_BITS="${SLOT_BITS:-32}"
+    KOKKOS_ARCH="AMPERE${arch#sm_}" NVCC_FLAGS="-O3 -std=c++20 -arch=$arch" PRECISION="${PRECISION:-fp32}" SLOT_BITS="${SLOT_BITS:-32}"
 
 root=${RUN_ROOT:-output}
 destination="$root/arc-$SLURM_JOB_ID"

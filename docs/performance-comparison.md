@@ -1,6 +1,24 @@
 # Performance and memory layout
 
-## Current glioblastoma timings
+## Comparing the Kokkos build
+
+The saved GPU timings below predate the Kokkos migration. The new CUDA and SYCL builds still need hardware measurements.
+
+To measure the cost of the migration, compare the previous CUDA executable with Kokkos CUDA on the same GPU. Use the same compiler, target architecture, precision, slot width, input files, random seed and snapshot settings. Run the [one-hour glioblastoma case](../examples/glioblastoma/README.md#performance) once to warm up each executable. Alternate the executables across repeated trials and report both the median and spread of wall times. Check the final cell counts and field values before comparing speed. Record peak device memory too, since the stable sort uses temporary storage.
+
+Measure Intel SYCL separately on the target device. Report the first run separately from runs with a warm SYCL kernel cache.
+
+### CUDA voxel sort experiment
+
+The paired ARC glioblastoma comparison found that the shared Kokkos build took longer per simulated hour. The benchmark did not time voxel sorting separately. Test the sort hypothesis by changing only the single-GPU voxel sort between two otherwise identical Kokkos builds. Keep the prior ARC comparison as context and use the Thrust build as the control for this experiment.
+
+1. Compare saved snapshots byte for byte at the same seed and precision. Both builds must preserve the order of cells within each voxel.
+2. Alternate timed runs on the same GPU with snapshots off. Compare simulation-loop medians and paired timings to distinguish an improvement from run-to-run variation.
+3. Record `voxel_sort_workspace_bytes` with `PHYSICELL_REPORT_PHASE_TIMES=1` in a separate run. Compare peak VRAM and the largest usable slot capacity on the same growing model.
+
+The CUB path reuses the existing key and row buffers and reserves one workspace per single-GPU run. Both voxel indexes share that allocation. Keep the optimization if it improves timestep time and preserves usable cell capacity. The implementation has been inspected. The speed, capacity and snapshot checks remain open.
+
+## Glioblastoma timings before Kokkos
 
 The synthetic glioblastoma comparison advanced one simulated hour on OHSU ARC. The process medians are 59.91 s for the CPU reference driver and 1.15 s for one A100, or 52.1×. Both use the same synthetic tissue and dose files, with snapshots disabled. The CPU driver uses the model authors' original field solver, cell container, and callbacks in FP64 on 12 Xeon Gold 6142 cores. The CUDA run uses FP32 on an A100-SXM4-80GB with eight Xeon Gold 6326 host cores. [Example benchmark](../examples/glioblastoma/README.md#performance) · [Saved measurements](../examples/glioblastoma/results/measurements.json)
 
@@ -18,9 +36,9 @@ The 21-day VRAM sampler ran every 500 ms and can miss brief peaks. The snapshot 
 
 ## How the memory model changed
 
-Upstream PhysiCell and BioFVM advance the cell population and diffusion field on the host with OpenMP. PhysiCell CUDA keeps both on the device between timesteps. It packs frequently accessed cell state into a dense array, with separate columns for values that can vary by cell. It shares type and phase values when the model can reconstruct them. The current core record is 40 bytes in FP32 or 64 bytes in FP64. Mutable volume components add 16 or 32 bytes per cell when the model needs them. Those record sizes do not include positions, voxel indexes, optional columns, fields, sort scratch, snapshots, or the CUDA runtime.
+Upstream PhysiCell and BioFVM advance the cell population and diffusion field on the host with OpenMP. PhysiCell GPU keeps the active cell state and diffusion field on the device between timesteps. It packs frequently accessed cell state into a dense array, with separate columns for values that can vary by cell. It shares type and phase values when the model can reconstruct them. The current core record is 40 bytes in FP32 or 64 bytes in FP64. Mutable volume components add 16 or 32 bytes per cell when the model needs them. Those record sizes do not include positions, voxel indexes, optional columns, fields, sort scratch, snapshots, or the GPU runtime.
 
-The column planner allocates mutable rates and behavior state when model rules, events, or imported cells can change them. Profile tables share repeated phenotype and volume coefficients. For eligible growing populations, the allocator reserves stable virtual addresses, backs pages for the occupied rows and a margin, and can return unused pages after removals. Models with linked interactions, springs, or attacks keep full allocations. [Storage rules](engine-architecture.md#how-storage-is-chosen) · [Column planning](../src/cuda/population/columns.cuh) · [Profile tables](../src/cuda/population/profiles.cuh) · [Column allocator](../src/cuda/population/column_storage.cuh)
+The column planner allocates mutable rates and behavior state when model rules, events, or imported cells can change them. Profile tables share repeated phenotype and volume coefficients. For eligible growing populations, the allocator reserves stable virtual addresses, backs pages for the occupied rows and a margin, and can return unused pages after removals. Models with linked interactions, springs, or attacks keep full allocations. [Storage rules](engine-architecture.md#how-storage-is-chosen) · [Column planning](../src/simulation/population/storage/columns.h) · [Profile tables](../src/simulation/population/phenotype/profiles.h) · [Column allocator](../src/simulation/population/storage/column_storage.h)
 
 The writer stages captured snapshot data in host memory. Cells move between dense slots during population changes and keep their lifetime IDs. Those IDs track cells across saved snapshots and checkpoints as their storage positions change. [Engine architecture](engine-architecture.md#cell-identity-and-limits) · [Validation guide](validation.md)
 

@@ -15,6 +15,7 @@ source "$checkout/scripts/arc/environment.sh"
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONUNBUFFERED=1
 export NVCC_FLAGS="${NVCC_FLAGS:--O3 -std=c++20 -arch=sm_80}"
+export KOKKOS_ARCH="${KOKKOS_ARCH:-AMPERE80}"
 mode=${1:-all}
 export SLOT_BITS="${SLOT_BITS:-32}"
 

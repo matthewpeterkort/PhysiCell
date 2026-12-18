@@ -68,7 +68,7 @@
 #ifndef PHYSICELL_CYCLE_H
 #define PHYSICELL_CYCLE_H
 
-#include "cuda/population.h"
+#include "simulation/population.h"
 
 #include <cstddef>
 #include <memory>

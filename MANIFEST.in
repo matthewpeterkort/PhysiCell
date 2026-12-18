@@ -1,3 +1,4 @@
 include Makefile
-recursive-include src *.cpp *.h *.cu *.cuh
-recursive-include extensions *.cpp *.h *.cuh
+include python/native/pyproject.toml python/native/setup.py
+recursive-include src *.cpp *.h
+recursive-include extensions *.cpp *.h

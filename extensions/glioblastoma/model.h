@@ -1,6 +1,6 @@
 #pragma once
 
-#include "cuda/cell.h"
+#include "simulation/cell.h"
 #include "extensions/model.h"
 
 #include <string_view>

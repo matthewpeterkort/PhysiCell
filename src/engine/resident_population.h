@@ -72,7 +72,7 @@
 #include <string>
 #include <vector>
 #include "config/settings.h"
-#include "cuda/population.h"
+#include "simulation/population.h"
 #include "output/snapshot_format.h"
 
 namespace PhysiCell{

@@ -69,8 +69,8 @@
 #include "output/snapshot.h"
 #include "config/initial_tissue.h"
 #include "resident_model_packing.h"
-#include "cuda/context.h"
-#include "cuda/motion_grid.h"
+#include "gpu/context.h"
+#include "simulation/motion_grid.h"
 #include "run.h"
 
 #include <algorithm>
@@ -550,7 +550,7 @@ Resident_Population::Resident_Population(Microenvironment& field, const Cell_Def
       definitions(definitions), steps(settings.time_steps)
 {
 	const auto started = std::chrono::steady_clock::now();
-	// Parsing imports and allocating the CUDA field only read the initial field.
+	// Parsing imports and allocating the device field only read the initial field.
 	// Keep that field available until any inline initial snapshot has finished.
 	double host_seconds = 0.0;
 	auto population = std::async(tissue.positions ? std::launch::async : std::launch::deferred, [&] {

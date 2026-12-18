@@ -1,6 +1,8 @@
 """GPU requirements belong to test selection, never to model configuration."""
 
 import ctypes
+import os
+import subprocess
 
 import pytest
 
@@ -18,6 +20,11 @@ def pytest_addoption(parser):
 
 @pytest.fixture(scope="session")
 def visible_devices():
+    if os.environ.get("PHYSICELL_BACKEND") == "xpu":
+        devices = subprocess.check_output(["sycl-ls"], text=True)
+        if os.environ.get("PHYSICELL_SYCL_DEVICE") == "cpu":
+            return int(":cpu]" in devices)
+        return sum(line.startswith("[level_zero:gpu]") for line in devices.splitlines())
     # The driver respects the devices assigned to this process by Slurm.
     try:
         driver = ctypes.CDLL("libcuda.so.1")
@@ -39,7 +46,7 @@ def check_device_requirement(request):
         pytest.fail("Multi-GPU tests require at least two devices")
     found = request.getfixturevalue("visible_devices")
     if found < required:
-        message = f"Need {required} CUDA devices, found {found}"
+        message = f"Need {required} devices, found {found}"
         if request.config.getoption("--require-gpu"):
             pytest.fail(message)
         pytest.skip(message)
