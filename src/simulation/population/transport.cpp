@@ -10,7 +10,7 @@ void advance_transport(gpu_resident_cells& p, real diffusion_dt, bool reuse_inpu
     enqueue_LOD(&field, fixed_face_finalization::after_exchange);
     const auto blocks = resident_blocks(p.work_rows);
     auto& diffusion = p.diffusion_index;
-    auto* inputs = secretion_buffer(p);
+    auto* inputs = transport_secretion_scratch(p);
     if (p.diffusion_index_dirty)
     {
         // Skip a one-use gather if this step will invalidate the index again.

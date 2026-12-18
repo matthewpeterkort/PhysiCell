@@ -10,6 +10,114 @@ The `physicell` Python package loads a native backend only when `Model.simulate(
 
 The Linux runtime uses one GPU by default and can use a connected group of GPUs on one host. On macOS, use `make check` for the host checks and the [Python package](user-guide.md) for analysis. To run a local model on a cluster, copy the YAML and its input files to the GPU host, keeping their paths relative to the job working directory. Submit the run through the cluster scheduler. Copy the snapshot directory back as a unit so the manifests can resolve their payload files.
 
+## Ownership and execution
+
+The engine has three lifetimes. Model preparation reads configuration and builds host objects. Resident setup packs those objects into records for allocation and upload. The live simulation advances device state and captures host copies for output.
+
+### C++ class diagram
+
+The diagram shows selected C++ declarations. Filled diamonds mark ownership through a value member or an owning handle. Open arrows mark borrowed references. A dashed arrow marks a dependency during preparation or allocation.
+
+```mermaid
+classDiagram
+    class Simulation {
+        -std::unique_ptr~State~ state
+        +advance(double until)
+        +checkpoint(path)
+        +restore(path)
+        +finish()
+    }
+    class State["Simulation::State"] {
+        +Run_Output output
+        +Insertion_Schedule insertions
+        +std::unique_ptr~Resident_Population~ cells
+        +Lifecycle lifecycle
+    }
+    class Run_Model {
+        +PhysiCell_Settings settings
+        +Host_Random random
+        +prepare_model(path) Prepared_Model
+    }
+    class Prepared_Model {
+        +Signal_Behavior signals
+        +Initial_Tissue tissue
+        +Insertion_Schedule insertions
+    }
+    class Cell_Definitions {
+        +declare_type(name, type, index)
+        +register_loaded(definition)
+        +declared_index(name) int
+        +find_loaded(name) Cell_Definition*
+    }
+    class Microenvironment {
+        +Cartesian_Mesh mesh
+        +Microenvironment_Options options
+    }
+    class Population_Setup {
+        +resident_rule_program rule_program
+        +std::vector~resident_type~ types
+        +std::vector~resident_cell~ cells
+    }
+    class Resident_Population {
+        -Device_Field resident_field
+        -resident_cells_handle resident_cells
+        -Microenvironment& microenvironment
+        -const Cell_Definitions& definitions
+    }
+    class gpu_resident_cells {
+        +gpu_field& field
+        +resident_view view
+        +column_storage columns
+    }
+    class gpu_field {
+        +device_group devices
+    }
+    class Run_Output {
+        +Async_Snapshot_Writer writer
+        +transfer_schedule(Archive& archive, checkpoint_interval)
+    }
+    class Insertion_Schedule {
+        +apply_due(cells, time, dt)
+        +transfer_cursor(Archive& archive, time, dt)
+    }
+
+    Simulation *-- State : unique_ptr
+    Run_Model <|-- State
+    Run_Model *-- Microenvironment : field
+    Run_Model *-- Cell_Definitions : definitions
+    Run_Model ..> Prepared_Model : returns by value
+    Prepared_Model *-- Insertion_Schedule : during preparation
+    State *-- Insertion_Schedule : moved from Prepared_Model
+    State *-- Run_Output : value member
+    State *-- Resident_Population : unique_ptr
+    Resident_Population ..> Population_Setup : packs during construction
+    Resident_Population --> Microenvironment : borrows host metadata
+    Resident_Population --> Cell_Definitions : borrows definitions
+    Resident_Population *-- gpu_field : owning handle
+    Resident_Population *-- gpu_resident_cells : owning handle
+    gpu_resident_cells --> gpu_field : borrows
+```
+
+`Simulation` owns its private `State` through a Pimpl, a pointer to an implementation type defined in the source file. `State` inherits the host objects from `Run_Model`. Validation uses `Run_Model` directly and stops after host preparation. Execution moves the insertion schedule into `State` and initializes the resident population. See [the public API](../src/engine/run.h) and [run preparation](../src/engine/run.cpp).
+
+### Implementation patterns
+
+| Pattern | How it works in PhysiCell |
+| --- | --- |
+| Parse at the boundary | `Config_Node` views borrow the YAML document during preparation. Parsers write typed settings, cell definitions, and initial tissue. The YAML document goes out of scope when preparation returns. The cell registry distinguishes a declared type index from a definition already loaded for inheritance. [YAML reader](../src/config/yaml_config.h) · [Cell registry](../src/cell_model/cell_definitions.h) |
+| Resolve names before packing | The rule CSV reader resolves signal names to descriptors. Each cell definition owns its rules in input order. Model packing turns descriptors into the indexes and rate columns used by the phenotype kernel. The engine keeps original names for diagnostics. [Rule loader](../src/config/cell/load_cell_rules.cpp) · [Model packing](../src/engine/resident_model_packing.cpp) |
+| Pack setup data, then own live state | `Population_Setup` carries seeds, type tables, and rule programs into allocation. Field setup packs the solver coefficients and uploads the initial concentrations. `Resident_Population` owns both live handles. The field handle is declared first, so C++ destroys the cells before the field reference they borrow. [Population setup](../src/simulation/population.h) · [Field setup](../src/engine/resident_field.cpp) · [Handle declarations](../src/engine/resident_population.h) |
+| Isolate backend operations | Both backends use the same simulation kernels. The build selects the Kokkos execution space. GPU adapters handle operations such as stable sorting, events, peer access, and virtual memory. [Execution space](../src/gpu/execution.h) · [Device group](../src/gpu/multi_gpu/device_group.h) |
+| Give kernels views of owned buffers | `gpu_resident_cells` owns resident storage. Kernels receive `resident_view` and other views of the columns they use. Phase-specific scratch accessors expose the storage layout used by mechanics and transport. The timestep determines when each view is valid. [Resident state](../src/simulation/population/state.h) · [Scratch accessors](../src/simulation/population/phase_scratch.h) · [Timestep](../src/simulation/population/timestep.cpp) |
+| Separate scheduling from kernel work | `State` advances simulation time and tracks the run lifecycle. `Insertion_Schedule` owns the ordered insertion batches and validates its cursor on restore. `Run_Output` owns the snapshot and checkpoint deadlines. The resident population tracks the last phenotype and mechanics update times. [Run loop](../src/engine/run.cpp) · [Insertion schedule](../src/engine/insertion_schedule.cpp) · [Output schedule](../src/engine/run_output.cpp) |
+| Publish output after capture | A run reserves its output directory before writing. The writer captures host data, finishes the snapshot payloads, and publishes the manifest by atomic rename. The writer and checkpoint path guard share the snapshot naming API. Restore reads an explicit archive order, including the run clocks and insertion cursor. [Output reservation](../src/engine/run_output.cpp) · [Snapshot writer](../src/output/snapshot.cpp) · [Snapshot filenames](../src/output/snapshot_paths.h) · [Checkpoint transfer](../src/simulation/population/output/checkpoint.cpp) |
+
+### Initial cell storage
+
+The [CSV importer](../src/engine/resident_population_setup.cpp) records each position, both voxel indexes and a 16-bit type index. A negative diffusion voxel marks a cell outside the domain. The [orientation column](../src/simulation/population.h) holds three values in the selected precision when snapshots or polarized division need them. Generated positions and parameter distributions share the host random stream, so the loader preserves their draw sequence even if it discards orientation.
+
+The [detailed CSV reader](../src/config/initial/initial_cell_csv.cpp) resolves behavior names once per header. Custom scalars go directly into packed rows, with gaps filled from the cell type. Later assignments replace earlier ones. A cell with only scalar overrides can still use its type's phenotype. The importer materializes individual phenotypes for overrides such as volume or migration speed.
+
 ## How PhysiCell uses Kokkos
 
 [Kokkos Core](https://kokkos.org/projects/kokkos-core/) provides the C++ abstractions for parallel execution and memory access. PhysiCell defines the biological rules, numerical solvers and order of updates. The [build](../Makefile) selects a Kokkos [execution space](../src/gpu/execution.h) for NVIDIA CUDA or [Intel SYCL](user-guide.md#intel-gpus-with-sycl). At runtime the engine selects the devices that participate in the simulation.
@@ -34,38 +142,16 @@ The [runtime](../src/gpu/context.cpp) initializes Kokkos on the first simulation
 | Change cell type settings or inheritance | [Cell definition parser](../src/config/cell/parse_cell_definitions.cpp) and the cycle, mechanics, and process parsers it calls. The [cell definition types and lookups](../src/cell_model/cell_definitions.h) live with the model. |
 | Change starting cells, positions, or distributions | [Initial tissue configuration](../src/config/initial/initial_tissue.cpp) and the [cell CSV loader](../src/config/initial/initial_cell_csv.cpp). |
 | Change a cell behavior rule | [CSV loader](../src/config/cell/load_cell_rules.cpp) for inputs, [rule types](../src/cell_model/rules.h) for the model, [rule evaluation](../src/simulation/cell/rules.h) for the Hill response, and [resident rules](../src/simulation/population/phenotype/rules.h) for cell state and contacts. |
-| Change initial field values, substrates, or the voxel mesh | [Host field](../src/field/microenvironment.cpp) and [mesh](../src/field/mesh.cpp). |
+| Change initial field values, substrates, or the voxel mesh | [Host field](../src/field/microenvironment.cpp) and [mesh](../src/field/mesh.cpp). [Resident field setup](../src/engine/resident_field.cpp) packs coefficients and uploads the initial concentrations. |
 | Change field updates | [Diffusion](../src/simulation/field/diffusion.cpp) for diffusion and decay. [Field exchange](../src/simulation/population/field_exchange.h) applies cell secretion and uptake. |
 | Change live cell state or the order of updates | [Device state](../src/simulation/population/state.h) for resident buffers and kernel views. [Timestep](../src/simulation/population/timestep.cpp) schedules field, phenotype, and mechanics work. |
-| Change how cells join or leave the population | [Seeding](../src/simulation/population/seeding.cpp) for initial cells and later insertions. [Lifecycle](../src/simulation/population/lifecycle.h) for division, removal and compaction. |
+| Change how cells join or leave the population | [Seeding](../src/simulation/population/seeding.cpp) for initial cells and insertion kernels. [Insertion schedule](../src/engine/insertion_schedule.cpp) for loading batches and choosing when they run. [Lifecycle](../src/simulation/population/lifecycle.h) for division, removal and compaction. |
 | Change how cells move between voxels | [Bin membership](../src/simulation/spatial/bin_membership.h) updates voxel IDs and maintains the ordered lists of cells in each mechanics voxel. |
 | Change cell attachments or attack links | [Springs](../src/simulation/population/mechanics/springs.h) for attachment, detachment and forces. [Attack graph](../src/simulation/population/mechanics/attack_graph.h) for incoming and outgoing links. |
 | Change peer memory or how work is split across GPUs | [Device group](../src/gpu/multi_gpu/device_group.h) for dispatch and synchronization. |
 | Change how cells are grouped and moved between devices | [Voxel sort](../src/simulation/spatial/voxel_sort.h) and [row exchange](../src/simulation/spatial/row_exchange.h) partition population work. |
 | Change saved results or restart state | [Snapshot output](../src/output/snapshot.h) for results. [Run checkpoint code](../src/engine/run.cpp) and [device checkpoint transfer](../src/simulation/population/output/checkpoint.cpp) for restart. |
 | Add one-off model behavior | [Extension authoring guide](../extensions/glioblastoma/README.md#add-a-one-off-model). |
-
-The [cell definitions](../src/cell_model/cell_definitions.h) are host-side model types and defaults. [Population setup](../src/engine/resident_population_setup.cpp) and [model packing](../src/engine/resident_model_packing.cpp) translate them into the input records declared alongside the backend API in [simulation/population.h](../src/simulation/population.h). The [device state](../src/simulation/population/state.h) owns the mutable buffers for the running simulation.
-
-## Ownership and execution
-
-- [Configuration](../src/config/settings.cpp) validates the YAML parameters and logs their values. It retains the starting cell count per type and applies an integer `user_parameters.random_seed` override after `options.random_seed`. The YAML document is released before resident population preparation. The run resolves placement options and diagnostic flags once. `Time_Steps` stores the diffusion, mechanics, and phenotype intervals.
-- The [cell definition registry](../src/cell_model/cell_definitions.h) owns definitions in model order and indexes them by name and ID. Model setup and population preparation receive it explicitly. Each definition owns its rules and can override death transitions independently of the immutable standard models.
-- The [host field](../src/field) owns its options, mesh, substrate definitions, and device field. It releases the initial concentration buffer after upload and captures concentrations for the snapshot writer. The device field owns the run's GPU transfer counters.
-- [The run loop](../src/engine/run.cpp) owns simulation time, the stop condition, the snapshot sequence, and final synchronization.
-- [Signal lookup](../src/cell_model/signal_behavior.h) builds indexes for the configured substrates and cell types. Rule loading, initial tissue, and population preparation use the same indexes.
-- [Rule loading](../src/config/cell/load_cell_rules.cpp) groups rows by behavior in first-seen order. Each definition owns its [rules and ordered signals](../src/cell_model/rules.h). The [phenotype kernel](../src/simulation/population/phenotype/phenotype.h) evaluates rules after testing cell-type transitions. Model packing binds rule targets to resident rate columns for the simulation and snapshot writer. Mechanics selects an observing kernel only for models that read contact counts. [Resident rule state](../src/simulation/population/phenotype/rule_state.h) maintains the counts and rates through division, compaction, and checkpoints.
-- [Model packing](../src/engine/resident_model_packing.cpp) validates cell definitions and packs types and rules for the GPU. [Population setup](../src/engine/resident_population_setup.cpp) loads initial tissue, resolves slot capacity, and writes the initial snapshot for imported cells when requested.
-- [The resident population](../src/engine/resident_population.h) owns the device cell handle and borrows the run's field and cell definitions. The run destroys the population before the field. The population tracks when phenotype and mechanics last ran.
-- [The GPU population](../src/simulation/population/state.h) owns live device state. [The timestep](../src/simulation/population/timestep.cpp) launches the work for each scheduled phase.
-- [GPU field allocation](../src/simulation/field/transfer.cpp) and [population setup](../src/simulation/population/setup.cpp) use owning handles to release allocations on failure. [CUDA error handling](../src/gpu/cuda/error.h) carries the operation and runtime diagnostic through the CLI exception handler.
-- [Output](../src/output) writes JSON manifests, cell records, field data and contact graphs. The [binary writer](../src/output/binary_file.h) checks matrix dimensions, headers, payload writes, flush and close. The mesh and field share one [legacy matrix writer](../src/output/snapshot_field.cpp). The [MAT reader](../src/field/matlab.cpp) handles initial field imports.
-
-### Initial cell storage
-
-The [CSV importer](../src/engine/resident_population_setup.cpp) records each position, both voxel indexes and a 16-bit type index. A negative diffusion voxel marks a cell outside the domain. The [orientation column](../src/simulation/population.h) holds three values in the selected precision when snapshots or polarized division need them. Generated positions and parameter distributions share the host random stream, so the loader preserves their draw sequence even if it discards orientation.
-
-The [detailed CSV reader](../src/config/initial/initial_cell_csv.cpp) resolves behavior names once per header. Custom scalars go directly into packed rows, with gaps filled from the cell type. Later assignments replace earlier ones. A cell with only scalar overrides can still use its type's phenotype. The importer materializes individual phenotypes for overrides such as volume or migration speed.
 
 ## Kokkos source layout
 

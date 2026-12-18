@@ -65,6 +65,7 @@
 ###############################################################################
 */
 
+#include "field/microenvironment.h"
 #include "cell_config.h"
 #include "cell_model/constants.h"
 #include "numerics/vector_math.h"
@@ -190,7 +191,7 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, Config_Node cd_n
 
 				// find the target
 				// if found, assign taht affinity
-				int ind = find_cell_definition_index(definitions, target);
+				int ind = definitions.declared_index(target);
 				if( ind > -1 )
 				{ pM->cell_adhesion_affinities[ind] = value; }
 				else
@@ -291,7 +292,7 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, Config_Node cd_n
 				// enabled? if so, set the standard chemotaxis function
 				if( node_mot1.get("enabled").as_bool() )
 				{
-					cell.behavior.motility_bias = gpu_motility_bias::single;
+					cell.behavior.motility_bias = Motility_Bias::single;
 				}
 
 				// search for the right chemo index
@@ -333,15 +334,15 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, Config_Node cd_n
 				// enabled? if so, set the standard chemotaxis function
 				if( node_mot1.get("enabled").as_bool() )
 				{
-					if( cell.behavior.motility_bias == gpu_motility_bias::single )
+					if( cell.behavior.motility_bias == Motility_Bias::single )
 					{
 						std::cout << "Warning: when processing motility for " << cell.name << " cells: " << std::endl
 								 << "\tBoth chemotaxis and advanced_chemotaxis are enabled." << std::endl
 						          << "\tThe settings for advanced_chemotaxis override those of chemotaxis." << std::endl;
 					}
-					cell.behavior.motility_bias = gpu_motility_bias::weighted;
+					cell.behavior.motility_bias = Motility_Bias::weighted;
 					if( node_mot1.get("normalize_each_gradient").as_bool() )
-					{ cell.behavior.motility_bias = gpu_motility_bias::normalized_weighted; }
+					{ cell.behavior.motility_bias = Motility_Bias::normalized_weighted; }
 				}
 
 				// now process the chemotactic sensitivities
@@ -383,14 +384,14 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, Config_Node cd_n
 		}
 
 		// display summary for diagnostic help
-		if( cell.behavior.motility_bias == gpu_motility_bias::single && pMot->is_motile == true )
+		if( cell.behavior.motility_bias == Motility_Bias::single && pMot->is_motile == true )
 		{
 			std::cout << "Cells of type " << cell.name << " use standard chemotaxis: " << std::endl
 			<< "\t d_bias (before normalization) = " << pMot->chemotaxis_direction << " * grad("
 			<< microenvironment.density_names[pMot->chemotaxis_index] << ")" << std::endl;
 		}
 
-		if( cell.behavior.motility_bias == gpu_motility_bias::weighted && pMot->is_motile == true )
+		if( cell.behavior.motility_bias == Motility_Bias::weighted && pMot->is_motile == true )
 		{
 			int number_of_substrates = microenvironment.density_names.size();
 
@@ -403,7 +404,7 @@ void configure_volume_mechanics_motility(Cell_Definition& cell, Config_Node cd_n
 			std::cout << std::endl;
 		}
 
-		if( cell.behavior.motility_bias == gpu_motility_bias::normalized_weighted && pMot->is_motile == true )
+		if( cell.behavior.motility_bias == Motility_Bias::normalized_weighted && pMot->is_motile == true )
 		{
 			int number_of_substrates = microenvironment.density_names.size();
 

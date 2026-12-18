@@ -74,9 +74,18 @@
 namespace PhysiCell
 {
 
+enum class Signal_Kind { unsupported, substrate, pressure, damage, dead, contact_live, contact_dead, contact_type };
+
+struct Signal_Descriptor
+{
+    Signal_Kind kind = Signal_Kind::unsupported;
+    unsigned int target = 0;
+};
+
 struct Rule_Signal
 {
     std::string name;
+    Signal_Descriptor source;
     double half_max;
     double hill_power;
     bool increases;
@@ -92,7 +101,7 @@ struct Hypothesis_Rule
     double max_value = -9e99;
     std::vector<Rule_Signal> signals;
 
-    void add_signal(const std::string& name, std::string_view response, double limit,
+    void add_signal(const std::string& name, Signal_Descriptor source, std::string_view response, double limit,
                     double half_max, double hill_power, bool applies_to_dead);
 };
 

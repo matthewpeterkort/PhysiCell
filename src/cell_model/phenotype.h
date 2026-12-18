@@ -75,13 +75,9 @@
 #include <unordered_map>
 #include <map> 
 
-#include "field/microenvironment.h"
 
-#include "config/settings.h"
+namespace BioFVM { class Microenvironment; }
 
-using namespace BioFVM; 
-
-#include "simulation/population.h"
 #include "cycle.h"
 
 namespace PhysiCell{
@@ -217,7 +213,7 @@ class Motility
 	std::vector<double> chemotactic_sensitivities; 
 	
 
-	void sync_to_microenvironment( Microenvironment* pNew_Microenvironment ); 
+	void sync_to_microenvironment( BioFVM::Microenvironment* pNew_Microenvironment );
 	
 		
 	Motility(); // done 
@@ -231,7 +227,7 @@ public:
     std::vector<double> saturation_densities;
     std::vector<double> net_export_rates;
 
-    void sync_to_microenvironment(Microenvironment* field);
+    void sync_to_microenvironment(BioFVM::Microenvironment* field);
 };
 
 class Cell_Interactions

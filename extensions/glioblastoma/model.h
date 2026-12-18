@@ -1,10 +1,12 @@
 #pragma once
 
 #include "simulation/cell.h"
-#include "extensions/model.h"
+#include "extensions/plan.h"
 
 #include <string_view>
 #include <vector>
+
+namespace BioFVM::extensions { struct Inputs; }
 
 namespace BioFVM::extensions::glioblastoma
 {

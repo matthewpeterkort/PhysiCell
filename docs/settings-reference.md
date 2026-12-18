@@ -13,7 +13,7 @@ python3 scripts/convert_model_xml.py path/to/PhysiCell_settings.xml path/to/mode
 ./project_gpu --validate path/to/model.yaml
 ```
 
-Resolve relative CSV and field paths from the directory where you launch the executable. Set the Python runner's `cwd` to choose that directory from a script. Validation loads the inputs and checks supported features without starting CUDA. The converter translates structure and may retain keys the runtime ignores, so successful conversion and validation alone do not establish CPU/GPU equivalence.
+The CLI resolves relative CSV and field paths from the working directory. Python resolves them from the imported model's directory or the explicit `input_root`. Saved Python model YAML contains absolute input paths, so it can be run from a different working directory. Validation loads the inputs and checks supported features without initializing the GPU runtime. The converter translates structure and may retain keys the runtime ignores, so successful conversion and validation alone do not establish CPU/GPU equivalence.
 
 Most tags keep their names. XML attributes become mapping keys. An element with both attributes and text usually stores the text under `value`. For example, `<Dirichlet_boundary_condition enabled="true">38</Dirichlet_boundary_condition>` becomes `Dirichlet_boundary_condition: {enabled: true, value: 38}`. Most XML `units` attributes are dropped. Choose consistent units throughout the model. Unit labels do not rescale values.
 

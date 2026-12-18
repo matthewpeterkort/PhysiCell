@@ -65,6 +65,7 @@
 ###############################################################################
 */
 
+#include "field/microenvironment.h"
 #include "resident_model_packing.h"
 #include "cell_model/cell_definitions.h"
 #include "cell_model/signal_behavior.h"
@@ -78,53 +79,46 @@ using namespace BioFVM;
 namespace PhysiCell
 {
 
-static gpu_rule pack_rule(const Microenvironment& field, const Signal_Behavior& dictionary,
-                          const Cell_Definitions& definitions, const Hypothesis_Rule& rule,
-                          resident_rule_program& program)
+static gpu_rule pack_rule(const Hypothesis_Rule& rule, std::size_t type_count, resident_rule_program& program)
 {
-    auto& signals = program.signals;
-    const auto first = static_cast<unsigned int>(signals.size());
+    const auto first = static_cast<unsigned int>(program.signals.size());
+    auto& contacts = program.contacts;
+    const auto bind_contact = [&](unsigned int& column) {
+        if (column == no_rule_column)
+            column = contacts.width++;
+        return column;
+    };
     for (const auto& input : rule.signals)
     {
-        const auto substrate = field.find_density_index(input.name);
-        const auto signal = dictionary.find_signal_index(input.name);
-        if (signal < 0)
-            throw std::invalid_argument("Unknown resident CUDA signal " + input.name);
-        gpu_rule_signal packed{real(dictionary.signal_scale(signal)), real(input.half_max), real(input.hill_power),
+        gpu_rule_signal packed{real(1), real(input.half_max), real(input.hill_power),
                                0, input.increases, input.applies_to_dead};
-        if (substrate >= 0)
-            packed.index = static_cast<unsigned int>(substrate);
-        else if (signal == dictionary.find_signal_index("pressure"))
-            packed.source = gpu_rule_input::pressure;
-        else if (signal == dictionary.find_signal_index("damage"))
-            packed.source = gpu_rule_input::damage;
-        else if (signal == dictionary.find_signal_index("dead"))
-            packed.source = gpu_rule_input::dead;
-        else
+        switch (input.source.kind)
         {
-            auto& contacts = program.contacts;
-            auto* column = &contacts.live;
-            if (signal == dictionary.find_signal_index("contact with dead cell"))
-                column = &contacts.dead;
-            else if (signal != dictionary.find_signal_index("contact with live cell"))
-            {
-                const auto match = std::find_if(definitions.ordered.begin(), definitions.ordered.end(), [&](const auto& type) {
-                    return signal == dictionary.find_signal_index("contact with " + type->name);
-                });
-                if (match == definitions.ordered.end())
-                    throw std::invalid_argument("Unsupported resident CUDA signal " + input.name + " in rule " + rule.behavior);
-                if (contacts.by_type.empty())
-                    contacts.by_type.resize(definitions.ordered.size(), no_rule_column);
-                column = &contacts.by_type[match - definitions.ordered.begin()];
-            }
-            if (*column == no_rule_column)
-                *column = contacts.width++;
+        case Signal_Kind::substrate: packed.index = input.source.target; break;
+        case Signal_Kind::pressure: packed.source = gpu_rule_input::pressure; break;
+        case Signal_Kind::damage: packed.source = gpu_rule_input::damage; break;
+        case Signal_Kind::dead: packed.source = gpu_rule_input::dead; break;
+        case Signal_Kind::contact_live:
             packed.source = gpu_rule_input::contact;
-            packed.index = *column;
+            packed.index = bind_contact(contacts.live);
+            break;
+        case Signal_Kind::contact_dead:
+            packed.source = gpu_rule_input::contact;
+            packed.index = bind_contact(contacts.dead);
+            break;
+        case Signal_Kind::contact_type:
+            if (contacts.by_type.empty())
+                contacts.by_type.resize(type_count, no_rule_column);
+            packed.source = gpu_rule_input::contact;
+            packed.index = bind_contact(contacts.by_type[input.source.target]);
+            break;
+        case Signal_Kind::unsupported:
+            throw std::logic_error("Rule signal was not resolved");
         }
-        signals.push_back(packed);
+        program.signals.push_back(packed);
     }
-    return {real(rule.base_value), real(rule.min_value), real(rule.max_value), first, static_cast<unsigned int>(signals.size())};
+    return {real(rule.base_value), real(rule.min_value), real(rule.max_value), first,
+            static_cast<unsigned int>(program.signals.size())};
 }
 
 gpu_phenotype_input pack_phenotype_input(const Phenotype& phenotype)
@@ -139,7 +133,32 @@ gpu_phenotype_input pack_phenotype_input(const Phenotype& phenotype)
 	        real(rates.calcification_rate), real(integrity.damage), real(integrity.damage_rate), real(integrity.damage_repair_rate)};
 }
 
-static unsigned int pack_resident_cycle(resident_population& initial, const Cycle_Model& model, Cycle_Data data)
+static gpu_motility_bias pack_motility_bias(Motility_Bias bias)
+{
+    switch (bias)
+    {
+    case Motility_Bias::none: return gpu_motility_bias::none;
+    case Motility_Bias::single: return gpu_motility_bias::single;
+    case Motility_Bias::weighted: return gpu_motility_bias::weighted;
+    case Motility_Bias::normalized_weighted: return gpu_motility_bias::normalized_weighted;
+    }
+    throw std::logic_error("Unknown motility bias");
+}
+
+static resident_entry pack_phase_entry(Phase_Entry_Action action)
+{
+    switch (action)
+    {
+    case Phase_Entry_Action::none: return resident_entry::none;
+    case Phase_Entry_Action::double_volume_targets: return resident_entry::double_volume_targets;
+    case Phase_Entry_Action::apoptosis: return resident_entry::apoptosis;
+    case Phase_Entry_Action::necrosis: return resident_entry::necrosis;
+    case Phase_Entry_Action::lysis: return resident_entry::lysis;
+    }
+    throw std::logic_error("Unknown phase entry action");
+}
+
+static unsigned int pack_resident_cycle(Population_Setup& initial, const Cycle_Model& model, Cycle_Data data)
 {
 	const auto first_phase = static_cast<unsigned int>(initial.phases.size());
 	for (std::size_t index = 0; index < model.phases.size(); ++index)
@@ -150,13 +169,13 @@ static unsigned int pack_resident_cycle(resident_population& initial, const Cycl
 			initial.links.push_back({real(data.transition_rate(index, link.end_phase_index)), link.end_phase_index,
 			                         link.fixed_duration, link.arrest_until_rupture});
 		initial.phases.push_back({{real(data.elapsed_time_in_phase), first, static_cast<unsigned int>(initial.links.size()),
-		                          phase.division_at_phase_exit, phase.removal_at_phase_exit}, phase.entry});
+		                          phase.division_at_phase_exit, phase.removal_at_phase_exit}, pack_phase_entry(phase.entry)});
 	}
 	return first_phase;
 }
 
-static void pack_resident_rules(const Microenvironment& field, const Signal_Behavior& dictionary,
-                                const Cell_Definitions& definitions, resident_population& initial,
+static void pack_resident_rules(const Signal_Behavior& dictionary,
+                                const Cell_Definitions& definitions, Population_Setup& initial,
                                 Cell_Definition& definition, resident_type& type)
 {
     auto& program = initial.rule_program;
@@ -210,7 +229,7 @@ static void pack_resident_rules(const Microenvironment& field, const Signal_Beha
             compiled.target.behavior == resident_behavior::attack ||
             compiled.target.behavior == resident_behavior::transformation)
             rates.bindings.push_back({compiled.target.key(), compiled.rate_column});
-        compiled.rule = pack_rule(field, dictionary, definitions, rule, program);
+        compiled.rule = pack_rule(rule, definitions.ordered.size(), program);
         program.rules.push_back(compiled);
     }
     std::stable_sort(rates.bindings.begin() + first_binding, rates.bindings.end(),
@@ -239,7 +258,7 @@ static void pack_custom_cell_data(const Custom_Cell_Data& custom, std::vector<Bi
 
 Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
     const Cell_Definitions& definitions, const Signal_Behavior& signals,
-    unsigned int substrates, resident_population& initial)
+    unsigned int substrates, Population_Setup& initial)
 {
 	const auto types = definitions.ordered.size();
 	Resident_Model_Packing packed;
@@ -253,7 +272,7 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		const auto& motility = phenotype.motility;
 		const auto& secretion = phenotype.secretion;
 		auto& death = phenotype.death;
-		const auto mode = behavior.motility_bias;
+		const auto mode = pack_motility_bias(behavior.motility_bias);
 		const auto cycle_code = phenotype.cycle.model().code;
 		if (cycle_code != standard_models().live.code && cycle_code != standard_models().Ki67_advanced.code)
 			throw std::invalid_argument("Unsupported resident CUDA cycle " + phenotype.cycle.model().name +
@@ -331,7 +350,7 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		auto probabilities = phenotype.cycle.asymmetric_division.asymmetric_division_probabilities;
 		if (type.asymmetric)
 		{
-			const auto definition_index = find_cell_definition_index(definitions, definition->type);
+			const auto definition_index = definitions.declared_index(definition->type);
 			if (definition_index < 0 || probabilities.size() != types)
 				throw std::invalid_argument("Invalid resident CUDA asymmetric division probabilities for " + definition->name);
 			const auto total = phenotype.cycle.asymmetric_division.probabilities_total();
@@ -376,7 +395,7 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 			    real(parameters.lysed_fluid_change_rate), real(parameters.nuclear_biomass_change_rate),
 			    real(parameters.cytoplasmic_biomass_change_rate), real(parameters.calcification_rate)};
 		}
-		pack_resident_rules(microenvironment, signals, definitions, initial, *definition, type);
+		pack_resident_rules(signals, definitions, initial, *definition, type);
 		initial.types.push_back(type);
 		seed_defaults.push_back(phenotype);
 		seed_defaults.back().geometry.update(seed_defaults.back().volume);

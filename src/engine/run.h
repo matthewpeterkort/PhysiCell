@@ -11,12 +11,6 @@
 namespace PhysiCell
 {
 
-enum class Cuda_Context
-{
-    shared,
-    standalone
-};
-
 struct Run_Options
 {
     std::optional<std::string> output_directory;
@@ -28,7 +22,7 @@ struct Run_Options
     std::optional<bool> host_columns;
     std::size_t host_volume_slots = 0;
     Snapshot_Format snapshot_format = Snapshot_Format::compact;
-    Cuda_Context context = Cuda_Context::shared;
+    bool release_device_before_output_drain = false;
 };
 
 struct Gpu_Runtime_Options
@@ -37,7 +31,6 @@ struct Gpu_Runtime_Options
     bool host_columns = false;
     std::size_t host_volume_slots = 0;
     std::optional<std::size_t> cell_capacity;
-    Cuda_Context context = Cuda_Context::shared;
     bool report_phase_times = false;
     bool report_field_transfers = false;
     bool report_state = false;

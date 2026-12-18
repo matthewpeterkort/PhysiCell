@@ -27,16 +27,16 @@ def field_color(fraction):
     return "#" + "".join(f"{round(a + (b - a) * fraction):02x}" for a, b in zip(low, high))
 
 
-def render_field(plot, snapshot, fields, mesh, substrate, z, bounds):
-    variables = fields["substrates"]
-    variable = next((item for item in variables if item.get("name") == substrate), None)
+def render_field(plot, snapshot, mesh, substrate, z, bounds):
+    variables = snapshot.substrates
+    variable = next((item for item in variables if item.name == substrate), None)
     if variable is None:
-        names = ", ".join(item["name"] for item in variables)
+        names = ", ".join(item.name for item in variables)
         raise ValueError(f"unknown substrate {substrate!r}. Available substrates: {names}")
-    coordinates = [mesh[f"{axis}_coordinates"] for axis in "xyz"]
+    coordinates = mesh.coordinates
     nx, ny = map(len, coordinates[:2])
     layers = coordinates[2]
-    if not mesh["uniform"] or not (nx and ny and layers):
+    if not mesh.uniform or not (nx and ny and layers):
         raise ValueError("a substrate overlay requires a uniform Cartesian mesh")
     layer = min(range(len(layers)), key=lambda i: abs(layers[i] - z))
     size = nx * ny
@@ -50,17 +50,14 @@ def render_field(plot, snapshot, fields, mesh, substrate, z, bounds):
         fraction = (value - low) / (high - low) if high > low else 0.0
         element(tiles, "rect", x=(i % nx) * width, y=(ny - 1 - i // nx) * height,
                 width=width, height=height, fill=field_color(fraction))
-    units = variable.get("units", "")
+    units = variable.units
     return f"{substrate} ({units}), voxel z = {layers[layer]:g}", low, high
 
 
 def render(snapshot, z, substrate):
     frame = Snapshot(snapshot)
-    root = frame.metadata
-    mesh, cells = root["mesh"], root["cells"]
-    bounds = mesh["bounding_box"]
-    if len(bounds) != 6 or not all(map(math.isfinite, bounds)):
-        raise ValueError("invalid mesh bounds")
+    mesh = frame.mesh
+    bounds = mesh.bounding_box
     xmin, ymin, zmin, xmax, ymax, zmax = bounds
     if xmin >= xmax or ymin >= ymax or zmin > zmax:
         raise ValueError("invalid mesh bounds")
@@ -68,15 +65,15 @@ def render(snapshot, z, substrate):
     if not zmin <= z <= zmax:
         raise ValueError(f"z must be within the domain [{zmin:g}, {zmax:g}]")
 
-    names = {item["id"]: item["name"] for item in cells["types"]}
+    names = frame.cell_types
     colors = {kind: PALETTE[i % len(PALETTE)] for i, kind in enumerate(sorted(names))}
 
     svg = ET.Element("svg", xmlns="http://www.w3.org/2000/svg")
     element(svg, "title").text = f"{snapshot.stem} cross-section"
     element(svg, "rect", width="100%", height="100%", fill="white")
-    units = mesh.get("units", "")
+    units = mesh.units
     caption = [snapshot.stem, f"z = {z:g} {units}".rstrip()]
-    caption.append(f"t = {root['simulation_time']:g} {root['time_units']}".rstrip())
+    caption.append(f"t = {frame.simulation_time:g} {frame.time_units}".rstrip())
     text = element(svg, "g", fill="#20303a", font_family="sans-serif", font_size=14)
     element(text, "text", x=20, y=28, font_size=19).text = " · ".join(caption)
 
@@ -86,10 +83,10 @@ def render(snapshot, z, substrate):
     plot = element(svg, "svg", x=20, y=44, width=plot_width, height=plot_height,
                    viewBox=f"0 0 {width:.12g} {height:.12g}", overflow="hidden")
     element(plot, "rect", width=width, height=height, fill="#f4f7fa")
-    field = render_field(plot, frame, root["fields"], mesh, substrate, z, bounds) if substrate else None
+    field = render_field(plot, frame, mesh, substrate, z, bounds) if substrate else None
     visible = set()
     columns = (("position", 3), ("radius", 1), ("cell_type", 1))
-    blocks = (data.tolist() for _, data in frame._cell_blocks(columns, 8192))
+    blocks = (data.tolist() for _, data in frame.iter_cell_blocks(columns))
     for x, y, center_z, r, cell_type in chain.from_iterable(blocks):
         if not all(map(math.isfinite, (x, y, center_z, r))) or r < 0:
             raise ValueError("invalid cell position or radius")

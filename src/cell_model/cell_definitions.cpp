@@ -67,10 +67,12 @@
 
 #include "cell_definitions.h"
 
+#include <stdexcept>
+
 namespace PhysiCell{
 
-Cell_Definition::Cell_Definition(Microenvironment& field, const Cell_Definitions& definitions)
-    : type(0), name("unnamed"), is_movable(true), pMicroenvironment(&field)
+Cell_Definition::Cell_Definition(BioFVM::Microenvironment& field, const Cell_Definitions& definitions)
+    : type(0), name("unnamed"), is_movable(true)
 {
     phenotype.cell_interactions.sync_to_cell_definitions(definitions);
     phenotype.cell_transformations.sync_to_cell_definitions(definitions);
@@ -82,8 +84,6 @@ Cell_Definition::Cell_Definition(Microenvironment& field, const Cell_Definitions
 
 Cell_Definition& Cell_Definition::operator=( const Cell_Definition& cd )
 {
-	// set the microenvironment pointer
-	pMicroenvironment = cd.pMicroenvironment;
 
 	type = cd.type;
 	name = cd.name;
@@ -99,55 +99,50 @@ Cell_Definition& Cell_Definition::operator=( const Cell_Definition& cd )
 
 
 
-Cell_Definition& Cell_Definitions::add(Microenvironment& field)
+Cell_Definition& Cell_Definitions::add(BioFVM::Microenvironment& field)
 {
     ordered.push_back(std::make_unique<Cell_Definition>(field, *this));
     return *ordered.back();
 }
 
-Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, const std::string& name)
+void Cell_Definitions::declare_type(const std::string& name, int type, int index)
 {
-    const auto found = definitions.parsed_by_name.find(name);
-    if (found != definitions.parsed_by_name.end())
-        return definitions.ordered[found->second].get();
-    std::cout << "Warning! Cell_Definition for " << name << " not found!" << std::endl;
-    return nullptr;
+    if (name.empty() || type < 0)
+        throw std::invalid_argument("Cell definitions require a nonnegative ID and a name");
+    if (indices_by_name.contains(name) || indices_by_type.contains(type))
+        throw std::invalid_argument("Duplicate cell definition name or ID for " + name);
+    indices_by_name.emplace(name, index);
+    indices_by_type.emplace(type, index);
 }
 
-Cell_Definition* find_cell_definition(const Cell_Definitions& definitions, int type)
+void Cell_Definitions::register_loaded(const Cell_Definition& definition)
 {
-    const auto found = definitions.parsed_by_type.find(type);
-    if (found != definitions.parsed_by_type.end())
-        return definitions.ordered[found->second].get();
-    std::cout << "Warning! Cell_Definition for " << type << " not found!" << std::endl;
-    return nullptr;
+    if (loaded_count >= ordered.size() || ordered[loaded_count].get() != &definition)
+        throw std::logic_error("Cell definitions must be registered in declaration order");
+    ++loaded_count;
 }
 
-int find_cell_definition_index(const Cell_Definitions& definitions, const std::string& search_string)
+int Cell_Definitions::declared_index(const std::string& name) const
 {
-	auto search = definitions.cell_definition_indices_by_name.find( search_string );
-	// safety first!
-	if( search != definitions.cell_definition_indices_by_name.end() )
-	{
-		// if the target is found, set the appropriate rate
-		return search->second;
-	}
-	return -1;
+    const auto found = indices_by_name.find(name);
+    return found == indices_by_name.end() ? -1 : found->second;
 }
 
-
-int find_cell_definition_index(const Cell_Definitions& definitions, int search_type)
+int Cell_Definitions::declared_index(int type) const
 {
-	auto search = definitions.cell_definition_indices_by_type.find( search_type );
-	// safety first!
-	if( search != definitions.cell_definition_indices_by_type.end() )
-	{
-		// if the target is found, set the appropriate rate
-		return search->second;
-	}
-	return -1;
+    const auto found = indices_by_type.find(type);
+    return found == indices_by_type.end() ? -1 : found->second;
 }
 
+Cell_Definition* Cell_Definitions::find_loaded(const std::string& name) const
+{
+    const auto index = declared_index(name);
+    return index >= 0 && static_cast<std::size_t>(index) < loaded_count ? ordered[index].get() : nullptr;
+}
 
-
-};
+Cell_Definition* Cell_Definitions::find_loaded(int type) const
+{
+    const auto index = declared_index(type);
+    return index >= 0 && static_cast<std::size_t>(index) < loaded_count ? ordered[index].get() : nullptr;
+}
+}

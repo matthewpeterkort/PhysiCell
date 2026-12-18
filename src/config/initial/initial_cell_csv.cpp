@@ -72,6 +72,8 @@
 #include "config/numeric_list.h"
 #include "numerics/vector_math.h"
 
+#include "numerics/vector_math.h"
+
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -88,22 +90,12 @@
 namespace PhysiCell
 {
 
-static void load_cells_csv_v1(const std::string& filename, const Cell_Definitions& definitions, const Initial_Cell_Loader& loader)
+static void load_cells_csv_v1(std::istream& file, std::string line, const std::string& filename,
+                              const Cell_Definitions& definitions, const Initial_Cell_Loader& loader)
 {
-	std::ifstream file( filename, std::ios::in );
-	if( !file )
-	{
-		std::ostringstream message;
-		message << "Error: " << filename << " not found during cell loading. Quitting.";
-		throw std::invalid_argument(message.str());
-	}
-	else
-	{
-		std::cout << "Loading cells from simple (v1) CSV file " << filename << " ... " << std::endl;
-	}
-
-	std::string line;
-	while (std::getline(file, line))
+    using BioFVM::operator<<;
+    std::cout << "Loading cells from simple (v1) CSV file " << filename << " ... " << std::endl;
+    do
 	{
 		std::vector<double> data;
 		parse_numeric_list( line.c_str() , data );
@@ -118,7 +110,7 @@ static void load_cells_csv_v1(const std::string& filename, const Cell_Definition
 		std::vector<double> position = { data[0] , data[1] , data[2] };
 
 		int my_type = (int) data[3];
-		Cell_Definition* pCD = find_cell_definition(definitions, my_type);
+		Cell_Definition* pCD = definitions.find_loaded(my_type);
 		if( pCD != NULL )
 		{
 
@@ -130,9 +122,7 @@ static void load_cells_csv_v1(const std::string& filename, const Cell_Definition
 			<< "\tIgnoring cell in " << filename << " at position " << position << std::endl;
 		}
 
-	}
-
-	file.close();
+	} while (std::getline(file, line));
 }
 
 struct Cell_Column
@@ -177,9 +167,7 @@ static double parse_cell_csv_number(std::string_view value, std::string_view col
     return number;
 }
 
-static void process_csv_v2_line(std::string_view line, const std::vector<Cell_Column>& columns,
-    const Cell_Definitions& definitions, const Initial_Cell_Loader& loader,
-    std::vector<std::string_view>& tokens)
+static void split_cell_row(std::string_view line, std::vector<std::string_view>& tokens)
 {
     tokens.clear();
     while (!line.empty())
@@ -190,21 +178,24 @@ static void process_csv_v2_line(std::string_view line, const std::vector<Cell_Co
             break;
         line.remove_prefix(comma + 1);
     }
+}
+
+static void process_csv_v2_line(std::string_view line, const std::vector<Cell_Column>& columns,
+    const Cell_Definitions& definitions, const Initial_Cell_Loader& loader,
+    std::vector<std::string_view>& tokens)
+{
+    split_cell_row(line, tokens);
     if (tokens.size() < 4 || tokens.size() > columns.size())
         throw std::invalid_argument("Invalid number of columns in initial cell CSV");
-    if (loader.strict_positions && tokens.size() != 4)
-        throw std::invalid_argument("Scheduled cell CSV requires x,y,z,type rows");
     std::array<double, 3> position{};
     for (std::size_t axis = 0; axis < position.size(); ++axis)
         position[axis] = parse_cell_csv_number(tokens[axis], columns[axis].label);
 
     const auto type = tokens[3];
     auto* definition = definitions.ordered.size() == 1 && type == definitions.ordered.front()->name
-        ? definitions.ordered.front().get() : find_cell_definition(definitions, std::string(type));
+        ? definitions.ordered.front().get() : definitions.find_loaded(std::string(type));
     if (!definition)
     {
-        if (loader.strict_positions)
-            throw std::invalid_argument("Unknown scheduled cell type " + std::string(type));
         std::cout << "Warning! CSV file requests creating cell type " << type << '\n'
                   << "\tat " << position[0] << "," << position[1] << "," << position[2]
                   << " but I don't recognize that type. Skipping cell!\n\n";
@@ -231,35 +222,9 @@ static void process_csv_v2_line(std::string_view line, const std::vector<Cell_Co
     }
 }
 
-static void load_cells_csv_v2(const std::string& filename, const Signal_Behavior& signals,
-                           const Cell_Definitions& definitions, const Initial_Cell_Loader& loader)
+static void reserve_cell_rows(std::istream& file, const std::string& filename,
+                              const std::function<void(std::size_t)>& reserve)
 {
-	// open file
-	std::ifstream file( filename, std::ios::in );
-	if( !file )
-	{
-		std::ostringstream message;
-		message << "Error: " << filename << " not found during cell loading. Quitting.";
-		throw std::invalid_argument(message.str());
-	}
-	else
-	{
-		std::cout << "Loading cells from detailed (v2) CSV file " << filename << " ... " << std::endl;
-	}
-
-	// get the first line (labels)
-
-	std::string line;
-	std::getline(file, line);
-	if (!line.empty() && line.back() == '\r')
-		line.pop_back();
-
-	// tokenize the labels
-
-	const auto columns = cell_columns(line, signals);
-	std::vector<std::string_view> tokens;
-	tokens.reserve(columns.size());
-
 	// Reserve both input arrays once. Count in bounded blocks so large CSVs
 	// never need a second, file-sized staging allocation.
 	constexpr std::size_t count_threshold = 1U << 20;
@@ -276,8 +241,25 @@ static void load_cells_csv_v2(const std::string& filename, const Signal_Behavior
 		file.seekg(first_row);
 		if (!file)
 			throw std::runtime_error("Cannot rewind initial cell CSV " + filename);
-		loader.reserve(rows + 1);
+		reserve(rows + 1);
 	}
+}
+
+static void load_cells_csv_v2(std::istream& file, std::string line, const std::string& filename,
+                             const Signal_Behavior& signals, const Cell_Definitions& definitions,
+                             const Initial_Cell_Loader& loader)
+{
+    std::cout << "Loading cells from detailed (v2) CSV file " << filename << " ... " << std::endl;
+	if (!line.empty() && line.back() == '\r')
+		line.pop_back();
+
+	// tokenize the labels
+
+	const auto columns = cell_columns(line, signals);
+	std::vector<std::string_view> tokens;
+	tokens.reserve(columns.size());
+
+	reserve_cell_rows(file, filename, loader.reserve);
 
 	while (std::getline(file, line))
 	{
@@ -294,40 +276,54 @@ static void load_cells_csv_v2(const std::string& filename, const Signal_Behavior
 	return;
 }
 
+static std::ifstream open_cell_csv(const std::string& filename)
+{
+    std::ifstream file(filename);
+    if (!file)
+        throw std::invalid_argument("Error: " + filename + " not found during cell loading. Quitting.");
+    return file;
+}
+
 void load_initial_cells_csv(const std::string& filename, const Signal_Behavior& signals,
                             const Cell_Definitions& definitions, const Initial_Cell_Loader& loader)
 {
-	// open file
-	std::ifstream file( filename, std::ios::in );
-	if( !file )
-	{
-		std::ostringstream message;
-		message << "Error: " << filename << " not found during cell loading. Quitting.";
-		throw std::invalid_argument(message.str());
-	}
-
-	// determine version
-	std::string line;
-	std::getline( file , line );
-	if (loader.strict_positions && line != "x,y,z,type" && line != "x,y,z,type\r")
-		throw std::invalid_argument("Scheduled cell CSV requires the x,y,z,type header");
-	char c = line.c_str()[0];
-
-	file.close();
-
-	if( c == 'X' || c == 'x' )
-	{
-		// v2
-		return load_cells_csv_v2(filename, signals, definitions, loader);
-	}
-	else
-	{
-		// v1
-		return load_cells_csv_v1(filename, definitions, loader);
-	}
-
-	return;
+    auto file = open_cell_csv(filename);
+    std::string header;
+    if (!std::getline(file, header))
+        return;
+    if (header.starts_with('X') || header.starts_with('x'))
+        load_cells_csv_v2(file, std::move(header), filename, signals, definitions, loader);
+    else
+        load_cells_csv_v1(file, std::move(header), filename, definitions, loader);
 }
 
+void load_scheduled_positions_csv(const std::string& filename,
+    const std::function<void(std::string_view, const std::array<double, 3>&)>& append,
+    const std::function<void(std::size_t)>& reserve)
+{
+    auto file = open_cell_csv(filename);
+    std::string line;
+    if (!std::getline(file, line) || (line != "x,y,z,type" && line != "x,y,z,type\r"))
+        throw std::invalid_argument("Scheduled cell CSV requires the x,y,z,type header");
+    std::vector<std::string_view> tokens;
+    tokens.reserve(4);
+    reserve_cell_rows(file, filename, reserve);
+    while (std::getline(file, line))
+    {
+        if (!line.empty() && line.back() == '\r')
+            line.pop_back();
+        if (line.empty())
+            continue;
+        split_cell_row(line, tokens);
+        if (tokens.size() != 4)
+            throw std::invalid_argument("Scheduled cell CSV requires x,y,z,type rows");
+        const std::array position{
+            parse_cell_csv_number(tokens[0], "x"), parse_cell_csv_number(tokens[1], "y"),
+            parse_cell_csv_number(tokens[2], "z")};
+        append(tokens[3], position);
+    }
+    if (file.bad())
+        throw std::runtime_error("Cannot read initial cell CSV " + filename);
+}
 
 } // namespace PhysiCell

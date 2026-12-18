@@ -1,5 +1,6 @@
 #pragma once
 
+#include "simulation/field.h"
 #include "gpu/host_device.h"
 
 #include "simulation/cell.h"

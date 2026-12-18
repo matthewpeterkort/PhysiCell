@@ -174,7 +174,7 @@ static void resident_order_initial_bins(std::size_t work_items, unsigned int vox
     });
 }
 
-void load_imports(gpu_resident_cells& p, const resident_population& initial,
+void load_imports(gpu_resident_cells& p, const Population_Setup& initial,
                          std::span<const resident_seed> seeds_by_type, resident_profile_tables& profiles)
 {
     if constexpr (sizeof(cell_slot) < sizeof(std::size_t))

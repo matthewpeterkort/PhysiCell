@@ -75,14 +75,16 @@
 #include <string>
 #include <string_view>
 #include <vector>
-#include <sstream>
 
-#include "cell_model/model.h"
-#include "config/settings.h"
+namespace BioFVM { class Microenvironment; }
 
 
 namespace PhysiCell
 {
+class Cell_Definition;
+class Cell_Definitions;
+class Config_Node;
+class Host_Random;
 struct Initial_Cell_Loader
 {
 	std::function<void(Cell_Definition&, const std::array<double, 3>&)> append;
@@ -90,7 +92,6 @@ struct Initial_Cell_Loader
 	std::function<int(std::size_t)> type;
 	std::function<void(std::size_t, int, double, std::string_view)> set;
 	std::function<void(std::size_t)> reserve;
-	bool strict_positions = false;
 	std::function<void(const Cell_Definition&, int, std::string_view)> validate;
 };
 

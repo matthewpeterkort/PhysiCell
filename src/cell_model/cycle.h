@@ -68,8 +68,6 @@
 #ifndef PHYSICELL_CYCLE_H
 #define PHYSICELL_CYCLE_H
 
-#include "simulation/population.h"
-
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -81,6 +79,8 @@ namespace PhysiCell {
 class Cell_Definitions;
 class Cycle_Model;
 
+enum class Phase_Entry_Action { none, double_volume_targets, apoptosis, necrosis, lysis };
+
 class Phase
 {
  public:
@@ -91,7 +91,7 @@ class Phase
 	bool division_at_phase_exit; // does this phase trigger division?
 	bool removal_at_phase_exit; // does this phase trigger removal?
 
-	BioFVM::resident_entry entry = BioFVM::resident_entry::none;
+	Phase_Entry_Action entry = Phase_Entry_Action::none;
 
 	Phase(); // done
 };

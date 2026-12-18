@@ -17,7 +17,7 @@ from .config import (
 )
 from .model import CellType, Domain, Model, Substrate, TimeSettings
 from .runner import RunResult
-from .snapshot import Snapshot
+from .snapshot import Snapshot, SnapshotMesh, SnapshotSubstrate
 
 __all__ = [
     "AdvancedChemotaxis",
@@ -37,6 +37,8 @@ __all__ = [
     "RunResult",
     "Secretion",
     "Snapshot",
+    "SnapshotMesh",
+    "SnapshotSubstrate",
     "Substrate",
     "TimeSettings",
     "Volume",

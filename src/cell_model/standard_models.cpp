@@ -104,7 +104,7 @@ static void create_ki67_models(Standard_Models& models)
 	models.Ki67_advanced.add_phase( PhysiCell_constants::Ki67_positive_postmitotic , "Ki67+ (postmitotic)" );
 
 	models.Ki67_advanced.phases[1].division_at_phase_exit = true;
-	models.Ki67_advanced.phases[1].entry = resident_entry::double_volume_targets;
+	models.Ki67_advanced.phases[1].entry = Phase_Entry_Action::double_volume_targets;
 
 	models.Ki67_advanced.add_phase_link( 0 , 1 ); // - to +
 	models.Ki67_advanced.add_phase_link( 1 , 2 ); // + (pre-mitotic) to + (post-mitotic)
@@ -135,7 +135,7 @@ static void create_live_model(Standard_Models& models)
 	
 	models.live.transition_rate(0,0) = 0.0432 / 60.0; // MCF10A have ~0.04 1/hr net birth rate
 	
-	models.live.phases[0].entry = resident_entry::double_volume_targets;
+	models.live.phases[0].entry = Phase_Entry_Action::double_volume_targets;
 		
 	return; 
 }
@@ -240,7 +240,7 @@ static void create_standard_apoptosis_model(Standard_Models& models)
 		// triggers the appropriate entry function, and note that 
 		// it should trigger cell removal at its end 
 	models.apoptosis.add_phase( PhysiCell_constants::apoptotic , "Apoptotic" );
-	models.apoptosis.phases[0].entry = resident_entry::apoptosis;
+	models.apoptosis.phases[0].entry = Phase_Entry_Action::apoptosis;
 	models.apoptosis.phases[0].removal_at_phase_exit = true;
 
 		// add an empty junk debris phase for this model 
@@ -276,10 +276,10 @@ static void create_standard_necrosis_model(Standard_Models& models)
 	models.necrosis.code = PhysiCell_constants::necrosis_death_model;
 
 	models.necrosis.add_phase( PhysiCell_constants::necrotic_swelling , "Necrotic (swelling)" );
-	models.necrosis.phases[0].entry = resident_entry::necrosis;
+	models.necrosis.phases[0].entry = Phase_Entry_Action::necrosis;
 
 	models.necrosis.add_phase( PhysiCell_constants::necrotic_lysed , "Necrotic (lysed)" );
-	models.necrosis.phases[1].entry = resident_entry::lysis;
+	models.necrosis.phases[1].entry = Phase_Entry_Action::lysis;
 	models.necrosis.phases[1].removal_at_phase_exit = true;
 	
 		// add an empty junk debris phase for this model 
@@ -315,13 +315,11 @@ const Standard_Models& standard_models()
     return models;
 }
 
-void initialize_default_cell_definition(Microenvironment& field, Cell_Definitions& definitions)
+void initialize_default_cell_definition(BioFVM::Microenvironment& field, Cell_Definitions& definitions)
 {
 	const auto& models = standard_models();
 	auto& definition = *definitions.ordered.front();
 	
-	// set the microenvironment pointer 
-	definition.pMicroenvironment = &field;
 	
 	// make sure phenotype.secretions are correctly sized 
 	

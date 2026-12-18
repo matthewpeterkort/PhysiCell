@@ -1,0 +1,33 @@
+#pragma once
+
+#include "extensions/plan.h"
+
+#include <cstddef>
+#include <optional>
+#include <string>
+
+namespace PhysiCell
+{
+struct Time_Steps
+{
+    double diffusion = 0.01;
+    double mechanics = 0.1;
+    double phenotype = 6.0;
+};
+
+struct PhysiCell_Settings
+{
+    double max_time = 60 * 24 * 45;
+    Time_Steps time_steps;
+    std::string time_units = "min";
+    std::string space_units = "micron";
+    std::string folder = ".";
+    double full_save_interval = 60;
+    bool enable_full_saves = false;
+    bool disable_automated_spring_adhesions = false;
+    unsigned int gpu_mechanics_bin_width = 10;
+    std::optional<unsigned int> gpu_spring_degree;
+    std::size_t cells_per_type = 0;
+    BioFVM::extensions::Plan extensions;
+};
+}

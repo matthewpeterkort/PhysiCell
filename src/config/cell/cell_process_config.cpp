@@ -65,6 +65,7 @@
 ###############################################################################
 */
 
+#include "field/microenvironment.h"
 #include "cell_config.h"
 #include "cell_model/constants.h"
 #include "numerics/vector_math.h"
@@ -152,13 +153,9 @@ void configure_secretion_and_interactions(Cell_Definition& cell, Config_Node cd_
 			// get the name of the target cell type
 			std::string target_name = node_lpcr.get( "name").as_string();
 			// now find its index
-			auto search = definitions.cell_definition_indices_by_name.find( target_name );
-			// safety first!
-			if( search != definitions.cell_definition_indices_by_name.end() )
+			const auto target_index = definitions.declared_index(target_name);
+			if (target_index >= 0)
 			{
-				// if the target is found, set the appropriate rate
-				int target_index = search->second;
-				std::string target_name_check = search->first;
 				pCI->live_phagocytosis_rates[target_index] = node_lpcr.get("value").as_double();
 			}
 			else
@@ -175,13 +172,9 @@ void configure_secretion_and_interactions(Cell_Definition& cell, Config_Node cd_
 			// get the name of the target cell type
 			std::string target_name = node_ar.get( "name").as_string();
 			// now find its index
-			auto search = definitions.cell_definition_indices_by_name.find( target_name );
-			// safety first!
-			if( search != definitions.cell_definition_indices_by_name.end() )
+			const auto target_index = definitions.declared_index(target_name);
+			if (target_index >= 0)
 			{
-				// if the target is found, set the appropriate rate
-				int target_index = search->second;
-				std::string target_name_check = search->first;
 				pCI->attack_rates[target_index] = node_ar.get("value").as_double();
 			}
 			else
@@ -206,13 +199,9 @@ void configure_secretion_and_interactions(Cell_Definition& cell, Config_Node cd_
 			// get the name of the target cell type
 			std::string target_name = node_fr.get( "name").as_string();
 			// now find its index
-			auto search = definitions.cell_definition_indices_by_name.find( target_name );
-			// safety first!
-			if( search != definitions.cell_definition_indices_by_name.end() )
+			const auto target_index = definitions.declared_index(target_name);
+			if (target_index >= 0)
 			{
-				// if the target is found, set the appropriate rate
-				int target_index = search->second;
-				std::string target_name_check = search->first;
 				pCI->fusion_rates[target_index] = node_fr.get("value").as_double();
 			}
 			else
@@ -239,13 +228,9 @@ void configure_secretion_and_interactions(Cell_Definition& cell, Config_Node cd_
 			// get the name of the target cell type
 			std::string target_name = node_tr.get( "name").as_string();
 			// now find its index
-			auto search = definitions.cell_definition_indices_by_name.find( target_name );
-			// safety first!
-			if( search != definitions.cell_definition_indices_by_name.end() )
+			const auto target_index = definitions.declared_index(target_name);
+			if (target_index >= 0)
 			{
-				// if the target is found, set the appropriate rate
-				int target_index = search->second;
-				std::string target_name_check = search->first;
 
 				double transformation_rate = node_tr.get("value").as_double();
 				if( target_name == cell.name && transformation_rate > 1e-16 )

@@ -65,6 +65,7 @@
 ###############################################################################
 */
 
+#include "field/microenvironment.h"
 #include <sstream>
 
 #include "cell_config.h"
@@ -76,6 +77,8 @@
 #include <iterator>
 #include <stdexcept>
 #include <unordered_set>
+
+using namespace BioFVM;
 
 namespace PhysiCell{
 
@@ -93,23 +96,7 @@ static void prebuild_cell_definition_index_maps(const std::vector<Config_Node>& 
 		const auto definition = config[index];
 		const int id = definition.require("ID").as_int();
 		const std::string name = definition.require("name").as_string();
-		if (id < 0 || name.empty())
-			throw std::invalid_argument("Cell definitions require a nonnegative ID and a name");
-		if (!definitions.cell_definition_indices_by_name.emplace(name, index).second ||
-		    !definitions.cell_definition_indices_by_type.emplace(id, index).second)
-			throw std::invalid_argument("Duplicate cell definition name or ID for " + name);
-	}
-}
-
-static void build_cell_definitions_maps(Cell_Definitions& definitions)
-{
-    for (std::size_t index = 0; index < definitions.ordered.size(); ++index)
-    {
-        const auto& cell = *definitions.ordered[index];
-        definitions.parsed_by_name[cell.name] = index;
-        definitions.parsed_by_type[cell.type] = index;
-        definitions.cell_definition_indices_by_name[cell.name] = index;
-        definitions.cell_definition_indices_by_type[cell.type] = index;
+        definitions.declare_type(name, id, static_cast<int>(index));
     }
 }
 
@@ -137,9 +124,8 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 	Cell_Definition* pParent = NULL;
 	if( cd_node.get( "parent_type" ) )
 	{
-		if (definitions.parsed_by_name.empty())
-			build_cell_definitions_maps(definitions);
-		pParent = find_cell_definition(definitions, cd_node.get("parent_type").as_string());
+        const std::string_view parent = cd_node.get("parent_type").as_string();
+        pParent = first_definition && parent == pCD->name ? pCD : definitions.find_loaded(std::string(parent));
 	}
 	// if it's not the default and no parent stated, inherit from default
 	bool use_default_as_parent_without_specifying = false;
@@ -173,12 +159,12 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 		if( disable_bugfix == false )
 		{
 			int number_of_substrates = microenvironment.density_names.size();
-			int number_of_cell_defs = definitions.cell_definition_indices_by_name.size();
+			int number_of_cell_defs = definitions.declared_count();
 
 			// motility
 			pCD->phenotype.motility.is_motile = false;
 			pCD->phenotype.motility.chemotactic_sensitivities.assign(number_of_substrates,0.0);
-			pCD->behavior.motility_bias = gpu_motility_bias::none;
+			pCD->behavior.motility_bias = Motility_Bias::none;
 
 			// secretion
 			pCD->phenotype.secretion.secretion_rates.assign(number_of_substrates,0.0);
@@ -213,7 +199,6 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 	}
 
 	// sync to microenvironment
-	pCD->pMicroenvironment = &microenvironment;
 
 	// figure out if this ought to be 2D
 	if( microenvironment.options.simulate_2D )
@@ -227,7 +212,7 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 	// make sure phenotype.secretions are correctly sized
 
 	// pCD->phenotype.secretion.sync_to_current_microenvironment();
-	pCD->phenotype.secretion.sync_to_microenvironment( (pCD->pMicroenvironment) );
+	pCD->phenotype.secretion.sync_to_microenvironment(&microenvironment);
 
 	// make sure that interactions and transfomations are correctly sized
 	// this requires that prebuild_cell_definition_index_maps was already run
@@ -308,8 +293,8 @@ void configure_cell_definitions(Config_Node root, Microenvironment& microenviron
 	{
 		const auto definition = definitions_config[index];
 		std::cout << "Processing " << definition.get("name").as_string() << " ... " << std::endl;
-		initialize_cell_definition(definition, legacy_defaults, microenvironment, definitions, index == 0);
-		build_cell_definitions_maps(definitions);
+		definitions.register_loaded(*initialize_cell_definition(
+            definition, legacy_defaults, microenvironment, definitions, index == 0));
 	}
 }
 

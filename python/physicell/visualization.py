@@ -8,7 +8,7 @@ from .snapshot import Snapshot
 def _set_units(dataset: pv.DataSet, snapshot: Snapshot) -> None:
     dataset.field_data["simulation_time"] = [snapshot.simulation_time]
     dataset.field_data["time_units"] = [snapshot.time_units]
-    dataset.field_data["space_units"] = [snapshot.metadata["mesh"]["units"]]
+    dataset.field_data["space_units"] = [snapshot.space_units]
 
 
 def cell_cloud(snapshot: Snapshot, *columns: str) -> pv.PolyData:
@@ -22,13 +22,13 @@ def cell_cloud(snapshot: Snapshot, *columns: str) -> pv.PolyData:
 
 def field_grid(snapshot: Snapshot, *substrates: str) -> pv.ImageData:
     """Return the voxel grid with cell-centered concentrations. Select all substrates by default."""
-    mesh = snapshot.metadata["mesh"]
-    origin = mesh["bounding_box"][:3]
-    centers = [mesh[f"{axis}_coordinates"] for axis in "xyz"]
+    mesh = snapshot.mesh
+    origin = mesh.bounding_box[:3]
+    centers = mesh.coordinates
     # A partial last voxel can extend past the configured upper bound.
     spacing = [2 * (axis[0] - start) for axis, start in zip(centers, origin, strict=True)]
     grid = pv.ImageData(dimensions=[len(axis) + 1 for axis in centers], spacing=spacing, origin=origin)
-    for name in substrates or (item["name"] for item in snapshot.metadata["fields"]["substrates"]):
+    for name in substrates or (item.name for item in snapshot.substrates):
         grid.cell_data[name] = snapshot.substrate(name).copy()
     _set_units(grid, snapshot)
     return grid

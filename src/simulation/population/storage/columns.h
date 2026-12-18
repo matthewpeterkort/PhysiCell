@@ -54,7 +54,7 @@ struct column_requirements
         }
     }
 
-    explicit column_requirements(const resident_population& initial, unsigned int substrates)
+    explicit column_requirements(const Population_Setup& initial, unsigned int substrates)
     {
         // An asymmetric division can reset secretion on an inherited death state.
         if (initial.asymmetric_enabled)
@@ -105,7 +105,7 @@ struct column_requirements
         }
         for (const auto& type : initial.types)
         {
-            bias |= initial.capture_bias_direction && type.motile && type.motility.mode != gpu_motility_bias::none;
+            bias |= initial.observation.snapshots && type.motile && type.motility.mode != gpu_motility_bias::none;
             motility |= type.motile;
             nuclear_target |= !std::isfinite(2 * type.transform_target_nuclear);
             cytoplasmic_target |= !std::isfinite(2 * (type.transform_target_nuclear * type.transform_target_ratio))
@@ -137,7 +137,7 @@ struct column_requirements
 
 static constexpr unsigned int resident_transfer_rows = 65536;
 
-static volume_column prepare_volumes(gpu_resident_cells& p, const resident_population& initial,
+static volume_column prepare_volumes(gpu_resident_cells& p, const Population_Setup& initial,
                                      cell_slot capacity)
 {
     const auto slots = initial.host_volume_slots;
@@ -147,7 +147,7 @@ static volume_column prepare_volumes(gpu_resident_cells& p, const resident_popul
     return {p.columns.allocate<volume_components>(split), p.volume_staging.allocate(slots), split};
 }
 
-static void prepare_columns(gpu_resident_cells& p, resident_view& view, const resident_population& initial,
+static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Population_Setup& initial,
                             const column_requirements& needs)
 {
     const auto slots = view.capacity;
@@ -163,17 +163,17 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const re
         view.calcified = columns.allocate<real>(slots);
     if (needs.speed)
         view.migration_speed = columns.allocate<real>(slots);
-    if (initial.capture_pressure || needs.pressure)
+    if (initial.observation.snapshots || needs.pressure)
         view.pressure = columns.allocate<real>(slots, initial.host_columns && !needs.pressure);
     if (needs.nuclear_target)
         view.nuclear_target = columns.allocate<real>(slots);
-    if (initial.capture_cytoplasmic_target && needs.cytoplasmic_target)
+    if (initial.observation.snapshots && needs.cytoplasmic_target)
         view.cytoplasmic_target = columns.allocate<real>(slots);
     if (initial.needs_orientation(p.can_divide))
         view.orientation = columns.allocate<resident_direction>(slots, initial.host_columns && !initial.polarized());
-    if (needs.geometry && (initial.capture_cell_metadata || p.can_divide))
+    if (needs.geometry && (initial.observation.snapshots || p.can_divide))
         view.geometry_type = columns.allocate<unsigned int>(slots);
-    if (needs.nuclei && initial.capture_cell_metadata)
+    if (needs.nuclei && initial.observation.snapshots)
         view.nuclei = columns.allocate<unsigned int>(slots);
     if (needs.bias)
         view.bias_direction = columns.allocate<resident_direction>(slots);

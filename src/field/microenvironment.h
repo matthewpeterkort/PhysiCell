@@ -48,14 +48,14 @@
 
 #pragma once
 
-#include <memory>
+#include <iosfwd>
 #include <optional>
 #include <span>
 #include <string>
 #include <vector>
 
 #include "mesh.h"
-#include "simulation/field.h"
+#include "field/boundary.h"
 
 namespace BioFVM
 {
@@ -107,12 +107,9 @@ public:
 
     void set_uniform_initial_density(const std::vector<double>& values);
     void set_initial_density(unsigned int voxel, unsigned int substrate, double value);
-    Device_Field prepare_device_field(double dt, unsigned int devices) const;
-    std::vector<real> activate_device_field(Device_Field field);
-    void release_device_field() { gpu_field_handle.reset(); }
-    gpu_field& device_field() const;
     void display_information(std::ostream& out);
-    void capture_snapshot_field(std::vector<real>& values) const;
+    bool has_spatial_initial_field() const noexcept { return !initial_field.empty(); }
+    std::vector<real> take_initial_concentrations();
     std::span<const real> initial_concentrations() const noexcept
     {
         return initial_field.empty() ? uniform_initial_density : initial_field;
@@ -121,10 +118,8 @@ public:
 private:
     std::vector<real> uniform_initial_density;
     std::vector<real> initial_field;
-    Device_Field gpu_field_handle;
 };
 
 void initialize_microenvironment(Microenvironment& field);
-gpu_solver_params resident_diffusion_parameters(const Microenvironment& field, double dt);
 
 }

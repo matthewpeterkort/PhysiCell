@@ -26,7 +26,7 @@ int main(int argc, char** argv)
     try
     {
         PhysiCell::Run_Options options;
-        options.context = PhysiCell::Cuda_Context::standalone;
+        options.release_device_before_output_drain = true;
         bool format_specified = false;
         std::string path = "config/settings.yaml";
         bool has_path = false;

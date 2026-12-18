@@ -1,5 +1,7 @@
 #include "model.h"
 
+#include "extensions/model.h"
+
 #include "cell_model/cell_definitions.h"
 #include "cell_model/standard_models.h"
 #include "field/microenvironment.h"
@@ -145,7 +147,7 @@ Model Model::configure(const Inputs& inputs, Requirements& needs)
             throw std::invalid_argument("Invalid glioblastoma antigen range, attachment range or lifetime");
         const auto& immune = *definitions.ordered[type];
         const auto& motility = immune.phenotype.motility;
-        if (!motility.is_motile || immune.behavior.motility_bias != BioFVM::gpu_motility_bias::single ||
+        if (!motility.is_motile || immune.behavior.motility_bias != PhysiCell::Motility_Bias::single ||
             motility.chemotaxis_index != static_cast<int>(tumor.stimulant) || motility.chemotaxis_direction != 1)
             throw std::invalid_argument("Glioblastoma CAR T-cell types must chemotax toward the stimulant");
     }

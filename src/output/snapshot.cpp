@@ -68,6 +68,7 @@
 #include "snapshot_cells.h"
 #include "snapshot_projection.h"
 #include "cell_model/model.h"
+#include "output/snapshot_paths.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -82,6 +83,9 @@
 #include <stdexcept>
 #include <string_view>
 
+
+using namespace BioFVM;
+
 namespace PhysiCell
 {
 namespace
@@ -91,6 +95,42 @@ struct Snapshot_Label
     std::string name, units;
     int index, size;
     bool shared_by_type;
+};
+
+// The owning run holds the directory lease until the writer has drained.
+class Json_Publication
+{
+    std::filesystem::path destination;
+    std::filesystem::path staged;
+    std::ofstream output;
+
+public:
+    explicit Json_Publication(const std::string& path)
+        : destination(path),
+          staged(destination.parent_path() / output_reservation / destination.filename()),
+          output(staged)
+    {
+        if (!output)
+            throw std::runtime_error("Cannot stage output JSON " + path);
+    }
+
+    ~Json_Publication()
+    {
+        if (output.is_open())
+            output.close();
+        std::error_code ignored;
+        std::filesystem::remove(staged, ignored);
+    }
+
+    std::ostream& stream() { return output; }
+
+    void publish()
+    {
+        output.close();
+        if (!output)
+            throw std::runtime_error("Cannot write output JSON " + destination.string());
+        std::filesystem::rename(staged, destination);
+    }
 };
 
 static void write_json_string(std::ostream& output, std::string_view value)
@@ -123,14 +163,10 @@ static void write_json_numbers(std::ostream& output, const std::vector<double>& 
 
 } // namespace
 
-void create_output_directory(const std::string& path)
-{
-    std::filesystem::create_directories(path);
-}
-
 void write_run_summary(const std::string& path, const Run_Summary& summary)
 {
-    std::ofstream output(path);
+    Json_Publication publication(path);
+    auto& output = publication.stream();
     output.imbue(std::locale::classic());
     output << std::setprecision(std::numeric_limits<double>::max_digits10) << std::boolalpha;
     output << "{\n  \"schema_version\": 1,\n  \"simulation_time\": " << summary.simulation_time
@@ -139,9 +175,7 @@ void write_run_summary(const std::string& path, const Run_Summary& summary)
     output << ",\n  \"cell_count\": " << summary.cell_count
            << ",\n  \"simulation_wall_seconds\": " << summary.simulation_wall_seconds
            << ",\n  \"snapshots\": " << summary.snapshots << "\n}\n";
-    output.close();
-    if (!output)
-        throw std::runtime_error("Cannot write run summary " + path);
+    publication.publish();
 }
 
 void save_snapshot(const std::string& base, const std::string& mesh_path, const Microenvironment& field,
@@ -253,11 +287,11 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         add(entry.name, entry.units, custom.vector_value(i).size());
     }
 
-    const auto cell_path = base + "_cells.mat";
-    const auto field_path = base + (compact ? "_concentrations.bin" : "_microenvironment0.mat");
+    const auto cell_path = snapshot_paths::path(base, snapshot_paths::File::cells);
+    const auto field_path = snapshot_paths::path(base, compact ? snapshot_paths::File::concentrations : snapshot_paths::File::legacy_field);
     const auto policy = snapshot.size() >= 65536 ? std::launch::async : std::launch::deferred;
     auto graphs = std::async(policy, [&] { return write_snapshot_graphs(snapshot, base, format); });
-    if (!compact && mesh_path == base + "_mesh0.mat")
+    if (!compact && mesh_path == snapshot_paths::path(base, snapshot_paths::File::mesh))
         write_snapshot_mesh(mesh_path, field.mesh);
     const auto field_layout = write_snapshot_field(field_path, field, captured_field, format);
     std::vector<std::size_t> shared_columns;
@@ -267,14 +301,15 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
                 for (int index = label.index; index < label.index + label.size; ++index)
                     shared_columns.push_back(index);
     const bool profiles = !snapshot.profile_indices.empty();
-    const auto shared_path = base + (profiles ? "_cell_profiles.bin" : "_cell_defaults.bin");
+    const auto shared_path = snapshot_paths::path(base, profiles ? snapshot_paths::File::profiles : snapshot_paths::File::defaults);
     const auto rows_per_batch = write_cell_snapshot(cell_path, shared_path, width, shared_columns,
         m, n, nd, snapshot, types, definitions, initial_phenotype, !compact);
     const auto exact_ids = write_snapshot_ids(base, snapshot);
     const auto graph_files = graphs.get();
 
-    const auto manifest_path = base + ".json";
-    std::ofstream output(manifest_path);
+    const auto manifest_path = snapshot_paths::path(base, snapshot_paths::File::manifest);
+    Json_Publication publication(manifest_path);
+    auto& output = publication.stream();
     output.imbue(std::locale::classic());
     output << std::setprecision(std::numeric_limits<double>::max_digits10) << std::boolalpha;
     const auto string = [&](std::string_view value) { write_json_string(output, value); };
@@ -397,9 +432,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     output << ", \"springs\": ";
     graph_file(graph_files.springs);
     output << "}\n}\n";
-    output.close();
-    if (!output)
-        throw std::runtime_error("Cannot write snapshot manifest " + manifest_path);
+    publication.publish();
 }
 
 void Async_Snapshot_Writer::finish()
@@ -426,11 +459,6 @@ void Async_Snapshot_Writer::enqueue(const std::string& base, const std::string& 
 {
     if (pending.valid())
         throw std::logic_error("Finish the previous snapshot before capturing another");
-    if (values.empty())
-    {
-        values = std::move(available.field);
-        field.capture_snapshot_field(values);
-    }
     std::future<Buffers> preparing;
     if (format == Snapshot_Format::compact && snapshot.imports.size() >= 65536 && snapshot.custom_values.empty())
     {

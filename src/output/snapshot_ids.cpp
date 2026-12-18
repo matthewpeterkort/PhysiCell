@@ -1,6 +1,7 @@
 #include "output/snapshot_cells.h"
 #include "output/binary_file.h"
 #include "snapshot_projection.h"
+#include "output/snapshot_paths.h"
 
 #include <algorithm>
 #include <array>
@@ -17,7 +18,7 @@ Snapshot_Id_Files write_snapshot_ids(const std::string& base, const BioFVM::resi
     static_assert(sizeof(BioFVM::gpu_cell_id) == 8);
     constexpr std::size_t batch_size = 8192;
 
-    Snapshot_Id_Files files{.cells = base + "_ids.bin"};
+    Snapshot_Id_Files files{.cells = snapshot_paths::path(base, snapshot_paths::File::ids)};
     Binary_File ids(files.cells);
     std::vector<BioFVM::gpu_cell_id> id_batch(batch_size);
     for (std::size_t first = 0; first < snapshot.size();)
@@ -49,7 +50,7 @@ Snapshot_Id_Files write_snapshot_ids(const std::string& base, const BioFVM::resi
     if (!files.attack_target_count)
         return files;
 
-    files.attack_targets = base + "_attack_target_ids.bin";
+    files.attack_targets = snapshot_paths::path(base, snapshot_paths::File::attack_target_ids);
     using Attack_Id_Record = std::array<std::uint32_t, 3>;
     static_assert(sizeof(Attack_Id_Record) == 12);
     Binary_File attack_targets(files.attack_targets);

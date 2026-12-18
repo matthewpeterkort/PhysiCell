@@ -2,6 +2,7 @@
 
 #include "geometry.h"
 #include "precision.h"
+#include "field/boundary.h"
 
 // Field storage, diffusion solver, and transfer telemetry API.
 #include <vector>
@@ -22,15 +23,6 @@ struct Gpu_Field_Deleter
 };
 
 using Device_Field = std::unique_ptr<gpu_field, Gpu_Field_Deleter>;
-
-enum class Field_Face : unsigned int { xmin, xmax, ymin, ymax, zmin, zmax };
-
-struct Fixed_Field_Face
-{
-    unsigned int substrate;
-    Field_Face face;
-    real value;
-};
 
 // Geometry + precomputed Thomas coefficients needed by the device solver.
 // Coefficient arrays are flattened SoA: index [axis_coord * ns + s], matching

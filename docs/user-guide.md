@@ -16,7 +16,7 @@ make -j8
 ./project_gpu config/settings.yaml --run-dir output/demo --snapshots on
 ```
 
-Open `output/demo/run.json` for the run summary. The [Python reader](#python-interface) and host tests also work on macOS.
+Open `output/demo/run.json` for the run summary. Choose a different output directory for each run or checkpoint resume. The CLI rejects directories that already contain a snapshot manifest or run summary. A run reserves its directory while writing. If a process is killed and leaves a reservation behind, choose a fresh directory for the next run. The [Python reader](#python-interface) and host tests also work on macOS.
 
 | Build command | Intended use |
 | --- | --- |
@@ -302,6 +302,8 @@ Checkpoints let a new process continue a run. Use snapshots for analysis. The fo
     --resume output/first/latest.pc
 ```
 
+Use a separate checkpoint filename such as `latest.pc`. The CLI rejects a checkpoint path reserved for snapshots or the run summary.
+
 In Python, pass `checkpoint_interval=0.3` to `model.simulate()`. The result's `checkpoint_path` is `None` until the first completed save. If the job stopped early, look for `latest.pc` in the first output directory.
 
 ```python
@@ -338,6 +340,8 @@ print(snapshot.metadata["cells"]["columns"])
 ```
 
 `cells()` returns one row per cell. `cell_column(name)` uses the manifest's column offsets and returns a one-dimensional array for scalars or a two-dimensional array for vectors. `fields()` returns one row per voxel with XYZ, voxel volume, and substrate concentrations. `substrate(name)` selects a concentration in voxel order.
+
+Use `snapshot.iter_cell_blocks((("position", 3), ("radius", 1)), block_rows=8192)` to read selected columns in bounded row blocks. Each result contains a row slice and a read-only numeric array. Use `snapshot.mesh` and `snapshot.substrates` for mesh geometry and substrate descriptions. Use `cell_column("ID")` to read exact identifiers.
 
 Use the individual column and substrate methods for large runs. Opening a manifest only reads metadata. Dense data is memory-mapped, and requesting a shared cell column allocates just the requested result plus decoding work space. Materializing the full cell matrix costs four or eight bytes per value, plus temporary storage. Keep the manifest and its companions in the same directory. Copy a slice to make it writable.
 

@@ -8,7 +8,7 @@
 
 namespace BioFVM
 {
-static bool attack_only_interactions(const resident_population& initial)
+static bool attack_only_interactions(const Population_Setup& initial)
 {
     return initial.attacks_enabled &&
         std::none_of(initial.types.begin(), initial.types.end(), [](const resident_type& type) {

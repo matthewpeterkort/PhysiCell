@@ -73,6 +73,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "field/microenvironment.h"
@@ -85,7 +86,8 @@ class Phenotype;
 class Cell_Definitions;
 using Initial_Snapshot_Phenotype = std::function<Phenotype*(std::size_t)>;
 
-void create_output_directory(const std::string& path);
+
+inline constexpr std::string_view output_reservation = ".physicell-writing";
 
 struct Run_Summary
 {
@@ -135,6 +137,7 @@ class Async_Snapshot_Writer
 public:
     void finish();
     BioFVM::resident_snapshot begin_capture();
+    std::vector<BioFVM::real> take_field_buffer() { return std::move(available.field); }
     void enqueue(const std::string& base, const std::string& mesh_path, const BioFVM::Microenvironment& field,
         const Cell_Definitions& definitions, double time, BioFVM::resident_snapshot snapshot,
         const std::vector<BioFVM::resident_type>& types, Snapshot_Format format,

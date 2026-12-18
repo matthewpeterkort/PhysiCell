@@ -10,7 +10,7 @@
 
 namespace BioFVM
 {
-static void prepare_force_strengths(gpu_resident_cells& p, const resident_population& initial)
+static void prepare_force_strengths(gpu_resident_cells& p, const Population_Setup& initial)
 {
     p.affinities.upload(initial.affinities);
     // Ordered contact models also have fixed type affinities. Their target
@@ -35,7 +35,7 @@ static void prepare_force_strengths(gpu_resident_cells& p, const resident_popula
     p.type_pair_strengths.upload(table);
 }
 
-static void prepare_interaction_reach(gpu_resident_cells& p, const resident_population& initial)
+static void prepare_interaction_reach(gpu_resident_cells& p, const Population_Setup& initial)
 {
     const auto capacity = p.view.capacity;
     if (p.implicit_mechanics_bins)

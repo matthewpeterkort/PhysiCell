@@ -1,9 +1,12 @@
 #pragma once
 
+#include <vector>
+#include <cstdint>
 #include "gpu/host_device.h"
 
 // Cell motion, mechanics, phenotype, rules, and secretion API.
-#include "field.h"
+#include "geometry.h"
+#include "field/spacing.h"
 #include "coordinates.h"
 
 #include <cstddef>
@@ -25,11 +28,6 @@ inline constexpr std::size_t spring_row_offset(cell_slot slot, unsigned int degr
 {
     return static_cast<std::size_t>(slot) * degree;
 }
-
-struct gpu_gradient_spacing
-{
-    real dx, dy, dz;
-};
 
 enum class gpu_motility_bias : unsigned char { none, single, weighted, normalized_weighted };
 enum class direction_distribution : unsigned char { uniform_sphere, uniform_polar_angle };

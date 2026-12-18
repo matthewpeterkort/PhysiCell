@@ -41,16 +41,12 @@ def snapshots_in(directory):
 
 
 def mesh_grid(snapshot, radial_bins):
-    mesh = snapshot.metadata["mesh"]
-    bounds = np.asarray(mesh["bounding_box"], dtype=np.float64)
-    if bounds.shape != (6,) or not np.isfinite(bounds).all():
-        raise ValueError(f"{snapshot.path}: invalid mesh bounding_box")
+    mesh = snapshot.mesh
+    bounds = np.asarray(mesh.bounding_box, dtype=np.float64)
     low, high = bounds[:3], bounds[3:]
     if np.any(high <= low):
         raise ValueError(f"{snapshot.path}: mesh bounds must have positive extents")
-    coords = [np.asarray(mesh[f"{axis}_coordinates"], dtype=np.float64) for axis in "xyz"]
-    if any(axis.ndim != 1 or axis.size == 0 or not np.isfinite(axis).all() for axis in coords):
-        raise ValueError(f"{snapshot.path}: invalid mesh coordinates")
+    coords = [np.asarray(axis, dtype=np.float64) for axis in mesh.coordinates]
     center = (low + high) / 2.0
     radius = float(np.linalg.norm((high - low) / 2.0))
     edges = np.linspace(0.0, radius, radial_bins + 1, dtype=np.float64)
@@ -60,7 +56,7 @@ def mesh_grid(snapshot, radial_bins):
             "x_coordinates": coords[0].tolist(),
             "y_coordinates": coords[1].tolist(),
             "z_coordinates": coords[2].tolist(),
-            "voxel_volume": float(mesh["voxel_volume"]),
+            "voxel_volume": mesh.voxel_volume,
         },
         "center": center,
         "coords": coords,
@@ -85,8 +81,8 @@ def field_profiles(snapshot, grid, block_rows):
     edges = np.asarray(grid["radial_edges_um"], dtype=np.float64)
     bin_volume = np.zeros(len(edges) - 1, dtype=np.float64)
     substrate_profile = {
-        item["name"]: np.zeros(len(edges) - 1, dtype=np.float64)
-        for item in snapshot.metadata["fields"]["substrates"]
+        item.name: np.zeros(len(edges) - 1, dtype=np.float64)
+        for item in snapshot.substrates
     }
     mass = {name: 0.0 for name in substrate_profile}
     concentrations = {name: snapshot.substrate(name) for name in substrate_profile}
@@ -127,7 +123,7 @@ def summarize_snapshot(snapshot, grid, block_rows, shell_volume):
     pressure_counts = np.zeros(len(PRESSURE_EDGES) + 1, dtype=np.int64)
     contact_counts = np.zeros(CONTACT_MAX + 1, dtype=np.int64)
     live = dead = necrotic = 0
-    for rows, data in snapshot._cell_blocks(names, block_rows):
+    for rows, data in snapshot.iter_cell_blocks(names, block_rows=block_rows):
         finite(data, f"{snapshot.path}: selected cell columns")
         position = data[:, :3]
         if not np.isin(data[:, 3], (0.0, 1.0)).all():
@@ -162,9 +158,9 @@ def summarize_snapshot(snapshot, grid, block_rows, shell_volume):
         "pressure_histogram": pressure_counts.tolist(),
         "contact_count_histogram": None,
     }
-    graph_name = snapshot.metadata.get("graphs", {}).get("neighbors")
+    has_neighbors = "neighbors" in snapshot.graph_names
     undefined = {}
-    if graph_name is None and snapshot.simulation_time == 0:
+    if not has_neighbors and snapshot.simulation_time == 0:
         undefined["contact_count_histogram"] = "no mechanics pass is recorded at t=0"
     else:
         offsets, _ = snapshot.graph("neighbors")
@@ -188,7 +184,7 @@ def summarize_run(directory, radial_bins=48, block_rows=262144):
     snapshots = snapshots_in(directory)
     first = snapshots[0]
     grid = mesh_grid(first, radial_bins)
-    substrates = [item["name"] for item in first.metadata["fields"]["substrates"]]
+    substrates = [item.name for item in first.substrates]
     if not substrates or len(set(substrates)) != len(substrates):
         raise ValueError(f"{first.path}: substrate names must be present and unique")
     times = []
@@ -197,7 +193,7 @@ def summarize_run(directory, radial_bins=48, block_rows=262144):
         this_grid = mesh_grid(snapshot, radial_bins)
         if this_grid["mesh"] != grid["mesh"]:
             raise ValueError(f"{snapshot.path}: mesh differs from the first snapshot")
-        if [item["name"] for item in snapshot.metadata["fields"]["substrates"]] != substrates:
+        if [item.name for item in snapshot.substrates] != substrates:
             raise ValueError(f"{snapshot.path}: substrate names or order changed")
         if snapshot.time_units != first.time_units:
             raise ValueError(f"{snapshot.path}: time units changed")
