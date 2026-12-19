@@ -12,21 +12,18 @@ import argparse
 import json
 import math
 import sys
-from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from examples.tumor_biology.melanoma_adaptation import (
-    CELL_LINE,
+    HELD_OUT_SWITCH,
     PARTIAL_HYPOXIA,
     PARTIAL_NORMOXIA,
     TRAINING_SWITCH,
-    HELD_OUT_SWITCH,
     TRANSFER_SWITCH_DAY,
     build_manifest,
     mask_non_surrounding_hypoxia,
@@ -38,13 +35,15 @@ from examples.tumor_biology.melanoma_adaptation import (
 from examples.tumor_biology.melanoma_benchmark import (
     MEASUREMENTS,
     MODEL_CONSTANTS,
-    ROOT as _ROOT,
     derivative,
     fit_spatial,
     load_measurements,
     nelder_mead,
     radii_at,
 )
+from examples.tumor_biology.melanoma_benchmark import ROOT as _ROOT
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def switched_radii_alpha(training: tuple, held_out: tuple, alpha_ratio: float,

@@ -3,7 +3,6 @@
 import pytest
 
 from examples.metabolism.lactate_benchmark import (
-    CALIBRATION,
     HELD_OUT,
     assess,
     fit_yield,

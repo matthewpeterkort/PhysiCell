@@ -17,9 +17,8 @@ import math
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from examples.tumor_biology.melanoma_adaptation import (
     PARTIAL_HYPOXIA,
@@ -40,13 +39,13 @@ from examples.tumor_biology.melanoma_benchmark import (
     MODEL_CONSTANTS,
     READOUTS,
     fit_spatial,
-    inhibited_radius,
     hypoxic_radius,
+    inhibited_radius,
     load_measurements,
     necrotic_radius,
-    radii_at,
-    simulate_spatial,
 )
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def memory_at(offset: float, tau: float, rising: bool) -> float:

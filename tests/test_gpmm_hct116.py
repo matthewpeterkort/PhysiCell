@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from examples.metabolism.gpmm_hct116 import FREEZE, compare, read_table_s3
+from examples.metabolism.gpmm_hct116 import FREEZE, WORKBOOK, compare, read_table_s3
 
 
 def test_frozen_manifest_predictions_exist_before_target_comparison():
@@ -20,7 +20,12 @@ def test_frozen_manifest_predictions_exist_before_target_comparison():
 
 
 def test_gpmm_table_s3_checks_and_diagnostic_ratios():
-    result = compare(read_table_s3(), json.loads(FREEZE.read_text(encoding="utf-8")))
+    fixture = Path(__file__).parent / "fixtures/metabolism/exchange_cells.json"
+    inputs = json.loads(fixture.read_text(encoding="utf-8"))["gpmm_table_s3"]
+    if WORKBOOK.is_file():
+        sheet = read_table_s3()
+        assert {key: sheet[key] for key in inputs} == inputs
+    result = compare(inputs, json.loads(FREEZE.read_text(encoding="utf-8")))
     checks = result["checks"]
     assert checks["header_ok"] and checks["labels_ok"] and checks["unit_ok"]
     assert checks["missing"] == [] and checks["censoring_flags"] == []

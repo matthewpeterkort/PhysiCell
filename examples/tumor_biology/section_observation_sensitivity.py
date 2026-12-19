@@ -18,13 +18,15 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from physicell import Snapshot
-from examples.tumor_biology.spheroid_readout import read_snapshot, region_radius
+
 from examples.tumor_biology.melanoma_benchmark import SCENARIOS
+from examples.tumor_biology.spheroid_readout import read_snapshot, region_radius
+
+ROOT = Path(__file__).resolve().parents[2]
 
 REFERENCE = ROOT / "output/tumor-biology/observation-section/wm983b_day8"
 PREDICTIONS = ROOT / "output/tumor-biology/melanoma/predictions.csv"
@@ -45,10 +47,10 @@ def _write_mat(path: Path, data: np.ndarray) -> None:
 
 
 def read_saved_prediction(split: str = "calibration", scenario: str = "normoxia",
-                          day: int = 8) -> dict:
+                          day: int = 8, *, path: Path = PREDICTIONS) -> dict:
     predictions = {}
     homogeneous = {}
-    with PREDICTIONS.open(newline="", encoding="utf-8") as stream:
+    with path.open(newline="", encoding="utf-8") as stream:
         for row in csv.DictReader(stream):
             if row["split"] == split and row["cell_line"] == "WM983" and row["day"] == str(day):
                 predictions[row["readout"]] = float(row["spatial_um"])

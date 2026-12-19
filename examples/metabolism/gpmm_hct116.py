@@ -183,7 +183,7 @@ def compare(cells: dict, freeze: dict) -> dict:
             f"glutamate/glutamine observed {item['observed']:.4f} vs Gaglio model {item['model']:.4f} "
             f"(abs error {item['absolute_error']:.4f}; zero-release comparator abs error {item['comparator_absolute_error']:.4f})"
         )
-    if glycine_negative := (vals.get("glycine") is not None and vals["glycine"] < 0):
+    if vals.get("glycine") is not None and vals["glycine"] < 0:
         findings.append(
             f"glycine flux is negative uptake ({vals['glycine']:.6g}), opposite the predeclared release sign; "
             f"glycine uptake/glutamine uptake magnitude={ratios.get('glycine_uptake_per_glutamine_uptake')}"

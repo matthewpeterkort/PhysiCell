@@ -18,9 +18,8 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from examples.tumor_biology.melanoma_adaptation import (
     HELD_OUT_SWITCH,
@@ -42,13 +41,15 @@ from examples.tumor_biology.melanoma_benchmark import (
     MEASUREMENTS,
     MODEL_CONSTANTS,
     fit_spatial,
-    inhibited_radius,
     hypoxic_radius,
+    inhibited_radius,
     load_measurements,
     necrotic_radius,
     nelder_mead,
     simulate_spatial,
 )
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def _params_function(training, held_out, alpha_ratio, tau, switch_day):
@@ -92,14 +93,15 @@ def simulate_core(parameters, outer0, partial_pressure, days, tau_core,
     step = MODEL_CONSTANTS["simulation_step_days"]
     if switch_day is None:
         start_day = MODEL_CONSTANTS["day_origin"]
-        growth, loss, critical, waste = parameters
-        param_at = lambda day: (growth, loss, critical, waste)
-        pressure_at = lambda day: partial_pressure
+        pressure = partial_pressure
+
+        def param_at(day):
+            return parameters
     else:
         start_day = switch_day
         param_at = _params_function(parameters[0], parameters[1], adaptation["alpha_ratio"],
                                     adaptation["tau"], switch_day)
-        pressure_at = lambda day: PARTIAL_NORMOXIA
+        pressure = PARTIAL_NORMOXIA
 
     outer = outer0
     critical0 = param_at(start_day)[2]
@@ -123,7 +125,7 @@ def simulate_core(parameters, outer0, partial_pressure, days, tau_core,
     if start_day in target_steps.values() or 0 in target_steps:
         day = start_day
         growth, loss, critical, waste = param_at(day)
-        result[day] = _record(outer, necrotic, critical, waste, pressure_at(day))
+        result[day] = _record(outer, necrotic, critical, waste, pressure)
     for index in range(1, steps + 1):
         day = start_day + (index - 1) * step
         k1 = derivatives(day, outer, necrotic)
@@ -135,7 +137,7 @@ def simulate_core(parameters, outer0, partial_pressure, days, tau_core,
         if index in target_steps:
             output_day = target_steps[index]
             growth, loss, critical, waste = param_at(output_day)
-            result[output_day] = _record(outer, necrotic, critical, waste, pressure_at(output_day))
+            result[output_day] = _record(outer, necrotic, critical, waste, pressure)
     return result
 
 
@@ -183,10 +185,6 @@ def evaluate_cell_line(rows, cell_line):
                 + prediction_loss(training, tpred))
 
     tau_core = math.exp(half_interval(objective, math.log(0.01), math.log(10.0)))
-    npred = simulate_core(norm_tuple, manifest["initial_conditions"]["normoxia_day2_mean_outer_um"],
-                          PARTIAL_NORMOXIA, norm_days, tau_core)
-    hpred = simulate_core(hyp_tuple, manifest["initial_conditions"]["hypoxia_day2_mean_outer_um"],
-                          PARTIAL_HYPOXIA, hyp_days, tau_core)
     tpred = simulate_core((norm_tuple, hyp_tuple), training_outer, PARTIAL_NORMOXIA,
                           training_days, tau_core, TRANSFER_SWITCH_DAY[TRAINING_SWITCH], adaptation)
     hopred = simulate_core((norm_tuple, hyp_tuple),
@@ -218,10 +216,6 @@ def evaluate_cell_line(rows, cell_line):
             best_split, best_value = candidate, value
     tau_form = math.exp(best_split[0])
     tau_clear = math.exp(best_split[1])
-    npred_split = simulate_core(norm_tuple, manifest["initial_conditions"]["normoxia_day2_mean_outer_um"],
-                                PARTIAL_NORMOXIA, norm_days, tau_form, tau_clear=tau_clear)
-    hpred_split = simulate_core(hyp_tuple, manifest["initial_conditions"]["hypoxia_day2_mean_outer_um"],
-                                PARTIAL_HYPOXIA, hyp_days, tau_form, tau_clear=tau_clear)
     tpred_split = simulate_core((norm_tuple, hyp_tuple), training_outer, PARTIAL_NORMOXIA,
                                 training_days, tau_form, TRANSFER_SWITCH_DAY[TRAINING_SWITCH],
                                 adaptation, tau_clear=tau_clear)
@@ -229,10 +223,6 @@ def evaluate_cell_line(rows, cell_line):
                                  manifest["initial_conditions"]["held_out_switch_day4_mean_outer_um"],
                                  PARTIAL_NORMOXIA, held_days, tau_form,
                                  TRANSFER_SWITCH_DAY[HELD_OUT_SWITCH], adaptation, tau_clear=tau_clear)
-    baseline_np = simulate_core(norm_tuple, manifest["initial_conditions"]["normoxia_day2_mean_outer_um"],
-                                PARTIAL_NORMOXIA, norm_days, 0.0)
-    baseline_hp = simulate_core(hyp_tuple, manifest["initial_conditions"]["hypoxia_day2_mean_outer_um"],
-                                PARTIAL_HYPOXIA, hyp_days, 0.0)
     baseline_tp = simulate_core((norm_tuple, hyp_tuple), training_outer, PARTIAL_NORMOXIA,
                                 training_days, 0.0, TRANSFER_SWITCH_DAY[TRAINING_SWITCH], adaptation)
     baseline_hop = simulate_core((norm_tuple, hyp_tuple),

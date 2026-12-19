@@ -17,8 +17,8 @@ import hashlib
 import json
 import math
 import statistics
-import zipfile
 import xml.etree.ElementTree as ET
+import zipfile
 from collections import defaultdict
 from pathlib import Path
 

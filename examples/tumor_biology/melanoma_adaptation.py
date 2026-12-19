@@ -19,9 +19,8 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from examples.tumor_biology.melanoma_benchmark import (
     ASSAY,
@@ -35,9 +34,11 @@ from examples.tumor_biology.melanoma_benchmark import (
     fit_spatial,
     half_interval,
     load_measurements,
-    metrics as constant_metrics,
     radii_at,
 )
+from examples.tumor_biology.melanoma_benchmark import metrics as constant_metrics
+
+ROOT = Path(__file__).resolve().parents[2]
 
 DEFAULT_OUTPUT = ROOT / "output/tumor-biology/melanoma-adaptation"
 CELL_LINE = "WM793"

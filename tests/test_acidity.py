@@ -2,7 +2,13 @@
 
 import pytest
 
-from examples.metabolism.acidity import bicarbonate_capacity, buffer_sensitivity_check, hepes_capacity, load_evidence, summarize
+from examples.metabolism.acidity import (
+    bicarbonate_capacity,
+    buffer_sensitivity_check,
+    hepes_capacity,
+    load_evidence,
+    summarize,
+)
 
 
 def test_acidity_evidence_is_scoped_to_hct116_papers():

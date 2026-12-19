@@ -105,7 +105,7 @@ def literature_search() -> dict:
     }
 
 
-def summarize(path: Path = EVIDENCE): 
+def summarize(path: Path = EVIDENCE):
     rows = load_evidence(path)
     demand = biomass_demand_fractions()
     return {

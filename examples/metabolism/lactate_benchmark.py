@@ -14,11 +14,12 @@ from dataclasses import asdict, dataclass
 from math import sqrt
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from examples.metabolism.exchange import BARNES, BARNES_BASELINE, GAGLIO_LACTATE_PER_GLUCOSE, NORMOXIA
+
+ROOT = Path(__file__).resolve().parents[2]
 
 OUTPUT = ROOT / "output/tumor-biology/lactate"
 SD_MULTIPLIER = 2.0

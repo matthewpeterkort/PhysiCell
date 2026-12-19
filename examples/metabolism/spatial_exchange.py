@@ -19,8 +19,8 @@ from pathlib import Path
 
 import numpy as np
 import yaml
-
 from physicell import Snapshot
+
 from . import coupled_switch as coupled
 from . import mao_2018_layered as mao
 

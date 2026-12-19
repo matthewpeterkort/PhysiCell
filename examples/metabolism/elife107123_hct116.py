@@ -97,7 +97,6 @@ def parse_values(data: dict, freeze: dict) -> dict:
     prediction = freeze["existing_hct116_predictions"]
     model = prediction["model"]
     comparator = prediction["simpler_comparator"]
-    tolerance_rule = freeze["tolerance"]["rule"]
     results = {}
     passes = []
     for condition, item in conditions.items():

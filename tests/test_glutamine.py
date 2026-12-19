@@ -2,7 +2,13 @@
 
 import pytest
 
-from examples.metabolism.glutamine import EVIDENCE, FLUXES, load_evidence, load_hct116_control, load_hao_2016, summarize
+from examples.metabolism.glutamine import (
+    FLUXES,
+    load_evidence,
+    load_hao_2016,
+    load_hct116_control,
+    summarize,
+)
 
 
 def test_extracts_untreated_hct116_flux_ratios():

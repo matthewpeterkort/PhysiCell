@@ -1,12 +1,11 @@
 """Exercise the shared glucose pool with living and lysing cells during an oxygen switch."""
 
-from copy import deepcopy
 import subprocess
+from copy import deepcopy
 
 import numpy as np
 import pytest
 import yaml
-
 from physicell import Snapshot
 
 from examples.metabolism import coupled_switch as coupled

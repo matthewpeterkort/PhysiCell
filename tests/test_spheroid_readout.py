@@ -9,9 +9,9 @@ import pytest
 from physicell import Snapshot
 
 from examples.tumor_biology.spheroid_readout import (
-    hypoxic_radius_from_fields,
     cycling_mask,
     hypoxic_radius,
+    hypoxic_radius_from_fields,
     inhibited_radius,
     necrotic_radius,
     oxygen_percent,
@@ -46,7 +46,6 @@ def make_snapshot(tmp_path):
     cells = np.asarray(rows, dtype="<f8")
     write_mat(tmp_path / "cells.mat", cells)
     coords = np.arange(-60.0, 61.0, 20.0)
-    n = len(coords) ** 3
     # z has only zero here; coordinates product uses x,y,z lists.
     xyz = []
     for z in [0.0]:

@@ -114,8 +114,14 @@ def fit_layered(observable: str = "bulk") -> dict:
         return [layered_remaining(initial, maximum, MONOLAYER_KM_MM, rate, observable=observable)
                 - OBSERVED_4H_MM[initial] for initial in FIT_POINTS]
 
+    # The default finite-difference step is smaller than the adaptive ODE solver's
+    # numerical noise. Use centered differences at a resolvable relative step.
+    rate_ceiling = 1e5
     membrane = least_squares(membrane_residuals, [MONOLAYER_MAX, 10.0],
-                             bounds=([1e-3, 1e-4], [200.0, 1e5]))
+                             bounds=([1e-3, 1e-4], [200.0, rate_ceiling]),
+                             jac="3-point", diff_step=1e-3, x_scale="jac")
+    if not direct.success or not membrane.success:
+        raise RuntimeError(f"Layered calibration did not converge: {direct.message} / {membrane.message}")
     return {
         "direct": {
             "max_rate": float(direct.x[0]),
@@ -127,6 +133,7 @@ def fit_layered(observable: str = "bulk") -> dict:
         "membrane": {
             "max_rate": float(membrane.x[0]),
             "membrane_rate": float(membrane.x[1]),
+            "membrane_rate_near_ceiling": bool(np.isclose(membrane.x[1], rate_ceiling, rtol=1e-6)),
             "half_saturation": MONOLAYER_KM_MM,
             "cost": float(membrane.cost),
             "held_out_prediction": layered_remaining(HELD_OUT_POINT, membrane.x[0], MONOLAYER_KM_MM,

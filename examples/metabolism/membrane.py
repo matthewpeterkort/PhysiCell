@@ -14,7 +14,6 @@ symmetric exchange.
 
 from math import log
 
-import numpy as np
 from scipy.integrate import solve_ivp
 from scipy.optimize import brentq, least_squares
 

@@ -5,14 +5,27 @@ from pathlib import Path
 
 import pytest
 
-from examples.tumor_biology.section_observation_sensitivity import read_saved_day8_prediction
+from examples.tumor_biology import section_observation_sensitivity as sensitivity
 
 
 def test_saved_wm983b_day8_prediction_matches_frozen_values():
-    result = read_saved_day8_prediction()
+    path = Path(__file__).parent / "fixtures/metabolism/wm983_predictions.csv"
+    result = sensitivity.read_saved_prediction(path=path)
+    if sensitivity.PREDICTIONS.is_file():
+        assert sensitivity.read_saved_day8_prediction() == result
     assert result["predicted"]["outer"] == pytest.approx(311.0016, abs=1e-3)
     assert result["observed"]["outer"] == pytest.approx(297.6525, abs=1e-3)
     assert result["observed"]["inhibited"] == pytest.approx(204.3632, abs=1e-3)
+
+
+def test_wm983b_held_out_prediction_preserves_failed_transfer():
+    path = Path(__file__).parent / "fixtures/metabolism/wm983_predictions.csv"
+    result = sensitivity.read_saved_prediction("held_out", "hypoxia", 6, path=path)
+    if sensitivity.PREDICTIONS.is_file():
+        assert sensitivity.read_saved_prediction("held_out", "hypoxia", 6) == result
+    assert result["predicted"]["outer"] == pytest.approx(182.6550, abs=1e-3)
+    assert result["predicted"]["inhibited"] == 0
+    assert result["observed"]["inhibited"] > 170
 
 
 def test_sensitivity_output_quantifies_section_uncertainty_if_present():

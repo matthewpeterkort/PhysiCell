@@ -1,6 +1,5 @@
 """Evidence checks for HCT116 lactate exchange and utilization."""
 
-import pytest
 
 from examples.metabolism.lactate_evidence import load_evidence, summarize
 

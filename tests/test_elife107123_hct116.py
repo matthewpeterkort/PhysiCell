@@ -1,10 +1,11 @@
 """Frozen HCT116 ratio test against eLife Figure 3—figure supplement 1B."""
 
 import json
+from pathlib import Path
 
 import pytest
 
-from examples.metabolism.elife107123_hct116 import FREEZE, parse_values, read_sheet_b
+from examples.metabolism.elife107123_hct116 import FREEZE, WORKBOOK, parse_values, read_sheet_b
 
 
 def test_elife_freeze_and_independent_hct116_ratio_failures():
@@ -13,7 +14,14 @@ def test_elife_freeze_and_independent_hct116_ratio_failures():
     assert freeze["source"]["cell_labels"]["row_expected"] == "HCT116"
     assert freeze["existing_hct116_predictions"]["model"] == pytest.approx(1.6499, abs=1e-4)
     assert freeze["existing_hct116_predictions"]["simpler_comparator"] == pytest.approx(2.0)
-    result = parse_values(read_sheet_b(), freeze)
+    # The small input preserves the reported measurements and merged headers.
+    fixture = Path(__file__).parent / "fixtures/metabolism/exchange_cells.json"
+    inputs = json.loads(fixture.read_text(encoding="utf-8"))["elife_sheet_b"]
+    if WORKBOOK.is_file():
+        sheet = read_sheet_b()
+        assert {key: sheet["cells"][key] for key in inputs["cells"]} == inputs["cells"]
+        assert set(inputs["merges"]) <= set(sheet["merges"])
+    result = parse_values(inputs, freeze)
     assert result["checks"]["eligible"] is True
     assert result["checks"]["row_label"] == "HCT116"
     plus = result["conditions"]["+serine"]
