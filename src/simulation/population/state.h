@@ -127,6 +127,8 @@ struct resident_view
     unsigned int* affinity_profiles;
     unsigned int* attachment_limits;
     real* internalized_substrates;
+    real* intracellular_substrates;
+    const resident_membrane* membrane;
     metabolic_fluxes metabolism;
     real* hypoxia_memory;
     lineage_entry* ancestry;
@@ -145,6 +147,10 @@ struct resident_view
     KOKKOS_FUNCTION real* internalized_at(cell_slot slot) const
     {
         return internalized_substrates + static_cast<std::size_t>(slot) * substrates_count;
+    }
+    KOKKOS_FUNCTION real* intracellular_at(cell_slot slot) const
+    {
+        return intracellular_substrates + static_cast<std::size_t>(slot) * substrates_count;
     }
     const gpu_interaction_rates* interaction_rates;
     unsigned int types_count;
@@ -288,7 +294,10 @@ struct gpu_resident_cells
     device_buffer<resident_substrate> substrates;
     std::vector<metabolic_column> metabolic_columns;
     device_buffer<michaelis_menten> metabolic_kinetics;
-    device_buffer<lactate_production> metabolic_yields;
+    device_buffer<product_release> metabolic_yields;
+    device_buffer<resident_membrane> membrane_parameters;
+    std::vector<resident_membrane> membrane_layout;
+    bool membrane_lysis_release = false;
     device_buffer<lineage_event> lineage_events;
     device_buffer<unsigned long long> lineage_event_count;
     std::shared_ptr<const std::vector<resident_substrate>> snapshot_substrate_profiles;

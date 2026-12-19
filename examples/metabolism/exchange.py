@@ -76,6 +76,29 @@ BLONDEEL = (
 )
 
 
+def _load_barnes():
+    rows = []
+    with Path(__file__).with_name("barnes_2020_hct116_rates.csv").open(newline="", encoding="utf-8") as stream:
+        for row in csv.DictReader(stream):
+            rows.append({
+                "condition": f"{row['lactic_acid_mM']} mM lactic acid",
+                "lactic_acid_mM": float(row["lactic_acid_mM"]),
+                "extracellular_pH": float(row["extracellular_pH"]) if row["extracellular_pH"] else None,
+                "glucose": float(row["glucose_uptake_fmol_cell_h"]),
+                "glucose_sem": float(row["glucose_uptake_sem"]),
+                "lactate": float(row["lactate_release_fmol_cell_h"]),
+                "lactate_sem": float(row["lactate_release_sem"]),
+                "notes": row["notes"],
+            })
+    return {row["lactic_acid_mM"]: row for row in rows}
+
+
+BARNES = _load_barnes()
+BARNES_BASELINE = Flux(BARNES[0.0]["glucose"], BARNES[0.0]["lactate"])
+BARNES_LACTIC_ACID = Flux(BARNES[10.0]["glucose"], BARNES[10.0]["lactate"])
+GAGLIO_LACTATE_PER_GLUCOSE = 1.0348 / 0.5239
+
+
 def depletion(initial, remaining):
     """Integrated Michaelis–Menten demand in mM for a closed volume."""
     return initial - remaining + HALF_SATURATION * log(initial / remaining)
@@ -132,7 +155,25 @@ def comparisons():
 
     # Independent HCT116 control flux estimates, Gaglio et al. Additional file 2, H53 and H55.
     yield Comparison("Gaglio", "HCT116 control, Grassian 21% yield", "lactate per glucose",
-                     NORMOXIA.yield_ratio, 1.0348 / 0.5239, "mol/mol")
+                     NORMOXIA.yield_ratio, GAGLIO_LACTATE_PER_GLUCOSE, "mol/mol")
+
+    # Barnes et al. 2020 Fig. 3a-b, HCT116 vehicle, 5.6 mM glucose / 2 mM
+    # glutamine / 10% FBS, 24 h, rates in fmol/cell/h. The 10 mM lactic acid
+    # condition is separated because exogenous lactate can be oxidized despite
+    # net release; it is not a lactate-yield test.
+    for ratio_name, ratio in [("Grassian 21%", NORMOXIA.yield_ratio),
+                               ("Gaglio HCT116 control", GAGLIO_LACTATE_PER_GLUCOSE)]:
+        yield Comparison("Barnes", f"HCT116 untreated, measured glucose, {ratio_name} yield",
+                         "lactate release", ratio * BARNES_BASELINE.glucose,
+                         BARNES_BASELINE.lactate, "fmol/cell/h")
+        yield Comparison("Barnes", f"HCT116 untreated, {ratio_name} yield", "lactate per glucose",
+                         ratio, BARNES_BASELINE.yield_ratio, "mol/mol")
+    yield Comparison("Barnes", "HCT116 10 mM lactic acid pH 6.8, net release",
+                     "lactate release", BARNES_BASELINE.lactate, BARNES_LACTIC_ACID.lactate,
+                     "fmol/cell/h")
+    yield Comparison("Barnes", "HCT116 10 mM lactic acid pH 6.8, net uptake",
+                     "glucose uptake", BARNES_BASELINE.glucose, BARNES_LACTIC_ACID.glucose,
+                     "fmol/cell/h")
 
     # Saoub et al. Fig. 5C, approximate wild-type 24 h means in mM.
     # Subtract the 21% condition to cancel the unknown initial lactate.

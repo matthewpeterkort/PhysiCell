@@ -253,6 +253,30 @@ static void initial_biology_snapshot(resident_snapshot& snapshot, const Populati
     snapshot.tracks_lineage = initial.track_lineage;
     snapshot.tracks_hypoxia = std::any_of(initial.types.begin(), initial.types.end(),
         [](const auto& type) { return type.hypoxia.threshold > 0; });
+    if (!initial.metabolism.membrane.empty() && !initial.types.empty())
+    {
+        const auto substrates = initial.substrates.size() / initial.types.size();
+        const auto rows = snapshot.size();
+        snapshot.intracellular_substrates.resize(static_cast<std::size_t>(rows) * substrates);
+        snapshot.membrane_release.resize(initial.metabolism.membrane.size());
+        snapshot.membrane_transfer.resize(initial.metabolism.membrane.size());
+        for (std::size_t i = 0; i < snapshot.membrane_release.size(); ++i)
+        {
+            snapshot.membrane_release[i] = initial.metabolism.membrane[i].release;
+            snapshot.membrane_transfer[i] = initial.metabolism.membrane[i].transfer;
+        }
+        for (std::size_t row = 0; row < rows; ++row)
+        {
+            const auto& cell = snapshot.cell(row);
+            for (unsigned int s = 0; s < substrates; ++s)
+            {
+                const auto initial_concentration = initial.metabolism.membrane[
+                    static_cast<std::size_t>(cell.type) * substrates + s].initial;
+                snapshot.intracellular_substrates[static_cast<std::size_t>(row) * substrates + s] =
+                    initial_concentration * cell.phenotype.total * real(1e-3);
+            }
+        }
+    }
     if (snapshot.tracks_lineage)
         for (std::size_t row = 0; row < snapshot.size(); ++row)
             snapshot.ancestry.push_back({snapshot.id(row), gpu_no_cell, 0});

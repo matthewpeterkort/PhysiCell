@@ -85,6 +85,7 @@ struct Microenvironment_Options
     bool simulate_2D = false;
     std::vector<Fixed_Field_Face> fixed_faces;
     std::vector<Boundary_Change> boundary_schedule;
+    std::vector<Medium_Change> medium_schedule;
     std::vector<fiber_direction> fibers;
     std::vector<vessel_exchange> vessels;
     bool track_internalized_substrates_in_each_agent = false;

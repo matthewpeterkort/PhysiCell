@@ -100,14 +100,20 @@ static gpu_rule pack_rule(const Hypothesis_Rule& rule, std::size_t type_count, r
         case Signal_Kind::pressure: packed.source = gpu_rule_input::pressure; break;
         case Signal_Kind::internalized: packed.source = gpu_rule_input::internalized; packed.index = input.source.target; break;
         case Signal_Kind::metabolic_uptake:
+        case Signal_Kind::metabolic_consumption:
         case Signal_Kind::metabolic_release:
         {
             const auto direction = input.source.kind == Signal_Kind::metabolic_uptake
-                ? metabolic_direction::uptake : metabolic_direction::release;
+                ? metabolic_direction::uptake : input.source.kind == Signal_Kind::metabolic_consumption
+                ? metabolic_direction::consumption : metabolic_direction::release;
             packed.source = gpu_rule_input::metabolic_flux;
             packed.index = metabolism.column_index(direction, input.source.target);
             break;
         }
+        case Signal_Kind::intracellular_concentration:
+            packed.source = gpu_rule_input::intracellular;
+            packed.index = input.source.target;
+            break;
         case Signal_Kind::hypoxia_memory: packed.source = gpu_rule_input::hypoxia_memory; break;
         case Signal_Kind::gradient: packed.source = gpu_rule_input::gradient; packed.index = input.source.target; break;
         case Signal_Kind::volume: packed.source = gpu_rule_input::volume; break;

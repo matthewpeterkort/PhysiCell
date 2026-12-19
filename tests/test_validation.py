@@ -151,6 +151,8 @@ def test_models(model, tmp_path):
     ({"max_rate": -0.5}, "must be positive"),
     ({"half_saturation": 0}, "must be positive"),
     ({"half_saturation": "nan"}, "finite number"),
+    ({"hypoxic_uptake_factor": 0}, "must be positive"),
+    ({"hypoxic_uptake_factor": -1}, "must be positive"),
     ({"rate": 3}, "Unknown uptake setting"),
 ])
 def test_invalid_metabolism(tmp_path, change, error):
@@ -160,6 +162,83 @@ def test_invalid_metabolism(tmp_path, change, error):
     path.write_text(yaml.safe_dump(settings))
     result = validate("--validate", path)
     assert result.returncode == 1 and error in result.stderr
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    ({"substrate": "missing"}, "Unknown metabolic substrate"),
+    ({"substrate": "lactate"}, "requires uptake"),
+    ({"kin": 0}, "must be positive"),
+    ({"kout": -1}, "must be positive"),
+    ({"initial_concentration": -0.1}, "finite and nonnegative"),
+    ({"lysis_release_fraction": -0.1}, "finite and nonnegative"),
+    ({"lysis_release_fraction": 1.1}, "between zero and one"),
+    ({"ingestion_transfer_fraction": -0.1}, "finite and nonnegative"),
+    ({"ingestion_transfer_fraction": 1.1}, "between zero and one"),
+    ({"transport": 1}, "Unknown membrane setting"),
+])
+def test_invalid_membrane(tmp_path, change, error):
+    settings = yaml.safe_load(METABOLISM.read_text())
+    fields = settings["microenvironment_setup"]["substrates"]
+    fields.append(dict(fields[0], name="lactate", initial_condition=0))
+    metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
+    metabolism["membrane"] = [{"substrate": "glucose", "kin": 1, "kout": 1, **change}]
+    path = tmp_path / "model.yaml"
+    path.write_text(yaml.safe_dump(settings))
+    result = validate("--validate", path)
+    assert result.returncode == 1 and error in result.stderr
+
+
+@pytest.mark.parametrize(("entry", "error"), [
+    ({"time": 0.1, "substrate": "glucose", "action": "replace", "fraction": 0.5}, "Invalid medium schedule"),
+    ({"time": 0, "substrate": "missing", "action": "replace", "fraction": 0.5}, "Invalid medium schedule"),
+    ({"time": 0, "substrate": "glucose", "action": "replace", "fraction": 1.1}, "Invalid medium schedule"),
+    ({"time": 0, "substrate": "glucose", "action": "replace", "fraction": -0.1}, "Invalid medium schedule"),
+    ({"time": 0, "substrate": "glucose", "action": "replace", "fraction": 0.5, "concentration": -1},
+     "finite and nonnegative"),
+    ({"time": 0, "substrate": "glucose", "action": "evaporate", "fraction": 1}, "evaporation"),
+    ({"time": 0, "substrate": "glucose", "action": "evaporate", "fraction": 0.2, "concentration": 1}, "evaporation"),
+    ({"time": 0, "substrate": "glucose", "action": "mix", "fraction": 0.5}, "Unknown medium schedule action"),
+    ({"time": 0, "substrate": "glucose", "action": "replace", "fraction": 0.5, "extra": 1},
+     "Unknown medium schedule setting"),
+])
+def test_invalid_medium_schedule(tmp_path, entry, error):
+    settings = yaml.safe_load(METABOLISM.read_text())
+    settings["medium_schedule"] = [entry]
+    path = tmp_path / "model.yaml"
+    path.write_text(yaml.safe_dump(settings))
+    result = validate("--validate", path)
+    assert result.returncode == 1 and error in result.stderr
+
+
+def test_duplicate_medium_event_rejected(tmp_path):
+    settings = yaml.safe_load(METABOLISM.read_text())
+    entry = {"time": 0, "substrate": "glucose", "action": "replace", "fraction": 0.5}
+    settings["medium_schedule"] = [entry, dict(entry)]
+    path = tmp_path / "model.yaml"
+    path.write_text(yaml.safe_dump(settings))
+    result = validate("--validate", path)
+    assert result.returncode == 1 and "Invalid medium schedule" in result.stderr
+
+
+def test_duplicate_membrane_substrate_rejected(tmp_path):
+    settings = yaml.safe_load(METABOLISM.read_text())
+    metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
+    entry = {"substrate": "glucose", "kin": 1, "kout": 1}
+    metabolism["membrane"] = [entry, dict(entry)]
+    path = tmp_path / "model.yaml"
+    path.write_text(yaml.safe_dump(settings))
+    result = validate("--validate", path)
+    assert result.returncode == 1 and "only once per substrate" in result.stderr
+
+
+def test_hypoxic_uptake_requires_adaptation(tmp_path):
+    settings = yaml.safe_load(METABOLISM.read_text())
+    uptake = settings["cell_definitions"][0]["phenotype"]["metabolism"]["uptake"]
+    next(item for item in uptake if item["substrate"] == "oxygen")["hypoxic_uptake_factor"] = 0.5
+    path = tmp_path / "model.yaml"
+    path.write_text(yaml.safe_dump(settings))
+    result = validate("--validate", path)
+    assert result.returncode == 1 and "requires a hypoxia response" in result.stderr
 
 
 @pytest.mark.parametrize(("change", "error"), [
@@ -183,6 +262,45 @@ def test_invalid_glycolysis(tmp_path, change, error):
     path.write_text(yaml.safe_dump(settings))
     result = validate("--validate", path)
     assert result.returncode == 1 and error in result.stderr
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    ({"unknown": 1}, "Unknown conversion setting"),
+    ({"product": "missing"}, "Unknown metabolic substrate"),
+    ({"product": "glutamine"}, "must be different"),
+    ({"substrate": "serine"}, "requires uptake"),
+    ({"yield_per_uptake": -1}, "finite and nonnegative"),
+    ({"hypoxic_yield_per_uptake": 0.75}, "requires a hypoxia response"),
+])
+def test_invalid_conversion(tmp_path, change, error):
+    settings = yaml.safe_load(METABOLISM.read_text())
+    fields = settings["microenvironment_setup"]["substrates"]
+    for name in ("glutamine", "glutamate", "serine"):
+        fields.append(dict(fields[0], name=name, initial_condition=0))
+    metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
+    metabolism["uptake"].append({"substrate": "glutamine", "max_rate": 1, "half_saturation": 1})
+    metabolism["conversions"] = [{
+        "substrate": "glutamine", "product": "glutamate", "yield_per_uptake": 0.5, **change,
+    }]
+    path = tmp_path / "model.yaml"
+    path.write_text(yaml.safe_dump(settings))
+    result = validate("--validate", path)
+    assert result.returncode == 1 and error in result.stderr
+
+
+def test_duplicate_conversion_product_with_glycolysis(tmp_path):
+    settings = yaml.safe_load(METABOLISM.read_text())
+    fields = settings["microenvironment_setup"]["substrates"]
+    fields.append(dict(fields[0], name="lactate", initial_condition=0))
+    metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
+    metabolism["glycolysis"] = {"lactate_per_glucose": 1}
+    metabolism["conversions"] = [{
+        "substrate": "glucose", "product": "lactate", "yield_per_uptake": 0.5,
+    }]
+    path = tmp_path / "model.yaml"
+    path.write_text(yaml.safe_dump(settings))
+    result = validate("--validate", path)
+    assert result.returncode == 1 and "once per product and cell type" in result.stderr
 
 
 @pytest.mark.parametrize("spatial", [False, True])

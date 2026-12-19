@@ -147,6 +147,15 @@ static KOKKOS_FUNCTION bool resident_absorb(const resident_view& view, cell_slot
             view.internalized_at(source)[s] += view.internalized_at(target)[s];
             view.internalized_at(target)[s] = real(0);
         }
+    if (view.intracellular_substrates)
+        for (unsigned int s = 0; s < view.substrates_count; ++s)
+        {
+            const auto fraction = view.membrane ?
+                view.membrane[static_cast<std::size_t>(view.cells[source].type) * view.substrates_count + s].transfer :
+                real(1);
+            view.intracellular_at(source)[s] += view.intracellular_at(target)[s] * fraction;
+            view.intracellular_at(target)[s] = real(0);
+        }
     resident_disconnect(view, target);
     absorbed.active = false;
     absorbed.movable = false;

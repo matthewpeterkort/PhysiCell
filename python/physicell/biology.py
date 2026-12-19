@@ -35,11 +35,38 @@ class MichaelisMenten:
     substrate: str
     max_rate: float
     half_saturation: float
+    hypoxic_uptake_factor: float = 1
 
     def __post_init__(self) -> None:
         _name(self.substrate)
         _positive("max_rate", self.max_rate)
         _positive("half_saturation", self.half_saturation)
+        _positive("hypoxic_uptake_factor", self.hypoxic_uptake_factor)
+
+
+@dataclass(frozen=True, kw_only=True)
+class MembraneExchange:
+    """Reversible membrane exchange with an intracellular substrate pool.
+
+    Permeabilities use the Mao et al. Eq. S8 membrane mass-transfer coefficients
+    in micron/min. The intracellular concentration starts in mM and the cell's
+    current volume sets its capacity.
+    """
+
+    substrate: str
+    kin: float
+    kout: float
+    initial_concentration: float = 0.0
+    lysis_release_fraction: float = 0.0
+    ingestion_transfer_fraction: float = 1.0
+
+    def __post_init__(self) -> None:
+        _name(self.substrate)
+        _positive("kin", self.kin)
+        _positive("kout", self.kout)
+        _positive("initial_concentration", self.initial_concentration, zero_ok=True)
+        _fraction("lysis_release_fraction", self.lysis_release_fraction)
+        _fraction("ingestion_transfer_fraction", self.ingestion_transfer_fraction)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -73,29 +100,98 @@ class Glycolysis:
 
 
 @dataclass(frozen=True, kw_only=True)
+class Conversion:
+    """Net product released per substrate taken up, optionally modulated by HypoxiaResponse."""
+
+    substrate: str
+    product: str
+    yield_per_uptake: float
+    hypoxic_yield_per_uptake: float | None = None
+
+    def __post_init__(self) -> None:
+        _name(self.substrate)
+        _name(self.product)
+        if self.substrate == self.product:
+            raise ValueError("Conversion substrate and product must be different")
+        for key in ("yield_per_uptake", "hypoxic_yield_per_uptake"):
+            value = getattr(self, key)
+            if key == "hypoxic_yield_per_uptake" and value is None:
+                continue
+            _positive(key, value, zero_ok=True)
+
+    @classmethod
+    def _read(cls, settings: Mapping[str, Any]) -> Conversion:
+        return cls(
+            substrate=settings["substrate"],
+            product=settings["product"],
+            yield_per_uptake=float(settings["yield_per_uptake"]),
+            hypoxic_yield_per_uptake=(float(settings["hypoxic_yield_per_uptake"])
+                                      if "hypoxic_yield_per_uptake" in settings else None),
+        )
+
+@dataclass(frozen=True, kw_only=True)
 class Metabolism:
-    """Nutrient uptake and optional glucose-dependent lactate release in living cells."""
+    """Nutrient uptake and optional substrate-to-product release in living cells."""
 
     uptake: Sequence[MichaelisMenten] = ()
+    membrane: Sequence[MembraneExchange] = ()
     glycolysis: Glycolysis | None = None
+    conversions: Sequence[Conversion] = ()
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "uptake", tuple(self.uptake))
+        object.__setattr__(self, "membrane", tuple(self.membrane))
+        object.__setattr__(self, "conversions", tuple(self.conversions))
         if any(not isinstance(rate, MichaelisMenten) for rate in self.uptake):
             raise TypeError("Metabolism uptake must contain MichaelisMenten values")
+        if any(not isinstance(item, MembraneExchange) for item in self.membrane):
+            raise TypeError("Metabolism membrane must contain MembraneExchange values")
+        if any(not isinstance(item, Conversion) for item in self.conversions):
+            raise TypeError("Metabolism conversions must contain Conversion values")
         nutrients = {rate.substrate for rate in self.uptake}
         if len(nutrients) != len(self.uptake):
             raise ValueError("Specify metabolic uptake only once per substrate")
+        transported = {item.substrate for item in self.membrane}
+        if len(transported) != len(self.membrane):
+            raise ValueError("Specify membrane exchange only once per substrate")
+        for item in self.membrane:
+            if item.substrate not in nutrients:
+                raise ValueError(f"Membrane exchange requires uptake of {item.substrate!r}")
+        products: set[str] = set()
         if self.glycolysis is not None:
             if not isinstance(self.glycolysis, Glycolysis):
                 raise TypeError("Metabolism glycolysis requires a Glycolysis value")
             if self.glycolysis.glucose not in nutrients:
                 raise ValueError(f"Glycolysis requires uptake of {self.glycolysis.glucose!r}")
+            if self.glycolysis.hypoxic_uptake_factor != 1:
+                glucose = next(rate for rate in self.uptake if rate.substrate == self.glycolysis.glucose)
+                if glucose.hypoxic_uptake_factor != 1:
+                    raise ValueError("Specify the hypoxic uptake factor once per substrate")
+            products.add(self.glycolysis.lactate)
+        for conversion in self.conversions:
+            if conversion.substrate not in nutrients:
+                raise ValueError(f"Conversion requires uptake of {conversion.substrate!r}")
+            if conversion.product in products:
+                raise ValueError("Specify metabolic release only once per product")
+            products.add(conversion.product)
 
     def _settings(self) -> dict[str, Any]:
-        settings: dict[str, Any] = {"uptake": [asdict(rate) for rate in self.uptake]}
+        uptake = []
+        for rate in self.uptake:
+            row = {"substrate": rate.substrate, "max_rate": rate.max_rate, "half_saturation": rate.half_saturation}
+            if rate.hypoxic_uptake_factor != 1:
+                row["hypoxic_uptake_factor"] = rate.hypoxic_uptake_factor
+            uptake.append(row)
+        settings: dict[str, Any] = {"uptake": uptake}
+        if self.membrane:
+            settings["membrane"] = [asdict(item) for item in self.membrane]
         if self.glycolysis is not None:
             settings["glycolysis"] = {k: v for k, v in asdict(self.glycolysis).items() if v is not None}
+        if self.conversions:
+            settings["conversions"] = [
+                {k: v for k, v in asdict(item).items() if v is not None}
+                for item in self.conversions
+            ]
         return settings
 
     @classmethod
@@ -103,10 +199,25 @@ class Metabolism:
         return cls(
             uptake=[
                 MichaelisMenten(substrate=row["substrate"], max_rate=float(row["max_rate"]),
-                                half_saturation=float(row["half_saturation"]))
+                                half_saturation=float(row["half_saturation"]),
+                                hypoxic_uptake_factor=float(row.get("hypoxic_uptake_factor", 1)))
                 for row in settings["uptake"]
             ],
+            membrane=[
+                MembraneExchange(
+                    substrate=row["substrate"],
+                    kin=float(row["kin"]),
+                    kout=float(row["kout"]),
+                    initial_concentration=float(row.get("initial_concentration", 0)),
+                    lysis_release_fraction=float(row.get("lysis_release_fraction", 0)),
+                    ingestion_transfer_fraction=float(row.get("ingestion_transfer_fraction", 1)),
+                )
+                for row in settings.get("membrane", [])
+            ],
             glycolysis=Glycolysis._read(settings["glycolysis"]) if "glycolysis" in settings else None,
+            conversions=[
+                Conversion._read(row) for row in settings.get("conversions", [])
+            ],
         )
 
 
@@ -186,6 +297,27 @@ class ContactGuidance:
 
     def __post_init__(self) -> None:
         _fraction("strength", self.strength)
+
+
+@dataclass(frozen=True, kw_only=True)
+class MediumChange:
+    """Well-mixed medium replacement or evaporative concentration at a diffusion step."""
+
+    time: float
+    substrate: str
+    action: Literal["replace", "evaporate"] = "replace"
+    fraction: float = 0
+    concentration: float = 0
+
+    def __post_init__(self) -> None:
+        _name(self.substrate)
+        _positive("time", self.time, zero_ok=True)
+        _fraction("fraction", self.fraction)
+        _positive("concentration", self.concentration, zero_ok=True)
+        if self.action not in ("replace", "evaporate"):
+            raise ValueError("Unknown medium action")
+        if self.action == "evaporate" and (self.fraction >= 1 or self.concentration != 0):
+            raise ValueError("Evaporation requires fraction below one and no concentration")
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -92,6 +92,7 @@ void Resident_Population::insert(std::span<const BioFVM::scheduled_cell> batch)
 
 std::vector<lineage_event> Resident_Population::advance(double t, bool track_lineage)
 {
+    advance_medium_schedule(*resident_field, std::round(t / steps.diffusion));
     advance_boundary_schedule(*resident_field, std::round(t / steps.diffusion));
 	const auto cycle_elapsed = t - last_cell_cycle_time;
 	const auto mechanics_elapsed = t - last_mechanics_time;
@@ -119,6 +120,24 @@ void Resident_Population::transfer_state(checkpoint::Archive& archive)
         throw std::runtime_error("Invalid checkpoint phase clocks");
     initialized = active != 0;
     checkpoint_resident_cells(*resident_cells, archive);
+    // Keep the original checkpoint layout when no events are configured.
+    if (microenvironment.options.medium_schedule.empty())
+        return;
+    auto next_medium = static_cast<std::uint64_t>(medium_schedule_cursor(*resident_field));
+    archive.value(next_medium);
+    if (next_medium > static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max()))
+        throw std::runtime_error("Invalid checkpoint medium schedule cursor");
+    if (archive.loading())
+    {
+        try
+        {
+            restore_medium_schedule_cursor(*resident_field, static_cast<std::size_t>(next_medium));
+        }
+        catch (const std::out_of_range&)
+        {
+            throw std::runtime_error("Invalid checkpoint medium schedule cursor");
+        }
+    }
 }
 
 std::size_t Resident_Population::cell_count() const

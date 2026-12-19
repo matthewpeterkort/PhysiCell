@@ -1,0 +1,3 @@
+cell_line,genotype,condition,initial_glutamine_mM,duration_h,value,units,method,source,digitized_bar_top_px,notes
+HCT116,PIK3CA_WT,isogenic WT clone,2,24,76.8,nmol/h/10^6 cells,GC-MS leftover medium,Hao et al. 2016 Fig. 7a,51.5,"digitized mean bar; ~77 fmol/cell/h; error bar not extracted"
+HCT116,PIK3CA_mutant,isogenic mutant clone,2,24,97.4,nmol/h/10^6 cells,GC-MS leftover medium,Hao et al. 2016 Fig. 7a,20.5,"parental HCT116 genotype is PIK3CA-mutant; ~97 fmol/cell/h; error bar not extracted"

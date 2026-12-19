@@ -1,0 +1,3 @@
+study,doi,pmid,cell_line,treatment,lactic_acid_mM,extracellular_pH,glucose_uptake_fmol_cell_h,glucose_uptake_sem,lactate_release_fmol_cell_h,lactate_release_sem,source_figure,notes
+Barnes 2020,10.1038/s41416-020-0777-y,32152504,HCT116,vehicle,0,,506.0,29.7,995.6,57.8,Fig. 3a-b,"24 h 12-well assay: 1e5 cells/well, DMEM 5.6 mM glucose, 2 mM glutamine, 10% FBS; 1H NMR; means+/-SEM n=3; digitized bar tops/caps; untreated baseline"
+Barnes 2020,10.1038/s41416-020-0777-y,32152504,HCT116,vehicle,10,6.8,409.9,45.2,1027.1,57.8,Fig. 3a-b,"10 mM lactic acid (pH 6.8); net release persists but 13C3 lactic acid enters pyruvate M+3 and citrate M+2; sodium lactate and HCl pH 6.5 controls separate"

@@ -1,49 +1,74 @@
 ---
 name: calibrate-biology
-description: Calibrate or challenge a PhysiCell biological mechanism against quantitative experiments. Use for new cell behaviors, selecting human tumor parameters, testing realism, or diagnosing mismatches between simulations and measurements.
+description: Calibrate or challenge a PhysiCell mechanism against quantitative experiments. Use when selecting papers, fitting human tumor parameters, testing realism, resuming a biology goal, deciding whether to implement C++/Kokkos, or moving past an inconclusive result.
 ---
 
 # Calibrate PhysiCell biology
 
-Start with a prediction someone could check in a lab. Name the cells, perturbation, readout, time and units. Ask what measurement would distinguish the proposed mechanism from a simpler explanation.
+Start with a prediction someone could check in a lab. Name the cells, condition, readout, time and units. Identify the simpler explanation and the observation that could distinguish it.
 
-## Find evidence before choosing numbers
+## Build an established process and test the combined system
 
-Search broadly across independent groups. Combine the tissue and cell line, synonyms for the mechanism, the measured quantity, its units, and the assay. Follow citations in both directions. Look for replication failures, controls and conflicting conditions. Use reviews to find primary work. Follow data availability links to supplements and public repositories. Check the authors' tables and instrument specifications before reading values off a plot.
+Separate three questions on the feature map. Can the simulator express the published relationship? Which parameter values are supported for this assay? What does the combined simulation predict on untouched observations? Give each its own verdict.
 
-Prioritize the human system the user wants. Keep patients, explants, cell lines, monolayers and spheroids distinct. A paper and a reanalysis of its dataset count as one experiment. Group comparable experiments before combining estimates. Use experiments in other systems to test a mechanism or a clearly labeled transfer assumption.
+- **Established process.** Identify the accepted relationship, source equations, domain, units, assumptions and limits. Cross-check independent primary evidence and distinguish a published approximation from general consensus. Show a specific behavior the current simulator cannot reproduce. If existing settings suffice, build a runnable example. Otherwise verify the published calculation in standalone Python against independent numerical cases, known limits and conservation, then implement the smallest opt-in native capability. Require explicit inputs for uncertain coefficients. A failure on one cell line does not by itself block a correctly scoped implementation.
+- **Fitted parameters.** Calibrate only within the documented system. Keep illustrative and transferred numbers separate from supported defaults. A failed transfer stays failed. Do not invent an unmeasured biological mechanism to make an endpoint pass.
+- **Combined prediction.** Extend one reproducible scenario per system. Keep a reference case with all compatible features enabled. Add an isolated case and disable the new feature in the combined case. Isolate interacting pairs when their sign, magnitude or timing changes. Keep geometry, starting state, units, schedules, seeds, readouts and sampling fixed across comparisons. Use distinct cases for mutually exclusive formulations. List any omitted features and why.
 
-Keep a compact record under `output/tumor-biology/<feature>/` or the existing experiment directory. Save source files separately from temporary Python scripts and results. Include the following information for each usable measurement.
+For metabolism, trace each substrate from extracellular amount through membrane exchange, intracellular pools, realized consumption and product release. Include boundary supply, sampling, growth, division and death where active. Count each flux once. Track unresolved sinks explicitly. Check non-negativity, unit conversions, competition for scarce substrate and oxygen-dependent coupling with the same cells and evolving fields. Verify the full time course. Compare Python, native, uninterrupted and checkpoint-resumed results across a perturbation. Recheck earlier endpoints after every addition and investigate regressions before claiming integration.
 
-- DOI or stable URL, figure or table, dataset version and exact rows or sheet.
-- Cell source, culture geometry, medium, perturbation, timing and sampling method.
-- Values in original units, denominator, conversion, detection limits, biological and technical replicate counts, and what the error bars mean.
-- Whether each value was measured, digitized, inferred by a model, fitted here or assumed. Note missing inputs, exclusions and which quantities the experiment can constrain.
+Use the combined output to choose the next feature. A passing isolated test is insufficient. A numerically verified combined simulation can still miss paper data. Record that discrepancy, the supported range and the next discriminating test. Do not delay building other supported parts while looking for a missing parameter.
 
-Keep searching while another source could resolve a disputed input or provide an independent test. Start computing as soon as a comparison is possible. A large bibliography alone cannot settle a parameter.
+## Run one comparison at a time
 
-Check the original table headers and notes against the figure. Match wells across assays only when sample IDs or the protocol establish pairing. Otherwise compare group means and preserve each group's spread. If values cluster at a meter limit, verify the instrument range and repeat the calculation over plausible values near that limit.
+Respect the user's scope, pauses, restrictions and frozen tests. For an active multi-feature goal, keep making decisions until the scope is covered or every remaining option requires new input.
 
-## Decide what would count as a match
+1. **Resume from evidence.** Check the current goal, the relevant row in `docs/plans/tumor-biology/feature-map.md`, the latest relevant result in `real-simul-record.md` and any in-flight job. Read only the relevant lines. A completed test supersedes an older plan to run it. Resolve conflicts by inspecting the inputs, command and saved output before relying on a result. Preserve the original forecast.
+2. **Name the next test.** Keep one current task in the existing todo list. Specify the feature, input, script or query, rival predictions and decision. Prioritize the most important missing interaction in the combined case. Finish verification of an accepted change before starting a new feature. Avoid generic tasks such as “promote if justified.”
+3. **Run it.** If evidence is missing, do a focused search. Otherwise freeze the comparison, run the smallest standalone Python test and inspect the result. A bibliography, a summary or a passing unit test alone leaves the scientific question open.
+4. **Decide and advance.** Apply the outcomes below. Update the affected map row and record once. With a continuous goal, start the next runnable action without waiting for routine approval. Do not create another goal, background loop or duplicate job.
 
-Choose a baseline, the proposed change and the error that would matter for this experiment. Use reported variation and measurement resolution to justify a tolerance. Where uncertainty is unknown, report the error and sensitivity and leave the verdict open.
+When using OpenCode, call `opencode_goal_progress` at a decision boundary with the result, artifact path and one executable next action. Keep the todo, map and checkpoint consistent. A resumed turn follows that action first. Skip unchanged recaps and full document dumps.
 
-Reserve a whole treatment, size, time course or independent study before fitting. Keep technical replicates together. Record what is available at prediction time. A prediction that uses measured glucose loss as an input tests lactate yield. Predicting both concentrations requires starting conditions and a glucose model. Label these separately.
+## Find evidence that can change the decision
 
-Recreate the observation. Match the sampled volume, section, sensor response, timing and normalization. Check field concentration against amount, rate against accumulated change, and cell counts against the time integral of viable cells. Treat a value near a detection limit as uncertain. Preserve the distinction between a direct measurement and a fitted curve.
+Write down the missing quantity and what values would discriminate before searching. Check the existing source files first. For the untreated metabolism goal use its 2–5 primary human papers per lever. Count independent datasets, including contrary results. A reanalysis of the same samples cannot validate the original fit. Use reviews, citations, synonyms and repositories to locate primary tables, supplements and controls. Start the Python comparison as soon as usable data exist.
 
-## Iterate in Python
+Check table headers, assay notes and instrument limits. Preserve the source and exact location, values in original units and denominator, conversion, method, biological and technical replicate counts, and error bar definitions. Label digitization and its uncertainty. Pair wells only when the protocol or sample IDs support it. Separate cell lines, treatments, tissues and geometries. Label every transfer and what it tests.
 
-1. Reproduce the baseline with the smallest standalone Python calculation. Check units, limiting cases, conservation and convergence before fitting. Compare with saved engine output where available.
-2. Estimate only parameters the data can distinguish. When two parameters enter as a product, fit the product or obtain a separate measurement. Bound uncertain inputs with evidence and show how they affect the answer.
-3. Fit the calibration conditions jointly. Plot or tabulate signed errors by condition and time. Change one assumption at a time. Test the same observations, units and error measure for each candidate. Keep a run record of inputs, seeds, results and the reason for the next change.
-4. Freeze the equation and parameter set. Run the reserved comparison once. If its result guides another change, relabel it as development data and seek a fresh test. Keep failed predictions visible.
-5. When several variants miss in the same way, test their shared assumptions. Check the source data, assay geometry, measurement model and numerical implementation. If multiple mechanisms still explain the data, identify the measurement that separates them. Report the supported range of use.
+Keep source files in the project's experiment directory. Bound individual network requests and the whole download command. For example, use `curl --fail --location --connect-timeout 5 --max-time 30` for a small supplement. Check HTTP status and file signature before parsing. An HTML page with a spreadsheet name is a retrieval failure. Try a different official archive or deposited copy. Follow citations to a published reanalysis that exposes the same data, verify its transformations and count the original dataset only once. Then park an inaccessible source and execute the next ready comparison. Distinguish missing data from failed access. Do not bypass access controls or grant broad directory or network permissions.
 
-## Bring the result into PhysiCell
+If a unit, condition or control is missing, check the original methods, supplements and deposited data in one focused pass. Keep a supported ratio or bound if possible. If this still cannot decide the question, record the specific measurement that would reopen it and move on. A new search requires a different source or a new prediction it could change.
 
-If an existing setting can express the result, use it. Keep fitted values and assay-specific assumptions in a reproducible example. Promote a new mechanism when the comparisons justify it or the user requests an experimental implementation. Label the evidence for each claim.
+## Freeze and test in Python
 
-Follow [the engine layout](../../../docs/engine-architecture.md#where-to-change-the-code) and [fast iteration guidance](../../../AGENTS.md#fast-iteration). Use typed Python config, YAML validation and the shared Kokkos implementation. Keep field transport, cellular responses and simulated measurements separate. For new state, check initialization, division, removal, restart and saved outputs.
+1. Before fitting, save the comparison in the existing experiment manifest and summarize it in the map. Record source rows, what is known at prediction time, calibration groups, untouched test groups, any further reserve, readouts, replicate weights, baseline, error metric, tolerances and decision rule. Use a whole independent condition, time course or study. Keep related observations and technical replicates together. Distinguish a within-study holdout from independent replication. Justify thresholds from reported variation and resolution. Unknown uncertainty limits the claim.
+2. Reproduce the baseline and the observation process in standalone Python. Match geometry, volume, timing, censoring, normalization and the integral of viable cells. Check units, sign, limiting cases, conservation and numerical convergence. Supplying measured glucose loss tests a conditional yield. Predicting both concentrations requires a glucose model.
+3. Fit only identifiable parameters or products on calibration data. Change one assumption at a time and compare on identical inputs. Save equations, parameter values and provenance, sensitivity to uncertain inputs, command, seed and signed errors by condition with biological variation. Keep downloads and exploratory runs in the experiment directory under `output/tumor-biology/`. Retain reproducible scripts, small source tables and regression tests beside existing examples and tests.
+4. Lock the candidate and its parameters before opening the held-out comparison. Compare both models on every required readout using the frozen rule. An aggregate improvement cannot excuse a failed required endpoint. If a result shapes a change, mark it as development data and require fresh evidence for the revised claim. Preserve prior failures and label retrospective checks.
+5. Check that source, cell line, split, units, assumptions and numbers in the saved output match what the map and checkpoint say. Add a small regression test for an error that could change the decision. Label measured values, assumptions and fitted or inferred quantities separately.
 
-Compare the native output with the Python calculation on the same inputs. Report numerical agreement, calibration error and independent prediction error separately. State which backends and devices ran. Leave a short reproduction command, the sources beside the example, and the consequential mismatches. Keep exploration scripts and raw downloads out of the package.
+## Decide what the data support
+
+| Outcome | Action |
+| --- | --- |
+| Simpler model already meets the contract | Keep it. Save the supported range and a reproducible configuration, then advance. |
+| A discrepancy points to a distinguishable mechanism | Test the smallest change on development data in Python. If variants fail alike, check their shared observations, units and assumptions before adding parameters. |
+| A required prediction fails, is unidentifiable or lacks a clean test | Withhold that parameter or prediction claim. Retain verified, established capabilities. Run a discriminating test or defer the specific gap and address the next missing interaction. |
+| A proposed calibration beats the baseline and meets the frozen contract | Record exactly which system and readouts passed. Verify the combined native simulation against the same observations. |
+
+If a command fails, inspect the error and try a materially different recovery. Check existing outputs before repeating expensive work. An unavailable GPU can leave native verification pending while independent Python work proceeds. When no authorized test remains, report the precise blockers and use the goal's waiting or blocked state. Never mark unresolved work validated or keep cycling through unchanged papers, audits and plans.
+
+## Bring a supported process into PhysiCell
+
+Read the C++ and GPU skills in [AGENTS.md](../../../AGENTS.md). Follow [the engine layout](../../../docs/engine-architecture.md#where-to-change-the-code) and [fast iteration guidance](../../../AGENTS.md#fast-iteration). Keep field transport, cellular responses and simulated measurements separate. Preserve defaults. Wire typed Python configuration, YAML validation, name resolution and packing, shared Kokkos kernels, rule access and snapshot outputs as applicable.
+
+For new state, specify and test initialization, division and inheritance, relocation, type change, ingestion, death, removal, reset and restart. Verify units, conservation, shared voxels, timestep refinement and relevant precision modes. Compare native and Python predictions on identical inputs, then rerun the frozen paper comparisons. Report numerical parity, calibration error and held-out error separately. Incrementally build only the affected targets. Record actual devices, commands, build, simulation and I/O times for the requested single-H200 and relevant multi-GPU checks. Keep failed checks visible. Advance once the combined case is verified. Keep a reproducible command and a small regression for the interaction.
+
+## Keep a feature map for human review
+
+Use the existing feature map and run record. Link to exact papers, manifest, scripts and outputs. Keep separate statuses for equation parity, coupled verification, parameter calibration and external prediction. Link each to the corresponding test or unresolved gap. Preserve superseded forecasts in the record.
+
+- **Scope and mechanism.** Give the equation, human system, line, geometry, medium, perturbations, timing, DOI and figure or table. Distinguish proposed behavior from implemented configuration, kernel, lifecycle and checkpoint compatibility.
+- **Tuning.** Include a parameter table with values, units, sources, transfer assumptions and identifiability limits. Show the frozen split, baseline, readouts, weights and tolerances.
+- **Results.** Show prediction errors and uncertainty, mismatches, tested backends, reproduction command and any engine change warranted. List omissions, the next actionable test or exact reopening evidence. Correct obsolete next actions in related rows.

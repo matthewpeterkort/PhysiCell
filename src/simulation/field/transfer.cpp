@@ -62,6 +62,8 @@ gpu_field::gpu_field(const gpu_solver_params& params, unsigned int count)
             boundary_schedule.assign(params.boundary_schedule.begin(), params.boundary_schedule.end());
         }
     }
+    if (!params.medium_schedule.empty())
+        medium_schedule.assign(params.medium_schedule.begin(), params.medium_schedule.end());
 }
 
 Device_Field make_device_field(const gpu_solver_params& params, unsigned int devices)

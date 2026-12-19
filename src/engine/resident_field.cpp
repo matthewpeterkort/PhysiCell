@@ -17,6 +17,7 @@ gpu_solver_params resident_diffusion_parameters(const Microenvironment& field, d
     params.nv = field.number_of_voxels();
     params.fixed_faces = field.options.fixed_faces;
     params.boundary_schedule = field.options.boundary_schedule;
+    params.medium_schedule = field.options.medium_schedule;
     params.vessels = field.options.vessels;
     params.fibers = field.options.fibers;
     params.dimension = model_dimension(field.options.simulate_2D);

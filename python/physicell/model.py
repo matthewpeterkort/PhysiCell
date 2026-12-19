@@ -19,6 +19,7 @@ from .biology import (
     FiberMatrix,
     GrowthControl,
     HypoxiaResponse,
+    MediumChange,
     Metabolism,
     PerfusedVessels,
 )
@@ -230,6 +231,7 @@ class Model:
         matrix: FiberMatrix | None = None,
         vascular_supply: PerfusedVessels | None = None,
         boundary_schedule: Sequence[BoundaryChange] | None = None,
+        medium_schedule: Sequence[MediumChange] | None = None,
         track_lineage: bool | None = None,
         settings: Mapping[str, Any] | None = None,
         input_root: str | PathLike[str] | None = None,
@@ -245,6 +247,14 @@ class Model:
             }
         if boundary_schedule is not None:
             self.settings["boundary_schedule"] = [asdict(change) for change in boundary_schedule]
+        if medium_schedule is not None:
+            events = []
+            for change in medium_schedule:
+                event = asdict(change)
+                if change.action == "evaporate":
+                    del event["concentration"]
+                events.append(event)
+            self.settings["medium_schedule"] = events
         if track_lineage is not None:
             self.settings["track_lineage"] = track_lineage
         if domain is not None:

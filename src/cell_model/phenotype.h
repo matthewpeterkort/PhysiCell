@@ -306,6 +306,13 @@ struct Michaelis_Menten
 {
     double max_rate;
     double half_saturation;
+    double hypoxic_uptake_factor{1.0};
+};
+
+struct Membrane_Exchange
+{
+    unsigned int substrate;
+    double kin, kout, initial_concentration, lysis_release_fraction, ingestion_transfer_fraction;
 };
 
 struct Glycolysis
@@ -313,6 +320,12 @@ struct Glycolysis
     unsigned int glucose, lactate;
     double lactate_per_glucose, hypoxic_lactate_per_glucose;
     double hypoxic_uptake_factor;
+};
+
+struct Conversion
+{
+    unsigned int substrate, product;
+    double yield_per_uptake, hypoxic_yield_per_uptake;
 };
 
 class Phenotype
@@ -328,7 +341,9 @@ class Phenotype
 	Motility motility; 
 	Secretion secretion; 
 	std::map<unsigned int, Michaelis_Menten> metabolic_uptake;
+    std::vector<Membrane_Exchange> membrane;
     std::optional<Glycolysis> glycolysis;
+    std::vector<Conversion> conversions;
 	BioFVM::growth_control growth;
 	BioFVM::hypoxia_response hypoxia;
 	BioFVM::real matrix_guidance{};

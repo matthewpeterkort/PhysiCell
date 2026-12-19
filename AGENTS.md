@@ -1,6 +1,10 @@
 # Repository skills
 
-For a new biological mechanism, parameter fit, or disagreement with experiment, use the [calibrate-biology skill](.agents/skills/calibrate-biology/SKILL.md). It covers literature searches, temporary Python experiments, and predictions on data reserved from fitting.
+For biological mechanisms, fits and disagreements with experiments, use [calibrate-biology](.agents/skills/calibrate-biology/SKILL.md). Resume from the current feature-map row, latest result and active goal. Prefer implementing established processes and testing them together. Track implementation, calibration and predictive validation separately. A failed rate transfer limits the parameter claim. It does not invalidate a published equation. Keep uncertain rates explicit and preserve failed forecasts.
+
+Before moving to another feature, run the coupled benchmark with all compatible mechanisms in the same system enabled, then isolate consequential interactions. Compare a standalone Python reference and the native simulator on the same inputs. Report changes to other readouts, budgets and restart behavior. Keep the integrated run reproducible and expand it as mechanisms are added.
+
+For paper downloads and temporary analysis, use a project-relative directory under `output/tumor-biology/` so unattended OpenCode runs stay inside the workspace. Set connection and total timeouts, verify the file type, and move to a different source or test if retrieval fails.
 
 To make the following upstream skills available after cloning or switching branches, run `git submodule update --init --recursive`. Each submodule checks out the revision pinned by PhysiCell.
 

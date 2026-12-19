@@ -51,6 +51,9 @@ static KOKKOS_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
     if (view.internalized_substrates)
         for (unsigned int s = 0; s < view.substrates_count; ++s)
             view.internalized_at(slot)[s] *= real(0.5);
+    if (view.intracellular_substrates)
+        for (unsigned int s = 0; s < view.substrates_count; ++s)
+            view.intracellular_at(slot)[s] *= real(0.5);
     resident_copy_columns(view, slot, daughter_slot);
     view.metabolism.clear(daughter_slot);
     view.rule_state.inherit(slot, daughter_slot);
@@ -171,6 +174,9 @@ static KOKKOS_FUNCTION void resident_move_tail(const resident_view& view, cell_s
     view.cells[slot] = view.cells[tail];
     resident_copy_columns(view, tail, slot);
     view.metabolism.relocate(tail, slot);
+    if (view.intracellular_substrates)
+        for (unsigned int s = 0; s < view.substrates_count; ++s)
+            view.intracellular_at(slot)[s] = view.intracellular_at(tail)[s];
     if (view.hypoxia_memory)
         view.hypoxia_memory[slot] = view.hypoxia_memory[tail];
     if (view.ancestry)

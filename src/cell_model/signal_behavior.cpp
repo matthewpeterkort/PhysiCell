@@ -286,6 +286,10 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
         describe_signal(map_index, Signal_Kind::metabolic_uptake, i);
         signal_to_int["metabolic release of " + name] = ++map_index;
         describe_signal(map_index, Signal_Kind::metabolic_release, i);
+        signal_to_int["metabolic consumption of " + name] = ++map_index;
+        describe_signal(map_index, Signal_Kind::metabolic_consumption, i);
+        signal_to_int["intracellular concentration of " + name] = ++map_index;
+        describe_signal(map_index, Signal_Kind::intracellular_concentration, i);
     }
 
 

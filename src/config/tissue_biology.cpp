@@ -200,5 +200,45 @@ void configure_tissue_biology(Config_Node model, BioFVM::Microenvironment& field
             throw std::invalid_argument("Boundary change requires an already fixed face");
     }
     std::sort(schedule.begin(), schedule.end(), [](const auto& a, const auto& b) { return a.step < b.step; });
+
+    auto& medium = field.options.medium_schedule;
+    std::set<std::pair<double, unsigned int>> occupied_medium;
+    for (const auto node : model.get("medium_schedule").items())
+    {
+        for (const auto& [key, value] : node.members())
+            if (key != "time" && key != "substrate" && key != "action" && key != "fraction" && key != "concentration")
+                throw std::invalid_argument("Unknown medium schedule setting " + key);
+        const auto time = node.require("time").as_double();
+        const auto step = std::round(time / dt);
+        const auto substrate = field.find_density_index(node.require("substrate").as_string());
+        const std::string_view action_text = node.get("action").as_string("replace");
+        const auto fraction = node.require("fraction").as_double();
+        const auto fresh_node = node.get("concentration");
+        if (time < 0 || time > settings.max_time || std::abs(time / dt - step) > 1e-7 ||
+            !std::isfinite(step) || substrate < 0 || !std::isfinite(fraction) ||
+            fraction < 0 || fraction > 1 || !occupied_medium.emplace(step, substrate).second)
+            throw std::invalid_argument("Invalid medium schedule time, substrate, fraction or duplicate");
+        BioFVM::Medium_Action action;
+        BioFVM::real fresh = 0;
+        if (action_text == "replace")
+        {
+            action = BioFVM::Medium_Action::replace;
+            const auto value = fresh_node.as_double(0);
+            if (!std::isfinite(value) || value < 0 || value > BioFVM::largest_real)
+                throw std::invalid_argument("Medium replace concentration must be finite and nonnegative");
+            fresh = static_cast<BioFVM::real>(value);
+        }
+        else if (action_text == "evaporate")
+        {
+            action = BioFVM::Medium_Action::evaporate;
+            if (fresh_node || static_cast<BioFVM::real>(fraction) >= 1)
+                throw std::invalid_argument("Medium evaporation requires fraction below one and no concentration");
+        }
+        else
+            throw std::invalid_argument(std::string("Unknown medium schedule action ") + std::string(action_text));
+        medium.push_back({step, static_cast<unsigned int>(substrate), action,
+                          static_cast<BioFVM::real>(fraction), fresh});
+    }
+    std::sort(medium.begin(), medium.end(), [](const auto& a, const auto& b) { return a.step < b.step; });
 }
 }

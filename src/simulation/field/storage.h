@@ -32,6 +32,8 @@ struct gpu_field
     std::vector<Fixed_Face_Work> scheduled_faces;
     std::vector<Boundary_Change> boundary_schedule;
     std::size_t next_boundary_change = 0;
+    std::vector<Medium_Change> medium_schedule;
+    std::size_t next_medium_change = 0;
     unsigned int fixed_face_blocks = 0;
     unsigned int nd = 0, nn = 0;
 };

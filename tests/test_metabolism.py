@@ -5,10 +5,33 @@ from copy import deepcopy
 
 import numpy as np
 import pytest
-from physicell import CellType, Glycolysis, Metabolism, MichaelisMenten, Model, Phenotype, Snapshot
+from physicell import (
+    CellType,
+    Conversion,
+    Glycolysis,
+    HypoxiaResponse,
+    MediumChange,
+    MembraneExchange,
+    Metabolism,
+    MichaelisMenten,
+    Model,
+    Phenotype,
+    Snapshot,
+    Substrate,
+)
 from resident_cases import ROOT, launch, read_model, write_model
 
-from examples.metabolism.exchange import BLONDEEL, MONOLAYER_YIELD, depletion, forecast_glucose, late_balance
+from examples.metabolism.exchange import (
+    BARNES_BASELINE,
+    BARNES_LACTIC_ACID,
+    BLONDEEL,
+    GAGLIO_LACTATE_PER_GLUCOSE,
+    MONOLAYER_YIELD,
+    comparisons,
+    depletion,
+    forecast_glucose,
+    late_balance,
+)
 
 EXAMPLE = ROOT / "examples/metabolism/model.yaml"
 
@@ -66,6 +89,104 @@ def test_typed_metabolism_rejects_unusable_inputs():
         MichaelisMenten(substrate="  ", max_rate=1, half_saturation=1)
 
 
+def test_typed_medium_schedule_round_trip_and_validation(tmp_path):
+    changes = [
+        MediumChange(time=0, substrate="glucose", action="replace", fraction=0.5, concentration=0.2),
+        MediumChange(time=0.25, substrate="glucose", action="evaporate", fraction=0.2),
+    ]
+    base = Model.from_yaml(EXAMPLE)
+    model = Model(settings=base.settings, medium_schedule=changes)
+    rows = model.settings["medium_schedule"]
+    assert rows[0]["action"] == "replace" and rows[0]["concentration"] == 0.2
+    assert rows[1]["action"] == "evaporate" and rows[1]["fraction"] == 0.2
+    assert "concentration" not in rows[1]
+    with pytest.raises(ValueError, match="fraction"):
+        MediumChange(time=0, substrate="glucose", fraction=1.1)
+    with pytest.raises(ValueError, match="action"):
+        MediumChange(time=0, substrate="glucose", action="mix", fraction=0.5)
+    with pytest.raises(ValueError, match="Evaporation"):
+        MediumChange(time=0, substrate="glucose", action="evaporate", fraction=1)
+    with pytest.raises(ValueError, match="Evaporation"):
+        MediumChange(time=0, substrate="glucose", action="evaporate", fraction=0.2, concentration=1)
+    with pytest.raises(ValueError, match="fraction"):
+        MediumChange(time=0, substrate="glucose", fraction=-0.1)
+    with pytest.raises(ValueError, match="substrate"):
+        MediumChange(time=0, substrate=" ", fraction=0.1)
+
+
+def medium_event_model():
+    model = read_model(EXAMPLE)
+    model["overall"].update(max_time=0.25, dt_diffusion=0.25, dt_phenotype=0.25, dt_mechanics=0.25)
+    model["save"]["full_data"]["interval"] = 0.25
+    model["microenvironment_setup"]["substrates"][0]["initial_condition"] = 1.0
+    model["cell_definitions"][0]["phenotype"].pop("metabolism", None)
+    model["medium_schedule"] = [
+        {"time": 0, "substrate": "glucose", "action": "replace", "fraction": 0.5, "concentration": 0.2},
+        {"time": 0.25, "substrate": "glucose", "action": "evaporate", "fraction": 0.2},
+    ]
+    return model
+
+
+@pytest.mark.gpu
+def test_medium_replace_evaporate_and_checkpoint_cursor(tmp_path):
+    model = medium_event_model()
+    state = tmp_path / "medium.pc"
+    final = simulate(model, tmp_path / "archive", "--checkpoint", state, "--checkpoint-interval", "0.2")
+    initial = Snapshot(tmp_path / "archive/frames/initial.json")
+    first = Snapshot(tmp_path / "archive/frames/output00000001.json")
+    assert float(initial.substrate("glucose")[0]) == pytest.approx(1.0)
+    assert float(first.substrate("glucose")[0]) == pytest.approx(0.6, abs=1e-6)
+    assert float(final.substrate("glucose")[0]) == pytest.approx(0.75, abs=1e-6)
+    assert float(final.substrate("oxygen")[0]) == pytest.approx(0.2, abs=1e-6)
+    resumed = simulate(model, tmp_path / "resumed", "--resume", state)
+    np.testing.assert_array_equal(final.fields(), resumed.fields())
+    np.testing.assert_array_equal(final.cells(), resumed.cells())
+
+
+def test_typed_membrane_round_trip_and_removal(tmp_path):
+    glucose = MichaelisMenten(substrate="glucose", max_rate=4.272, half_saturation=0.092)
+    exchange = MembraneExchange(substrate="glucose", kin=83.4, kout=83.4,
+                                initial_concentration=0.25, lysis_release_fraction=0.25,
+                                ingestion_transfer_fraction=0.75)
+    metabolism = Metabolism(uptake=[glucose], membrane=[exchange])
+    model = Model.from_yaml(EXAMPLE)
+    tumor = model.get_cell_type("HCT116")
+    tumor.configure(metabolism=metabolism)
+    path = tmp_path / "membrane.yaml"
+    path.write_text(model.to_yaml())
+    restored = Model.from_yaml(path).get_cell_type("HCT116")
+    assert restored.phenotype.metabolism == metabolism
+    assert restored.phenotype.metabolism.membrane[0].initial_concentration == pytest.approx(0.25)
+    assert restored.phenotype.metabolism.membrane[0].lysis_release_fraction == pytest.approx(0.25)
+    assert restored.phenotype.metabolism.membrane[0].ingestion_transfer_fraction == pytest.approx(0.75)
+    restored.configure(metabolism=Metabolism(uptake=[glucose]))
+    assert restored.phenotype.metabolism.membrane == ()
+    with pytest.raises(ValueError, match="requires uptake"):
+        Metabolism(uptake=[glucose], membrane=[MembraneExchange(
+            substrate="oxygen", kin=1, kout=1)])
+    with pytest.raises(ValueError, match="only once per substrate"):
+        Metabolism(uptake=[glucose], membrane=[exchange, exchange])
+    with pytest.raises(ValueError, match="only once per substrate"):
+        Metabolism(uptake=[glucose], membrane=[exchange, MembraneExchange(
+            substrate="glucose", kin=2, kout=2)])
+
+
+@pytest.mark.parametrize("change,message", [
+    ({"substrate": " "}, "substrate"),
+    ({"kin": 0}, "kin"),
+    ({"kin": -1}, "kin"),
+    ({"kout": math.inf}, "kout"),
+    ({"initial_concentration": -0.1}, "initial_concentration"),
+    ({"lysis_release_fraction": -0.1}, "lysis_release_fraction"),
+    ({"lysis_release_fraction": 1.1}, "lysis_release_fraction"),
+    ({"ingestion_transfer_fraction": -0.1}, "ingestion_transfer_fraction"),
+    ({"ingestion_transfer_fraction": 1.1}, "ingestion_transfer_fraction"),
+])
+def test_typed_membrane_rejects_unusable_inputs(change, message):
+    with pytest.raises(ValueError, match=message):
+        MembraneExchange(**{"substrate": "glucose", "kin": 1, "kout": 1, **change})
+
+
 def test_glycolysis_round_trip_and_removal(tmp_path):
     glucose = MichaelisMenten(substrate="sugar", max_rate=4, half_saturation=1)
     pathway = Glycolysis(glucose="sugar", lactate="product", lactate_per_glucose=1,
@@ -85,6 +206,29 @@ def test_glycolysis_round_trip_and_removal(tmp_path):
         Metabolism(glycolysis=pathway)
 
 
+def test_hypoxic_uptake_factor_round_trip_and_conflict(tmp_path):
+    glucose = MichaelisMenten(substrate="glucose", max_rate=5.4, half_saturation=0.092)
+    oxygen = MichaelisMenten(substrate="oxygen", max_rate=3.81, half_saturation=0.00133,
+                             hypoxic_uptake_factor=0.25)
+    model = Model.from_yaml(EXAMPLE)
+    tumor = model.get_cell_type("HCT116")
+    tumor.configure(metabolism=Metabolism(uptake=[glucose, oxygen]),
+                    adaptation=HypoxiaResponse(oxygen="oxygen", threshold=0.05,
+                                               induction_time=1, recovery_time=2))
+    path = tmp_path / "hypoxic-uptake.yaml"
+    path.write_text(model.to_yaml())
+    restored = Model.from_yaml(path).get_cell_type("HCT116")
+    assert restored.phenotype.metabolism.uptake[1].hypoxic_uptake_factor == 0.25
+    assert restored.phenotype.metabolism == tumor.phenotype.metabolism
+    with pytest.raises(ValueError, match="hypoxic_uptake_factor"):
+        MichaelisMenten(substrate="oxygen", max_rate=3.81, half_saturation=0.00133,
+                        hypoxic_uptake_factor=0)
+    pathway = Glycolysis(lactate_per_glucose=1, hypoxic_uptake_factor=2)
+    with pytest.raises(ValueError, match="once per substrate"):
+        Metabolism(uptake=[MichaelisMenten(substrate="glucose", max_rate=5.4, half_saturation=0.092,
+                                           hypoxic_uptake_factor=2)], glycolysis=pathway)
+
+
 @pytest.mark.parametrize("change", [
     {"glucose": "lactate"}, {"lactate": ""}, {"lactate_per_glucose": 2.1},
     {"lactate_per_glucose": -0.1}, {"hypoxic_lactate_per_glucose": math.nan},
@@ -93,6 +237,37 @@ def test_glycolysis_round_trip_and_removal(tmp_path):
 def test_invalid_glycolysis_inputs(change):
     with pytest.raises(ValueError):
         Glycolysis(**{"lactate_per_glucose": 1, **change})
+
+
+def test_conversion_round_trip_and_conflicts(tmp_path):
+    glutamine = MichaelisMenten(substrate="glutamine", max_rate=2.0, half_saturation=0.5)
+    conversion = Conversion(substrate="glutamine", product="glutamate",
+                            yield_per_uptake=0.5, hypoxic_yield_per_uptake=0.75)
+    metabolism = Metabolism(uptake=[glutamine], conversions=[conversion])
+    model = Model(
+        substrates=[Substrate(name="glutamine", units="mM", initial_concentration=1),
+                    Substrate(name="glutamate", units="mM")],
+        cell_types=[CellType(name="HCT116", id=0, phenotype=Phenotype(metabolism=metabolism))],
+    )
+    path = tmp_path / "conversion.yaml"
+    path.write_text(model.to_yaml())
+    restored = Model.from_yaml(path).get_cell_type("HCT116").phenotype.metabolism
+    assert restored == metabolism
+    assert restored.conversions[0].hypoxic_yield_per_uptake == 0.75
+    with pytest.raises(ValueError, match="different"):
+        Conversion(substrate="glutamine", product="glutamine", yield_per_uptake=1)
+    with pytest.raises(ValueError, match="yield_per_uptake"):
+        Conversion(substrate="glutamine", product="glutamate", yield_per_uptake=-0.1)
+    with pytest.raises(ValueError, match="requires uptake"):
+        Metabolism(uptake=[glutamine], conversions=[Conversion(
+            substrate="glucose", product="lactate", yield_per_uptake=1)])
+    with pytest.raises(ValueError, match="once per product"):
+        Metabolism(uptake=[glutamine], glycolysis=Glycolysis(
+            glucose="glutamine", lactate="glutamate", lactate_per_glucose=1),
+            conversions=[conversion])
+    another = Conversion(substrate="glutamine", product="glutamate", yield_per_uptake=1)
+    with pytest.raises(ValueError, match="once per product"):
+        Metabolism(uptake=[glutamine], conversions=[conversion, another])
 
 
 def simulate(model, root, *flags, rules=None):
@@ -114,6 +289,199 @@ def seed_cells(model, directory, cells):
         "enabled": True, "type": "csv", "folder": str(directory), "filename": "cells.csv"
     }}
     model["user_parameters"]["number_of_cells"]["value"] = 0
+
+
+def membrane_model():
+    model = read_model(EXAMPLE)
+    model["overall"].update(max_time=0, dt_diffusion=0.25)
+    model["save"]["full_data"]["interval"] = 0.25
+    model["microenvironment_setup"]["substrates"][0]["initial_condition"] = 0.1
+    phenotype = model["cell_definitions"][0]["phenotype"]
+    phenotype["metabolism"] = {
+        "uptake": [{"substrate": "glucose", "max_rate": 4.272, "half_saturation": 0.092}],
+        "membrane": [{"substrate": "glucose", "kin": 83.4, "kout": 83.4,
+                      "initial_concentration": 1.0}],
+    }
+    return model
+
+
+@pytest.mark.gpu
+def test_membrane_export_balance_and_initial_pool(tmp_path):
+    model = membrane_model()
+    final = simulate(model, tmp_path / "archive")
+    initial = Snapshot(tmp_path / "archive/frames/initial.json")
+    volume = float(initial.cell_column("total_volume")[0])
+    initial_pool = 1.0 * volume * 1e-3
+    assert float(initial.cell_column("intracellular_glucose")[0]) == pytest.approx(1.0, rel=1e-5)
+    assert float(initial.cell_column("metabolic_uptake_glucose")[0]) == 0
+    assert float(initial.cell_column("metabolic_consumption_glucose")[0]) == 0
+    uptake = float(final.cell_column("metabolic_uptake_glucose")[0])
+    consumption = float(final.cell_column("metabolic_consumption_glucose")[0])
+    concentration = float(final.cell_column("intracellular_glucose")[0])
+    assert uptake < 0
+    assert consumption > 0
+    assert 0 <= concentration < 1
+    final_pool = concentration * float(final.cell_column("total_volume")[0]) * 1e-3
+    voxel_volume = final.mesh.voxel_volume
+    initial_field = 0.1 * voxel_volume / 1000.0
+    final_field = float(final.substrate("glucose")[0]) * voxel_volume / 1000.0
+    assert final_field + final_pool + consumption * 0.25 == pytest.approx(
+        initial_field + initial_pool, abs=2e-5)
+    assert uptake == pytest.approx(-(final_field - initial_field) / 0.25, abs=1e-4)
+    assert uptake == pytest.approx((final_pool - initial_pool) / 0.25 + consumption, abs=2e-5)
+
+
+@pytest.mark.gpu
+def test_membrane_glycolysis_uses_consumed_not_imported_glucose(tmp_path):
+    model = membrane_model()
+    fields = model["microenvironment_setup"]["substrates"]
+    fields.append(dict(fields[0], name="lactate", initial_condition=0))
+    fields[0]["initial_condition"] = 0.5
+    metabolism = model["cell_definitions"][0]["phenotype"]["metabolism"]
+    metabolism["membrane"][0]["initial_concentration"] = 0.0
+    metabolism["glycolysis"] = {"lactate_per_glucose": 1.5}
+    final = simulate(model, tmp_path / "release")
+    uptake = float(final.cell_column("metabolic_uptake_glucose")[0])
+    consumption = float(final.cell_column("metabolic_consumption_glucose")[0])
+    release = float(final.cell_column("metabolic_release_lactate")[0])
+    assert uptake > consumption > 0
+    assert release == pytest.approx(1.5 * consumption, rel=1e-5)
+    assert release != pytest.approx(1.5 * uptake, rel=1e-3)
+
+
+@pytest.mark.gpu
+def test_membrane_lysis_release_fraction_and_restart(tmp_path):
+    model = membrane_model()
+    model["overall"].update(max_time=0.25, dt_diffusion=0.1, dt_phenotype=0.1, dt_mechanics=0.1)
+    model["save"]["full_data"]["interval"] = 0.1
+    fields = model["microenvironment_setup"]["substrates"]
+    fields[0]["initial_condition"] = 0.1
+    cell = model["cell_definitions"][0]
+    cell["phenotype"]["death"] = [
+        {"code": 100, "name": "apoptosis", "death_rate": 0},
+        {"code": 101, "name": "necrosis", "death_rate": 100, "parameters": {
+            "relative_rupture_volume": 1.01, "unlysed_fluid_change_rate": 10,
+            "lysed_fluid_change_rate": 0.08, "nuclear_biomass_change_rate": 0,
+            "cytoplasmic_biomass_change_rate": 0, "calcification_rate": 0}},
+    ]
+    phenotype = cell["phenotype"]
+    phenotype["metabolism"]["uptake"][0]["max_rate"] = 1e-12
+    phenotype["metabolism"]["membrane"][0].update(
+        kin=1e-9, kout=1e-9, initial_concentration=1.0, lysis_release_fraction=0.5)
+    state = tmp_path / "lysis.pc"
+    final = simulate(model, tmp_path / "archive", "--checkpoint", state, "--checkpoint-interval", "0.25")
+    initial = Snapshot(tmp_path / "archive/frames/initial.json")
+    assert float(initial.cell_column("fraction_released_at_death")[0, 0]) == pytest.approx(0.5)
+    volume = float(initial.cell_column("total_volume")[0])
+    voxel_volume = initial.mesh.voxel_volume
+    pool = 1.0 * volume * 1e-3
+    assert float(final.cell_column("dead")[0]) == 1
+    assert float(final.cell_column("intracellular_glucose")[0]) == 0
+    assert float(final.cell_column("fraction_released_at_death")[0, 0]) == pytest.approx(0.5)
+    expected = 0.1 + 0.5 * pool * 1000.0 / voxel_volume
+    assert float(final.substrate("glucose")[0]) == pytest.approx(expected, abs=2e-5)
+    resumed = simulate(model, tmp_path / "resumed", "--resume", state)
+    np.testing.assert_array_equal(final.fields(), resumed.fields())
+    np.testing.assert_array_equal(final.cells(), resumed.cells())
+
+
+@pytest.mark.gpu
+def test_membrane_release_on_apoptotic_removal(tmp_path):
+    model = membrane_model()
+    model["overall"].update(max_time=0.3, dt_diffusion=0.1, dt_phenotype=0.1, dt_mechanics=0.1)
+    model["save"]["full_data"]["interval"] = 0.1
+    fields = model["microenvironment_setup"]["substrates"]
+    fields[0]["initial_condition"] = 0.1
+    cell = model["cell_definitions"][0]
+    cell["phenotype"]["death"] = [
+        {"code": 100, "name": "apoptosis", "death_rate": 100,
+         "phase_durations": [{"index": 0, "fixed_duration": True, "value": 0.05}]},
+        {"code": 101, "name": "necrosis", "death_rate": 0},
+    ]
+    cell["phenotype"]["metabolism"]["uptake"][0]["max_rate"] = 1e-12
+    cell["phenotype"]["metabolism"]["membrane"][0].update(
+        kin=1e-9, kout=1e-9, initial_concentration=1.0, lysis_release_fraction=0.5)
+    final = simulate(model, tmp_path / "apoptosis")
+    initial = Snapshot(tmp_path / "apoptosis/frames/initial.json")
+    assert final.cell_count == 0
+    volume = float(initial.cell_column("total_volume")[0])
+    voxel_volume = initial.mesh.voxel_volume
+    expected = 0.1 + 0.5 * (volume * 1e-3) * 1000.0 / voxel_volume
+    assert float(final.substrate("glucose")[0]) == pytest.approx(expected, abs=2e-5)
+
+
+@pytest.mark.gpu
+def test_membrane_pool_division_and_rule_signals(tmp_path):
+    model = membrane_model()
+    fields = model["microenvironment_setup"]["substrates"]
+    fields[0]["initial_condition"] = 1.0
+    cell = model["cell_definitions"][0]
+    cell["custom_data"] = {"response": {"value": 0}}
+    cell["phenotype"]["cycle"] = {"code": 5, "phase_transition_rates": [
+        {"start_index": 0, "end_index": 0, "fixed_duration": True, "value": 100}]}
+    phenotype = cell["phenotype"]
+    phenotype["metabolism"]["uptake"][0]["max_rate"] = 1e-12
+    phenotype["metabolism"]["membrane"][0]["kin"] = 1e-9
+    phenotype["metabolism"]["membrane"][0]["kout"] = 1e-9
+    phenotype["metabolism"]["membrane"][0]["initial_concentration"] = 0.5
+    model["overall"]["dt_phenotype"] = 0.25
+    final = simulate(model, tmp_path / "division", "--capacity", "4",
+                     rules="HCT116,intracellular concentration of glucose,increases,custom:response,2,0.5,1,0\n")
+    assert final.cell_count == 2
+    np.testing.assert_allclose(final.cell_column("intracellular_glucose"), [0.5] * 2, rtol=1e-5)
+    np.testing.assert_allclose(final.cell_column("total_volume"), [1247.0] * 2, rtol=1e-5)
+    response = final.cell_column("response")
+    assert np.all(response > 0)
+    assert np.all(response < 2)
+    expected = 2 * final.cell_column("intracellular_glucose") / (0.5 + final.cell_column("intracellular_glucose"))
+    np.testing.assert_allclose(response, expected, rtol=1e-5)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize(("transfer", "expected"), [(1.0, 0.5), (0.5, 0.25), (0.0, 0.0)])
+def test_membrane_pool_transfers_on_ingestion(tmp_path, transfer, expected):
+    model = membrane_model()
+    fields = model["microenvironment_setup"]["substrates"]
+    fields[0]["initial_condition"] = 1.0
+    eater = model["cell_definitions"][0]
+    eater["phenotype"]["metabolism"]["uptake"][0]["max_rate"] = 1e-12
+    eater["phenotype"]["metabolism"]["membrane"][0].update(kin=1e-9, kout=1e-9, initial_concentration=0.0)
+    idle = deepcopy(eater)
+    idle.update(name="idle", ID=1)
+    idle["phenotype"]["metabolism"] = deepcopy(eater["phenotype"]["metabolism"])
+    idle["phenotype"]["metabolism"]["membrane"][0]["initial_concentration"] = 1.0
+    eater["phenotype"]["metabolism"]["membrane"][0]["ingestion_transfer_fraction"] = transfer
+    model["cell_definitions"].append(idle)
+    eater["phenotype"]["cell_interactions"] = {
+        "live_phagocytosis_rates": [{"name": "idle", "value": 100}]}
+    seed_cells(model, tmp_path, ["0,0,0,HCT116", "2,0,0,idle"])
+    final = simulate(model, tmp_path / "ingest", "--capacity", "8")
+    assert final.cell_count == 1
+    assert final.cell_column("cell_type").tolist() == [0]
+    assert float(final.cell_column("intracellular_glucose")[0]) == pytest.approx(expected, rel=1e-5, abs=1e-7)
+    assert float(final.cell_column("total_volume")[0]) == pytest.approx(4988.0, rel=1e-5)
+    assert float(final.cell_column("fraction_transferred_when_ingested")[0, 0]) == pytest.approx(transfer)
+
+
+@pytest.mark.gpu
+def test_membrane_pool_initializes_scheduled_insertion(tmp_path):
+    model = membrane_model()
+    model["overall"]["max_time"] = 0.25
+    fields = model["microenvironment_setup"]["substrates"]
+    fields[0]["initial_condition"] = 0.5
+    eater = model["cell_definitions"][0]
+    eater["phenotype"]["metabolism"]["uptake"][0]["max_rate"] = 1e-12
+    eater["phenotype"]["metabolism"]["membrane"][0].update(kin=1e-9, kout=1e-9, initial_concentration=0.5)
+    model["cell_definitions"].append({
+        "name": "new", "ID": 1, "parent_type": "HCT116", "phenotype": {}})
+    seed_cells(model, tmp_path, ["0,0,0,HCT116"])
+    insertion = tmp_path / "insert.csv"
+    insertion.write_text("x,y,z,type\n40,0,0,new\n")
+    model["cell_insertions"] = [{"time": 0.25, "positions": str(insertion)}]
+    final = simulate(model, tmp_path / "inserted", "--capacity", "8")
+    assert final.cell_count == 2
+    assert sorted(final.cell_column("cell_type").tolist()) == [0, 1]
+    np.testing.assert_allclose(final.cell_column("intracellular_glucose"), [0.5] * 2, rtol=1e-5)
 
 
 @pytest.mark.gpu
@@ -228,6 +596,78 @@ def test_lactate_release_uses_realized_uptake(tmp_path, sparse):
     consumed = 4 * 1750 / (1750 + 100)
     assert after.cell_column("metabolic_uptake_lactate").sum() == pytest.approx(consumed)
     assert after.substrate("lactate").sum() == pytest.approx(1750 - consumed * 250)
+
+
+@pytest.mark.gpu
+def test_hypoxic_memory_scales_oxygen_uptake(tmp_path):
+    model = read_model(EXAMPLE)
+    model["overall"].update(max_time=0, dt_diffusion=0.25)
+    phenotype = model["cell_definitions"][0]["phenotype"]
+    phenotype["adaptation"] = {"oxygen": "oxygen", "threshold": 0.05,
+                               "induction_time": 1, "recovery_time": 2, "initial": 1}
+    oxygen = next(item for item in phenotype["metabolism"]["uptake"] if item["substrate"] == "oxygen")
+    oxygen["hypoxic_uptake_factor"] = 0.25
+    final = simulate(model, tmp_path / "hypoxic-uptake")
+    concentration = 0.2
+    expected = 0.25 * 3.81 * concentration / (0.00133 + concentration)
+    assert final.cell_column("metabolic_uptake_oxygen")[0] == pytest.approx(expected, rel=1e-5)
+    assert final.cell_column("hypoxia_memory")[0] == pytest.approx(math.exp(-0.25 / 2))
+
+
+@pytest.mark.gpu
+def test_conversion_release_uses_realized_uptake_and_rule(tmp_path):
+    model = read_model(EXAMPLE)
+    model["overall"].update(max_time=0, dt_diffusion=0.25)
+    protocol = {"diffusion_coefficient": "0", "decay_rate": "0"}
+    model["microenvironment_setup"]["substrates"] = [
+        {"name": "glutamine", "units": "mM", "initial_condition": "1", "physical_parameter_set": protocol},
+        {"name": "glutamate", "units": "mM", "initial_condition": "0", "physical_parameter_set": protocol},
+    ]
+    cell = model["cell_definitions"][0]
+    cell["custom_data"] = {"response": {"value": "0"}}
+    cell["phenotype"]["metabolism"] = {
+        "uptake": [{"substrate": "glutamine", "max_rate": 8, "half_saturation": 1}],
+        "conversions": [{"substrate": "glutamine", "product": "glutamate", "yield_per_uptake": 0.5}],
+    }
+    final = simulate(model, tmp_path / "conversion",
+                     rules="HCT116,metabolic release of glutamate,increases,custom:response,2,2,1,0\n")
+    np.testing.assert_allclose(final.cell_column("metabolic_uptake_glutamine"), [4])
+    np.testing.assert_allclose(final.cell_column("metabolic_release_glutamate"), [2])
+    assert final.cell_column("response")[0] == pytest.approx(1.0)
+    assert final.substrate("glutamine")[0] == pytest.approx(1 - 4 * 0.25 / 2000)
+    assert final.substrate("glutamate")[0] == pytest.approx(2 * 0.25 / 2000)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("layout", ["compact", "legacy"])
+def test_conversion_restart(tmp_path, layout):
+    model = read_model(EXAMPLE)
+    model["overall"].update(max_time=0.5, dt_diffusion=0.25)
+    model["save"]["full_data"]["interval"] = 0.25
+    glucose, oxygen = model["microenvironment_setup"]["substrates"]
+    model["microenvironment_setup"]["substrates"].append(dict(glucose, name="lactate", initial_condition=0))
+    oxygen["initial_condition"] = 0
+    phenotype = model["cell_definitions"][0]["phenotype"]
+    phenotype["adaptation"] = {"oxygen": "oxygen", "threshold": 0.05,
+                               "induction_time": 1, "recovery_time": 2, "initial": 1}
+    phenotype["metabolism"].pop("glycolysis", None)
+    phenotype["metabolism"]["uptake"] = [
+        {"substrate": "glucose", "max_rate": 4.272, "half_saturation": 0.092},
+    ]
+    phenotype["metabolism"]["conversions"] = [
+        {"substrate": "glucose", "product": "lactate", "yield_per_uptake": 0.5,
+         "hypoxic_yield_per_uptake": 1.0},
+    ]
+    checkpoint = tmp_path / "state.pc"
+    flags = ("--snapshot-format", layout)
+    original = simulate(model, tmp_path / "original", *flags, "--checkpoint", checkpoint,
+                        "--checkpoint-interval", "0.3")
+    resumed = simulate(model, tmp_path / "resumed", *flags, "--resume", checkpoint)
+    np.testing.assert_array_equal(original.cells(), resumed.cells())
+    np.testing.assert_array_equal(original.fields(), resumed.fields())
+    uptake = float(original.cell_column("metabolic_uptake_glucose")[0])
+    release = float(original.cell_column("metabolic_release_lactate")[0])
+    assert release == pytest.approx(uptake, rel=1e-6)
 
 
 @pytest.mark.gpu
@@ -356,3 +796,19 @@ def test_ingestion_moves_last_cells_flux_with_its_id(tmp_path):
     final = simulate(model, tmp_path / "ingestion")
     assert final.cell_column("ID").tolist() == [2, 1]
     np.testing.assert_allclose(final.cell_column("metabolic_uptake_glucose"), [4.272 / 1.092] * 2, rtol=1e-6)
+
+
+def test_barnes_hct116_lactate_evidence_and_lactic_acid_condition():
+    assert BARNES_BASELINE.glucose == pytest.approx(506.0)
+    assert BARNES_BASELINE.lactate == pytest.approx(995.6)
+    assert BARNES_BASELINE.yield_ratio == pytest.approx(995.6 / 506.0)
+    assert BARNES_BASELINE.yield_ratio == pytest.approx(GAGLIO_LACTATE_PER_GLUCOSE, rel=0.02)
+    assert BARNES_LACTIC_ACID.glucose == pytest.approx(409.9)
+    assert BARNES_LACTIC_ACID.lactate == pytest.approx(1027.1)
+    rows = [row for row in comparisons() if row.study == "Barnes"]
+    yields = [row for row in rows if row.quantity == "lactate per glucose"]
+    assert len(yields) == 2
+    assert any(row.observed == pytest.approx(BARNES_BASELINE.yield_ratio) for row in yields)
+    acid = [row for row in rows if "10 mM lactic acid" in row.condition]
+    assert len(acid) == 2
+    assert {row.quantity for row in acid} == {"lactate release", "glucose uptake"}

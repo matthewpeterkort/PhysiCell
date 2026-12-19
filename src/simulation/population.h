@@ -122,26 +122,33 @@ struct resident_imports
     std::size_t size() const noexcept { return types.size(); }
 };
 
-enum class metabolic_direction : unsigned char { uptake, release };
+enum class metabolic_direction : unsigned char { uptake, consumption, release };
+
+static constexpr unsigned int no_metabolic_column = ~0u;
 
 struct metabolic_column
 {
     unsigned int substrate;
     real concentration_per_fmol;
     metabolic_direction direction;
+    unsigned int paired_column = no_metabolic_column;
 
     std::string name(const std::string& field) const
     {
-        return (direction == metabolic_direction::uptake ? "metabolic_uptake_" : "metabolic_release_") + field;
+        const auto prefix = direction == metabolic_direction::uptake ? "metabolic_uptake_" :
+            direction == metabolic_direction::consumption ? "metabolic_consumption_" : "metabolic_release_";
+        return prefix + field;
     }
 };
 
 struct metabolic_program
 {
-    // Uptake columns precede releases. Each column has one row of per-type parameters.
+    // Uptake columns precede consumption and release columns. Kinetics has one
+    // row per column and type, including membrane consumption columns.
     std::vector<metabolic_column> columns;
     std::vector<michaelis_menten> kinetics;
-    std::vector<lactate_production> yields;
+    std::vector<product_release> yields;
+    std::vector<resident_membrane> membrane;
 
     unsigned int column_index(metabolic_direction direction, unsigned int substrate) const;
 };
@@ -267,6 +274,9 @@ struct resident_snapshot
     std::vector<real> internalized_substrates;
     std::vector<metabolic_column> metabolic_columns;
     std::vector<real> metabolic_rates;
+    std::vector<real> intracellular_substrates;
+    std::vector<real> membrane_release;
+    std::vector<real> membrane_transfer;
     bool tracks_hypoxia = false, tracks_lineage = false;
     std::vector<real> hypoxia_memory;
     std::vector<lineage_entry> ancestry;

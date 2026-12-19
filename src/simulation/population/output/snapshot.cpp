@@ -212,7 +212,7 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, residen
     // and the next step, and contact capture keeps its own sorted geometry.
     if (!p.compact_snapshots || !p.capture_contacts || p.view.custom_width || p.view.attacks || p.view.rule_state.rate_width ||
         p.view.substrate_profiles || p.view.affinity_profiles || p.view.attachment_limits || p.view.internalized_substrates ||
-        p.view.metabolism.width || p.view.hypoxia_memory || p.view.ancestry ||
+        p.view.metabolism.width || p.view.intracellular_substrates || p.view.hypoxia_memory || p.view.ancestry ||
         !p.view.orientation || !p.view.pressure ||
         count < resident_transfer_rows)
         return 0;
@@ -476,6 +476,21 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     }
     else
         snapshot.internalized_substrates.clear();
+    if (p.view.intracellular_substrates)
+    {
+        snapshot.intracellular_substrates.resize(static_cast<std::size_t>(count) * p.view.substrates_count);
+        download_bytes(snapshot.intracellular_substrates.data(), p.view.intracellular_substrates,
+                       snapshot.intracellular_substrates.size() * sizeof(real));
+    }
+    else
+        snapshot.intracellular_substrates.clear();
+    snapshot.membrane_release.resize(p.membrane_layout.size());
+    snapshot.membrane_transfer.resize(p.membrane_layout.size());
+    for (std::size_t i = 0; i < p.membrane_layout.size(); ++i)
+    {
+        snapshot.membrane_release[i] = p.membrane_layout[i].release;
+        snapshot.membrane_transfer[i] = p.membrane_layout[i].transfer;
+    }
     snapshot.tracks_hypoxia = p.view.hypoxia_memory != nullptr;
     snapshot.tracks_lineage = p.view.ancestry != nullptr;
     if (snapshot.tracks_hypoxia)

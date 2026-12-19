@@ -21,7 +21,7 @@ Metabolism and growth share a first benchmark. Adaptation needs a changing envir
 
 The [coupled example](../../../examples/tumor_biology/README.md) exercises the first implementation of all six features in one model. Its timings and geometry are test inputs. The [human HCT116 comparison](../../../examples/metabolism/README.md#where-this-approximation-misses-the-measurements) documents the limits of the current uptake curve.
 
-The first integration checks passed locally on the SYCL CPU test device. They cover restart across an oxygen switch, starvation, pressure-dependent cycle entry, vascular washout, lineage through division and ingestion, and the native Python entry point. The CUDA build passed model validation. Physical GPU execution and performance measurements remain pending.
+The first integration checks passed locally on the SYCL CPU test device. They cover restart across an oxygen switch, starvation, pressure-dependent cycle entry, vascular washout, lineage through division and ingestion, and the native Python entry point. The CUDA build passed model validation. Physical GPU execution and performance measurements remain pending. The current checkout audit, H200 runs, HCT116 comparison, and frozen melanoma benchmark results are recorded in [real-simul-record.md](real-simul-record.md), with per-feature tuning and evidence in the [feature map](feature-map.md). The active metabolism build-out objective is in the [metabolism goal](metabolism-goal.md), with oxygen adaptation tracked in the [adaptation goal](adaptation-goal.md).
 
 ## Keep one model description
 

@@ -140,10 +140,19 @@ void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definit
     if (source->kind == Signal_Kind::metabolic_uptake && !definition->phenotype.metabolic_uptake.contains(source->target))
         throw std::invalid_argument("No " + signal + " configured for " + cell_type);
     if (source->kind == Signal_Kind::metabolic_release &&
-        (!definition->phenotype.glycolysis || definition->phenotype.glycolysis->lactate != source->target))
+        (!definition->phenotype.glycolysis || definition->phenotype.glycolysis->lactate != source->target) &&
+        std::none_of(definition->phenotype.conversions.begin(), definition->phenotype.conversions.end(),
+                     [&](const auto& pathway) { return pathway.product == source->target; }))
         throw std::invalid_argument("No " + signal + " configured for " + cell_type);
     if (source->kind == Signal_Kind::hypoxia_memory && !definition->phenotype.hypoxia.threshold)
         throw std::invalid_argument("No hypoxia response configured for " + cell_type);
+    const auto has_membrane = [&](unsigned int substrate) {
+        return std::any_of(definition->phenotype.membrane.begin(), definition->phenotype.membrane.end(),
+            [&](const auto& exchange) { return exchange.substrate == substrate; });
+    };
+    if ((source->kind == Signal_Kind::metabolic_consumption ||
+         source->kind == Signal_Kind::intracellular_concentration) && !has_membrane(source->target))
+        throw std::invalid_argument("No membrane exchange configured for " + signal + " in " + cell_type);
     const auto target = signals.describe_behavior(behavior_index);
     if (target.kind == Behavior_Kind::uptake && definition->phenotype.metabolic_uptake.contains(target.target))
         throw std::invalid_argument("Cannot target linear uptake for a metabolic substrate: " + behavior);

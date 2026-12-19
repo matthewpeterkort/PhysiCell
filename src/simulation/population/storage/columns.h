@@ -202,6 +202,15 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     }
     if (initial.track_internalized_substrates)
         view.internalized_substrates = columns.allocate<real>(slots, false, view.substrates_count);
+    if (!initial.metabolism.membrane.empty())
+    {
+        view.intracellular_substrates = columns.allocate<real>(slots, false, view.substrates_count);
+        p.membrane_parameters.upload(initial.metabolism.membrane);
+        view.membrane = p.membrane_parameters.data();
+        p.membrane_lysis_release = std::any_of(initial.metabolism.membrane.begin(), initial.metabolism.membrane.end(),
+            [](const auto& parameters) { return parameters.release > 0; });
+        p.membrane_layout = initial.metabolism.membrane;
+    }
     if (!initial.metabolism.columns.empty())
     {
         p.metabolic_columns = initial.metabolism.columns;
@@ -333,6 +342,13 @@ static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cel
     if (view.internalized_substrates)
         for (unsigned int s = 0; s < view.substrates_count; ++s)
             view.internalized_at(slot)[s] = real(0);
+    if (view.intracellular_substrates)
+        for (unsigned int s = 0; s < view.substrates_count; ++s)
+        {
+            const auto initial = view.membrane ?
+                view.membrane[static_cast<std::size_t>(seed.state.type) * view.substrates_count + s].initial : real(0);
+            view.intracellular_at(slot)[s] = initial * seed.state.total_volume * real(1e-3);
+        }
     view.metabolism.clear(slot);
     view.rule_state.seed(slot);
 }
@@ -351,5 +367,8 @@ static KOKKOS_FUNCTION void resident_copy_columns(const resident_view& view, cel
     if (view.internalized_substrates)
         for (unsigned int s = 0; s < view.substrates_count; ++s)
             view.internalized_at(to)[s] = view.internalized_at(from)[s];
+    if (view.intracellular_substrates)
+        for (unsigned int s = 0; s < view.substrates_count; ++s)
+            view.intracellular_at(to)[s] = view.intracellular_at(from)[s];
 }
 } // namespace BioFVM

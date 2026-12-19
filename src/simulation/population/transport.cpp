@@ -35,6 +35,7 @@ static void exchange_substrates(gpu_resident_cells& p, real dt, const secretion_
     const auto scope = p.partitions.active(p.work_rows) ? device_scope::all : field.transport;
     field.devices.dispatch(scope, resident_blocks(rows), [&](const ExecutionSpace& space, auto first, auto count) {
         resident_metabolism<sorted_keys>(space, static_cast<std::size_t>(count) * resident_block, first, p, dt);
+        resident_lysis_release<sorted_keys>(space, static_cast<std::size_t>(count) * resident_block, first, p);
     });
 }
 
@@ -57,6 +58,24 @@ static void update_hypoxia(const ExecutionSpace& space, std::size_t work, unsign
             auto& memory = view.hypoxia_memory[slot];
             memory = response.advance(memory, oxygen, dt);
         }
+    });
+}
+
+void release_removed_cells(gpu_resident_cells& p)
+{
+    if (!p.membrane_lysis_release || !p.view.intracellular_substrates)
+        return;
+    if (!p.diffusion_index.ranges || !p.diffusion_index.sorted_slots)
+        return;
+    auto& field = p.field;
+    const auto rows = static_cast<std::size_t>(p.work_rows);
+    const auto scope = p.partitions.active(p.work_rows) ? device_scope::all : field.transport;
+    field.devices.dispatch(scope, resident_blocks(rows), [&](const ExecutionSpace& space, auto first, auto count) {
+        const auto work = static_cast<std::size_t>(count) * resident_block;
+        if (p.diffusion_index.layout == bin_layout::sorted_keys)
+            resident_lysis_release<true>(space, work, first, p, true);
+        else
+            resident_lysis_release<false>(space, work, first, p, true);
     });
 }
 

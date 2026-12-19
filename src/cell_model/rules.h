@@ -78,7 +78,8 @@ enum class Signal_Kind
 {
     unsupported, substrate, internalized, gradient, pressure, volume, damage, dead, contact_live, contact_dead,
     contact_type, contact_apoptotic, contact_necrotic, constant_zero, custom_scalar, time, attacking,
-    damage_delivered, total_attack_time, apoptotic, necrotic, metabolic_uptake, metabolic_release, hypoxia_memory
+    damage_delivered, total_attack_time, apoptotic, necrotic, metabolic_uptake, metabolic_consumption,
+    metabolic_release, intracellular_concentration, hypoxia_memory
 };
 
 struct Signal_Descriptor

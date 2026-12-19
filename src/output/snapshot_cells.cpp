@@ -221,11 +221,16 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 			value(0.0);
 	else
 		buffer_array(snapshot.internalized_substrates.data() + slot * substrates, substrates);
-	// Stock molecular defaults release zero on removal and transfer all on ingestion.
 	for (int s = 0; s < substrates; ++s)
-		value(0.0);
+	{
+		const auto index = static_cast<std::size_t>(row.type) * substrates + s;
+		value(index < snapshot.membrane_release.size() ? snapshot.membrane_release[index] : 0.0);
+	}
 	for (int s = 0; s < substrates; ++s)
-		value(1.0);
+	{
+		const auto index = static_cast<std::size_t>(row.type) * substrates + s;
+		value(index < snapshot.membrane_transfer.size() ? snapshot.membrane_transfer[index] : 1.0);
+	}
 
 	// Interactions, transitions, and integrity
 	value(rule_rate(resident_behavior::dead_phagocytosis, 0, interactions.apoptotic_phagocytosis_rate));
@@ -256,6 +261,14 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(row.phenotype.repair_rate);
 	for (std::size_t i = 0; i < snapshot.metabolic_columns.size(); ++i)
 		value(snapshot.metabolic_rates.empty() ? 0 : snapshot.metabolic_rates[slot * snapshot.metabolic_columns.size() + i]);
+	if (!snapshot.intracellular_substrates.empty())
+		for (const auto& column : snapshot.metabolic_columns)
+			if (column.direction == metabolic_direction::consumption)
+			{
+				const auto amount = snapshot.intracellular_substrates[
+					slot * static_cast<std::size_t>(substrates) + column.substrate];
+				value(total > 0 ? amount / (total * 1e-3) : 0);
+			}
 	if (snapshot.tracks_hypoxia)
 		value(snapshot.hypoxia_memory[slot]);
 

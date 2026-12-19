@@ -17,15 +17,22 @@ struct michaelis_menten
     }
 };
 
-// Net lactate export follows the glucose actually allocated to this cell.
-struct lactate_production
+// Mao et al. Eq. S8 membrane mass-transfer coefficients in micron/min and
+// initial intracellular concentration in mM.
+struct resident_membrane
 {
-    unsigned int glucose_column;
-    real normal_yield, hypoxic_yield;
+    real inward, outward, initial, release, transfer;
+};
 
-    PC_HOST_DEVICE real release(real glucose_uptake, real memory) const
+// Net product release follows the substrate actually allocated to this cell.
+struct product_release
+{
+    unsigned int source_column{};
+    real normal_yield{}, hypoxic_yield{};
+
+    PC_HOST_DEVICE real release(real source_uptake, real memory) const
     {
-        return glucose_uptake * (normal_yield + memory * (hypoxic_yield - normal_yield));
+        return source_uptake * (normal_yield + memory * (hypoxic_yield - normal_yield));
     }
 };
 
