@@ -99,6 +99,7 @@ Set a unique `name` and nonnegative unique integer `ID` on each entry in `cell_d
 | `phenotype.motility.options.advanced_chemotaxis.{enabled,normalize_each_gradient}` and `chemotactic_sensitivities[].{substrate,value}` | Supported. Combine gradients with signed substrate weights and optionally normalize each gradient before combining. |
 | `phenotype.secretion[].{name,secretion_rate,secretion_target,uptake_rate,net_export_rate}` | Supported. Sets secretion toward a saturation concentration, uptake and a net export term for a named substrate. |
 | `phenotype.metabolism.uptake[].{substrate,max_rate,half_saturation}` | Optional [saturable uptake](#saturable-uptake) for living cells. Available in Python and YAML. |
+| `phenotype.metabolism.glycolysis` | Optional [lactate release](#glucose-dependent-lactate-release) based on the glucose allocated to a cell. |
 | `phenotype.cell_interactions.{dead_phagocytosis_rate,apoptotic_phagocytosis_rate,necrotic_phagocytosis_rate}` | Supported. The general dead-cell rate supplies defaults for apoptosis and necrosis. Explicit category rates override it. |
 | `phenotype.cell_interactions.{live_phagocytosis_rates,attack_rates,fusion_rates}[].{name,value}` | Supported. Sets the per-target rates by cell type name. |
 | `phenotype.cell_interactions.{attack_damage_rate,attack_duration}` | Supported. Controls damage dealt over an attack and expected attack duration. |
@@ -110,11 +111,19 @@ Set a unique `name` and nonnegative unique integer `ID` on each entry in `cell_d
 
 Each entry binds one existing substrate to one Michaelis–Menten curve. Use `min` for time, `micron` for distance and `mM` or `uM` for concentration. Supply a positive `max_rate` in fmol/cell/min and a positive `half_saturation` in the field's concentration units. A field in mmHg needs a separate conversion to dissolved concentration before use. See the [HCT116 example](../examples/metabolism/README.md) for Python and YAML.
 
-At each diffusion step, ordinary secretion, linear uptake and export run first. For a local concentration `C`, a living cell requests `max_rate × C / (half_saturation + C)`. All cells requesting that nutrient in the same voxel see the same concentration. If their combined demand over the step exceeds the available amount, each receives the same fraction of its request. Fixed faces then replenish the medium. Check sensitivity to `dt_diffusion` when depletion is fast.
+At each diffusion step, ordinary secretion, linear uptake and export run first. For a local concentration `C`, a living cell requests `max_rate × C / (half_saturation + C)`. All cells requesting that nutrient in the same voxel see the same concentration. If their combined demand over the step exceeds the available amount, each receives the same fraction of its request. Metabolic release follows all uptake, then fixed faces replenish the medium. Check sensitivity to `dt_diffusion` when depletion is fast.
 
-An omitted block inherits the parent's kinetics. Supplying `uptake` replaces the collection. Use `uptake: []` or `Metabolism()` to clear it. For a given cell type and substrate, leave the linear `uptake_rate` at zero and omit linear uptake overrides from CSVs, distributions and rules. Other cell types can use linear uptake on the same field.
+An omitted block inherits the parent's kinetics. Supplying `metabolism` replaces the uptake collection and any inherited glycolysis settings together. Use `uptake: []` or `Metabolism()` to clear both. For a given cell type and substrate, leave the linear `uptake_rate` at zero and omit linear uptake overrides from CSVs, distributions and rules. Other cell types can use linear uptake on the same field.
 
 Both snapshot layouts expose `metabolic_uptake_<substrate>` in fmol/min for each active nutrient. The value is the last realized rate. It starts at zero for new cells, including daughters. At the next exchange a dead or out-of-domain cell reports zero. Internalized amounts, when enabled, include this exchange in the existing field concentration times voxel volume units. These amounts track net exchange and say nothing about downstream reactions.
+
+### Glucose-dependent lactate release
+
+Set `Metabolism(glycolysis=Glycolysis(...), uptake=[...])` in Python or add a `glycolysis` block alongside `uptake` in YAML. Declare two distinct concentration fields. The keys `glucose` and `lactate` default to those field names. The glucose field must have an uptake curve. Release in fmol/min equals realized glucose uptake times `lactate_per_glucose`, a required molar yield between zero and two inclusive. The upper bound follows from the carbon in one glucose molecule and [the glycolytic pathway](https://pmc.ncbi.nlm.nih.gov/articles/PMC10971686/). The calculation models immediate export. It omits stored carbon, other fuels, ATP and pH.
+
+For an oxygen response, configure `phenotype.adaptation` with a separate oxygen field, `threshold` in field units, positive `induction_time` and `recovery_time` in minutes, and optional `initial` memory from zero to one. Below threshold the memory approaches one exponentially. At or above threshold it decays toward zero. Each exchange uses memory at the start of that step. The glucose maximum and yield interpolate linearly from the baseline values to `max_rate × hypoxic_uptake_factor` and `hypoxic_lactate_per_glucose`. The multiplier is positive and defaults to one. The second yield defaults to the first. [The HCT116 comparison](../examples/metabolism/README.md#test-lactate-release) distinguishes the measured inputs from the assumptions.
+
+Read `metabolic_release_<substrate>` in either snapshot layout or use `metabolic release of lactate` in a rule on the producing type. The value is the last release rate in fmol/min, before other processes change the field. Cells can consume the released lactate from the next diffusion step onward. Internalized substrate tracking subtracts export, so a net producer can have a negative balance.
 
 ## Initial cells
 
@@ -148,7 +157,7 @@ The [six-pair example](../examples/immune_heterogeneity/README.md) shows how to 
 
 | Kind | Supported names |
 | --- | --- |
-| Inputs | Extracellular substrate concentrations, internalized amounts, metabolic uptake, gradient magnitude, volume, time, custom scalars, pressure, damage, damage delivered, attacking, total attack time, death state, and live, dead, apoptotic, necrotic, and cell-type contacts. Basement membrane and other-dead contacts read zero in stock models. |
+| Inputs | Extracellular substrate concentrations, internalized amounts, metabolic uptake and release, hypoxia memory, gradient magnitude, volume, time, custom scalars, pressure, damage, damage delivered, attacking, total attack time, death state, and live, dead, apoptotic, necrotic, and cell-type contacts. Basement membrane and other-dead contacts read zero in stock models. |
 | Targets | Substrate exchange, custom scalars, cycle entry and phase exit rates, apoptosis and necrosis, motility and chemotaxis, movability, damage and repair, adhesion and repulsion, attachment and detachment, phagocytosis, fusion, attack settings, immunogenicity, type transformation, and asymmetric division probabilities. |
 
 Behavior aliases share one rule per cell type and target. Their signals are processed in file order.

@@ -189,7 +189,7 @@ class CellType:
             adaptation=adaptation, matrix_response=matrix_response,
         )._settings()
         existing = self._definition.setdefault("phenotype", {})
-        for key in ("cycle", "growth", "adaptation", "matrix_response"):
+        for key in ("cycle", "metabolism", "growth", "adaptation", "matrix_response"):
             if key in updates:
                 existing[key] = updates.pop(key)
         motility_options = updates.get("motility", {}).get("options", {})

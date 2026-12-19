@@ -120,8 +120,8 @@ static void resident_secretion(const ExecutionSpace& space, std::size_t work_ite
 }
 
 template<bool sorted_keys>
-static void resident_metabolic_uptake(const ExecutionSpace& space, std::size_t work_items, unsigned int first,
-                                      gpu_resident_cells& p, real dt)
+static void resident_metabolism(const ExecutionSpace& space, std::size_t work_items, unsigned int first,
+                                gpu_resident_cells& p, real dt)
 {
     auto& field = p.field;
     const auto voxels = field.p.nv;
@@ -130,16 +130,45 @@ static void resident_metabolic_uptake(const ExecutionSpace& space, std::size_t w
     const auto* cells = p.view.cells;
     const auto* control = p.view.control;
     const auto fluxes = p.view.metabolism;
+    const auto* memory = p.view.hypoxia_memory;
     const auto substrates = p.view.substrates_count;
     auto* internalized = p.view.internalized_substrates;
     const auto volume = p.voxel_volume;
     const auto offset = static_cast<std::uint64_t>(first) * resident_block;
+    std::size_t product_offset = 0;
     for (unsigned int column = 0; column < fluxes.width; ++column)
     {
-        const auto nutrient = p.nutrients[column];
-        const auto* kinetics = p.metabolic_kinetics.data() + static_cast<std::size_t>(column) * p.types_count;
+        const auto nutrient = p.metabolic_columns[column];
         auto* density = field.concentrations.data() + static_cast<std::size_t>(nutrient.substrate) * voxels;
         const auto scale = dt * nutrient.concentration_per_fmol;
+        // All uptake kernels run first. Products become available for uptake on the next step.
+        if (nutrient.direction == metabolic_direction::release)
+        {
+            const auto* yields = p.metabolic_yields.data() + product_offset;
+            product_offset += p.types_count;
+            Kokkos::parallel_for("metabolic_release", RowRange(space, 0, work_items),
+                KOKKOS_LAMBDA(std::size_t flat) {
+                    const auto bin = exchange_voxel<sorted_keys>::locate(offset + flat, ranges, control->count, voxels);
+                    if (bin.first == bin.limit)
+                        return;
+                    real total = 0;
+                    for (auto i = bin.first; bin.contains(i, ranges); ++i)
+                    {
+                        const auto slot = slots[i];
+                        const auto product = yields[cells[slot].type];
+                        const auto uptake = fluxes.at(slot, product.glucose_column);
+                        const auto rate = product.release(uptake, memory ? memory[slot] : real(0));
+                        fluxes.at(slot, column) = rate;
+                        total += rate;
+                        if (internalized)
+                            internalized[static_cast<std::size_t>(slot) * substrates + nutrient.substrate] -=
+                                rate * scale * volume;
+                    }
+                    density[bin.voxel] += total * scale;
+                });
+            continue;
+        }
+        const auto* kinetics = p.metabolic_kinetics.data() + static_cast<std::size_t>(column) * p.types_count;
         Kokkos::parallel_for("metabolic_uptake", RowRange(space, 0, work_items),
             KOKKOS_LAMBDA(std::size_t flat) {
                 const auto bin = exchange_voxel<sorted_keys>::locate(offset + flat, ranges, control->count, voxels);
@@ -151,7 +180,8 @@ static void resident_metabolic_uptake(const ExecutionSpace& space, std::size_t w
                 {
                     const auto slot = slots[i];
                     const auto& cell = cells[slot];
-                    const auto rate = cell.death < 0 ? kinetics[cell.type].demand(concentration) : real(0);
+                    const auto rate = cell.death < 0
+                        ? kinetics[cell.type].demand(concentration, memory ? memory[slot] : real(0)) : real(0);
                     fluxes.at(slot, column) = rate;
                     total += rate;
                 }

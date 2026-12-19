@@ -100,15 +100,12 @@ static gpu_rule pack_rule(const Hypothesis_Rule& rule, std::size_t type_count, r
         case Signal_Kind::pressure: packed.source = gpu_rule_input::pressure; break;
         case Signal_Kind::internalized: packed.source = gpu_rule_input::internalized; packed.index = input.source.target; break;
         case Signal_Kind::metabolic_uptake:
+        case Signal_Kind::metabolic_release:
         {
-            const auto& nutrients = metabolism.nutrients;
-            const auto match = std::find_if(nutrients.begin(), nutrients.end(), [&](const auto& nutrient) {
-                return nutrient.substrate == input.source.target;
-            });
-            if (match == nutrients.end())
-                throw std::logic_error("Missing metabolic uptake column for rule " + rule.behavior);
-            packed.source = gpu_rule_input::metabolic_uptake;
-            packed.index = static_cast<unsigned int>(match - nutrients.begin());
+            const auto direction = input.source.kind == Signal_Kind::metabolic_uptake
+                ? metabolic_direction::uptake : metabolic_direction::release;
+            packed.source = gpu_rule_input::metabolic_flux;
+            packed.index = metabolism.column_index(direction, input.source.target);
             break;
         }
         case Signal_Kind::hypoxia_memory: packed.source = gpu_rule_input::hypoxia_memory; break;
@@ -533,15 +530,7 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
         type.growth = phenotype.growth;
         type.matrix_guidance = phenotype.matrix_guidance;
         if (type.growth.source == supply_source::uptake)
-        {
-            const auto& nutrients = initial.metabolism.nutrients;
-            const auto it = std::find_if(nutrients.begin(), nutrients.end(), [&](auto n) {
-                return n.substrate == type.growth.input;
-            });
-            if (it == nutrients.end())
-                throw std::logic_error("Missing growth uptake column");
-            type.growth.input = static_cast<unsigned int>(it - nutrients.begin());
-        }
+            type.growth.input = initial.metabolism.column_index(metabolic_direction::uptake, type.growth.input);
 		for (unsigned int d = 0; d < resident_death_models; ++d)
 		{
 			const auto& parameters = death.parameters(d);

@@ -276,8 +276,8 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     add("damage", "none", 1);
     add("damage_rate", "1/min", 1, true);
     add("damage_repair_rate", "1/min", 1, true);
-    for (const auto& nutrient : snapshot.nutrients)
-        add("metabolic_uptake_" + field.density_names[nutrient.substrate], "fmol/min", 1);
+    for (const auto& column : snapshot.metabolic_columns)
+        add(column.name(field.density_names[column.substrate]), "fmol/min", 1);
     if (snapshot.tracks_hypoxia)
         add("hypoxia_memory", "none", 1);
     const auto& custom = schema.custom_data;

@@ -43,28 +43,71 @@ class MichaelisMenten:
 
 
 @dataclass(frozen=True, kw_only=True)
+class Glycolysis:
+    """Net lactate released per glucose taken up, optionally modulated by HypoxiaResponse."""
+
+    lactate_per_glucose: float
+    glucose: str = "glucose"
+    lactate: str = "lactate"
+    hypoxic_uptake_factor: float = 1
+    hypoxic_lactate_per_glucose: float | None = None
+
+    def __post_init__(self) -> None:
+        _name(self.glucose)
+        _name(self.lactate)
+        if self.glucose == self.lactate:
+            raise ValueError("Glucose and lactate must be different substrates")
+        _positive("hypoxic_uptake_factor", self.hypoxic_uptake_factor)
+        for key in ("lactate_per_glucose", "hypoxic_lactate_per_glucose"):
+            value = getattr(self, key)
+            if key == "hypoxic_lactate_per_glucose" and value is None:
+                continue
+            _positive(key, value, zero_ok=True)
+            if value > 2:
+                raise ValueError(f"{key} cannot exceed two lactates per glucose")
+
+    @classmethod
+    def _read(cls, settings: Mapping[str, Any]) -> Glycolysis:
+        return cls(**{key: value if key in ("glucose", "lactate") else float(value)
+                      for key, value in settings.items()})
+
+
+@dataclass(frozen=True, kw_only=True)
 class Metabolism:
-    """Nutrients consumed by living cells. An empty sequence clears inherited uptake."""
+    """Nutrient uptake and optional glucose-dependent lactate release in living cells."""
 
     uptake: Sequence[MichaelisMenten] = ()
+    glycolysis: Glycolysis | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "uptake", tuple(self.uptake))
         if any(not isinstance(rate, MichaelisMenten) for rate in self.uptake):
             raise TypeError("Metabolism uptake must contain MichaelisMenten values")
-        if len({rate.substrate for rate in self.uptake}) != len(self.uptake):
+        nutrients = {rate.substrate for rate in self.uptake}
+        if len(nutrients) != len(self.uptake):
             raise ValueError("Specify metabolic uptake only once per substrate")
+        if self.glycolysis is not None:
+            if not isinstance(self.glycolysis, Glycolysis):
+                raise TypeError("Metabolism glycolysis requires a Glycolysis value")
+            if self.glycolysis.glucose not in nutrients:
+                raise ValueError(f"Glycolysis requires uptake of {self.glycolysis.glucose!r}")
 
     def _settings(self) -> dict[str, Any]:
-        return {"uptake": [asdict(rate) for rate in self.uptake]}
+        settings: dict[str, Any] = {"uptake": [asdict(rate) for rate in self.uptake]}
+        if self.glycolysis is not None:
+            settings["glycolysis"] = {k: v for k, v in asdict(self.glycolysis).items() if v is not None}
+        return settings
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> Metabolism:
-        return cls(uptake=[
-            MichaelisMenten(substrate=row["substrate"], max_rate=float(row["max_rate"]),
-                            half_saturation=float(row["half_saturation"]))
-            for row in settings["uptake"]
-        ])
+        return cls(
+            uptake=[
+                MichaelisMenten(substrate=row["substrate"], max_rate=float(row["max_rate"]),
+                                half_saturation=float(row["half_saturation"]))
+                for row in settings["uptake"]
+            ],
+            glycolysis=Glycolysis._read(settings["glycolysis"]) if "glycolysis" in settings else None,
+        )
 
 
 @dataclass(frozen=True, kw_only=True)

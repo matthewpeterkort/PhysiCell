@@ -27,6 +27,14 @@ int main()
     assert(kinetics.demand(2) == 2);
     assert(kinetics.demand(6) == 3);
     assert(kinetics.demand(1e6) < 4);
+    assert(kinetics.demand(2, 1) == kinetics.demand(2));
+    const michaelis_menten responsive{4, 2, 12};
+    const lactate_production lactate{0, 1, 2};
+    assert(responsive.demand(2, real(0.5)) == 4);
+    assert(responsive.demand(2, 1) == 6);
+    assert(lactate.release(0, 1) == 0);
+    assert(lactate.release(4, real(0.5)) == 6);
+    assert(lactate.release(6, 1) == 12);
     const auto scarce = consume_nutrient(1, 2 + 6, real(0.5));
     assert(scarce.remaining == 0 && scarce.fraction == real(0.25));
     const auto fed = consume_nutrient(8, 2 + 6, real(0.5));

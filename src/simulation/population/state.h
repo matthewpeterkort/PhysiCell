@@ -286,8 +286,9 @@ struct gpu_resident_cells
     device_buffer<resident_seed> insertion_seeds;
     device_buffer<type_pair_strength> type_pair_strengths;
     device_buffer<resident_substrate> substrates;
-    std::vector<metabolic_nutrient> nutrients;
+    std::vector<metabolic_column> metabolic_columns;
     device_buffer<michaelis_menten> metabolic_kinetics;
+    device_buffer<lactate_production> metabolic_yields;
     device_buffer<lineage_event> lineage_events;
     device_buffer<unsigned long long> lineage_event_count;
     std::shared_ptr<const std::vector<resident_substrate>> snapshot_substrate_profiles;

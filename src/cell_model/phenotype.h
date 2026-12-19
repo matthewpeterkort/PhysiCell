@@ -72,6 +72,7 @@
 #include <vector>
 #include <string>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <map> 
 
@@ -307,6 +308,13 @@ struct Michaelis_Menten
     double half_saturation;
 };
 
+struct Glycolysis
+{
+    unsigned int glucose, lactate;
+    double lactate_per_glucose, hypoxic_lactate_per_glucose;
+    double hypoxic_uptake_factor;
+};
+
 class Phenotype
 {
  private:
@@ -320,6 +328,7 @@ class Phenotype
 	Motility motility; 
 	Secretion secretion; 
 	std::map<unsigned int, Michaelis_Menten> metabolic_uptake;
+    std::optional<Glycolysis> glycolysis;
 	BioFVM::growth_control growth;
 	BioFVM::hypoxia_response hypoxia;
 	BioFVM::real matrix_guidance{};

@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <span>
+#include <string>
 
 namespace BioFVM {
 
@@ -121,11 +122,28 @@ struct resident_imports
     std::size_t size() const noexcept { return types.size(); }
 };
 
+enum class metabolic_direction : unsigned char { uptake, release };
+
+struct metabolic_column
+{
+    unsigned int substrate;
+    real concentration_per_fmol;
+    metabolic_direction direction;
+
+    std::string name(const std::string& field) const
+    {
+        return (direction == metabolic_direction::uptake ? "metabolic_uptake_" : "metabolic_release_") + field;
+    }
+};
+
 struct metabolic_program
 {
-    std::vector<metabolic_nutrient> nutrients;
-    // One contiguous row of cell-type kinetics for each active nutrient.
+    // Uptake columns precede releases. Each column has one row of per-type parameters.
+    std::vector<metabolic_column> columns;
     std::vector<michaelis_menten> kinetics;
+    std::vector<lactate_production> yields;
+
+    unsigned int column_index(metabolic_direction direction, unsigned int substrate) const;
 };
 
 struct Population_Setup
@@ -247,7 +265,7 @@ struct resident_snapshot
     std::vector<resident_attack_state> attacks;
     std::vector<real> custom_values;
     std::vector<real> internalized_substrates;
-    std::vector<metabolic_nutrient> nutrients;
+    std::vector<metabolic_column> metabolic_columns;
     std::vector<real> metabolic_rates;
     bool tracks_hypoxia = false, tracks_lineage = false;
     std::vector<real> hypoxia_memory;

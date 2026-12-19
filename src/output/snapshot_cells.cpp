@@ -254,8 +254,8 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(row.phenotype.damage);
 	value(row.phenotype.damage_rate);
 	value(row.phenotype.repair_rate);
-	for (std::size_t i = 0; i < snapshot.nutrients.size(); ++i)
-		value(snapshot.metabolic_rates.empty() ? 0 : snapshot.metabolic_rates[slot * snapshot.nutrients.size() + i]);
+	for (std::size_t i = 0; i < snapshot.metabolic_columns.size(); ++i)
+		value(snapshot.metabolic_rates.empty() ? 0 : snapshot.metabolic_rates[slot * snapshot.metabolic_columns.size() + i]);
 	if (snapshot.tracks_hypoxia)
 		value(snapshot.hypoxia_memory[slot]);
 

@@ -12,6 +12,7 @@ import pytest
 import yaml
 from physicell import InitialConditions, Metabolism, MichaelisMenten, Model, Snapshot
 
+from examples.metabolism.exchange import HYPOXIA, NORMOXIA, flux_model
 from examples.tumor_biology.model import tissue
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,6 +54,16 @@ def test_checkpoint_paths_before_launch(tmp_path):
 @pytest.mark.gpu
 @pytest.mark.usefixtures("native_extension")
 class TestPythonBindings:
+    @pytest.mark.parametrize("hypoxic, reference", [(False, NORMOXIA), (True, HYPOXIA)])
+    def test_glucose_lactate_exchange(self, tmp_path, hypoxic, reference):
+        model = flux_model(hypoxic=hypoxic)
+        result = model.simulate(output_dir=tmp_path / "exchange", snapshots=True)
+        final = result.final_snapshot
+        assert final.cell_column("metabolic_uptake_glucose")[0] == pytest.approx(reference.glucose / 60)
+        assert final.cell_column("metabolic_release_lactate")[0] == pytest.approx(reference.lactate / 60)
+        assert final.cell_column("metabolic_uptake_oxygen")[0] > 0
+        assert final.substrate("lactate")[0] == pytest.approx(reference.lactate * result.simulation_time / 60 / 2000)
+
     def test_coupled_tissue_model(self, tmp_path):
         run = tissue().simulate(output_dir=tmp_path / "coupled", snapshots=True, cell_capacity=32)
         assert run.cell_count == 4

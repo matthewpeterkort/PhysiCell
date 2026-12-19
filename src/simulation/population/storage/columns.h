@@ -202,11 +202,12 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     }
     if (initial.track_internalized_substrates)
         view.internalized_substrates = columns.allocate<real>(slots, false, view.substrates_count);
-    if (!initial.metabolism.nutrients.empty())
+    if (!initial.metabolism.columns.empty())
     {
-        p.nutrients = initial.metabolism.nutrients;
+        p.metabolic_columns = initial.metabolism.columns;
         p.metabolic_kinetics.upload(initial.metabolism.kinetics);
-        const auto width = static_cast<unsigned int>(p.nutrients.size());
+        p.metabolic_yields.upload(initial.metabolism.yields);
+        const auto width = static_cast<unsigned int>(p.metabolic_columns.size());
         view.metabolism = {columns.allocate<real>(slots, false, width), width};
     }
     if (initial.substrates.size() > initial.types.size() * view.substrates_count)

@@ -580,7 +580,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		{
 			resident_snapshot snapshot;
 			snapshot.frame = initial.motion.diffusion_grid.frame;
-			snapshot.nutrients = initial.metabolism.nutrients;
+			snapshot.metabolic_columns = initial.metabolism.columns;
 			snapshot.cells.swap(initial.cells);
 			snapshot.locations.swap(initial.locations);
 			snapshot.custom_values.swap(initial.custom_values);
@@ -702,7 +702,7 @@ Resident_Population::Resident_Population(Microenvironment& field, const Cell_Def
 		else
 		{
 			snapshot.imports = std::move(initial.imports);
-			snapshot.nutrients = std::move(initial.metabolism.nutrients);
+		snapshot.metabolic_columns = std::move(initial.metabolism.columns);
 			snapshot.seed_types.swap(initial.seed_types);
 			snapshot.locations.swap(initial.locations);
 			snapshot.custom_values.swap(initial.custom_values);

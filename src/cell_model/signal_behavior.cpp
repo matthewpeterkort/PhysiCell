@@ -281,9 +281,11 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 
     for (int i = 0; i < m; ++i)
     {
-        const auto name = "metabolic uptake of " + microenvironment.density_names[i];
-        signal_to_int[name] = ++map_index;
+        const auto& name = microenvironment.density_names[i];
+        signal_to_int["metabolic uptake of " + name] = ++map_index;
         describe_signal(map_index, Signal_Kind::metabolic_uptake, i);
+        signal_to_int["metabolic release of " + name] = ++map_index;
+        describe_signal(map_index, Signal_Kind::metabolic_release, i);
     }
 
 

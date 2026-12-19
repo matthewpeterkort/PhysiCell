@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 from physicell import Snapshot
 
+from examples.metabolism.glucose_report import glucose_rows
 from scripts.render_svg import render
 
 
@@ -72,6 +73,29 @@ class TestSnapshot:
         path = self.root / "state.json"
         path.write_text(json.dumps(self.meta))
         return Snapshot(path)
+
+    @pytest.mark.parametrize("schema", [1, 4])
+    def test_glucose_report(self, schema):
+        self.meta.update(schema_version=schema, simulation_time=0)
+        self.meta["mesh"].update(units="micron", bounding_box=[0, -10, -5, 20, 10, 5])
+        self.meta["fields"]["substrates"][0].update(name="glucose", units="mM")
+        self.meta["cells"]["columns"][-1].update(name="metabolic_uptake_glucose", units="fmol/min")
+        for name in ("initial", "output00000001", "final"):
+            self.meta["fields"].update(file=f"{name}_field")
+            if schema == 1:
+                write_mat(self.root / f"{name}_field", self.field)
+            else:
+                self.meta["fields"]["layout"] = "voxel-major-f64-le"
+                self.field[:, 4:].tofile(self.root / f"{name}_field")
+            (self.root / f"{name}.json").write_text(json.dumps(self.meta))
+            if name == "initial":
+                self.meta["simulation_time"] = 5
+                self.field[:, 4] -= 1
+                self.field[:, 4] *= 1000
+                self.meta["fields"]["substrates"][0]["units"] = "uM"
+
+        rows = list(glucose_rows(self.root, center=(5, -5, 0), radius=12, uptake_only=True))
+        np.testing.assert_allclose(rows, [[0, 104, 1, 11, 26, 0], [5, 100, 1, 10, 25, 4]])
 
     def check_cells(self):
         snapshot = self.snapshot()

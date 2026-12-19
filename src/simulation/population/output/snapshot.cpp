@@ -488,7 +488,7 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
         snapshot.ancestry.resize(count);
         download_bytes(snapshot.ancestry.data(), p.view.ancestry, count * sizeof(lineage_entry));
     }
-    snapshot.nutrients = p.nutrients;
+    snapshot.metabolic_columns = p.metabolic_columns;
     snapshot.metabolic_rates.resize(static_cast<std::size_t>(count) * p.view.metabolism.width);
     if (!snapshot.metabolic_rates.empty())
         download_bytes(snapshot.metabolic_rates.data(), p.view.metabolism.values,

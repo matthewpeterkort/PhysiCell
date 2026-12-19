@@ -28,13 +28,13 @@ template<bool sorted_keys>
 static void exchange_substrates(gpu_resident_cells& p, real dt, const secretion_input* inputs)
 {
     enqueue_secretion<sorted_keys>(p, dt, inputs);
-    if (p.nutrients.empty())
+    if (p.metabolic_columns.empty())
         return;
     auto& field = p.field;
     const auto rows = sorted_keys ? static_cast<std::size_t>(p.work_rows) : static_cast<std::size_t>(field.p.nv);
     const auto scope = p.partitions.active(p.work_rows) ? device_scope::all : field.transport;
     field.devices.dispatch(scope, resident_blocks(rows), [&](const ExecutionSpace& space, auto first, auto count) {
-        resident_metabolic_uptake<sorted_keys>(space, static_cast<std::size_t>(count) * resident_block, first, p, dt);
+        resident_metabolism<sorted_keys>(space, static_cast<std::size_t>(count) * resident_block, first, p, dt);
     });
 }
 

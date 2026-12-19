@@ -162,6 +162,29 @@ def test_invalid_metabolism(tmp_path, change, error):
     assert result.returncode == 1 and error in result.stderr
 
 
+@pytest.mark.parametrize(("change", "error"), [
+    ({"glucose": "lactate"}, "different substrates"),
+    ({"glucose": "unavailable"}, "Unknown metabolic substrate"),
+    ({"lactate": "missing"}, "Unknown metabolic substrate"),
+    ({"lactate_per_glucose": 2.1}, "between zero and two"),
+    ({"hypoxic_lactate_per_glucose": -1}, "between zero and two"),
+    ({"hypoxic_uptake_factor": 0}, "must be positive"),
+    ({"hypoxic_uptake_factor": 2}, "requires a hypoxia response"),
+    ({"hypoxic_lactate_per_glucose": 1.25}, "requires a hypoxia response"),
+    ({"rate": 1}, "Unknown glycolysis setting"),
+])
+def test_invalid_glycolysis(tmp_path, change, error):
+    settings = yaml.safe_load(METABOLISM.read_text())
+    fields = settings["microenvironment_setup"]["substrates"]
+    fields.append(dict(fields[0], name="lactate", initial_condition=0))
+    metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
+    metabolism["glycolysis"] = {"lactate_per_glucose": 1.5, **change}
+    path = tmp_path / "model.yaml"
+    path.write_text(yaml.safe_dump(settings))
+    result = validate("--validate", path)
+    assert result.returncode == 1 and error in result.stderr
+
+
 @pytest.mark.parametrize("spatial", [False, True])
 def test_negative_initial_nutrient(tmp_path, spatial):
     settings = yaml.safe_load(METABOLISM.read_text())

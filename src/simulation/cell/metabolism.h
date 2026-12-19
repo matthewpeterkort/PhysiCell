@@ -5,19 +5,27 @@
 
 namespace BioFVM
 {
-struct metabolic_nutrient
-{
-    unsigned int substrate;
-    real concentration_per_fmol;
-};
-
 struct michaelis_menten
 {
     real max_rate, half_saturation;
+    real hypoxic_max_rate = max_rate;
 
-    PC_HOST_DEVICE real demand(real concentration) const
+    PC_HOST_DEVICE real demand(real concentration, real memory = 0) const
     {
-        return concentration > 0 ? max_rate * (concentration / (half_saturation + concentration)) : real(0);
+        const real maximum = max_rate + memory * (hypoxic_max_rate - max_rate);
+        return concentration > 0 ? maximum * (concentration / (half_saturation + concentration)) : real(0);
+    }
+};
+
+// Net lactate export follows the glucose actually allocated to this cell.
+struct lactate_production
+{
+    unsigned int glucose_column;
+    real normal_yield, hypoxic_yield;
+
+    PC_HOST_DEVICE real release(real glucose_uptake, real memory) const
+    {
+        return glucose_uptake * (normal_yield + memory * (hypoxic_yield - normal_yield));
     }
 };
 
