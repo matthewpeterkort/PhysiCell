@@ -279,8 +279,16 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 
 
 
-	signals.resize(static_cast<std::size_t>(map_index) + 1);
+    for (int i = 0; i < m; ++i)
+    {
+        const auto name = "metabolic uptake of " + microenvironment.density_names[i];
+        signal_to_int[name] = ++map_index;
+        describe_signal(map_index, Signal_Kind::metabolic_uptake, i);
+    }
 
+
+    signal_to_int["hypoxia memory"] = ++map_index;
+    describe_signal(map_index, Signal_Kind::hypoxia_memory);
 
     const auto describe = [&](Behavior_Kind kind, Initial_Override initial = Initial_Override::unsupported,
                               unsigned int target = 0) {
@@ -485,7 +493,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 		Cell_Definition* pCD = definitions.ordered.at(i).get();
 		std::string temp =  "attack " + pCD->name;
 		behavior_to_int[temp] = map_index;
-        describe(Behavior_Kind::attack, Initial_Override::unsupported, i);
+        describe(Behavior_Kind::attack, Initial_Override::interaction_rate, i);
 		// synonym
 		temp = "attack cell type " + std::to_string(pCD->type);
 		behavior_to_int[temp] = map_index;
@@ -572,7 +580,7 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 		Cell_Definition* pCD = definitions.ordered.at(i).get();
 		std::string map_name =  "immunogenicity to " + pCD->name;
 		behavior_to_int[map_name ] = map_index;
-        describe(Behavior_Kind::immunogenicity, Initial_Override::unsupported, i);
+        describe(Behavior_Kind::immunogenicity, Initial_Override::interaction_rate, i);
 
 		// synonyms
 		std::string temp1 = "immunogenicity to cell type " + std::to_string( pCD->type );
@@ -597,12 +605,12 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 	map_index++;
 	map_name = "attack damage rate";
 	behavior_to_int[map_name ] = map_index;
-    describe(Behavior_Kind::attack_damage);
+    describe(Behavior_Kind::attack_damage, Initial_Override::interaction_rate);
 
 	map_index++;
 	map_name = "attack duration";
 	behavior_to_int[map_name ] = map_index;
-    describe(Behavior_Kind::attack_duration);
+    describe(Behavior_Kind::attack_duration, Initial_Override::interaction_rate);
 
 	map_index++;
 	map_name = "damage rate";

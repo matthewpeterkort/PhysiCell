@@ -3,6 +3,7 @@
 #include "geometry.h"
 #include "precision.h"
 #include "field/boundary.h"
+#include "cell/biology.h"
 
 // Field storage, diffusion solver, and transfer telemetry API.
 #include <vector>
@@ -49,6 +50,9 @@ struct gpu_solver_params
     std::vector<unsigned int> nodiff_subs;
     std::vector<double>       nodiff_decay; // Per-substrate product of the sweep decay factors.
     std::vector<Fixed_Field_Face> fixed_faces;
+    std::span<const Boundary_Change> boundary_schedule;
+    std::span<const vessel_exchange> vessels;
+    std::span<const fiber_direction> fibers;
     spatial_dimension dimension = spatial_dimension::space_xyz;
 };
 
@@ -60,6 +64,7 @@ struct gpu_telemetry
 };
 
 [[nodiscard]] Device_Field make_device_field(const gpu_solver_params& params, unsigned int devices = 1);
+void advance_boundary_schedule(gpu_field& field, double step);
 void report_device_work(const gpu_field& field);
 const gpu_telemetry& field_telemetry(const gpu_field& field) noexcept;
 void upload_field(gpu_field& field, std::span<const real> concentrations);

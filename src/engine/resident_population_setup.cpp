@@ -71,6 +71,8 @@
 #include "resident_population.h"
 #include "output/snapshot.h"
 #include "config/initial/initial_tissue.h"
+#include "initial_rates.h"
+#include "metabolism.h"
 #include "resident_model_packing.h"
 #include "resident_field.h"
 #include "gpu/context.h"
@@ -191,8 +193,12 @@ static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, uns
 static Initial_Override require_resident_initial_override(const Cell_Definition& definition, int behavior,
 	std::string_view label, const Signal_Behavior& signals)
 {
-	const auto support = behavior == initial_volume ? Initial_Override::stored_per_cell :
-	    signals.describe_behavior(behavior).initial;
+	if (behavior == initial_volume)
+		return Initial_Override::stored_per_cell;
+	const auto descriptor = signals.describe_behavior(behavior);
+	if (descriptor.kind == Behavior_Kind::uptake && definition.phenotype.metabolic_uptake.contains(descriptor.target))
+		throw std::invalid_argument("Cannot override linear uptake for a metabolic substrate: " + std::string(label));
+	const auto support = descriptor.initial;
 	if (support == Initial_Override::custom_scalar &&
 		signals.custom_scalar_index(behavior) >= definition.custom_data.scalar_count())
 		throw std::invalid_argument("Unsupported per-cell override for resident CUDA: " + std::string(label));
@@ -242,6 +248,28 @@ static void finish_custom_rows(Population_Setup& initial, bool needs_values)
     }
 }
 
+static void initial_biology_snapshot(resident_snapshot& snapshot, const Population_Setup& initial)
+{
+    snapshot.tracks_lineage = initial.track_lineage;
+    snapshot.tracks_hypoxia = std::any_of(initial.types.begin(), initial.types.end(),
+        [](const auto& type) { return type.hypoxia.threshold > 0; });
+    if (snapshot.tracks_lineage)
+        for (std::size_t row = 0; row < snapshot.size(); ++row)
+            snapshot.ancestry.push_back({snapshot.id(row), gpu_no_cell, 0});
+    if (snapshot.tracks_hypoxia)
+        for (std::size_t row = 0; row < snapshot.size(); ++row)
+            snapshot.hypoxia_memory.push_back(initial.types[snapshot.cell(row).type].hypoxia.initial);
+}
+
+static void take_initial_rates(resident_snapshot& snapshot, Population_Setup& initial)
+{
+    if (initial.initial_rates.empty())
+        return;
+    snapshot.rule_rates.layout = std::make_shared<const rule_rate_layout>(initial.rule_program.rates);
+    snapshot.rule_rates.width = initial.rule_program.rate_width;
+    snapshot.rule_rates.values.swap(initial.initial_rates);
+}
+
 struct Prepared_Population
 {
     Population_Setup initial{};
@@ -283,7 +311,22 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	const auto types = definitions.ordered.size();
 	if (types && types - 1 > std::numeric_limits<decltype(resident_cell::type)>::max())
 		throw std::invalid_argument("CUDA models support at most 65536 cell types");
+	initial.track_lineage = settings.track_lineage;
+	initial.metabolism = pack_metabolism(definitions, microenvironment, settings);
 	auto model = pack_resident_model(microenvironment, definitions, signals, substrates, initial);
+    for (const auto& type : initial.types)
+    {
+        if (type.matrix_guidance > 0 && microenvironment.options.fibers.empty())
+            throw std::invalid_argument("Contact guidance requires a matrix map");
+        if (type.hypoxia.threshold > 0 && settings.time_units != "min")
+            throw std::invalid_argument("Hypoxia response requires min units");
+    }
+    if (initial.track_lineage &&
+        (std::any_of(initial.interaction_rates.begin(), initial.interaction_rates.end(),
+                     [](const auto& rate) { return rate.fusion > 0; }) ||
+         std::any_of(initial.rule_program.rules.begin(), initial.rule_program.rules.end(),
+                     [](const auto& rule) { return rule.target.behavior == resident_behavior::fusion; })))
+        throw std::invalid_argument("Lineage tracking does not support cell fusion");
 	initial.extensions = settings.extensions;
 	const auto& needs = initial.extensions.needs;
 	if (needs.spring_degree)
@@ -354,6 +397,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		reserve_rows(0);
 		using Behavior_Override = std::pair<int, double>;
 		std::map<std::size_t, std::vector<Behavior_Override>> overrides;
+		Initial_Rates rates;
 		const auto grow_reach = [&](int voxel, const Phenotype& phenotype) {
 			if (!host_bins)
 				return;
@@ -397,7 +441,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		    [&] { return imports.size(); },
 		    [&](std::size_t slot) { return definitions.ordered[imports.types[slot]]->type; },
 		    [&](std::size_t slot, int behavior, double value, std::string_view label) {
-			    const auto& definition = *definitions.ordered[imports.types[slot]];
+			    auto& definition = *definitions.ordered[imports.types[slot]];
 			    const auto support = require_resident_initial_override(
 			        definition, behavior, label, signals);
 			    if (support == Initial_Override::custom_scalar)
@@ -405,6 +449,13 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 				    const auto scalar = signals.custom_scalar_index(behavior);
 				    fill_custom_rows(initial, slot + 1);
 				    initial.custom_values[slot * custom_width + scalar] = real(value);
+			    }
+			    else if (support == Initial_Override::interaction_rate)
+			    {
+				    if (!(value >= 0 && value <= std::numeric_limits<real>::max()))
+					    throw std::invalid_argument("Expected a finite nonnegative per-cell value for " + std::string(label));
+				    rates.set(initial, slot, interaction_target(signals.describe_behavior(behavior)),
+				              real(value), real(signals.get_single_base_behavior(definition, behavior)));
 			    }
 			    else
 				    overrides[slot].emplace_back(behavior, value);
@@ -414,6 +465,9 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			    require_resident_initial_override(definition, behavior, label, signals);
 		    }});
 		finish_custom_rows(initial, store_custom);
+		rates.pack(initial);
+		if (needs.spring_degree && initial.attacks_enabled)
+			throw std::invalid_argument("An ordered contact extension requires generic attacks to be disabled");
 		if (!overrides.empty())
 		{
 			initial.cells.reserve(imports.size());
@@ -515,7 +569,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 						    frame.world(location.position[0], 0), frame.world(location.position[1], 1),
 						    frame.world(location.position[2], 2));
 					}
-					const auto& cell = initial.cells[slot];
+					const auto& cell = imports.empty() ? initial.cells[slot] : initial.seed_types[imports.types[slot]];
 					auto& reach = initial.voxel_reach[location.mechanics_voxel];
 					reach = std::max(reach, cell.radius * initial.types[cell.type].relative_reach);
 				}
@@ -526,9 +580,12 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		{
 			resident_snapshot snapshot;
 			snapshot.frame = initial.motion.diffusion_grid.frame;
+			snapshot.nutrients = initial.metabolism.nutrients;
 			snapshot.cells.swap(initial.cells);
 			snapshot.locations.swap(initial.locations);
 			snapshot.custom_values.swap(initial.custom_values);
+			initial_biology_snapshot(snapshot, initial);
+			take_initial_rates(snapshot, initial);
 			const auto initial_phenotype = [&](std::size_t slot) -> Phenotype* {
 				const auto changes = overrides.find(slot);
 				if (changes == overrides.end())
@@ -542,6 +599,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			snapshot.cells.swap(initial.cells);
 			snapshot.locations.swap(initial.locations);
 			snapshot.custom_values.swap(initial.custom_values);
+			snapshot.rule_rates.values.swap(initial.initial_rates);
 			prepared.initial_written = true;
 		}
 	}
@@ -644,9 +702,12 @@ Resident_Population::Resident_Population(Microenvironment& field, const Cell_Def
 		else
 		{
 			snapshot.imports = std::move(initial.imports);
+			snapshot.nutrients = std::move(initial.metabolism.nutrients);
 			snapshot.seed_types.swap(initial.seed_types);
 			snapshot.locations.swap(initial.locations);
 			snapshot.custom_values.swap(initial.custom_values);
+			initial_biology_snapshot(snapshot, initial);
+			take_initial_rates(snapshot, initial);
 		}
 		writer.enqueue(initial_path, resident_snapshot_mesh, microenvironment, definitions, time,
 		               std::move(snapshot), initial.types, format, std::move(seed_defaults), std::move(initial_field));

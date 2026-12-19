@@ -99,21 +99,6 @@ struct fill_offsets
     }
 };
 
-void resident_pack_diffusion_keys(const ExecutionSpace& space, std::size_t work_items, unsigned int first,
-                                         resident_view view, unsigned int voxels, cell_slot* keys, cell_slot* slots)
-{
-    Kokkos::parallel_for("resident_pack_diffusion_keys", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
-        const auto thread_row = static_cast<std::uint64_t>(first) * resident_block + static_cast<std::uint64_t>(flat);
-        if (thread_row >= view.capacity)
-            return;
-        const auto row = static_cast<cell_slot>(thread_row);
-        const auto voxel = row < view.control->count ? resident_secretion_voxel(view, row) : -1;
-        keys[row] = voxel < 0 ? voxels : static_cast<unsigned int>(voxel);
-        if (slots)
-            slots[row] = row;
-    });
-}
-
 static void resident_prepare_index(gpu_resident_cells& p, resident_bin_index& index,
     std::array<device_buffer<cell_slot>, 2>& row_buffers, unsigned int voxels, bin_layout layout)
 {

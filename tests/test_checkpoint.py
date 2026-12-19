@@ -146,9 +146,9 @@ def test_per_cell_parameters_drive_exchange_and_survive_restart(tmp_path):
     positions = tmp_path / "overrides.csv"
     positions.write_text(
         f"x,y,z,type,{solute} uptake,{solute} secretion target,{solute} export,"
-        "adhesive affinity to t_cell,maximum number of cell attachments\n"
-        "2,2,2,tumor,2,0.5,1,0.25,2\n"
-        "42,42,2,tumor,,,,,\n"
+        "adhesive affinity to t_cell,maximum number of cell attachments,damage rate\n"
+        "2,2,2,tumor,2,0.5,1,0.25,2,0.2\n"
+        "42,42,2,tumor,,,,,,\n"
     )
     model["initial_conditions"]["cell_positions"].update(
         enabled="true", folder=str(tmp_path), filename=positions.name
@@ -167,6 +167,8 @@ def test_per_cell_parameters_drive_exchange_and_survive_restart(tmp_path):
     assert final.cell_column("net_export_rates")[:, 0] == pytest.approx([1, 0])
     assert final.cell_column("cell_adhesion_affinities")[0, 1] == pytest.approx(0.25)
     assert final.cell_column("maximum_number_of_attachments")[0] == 2
+    assert final.cell_column("damage_rate") == pytest.approx([0.2, 0])
+    assert final.cell_column("damage")[0] > 0
     assert final.substrate(solute).min() < 1
     initial = Snapshot(original / "initial.json")
     voxel_volume = np.prod([float(model["domain"][f"d{axis}"]) for axis in "xyz"])
@@ -174,6 +176,32 @@ def test_per_cell_parameters_drive_exchange_and_survive_restart(tmp_path):
     assert final.cell_column("internalized_total_substrates")[:, 0] == pytest.approx(
         [extracellular_loss * voxel_volume, 0], abs=1e-5
     )
+
+
+@pytest.mark.parametrize("layout", ["compact", "legacy"])
+def test_immune_heterogeneity_survives_restart(tmp_path, layout):
+    model = ROOT / "examples/immune_heterogeneity/model.yaml"
+    state = tmp_path / "attack.pc"
+    source, resumed = tmp_path / "source", tmp_path / "resumed"
+    flags = ("--snapshot-format", layout)
+    original = execute(model, source, *flags, "--checkpoint", state, "--checkpoint-interval", "17")
+    assert execute(model, resumed, *flags, "--resume", state) == original
+    targets, actors = slice(0, None, 2), slice(1, None, 2)
+    final = Snapshot(source / "final.json")
+    np.testing.assert_array_equal(final.cells(), Snapshot(resumed / "final.json").cells())
+    for frame in (Snapshot(source / "initial.json"), final):
+        assert frame.cell_column("attack_rates")[actors, 0] == pytest.approx([2, 2, 2, 2, 2, 0])
+        assert frame.cell_column("immunogenicities")[targets, 1] == pytest.approx([1, 1, 1, 1, 0, 1])
+        assert frame.cell_column("attack_damage_rate")[actors] == pytest.approx([0.01, 0.03, 0.01, 0.03, 0.03, 0.03])
+        assert frame.cell_column("damage_repair_rate")[targets] == pytest.approx([0.01, 0.01, 0.05, 0.05, 0.01, 0.01])
+    assert final.cell_column("total_attack_time")[targets] == pytest.approx([30, 30, 30, 30, 0, 0])
+    assert final.cell_column("attack_total_damage_delivered")[actors] == pytest.approx(
+        [0.3, 0.9, 0.3, 0.9, 0, 0], rel=1e-5
+    )
+    damage = final.cell_column("damage")[targets]
+    assert 0 < damage[2] < damage[0] and 0 < damage[3] < damage[1]
+    assert damage[1::2] == pytest.approx(3 * damage[::2], rel=1e-5)
+    assert damage[4] == damage[5] == 0
 
 
 def attack_model(directory):
@@ -190,6 +218,67 @@ def attack_model(directory):
     }
     model["cell_definitions"].append(actor)
     return model
+
+
+@pytest.mark.parametrize("use_rule", [False, True])
+def test_attack_rate_only_import_enables_mechanics(tmp_path, use_rule):
+    model = attack_model(tmp_path)
+    target, actor = model["cell_definitions"]
+    target["ID"], actor["ID"] = "11", "42"
+    actor["phenotype"]["cell_interactions"]["attack_rates"][0]["value"] = "0"
+    if use_rule:
+        model["cell_rules"] = [{"enabled": "true", "folder": str(tmp_path), "filename": "rules.csv"}]
+        (tmp_path / "rules.csv").write_text("actor,damage,increases,attack damage rate,8,1,1,0\n")
+    (tmp_path / "cells.csv").write_text(
+        "x,y,z,type,attack cell type 11,attack damage rate,attack duration,immunogenicity to cell type 42\n"
+        "0,0,0,spheroid,,,,0.5\n5,0,0,actor,100,2,0,\n"
+        "50,0,0,spheroid\n55,0,0,actor,skip,,skip,\n"
+    )
+    path = tmp_path / "model.yaml"
+    write_model(model, path)
+    output = tmp_path / "result"
+    execute(path, output)
+    initial, final = (Snapshot(output / f"{name}.json") for name in ("initial", "final"))
+    assert initial.cell_column("attack_damage_rate")[[1, 3]] == pytest.approx([2, 4])
+    for frame in (initial, final):
+        assert frame.cell_column("attack_rates")[[1, 3], 0] == pytest.approx([100, 0])
+        assert frame.cell_column("attack_duration")[[1, 3]] == pytest.approx([0, 1000000])
+        assert frame.cell_column("immunogenicities")[[0, 2], 1] == pytest.approx([0.5, 1])
+    # At the first phenotype update the rule uses the type baseline, with zero damage on the actor.
+    strength = 4 if use_rule else 2
+    assert final.cell_column("attack_damage_rate")[1] == pytest.approx(strength)
+    assert final.cell_column("damage")[[0, 2]] == pytest.approx([0.25 * strength, 0])
+    assert int(final.cell_column("attack_target")[1]) == MISSING_TARGET
+
+
+def test_attack_distributions_follow_csv_overrides(tmp_path):
+    model = attack_model(tmp_path)
+    target, actor = model["cell_definitions"]
+    for definition, settings in (
+        (actor, [("attack spheroid", 100), ("attack damage rate", 3), ("attack duration", 5000)]),
+        (target, [("immunogenicity to actor", 0.5)]),
+    ):
+        definition["initial_parameter_distributions"] = {
+            "distributions": [
+                {"behavior": name, "type": "Uniform", "min": value, "max": value, "check_base": False}
+                for name, value in settings
+            ]
+        }
+    (tmp_path / "cells.csv").write_text(
+        "x,y,z,type,attack spheroid,attack damage rate,attack duration,immunogenicity to actor\n"
+        "0,0,0,spheroid,,,,0\n5,0,0,actor,0,9,0,\n"
+    )
+    path = tmp_path / "model.yaml"
+    write_model(model, path)
+    output = tmp_path / "result"
+    execute(path, output)
+    final = Snapshot(output / "final.json")
+    for frame in (Snapshot(output / "initial.json"), final):
+        assert frame.cell_column("attack_rates")[1, 0] == 100
+        assert frame.cell_column("attack_damage_rate")[1] == 3
+        assert frame.cell_column("attack_duration")[1] == 5000
+        assert frame.cell_column("immunogenicities")[0, 1] == 0.5
+    assert final.cell_column("damage")[0] == pytest.approx(0.75)
 
 
 @pytest.mark.parametrize("ordinary_spring", [False, True])

@@ -125,6 +125,8 @@ struct column_requirements
             pressure |= signal.source == gpu_rule_input::pressure;
             damage |= signal.source == gpu_rule_input::damage;
         }
+        pressure |= std::any_of(initial.types.begin(), initial.types.end(),
+            [](const auto& type) { return type.growth.crowding.half > 0; });
         const auto& requested = initial.extensions.needs;
         nuclear_target |= requested.nuclear_target;
         for (unsigned int s = 0; s < substrates; ++s)
@@ -184,8 +186,29 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     const auto slots = view.capacity;
 
     auto& columns = p.columns;
+    if (std::any_of(initial.types.begin(), initial.types.end(), [](const auto& type) { return type.hypoxia.threshold > 0; }))
+        view.hypoxia_memory = columns.allocate<real>(slots);
+    if (initial.track_lineage)
+    {
+        view.ancestry = columns.allocate<lineage_entry>(slots);
+        if (static_cast<std::size_t>(slots) > std::numeric_limits<std::size_t>::max() / (3 * sizeof(lineage_event)))
+            throw std::length_error("Lineage event buffer size overflows");
+        p.lineage_events.reserve(static_cast<std::size_t>(slots) * 3);
+        p.lineage_event_count.reserve(1);
+        fill_bytes(p.lineage_event_count.data(), 0, sizeof(unsigned long long));
+        view.lineage_events = p.lineage_events.data();
+        view.lineage_event_count = p.lineage_event_count.data();
+        view.lineage_event_capacity = p.lineage_events.capacity();
+    }
     if (initial.track_internalized_substrates)
         view.internalized_substrates = columns.allocate<real>(slots, false, view.substrates_count);
+    if (!initial.metabolism.nutrients.empty())
+    {
+        p.nutrients = initial.metabolism.nutrients;
+        p.metabolic_kinetics.upload(initial.metabolism.kinetics);
+        const auto width = static_cast<unsigned int>(p.nutrients.size());
+        view.metabolism = {columns.allocate<real>(slots, false, width), width};
+    }
     if (initial.substrates.size() > initial.types.size() * view.substrates_count)
     {
         view.substrate_profiles = columns.allocate<unsigned int>(slots);
@@ -309,6 +332,7 @@ static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cel
     if (view.internalized_substrates)
         for (unsigned int s = 0; s < view.substrates_count; ++s)
             view.internalized_at(slot)[s] = real(0);
+    view.metabolism.clear(slot);
     view.rule_state.seed(slot);
 }
 

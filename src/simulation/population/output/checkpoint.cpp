@@ -167,6 +167,12 @@ void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_
         stream.column(v.attachment_limits, count);
     if (v.internalized_substrates)
         stream.column(v.internalized_substrates, static_cast<std::size_t>(count) * v.substrates_count);
+    if (v.hypoxia_memory)
+        stream.column(v.hypoxia_memory, count);
+    if (v.ancestry)
+        stream.column(v.ancestry, count);
+    if (v.metabolism.width)
+        stream.column(v.metabolism.values, static_cast<std::size_t>(count) * v.metabolism.width);
 }
 
 // A snapshot may precede the next mechanics pass. Keep the geometry from

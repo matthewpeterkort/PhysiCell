@@ -112,7 +112,7 @@ public:
                         const Gpu_Runtime_Options& runtime_options,
                         const std::string& initial_path, double time, Snapshot_Format format,
                         Async_Snapshot_Writer& writer, std::size_t scheduled_cells);
-    void advance(double time);
+    std::vector<BioFVM::lineage_event> advance(double time, bool track_lineage);
     void insert(std::span<const BioFVM::scheduled_cell> batch);
     void transfer_state(checkpoint::Archive& archive);
     void write_snapshot(const std::string& path, double time, Async_Snapshot_Writer& writer) const;

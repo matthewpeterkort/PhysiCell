@@ -55,6 +55,29 @@ struct resident_profile_ids
     unsigned int volume, phenotype;
 };
 
+struct metabolic_fluxes
+{
+    real* values;
+    unsigned int width;
+
+    KOKKOS_FUNCTION real& at(cell_slot slot, unsigned int column) const
+    {
+        return values[static_cast<std::size_t>(slot) * width + column];
+    }
+
+    KOKKOS_FUNCTION void clear(cell_slot slot) const
+    {
+        for (unsigned int column = 0; column < width; ++column)
+            at(slot, column) = 0;
+    }
+
+    KOKKOS_FUNCTION void relocate(cell_slot from, cell_slot to) const
+    {
+        for (unsigned int column = 0; column < width; ++column)
+            at(to, column) = at(from, column);
+    }
+};
+
 struct resident_seed
 {
     resident_profile_ids profiles;
@@ -104,6 +127,21 @@ struct resident_view
     unsigned int* affinity_profiles;
     unsigned int* attachment_limits;
     real* internalized_substrates;
+    metabolic_fluxes metabolism;
+    real* hypoxia_memory;
+    lineage_entry* ancestry;
+    lineage_event* lineage_events;
+    unsigned long long* lineage_event_count;
+    std::size_t lineage_event_capacity;
+    KOKKOS_FUNCTION void record_lineage(lineage_event event) const
+    {
+        if (!lineage_events)
+            return;
+        const auto event_index = Kokkos::atomic_fetch_add(lineage_event_count, 1ULL);
+        if (event_index < lineage_event_capacity)
+            lineage_events[event_index] = event;
+    }
+    const fiber_direction* fibers;
     KOKKOS_FUNCTION real* internalized_at(cell_slot slot) const
     {
         return internalized_substrates + static_cast<std::size_t>(slot) * substrates_count;
@@ -248,6 +286,10 @@ struct gpu_resident_cells
     device_buffer<resident_seed> insertion_seeds;
     device_buffer<type_pair_strength> type_pair_strengths;
     device_buffer<resident_substrate> substrates;
+    std::vector<metabolic_nutrient> nutrients;
+    device_buffer<michaelis_menten> metabolic_kinetics;
+    device_buffer<lineage_event> lineage_events;
+    device_buffer<unsigned long long> lineage_event_count;
     std::shared_ptr<const std::vector<resident_substrate>> snapshot_substrate_profiles;
     std::shared_ptr<const std::vector<real>> snapshot_affinity_profiles;
     device_buffer<gpu_interaction_rates> interaction_rates;

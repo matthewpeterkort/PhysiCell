@@ -27,6 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 EXECUTABLE = ROOT / "project_gpu"
 SOURCE = ROOT / "examples/tumor_immune/model.yaml"
 GLIOBLASTOMA = ROOT / "examples/glioblastoma/model.yaml"
+METABOLISM = ROOT / "examples/metabolism/model.yaml"
 MODELS = sorted(
     path
     for path in (ROOT / "examples").rglob("*")
@@ -142,6 +143,79 @@ def test_models(model, tmp_path):
     assert result.returncode == 0, result.stderr
     assert f"Validated {model}" in result.stdout
     assert not output.exists()
+
+
+@pytest.mark.parametrize(("change", "error"), [
+    ({"substrate": "unknown"}, "Unknown metabolic substrate"),
+    ({"substrate": "oxygen"}, "Duplicate metabolic uptake"),
+    ({"max_rate": -0.5}, "must be positive"),
+    ({"half_saturation": 0}, "must be positive"),
+    ({"half_saturation": "nan"}, "finite number"),
+    ({"rate": 3}, "Unknown uptake setting"),
+])
+def test_invalid_metabolism(tmp_path, change, error):
+    settings = yaml.safe_load(METABOLISM.read_text())
+    settings["cell_definitions"][0]["phenotype"]["metabolism"]["uptake"][0].update(change)
+    path = tmp_path / "model.yaml"
+    path.write_text(yaml.safe_dump(settings))
+    result = validate("--validate", path)
+    assert result.returncode == 1 and error in result.stderr
+
+
+@pytest.mark.parametrize("spatial", [False, True])
+def test_negative_initial_nutrient(tmp_path, spatial):
+    settings = yaml.safe_load(METABOLISM.read_text())
+    field = settings["microenvironment_setup"]
+    if spatial:
+        path = tmp_path / "field.csv"
+        path.write_text("x,y,z,oxygen\n0,0,0,-1\n")
+        field["options"] = {"initial_condition": {"enabled": True, "type": "csv", "filename": str(path)}}
+    else:
+        field["substrates"][1]["initial_condition"] = -1
+    model = tmp_path / "negative.yaml"
+    model.write_text(yaml.safe_dump(settings))
+    result = validate("--validate", model)
+    assert result.returncode == 1 and "Negative initial concentration for metabolic substrate oxygen" in result.stderr
+
+
+@pytest.mark.parametrize("source", ["units", "time", "linear", "rule", "signal", "csv", "distribution", "custom"])
+def test_conflicting_metabolism(tmp_path, source):
+    model = yaml.safe_load(METABOLISM.read_text())
+    cell = model["cell_definitions"][0]
+    error = "linear uptake"
+    if source == "units":
+        model["microenvironment_setup"]["substrates"][1]["units"] = "mmHg"
+        error = "requires units"
+    elif source == "time":
+        model["overall"]["time_units"] = "hour"
+        error = "time_units min"
+    elif source == "linear":
+        cell["phenotype"]["secretion"] = [{"name": "glucose", "uptake_rate": 0.1}]
+        error = "cannot combine"
+    elif source == "rule":
+        (tmp_path / "rules.csv").write_text("HCT116,oxygen,increases,glucose uptake,1,0.5,1,0\n")
+        model["cell_rules"] = [{"enabled": True, "folder": str(tmp_path), "filename": "rules.csv"}]
+    elif source == "signal":
+        cell["phenotype"]["metabolism"]["uptake"].pop()
+        (tmp_path / "rules.csv").write_text("HCT116,metabolic uptake of oxygen,increases,cycle entry,1,0.5,1,0\n")
+        model["cell_rules"] = [{"enabled": True, "folder": str(tmp_path), "filename": "rules.csv"}]
+        error = "no metabolic uptake of oxygen configured for hct116"
+    elif source == "csv":
+        (tmp_path / "cells.csv").write_text("x,y,z,type,glucose uptake\n0,0,0,HCT116,1\n")
+        model["initial_conditions"] = {"cell_positions": {
+            "enabled": True, "type": "csv", "folder": str(tmp_path), "filename": "cells.csv"
+        }}
+    elif source == "distribution":
+        cell["initial_parameter_distributions"] = {
+            "distributions": [{"behavior": "glucose uptake", "type": "Uniform", "min": 0, "max": 1}]
+        }
+    elif source == "custom":
+        cell["custom_data"] = {"metabolic_uptake_glucose": {"value": 1}}
+        error = "conflicts with custom data"
+    path = tmp_path / "model.yaml"
+    path.write_text(yaml.safe_dump(model))
+    result = validate("--validate", path)
+    assert result.returncode == 1 and error in result.stderr.lower()
 
 
 @pytest.mark.parametrize("typed_phenotype", [False, True], ids=["engine-default", "typed-phenotype"])
@@ -350,6 +424,28 @@ def test_imported_overrides_cannot_write_a_snapshot(tmp_path):
         and str(cells) in result.stderr
         and "not found" in result.stderr
     )
+
+
+@pytest.mark.parametrize("behavior", ["attack tumor", "attack damage rate", "attack duration", "immunogenicity to t_cell"])
+@pytest.mark.parametrize("source", ["csv", "distribution"])
+def test_negative_initial_interaction_rate_is_rejected(tmp_path, behavior, source):
+    model = model_with_cell_count(tmp_path, 1)
+    config = yaml.load(model.read_text(), Loader=yaml.BaseLoader)
+    if source == "csv":
+        (tmp_path / "cells.csv").write_text(f"x,y,z,type,{behavior}\n30,30,0,tumor,-1\n")
+        config["initial_conditions"]["cell_positions"].update(
+            enabled="true", folder=str(tmp_path), filename="cells.csv"
+        )
+    else:
+        config["cell_definitions"][0]["initial_parameter_distributions"] = {
+            "distributions": [
+                {"behavior": behavior, "type": "Uniform", "min": -1, "max": -1, "check_base": False}
+            ]
+        }
+    model.write_text(yaml.safe_dump(config, sort_keys=False))
+    result = validate("--validate", model)
+    assert result.returncode == 1
+    assert f"nonnegative per-cell value for {behavior}" in result.stderr
 
 
 @pytest.mark.parametrize("source", ["csv", "distribution"])
@@ -582,3 +678,14 @@ def test_fixed_field_faces(tmp_path):
     model.write_text(contents.replace("value: 38}", "value: -1}", 1))
     result = validate("--validate", model)
     assert result.returncode != 0 and "concentration is outside the supported range" in result.stderr, result
+
+
+def test_overlapping_boundary_changes_rejected(tmp_path):
+    from examples.tumor_biology.model import tissue
+    model = tissue()
+    model.settings["boundary_schedule"] *= 2
+    path = tmp_path / "invalid.yaml"
+    path.write_text(model.to_yaml())
+    result = validate("--validate", path)
+    assert result.returncode == 1
+    assert "Overlapping boundary changes" in result.stderr

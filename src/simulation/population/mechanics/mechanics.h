@@ -229,6 +229,8 @@ static KOKKOS_FUNCTION void resident_update_motility(const resident_view& view, 
                          {epoch, view.seed, dt, true, distribution});
         if (motility.redrawn)
         {
+            if (type.matrix_guidance > 0)
+                guide_along_fibers(motility.velocity, view.fibers[voxel], type.matrix_guidance, input.draw.restrict_to_2D);
             auto& direction = *view.motility_at(row);
             for (int axis = 0; axis < 3; ++axis)
             {

@@ -10,7 +10,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
-from physicell import Model, Snapshot
+from physicell import InitialConditions, Metabolism, MichaelisMenten, Model, Snapshot
+
+from examples.tumor_biology.model import tissue
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = ROOT / "examples/tumor_immune/model.yaml"
@@ -51,6 +53,24 @@ def test_checkpoint_paths_before_launch(tmp_path):
 @pytest.mark.gpu
 @pytest.mark.usefixtures("native_extension")
 class TestPythonBindings:
+    def test_coupled_tissue_model(self, tmp_path):
+        run = tissue().simulate(output_dir=tmp_path / "coupled", snapshots=True, cell_capacity=32)
+        assert run.cell_count == 4
+        np.testing.assert_array_equal(run.final_snapshot.lineage["founder"], 0)
+        assert (run.directory / "lineage.csv").is_file()
+
+    def test_change_nutrient_kinetics(self, tmp_path):
+        model = load_model(ROOT / "examples/metabolism/model.yaml")
+        tumor = model.get_cell_type("HCT116")
+        _, oxygen = tumor.phenotype.metabolism.uptake
+        for maximum in (4.272, 5.4):
+            glucose = MichaelisMenten(substrate="glucose", max_rate=maximum, half_saturation=0.092)
+            tumor.configure(metabolism=Metabolism(uptake=[glucose, oxygen]))
+            frame = model.simulate(output_dir=tmp_path / str(maximum), snapshots=True).final_snapshot
+            c = frame.substrate("glucose")[0]
+            assert 1 - c - 0.092 * np.log(c) == pytest.approx(maximum * 60 / 2000, rel=1e-4)
+            assert 0 < frame.cell_column("metabolic_uptake_glucose")[0] < maximum
+
     def test_resume_in_new_directory(self, tmp_path):
         first = load_model().simulate(output_dir=tmp_path / "original", snapshots=True, checkpoint_interval=0.3)
         assert first.checkpoint_path == first.directory / "latest.pc"
@@ -274,14 +294,9 @@ class TestPythonBindings:
             "x,y,z,type,damage rate\n10,10,0,tumor,0.2\n20,20,0,tumor,0.8\n40,40,0,t_cell,0.4\n",
             encoding="utf-8",
         )
-        model = directory / "model.yaml"
-        model.write_text(
-            MODEL.read_text().replace(
-                'folder: "./config", filename: cells.csv', f'folder: "{directory}", filename: overrides.csv'
-            ),
-            encoding="utf-8",
-        )
-        result = load_model(model).simulate(output_dir=directory / "compact", snapshots=True)
+        model = load_model()
+        model.configure_initial_conditions(InitialConditions(positions=directory / "overrides.csv"))
+        result = model.simulate(output_dir=directory / "compact", snapshots=True)
         snapshot = Snapshot(result.snapshots[0])
         rate = snapshot.cell_column("damage_rate")
         expected = np.array([0.2, 0.8, 0.4], dtype=rate.dtype)

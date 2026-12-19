@@ -27,12 +27,18 @@ struct gpu_field
     device_buffer<real> denom_x, cx, denom_y, cy, denom_z, cz;
     device_buffer<unsigned int> diffusing, non_diffusing;
     device_buffer<Fixed_Face_Work> fixed_faces;
+    device_buffer<vessel_exchange> vessels;
+    device_buffer<fiber_direction> fibers;
+    std::vector<Fixed_Face_Work> scheduled_faces;
+    std::vector<Boundary_Change> boundary_schedule;
+    std::size_t next_boundary_change = 0;
     unsigned int fixed_face_blocks = 0;
     unsigned int nd = 0, nn = 0;
 };
 
 inline constexpr unsigned int fixed_face_threads = 128;
 enum class fixed_face_finalization { after_lod, after_exchange };
+void enqueue_vessel_exchange(gpu_field& field);
 void enqueue_fixed_field_faces(gpu_field& field);
 void enqueue_LOD(gpu_field* field,
     fixed_face_finalization finalization = fixed_face_finalization::after_lod);

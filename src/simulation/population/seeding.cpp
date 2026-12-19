@@ -22,6 +22,10 @@ static KOKKOS_FUNCTION resident_cell_state& seed_resident_row(const resident_vie
     cell = seed.state;
     cell.id = id;
     view.volumes[slot] = seed.volume;
+    if (view.hypoxia_memory)
+        view.hypoxia_memory[slot] = view.types[cell.type].hypoxia.initial;
+    if (view.ancestry)
+        view.ancestry[slot] = {id, gpu_no_cell, 0};
     resident_seed_columns(view, slot, seed);
     if (view.attacks)
         view.attacks.seed(slot);
@@ -222,6 +226,9 @@ void load_imports(gpu_resident_cells& p, const Population_Setup& initial,
             offset += rows;
         }
     }
+    // Seed kernels clear each rate row. Overlay imported rates once, in slot order.
+    if (!initial.initial_rates.empty())
+        upload_bytes(p.view.rule_state.rates, initial.initial_rates.data(), initial.initial_rates.size() * sizeof(real));
 }
 
 void generate_population(gpu_resident_cells& p, cell_slot count, cell_slot per_type,

@@ -39,6 +39,8 @@ gpu_field::gpu_field(const gpu_solver_params& params, unsigned int count)
     decay.upload(std::vector<real>(params.nodiff_decay.begin(), params.nodiff_decay.end()));
     nd = params.diff_subs.size();
     nn = params.nodiff_subs.size();
+    vessels.upload(params.vessels);
+    fibers.upload(params.fibers);
     if (!params.fixed_faces.empty())
     {
         const std::array areas{p.ny * p.nz, p.nx * p.nz, p.nx * p.ny};
@@ -54,6 +56,11 @@ gpu_field::gpu_field(const gpu_solver_params& params, unsigned int count)
             fixed_face_blocks = std::max(fixed_face_blocks, 1 + (areas[face / 2] - 1) / fixed_face_threads);
         }
         fixed_faces.upload(work);
+        if (!params.boundary_schedule.empty())
+        {
+            scheduled_faces = std::move(work);
+            boundary_schedule.assign(params.boundary_schedule.begin(), params.boundary_schedule.end());
+        }
     }
 }
 

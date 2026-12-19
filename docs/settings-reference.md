@@ -98,12 +98,23 @@ Set a unique `name` and nonnegative unique integer `ID` on each entry in `cell_d
 | `phenotype.motility.options.chemotaxis.{enabled,substrate,direction}` | Supported. Names one substrate and selects migration toward or away from its gradient. |
 | `phenotype.motility.options.advanced_chemotaxis.{enabled,normalize_each_gradient}` and `chemotactic_sensitivities[].{substrate,value}` | Supported. Combine gradients with signed substrate weights and optionally normalize each gradient before combining. |
 | `phenotype.secretion[].{name,secretion_rate,secretion_target,uptake_rate,net_export_rate}` | Supported. Sets secretion toward a saturation concentration, uptake and a net export term for a named substrate. |
+| `phenotype.metabolism.uptake[].{substrate,max_rate,half_saturation}` | Optional [saturable uptake](#saturable-uptake) for living cells. Available in Python and YAML. |
 | `phenotype.cell_interactions.{dead_phagocytosis_rate,apoptotic_phagocytosis_rate,necrotic_phagocytosis_rate}` | Supported. The general dead-cell rate supplies defaults for apoptosis and necrosis. Explicit category rates override it. |
 | `phenotype.cell_interactions.{live_phagocytosis_rates,attack_rates,fusion_rates}[].{name,value}` | Supported. Sets the per-target rates by cell type name. |
 | `phenotype.cell_interactions.{attack_damage_rate,attack_duration}` | Supported. Controls damage dealt over an attack and expected attack duration. |
 | `phenotype.cell_integrity.{damage_rate,damage_repair_rate}` | Supported. Controls the cell's own damage accumulation and repair. |
 | `phenotype.cell_transformations.transformation_rates[].{name,value}` | Supported. Sets the rate of transformation to each named cell type. |
 | `custom_data.<name>.{value,units,conserved}` | Limited to a common layout across cell types. A value can be a scalar or a comma-separated vector. For example, the upstream `custom_data.sample` is a model-defined field. Conserved quantities split on division. |
+
+### Saturable uptake
+
+Each entry binds one existing substrate to one Michaelis–Menten curve. Use `min` for time, `micron` for distance and `mM` or `uM` for concentration. Supply a positive `max_rate` in fmol/cell/min and a positive `half_saturation` in the field's concentration units. A field in mmHg needs a separate conversion to dissolved concentration before use. See the [HCT116 example](../examples/metabolism/README.md) for Python and YAML.
+
+At each diffusion step, ordinary secretion, linear uptake and export run first. For a local concentration `C`, a living cell requests `max_rate × C / (half_saturation + C)`. All cells requesting that nutrient in the same voxel see the same concentration. If their combined demand over the step exceeds the available amount, each receives the same fraction of its request. Fixed faces then replenish the medium. Check sensitivity to `dt_diffusion` when depletion is fast.
+
+An omitted block inherits the parent's kinetics. Supplying `uptake` replaces the collection. Use `uptake: []` or `Metabolism()` to clear it. For a given cell type and substrate, leave the linear `uptake_rate` at zero and omit linear uptake overrides from CSVs, distributions and rules. Other cell types can use linear uptake on the same field.
+
+Both snapshot layouts expose `metabolic_uptake_<substrate>` in fmol/min for each active nutrient. The value is the last realized rate. It starts at zero for new cells, including daughters. At the next exchange a dead or out-of-domain cell reports zero. Internalized amounts, when enabled, include this exchange in the existing field concentration times voxel volume units. These amounts track net exchange and say nothing about downstream reactions.
 
 ## Initial cells
 
@@ -114,7 +125,22 @@ Set a unique `name` and nonnegative unique integer `ID` on each entry in `cell_d
 | `cell_definitions[].initial_parameter_distributions.enabled` and `distributions[].{enabled,behavior,type,check_base}` | Limited to supported initial overrides. Both `enabled` fields and `check_base` default to true when absent. `check_base` enables checking the configured base behavior against the sampling range. |
 | `distributions[].{min,max,mu,sigma,lower_bound,upper_bound}` | Use `min` and `max` for `Uniform` or `LogUniform`. Use `mu` and `sigma` for `Normal`, `LogNormal` or `Log10Normal`, with optional truncation bounds. Normal distributions require positive `sigma` and an open sampling interval. |
 
-The engine accepts per-cell volume, custom scalars, secretion and uptake rates, secretion targets, net export, adhesion affinities, attachment limits, apoptosis and necrosis rates, migration speed, movability, and damage and repair rates. Per-cell migration bias and cycle entry still produce a validation error.
+The engine accepts per-cell volume, custom scalars, secretion and uptake rates, secretion targets, net export, adhesion affinities, attachment limits, apoptosis and necrosis rates, migration speed, movability, damage and repair rates, and the interaction settings below. Per-cell migration bias and cycle entry still produce a validation error.
+
+### Individual attack and recognition settings
+
+Use these names as detailed CSV headers or distribution behaviors. Replace `tumor` and `CD8` with the names in your model. Each value must be finite, nonnegative and fit the selected precision.
+
+| Behavior | Set on | Effect |
+| --- | --- | --- |
+| `attack tumor` | Attacker | Rate per minute of starting an attack against a nearby live tumor cell. |
+| `immunogenicity to CD8` | Target | Multiplier on the rate of new attacks by CD8 cells. Zero prevents initiation. |
+| `attack damage rate` | Attacker | Damage delivered per minute of attack. The separate `damage rate` describes damage a cell accumulates on its own. |
+| `attack duration` | Attacker | Mean duration in minutes. The engine tests for release after delivering damage each mechanics step. A duration of zero gives a single step per engagement. |
+
+Blank or `skip` CSV entries leave the value unchanged. The engine applies distributions after the CSV, in declaration order. The initial snapshot shows the resulting values. A rule targeting the same behavior replaces that value when the rule runs, using the cell type's baseline. Same-type daughters inherit the current values. A type change resets them to the new type's defaults.
+
+The [six-pair example](../examples/immune_heterogeneity/README.md) shows how to separate attack initiation, damage delivery and repair.
 
 ## Cell behavior rules
 
@@ -122,10 +148,12 @@ The engine accepts per-cell volume, custom scalars, secretion and uptake rates, 
 
 | Kind | Supported names |
 | --- | --- |
-| Inputs | Extracellular substrate concentrations, internalized amounts, gradient magnitude, volume, time, custom scalars, pressure, damage, damage delivered, attacking, total attack time, death state, and live, dead, apoptotic, necrotic, and cell-type contacts. Basement membrane and other-dead contacts read zero in stock models. |
+| Inputs | Extracellular substrate concentrations, internalized amounts, metabolic uptake, gradient magnitude, volume, time, custom scalars, pressure, damage, damage delivered, attacking, total attack time, death state, and live, dead, apoptotic, necrotic, and cell-type contacts. Basement membrane and other-dead contacts read zero in stock models. |
 | Targets | Substrate exchange, custom scalars, cycle entry and phase exit rates, apoptosis and necrosis, motility and chemotaxis, movability, damage and repair, adhesion and repulsion, attachment and detachment, phagocytosis, fusion, attack settings, immunogenicity, type transformation, and asymmetric division probabilities. |
 
 Behavior aliases share one rule per cell type and target. Their signals are processed in file order.
+
+The signal `metabolic uptake of glucose` reads that cell's most recent realized glucose uptake in fmol/min. Substitute the configured nutrient name for `glucose`. The cell type must have a matching uptake curve. A cycle rule can use this signal even when competition has just emptied the voxel. Adding uptake alone leaves the cycle and death rates unchanged.
 
 Pressure and contacts come from the most recent mechanics pass. A contact count for a named type includes live and dead neighbors of that type. Rules evaluate during phenotype updates. Cycle rates apply to the current live-cycle update, substrate rates to subsequent field exchange, attack rates to subsequent mechanics passes, and transformation rates to the next phenotype update. See the [extended tumor–immune example](../examples/tumor_immune_extended/README.md) for a model that uses these inputs.
 

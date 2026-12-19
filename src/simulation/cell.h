@@ -209,7 +209,7 @@ struct gpu_lifecycle_result
 enum class gpu_rule_input : unsigned char
 {
     substrate, pressure, damage, dead, contact, internalized, gradient, volume, custom_scalar,
-    time, attacking, damage_delivered, total_attack_time, apoptotic, necrotic, constant_zero
+    time, attacking, damage_delivered, total_attack_time, apoptotic, necrotic, constant_zero, metabolic_uptake, hypoxia_memory
 };
 
 struct gpu_rule_signal

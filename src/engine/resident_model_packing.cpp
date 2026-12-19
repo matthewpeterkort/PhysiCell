@@ -67,6 +67,7 @@
 
 #include "field/microenvironment.h"
 #include "resident_model_packing.h"
+#include "initial_rates.h"
 #include "cell_model/cell_definitions.h"
 #include "cell_model/signal_behavior.h"
 
@@ -79,7 +80,8 @@ using namespace BioFVM;
 namespace PhysiCell
 {
 
-static gpu_rule pack_rule(const Hypothesis_Rule& rule, std::size_t type_count, resident_rule_program& program)
+static gpu_rule pack_rule(const Hypothesis_Rule& rule, std::size_t type_count, resident_rule_program& program,
+                          const metabolic_program& metabolism)
 {
     const auto first = static_cast<unsigned int>(program.signals.size());
     auto& contacts = program.contacts;
@@ -97,6 +99,19 @@ static gpu_rule pack_rule(const Hypothesis_Rule& rule, std::size_t type_count, r
         case Signal_Kind::substrate: packed.index = input.source.target; break;
         case Signal_Kind::pressure: packed.source = gpu_rule_input::pressure; break;
         case Signal_Kind::internalized: packed.source = gpu_rule_input::internalized; packed.index = input.source.target; break;
+        case Signal_Kind::metabolic_uptake:
+        {
+            const auto& nutrients = metabolism.nutrients;
+            const auto match = std::find_if(nutrients.begin(), nutrients.end(), [&](const auto& nutrient) {
+                return nutrient.substrate == input.source.target;
+            });
+            if (match == nutrients.end())
+                throw std::logic_error("Missing metabolic uptake column for rule " + rule.behavior);
+            packed.source = gpu_rule_input::metabolic_uptake;
+            packed.index = static_cast<unsigned int>(match - nutrients.begin());
+            break;
+        }
+        case Signal_Kind::hypoxia_memory: packed.source = gpu_rule_input::hypoxia_memory; break;
         case Signal_Kind::gradient: packed.source = gpu_rule_input::gradient; packed.index = input.source.target; break;
         case Signal_Kind::volume: packed.source = gpu_rule_input::volume; break;
         case Signal_Kind::custom_scalar: packed.source = gpu_rule_input::custom_scalar; packed.index = input.source.target; break;
@@ -225,18 +240,13 @@ static void pack_resident_rules(const Signal_Behavior& dictionary,
         }
         case Behavior_Kind::cycle_entry:
         case Behavior_Kind::cycle_exit:
+            if (!descriptor.target && (type.growth.nutrient.half || type.growth.crowding.half))
+                throw std::invalid_argument("Growth control already owns cycle entry for " + definition.name);
             if (descriptor.target >= definition.phenotype.cycle.model().phase_links.size() ||
                 definition.phenotype.cycle.model().phase_links[descriptor.target].empty())
                 throw std::invalid_argument("Rule targets an unavailable cycle phase in " + definition.name);
             compiled.target = {resident_behavior::cycle_entry, descriptor.target};
             compiled.rate_column = rate_width++;
-            break;
-        case Behavior_Kind::attack:
-            compiled.target = {resident_behavior::attack, descriptor.target};
-            compiled.rate_column = rate_width++;
-            initial.attacks_enabled = true;
-            program.changes_attack_rates = true;
-            initial.interactions_enabled = true;
             break;
         case Behavior_Kind::transformation:
             compiled.target = {resident_behavior::transformation, descriptor.target};
@@ -303,15 +313,14 @@ static void pack_resident_rules(const Signal_Behavior& dictionary,
             compiled.target = {resident_behavior::dead_phagocytosis, 2u};
             compiled.rate_column = rate_width++;
             break;
+        case Behavior_Kind::attack:
         case Behavior_Kind::immunogenicity:
-            compiled.target = {resident_behavior::immunogenicity, descriptor.target};
-            compiled.rate_column = rate_width++;
-            break;
         case Behavior_Kind::attack_damage:
         case Behavior_Kind::attack_duration:
-            compiled.target.behavior = descriptor.kind == Behavior_Kind::attack_damage ?
-                resident_behavior::attack_damage : resident_behavior::attack_duration;
+            compiled.target = interaction_target(descriptor);
             compiled.rate_column = rate_width++;
+            if (descriptor.kind == Behavior_Kind::attack)
+                enable_variable_attacks(initial);
             break;
         case Behavior_Kind::attachment_rate:
         case Behavior_Kind::detachment_rate:
@@ -369,7 +378,7 @@ static void pack_resident_rules(const Signal_Behavior& dictionary,
         }
         if (compiled.rate_column != no_rule_column)
             rates.bindings.push_back({compiled.target.key(), compiled.rate_column});
-        compiled.rule = pack_rule(rule, definitions.ordered.size(), program);
+        compiled.rule = pack_rule(rule, definitions.ordered.size(), program, initial.metabolism);
         program.rules.push_back(compiled);
     }
     std::stable_sort(rates.bindings.begin() + first_binding, rates.bindings.end(),
@@ -520,6 +529,19 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 			initial.substrates.push_back({real(secretion.uptake_rates[s]), real(secretion.saturation_densities[s]),
 			                              real(secretion.net_export_rates[s])});
 		type.live_phase = pack_resident_cycle(initial, phenotype.cycle.model(), phenotype.cycle.data);
+        type.hypoxia = phenotype.hypoxia;
+        type.growth = phenotype.growth;
+        type.matrix_guidance = phenotype.matrix_guidance;
+        if (type.growth.source == supply_source::uptake)
+        {
+            const auto& nutrients = initial.metabolism.nutrients;
+            const auto it = std::find_if(nutrients.begin(), nutrients.end(), [&](auto n) {
+                return n.substrate == type.growth.input;
+            });
+            if (it == nutrients.end())
+                throw std::logic_error("Missing growth uptake column");
+            type.growth.input = static_cast<unsigned int>(it - nutrients.begin());
+        }
 		for (unsigned int d = 0; d < resident_death_models; ++d)
 		{
 			const auto& parameters = death.parameters(d);

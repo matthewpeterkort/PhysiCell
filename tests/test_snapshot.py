@@ -197,6 +197,16 @@ class TestSnapshot:
         with pytest.raises(ValueError, match="unknown graph target"):
             self.snapshot().graph()
 
+    @pytest.mark.parametrize("dtype", ["<f4", "<f8"])
+    def test_legacy_mesh_reads_volume_from_field_payload(self, dtype):
+        self.meta["schema_version"] = 1
+        self.meta["cells"]["scalar_type"] = "f32-le" if dtype == "<f4" else "f64-le"
+        mesh = self.meta["mesh"]
+        volume = mesh.pop("voxel_volume")
+        mesh.update(bounding_box=[0, -10, -5, 20, 10, 5], uniform=True)
+        write_mat(self.root / "field", self.field.astype(dtype))
+        assert self.snapshot().mesh.voxel_volume == volume
+
     def test_field_orders(self):
         path = self.root / "field"
         self.meta["schema_version"] = 1

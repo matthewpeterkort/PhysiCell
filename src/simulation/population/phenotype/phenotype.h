@@ -119,6 +119,9 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
                 values[i] = defaults[i];
     }
     cell.type = index;
+    view.metabolism.clear(slot);
+    if (view.hypoxia_memory)
+        view.hypoxia_memory[slot] = type.hypoxia.initial;
     cell.phase = type.live_phase;
     cell.elapsed = type.default_elapsed;
     if (view.nuclear_target)
@@ -240,6 +243,21 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
                 view.rule_state.rates_at(slot)[rule.rate_column] = result;
                 break;
             }
+        }
+
+        if (cell.death < 0 && cell.phase == type.live_phase && voxel >= 0 &&
+            (type.growth.nutrient.half || type.growth.crowding.half))
+        {
+            const auto& growth = type.growth;
+            cycle_entry_rate = growth.entry_rate;
+            if (growth.source != supply_source::none)
+            {
+                const auto supply = growth.source == supply_source::concentration ?
+                    density[static_cast<std::size_t>(growth.input) * voxels + voxel] : view.metabolism.at(slot, growth.input);
+                cycle_entry_rate *= growth.nutrient.activation(supply);
+            }
+            if (growth.crowding.half)
+                cycle_entry_rate *= real(1) - growth.crowding.activation(view.pressure[slot]);
         }
 
         const auto cycle_multiplier = rule(extensions::PhenotypeCell(view, slot, density, voxels, voxel));

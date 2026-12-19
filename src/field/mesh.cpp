@@ -127,7 +127,7 @@ void Cartesian_Mesh::set_grid(std::vector<double> bounds, int nx, int ny, int nz
 
 
 
-int Cartesian_Mesh::nearest_voxel_index( double x, double y, double z)
+int Cartesian_Mesh::nearest_voxel_index( double x, double y, double z) const
 {
 	unsigned int i = (unsigned int) floor( (x-bounding_box[0])/dx );
 	unsigned int j = (unsigned int) floor( (y-bounding_box[1])/dy );

@@ -6,8 +6,6 @@ namespace BioFVM
 {
 void resident_build_stencil(std::size_t work_items, gpu_motion_grid grid, unsigned int voxels,
     gpu_pair_voxel_center* centers, unsigned int* offsets, unsigned int* neighbors, unsigned int neighbor_count);
-void resident_pack_diffusion_keys(const ExecutionSpace& space, std::size_t work_items, unsigned int first,
-                                         resident_view view, unsigned int voxels, cell_slot* keys, cell_slot* slots);
 void resident_prepare_indices(gpu_resident_cells& p);
 void resident_build_index(gpu_resident_cells& p, resident_bin_index& index,
     unsigned int voxels, unsigned int blocks);

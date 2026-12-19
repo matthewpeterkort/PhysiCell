@@ -2,6 +2,8 @@
 
 #include <memory>
 #include "rule_program.h"
+#include "cell/metabolism.h"
+#include "cell/biology.h"
 #include "extensions/plan.h"
 
 #include <algorithm>
@@ -44,6 +46,9 @@ struct resident_type
     real attach_rate, detach_rate, elasticity, attack_damage, attack_duration;
     unsigned int attachment_limit;
     unsigned int phenotype_profile;
+    growth_control growth;
+    hypoxia_response hypoxia;
+    real matrix_guidance;
     bool motile, wall, asymmetric;
     bool deferred_motility : 1;
     bool observes_contacts : 1;
@@ -116,6 +121,13 @@ struct resident_imports
     std::size_t size() const noexcept { return types.size(); }
 };
 
+struct metabolic_program
+{
+    std::vector<metabolic_nutrient> nutrients;
+    // One contiguous row of cell-type kinetics for each active nutrient.
+    std::vector<michaelis_menten> kinetics;
+};
+
 struct Population_Setup
 {
     gpu_motion_step motion;
@@ -132,9 +144,11 @@ struct Population_Setup
     std::vector<gpu_cell_location> locations;
     std::vector<resident_type> types;
     std::vector<resident_substrate> substrates;
+    metabolic_program metabolism;
     std::vector<real> chemotaxis, affinities, voxel_reach;
     gpu_pair_membership membership;
     resident_rule_program rule_program;
+    std::vector<real> initial_rates;
     std::vector<resident_phase> phases;
     std::vector<gpu_cycle_link> links;
     std::vector<gpu_interaction_rates> interaction_rates;
@@ -151,6 +165,7 @@ struct Population_Setup
         bool phase_times = false;
     } observation;
     bool death_requires_rupture[resident_death_models]{};
+    bool track_lineage = false;
     bool track_internalized_substrates = false;
     bool interactions_enabled;
     bool transformations_enabled, asymmetric_enabled;
@@ -232,10 +247,19 @@ struct resident_snapshot
     std::vector<resident_attack_state> attacks;
     std::vector<real> custom_values;
     std::vector<real> internalized_substrates;
+    std::vector<metabolic_nutrient> nutrients;
+    std::vector<real> metabolic_rates;
+    bool tracks_hypoxia = false, tracks_lineage = false;
+    std::vector<real> hypoxia_memory;
+    std::vector<lineage_entry> ancestry;
     std::shared_ptr<const std::vector<resident_substrate>> substrate_profiles;
     std::shared_ptr<const std::vector<real>> affinity_profiles;
     snapshot_rule_rates rule_rates;
 
+    bool imports_share_type_defaults() const
+    {
+        return !imports.empty() && custom_values.empty() && rule_rates.values.empty();
+    }
     std::size_t size() const
     {
         if (!streamed_ids.empty())
@@ -262,7 +286,8 @@ struct resident_snapshot
     }
 };
 
-static_assert(sizeof(resident_type) == (sizeof(real) == 4 ? 296 : 488));
+
+static_assert(sizeof(resident_type) == (sizeof(real) == 4 ? 352 : 584));
 static_assert(sizeof(resident_cell) == (sizeof(real) == 4 ? 216 : 392));
 static_assert(sizeof(resident_death) == (sizeof(real) == 4 ? 36 : 64));
 static_assert(sizeof(resident_phase) == (sizeof(real) == 4 ? 20 : 32));
@@ -282,6 +307,7 @@ using resident_cells_handle = std::unique_ptr<gpu_resident_cells, resident_cells
 [[nodiscard]] resident_cells_handle make_resident_cells(gpu_field& field, const Population_Setup& initial,
                                                         cell_slot capacity);
 void advance_resident_cells(gpu_resident_cells&, double diffusion_dt, double phenotype_dt, double mechanics_dt, double time);
+std::vector<lineage_event> drain_lineage_events(gpu_resident_cells&);
 void insert_resident_cells(gpu_resident_cells&, std::span<const scheduled_cell>);
 cell_slot resident_cell_count(const gpu_resident_cells&);
 void report_resident_state(const gpu_resident_cells&);

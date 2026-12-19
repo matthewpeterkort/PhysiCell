@@ -28,6 +28,8 @@ struct resident_signal_reader
         case gpu_rule_input::constant_zero: return 0;
         case gpu_rule_input::internalized:
             return view.internalized_substrates ? view.internalized_at(slot)[input.index] : real(0);
+        case gpu_rule_input::metabolic_uptake: return view.metabolism.at(slot, input.index);
+        case gpu_rule_input::hypoxia_memory: return view.hypoxia_memory[slot];
         case gpu_rule_input::gradient:
         {
             real gradient[3];

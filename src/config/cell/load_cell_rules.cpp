@@ -137,6 +137,13 @@ void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definit
 
     if (source->kind == Signal_Kind::unsupported)
         throw std::invalid_argument("Unsupported resident CUDA signal " + signal + " in rule " + behavior);
+    if (source->kind == Signal_Kind::metabolic_uptake && !definition->phenotype.metabolic_uptake.contains(source->target))
+        throw std::invalid_argument("No " + signal + " configured for " + cell_type);
+    if (source->kind == Signal_Kind::hypoxia_memory && !definition->phenotype.hypoxia.threshold)
+        throw std::invalid_argument("No hypoxia response configured for " + cell_type);
+    const auto target = signals.describe_behavior(behavior_index);
+    if (target.kind == Behavior_Kind::uptake && definition->phenotype.metabolic_uptake.contains(target.target))
+        throw std::invalid_argument("Cannot target linear uptake for a metabolic substrate: " + behavior);
 
     // Retain the first occurrence of each behavior and the input order
     // of its signals so CUDA accumulates the same terms in the same order.

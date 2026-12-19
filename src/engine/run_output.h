@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 
 namespace PhysiCell
@@ -22,6 +23,7 @@ class Run_Output
         void acquire(const std::string& path);
     } directory;
 
+    std::ofstream lineage;
     double until_snapshot = 0;
     double until_checkpoint = 0;
     std::uint64_t snapshot_index = 0;
@@ -34,6 +36,7 @@ public:
     void start(const PhysiCell_Settings& settings, const Run_Options& options);
     static void check_checkpoint_path(const std::filesystem::path& path,
                                       const PhysiCell_Settings& settings, bool writes_summary);
+    void write_lineage(double time, std::span<const BioFVM::lineage_event> events);
     void transfer_schedule(checkpoint::Archive& archive, double checkpoint_interval);
     std::optional<std::string> next_snapshot(const PhysiCell_Settings& settings, double dt);
     bool checkpoint_due(std::optional<double> interval, double dt);

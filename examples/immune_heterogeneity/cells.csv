@@ -1,0 +1,13 @@
+x,y,z,type,attack tumor,attack damage rate,attack duration,immunogenicity to CD8,damage repair rate
+-7,-100,0,tumor,,,,1,0.01
+7,-100,0,CD8,2,0.01,30,,
+-7,-60,0,tumor,,,,1,0.01
+7,-60,0,CD8,2,0.03,30,,
+-7,-20,0,tumor,,,,1,0.05
+7,-20,0,CD8,2,0.01,30,,
+-7,20,0,tumor,,,,1,0.05
+7,20,0,CD8,2,0.03,30,,
+-7,60,0,tumor,,,,0,0.01
+7,60,0,CD8,2,0.03,30,,
+-7,100,0,tumor,,,,1,0.01
+7,100,0,CD8,0,0.03,30,,

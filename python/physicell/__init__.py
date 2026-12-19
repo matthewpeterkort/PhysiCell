@@ -1,5 +1,18 @@
 """Run the standalone PhysiCell simulator and read its snapshots."""
 
+from .biology import (
+    BoundaryChange,
+    ContactGuidance,
+    FiberMatrix,
+    GrowthControl,
+    HypoxiaResponse,
+    Metabolism,
+    MichaelisMenten,
+    MinimumSupply,
+    PerfusedVessels,
+    PressureInhibition,
+    VesselExchange,
+)
 from .config import (
     AdvancedChemotaxis,
     Chemotaxis,
@@ -21,19 +34,29 @@ from .snapshot import Snapshot, SnapshotMesh, SnapshotSubstrate
 
 __all__ = [
     "AdvancedChemotaxis",
+    "BoundaryChange",
     "CellType",
     "Chemotaxis",
+    "ContactGuidance",
     "Cycle",
     "DeathModel",
     "DeathParameters",
     "Domain",
+    "FiberMatrix",
+    "GrowthControl",
+    "HypoxiaResponse",
     "InitialConditions",
     "Mechanics",
+    "Metabolism",
+    "MichaelisMenten",
+    "MinimumSupply",
     "Model",
     "Motility",
+    "PerfusedVessels",
     "PhaseDuration",
     "PhaseTransition",
     "Phenotype",
+    "PressureInhibition",
     "RunResult",
     "Secretion",
     "Snapshot",
@@ -41,5 +64,6 @@ __all__ = [
     "SnapshotSubstrate",
     "Substrate",
     "TimeSettings",
+    "VesselExchange",
     "Volume",
 ]

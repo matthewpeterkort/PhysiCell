@@ -1,0 +1,68 @@
+# Six controlled CD8–tumor pairs. Each pair has the same contact opportunity.
+domain:
+  x_min: -40
+  x_max: 40
+  y_min: -120
+  y_max: 120
+  z_min: -10
+  z_max: 10
+  dx: 20
+  dy: 20
+  dz: 20
+  use_2D: true
+overall:
+  max_time: 29.875
+  time_units: min
+  space_units: micron
+  dt_diffusion: 0.125
+  dt_mechanics: 0.5
+  dt_phenotype: 0.5
+save:
+  folder: output/immune_heterogeneity
+  full_data: {interval: 5, enable: true}
+options:
+  random_seed: 17
+  disable_automated_spring_adhesions: true
+microenvironment_setup:
+  substrates:
+    - name: nutrient
+      ID: 0
+      units: dimensionless
+      physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+      initial_condition: 1
+      Dirichlet_boundary_condition: {enabled: false, value: 0}
+cell_definitions:
+  - name: tumor
+    ID: 0
+    phenotype:
+      cycle:
+        code: 5
+        phase_transition_rates:
+          - {start_index: 0, end_index: 0, fixed_duration: false, value: 0}
+      death:
+        - {code: 100, name: apoptosis, death_rate: 0}
+        - {code: 101, name: necrosis, death_rate: 0}
+      cell_integrity: {damage_rate: 0, damage_repair_rate: 0.01}
+  - name: CD8
+    ID: 1
+    phenotype:
+      cycle:
+        code: 5
+        phase_transition_rates:
+          - {start_index: 0, end_index: 0, fixed_duration: false, value: 0}
+      death:
+        - {code: 100, name: apoptosis, death_rate: 0}
+        - {code: 101, name: necrosis, death_rate: 0}
+      mechanics:
+        cell_cell_adhesion_strength: 0
+        cell_cell_repulsion_strength: 0
+        attachment_elastic_constant: 0
+        relative_maximum_adhesion_distance: 1.25
+      cell_interactions:
+        attack_rates: [{name: tumor, value: 0}]
+        attack_damage_rate: 0.01
+        attack_duration: 30
+initial_conditions:
+  cell_positions: {type: csv, enabled: true, folder: examples/immune_heterogeneity, filename: cells.csv}
+user_parameters:
+  number_of_cells: {type: int, value: 0}
