@@ -87,7 +87,6 @@ promoted. Next concrete action: audit the remaining repaired fresh-switch
 residual/hypoxic-readout bias and freeze a repaired-mapping validation contract
 before any engine change.
 
-
 Fresh-switch residual audit and repaired-mapping validation contract: on the
 repaired WM164 deoxygenation predictions, outer bias stays positive (+34.8,
 +37.1, +11.7, +24.9 um on days 3/4/6/8), inhibited radius is underpredicted
@@ -107,7 +106,6 @@ adaptation condition (WM983 deoxygenation, days 3/4/6/8) once without refitting
 or day/readout-specific retuning. No engine change is promoted unless this independent validation is
 reported with all pass/fail readouts; failed forecasts remain preserved.
 
-
 Independent WM983 deoxygenation validation (frozen contract): with WM983
 constant endpoint fits and fixed WM164 repaired tau=1.053584 d, the legacy
 mapping gives aggregate RMSE 116.77 um (outer 38.95, inhibited 148.56, necrotic
@@ -124,7 +122,6 @@ structural readout/shape errors remain. Next concrete action: stop extending
 this model family for now and proceed to the next unblocked metabolism lever or
 data-gap audit, keeping the repaired mapping and failed validation documented;
 reopen only with a fresh protocol that separates rim/necrotic/hypoxic geometry.
-
 
 ## Success criteria
 
