@@ -29,7 +29,7 @@ int main()
     assert(kinetics.demand(1e6) < 4);
     assert(kinetics.demand(2, 1) == kinetics.demand(2));
     const michaelis_menten responsive{4, 2, 12};
-    const lactate_production lactate{0, 1, 2};
+    const product_release lactate{0, 1, 2};
     assert(responsive.demand(2, real(0.5)) == 4);
     assert(responsive.demand(2, 1) == 6);
     assert(lactate.release(0, 1) == 0);

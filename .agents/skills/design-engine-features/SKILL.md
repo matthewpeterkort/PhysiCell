@@ -15,7 +15,7 @@ In the current plan or review, name the quantity, units, lifetime, writer, consu
 
 - For a new coefficient in an existing equation, extend its typed parameters.
 - For a stateless relationship, write a small host/device function on domain values. See [consume_nutrient](../../../src/simulation/cell/metabolism.h). Return the result to the calling phase. Keep file I/O, allocation, kernel launches and the full population view outside it.
-- For independent state or lifecycle rules, give the feature a named type with operations that maintain those rules. Keep related data together. Derive transient quantities when cheap. Avoid a new persistent column for a value needed only during one phase.
+- For independent state or lifecycle rules, give the feature a named type with operations that maintain those rules. Keep related data together in a focused header beside the subsystem. Let [state.h](../../../src/simulation/population/state.h) compose these views. Keep the implementation in the feature file. Derive transient quantities when cheap. Avoid a new persistent column for a value needed only during one phase.
 
 ## Put each decision at its boundary
 
@@ -30,12 +30,12 @@ Use the existing `view.rule_state.inherit(parent, daughter)` and `view.rule_stat
 
 | Quantity | Division | Relocation of a surviving cell |
 | --- | --- | --- |
-| Hypoxia memory | Copy the intensive value before any daughter type change | Preserve the value |
-| Intracellular amount | Partition once and check the two amounts sum to the original | Move the full amount once |
-| Lineage | Increment the generation, preserve the founder and emit one division with stable IDs | Preserve ancestry and emit no birth or loss |
+| [Hypoxia memory](../../../src/simulation/population/phenotype/hypoxia.h) | Copy the intensive value before any daughter type change | Preserve the value |
+| [Intracellular amount](../../../src/simulation/population/storage/intracellular.h) | Partition once and check the two amounts sum to the original | Move the full amount once |
+| [Lineage](../../../src/simulation/population/lineage.h) | Increment the generation, preserve the founder and emit one division with stable IDs | Preserve ancestry and emit no birth or loss |
 | Per-step flux | Clear the new daughter's transient rates | Preserve the survivor's rates |
 
-Trace seeding and later insertion, type changes, ingestion, death, removal, slot reuse, snapshots and restore where relevant. Check existing generic column copies before adding a transfer. A feature must have one writer per transition. In particular, a tail moved into a removed slot keeps its own identity.
+Trace seeding and later insertion, type changes, ingestion, death, removal, slot reuse, snapshots and restore where relevant. Check existing generic column copies before adding a transfer. A feature must have one writer per transition. The [non-tail removal regression](../../../tests/test_tumor_biology.py) forces a survivor into a vacated slot and checks ancestry, exposure and glucose together.
 
 ## Check the diff before handing off
 

@@ -128,3 +128,37 @@ def test_ingestion_records_loss_and_preserves_the_survivor_founder(tmp_path):
     with (tmp_path / "ingestion" / "lineage.csv").open() as stream:
         events = list(csv.DictReader(stream))
     assert [(row["event"], row["cell_id"], row["daughter_id"]) for row in events] == [("loss", "0", "")]
+
+
+@pytest.mark.gpu
+def test_non_tail_removal_preserves_the_moved_cells_state(tmp_path):
+    model = tissue()
+    model.duration = 0
+    model.settings["boundary_schedule"] = []
+    tumor = model.settings["cell_definitions"][0]
+    target = dict(deepcopy(tumor), name="target", ID=1)
+    survivor = dict(deepcopy(tumor), name="survivor", ID=2)
+    model.settings["cell_definitions"].extend([target, survivor])
+    tumor["phenotype"]["cell_interactions"] = {
+        "live_phagocytosis_rates": [{"name": "target", "value": 100}],
+    }
+    # Only the cell at the tail has a pre-existing exposure and a glucose pool.
+    phenotype = survivor["phenotype"]
+    phenotype["adaptation"]["initial"] = 0.75
+    phenotype["metabolism"]["uptake"][0]["max_rate"] = 1e-12
+    phenotype["metabolism"]["membrane"] = [
+        {"substrate": "glucose", "kin": 1e-9, "kout": 1e-9, "initial_concentration": 0.625},
+    ]
+    positions = tmp_path / "positions.csv"
+    positions.write_text("x,y,z,type\n0,0,0,target\n2,0,0,tumor\n40,0,0,survivor\n")
+    model.settings["initial_conditions"]["cell_positions"]["filename"] = str(positions)
+    final = run_tissue(model, tmp_path / "compaction")
+    ids = final.cell_column("ID")
+    assert sorted(ids.tolist()) == [1, 2]
+    moved, = np.flatnonzero(ids == 2)
+    assert final.lineage["founder"][moved] == 2
+    assert final.lineage["generation"][moved] == 0
+    assert final.cell_column("hypoxia_memory")[moved] == pytest.approx(1 - 0.25 * math.exp(-0.25))
+    assert final.cell_column("intracellular_glucose")[moved] == pytest.approx(0.625)
+    with (tmp_path / "compaction" / "lineage.csv").open() as stream:
+        assert [(r["event"], r["cell_id"]) for r in csv.DictReader(stream)] == [("loss", "0")]

@@ -171,11 +171,10 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
     const auto* cells = p.view.cells;
     const auto* control = p.view.control;
     const auto fluxes = p.view.metabolism;
-    const auto* memory = p.view.hypoxia_memory;
-    const auto* membrane = p.view.membrane;
+    const auto hypoxia = p.view.hypoxia;
+    const auto pools = p.view.intracellular;
     const auto substrates = p.view.substrates_count;
     auto* internalized = p.view.internalized_substrates;
-    auto* intracellular = p.view.intracellular_substrates;
     const auto* all_kinetics = p.metabolic_kinetics.data();
     const auto types_count = p.types_count;
     const auto volume = p.voxel_volume;
@@ -204,7 +203,7 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
                         const auto slot = slots[i];
                         const auto product = yields[cells[slot].type];
                         const auto uptake = fluxes.at(slot, product.source_column);
-                        const auto rate = product.release(uptake, memory ? memory[slot] : real(0));
+                        const auto rate = product.release(uptake, hypoxia.value(slot));
                         fluxes.at(slot, column) = rate;
                         total += rate;
                         if (internalized)
@@ -228,17 +227,15 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
                         return;
                     const auto external = density[bin.voxel];
                     real internal_equiv = 0;
-                    if (intracellular)
-                        for (auto i = bin.first; bin.contains(i, ranges); ++i)
-                        {
-                            const auto slot = slots[i];
-                            const auto& cell = cells[slot];
-                            if (cell.death >= 0 || cell.total_volume <= 0)
-                                continue;
-                            const auto* m = membrane + static_cast<std::size_t>(cell.type) * substrates + substrate;
-                            if (m->inward > 0)
-                                internal_equiv += fmax(real(0), intracellular[static_cast<std::size_t>(slot) * substrates + substrate]) * per_fmol;
-                        }
+                    for (auto i = bin.first; bin.contains(i, ranges); ++i)
+                    {
+                        const auto slot = slots[i];
+                        const auto& cell = cells[slot];
+                        if (cell.death >= 0 || cell.total_volume <= 0)
+                            continue;
+                        if (pools.membrane(cell.type, substrate).inward > 0)
+                            internal_equiv += pools.available(slot, substrate) * per_fmol;
+                    }
                     const real high_initial = external + internal_equiv;
                     real low = 0;
                     real high = high_initial;
@@ -255,16 +252,17 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
                                 if (cell.death >= 0 || cell.total_volume <= 0)
                                     continue;
                                 const auto& k = kinetics[cell.type];
-                                const auto memory_value = memory ? memory[slot] : real(0);
+                                const auto memory_value = hypoxia.value(slot);
                                 const auto vmax = k.max_rate + memory_value * (k.hypoxic_max_rate - k.max_rate);
                                 if (!(vmax > 0))
                                     continue;
-                                const auto* m = membrane + static_cast<std::size_t>(cell.type) * substrates + substrate;
-                                if (m->inward > 0 && intracellular)
+                                const auto& membrane = pools.membrane(cell.type, substrate);
+                                if (membrane.inward > 0)
                                 {
-                                    const auto amount = fmax(real(0), intracellular[static_cast<std::size_t>(slot) * substrates + substrate]);
-                                    const auto ev = membrane_exchange_step(amount, cell.total_volume, m->inward, m->outward,
-                                        vmax, k.half_saturation, dt, guess);
+                                    const auto amount = pools.available(slot, substrate);
+                                    const auto ev =
+                                        membrane_exchange_step(amount, cell.total_volume, membrane.inward,
+                                                               membrane.outward, vmax, k.half_saturation, dt, guess);
                                     total_flux += ev.flux;
                                     total_slope += ev.slope;
                                 }
@@ -302,7 +300,7 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
                         const auto slot = slots[i];
                         const auto& cell = cells[slot];
                         const auto& k = kinetics[cell.type];
-                        const auto memory_value = memory ? memory[slot] : real(0);
+                        const auto memory_value = hypoxia.value(slot);
                         const auto vmax = k.max_rate + memory_value * (k.hypoxic_max_rate - k.max_rate);
                         if (cell.death >= 0 || cell.total_volume <= 0 || !(vmax > 0))
                         {
@@ -310,15 +308,14 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
                             fluxes.at(slot, paired) = 0;
                             continue;
                         }
-                        const auto* m = membrane + static_cast<std::size_t>(cell.type) * substrates + substrate;
+                        const auto& membrane = pools.membrane(cell.type, substrate);
                         membrane_flux_eval ev;
-                        if (m->inward > 0 && intracellular)
+                        if (membrane.inward > 0)
                         {
-                            const auto amount = fmax(real(0), intracellular[static_cast<std::size_t>(slot) * substrates + substrate]);
-                            ev = membrane_exchange_step(amount, cell.total_volume, m->inward, m->outward,
-                                vmax, k.half_saturation, dt, guess);
-                            intracellular[static_cast<std::size_t>(slot) * substrates + substrate] =
-                                ev.x * cell.total_volume * real(1e-3);
+                            const auto amount = pools.available(slot, substrate);
+                            ev = membrane_exchange_step(amount, cell.total_volume, membrane.inward, membrane.outward,
+                                                        vmax, k.half_saturation, dt, guess);
+                            pools.set_concentration(slot, substrate, cell.total_volume, ev.x);
                         }
                         else
                             ev = direct_uptake_step(vmax, k.half_saturation, guess);
@@ -342,8 +339,8 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
                 {
                     const auto slot = slots[i];
                     const auto& cell = cells[slot];
-                    const auto rate = cell.death < 0
-                        ? kinetics[cell.type].demand(concentration, memory ? memory[slot] : real(0)) : real(0);
+                    const auto rate =
+                        cell.death < 0 ? kinetics[cell.type].demand(concentration, hypoxia.value(slot)) : real(0);
                     fluxes.at(slot, column) = rate;
                     total += rate;
                 }
@@ -377,11 +374,7 @@ static void resident_lysis_release(const ExecutionSpace& space, std::size_t work
     const auto* cells = p.view.cells;
     const auto* control = p.view.control;
     const auto* phases = p.view.phases;
-    const auto* membrane = p.view.membrane;
-    auto* intracellular = p.view.intracellular_substrates;
-    const auto substrates = p.view.substrates_count;
-    if (!intracellular || !membrane)
-        return;
+    const auto pools = p.view.intracellular;
     const auto offset = static_cast<std::uint64_t>(first) * resident_block;
     for (const auto& column : p.metabolic_columns)
     {
@@ -404,14 +397,7 @@ static void resident_lysis_release(const ExecutionSpace& space, std::size_t work
                         (cell.death >= 0 && phases[cell.phase].entry == resident_entry::lysis);
                     if (!triggered)
                         continue;
-                    const auto* parameters = membrane + static_cast<std::size_t>(cell.type) * substrates + substrate;
-                    if (!(parameters->release > 0))
-                        continue;
-                    const auto amount = fmax(real(0), intracellular[static_cast<std::size_t>(slot) * substrates + substrate]);
-                    if (!(amount > 0))
-                        continue;
-                    released += amount * parameters->release;
-                    intracellular[static_cast<std::size_t>(slot) * substrates + substrate] = 0;
+                    released += pools.release(slot, cell.type, substrate);
                 }
                 density[bin.voxel] += released * per_fmol;
             });

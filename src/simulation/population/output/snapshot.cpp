@@ -210,11 +210,10 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, residen
 {
     // Reuse the two key buffers. Neither is live between index construction
     // and the next step, and contact capture keeps its own sorted geometry.
-    if (!p.compact_snapshots || !p.capture_contacts || p.view.custom_width || p.view.attacks || p.view.rule_state.rate_width ||
-        p.view.substrate_profiles || p.view.affinity_profiles || p.view.attachment_limits || p.view.internalized_substrates ||
-        p.view.metabolism.width || p.view.intracellular_substrates || p.view.hypoxia_memory || p.view.ancestry ||
-        !p.view.orientation || !p.view.pressure ||
-        count < resident_transfer_rows)
+    if (!p.compact_snapshots || !p.capture_contacts || p.view.custom_width || p.view.attacks ||
+        p.view.rule_state.rate_width || p.view.substrate_profiles || p.view.affinity_profiles ||
+        p.view.attachment_limits || p.view.internalized_substrates || p.view.metabolism.width || p.view.intracellular ||
+        p.view.hypoxia || p.view.lineage || !p.view.orientation || !p.view.pressure || count < resident_transfer_rows)
         return 0;
     const auto buckets = std::bit_floor(count / 2);
     snapshot_profiles profiles{p.view, snapshot_words(p.bin_keys), buckets - 1, false};
@@ -476,14 +475,11 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     }
     else
         snapshot.internalized_substrates.clear();
-    if (p.view.intracellular_substrates)
-    {
-        snapshot.intracellular_substrates.resize(static_cast<std::size_t>(count) * p.view.substrates_count);
-        download_bytes(snapshot.intracellular_substrates.data(), p.view.intracellular_substrates,
+    const auto& pools = p.view.intracellular;
+    snapshot.intracellular_substrates.resize(static_cast<std::size_t>(count) * pools.width);
+    if (!snapshot.intracellular_substrates.empty())
+        download_bytes(snapshot.intracellular_substrates.data(), pools.amounts,
                        snapshot.intracellular_substrates.size() * sizeof(real));
-    }
-    else
-        snapshot.intracellular_substrates.clear();
     snapshot.membrane_release.resize(p.membrane_layout.size());
     snapshot.membrane_transfer.resize(p.membrane_layout.size());
     for (std::size_t i = 0; i < p.membrane_layout.size(); ++i)
@@ -491,17 +487,17 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
         snapshot.membrane_release[i] = p.membrane_layout[i].release;
         snapshot.membrane_transfer[i] = p.membrane_layout[i].transfer;
     }
-    snapshot.tracks_hypoxia = p.view.hypoxia_memory != nullptr;
-    snapshot.tracks_lineage = p.view.ancestry != nullptr;
+    snapshot.tracks_hypoxia = bool(p.view.hypoxia);
+    snapshot.tracks_lineage = bool(p.view.lineage);
     if (snapshot.tracks_hypoxia)
     {
         snapshot.hypoxia_memory.resize(count);
-        download_bytes(snapshot.hypoxia_memory.data(), p.view.hypoxia_memory, count * sizeof(real));
+        download_bytes(snapshot.hypoxia_memory.data(), p.view.hypoxia.values, count * sizeof(real));
     }
     if (snapshot.tracks_lineage)
     {
         snapshot.ancestry.resize(count);
-        download_bytes(snapshot.ancestry.data(), p.view.ancestry, count * sizeof(lineage_entry));
+        download_bytes(snapshot.ancestry.data(), p.view.lineage.ancestry, count * sizeof(lineage_entry));
     }
     snapshot.metabolic_columns = p.metabolic_columns;
     snapshot.metabolic_rates.resize(static_cast<std::size_t>(count) * p.view.metabolism.width);

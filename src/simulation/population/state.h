@@ -2,13 +2,16 @@
 
 #include "gpu/algorithms.h"
 
+#include "lineage.h"
 #include "mechanics/attack_graph.h"
+#include "phenotype/hypoxia.h"
 #include "phenotype/rule_state.h"
 #include "simulation/population.h"
 #include "simulation/cell/forces.h"
 #include "simulation/field/storage.h"
 #include "storage/column_storage.h"
 #include "storage/control.h"
+#include "storage/intracellular.h"
 #include "storage/volume_storage.h"
 
 #include <algorithm>
@@ -127,30 +130,14 @@ struct resident_view
     unsigned int* affinity_profiles;
     unsigned int* attachment_limits;
     real* internalized_substrates;
-    real* intracellular_substrates;
-    const resident_membrane* membrane;
+    intracellular_pools intracellular;
     metabolic_fluxes metabolism;
-    real* hypoxia_memory;
-    lineage_entry* ancestry;
-    lineage_event* lineage_events;
-    unsigned long long* lineage_event_count;
-    std::size_t lineage_event_capacity;
-    KOKKOS_FUNCTION void record_lineage(lineage_event event) const
-    {
-        if (!lineage_events)
-            return;
-        const auto event_index = Kokkos::atomic_fetch_add(lineage_event_count, 1ULL);
-        if (event_index < lineage_event_capacity)
-            lineage_events[event_index] = event;
-    }
+    hypoxia_memory hypoxia;
+    resident_lineage lineage;
     const fiber_direction* fibers;
     KOKKOS_FUNCTION real* internalized_at(cell_slot slot) const
     {
         return internalized_substrates + static_cast<std::size_t>(slot) * substrates_count;
-    }
-    KOKKOS_FUNCTION real* intracellular_at(cell_slot slot) const
-    {
-        return intracellular_substrates + static_cast<std::size_t>(slot) * substrates_count;
     }
     const gpu_interaction_rates* interaction_rates;
     unsigned int types_count;
@@ -298,8 +285,7 @@ struct gpu_resident_cells
     device_buffer<resident_membrane> membrane_parameters;
     std::vector<resident_membrane> membrane_layout;
     bool membrane_lysis_release = false;
-    device_buffer<lineage_event> lineage_events;
-    device_buffer<unsigned long long> lineage_event_count;
+    lineage_storage lineage;
     std::shared_ptr<const std::vector<resident_substrate>> snapshot_substrate_profiles;
     std::shared_ptr<const std::vector<real>> snapshot_affinity_profiles;
     device_buffer<gpu_interaction_rates> interaction_rates;

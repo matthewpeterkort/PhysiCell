@@ -55,15 +55,14 @@ static void update_hypoxia(const ExecutionSpace& space, std::size_t work, unsign
         if (response.threshold > 0)
         {
             const auto oxygen = concentrations[static_cast<std::size_t>(response.substrate) * voxels + voxel];
-            auto& memory = view.hypoxia_memory[slot];
-            memory = response.advance(memory, oxygen, dt);
+            view.hypoxia.advance(slot, response, oxygen, dt);
         }
     });
 }
 
 void release_removed_cells(gpu_resident_cells& p)
 {
-    if (!p.membrane_lysis_release || !p.view.intracellular_substrates)
+    if (!p.membrane_lysis_release)
         return;
     if (!p.diffusion_index.ranges || !p.diffusion_index.sorted_slots)
         return;
@@ -115,7 +114,7 @@ void advance_transport(gpu_resident_cells& p, real diffusion_dt, bool reuse_inpu
     else
         exchange_substrates<false>(p, diffusion_dt, inputs);
     enqueue_fixed_field_faces(field);
-    if (p.view.hypoxia_memory)
+    if (p.view.hypoxia)
         field.devices.dispatch(p.cell_scope, blocks, [&](const ExecutionSpace& space, auto first, auto count) {
             update_hypoxia(space, static_cast<std::size_t>(count) * resident_block, first, p.view,
                            field.concentrations.data(), field.p.nv, diffusion_dt);

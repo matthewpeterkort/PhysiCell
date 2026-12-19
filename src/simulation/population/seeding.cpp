@@ -22,10 +22,8 @@ static KOKKOS_FUNCTION resident_cell_state& seed_resident_row(const resident_vie
     cell = seed.state;
     cell.id = id;
     view.volumes[slot] = seed.volume;
-    if (view.hypoxia_memory)
-        view.hypoxia_memory[slot] = view.types[cell.type].hypoxia.initial;
-    if (view.ancestry)
-        view.ancestry[slot] = {id, gpu_no_cell, 0};
+    view.hypoxia.reset(slot, view.types[cell.type].hypoxia);
+    view.lineage.seed(slot, id);
     resident_seed_columns(view, slot, seed);
     if (view.attacks)
         view.attacks.seed(slot);

@@ -19,22 +19,7 @@ void advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double p
 
 std::vector<lineage_event> drain_lineage_events(gpu_resident_cells& p)
 {
-    unsigned long long count = 0;
-    download_bytes(&count, p.lineage_event_count.data(), sizeof(count));
-    if (count > p.lineage_events.capacity())
-        throw std::runtime_error("Lineage event capacity exceeded");
-    std::vector<lineage_event> events(count);
-    if (count)
-    {
-        download_bytes(events.data(), p.lineage_events.data(), events.size() * sizeof(lineage_event));
-        fill_bytes(p.lineage_event_count.data(), 0, sizeof(count));
-        std::sort(events.begin(), events.end(), [](auto a, auto b) {
-            if (a.kind != b.kind)
-                return a.kind < b.kind;
-            return a.kind == lineage_event_kind::division ? a.daughter < b.daughter : a.cell < b.cell;
-        });
-    }
-    return events;
+    return p.lineage.drain();
 }
 
 cell_slot resident_cell_count(const gpu_resident_cells& population)

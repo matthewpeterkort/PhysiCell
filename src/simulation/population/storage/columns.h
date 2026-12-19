@@ -187,26 +187,16 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
 
     auto& columns = p.columns;
     if (std::any_of(initial.types.begin(), initial.types.end(), [](const auto& type) { return type.hypoxia.threshold > 0; }))
-        view.hypoxia_memory = columns.allocate<real>(slots);
+        view.hypoxia = {columns.allocate<real>(slots)};
     if (initial.track_lineage)
-    {
-        view.ancestry = columns.allocate<lineage_entry>(slots);
-        if (static_cast<std::size_t>(slots) > std::numeric_limits<std::size_t>::max() / (3 * sizeof(lineage_event)))
-            throw std::length_error("Lineage event buffer size overflows");
-        p.lineage_events.reserve(static_cast<std::size_t>(slots) * 3);
-        p.lineage_event_count.reserve(1);
-        fill_bytes(p.lineage_event_count.data(), 0, sizeof(unsigned long long));
-        view.lineage_events = p.lineage_events.data();
-        view.lineage_event_count = p.lineage_event_count.data();
-        view.lineage_event_capacity = p.lineage_events.capacity();
-    }
+        view.lineage = p.lineage.allocate(columns, slots);
     if (initial.track_internalized_substrates)
         view.internalized_substrates = columns.allocate<real>(slots, false, view.substrates_count);
     if (!initial.metabolism.membrane.empty())
     {
-        view.intracellular_substrates = columns.allocate<real>(slots, false, view.substrates_count);
         p.membrane_parameters.upload(initial.metabolism.membrane);
-        view.membrane = p.membrane_parameters.data();
+        view.intracellular = {columns.allocate<real>(slots, false, view.substrates_count), p.membrane_parameters.data(),
+                              view.substrates_count};
         p.membrane_lysis_release = std::any_of(initial.metabolism.membrane.begin(), initial.metabolism.membrane.end(),
             [](const auto& parameters) { return parameters.release > 0; });
         p.membrane_layout = initial.metabolism.membrane;
@@ -342,13 +332,7 @@ static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cel
     if (view.internalized_substrates)
         for (unsigned int s = 0; s < view.substrates_count; ++s)
             view.internalized_at(slot)[s] = real(0);
-    if (view.intracellular_substrates)
-        for (unsigned int s = 0; s < view.substrates_count; ++s)
-        {
-            const auto initial = view.membrane ?
-                view.membrane[static_cast<std::size_t>(seed.state.type) * view.substrates_count + s].initial : real(0);
-            view.intracellular_at(slot)[s] = initial * seed.state.total_volume * real(1e-3);
-        }
+    view.intracellular.seed(slot, seed.state.type, seed.state.total_volume);
     view.metabolism.clear(slot);
     view.rule_state.seed(slot);
 }
@@ -367,8 +351,6 @@ static KOKKOS_FUNCTION void resident_copy_columns(const resident_view& view, cel
     if (view.internalized_substrates)
         for (unsigned int s = 0; s < view.substrates_count; ++s)
             view.internalized_at(to)[s] = view.internalized_at(from)[s];
-    if (view.intracellular_substrates)
-        for (unsigned int s = 0; s < view.substrates_count; ++s)
-            view.intracellular_at(to)[s] = view.intracellular_at(from)[s];
+    view.hypoxia.copy(from, to);
 }
 } // namespace BioFVM

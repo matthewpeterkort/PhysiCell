@@ -120,8 +120,7 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
     }
     cell.type = index;
     view.metabolism.clear(slot);
-    if (view.hypoxia_memory)
-        view.hypoxia_memory[slot] = type.hypoxia.initial;
+    view.hypoxia.reset(slot, type.hypoxia);
     cell.phase = type.live_phase;
     cell.elapsed = type.default_elapsed;
     if (view.nuclear_target)
