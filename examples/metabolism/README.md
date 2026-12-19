@@ -70,4 +70,4 @@ The middle column comes from reading the open diamond, open circle and filled sq
 
 **The curve consumes too much glucose at low supply.** Halving the timestep changes the 0.50 mM result by less than 0.0001 mM. That leaves a discrepancy of about 0.15 mM. Membrane transport, the assumed population and volume, and the effective kinetics need separate checks before using this example to make growth predictions.
 
-See [saturable uptake](../../docs/settings-reference.md#saturable-uptake) for rules, units and competing cells, and the [metabolism plan](../../docs/plans/tumor-biology/metabolism.md) for the next measurements.
+See [saturable uptake](../../docs/settings-reference.md#saturable-uptake) for rules, units and competing cells.

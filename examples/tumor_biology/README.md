@@ -20,8 +20,6 @@ The example uses published HCT116 glucose uptake constants and deliberately shor
 - A boundary change updates already fixed faces at the start of the specified diffusion step. Hypoxia memory integrates the resulting oxygen concentration after transport. Daughters inherit their parent's memory, while a type transformation resets it to the destination type's initial value.
 - Both snapshot formats expose exact lineage data as `snapshot.lineage`. The unsigned parent value `2**64 - 1` denotes a founder. The event file covers the steps executed in that output directory. After restart the checkpoint restores live ancestry and the new event file records subsequent divisions and losses.
 
-The [implementation plans](../../docs/plans/tumor-biology/README.md) describe remaining calibration and mechanisms.
-
 ## Verification
 
 The [integration tests](../../tests/test_tumor_biology.py) compare a continuous run with a restart across the oxygen switch. They also exercise three controls. Removing vascular supply keeps cells quiescent. Enabling the pressure response suppresses cycle entry in a crowded pair after oxygen is restored. Running vessel exchange without cells matches the analytical washout curve.
