@@ -5,6 +5,7 @@
 #include "lineage.h"
 #include "mechanics/attack_graph.h"
 #include "phenotype/hypoxia.h"
+#include "phenotype/metabolic_fluxes.h"
 #include "phenotype/rule_state.h"
 #include "simulation/population.h"
 #include "simulation/cell/forces.h"
@@ -56,29 +57,6 @@ struct resident_cell_state : resident_cell_attributes
 struct resident_profile_ids
 {
     unsigned int volume, phenotype;
-};
-
-struct metabolic_fluxes
-{
-    real* values;
-    unsigned int width;
-
-    KOKKOS_FUNCTION real& at(cell_slot slot, unsigned int column) const
-    {
-        return values[static_cast<std::size_t>(slot) * width + column];
-    }
-
-    KOKKOS_FUNCTION void clear(cell_slot slot) const
-    {
-        for (unsigned int column = 0; column < width; ++column)
-            at(slot, column) = 0;
-    }
-
-    KOKKOS_FUNCTION void relocate(cell_slot from, cell_slot to) const
-    {
-        for (unsigned int column = 0; column < width; ++column)
-            at(to, column) = at(from, column);
-    }
 };
 
 struct resident_seed

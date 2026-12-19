@@ -251,8 +251,9 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
             cycle_entry_rate = growth.entry_rate;
             if (growth.source != supply_source::none)
             {
-                const auto supply = growth.source == supply_source::concentration ?
-                    density[static_cast<std::size_t>(growth.input) * voxels + voxel] : view.metabolism.at(slot, growth.input);
+                const auto supply = growth.source == supply_source::concentration
+                                        ? density[static_cast<std::size_t>(growth.input) * voxels + voxel]
+                                        : view.metabolism.row(slot)[growth.input];
                 cycle_entry_rate *= growth.nutrient.activation(supply);
             }
             if (growth.crowding.half)

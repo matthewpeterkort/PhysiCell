@@ -5,6 +5,20 @@
 
 namespace BioFVM
 {
+// Equations consume one cell's rates and have no access to the population stride.
+class metabolic_flux_row
+{
+    const real* rates;
+
+  public:
+    PC_HOST_DEVICE explicit metabolic_flux_row(const real* values) : rates(values) {}
+
+    PC_HOST_DEVICE real operator[](unsigned int column) const
+    {
+        return rates[column];
+    }
+};
+
 struct michaelis_menten
 {
     real max_rate, half_saturation;

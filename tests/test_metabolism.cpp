@@ -1,4 +1,5 @@
 #include "simulation/cell/metabolism.h"
+#include "simulation/population/phenotype/metabolic_fluxes.h"
 
 #include <cassert>
 #include <cmath>
@@ -8,6 +9,26 @@ using namespace BioFVM;
 
 namespace
 {
+void test_flux_rows()
+{
+    real rates[] = {1, 2, 3, 4, 5, 6};
+    const metabolic_fluxes fluxes{rates, 2};
+    const auto middle = fluxes.row(1);
+    assert(middle[0] == 3 && middle[1] == 4);
+
+    fluxes.clear(1);
+    assert(middle[0] == 0 && middle[1] == 0);
+    fluxes.relocate(2, 1);
+    assert(middle[0] == 5 && middle[1] == 6);
+    fluxes.clear(2);
+    assert(fluxes.row(0)[0] == 1 && fluxes.row(0)[1] == 2);
+    assert(middle[0] == 5 && middle[1] == 6);
+
+    const metabolic_fluxes disabled{};
+    disabled.clear(0);
+    disabled.relocate(1, 0);
+}
+
 double depletion_error(int steps)
 {
     const michaelis_menten glucose{real(4.272), real(0.092)};
@@ -22,6 +43,7 @@ double depletion_error(int steps)
 
 int main()
 {
+    test_flux_rows();
     const michaelis_menten kinetics{4, 2};
     assert(kinetics.demand(0) == 0);
     assert(kinetics.demand(2) == 2);
