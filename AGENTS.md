@@ -1,5 +1,7 @@
 # Repository skills
 
+For any simulator feature or engine review, read [design-engine-features](.agents/skills/design-engine-features/SKILL.md) before editing model inputs, resident state, kernels, lifecycle or output. Follow it again when reviewing the diff. Give each stateful feature a named type that owns its transitions. Keep shared phases focused on ordering. After a resume or compaction, read the file directly if its guidance is missing from context.
+
 For biological mechanisms, fits and disagreements with experiments, use [calibrate-biology](.agents/skills/calibrate-biology/SKILL.md). Resume from the current feature-map row, latest result and active goal. Prefer implementing established processes and testing them together. Track implementation, calibration and predictive validation separately. A failed rate transfer limits the parameter claim. It does not invalidate a published equation. Keep uncertain rates explicit and preserve failed forecasts.
 
 Before moving to another feature, run the coupled benchmark with all compatible mechanisms in the same system enabled, then isolate consequential interactions. Compare a standalone Python reference and the native simulator on the same inputs. Report changes to other readouts, budgets and restart behavior. Keep the integrated run reproducible and expand it as mechanisms are added.

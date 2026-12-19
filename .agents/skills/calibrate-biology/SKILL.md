@@ -61,6 +61,8 @@ If a command fails, inspect the error and try a materially different recovery. C
 
 ## Bring a supported process into PhysiCell
 
+Use [design-engine-features](../design-engine-features/SKILL.md) before the first engine edit. Identify the owner of each quantity and how it changes during a cell event. Review the resulting diff for feature logic that escaped into shared scheduling or lifecycle code.
+
 Read the C++ and GPU skills in [AGENTS.md](../../../AGENTS.md). Follow [the engine layout](../../../docs/engine-architecture.md#where-to-change-the-code) and [fast iteration guidance](../../../AGENTS.md#fast-iteration). Keep field transport, cellular responses and simulated measurements separate. Preserve defaults. Wire typed Python configuration, YAML validation, name resolution and packing, shared Kokkos kernels, rule access and snapshot outputs as applicable.
 
 For new state, specify and test initialization, division and inheritance, relocation, type change, ingestion, death, removal, reset and restart. Verify units, conservation, shared voxels, timestep refinement and relevant precision modes. Compare native and Python predictions on identical inputs, then rerun the frozen paper comparisons. Report numerical parity, calibration error and held-out error separately. Incrementally build only the affected targets. Record actual devices, commands, build, simulation and I/O times for the requested single-H200 and relevant multi-GPU checks. Keep failed checks visible. Advance once the combined case is verified. Keep a reproducible command and a small regression for the interaction.
