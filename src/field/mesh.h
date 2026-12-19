@@ -83,7 +83,7 @@ public:
                 double dx, double dy, double dz);
 
     bool is_position_valid(double x, double y, double z) const;
-    int nearest_voxel_index(double x, double y, double z);
+    int nearest_voxel_index(double x, double y, double z) const;
 
     void display_information(std::ostream& os);
 };

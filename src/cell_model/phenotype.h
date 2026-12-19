@@ -72,6 +72,7 @@
 #include <vector>
 #include <string>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <map> 
 
@@ -79,6 +80,7 @@
 namespace BioFVM { class Microenvironment; }
 
 #include "cycle.h"
+#include "simulation/cell/biology.h"
 
 namespace PhysiCell{
 
@@ -300,6 +302,19 @@ class Cell_Integrity
 
 };
 
+struct Michaelis_Menten
+{
+    double max_rate;
+    double half_saturation;
+};
+
+struct Glycolysis
+{
+    unsigned int glucose, lactate;
+    double lactate_per_glucose, hypoxic_lactate_per_glucose;
+    double hypoxic_uptake_factor;
+};
+
 class Phenotype
 {
  private:
@@ -312,6 +327,11 @@ class Phenotype
 	Mechanics mechanics; 
 	Motility motility; 
 	Secretion secretion; 
+	std::map<unsigned int, Michaelis_Menten> metabolic_uptake;
+    std::optional<Glycolysis> glycolysis;
+	BioFVM::growth_control growth;
+	BioFVM::hypoxia_response hypoxia;
+	BioFVM::real matrix_guidance{};
 	
 	Cell_Integrity cell_integrity; 
 

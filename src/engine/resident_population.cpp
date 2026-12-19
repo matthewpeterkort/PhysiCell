@@ -90,8 +90,9 @@ void Resident_Population::insert(std::span<const BioFVM::scheduled_cell> batch)
     BioFVM::insert_resident_cells(*resident_cells, batch);
 }
 
-void Resident_Population::advance(double t)
+std::vector<lineage_event> Resident_Population::advance(double t, bool track_lineage)
 {
+    advance_boundary_schedule(*resident_field, std::round(t / steps.diffusion));
 	const auto cycle_elapsed = t - last_cell_cycle_time;
 	const auto mechanics_elapsed = t - last_mechanics_time;
 	const auto cycle_step = !initialized ? steps.phenotype :
@@ -104,6 +105,8 @@ void Resident_Population::advance(double t)
 	if (mechanics_step > 0.0)
 		last_mechanics_time = t;
 	initialized = true;
+    return track_lineage && (cycle_step > 0 || mechanics_step > 0) ? drain_lineage_events(*resident_cells) :
+           std::vector<lineage_event>{};
 }
 
 void Resident_Population::transfer_state(checkpoint::Archive& archive)

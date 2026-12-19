@@ -41,6 +41,37 @@ static void set_fixed_faces(const ExecutionSpace& space, std::size_t pitch, std:
     });
 }
 
+void advance_boundary_schedule(gpu_field& field, double step)
+{
+    const auto& schedule = field.boundary_schedule;
+    auto& next = field.next_boundary_change;
+    const auto first = next;
+    while (next < schedule.size() && schedule[next].step <= step)
+    {
+        field.scheduled_faces[schedule[next].face_index].boundary.value = schedule[next].value;
+        ++next;
+    }
+    if (next != first)
+    {
+        field.fixed_faces.upload(field.scheduled_faces);
+        enqueue_fixed_field_faces(field);
+    }
+}
+
+void enqueue_vessel_exchange(gpu_field& field)
+{
+    const auto size = field.vessels.capacity();
+    if (!size)
+        return;
+    auto* density = field.concentrations.data();
+    const auto* work = field.vessels.data();
+    Kokkos::parallel_for("vascular_supply", RowRange(ExecutionSpace{}, 0, size), KOKKOS_LAMBDA(std::size_t row) {
+        const auto entry = work[row];
+        auto& concentration = density[entry.index];
+        concentration += (entry.blood - concentration) * entry.fraction;
+    });
+}
+
 void enqueue_fixed_field_faces(gpu_field& g)
 {
     if (!g.fixed_face_blocks)

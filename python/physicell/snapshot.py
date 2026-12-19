@@ -73,7 +73,28 @@ class Snapshot:
             raise ValueError(f"{self.path}: invalid mesh bounding box")
         if any(not axis or not all(map(math.isfinite, axis)) for axis in coords):
             raise ValueError(f"{self.path}: invalid mesh coordinates")
-        return SnapshotMesh(bounds, coords, float(mesh["voxel_volume"]), self.space_units, mesh.get("uniform", False))
+        if self.metadata["schema_version"] == 1 and "voxel_volume" not in mesh:
+            # Legacy field matrices store XYZ and volume before the substrates.
+            volume = self.fields()[0, 3]
+        else:
+            volume = mesh["voxel_volume"]
+        return SnapshotMesh(bounds, coords, float(volume), self.space_units, mesh.get("uniform", False))
+
+    @property
+    def lineage(self):
+        """Read exact founder IDs, parent IDs and generations in cell row order."""
+        import numpy as np
+
+        path = self.path.parent / self.metadata["cells"]["lineage"]
+        dtype = np.dtype([("founder", "<u8"), ("parent", "<u8"), ("generation", "<u8")])
+        with path.open("rb") as stream:
+            if fstat(stream.fileno()).st_size != self.cell_count * dtype.itemsize:
+                raise ValueError(f"{path}: lineage size does not match the snapshot")
+            if self.cell_count:
+                return np.memmap(stream, dtype=dtype, mode="r", shape=(self.cell_count,))
+            empty = np.empty(0, dtype=dtype)
+            empty.flags.writeable = False
+            return empty
 
     @property
     def substrates(self) -> tuple[SnapshotSubstrate, ...]:

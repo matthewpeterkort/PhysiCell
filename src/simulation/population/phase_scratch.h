@@ -13,6 +13,11 @@ struct secretion_input
 
 static_assert(sizeof(secretion_input) == (sizeof(real) == 4 ? 8 : 16));
 
+static KOKKOS_FUNCTION secretion_input secretion_state(const resident_cell_state& cell)
+{
+    return {cell.total_volume, cell.type, cell.death < 0 || cell.exchange_pending};
+}
+
 template<class T>
 struct staged_row
 {

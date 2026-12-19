@@ -212,6 +212,7 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, residen
     // and the next step, and contact capture keeps its own sorted geometry.
     if (!p.compact_snapshots || !p.capture_contacts || p.view.custom_width || p.view.attacks || p.view.rule_state.rate_width ||
         p.view.substrate_profiles || p.view.affinity_profiles || p.view.attachment_limits || p.view.internalized_substrates ||
+        p.view.metabolism.width || p.view.hypoxia_memory || p.view.ancestry ||
         !p.view.orientation || !p.view.pressure ||
         count < resident_transfer_rows)
         return 0;
@@ -475,6 +476,23 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     }
     else
         snapshot.internalized_substrates.clear();
+    snapshot.tracks_hypoxia = p.view.hypoxia_memory != nullptr;
+    snapshot.tracks_lineage = p.view.ancestry != nullptr;
+    if (snapshot.tracks_hypoxia)
+    {
+        snapshot.hypoxia_memory.resize(count);
+        download_bytes(snapshot.hypoxia_memory.data(), p.view.hypoxia_memory, count * sizeof(real));
+    }
+    if (snapshot.tracks_lineage)
+    {
+        snapshot.ancestry.resize(count);
+        download_bytes(snapshot.ancestry.data(), p.view.ancestry, count * sizeof(lineage_entry));
+    }
+    snapshot.metabolic_columns = p.metabolic_columns;
+    snapshot.metabolic_rates.resize(static_cast<std::size_t>(count) * p.view.metabolism.width);
+    if (!snapshot.metabolic_rates.empty())
+        download_bytes(snapshot.metabolic_rates.data(), p.view.metabolism.values,
+                       snapshot.metabolic_rates.size() * sizeof(real));
     const auto selected = resident_select_snapshot_rows(p, snapshot, count);
     p.projected_count = selected ? count : 0;
     const bool dense_volume = snapshot.dense_volume;

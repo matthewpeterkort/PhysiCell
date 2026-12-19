@@ -66,6 +66,7 @@
 */
 
 #include "snapshot_cells.h"
+#include "binary_file.h"
 #include "snapshot_projection.h"
 #include "cell_model/model.h"
 #include "output/snapshot_paths.h"
@@ -189,7 +190,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const auto& schema =
         *definitions.ordered[snapshot.size() ? snapshot.cell(0).type : 0];
     const int nd = schema.phenotype.death.rates.size();
-    const bool imported = !snapshot.imports.empty() && snapshot.custom_values.empty();
+    const bool imported = snapshot.imports_share_type_defaults();
     const bool projected = !snapshot.profile_indices.empty() || imported;
     const bool shared_volume = projected && !snapshot.dense_volume;
     const bool compact = format == Snapshot_Format::compact;
@@ -275,6 +276,10 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     add("damage", "none", 1);
     add("damage_rate", "1/min", 1, true);
     add("damage_repair_rate", "1/min", 1, true);
+    for (const auto& column : snapshot.metabolic_columns)
+        add(column.name(field.density_names[column.substrate]), "fmol/min", 1);
+    if (snapshot.tracks_hypoxia)
+        add("hypoxia_memory", "none", 1);
     const auto& custom = schema.custom_data;
     for (int i = 0; i < custom.scalar_count(); ++i)
     {
@@ -398,6 +403,16 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
             output << (i ? ", " : "") << shared_columns[i];
         output << "]}";
     }
+    if (snapshot.tracks_lineage)
+    {
+        static_assert(sizeof(lineage_entry) == 3 * sizeof(std::uint64_t));
+        const auto path = snapshot_paths::path(base, snapshot_paths::File::lineage);
+        Binary_File lineage(path);
+        lineage.write(std::span<const lineage_entry>(snapshot.ancestry));
+        lineage.finish();
+        output << ", \"lineage\": ";
+        filename(path);
+    }
     output << ", \"types\": [";
     for (int i = 0; i < n; ++i)
     {
@@ -460,7 +475,7 @@ void Async_Snapshot_Writer::enqueue(const std::string& base, const std::string& 
     if (pending.valid())
         throw std::logic_error("Finish the previous snapshot before capturing another");
     std::future<Buffers> preparing;
-    if (format == Snapshot_Format::compact && snapshot.imports.size() >= 65536 && snapshot.custom_values.empty())
+    if (format == Snapshot_Format::compact && snapshot.imports.size() >= 65536 && snapshot.imports_share_type_defaults())
     {
         const auto fields = static_cast<std::size_t>(field.number_of_voxels()) * field.number_of_densities();
         // Imported initial cells are already on the host. Prepare pages for

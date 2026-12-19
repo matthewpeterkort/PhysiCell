@@ -265,6 +265,7 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
     resident_profile_tables profiles;
     const auto types = prepare_profile_types(initial, profiles);
     p.view = initialize_columns(p, initial, plan, types, needs);
+    p.view.fibers = p.field.fibers.data();
     p.rule_driven_attacks = initial.rule_program.changes_attack_rates;
     if (initial.rule_program.rate_width && initial.observation.snapshots)
         p.snapshot_rule_layout = std::make_shared<const rule_rate_layout>(initial.rule_program.rates);

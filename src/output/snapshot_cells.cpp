@@ -252,8 +252,12 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(rule_rate(resident_behavior::asymmetric_division, i,
 		    phenotype.cycle.asymmetric_division.asymmetric_division_probabilities[i]));
 	value(row.phenotype.damage);
-	value(rule_rate(resident_behavior::damage_rate, 0, phenotype.cell_integrity.damage_rate));
-	value(rule_rate(resident_behavior::damage_repair_rate, 0, phenotype.cell_integrity.damage_repair_rate));
+	value(row.phenotype.damage_rate);
+	value(row.phenotype.repair_rate);
+	for (std::size_t i = 0; i < snapshot.metabolic_columns.size(); ++i)
+		value(snapshot.metabolic_rates.empty() ? 0 : snapshot.metabolic_rates[slot * snapshot.metabolic_columns.size() + i]);
+	if (snapshot.tracks_hypoxia)
+		value(snapshot.hypoxia_memory[slot]);
 
 	if (!snapshot.custom_values.empty())
 	{
@@ -303,7 +307,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
     const auto shared_width = shared_columns.size();
     const auto dense_width = width - shared_width;
     const bool projected = !snapshot.profile_indices.empty();
-    const bool imported = shared_width && !snapshot.imports.empty() && snapshot.custom_values.empty();
+    const bool imported = shared_width && snapshot.imports_share_type_defaults();
     const auto projected_bytes = snapshot.dense_volume ? sizeof(Volume_Row) : sizeof(Projected_Row);
     if ((projected && dense_width * sizeof(real) != projected_bytes) ||
         (imported && dense_width != 9))
