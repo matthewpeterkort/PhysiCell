@@ -1,6 +1,6 @@
 #pragma once
 
-#include "biosynthesis.h"
+#include "../phenotype/biosynthesis.h"
 #include "simulation/cell/biosynthesis.h"
 
 namespace BioFVM

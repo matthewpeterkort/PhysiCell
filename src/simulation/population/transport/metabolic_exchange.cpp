@@ -3,7 +3,7 @@
 #include "simulation/cell/metabolism.h"
 #include "../phases.h"
 #include "../state.h"
-#include "../voxel_runs.h"
+#include "voxel_runs.h"
 
 #include <cstddef>
 #include <cstdint>

@@ -74,6 +74,7 @@
 #include "output/snapshot.h"
 #include "config/initial/initial_tissue.h"
 #include "initial_rates.h"
+#include "initial_snapshot.h"
 #include "metabolism.h"
 #include "resident_model_packing.h"
 #include "resident_field.h"
@@ -248,62 +249,6 @@ static void finish_custom_rows(Population_Setup& initial, bool needs_values)
         initial.custom_defaults.clear();
         initial.conserved_custom.clear();
     }
-}
-
-static void initial_biology_snapshot(resident_snapshot& snapshot, const Population_Setup& initial)
-{
-    snapshot.tracks_lineage = initial.track_lineage;
-    snapshot.tracks_hypoxia = std::any_of(initial.types.begin(), initial.types.end(),
-        [](const auto& type) { return type.hypoxia.threshold > 0; });
-    if (!initial.metabolism.membrane.empty() && !initial.types.empty())
-    {
-        const auto substrates = initial.substrates.size() / initial.types.size();
-        const auto rows = snapshot.size();
-        snapshot.intracellular_substrates.resize(static_cast<std::size_t>(rows) * substrates);
-        snapshot.membrane_release.resize(initial.metabolism.membrane.size());
-        snapshot.membrane_transfer.resize(initial.metabolism.membrane.size());
-        for (std::size_t i = 0; i < snapshot.membrane_release.size(); ++i)
-        {
-            snapshot.membrane_release[i] = initial.metabolism.membrane[i].release;
-            snapshot.membrane_transfer[i] = initial.metabolism.membrane[i].transfer;
-        }
-        for (std::size_t row = 0; row < rows; ++row)
-        {
-            const auto& cell = snapshot.cell(row);
-            for (unsigned int s = 0; s < substrates; ++s)
-            {
-                const auto initial_concentration = initial.metabolism.membrane[
-                    static_cast<std::size_t>(cell.type) * substrates + s].initial;
-                snapshot.intracellular_substrates[static_cast<std::size_t>(row) * substrates + s] =
-                    initial_concentration * cell.phenotype.total * real(1e-3);
-            }
-        }
-    }
-    snapshot.tracks_atp = std::any_of(initial.metabolism.atp.begin(), initial.metabolism.atp.end(),
-        [](const auto& parameters) { return parameters.p_to_o2 > 0; });
-    if (snapshot.tracks_atp)
-        snapshot.atp_rates.assign(snapshot.size() * resident_atp_columns, 0);
-    snapshot.tracks_buffer = initial.tracks_buffer;
-    if (snapshot.tracks_buffer)
-        snapshot.buffer_ph.assign(snapshot.size(), initial.buffer_initial_ph);
-    snapshot.tracks_biosynthesis = !initial.metabolism.biosynthesis_types.empty();
-    if (snapshot.tracks_biosynthesis)
-        snapshot.biosynthesis_rates.assign(snapshot.size() * resident_biosynthesis_columns, 0);
-    if (snapshot.tracks_lineage)
-        for (std::size_t row = 0; row < snapshot.size(); ++row)
-            snapshot.ancestry.push_back({snapshot.id(row), gpu_no_cell, 0});
-    if (snapshot.tracks_hypoxia)
-        for (std::size_t row = 0; row < snapshot.size(); ++row)
-            snapshot.hypoxia_memory.push_back(initial.types[snapshot.cell(row).type].hypoxia.initial);
-}
-
-static void take_initial_rates(resident_snapshot& snapshot, Population_Setup& initial)
-{
-    if (initial.initial_rates.empty())
-        return;
-    snapshot.rule_rates.layout = std::make_shared<const rule_rate_layout>(initial.rule_program.rates);
-    snapshot.rule_rates.width = initial.rule_program.rate_width;
-    snapshot.rule_rates.values.swap(initial.initial_rates);
 }
 
 struct Prepared_Population
@@ -623,8 +568,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			snapshot.cells.swap(initial.cells);
 			snapshot.locations.swap(initial.locations);
 			snapshot.custom_values.swap(initial.custom_values);
-			initial_biology_snapshot(snapshot, initial);
-			take_initial_rates(snapshot, initial);
+			project_initial_snapshot_readouts(snapshot, initial);
 			const auto initial_phenotype = [&](std::size_t slot) -> Phenotype* {
 				const auto changes = overrides.find(slot);
 				if (changes == overrides.end())
@@ -737,19 +681,13 @@ Resident_Population::Resident_Population(Microenvironment& field, const Cell_Def
 	if (!initial_written && !initial_path.empty())
 	{
 		resident_snapshot snapshot;
-		snapshot.frame = initial.motion.diffusion_grid.frame;
 		if (initial.generated_per_type)
-			capture_snapshot_cells(*resident_cells, snapshot, initial_path);
-		else
 		{
-			snapshot.imports = std::move(initial.imports);
-		snapshot.metabolic_columns = std::move(initial.metabolism.columns);
-			snapshot.seed_types.swap(initial.seed_types);
-			snapshot.locations.swap(initial.locations);
-			snapshot.custom_values.swap(initial.custom_values);
-			initial_biology_snapshot(snapshot, initial);
-			take_initial_rates(snapshot, initial);
+			snapshot.frame = initial.motion.diffusion_grid.frame;
+			capture_snapshot_cells(*resident_cells, snapshot, initial_path);
 		}
+		else
+			snapshot = take_imported_initial_snapshot(initial);
 		writer.enqueue(initial_path, resident_snapshot_mesh, microenvironment, definitions, time,
 		               std::move(snapshot), initial.types, format, std::move(seed_defaults), std::move(initial_field));
 	}

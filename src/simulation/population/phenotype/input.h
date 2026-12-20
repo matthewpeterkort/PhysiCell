@@ -1,5 +1,6 @@
 #pragma once
 
+#include "rules.h"
 #include "simulation/population/state.h"
 
 namespace BioFVM

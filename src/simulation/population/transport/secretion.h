@@ -1,6 +1,6 @@
 #pragma once
 
-#include "phase_scratch.h"
+#include "../phase_scratch.h"
 #include "simulation/field/exchange.h"
 #include "voxel_runs.h"
 

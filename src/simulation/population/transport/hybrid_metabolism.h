@@ -1,7 +1,7 @@
 #pragma once
 
-#include "hypoxia.h"
-#include "metabolic_fluxes.h"
+#include "../phenotype/hypoxia.h"
+#include "../phenotype/metabolic_fluxes.h"
 #include "../state.h"
 #include "../storage/intracellular.h"
 #include "simulation/cell.h"

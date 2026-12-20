@@ -1,11 +1,11 @@
 #pragma once
 
-#include "buffer.h"
-#include "diagnostics.h"
+#include "../phenotype/buffer.h"
+#include "../phenotype/diagnostics.h"
 #include "gpu/execution.h"
 #include "simulation/field/buffer_equilibrium.h"
 #include "simulation/population/storage/control.h"
-#include "simulation/population/voxel_runs.h"
+#include "voxel_runs.h"
 
 #include <cstdint>
 

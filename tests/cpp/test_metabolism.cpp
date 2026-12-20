@@ -2,9 +2,9 @@
 #include "simulation/cell/metabolism.h"
 #include "simulation/cell/biology_updates.h"
 #include "simulation/field/buffer_equilibrium.h"
-#include "simulation/population/phenotype/biosynthesis_update.h"
+#include "simulation/population/transport/biosynthesis_update.h"
 #include "simulation/population/phenotype/metabolic_fluxes.h"
-#include "simulation/population/phenotype/support_exchange.h"
+#include "simulation/population/transport/support_exchange.h"
 
 #include <gtest/gtest.h>
 
