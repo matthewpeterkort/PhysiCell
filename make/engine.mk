@@ -16,6 +16,8 @@ HOST_WARNINGS := -Werror=unused-function
 NVCC ?= nvcc
 NVCC_FLAGS ?= -O3 -std=c++20
 PYTHON ?= python3
+PYTHON_LIMITED_FLAGS = -I$$($(PYTHON) -c 'import sysconfig; print(sysconfig.get_path("include"))') -DPy_LIMITED_API=0x030A0000
+CUDA_DEV_ARCH ?= 86
 YAML_CFLAGS ?= $(shell pkg-config --cflags yaml-0.1)
 YAML_LIBS ?= $(shell pkg-config --libs yaml-0.1)
 PRECISION ?= fp32
@@ -112,7 +114,14 @@ project_gpu: $(BUILD)/project_gpu
 $(BUILD)/project_gpu: $(MAIN) $(APP) $(FIELD) $(KOKKOS_ENGINE) $(DEVICE_LINK_STAMP)
 	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) $(YAML_LIBS) -o $@
 
-.PHONY: python-extension
+.PHONY: cuda-dev python-extension
+cuda-dev:
+	$(MAKE) BACKEND=cuda KOKKOS_ARCH=AMPERE$(CUDA_DEV_ARCH) BUILD="$(BUILD)/cuda-dev-sm$(CUDA_DEV_ARCH)" \
+		CXXFLAGS="-O0 -std=c++20 -fPIC" \
+		NVCC_FLAGS="-O0 -std=c++20 -arch=sm_$(CUDA_DEV_ARCH) --Ofast-compile=max -Xcompiler=-fPIC" \
+		PYTHON_CFLAGS="$(PYTHON_LIMITED_FLAGS)" \
+		"$(BUILD)/cuda-dev-sm$(CUDA_DEV_ARCH)/project_gpu" "$(BUILD)/cuda-dev-sm$(CUDA_DEV_ARCH)/_native.so"
+
 python-extension: $(BUILD)/_native.so
 
 $(BUILD)/src/python_module.o: $(PYTHON_STAMP)

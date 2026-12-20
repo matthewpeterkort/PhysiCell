@@ -1,15 +1,11 @@
 #include "simulation/population/phases.h"
 #include "simulation/population/lifecycle.h"
 #include "attack_commit.h"
-#include "mechanics.h"
+#include "force_dispatch.h"
 #include "springs.h"
 #include "gpu/sort.h"
 #include "simulation/extensions/dispatch.h"
-#include "simulation/spatial/spatial_forces.h"
 #include "simulation/spatial/spatial_index.h"
-
-#include <type_traits>
-#include <utility>
 
 namespace BioFVM
 {
@@ -65,99 +61,10 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phenotype_
     if (p.interaction_claims.data())
         fill_bytes(p.interaction_claims.data(), 0xff,
             p.view.capacity * sizeof(unsigned long long));
-    const auto with_contact_observation = [&](auto launch) {
-        if (p.view.rule_state.observes_contacts())
-            launch(std::true_type{});
-        else
-            launch(std::false_type{});
-    };
-    const auto with_pair_parameters = [&](auto launch) {
-        if (p.view.affinity_profiles || p.view.rule_program.changes_pair_strengths)
-            launch(std::true_type{});
-        else
-            launch(std::false_type{});
-    };
-    const auto launch_mechanics = [&](auto implicit, auto custom_motion, const auto& geometry, auto parameters)
-    {
-        with_contact_observation(
-            [&](auto observe)
-            {
-                const auto launch = [&](auto attack)
-                {
-                    field.devices.dispatch(
-                        p.cell_scope, blocks,
-                        [&](const ExecutionSpace& space, auto first, auto count)
-                        {
-                            resident_mechanics<decltype(implicit)::value, decltype(custom_motion)::value,
-                                               decltype(observe)::value, decltype(attack)::value, decltype(parameters)::value>(
-                                space, static_cast<std::size_t>(count) * resident_block, first, p.view, geometry,
-                                p.velocities.data(), p.contact_counts, field.concentrations.data(), field.p.nx,
-                                field.p.ny, field.p.nz, field.p.nv, p.spacing, mechanics_dt, p.mechanics_epoch,
-                                p.interaction_events.data(), p.interaction_claims.data(), p.interaction_keys.data(),
-                                p.moved_slots, motion);
-                        });
-                };
-                if constexpr (!decltype(implicit)::value && !decltype(custom_motion)::value)
-                    if (p.rule_driven_attacks)
-                        return launch(std::true_type{});
-                launch(std::false_type{});
-            });
-    };
     if (p.implicit_mechanics_bins)
-    {
-        with_spatial_cells(p, [&](auto* cells) {
-            if (!p.mechanics_index.staged)
-                field.devices.dispatch(p.cell_scope, blocks,
-                                       [&](const ExecutionSpace& space, auto first, auto count)
-                                       {
-                                           resident_pack_sorted_geometry(
-                                               space, static_cast<std::size_t>(count) * resident_block, first, p.view,
-                                               p.mechanics_index.sorted_slots, cells, p.sorted_positions);
-                                       });
-            const auto geometry = resident_fine_pairs(p, p.sorted_positions, cells);
-            with_pair_parameters([&](auto parameters) {
-                if (!p.velocities.data())
-                    return launch_mechanics(std::true_type{}, std::false_type{}, geometry, parameters);
-                with_contact_observation(
-                    [&](auto observe)
-                    {
-                        field.devices.dispatch(p.cell_scope, blocks,
-                                               [&](const ExecutionSpace& space, auto first, auto count)
-                                               {
-                                                   spatial_forces<decltype(observe)::value, decltype(parameters)::value>(
-                                                       space, static_cast<std::size_t>(count) * resident_block, first,
-                                                       p.view, geometry, p.velocities.data(), p.contact_counts);
-                                               });
-                    });
-            });
-        });
-        if (p.velocities.data())
-        {
-            const auto launch_movement = [&](auto dimension)
-            {
-                field.devices.dispatch(p.cell_scope, blocks,
-                                       [&](const ExecutionSpace& space, auto first, auto count)
-                                       {
-                                           integrate_rows<decltype(dimension)::value>(
-                                               space, static_cast<std::size_t>(count) * resident_block, first, p.view,
-                                               p.velocities.data(), field.concentrations.data(), field.p.nx, field.p.ny,
-                                               field.p.nz, field.p.nv, p.spacing, mechanics_dt, p.mechanics_epoch,
-                                               motion);
-                                       });
-            };
-            if (is_planar(motion.diffusion_grid.dimension))
-                launch_movement(std::integral_constant<spatial_dimension, spatial_dimension::plane_xy>{});
-            else
-                launch_movement(std::integral_constant<spatial_dimension, spatial_dimension::space_xyz>{});
-        }
-    }
+        advance_spatial_mechanics(p, blocks, motion, mechanics_dt);
     else
-        with_pair_parameters([&](auto parameters) {
-            if (p.ordered_contacts)
-                launch_mechanics(std::false_type{}, std::true_type{}, view, parameters);
-            else
-                launch_mechanics(std::false_type{}, std::false_type{}, view, parameters);
-        });
+        advance_linked_mechanics(p, blocks, view, motion, mechanics_dt);
     if (p.ordered_contacts)
         p.extensions->contacts(extensions::ContactPhase(p, mechanics_dt, phenotype_due));
     if (p.detachments.data())

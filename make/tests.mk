@@ -77,7 +77,7 @@ check-gpu:
 	$(MAKE) check-gpu-with-bindings BUILD="$(BUILD)/gpu-tests" CXXFLAGS="$(CXXFLAGS) -fPIC" \
 		NVCC_FLAGS="$(NVCC_FLAGS) -Xcompiler=-fPIC" \
 		SYCL_FLAGS="$(SYCL_FLAGS) -fPIC" \
-		PYTHON_CFLAGS="-I$$($(PYTHON) -c 'import sysconfig; print(sysconfig.get_path("include"))') -DPy_LIMITED_API=0x030A0000"
+		PYTHON_CFLAGS="$(PYTHON_LIMITED_FLAGS)"
 
 .PHONY: check-gpu-with-bindings
 check-gpu-with-bindings: check-kokkos $(BUILD)/test_repeated_runs_gpu python-extension

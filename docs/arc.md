@@ -41,6 +41,21 @@ sbatch --dependency="afterok:${build_job%%;*}" --kill-on-invalid-dep=yes \
 
 For another run with the same engine, submit just the GPU job with the same executable. After a source edit, resubmit the CPU build with the same compiler flags to reuse the object files. To target an A100, set `ARC_CUDA_ARCH=sm_80` for the build and use the executable in the corresponding `sm_80` directory with an A100 allocation. The executable path also includes the build's `PRECISION` and `SLOT_BITS`. If setting `KOKKOS_PREFIX` to reuse an installation, load the same CUDA toolkit that built that installation before submitting.
 
+## Fast development builds
+
+With CUDA 13 and Python development headers available, use the same installed
+Kokkos library to rebuild the FP32 CLI and Python extension for the A40. Run
+the command on a CPU allocation.
+
+```sh
+make -j"${SLURM_CPUS_PER_TASK:-12}" cuda-dev KOKKOS_PREFIX=/path/to/kokkos/install
+```
+
+The CLI and extension share position-independent engine objects in
+`build/fp32/cuda-dev-sm86/`. Use `CUDA_DEV_ARCH=80` with an A100 Kokkos
+installation. Development builds use reduced compiler optimization.
+To benchmark simulation performance, use the release build described above.
+
 ## Check the result
 
 ```sh
