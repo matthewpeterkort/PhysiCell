@@ -17,6 +17,9 @@ export PYTHONUNBUFFERED=1
 export NVCC_FLAGS="${NVCC_FLAGS:--O3 -std=c++20 -arch=sm_80}"
 export KOKKOS_ARCH="${KOKKOS_ARCH:-AMPERE80}"
 mode=${1:-all}
+if [[ -z ${GTEST_SRC:-} && -f "$checkout/build/googletest-src/googletest/include/gtest/gtest.h" ]]; then
+    export GTEST_SRC="$checkout/build/googletest-src"
+fi
 export SLOT_BITS="${SLOT_BITS:-32}"
 
 work=$(mktemp -d "${SLURM_TMPDIR:-/tmp}/physicell-check-${SLURM_JOB_ID}.XXXXXXXX")

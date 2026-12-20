@@ -1,10 +1,11 @@
+#include <gtest/gtest.h>
+
 #include "components/batches.h"
 #include "simulation/rule_program.h"
 #include "numerics/vector_math.h"
 
 #include <algorithm>
 #include <array>
-#include <cstdio>
 #include <cstdlib>
 #include <cmath>
 #include <limits>
@@ -49,10 +50,10 @@ static Field create_field(unsigned int nx, unsigned int ny, unsigned int nz, uns
     return Field(batch_field_alloc(params), batch_field_free);
 }
 
-static int test_allocation_failure_recovery()
+TEST(Components, RecoversAfterAllocationFailure)
 {
     if (!uses_kokkos())
-        return 0;
+        GTEST_SKIP() << "Allocation failure injection requires Kokkos";
 
     gpu_solver_params impossible;
     impossible.nx = 1;
@@ -60,20 +61,8 @@ static int test_allocation_failure_recovery()
     impossible.nz = 1;
     impossible.ns = 256;
     impossible.nv = std::numeric_limits<unsigned int>::max();
-    bool allocation_failed = false;
-    try
-    {
-        std::unique_ptr<batch_field, decltype(&batch_field_free)> field(batch_field_alloc(impossible), batch_field_free);
-    }
-    catch (const std::bad_alloc&)
-    {
-        allocation_failed = true;
-    }
-    if (!allocation_failed)
-    {
-        std::fprintf(stderr, "Oversized field allocation did not report an allocation failure\n");
-        return 1;
-    }
+    const auto allocate = [&] { return Field(batch_field_alloc(impossible), batch_field_free); };
+    EXPECT_THROW(allocate(), std::bad_alloc);
 
     gpu_solver_params small;
     small.nx = 2;
@@ -85,13 +74,10 @@ static int test_allocation_failure_recovery()
     batch_fill_field(field.get(), {3.0});
     std::array<double, 8> result{};
     batch_download(field.get(), result.data());
-    if (!std::all_of(result.begin(), result.end(), [](double value) { return value == 3.0; }))
-        return 1;
-    std::puts("[Field allocation failure recovery] PASS");
-    return 0;
+    EXPECT_EQ(result, (std::array<double, 8>{3, 3, 3, 3, 3, 3, 3, 3}));
 }
 
-static int test_ordered_secretion()
+TEST(Components, AppliesSecretionInOrder)
 {
     const auto field = create_field(2, 1, 1, 1);
     const auto apply = [&](const gpu_secretion_batch& batch, bool layout_changed) {
@@ -118,9 +104,7 @@ static int test_ordered_secretion()
     batch.updated_rows.clear();
     ok &= apply(batch, false) == std::array{0.46875, 2.0};
 
-    std::puts(ok ? "[Ordered secretion and coefficient updates] PASS" :
-                   "[Ordered secretion and coefficient updates] FAIL");
-    return ok ? 0 : 1;
+    EXPECT_TRUE(ok);
 }
 
 static constexpr gpu_gradient_spacing gradient_spacing{2.0, 3.0, 4.0};
@@ -145,7 +129,7 @@ static std::vector<double> linear_field(const std::array<Gradient, N>& gradients
     return values;
 }
 
-static int test_sparse_gradients()
+TEST(Components, SamplesSparseGradients)
 {
     const auto field = create_field(gradient_nx, gradient_ny, gradient_nz, 2);
     const std::array gradients{Gradient{2, -3, 4}, Gradient{4, -6, 8}};
@@ -169,12 +153,10 @@ static int test_sparse_gradients()
     gpu_download_gradient_snapshot(field.get(), captured.data());
     for (std::size_t i = 0; i < captured.size(); ++i)
         ok &= std::abs(captured[i] - original[i]) <= precision_tolerance(original[i], 1.0);
-    std::puts(ok ? "[Sparse gradients and previous-epoch snapshot] PASS" :
-                   "[Sparse gradients and previous-epoch snapshot] FAIL");
-    return ok ? 0 : 1;
+    EXPECT_TRUE(ok);
 }
 
-static int test_motility()
+TEST(Components, UpdatesMotility)
 {
     const std::array gradients{Gradient{2, -3, 4}, Gradient{0, 4, 3},
                                Gradient{0, 0, 0}, Gradient{1, 0, 0}};
@@ -215,8 +197,7 @@ static int test_motility()
     bool ok = results.size() == inputs.size() && batch_field_telemetry(field.get()).downloads == downloads &&
               gpu_batch_telemetry(field.get()).gradient_snapshot_downloads == snapshots &&
               gpu_batch_telemetry(field.get()).motility_updates == updates + (uses_kokkos() ? inputs.size() : 0);
-    if (!ok)
-        return 1;
+    ASSERT_TRUE(ok);
 
     for (std::size_t i = 0; i < inputs.size(); ++i)
     {
@@ -254,11 +235,10 @@ static int test_motility()
     }
     gpu_compute_motility(field.get(), gradient_spacing, {}, {}, results);
     ok &= results.empty();
-    std::printf("[Motility modes against CPU operations] %s\n", ok ? "PASS" : "FAIL");
-    return ok ? 0 : 1;
+    EXPECT_TRUE(ok) << "Motility modes against CPU operations";
 }
 
-static int test_motion_integration()
+TEST(Components, IntegratesMotion)
 {
     gpu_solver_params params;
     params.nx = params.ny = params.nz = 2;
@@ -279,11 +259,10 @@ static int test_motion_integration()
                     rows[1].position[0] == 4.0 && rows[1].mechanics_voxel == 7 && rows[1].diffusion_voxel == 63 &&
                     rows[2].position[0] == 4.5 && rows[2].mechanics_voxel == -1 && rows[2].diffusion_voxel == -1 &&
                     gpu_batch_telemetry(field.get()).motion_updates - count == (uses_kokkos() ? rows.size() : 0);
-    std::printf("[Motion integration and independent voxel grids] %s\n", ok ? "PASS" : "FAIL");
-    return ok ? 0 : 1;
+    EXPECT_TRUE(ok) << "Motion integration and independent voxel grids";
 }
 
-static int test_pair_forces()
+TEST(Components, ComputesPairForces)
 {
     gpu_solver_params params;
     params.nx = params.ny = params.nz = 4;
@@ -296,9 +275,7 @@ static int test_pair_forces()
     const bool counters_are_per_field =
         batch_field_telemetry(field.get()).uploads == 0 &&
         batch_field_telemetry(other.get()).uploads == 1;
-    std::printf("[CUDA telemetry belongs to its field] %s\n", counters_are_per_field ? "PASS" : "FAIL");
-    if (!counters_are_per_field)
-        return 1;
+    ASSERT_TRUE(counters_are_per_field) << "Telemetry belongs to the allocated field";
 
     gpu_pair_batch batch;
     batch.types = 1;
@@ -324,7 +301,7 @@ static int test_pair_forces()
                     batch.contact_offsets == std::vector<unsigned int>({0, 2, 2, 4}) &&
                     batch.contact_cells == std::vector<unsigned int>({2, 1, 0, 1}) &&
                     gpu_batch_telemetry(field.get()).pair_forces - calls == (uses_kokkos() ? batch.cells.size() : 0);
-    std::printf("[Pair forces, pressure and ordered contacts] %s\n", ok ? "PASS" : "FAIL");
+    EXPECT_TRUE(ok) << "Pair forces, pressure and ordered contacts";
 
     const auto before_reuse = gpu_batch_telemetry(field.get()).pair_bytes;
     gpu_compute_pair_forces(field.get(), batch);
@@ -333,7 +310,7 @@ static int test_pair_forces()
         sizeof(unsigned int) + batch.topology->centers.size() * sizeof(gpu_pair_voxel_center);
     const bool layout_ok = initial_upload - (gpu_batch_telemetry(field.get()).pair_bytes - before_reuse) ==
                            (uses_kokkos() ? reusable_bytes : 0);
-    std::printf("[Unchanged mechanics layout is reused] %s\n", layout_ok ? "PASS" : "FAIL");
+    EXPECT_TRUE(layout_ok) << "Unchanged mechanics layout is reused";
 
     const gpu_motion_grid mechanics{{0, 0, 0}, {4, 4, 4}, {2, 2, 2}, {2, 2, 2}};
     const gpu_motion_grid diffusion{{0, 0, 0}, {4, 4, 4}, {1, 1, 1}, {4, 4, 4}};
@@ -348,7 +325,7 @@ static int test_pair_forces()
         moved.mechanics_voxel == 0 && moved.diffusion_voxel == 20 &&
         near_position(batch.motion_outputs[1].position[0], 2.0) &&
         gpu_batch_telemetry(field.get()).shared_motion_bytes - shared_bytes == (uses_kokkos() ? expected_bytes : 0);
-    std::printf("[Motion reuses pair inputs and forces on the device] %s\n", shared_ok ? "PASS" : "FAIL");
+    EXPECT_TRUE(shared_ok) << "Motion reuses pair inputs and forces on the device";
 
     gpu_secretion_batch secretion;
     for (std::size_t row = 0; row < batch.motion_outputs.size(); ++row)
@@ -390,11 +367,10 @@ static int test_pair_forces()
     const bool positions_ok = batch.results[0].velocity[0] == -0.8125 &&
         initial_upload - reconciled_bytes ==
             (uses_kokkos() ? reusable_bytes + 2 * sizeof(gpu_cell_location) : 0);
-    std::printf("[Resident positions patch only changed rows] %s\n", positions_ok ? "PASS" : "FAIL");
+    EXPECT_TRUE(positions_ok) << "Resident positions patch only changed rows";
     const bool stale_secretion_ok = check_secretion(false, full_key_bytes);
     const bool handoff_ok = motion_secretion_ok && edited_secretion_ok && stale_secretion_ok;
-    std::printf("[Secretion builds keys from resident motion and rejects edited or stale rows] %s\n",
-                handoff_ok ? "PASS" : "FAIL");
+    EXPECT_TRUE(handoff_ok) << "Secretion builds keys from resident motion and rejects edited or stale rows";
 
     batch.affinities = {1.0};
     for (auto& cell : batch.cells)
@@ -407,7 +383,7 @@ static int test_pair_forces()
     const bool affinity_ok = shared_default && override_added &&
                              batch.results[0].velocity[0] == -0.046875 &&
                              batch.contact_cells == std::vector<unsigned int>({2, 1, 0, 1});
-    std::printf("[Shared type affinities and per-cell overrides] %s\n", affinity_ok ? "PASS" : "FAIL");
+    EXPECT_TRUE(affinity_ok) << "Shared type affinities and per-cell overrides";
 
     gpu_spring_batch springs;
     springs.elasticity = {2, 2, 2};
@@ -418,7 +394,7 @@ static int test_pair_forces()
     const bool springs_ok = batch.velocity_includes_motility && springs.velocities[0].components[0] == 1.078125 &&
                             springs.velocities[1].components[0] == 0.0 &&
                             near_position(batch.motion_outputs[0].position[0], 1.2890625);
-    std::printf("[Ordered springs share device pair data with motion] %s\n", springs_ok ? "PASS" : "FAIL");
+    EXPECT_TRUE(springs_ok) << "Ordered springs share device pair data with motion";
 
     batch.domain = {{-4, -4, -4}, {4, 4, 4}, {8, 8, 8}, {1, 1, 1}};
     batch.positions = {{{3.75, 0, 0}}};
@@ -444,7 +420,7 @@ static int test_pair_forces()
         return velocity[0] == 0 && velocity[1] == 0 && velocity[2] == 0;
     };
     const bool wall_ok = face_ok && diagonal_ok && clear_of_wall(3) && clear_of_wall(1);
-    std::printf("[Domain wall face, diagonal, cutoff and interior] %s\n", wall_ok ? "PASS" : "FAIL");
+    EXPECT_TRUE(wall_ok) << "Domain wall face, diagonal, cutoff and interior";
 
     batch.domain.dimension = spatial_dimension::plane_xy;
     batch.domain.minimum[2] = -0.125;
@@ -455,7 +431,7 @@ static int test_pair_forces()
     const auto& planar_velocity = batch.results[0].velocity;
     const bool planar_wall_ok = planar_interior && planar_velocity[0] == -56.25 &&
                                 planar_velocity[1] == 0 && planar_velocity[2] == 0;
-    std::printf("[Planar wall ignores Z faces] %s\n", planar_wall_ok ? "PASS" : "FAIL");
+    EXPECT_TRUE(planar_wall_ok) << "Planar wall ignores Z faces";
 
     // World bounds are [10, 18] on X and [8, 16] on Y.
     batch.domain.frame.origin[0] = 14;
@@ -475,8 +451,7 @@ static int test_pair_forces()
                                  check_planar_wall(-3.75, 3.75, corner, -corner) &&
                                  check_planar_wall(3.75, -3.75, -corner, corner) &&
                                  check_planar_wall(3.75, 3.75, -corner, -corner);
-    std::printf("[Planar wall points inward at shifted faces and corners] %s\n",
-                shifted_wall_ok ? "PASS" : "FAIL");
+    EXPECT_TRUE(shifted_wall_ok) << "Planar wall points inward at shifted faces and corners";
 
     batch.domain.dimension = spatial_dimension::space_xyz;
     batch.domain.minimum[2] = -4;
@@ -504,13 +479,10 @@ static int test_pair_forces()
     batch.domain.minimum[0] = -4;
     batch.domain.maximum[0] = 4;
     const bool wall_3d_ok = shifted_3d_wall_ok && opposite_face_tie_ok;
-    std::printf("[3D wall follows shifted physical faces, edges and corners] %s\n",
-                wall_3d_ok ? "PASS" : "FAIL");
-    return ok && layout_ok && shared_ok && positions_ok && handoff_ok && affinity_ok &&
-               springs_ok && wall_ok && planar_wall_ok && shifted_wall_ok && wall_3d_ok ? 0 : 1;
+    EXPECT_TRUE(wall_3d_ok) << "3D wall follows shifted physical faces, edges and corners";
 }
 
-static int test_density_rules()
+TEST(Components, AppliesDensityRules)
 {
     gpu_solver_params params;
     params.nx = params.ny = params.nz = 1;
@@ -527,11 +499,10 @@ static int test_density_rules()
     gpu_evaluate_rules(field.get(), batch);
     const bool ok = batch.values == std::vector<real>({3, 1, no_rule_result}) &&
                     gpu_batch_telemetry(field.get()).rule_evaluations - count == (uses_kokkos() ? batch.jobs.size() : 0);
-    std::printf("[Density rules with up/down regulation and dead-cell masks] %s\n", ok ? "PASS" : "FAIL");
-    return ok ? 0 : 1;
+    EXPECT_TRUE(ok) << "Density rules with up/down regulation and dead-cell masks";
 }
 
-static int test_mixed_rule_signals()
+TEST(Components, CombinesRuleSignals)
 {
     const gpu_rule_signal signals[]{
         {2, 1, 1, 0, true, false, gpu_rule_input::pressure},
@@ -547,11 +518,10 @@ static int test_mixed_rule_signals()
         });
     };
     const bool ok = run(false) == real(3) && run(true) == real(6);
-    std::printf("[Cell rules combine scaled signals and dead-cell masks] %s\n", ok ? "PASS" : "FAIL");
-    return ok ? 0 : 1;
+    EXPECT_TRUE(ok) << "Cell rules combine scaled signals and dead-cell masks";
 }
 
-static int test_compiled_rule_rates()
+TEST(Components, PreservesRuleDefaultsAndAliasPrecedence)
 {
     const rule_target cycle{resident_behavior::cycle_entry, 0};
     const rule_target attack{resident_behavior::attack, 1};
@@ -566,11 +536,10 @@ static int test_compiled_rule_rates()
     const bool last = index.resolve(0, attack, values, 7.0) == 5.0 &&
                       index.resolve(0, cycle, values, 7.0) == 2.0;
     const bool ok = fallback && first && last;
-    std::printf("[Compiled rule rates preserve defaults and alias precedence] %s\n", ok ? "PASS" : "FAIL");
-    return ok ? 0 : 1;
+    EXPECT_TRUE(ok) << "Compiled rule rates preserve defaults and alias precedence";
 }
 
-static int test_device_motility_randomness()
+TEST(Components, PreservesMotilityDrawsWhenCellsMove)
 {
     const auto field = create_field(2, 2, 2, 1);
     batch_fill_field(field.get(), {0.0});
@@ -623,11 +592,10 @@ static int test_device_motility_randomness()
             ok &= forward.velocity[2] == 0.0;
     }
     ok &= redrawn > 900 && redrawn < 1150 && different > 1000;
-    std::printf("[Counter-based motility draws survive reordering] %s\n", ok ? "PASS" : "FAIL");
-    return ok ? 0 : 1;
+    EXPECT_TRUE(ok) << "Counter-based motility draws survive reordering";
 }
 
-static int test_standard_phenotype_update()
+TEST(Components, UpdatesPhenotype)
 {
     gpu_solver_params params;
     params.nx = params.ny = params.nz = params.ns = params.nv = 1;
@@ -649,11 +617,10 @@ static int test_standard_phenotype_update()
                     near(grown.damage, 2.25 / 1.1) &&
                     near(grown.surface_area, 3.0 * grown.total / grown.radius) &&
                     clamped.fluid == 0.0 && clamped.damage == 2.0;
-    std::printf("[Standard phenotype volume, geometry and damage] %s\n", ok ? "PASS" : "FAIL");
-    return ok ? 0 : 1;
+    EXPECT_TRUE(ok) << "Standard phenotype volume, geometry and damage";
 }
 
-static int test_lifecycle_decisions()
+TEST(Components, UpdatesLifecycle)
 {
     gpu_solver_params params;
     params.nx = params.ny = params.nz = params.ns = params.nv = 1;
@@ -676,14 +643,14 @@ static int test_lifecycle_decisions()
                     swelling.death_model == 0 && swelling.destination == -1 && swelling.elapsed == 1.0 &&
                     ruptured.destination == 1 && ruptured.elapsed == 0.0 &&
                     removed.remove && removed.destination == -1 && removed.elapsed == 3.0;
-    std::printf("[Device lifecycle decisions for division, rupture and removal] %s\n", ok ? "PASS" : "FAIL");
+    EXPECT_TRUE(ok) << "Device lifecycle decisions for division, rupture and removal";
 
     gpu_transformation_batch transformations;
     transformations.cells = {{1, 0, 3}, {2, 3, 3}, {3, 3, 6}};
     transformations.rates = {-1, 2, 2, 2, 2, 2};
     gpu_evaluate_transformations(field.get(), 1.0, 1729, 3, transformations);
     const bool transforms_ok = transformations.targets == std::vector<int>({1, -1, 0});
-    std::printf("[Device transformations preserve configured target order] %s\n", transforms_ok ? "PASS" : "FAIL");
+    EXPECT_TRUE(transforms_ok) << "Device transformations preserve configured target order";
 
     const std::vector<gpu_division_input> parents{
         {{0, 0, 1}, 4, 0, 7}, {{0, 0, 1}, 4, 1, 7}, {{0, 0, 1}, 4, 0, (gpu_cell_id{1} << 32) + 7}};
@@ -695,11 +662,10 @@ static int test_lifecycle_decisions()
     const bool division_ok = full[0] != placements[2].displacement[0] &&
                              std::abs(norm_squared - 16.0) <= precision_tolerance(16.0, 16.0) &&
                              full[0] == planar[0] && full[1] == planar[1] && planar[2] == 0.0;
-    std::printf("[Device daughter placement respects radius and polarity] %s\n", division_ok ? "PASS" : "FAIL");
-    return ok && transforms_ok && division_ok ? 0 : 1;
+    EXPECT_TRUE(division_ok) << "Device daughter placement respects radius and polarity";
 }
 
-static int test_interaction_claims()
+TEST(Components, ResolvesInteractionClaimsByCellId)
 {
     gpu_solver_params params;
     params.nx = params.ny = params.nz = params.ns = params.nv = 1;
@@ -743,7 +709,7 @@ static int test_interaction_claims()
     gpu_resolve_interactions(field.get(), pair, batch, 1.0, 1729, 2);
     ok &= batch.results[0].attack == gpu_no_contact && batch.results[0].fuse == gpu_no_contact &&
           batch.results[2].ingest == 1;
-    std::printf("[Device contact claims resolve by stable cell ID] %s\n", ok ? "PASS" : "FAIL");
+    EXPECT_TRUE(ok) << "Device contact claims resolve by stable cell ID";
 
     gpu_attachment_batch springs;
     springs.rates = {{2, 2, true}, {2, 2, false}, {-1, -1, true}};
@@ -752,8 +718,7 @@ static int test_interaction_claims()
     gpu_propose_attachments(field.get(), pair, springs, 1.0, 1729, 2);
     const bool spring_proposals = springs.attach == std::vector<unsigned char>({1, 0}) &&
                                   springs.detach == std::vector<unsigned char>({1, 0});
-    std::printf("[Device attachment and detachment proposals] %s\n", spring_proposals ? "PASS" : "FAIL");
-    ok &= spring_proposals;
+    EXPECT_TRUE(spring_proposals) << "Device attachment and detachment proposals";
 
     for (auto& cell : pair.cells)
         cell.evaluate = false;
@@ -764,29 +729,5 @@ static int test_interaction_claims()
     const bool empty_graph = pair.contact_cells.empty() && batch.results[0].attack == 1 &&
         batch.results[0].stop_attack && batch.results[2].ingest == gpu_no_contact &&
         springs.attach.empty() && springs.detach == std::vector<unsigned char>({1, 0});
-    std::printf("[An empty contact graph still permits ongoing attacks and detachments] %s\n",
-                empty_graph ? "PASS" : "FAIL");
-    ok &= empty_graph;
-    return ok ? 0 : 1;
-}
-
-int main()
-{
-    std::printf( "backend            : %s\n", batch_backend() );
-    int rc = 0;
-    rc |= test_allocation_failure_recovery();
-    rc |= test_ordered_secretion();
-    rc |= test_sparse_gradients();
-    rc |= test_motility();
-    rc |= test_motion_integration();
-    rc |= test_pair_forces();
-    rc |= test_density_rules();
-    rc |= test_mixed_rule_signals();
-    rc |= test_compiled_rule_rates();
-    rc |= test_device_motility_randomness();
-    rc |= test_standard_phenotype_update();
-    rc |= test_lifecycle_decisions();
-    rc |= test_interaction_claims();
-    std::printf( "RESULT: %s\n", rc==0 ? "PASS" : "FAIL" );
-    return rc;
+    EXPECT_TRUE(empty_graph) << "An empty contact graph still permits ongoing attacks and detachments";
 }

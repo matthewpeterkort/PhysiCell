@@ -1,3 +1,5 @@
+#include <gtest/gtest.h>
+
 // Compare the solver with an independent scalar sweep on partial and full tiles.
 // make check uses the test adapter. make check-gpu exercises the Kokkos kernels.
 
@@ -9,7 +11,6 @@
 #include <vector>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <random>
 #include <limits>
 
@@ -224,21 +225,40 @@ static bool check_weak_uptake()
     return true;
 }
 
-int main()
+TEST(Diffusion, PreservesUniformConcentrations)
 {
-    if (!check_uniform_field(17, 3, 5) || !check_uniform_field(65, 9, 7) || !check_weak_uptake())
-    {
-        std::fprintf(stderr, "Uniform diffusion or repeated uptake changed the expected concentration\n");
-        return EXIT_FAILURE;
-    }
+    EXPECT_TRUE(check_uniform_field(17, 3, 5));
+    EXPECT_TRUE(check_uniform_field(65, 9, 7));
+}
+
+TEST(Diffusion, RepeatedWeakUptakeMatchesAnalyticDecay)
+{
+    EXPECT_TRUE(check_weak_uptake());
+}
+
+TEST(Diffusion, MatchesIndependentReferenceAcrossThreeDimensionalGridSizes)
+{
     for (auto width : {1u, 15u, 16u, 23u, 31u, 32u, 33u, 64u, 65u, 127u, 128u, 129u, 150u, 596u})
-        if (!check_grid(width, 17, 19) || !check_grid(width, 4, 8))
-            return EXIT_FAILURE;
-    if (!check_grid(1, 7, 1, false, true) || !check_grid(33, 17, 1, false, true))
-        return EXIT_FAILURE;
-    if (uses_kokkos() && (!check_grid(1, 7, 9, true) || !check_grid(33, 4, 7, true) ||
-                                  !check_grid(90, 75, 8, true) || !check_grid(17, 128, 33, true) ||
-                                  !check_grid(33, 17, 1, true, true)))
-        return EXIT_FAILURE;
-    return EXIT_SUCCESS;
+    {
+        SCOPED_TRACE(width);
+        EXPECT_TRUE(check_grid(width, 17, 19));
+        EXPECT_TRUE(check_grid(width, 4, 8));
+    }
+}
+
+TEST(Diffusion, MatchesIndependentReferenceInPlanarGrids)
+{
+    EXPECT_TRUE(check_grid(1, 7, 1, false, true));
+    EXPECT_TRUE(check_grid(33, 17, 1, false, true));
+}
+
+TEST(Diffusion, MatchesIndependentReferenceWithFixedFaces)
+{
+    if (!uses_kokkos())
+        GTEST_SKIP() << "Fixed-face solver tests require a Kokkos backend";
+    EXPECT_TRUE(check_grid(1, 7, 9, true));
+    EXPECT_TRUE(check_grid(33, 4, 7, true));
+    EXPECT_TRUE(check_grid(90, 75, 8, true));
+    EXPECT_TRUE(check_grid(17, 128, 33, true));
+    EXPECT_TRUE(check_grid(33, 17, 1, true, true));
 }

@@ -103,6 +103,12 @@ KOKKOS_POPULATION := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/simulation/pop
 KOKKOS_ENGINE := $(KOKKOS_POPULATION) $(KOKKOS_FIELD) $(GPU_RUNTIME)
 CHECKS := test_diffusion test_diffusion_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive test_metabolism
 KOKKOS_CHECKS := test_diffusion test_diffusion_integration test_positions
+GTEST_SRC ?= build/googletest-src
+GTEST_SOURCE := $(GTEST_SRC)/googletest
+GTEST_HEADER := $(GTEST_SOURCE)/include/gtest/gtest.h
+GTEST_FLAGS := -isystem $(GTEST_SOURCE)/include
+GTEST_OBJECTS := $(addprefix $(BUILD)/googletest/,gtest-all.o gtest_main.o)
+NATIVE_TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS)))
 TEST_OBJECTS := $(addprefix $(BUILD)/tests/,$(addsuffix .o,$(CHECKS) test_repeated_runs test_precision))
 
 .PHONY: all gpu project_gpu check check-analysis check-models check-gpu check-gpu-memcheck check-multi-gpu check-gpu-parity check-precision check-precision-gpu tidy-unused clean force-toolchain-settings
@@ -178,6 +184,27 @@ $(HOST): tests/components/components.cpp Makefile $(TOOLCHAIN_STAMP)
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) -MMD -MP -c $< -o $@
 
+ifeq ($(origin GTEST_SRC),file)
+$(GTEST_HEADER):
+	@mkdir -p $(dir $(GTEST_SRC))
+	@set -e; tmp=$$(mktemp -d "$(GTEST_SRC).XXXXXXXX"); \
+	trap 'rm -rf "$$tmp"' EXIT; \
+	git clone --depth 1 --branch v1.17.0 https://github.com/google/googletest.git "$$tmp"; \
+	test "$$(git -C "$$tmp" rev-parse HEAD)" = 52eb8108c5bdec04579160ae17225d66034bd723; \
+	mv "$$tmp" "$(GTEST_SRC)"
+endif
+
+$(GTEST_OBJECTS): $(BUILD)/googletest/%.o: $(GTEST_HEADER) Makefile $(TOOLCHAIN_STAMP)
+	@mkdir -p $(@D)
+	$(CXX) $(GTEST_FLAGS) -I$(GTEST_SOURCE) $(CXXFLAGS) -pthread -MMD -MP -c $(GTEST_SOURCE)/src/$*.cc -o $@
+
+$(NATIVE_TEST_OBJECTS): $(BUILD)/tests/%.o: tests/%.cpp Makefile $(TOOLCHAIN_STAMP) $(GTEST_HEADER)
+	@mkdir -p $(@D)
+	$(CXX) $(CPPFLAGS) $(GTEST_FLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) $(HOST_WARNINGS) -pthread -MMD -MP -c $< -o $@
+
+$(addprefix $(BUILD)/,$(CHECKS)) $(addprefix $(BUILD)/,$(addsuffix _gpu,$(KOKKOS_CHECKS))): $(GTEST_OBJECTS)
+$(addprefix $(BUILD)/,$(CHECKS)): LDLIBS += -pthread
+
 ifeq ($(origin KOKKOS_PREFIX),file)
 $(KOKKOS_SRC)/CMakeLists.txt:
 	git clone --depth 1 --branch 5.3.1 https://github.com/kokkos/kokkos.git $(KOKKOS_SRC)
@@ -194,20 +221,20 @@ $(KOKKOS_ENGINE) $(KOKKOS_COMPONENTS): $(BUILD)/%.o: %.cpp Makefile $(TOOLCHAIN_
 
 $(BUILD)/test_diffusion_integration $(BUILD)/test_diffusion_integration_gpu: $(BUILD)/src/numerics/vector_math.o
 $(BUILD)/test_checkpoint_archive: $(BUILD)/tests/test_checkpoint_archive.o $(BUILD)/src/checkpoint/archive.o
-	$(CXX) $(LDFLAGS) $^ -o $@
+	$(CXX) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 $(BUILD)/test_matlab: $(BUILD)/src/field/matlab.o
 $(BUILD)/test_snapshot_ids: $(BUILD)/tests/test_snapshot_ids.o $(BUILD)/src/output/snapshot_ids.o
-	$(CXX) $(LDFLAGS) $^ -o $@
+	$(CXX) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 $(BUILD)/%: $(BUILD)/tests/%.o $(HOST)
-	$(CXX) $(LDFLAGS) $^ -o $@
+	$(CXX) $(LDFLAGS) $^ $(LDLIBS) -o $@
 
 $(BUILD)/%_gpu: $(BUILD)/tests/%.o $(KOKKOS_COMPONENTS) $(KOKKOS_FIELD) $(GPU_RUNTIME)
 	$(GPU_LINK) $^ $(GPU_LIBS) -o $@
 
 check: $(addprefix $(BUILD)/,$(CHECKS))
-	@set -e; for test in $(addprefix $(BUILD)/,$(CHECKS)); do "$$test"; done
+	@set -e; for test in $(addprefix $(BUILD)/,$(CHECKS)); do "$$test" --gtest_fail_if_no_test_linked; done
 
 check-analysis:
 	$(PYTEST) tests/test_snapshot.py tests/test_lattice.py tests/test_converter.py
@@ -222,7 +249,7 @@ PYTHON_GPU_BUILD := $(BUILD)/python
 
 .PHONY: check-kokkos
 check-kokkos: project_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(KOKKOS_CHECKS)))
-	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(KOKKOS_CHECKS))); do "$$test"; done
+	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(KOKKOS_CHECKS))); do "$$test" --gtest_fail_if_no_test_linked; done
 
 check-gpu: check-kokkos $(BUILD)/test_repeated_runs_gpu
 	$(MAKE) python-extension BUILD="$(PYTHON_GPU_BUILD)" CXXFLAGS="$(CXXFLAGS) -fPIC" \
@@ -259,15 +286,18 @@ TIDY_TARGETS := $(addprefix tidy/,$(TIDY_SOURCES))
 .PHONY: $(TIDY_TARGETS)
 tidy-unused: $(TIDY_TARGETS)
 tidy/src/python_module.cpp: TIDY_PYTHON_FLAGS = -I"$$($(PYTHON) -c 'import sysconfig; print(sysconfig.get_path("include"))')" -DPy_LIMITED_API=0x030A0000
+NATIVE_TEST_TIDY := $(addprefix tidy/tests/,$(addsuffix .cpp,$(CHECKS)))
+$(NATIVE_TEST_TIDY): | $(GTEST_HEADER)
+$(NATIVE_TEST_TIDY): TIDY_TEST_FLAGS = $(GTEST_FLAGS)
 $(TIDY_TARGETS): tidy/%: % | $(CATALOG)
 	$(CLANG_TIDY) --checks='-*,clang-diagnostic-unused-*,clang-analyzer-deadcode.DeadStores,bugprone-use-after-move,misc-unused-alias-decls,misc-unused-using-decls' \
 	    --warnings-as-errors='*' --header-filter='(^|/)src/' $< \
 	    -- -std=c++20 -Wunused-function -Wunused-but-set-variable -Wunused-private-field \
-	    -Isrc -I. -I$(BUILD) $(CPPFLAGS) $(PRECISION_FLAGS) $(YAML_CFLAGS) $(TIDY_PYTHON_FLAGS)
+	    -Isrc -I. -I$(BUILD) $(CPPFLAGS) $(PRECISION_FLAGS) $(YAML_CFLAGS) $(TIDY_PYTHON_FLAGS) $(TIDY_TEST_FLAGS)
 
 clean:
 	rm -rf build project project_gpu
 
 .SECONDARY: $(HOST) $(KOKKOS_COMPONENTS) $(TEST_OBJECTS)
--include $(patsubst %.o,%.d,$(MAIN) $(APP) $(FIELD) $(HOST) $(KOKKOS_ENGINE) $(KOKKOS_COMPONENTS) $(TEST_OBJECTS))
+-include $(patsubst %.o,%.d,$(MAIN) $(APP) $(FIELD) $(HOST) $(KOKKOS_ENGINE) $(KOKKOS_COMPONENTS) $(TEST_OBJECTS) $(GTEST_OBJECTS))
 -include $(BUILD)/src/python_module.d

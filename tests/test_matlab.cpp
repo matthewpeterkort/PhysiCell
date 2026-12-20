@@ -1,3 +1,5 @@
+#include <gtest/gtest.h>
+
 #include "field/matlab.h"
 #include "output/binary_file.h"
 
@@ -7,7 +9,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
 #include <cstring>
 #include <iterator>
 #include <limits>
@@ -214,20 +215,21 @@ void check_malformed_files()
 }
 }
 
-int main()
+TEST(MatlabV4, ReadsAllSupportedScalarFormats)
 {
-    try
+    for (unsigned int format = 0; format <= 5; ++format)
     {
-        for (unsigned int format = 0; format <= 5; ++format)
-            check_matrix(matrix(format), format);
-        check_output();
-        check_malformed_files();
-        std::cout << "MATLAB v4 reader and writer checks passed\n";
-        return 0;
+        SCOPED_TRACE(format);
+        EXPECT_NO_THROW(check_matrix(matrix(format), format));
     }
-    catch (const std::exception& error)
-    {
-        std::cerr << error.what() << '\n';
-        return 1;
-    }
+}
+
+TEST(MatlabV4, WritesCorrectHeaderAndPayload)
+{
+    check_output();
+}
+
+TEST(MatlabV4, ValidatesHeadersAndDimensions)
+{
+    check_malformed_files();
 }

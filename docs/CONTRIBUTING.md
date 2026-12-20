@@ -2,7 +2,7 @@
 
 ## Development setup
 
-Check out the pinned repository skills with `git submodule update --init --recursive`. Install the test dependencies in a Python 3.10 or later environment with `python -m pip install -e '.[test]'`. Install a C++20 compiler, libyaml development headers and pkg-config. The [Kokkos build](user-guide.md#build-and-choose-a-precision) needs CMake and Git. Use `make check` for host reference tests and `make check-kokkos` for the shared kernels on CUDA or SYCL.
+Check out the pinned repository skills with `git submodule update --init --recursive`. Install the test dependencies in a Python 3.10 or later environment with `python -m pip install -e '.[test]'`. Install a C++20 compiler, libyaml development headers and pkg-config. The [Kokkos build](user-guide.md#build-and-choose-a-precision) needs CMake and Git. Use `make check` for native host tests and `make check-kokkos` for the shared kernels on CUDA or SYCL.
 
 ```sh
 make -j4 check
@@ -20,6 +20,14 @@ python scripts/check_links.py
 
 Backend compiler rules enable the unused-variable and set-but-unused-variable checks as errors. CUDA passes the flags to its host compiler. The SYCL compiler applies them directly. The existing backend build jobs run these checks.
 
+The native tests use [GoogleTest 1.17.0](https://github.com/google/googletest/releases/tag/v1.17.0). The test targets fetch the pinned source into `build/googletest-src`. Set `GTEST_SRC` to an existing checkout for offline builds. The simulator and Python extension build independently of GoogleTest. To rerun a single native case, pass `--gtest_filter` to its executable.
+
+```sh
+build/fp32/test_metabolism --gtest_filter='Metabolism.Biosynthesis*'
+```
+
+Assert engine math and state transitions in C++. Use pytest for Python API behavior, model and YAML round-trips, snapshot readers, and integration tests that drive the public CLI or Python interface.
+
 These host checks run without a CUDA installation. On Linux with the CUDA toolchain, use `make check-models` to run `tests/test_validation.py` against the built executable with no visible GPU. The [user guide](user-guide.md#build-and-choose-a-precision) describes precision and slot-width combinations. Validate both precisions whenever you change arithmetic or a device record. See [validation](validation.md) for the difference between exact comparisons and tolerance checks.
 
 To run the same Markdown checks as CI, use Node.js 24 from the repository root.
@@ -32,9 +40,10 @@ The optional local hooks use pre-commit, Git’s clang-format helper, clang-form
 
 ## GPU checks on ARC
 
-To run a simulation, follow the [ARC launch guide](arc.md). To test the engine, submit from the checkout on ARC with the test environment active. GitHub runners compile for A40 and A100 and validate models without a GPU. The Slurm suite copies the source and test inputs to a job-local directory, builds there, and runs the kernels on hardware. The job removes its temporary copy at exit. The Slurm log stays in the submission directory.
+To run a simulation, follow the [ARC launch guide](arc.md). To test the engine, submit from the checkout on ARC with the test environment active. GitHub runners compile for A40 and A100 and validate models without a GPU. The Slurm suite copies the source and test inputs to a job-local directory, builds there, and runs the kernels on hardware. The job removes its temporary copy at exit. The Slurm log stays in the submission directory. Fetch GoogleTest on the login node so the job can use that checkout.
 
 ```sh
+make build/googletest-src/googletest/include/gtest/gtest.h
 sbatch scripts/arc/check_gpu.sbatch
 ```
 

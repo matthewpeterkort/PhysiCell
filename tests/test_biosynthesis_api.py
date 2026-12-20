@@ -1,4 +1,4 @@
-"""Typed Python/YAML and native biosynthesis allocation checks."""
+"""Public Python API validation and YAML round-trip for biosynthesis."""
 
 
 import pytest
