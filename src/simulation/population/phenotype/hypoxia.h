@@ -32,10 +32,7 @@ struct hypoxia_memory
             values[to] = values[from];
     }
 
-    PC_HOST_DEVICE void advance(cell_slot slot, const hypoxia_response& response, real oxygen, real dt) const
-    {
-        values[slot] = response.advance(values[slot], oxygen, dt);
-    }
+    PC_HOST_DEVICE inline void advance(cell_slot slot, const hypoxia_response& response, real oxygen, real dt) const;
 
     template <class Stream> void checkpoint(Stream& stream, cell_slot rows) const
     {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "simulation/cell/biology_updates.h"
 #include "interactions.h"
 #include "simulation/cell/motion.h"
 #include "simulation/spatial/bin_membership.h"

@@ -1,4 +1,5 @@
 #include "output/snapshot_cells.h"
+#include "simulation/population_snapshot.h"
 #include "output/snapshot_projection.h"
 
 #include <array>

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "simulation/population_setup.h"
 #include <vector>
 
 #include "resident_population.h"

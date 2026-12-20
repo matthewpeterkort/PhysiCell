@@ -3,6 +3,7 @@
 #include "simulation/cell.h"
 #include "simulation/cell/metabolic_parameters.h"
 #include "simulation/population.h"
+#include "simulation/metabolic_columns.h"
 
 #include <cstddef>
 

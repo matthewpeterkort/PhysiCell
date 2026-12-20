@@ -3,7 +3,7 @@
 #include "gpu/host_device.h"
 
 #include "simulation/cell.h"
-#include "simulation/cell/biology.h"
+#include "simulation/cell/biology_updates.h"
 #include "random.h"
 
 #include <cmath>

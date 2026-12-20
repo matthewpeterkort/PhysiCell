@@ -1,5 +1,6 @@
 #pragma once
 
+#include "simulation/population_setup.h"
 #include "simulation/population/state.h"
 #include "simulation/cell/random.h"
 

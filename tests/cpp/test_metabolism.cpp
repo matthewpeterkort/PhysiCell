@@ -1,6 +1,6 @@
 #include "simulation/cell/atp_rates.h"
 #include "simulation/cell/metabolism.h"
-#include "simulation/cell/biology.h"
+#include "simulation/cell/biology_updates.h"
 #include "simulation/field/buffer_equilibrium.h"
 #include "simulation/population/phenotype/biosynthesis_update.h"
 #include "simulation/population/phenotype/metabolic_fluxes.h"

@@ -64,23 +64,28 @@ endif
 GPU_LINK = $(GPU_CXX)
 BUILD := $(BUILD_ROOT)/$(PRECISION)$(SLOT_SUFFIX)
 export PHYSICELL_BACKEND := $(if $(filter sycl,$(BACKEND)),xpu,cuda)
-TOOLCHAIN_STAMP := $(BUILD)/toolchain-settings
+HOST_STAMP := $(BUILD)/host-compile-settings
+DEVICE_STAMP := $(BUILD)/device-compile-settings
+PYTHON_STAMP := $(BUILD)/python-compile-settings
+HOST_LINK_STAMP := $(BUILD)/host-link-settings
+DEVICE_LINK_STAMP := $(BUILD)/device-link-settings
 
-# Snapshot global settings before target-specific CPPFLAGS can propagate to the stamp.
-STAMP_CXX := $(CXX)
-STAMP_CPPFLAGS := $(CPPFLAGS) $(GPU_CPPFLAGS)
-STAMP_CXXFLAGS := $(CXXFLAGS)
-STAMP_HOST_WARNINGS := $(HOST_WARNINGS)
-STAMP_NVCC := $(if $(filter sycl,$(BACKEND)),$(SYCL_CXX),$(NVCC))
-STAMP_NVCC_FLAGS := $(if $(filter sycl,$(BACKEND)),$(SYCL_FLAGS),$(NVCC_FLAGS)) $(GPU_WARNINGS)
-STAMP_LDFLAGS := $(LDFLAGS)
-STAMP_CUDALIBS := $(CUDALIBS)
+# Capture global values before target-specific flags propagate to prerequisites.
+STAMP_CPPFLAGS := $(CPPFLAGS)
+STAMP_PRECISION := $(PRECISION_FLAGS)
+STAMP_HOST_COMPILE := $(CXX) $(CXXFLAGS) $(HOST_WARNINGS)
+STAMP_DEVICE_COMPILE := $(GPU_CXX) $(GPU_CPPFLAGS) $(GPU_WARNINGS)
 STAMP_YAML_CFLAGS := $(YAML_CFLAGS)
+STAMP_PYTHON_CFLAGS := $(PYTHON_CFLAGS)
+STAMP_HOST_LINK := $(CXX)
+STAMP_DEVICE_LINK := $(GPU_LINK) $(GPU_SHARED)
+STAMP_GPU_LIBS := $(GPU_LIBS)
 STAMP_YAML_LIBS := $(YAML_LIBS)
-STAMP_PRECISION_FLAGS := $(PRECISION_FLAGS)
-export STAMP_CXX STAMP_CPPFLAGS STAMP_CXXFLAGS STAMP_HOST_WARNINGS STAMP_NVCC
-export STAMP_NVCC_FLAGS STAMP_LDFLAGS STAMP_CUDALIBS STAMP_YAML_CFLAGS STAMP_YAML_LIBS
-export STAMP_PRECISION_FLAGS
+STAMP_LDFLAGS := $(LDFLAGS)
+STAMP_LDLIBS := $(LDLIBS)
+export STAMP_CPPFLAGS STAMP_PRECISION STAMP_HOST_COMPILE STAMP_DEVICE_COMPILE
+export STAMP_YAML_CFLAGS STAMP_PYTHON_CFLAGS STAMP_HOST_LINK STAMP_DEVICE_LINK
+export STAMP_GPU_LIBS STAMP_YAML_LIBS STAMP_LDFLAGS STAMP_LDLIBS
 
 # Each directory supplies model.h and device.h. An empty list builds the core alone.
 EXTENSIONS ?= $(patsubst %/model.h,%,$(wildcard extensions/*/model.h))
@@ -104,45 +109,43 @@ gpu: project_gpu
 project_gpu: $(BUILD)/project_gpu
 	cp -f $< $@
 
-$(BUILD)/project_gpu: $(MAIN) $(APP) $(FIELD) $(KOKKOS_ENGINE)
-	$(GPU_LINK) $^ $(GPU_LIBS) $(YAML_LIBS) -o $@
+$(BUILD)/project_gpu: $(MAIN) $(APP) $(FIELD) $(KOKKOS_ENGINE) $(DEVICE_LINK_STAMP)
+	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) $(YAML_LIBS) -o $@
 
 .PHONY: python-extension
 python-extension: $(BUILD)/_native.so
 
+$(BUILD)/src/python_module.o: $(PYTHON_STAMP)
 $(BUILD)/src/python_module.o: CPPFLAGS += $(PYTHON_CFLAGS)
-$(BUILD)/_native.so: $(BUILD)/src/python_module.o $(APP) $(FIELD) $(KOKKOS_ENGINE)
-	$(GPU_LINK) $(GPU_SHARED) $(LDFLAGS) $^ $(GPU_LIBS) $(YAML_LIBS) -o $@
+$(BUILD)/_native.so: $(BUILD)/src/python_module.o $(APP) $(FIELD) $(KOKKOS_ENGINE) $(DEVICE_LINK_STAMP)
+	$(GPU_LINK) $(GPU_SHARED) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) $(YAML_LIBS) -o $@
 
 $(BUILD)/src/config/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
 $(BUILD)/src/output/snapshot.o: CPPFLAGS += -pthread
 
+$(HOST_STAMP): STAMP_KEYS := HOST_COMPILE CPPFLAGS PRECISION YAML_CFLAGS
+$(DEVICE_STAMP): STAMP_KEYS := DEVICE_COMPILE CPPFLAGS PRECISION
+$(PYTHON_STAMP): STAMP_KEYS := PYTHON_CFLAGS
+$(HOST_LINK_STAMP): STAMP_KEYS := HOST_LINK LDFLAGS LDLIBS
+$(DEVICE_LINK_STAMP): STAMP_KEYS := DEVICE_LINK LDFLAGS GPU_LIBS YAML_LIBS
+
 # Make 3.81 compares timestamps at one-second resolution on macOS.
-$(TOOLCHAIN_STAMP): force-toolchain-settings
+$(HOST_STAMP) $(DEVICE_STAMP) $(PYTHON_STAMP) $(HOST_LINK_STAMP) $(DEVICE_LINK_STAMP): force-toolchain-settings
 	@mkdir -p $(@D)
 	@set -e; \
 	tmp='$@.tmp.'$$$$; \
 	trap 'rm -f "$$tmp"' 0; \
-	{ \
-	    printf '%s %s\n%s\n' CXX "$${#STAMP_CXX}" "$$STAMP_CXX"; \
-	    printf '%s %s\n%s\n' CPPFLAGS "$${#STAMP_CPPFLAGS}" "$$STAMP_CPPFLAGS"; \
-	    printf '%s %s\n%s\n' CXXFLAGS "$${#STAMP_CXXFLAGS}" "$$STAMP_CXXFLAGS"; \
-	    printf '%s %s\n%s\n' HOST_WARNINGS "$${#STAMP_HOST_WARNINGS}" "$$STAMP_HOST_WARNINGS"; \
-	    printf '%s %s\n%s\n' NVCC "$${#STAMP_NVCC}" "$$STAMP_NVCC"; \
-	    printf '%s %s\n%s\n' NVCC_FLAGS "$${#STAMP_NVCC_FLAGS}" "$$STAMP_NVCC_FLAGS"; \
-	    printf '%s %s\n%s\n' LDFLAGS "$${#STAMP_LDFLAGS}" "$$STAMP_LDFLAGS"; \
-	    printf '%s %s\n%s\n' CUDALIBS "$${#STAMP_CUDALIBS}" "$$STAMP_CUDALIBS"; \
-	    printf '%s %s\n%s\n' YAML_CFLAGS "$${#STAMP_YAML_CFLAGS}" "$$STAMP_YAML_CFLAGS"; \
-	    printf '%s %s\n%s\n' YAML_LIBS "$${#STAMP_YAML_LIBS}" "$$STAMP_YAML_LIBS"; \
-	    printf '%s %s\n%s\n' PRECISION_FLAGS "$${#STAMP_PRECISION_FLAGS}" "$$STAMP_PRECISION_FLAGS"; \
-	} > "$$tmp"; \
+	for key in $(STAMP_KEYS); do \
+	    value=$$(printenv "STAMP_$$key"); \
+	    printf '%s %s\n%s\n' "$$key" "${#value}" "$$value"; \
+	done > "$$tmp"; \
 	if cmp -s "$$tmp" "$@"; then :; else \
 	    if test -f "$@"; then sleep 1; touch "$$tmp"; fi; \
 	    mv -f "$$tmp" "$@"; \
 	fi
 
 # Only the configuration and launch translation units see the selected model types.
-EXTENSION_OBJECTS := $(BUILD)/src/extensions/registry.o $(BUILD)/src/simulation/population/setup.o \
+EXTENSION_OBJECTS := $(BUILD)/src/extensions/registry.o \
     $(BUILD)/src/simulation/population/mechanics/advance.o $(BUILD)/src/simulation/population/phenotype/advance.o
 $(EXTENSION_OBJECTS): $(CATALOG)
 $(EXTENSION_OBJECTS): CPPFLAGS += -I. -I$(BUILD)
@@ -162,7 +165,7 @@ $(CATALOG): force-catalog
 	} > $@.tmp
 	@cmp -s $@.tmp $@ && rm -f $@.tmp || mv -f $@.tmp $@
 
-$(BUILD)/%.o: %.cpp $(ENGINE_RULES) $(TOOLCHAIN_STAMP)
+$(BUILD)/%.o: %.cpp $(ENGINE_RULES) $(HOST_STAMP)
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) $(HOST_WARNINGS) -MMD -MP -c $< -o $@
 
@@ -176,7 +179,7 @@ $(KOKKOS_CORE): $(KOKKOS_SRC)/CMakeLists.txt
 	+cmake --build $(KOKKOS_BUILD) --target install
 endif
 
-$(KOKKOS_ENGINE) $(KOKKOS_COMPONENTS): $(BUILD)/%.o: %.cpp $(ENGINE_RULES) $(TOOLCHAIN_STAMP) $(KOKKOS_CORE)
+$(KOKKOS_ENGINE) $(KOKKOS_COMPONENTS): $(BUILD)/%.o: %.cpp $(ENGINE_RULES) $(DEVICE_STAMP) $(KOKKOS_CORE)
 	@mkdir -p $(@D)
 	$(GPU_CXX) $(GPU_WARNINGS) $(GPU_CPPFLAGS) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc -MMD -MP $(if $(filter cuda,$(BACKEND)),-x cu) -c $< -o $@
 

@@ -1,4 +1,5 @@
 #include "initial_rates.h"
+#include "simulation/population_setup.h"
 #include "cell_model/signal_behavior.h"
 
 #include <algorithm>

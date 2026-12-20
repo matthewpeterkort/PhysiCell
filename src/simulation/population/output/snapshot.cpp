@@ -1,8 +1,9 @@
 #include "simulation/population/output/snapshot.h"
+#include "simulation/population_snapshot.h"
 #include "gpu/algorithms.h"
 #include "contact_graph_capture.h"
 #include "simulation/population/mechanics/mechanics.h"
-#include "simulation/population/phenotype/phenotype.h"
+#include "simulation/population/phenotype/input.h"
 #include "simulation/population/phenotype/atp_projection.h"
 
 #include <algorithm>

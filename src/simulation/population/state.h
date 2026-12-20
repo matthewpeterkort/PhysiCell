@@ -1,9 +1,12 @@
 #pragma once
 
+#include "simulation/cell/metabolic_parameters.h"
+#include "simulation/metabolic_columns.h"
 #include "gpu/voxel_sort_workspace.h"
 
 #include "lineage.h"
 #include "mechanics/attack_graph.h"
+#include "mechanics/interaction_mode.h"
 #include "phenotype/atp.h"
 #include "phenotype/biosynthesis.h"
 #include "phenotype/buffer.h"
@@ -295,8 +298,7 @@ struct gpu_resident_cells
     device_buffer<gpu_interaction_result> interaction_events;
     device_buffer<unsigned long long> interaction_claims;
     device_buffer<std::uint64_t> interaction_keys, ordered_interaction_keys;
-    bool batched_attacks = false;
-    bool independent_interactions = false;
+    interaction_mode interactions = interaction_mode::ordered;
     device_buffer<real> affinities, chemotaxis, voxel_reach, transformations, asymmetric_probabilities;
     device_buffer<real> maximum_extent;
     device_buffer<float> block_reach, compact_maximum_extent;

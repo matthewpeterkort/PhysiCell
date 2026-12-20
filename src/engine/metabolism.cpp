@@ -1,4 +1,5 @@
 #include "metabolism.h"
+#include "simulation/population_setup.h"
 #include "cell_model/cell_definitions.h"
 #include "engine/run_settings.h"
 #include "field/microenvironment.h"

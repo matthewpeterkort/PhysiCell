@@ -66,6 +66,7 @@
 */
 
 #include "field/microenvironment.h"
+#include "simulation/population_setup.h"
 #include "resident_model_packing.h"
 #include "initial_rates.h"
 #include "cell_model/cell_definitions.h"

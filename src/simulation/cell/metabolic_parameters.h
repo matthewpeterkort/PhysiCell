@@ -39,15 +39,11 @@ struct resident_membrane
     bool storage_only = false;
 };
 
-static constexpr unsigned int resident_atp_columns = 6;
-
 struct resident_atp
 {
     unsigned int oxygen_column, lactate_column;
     real p_to_o2, leak_weight, atp_linked_fraction, leak_fraction, glycolytic_yield;
 };
-
-static constexpr unsigned int resident_biosynthesis_columns = 3;
 
 struct resident_biosynthesis_type
 {

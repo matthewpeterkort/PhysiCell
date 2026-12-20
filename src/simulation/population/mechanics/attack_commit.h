@@ -8,17 +8,6 @@
 
 namespace BioFVM
 {
-static bool attack_only_interactions(const Population_Setup& initial)
-{
-    return initial.attacks_enabled &&
-        std::none_of(initial.types.begin(), initial.types.end(), [](const resident_type& type) {
-            return type.dead_phagocytosis[0] != 0 || type.dead_phagocytosis[1] != 0;
-        }) &&
-        std::none_of(initial.interaction_rates.begin(), initial.interaction_rates.end(), [](const auto& rate) {
-            return rate.phagocytosis != 0 || rate.fusion != 0;
-        });
-}
-
 static void plan_attack_batch(const ExecutionSpace& space, std::size_t work_items, unsigned int first,
                               resident_view view, gpu_cell_id* keys, const cell_slot* actors,
                               const gpu_interaction_result* events, cell_slot* changes, real dt, std::uint64_t epoch)

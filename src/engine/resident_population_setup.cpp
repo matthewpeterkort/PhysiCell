@@ -66,6 +66,8 @@
 */
 
 #include "cell_model/cell_definitions.h"
+#include "simulation/population_snapshot.h"
+#include "simulation/population_setup.h"
 #include "cell_model/signal_behavior.h"
 #include "config/initial/host_random.h"
 #include "resident_population.h"

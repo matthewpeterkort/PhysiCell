@@ -1,6 +1,6 @@
-#include "simulation/extensions/dispatch.h"
-#include "mechanics/attack_commit.h"
-#include "storage/columns.h"
+#include "phases.h"
+#include "simulation/population_setup.h"
+#include "storage/column_setup.h"
 #include "mechanics/mechanics_setup.h"
 #include "phenotype/profiles.h"
 #include "seeding.h"
@@ -17,9 +17,6 @@
 
 namespace BioFVM
 {
-gpu_resident_cells::gpu_resident_cells(gpu_field& source) : field(source), columns(source.devices) {}
-gpu_resident_cells::~gpu_resident_cells() = default;
-
 struct population_plan
 {
     cell_slot count, capacity;
@@ -257,22 +254,68 @@ static void reserve_hybrid_scratch(gpu_resident_cells& p, const Population_Setup
     }
 }
 
+static bool attack_only_interactions(const Population_Setup& initial)
+{
+    return initial.attacks_enabled &&
+        std::none_of(initial.types.begin(), initial.types.end(), [](const resident_type& type) {
+            return type.dead_phagocytosis[0] != 0 || type.dead_phagocytosis[1] != 0;
+        }) &&
+        std::none_of(initial.interaction_rates.begin(), initial.interaction_rates.end(), [](const auto& rate) {
+            return rate.phagocytosis != 0 || rate.fusion != 0;
+        });
+}
+
+static bool independent_interaction_types(const Population_Setup& initial)
+{
+    if (initial.spring_degree || initial.attacks_enabled)
+        return false;
+
+    // No live target may also act in this pass. Dead targets cannot act.
+    const auto types = initial.types.size();
+    std::vector<bool> actors(types), targets(types);
+    for (std::size_t source = 0; source < types; ++source)
+    {
+        const auto& type = initial.types[source];
+        actors[source] = type.dead_phagocytosis[0] != 0.0 || type.dead_phagocytosis[1] != 0.0;
+        for (std::size_t target = 0; target < types; ++target)
+        {
+            const auto& rates = initial.interaction_rates[source * types + target];
+            if (rates.phagocytosis != 0.0 || rates.fusion != 0.0)
+            {
+                actors[source] = true;
+                targets[target] = true;
+            }
+        }
+    }
+    for (std::size_t type = 0; type < types; ++type)
+        if (actors[type] && targets[type])
+            return false;
+    return true;
+}
+
+static interaction_mode classify_interactions(const Population_Setup& initial)
+{
+    if (initial.rule_program.changes_consumption)
+        return interaction_mode::ordered;
+    if (attack_only_interactions(initial))
+        return interaction_mode::batched_attacks;
+    return independent_interaction_types(initial) ? interaction_mode::independent : interaction_mode::ordered;
+}
+
 static void reserve_event_scratch(gpu_resident_cells& p, const Population_Setup& initial)
 {
     const auto capacity = p.view.capacity;
     resident_prepare_indices(p);
     if (initial.interactions_enabled)
     {
-        const bool batched_attacks = !initial.rule_program.changes_consumption && attack_only_interactions(initial);
+        p.interactions = classify_interactions(initial);
+        const bool batched_attacks = p.interactions == interaction_mode::batched_attacks;
         p.interaction_events.reserve(capacity);
         if (!batched_attacks)
             p.interaction_claims.reserve(capacity);
         const auto keys_per_slot = batched_attacks ? 1 : 2 * sizeof(cell_slot) / sizeof(gpu_cell_id);
         p.interaction_keys.reserve(static_cast<std::size_t>(capacity) * keys_per_slot);
         p.ordered_interaction_keys.reserve(capacity);
-        p.batched_attacks = batched_attacks;
-        p.independent_interactions = !batched_attacks && !initial.rule_program.changes_consumption &&
-            independent_interaction_types(initial);
     }
 }
 
@@ -289,8 +332,7 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
     p.columns.configure(plan.capacity, plan.count, p.refresh_work_rows, initial.observation.phase_times);
     distribute_population(p);
     reserve_relationships(p, initial, plan);
-    if (initial.extensions.configuration)
-        p.extensions = std::make_unique<extensions::Devices>(*initial.extensions.configuration);
+    configure_resident_extensions(p, initial.extensions);
     initialize_membership(p, initial, plan);
 
     resident_profile_tables profiles;

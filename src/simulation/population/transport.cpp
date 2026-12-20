@@ -1,3 +1,4 @@
+#include "simulation/cell/biology_updates.h"
 #include "phases.h"
 #include "phenotype/biosynthesis_update.h"
 #include "phenotype/buffer_update.h"
@@ -7,6 +8,11 @@
 
 namespace BioFVM
 {
+PC_HOST_DEVICE inline void hypoxia_memory::advance(cell_slot slot, const hypoxia_response& response, real oxygen, real dt) const
+{
+    values[slot] = response.advance(values[slot], oxygen, dt);
+}
+
 static void resident_pack_diffusion_keys(const ExecutionSpace& space, std::size_t work_items, unsigned int first,
                                          resident_view view, unsigned int voxels, cell_slot* keys, cell_slot* slots)
 {

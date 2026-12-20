@@ -66,6 +66,7 @@
 */
 
 #include "output/snapshot_cells.h"
+#include "simulation/population_snapshot.h"
 #include "output/binary_file.h"
 #include "snapshot_projection.h"
 

@@ -3,6 +3,7 @@
 #include "simulation/cell/phenotype_and_interactions.h"
 #include "simulation/extensions/phenotype.h"
 #include "profiles.h"
+#include "input.h"
 #include "rules.h"
 
 #include <cstddef>
@@ -10,23 +11,6 @@
 
 namespace BioFVM
 {
-static KOKKOS_FUNCTION gpu_phenotype_input resident_phenotype_input(const resident_view& view, cell_slot slot)
-{
-    const auto& cell = view.cells[slot];
-    const auto& state = view.volume(slot);
-    const auto nuclear_target = view.nuclear_target ? view.nuclear_target[slot] :
-        (cell.death < 0 ? view.types[cell.type].transform_target_nuclear : real(0));
-    const auto ids = view.slot_profiles ? view.slot_profiles[slot] : view.phase_profiles[cell.phase];
-    const auto& rates = view.volume_profiles[ids.volume];
-    const auto& profile = view.phenotype_profiles[ids.phenotype];
-    return {cell.total_volume, state.nuclear, state.fluid, state.nuclear_solid, state.cytoplasmic_solid,
-        view.calcified ? view.calcified[slot] : real(0), profile.target_fluid, nuclear_target, profile.target_ratio,
-        rates.fluid, rates.nuclear, rates.cytoplasmic, rates.calcification,
-        view.damage ? view.damage[slot] : real(0),
-        resident_rule_rate(view, slot, resident_behavior::damage_rate, 0, profile.damage),
-        resident_rule_rate(view, slot, resident_behavior::damage_repair_rate, 0, profile.repair)};
-}
-
 static KOKKOS_FUNCTION real inactive_rupture_volume(real total)
 {
 #if PHYSICELL_FP32
@@ -265,7 +249,9 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
                 cycle_entry_rate *= growth.biomass.activation(view.biosynthesis.read_biomass(slot));
         }
 
-        const auto cycle_multiplier = rule(extensions::PhenotypeCell(view, slot, density, voxels, voxel));
+        const auto* scalars = view.custom_width ? resident_custom(view, slot) : nullptr;
+        const auto cycle_multiplier = rule(extensions::PhenotypeCell(cell, slot, scalars, view.rates,
+                                                                      density, voxels, voxel));
 
         const auto biomass_volume_rate = cell.death < 0 ?
             view.biosynthesis.volume_rate(slot, cell.type) : real(0);

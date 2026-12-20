@@ -18,7 +18,7 @@ GTEST_OBJECTS := $(addprefix $(BUILD)/googletest/,gtest-all.o gtest_main.o)
 NATIVE_TEST_OBJECTS := $(addprefix $(BUILD)/tests/cpp/,$(addsuffix .o,$(CHECKS)))
 TEST_OBJECTS := $(addprefix $(BUILD)/tests/cpp/,$(addsuffix .o,$(CHECKS) test_repeated_runs test_precision))
 
-$(HOST): tests/cpp/components/components.cpp $(ENGINE_RULES) $(TEST_RULES) $(TOOLCHAIN_STAMP)
+$(HOST): tests/cpp/components/components.cpp $(ENGINE_RULES) $(TEST_RULES) $(HOST_STAMP)
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) -MMD -MP -c $< -o $@
 
@@ -32,11 +32,11 @@ $(GTEST_HEADER):
 	mv "$$tmp" "$(GTEST_SRC)"
 endif
 
-$(GTEST_OBJECTS): $(BUILD)/googletest/%.o: $(GTEST_HEADER) $(ENGINE_RULES) $(TEST_RULES) $(TOOLCHAIN_STAMP)
+$(GTEST_OBJECTS): $(BUILD)/googletest/%.o: $(GTEST_HEADER) $(ENGINE_RULES) $(TEST_RULES) $(HOST_STAMP)
 	@mkdir -p $(@D)
 	$(CXX) $(GTEST_FLAGS) -I$(GTEST_SOURCE) $(CXXFLAGS) -pthread -MMD -MP -c $(GTEST_SOURCE)/src/$*.cc -o $@
 
-$(NATIVE_TEST_OBJECTS): $(BUILD)/tests/cpp/%.o: tests/cpp/%.cpp $(ENGINE_RULES) $(TEST_RULES) $(TOOLCHAIN_STAMP) $(GTEST_HEADER)
+$(NATIVE_TEST_OBJECTS): $(BUILD)/tests/cpp/%.o: tests/cpp/%.cpp $(ENGINE_RULES) $(TEST_RULES) $(HOST_STAMP) $(GTEST_HEADER)
 	@mkdir -p $(@D)
 	$(CXX) $(CPPFLAGS) $(GTEST_FLAGS) $(PRECISION_FLAGS) -Isrc $(CXXFLAGS) $(HOST_WARNINGS) -pthread -MMD -MP -c $< -o $@
 
@@ -44,18 +44,18 @@ $(addprefix $(BUILD)/,$(CHECKS)) $(addprefix $(BUILD)/,$(addsuffix _gpu,$(KOKKOS
 $(addprefix $(BUILD)/,$(CHECKS)): LDLIBS += -pthread
 
 $(BUILD)/test_diffusion_integration $(BUILD)/test_diffusion_integration_gpu: $(BUILD)/src/numerics/vector_math.o
-$(BUILD)/test_checkpoint_archive: $(BUILD)/tests/cpp/test_checkpoint_archive.o $(BUILD)/src/checkpoint/archive.o
-	$(CXX) $(LDFLAGS) $^ $(LDLIBS) -o $@
+$(BUILD)/test_checkpoint_archive: $(BUILD)/tests/cpp/test_checkpoint_archive.o $(BUILD)/src/checkpoint/archive.o $(HOST_LINK_STAMP)
+	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) -o $@
 
 $(BUILD)/test_matlab: $(BUILD)/src/field/matlab.o
-$(BUILD)/test_snapshot_ids: $(BUILD)/tests/cpp/test_snapshot_ids.o $(BUILD)/src/output/snapshot_ids.o
-	$(CXX) $(LDFLAGS) $^ $(LDLIBS) -o $@
+$(BUILD)/test_snapshot_ids: $(BUILD)/tests/cpp/test_snapshot_ids.o $(BUILD)/src/output/snapshot_ids.o $(HOST_LINK_STAMP)
+	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) -o $@
 
-$(BUILD)/%: $(BUILD)/tests/cpp/%.o $(HOST)
-	$(CXX) $(LDFLAGS) $^ $(LDLIBS) -o $@
+$(BUILD)/%: $(BUILD)/tests/cpp/%.o $(HOST) $(HOST_LINK_STAMP)
+	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) -o $@
 
-$(BUILD)/%_gpu: $(BUILD)/tests/cpp/%.o $(KOKKOS_COMPONENTS) $(KOKKOS_FIELD) $(GPU_RUNTIME)
-	$(GPU_LINK) $^ $(GPU_LIBS) -o $@
+$(BUILD)/%_gpu: $(BUILD)/tests/cpp/%.o $(KOKKOS_COMPONENTS) $(KOKKOS_FIELD) $(GPU_RUNTIME) $(DEVICE_LINK_STAMP)
+	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) -o $@
 
 check: $(addprefix $(BUILD)/,$(CHECKS))
 	@set -e; for test in $(addprefix $(BUILD)/,$(CHECKS)); do "$$test" --gtest_fail_if_no_test_linked; done
@@ -66,22 +66,23 @@ check-analysis:
 check-models: project_gpu
 	SLOT_BITS=$(SLOT_BITS) $(PYTEST) tests/python/integration/test_validation.py
 
-$(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/cpp/test_repeated_runs.o $(APP) $(FIELD) $(KOKKOS_ENGINE)
-	$(GPU_LINK) $^ $(GPU_LIBS) $(YAML_LIBS) -o $@
-
-PYTHON_GPU_BUILD := $(BUILD)/python
+$(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/cpp/test_repeated_runs.o $(APP) $(FIELD) $(KOKKOS_ENGINE) $(DEVICE_LINK_STAMP)
+	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) $(YAML_LIBS) -o $@
 
 .PHONY: check-kokkos
 check-kokkos: project_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(KOKKOS_CHECKS)))
 	@set -e; for test in $(addprefix $(BUILD)/,$(addsuffix _gpu,$(KOKKOS_CHECKS))); do "$$test" --gtest_fail_if_no_test_linked; done
 
-check-gpu: check-kokkos $(BUILD)/test_repeated_runs_gpu
-	$(MAKE) python-extension BUILD="$(PYTHON_GPU_BUILD)" CXXFLAGS="$(CXXFLAGS) -fPIC" \
+check-gpu:
+	$(MAKE) check-gpu-with-bindings BUILD="$(BUILD)/gpu-tests" CXXFLAGS="$(CXXFLAGS) -fPIC" \
 		NVCC_FLAGS="$(NVCC_FLAGS) -Xcompiler=-fPIC" \
 		SYCL_FLAGS="$(SYCL_FLAGS) -fPIC" \
 		PYTHON_CFLAGS="-I$$($(PYTHON) -c 'import sysconfig; print(sysconfig.get_path("include"))') -DPy_LIMITED_API=0x030A0000"
+
+.PHONY: check-gpu-with-bindings
+check-gpu-with-bindings: check-kokkos $(BUILD)/test_repeated_runs_gpu python-extension
 	./project_gpu
-	PHYSICELL_TEST_EXTENSION="$(abspath $(PYTHON_GPU_BUILD)/_native.so)" \
+	PHYSICELL_TEST_EXTENSION="$(abspath $(BUILD)/_native.so)" \
 		$(PYTEST) --require-gpu --build-dir $(BUILD) tests/python/integration/test_resident_model.py tests/python/integration/test_replay.py tests/python/integration/test_checkpoint.py \
 		tests/python/integration/test_column_storage.py tests/python/api/test_python_bindings.py \
 		tests/python/integration/test_metabolism_run.py tests/python/integration/test_glioblastoma.py -k "not peer_treatment"

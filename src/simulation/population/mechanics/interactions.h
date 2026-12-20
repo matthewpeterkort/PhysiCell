@@ -17,34 +17,6 @@ namespace BioFVM
 void order_events(const std::uint64_t* input, std::uint64_t* keys,
                   const cell_slot* slots, cell_slot* ordered, std::size_t count);
 
-static bool independent_interaction_types(const Population_Setup& initial)
-{
-    if (initial.spring_degree || initial.attacks_enabled)
-        return false;
-
-    // No live target may also act in this pass. Dead targets cannot act.
-    const auto types = initial.types.size();
-    std::vector<bool> actors(types), targets(types);
-    for (std::size_t source = 0; source < types; ++source)
-    {
-        const auto& type = initial.types[source];
-        actors[source] = type.dead_phagocytosis[0] != 0.0 || type.dead_phagocytosis[1] != 0.0;
-        for (std::size_t target = 0; target < types; ++target)
-        {
-            const auto& rates = initial.interaction_rates[source * types + target];
-            if (rates.phagocytosis != 0.0 || rates.fusion != 0.0)
-            {
-                actors[source] = true;
-                targets[target] = true;
-            }
-        }
-    }
-    for (std::size_t type = 0; type < types; ++type)
-        if (actors[type] && targets[type])
-            return false;
-    return true;
-}
-
 template<bool rule_driven_attack>
 struct resident_contact_event
 {

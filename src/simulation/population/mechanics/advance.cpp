@@ -177,9 +177,9 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phenotype_
         // stay intact and removals can overwrite the input slots after sorting.
         order_events(p.interaction_keys.data(), p.ordered_interaction_keys.data(),
                      p.moved_slots, p.bin_keys, p.view.capacity);
-        if (p.batched_attacks)
+        if (p.interactions == interaction_mode::batched_attacks)
             enqueue_attack_batch(p, mechanics_dt);
-        else if (p.independent_interactions)
+        else if (p.interactions == interaction_mode::independent)
         {
             resident_apply_independent_interactions(static_cast<std::size_t>(blocks) * resident_block, p.view, p.ordered_interaction_keys.data(),
                 p.bin_keys, p.interaction_claims.data(), p.interaction_events.data(),
@@ -201,11 +201,11 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phenotype_
                                                  p.velocities.data(), motion, spring_forces);
                                });
     }
-    if (interactions && !p.batched_attacks)
+    if (interactions && p.interactions != interaction_mode::batched_attacks)
     {
         resident_commit_population(p.view, p.motion, p.mechanics_epoch, false,
             resident_removals{p.moved_slots, p.bin_keys},
-            p.independent_interactions ? p.moved_count.data() : nullptr);
+            p.interactions == interaction_mode::independent ? p.moved_count.data() : nullptr);
     }
     if (p.view.members)
     {
