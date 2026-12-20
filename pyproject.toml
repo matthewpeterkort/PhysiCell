@@ -23,7 +23,7 @@ Documentation = "https://github.com/matthewpeterkort/PhysiCell/blob/main/docs/us
 
 [tool.pytest.ini_options]
 testpaths = ["tests/python"]
-pythonpath = [".", "python", "tests/python", "tests/python/reference"]
+pythonpath = [".", "python", "tests/python"]
 tmp_path_retention_policy = "failed"
 markers = ["gpu: needs a Kokkos executable and a visible device (peers=True for multiple GPUs)"]
 

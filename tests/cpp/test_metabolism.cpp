@@ -1,5 +1,8 @@
 #include "simulation/cell/metabolism.h"
+#include "simulation/cell/biology.h"
+#include "simulation/population/phenotype/biosynthesis.h"
 #include "simulation/population/phenotype/metabolic_fluxes.h"
+#include "simulation/population/phenotype/support_exchange.h"
 
 #include <gtest/gtest.h>
 
@@ -133,4 +136,168 @@ TEST(Metabolism, BiosynthesisRespectsMaintenanceAndPrecursorSupply)
         EXPECT_EQ(result.maintenance_satisfied, sample.satisfied);
         EXPECT_EQ(result.maintenance_shortfall, sample.shortfall);
     }
+}
+
+TEST(Metabolism, CarbonEntryProductsFeedTheNextReactionInTheSameStep)
+{
+    constexpr resident_carbon_entry_term terms[]{{0, 1}, {1, 2}, {1, 2}, {2, 1}};
+    constexpr resident_carbon_entry_reaction first{0, 1, 1, 1, 4};
+    constexpr resident_carbon_entry_reaction second{2, 1, 3, 1, 8};
+    real amounts[]{3, 0, 0};
+    carbon_entry_reaction_step(first, terms, amounts, real(0.5));
+    EXPECT_EQ(amounts[1], 4);
+    EXPECT_EQ(carbon_entry_reaction_step(second, terms, amounts, real(0.5)), 4);
+    EXPECT_EQ(amounts[0], 1);
+    EXPECT_EQ(amounts[1], 0);
+    EXPECT_EQ(amounts[2], 2);
+}
+
+TEST(Metabolism, BiomassVolumePreservesFluidFractionAndNuclearVolume)
+{
+    constexpr resident_biosynthesis_type type{.count = 1, .requested_rate = 2, .volume_per_biomass = 20};
+    constexpr resident_biosynthesis_term term{.coefficient = 1, .maintenance = real(0.5)};
+    real values[resident_biosynthesis_columns]{};
+    real supplied[]{4};
+    const resident_biosynthesis_view biomass{&type, &term, values};
+    resident_cell_attributes cell{.death = -1, .active = true};
+    biomass.update(0, cell, metabolic_flux_row{supplied});
+    ASSERT_EQ(biomass.read_biomass(0), 2);
+
+    const auto grown = add_biomass_volume(100, 60, 20, 80, 48, 32,
+                                          biomass.volume_rate(0, cell.type) * real(0.5));
+    EXPECT_EQ(grown.total, 120);
+    EXPECT_EQ(grown.cytoplasmic, 100);
+    EXPECT_EQ(grown.cytoplasmic_fluid, 60);
+    EXPECT_EQ(grown.cytoplasmic_solid, 40);
+    EXPECT_EQ(grown.nuclear, 20);
+    EXPECT_NEAR(grown.fluid_fraction, 0.6, 1e-7);
+
+    cell.death = 0;
+    biomass.update(0, cell, metabolic_flux_row{supplied});
+    EXPECT_EQ(biomass.volume_rate(0, cell.type), 0);
+}
+
+TEST(Metabolism, BiomassGrowthResponseFollowsTheConfiguredHalfRateAndPower)
+{
+    constexpr response_curve growth{2, 2};
+    EXPECT_EQ(growth.activation(0), 0);
+    EXPECT_NEAR(growth.activation(1), 0.2, 1e-6);
+    EXPECT_EQ(growth.activation(2), 0.5);
+    EXPECT_NEAR(growth.activation(4), 0.8, 1e-6);
+}
+
+TEST(Metabolism, MembraneTransportReversesAndBalancesIntracellularAmount)
+{
+    constexpr real initial_amount = 1;
+    constexpr real dt = real(0.5);
+    const auto equilibrium = membrane_exchange_step(initial_amount, 1000, 10, 10, 0, 1, dt, 1);
+    const auto inward = membrane_exchange_step(initial_amount, 1000, 10, 10, 0, 1, dt, 2);
+    const auto outward = membrane_exchange_step(initial_amount, 1000, 10, 10, 0, 1, dt, 0);
+    const auto consumed = membrane_exchange_step(initial_amount, 1000, 10, 10, 2, 1, dt, 2);
+    EXPECT_NEAR(equilibrium.flux, 0, 1e-6);
+    EXPECT_GT(inward.flux, 0);
+    EXPECT_LT(outward.flux, 0);
+    EXPECT_GT(consumed.consumed, 0);
+    for (const auto result : {equilibrium, inward, outward, consumed})
+    {
+        // At 1000 cubic microns, each mM in the cell corresponds to 1 fmol.
+        EXPECT_NEAR(result.x, initial_amount + dt * (result.flux - result.consumed), 1e-6);
+    }
+}
+
+TEST(Metabolism, OxidationConservesSubstrateAndOxygenWhenEitherLimitsIt)
+{
+    const auto oxygen_limited = allocate_oxidation(3, 1000, 20, 1, 1, 2, 3, real(0.5));
+    EXPECT_EQ(oxygen_limited.oxidation_rate, 1);
+    EXPECT_EQ(oxygen_limited.remaining_internal_amount, 2.5);
+    EXPECT_EQ(oxygen_limited.remaining_oxygen_amount, 0);
+    EXPECT_EQ(oxygen_limited.product_amount, 1.5);
+
+    const auto pool_limited = allocate_oxidation(1, 1000, 20, 1, 4, 2, 3, real(0.5));
+    EXPECT_EQ(pool_limited.oxidation_rate, 2);
+    EXPECT_EQ(pool_limited.remaining_internal_amount, 0);
+    EXPECT_EQ(pool_limited.remaining_oxygen_amount, 2);
+    EXPECT_EQ(pool_limited.product_amount, 3);
+
+    const auto no_oxygen = allocate_oxidation(1, 1000, 20, 1, 0, 2, 3, real(0.5));
+    EXPECT_EQ(no_oxygen.oxidation_rate, 0);
+    EXPECT_EQ(no_oxygen.remaining_internal_amount, 1);
+    EXPECT_EQ(no_oxygen.product_release_rate, 0);
+}
+
+TEST(Metabolism, AtpReadoutAccountsForLinkedLeakAndGlycolyticFluxes)
+{
+    constexpr resident_atp accounting{
+        .p_to_o2 = 4, .leak_weight = real(0.5), .atp_linked_fraction = real(0.5),
+        .leak_fraction = real(0.25), .glycolytic_yield = real(1.5),
+    };
+    const auto fed = atp_production_rates(accounting, 4, 2);
+    EXPECT_EQ(fed.linked, 2);
+    EXPECT_EQ(fed.leak, 1);
+    EXPECT_EQ(fed.unassigned, 1);
+    EXPECT_EQ(fed.oxidative, 10);
+    EXPECT_EQ(fed.glycolytic, 3);
+    EXPECT_EQ(fed.total, 13);
+
+    const auto hypoxic = atp_production_rates(accounting, 0, 2);
+    EXPECT_EQ(hypoxic.oxidative, 0);
+    EXPECT_EQ(hypoxic.total, 3);
+}
+
+TEST(Metabolism, OxygenSwitchInducesAndThenRelaxesHypoxicMemory)
+{
+    constexpr hypoxia_response response{.threshold = 1, .induction_time = 2, .recovery_time = 4};
+    const auto induced = response.advance(0, 0, 1);
+    const auto recovered = response.advance(induced, 2, 1);
+    EXPECT_NEAR(induced, 1 - std::exp(-0.5), 1e-6);
+    EXPECT_NEAR(recovered, (1 - std::exp(-0.5)) * std::exp(-0.25), 1e-6);
+
+    constexpr product_release acid{.normal_yield = 1, .hypoxic_yield = 3};
+    EXPECT_EQ(acid.release(0, induced), 0);
+    EXPECT_GT(acid.release(2, induced), acid.release(2, recovered));
+    EXPECT_NEAR(acid.release(2, recovered), 2 + 4 * recovered, 1e-6);
+}
+
+TEST(Metabolism, BufferEquilibriumBalancesClosedBufferAndOpenCarbonDioxide)
+{
+    constexpr std::array buffers{
+        resident_buffer_component{.pka = 7, .total = 10, .co2 = 0},
+        resident_buffer_component{.pka = 7, .total = 0, .co2 = real(0.5)},
+    };
+    // Moving from pH 8 to 7 changes free acid by 0.00099 mM, closed base
+    // from 10 * 10/11 to 5 mM, and open bicarbonate from 5 to 0.5 mM.
+    constexpr real acid = real(0.00099 + 100.0 / 11 - 5 + 4.5);
+    EXPECT_EQ(buffer_equilibrium_ph(0, 8, 14, buffers.data(), buffers.size()), 8);
+    EXPECT_NEAR(buffer_equilibrium_ph(acid, 8, 14, buffers.data(), buffers.size()), 7, 1e-6);
+    EXPECT_LT(buffer_equilibrium_ph(acid * 2, 8, 14, buffers.data(), buffers.size()), 7);
+}
+
+TEST(Metabolism, SupportWeightsFollowVoxelOverlapAndNormalizeAtTheBoundary)
+{
+    constexpr unsigned int extent[]{2, 2, 1};
+    constexpr real minimum[]{0, 0, 0};
+    constexpr real spacing[]{1, 2, 1};
+    constexpr double interior[]{0.75, 2, 0.5};
+    support_box box;
+    ASSERT_TRUE(box.initialize(interior, 0.5, minimum, spacing, extent));
+    EXPECT_EQ(support_weight(box, 0, 0, 0), 0.375);
+    EXPECT_EQ(support_weight(box, 0, 1, 0), 0.375);
+    EXPECT_EQ(support_weight(box, 1, 0, 0), 0.125);
+    EXPECT_EQ(support_weight(box, 1, 1, 0), 0.125);
+
+    constexpr double clipped[]{0.25, 2, 0.5};
+    ASSERT_TRUE(box.initialize(clipped, 0.5, minimum, spacing, extent));
+    EXPECT_EQ(support_weight(box, 0, 0, 0), 0.5);
+    EXPECT_EQ(support_weight(box, 0, 1, 0), 0.5);
+    EXPECT_EQ(support_weight(box, 1, 0, 0), 0);
+}
+
+TEST(Metabolism, ImplicitSupportUptakeUsesTheAvailableConcentrationBudget)
+{
+    constexpr support_scalar_parameters uptake{.vmax = 2, .km = 1, .dt = 1};
+    // 2 = c + 0.5 * (2c / (1 + c)) has the positive root sqrt(2).
+    const auto step = solve_support_scalar(uptake, 2, real(0.5));
+    EXPECT_NEAR(step.x, std::sqrt(2.0), 1e-6);
+    EXPECT_NEAR(step.x + real(0.5) * step.flux, 2, 1e-6);
+    EXPECT_EQ(solve_support_scalar(uptake, 0, real(0.5)).flux, 0);
 }
