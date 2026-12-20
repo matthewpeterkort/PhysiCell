@@ -37,6 +37,7 @@ cleanup() {
 trap cleanup EXIT
 cp -R \
     "$checkout/Makefile" \
+    "$checkout/make" \
     "$checkout/pyproject.toml" \
     "$checkout/src" \
     "$checkout/extensions" \
@@ -47,7 +48,7 @@ cp -R \
     "$work/"
 cd "$work"
 export PYTHONPATH="$PWD/python:${PYTHONPATH:-}"
-build_id=$(find Makefile src extensions -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
+build_id=$(find Makefile make src extensions -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
 
 printf 'GPU checks for Slurm job %s, source %s\n' "$SLURM_JOB_ID" "$build_id"
 

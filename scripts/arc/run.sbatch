@@ -20,16 +20,25 @@ case "$capability" in
     *) echo "Expected an ARC A40 or A100 allocation, got compute capability $capability" >&2; exit 1 ;;
 esac
 
-# Each job gets a clean build for the allocated GPU, even in a shared checkout.
-work=$(mktemp -d "${SLURM_TMPDIR:-/tmp}/physicell.XXXXXXXX")
-trap 'rm -rf -- "$work"' EXIT
-cp -R Makefile src extensions "$work/"
-make -C "$work" -j"${SLURM_CPUS_PER_TASK:-1}" project_gpu \
-    KOKKOS_ARCH="AMPERE${arch#sm_}" NVCC_FLAGS="-O3 -std=c++20 -arch=$arch" PRECISION="${PRECISION:-fp32}" SLOT_BITS="${SLOT_BITS:-32}"
+binary=${PHYSICELL_EXECUTABLE:-}
+if [[ -n "$binary" ]]; then
+    if [[ ! -x "$binary" ]]; then
+        printf 'Prebuilt PhysiCell executable is missing or not executable: %s\n' "$binary" >&2
+        exit 1
+    fi
+else
+    # Build in a private directory to isolate this job from other builds.
+    work=$(mktemp -d "${SLURM_TMPDIR:-/tmp}/physicell.XXXXXXXX")
+    trap 'rm -rf -- "$work"' EXIT
+    cp -R Makefile make src extensions "$work/"
+    make -C "$work" -j"${SLURM_CPUS_PER_TASK:-1}" project_gpu \
+        KOKKOS_ARCH="AMPERE${arch#sm_}" NVCC_FLAGS="-O3 -std=c++20 -arch=$arch" PRECISION="${PRECISION:-fp32}" SLOT_BITS="${SLOT_BITS:-32}"
+    binary="$work/project_gpu"
+fi
 
 root=${RUN_ROOT:-output}
 destination="$root/arc-$SLURM_JOB_ID"
 mkdir -p -- "$root"
 mkdir -- "$destination"
 printf 'Slurm job %s, %s GPU(s), %s, output %s\n' "$SLURM_JOB_ID" "$gpus" "$arch" "$destination"
-"$work/project_gpu" --gpus "$gpus" --run-dir "$destination" "$@"
+"$binary" --gpus "$gpus" --run-dir "$destination" "$@"

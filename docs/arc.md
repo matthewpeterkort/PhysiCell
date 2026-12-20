@@ -27,6 +27,20 @@ squeue --jobs="$job"
 
 The [launcher](../scripts/arc/run.sbatch) requests one A40, eight CPU cores, 16 GiB of host memory and 15 minutes. It [loads CUDA and locates libyaml](../scripts/arc/environment.sh), builds for the allocated GPU in a temporary directory, and runs the model from the checkout root. Relative CSV and field paths resolve from there. Keep the checkout and inputs unchanged until the job finishes.
 
+## Build once and reuse the executable
+
+The [CPU build job](../scripts/arc/build_cuda.sbatch) compiles for the A40. It keeps object files in a separate directory for each GPU architecture, precision, and slot width. Submit the build from the checkout root, then let Slurm start the GPU job after it succeeds.
+
+```sh
+build_job=$(sbatch --parsable scripts/arc/build_cuda.sbatch)
+export PHYSICELL_EXECUTABLE="$PWD/build/arc-cuda/sm_86/fp32-32/project_gpu"
+sbatch --dependency="afterok:${build_job%%;*}" --kill-on-invalid-dep=yes \
+    --cpus-per-task=2 --mem=8G --time=00:03:00 scripts/arc/run.sbatch \
+    examples/metabolism/model.yaml --snapshots on
+```
+
+For another run with the same engine, submit just the GPU job with the same executable. After a source edit, resubmit the CPU build with the same compiler flags to reuse the object files. To target an A100, set `ARC_CUDA_ARCH=sm_80` for the build and use the executable in the corresponding `sm_80` directory with an A100 allocation. The executable path also includes the build's `PRECISION` and `SLOT_BITS`. If setting `KOKKOS_PREFIX` to reuse an installation, load the same CUDA toolkit that built that installation before submitting.
+
 ## Check the result
 
 ```sh
