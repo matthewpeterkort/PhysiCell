@@ -1,5 +1,5 @@
 #include "simulation/population/output/snapshot.h"
-#include "gpu/execution.h"
+#include "gpu/algorithms.h"
 #include "contact_graph_capture.h"
 #include "simulation/population/mechanics/mechanics.h"
 #include "simulation/population/phenotype/phenotype.h"

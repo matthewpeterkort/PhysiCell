@@ -1,6 +1,7 @@
 #pragma once
 
 #include "springs.h"
+#include "gpu/algorithms.h"
 #include "simulation/cell/phenotype_and_interactions.h"
 #include "simulation/cell/random.h"
 #include "simulation/population/phenotype/rules.h"
@@ -13,14 +14,8 @@
 
 namespace BioFVM
 {
-// Equal keys keep the original actor order for damage accumulation.
-template<class Key, class Value>
-void order_events(const Key* input, Key* keys, const Value* slots, Value* ordered, std::size_t count)
-{
-    copy_device(keys, input, count * sizeof(Key));
-    copy_device(ordered, slots, count * sizeof(Value));
-    gpu::stable_sort_by_key(ExecutionSpace{}, keys, ordered, count);
-}
+void order_events(const std::uint64_t* input, std::uint64_t* keys,
+                  const cell_slot* slots, cell_slot* ordered, std::size_t count);
 
 static bool independent_interaction_types(const Population_Setup& initial)
 {

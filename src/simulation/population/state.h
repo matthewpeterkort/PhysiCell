@@ -1,6 +1,6 @@
 #pragma once
 
-#include "gpu/algorithms.h"
+#include "gpu/voxel_sort_workspace.h"
 
 #include "lineage.h"
 #include "mechanics/attack_graph.h"
@@ -321,7 +321,7 @@ struct gpu_resident_cells
     device_buffer<cell_slot> heads, tails, moved_count;
     device_buffer<mechanics_membership_link> members;
     std::array<device_buffer<cell_slot>, 2> key_storage;
-    gpu::voxel_sort_workspace<cell_slot, cell_slot> voxel_sort;
+    gpu::voxel_sort_workspace voxel_sort;
     cell_slot* moved_slots = nullptr;
     cell_slot* bin_keys = nullptr;
     std::array<device_buffer<cell_slot>, 2> bin_rows, snapshot_bin_rows;

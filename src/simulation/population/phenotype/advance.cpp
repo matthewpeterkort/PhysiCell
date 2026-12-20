@@ -1,6 +1,7 @@
 #include "simulation/population/phases.h"
 #include "simulation/population/lifecycle.h"
 #include "phenotype_dispatch.h"
+#include "gpu/algorithms.h"
 
 #include <algorithm>
 

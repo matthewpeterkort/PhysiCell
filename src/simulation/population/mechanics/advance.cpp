@@ -3,6 +3,7 @@
 #include "attack_commit.h"
 #include "mechanics.h"
 #include "springs.h"
+#include "gpu/sort.h"
 #include "simulation/extensions/dispatch.h"
 #include "simulation/spatial/spatial_forces.h"
 #include "simulation/spatial/spatial_index.h"
@@ -12,6 +13,15 @@
 
 namespace BioFVM
 {
+// Equal keys keep the original actor order for damage accumulation.
+void order_events(const std::uint64_t* input, std::uint64_t* keys,
+                  const cell_slot* slots, cell_slot* ordered, std::size_t count)
+{
+    copy_device(keys, input, count * sizeof(Key));
+    copy_device(ordered, slots, count * sizeof(Value));
+    gpu::stable_sort_by_key(ExecutionSpace{}, keys, ordered, count);
+}
+
 void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phenotype_due)
 {
     const auto blocks = resident_blocks(p.work_rows);
