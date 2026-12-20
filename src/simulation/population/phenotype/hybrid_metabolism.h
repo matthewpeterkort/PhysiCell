@@ -5,6 +5,7 @@
 #include "../state.h"
 #include "../storage/intracellular.h"
 #include "simulation/cell.h"
+#include "simulation/cell/metabolism.h"
 
 #include <bit>
 #include <cstddef>

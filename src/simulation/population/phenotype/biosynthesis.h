@@ -1,7 +1,7 @@
 #pragma once
 
 #include "simulation/cell.h"
-#include "simulation/cell/metabolism.h"
+#include "simulation/cell/metabolic_parameters.h"
 #include "simulation/population.h"
 
 #include <cstddef>
@@ -70,21 +70,8 @@ struct resident_biosynthesis_view
                 values[static_cast<std::size_t>(from) * resident_biosynthesis_columns + column];
     }
 
-    PC_HOST_DEVICE void update(cell_slot slot, const resident_cell_attributes& cell,
-                                metabolic_flux_row fluxes) const
-    {
-        if (cell.death >= 0 || cell.outside || !cell.active)
-        {
-            clear(slot);
-            return;
-        }
-        const auto& config = types[cell.type];
-        const auto out = allocate_biosynthesis(config, terms, fluxes);
-        const auto offset = static_cast<std::size_t>(slot) * resident_biosynthesis_columns;
-        values[offset] = out.biomass_produced;
-        values[offset + 1] = out.maintenance_satisfied;
-        values[offset + 2] = out.maintenance_shortfall;
-    }
+    PC_HOST_DEVICE inline void update(cell_slot slot, const resident_cell_attributes& cell,
+                                metabolic_flux_row fluxes) const;
 
     template<class Stream>
     void checkpoint(Stream& stream, cell_slot rows) const

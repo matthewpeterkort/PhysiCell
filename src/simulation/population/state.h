@@ -8,6 +8,7 @@
 #include "phenotype/biosynthesis.h"
 #include "phenotype/buffer.h"
 #include "phenotype/carbon_entry.h"
+#include "phenotype/diagnostics.h"
 #include "phenotype/hypoxia.h"
 #include "phenotype/metabolic_fluxes.h"
 #include "phenotype/oxidation.h"

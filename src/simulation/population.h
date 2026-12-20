@@ -2,7 +2,7 @@
 
 #include <memory>
 #include "rule_program.h"
-#include "cell/metabolism.h"
+#include "cell/metabolic_parameters.h"
 #include "cell/biology.h"
 #include "extensions/plan.h"
 

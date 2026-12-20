@@ -1,5 +1,6 @@
 #include "hybrid_metabolism.h"
 #include "support_exchange.h"
+#include "simulation/cell/metabolism.h"
 #include "../phases.h"
 #include "../state.h"
 #include "../voxel_runs.h"
@@ -9,6 +10,23 @@
 
 namespace BioFVM
 {
+PC_HOST_DEVICE inline void resident_carbon_entry_view::apply(unsigned int type, intracellular_pool_row pools, real dt) const
+{
+    const auto& network = types[type];
+    if (!network.active || !(dt > real(0)) || !pools.data())
+        return;
+    for (unsigned int i = 0; i < network.count; ++i)
+        (void)carbon_entry_reaction_step(reactions[network.first + i], terms, pools.data(), dt);
+}
+
+PC_HOST_DEVICE inline void resident_oxidation_view::commit(cell_slot slot, unsigned int type,
+                           const oxidation_step_values& values, metabolic_fluxes fluxes) const
+{
+    const auto& pathway = parameters[type];
+    fluxes.at(slot, pathway.consumption_column) = values.oxidation_rate;
+    fluxes.at(slot, pathway.release_column) = values.product_release_rate;
+}
+
 namespace
 {
 template<bool sorted_keys>

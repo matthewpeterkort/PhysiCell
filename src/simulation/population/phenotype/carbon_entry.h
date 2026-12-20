@@ -1,7 +1,7 @@
 #pragma once
 
 #include "simulation/cell.h"
-#include "simulation/cell/metabolism.h"
+#include "simulation/cell/metabolic_parameters.h"
 #include "../storage/intracellular.h"
 
 namespace BioFVM
@@ -25,13 +25,6 @@ struct resident_carbon_entry_view
         return types[type];
     }
 
-    PC_HOST_DEVICE void apply(unsigned int type, intracellular_pool_row pools, real dt) const
-    {
-        const auto& network = types[type];
-        if (!network.active || !(dt > real(0)) || !pools.data())
-            return;
-        for (unsigned int i = 0; i < network.count; ++i)
-            (void)carbon_entry_reaction_step(reactions[network.first + i], terms, pools.data(), dt);
-    }
+    PC_HOST_DEVICE inline void apply(unsigned int type, intracellular_pool_row pools, real dt) const;
 };
 } // namespace BioFVM

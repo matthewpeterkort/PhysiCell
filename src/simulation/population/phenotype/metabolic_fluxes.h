@@ -1,7 +1,7 @@
 #pragma once
 
 #include "simulation/cell.h"
-#include "simulation/cell/metabolism.h"
+#include "simulation/cell/metabolic_parameters.h"
 
 #include <cstddef>
 

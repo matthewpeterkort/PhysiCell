@@ -1,4 +1,6 @@
 #include "phases.h"
+#include "phenotype/biosynthesis_update.h"
+#include "phenotype/buffer_update.h"
 #include "secretion.h"
 #include "simulation/spatial/bin_membership.h"
 #include "simulation/spatial/spatial_index.h"
