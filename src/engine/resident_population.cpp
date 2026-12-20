@@ -71,7 +71,6 @@
 #include "numerics/vector_math.h"
 #include "cell_model/cell_definitions.h"
 #include "cell_model/signal_behavior.h"
-#include "run.h"
 
 #include <algorithm>
 #include <chrono>

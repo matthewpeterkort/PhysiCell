@@ -1,6 +1,5 @@
 #pragma once
 
-#include "rules.h"
 #include "simulation/population/state.h"
 
 namespace BioFVM
@@ -18,7 +17,7 @@ static KOKKOS_FUNCTION gpu_phenotype_input resident_phenotype_input(const reside
         view.calcified ? view.calcified[slot] : real(0), profile.target_fluid, nuclear_target, profile.target_ratio,
         rates.fluid, rates.nuclear, rates.cytoplasmic, rates.calcification,
         view.damage ? view.damage[slot] : real(0),
-        resident_rule_rate(view, slot, resident_behavior::damage_rate, 0, profile.damage),
-        resident_rule_rate(view, slot, resident_behavior::damage_repair_rate, 0, profile.repair)};
+        view.rule_value(slot, resident_behavior::damage_rate, 0, profile.damage),
+        view.rule_value(slot, resident_behavior::damage_repair_rate, 0, profile.repair)};
 }
 } // namespace BioFVM

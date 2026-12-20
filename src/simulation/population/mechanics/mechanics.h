@@ -2,6 +2,8 @@
 
 #include "simulation/cell/biology_updates.h"
 #include "interactions.h"
+#include "rule_contacts.h"
+#include "pair_geometry.h"
 #include "simulation/cell/motion.h"
 #include "simulation/spatial/bin_membership.h"
 
@@ -172,27 +174,6 @@ static KOKKOS_FUNCTION void resident_integrate_motion(const resident_view& view,
     resident_rebin(view, location, cell, motion);
 }
 
-template<class Position, class Cell>
-static pair_geometry<Cell, Position, float> resident_fine_pairs(
-    const gpu_resident_cells& p, const Position* positions, const Cell* cells)
-{
-    return {p.motion.mechanics_grid, cells, positions, nullptr, nullptr,
-        p.mechanics_index.ranges, p.mechanics_index.sorted_slots, nullptr, nullptr,
-        p.affinities.data(), p.view.affinity_profiles, p.types_count, nullptr, nullptr, p.compact_maximum_extent.data(),
-        p.view.types, p.type_pair_strengths.data(), p.mechanics_index.occupied(),
-        p.view.rule_program.changes_pair_strengths ? p.view.rule_program.rates : rule_rate_index{},
-        p.view.rule_state.rates, p.view.rule_state.rate_width};
-}
-
-template<class Operation>
-static void with_spatial_cells(gpu_resident_cells& p, Operation operation)
-{
-    if (p.radii)
-        operation(p.radii);
-    else
-        operation(p.pairs.data());
-}
-
 static KOKKOS_FUNCTION void resident_update_motility(const resident_view& view, cell_slot row,
     const real* density, unsigned int nx, unsigned int ny, unsigned int nz, unsigned int voxels,
     gpu_gradient_spacing spacing, real dt, std::uint64_t epoch,
@@ -207,9 +188,9 @@ static KOKKOS_FUNCTION void resident_update_motility(const resident_view& view, 
         input.voxel = static_cast<unsigned int>(voxel);
         if (view.migration_speed)
             input.speed = view.migration_speed[row];
-        input.bias = resident_rule_rate(view, row, resident_behavior::migration_bias, 0, input.bias);
-        input.draw.persistence_time = resident_rule_rate(
-            view, row, resident_behavior::persistence_time, 0, input.draw.persistence_time);
+        input.bias = view.rule_value(row, resident_behavior::migration_bias, 0, input.bias);
+        input.draw.persistence_time = view.rule_value(
+            row, resident_behavior::persistence_time, 0, input.draw.persistence_time);
         input.draw.cell_id = cell.id;
         if (input.mode == gpu_motility_bias::none && view.bias_direction)
             for (int axis = 0; axis < 3; ++axis)
@@ -221,7 +202,7 @@ static KOKKOS_FUNCTION void resident_update_motility(const resident_view& view, 
             (input.mode == gpu_motility_bias::weighted || input.mode == gpu_motility_bias::normalized_weighted))
         {
             for (unsigned int s = 0; s < input.weight_count; ++s)
-                effective[s] = resident_rule_rate(view, row, resident_behavior::chemotaxis, s,
+                effective[s] = view.rule_value(row, resident_behavior::chemotaxis, s,
                                                  sensitivities[input.weight_offset + s]);
             input.weight_offset = 0;
             sensitivities = effective;

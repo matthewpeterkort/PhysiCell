@@ -1,6 +1,6 @@
 #include "simulation/population/output/checkpoint.h"
 #include "simulation/population/mechanics/springs.h"
-#include "simulation/population/phenotype/atp_projection.h"
+#include "atp_projection.h"
 #include "gpu/context.h"
 #include "checkpoint/archive.h"
 

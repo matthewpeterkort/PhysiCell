@@ -70,7 +70,7 @@
 #include "simulation/population_setup.h"
 #include "cell_model/signal_behavior.h"
 #include "config/initial/host_random.h"
-#include "resident_population.h"
+#include "engine/resident_population.h"
 #include "output/snapshot.h"
 #include "config/initial/initial_tissue.h"
 #include "initial_rates.h"
@@ -80,7 +80,7 @@
 #include "resident_field.h"
 #include "gpu/context.h"
 #include "simulation/motion_grid.h"
-#include "run.h"
+#include "engine/run_settings.h"
 #include "output/snapshot_paths.h"
 
 #include <algorithm>

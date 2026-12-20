@@ -1,5 +1,6 @@
 #pragma once
 
+#include "../phenotype/profile_transition.h"
 #include "simulation/population_setup.h"
 #include "simulation/population/state.h"
 #include "simulation/cell/random.h"
@@ -50,14 +51,6 @@ struct resident_profile_table
 static resident_volume_profile volume_profile(const gpu_phenotype_input& input)
 {
     return {input.fluid_rate, input.nuclear_rate, input.cytoplasmic_rate, input.calcification_rate};
-}
-
-static KOKKOS_FUNCTION resident_profile_ids death_profiles(resident_entry entry,
-    const resident_death& death, const resident_target_transitions& targets)
-{
-    if (entry == resident_entry::lysis)
-        return {death.lysed_volume_profile, targets.lysis};
-    return {death.volume_profile, entry == resident_entry::necrosis ? targets.necrosis : targets.apoptosis};
 }
 
 struct resident_profile_tables

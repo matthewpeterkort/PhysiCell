@@ -1,9 +1,10 @@
 #pragma once
 
-#include "simulation/population_setup.h"
-#include "simulation/population.h"
-
-namespace BioFVM { class Microenvironment; }
+namespace BioFVM
+{
+class Microenvironment;
+struct metabolic_program;
+}
 
 namespace PhysiCell
 {

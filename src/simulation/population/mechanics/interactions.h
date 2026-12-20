@@ -4,7 +4,7 @@
 #include "gpu/algorithms.h"
 #include "simulation/cell/phenotype_and_interactions.h"
 #include "simulation/cell/random.h"
-#include "simulation/population/phenotype/rules.h"
+#include "simulation/population/storage/columns.h"
 
 #include <cmath>
 #include <cstddef>
@@ -50,7 +50,7 @@ struct resident_contact_event
             const auto immunogenicity = view.rule_value(target_slot, resident_behavior::immunogenicity, actor.type, base);
             auto attack = rates.attack;
             if constexpr (rule_driven_attack)
-                attack = resident_rule_rate(view, slot, resident_behavior::attack, target.type, attack);
+                attack = view.rule_value(slot, resident_behavior::attack, target.type, attack);
             if (event_occurs(attack * immunogenicity * dt, view.seed, epoch, actor.id, 5, draw))
                 event.attack = target_slot;
         }

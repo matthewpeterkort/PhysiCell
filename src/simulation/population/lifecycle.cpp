@@ -1,6 +1,6 @@
 #include "lifecycle.h"
 #include "mechanics/springs.h"
-#include "phenotype/phenotype.h"
+#include "phenotype/type_change.h"
 #include "simulation/cell/motion.h"
 #include "simulation/spatial/bin_membership.h"
 

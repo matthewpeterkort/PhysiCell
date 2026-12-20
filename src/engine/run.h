@@ -25,17 +25,6 @@ struct Run_Options
     bool release_device_before_output_drain = false;
 };
 
-struct Gpu_Runtime_Options
-{
-    unsigned int devices = 1;
-    bool host_columns = false;
-    std::size_t host_volume_slots = 0;
-    std::optional<std::size_t> cell_capacity;
-    bool report_phase_times = false;
-    bool report_field_transfers = false;
-    bool report_state = false;
-};
-
 class Simulation
 {
     struct State;

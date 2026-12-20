@@ -1,13 +1,20 @@
 #pragma once
 
-#include "simulation/population_setup.h"
+#include "cell_model/phenotype.h"
+
 #include <vector>
 
-#include "resident_population.h"
-#include "cell_model/phenotype.h"
+namespace BioFVM
+{
+class Microenvironment;
+struct Population_Setup;
+struct gpu_phenotype_input;
+}
 
 namespace PhysiCell
 {
+class Cell_Definitions;
+class Signal_Behavior;
 
 struct Resident_Model_Packing
 {

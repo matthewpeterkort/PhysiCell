@@ -1,6 +1,6 @@
 #include "seeding.h"
 #include "simulation/population_setup.h"
-#include "phenotype/profiles.h"
+#include "storage/profile_setup.h"
 #include "storage/columns.h"
 #include "simulation/cell/random.h"
 #include "simulation/spatial/bin_membership.h"

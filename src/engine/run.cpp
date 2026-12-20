@@ -26,7 +26,7 @@
 #include "field/microenvironment.h"
 #include "output/snapshot.h"
 #include "resident_population.h"
-#include "resident_field.h"
+#include "setup/resident_field.h"
 #include "run_output.h"
 #include "insertion_schedule.h"
 

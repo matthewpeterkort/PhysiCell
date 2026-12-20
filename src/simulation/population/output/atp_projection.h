@@ -1,6 +1,6 @@
 #pragma once
 
-#include "atp.h"
+#include "../phenotype/atp.h"
 #include "../state.h"
 #include "gpu/execution.h"
 

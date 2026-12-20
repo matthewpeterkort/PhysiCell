@@ -11,10 +11,11 @@
 #include "phenotype/biosynthesis.h"
 #include "phenotype/buffer.h"
 #include "phenotype/carbon_entry.h"
-#include "phenotype/diagnostics.h"
+#include "transport/diagnostics.h"
 #include "phenotype/hypoxia.h"
 #include "phenotype/metabolic_fluxes.h"
 #include "phenotype/oxidation.h"
+#include "phenotype/profile_transition.h"
 #include "phenotype/rule_state.h"
 #include "simulation/population.h"
 #include "simulation/cell/forces.h"
@@ -42,30 +43,10 @@ static constexpr unsigned int stop_attack_event = 4u;
 
 static constexpr unsigned int resident_rate_count = resident_max_substrates + resident_death_models;
 
-struct resident_volume_profile
-{
-    real fluid, nuclear, cytoplasmic, calcification;
-};
-
-struct resident_phenotype_profile
-{
-    real damage, repair, target_fluid, target_ratio;
-};
-
-struct resident_target_transitions
-{
-    unsigned int apoptosis, necrosis, lysis;
-};
-
 struct resident_cell_state : resident_cell_attributes
 {
     real radius, total_volume;
     real previous_velocity[3], elapsed;
-};
-
-struct resident_profile_ids
-{
-    unsigned int volume, phenotype;
 };
 
 struct resident_seed

@@ -1,10 +1,15 @@
 #pragma once
 
-#include "simulation/population_setup.h"
-#include "simulation/population.h"
+#include "simulation/precision.h"
 
 #include <cstddef>
 #include <vector>
+
+namespace BioFVM
+{
+struct Population_Setup;
+struct rule_target;
+}
 
 namespace PhysiCell
 {

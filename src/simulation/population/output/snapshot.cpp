@@ -2,9 +2,10 @@
 #include "simulation/population_snapshot.h"
 #include "gpu/algorithms.h"
 #include "contact_graph_capture.h"
-#include "simulation/population/mechanics/mechanics.h"
+#include "simulation/population/mechanics/pair_geometry.h"
+#include "simulation/population/storage/columns.h"
 #include "simulation/population/phenotype/input.h"
-#include "simulation/population/phenotype/atp_projection.h"
+#include "atp_projection.h"
 
 #include <algorithm>
 #include <bit>
