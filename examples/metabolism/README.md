@@ -52,4 +52,4 @@ Leaving out the metabolism block allows inheritance. Pass `Metabolism()` or `met
 
 Both options default to off. Set `share_voxel_response=True` to reuse identical membrane responses within a voxel. Set `support_footprint=True` to distribute exchange over the cell volume. The footprint option requires a single CUDA device and all cell types participating. Pick at most one of these two metabolism options.
 
-Run [the test suite](../../tests/test_metabolism.py) to verify the model controls. The [tissue example](../tumor_biology/README.md) combines metabolism with growth and cell interactions. Use [glucose_report.py](glucose_report.py) to summarize glucose in a saved run.
+Run [the test suite](../../tests/python/api/test_metabolism.py) to verify the model controls. The [tissue example](../tumor_biology/README.md) combines metabolism with growth and cell interactions. Use [glucose_report.py](glucose_report.py) to summarize glucose in a saved run.

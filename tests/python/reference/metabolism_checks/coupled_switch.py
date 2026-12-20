@@ -45,7 +45,7 @@ from metabolism_checks.fatty_acid_exchange import allocate_oxidation
 from metabolism_checks.lactate_exchange import membrane_step
 from metabolism_checks.respiration import atp_production_rate
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[4]
 FIXTURES = Path(__file__).resolve().parent
 BASE = ROOT / "examples/metabolism/model.yaml"
 FREEZE = FIXTURES / "coupled_switch_freeze.json"
@@ -680,7 +680,7 @@ def freeze() -> dict:
         "units": {"time": "min", "length": "micron", "concentration": "mM", "cell_flux": "fmol/cell/min"},
         "geometry": {"voxel_volume_um3": VOLUME_UM3, "cell_count": CELL_COUNT,
                      "membrane_cell_volume_um3": MEMBRANE_CELL_VOLUME_UM3,
-                     "cells": "tests/metabolism_checks/coupled_cells.csv"},
+                     "cells": "tests/python/reference/metabolism_checks/coupled_cells.csv"},
         "initial_mM": INITIAL,
         "oxygen_switch": {"time_min": SWITCH_TIME, "low_mM": LOW_OXYGEN, "high_mM": HIGH_OXYGEN},
         "medium_schedule": build_settings("membrane_assay").get("medium_schedule", []),

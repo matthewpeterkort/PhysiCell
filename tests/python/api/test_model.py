@@ -138,7 +138,7 @@ class TestModel(unittest.TestCase):
         self.assertEqual(settings["cell_definitions"][0]["phenotype"]["motility"]["speed"], "0.2")
 
     def test_typed_phenotype_edits_preserve_other_settings(self):
-        model = Model.from_yaml(Path(__file__).parent / "fixtures/growing/model.yaml", input_root=self.root)
+        model = Model.from_yaml(Path(__file__).resolve().parents[2] / "fixtures/growing/model.yaml", input_root=self.root)
         original = model.settings["cell_definitions"][0]["phenotype"]
         original["motility"]["options"]["advanced_chemotaxis"] = {"enabled": False}
         self.assertEqual([cell.name for cell in model.cell_types], ["spheroid"])
@@ -169,7 +169,7 @@ class TestModel(unittest.TestCase):
         self.assertEqual(settings["user_parameters"]["number_of_cells"]["value"], "0")
 
     def test_typed_phenotype_read_is_detached(self):
-        model = Model.from_yaml(Path(__file__).parent / "fixtures/growing/model.yaml")
+        model = Model.from_yaml(Path(__file__).resolve().parents[2] / "fixtures/growing/model.yaml")
         cell = model.get_cell_type("spheroid")
         read = cell.phenotype
         self.assertEqual(read.cycle.model, "live")
@@ -183,7 +183,7 @@ class TestModel(unittest.TestCase):
         self.assertEqual(cell.phenotype.motility.speed, 0.3)
 
     def test_typed_death_edit_preserves_legacy_transition_precedence(self):
-        model = Model.from_yaml(Path(__file__).parent / "fixtures/growing/model.yaml")
+        model = Model.from_yaml(Path(__file__).resolve().parents[2] / "fixtures/growing/model.yaml")
         definition = model.settings["cell_definitions"][0]
         death = definition["phenotype"]["death"][0]
         death["phase_transition_rates"] = [{"start_index": 0, "end_index": 1, "value": 0.25}]

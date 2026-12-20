@@ -12,7 +12,7 @@ from physicell import Model
 from examples.glioblastoma.pbt025 import COUNTS, CUTOFF, estimate_levels, marker_presence, write_model
 from examples.glioblastoma.prepare import prepare
 
-EXAMPLE = Path(__file__).resolve().parents[1] / "examples/glioblastoma"
+EXAMPLE = Path(__file__).resolve().parents[3] / "examples/glioblastoma"
 RESULTS = EXAMPLE / "results"
 
 

@@ -22,4 +22,4 @@ The model combines explicit glucose uptake, a short cycle timing for a one-minut
 
 ## Verification
 
-`tests/test_tumor_biology.py` verifies that the coupled tissue model survives a Python-to-YAML round-trip. See the [settings reference](../../docs/settings-reference.md) for controls, units and limits.
+`tests/python/api/test_tumor_biology.py` verifies that the coupled tissue model survives a Python-to-YAML round-trip. See the [settings reference](../../docs/settings-reference.md) for controls, units and limits.

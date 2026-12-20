@@ -282,7 +282,7 @@
   "final_time_min": 2.0,
   "geometry": {
     "cell_count": 2,
-    "cells": "tests/metabolism_checks/coupled_cells.csv",
+    "cells": "tests/python/reference/metabolism_checks/coupled_cells.csv",
     "membrane_cell_volume_um3": 2494.0,
     "voxel_volume_um3": 20000.0
   },

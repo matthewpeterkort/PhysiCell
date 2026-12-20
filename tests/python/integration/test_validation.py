@@ -23,7 +23,7 @@ from physicell import (
 
 from examples.glioblastoma.prepare import INPUTS, prepare
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 EXECUTABLE = ROOT / "project_gpu"
 SOURCE = ROOT / "examples/tumor_immune/model.yaml"
 GLIOBLASTOMA = ROOT / "examples/glioblastoma/model.yaml"

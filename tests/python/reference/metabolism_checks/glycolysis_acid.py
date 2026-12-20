@@ -4,7 +4,7 @@ Lactic acid is monoprotic with pKa 3.86, so near physiological pH each exported
 lactate can carry an explicitly supplied acid-equivalent stoichiometry. The
 coefficient is a required caller input: it is not inferred from pH or lactate
 alone, and no HCT116 acid-load parameter is implied. Buffer chemistry follows
-Michl, Park & Swietach 2019 (PMC6486606); see tests/metabolism_checks/buffer.py.
+Michl, Park & Swietach 2019 (PMC6486606); see tests/python/reference/metabolism_checks/buffer.py.
 """
 
 from __future__ import annotations

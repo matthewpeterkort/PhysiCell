@@ -1,4 +1,4 @@
-"""Explicit extracellular buffer equilibrium readout and native integration."""
+"""Independent extracellular buffer equilibrium checks."""
 
 import math
 
@@ -10,10 +10,7 @@ from metabolism_checks.buffer import (
     buffer_residual,
     equilibrium_ph,
 )
-from physicell import BufferComponent, BufferModel, Model
-from resident_cases import ROOT
 
-EXAMPLE = ROOT / "examples/metabolism/model.yaml"
 COMPONENTS = (
     {"name": "HEPES", "kind": "closed", "pka": 7.3, "total_mM": 10.0, "co2_mM": 0.0},
     {"name": "CO2", "kind": "open_co2", "pka": 6.15, "total_mM": 0.0, "co2_mM": 1.2},
@@ -89,29 +86,3 @@ def test_buffer_validation_rejects_unusable_inputs():
         equilibrium_ph(1.0, initial_ph=15, water_p_kw=WATER_PKW, components=[base])
     with pytest.raises(ValueError, match="water_p_kw"):
         equilibrium_ph(1.0, initial_ph=7.4, water_p_kw=0, components=[base])
-
-
-def test_typed_buffer_model_round_trip_and_validation(tmp_path):
-    hepes = BufferComponent(name="HEPES", pka=HEPES_PKA, total_mM=10.0)
-    co2 = BufferComponent(name="CO2", kind="open_co2", pka=BICARBONATE_PKA, co2_mM=1.2)
-    buffer = BufferModel(acid_field="acid", initial_ph=7.4, water_p_kw=13.62,
-                         components=[hepes, co2], share_voxel_response=True)
-    base = Model.from_yaml(EXAMPLE)
-    model = Model(settings=base.settings, buffer_model=buffer)
-    assert model.settings["buffer_model"]["components"][0]["name"] == "HEPES"
-    path = tmp_path / "buffer.yaml"
-    path.write_text(model.to_yaml())
-    loaded = Model.from_yaml(path)
-    assert BufferModel._read(loaded.settings["buffer_model"]) == buffer
-    with pytest.raises(TypeError, match="BufferModel"):
-        Model(settings=base.settings, buffer_model={})
-    with pytest.raises(TypeError, match="share_voxel_response"):
-        BufferModel(acid_field="acid", initial_ph=7.4, water_p_kw=13.62,
-                    components=[hepes], share_voxel_response="true")
-    with pytest.raises(ValueError, match="Closed buffer"):
-        BufferComponent(name="clash", pka=7, total_mM=1, co2_mM=1)
-    with pytest.raises(ValueError, match="pka"):
-        BufferComponent(name="clash", pka=15, total_mM=1)
-    with pytest.raises(ValueError, match="unique"):
-        BufferModel(acid_field="acid", initial_ph=7.4, water_p_kw=13.62,
-                    components=[hepes, hepes])

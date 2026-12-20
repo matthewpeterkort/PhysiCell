@@ -3,7 +3,7 @@
 import re
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "src"
 GPU = SRC / "gpu"
 BACKENDS = (GPU / "cuda", GPU / "sycl")
@@ -29,7 +29,7 @@ def project_header(source, name):
 
 def test_gpu_boundaries():
     violations = []
-    for directory in (GPU, SRC / "simulation", ROOT / "extensions", ROOT / "tests/components"):
+    for directory in (GPU, SRC / "simulation", ROOT / "extensions", ROOT / "tests/cpp/components"):
         for path in sorted(directory.rglob("*")):
             if path.suffix not in {".cpp", ".h", ".cu", ".cuh", ".hpp"}:
                 continue

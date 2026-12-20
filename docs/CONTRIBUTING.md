@@ -10,7 +10,7 @@ make -j4 check PRECISION=fp64
 make -j4 check SLOT_BITS=64
 make -j4 check-precision
 make check-analysis
-python -m pytest -m 'not gpu' --ignore=tests/test_validation.py
+python -m pytest -m 'not gpu' --ignore=tests/python/integration/test_validation.py
 make tidy-unused
 ruff check python scripts tests examples
 python scripts/check_links.py
@@ -26,9 +26,13 @@ The native tests use [GoogleTest 1.17.0](https://github.com/google/googletest/re
 build/fp32/test_metabolism --gtest_filter='Metabolism.Biosynthesis*'
 ```
 
-Assert engine math and state transitions in C++. Use pytest for Python API behavior, model and YAML round-trips, snapshot readers, and integration tests that drive the public CLI or Python interface.
+- [`tests/cpp/`](../tests/cpp) contains GoogleTest cases for native engine code, plus the native test utilities. Run the host suite with `make check`.
+- [`tests/python/api/`](../tests/python/api) covers the Python package, including bindings, model and YAML round-trips, and snapshot readers. Run it with `python -m pytest tests/python/api`.
+- [`tests/python/integration/`](../tests/python/integration) drives the compiled simulator through its public entry points.
+- [`tests/python/reference/`](../tests/python/reference) contains independent numerical calculations and their tests.
+- [`tests/python/tools/`](../tests/python/tools) covers repository scripts, examples and source checks.
 
-These host checks run without a CUDA installation. On Linux with the CUDA toolchain, use `make check-models` to run `tests/test_validation.py` against the built executable with no visible GPU. The [user guide](user-guide.md#build-and-choose-a-precision) describes precision and slot-width combinations. Validate both precisions whenever you change arithmetic or a device record. See [validation](validation.md) for the difference between exact comparisons and tolerance checks.
+These host checks run without a CUDA installation. On Linux with the CUDA toolchain, use `make check-models` to run `tests/python/integration/test_validation.py` against the built executable with no visible GPU. The [user guide](user-guide.md#build-and-choose-a-precision) describes precision and slot-width combinations. Validate both precisions whenever you change arithmetic or a device record. See [validation](validation.md) for the difference between exact comparisons and tolerance checks.
 
 To run the same Markdown checks as CI, use Node.js 24 from the repository root.
 

@@ -12,7 +12,7 @@ from pathlib import Path
 import yaml
 from physicell import Snapshot
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "examples/tumor_immune/model.yaml"
 
 

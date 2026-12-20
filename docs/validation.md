@@ -14,19 +14,19 @@ The [notebook](../examples/glioblastoma/glioblastoma.ipynb) uses different input
 | Check | Where | What must agree |
 | --- | --- | --- |
 | `make check` | Linux or macOS | Solver against an independent scalar calculation, frozen pairs, small moves, MAT I/O, slots and identifiers |
-| `make check-precision` | Linux or macOS | Both host component adapters against the [kernel bounds](../tests/compare_precision.py) |
+| `make check-precision` | Linux or macOS | Both host component adapters against the [kernel bounds](../tests/python/tools/compare_precision.py) |
 | `make check-analysis` | Host Python | Snapshot decoding, fixture generation and XML migration |
-| `python -m pytest -m 'not gpu' --ignore=tests/test_validation.py` | Host Python | Analysis, input generation, comparison, and launch checks without a built simulator |
+| `python -m pytest -m 'not gpu' --ignore=tests/python/integration/test_validation.py` | Host Python | Analysis, input generation, comparison, and launch checks without a built simulator |
 | `make check-models` | Linux with the executable | Model parsing and capacity validation without a visible GPU |
 | `make check-gpu` | One NVIDIA GPU | Real kernels, repeated runs, cell events, glioblastoma contacts, checkpoints, snapshots, host columns, and Python integration |
 | `make BACKEND=sycl check-gpu` | One Intel GPU | The same integration suite using the [SYCL build](user-guide.md#intel-gpus-with-sycl). CI runs a subset on a SYCL CPU device. |
 | `make check-gpu-memcheck` | One NVIDIA GPU | Compute Sanitizer checks population storage, restart without snapshots, and docking before and after a kill |
-| `make check-multi-gpu` | Peer-connected GPUs | [Selected models](../tests/test_multi_gpu.py) and the [glioblastoma treatment case](../tests/test_glioblastoma.py) agree across device counts |
+| `make check-multi-gpu` | Peer-connected GPUs | [Selected models](../tests/python/integration/test_multi_gpu.py) and the [glioblastoma treatment case](../tests/python/integration/test_glioblastoma.py) agree across device counts |
 | `make check-precision-gpu` | NVIDIA GPU | Actual CUDA results in both precisions against the same numerical bounds |
 
 `make check-kokkos` runs the shared component tests with CUDA by default or SYCL with `BACKEND=sycl`. The host reference tests run separately with `make check`. [CI](../.github/workflows/ci.yml) runs CUDA model validation with no visible GPU, checks host code with sanitizers and clang-tidy, and verifies Markdown links. The [ARC suite](../scripts/arc/check_gpu.sbatch) runs on hardware. The optional replay in `make check-gpu-parity` runs separately and requires a hash-pinned reference binary.
 
-The [model validation suite](../tests/test_validation.py) checks the default cell cycle and each recognized cycle code and name. Its cases distinguish supported cycles, legacy aliases, and rejected cycles. The same suite exercises domain geometry, time steps, snapshot settings, random seeds, and selected CUDA options. Extend the corresponding matrix when adding a setting or a cycle. For other settings, the [settings reference](settings-reference.md) records the runtime support contract. Add a representative model for each new setting or interaction and a GPU test when the setting changes simulation behavior.
+The [model validation suite](../tests/python/integration/test_validation.py) checks the default cell cycle and each recognized cycle code and name. Its cases distinguish supported cycles, legacy aliases, and rejected cycles. The same suite exercises domain geometry, time steps, snapshot settings, random seeds, and selected CUDA options. Extend the corresponding matrix when adding a setting or a cycle. For other settings, the [settings reference](settings-reference.md) records the runtime support contract. Add a representative model for each new setting or interaction and a GPU test when the setting changes simulation behavior.
 
 ### Python wheels
 
@@ -38,24 +38,24 @@ The 4,096-cell motility cases reproduced an OpenCL CPU runtime crash with vector
 
 ## Exact checks
 
-IDs and graph references are integers. The [snapshot tests](../tests/test_snapshot.py) cover large IDs, malformed payloads and both scalar widths. Within one precision, the [integration tests](../tests/test_python_bindings.py) compare decoded compact and legacy values by their bits. The two file layouts have different bytes. A state fingerprint is a fast regression signal and cannot establish equality by itself.
+IDs and graph references are integers. The [snapshot tests](../tests/python/api/test_snapshot.py) cover large IDs, malformed payloads and both scalar widths. Within one precision, the [integration tests](../tests/python/api/test_python_bindings.py) compare decoded compact and legacy values by their bits. The two file layouts have different bytes. A state fingerprint is a fast regression signal and cannot establish equality by itself.
 
-The [restart suite](../tests/test_checkpoint.py) starts a new process at a saved timestep and compares every subsequent snapshot payload and manifest byte for byte with an uninterrupted run. Cases include division, removal, attacks, springs, empty populations and host-backed columns. [Peer tests](../tests/test_multi_gpu.py) exercise restart on connected GPUs on a single host. These checks compare runs within each precision.
+The [restart suite](../tests/python/integration/test_checkpoint.py) starts a new process at a saved timestep and compares every subsequent snapshot payload and manifest byte for byte with an uninterrupted run. Cases include division, removal, attacks, springs, empty populations and host-backed columns. [Peer tests](../tests/python/integration/test_multi_gpu.py) exercise restart on connected GPUs on a single host. These checks compare runs within each precision.
 
 ## Numerical checks
 
-The [component cases](../tests/test_precision.cpp) evaluate the field, rules, volume updates and lifecycle timing. The bounds below are test thresholds for these inputs. Choose model-specific tolerances before making a scientific comparison.
+The [component cases](../tests/cpp/test_precision.cpp) evaluate the field, rules, volume updates and lifecycle timing. The bounds below are test thresholds for these inputs. Choose model-specific tolerances before making a scientific comparison.
 
 | Quantity | Acceptance |
 | --- | --- |
 | Diffusion, 10,000 steps | Relative L2 and maximum-norm errors at most 0.02 |
 | Mass in the closed diffusion test | Each run drifts by at most 0.01 relative to its initial mass. The cross-build difference is at most 0.02. |
-| Uniform concentration without decay | Exactly unchanged in FP32 in the [uniform-field test](../tests/test_diffusion.cpp) |
+| Uniform concentration without decay | Exactly unchanged in FP32 in the [uniform-field test](../tests/cpp/test_diffusion.cpp) |
 | Hill and rule response | Maximum absolute error at most 0.00005 |
 | Volume update | Maximum scaled error at most 0.000005 |
 | Fixed-duration transitions | At most one phenotype step apart |
 
-[Position tests](../tests/test_positions.cpp) check motion close to force balance, grid boundaries and event draws. [Mechanics tests](../tests/test_diffusion_integration.cpp) check forces, pressure and movement. Discrete choices near a threshold can diverge even when the numerical values are close.
+[Position tests](../tests/cpp/test_positions.cpp) check motion close to force balance, grid boundaries and event draws. [Mechanics tests](../tests/cpp/test_diffusion_integration.cpp) check forces, pressure and movement. Discrete choices near a threshold can diverge even when the numerical values are close.
 
 ## Reproduce the large population check
 

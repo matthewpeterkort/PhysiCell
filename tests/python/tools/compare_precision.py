@@ -168,7 +168,7 @@ def compare(reference_path: Path, candidate_path: Path) -> None:
 
 def main() -> int:
     if len(sys.argv) != 3:
-        print("usage: python3 tests/compare_precision.py FP64_EXECUTABLE FP32_EXECUTABLE", file=sys.stderr)
+        print("usage: python3 tests/python/tools/compare_precision.py FP64_EXECUTABLE FP32_EXECUTABLE", file=sys.stderr)
         return 2
     try:
         compare(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve())

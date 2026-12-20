@@ -12,7 +12,7 @@ import pytest
 import yaml
 from physicell import Model, Snapshot
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[3]
 MODEL = ROOT / "examples/tumor_immune/model.yaml"
 
 

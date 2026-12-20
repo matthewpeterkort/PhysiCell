@@ -37,7 +37,7 @@ jobs:
       - name: Python tests and lint
         run: |
           ruff check python scripts tests examples
-          python -m pytest -m 'not gpu' --ignore=tests/test_validation.py
+          python -m pytest -m 'not gpu' --ignore=tests/python/integration/test_validation.py
       - name: C++ unused code and move safety
         run: make -j3 tidy-unused
       - name: Documentation checks

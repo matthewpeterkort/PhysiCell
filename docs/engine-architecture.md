@@ -159,7 +159,7 @@ The [runtime](../src/gpu/context.cpp) initializes Kokkos on the first simulation
 
 ## Kokkos source layout
 
-[Simulation code](../src/simulation) owns cell behavior, field calculations and the order of a timestep. It calls Kokkos directly. [GPU infrastructure](../src/gpu) owns execution spaces, transfers and peer coordination. Code in `src/gpu` must compile without simulation headers. The [boundary tests](../tests/test_gpu_boundaries.py) check includes and vendor-specific operations in CI.
+[Simulation code](../src/simulation) owns cell behavior, field calculations and the order of a timestep. It calls Kokkos directly. [GPU infrastructure](../src/gpu) owns execution spaces, transfers and peer coordination. Code in `src/gpu` must compile without simulation headers. The [boundary tests](../tests/python/tools/test_gpu_boundaries.py) check includes and vendor-specific operations in CI.
 
 - [Spatial algorithms](../src/simulation/spatial) choose the voxel partitions and which cell properties to send to each GPU. [Row exchange](../src/simulation/spatial/row_exchange.h) packs those properties. [Device dispatch](../src/gpu/multi_gpu/device_group.h) only needs the work range and participating devices.
 - The [build](../Makefile) selects one native backend, [CUDA](../src/gpu/cuda) or [SYCL](../src/gpu/sycl). Both compile the same simulation sources. Each implements its own queue events, stable sorting, system-scope atomics and virtual memory operations.
@@ -176,7 +176,7 @@ The [field](../src/simulation/field.h) and [population](../src/simulation/popula
 - [Population](../src/simulation/population) coordinates a timestep. [Storage](../src/simulation/population/storage) manages cell columns, [phenotype](../src/simulation/population/phenotype) evaluates cell behavior and rules, and [mechanics](../src/simulation/population/mechanics) computes forces and interactions. [Output](../src/simulation/population/output) captures device state for snapshots, diagnostics and checkpoints.
 - [Lifecycle](../src/simulation/population/lifecycle.h) reserves IDs for independent births in dense parent order. Removal fills holes from the old tail in parallel, following the same permutation as sequential swap removal. When a cell changes slots, [bin membership](../src/simulation/spatial/bin_membership.h) and [spring links](../src/simulation/population/mechanics/springs.h) preserve its relationships.
 - The [glioblastoma extension](../extensions/glioblastoma) adds a specialized oxygen response and three contact passes. Model setup resolves the substrate, cell type and custom scalar names once. The extension uses existing spring links and borrows the moved-slot and bin-key buffers until movement starts. Two bits in the existing cell record track suppressed motility and pending exchange updates. The [model settings](user-guide.md#enable-the-glioblastoma-model-extension) control both behaviors.
-- [Test adapters](../tests/components) run isolated batches on any Kokkos backend or the independent host reference. Only the test targets link them.
+- [Test adapters](../tests/cpp/components) run isolated batches on any Kokkos backend or the independent host reference. Only the test targets link them.
 
 ## Compiled model extensions
 
@@ -331,9 +331,9 @@ The [checkpoint writer](../src/simulation/population/output/checkpoint.cpp) stre
 
 ## Validation
 
-- `make check` exercises host component math, an independent [diffusion reference](../tests/test_diffusion.cpp), MAT input and [capacity, ID and layout limits](../tests/test_population_limits.cpp).
+- `make check` exercises host component math, an independent [diffusion reference](../tests/cpp/test_diffusion.cpp), MAT input and [capacity, ID and layout limits](../tests/cpp/test_population_limits.cpp).
 - `make check-analysis` tests the lattice generator, model converter and snapshot reader.
-- `make check-gpu` runs the Kokkos components, repeated model loads, [cell storage checks](../tests/test_column_storage.py), [restart cases](../tests/test_checkpoint.py), [glioblastoma tests](../tests/test_glioblastoma.py), and [Python integration](../tests/test_python_bindings.py).
+- `make check-gpu` runs the Kokkos components, repeated model loads, [cell storage checks](../tests/python/integration/test_column_storage.py), [restart cases](../tests/python/integration/test_checkpoint.py), [glioblastoma tests](../tests/python/integration/test_glioblastoma.py), and [Python integration](../tests/python/api/test_python_bindings.py).
 - `make check-models` builds the executable and validates the model YAML files under `examples/` with no visible GPU. The [validation guide](validation.md#what-runs-where) also lists the memory and peer checks.
 
 Code from the original import that was removed before `c0697b5` can be recovered with `git show 3e222d2:<path>`.

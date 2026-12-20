@@ -22,7 +22,7 @@ Track engine changes, scientific validation and the checks each stage must pass 
 - [ ] Obtain the original continuous marker levels, tissue coordinates, and injection positions and order for PBT025. Record input hashes. Verify the detachment cutoff used in the published run. PBT018 and PBT030 need their own inputs and schedules.
 - [ ] Before a full 21-day matched CPU and CUDA comparison, define seed counts and acceptable differences using CPU variability and the resolution needed for each endpoint. Compare marker-specific survival, viable counts, infiltration, attachment, and killing over time. Investigate the [early difference in death counts](glioblastoma-validation.md#cpu-and-cuda-checks).
 - [ ] Before scaling treatment runs, measure growth headroom on a separate model with division enabled. Track peak device and pinned host memory, bytes per cell and link, insertion and reindexing costs, transfers, and output waits. Profile field boundaries and peer traffic separately.
-- [ ] Measure the cost of disabled features on the [large fixed fixture](validation.md#reproduce-the-large-population-check) and [growth cases](../tests/storage_cases.py). Compare allocations and kernel launches. Alternate at least five matched runs per build with the same save settings. Investigate median regressions over 2% in the loop or 3% in process time.
+- [ ] Measure the cost of disabled features on the [large fixed fixture](validation.md#reproduce-the-large-population-check) and [growth cases](../tests/python/storage_cases.py). Compare allocations and kernel launches. Alternate at least five matched runs per build with the same save settings. Investigate median regressions over 2% in the loop or 3% in process time.
 
 ## Custom user behavior
 
@@ -36,7 +36,7 @@ Track engine changes, scientific validation and the checks each stage must pass 
 
 ## Multi-GPU
 
-- [x] [Compare complete snapshots](../tests/test_multi_gpu.py) with one and two devices. Exercise transport across a memory boundary, springs, contested ingestion, division, removal, and cells crossing in both directions.
+- [x] [Compare complete snapshots](../tests/python/integration/test_multi_gpu.py) with one and two devices. Exercise transport across a memory boundary, springs, contested ingestion, division, removal, and cells crossing in both directions.
 - [x] [Scale a single simulation](engine-architecture.md#one-simulation-across-gpus) across peer-connected GPUs on one host. Check population, field and cell fingerprints on the fixed workload.
 - [ ] Profile peer traffic by phase on large, nonuniform, growing populations. Keep position, event, and graph checks when changing spatial ownership. Check whether an extra GPU saves enough elapsed time to justify its use.
 - [ ] Profile the ordered commit on a large tumor–immune run that combines attacks and ingestion. Attack-only models batch damage by target. Extending that path to mixed interactions requires preserving the order in which ingestion and fusion remove cells and invalidate attacks.
@@ -61,7 +61,7 @@ The planning scenario assumes 16 A100s on two hosts at 200 Gbit/s per host and 9
 
 #### Stage 1. Checkpoint and restart
 
-- [x] Expose [`Simulation::advance`, `checkpoint` and `restore`](../src/engine/run.h). Save the phase clocks, random epochs and next ID. Compare the [frames after restart](../tests/test_checkpoint.py) byte for byte with an uninterrupted run.
+- [x] Expose [`Simulation::advance`, `checkpoint` and `restore`](../src/engine/run.h). Save the phase clocks, random epochs and next ID. Compare the [frames after restart](../tests/python/integration/test_checkpoint.py) byte for byte with an uninterrupted run.
 - [x] [Widen stable IDs to 64 bits](../src/simulation/cell.h) and store [exact integer IDs](../src/output/snapshot_ids.cpp) alongside snapshot matrices.
 - [x] Allow 64-bit resident slot indexes with `SLOT_BITS=64`. Test address arithmetic and validation across the unsigned 32-bit limit, then exercise both builds on GPUs.
 - [ ] Validate a live population beyond the 32-bit slot range on hardware with enough memory. Check high-row movement, birth, removal, sort offsets and peer transfers.
@@ -91,8 +91,8 @@ C++ owns each time step. Python and Ray can schedule jobs.
 
 ## Real population churn
 
-- [x] Verify [bursts, compaction, empty populations and a short allocation](../tests/test_column_storage.py) with partial GPU backing. Run `make check-gpu-memcheck` when changing cell indexing. Check the last occupied slot, the old removal tail and the next sort after contraction.
+- [x] Verify [bursts, compaction, empty populations and a short allocation](../tests/python/integration/test_column_storage.py) with partial GPU backing. Run `make check-gpu-memcheck` when changing cell indexing. Check the last occupied slot, the old removal tail and the next sort after contraction.
 - [x] Exercise growth and contraction near the memory limit. Track the maximum occupied rows, pinned host bytes and scratch. Preserve pending contact and snapshot reads when returning pages.
-- [x] Exercise [regrowth after contraction](../tests/test_column_storage.py) and verify that reused rows produce the same snapshots.
-- [x] [Check slot and ID exhaustion](../tests/test_population_limits.cpp) across the old signed limit and up to the reserved missing-ID value. Verify that capacity exhaustion leaves the allocation counters unchanged.
+- [x] Exercise [regrowth after contraction](../tests/python/integration/test_column_storage.py) and verify that reused rows produce the same snapshots.
+- [x] [Check slot and ID exhaustion](../tests/cpp/test_population_limits.cpp) across the old signed limit and up to the reserved missing-ID value. Verify that capacity exhaustion leaves the allocation counters unchanged.
 - [ ] Extend contact offsets, per-voxel indexes and snapshot dimensions independently. Test a saved run that crosses each limit. Compare ordered edges after removal and replacement of both endpoints.

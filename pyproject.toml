@@ -22,8 +22,8 @@ Repository = "https://github.com/matthewpeterkort/PhysiCell"
 Documentation = "https://github.com/matthewpeterkort/PhysiCell/blob/main/docs/user-guide.md"
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = [".", "python", "tests"]
+testpaths = ["tests/python"]
+pythonpath = [".", "python", "tests/python", "tests/python/reference"]
 tmp_path_retention_policy = "failed"
 markers = ["gpu: needs a Kokkos executable and a visible device (peers=True for multiple GPUs)"]
 
