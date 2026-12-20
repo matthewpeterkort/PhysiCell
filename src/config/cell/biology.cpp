@@ -1,6 +1,7 @@
 #include "cell_config.h"
 #include "field/microenvironment.h"
 
+#include <cmath>
 #include <stdexcept>
 #include <string>
 
