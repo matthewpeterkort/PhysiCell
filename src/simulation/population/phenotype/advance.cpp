@@ -12,7 +12,7 @@ void advance_phenotype(gpu_resident_cells& p, real phenotype_dt, real time)
     p.diffusion_index_dirty = true;
     ++p.phenotype_epoch;
     update_phenotype_rows(p, phenotype_dt, time);
-    release_removed_cells(p);
+    release_removed_cell_metabolites(p);
     const auto select_events = [&](unsigned int mask) {
         select_rows<cell_slot>(nullptr, p.moved_slots, p.moved_count.data(), p.work_rows,
                                resident_population_event{p.view, mask});

@@ -1,6 +1,5 @@
 #include "phases.h"
-#include "field_exchange.h"
-#include "phenotype/support_exchange.h"
+#include "secretion.h"
 #include "simulation/spatial/bin_membership.h"
 #include "simulation/spatial/spatial_index.h"
 
@@ -26,26 +25,6 @@ static void resident_pack_diffusion_keys(const ExecutionSpace& space, std::size_
         keys[row] = voxel < 0 ? voxels : static_cast<unsigned int>(voxel);
         if (slots)
             slots[row] = row;
-    });
-}
-
-template<bool sorted_keys>
-static void exchange_substrates(gpu_resident_cells& p, real dt, const secretion_input* inputs)
-{
-    enqueue_secretion<sorted_keys>(p, dt, inputs);
-    if (p.metabolic_columns.empty())
-        return;
-    if (p.support_footprint)
-        resident_support_exchange(p, dt);
-    auto& field = p.field;
-    const auto rows = sorted_keys ? static_cast<std::size_t>(p.work_rows) : static_cast<std::size_t>(field.p.nv);
-    const auto scope = p.partitions.active(p.work_rows) ? device_scope::all : field.transport;
-    field.devices.dispatch(scope, resident_blocks(rows), [&](const ExecutionSpace& space, auto first, auto count) {
-        const auto work = static_cast<std::size_t>(count) * resident_block;
-        resident_metabolism<sorted_keys>(space, work, first, p, dt, p.support_footprint);
-        resident_lysis_release<sorted_keys>(space, work, first, p);
-        resident_carbon_entry<sorted_keys>(space, work, first, p, dt);
-        resident_oxidation<sorted_keys>(space, work, first, p, dt);
     });
 }
 
@@ -124,24 +103,6 @@ static void update_biosynthesis(const ExecutionSpace& space, std::size_t work, u
     });
 }
 
-void release_removed_cells(gpu_resident_cells& p)
-{
-    if (!p.membrane_lysis_release)
-        return;
-    if (!p.diffusion_index.ranges || !p.diffusion_index.sorted_slots)
-        return;
-    auto& field = p.field;
-    const auto rows = static_cast<std::size_t>(p.work_rows);
-    const auto scope = p.partitions.active(p.work_rows) ? device_scope::all : field.transport;
-    field.devices.dispatch(scope, resident_blocks(rows), [&](const ExecutionSpace& space, auto first, auto count) {
-        const auto work = static_cast<std::size_t>(count) * resident_block;
-        if (p.diffusion_index.layout == bin_layout::sorted_keys)
-            resident_lysis_release<true>(space, work, first, p, true);
-        else
-            resident_lysis_release<false>(space, work, first, p, true);
-    });
-}
-
 void advance_transport(gpu_resident_cells& p, real diffusion_dt, bool reuse_inputs)
 {
     auto& field = p.field;
@@ -174,9 +135,10 @@ void advance_transport(gpu_resident_cells& p, real diffusion_dt, bool reuse_inpu
         p.diffusion_index_dirty = false;
     }
     if (diffusion.layout == bin_layout::sorted_keys)
-        exchange_substrates<true>(p, diffusion_dt, inputs);
+        enqueue_secretion<true>(p, diffusion_dt, inputs);
     else
-        exchange_substrates<false>(p, diffusion_dt, inputs);
+        enqueue_secretion<false>(p, diffusion_dt, inputs);
+    exchange_metabolites(p, diffusion_dt);
     enqueue_fixed_field_faces(field);
     if (p.view.atp_rates.enabled())
         field.devices.dispatch(p.cell_scope, blocks, [&](const ExecutionSpace& space, auto first, auto count) {
