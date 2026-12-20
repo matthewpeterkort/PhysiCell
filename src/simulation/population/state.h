@@ -1,14 +1,28 @@
 #pragma once
 
-#include "gpu/algorithms.h"
+#include "simulation/cell/metabolic_parameters.h"
+#include "simulation/metabolic_columns.h"
+#include "gpu/voxel_sort_workspace.h"
 
+#include "lineage.h"
 #include "mechanics/attack_graph.h"
+#include "mechanics/interaction_mode.h"
+#include "phenotype/atp.h"
+#include "phenotype/biosynthesis.h"
+#include "phenotype/buffer.h"
+#include "phenotype/carbon_entry.h"
+#include "transport/diagnostics.h"
+#include "phenotype/hypoxia.h"
+#include "phenotype/metabolic_fluxes.h"
+#include "phenotype/oxidation.h"
+#include "phenotype/profile_transition.h"
 #include "phenotype/rule_state.h"
 #include "simulation/population.h"
 #include "simulation/cell/forces.h"
 #include "simulation/field/storage.h"
 #include "storage/column_storage.h"
 #include "storage/control.h"
+#include "storage/intracellular.h"
 #include "storage/volume_storage.h"
 
 #include <algorithm>
@@ -29,30 +43,10 @@ static constexpr unsigned int stop_attack_event = 4u;
 
 static constexpr unsigned int resident_rate_count = resident_max_substrates + resident_death_models;
 
-struct resident_volume_profile
-{
-    real fluid, nuclear, cytoplasmic, calcification;
-};
-
-struct resident_phenotype_profile
-{
-    real damage, repair, target_fluid, target_ratio;
-};
-
-struct resident_target_transitions
-{
-    unsigned int apoptosis, necrosis, lysis;
-};
-
 struct resident_cell_state : resident_cell_attributes
 {
     real radius, total_volume;
     real previous_velocity[3], elapsed;
-};
-
-struct resident_profile_ids
-{
-    unsigned int volume, phenotype;
 };
 
 struct resident_seed
@@ -104,6 +98,16 @@ struct resident_view
     unsigned int* affinity_profiles;
     unsigned int* attachment_limits;
     real* internalized_substrates;
+    intracellular_pools intracellular;
+    metabolic_fluxes metabolism;
+    atp_fluxes atp_rates;
+    resident_buffer_readout buffer;
+    resident_biosynthesis_view biosynthesis;
+    resident_oxidation_view oxidation;
+    resident_carbon_entry_view carbon_entry;
+    hypoxia_memory hypoxia;
+    resident_lineage lineage;
+    const fiber_direction* fibers;
     KOKKOS_FUNCTION real* internalized_at(cell_slot slot) const
     {
         return internalized_substrates + static_cast<std::size_t>(slot) * substrates_count;
@@ -248,14 +252,34 @@ struct gpu_resident_cells
     device_buffer<resident_seed> insertion_seeds;
     device_buffer<type_pair_strength> type_pair_strengths;
     device_buffer<resident_substrate> substrates;
+    std::vector<metabolic_column> metabolic_columns;
+    device_buffer<michaelis_menten> metabolic_kinetics;
+    device_buffer<product_release> metabolic_yields;
+    device_buffer<resident_membrane> membrane_parameters;
+    device_buffer<resident_atp> atp_parameters;
+    device_buffer<resident_biosynthesis_type> biosynthesis_types;
+    device_buffer<resident_biosynthesis_term> biosynthesis_terms;
+    device_buffer<resident_oxidation_type> oxidation_parameters;
+    device_buffer<resident_carbon_entry_type> carbon_entry_types;
+    device_buffer<resident_carbon_entry_reaction> carbon_entry_reactions;
+    device_buffer<resident_carbon_entry_term> carbon_entry_terms;
+    device_buffer<resident_buffer_component> buffer_components;
+    device_buffer<cell_slot> hybrid_group_rows;
+    device_buffer<real> hybrid_group_x, hybrid_group_slope;
+    device_buffer<real> support_demand;
+    bool support_footprint = false;
+    device_buffer<hybrid_metabolism_diagnostics> hybrid_metabolism_stats;
+    device_buffer<buffer_shared_diagnostics> buffer_shared_stats;
+    std::vector<resident_membrane> membrane_layout;
+    bool membrane_lysis_release = false;
+    lineage_storage lineage;
     std::shared_ptr<const std::vector<resident_substrate>> snapshot_substrate_profiles;
     std::shared_ptr<const std::vector<real>> snapshot_affinity_profiles;
     device_buffer<gpu_interaction_rates> interaction_rates;
     device_buffer<gpu_interaction_result> interaction_events;
     device_buffer<unsigned long long> interaction_claims;
     device_buffer<std::uint64_t> interaction_keys, ordered_interaction_keys;
-    bool batched_attacks = false;
-    bool independent_interactions = false;
+    interaction_mode interactions = interaction_mode::ordered;
     device_buffer<real> affinities, chemotaxis, voxel_reach, transformations, asymmetric_probabilities;
     device_buffer<real> maximum_extent;
     device_buffer<float> block_reach, compact_maximum_extent;
@@ -280,7 +304,7 @@ struct gpu_resident_cells
     device_buffer<cell_slot> heads, tails, moved_count;
     device_buffer<mechanics_membership_link> members;
     std::array<device_buffer<cell_slot>, 2> key_storage;
-    gpu::voxel_sort_workspace<cell_slot, cell_slot> voxel_sort;
+    gpu::voxel_sort_workspace voxel_sort;
     cell_slot* moved_slots = nullptr;
     cell_slot* bin_keys = nullptr;
     std::array<device_buffer<cell_slot>, 2> bin_rows, snapshot_bin_rows;
@@ -299,6 +323,7 @@ struct gpu_resident_cells
     cell_slot projected_count = 0;
     bool refresh_work_rows = false;
     bool report_phase_times = false;
+    bool report_shared_counters = false;
     bool implicit_mechanics_bins = false;
     std::unique_ptr<extensions::Devices> extensions;
     bool ordered_contacts = false;

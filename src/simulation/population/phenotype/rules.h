@@ -28,6 +28,19 @@ struct resident_signal_reader
         case gpu_rule_input::constant_zero: return 0;
         case gpu_rule_input::internalized:
             return view.internalized_substrates ? view.internalized_at(slot)[input.index] : real(0);
+        case gpu_rule_input::metabolic_flux:
+            return view.metabolism.row(slot)[input.index];
+        case gpu_rule_input::intracellular:
+            return view.intracellular.concentration(slot, input.index, view.cells[slot].total_volume);
+        case gpu_rule_input::hypoxia_memory:
+            return view.hypoxia.value(slot);
+        case gpu_rule_input::atp_flux:
+            return view.atp_rates.read(slot, input.index, view.cells[slot].type,
+                                       view.metabolism.row(slot));
+        case gpu_rule_input::extracellular_ph:
+            return view.buffer.read(slot);
+        case gpu_rule_input::biomass_flux:
+            return view.biosynthesis.read_biomass(slot);
         case gpu_rule_input::gradient:
         {
             real gradient[3];
@@ -56,14 +69,6 @@ struct resident_signal_reader
     }
 };
 
-// Attack and transformation rates are updated at phenotype time and retain
-// their values until the next evaluation or a type change.
-static KOKKOS_FUNCTION real resident_rule_rate(const resident_view& view, cell_slot slot,
-                                          resident_behavior behavior, unsigned int index, real base)
-{
-    return view.rule_value(slot, behavior, index, base);
-}
-
 struct resident_transformation_rates
 {
     const resident_view& view;
@@ -72,43 +77,8 @@ struct resident_transformation_rates
 
     KOKKOS_FUNCTION real operator()(unsigned int rate) const
     {
-        return resident_rule_rate(view, slot, resident_behavior::transformation,
-                                  rate - first_rate, view.transformations[rate]);
+        return view.rule_value(slot, resident_behavior::transformation, rate - first_rate, view.transformations[rate]);
     }
 };
 
-template<bool sorted>
-struct resident_rule_contacts
-{
-    const resident_cell_state* cells;
-    const resident_type* types;
-    const cell_slot* sorted_slots;
-    rule_contact_observation observation;
-
-    KOKKOS_FUNCTION void operator()(cell_slot other, unsigned int) const
-    {
-        const auto& neighbor = cells[sorted ? sorted_slots[other] : other];
-        observation.add(neighbor.type, neighbor.death >= 0,
-                        types[neighbor.type].is_apoptotic(neighbor.death));
-    }
-};
-template<bool enabled, bool sorted>
-static KOKKOS_FUNCTION auto begin_rule_contacts(const resident_view& view, cell_slot row, const cell_slot* sorted_slots)
-{
-    if constexpr (enabled)
-        return resident_rule_contacts<sorted>{view.cells, view.types, sorted_slots, view.rule_state.observe(row)};
-    else
-        return ignore_pair_contact{};
-}
-
-template<bool implicit_bins, bool dynamic_parameters, class Geometry, bool sorted>
-static KOKKOS_FUNCTION void observe_stationary_contacts(const resident_view& view, cell_slot row, cell_slot geometry_row,
-    const Geometry& pairs, resident_rule_contacts<sorted> observe)
-{
-    const auto& cell = view.cells[row];
-    if (cell.outside || !view.types[cell.type].observes_contacts)
-        return;
-    gpu_pair_result result{};
-    visit_neighbor_cells<true, implicit_bins, dynamic_parameters>(pairs, geometry_row, result, nullptr, observe);
-}
 } // namespace BioFVM

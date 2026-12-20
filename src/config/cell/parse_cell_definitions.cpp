@@ -224,6 +224,8 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 	configure_cycle_and_death(*pCD, pParent, cd_node, definitions);
 	configure_volume_mechanics_motility(*pCD, cd_node, microenvironment, definitions);
 	configure_secretion_and_interactions(*pCD, cd_node, microenvironment, definitions);
+	configure_metabolism(*pCD, cd_node.get("phenotype").get("metabolism"), microenvironment);
+	configure_cell_biology(*pCD, cd_node.get("phenotype"), microenvironment);
 
 	// set up custom data
 	const auto node = cd_node.get( "custom_data" );

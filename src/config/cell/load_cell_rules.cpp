@@ -137,6 +137,31 @@ void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definit
 
     if (source->kind == Signal_Kind::unsupported)
         throw std::invalid_argument("Unsupported resident CUDA signal " + signal + " in rule " + behavior);
+    const auto& metabolism = definition->phenotype.metabolism;
+    if (source->kind == Signal_Kind::metabolic_uptake && !metabolism.uptake.contains(source->target))
+        throw std::invalid_argument("No " + signal + " configured for " + cell_type);
+    if (source->kind == Signal_Kind::metabolic_release &&
+        (!metabolism.glycolysis ||
+         (metabolism.glycolysis->lactate != source->target &&
+          (!metabolism.glycolysis->has_acid || metabolism.glycolysis->acid != source->target))) &&
+        std::none_of(metabolism.conversions.begin(), metabolism.conversions.end(),
+                     [&](const auto& pathway) { return pathway.product == source->target; }))
+        throw std::invalid_argument("No " + signal + " configured for " + cell_type);
+    if (source->kind == Signal_Kind::hypoxia_memory && !definition->phenotype.hypoxia.threshold)
+        throw std::invalid_argument("No hypoxia response configured for " + cell_type);
+    if ((source->kind == Signal_Kind::atp_oxidative || source->kind == Signal_Kind::atp_glycolytic ||
+         source->kind == Signal_Kind::atp_total) && !metabolism.atp)
+        throw std::invalid_argument("No ATP accounting configured for " + signal + " in " + cell_type);
+    if (source->kind == Signal_Kind::extracellular_ph && !signals.has_buffer_model())
+        throw std::invalid_argument("No buffer_model configured for " + signal + " in " + cell_type);
+    if (source->kind == Signal_Kind::biomass_production && !metabolism.biosynthesis)
+        throw std::invalid_argument("No biosynthesis configured for " + signal + " in " + cell_type);
+    if ((source->kind == Signal_Kind::metabolic_consumption ||
+         source->kind == Signal_Kind::intracellular_concentration) && !metabolism.has_membrane(source->target))
+        throw std::invalid_argument("No membrane exchange configured for " + signal + " in " + cell_type);
+    const auto target = signals.describe_behavior(behavior_index);
+    if (target.kind == Behavior_Kind::uptake && metabolism.uptake.contains(target.target))
+        throw std::invalid_argument("Cannot target linear uptake for a metabolic substrate: " + behavior);
 
     // Retain the first occurrence of each behavior and the input order
     // of its signals so CUDA accumulates the same terms in the same order.

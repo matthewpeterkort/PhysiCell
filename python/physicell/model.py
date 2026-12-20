@@ -13,6 +13,17 @@ from typing import Any, Literal
 import yaml
 
 from ._xml import xml_to_yaml
+from .biology import (
+    BoundaryChange,
+    BufferModel,
+    ContactGuidance,
+    FiberMatrix,
+    GrowthControl,
+    HypoxiaResponse,
+    MediumChange,
+    Metabolism,
+    PerfusedVessels,
+)
 from .config import (
     Cycle,
     DeathModel,
@@ -168,14 +179,21 @@ class CellType:
         volume: Volume | None = None,
         mechanics: Mechanics | None = None,
         secretion: Sequence[Secretion] | None = None,
+        metabolism: Metabolism | None = None,
+        growth: GrowthControl | None = None,
+        adaptation: HypoxiaResponse | None = None,
+        matrix_response: ContactGuidance | None = None,
     ) -> None:
         """Update supplied settings. A cycle or sequence replaces its previous value."""
         updates = Phenotype(
-            cycle=cycle, death=death, motility=motility, volume=volume, mechanics=mechanics, secretion=secretion
+            cycle=cycle, death=death, motility=motility, volume=volume, mechanics=mechanics,
+            secretion=secretion, metabolism=metabolism, growth=growth,
+            adaptation=adaptation, matrix_response=matrix_response,
         )._settings()
         existing = self._definition.setdefault("phenotype", {})
-        if "cycle" in updates:
-            existing["cycle"] = updates.pop("cycle")
+        for key in ("cycle", "metabolism", "growth", "adaptation", "matrix_response"):
+            if key in updates:
+                existing[key] = updates.pop(key)
         motility_options = updates.get("motility", {}).get("options", {})
         existing_options = existing.get("motility", {}).get("options", {})
         for selected, other in (("chemotaxis", "advanced_chemotaxis"), ("advanced_chemotaxis", "chemotaxis")):
@@ -211,11 +229,40 @@ class Model:
         cell_types: Sequence[CellType | Mapping[str, Any]] | None = None,
         seed: int | Literal["random", "system_clock"] | None = None,
         initial_conditions: InitialConditions | None = None,
+        matrix: FiberMatrix | None = None,
+        vascular_supply: PerfusedVessels | None = None,
+        boundary_schedule: Sequence[BoundaryChange] | None = None,
+        medium_schedule: Sequence[MediumChange] | None = None,
+        buffer_model: BufferModel | None = None,
+        track_lineage: bool | None = None,
         settings: Mapping[str, Any] | None = None,
         input_root: str | PathLike[str] | None = None,
     ):
         self.input_root = Path(input_root).resolve() if input_root is not None else Path.cwd()
         self.settings: dict[str, Any] = deepcopy(dict(settings)) if settings is not None else {}
+        if matrix is not None:
+            self.settings["matrix"] = asdict(matrix)
+        if vascular_supply is not None:
+            self.settings["vascular_supply"] = {
+                "geometry": vascular_supply.geometry,
+                "exchange": [asdict(item) for item in vascular_supply.exchange],
+            }
+        if boundary_schedule is not None:
+            self.settings["boundary_schedule"] = [asdict(change) for change in boundary_schedule]
+        if medium_schedule is not None:
+            events = []
+            for change in medium_schedule:
+                event = asdict(change)
+                if change.action == "evaporate":
+                    del event["concentration"]
+                events.append(event)
+            self.settings["medium_schedule"] = events
+        if buffer_model is not None:
+            if not isinstance(buffer_model, BufferModel):
+                raise TypeError("buffer_model must be a BufferModel")
+            self.settings["buffer_model"] = buffer_model._settings()
+        if track_lineage is not None:
+            self.settings["track_lineage"] = track_lineage
         if domain is not None:
             self.settings.setdefault("domain", {}).update(domain._settings())
         if time is not None:
@@ -319,6 +366,8 @@ class Model:
         if isinstance(rules, (list, tuple)):
             for rule in rules:
                 _resolve_filename(rule, self.input_root, use_folder=True)
+        for key in ("matrix", "vascular_supply"):
+            _resolve_filename(settings.get(key), self.input_root, key="geometry")
         insertions = settings.get("cell_insertions")
         if isinstance(insertions, (list, tuple)):
             for insertion in insertions:

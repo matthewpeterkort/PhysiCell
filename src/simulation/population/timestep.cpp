@@ -17,6 +17,11 @@ void advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double p
         advance_mechanics(p, mechanics_dt, phenotype_dt > 0.0);
 }
 
+std::vector<lineage_event> drain_lineage_events(gpu_resident_cells& p)
+{
+    return p.lineage.drain();
+}
+
 cell_slot resident_cell_count(const gpu_resident_cells& population)
 {
     resident_control state{};

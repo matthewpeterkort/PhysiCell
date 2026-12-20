@@ -66,6 +66,7 @@
 */
 
 #include "output/snapshot_cells.h"
+#include "simulation/population_snapshot.h"
 #include "output/binary_file.h"
 #include "snapshot_projection.h"
 
@@ -221,11 +222,16 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 			value(0.0);
 	else
 		buffer_array(snapshot.internalized_substrates.data() + slot * substrates, substrates);
-	// Stock molecular defaults release zero on removal and transfer all on ingestion.
 	for (int s = 0; s < substrates; ++s)
-		value(0.0);
+	{
+		const auto index = static_cast<std::size_t>(row.type) * substrates + s;
+		value(index < snapshot.membrane_release.size() ? snapshot.membrane_release[index] : 0.0);
+	}
 	for (int s = 0; s < substrates; ++s)
-		value(1.0);
+	{
+		const auto index = static_cast<std::size_t>(row.type) * substrates + s;
+		value(index < snapshot.membrane_transfer.size() ? snapshot.membrane_transfer[index] : 0.0);
+	}
 
 	// Interactions, transitions, and integrity
 	value(rule_rate(resident_behavior::dead_phagocytosis, 0, interactions.apoptotic_phagocytosis_rate));
@@ -252,8 +258,29 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(rule_rate(resident_behavior::asymmetric_division, i,
 		    phenotype.cycle.asymmetric_division.asymmetric_division_probabilities[i]));
 	value(row.phenotype.damage);
-	value(rule_rate(resident_behavior::damage_rate, 0, phenotype.cell_integrity.damage_rate));
-	value(rule_rate(resident_behavior::damage_repair_rate, 0, phenotype.cell_integrity.damage_repair_rate));
+	value(row.phenotype.damage_rate);
+	value(row.phenotype.repair_rate);
+	for (std::size_t i = 0; i < snapshot.metabolic_columns.size(); ++i)
+		value(snapshot.metabolic_rates.empty() ? 0 : snapshot.metabolic_rates[slot * snapshot.metabolic_columns.size() + i]);
+	if (!snapshot.intracellular_substrates.empty())
+		for (const auto& column : snapshot.metabolic_columns)
+			if (column.direction == metabolic_direction::consumption)
+			{
+				const auto amount = snapshot.intracellular_substrates[
+					slot * static_cast<std::size_t>(substrates) + column.substrate];
+				value(total > 0 ? amount / (total * 1e-3) : 0);
+			}
+	if (snapshot.tracks_atp)
+		for (unsigned int i = 0; i < resident_atp_columns; ++i)
+			value(snapshot.atp_rates.empty() ? 0 : snapshot.atp_rates[slot * resident_atp_columns + i]);
+	if (snapshot.tracks_buffer)
+		value(snapshot.buffer_ph.empty() ? 0 : snapshot.buffer_ph[slot]);
+	if (snapshot.tracks_biosynthesis)
+		for (unsigned int i = 0; i < resident_biosynthesis_columns; ++i)
+			value(snapshot.biosynthesis_rates.empty() ? 0 :
+				snapshot.biosynthesis_rates[slot * resident_biosynthesis_columns + i]);
+	if (snapshot.tracks_hypoxia)
+		value(snapshot.hypoxia_memory[slot]);
 
 	if (!snapshot.custom_values.empty())
 	{
@@ -303,7 +330,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
     const auto shared_width = shared_columns.size();
     const auto dense_width = width - shared_width;
     const bool projected = !snapshot.profile_indices.empty();
-    const bool imported = shared_width && !snapshot.imports.empty() && snapshot.custom_values.empty();
+    const bool imported = shared_width && snapshot.imports_share_type_defaults();
     const auto projected_bytes = snapshot.dense_volume ? sizeof(Volume_Row) : sizeof(Projected_Row);
     if ((projected && dense_width * sizeof(real) != projected_bytes) ||
         (imported && dense_width != 9))

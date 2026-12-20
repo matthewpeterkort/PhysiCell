@@ -3,6 +3,7 @@
 #include "gpu/host_device.h"
 
 #include "simulation/cell.h"
+#include "simulation/cell/biology_updates.h"
 #include "random.h"
 
 #include <cmath>
@@ -11,7 +12,8 @@
 namespace BioFVM
 {
 PC_HOST_DEVICE
-static gpu_phenotype_output update_phenotype_values(const gpu_phenotype_input& input, real dt)
+static gpu_phenotype_output update_phenotype_values(const gpu_phenotype_input& input, real dt,
+                                                   real biomass_volume_rate = real(0))
 {
     gpu_phenotype_output result{};
     result.fluid = input.fluid + dt * input.fluid_rate * (input.target_fluid * input.total - input.fluid);
@@ -37,6 +39,21 @@ static gpu_phenotype_output update_phenotype_values(const gpu_phenotype_input& i
     result.radius = pow(result.total / four_thirds_pi, one_third);
     result.nuclear_radius = pow(result.nuclear / four_thirds_pi, one_third);
     result.surface_area = (result.total / result.radius) * real(3);
+    if (biomass_volume_rate > real(0) && result.total > real(0))
+    {
+        const auto volume = add_biomass_volume(
+            result.total, result.fluid, result.nuclear, result.cytoplasmic,
+            result.cytoplasmic_fluid, result.cytoplasmic_solid, biomass_volume_rate * dt);
+        result.total = volume.total;
+        result.fluid = volume.fluid;
+        result.nuclear = volume.nuclear;
+        result.cytoplasmic = volume.cytoplasmic;
+        result.cytoplasmic_fluid = volume.cytoplasmic_fluid;
+        result.cytoplasmic_solid = volume.cytoplasmic_solid;
+        result.fluid_fraction = volume.fluid_fraction;
+        result.radius = volume.radius;
+        result.surface_area = volume.surface_area;
+    }
     result.damage = input.damage;
     if (input.damage_rate > real(1e-8) || input.repair_rate > real(1e-8))
         result.damage = (result.damage + dt * input.damage_rate) / (real(1) + dt * input.repair_rate);

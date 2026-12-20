@@ -71,7 +71,6 @@
 #include "numerics/vector_math.h"
 
 #include <algorithm>
-#include <cstring>
 #include <sstream>
 #include <stdexcept>
 #include <unordered_set>
@@ -99,10 +98,7 @@ void configure_secretion_and_interactions(Cell_Definition& cell, Config_Node cd_
 
 			std::string substrate_name = node_sec.get( "name").as_string();
 			int index = microenvironment.find_density_index( substrate_name );
-			std::string actual_name = microenvironment.density_names[ index ];
-
-			// error check
-			if( std::strcmp( substrate_name.c_str() , actual_name.c_str() ) != 0 )
+			if (index < 0)
 			{
 				std::ostringstream message;
 				message << "Error: attempted to set secretion/uptake/export for \""

@@ -41,10 +41,10 @@ In 30 instrumented reruns per configuration, the CPU averaged 304.5 deaths again
 
 The longer break distance reduced FP32 stretch detachments from 101.1 to 47.6 per run, increased successful killing draws from 436.0 to 455.8, and raised mean deaths to 305.0. FP64 changed the mean by −0.8 cells at 18 µm (paired 95% CI −2.2 to +0.5) and by +0.4 cells at 21.4827 µm (paired 95% CI −0.7 to +1.5). Successful killing draws can include a tumor already marked dead. The CPU stretch counter counts break requests from either endpoint. The bond balance differed from the observed active bond count by one on a single seed. [Per-trial contact counts](../examples/glioblastoma/results/pbt025-contacts.csv) (ARC jobs 11683715, 11683719, and 11683720).
 
-The day-21 paper comparison uses reconstructed inputs and independent published trials. A matched 21-day CPU ensemble and prespecified equivalence bounds remain [open work](TODO.md#glioblastoma-validation).
+The day-21 paper comparison uses reconstructed inputs and independent published trials. A matched 21-day CPU ensemble with prespecified equivalence bounds would be needed to assess agreement over the full run.
 
 ## Implementation checks
 
-- [Field tests](../tests/test_diffusion.cpp) exercise fixed concentrations alongside zero-flux boundaries. [Peer tests](../tests/test_multi_gpu.py) cover fixed fields and scheduled insertion on multiple GPUs.
-- [Restart tests](../tests/test_checkpoint.py) cover dose order, page crossings, and insertion at the horizon. [Extension tests](../tests/test_glioblastoma.py) cover oxygen response, failed docking, competing contacts, movement, exchange timing, and restart with live attachments.
-- [Input tests](../tests/test_glioblastoma_example.py) check synthetic input hashes, reconstructed marker counts, and dose schedules. The [performance comparison](../examples/glioblastoma/README.md#performance) distinguishes measured process times from CPU projections.
+- [Field tests](../tests/cpp/test_diffusion.cpp) exercise fixed concentrations alongside zero-flux boundaries. [Peer tests](../tests/python/integration/test_multi_gpu.py) cover fixed fields and scheduled insertion on multiple GPUs.
+- [Restart tests](../tests/python/integration/test_checkpoint.py) cover dose order, page crossings, and insertion at the horizon. [Extension tests](../tests/python/integration/test_glioblastoma.py) cover oxygen response, failed docking, competing contacts, movement, exchange timing, and restart with live attachments.
+- [Input tests](../tests/python/tools/test_glioblastoma_example.py) check synthetic input hashes, reconstructed marker counts, and dose schedules. The [performance comparison](../examples/glioblastoma/README.md#performance) distinguishes measured process times from CPU projections.

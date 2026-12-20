@@ -1,7 +1,7 @@
 #pragma once
 
 #include "binary_file.h"
-#include "simulation/population.h"
+#include "simulation/population_snapshot.h"
 
 #include <array>
 #include <cmath>

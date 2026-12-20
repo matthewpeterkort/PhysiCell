@@ -3,6 +3,7 @@
 #include "row_exchange.h"
 
 #include "gpu/algorithms.h"
+#include "gpu/sort.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>

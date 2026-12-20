@@ -57,7 +57,7 @@ def links(line: str):
 
 def check(root: Path) -> list[str]:
     files = tracked_files(root)
-    pages = {path for path in files if path.suffix.lower() == ".md"}
+    pages = {path for path in files if path.suffix.lower() == ".md" and path.is_file()}
     benchmark_dir = root / "docs/benchmarks"
     uncited = {path for path in files - pages if path.is_relative_to(benchmark_dir)}
     problems = []

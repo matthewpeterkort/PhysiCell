@@ -2,7 +2,9 @@
 
 #include "simulation/cell/phenotype_and_interactions.h"
 #include "simulation/extensions/phenotype.h"
-#include "profiles.h"
+#include "profile_transition.h"
+#include "type_change.h"
+#include "input.h"
 #include "rules.h"
 
 #include <cstddef>
@@ -10,23 +12,6 @@
 
 namespace BioFVM
 {
-static KOKKOS_FUNCTION gpu_phenotype_input resident_phenotype_input(const resident_view& view, cell_slot slot)
-{
-    const auto& cell = view.cells[slot];
-    const auto& state = view.volume(slot);
-    const auto nuclear_target = view.nuclear_target ? view.nuclear_target[slot] :
-        (cell.death < 0 ? view.types[cell.type].transform_target_nuclear : real(0));
-    const auto ids = view.slot_profiles ? view.slot_profiles[slot] : view.phase_profiles[cell.phase];
-    const auto& rates = view.volume_profiles[ids.volume];
-    const auto& profile = view.phenotype_profiles[ids.phenotype];
-    return {cell.total_volume, state.nuclear, state.fluid, state.nuclear_solid, state.cytoplasmic_solid,
-        view.calcified ? view.calcified[slot] : real(0), profile.target_fluid, nuclear_target, profile.target_ratio,
-        rates.fluid, rates.nuclear, rates.cytoplasmic, rates.calcification,
-        view.damage ? view.damage[slot] : real(0),
-        resident_rule_rate(view, slot, resident_behavior::damage_rate, 0, profile.damage),
-        resident_rule_rate(view, slot, resident_behavior::damage_repair_rate, 0, profile.repair)};
-}
-
 static KOKKOS_FUNCTION real inactive_rupture_volume(real total)
 {
 #if PHYSICELL_FP32
@@ -104,43 +89,6 @@ static KOKKOS_FUNCTION void resident_start_death(const resident_view& view, cell
     if (!defer_exchange)
         stop_secretion(view, slot);
     resident_enter(view, slot, type, view.phases[cell.phase].entry, cytoplasmic_target);
-}
-
-static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell_slot slot, unsigned int index)
-{
-    auto& cell = view.cells[slot];
-    const auto& type = view.types[index];
-    if (view.custom_width)
-    {
-        auto* values = resident_custom(view, slot);
-        const auto* defaults = view.custom_defaults + static_cast<std::size_t>(index) * view.custom_width;
-        for (unsigned int i = 0; i < view.custom_width; ++i)
-            if (!view.conserved_custom[i])
-                values[i] = defaults[i];
-    }
-    cell.type = index;
-    cell.phase = type.live_phase;
-    cell.elapsed = type.default_elapsed;
-    if (view.nuclear_target)
-        view.nuclear_target[slot] = type.transform_target_nuclear;
-    if (view.damage)
-        view.damage[slot] = type.damage;
-    view.slot_profiles[slot].phenotype = type.phenotype_profile;
-    if (view.migration_speed)
-        view.migration_speed[slot] = type.motility.speed;
-    if (auto* direction = view.motility_at(slot))
-        *direction = {};
-    if (view.bias_direction)
-        for (int axis = 0; axis < 3; ++axis)
-            view.bias_direction[slot].axes[axis] = type.motility.bias_direction[axis];
-    resident_store_rates(view, slot, type.secretion, type.death_rates);
-    if (view.substrate_profiles)
-        view.substrate_profiles[slot] = 0;
-    if (view.affinity_profiles)
-        view.affinity_profiles[slot] = 0;
-    if (view.attachment_limits)
-        view.attachment_limits[slot] = type.attachment_limit;
-    view.rule_state.change_type(slot);
 }
 
 template <class Rule>
@@ -242,9 +190,32 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
             }
         }
 
-        const auto cycle_multiplier = rule(extensions::PhenotypeCell(view, slot, density, voxels, voxel));
+        if (cell.death < 0 && cell.phase == type.live_phase && voxel >= 0 &&
+            (type.growth.nutrient.half || type.growth.crowding.half || type.growth.biomass.half))
+        {
+            const auto& growth = type.growth;
+            cycle_entry_rate = growth.entry_rate;
+            if (growth.source != supply_source::none)
+            {
+                const auto supply = growth.source == supply_source::concentration
+                                        ? density[static_cast<std::size_t>(growth.input) * voxels + voxel]
+                                        : view.metabolism.row(slot)[growth.input];
+                cycle_entry_rate *= growth.nutrient.activation(supply);
+            }
+            if (growth.crowding.half)
+                cycle_entry_rate *= real(1) - growth.crowding.activation(view.pressure[slot]);
+            if (growth.biomass.half)
+                cycle_entry_rate *= growth.biomass.activation(view.biosynthesis.read_biomass(slot));
+        }
 
-        const auto updated = update_phenotype_values(resident_phenotype_input(view, slot), dt);
+        const auto* scalars = view.custom_width ? resident_custom(view, slot) : nullptr;
+        const auto cycle_multiplier = rule(extensions::PhenotypeCell(cell, slot, scalars, view.rates,
+                                                                      density, voxels, voxel));
+
+        const auto biomass_volume_rate = cell.death < 0 ?
+            view.biosynthesis.volume_rate(slot, cell.type) : real(0);
+        const auto updated = update_phenotype_values(
+            resident_phenotype_input(view, slot), dt, biomass_volume_rate);
         cell.total_volume = updated.total;
         view.volumes[slot] = {updated.nuclear, updated.fluid, updated.nuclear_solid, updated.cytoplasmic_solid};
         if (view.calcified)

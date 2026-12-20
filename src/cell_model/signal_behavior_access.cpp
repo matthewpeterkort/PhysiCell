@@ -100,6 +100,11 @@ Behavior_Descriptor Signal_Behavior::describe_behavior(int index) const
     return behaviors[index];
 }
 
+bool Signal_Behavior::has_buffer_model() const
+{
+    return field.options.buffer.active;
+}
+
 int Signal_Behavior::custom_scalar_index(int behavior) const
 {
     const auto descriptor = describe_behavior(behavior);

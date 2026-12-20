@@ -1,4 +1,5 @@
 #include "snapshot.h"
+#include "simulation/population_snapshot.h"
 #include "binary_file.h"
 #include "output/snapshot_paths.h"
 

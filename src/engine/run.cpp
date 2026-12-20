@@ -9,6 +9,7 @@
 // original source code: https://github.com/MathCancer/PhysiCell
 
 #include "run.h"
+#include "config/tissue_biology.h"
 #include "output/snapshot_paths.h"
 
 #include "cell_model/cell_definitions.h"
@@ -25,7 +26,7 @@
 #include "field/microenvironment.h"
 #include "output/snapshot.h"
 #include "resident_population.h"
-#include "resident_field.h"
+#include "setup/resident_field.h"
 #include "run_output.h"
 #include "insertion_schedule.h"
 
@@ -122,6 +123,9 @@ struct Run_Model
 
         finish_phase("configuration");
         initialize_microenvironment(field);
+        if (const auto vessels = configure_tissue_biology(model, field, settings, before_read))
+            field.options.vessels = prepare_vessel_exchange(
+                field.mesh, field.options.fixed_faces, *vessels, settings.time_steps.diffusion);
         finish_phase("host_field");
         auto signals = configure_cell_model(model, field, definitions);
         setup_cell_rules(model.get("cell_rules"), signals, definitions, before_read);
@@ -226,8 +230,9 @@ struct Simulation::State : Run_Model
         if (!(time + dt > time))
             throw std::overflow_error("Diffusion step no longer advances the simulation clock");
         insertions.apply_due(*cells, time, dt);
-        cells->advance(time);
+        const auto events = cells->advance(time, settings.track_lineage);
         time += dt;
+        output.write_lineage(time, events);
         if (const auto snapshot = output.next_snapshot(settings, dt))
             output.save_snapshot(*cells, settings.folder, *snapshot, time);
         if (output.checkpoint_due(options.checkpoint_interval, dt))

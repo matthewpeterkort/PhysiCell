@@ -77,8 +77,10 @@
 #include <vector>
 
 #include "field/microenvironment.h"
-#include "simulation/population.h"
+#include "simulation/population_snapshot.h"
 #include "snapshot_format.h"
+
+namespace BioFVM { struct gpu_resident_cells; }
 
 namespace PhysiCell
 {

@@ -68,10 +68,12 @@
 #ifndef __PhysiCell_phenotype_h__
 #define __PhysiCell_phenotype_h__
 
+#include <algorithm>
 #include <array>
 #include <vector>
 #include <string>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <map> 
 
@@ -79,6 +81,7 @@
 namespace BioFVM { class Microenvironment; }
 
 #include "cycle.h"
+#include "simulation/cell/biology.h"
 
 namespace PhysiCell{
 
@@ -300,6 +303,111 @@ class Cell_Integrity
 
 };
 
+struct Michaelis_Menten
+{
+    double max_rate;
+    double half_saturation;
+    double hypoxic_uptake_factor{1.0};
+};
+
+struct Membrane_Exchange
+{
+    unsigned int substrate;
+    double kin, kout, initial_concentration, lysis_release_fraction, ingestion_transfer_fraction;
+};
+
+struct Glycolysis
+{
+    unsigned int glucose, lactate;
+    double lactate_per_glucose, hypoxic_lactate_per_glucose;
+    bool has_acid{};
+    unsigned int acid{};
+    double acid_per_lactate{};
+};
+
+struct Conversion
+{
+    unsigned int substrate, product;
+    double yield_per_uptake, hypoxic_yield_per_uptake;
+};
+
+struct ATP_Accounting
+{
+    unsigned int oxygen, lactate;
+    double p_to_o2, leak_weight, atp_linked_fraction, leak_fraction, glycolytic_atp_per_lactate;
+};
+
+struct Biomass_Stoichiometry
+{
+    unsigned int substrate;
+    double coefficient;
+};
+
+struct Maintenance_Demand
+{
+    unsigned int substrate;
+    double rate;
+};
+
+struct Biosynthesis
+{
+    std::vector<Biomass_Stoichiometry> stoichiometry;
+    std::vector<Maintenance_Demand> maintenance;
+    double requested_biomass_rate;
+    double volume_per_biomass_fmol{};
+};
+
+struct Oxidation
+{
+    unsigned int substrate, oxygen, product;
+    double oxygen_per_substrate, product_per_substrate;
+};
+
+struct Carbon_Entry_Species
+{
+    unsigned int substrate;
+    int carbon_atoms;
+};
+
+struct Carbon_Entry_Term
+{
+    unsigned int substrate;
+    double coefficient;
+};
+
+struct Carbon_Entry_Reaction
+{
+    std::string name;
+    std::vector<Carbon_Entry_Term> inputs, outputs;
+    double requested_rate;
+};
+
+struct Carbon_Entry
+{
+    std::vector<Carbon_Entry_Species> species;
+    std::vector<Carbon_Entry_Reaction> reactions;
+};
+
+struct Metabolism
+{
+    std::map<unsigned int, Michaelis_Menten> uptake;
+    std::vector<Membrane_Exchange> membrane;
+    std::optional<Glycolysis> glycolysis;
+    std::vector<Conversion> conversions;
+    std::optional<ATP_Accounting> atp;
+    std::optional<Biosynthesis> biosynthesis;
+    std::optional<Oxidation> oxidation;
+    std::optional<Carbon_Entry> carbon_entry;
+    bool share_voxel_response = false;
+    bool support_footprint = false;
+
+    bool has_membrane(unsigned int substrate) const
+    {
+        return std::any_of(membrane.begin(), membrane.end(),
+            [substrate](const auto& exchange) { return exchange.substrate == substrate; });
+    }
+};
+
 class Phenotype
 {
  private:
@@ -312,6 +420,10 @@ class Phenotype
 	Mechanics mechanics; 
 	Motility motility; 
 	Secretion secretion; 
+    Metabolism metabolism;
+	BioFVM::growth_control growth;
+	BioFVM::hypoxia_response hypoxia;
+	BioFVM::real matrix_guidance{};
 	
 	Cell_Integrity cell_integrity; 
 

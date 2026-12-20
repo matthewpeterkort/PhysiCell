@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "simulation/population.h"
+#include "simulation/population_snapshot.h"
 #include "cell_model/cell_definitions.h"
 #include "output/snapshot.h"
 

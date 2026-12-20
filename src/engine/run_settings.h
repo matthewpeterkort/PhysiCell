@@ -8,6 +8,17 @@
 
 namespace PhysiCell
 {
+struct Gpu_Runtime_Options
+{
+    unsigned int devices = 1;
+    bool host_columns = false;
+    std::size_t host_volume_slots = 0;
+    std::optional<std::size_t> cell_capacity;
+    bool report_phase_times = false;
+    bool report_field_transfers = false;
+    bool report_state = false;
+};
+
 struct Time_Steps
 {
     double diffusion = 0.01;
@@ -23,6 +34,7 @@ struct PhysiCell_Settings
     std::string space_units = "micron";
     std::string folder = ".";
     double full_save_interval = 60;
+    bool track_lineage = false;
     bool enable_full_saves = false;
     bool disable_automated_spring_adhesions = false;
     unsigned int gpu_mechanics_bin_width = 10;

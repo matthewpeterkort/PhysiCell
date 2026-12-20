@@ -3,6 +3,7 @@
 #include "thomas.h"
 
 #include <limits>
+#include <stdexcept>
 #include <type_traits>
 
 namespace BioFVM
@@ -38,6 +39,94 @@ static void set_fixed_faces(const ExecutionSpace& space, std::size_t pitch, std:
             return;
         const auto voxel = x + nx * (y + ny * z);
         field[static_cast<std::size_t>(boundary.substrate) * voxels + voxel] = boundary.value;
+    });
+}
+
+void advance_boundary_schedule(gpu_field& field, double step)
+{
+    const auto& schedule = field.boundary_schedule;
+    auto& next = field.next_boundary_change;
+    const auto first = next;
+    while (next < schedule.size() && schedule[next].step <= step)
+    {
+        field.scheduled_faces[schedule[next].face_index].boundary.value = schedule[next].value;
+        ++next;
+    }
+    if (next != first)
+    {
+        field.fixed_faces.upload(field.scheduled_faces);
+        enqueue_fixed_field_faces(field);
+    }
+}
+
+static void k_medium_replace(const ExecutionSpace& space, std::size_t work_items, unsigned int first,
+                             real* density, unsigned int voxels, real fraction, real fresh)
+{
+    Kokkos::parallel_for("medium_replace", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto voxel = static_cast<std::size_t>(first) * diffusion_block + flat;
+        if (voxel >= voxels)
+            return;
+        density[voxel] = (real(1) - fraction) * density[voxel] + fraction * fresh;
+    });
+}
+
+static void k_medium_evaporate(const ExecutionSpace& space, std::size_t work_items, unsigned int first,
+                               real* density, unsigned int voxels, real fraction)
+{
+    const auto scale = real(1) / (real(1) - fraction);
+    Kokkos::parallel_for("medium_evaporate", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
+        const auto voxel = static_cast<std::size_t>(first) * diffusion_block + flat;
+        if (voxel >= voxels)
+            return;
+        density[voxel] *= scale;
+    });
+}
+
+std::size_t medium_schedule_cursor(const gpu_field& field)
+{
+    return field.next_medium_change;
+}
+
+void restore_medium_schedule_cursor(gpu_field& field, std::size_t cursor)
+{
+    if (cursor > field.medium_schedule.size())
+        throw std::out_of_range("Invalid medium schedule cursor");
+    field.next_medium_change = cursor;
+}
+
+void advance_medium_schedule(gpu_field& field, double step)
+{
+    const auto& schedule = field.medium_schedule;
+    auto& next = field.next_medium_change;
+    if (next >= schedule.size())
+        return;
+    const auto blocks = (field.p.nv - 1) / diffusion_block + 1;
+    while (next < schedule.size() && schedule[next].step <= step)
+    {
+        const auto change = schedule[next];
+        auto* density = field.concentrations.data() + static_cast<std::size_t>(change.substrate) * field.p.nv;
+        field.devices.dispatch(field.transport, blocks, [&](const ExecutionSpace& space, auto first, auto count) {
+            const auto work = static_cast<std::size_t>(count) * diffusion_block;
+            if (change.action == Medium_Action::replace)
+                k_medium_replace(space, work, first, density, field.p.nv, change.fraction, change.fresh);
+            else
+                k_medium_evaporate(space, work, first, density, field.p.nv, change.fraction);
+        });
+        ++next;
+    }
+}
+
+void enqueue_vessel_exchange(gpu_field& field)
+{
+    const auto size = field.vessels.capacity();
+    if (!size)
+        return;
+    auto* density = field.concentrations.data();
+    const auto* work = field.vessels.data();
+    Kokkos::parallel_for("vascular_supply", RowRange(ExecutionSpace{}, 0, size), KOKKOS_LAMBDA(std::size_t row) {
+        const auto entry = work[row];
+        auto& concentration = density[entry.index];
+        concentration += (entry.blood - concentration) * entry.fraction;
     });
 }
 

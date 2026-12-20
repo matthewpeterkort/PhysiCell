@@ -1,5 +1,6 @@
 #include "seeding.h"
-#include "phenotype/profiles.h"
+#include "simulation/population_setup.h"
+#include "storage/profile_setup.h"
 #include "storage/columns.h"
 #include "simulation/cell/random.h"
 #include "simulation/spatial/bin_membership.h"
@@ -22,6 +23,8 @@ static KOKKOS_FUNCTION resident_cell_state& seed_resident_row(const resident_vie
     cell = seed.state;
     cell.id = id;
     view.volumes[slot] = seed.volume;
+    view.hypoxia.reset(slot, view.types[cell.type].hypoxia);
+    view.lineage.seed(slot, id);
     resident_seed_columns(view, slot, seed);
     if (view.attacks)
         view.attacks.seed(slot);
@@ -222,6 +225,9 @@ void load_imports(gpu_resident_cells& p, const Population_Setup& initial,
             offset += rows;
         }
     }
+    // Seed kernels clear each rate row. Overlay imported rates once, in slot order.
+    if (!initial.initial_rates.empty())
+        upload_bytes(p.view.rule_state.rates, initial.initial_rates.data(), initial.initial_rates.size() * sizeof(real));
 }
 
 void generate_population(gpu_resident_cells& p, cell_slot count, cell_slot per_type,

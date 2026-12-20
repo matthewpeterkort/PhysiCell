@@ -97,6 +97,8 @@ The CUDA evaluator can read extracellular concentrations, `pressure`, `damage`, 
 
 Rules run during the phenotype update. A cycle-entry rule applies to the current live-cycle update. Attack rates are available to subsequent mechanics passes. The next phenotype update uses the stored transformation rates before evaluating rules for the cell's current type. The [extended tumor–immune example](../examples/tumor_immune_extended/README.md) uses these rules together.
 
+To give individual cells of one type different attack strengths, durations or recognition values, use [per-cell inputs](settings-reference.md#individual-attack-and-recognition-settings). The [immune heterogeneity example](../examples/immune_heterogeneity/README.md) uses two cell types and six pairs to show how much damage each target retains.
+
 ### Schedule cell insertion
 
 ```yaml
@@ -253,9 +255,13 @@ tumor.configure(motility=Motility(enabled=True, speed=0.2))
 
 Typed reads describe explicitly configured fields. They return detached values and do not resolve inheritance or engine defaults. Call `configure()` to apply changes. Typed settings also cover death, volume, mechanics, secretion, and chemotaxis. A supplied cycle or sequence replaces the previous value. Other phenotype fields are kept unless you supply an update. Choose one chemotaxis mode and one way to specify adhesion. Specify each phase exit by rate or by duration. Use `model.configure_initial_conditions(InitialConditions(positions="examples/tumor_immune/cells.csv"))` to select a positions file relative to the model's input root.
 
+For nutrient uptake, configure `Metabolism` with a `MichaelisMenten` value for each named nutrient. The [metabolism examples](../examples/metabolism/README.md) show how to change the uptake maximum, keep other kinetics and read each cell's uptake from a snapshot. Add `Glycolysis` with explicit substrate names to couple product release to uptake, or use `Conversion` for a generic ratio. All rates, names and stoichiometry are caller inputs.
+
 The `model.settings` dictionary holds the engine settings. Use it for options such as cell rules, boundary conditions, and extension settings. Use the [settings reference](settings-reference.md) for the dictionary keys. Typed constructor arguments take precedence over the corresponding dictionary entries. Imported scalar values in the dictionary are strings. Properties such as `model.duration` return numbers.
 
 Use a new output directory for each simulation. The directory contains `model.yaml` with the settings passed to the engine and `run.json` with the run summary. The engine writes diagnostics to the Python process's console. The saved YAML records absolute paths for the engine's input CSV and field files. Keep those inputs available when resuming from a checkpoint.
+
+For a combined Python model with cycle gates, hypoxia memory, lineage, fiber guidance and perfused vessels, see the [coupled tumor biology example](../examples/tumor_biology/README.md).
 
 ## Launch settings
 

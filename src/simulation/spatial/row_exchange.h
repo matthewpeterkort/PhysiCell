@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/population/field_exchange.h"
+#include "simulation/population/phase_scratch.h"
 
 #include <cstdint>
 

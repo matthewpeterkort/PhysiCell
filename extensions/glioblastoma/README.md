@@ -10,7 +10,7 @@ Use a compiled extension for model-specific behavior that needs GPU code. The gl
 4. For ordered interactions, reserve spring capacity with `Requirements::own_contacts` and implement `Device::contacts(const ContactPhase&)`. Launch each pass with [ContactPhase::dispatch](../../src/simulation/extensions/contacts.h). The callback receives the execution space, first block and block count. Pass that space to the Kokkos execution policy. Scratch storage is borrowed for this phase and reused by movement. The registry allows one ordered-contact owner and one writer per secretion or death rate.
 5. Set `EXTENSIONS` to the module directory when building, as in `make EXTENSIONS=extensions/glioblastoma`. Enable the module under `extensions.<name>` in the model YAML. The default build discovers directories containing `model.h`. The [registry](../../src/extensions/registry.cpp) and [device dispatch](../../src/simulation/extensions/dispatch.h) bind modules through the generated catalog.
 
-Run `./project_gpu --validate path/to/model.yaml` to check host configuration. On the target backend, run a short case with an observable assertion for the new behavior. Use [the glioblastoma tests](../../tests/test_glioblastoma.py) as examples for checking contact behavior and treatment scheduling.
+Run `./project_gpu --validate path/to/model.yaml` to check host configuration. On the target backend, run a short case with an observable assertion for the new behavior. Use [the glioblastoma tests](../../tests/python/integration/test_glioblastoma.py) as examples for checking contact behavior and treatment scheduling.
 
 ## Glioblastoma implementation
 

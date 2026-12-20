@@ -1,5 +1,6 @@
 #pragma once
 
+#include "simulation/population_setup.h"
 #include "simulation/population.h"
 
 namespace BioFVM

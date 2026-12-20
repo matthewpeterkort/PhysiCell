@@ -1,9 +1,10 @@
 #pragma once
 
 #include "springs.h"
+#include "gpu/algorithms.h"
 #include "simulation/cell/phenotype_and_interactions.h"
 #include "simulation/cell/random.h"
-#include "simulation/population/phenotype/rules.h"
+#include "simulation/population/storage/columns.h"
 
 #include <cmath>
 #include <cstddef>
@@ -13,42 +14,8 @@
 
 namespace BioFVM
 {
-// Equal keys keep the original actor order for damage accumulation.
-template<class Key, class Value>
-void order_events(const Key* input, Key* keys, const Value* slots, Value* ordered, std::size_t count)
-{
-    copy_device(keys, input, count * sizeof(Key));
-    copy_device(ordered, slots, count * sizeof(Value));
-    gpu::stable_sort_by_key(ExecutionSpace{}, keys, ordered, count);
-}
-
-static bool independent_interaction_types(const Population_Setup& initial)
-{
-    if (initial.spring_degree || initial.attacks_enabled)
-        return false;
-
-    // No live target may also act in this pass. Dead targets cannot act.
-    const auto types = initial.types.size();
-    std::vector<bool> actors(types), targets(types);
-    for (std::size_t source = 0; source < types; ++source)
-    {
-        const auto& type = initial.types[source];
-        actors[source] = type.dead_phagocytosis[0] != 0.0 || type.dead_phagocytosis[1] != 0.0;
-        for (std::size_t target = 0; target < types; ++target)
-        {
-            const auto& rates = initial.interaction_rates[source * types + target];
-            if (rates.phagocytosis != 0.0 || rates.fusion != 0.0)
-            {
-                actors[source] = true;
-                targets[target] = true;
-            }
-        }
-    }
-    for (std::size_t type = 0; type < types; ++type)
-        if (actors[type] && targets[type])
-            return false;
-    return true;
-}
+void order_events(const std::uint64_t* input, std::uint64_t* keys,
+                  const cell_slot* slots, cell_slot* ordered, std::size_t count);
 
 template<bool rule_driven_attack>
 struct resident_contact_event
@@ -83,7 +50,7 @@ struct resident_contact_event
             const auto immunogenicity = view.rule_value(target_slot, resident_behavior::immunogenicity, actor.type, base);
             auto attack = rates.attack;
             if constexpr (rule_driven_attack)
-                attack = resident_rule_rate(view, slot, resident_behavior::attack, target.type, attack);
+                attack = view.rule_value(slot, resident_behavior::attack, target.type, attack);
             if (event_occurs(attack * immunogenicity * dt, view.seed, epoch, actor.id, 5, draw))
                 event.attack = target_slot;
         }
@@ -147,6 +114,7 @@ static KOKKOS_FUNCTION bool resident_absorb(const resident_view& view, cell_slot
             view.internalized_at(source)[s] += view.internalized_at(target)[s];
             view.internalized_at(target)[s] = real(0);
         }
+    view.intracellular.absorb(source, target, absorber.type);
     resident_disconnect(view, target);
     absorbed.active = false;
     absorbed.movable = false;

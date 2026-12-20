@@ -3,6 +3,7 @@
 #include "gpu/numeric.h"
 
 #include "simulation/population.h"
+#include "simulation/rule_program.h"
 #include "simulation/motion_grid.h"
 
 #include <cmath>

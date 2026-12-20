@@ -1,8 +1,8 @@
-#include "simulation/extensions/dispatch.h"
-#include "mechanics/attack_commit.h"
-#include "storage/columns.h"
+#include "phases.h"
+#include "simulation/population_setup.h"
+#include "storage/column_setup.h"
 #include "mechanics/mechanics_setup.h"
-#include "phenotype/profiles.h"
+#include "storage/profile_setup.h"
 #include "seeding.h"
 
 #include <algorithm>
@@ -17,9 +17,6 @@
 
 namespace BioFVM
 {
-gpu_resident_cells::gpu_resident_cells(gpu_field& source) : field(source), columns(source.devices) {}
-gpu_resident_cells::~gpu_resident_cells() = default;
-
 struct population_plan
 {
     cell_slot count, capacity;
@@ -38,6 +35,8 @@ static void distribute_population(gpu_resident_cells& p)
         p.centers, p.neighbor_offsets, p.neighbors, p.heads, p.tails, p.members);
     spread(p.spring_counts, p.spring_targets, p.spring_owners, p.detachments, p.attacks, p.attack_index, p.interaction_events,
         p.interaction_claims, p.interaction_keys, p.ordered_interaction_keys);
+    spread(p.hybrid_group_rows, p.hybrid_group_x, p.hybrid_group_slope,
+        p.hybrid_metabolism_stats, p.buffer_shared_stats);
     spread(p.contact_locations, p.contact_members, p.contact_heads);
     for (auto* index : {&p.diffusion_index, &p.mechanics_index})
         spread(index->offsets, index->masks, index->prefixes);
@@ -59,6 +58,7 @@ static population_plan configure_population(gpu_resident_cells& p,
     p.capture_contacts = initial.observation.snapshots;
     p.compact_snapshots = initial.observation.compact;
     p.report_phase_times = initial.observation.phase_times;
+    p.report_shared_counters = initial.observation.shared_counters;
     const bool automatic_springs = initial.springs_enabled &&
         ((initial.spring_degree && initial.rule_program.changes_attachments) ||
          std::any_of(initial.types.begin(), initial.types.end(), [](const resident_type& type) {
@@ -226,22 +226,96 @@ static resident_view initialize_columns(gpu_resident_cells& p, const Population_
     return view;
 }
 
+static void reserve_hybrid_scratch(gpu_resident_cells& p, const Population_Setup& initial)
+{
+    const bool metabolism = initial.metabolism.hybrid_metabolism && !initial.metabolism.membrane.empty();
+    const bool buffer = p.field.buffer.active && p.field.buffer.share_voxel_response;
+    if (!metabolism && !buffer)
+        return;
+    const auto capacity = static_cast<std::size_t>(p.view.capacity);
+    if (metabolism)
+    {
+        p.hybrid_group_rows.reserve(capacity);
+        p.hybrid_group_x.reserve(capacity);
+        p.hybrid_group_slope.reserve(capacity);
+    }
+    if (p.report_shared_counters)
+    {
+        if (metabolism)
+        {
+            p.hybrid_metabolism_stats.reserve(1);
+            fill_bytes(p.hybrid_metabolism_stats.data(), 0, sizeof(hybrid_metabolism_diagnostics));
+        }
+        if (buffer)
+        {
+            p.buffer_shared_stats.reserve(1);
+            fill_bytes(p.buffer_shared_stats.data(), 0, sizeof(buffer_shared_diagnostics));
+        }
+    }
+}
+
+static bool attack_only_interactions(const Population_Setup& initial)
+{
+    return initial.attacks_enabled &&
+        std::none_of(initial.types.begin(), initial.types.end(), [](const resident_type& type) {
+            return type.dead_phagocytosis[0] != 0 || type.dead_phagocytosis[1] != 0;
+        }) &&
+        std::none_of(initial.interaction_rates.begin(), initial.interaction_rates.end(), [](const auto& rate) {
+            return rate.phagocytosis != 0 || rate.fusion != 0;
+        });
+}
+
+static bool independent_interaction_types(const Population_Setup& initial)
+{
+    if (initial.spring_degree || initial.attacks_enabled)
+        return false;
+
+    // No live target may also act in this pass. Dead targets cannot act.
+    const auto types = initial.types.size();
+    std::vector<bool> actors(types), targets(types);
+    for (std::size_t source = 0; source < types; ++source)
+    {
+        const auto& type = initial.types[source];
+        actors[source] = type.dead_phagocytosis[0] != 0.0 || type.dead_phagocytosis[1] != 0.0;
+        for (std::size_t target = 0; target < types; ++target)
+        {
+            const auto& rates = initial.interaction_rates[source * types + target];
+            if (rates.phagocytosis != 0.0 || rates.fusion != 0.0)
+            {
+                actors[source] = true;
+                targets[target] = true;
+            }
+        }
+    }
+    for (std::size_t type = 0; type < types; ++type)
+        if (actors[type] && targets[type])
+            return false;
+    return true;
+}
+
+static interaction_mode classify_interactions(const Population_Setup& initial)
+{
+    if (initial.rule_program.changes_consumption)
+        return interaction_mode::ordered;
+    if (attack_only_interactions(initial))
+        return interaction_mode::batched_attacks;
+    return independent_interaction_types(initial) ? interaction_mode::independent : interaction_mode::ordered;
+}
+
 static void reserve_event_scratch(gpu_resident_cells& p, const Population_Setup& initial)
 {
     const auto capacity = p.view.capacity;
     resident_prepare_indices(p);
     if (initial.interactions_enabled)
     {
-        const bool batched_attacks = !initial.rule_program.changes_consumption && attack_only_interactions(initial);
+        p.interactions = classify_interactions(initial);
+        const bool batched_attacks = p.interactions == interaction_mode::batched_attacks;
         p.interaction_events.reserve(capacity);
         if (!batched_attacks)
             p.interaction_claims.reserve(capacity);
         const auto keys_per_slot = batched_attacks ? 1 : 2 * sizeof(cell_slot) / sizeof(gpu_cell_id);
         p.interaction_keys.reserve(static_cast<std::size_t>(capacity) * keys_per_slot);
         p.ordered_interaction_keys.reserve(capacity);
-        p.batched_attacks = batched_attacks;
-        p.independent_interactions = !batched_attacks && !initial.rule_program.changes_consumption &&
-            independent_interaction_types(initial);
     }
 }
 
@@ -258,13 +332,13 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
     p.columns.configure(plan.capacity, plan.count, p.refresh_work_rows, initial.observation.phase_times);
     distribute_population(p);
     reserve_relationships(p, initial, plan);
-    if (initial.extensions.configuration)
-        p.extensions = std::make_unique<extensions::Devices>(*initial.extensions.configuration);
+    configure_resident_extensions(p, initial.extensions);
     initialize_membership(p, initial, plan);
 
     resident_profile_tables profiles;
     const auto types = prepare_profile_types(initial, profiles);
     p.view = initialize_columns(p, initial, plan, types, needs);
+    p.view.fibers = p.field.fibers.data();
     p.rule_driven_attacks = initial.rule_program.changes_attack_rates;
     if (initial.rule_program.rate_width && initial.observation.snapshots)
         p.snapshot_rule_layout = std::make_shared<const rule_rate_layout>(initial.rule_program.rates);
@@ -289,6 +363,7 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
     prepare_force_strengths(p, initial);
     prepare_interaction_reach(p, initial);
     reserve_mechanics_scratch(p);
+    reserve_hybrid_scratch(p, initial);
     reserve_event_scratch(p, initial);
     try_stage_motion(p);
     p.columns.check_growth_budget();

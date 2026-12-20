@@ -37,7 +37,7 @@ void Run_Output::Directory_Lease::acquire(const std::string& path)
     {
         const auto name = entry.path().filename().string();
         if (name == snapshot_paths::run_summary ||
-            snapshot_paths::is_manifest(name))
+            (snapshot_paths::is_manifest(name) || name == snapshot_paths::lineage_events))
             throw std::invalid_argument("Output directory already contains published results: " + entry.path().string());
     }
 }
@@ -45,7 +45,7 @@ void Run_Output::Directory_Lease::acquire(const std::string& path)
 void Run_Output::check_checkpoint_path(const std::filesystem::path& path,
                                       const PhysiCell_Settings& settings, bool writes_summary)
 {
-    if (!settings.enable_full_saves && !writes_summary)
+    if (!settings.enable_full_saves && !writes_summary && !settings.track_lineage)
         return;
     // Resolve directory aliases while preserving the destination entry itself.
     // Archive replaces the entry, and rejects existing symlinks.
@@ -59,16 +59,40 @@ void Run_Output::check_checkpoint_path(const std::filesystem::path& path,
     const bool directly_in_output = relative.parent_path().empty();
     if (*first == output_reservation ||
         (directly_in_output && ((writes_summary && name == snapshot_paths::run_summary) ||
+                                (settings.track_lineage && name == snapshot_paths::lineage_events) ||
                                 (settings.enable_full_saves && snapshot_paths::is_snapshot_file(name)))))
         throw std::invalid_argument("Checkpoint path conflicts with simulation output: " + path.string());
 }
 
 void Run_Output::start(const PhysiCell_Settings& settings, const Run_Options& options)
 {
-    if (settings.enable_full_saves || options.output_directory)
+    if (settings.enable_full_saves || options.output_directory || settings.track_lineage)
         directory.acquire(settings.folder);
+    if (settings.track_lineage)
+    {
+        lineage.open(std::filesystem::path(settings.folder) / snapshot_paths::lineage_events);
+        lineage.exceptions(std::ios::failbit | std::ios::badbit);
+        lineage.imbue(std::locale::classic());
+        lineage << "time,event,cell_id,daughter_id\n";
+    }
     until_snapshot = settings.full_save_interval;
     until_checkpoint = options.checkpoint_interval.value_or(0);
+}
+
+void Run_Output::write_lineage(double time, std::span<const BioFVM::lineage_event> events)
+{
+    if (events.empty())
+        return;
+    lineage << std::setprecision(17);
+    for (const auto& event : events)
+    {
+        const bool division = event.kind == BioFVM::lineage_event_kind::division;
+        lineage << time << ',' << (division ? "division" : "loss") << ',' << event.cell << ',';
+        if (division)
+            lineage << event.daughter;
+        lineage << '\n';
+    }
+    lineage.flush();
 }
 
 void Run_Output::transfer_schedule(checkpoint::Archive& archive, double checkpoint_interval)

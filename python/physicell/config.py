@@ -7,6 +7,8 @@ from dataclasses import dataclass, fields
 from os import PathLike
 from typing import Any, Literal
 
+from .biology import ContactGuidance, GrowthControl, HypoxiaResponse, Metabolism
+
 _CYCLE_MODELS = {
     "advanced_ki67": (0, "ki67 (advanced)"),
     "basic_ki67": (1, "ki67 (basic)"),
@@ -249,16 +251,21 @@ class Phenotype:
     volume: Volume | None = None
     mechanics: Mechanics | None = None
     secretion: Sequence[Secretion] | None = None
+    metabolism: Metabolism | None = None
+    growth: GrowthControl | None = None
+    adaptation: HypoxiaResponse | None = None
+    matrix_response: ContactGuidance | None = None
 
     def _settings(self) -> dict[str, Any]:
         settings = _specified(self)
-        for key in ("cycle", "motility", "mechanics"):
+        for key in ("cycle", "motility", "mechanics", "metabolism", "growth"):
             if key in settings:
                 settings[key] = settings[key]._settings()
         if self.death is not None:
             settings["death"] = [model._settings() for model in self.death]
-        if self.volume is not None:
-            settings["volume"] = _specified(self.volume)
+        for key in ("volume", "adaptation", "matrix_response"):
+            if key in settings:
+                settings[key] = _specified(settings[key])
         if self.secretion is not None:
             settings["secretion"] = [_specified(substrate) for substrate in self.secretion]
         return settings
@@ -390,4 +397,12 @@ def _read_phenotype(settings: Mapping[str, Any]) -> Phenotype:
             Secretion(name=row["name"], **_number_fields(Secretion, row, omit=("name",)))
             for row in settings["secretion"]
         ] if "secretion" in settings else None,
+        metabolism=Metabolism._read(settings["metabolism"]) if "metabolism" in settings else None,
+        growth=GrowthControl._read(settings["growth"]) if "growth" in settings else None,
+        adaptation=HypoxiaResponse(
+            oxygen=settings["adaptation"]["oxygen"],
+            **_number_fields(HypoxiaResponse, settings["adaptation"], omit=("oxygen",)),
+        ) if "adaptation" in settings else None,
+        matrix_response=ContactGuidance(strength=float(settings["matrix_response"]["strength"]))
+        if "matrix_response" in settings else None,
     )
