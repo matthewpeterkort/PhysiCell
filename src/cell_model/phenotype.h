@@ -319,7 +319,6 @@ struct Glycolysis
 {
     unsigned int glucose, lactate;
     double lactate_per_glucose, hypoxic_lactate_per_glucose;
-    double hypoxic_uptake_factor;
 };
 
 struct Conversion

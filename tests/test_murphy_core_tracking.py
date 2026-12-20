@@ -1,18 +1,9 @@
-"""Tests and calibration checks for calibrated Murphy brightfield core tracking."""
-
-import math
+"""Synthetic checks for brightfield frame segmentation and tracking summaries."""
 
 import numpy as np
 import pytest
 
 from examples.tumor_biology import murphy_core_tracking as tracking
-
-
-def test_figure_aa_overlay_calibration_table():
-    rows = tracking.load_overlays()
-    assert [row["panel"] for row in rows] == ["R15", "R18", "R17", "R16"]
-    assert [row["time_hours"] for row in rows] == [0.0, 8.0, 16.0, 24.0]
-    assert all(row["core_radius_px"] < row["outer_radius_px"] for row in rows)
 
 
 def test_synthetic_brightfield_frame_segments_outer_and_core():
@@ -37,19 +28,17 @@ def test_synthetic_brightfield_frame_segments_outer_and_core():
     assert set(metrics["sensitivity"]) == {"0.04", "0.05", "0.06"}
 
 
-def test_calibrated_tracker_matches_published_figure_aa_overlays():
-    if tracking.cv2 is None:
-        pytest.skip("OpenCV unavailable")
-    if not tracking.DEFAULT_FIGURE_DIR.exists():
-        pytest.skip("Figure AA extracted panels are absent")
-    calibration = tracking.calibrate_figure_aa()
-    assert len(calibration["panels"]) == 4
-    assert calibration["mean_abs_core_radius_error_px"] < 4.0
-    assert calibration["mean_abs_outer_radius_error_px"] < 4.0
-    assert calibration["mean_core_centroid_error_px"] < 4.0
-    assert calibration["mean_outer_centroid_error_px"] < 4.0
-    for panel in calibration["panels"]:
-        assert math.isfinite(panel["core_centroid_error_px"])
+def test_synthetic_ring_fit_and_background():
+    yy, xx = np.mgrid[0:100, 0:100]
+    mask = ((xx - 50) ** 2 + (yy - 40) ** 2 >= 18 ** 2) & ((xx - 50) ** 2 + (yy - 40) ** 2 <= 22 ** 2)
+    cx, cy, radius = tracking.ring_fit(mask)
+    assert cx == pytest.approx(50.0, abs=0.5)
+    assert cy == pytest.approx(40.0, abs=0.5)
+    assert radius == pytest.approx(20.0, abs=0.5)
+    gray = 100.0 + 0.1 * xx
+    background = tracking.fit_background(gray)
+    assert background.shape == gray.shape
+    assert np.isfinite(background).all()
 
 
 def test_track_summary_reports_offset_and_sensitivity():

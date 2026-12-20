@@ -10,13 +10,49 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
-from physicell import InitialConditions, Metabolism, MichaelisMenten, Model, Snapshot
+from physicell import (
+    Glycolysis,
+    HypoxiaResponse,
+    InitialConditions,
+    Metabolism,
+    MichaelisMenten,
+    Model,
+    Snapshot,
+    Substrate,
+)
 
-from examples.metabolism.exchange import HYPOXIA, NORMOXIA, flux_model
 from examples.tumor_biology.model import tissue
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL = ROOT / "examples/tumor_immune/model.yaml"
+METABOLISM_MODEL = ROOT / "examples/metabolism/model.yaml"
+
+
+def synthetic_flux_model(*, hypoxic):
+    baseline = load_model(METABOLISM_MODEL)
+    oxygen = 0.1 if hypoxic else 0.8
+    model = Model(settings=baseline.settings, substrates=[
+        Substrate(name="glucose", units="mM", initial_concentration=2.0),
+        Substrate(name="oxygen", units="mM", initial_concentration=oxygen),
+        Substrate(name="lactate", units="mM"),
+    ])
+    model.duration = 0
+    cell = model.get_cell_type("HCT116")
+    cell.configure(
+        metabolism=Metabolism(
+            uptake=[
+                MichaelisMenten(substrate="glucose", max_rate=6.0, half_saturation=0.5,
+                                hypoxic_uptake_factor=2.0),
+                MichaelisMenten(substrate="oxygen", max_rate=3.0, half_saturation=0.25),
+            ],
+            glycolysis=Glycolysis(glucose="glucose", lactate="lactate",
+                                  lactate_per_glucose=1.2,
+                                  hypoxic_lactate_per_glucose=1.8),
+        ),
+        adaptation=HypoxiaResponse(oxygen="oxygen", threshold=0.2, induction_time=10,
+                                   recovery_time=10, initial=float(hypoxic)),
+    )
+    return model
 
 
 def load_model(path=MODEL):
@@ -54,15 +90,20 @@ def test_checkpoint_paths_before_launch(tmp_path):
 @pytest.mark.gpu
 @pytest.mark.usefixtures("native_extension")
 class TestPythonBindings:
-    @pytest.mark.parametrize("hypoxic, reference", [(False, NORMOXIA), (True, HYPOXIA)])
-    def test_glucose_lactate_exchange(self, tmp_path, hypoxic, reference):
-        model = flux_model(hypoxic=hypoxic)
+    @pytest.mark.parametrize("hypoxic", [False, True])
+    def test_glucose_lactate_exchange(self, tmp_path, hypoxic):
+        model = synthetic_flux_model(hypoxic=hypoxic)
         result = model.simulate(output_dir=tmp_path / "exchange", snapshots=True)
         final = result.final_snapshot
-        assert final.cell_column("metabolic_uptake_glucose")[0] == pytest.approx(reference.glucose / 60)
-        assert final.cell_column("metabolic_release_lactate")[0] == pytest.approx(reference.lactate / 60)
+        factor = 2.0 if hypoxic else 1.0
+        uptake = 6.0 * factor * 2.0 / (0.5 + 2.0)
+        yield_ratio = 1.8 if hypoxic else 1.2
+        release = uptake * yield_ratio
+        assert final.cell_column("metabolic_uptake_glucose")[0] == pytest.approx(uptake)
+        assert final.cell_column("metabolic_release_lactate")[0] == pytest.approx(release)
         assert final.cell_column("metabolic_uptake_oxygen")[0] > 0
-        assert final.substrate("lactate")[0] == pytest.approx(reference.lactate * result.simulation_time / 60 / 2000)
+        assert final.substrate("lactate")[0] == pytest.approx(
+            release * float(result.simulation_time) / 2000.0)
 
     def test_coupled_tissue_model(self, tmp_path):
         run = tissue().simulate(output_dir=tmp_path / "coupled", snapshots=True, cell_capacity=32)

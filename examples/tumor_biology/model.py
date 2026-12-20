@@ -1,4 +1,10 @@
-"""Run the six biology features together in a controlled tissue patch."""
+"""Run six biology features together in an explicit numerical tissue fixture.
+
+Cell labels and numeric coefficients are historical test inputs, not universal
+or healthy defaults. See the feature roadmap and settings reference for controls.
+"""
+
+
 
 from pathlib import Path
 

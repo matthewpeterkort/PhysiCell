@@ -2,17 +2,6 @@
   "cases": {
     "full": {
       "case": "full",
-      "provenance": {
-        "adaptation": "Existing examples/tests illustrative HCT116 oxygen memory: threshold 0.05 mM, induction 1 min, recovery 2 min; not fitted in this coupled case.",
-        "assay": "Assay events use the well-mixed concentration bookkeeping in examples/metabolism/assay_volume.py: at 1.25 min replace 50% glucose with 0.5 mM fresh medium, and at 1.5 min evaporate 20% of lactate-containing medium (concentrate remaining solute). Explicit illustrative assay events, not fitted protocol parameters.",
-        "conversion": "Gaglio 2020 HCT116 control glutamate export / glutamine uptake = 0.0418/0.255 = 0.16392; same yield normoxia/hypoxia (no oxygen dependence asserted).",
-        "geometry": "One 20,000 um^3 voxel with two HCT116 cells in examples/metabolism/coupled_cells.csv; open Dirichlet oxygen boundary switches 0.02->0.2 mM at 1.0 min; glucose/glutamine/lactate/glutamate closed.",
-        "glucose": "Examples model / Mao 2018 HCT116 monolayer parameters: max 4.272 fmol/cell/min, Km 0.092 mM; calibrated example value, not a new fit.",
-        "glutamine": "Hao 2016 HCT116 WT 2 mM [U-13C5]Gln consumption 76.8 fmol/cell/h = 1.28 fmol/cell/min; scenario explicitly assumes Km=2 mM to derive max=2.56 fmol/cell/min (illustrative transfer, not calibrated).",
-        "glycolysis": "Frozen Grassian HCT116 21% O2 yield 498.6/302.2 = 1.6499 lactate/glucose; 2% vs 21% glucose factor 752.4/302.2 and hypoxic yield 1416/752.4 = 1.8820.",
-        "membrane": "Mao et al. 2018 S1 Eq. S8 reversible membrane exchange U=(kin*C_ex-kout*C_in)*V^(2/3). kin=kout=83.4 micron/min is the Eq. S8 equivalent of examples/metabolism/membrane.py symmetric conductance 7.8493 1/min at V=1200 um^3; coupled cells use default V=2494 um^3 and initial intracellular concentration 0 mM. This is an illustrative mechanism comparison, not a refit or validation.",
-        "oxygen": "Examples model / Mao 2018 HCT116: max 3.81 fmol/cell/min, Km 0.00133 mM; hypoxic factor 0.5 is an explicit relative transfer from Fan 2013 citing Frezza 2011 HCT116 hypoxia OCR ~50%."
-      },
       "steps": [
         {
           "boundary_oxygen_mM": 0.02,
@@ -570,17 +559,6 @@
     },
     "membrane": {
       "case": "membrane",
-      "provenance": {
-        "adaptation": "Existing examples/tests illustrative HCT116 oxygen memory: threshold 0.05 mM, induction 1 min, recovery 2 min; not fitted in this coupled case.",
-        "assay": "Assay events use the well-mixed concentration bookkeeping in examples/metabolism/assay_volume.py: at 1.25 min replace 50% glucose with 0.5 mM fresh medium, and at 1.5 min evaporate 20% of lactate-containing medium (concentrate remaining solute). Explicit illustrative assay events, not fitted protocol parameters.",
-        "conversion": "Gaglio 2020 HCT116 control glutamate export / glutamine uptake = 0.0418/0.255 = 0.16392; same yield normoxia/hypoxia (no oxygen dependence asserted).",
-        "geometry": "One 20,000 um^3 voxel with two HCT116 cells in examples/metabolism/coupled_cells.csv; open Dirichlet oxygen boundary switches 0.02->0.2 mM at 1.0 min; glucose/glutamine/lactate/glutamate closed.",
-        "glucose": "Examples model / Mao 2018 HCT116 monolayer parameters: max 4.272 fmol/cell/min, Km 0.092 mM; calibrated example value, not a new fit.",
-        "glutamine": "Hao 2016 HCT116 WT 2 mM [U-13C5]Gln consumption 76.8 fmol/cell/h = 1.28 fmol/cell/min; scenario explicitly assumes Km=2 mM to derive max=2.56 fmol/cell/min (illustrative transfer, not calibrated).",
-        "glycolysis": "Frozen Grassian HCT116 21% O2 yield 498.6/302.2 = 1.6499 lactate/glucose; 2% vs 21% glucose factor 752.4/302.2 and hypoxic yield 1416/752.4 = 1.8820.",
-        "membrane": "Mao et al. 2018 S1 Eq. S8 reversible membrane exchange U=(kin*C_ex-kout*C_in)*V^(2/3). kin=kout=83.4 micron/min is the Eq. S8 equivalent of examples/metabolism/membrane.py symmetric conductance 7.8493 1/min at V=1200 um^3; coupled cells use default V=2494 um^3 and initial intracellular concentration 0 mM. This is an illustrative mechanism comparison, not a refit or validation.",
-        "oxygen": "Examples model / Mao 2018 HCT116: max 3.81 fmol/cell/min, Km 0.00133 mM; hypoxic factor 0.5 is an explicit relative transfer from Fan 2013 citing Frezza 2011 HCT116 hypoxia OCR ~50%."
-      },
       "steps": [
         {
           "boundary_oxygen_mM": 0.02,
@@ -1138,17 +1116,6 @@
     },
     "membrane_assay": {
       "case": "membrane_assay",
-      "provenance": {
-        "adaptation": "Existing examples/tests illustrative HCT116 oxygen memory: threshold 0.05 mM, induction 1 min, recovery 2 min; not fitted in this coupled case.",
-        "assay": "Assay events use the well-mixed concentration bookkeeping in examples/metabolism/assay_volume.py: at 1.25 min replace 50% glucose with 0.5 mM fresh medium, and at 1.5 min evaporate 20% of lactate-containing medium (concentrate remaining solute). Explicit illustrative assay events, not fitted protocol parameters.",
-        "conversion": "Gaglio 2020 HCT116 control glutamate export / glutamine uptake = 0.0418/0.255 = 0.16392; same yield normoxia/hypoxia (no oxygen dependence asserted).",
-        "geometry": "One 20,000 um^3 voxel with two HCT116 cells in examples/metabolism/coupled_cells.csv; open Dirichlet oxygen boundary switches 0.02->0.2 mM at 1.0 min; glucose/glutamine/lactate/glutamate closed.",
-        "glucose": "Examples model / Mao 2018 HCT116 monolayer parameters: max 4.272 fmol/cell/min, Km 0.092 mM; calibrated example value, not a new fit.",
-        "glutamine": "Hao 2016 HCT116 WT 2 mM [U-13C5]Gln consumption 76.8 fmol/cell/h = 1.28 fmol/cell/min; scenario explicitly assumes Km=2 mM to derive max=2.56 fmol/cell/min (illustrative transfer, not calibrated).",
-        "glycolysis": "Frozen Grassian HCT116 21% O2 yield 498.6/302.2 = 1.6499 lactate/glucose; 2% vs 21% glucose factor 752.4/302.2 and hypoxic yield 1416/752.4 = 1.8820.",
-        "membrane": "Mao et al. 2018 S1 Eq. S8 reversible membrane exchange U=(kin*C_ex-kout*C_in)*V^(2/3). kin=kout=83.4 micron/min is the Eq. S8 equivalent of examples/metabolism/membrane.py symmetric conductance 7.8493 1/min at V=1200 um^3; coupled cells use default V=2494 um^3 and initial intracellular concentration 0 mM. This is an illustrative mechanism comparison, not a refit or validation.",
-        "oxygen": "Examples model / Mao 2018 HCT116: max 3.81 fmol/cell/min, Km 0.00133 mM; hypoxic factor 0.5 is an explicit relative transfer from Fan 2013 citing Frezza 2011 HCT116 hypoxia OCR ~50%."
-      },
       "steps": [
         {
           "boundary_oxygen_mM": 0.02,
@@ -1706,17 +1673,6 @@
     },
     "no_conversion": {
       "case": "no_conversion",
-      "provenance": {
-        "adaptation": "Existing examples/tests illustrative HCT116 oxygen memory: threshold 0.05 mM, induction 1 min, recovery 2 min; not fitted in this coupled case.",
-        "assay": "Assay events use the well-mixed concentration bookkeeping in examples/metabolism/assay_volume.py: at 1.25 min replace 50% glucose with 0.5 mM fresh medium, and at 1.5 min evaporate 20% of lactate-containing medium (concentrate remaining solute). Explicit illustrative assay events, not fitted protocol parameters.",
-        "conversion": "Gaglio 2020 HCT116 control glutamate export / glutamine uptake = 0.0418/0.255 = 0.16392; same yield normoxia/hypoxia (no oxygen dependence asserted).",
-        "geometry": "One 20,000 um^3 voxel with two HCT116 cells in examples/metabolism/coupled_cells.csv; open Dirichlet oxygen boundary switches 0.02->0.2 mM at 1.0 min; glucose/glutamine/lactate/glutamate closed.",
-        "glucose": "Examples model / Mao 2018 HCT116 monolayer parameters: max 4.272 fmol/cell/min, Km 0.092 mM; calibrated example value, not a new fit.",
-        "glutamine": "Hao 2016 HCT116 WT 2 mM [U-13C5]Gln consumption 76.8 fmol/cell/h = 1.28 fmol/cell/min; scenario explicitly assumes Km=2 mM to derive max=2.56 fmol/cell/min (illustrative transfer, not calibrated).",
-        "glycolysis": "Frozen Grassian HCT116 21% O2 yield 498.6/302.2 = 1.6499 lactate/glucose; 2% vs 21% glucose factor 752.4/302.2 and hypoxic yield 1416/752.4 = 1.8820.",
-        "membrane": "Mao et al. 2018 S1 Eq. S8 reversible membrane exchange U=(kin*C_ex-kout*C_in)*V^(2/3). kin=kout=83.4 micron/min is the Eq. S8 equivalent of examples/metabolism/membrane.py symmetric conductance 7.8493 1/min at V=1200 um^3; coupled cells use default V=2494 um^3 and initial intracellular concentration 0 mM. This is an illustrative mechanism comparison, not a refit or validation.",
-        "oxygen": "Examples model / Mao 2018 HCT116: max 3.81 fmol/cell/min, Km 0.00133 mM; hypoxic factor 0.5 is an explicit relative transfer from Fan 2013 citing Frezza 2011 HCT116 hypoxia OCR ~50%."
-      },
       "steps": [
         {
           "boundary_oxygen_mM": 0.02,
@@ -2274,17 +2230,6 @@
     },
     "no_glycolysis": {
       "case": "no_glycolysis",
-      "provenance": {
-        "adaptation": "Existing examples/tests illustrative HCT116 oxygen memory: threshold 0.05 mM, induction 1 min, recovery 2 min; not fitted in this coupled case.",
-        "assay": "Assay events use the well-mixed concentration bookkeeping in examples/metabolism/assay_volume.py: at 1.25 min replace 50% glucose with 0.5 mM fresh medium, and at 1.5 min evaporate 20% of lactate-containing medium (concentrate remaining solute). Explicit illustrative assay events, not fitted protocol parameters.",
-        "conversion": "Gaglio 2020 HCT116 control glutamate export / glutamine uptake = 0.0418/0.255 = 0.16392; same yield normoxia/hypoxia (no oxygen dependence asserted).",
-        "geometry": "One 20,000 um^3 voxel with two HCT116 cells in examples/metabolism/coupled_cells.csv; open Dirichlet oxygen boundary switches 0.02->0.2 mM at 1.0 min; glucose/glutamine/lactate/glutamate closed.",
-        "glucose": "Examples model / Mao 2018 HCT116 monolayer parameters: max 4.272 fmol/cell/min, Km 0.092 mM; calibrated example value, not a new fit.",
-        "glutamine": "Hao 2016 HCT116 WT 2 mM [U-13C5]Gln consumption 76.8 fmol/cell/h = 1.28 fmol/cell/min; scenario explicitly assumes Km=2 mM to derive max=2.56 fmol/cell/min (illustrative transfer, not calibrated).",
-        "glycolysis": "Frozen Grassian HCT116 21% O2 yield 498.6/302.2 = 1.6499 lactate/glucose; 2% vs 21% glucose factor 752.4/302.2 and hypoxic yield 1416/752.4 = 1.8820.",
-        "membrane": "Mao et al. 2018 S1 Eq. S8 reversible membrane exchange U=(kin*C_ex-kout*C_in)*V^(2/3). kin=kout=83.4 micron/min is the Eq. S8 equivalent of examples/metabolism/membrane.py symmetric conductance 7.8493 1/min at V=1200 um^3; coupled cells use default V=2494 um^3 and initial intracellular concentration 0 mM. This is an illustrative mechanism comparison, not a refit or validation.",
-        "oxygen": "Examples model / Mao 2018 HCT116: max 3.81 fmol/cell/min, Km 0.00133 mM; hypoxic factor 0.5 is an explicit relative transfer from Fan 2013 citing Frezza 2011 HCT116 hypoxia OCR ~50%."
-      },
       "steps": [
         {
           "boundary_oxygen_mM": 0.02,
@@ -2842,17 +2787,6 @@
     },
     "no_memory": {
       "case": "no_memory",
-      "provenance": {
-        "adaptation": "Existing examples/tests illustrative HCT116 oxygen memory: threshold 0.05 mM, induction 1 min, recovery 2 min; not fitted in this coupled case.",
-        "assay": "Assay events use the well-mixed concentration bookkeeping in examples/metabolism/assay_volume.py: at 1.25 min replace 50% glucose with 0.5 mM fresh medium, and at 1.5 min evaporate 20% of lactate-containing medium (concentrate remaining solute). Explicit illustrative assay events, not fitted protocol parameters.",
-        "conversion": "Gaglio 2020 HCT116 control glutamate export / glutamine uptake = 0.0418/0.255 = 0.16392; same yield normoxia/hypoxia (no oxygen dependence asserted).",
-        "geometry": "One 20,000 um^3 voxel with two HCT116 cells in examples/metabolism/coupled_cells.csv; open Dirichlet oxygen boundary switches 0.02->0.2 mM at 1.0 min; glucose/glutamine/lactate/glutamate closed.",
-        "glucose": "Examples model / Mao 2018 HCT116 monolayer parameters: max 4.272 fmol/cell/min, Km 0.092 mM; calibrated example value, not a new fit.",
-        "glutamine": "Hao 2016 HCT116 WT 2 mM [U-13C5]Gln consumption 76.8 fmol/cell/h = 1.28 fmol/cell/min; scenario explicitly assumes Km=2 mM to derive max=2.56 fmol/cell/min (illustrative transfer, not calibrated).",
-        "glycolysis": "Frozen Grassian HCT116 21% O2 yield 498.6/302.2 = 1.6499 lactate/glucose; 2% vs 21% glucose factor 752.4/302.2 and hypoxic yield 1416/752.4 = 1.8820.",
-        "membrane": "Mao et al. 2018 S1 Eq. S8 reversible membrane exchange U=(kin*C_ex-kout*C_in)*V^(2/3). kin=kout=83.4 micron/min is the Eq. S8 equivalent of examples/metabolism/membrane.py symmetric conductance 7.8493 1/min at V=1200 um^3; coupled cells use default V=2494 um^3 and initial intracellular concentration 0 mM. This is an illustrative mechanism comparison, not a refit or validation.",
-        "oxygen": "Examples model / Mao 2018 HCT116: max 3.81 fmol/cell/min, Km 0.00133 mM; hypoxic factor 0.5 is an explicit relative transfer from Fan 2013 citing Frezza 2011 HCT116 hypoxia OCR ~50%."
-      },
       "steps": [
         {
           "boundary_oxygen_mM": 0.02,
@@ -3416,7 +3350,6 @@
     "hypoxia_memory_abs": 1e-06,
     "intracellular_mM_abs": 1e-06
   },
-  "decision_rule": "Native GPU must match independent reference within tolerances for all cases, satisfy budgets/nonnegativity/limits, show expected disabled/pairwise changes, and match uninterrupted trajectory after checkpoint-resume through the switch; otherwise isolate first difference before advancing.",
   "expected_limits": {
     "concentrations_nonnegative": true,
     "glucose_budget": "initial glucose amount - final glucose amount = sum realized glucose uptake over all cells and steps",
@@ -3466,8 +3399,6 @@
     "low_mM": 0.02,
     "time_min": 1.0
   },
-  "priority": "coupled established-process benchmark before isolated audits",
-  "status": "frozen-before-native-run",
   "units": {
     "cell_flux": "fmol/cell/min",
     "concentration": "mM",

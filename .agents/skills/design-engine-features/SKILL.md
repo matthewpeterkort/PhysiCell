@@ -1,6 +1,6 @@
 ---
 name: design-engine-features
-description: Design, implement, refactor or review PhysiCell engine features. Use for model inputs, resident state, cell lifecycle, field exchange, shared C++/Kokkos kernels, snapshots and restart. Skip standalone literature review and Python-only assay analysis.
+description: Design, implement or review PhysiCell features across Python and YAML inputs, C++ and Kokkos kernels, cell and field state, lifecycle, snapshots and restart.
 ---
 
 # Design PhysiCell engine features
@@ -19,10 +19,11 @@ In the current plan or review, name the quantity, units, lifetime, writer, consu
 
 ## Put each decision at its boundary
 
-1. Parse external inputs in the Python and native entry points that accept them. Exercise direct YAML too. Reject invalid units, missing required coefficients and incompatible combinations there. Resolve names and pack typed indices and parameters before launching kernels. Validate checkpoint compatibility at restore. Trust the resolved types inside the simulation.
-2. Keep allocations with the existing host storage owner. Give device code a small borrowed view over just the columns it needs. Centralize optional storage and disabled behavior in that view or skip an entire disabled phase. Preserve real runtime checks such as available mass, capacity and concurrent writes.
-3. Keep the timestep responsible for ordering. Let each phase consume explicit inputs and publish its result once. Share equations across backends. Keep backend operations in GPU adapters. When mechanisms interact, identify which phase owns each budget and whether consumers read the old or updated value.
-4. Let output code serialize captured state. Retain archive order and the meaning of existing fields. Version an unavoidable format change and test its compatibility policy.
+1. Parse external inputs in the Python and native entry points that accept them. Exercise direct YAML too. Reject invalid units, missing required coefficients, unknown or removed keys and incompatible combinations there. Resolve names and pack typed indices and parameters before launching kernels. Validate checkpoint compatibility at restore. Trust the resolved types inside the simulation.
+2. Give the model author control over named fields, rates, yields, thresholds and couplings. State the units. Keep conservation, unit conversions and numerical bounds in the shared equation. Preserve inheritance. A child that omits `metabolism` inherits its parent's block. `Metabolism()` or `metabolism: {uptake: []}` clears it. A disabled mechanism must have no effect.
+3. Keep allocations with the existing host storage owner. Give device code a small borrowed view over just the columns it needs. Centralize optional storage and disabled behavior in that view or skip an entire disabled phase. Preserve real runtime checks such as available mass, capacity and concurrent writes.
+4. Keep the timestep responsible for ordering. Let each phase consume explicit inputs and publish its result once. Share equations across backends. Keep backend operations in GPU adapters. When mechanisms interact, identify which phase owns each budget and whether consumers read the old or updated value.
+5. Let output code serialize captured state. Retain archive order and the meaning of existing fields. Version an unavoidable format change and test its compatibility policy.
 
 ## Review division and relocation as different events
 
@@ -42,5 +43,5 @@ Trace seeding and later insertion, type changes, ingestion, death, removal, slot
 - Read the shared callers. If a new feature adds a chain of pointer checks, a per-column loop or a biological equation there, move the behavior into the owning type. A wrapper accepting the entire `resident_view` and repeating those assignments still leaks the dependency. Remove the old path in the same change.
 - Preserve types when moving code into a header. If an include cycle appears, extract the shared type or pass a narrower view. For example, pass [one cell’s metabolic flux row](../../../src/simulation/population/phenotype/metabolic_fluxes.h) to a consumer. The storage type alone calculates the offset. Reject a change that makes consumers reconstruct it from a raw pointer, width and slot.
 - Read the feature alone. Its state transitions should be understandable without reconstructing them from the scheduler. Prefer direct typed calls. Avoid a generic callback registry, virtual dispatch or a catch-all feature container.
-- Exercise the invariant with a small deterministic test. For state changes, force the relevant transitions, including a non-tail removal, disabled behavior and restart. Assert by stable ID. Test invalid input at the entry point.
-- Run the affected native path and a coupled case with other features enabled. Follow [build guidance](../../../AGENTS.md#fast-iteration) and [calibrate-biology](../calibrate-biology/SKILL.md) for biological evidence. Report the tested backends, any remaining gaps and whether the change preserved the existing numerical behavior.
+- Test the smallest case that can expose an error. For instance, vary an uptake rate with release disabled and then enabled. Check that the product follows actual consumption under limited supply. Verify disabled behavior, invalid input and affected lifecycle transitions by stable ID.
+- When equations change, compare the native path to a Python calculation with the same inputs. Run the nearest coupled case and check resource budgets and restart consistency. Follow the [build guidance](../../../AGENTS.md#fast-iteration) and report which backends ran.

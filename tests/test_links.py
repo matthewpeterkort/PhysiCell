@@ -25,3 +25,5 @@ def test_pages_and_citations(tmp_path, monkeypatch):
     ]
     page.write_text("[data](docs/benchmarks/run/runs.csv)\n[section](docs/user%20guide.md#results)\n")
     assert not check_links.check(tmp_path)
+    guide.unlink()
+    assert check_links.check(tmp_path) == ["README.md:2 missing target docs/user%20guide.md#results"]

@@ -1,9 +1,0 @@
-cell_line,split,day,readout,spatial_um,homogeneous_um
-WM983,held_out,6,hypoxic,173.543047710434,0.0
-WM983,held_out,6,inhibited,0.0,0.0
-WM983,held_out,6,necrotic,137.11853209575034,0.0
-WM983,held_out,6,outer,182.65502331084758,225.46139044766184
-WM983,calibration,8,hypoxic,178.72413436089693,0.0
-WM983,calibration,8,inhibited,176.80936914991685,0.0
-WM983,calibration,8,necrotic,142.39247298894264,0.0
-WM983,calibration,8,outer,311.00163674558536,305.7555416997226

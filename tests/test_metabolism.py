@@ -21,34 +21,7 @@ from physicell import (
 )
 from resident_cases import ROOT, launch, read_model, write_model
 
-from examples.metabolism.exchange import (
-    BARNES_BASELINE,
-    BARNES_LACTIC_ACID,
-    BLONDEEL,
-    GAGLIO_LACTATE_PER_GLUCOSE,
-    MONOLAYER_YIELD,
-    comparisons,
-    depletion,
-    forecast_glucose,
-    late_balance,
-)
-
 EXAMPLE = ROOT / "examples/metabolism/model.yaml"
-
-
-def test_exchange_forecast_and_carbon_balance():
-    initial, day_two = BLONDEEL[0][1], BLONDEEL[1][1]
-    for day, *_ in BLONDEEL[1:]:
-        remaining = forecast_glucose(initial, day_two, day)
-        assert depletion(initial, remaining) == pytest.approx(depletion(initial, day_two) * day / 2)
-    # Water loss changes concentration without supplying any additional carbon.
-    gain, ceiling, loss = late_balance()
-    _, g4, l4, _, _ = BLONDEEL[2]
-    _, g11, l11, _, _ = BLONDEEL[-1]
-    assert gain == pytest.approx(l11 - l4)
-    assert ceiling == pytest.approx(2 * (g4 - g11))
-    assert (1 - loss) * l11 - l4 == pytest.approx(2 * (g4 - (1 - loss) * g11))
-    assert 0 < MONOLAYER_YIELD <= 2
 
 
 def test_typed_metabolism_round_trip(tmp_path):
@@ -187,10 +160,17 @@ def test_typed_membrane_rejects_unusable_inputs(change, message):
         MembraneExchange(**{"substrate": "glucose", "kin": 1, "kout": 1, **change})
 
 
+def test_membrane_optional_fractions_default_inert():
+    exchange = MembraneExchange(substrate="glucose", kin=1, kout=1)
+    assert exchange.initial_concentration == 0
+    assert exchange.lysis_release_fraction == 0
+    assert exchange.ingestion_transfer_fraction == 0
+
+
 def test_glycolysis_round_trip_and_removal(tmp_path):
     glucose = MichaelisMenten(substrate="sugar", max_rate=4, half_saturation=1)
     pathway = Glycolysis(glucose="sugar", lactate="product", lactate_per_glucose=1,
-                         hypoxic_uptake_factor=2, hypoxic_lactate_per_glucose=1.8)
+                         hypoxic_lactate_per_glucose=1.8)
     metabolism = Metabolism(uptake=[glucose], glycolysis=pathway)
     model = Model.from_yaml(EXAMPLE)
     tumor = model.get_cell_type("HCT116")
@@ -206,7 +186,7 @@ def test_glycolysis_round_trip_and_removal(tmp_path):
         Metabolism(glycolysis=pathway)
 
 
-def test_hypoxic_uptake_factor_round_trip_and_conflict(tmp_path):
+def test_hypoxic_uptake_factor_round_trip(tmp_path):
     glucose = MichaelisMenten(substrate="glucose", max_rate=5.4, half_saturation=0.092)
     oxygen = MichaelisMenten(substrate="oxygen", max_rate=3.81, half_saturation=0.00133,
                              hypoxic_uptake_factor=0.25)
@@ -223,20 +203,32 @@ def test_hypoxic_uptake_factor_round_trip_and_conflict(tmp_path):
     with pytest.raises(ValueError, match="hypoxic_uptake_factor"):
         MichaelisMenten(substrate="oxygen", max_rate=3.81, half_saturation=0.00133,
                         hypoxic_uptake_factor=0)
-    pathway = Glycolysis(lactate_per_glucose=1, hypoxic_uptake_factor=2)
-    with pytest.raises(ValueError, match="once per substrate"):
-        Metabolism(uptake=[MichaelisMenten(substrate="glucose", max_rate=5.4, half_saturation=0.092,
-                                           hypoxic_uptake_factor=2)], glycolysis=pathway)
+    with pytest.raises(TypeError, match="unexpected keyword"):
+        Glycolysis(glucose="glucose", lactate="lactate", lactate_per_glucose=1,
+                   hypoxic_uptake_factor=2)
+
+
+def test_glycolysis_requires_explicit_substrates_and_migrates_factor():
+    with pytest.raises(TypeError):
+        Glycolysis(lactate_per_glucose=1)
+    with pytest.raises(ValueError, match="explicit glucose and lactate"):
+        Metabolism._read({"uptake": [], "glycolysis": {"lactate_per_glucose": 1}})
+    with pytest.raises(ValueError, match="moved to uptake"):
+        Metabolism._read({"uptake": [], "glycolysis": {
+            "glucose": "glucose", "lactate": "lactate",
+            "lactate_per_glucose": 1, "hypoxic_uptake_factor": 2}})
+    with pytest.raises(ValueError, match="cannot exceed two"):
+        Glycolysis(glucose="glucose", lactate="lactate", lactate_per_glucose=2.1)
 
 
 @pytest.mark.parametrize("change", [
     {"glucose": "lactate"}, {"lactate": ""}, {"lactate_per_glucose": 2.1},
     {"lactate_per_glucose": -0.1}, {"hypoxic_lactate_per_glucose": math.nan},
-    {"hypoxic_uptake_factor": False}, {"hypoxic_uptake_factor": 0},
 ])
 def test_invalid_glycolysis_inputs(change):
     with pytest.raises(ValueError):
-        Glycolysis(**{"lactate_per_glucose": 1, **change})
+        Glycolysis(**{"glucose": "glucose", "lactate": "lactate",
+                      "lactate_per_glucose": 1, **change})
 
 
 def test_conversion_round_trip_and_conflicts(tmp_path):
@@ -339,7 +331,8 @@ def test_membrane_glycolysis_uses_consumed_not_imported_glucose(tmp_path):
     fields[0]["initial_condition"] = 0.5
     metabolism = model["cell_definitions"][0]["phenotype"]["metabolism"]
     metabolism["membrane"][0]["initial_concentration"] = 0.0
-    metabolism["glycolysis"] = {"lactate_per_glucose": 1.5}
+    metabolism["glycolysis"] = {
+        "glucose": "glucose", "lactate": "lactate", "lactate_per_glucose": 1.5}
     final = simulate(model, tmp_path / "release")
     uptake = float(final.cell_column("metabolic_uptake_glucose")[0])
     consumption = float(final.cell_column("metabolic_consumption_glucose")[0])
@@ -438,7 +431,8 @@ def test_membrane_pool_division_and_rule_signals(tmp_path):
 
 
 @pytest.mark.gpu
-@pytest.mark.parametrize(("transfer", "expected"), [(1.0, 0.5), (0.5, 0.25), (0.0, 0.0)])
+@pytest.mark.parametrize(("transfer", "expected"),
+                         [(1.0, 0.5), (0.5, 0.25), (0.0, 0.0), (None, 0.0)])
 def test_membrane_pool_transfers_on_ingestion(tmp_path, transfer, expected):
     model = membrane_model()
     fields = model["microenvironment_setup"]["substrates"]
@@ -450,7 +444,10 @@ def test_membrane_pool_transfers_on_ingestion(tmp_path, transfer, expected):
     idle.update(name="idle", ID=1)
     idle["phenotype"]["metabolism"] = deepcopy(eater["phenotype"]["metabolism"])
     idle["phenotype"]["metabolism"]["membrane"][0]["initial_concentration"] = 1.0
-    eater["phenotype"]["metabolism"]["membrane"][0]["ingestion_transfer_fraction"] = transfer
+    if transfer is None:
+        eater["phenotype"]["metabolism"]["membrane"][0].pop("ingestion_transfer_fraction", None)
+    else:
+        eater["phenotype"]["metabolism"]["membrane"][0]["ingestion_transfer_fraction"] = transfer
     model["cell_definitions"].append(idle)
     eater["phenotype"]["cell_interactions"] = {
         "live_phagocytosis_rates": [{"name": "idle", "value": 100}]}
@@ -460,7 +457,8 @@ def test_membrane_pool_transfers_on_ingestion(tmp_path, transfer, expected):
     assert final.cell_column("cell_type").tolist() == [0]
     assert float(final.cell_column("intracellular_glucose")[0]) == pytest.approx(expected, rel=1e-5, abs=1e-7)
     assert float(final.cell_column("total_volume")[0]) == pytest.approx(4988.0, rel=1e-5)
-    assert float(final.cell_column("fraction_transferred_when_ingested")[0, 0]) == pytest.approx(transfer)
+    assert float(final.cell_column("fraction_transferred_when_ingested")[0, 0]) == pytest.approx(
+        0.0 if transfer is None else transfer)
 
 
 @pytest.mark.gpu
@@ -567,7 +565,7 @@ def test_lactate_release_uses_realized_uptake(tmp_path, sparse):
     types[0]["phenotype"]["mechanics"] = {"cell_cell_repulsion_strength": 0, "cell_cell_adhesion_strength": 0}
     types[0]["phenotype"]["metabolism"] = {
         "uptake": [{"substrate": "glucose", "max_rate": 8, "half_saturation": 1}],
-        "glycolysis": {"lactate_per_glucose": 1},
+        "glycolysis": {"glucose": "glucose", "lactate": "lactate", "lactate_per_glucose": 1},
     }
     fast = dict(deepcopy(types[0]), name="fast", ID=1)
     fast["phenotype"]["metabolism"]["uptake"][0]["max_rate"] = 24
@@ -682,8 +680,11 @@ def test_glycolysis_switch_and_restart(tmp_path, layout):
     model["boundary_schedule"] = [{"time": 0.5, "substrate": "oxygen", "concentration": 0.2}]
     phenotype = model["cell_definitions"][0]["phenotype"]
     phenotype["adaptation"] = {"oxygen": "oxygen", "threshold": 0.05, "induction_time": 1, "recovery_time": 2}
+    next(item for item in phenotype["metabolism"]["uptake"]
+         if item["substrate"] == "glucose")["hypoxic_uptake_factor"] = 2
     phenotype["metabolism"]["glycolysis"] = {
-        "lactate_per_glucose": 1, "hypoxic_uptake_factor": 2, "hypoxic_lactate_per_glucose": 1.8,
+        "glucose": "glucose", "lactate": "lactate",
+        "lactate_per_glucose": 1, "hypoxic_lactate_per_glucose": 1.8,
     }
     checkpoint = tmp_path / "state.pc"
     flags = ("--snapshot-format", layout)
@@ -748,7 +749,8 @@ def test_death_and_scheduled_insertion_use_the_correct_kinetics(tmp_path):
     model["cell_definitions"][0]["phenotype"]["death"][0]["death_rate"] = 100
     fields = model["microenvironment_setup"]["substrates"]
     fields.append(dict(fields[0], name="lactate", initial_condition=0))
-    model["cell_definitions"][0]["phenotype"]["metabolism"]["glycolysis"] = {"lactate_per_glucose": 1.5}
+    model["cell_definitions"][0]["phenotype"]["metabolism"]["glycolysis"] = {
+        "glucose": "glucose", "lactate": "lactate", "lactate_per_glucose": 1.5}
     model["cell_definitions"].append({
         "name": "new", "ID": 1, "parent_type": "HCT116", "phenotype": {}
     })
@@ -796,19 +798,3 @@ def test_ingestion_moves_last_cells_flux_with_its_id(tmp_path):
     final = simulate(model, tmp_path / "ingestion")
     assert final.cell_column("ID").tolist() == [2, 1]
     np.testing.assert_allclose(final.cell_column("metabolic_uptake_glucose"), [4.272 / 1.092] * 2, rtol=1e-6)
-
-
-def test_barnes_hct116_lactate_evidence_and_lactic_acid_condition():
-    assert BARNES_BASELINE.glucose == pytest.approx(506.0)
-    assert BARNES_BASELINE.lactate == pytest.approx(995.6)
-    assert BARNES_BASELINE.yield_ratio == pytest.approx(995.6 / 506.0)
-    assert BARNES_BASELINE.yield_ratio == pytest.approx(GAGLIO_LACTATE_PER_GLUCOSE, rel=0.02)
-    assert BARNES_LACTIC_ACID.glucose == pytest.approx(409.9)
-    assert BARNES_LACTIC_ACID.lactate == pytest.approx(1027.1)
-    rows = [row for row in comparisons() if row.study == "Barnes"]
-    yields = [row for row in rows if row.quantity == "lactate per glucose"]
-    assert len(yields) == 2
-    assert any(row.observed == pytest.approx(BARNES_BASELINE.yield_ratio) for row in yields)
-    acid = [row for row in rows if "10 mM lactic acid" in row.condition]
-    assert len(acid) == 2
-    assert {row.quantity for row in acid} == {"lactate release", "glucose uptake"}

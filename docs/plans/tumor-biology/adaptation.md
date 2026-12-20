@@ -1,31 +1,27 @@
 # 3. Cellular adaptation
 
-[Plan index](README.md) · Builds on [growth regulation](growth.md).
-
-**Question.** Do two cells at the same oxygen concentration behave differently because one experienced prolonged hypoxia?
+[Plan index](README.md) · Consumed by uptake scaling and phenotype rules.
 
 ## Configuration and state
 
-Start with a bounded, reversible stress signal. Use one concentration threshold, an induction time and a recovery time, all supplied by the experiment. The proposed API separates the input history from its consequences.
+`HypoxiaResponse` defines one bounded scalar memory per participating cell:
 
 ```python
-tumor.configure(adaptation=HypoxiaResponse(
+cell.configure(adaptation=HypoxiaResponse(
     oxygen="oxygen", threshold=oxygen_threshold,
     induction_time=induction_minutes, recovery_time=recovery_minutes,
+    initial=initial_memory,
 ))
 ```
 
-The state is one scalar per participating cell in [resident storage](../../../src/simulation/population/storage/columns.h). Its value ranges from zero to one. During low oxygen it approaches one with the induction time constant. During adequate oxygen it approaches zero with the recovery time constant. Use the exact exponential update for a constant input over an interval. A separate rule can consume the resulting signal. The state represents a testable memory hypothesis. It cannot be interpreted as a measured protein concentration.
+`oxygen` names the field; threshold uses that field's units; induction and recovery times use simulation time units and must be positive; `initial` is in [0,1]. Below threshold the memory approaches one with the induction time constant; at or above threshold it approaches zero with the recovery time constant. The update is the exact exponential for the interval constant input. The scalar is intensive and is not a measured protein concentration.
 
-## Delivery
+The configured oxygen field must be distinct from release substrates when a hypoxic conversion or glycolysis yield is active. `phenotype.metabolism.uptake[].hypoxic_uptake_factor` is the single multiplier for uptake scaling; it is inert at one and requires `adaptation` when non-one. A removed `glycolysis.hypoxic_uptake_factor` key is rejected in both Python and YAML readers.
 
-1. Define a model-level, piecewise-constant external concentration schedule using simulation time, a named substrate and a boundary region. Resolve times against the diffusion clock, reject conflicting changes and save the schedule cursor in the checkpoint. Use the [existing step order](../../../src/engine/run.cpp) and keep cell insertion independent.
-2. Integrate exposure over elapsed transport intervals before the next phenotype read. A short exposure between two phenotype updates must still count. Do not integrate a fictitious interval at time zero.
-3. Start new cells at a declared baseline. Copy the intensive state on same-type division, preserve it through relocation and stop updates on death. Require an explicit mapping for a different response on type change or fusion. Never transfer the engulfed cell's stress through ingestion.
-4. Expose the scalar in snapshots and as a rule input. Test an effect on one downstream target at a time. Only add more state if a one-variable model fails a measured recovery curve.
+## Ordering and lifecycle
 
-## Acceptance
+Boundary changes update already fixed faces at the scheduled diffusion step. After transport, hypoxia memory advances over the elapsed transport interval before the next phenotype read; a short low-oxygen interval still counts and time zero is not integrated. Seed/insert starts at `initial`; same-type division copies intensive memory; relocation preserves it; death stops updates; type change resets to the destination `initial`; ingestion does not transfer the target's memory. Snapshots expose the scalar and rule input `hypoxia memory`; checkpoint/restart preserves it.
 
-Check exact pulse and recovery curves, identical final oxygen with different histories, zero-length pulses, checkpoint at a switch and interval refinement. The memoryless control sees the same final field.
+## Verification
 
-Use [Murphy et al.](https://journals.plos.org/ploscompbiol/article?id=10.1371/journal.pcbi.1010833) to test reoxygenation. Fit response times on one switch protocol and predict another. Score recovery of proliferation and core position separately. If a necrotic core moves, check mechanics and clearance before attributing the displacement to cellular memory.
+Tests cover exact pulse/recovery, identical final oxygen with different histories, disabled/zero memory, boundary schedule timing, checkpoint across a switch, interval refinement, lifecycle transitions and GPU/precision parity. A zero-factor uptake control must leave unreached fields and ordinary non-metabolic cells unchanged.

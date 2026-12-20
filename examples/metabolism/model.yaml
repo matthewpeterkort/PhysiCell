@@ -1,4 +1,4 @@
-# One representative HCT116 cell in 2 nL of well-mixed medium.
+# Single-cell numerical fixture in 2 nL. All rates below belong to this example.
 domain:
   x_min: -100
   x_max: 100

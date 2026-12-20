@@ -247,9 +247,8 @@ def test_hypoxic_uptake_requires_adaptation(tmp_path):
     ({"lactate": "missing"}, "Unknown metabolic substrate"),
     ({"lactate_per_glucose": 2.1}, "between zero and two"),
     ({"hypoxic_lactate_per_glucose": -1}, "between zero and two"),
-    ({"hypoxic_uptake_factor": 0}, "must be positive"),
-    ({"hypoxic_uptake_factor": 2}, "requires a hypoxia response"),
     ({"hypoxic_lactate_per_glucose": 1.25}, "requires a hypoxia response"),
+    ({"hypoxic_uptake_factor": 2}, "moved to uptake"),
     ({"rate": 1}, "Unknown glycolysis setting"),
 ])
 def test_invalid_glycolysis(tmp_path, change, error):
@@ -257,11 +256,46 @@ def test_invalid_glycolysis(tmp_path, change, error):
     fields = settings["microenvironment_setup"]["substrates"]
     fields.append(dict(fields[0], name="lactate", initial_condition=0))
     metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
-    metabolism["glycolysis"] = {"lactate_per_glucose": 1.5, **change}
+    metabolism["glycolysis"] = {
+        "glucose": "glucose", "lactate": "lactate",
+        "lactate_per_glucose": 1.5, **change,
+    }
     path = tmp_path / "model.yaml"
     path.write_text(yaml.safe_dump(settings))
     result = validate("--validate", path)
     assert result.returncode == 1 and error in result.stderr
+
+
+@pytest.mark.parametrize("missing", ["glucose", "lactate"])
+def test_glycolysis_requires_explicit_field_names(tmp_path, missing):
+    settings = yaml.safe_load(METABOLISM.read_text())
+    fields = settings["microenvironment_setup"]["substrates"]
+    fields.append(dict(fields[0], name="lactate", initial_condition=0))
+    metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
+    pathway = {"glucose": "glucose", "lactate": "lactate", "lactate_per_glucose": 1.5}
+    pathway.pop(missing)
+    metabolism["glycolysis"] = pathway
+    path = tmp_path / "model.yaml"
+    path.write_text(yaml.safe_dump(settings))
+    result = validate("--validate", path)
+    assert result.returncode == 1 and f"missing required field {missing}" in result.stderr
+
+
+def test_glycolysis_yield_bound_is_structural(tmp_path):
+    settings = yaml.safe_load(METABOLISM.read_text())
+    fields = settings["microenvironment_setup"]["substrates"]
+    fields.append(dict(fields[0], name="lactate", initial_condition=0))
+    metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
+    metabolism["glycolysis"] = {
+        "glucose": "glucose", "lactate": "lactate", "lactate_per_glucose": 2.0}
+    path = tmp_path / "model.yaml"
+    path.write_text(yaml.safe_dump(settings))
+    result = validate("--validate", path)
+    assert result.returncode == 0, result.stderr
+    metabolism["glycolysis"]["lactate_per_glucose"] = 2.1
+    path.write_text(yaml.safe_dump(settings))
+    result = validate("--validate", path)
+    assert result.returncode == 1 and "between zero and two" in result.stderr
 
 
 @pytest.mark.parametrize(("change", "error"), [
@@ -293,7 +327,7 @@ def test_duplicate_conversion_product_with_glycolysis(tmp_path):
     fields = settings["microenvironment_setup"]["substrates"]
     fields.append(dict(fields[0], name="lactate", initial_condition=0))
     metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
-    metabolism["glycolysis"] = {"lactate_per_glucose": 1}
+    metabolism["glycolysis"] = {"glucose": "glucose", "lactate": "lactate", "lactate_per_glucose": 1}
     metabolism["conversions"] = [{
         "substrate": "glucose", "product": "lactate", "yield_per_uptake": 0.5,
     }]

@@ -59,17 +59,6 @@ MEMBRANE_KOUT = 83.4
 MEMBRANE_INITIAL = 0.0
 MEMBRANE_CELL_VOLUME_UM3 = 2494.0
 
-PROVENANCE = {
-    "glucose": "Examples model / Mao 2018 HCT116 monolayer parameters: max 4.272 fmol/cell/min, Km 0.092 mM; calibrated example value, not a new fit.",
-    "oxygen": "Examples model / Mao 2018 HCT116: max 3.81 fmol/cell/min, Km 0.00133 mM; hypoxic factor 0.5 is an explicit relative transfer from Fan 2013 citing Frezza 2011 HCT116 hypoxia OCR ~50%.",
-    "glutamine": "Hao 2016 HCT116 WT 2 mM [U-13C5]Gln consumption 76.8 fmol/cell/h = 1.28 fmol/cell/min; scenario explicitly assumes Km=2 mM to derive max=2.56 fmol/cell/min (illustrative transfer, not calibrated).",
-    "glycolysis": "Frozen Grassian HCT116 21% O2 yield 498.6/302.2 = 1.6499 lactate/glucose; 2% vs 21% glucose factor 752.4/302.2 and hypoxic yield 1416/752.4 = 1.8820.",
-    "conversion": "Gaglio 2020 HCT116 control glutamate export / glutamine uptake = 0.0418/0.255 = 0.16392; same yield normoxia/hypoxia (no oxygen dependence asserted).",
-    "adaptation": "Existing examples/tests illustrative HCT116 oxygen memory: threshold 0.05 mM, induction 1 min, recovery 2 min; not fitted in this coupled case.",
-    "membrane": "Mao et al. 2018 S1 Eq. S8 reversible membrane exchange U=(kin*C_ex-kout*C_in)*V^(2/3). kin=kout=83.4 micron/min is the Eq. S8 equivalent of examples/metabolism/membrane.py symmetric conductance 7.8493 1/min at V=1200 um^3; coupled cells use default V=2494 um^3 and initial intracellular concentration 0 mM. This is an illustrative mechanism comparison, not a refit or validation.",
-    "assay": "Assay events use the well-mixed concentration bookkeeping in examples/metabolism/assay_volume.py: at 1.25 min replace 50% glucose with 0.5 mM fresh medium, and at 1.5 min evaporate 20% of lactate-containing medium (concentrate remaining solute). Explicit illustrative assay events, not fitted protocol parameters.",
-    "geometry": "One 20,000 um^3 voxel with two HCT116 cells in examples/metabolism/coupled_cells.csv; open Dirichlet oxygen boundary switches 0.02->0.2 mM at 1.0 min; glucose/glutamine/lactate/glutamate closed.",
-}
 
 
 def build_settings(case: str = "full") -> dict:
@@ -121,15 +110,13 @@ def build_settings(case: str = "full") -> dict:
         uptake[1]["hypoxic_uptake_factor"] = OXYGEN_HYPOXIC_FACTOR
         cell["phenotype"]["adaptation"] = {"oxygen": "oxygen", "threshold": HYPOXIA_THRESHOLD,
                                            "induction_time": INDUCTION_TIME, "recovery_time": RECOVERY_TIME, "initial": 0}
-    glycolysis = case != "no_glycolysis"
-    if glycolysis:
-        pathway = {"lactate_per_glucose": LACTATE_PER_GLUCOSE}
-        if memory:
-            pathway.update(hypoxic_uptake_factor=HYPOXIC_GLUCOSE_FACTOR,
-                           hypoxic_lactate_per_glucose=HYPOXIC_LACTATE_PER_GLUCOSE)
-        metabolism["glycolysis"] = pathway
-    elif memory:
         uptake[0]["hypoxic_uptake_factor"] = HYPOXIC_GLUCOSE_FACTOR
+    if case != "no_glycolysis":
+        pathway = {"glucose": "glucose", "lactate": "lactate",
+                   "lactate_per_glucose": LACTATE_PER_GLUCOSE}
+        if memory:
+            pathway["hypoxic_lactate_per_glucose"] = HYPOXIC_LACTATE_PER_GLUCOSE
+        metabolism["glycolysis"] = pathway
     if case != "no_conversion":
         metabolism["conversions"] = [{"substrate": "glutamine", "product": "glutamate",
                                       "yield_per_uptake": GLUTAMATE_YIELD}]
@@ -335,15 +322,13 @@ def reference(case: str = "full") -> dict:
             "medium_event_fmol": dict(event_step),
             "cumulative_event_fmol": dict(cumulative_event),
         })
-    return {"case": case, "steps": rows, "provenance": PROVENANCE}
+    return {"case": case, "steps": rows}
 
 
 def freeze() -> dict:
     references = {case: reference(case) for case in
                   ("full", "no_conversion", "no_glycolysis", "no_memory", "membrane", "membrane_assay")}
     return {
-        "status": "frozen-before-native-run",
-        "priority": "coupled established-process benchmark before isolated audits",
         "units": {"time": "min", "length": "micron", "concentration": "mM", "cell_flux": "fmol/cell/min"},
         "geometry": {"voxel_volume_um3": VOLUME_UM3, "cell_count": CELL_COUNT,
                      "membrane_cell_volume_um3": MEMBRANE_CELL_VOLUME_UM3,
@@ -371,7 +356,6 @@ def freeze() -> dict:
             "budget_fmol_abs": 1e-4,
             "intracellular_mM_abs": 1e-6,
         },
-        "decision_rule": "Native GPU must match independent reference within tolerances for all cases, satisfy budgets/nonnegativity/limits, show expected disabled/pairwise changes, and match uninterrupted trajectory after checkpoint-resume through the switch; otherwise isolate first difference before advancing.",
     }
 
 

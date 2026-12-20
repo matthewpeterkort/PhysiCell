@@ -1,4 +1,4 @@
-"""Checks for the delayed necrotic-core adaptation candidate."""
+"""Synthetic checks for delayed necrotic-core adaptation helpers."""
 
 import pytest
 

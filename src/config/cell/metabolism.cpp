@@ -36,7 +36,7 @@ Membrane_Exchange read_membrane(const Cell_Definition& cell, Config_Node node,
     const auto kout = node.require("kout").as_double();
     const auto initial = node.get("initial_concentration").as_double(0);
     const auto release = node.get("lysis_release_fraction").as_double(0);
-    const auto transfer = node.get("ingestion_transfer_fraction").as_double(1);
+    const auto transfer = node.get("ingestion_transfer_fraction").as_double(0);
     for (const auto& [label, value, allow_zero] : std::array{
              std::tuple{"kin", kin, false}, std::tuple{"kout", kout, false},
              std::tuple{"initial_concentration", initial, true},
@@ -57,12 +57,17 @@ Membrane_Exchange read_membrane(const Cell_Definition& cell, Config_Node node,
 Glycolysis read_glycolysis(const Cell_Definition& cell, Config_Node node, const BioFVM::Microenvironment& field)
 {
     for (const auto& [key, value] : node.members())
+    {
+        if (key == "hypoxic_uptake_factor")
+            throw std::invalid_argument("Glycolysis hypoxic_uptake_factor moved to uptake[].hypoxic_uptake_factor for " +
+                                        cell.name);
         if (key != "glucose" && key != "lactate" && key != "lactate_per_glucose" &&
-            key != "hypoxic_uptake_factor" && key != "hypoxic_lactate_per_glucose")
+            key != "hypoxic_lactate_per_glucose")
             throw std::invalid_argument("Unknown glycolysis setting " + key + " for " + cell.name);
+    }
 
-    const auto glucose = metabolic_substrate(field, node.get("glucose").as_string("glucose"), cell.name);
-    const auto lactate = metabolic_substrate(field, node.get("lactate").as_string("lactate"), cell.name);
+    const auto glucose = metabolic_substrate(field, node.require("glucose").as_string(), cell.name);
+    const auto lactate = metabolic_substrate(field, node.require("lactate").as_string(), cell.name);
     if (glucose == lactate)
         throw std::invalid_argument("Glucose and lactate must be different substrates for " + cell.name);
     if (!cell.phenotype.metabolic_uptake.contains(glucose))
@@ -70,12 +75,10 @@ Glycolysis read_glycolysis(const Cell_Definition& cell, Config_Node node, const 
 
     const auto yield = node.require("lactate_per_glucose").as_double();
     const auto hypoxic_yield = node.get("hypoxic_lactate_per_glucose").as_double(yield);
-    const auto factor = node.get("hypoxic_uptake_factor").as_double(1);
-    if (yield < 0 || yield > 2 || hypoxic_yield < 0 || hypoxic_yield > 2)
+    if (!std::isfinite(yield) || !std::isfinite(hypoxic_yield) ||
+        yield < 0 || yield > 2 || hypoxic_yield < 0 || hypoxic_yield > 2)
         throw std::invalid_argument("Lactate per glucose must be between zero and two for " + cell.name);
-    if (factor <= 0)
-        throw std::invalid_argument("hypoxic_uptake_factor must be positive for " + cell.name);
-    return {glucose, lactate, yield, hypoxic_yield, factor};
+    return {glucose, lactate, yield, hypoxic_yield};
 }
 
 Conversion read_conversion(const Cell_Definition& cell, Config_Node node, const BioFVM::Microenvironment& field)
@@ -148,14 +151,7 @@ void configure_metabolism(Cell_Definition& cell, Config_Node metabolism, const B
             }
         }
         if (glycolysis)
-        {
             cell.phenotype.glycolysis = read_glycolysis(cell, glycolysis, field);
-            const auto glucose = cell.phenotype.glycolysis->glucose;
-            const auto uptake_rate = uptake.find(glucose);
-            if (cell.phenotype.glycolysis->hypoxic_uptake_factor != 1 &&
-                uptake_rate != uptake.end() && uptake_rate->second.hypoxic_uptake_factor != 1)
-                throw std::invalid_argument("Specify the hypoxic uptake factor once per substrate for " + cell.name);
-        }
         if (conversions)
         {
             for (const auto entry : conversions.items())

@@ -1,17 +1,14 @@
-"""Calibrated brightfield tracking of Murphy 2023 necrotic-core movies.
+"""Brightfield spheroid segmentation and tracking helpers.
 
-Thresholds are calibrated against the published Figure AA red (spheroid) and
-cyan (necrotic core) overlays after removing those overlays from the panel.
-Movies have no spatial scale bar, so radii and offsets are pixel-equivalent and
-normalized by the segmented outer radius. Frame times assume the exported frames
-span the caption duration evenly (S1/S3 72 h, S2 168 h).
+Thresholds and analysis options are explicit caller inputs; radii and offsets
+are pixel-equivalent and normalized by the segmented outer radius. Frame times
+assume frames span a caller-supplied duration evenly. No images, overlays or
+download paths are embedded.
 """
 
 from __future__ import annotations
 
-import argparse
 import csv
-import json
 import math
 from pathlib import Path
 
@@ -22,46 +19,16 @@ try:
 except ImportError:  # pragma: no cover
     cv2 = None
 
-ROOT = Path(__file__).resolve().parents[2]
-OVERLAYS = Path(__file__).with_name("murphy_figure_aa_overlays.csv")
-DEFAULT_MOVIE_DIR = ROOT / "output/tumor-biology/sources/murphy2022/paper"
-DEFAULT_FIGURE_DIR = ROOT / "output/tumor-biology/murphy-movies/figAA"
-DEFAULT_OUTPUT = ROOT / "output/tumor-biology/murphy-movies/tracking-summary.json"
-
 CORE_FRACTION = 0.05
 OUTER_FRACTION = 0.80
 SENSITIVITY_FRACTIONS = (0.04, 0.05, 0.06)
 MIN_COMPONENT_AREA = 20
 MIN_CORE_AREA = 100
-MOVIES = {
-    "S1": {"file": "S1_movie.mp4", "duration_hours": 72.0, "cell_line": "WM983b"},
-    "S2": {"file": "S2_movie.mp4", "duration_hours": 168.0, "cell_line": "WM983b"},
-    "S3": {"file": "S3_movie.mp4", "duration_hours": 72.0, "cell_line": "WM164"},
-}
 
 
 def _require_cv2():
     if cv2 is None:
         raise RuntimeError("OpenCV is required for brightfield tracking")
-
-
-def load_overlays(path: Path = OVERLAYS) -> list[dict]:
-    rows = []
-    with path.open(newline="", encoding="utf-8") as stream:
-        for row in csv.DictReader(stream):
-            rows.append({
-                "panel": row["panel"],
-                "time_hours": float(row["time_hours"]),
-                "outer_cx_px": float(row["outer_cx_px"]),
-                "outer_cy_px": float(row["outer_cy_px"]),
-                "outer_radius_px": float(row["outer_radius_px"]),
-                "core_cx_px": float(row["core_cx_px"]),
-                "core_cy_px": float(row["core_cy_px"]),
-                "core_radius_px": float(row["core_radius_px"]),
-                "image_width": int(row["image_width"]),
-                "image_height": int(row["image_height"]),
-            })
-    return rows
 
 
 def fit_background(gray: np.ndarray) -> np.ndarray:
@@ -83,7 +50,7 @@ def fit_background(gray: np.ndarray) -> np.ndarray:
 def ring_fit(mask: np.ndarray) -> tuple[float, float, float]:
     ys, xs = np.where(mask)
     if len(xs) < 10:
-        raise ValueError("overlay mask has too few pixels")
+        raise ValueError("mask has too few pixels")
     cx0 = (xs.min() + xs.max()) / 2.0
     cy0 = (ys.min() + ys.max()) / 2.0
     d = np.sqrt((xs - cx0) ** 2 + (ys - cy0) ** 2)
@@ -98,17 +65,6 @@ def ring_fit(mask: np.ndarray) -> tuple[float, float, float]:
     cy = -sol[1] / 2.0
     radius = math.sqrt(max(0.0, sol[0] ** 2 / 4.0 + sol[1] ** 2 / 4.0 - sol[2]))
     return float(cx), float(cy), float(radius)
-
-
-def clean_figure_overlays(bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB).astype(int)
-    r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
-    red = (r > 120) & (r - g > 40) & (r - b > 40)
-    cyan = (g > 90) & (b > 90) & (g - r > 35) & (b - r > 35)
-    mask = cv2.dilate(((red | cyan).astype(np.uint8) * 255), np.ones((3, 3), np.uint8))
-    cleaned = cv2.inpaint(bgr, mask, 3, cv2.INPAINT_TELEA)
-    gray = cv2.cvtColor(cleaned, cv2.COLOR_BGR2GRAY).astype(float)
-    return gray, red, cyan
 
 
 def _components(mask: np.ndarray, min_area: int = MIN_COMPONENT_AREA,
@@ -283,60 +239,10 @@ def summarize_track(rows: list[dict]) -> dict:
         "max_core_fragments": max(row.get("core_fragments", 0) for row in rows),
         "threshold_sensitivity": sensitivity,
         "caveats": [
-            "Movies lack an embedded spatial scale bar; radii/offsets are pixel-equivalent and normalized to outer radius.",
-            "Frame times assume exported frames span caption duration evenly.",
+            "Radii and offsets are pixel-equivalent and normalized to the outer radius without an embedded scale bar.",
+            "Frame times assume exported frames span the supplied duration evenly.",
             "Projection tracking does not directly measure out-of-plane mass; sensitivity is computed on every frame.",
         ],
-    }
-
-
-def calibrate_figure_aa(panel_dir: Path = DEFAULT_FIGURE_DIR, *,
-                        core_fraction: float = CORE_FRACTION,
-                        outer_fraction: float = OUTER_FRACTION) -> dict:
-    _require_cv2()
-    rows = []
-    for reference in load_overlays():
-        path = panel_dir / f"{reference['panel']}.jpg"
-        if not path.exists():
-            continue
-        bgr = cv2.imread(str(path))
-        if bgr is None:
-            continue
-        gray, red, cyan = clean_figure_overlays(bgr)
-        red_cx, red_cy, red_radius = ring_fit(red)
-        cyan_cx, cyan_cy, cyan_radius = ring_fit(cyan)
-        measured = analyze_frame(gray, core_fraction=core_fraction,
-                                 outer_fraction=outer_fraction)
-        rows.append({
-            "panel": reference["panel"],
-            "time_hours": reference["time_hours"],
-            "overlay_outer_radius_px": red_radius,
-            "overlay_core_radius_px": cyan_radius,
-            "calibrated_outer_radius_px": measured["outer_radius_px"],
-            "calibrated_core_radius_px": measured["core_radius_px"],
-            "outer_radius_error_px": measured["outer_radius_px"] - red_radius,
-            "core_radius_error_px": measured["core_radius_px"] - cyan_radius,
-            "outer_centroid_error_px": math.hypot(
-                measured["outer_cx_px"] - red_cx, measured["outer_cy_px"] - red_cy
-            ),
-            "core_centroid_error_px": math.hypot(
-                measured["core_cx_px"] - cyan_cx, measured["core_cy_px"] - cyan_cy
-            ),
-        })
-    return {
-        "panels": rows,
-        "mean_abs_outer_radius_error_px": float(
-            np.mean([abs(row["outer_radius_error_px"]) for row in rows])
-        ) if rows else float("nan"),
-        "mean_abs_core_radius_error_px": float(
-            np.mean([abs(row["core_radius_error_px"]) for row in rows])
-        ) if rows else float("nan"),
-        "mean_outer_centroid_error_px": float(
-            np.mean([row["outer_centroid_error_px"] for row in rows])
-        ) if rows else float("nan"),
-        "mean_core_centroid_error_px": float(
-            np.mean([row["core_centroid_error_px"] for row in rows])
-        ) if rows else float("nan"),
     }
 
 
@@ -354,54 +260,3 @@ def write_track_csv(rows: list[dict], path: Path) -> None:
         writer.writeheader()
         for row in rows:
             writer.writerow({key: row.get(key) for key in keys})
-
-
-def run(movie_dir: Path = DEFAULT_MOVIE_DIR, figure_dir: Path = DEFAULT_FIGURE_DIR,
-        output: Path = DEFAULT_OUTPUT, *, core_fraction: float = CORE_FRACTION,
-        outer_fraction: float = OUTER_FRACTION) -> dict:
-    result = {
-        "thresholds": {
-            "core_fraction": core_fraction,
-            "outer_fraction": outer_fraction,
-            "sensitivity_fractions": list(SENSITIVITY_FRACTIONS),
-        },
-        "calibration": calibrate_figure_aa(
-            figure_dir, core_fraction=core_fraction, outer_fraction=outer_fraction
-        ) if figure_dir.exists() else {"panels": [], "note": "Figure AA images absent"},
-        "movies": {},
-    }
-    for name, spec in MOVIES.items():
-        path = movie_dir / spec["file"]
-        if not path.exists():
-            continue
-        rows = track_video(path, spec["duration_hours"], core_fraction=core_fraction,
-                           outer_fraction=outer_fraction)
-        csv_path = output.parent / f"{name}_tracking.csv"
-        write_track_csv(rows, csv_path)
-        summary = summarize_track(rows)
-        summary.update({
-            "cell_line": spec["cell_line"],
-            "movie_file": str(path),
-            "tracking_csv": str(csv_path),
-        })
-        result["movies"][name] = summary
-    output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return result
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--movie-dir", type=Path, default=DEFAULT_MOVIE_DIR)
-    parser.add_argument("--figure-aa-dir", type=Path, default=DEFAULT_FIGURE_DIR)
-    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument("--core-fraction", type=float, default=CORE_FRACTION)
-    parser.add_argument("--outer-fraction", type=float, default=OUTER_FRACTION)
-    args = parser.parse_args()
-    result = run(args.movie_dir, args.figure_aa_dir, args.output,
-                 core_fraction=args.core_fraction, outer_fraction=args.outer_fraction)
-    print(json.dumps(result, indent=2, sort_keys=True))
-
-
-if __name__ == "__main__":
-    main()

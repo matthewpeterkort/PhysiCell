@@ -1,12 +1,9 @@
-"""A coupled 40-layer check of direct uptake and reversible membrane exchange.
+"""A coupled 40-layer numerical check of direct uptake and reversible membrane exchange.
 
 Run with PYTHONPATH=python:. python -m examples.metabolism.spatial_exchange.
-The glucose arm uses Mao et al. (2018), doi:10.1371/journal.pcbi.1006469,
-Table 1, Fig. 2B and S1. It is a fixed-volume approximation with no sampling,
-growth or cell motion. It uses the count in the fitting description.
-The permeabilities are illustrative inputs from coupled_switch. The mobile
-controls use glucose's diffusivity. Oxygen is fixed at the boundary. Only the
-normoxic bulk glucose endpoint is compared to paper values, retrospectively.
+The geometry and kinetics are explicit illustrative test inputs. The reference
+is a continuous-time method of lines with closed ends; native parity, mass
+budgets and oxygen-pulse controls are checked without measured comparisons.
 """
 
 from __future__ import annotations
@@ -22,15 +19,21 @@ import yaml
 from physicell import Snapshot
 
 from . import coupled_switch as coupled
-from . import mao_2018_layered as mao
 
-DEPTH = mao.LAYER_DEPTH_UM
-LAYERS = mao.LAYER_COUNT
+DEPTH = 164.0
+LAYERS = 40
+CELL_COUNT = 95_000
+WELL_VOLUME_UL = 200.0
+CELL_VOLUME_UM3 = 1200.0
+CELL_FMOL_PER_MM = CELL_VOLUME_UM3 * 1e-3
+DIFFUSIVITY_UM2_PER_MIN = 0.05244e6
+MONOLAYER_MAX = 5.4
+MONOLAYER_KM_MM = 0.092
 CELLS = 10
 STOP = 240
 TIMES = (60, 120, STOP)
 # Use a 2D strip with x as depth. Its volume per cell equals the well's.
-PER_CELL_UM3 = mao.WELL_VOLUME_UL * 1e9 / mao.CELL_COUNT
+PER_CELL_UM3 = WELL_VOLUME_UL * 1e9 / CELL_COUNT
 THICKNESS = CELLS * PER_CELL_UM3 / (LAYERS * DEPTH**2)
 LAYER_FMOL_PER_MM = PER_CELL_UM3 * 1e-3 / LAYERS
 FIELD_TOL_MM = 0.002  # numerical tolerance on concentrations (mM)
@@ -48,7 +51,7 @@ def reference(initial: float, pulse: bool, membrane: bool) -> list[dict]:
     layers[2] = coupled.INITIAL["glutamine"]
     inside = 0.0
     # Equal illustrative diffusivity for controls keeps the balance test simple.
-    rate = mao.DIFFUSIVITY_UM2_PER_MIN / DEPTH**2
+    rate = DIFFUSIVITY_UM2_PER_MIN / DEPTH**2
     width = layers.size + 1
     pattern = diags([1.0, 1.0, 1.0], [-1, 0, 1], shape=(width, width), format="lil")
     if membrane:
@@ -73,20 +76,20 @@ def reference(initial: float, pulse: bool, membrane: bool) -> list[dict]:
             derivative[:, 1:] -= diff
             m = response(t)
             glucose, glutamine = np.maximum(0, concentrations[[0, 2], 0])
-            glucose_max = mao.MONOLAYER_MAX * (1 + (coupled.HYPOXIC_GLUCOSE_FACTOR - 1) * m)
+            glucose_max = MONOLAYER_MAX * (1 + (coupled.HYPOXIC_GLUCOSE_FACTOR - 1) * m)
             lactate_yield = ((1 - m) * coupled.LACTATE_PER_GLUCOSE
                              + m * coupled.HYPOXIC_LACTATE_PER_GLUCOSE)
             available = max(0.0, flat[-1]) if membrane else glucose
-            g = glucose_max * available / (mao.MONOLAYER_KM_MM + available)
+            g = glucose_max * available / (MONOLAYER_KM_MM + available)
             if membrane:
                 net = (coupled.MEMBRANE_KIN * glucose - coupled.MEMBRANE_KOUT * available)
-                net *= mao.CELL_VOLUME_UM3 ** (2 / 3) * 1e-3
+                net *= CELL_VOLUME_UM3 ** (2 / 3) * 1e-3
             else:
                 net = g
             q = coupled.GLUTAMINE_MAX * glutamine / (coupled.GLUTAMINE_KM + glutamine)
             derivative[:, 0] += np.array([-net, lactate_yield * g, -q,
                                            coupled.GLUTAMATE_YIELD * q]) / LAYER_FMOL_PER_MM
-            return np.append(derivative.ravel(), (net - g) / mao.CELL_FMOL_PER_MM)
+            return np.append(derivative.ravel(), (net - g) / CELL_FMOL_PER_MM)
 
         solution = solve_ivp(rhs, (start, end), np.append(layers.ravel(), inside), method="BDF",
                              jac_sparsity=pattern.tocsr(), rtol=1e-9, atol=1e-11)
@@ -123,18 +126,18 @@ def prepare(folder: Path, initial: float, pulse: bool, dt: float, memory: bool, 
             substrate["Dirichlet_boundary_condition"]["value"] = coupled.HIGH_OXYGEN
         else:
             substrate["physical_parameter_set"] = dict(
-                diffusion_coefficient=mao.DIFFUSIVITY_UM2_PER_MIN, decay_rate=0)
+                diffusion_coefficient=DIFFUSIVITY_UM2_PER_MIN, decay_rate=0)
         if substrate["name"] == "glucose":
             substrate["initial_condition"] = initial
     phenotype = model["cell_definitions"][0]["phenotype"]
-    phenotype["volume"] = {"total": mao.CELL_VOLUME_UM3}
+    phenotype["volume"] = {"total": CELL_VOLUME_UM3}
     if membrane:
         phenotype["metabolism"]["membrane"] = [
             {"substrate": "glucose", "kin": coupled.MEMBRANE_KIN,
              "kout": coupled.MEMBRANE_KOUT, "initial_concentration": 0.0}]
     rates = phenotype["metabolism"]["uptake"]
     next(r for r in rates if r["substrate"] == "glucose").update(
-        max_rate=mao.MONOLAYER_MAX, half_saturation=mao.MONOLAYER_KM_MM)
+        max_rate=MONOLAYER_MAX, half_saturation=MONOLAYER_KM_MM)
     config = folder / "model.yaml"
     config.write_text(yaml.safe_dump(model, sort_keys=False))
     return config
@@ -167,7 +170,7 @@ def run_case(folder: Path, initial: float, pulse: bool, dt: float, *,
         if memory:
             np.testing.assert_allclose(snap.cell_column("hypoxia_memory"), row["memory"],
                                        rtol=0, atol=MEMORY_TOL)
-        np.testing.assert_allclose(snap.cell_column("total_volume"), mao.CELL_VOLUME_UM3, rtol=1e-5)
+        np.testing.assert_allclose(snap.cell_column("total_volume"), CELL_VOLUME_UM3, rtol=1e-5)
         inside = 0.0
         if membrane:
             pools = np.asarray(snap.cell_column("intracellular_glucose"), dtype=float)
@@ -178,7 +181,7 @@ def run_case(folder: Path, initial: float, pulse: bool, dt: float, *,
         means = fields.mean(axis=1)
         # Under constant oxygen a fixed product yield also constrains total consumption.
         if not pulse or not memory:
-            consumed = initial - means[0] - inside * mao.CELL_VOLUME_UM3 / PER_CELL_UM3
+            consumed = initial - means[0] - inside * CELL_VOLUME_UM3 / PER_CELL_UM3
             np.testing.assert_allclose(means[1], consumed * coupled.LACTATE_PER_GLUCOSE,
                                        atol=FIELD_TOL_MM, rtol=0)
         np.testing.assert_allclose(means[3], (coupled.INITIAL["glutamine"] - means[2]) * coupled.GLUTAMATE_YIELD,
@@ -202,22 +205,18 @@ def run_case(folder: Path, initial: float, pulse: bool, dt: float, *,
 
 
 def run_series(folder: Path) -> dict:
-    report = {"source": mao.DOI, "reference": "SciPy BDF, 40 layers, independent continuous-time solve",
-              "cell_volume_um3": mao.CELL_VOLUME_UM3, "medium_um3_per_cell": PER_CELL_UM3,
+    report = {"reference": "SciPy BDF, 40 layers, independent continuous-time solve",
+              "cell_volume_um3": CELL_VOLUME_UM3, "medium_um3_per_cell": PER_CELL_UM3,
               "membrane_kin_um_per_min": coupled.MEMBRANE_KIN,
               "membrane_kout_um_per_min": coupled.MEMBRANE_KOUT,
               "sampling": "fixed volume without serial withdrawals",
-              "scope": "numerical benchmark and retrospective comparison only",
+              "scope": "numerical parity and budget check",
               "dt_min": 1 / 128, "tolerance_mM": FIELD_TOL_MM, "cases": {}, "errors": []}
     for membrane, mode in ((False, "direct"), (True, "membrane")):
         for initial in (0.10, 0.50, 1.32):
             name = f"{mode}-{initial:.2f}"
             series = run_case(folder / name, initial, False, report["dt_min"], membrane=membrane)
-            measured = mao.LOW_SUPPLY_4H_MM if initial == 0.10 else mao.OBSERVED_4H_MM[initial]
-            report["cases"][name] = {
-                "samples": series, "approx_paper_bulk_4h_mM": measured,
-                "native_minus_paper_mM": series[-1]["native_bulk_mM"]["glucose"] - measured,
-            }
+            report["cases"][name] = {"samples": series}
     for name, memory in (("pulse", True), ("pulse-no-memory", False)):
         report["cases"][name] = {
             "samples": run_case(folder / name, 0.50, True, report["dt_min"], memory=memory, membrane=True)}

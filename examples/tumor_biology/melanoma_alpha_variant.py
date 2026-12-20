@@ -1,49 +1,11 @@
-"""Test a separate oxygen-consumption adaptation timescale on frozen melanoma switches.
-
-Uses the same frozen manifests and baseline endpoint fits as
-`melanoma_adaptation.py` but lets alpha (oxygen consumption) recover with a
-separate tau_alpha while growth, loss and waste retain tau. Fitted only on each
-cell line's day-2 reoxygenation training split; day-4 switch is held out.
-"""
+"""Reduced-switch helper with a separate alpha recovery timescale."""
 
 from __future__ import annotations
 
-import argparse
-import json
 import math
-import sys
-from pathlib import Path
 
-import numpy as np
-
-if not __package__:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
-from examples.tumor_biology.melanoma_adaptation import (
-    HELD_OUT_SWITCH,
-    PARTIAL_HYPOXIA,
-    PARTIAL_NORMOXIA,
-    TRAINING_SWITCH,
-    TRANSFER_SWITCH_DAY,
-    build_manifest,
-    mask_non_surrounding_hypoxia,
-    post_switch_rows,
-    prediction_loss,
-    prediction_metrics,
-    unpack_parameters,
-)
-from examples.tumor_biology.melanoma_benchmark import (
-    MEASUREMENTS,
-    MODEL_CONSTANTS,
-    derivative,
-    fit_spatial,
-    load_measurements,
-    nelder_mead,
-    radii_at,
-)
-from examples.tumor_biology.melanoma_benchmark import ROOT as _ROOT
-
-ROOT = Path(__file__).resolve().parents[2]
+from examples.tumor_biology.melanoma_adaptation import PARTIAL_NORMOXIA
+from examples.tumor_biology.melanoma_benchmark import MODEL_CONSTANTS, derivative, radii_at
 
 
 def switched_radii_alpha(training: tuple, held_out: tuple, alpha_ratio: float,
@@ -89,76 +51,3 @@ def switched_radii_alpha(training: tuple, held_out: tuple, alpha_ratio: float,
         if index in target_steps:
             record(target_steps[index])
     return result
-
-
-def evaluate_cell_line(rows: list[dict], cell_line: str) -> dict:
-    manifest = build_manifest(rows, MEASUREMENTS, cell_line)
-    masked, _ = mask_non_surrounding_hypoxia(rows)
-    norm_rows = [row for row in masked if row["cell_line"] == cell_line and row["condition"] in
-                 (17, 18, 19, 15, 16) and row["day"] in (2, 3, 4, 6, 8)]
-    hyp_rows = [row for row in masked if row["cell_line"] == cell_line and row["condition"] in (1, 2, 3, 4)]
-    norm, _ = fit_spatial(norm_rows, manifest["initial_conditions"]["normoxia_day2_mean_outer_um"],
-                          PARTIAL_NORMOXIA)
-    hyp, _ = fit_spatial(hyp_rows, manifest["initial_conditions"]["hypoxia_day2_mean_outer_um"],
-                         PARTIAL_HYPOXIA)
-    ne = unpack_parameters(norm)
-    he = unpack_parameters(hyp)
-    alpha_ratio = (PARTIAL_HYPOXIA / PARTIAL_NORMOXIA) * (
-        norm["critical_radius_um"] / hyp["critical_radius_um"]) ** 2
-    training = post_switch_rows(masked, TRAINING_SWITCH, cell_line)
-    held_out = post_switch_rows(masked, HELD_OUT_SWITCH, cell_line)
-    training_days = sorted({row["day"] for row in training})
-    held_days = sorted({row["day"] for row in held_out})
-    training_outer = manifest["initial_conditions"]["training_switch_day2_mean_outer_um"]
-    held_outer = manifest["initial_conditions"]["held_out_switch_day4_mean_outer_um"]
-
-    starts = [(1.0, 1.0), (2.0, 2.0), (3.0, 1.0)]
-    def objective(log_parameters):
-        tau = math.exp(log_parameters[0])
-        tau_alpha = math.exp(log_parameters[1])
-        if tau < 0.02 or tau > 15.0 or tau_alpha < 0.02 or tau_alpha > 15.0:
-            return 1e12
-        predictions = switched_radii_alpha(ne, he, alpha_ratio, tau, tau_alpha, training_outer,
-                                           TRANSFER_SWITCH_DAY[TRAINING_SWITCH], training_days)
-        return prediction_loss(training, predictions)
-
-    best, best_value = None, math.inf
-    for start in starts:
-        candidate, value = nelder_mead(objective, np.log(np.array(start)), step=0.15,
-                                       max_iterations=1200, tolerance=1e-8)
-        if value < best_value:
-            best, best_value = candidate, value
-    tau = math.exp(best[0])
-    tau_alpha = math.exp(best[1])
-    tr_pred = switched_radii_alpha(ne, he, alpha_ratio, tau, tau_alpha, training_outer,
-                                   TRANSFER_SWITCH_DAY[TRAINING_SWITCH], training_days)
-    ho_pred = switched_radii_alpha(ne, he, alpha_ratio, tau, tau_alpha, held_outer,
-                                   TRANSFER_SWITCH_DAY[HELD_OUT_SWITCH], held_days)
-    return {
-        "cell_line": cell_line,
-        "tau_days": tau,
-        "tau_alpha_days": tau_alpha,
-        "training_aggregate_rmse_um": prediction_metrics(training, tr_pred)["aggregate"]["weighted_rmse_um"],
-        "held_out_aggregate_rmse_um": prediction_metrics(held_out, ho_pred)["aggregate"]["weighted_rmse_um"],
-        "held_out_rmse_um": {
-            readout: prediction_metrics(held_out, ho_pred)[readout]["rmse_um"]
-            for readout in ("outer", "inhibited", "necrotic", "hypoxic")
-            if readout in prediction_metrics(held_out, ho_pred)
-        },
-    }
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output", type=Path,
-                        default=_ROOT / "output/tumor-biology/melanoma-alpha-variant.json")
-    args = parser.parse_args()
-    rows = load_measurements()
-    result = {cell: evaluate_cell_line(rows, cell) for cell in ("WM164", "WM793")}
-    args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(json.dumps(result, indent=2, sort_keys=True))
-
-
-if __name__ == "__main__":
-    main()

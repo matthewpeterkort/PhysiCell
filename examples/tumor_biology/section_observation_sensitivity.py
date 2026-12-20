@@ -1,42 +1,22 @@
-"""Observation-model sensitivity on a controlled Murphy WM983b geometry.
+"""Observation sensitivity on a controlled synthetic 3-D spheroid geometry.
 
-Builds a synthetic 3-D cell snapshot matching saved WM983b normoxia day-8 spatial
-predictions (outer, inhibited, necrotic, hypoxic radii) and quantifies how
-equatorial-slab selection and a simple projection baseline change predicted
-radii. This is a measurement-model sensitivity check, not a biological fit.
+Builds a synthetic snapshot from explicit radii and quantifies how slab selection,
+center offset, projection, oxygen-conversion and area-equivalent definitions
+change observable radii. No empirical data, downloaded files or fitted parameters
+are embedded.
 """
 
 from __future__ import annotations
 
-import argparse
-import csv
 import json
 import math
 import struct
-import sys
 from pathlib import Path
 
 import numpy as np
-
-if not __package__:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-
 from physicell import Snapshot
 
-from examples.tumor_biology.melanoma_benchmark import SCENARIOS
 from examples.tumor_biology.spheroid_readout import read_snapshot, region_radius
-
-ROOT = Path(__file__).resolve().parents[2]
-
-REFERENCE = ROOT / "output/tumor-biology/observation-section/wm983b_day8"
-PREDICTIONS = ROOT / "output/tumor-biology/melanoma/predictions.csv"
-MEASUREMENTS = Path(__file__).with_name("melanoma_measurements.csv")
-EARLIER_SNAPSHOTS = (
-    ROOT / "output/real-simul/h200-smoke/metabolism-cli/final.json",
-    ROOT / "output/real-simul/h200-smoke/metabolism-python/final.json",
-    ROOT / "output/real-simul/h200-smoke/coupled-python/final.json",
-    ROOT / "output/tumor-biology/trials/seed-101/run/final.json",
-)
 
 
 def _write_mat(path: Path, data: np.ndarray) -> None:
@@ -44,38 +24,6 @@ def _write_mat(path: Path, data: np.ndarray) -> None:
     dtype = np.dtype(data.dtype).newbyteorder("<")
     header = struct.pack("<5i", 10 if dtype.itemsize == 4 else 0, width, rows, 0, 2)
     path.write_bytes(header + b"m\0" + np.asarray(data, dtype=dtype).tobytes())
-
-
-def read_saved_prediction(split: str = "calibration", scenario: str = "normoxia",
-                          day: int = 8, *, path: Path = PREDICTIONS) -> dict:
-    predictions = {}
-    homogeneous = {}
-    with path.open(newline="", encoding="utf-8") as stream:
-        for row in csv.DictReader(stream):
-            if row["split"] == split and row["cell_line"] == "WM983" and row["day"] == str(day):
-                predictions[row["readout"]] = float(row["spatial_um"])
-                if row.get("homogeneous_um", "").strip() != "":
-                    homogeneous[row["readout"]] = float(row["homogeneous_um"])
-    by = {name: [] for name in ("outer_radius_um", "inhibited_radius_um", "necrotic_radius_um", "hypoxic_radius_um")}
-    with MEASUREMENTS.open(newline="", encoding="utf-8") as stream:
-        for row in csv.DictReader(stream):
-            if (row["cell_line"] == "WM983"
-                    and row["condition"] == str(SCENARIOS[scenario][day])
-                    and row["day"] == str(day)):
-                for key in by:
-                    if row[key].strip() != "":
-                        by[key].append(float(row[key]))
-    observed = {
-        "outer": float(np.mean(by["outer_radius_um"])),
-        "inhibited": float(np.mean(by["inhibited_radius_um"])),
-        "necrotic": float(np.mean(by["necrotic_radius_um"])),
-        "hypoxic": float(np.mean(by["hypoxic_radius_um"])),
-    }
-    return {"predicted": predictions, "observed": observed, "homogeneous_baseline": homogeneous}
-
-
-def read_saved_day8_prediction() -> dict:
-    return read_saved_prediction("calibration", "normoxia", 8)
 
 
 def build_snapshot(path: Path, radii: dict, *, day: int = 8, cell_radius: float = 8.0,
@@ -121,7 +69,7 @@ def build_snapshot(path: Path, radii: dict, *, day: int = 8, cell_radius: float 
         "time_units": "min",
         "cells": {
             "count": len(cells), "width": 10, "file": "cells.mat",
-            "types": [{"id": 0, "name": "WM983b tumor"}],
+            "types": [{"id": 0, "name": "spheroid tumor"}],
             "columns": [
                 {"name": "ID", "index": 0, "size": 1},
                 {"name": "cell_type", "index": 1, "size": 1},
@@ -165,29 +113,8 @@ def necrotic_area_equivalent(snapshot: Snapshot, *, slice_half_width_um: float |
                          circle_segments=24)
 
 
-def summarize_existing_snapshots() -> list[dict]:
-    result = []
-    for path in EARLIER_SNAPSHOTS:
-        if not path.exists():
-            continue
-        snapshot = Snapshot(path)
-        positions = np.asarray(snapshot.cell_column("position"), dtype=float)
-        projection = read_snapshot(snapshot, radial_bins=60)
-        slab = read_snapshot(snapshot, slice_half_width_um=10.0, radial_bins=60)
-        result.append({
-            "path": str(path),
-            "cell_count": int(len(positions)),
-            "z_range_um": [float(positions[:, 2].min()), float(positions[:, 2].max())],
-            "projection_outer_radius_um": projection["outer_radius_um"],
-            "slab10_outer_radius_um": slab["outer_radius_um"],
-            "outer_difference_um": slab["outer_radius_um"] - projection["outer_radius_um"],
-            "note": "Saved engine snapshots are 2-D z=0 or single/four-cell fixtures, so section selection has zero effect and cannot match the 3-D WM983b spheroid geometry.",
-        })
-    return result
-
-
-def summarize_sensitivity(snapshot: Snapshot, reference: dict, day8: dict, *,
-                          condition: str = "normoxia calibration", day: int = 8) -> dict:
+def summarize_sensitivity(snapshot: Snapshot, predicted: dict, observed: dict, *,
+                          condition: str = "synthetic geometry", day: int = 8) -> dict:
     projection = read_snapshot(snapshot, radial_bins=60)
     widths = [1.0, 5.0, 10.0, 20.0, 40.0, 80.0]
     offsets = [0.0, 10.0, 20.0, 40.0, 80.0]
@@ -226,10 +153,9 @@ def summarize_sensitivity(snapshot: Snapshot, reference: dict, day8: dict, *,
         vals += [item[f"{readout}_radius_um"] for item in by_offset.values()]
         all_values[readout] = {"min_um": min(vals), "max_um": max(vals), "range_um": max(vals) - min(vals)}
     residuals = {
-        readout: day8["predicted"][readout] - day8["observed"][readout]
+        readout: predicted[readout] - observed[readout]
         for readout in ("outer", "inhibited", "necrotic", "hypoxic")
     }
-    tolerances = {"outer": 9.3198, "inhibited": 19.9157, "necrotic": 14.3621, "hypoxic": 14.3462}
     can_explain = {
         readout: abs(residuals[readout]) <= all_values.get(readout, {}).get("range_um", 0.0)
         for readout in ("outer", "inhibited", "necrotic")
@@ -251,7 +177,7 @@ def summarize_sensitivity(snapshot: Snapshot, reference: dict, day8: dict, *,
         result = read_snapshot(
             snapshot, slice_half_width_um=10.0,
             normoxia_o2_mM=o2_mM, radial_bins=60)
-        oxygen_sensitivity[str(o2_mM)] = result["hypoxic_radius_um"]
+        oxygen_sensitivity[f"{o2_mM:.2f}"] = result["hypoxic_radius_um"]
     outer_definition = {}
     positions = np.asarray(snapshot.cell_column("position"), dtype=float)
     radii = np.asarray(snapshot.cell_column("radius"), dtype=float)
@@ -268,9 +194,9 @@ def summarize_sensitivity(snapshot: Snapshot, reference: dict, day8: dict, *,
             "area_equivalent_um": area_radius,
             "max_extent_baseline_um": max_extent,
             "max_extent_minus_area_um": max_extent - area_radius,
-            "observed_outer_um": day8["observed"]["outer"],
-            "residual_area_equivalent_um": area_radius - day8["observed"]["outer"],
-            "residual_max_extent_um": max_extent - day8["observed"]["outer"],
+            "observed_outer_um": observed["outer"],
+            "residual_area_equivalent_um": area_radius - observed["outer"],
+            "residual_max_extent_um": max_extent - observed["outer"],
         }
     necrotic_definition = {}
     for width in (5.0, 10.0, 20.0, 40.0):
@@ -280,28 +206,24 @@ def summarize_sensitivity(snapshot: Snapshot, reference: dict, day8: dict, *,
             "max_dead_cell_extent_um": max_extent,
             "area_equivalent_um": area_radius,
             "area_minus_max_extent_um": area_radius - max_extent,
-            "observed_necrotic_um": day8["observed"]["necrotic"],
-            "residual_max_extent_um": max_extent - day8["observed"]["necrotic"],
-            "residual_area_equivalent_um": area_radius - day8["observed"]["necrotic"],
+            "observed_necrotic_um": observed["necrotic"],
+            "residual_max_extent_um": max_extent - observed["necrotic"],
+            "residual_area_equivalent_um": area_radius - observed["necrotic"],
         }
     return {
         "outer_definition_sensitivity": outer_definition,
         "necrotic_definition_sensitivity": necrotic_definition,
         "oxygen_normoxia_conversion_sensitivity_um": oxygen_sensitivity,
         "geometry": {
-            "study": "Murphy et al. 2023",
-            "cell_line": "WM983b",
             "condition": condition,
             "day": day,
             "time_min": snapshot.simulation_time,
-            "predicted_radii_um": day8["predicted"],
-            "homogeneous_simpler_baseline_um": day8["homogeneous_baseline"],
-            "observed_radii_um": day8["observed"],
+            "predicted_radii_um": predicted,
+            "observed_radii_um": observed,
             "residuals_model_minus_observed_um": residuals,
-            "tolerances_um": tolerances,
         },
         "projection_baseline_um": {key: projection[f"{key}_radius_um"] for key in ("outer", "inhibited", "necrotic", "hypoxic")},
-        "nominal_murphy_10um_slab_minus_projection_um": nominal_delta,
+        "nominal_10um_slab_minus_projection_um": nominal_delta,
         "plausible_centered_slice_5_to_40um": plausible,
         "by_slice_half_width_um": by_width,
         "by_section_center_offset_um_at_half_width_10": by_offset,
@@ -310,40 +232,4 @@ def summarize_sensitivity(snapshot: Snapshot, reference: dict, day8: dict, *,
         "section_selection_can_explain_residual_with_5_to_40um_centered_slice": {
             key: value["can_explain_residual"] for key, value in plausible.items()
         },
-        "decision": (
-            "Sensitivity-only observation-model check: full 2-D projection is not a safe simpler baseline for inhibited radius because it mixes z layers; centered 5-40 um slices shift radii <5 um and cannot explain the day-8 WM983b residuals. Only extreme 1 um or 80 um off-center sections shift outer radius enough (18.3/13.4 um) to match the +13.3 um outer residual; inhibited (-27.6 um) and necrotic (+29.0 um) exceed the maximum tested section-selection range. Using Murphy area-equivalent necrotic radius instead of max dead-cell extent lowers the day-8 necrotic residual from+28.5 to+23.1 um at10 um slab (still above tolerance) and held-out day6 from+3.1 to+0.2 um, without changing the overall decision. No model parameters are retuned and held-out data are not used for fitting."
-        ),
     }
-
-
-def run(output: Path = REFERENCE) -> dict:
-    day8 = read_saved_day8_prediction()
-    build_snapshot(output, day8["predicted"], day=8)
-    snapshot = Snapshot(output / "initial.json")
-    hypoxia_dir = output.parent / "wm983b_hypoxia_day6"
-    day6 = read_saved_prediction("held_out", "hypoxia", 6)
-    build_snapshot(hypoxia_dir, day6["predicted"], day=6)
-    hypoxia_snapshot = Snapshot(hypoxia_dir / "initial.json")
-    result = {
-        "existing_engine_snapshot_check": summarize_existing_snapshots(),
-        "synthetic_wm983b_day8": summarize_sensitivity(
-            snapshot, day8["predicted"], day8, condition="normoxia calibration", day=8),
-        "synthetic_wm983b_hypoxia_day6": summarize_sensitivity(
-            hypoxia_snapshot, day6["predicted"], day6, condition="hypoxia held-out", day=6),
-    }
-    return result
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output-dir", type=Path, default=REFERENCE)
-    parser.add_argument("--result", type=Path, default=ROOT / "output/tumor-biology/observation-section/sensitivity.json")
-    args = parser.parse_args()
-    result = run(args.output_dir)
-    args.result.parent.mkdir(parents=True, exist_ok=True)
-    args.result.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print(json.dumps(result, indent=2, sort_keys=True))
-
-
-if __name__ == "__main__":
-    main()

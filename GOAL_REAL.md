@@ -13,4 +13,4 @@
 
 ## Current focus
 
-Start with [untreated human tumor biology](docs/plans/tumor-biology/README.md). The table preserves the original priorities for the longer-term program. Validate the baseline before adding treatment.
+Build [configurable cell and tissue mechanisms](docs/plans/tumor-biology/README.md). The model author specifies the biology. Verify inputs, state transitions, coupling, budgets and restart behavior. The table above records longer-term application ideas.

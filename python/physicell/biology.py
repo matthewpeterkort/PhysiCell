@@ -50,7 +50,7 @@ class MembraneExchange:
 
     Permeabilities use the Mao et al. Eq. S8 membrane mass-transfer coefficients
     in micron/min. The intracellular concentration starts in mM and the cell's
-    current volume sets its capacity.
+    current volume sets its capacity. Release and transfer are opt-in.
     """
 
     substrate: str
@@ -58,7 +58,7 @@ class MembraneExchange:
     kout: float
     initial_concentration: float = 0.0
     lysis_release_fraction: float = 0.0
-    ingestion_transfer_fraction: float = 1.0
+    ingestion_transfer_fraction: float = 0.0
 
     def __post_init__(self) -> None:
         _name(self.substrate)
@@ -73,10 +73,9 @@ class MembraneExchange:
 class Glycolysis:
     """Net lactate released per glucose taken up, optionally modulated by HypoxiaResponse."""
 
+    glucose: str
+    lactate: str
     lactate_per_glucose: float
-    glucose: str = "glucose"
-    lactate: str = "lactate"
-    hypoxic_uptake_factor: float = 1
     hypoxic_lactate_per_glucose: float | None = None
 
     def __post_init__(self) -> None:
@@ -84,7 +83,6 @@ class Glycolysis:
         _name(self.lactate)
         if self.glucose == self.lactate:
             raise ValueError("Glucose and lactate must be different substrates")
-        _positive("hypoxic_uptake_factor", self.hypoxic_uptake_factor)
         for key in ("lactate_per_glucose", "hypoxic_lactate_per_glucose"):
             value = getattr(self, key)
             if key == "hypoxic_lactate_per_glucose" and value is None:
@@ -95,6 +93,12 @@ class Glycolysis:
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> Glycolysis:
+        if "hypoxic_uptake_factor" in settings:
+            raise ValueError(
+                "Glycolysis hypoxic_uptake_factor moved to uptake[].hypoxic_uptake_factor; "
+                "remove it from glycolysis")
+        if "glucose" not in settings or "lactate" not in settings:
+            raise ValueError("Glycolysis requires explicit glucose and lactate substrate names")
         return cls(**{key: value if key in ("glucose", "lactate") else float(value)
                       for key, value in settings.items()})
 
@@ -163,10 +167,6 @@ class Metabolism:
                 raise TypeError("Metabolism glycolysis requires a Glycolysis value")
             if self.glycolysis.glucose not in nutrients:
                 raise ValueError(f"Glycolysis requires uptake of {self.glycolysis.glucose!r}")
-            if self.glycolysis.hypoxic_uptake_factor != 1:
-                glucose = next(rate for rate in self.uptake if rate.substrate == self.glycolysis.glucose)
-                if glucose.hypoxic_uptake_factor != 1:
-                    raise ValueError("Specify the hypoxic uptake factor once per substrate")
             products.add(self.glycolysis.lactate)
         for conversion in self.conversions:
             if conversion.substrate not in nutrients:
@@ -210,7 +210,7 @@ class Metabolism:
                     kout=float(row["kout"]),
                     initial_concentration=float(row.get("initial_concentration", 0)),
                     lysis_release_fraction=float(row.get("lysis_release_fraction", 0)),
-                    ingestion_transfer_fraction=float(row.get("ingestion_transfer_fraction", 1)),
+                    ingestion_transfer_fraction=float(row.get("ingestion_transfer_fraction", 0)),
                 )
                 for row in settings.get("membrane", [])
             ],

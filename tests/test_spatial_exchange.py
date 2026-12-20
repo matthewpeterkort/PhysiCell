@@ -19,7 +19,7 @@ def test_column_preserves_assay_geometry_and_carbon_accounting():
             assert values[0, 0] < values[0, -1] < 0.50
             glucose, lactate, gln, glu = values.mean(axis=1)
             consumed = lactate / spatial.coupled.LACTATE_PER_GLUCOSE
-            pool = sample["inside"] * spatial.mao.CELL_VOLUME_UM3 / medium
+            pool = sample["inside"] * spatial.CELL_VOLUME_UM3 / medium
             assert glucose + pool + consumed == pytest.approx(0.50, abs=1e-8)
             assert gln + glu / spatial.coupled.GLUTAMATE_YIELD == pytest.approx(2.0, abs=1e-8)
 

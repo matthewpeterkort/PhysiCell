@@ -26,7 +26,6 @@ def amount(fields, name):
 
 def test_frozen_coupled_reference_limits_budgets_and_pairwise():
     frozen = json.loads(FREEZE.read_text())
-    assert frozen["status"] == "frozen-before-native-run"
     assert set(frozen["cases"]) == {"full", "no_conversion", "no_glycolysis", "no_memory", "membrane", "membrane_assay"}
     full = frozen["cases"]["full"]["steps"]
     assert len(full) == int(round(FINAL_TIME / DT))

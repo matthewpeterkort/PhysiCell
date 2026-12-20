@@ -70,8 +70,7 @@ static BioFVM::metabolic_column make_column(const Cell_Definitions& definitions,
 static void check_oxygen_response(const Cell_Definition& cell, const Glycolysis& glycolysis)
 {
     const auto& oxygen = cell.phenotype.hypoxia;
-    if (!oxygen.threshold && (glycolysis.hypoxic_uptake_factor != 1 ||
-                              glycolysis.lactate_per_glucose != glycolysis.hypoxic_lactate_per_glucose))
+    if (!oxygen.threshold && glycolysis.lactate_per_glucose != glycolysis.hypoxic_lactate_per_glucose)
         throw std::invalid_argument("Hypoxic glycolysis requires a hypoxia response for " + cell.name);
     if (oxygen.threshold && (oxygen.substrate == glycolysis.glucose || oxygen.substrate == glycolysis.lactate))
         throw std::invalid_argument("Glycolysis requires distinct oxygen, glucose and lactate fields for " + cell.name);
@@ -134,10 +133,7 @@ BioFVM::metabolic_program pack_metabolism(const Cell_Definitions& definitions, c
             const auto it = cell.phenotype.metabolic_uptake.find(s);
             if (it == cell.phenotype.metabolic_uptake.end())
                 continue;
-            const auto& glycolysis = cell.phenotype.glycolysis;
-            auto factor = it->second.hypoxic_uptake_factor;
-            if (glycolysis && glycolysis->glucose == s)
-                factor = glycolysis->hypoxic_uptake_factor;
+            const auto factor = it->second.hypoxic_uptake_factor;
             if (factor != 1 && !cell.phenotype.hypoxia.threshold)
                 throw std::invalid_argument("Hypoxic uptake requires a hypoxia response for " +
                                             cell.name + " and " + name);

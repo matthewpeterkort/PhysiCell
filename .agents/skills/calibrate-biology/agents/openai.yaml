@@ -1,4 +1,0 @@
-interface:
-  display_name: "Calibrate PhysiCell biology"
-  short_description: "Test PhysiCell mechanisms against human measurements"
-  default_prompt: "Use $calibrate-biology to find quantitative human data, test a PhysiCell mechanism in Python, and check a held-out experiment before integrating it."

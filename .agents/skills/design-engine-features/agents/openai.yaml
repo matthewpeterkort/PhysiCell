@@ -1,4 +1,4 @@
 interface:
   display_name: "Design PhysiCell engine features"
-  short_description: "Keep simulation state and lifecycle rules together"
-  default_prompt: "Use $design-engine-features to implement or review a PhysiCell feature with explicit ownership, typed inputs, and tested lifecycle behavior."
+  short_description: "Keep state, explicit inputs and lifecycle rules together"
+  default_prompt: "Use $design-engine-features to implement or review a PhysiCell feature with explicit ownership, typed user inputs, coupled budgets, and tested lifecycle behavior."
