@@ -23,9 +23,3 @@ The model combines explicit glucose uptake, a short cycle timing for a one-minut
 ## Verification
 
 `tests/test_tumor_biology.py` verifies that the coupled tissue model survives a Python-to-YAML round-trip. See the [settings reference](../../docs/settings-reference.md) for controls, units and limits.
-
-## Snapshot spheroid readout
-
-`python examples/tumor_biology/spheroid_readout.py <run_dir>` reads snapshots and reports outer radius (convex hull of cell disks in an equatorial slab or projection), inhibited boundary (outward 20% live cycling-fraction crossing from serialized cycle codes), necrotic radius (dead cells with necrosis model code 101) and hypoxic radius (field oxygen crossing an explicit conversion; default 0.2 mM). These are explicit geometry/model conventions for engine comparison, not calibrated imaging measurements. `tests/test_spheroid_readout.py` covers synthetic known-boundary recovery.
-
-`examples/tumor_biology/section_observation.py` provides `SectionGeometry` (center, half-thickness, cell inclusion mode and field inclusion mode) and `read_section` with the same radius conventions. `section_observation_sensitivity.py` builds synthetic 3-D snapshots from explicit radii and reports slab, offset, oxygen-conversion and radius-definition sensitivity; `tests/test_section_observation_sensitivity.py` uses synthetic numerical fixtures.
