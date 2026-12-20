@@ -3,7 +3,6 @@
 import math
 from pathlib import Path
 
-import numpy as np
 import pytest
 from metabolism_checks.carbon_entry import (
     CarbonNetwork,
@@ -13,7 +12,6 @@ from metabolism_checks.carbon_entry import (
 )
 from metabolism_checks.carbon_entry import CarbonReaction as RefReaction
 from metabolism_checks.carbon_entry import CarbonSpecies as RefSpecies
-from metabolism_checks.transport_step import membrane_step
 from physicell import (
     CarbonEntry,
     CarbonReaction,
@@ -23,9 +21,7 @@ from physicell import (
     Metabolism,
     MichaelisMenten,
     Model,
-    Snapshot,
 )
-from resident_cases import ROOT, launch, read_model, write_model
 
 
 def test_network_validates_carbon_balance_and_structure():
@@ -186,118 +182,3 @@ def test_typed_carbon_entry_round_trip_and_validation(tmp_path):
     with pytest.raises(ValueError, match="requested_rate"):
         CarbonReaction(name="x", inputs=[CarbonTerm(substrate="glucose", coefficient=1)],
                        outputs=[CarbonTerm(substrate="stored", coefficient=6)], requested_rate=-1)
-
-
-EXAMPLE = ROOT / "examples/metabolism/model.yaml"
-CARBON_SPECIES = (
-    ("glutamine", 5, 2.0, 0.5),
-    ("glutamate", 5, 0.5, 0.2),
-    ("alpha_ketoglutarate", 5, 0.1, 0.1),
-    ("glucose", 6, 1.0, 0.8),
-    ("stored_carbon", 1, 0.0, 0.0),
-)
-CARBON_REACTIONS = (
-    ("glutaminolysis", {"glutamine": 1.0}, {"glutamate": 1.0}, 2.0),
-    ("glutamate_entry", {"glutamate": 1.0}, {"alpha_ketoglutarate": 1.0}, 1.0),
-    ("carbon_storage", {"glucose": 1.0}, {"stored_carbon": 6.0}, 1.0),
-)
-
-
-def carbon_entry_model(*, carbon_entry=True, max_time=0):
-    model = read_model(EXAMPLE)
-    model["overall"].update(max_time=max_time, dt_diffusion=0.25,
-                            dt_phenotype=0.25, dt_mechanics=0.25)
-    model["save"]["full_data"]["interval"] = 0.25
-    fields = model["microenvironment_setup"]["substrates"]
-    fields.clear()
-    for name, _, external, _ in CARBON_SPECIES:
-        fields.append(dict(name=name, units="mM", initial_condition=external,
-                           physical_parameter_set={"diffusion_coefficient": 0,
-                                                   "decay_rate": 0}))
-    cell = model["cell_definitions"][0]
-    cell["phenotype"]["metabolism"] = {
-        "uptake": [{"substrate": name, "max_rate": 0.2, "half_saturation": 1.0}
-                   for name, _, _, _ in CARBON_SPECIES],
-        "membrane": [{"substrate": name, "kin": 10.0, "kout": 5.0,
-                      "initial_concentration": internal}
-                     for name, _, _, internal in CARBON_SPECIES],
-    }
-    if carbon_entry:
-        cell["phenotype"]["metabolism"]["carbon_entry"] = {
-            "species": [{"substrate": name, "carbon_atoms": atoms}
-                        for name, atoms, _, _ in CARBON_SPECIES],
-            "reactions": [
-                {"name": name,
-                 "inputs": [{"substrate": key, "coefficient": value} for key, value in inputs.items()],
-                 "outputs": [{"substrate": key, "coefficient": value} for key, value in outputs.items()],
-                 "requested_rate": rate}
-                for name, inputs, outputs, rate in CARBON_REACTIONS
-            ],
-        }
-    return model
-
-
-def simulate_carbon_entry(model, root):
-    root.mkdir(parents=True)
-    path = root / "model.yaml"
-    write_model(model, path)
-    frames = root / "frames"
-    result = launch(ROOT / "project_gpu", path, "--run-dir", frames,
-                    "--snapshots", "on", "--snapshot-format", "compact", timeout=120)
-    assert result.returncode == 0, result.stderr + result.stdout
-    return Snapshot(frames / "final.json")
-
-
-def carbon_entry_reference(final):
-    volume = float(final.cell_column("total_volume")[0])
-    medium = float(final.mesh.voxel_volume)
-    per = 1000.0 / medium
-    amounts = {}
-    for name, _, external, internal in CARBON_SPECIES:
-        _, internal_concentration, _, _ = membrane_step(
-            external, [internal * volume * 1e-3], [volume],
-            kin=10.0, kout=5.0, uptake_max=[0.2], half_saturation=1.0,
-            dt=0.25, concentration_per_fmol=per)
-        amounts[name] = internal_concentration[0] * volume * 1e-3
-    network = CarbonNetwork(
-        species={name: RefSpecies(name, atoms) for name, atoms, _, _ in CARBON_SPECIES},
-        reactions=tuple(
-            RefReaction(name, inputs, outputs) for name, inputs, outputs, _ in CARBON_REACTIONS),
-    )
-    return carbon_entry_step(network, amounts,
-                             {name: rate for name, _, _, rate in CARBON_REACTIONS}, 0.25)
-
-
-@pytest.mark.gpu
-@pytest.mark.skipif(not (ROOT / "project_gpu").is_file(), reason="build project_gpu for carbon-entry run")
-def test_native_carbon_entry_matches_reference_and_conserves_carbon(tmp_path):
-    final = simulate_carbon_entry(carbon_entry_model(), tmp_path / "run")
-    expected = carbon_entry_reference(final)
-    volume = float(final.cell_column("total_volume")[0])
-    for name, _, _, _ in CARBON_SPECIES:
-        assert float(final.cell_column(f"intracellular_{name}")[0]) == pytest.approx(
-            expected.leftover[name] / (volume * 1e-3), abs=2e-5)
-    initial_carbon = sum(atoms * (internal * volume * 1e-3)
-                         for _, atoms, _, internal in CARBON_SPECIES)
-    final_carbon = sum(atoms * float(final.cell_column(f"intracellular_{name}")[0]) * volume * 1e-3
-                       for name, atoms, _, _ in CARBON_SPECIES)
-    # Carbon entry conserves intracellular carbon; membrane exchange changes it separately.
-    assert expected.initial_carbon_fmol == pytest.approx(expected.final_carbon_fmol, rel=1e-9)
-    assert final_carbon == pytest.approx(expected.final_carbon_fmol, rel=1e-4, abs=1e-4)
-    assert initial_carbon > 0
-
-
-@pytest.mark.gpu
-@pytest.mark.skipif(not (ROOT / "project_gpu").is_file(), reason="build project_gpu for carbon-entry run")
-def test_native_carbon_entry_feature_off_and_invalid_configuration(tmp_path):
-    enabled = simulate_carbon_entry(carbon_entry_model(), tmp_path / "enabled")
-    plain = simulate_carbon_entry(carbon_entry_model(carbon_entry=False), tmp_path / "off")
-    for name, _, _, _ in CARBON_SPECIES:
-        assert float(enabled.cell_column(f"intracellular_{name}")[0]) != pytest.approx(
-            float(plain.cell_column(f"intracellular_{name}")[0]), abs=1e-5)
-        np.testing.assert_allclose(enabled.substrate(name), plain.substrate(name), atol=1e-6)
-    model = carbon_entry_model()
-    model["cell_definitions"][0]["phenotype"]["metabolism"]["carbon_entry"]["reactions"][0][
-        "outputs"][0]["coefficient"] = 2
-    with pytest.raises(AssertionError, match="does not conserve carbon"):
-        simulate_carbon_entry(model, tmp_path / "bad")

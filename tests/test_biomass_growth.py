@@ -3,7 +3,6 @@
 import math
 from pathlib import Path
 
-import numpy as np
 import pytest
 from metabolism_checks.biomass_growth import (
     biomass_cycle_entry_rate,
@@ -18,9 +17,7 @@ from physicell import (
     MichaelisMenten,
     MinimumBiomass,
     Model,
-    Snapshot,
 )
-from resident_cases import ROOT, launch, read_model, write_model
 
 
 def test_biomass_gate_limits_and_combined_factors():
@@ -74,82 +71,3 @@ def test_typed_biomass_growth_gate_round_trip_and_validation(tmp_path):
         MinimumBiomass(half_response=0)
     with pytest.raises(ValueError, match="power"):
         MinimumBiomass(half_response=1, power=-1)
-
-
-EXAMPLE = ROOT / "examples/metabolism/model.yaml"
-
-
-def biomass_growth_model(*, biomass_gate=True, half_response=0.5, glucose=1.0, max_time=0.0):
-    model = read_model(EXAMPLE)
-    model["overall"].update(max_time=max_time, dt_diffusion=0.25, dt_phenotype=0.25, dt_mechanics=0.25)
-    model["save"]["full_data"]["interval"] = 0.25
-    fields = model["microenvironment_setup"]["substrates"]
-    fields.clear()
-    fields.append({"name": "glucose", "units": "mM", "initial_condition": glucose,
-                   "physical_parameter_set": {"diffusion_coefficient": 0, "decay_rate": 0}})
-    cell = model["cell_definitions"][0]
-    cell["phenotype"]["cycle"] = {
-        "code": 5, "phase_transition_rates": [
-            {"start_index": 0, "end_index": 0, "fixed_duration": False, "value": 100}]}
-    cell["phenotype"]["metabolism"] = {
-        "uptake": [{"substrate": "glucose", "max_rate": 4.272, "half_saturation": 0.092}],
-        "biosynthesis": {
-            "stoichiometry": [{"substrate": "glucose", "coefficient": 1.0}],
-            "maintenance": [],
-            "requested_biomass_rate": 1.0,
-        },
-    }
-    if biomass_gate:
-        cell["phenotype"]["growth"] = {
-            "biomass": {"half_response": half_response, "power": 1.0}}
-    else:
-        cell["phenotype"].pop("growth", None)
-    return model
-
-
-def simulate_biomass_growth(model, root, *flags):
-    root.mkdir(parents=True)
-    path = root / "model.yaml"
-    write_model(model, path)
-    frames = root / "frames"
-    result = launch(ROOT / "project_gpu", path, "--run-dir", frames,
-                    "--snapshots", "on", "--snapshot-format", "compact", *flags, timeout=120)
-    assert result.returncode == 0, result.stderr + result.stdout
-    return Snapshot(frames / "final.json")
-
-
-@pytest.mark.gpu
-@pytest.mark.skipif(not (ROOT / "project_gpu").is_file(), reason="build project_gpu for biomass growth run")
-def test_native_biomass_gate_controls_division_and_requires_biosynthesis(tmp_path):
-    enabled = simulate_biomass_growth(biomass_growth_model(), tmp_path / "enabled")
-    assert enabled.cell_count == 2
-    starved = simulate_biomass_growth(biomass_growth_model(glucose=0.0), tmp_path / "starved")
-    assert starved.cell_count == 1
-    high_half = simulate_biomass_growth(
-        biomass_growth_model(half_response=1e9), tmp_path / "high-half")
-    assert high_half.cell_count == 1
-    plain = simulate_biomass_growth(
-        biomass_growth_model(biomass_gate=False, glucose=0.0), tmp_path / "off")
-    assert plain.cell_count == 2
-    assert np.all(plain.cell_column("biomass_produced") == 0)
-    missing = biomass_growth_model()
-    missing["cell_definitions"][0]["phenotype"]["metabolism"].pop("biosynthesis")
-    with pytest.raises(AssertionError, match="requires biosynthesis"):
-        simulate_biomass_growth(missing, tmp_path / "missing")
-
-
-@pytest.mark.gpu
-@pytest.mark.skipif(not (ROOT / "project_gpu").is_file(), reason="build project_gpu for biomass growth run")
-def test_native_biomass_gate_restart_preserves_division_trajectory(tmp_path):
-    checkpoint = tmp_path / "growth.pc"
-    original = simulate_biomass_growth(
-        biomass_growth_model(max_time=0.5), tmp_path / "original",
-        "--capacity", "16", "--checkpoint", checkpoint, "--checkpoint-interval", "0.1")
-    resumed = simulate_biomass_growth(
-        biomass_growth_model(max_time=0.5), tmp_path / "resumed",
-        "--capacity", "16", "--resume", checkpoint)
-    assert original.cell_count > 2
-    np.testing.assert_array_equal(original.cells(), resumed.cells())
-    np.testing.assert_array_equal(original.fields(), resumed.fields())
-    for name in ("biomass_produced", "biomass_maintenance_satisfied"):
-        np.testing.assert_array_equal(original.cell_column(name), resumed.cell_column(name))

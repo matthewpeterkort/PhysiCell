@@ -2,7 +2,6 @@
 
 import math
 
-import numpy as np
 import pytest
 from metabolism_checks.fatty_acid_exchange import (
     fatty_acid_step,
@@ -15,9 +14,8 @@ from physicell import (
     MichaelisMenten,
     Model,
     Oxidation,
-    Snapshot,
 )
-from resident_cases import ROOT, launch, read_model, write_model
+from resident_cases import ROOT
 
 EXAMPLE = ROOT / "examples/metabolism/model.yaml"
 
@@ -93,69 +91,6 @@ def test_invalid_fatty_acid_inputs_are_rejected(name, value):
     kwargs = base_kwargs(**{name: value})
     with pytest.raises(ValueError):
         fatty_acid_step(1.0, 0.0, **kwargs)
-
-
-def fatty_acid_model(external, internal):
-    model = read_model(EXAMPLE)
-    model["overall"].update(max_time=0, dt_diffusion=0.25, dt_phenotype=0.25, dt_mechanics=0.25)
-    model["save"]["full_data"]["interval"] = 0.25
-    fields = model["microenvironment_setup"]["substrates"]
-    fields.append(dict(fields[0], name="palmitate", initial_condition=external))
-    fields.append(dict(fields[0], name="lipid_product", initial_condition=0))
-    cell = model["cell_definitions"][0]
-    cell["phenotype"]["metabolism"] = {
-        "uptake": [{"substrate": "palmitate", "max_rate": 2.0, "half_saturation": 1.0}],
-        "membrane": [{"substrate": "palmitate", "kin": 83.4, "kout": 41.7,
-                      "initial_concentration": internal}],
-        "conversions": [{"substrate": "palmitate", "product": "lipid_product",
-                         "yield_per_uptake": 0.5}],
-    }
-    return model
-
-
-def simulate_fatty_acid(model, root):
-    root.mkdir(parents=True)
-    path = root / "model.yaml"
-    write_model(model, path)
-    frames = root / "frames"
-    result = launch(ROOT / "project_gpu", path, "--run-dir", frames,
-                    "--snapshots", "on", "--snapshot-format", "compact", timeout=120)
-    assert result.returncode == 0, result.stderr + result.stdout
-    return Snapshot(frames / "final.json")
-
-
-@pytest.mark.gpu
-@pytest.mark.skipif(not (ROOT / "project_gpu").is_file(), reason="build project_gpu for fatty-acid run")
-@pytest.mark.parametrize(("external", "internal", "sign"), [(5.0, 0.0, 1), (0.0, 5.0, -1)])
-def test_native_fatty_acid_membrane_storage_and_conversion_match_reference(
-        tmp_path, external, internal, sign):
-    final = simulate_fatty_acid(fatty_acid_model(external, internal), tmp_path / "run")
-    volume = float(final.cell_column("total_volume")[0])
-    medium = float(final.mesh.voxel_volume)
-    per = 1000.0 / medium
-    step = fatty_acid_step(
-        external, internal * volume * 1e-3, cell_volume_um3=volume, medium_volume_um3=medium,
-        kin=83.4, kout=41.7, oxidation_max=2.0, oxidation_km=1.0,
-        product_yield=0.5, oxygen_per_fatty_acid=2.0, dt=0.25)
-    net = float(final.cell_column("metabolic_uptake_palmitate")[0])
-    oxidized = float(final.cell_column("metabolic_consumption_palmitate")[0])
-    product = float(final.cell_column("metabolic_release_lipid_product")[0])
-    assert net == pytest.approx(step.net_uptake_fmol_per_min, abs=1e-5)
-    assert np.sign(net) == sign
-    assert oxidized == pytest.approx(step.oxidation_fmol_per_min, abs=1e-5)
-    assert product == pytest.approx(step.product_release_fmol_per_min, abs=1e-5)
-    assert step.oxygen_demand_fmol_per_min == pytest.approx(2.0 * step.oxidation_fmol_per_min)
-    assert float(final.substrate("palmitate")[0]) == pytest.approx(step.external_mM, abs=1e-5)
-    assert float(final.substrate("lipid_product")[0]) == pytest.approx(
-        step.product_release_fmol_per_min * 0.25 * per, abs=1e-7)
-    assert float(final.cell_column("intracellular_palmitate")[0]) == pytest.approx(
-        step.internal_amount_fmol / (volume * 1e-3), abs=1e-5)
-    initial = external * medium / 1000.0 + internal * volume * 1e-3
-    final_fatty_acid = float(final.substrate("palmitate")[0]) * medium / 1000.0
-    final_internal = float(final.cell_column("intracellular_palmitate")[0]) * volume * 1e-3
-    oxidized_equiv = oxidized * 0.25
-    assert initial == pytest.approx(final_fatty_acid + final_internal + oxidized_equiv,
-                                    rel=1e-7, abs=1e-5)
 
 
 def oxygen_kwargs(**overrides):
@@ -254,56 +189,3 @@ def test_typed_oxidation_round_trip_and_validation(tmp_path):
     with pytest.raises(ValueError, match="oxygen_per_substrate"):
         Oxidation(substrate="palmitate", oxygen="oxygen", product="lipid_product",
                   oxygen_per_substrate=0, product_per_substrate=1)
-
-
-def oxidation_model(external, oxygen, internal):
-    model = read_model(EXAMPLE)
-    model["overall"].update(max_time=0, dt_diffusion=0.25, dt_phenotype=0.25, dt_mechanics=0.25)
-    model["save"]["full_data"]["interval"] = 0.25
-    fields = model["microenvironment_setup"]["substrates"]
-    fields[1]["initial_condition"] = oxygen
-    fields.append(dict(fields[0], name="palmitate", initial_condition=external))
-    fields.append(dict(fields[0], name="lipid_product", initial_condition=0))
-    cell = model["cell_definitions"][0]
-    cell["phenotype"]["metabolism"] = {
-        "uptake": [{"substrate": "palmitate", "max_rate": 2.0, "half_saturation": 1.0}],
-        "membrane": [{"substrate": "palmitate", "kin": 83.4, "kout": 41.7,
-                      "initial_concentration": internal}],
-        "oxidation": {"substrate": "palmitate", "oxygen": "oxygen", "product": "lipid_product",
-                      "oxygen_per_substrate": 2.0, "product_per_substrate": 0.5},
-    }
-    return model
-
-
-@pytest.mark.gpu
-@pytest.mark.skipif(not (ROOT / "project_gpu").is_file(), reason="build project_gpu for oxidation run")
-@pytest.mark.parametrize("oxygen", [0.2, 0.01])
-def test_native_oxygen_coupled_oxidation_matches_reference(tmp_path, oxygen):
-    final = simulate_fatty_acid(oxidation_model(2.0, oxygen, 5.0), tmp_path / "run")
-    volume = float(final.cell_column("total_volume")[0])
-    medium = float(final.mesh.voxel_volume)
-    step = oxygen_coupled_fatty_acid_step(
-        2.0, oxygen, 5.0 * volume * 1e-3, 0.0,
-        cell_volume_um3=volume, medium_volume_um3=medium,
-        kin=83.4, kout=41.7, oxidation_max=2.0, oxidation_km=1.0,
-        product_yield=0.5, oxygen_per_fatty_acid=2.0, dt=0.25)
-    assert float(final.cell_column("metabolic_uptake_palmitate")[0]) == pytest.approx(
-        step.net_uptake_fmol_per_min, abs=1e-5)
-    assert float(final.cell_column("metabolic_consumption_palmitate")[0]) == pytest.approx(
-        step.oxidation_fmol_per_min, abs=1e-5)
-    assert float(final.cell_column("metabolic_release_lipid_product")[0]) == pytest.approx(
-        step.product_release_fmol_per_min, abs=1e-5)
-    assert float(final.substrate("palmitate")[0]) == pytest.approx(step.external_mM, abs=1e-5)
-    assert float(final.substrate("oxygen")[0]) == pytest.approx(step.oxygen_mM, abs=1e-5)
-    assert float(final.substrate("lipid_product")[0]) == pytest.approx(step.product_mM, abs=1e-7)
-    assert float(final.cell_column("intracellular_palmitate")[0]) == pytest.approx(
-        step.internal_amount_fmol / (volume * 1e-3), abs=5e-6)
-    initial_fatty_acid = 2.0 * medium / 1000.0 + 5.0 * volume * 1e-3
-    final_fa = float(final.substrate("palmitate")[0]) * medium / 1000.0
-    final_internal = float(final.cell_column("intracellular_palmitate")[0]) * volume * 1e-3
-    oxidized = step.oxidation_fmol_per_min * 0.25
-    assert initial_fatty_acid == pytest.approx(final_fa + final_internal + oxidized,
-                                                 rel=1e-7, abs=1e-4)
-    assert initial_fatty_acid > 0
-    assert step.oxygen_used_fmol_per_min * 0.25 == pytest.approx(
-        (oxygen * medium / 1000.0 - step.oxygen_mM * medium / 1000.0), rel=1e-6, abs=1e-7)

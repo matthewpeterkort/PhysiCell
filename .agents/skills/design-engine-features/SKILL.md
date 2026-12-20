@@ -36,7 +36,7 @@ Use the existing `view.rule_state.inherit(parent, daughter)` and `view.rule_stat
 | [Lineage](../../../src/simulation/population/lineage.h) | Increment the generation, preserve the founder and emit one division with stable IDs | Preserve ancestry and emit no birth or loss |
 | Per-step flux | Clear the new daughter's transient rates | Preserve the survivor's rates |
 
-Trace seeding and later insertion, type changes, ingestion, death, removal, slot reuse, snapshots and restore where relevant. Check existing generic column copies before adding a transfer. A feature must have one writer per transition. The [non-tail removal regression](../../../tests/test_tumor_biology.py) forces a survivor into a vacated slot and checks ancestry, exposure and glucose together.
+Trace seeding and later insertion, type changes, ingestion, death, removal, slot reuse, snapshots and restore where relevant. Check existing generic column copies before adding a transfer. A feature must have one writer per transition.
 
 ## Check the diff before handing off
 

@@ -14,7 +14,6 @@ import argparse
 import copy
 import json
 import math
-import subprocess
 import sys
 from pathlib import Path
 
@@ -49,8 +48,6 @@ from metabolism_checks.respiration import atp_production_rate
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = Path(__file__).resolve().parent
 BASE = ROOT / "examples/metabolism/model.yaml"
-CELLS = FIXTURES / "coupled_cells.csv"
-DEFAULT_OUTPUT = ROOT / "output/tumor-biology/coupled-switch"
 FREEZE = FIXTURES / "coupled_switch_freeze.json"
 
 DT = 0.25
@@ -301,14 +298,6 @@ def build_settings(case: str = "full") -> dict:
             {"time": 1.5, "substrate": "lactate", "action": "evaporate", "fraction": 0.2},
         ]
     return settings
-
-
-def model_yaml(case: str = "full", path: Path | None = None) -> str:
-    settings = build_settings(case)
-    if path is not None:
-        settings["initial_conditions"]["cell_positions"]["folder"] = str(path.parent)
-        settings["initial_conditions"]["cell_positions"]["filename"] = path.name
-    return yaml.safe_dump(settings, sort_keys=False)
 
 
 def _concentration_per_fmol() -> float:
@@ -722,23 +711,6 @@ def freeze() -> dict:
     }
 
 
-def _run_native(case: str, directory: Path, *, resume: Path | None = None,
-                checkpoint: Path | None = None, gpus: int | None = None,
-                checkpoint_interval: float = 0.75) -> subprocess.CompletedProcess:
-    directory.mkdir(parents=True, exist_ok=True)
-    model = directory / "model.yaml"
-    model.write_text(model_yaml(case, CELLS), encoding="utf-8")
-    command = [str(ROOT / "project_gpu"), str(model), "--run-dir", str(directory / "run"),
-               "--snapshots", "on", "--snapshot-format", "compact"]
-    if checkpoint is not None:
-        command += ["--checkpoint", str(checkpoint), "--checkpoint-interval", str(checkpoint_interval)]
-    if resume is not None:
-        command += ["--resume", str(resume)]
-    if gpus is not None:
-        command += ["--gpus", str(gpus)]
-    return subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=120)
-
-
 def _has_column(snapshot, name: str) -> bool:
     return any(item.get("name") == name for item in snapshot.metadata["cells"]["columns"])
 
@@ -925,24 +897,10 @@ def format_freeze(reference: dict) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--freeze", action="store_true")
-    parser.add_argument("--run", nargs="?", const=str(DEFAULT_OUTPUT), type=Path)
-    parser.add_argument("--case", default="full")
     args = parser.parse_args()
     if args.freeze:
         FREEZE.write_text(format_freeze(freeze()), encoding="utf-8")
         print(FREEZE)
-    if args.run:
-        directory = args.run
-        directory.mkdir(parents=True, exist_ok=True)
-        result = _run_native(args.case, directory)
-        if result.returncode:
-            raise SystemExit(result.stderr + result.stdout)
-        report = compare_native(args.case, directory)
-        (directory / f"native-comparison-{args.case}.json").write_text(
-            json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        print(json.dumps({k: v for k, v in report.items() if k != "budget_rows"}, indent=2))
-        if report["errors"]:
-            raise SystemExit(1)
 
 
 if __name__ == "__main__":
