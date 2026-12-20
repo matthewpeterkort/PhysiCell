@@ -894,6 +894,34 @@ def compare_native(case: str, directory: Path) -> dict:
             "final_time_min": previous_time, "budget_rows": budget_rows}
 
 
+
+def format_freeze(reference: dict) -> str:
+    """Keep each expected timestep on one line while indenting fixture metadata."""
+    cases = []
+    for name, case in sorted(reference["cases"].items()):
+        metadata = {key: value for key, value in case.items() if key != "steps"}
+        fields = json.dumps(metadata, indent=2, sort_keys=True).splitlines()[1:-1]
+        fields = [f"    {line}" for line in fields]
+        if fields:
+            fields[-1] += ","
+        steps = [
+            "        " + json.dumps(step, sort_keys=True, separators=(",", ":"))
+            for step in case["steps"]
+        ]
+        cases.append("\n".join([
+            f"    {json.dumps(name)}: {{",
+            *fields,
+            '      "steps": [',
+            ",\n".join(steps),
+            "      ]",
+            "    }",
+        ]))
+
+    metadata = {key: value for key, value in reference.items() if key != "cases"}
+    fields = json.dumps(metadata, indent=2, sort_keys=True).splitlines()[1:]
+    return "\n".join(["{", '  "cases": {', ",\n".join(cases), "  },", *fields, ""])
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--freeze", action="store_true")
@@ -901,7 +929,7 @@ def main() -> None:
     parser.add_argument("--case", default="full")
     args = parser.parse_args()
     if args.freeze:
-        FREEZE.write_text(json.dumps(freeze(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        FREEZE.write_text(format_freeze(freeze()), encoding="utf-8")
         print(FREEZE)
     if args.run:
         directory = args.run
