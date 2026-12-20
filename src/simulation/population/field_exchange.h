@@ -1,41 +1,15 @@
 #pragma once
 
 #include "phase_scratch.h"
+#include "phenotype/hybrid_metabolism.h"
 #include "simulation/field/exchange.h"
+#include "voxel_runs.h"
 
 #include <cstddef>
 #include <cstdint>
 
 namespace BioFVM
 {
-// Dense indices store offsets. On sparse grids only the first row with
-// a given key owns that voxel, and the next different key ends its run.
-template<bool sorted_keys>
-struct exchange_voxel
-{
-    unsigned int voxel;
-    cell_slot first, limit;
-
-    KOKKOS_FUNCTION bool contains(cell_slot index, const cell_slot* ranges) const
-    {
-        return index < limit && (!sorted_keys || ranges[index] == voxel);
-    }
-
-    static KOKKOS_FUNCTION exchange_voxel locate(std::uint64_t row, const cell_slot* ranges,
-                                               cell_slot count, unsigned int voxels)
-    {
-        if constexpr (sorted_keys)
-        {
-            if (row >= count || ranges[row] >= voxels || (row && ranges[row - 1] == ranges[row]))
-                return {};
-            return {static_cast<unsigned int>(ranges[row]), static_cast<cell_slot>(row), count};
-        }
-        if (row >= voxels)
-            return {};
-        return {static_cast<unsigned int>(row), ranges[row], ranges[row + 1]};
-    }
-};
-
 static void gather_secretion(const ExecutionSpace& space, std::size_t work_items, unsigned int first,
                              resident_view view, const cell_slot* slots, secretion_input* inputs)
 {
@@ -119,50 +93,9 @@ static void resident_secretion(const ExecutionSpace& space, std::size_t work_ite
     });
 }
 
-struct membrane_flux_eval
-{
-    real x, flux, consumed, slope;
-};
-
-static KOKKOS_FUNCTION membrane_flux_eval membrane_exchange_step(
-    real amount, real volume, real inward, real outward, real vmax, real km, real dt, real external)
-{
-    const real cap = volume * real(1e-3);
-    const real surface = pow(volume, real(2.0 / 3.0));
-    const real g_in = inward * surface * real(1e-3);
-    const real g_out = outward * surface * real(1e-3);
-    const real R = amount + dt * g_in * external;
-    if (R > 0)
-    {
-        const real aq = cap + dt * g_out;
-        const real bq = aq * km + dt * vmax - R;
-        const real disc = bq * bq + real(4) * aq * R * km;
-        const real root = sqrt(disc);
-        // Use the equivalent positive root that adds like-signed terms.
-        // For a concentrated pool bq is negative and bq + root loses precision.
-        const real x = bq < 0 ? (root - bq) / (real(2) * aq) :
-            (real(2) * R * km) / (bq + root);
-        const real consumed = vmax * x / (km + x);
-        const real curvature = dt * vmax * km / ((km + x) * (km + x));
-        const real denominator_x = cap + dt * g_out + curvature;
-        return {x, g_in * external - g_out * x, consumed, g_in * (cap + curvature) / denominator_x};
-    }
-    const real consumed = 0;
-    const real curvature = dt * vmax * km / (km * km);
-    const real denominator_x = cap + dt * g_out + curvature;
-    return {0, g_in * external, consumed, g_in * (cap + curvature) / denominator_x};
-}
-
-static KOKKOS_FUNCTION membrane_flux_eval direct_uptake_step(real vmax, real km, real external)
-{
-    const real c = external > 0 ? external : real(0);
-    const real consumed = vmax * c / (km + c);
-    return {c, consumed, consumed, vmax * km / ((km + c) * (km + c))};
-}
-
 template<bool sorted_keys>
 static void resident_metabolism(const ExecutionSpace& space, std::size_t work_items, unsigned int first,
-                                gpu_resident_cells& p, real dt)
+                                gpu_resident_cells& p, real dt, bool skip_uptake = false)
 {
     auto& field = p.field;
     const auto voxels = field.p.nv;
@@ -187,6 +120,8 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
         const auto scale = dt * nutrient.concentration_per_fmol;
         // All uptake kernels run first. Products become available for uptake on the next step.
         if (nutrient.direction == metabolic_direction::consumption)
+            continue;
+        if (skip_uptake && nutrient.direction == metabolic_direction::uptake)
             continue;
         if (nutrient.direction == metabolic_direction::release)
         {
@@ -220,111 +155,29 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
             const auto paired = nutrient.paired_column;
             const auto substrate = nutrient.substrate;
             const auto per_fmol = nutrient.concentration_per_fmol;
+            const hybrid_metabolism_workspace hybrid{
+                p.hybrid_group_rows.data(), p.hybrid_group_x.data(),
+                p.hybrid_group_slope.data(),
+                p.report_shared_counters ? p.hybrid_metabolism_stats.data() : nullptr};
+            const auto* types = p.view.types;
             Kokkos::parallel_for("metabolic_membrane", RowRange(space, 0, work_items),
                 KOKKOS_LAMBDA(std::size_t flat) {
                     const auto bin = exchange_voxel<sorted_keys>::locate(offset + flat, ranges, control->count, voxels);
                     if (bin.first == bin.limit)
                         return;
-                    const auto external = density[bin.voxel];
-                    real internal_equiv = 0;
-                    for (auto i = bin.first; bin.contains(i, ranges); ++i)
+                    auto run_end = bin.limit;
+                    if constexpr (sorted_keys)
                     {
-                        const auto slot = slots[i];
-                        const auto& cell = cells[slot];
-                        if (cell.death >= 0 || cell.total_volume <= 0)
-                            continue;
-                        if (pools.membrane(cell.type, substrate).inward > 0)
-                            internal_equiv += pools.available(slot, substrate) * per_fmol;
+                        run_end = bin.first;
+                        while (run_end < bin.limit && ranges[run_end] == bin.voxel)
+                            ++run_end;
                     }
-                    const real high_initial = external + internal_equiv;
-                    real low = 0;
-                    real high = high_initial;
-                    real guess = external;
-                    if (high > 0)
-                    {
-                        for (int iteration = 0; iteration < 32; ++iteration)
-                        {
-                            real total_flux = 0, total_slope = 0;
-                            for (auto i = bin.first; bin.contains(i, ranges); ++i)
-                            {
-                                const auto slot = slots[i];
-                                const auto& cell = cells[slot];
-                                if (cell.death >= 0 || cell.total_volume <= 0)
-                                    continue;
-                                const auto& k = kinetics[cell.type];
-                                const auto memory_value = hypoxia.value(slot);
-                                const auto vmax = k.max_rate + memory_value * (k.hypoxic_max_rate - k.max_rate);
-                                if (!(vmax > 0))
-                                    continue;
-                                const auto& membrane = pools.membrane(cell.type, substrate);
-                                if (membrane.inward > 0)
-                                {
-                                    const auto amount = pools.available(slot, substrate);
-                                    const auto ev =
-                                        membrane_exchange_step(amount, cell.total_volume, membrane.inward,
-                                                               membrane.outward, vmax, k.half_saturation, dt, guess);
-                                    total_flux += ev.flux;
-                                    total_slope += ev.slope;
-                                }
-                                else
-                                {
-                                    const auto ev = direct_uptake_step(vmax, k.half_saturation, guess);
-                                    total_flux += ev.flux;
-                                    total_slope += ev.slope;
-                                }
-                            }
-                            const auto residual = guess - external + per_fmol * dt * total_flux;
-                            const auto derivative = 1 + per_fmol * dt * total_slope;
-                            if (residual > 0)
-                                high = guess;
-                            else
-                                low = guess;
-                            if (residual == 0)
-                                break;
-                            real next = derivative > 0 ? guess - residual / derivative : real(0.5) * (low + high);
-                            if (!(next > low && next < high))
-                                next = 0.5 * (low + high);
-                            if (fabs(next - guess) <= real(1e-10) * (1 + high))
-                            {
-                                guess = next;
-                                break;
-                            }
-                            guess = next;
-                        }
-                    }
-                    else
-                        guess = 0;
+                    hybrid_membrane_solver solver(
+                        cells, types, slots, kinetics, hypoxia, pools, fluxes, hybrid, column, paired,
+                        substrate, dt, per_fmol, scale, volume, internalized, substrates, bin.first, run_end);
+                    const auto guess = solver.solve(density[bin.voxel]);
+                    solver.apply(guess);
                     density[bin.voxel] = guess;
-                    for (auto i = bin.first; bin.contains(i, ranges); ++i)
-                    {
-                        const auto slot = slots[i];
-                        const auto& cell = cells[slot];
-                        const auto& k = kinetics[cell.type];
-                        const auto memory_value = hypoxia.value(slot);
-                        const auto vmax = k.max_rate + memory_value * (k.hypoxic_max_rate - k.max_rate);
-                        if (cell.death >= 0 || cell.total_volume <= 0 || !(vmax > 0))
-                        {
-                            fluxes.at(slot, column) = 0;
-                            fluxes.at(slot, paired) = 0;
-                            continue;
-                        }
-                        const auto& membrane = pools.membrane(cell.type, substrate);
-                        membrane_flux_eval ev;
-                        if (membrane.inward > 0)
-                        {
-                            const auto amount = pools.available(slot, substrate);
-                            ev = membrane_exchange_step(amount, cell.total_volume, membrane.inward, membrane.outward,
-                                                        vmax, k.half_saturation, dt, guess);
-                            pools.set_concentration(slot, substrate, cell.total_volume, ev.x);
-                        }
-                        else
-                            ev = direct_uptake_step(vmax, k.half_saturation, guess);
-                        fluxes.at(slot, column) = ev.flux;
-                        fluxes.at(slot, paired) = ev.consumed;
-                        if (internalized)
-                            internalized[static_cast<std::size_t>(slot) * substrates + substrate] +=
-                                ev.flux * scale * volume;
-                    }
                 });
             continue;
         }
@@ -402,6 +255,92 @@ static void resident_lysis_release(const ExecutionSpace& space, std::size_t work
                 density[bin.voxel] += released * per_fmol;
             });
     }
+}
+
+template <bool sorted_keys>
+static void resident_carbon_entry(const ExecutionSpace& space, std::size_t work_items, unsigned int first,
+                                  gpu_resident_cells& p, real dt)
+{
+    if (!p.view.carbon_entry.enabled())
+        return;
+    auto& field = p.field;
+    const auto voxels = field.p.nv;
+    const auto* ranges = p.diffusion_index.ranges;
+    const auto* slots = p.diffusion_index.sorted_slots;
+    const auto* cells = p.view.cells;
+    const auto* control = p.view.control;
+    const auto pools = p.view.intracellular;
+    const auto carbon_entry = p.view.carbon_entry;
+    const auto offset = static_cast<std::uint64_t>(first) * resident_block;
+    Kokkos::parallel_for("metabolic_carbon_entry", RowRange(space, 0, work_items),
+        KOKKOS_LAMBDA(std::size_t flat) {
+            const auto bin = exchange_voxel<sorted_keys>::locate(offset + flat, ranges, control->count, voxels);
+            if (bin.first == bin.limit)
+                return;
+            for (auto i = bin.first; bin.contains(i, ranges); ++i)
+            {
+                const auto slot = slots[i];
+                const auto& cell = cells[slot];
+                if (cell.death >= 0 || cell.outside || !cell.active || !(cell.total_volume > 0))
+                    continue;
+                if (!carbon_entry.parameter(cell.type).active)
+                    continue;
+                carbon_entry.apply(cell.type, pools.row(slot), dt);
+            }
+        });
+}
+
+template <bool sorted_keys>
+static void resident_oxidation(const ExecutionSpace& space, std::size_t work_items, unsigned int first,
+                               gpu_resident_cells& p, real dt)
+{
+    if (!p.view.oxidation.enabled())
+        return;
+    auto& field = p.field;
+    const auto voxels = field.p.nv;
+    auto* concentrations = field.concentrations.data();
+    const auto* ranges = p.diffusion_index.ranges;
+    const auto* slots = p.diffusion_index.sorted_slots;
+    const auto* cells = p.view.cells;
+    const auto* control = p.view.control;
+    const auto pools = p.view.intracellular;
+    const auto oxidation = p.view.oxidation;
+    const auto fluxes = p.view.metabolism;
+    const auto offset = static_cast<std::uint64_t>(first) * resident_block;
+    Kokkos::parallel_for("metabolic_oxidation", RowRange(space, 0, work_items),
+        KOKKOS_LAMBDA(std::size_t flat) {
+            const auto bin = exchange_voxel<sorted_keys>::locate(offset + flat, ranges, control->count, voxels);
+            if (bin.first == bin.limit)
+                return;
+            for (auto i = bin.first; bin.contains(i, ranges); ++i)
+            {
+                const auto slot = slots[i];
+                const auto& cell = cells[slot];
+                if (cell.death >= 0 || cell.outside || !cell.active || !(cell.total_volume > 0))
+                    continue;
+                const auto& pathway = oxidation.parameter(cell.type);
+                if (!pathway.active)
+                    continue;
+                auto* oxygen_density = concentrations +
+                    static_cast<std::size_t>(pathway.oxygen) * voxels;
+                auto* product_density = concentrations +
+                    static_cast<std::size_t>(pathway.product) * voxels;
+                const auto oxygen_mM = oxygen_density[bin.voxel];
+                const auto oxygen_amount = oxygen_mM > 0 ? oxygen_mM / pathway.oxygen_per_fmol : real(0);
+                const auto values = allocate_oxidation(
+                    pools.available(slot, pathway.substrate), cell.total_volume,
+                    pathway.max_rate, pathway.half_saturation, oxygen_amount,
+                    pathway.oxygen_per_substrate, pathway.product_per_substrate, dt);
+                if (values.remaining_oxygen_amount != oxygen_amount)
+                    oxygen_density[bin.voxel] = values.remaining_oxygen_amount * pathway.oxygen_per_fmol;
+                if (values.product_amount > 0)
+                    product_density[bin.voxel] += values.product_amount * pathway.product_per_fmol;
+                if (values.oxidation_rate > 0)
+                    pools.set_concentration(slot, pathway.substrate, cell.total_volume,
+                        values.remaining_internal_amount / (cell.total_volume * real(1e-3)));
+                oxidation.commit(slot, cell.type, values, fluxes);
+            }
+        });
 }
 
 template <bool sorted_keys> static void enqueue_secretion(gpu_resident_cells& p, real dt, const secretion_input* inputs)

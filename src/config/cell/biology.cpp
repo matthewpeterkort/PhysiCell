@@ -36,6 +36,9 @@ void configure_cell_biology(Cell_Definition& cell, Config_Node phenotype, const 
     auto& p = cell.phenotype;
     if (const auto growth = phenotype.get("growth"))
     {
+        for (const auto& [key, value] : growth.members())
+            if (key != "nutrient" && key != "crowding" && key != "biomass")
+                throw std::invalid_argument("Unknown growth setting " + key + " for " + cell.name);
         p.growth = {};
         if (const auto nutrient = growth.get("nutrient"))
         {
@@ -51,10 +54,16 @@ void configure_cell_biology(Cell_Definition& cell, Config_Node phenotype, const 
         }
         if (const auto crowding = growth.get("crowding"))
             p.growth.crowding = curve(crowding);
+        if (const auto biomass = growth.get("biomass"))
+        {
+            p.growth.biomass = curve(biomass);
+            if (!p.biosynthesis)
+                throw std::invalid_argument("Growth biomass control requires biosynthesis for " + cell.name);
+        }
     }
     if (p.growth.source == BioFVM::supply_source::uptake && !p.metabolic_uptake.contains(p.growth.input))
         throw std::invalid_argument("Growth control requires metabolic uptake for " + cell.name);
-    if (p.growth.nutrient.half || p.growth.crowding.half)
+    if (p.growth.nutrient.half || p.growth.crowding.half || p.growth.biomass.half)
     {
         const auto& links = p.cycle.model().phase_links.at(0);
         if (links.size() != 1 || links.front().fixed_duration)

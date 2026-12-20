@@ -1,5 +1,6 @@
 #include "simulation/population/output/checkpoint.h"
 #include "simulation/population/mechanics/springs.h"
+#include "simulation/population/phenotype/atp_projection.h"
 #include "gpu/context.h"
 #include "checkpoint/archive.h"
 
@@ -31,6 +32,7 @@ class Checkpoint_Columns
   public:
     explicit Checkpoint_Columns(Archive& file) : archive(file) {}
 
+
     template <class T> void range(const T* source, T* destination, std::size_t count)
     {
         static_assert(std::is_trivially_copyable_v<T> && !std::is_pointer_v<T>);
@@ -56,6 +58,76 @@ class Checkpoint_Columns
     template <class T> void column(T* pointer, std::size_t rows)
     {
         range(pointer, pointer, pointer ? rows : 0);
+    }
+
+    void atp(resident_view view, cell_slot rows)
+    {
+        if (rows > std::numeric_limits<std::size_t>::max() / resident_atp_columns / sizeof(real))
+            throw std::length_error("Checkpoint ATP column size overflows size_t");
+        const auto row_count = static_cast<std::size_t>(rows);
+        constexpr auto row_bytes = static_cast<std::size_t>(resident_atp_columns) * sizeof(real);
+        const auto bytes = row_count * row_bytes;
+        archive.expect<std::uint64_t>(bytes, "column size");
+        device_buffer<real> staging;
+        staging.reserve(static_cast<std::size_t>(atp_projection_rows) * resident_atp_columns);
+        auto* gpu_bytes = reinterpret_cast<std::byte*>(staging.data());
+        if (!archive.loading())
+        {
+            for (std::size_t offset = 0; offset < bytes;)
+            {
+                const auto size = std::min(bytes - offset, buffer.size());
+                const auto batch_start = offset;
+                const auto batch_end = offset + size;
+                const auto first_row = batch_start / row_bytes;
+                const auto end_row = (batch_end + row_bytes - 1) / row_bytes;
+                for (std::size_t row = first_row; row < end_row; row += atp_projection_rows)
+                {
+                    const auto chunk = static_cast<unsigned int>(
+                        std::min<std::size_t>(atp_projection_rows, end_row - row));
+                    materialize_atp_rows(view, row, chunk, staging.data());
+                    const auto rows_start = row * row_bytes;
+                    const auto rows_end = (row + chunk) * row_bytes;
+                    const auto copy_start = std::max(batch_start, rows_start);
+                    const auto copy_end = std::min(batch_end, rows_end);
+                    if (copy_start < copy_end)
+                        download_bytes(buffer.data() + (copy_start - batch_start),
+                                       gpu_bytes + (copy_start - rows_start), copy_end - copy_start);
+                }
+                archive.transfer(std::span<std::byte>(buffer.data(), size));
+                offset += size;
+            }
+            return;
+        }
+        std::vector<std::byte> row_batch(static_cast<std::size_t>(atp_projection_rows) * row_bytes);
+        std::size_t buffered = 0, restored = 0;
+        const auto flush = [&] {
+            const auto batch_rows = static_cast<unsigned int>(buffered / row_bytes);
+            upload_bytes(staging.data(), row_batch.data(), buffered);
+            restore_atp_validity(view, restored, batch_rows, staging.data());
+            ExecutionSpace{}.fence("restore ATP validity");
+            restored += batch_rows;
+            buffered = 0;
+        };
+        for (std::size_t offset = 0; offset < bytes;)
+        {
+            const auto size = std::min(bytes - offset, buffer.size());
+            archive.transfer(std::span<std::byte>(buffer.data(), size));
+            std::size_t position = 0;
+            while (position < size)
+            {
+                const auto take = std::min(size - position, row_batch.size() - buffered);
+                std::memcpy(row_batch.data() + buffered, buffer.data() + position, take);
+                buffered += take;
+                position += take;
+                if (buffered == row_batch.size())
+                    flush();
+            }
+            offset += size;
+        }
+        if (buffered % row_bytes || restored + buffered / row_bytes != row_count)
+            throw std::runtime_error("Invalid checkpoint ATP column length");
+        if (buffered)
+            flush();
     }
 
     template<class T, class Valid> void spring_column(const resident_view& view, std::size_t rows,
@@ -172,6 +244,10 @@ void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_
     v.lineage.checkpoint(stream, count);
     if (v.metabolism.width)
         stream.column(v.metabolism.values, static_cast<std::size_t>(count) * v.metabolism.width);
+    if (v.atp_rates.enabled())
+        stream.atp(v, count);
+    v.buffer.checkpoint(stream, count);
+    v.biosynthesis.checkpoint(stream, count);
 }
 
 // A snapshot may precede the next mechanics pass. Keep the geometry from

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -41,6 +42,16 @@ static real positive_value(double value, const std::string& name)
     return real(value);
 }
 
+static real field_per_fmol(const BioFVM::Microenvironment& field, const PhysiCell_Settings& settings,
+                           unsigned int substrate)
+{
+    if (settings.time_units != "min" || (settings.space_units != "micron" && settings.space_units != "µm" &&
+                                        settings.space_units != "um" && settings.space_units != "μm"))
+        throw std::invalid_argument("Metabolism requires time_units min and space_units micron");
+    const auto& name = field.density_names[substrate];
+    return positive_value(concentration_scale(field.density_units[substrate], name) / field.mesh.dV, name);
+}
+
 static BioFVM::metabolic_column make_column(const Cell_Definitions& definitions, const BioFVM::Microenvironment& field,
                                            const PhysiCell_Settings& settings, unsigned int substrate,
                                            metabolic_direction direction)
@@ -72,8 +83,9 @@ static void check_oxygen_response(const Cell_Definition& cell, const Glycolysis&
     const auto& oxygen = cell.phenotype.hypoxia;
     if (!oxygen.threshold && glycolysis.lactate_per_glucose != glycolysis.hypoxic_lactate_per_glucose)
         throw std::invalid_argument("Hypoxic glycolysis requires a hypoxia response for " + cell.name);
-    if (oxygen.threshold && (oxygen.substrate == glycolysis.glucose || oxygen.substrate == glycolysis.lactate))
-        throw std::invalid_argument("Glycolysis requires distinct oxygen, glucose and lactate fields for " + cell.name);
+    if (oxygen.threshold && (oxygen.substrate == glycolysis.glucose || oxygen.substrate == glycolysis.lactate ||
+                             (glycolysis.has_acid && oxygen.substrate == glycolysis.acid)))
+        throw std::invalid_argument("Glycolysis requires distinct oxygen, glucose, lactate and acid fields for " + cell.name);
 }
 
 static void check_oxygen_response(const Cell_Definition& cell, const Conversion& conversion)
@@ -92,6 +104,15 @@ BioFVM::metabolic_program pack_metabolism(const Cell_Definitions& definitions, c
 {
     BioFVM::metabolic_program program;
     const auto types = definitions.ordered.size();
+    const auto support_types = static_cast<unsigned int>(std::count_if(
+        definitions.ordered.begin(), definitions.ordered.end(),
+        [](const auto& cell) { return cell->phenotype.support_footprint; }));
+    if (support_types != 0 && support_types != types)
+        throw std::invalid_argument("Metabolism support_footprint must be enabled for all cell types or none");
+    program.support_footprint = support_types != 0;
+    if (program.support_footprint && std::any_of(definitions.ordered.begin(), definitions.ordered.end(),
+            [](const auto& cell) { return cell->phenotype.share_voxel_response; }))
+        throw std::invalid_argument("Metabolism support_footprint and share_voxel_response are mutually exclusive");
     const auto substrates_count = field.number_of_densities();
     std::vector<unsigned int> uptake_column(substrates_count, BioFVM::no_metabolic_column);
     std::vector<unsigned int> consumption_column(substrates_count, BioFVM::no_metabolic_column);
@@ -149,9 +170,15 @@ BioFVM::metabolic_program pack_metabolism(const Cell_Definitions& definitions, c
         program.membrane.resize(static_cast<std::size_t>(types) * substrates_count);
     for (unsigned int type = 0; type < types; ++type)
         for (const auto& exchange : definitions.ordered[type]->phenotype.membrane)
+        {
+            const auto& cell = *definitions.ordered[type];
+            const bool storage_only = cell.phenotype.oxidation &&
+                cell.phenotype.oxidation->substrate == exchange.substrate;
             program.membrane[static_cast<std::size_t>(type) * substrates_count + exchange.substrate] = {
                 real(exchange.kin), real(exchange.kout), real(exchange.initial_concentration),
-                real(exchange.lysis_release_fraction), real(exchange.ingestion_transfer_fraction)};
+                real(exchange.lysis_release_fraction), real(exchange.ingestion_transfer_fraction),
+                storage_only};
+        }
 
     const auto uses_membrane = [&](const Cell_Definition& cell, unsigned int substrate) {
         return cell.phenotype.membrane.end() != std::find_if(cell.phenotype.membrane.begin(),
@@ -162,7 +189,9 @@ BioFVM::metabolic_program pack_metabolism(const Cell_Definitions& definitions, c
     {
         const auto releases = [s](const Cell_Definition& cell) {
             const auto& glycolysis = cell.phenotype.glycolysis;
-            if (glycolysis && glycolysis->lactate == s)
+            if (glycolysis && (glycolysis->lactate == s || (glycolysis->has_acid && glycolysis->acid == s)))
+                return true;
+            if (cell.phenotype.oxidation && cell.phenotype.oxidation->product == s)
                 return true;
             return std::any_of(cell.phenotype.conversions.begin(), cell.phenotype.conversions.end(),
                                [s](const auto& pathway) { return pathway.product == s; });
@@ -185,6 +214,17 @@ BioFVM::metabolic_program pack_metabolism(const Cell_Definitions& definitions, c
                            real(glycolysis->hypoxic_lactate_per_glucose)};
                 continue;
             }
+            if (glycolysis && glycolysis->has_acid && glycolysis->acid == s)
+            {
+                check_oxygen_response(cell, *glycolysis);
+                const auto source = uses_membrane(cell, glycolysis->glucose) ?
+                    consumption_column[glycolysis->glucose] : uptake_column[glycolysis->glucose];
+                product = {source, real(glycolysis->lactate_per_glucose * glycolysis->acid_per_lactate),
+                           real(glycolysis->hypoxic_lactate_per_glucose * glycolysis->acid_per_lactate)};
+                continue;
+            }
+            if (cell.phenotype.oxidation && cell.phenotype.oxidation->product == s)
+                continue;
             const auto conversion = std::find_if(
                 cell.phenotype.conversions.begin(), cell.phenotype.conversions.end(),
                 [s](const auto& pathway) { return pathway.product == s; });
@@ -197,6 +237,107 @@ BioFVM::metabolic_program pack_metabolism(const Cell_Definitions& definitions, c
         }
     }
     program.kinetics.resize(program.columns.size() * types, BioFVM::michaelis_menten{0, 0, 0});
+    std::vector<BioFVM::resident_atp> atp(types, BioFVM::resident_atp{0, 0, 0, 0, 0, 0, 0});
+    bool has_atp = false;
+    for (unsigned int type = 0; type < types; ++type)
+    {
+        const auto& cell = *definitions.ordered[type];
+        if (!cell.phenotype.atp)
+            continue;
+        const auto& accounting = *cell.phenotype.atp;
+        atp[type] = {program.column_index(metabolic_direction::uptake, accounting.oxygen),
+            program.column_index(metabolic_direction::release, accounting.lactate),
+            real(accounting.p_to_o2), real(accounting.leak_weight),
+            real(accounting.atp_linked_fraction), real(accounting.leak_fraction),
+            real(accounting.glycolytic_atp_per_lactate)};
+        has_atp = true;
+    }
+    if (has_atp)
+        program.atp = std::move(atp);
+    std::vector<BioFVM::resident_biosynthesis_type> biosynthesis_types(types, {0, 0, 0, 0});
+    bool has_biosynthesis = false;
+    for (unsigned int type = 0; type < types; ++type)
+    {
+        const auto& cell = *definitions.ordered[type];
+        if (!cell.phenotype.biosynthesis)
+            continue;
+        const auto& synthesis = *cell.phenotype.biosynthesis;
+        std::map<unsigned int, std::pair<real, real>> merged;
+        for (const auto& component : synthesis.stoichiometry)
+            merged[component.substrate].first = real(component.coefficient);
+        for (const auto& demand : synthesis.maintenance)
+            merged[demand.substrate].second = real(demand.rate);
+        auto& packed = biosynthesis_types[type];
+        packed.first = static_cast<unsigned int>(program.biosynthesis_terms.size());
+        packed.count = static_cast<unsigned int>(merged.size());
+        packed.requested_rate = real(synthesis.requested_biomass_rate);
+        packed.volume_per_biomass = real(synthesis.volume_per_biomass_fmol);
+        for (const auto& [substrate, coefficients] : merged)
+        {
+            const auto source = uses_membrane(cell, substrate) ?
+                consumption_column[substrate] : uptake_column[substrate];
+            if (source == BioFVM::no_metabolic_column)
+                throw std::invalid_argument("Biosynthesis requires a realized flux for " +
+                                            field.density_names[substrate] + " in " + cell.name);
+            program.biosynthesis_terms.push_back({source, coefficients.first, coefficients.second});
+        }
+        has_biosynthesis = true;
+    }
+    if (has_biosynthesis)
+        program.biosynthesis_types = std::move(biosynthesis_types);
+    std::vector<BioFVM::resident_oxidation_type> oxidation(types);
+    bool has_oxidation = false;
+    for (unsigned int type = 0; type < types; ++type)
+    {
+        const auto& cell = *definitions.ordered[type];
+        if (!cell.phenotype.oxidation)
+            continue;
+        const auto& pathway = *cell.phenotype.oxidation;
+        const auto uptake = cell.phenotype.metabolic_uptake.find(pathway.substrate);
+        const auto consumption = consumption_column[pathway.substrate];
+        if (uptake == cell.phenotype.metabolic_uptake.end() || consumption == BioFVM::no_metabolic_column)
+            throw std::invalid_argument("Oxidation requires uptake and membrane exchange for " +
+                                        field.density_names[pathway.substrate] + " in " + cell.name);
+        oxidation[type] = {true, pathway.substrate, pathway.oxygen, pathway.product,
+            consumption, program.column_index(metabolic_direction::release, pathway.product),
+            real(pathway.oxygen_per_substrate), real(pathway.product_per_substrate),
+            real(uptake->second.max_rate), real(uptake->second.half_saturation),
+            field_per_fmol(field, settings, pathway.oxygen),
+            field_per_fmol(field, settings, pathway.product)};
+        has_oxidation = true;
+    }
+    if (has_oxidation)
+        program.oxidation = std::move(oxidation);
+    std::vector<BioFVM::resident_carbon_entry_type> carbon_entry_types(types);
+    bool has_carbon_entry = false;
+    for (unsigned int type = 0; type < types; ++type)
+    {
+        const auto& cell = *definitions.ordered[type];
+        if (!cell.phenotype.carbon_entry)
+            continue;
+        const auto& network = *cell.phenotype.carbon_entry;
+        auto& packed = carbon_entry_types[type];
+        packed.active = true;
+        packed.first = static_cast<unsigned int>(program.carbon_entry_reactions.size());
+        packed.count = static_cast<unsigned int>(network.reactions.size());
+        for (const auto& reaction : network.reactions)
+        {
+            BioFVM::resident_carbon_entry_reaction packed_reaction;
+            packed_reaction.requested_rate = real(reaction.requested_rate);
+            packed_reaction.input_first = static_cast<unsigned int>(program.carbon_entry_terms.size());
+            packed_reaction.input_count = static_cast<unsigned int>(reaction.inputs.size());
+            for (const auto& term : reaction.inputs)
+                program.carbon_entry_terms.push_back({term.substrate, real(term.coefficient)});
+            packed_reaction.output_first = static_cast<unsigned int>(program.carbon_entry_terms.size());
+            packed_reaction.output_count = static_cast<unsigned int>(reaction.outputs.size());
+            for (const auto& term : reaction.outputs)
+                program.carbon_entry_terms.push_back({term.substrate, real(term.coefficient)});
+            program.carbon_entry_reactions.push_back(packed_reaction);
+        }
+        has_carbon_entry = true;
+    }
+    if (has_carbon_entry)
+        program.carbon_entry_types = std::move(carbon_entry_types);
     return program;
 }
 }

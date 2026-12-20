@@ -4,6 +4,7 @@
 #include "precision.h"
 #include "field/boundary.h"
 #include "cell/biology.h"
+#include "cell/metabolism.h"
 
 // Field storage, diffusion solver, and transfer telemetry API.
 #include <vector>
@@ -52,6 +53,7 @@ struct gpu_solver_params
     std::vector<Fixed_Field_Face> fixed_faces;
     std::span<const Boundary_Change> boundary_schedule;
     std::span<const Medium_Change> medium_schedule;
+    resident_buffer_parameters buffer;
     std::span<const vessel_exchange> vessels;
     std::span<const fiber_direction> fibers;
     spatial_dimension dimension = spatial_dimension::space_xyz;

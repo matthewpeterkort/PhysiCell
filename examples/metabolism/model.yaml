@@ -1,4 +1,6 @@
-# Single-cell numerical fixture in 2 nL. All rates below belong to this example.
+# Explicit numerical example fixture. The HCT116 label is a historic test
+# identifier; the coefficients below are caller-supplied test inputs, not
+# universal defaults or presets.
 domain:
   x_min: -100
   x_max: 100

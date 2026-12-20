@@ -120,6 +120,9 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
     }
     cell.type = index;
     view.metabolism.clear(slot);
+    view.atp_rates.change_type(slot);
+    view.buffer.change_type(slot);
+    view.biosynthesis.change_type(slot);
     view.hypoxia.reset(slot, type.hypoxia);
     cell.phase = type.live_phase;
     cell.elapsed = type.default_elapsed;
@@ -245,7 +248,7 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
         }
 
         if (cell.death < 0 && cell.phase == type.live_phase && voxel >= 0 &&
-            (type.growth.nutrient.half || type.growth.crowding.half))
+            (type.growth.nutrient.half || type.growth.crowding.half || type.growth.biomass.half))
         {
             const auto& growth = type.growth;
             cycle_entry_rate = growth.entry_rate;
@@ -258,11 +261,16 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
             }
             if (growth.crowding.half)
                 cycle_entry_rate *= real(1) - growth.crowding.activation(view.pressure[slot]);
+            if (growth.biomass.half)
+                cycle_entry_rate *= growth.biomass.activation(view.biosynthesis.read_biomass(slot));
         }
 
         const auto cycle_multiplier = rule(extensions::PhenotypeCell(view, slot, density, voxels, voxel));
 
-        const auto updated = update_phenotype_values(resident_phenotype_input(view, slot), dt);
+        const auto biomass_volume_rate = cell.death < 0 ?
+            view.biosynthesis.volume_rate(slot, cell.type) : real(0);
+        const auto updated = update_phenotype_values(
+            resident_phenotype_input(view, slot), dt, biomass_volume_rate);
         cell.total_volume = updated.total;
         view.volumes[slot] = {updated.nuclear, updated.fluid, updated.nuclear_solid, updated.cytoplasmic_solid};
         if (view.calcified)

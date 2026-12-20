@@ -114,7 +114,16 @@ static gpu_rule pack_rule(const Hypothesis_Rule& rule, std::size_t type_count, r
             packed.source = gpu_rule_input::intracellular;
             packed.index = input.source.target;
             break;
+        case Signal_Kind::extracellular_ph: packed.source = gpu_rule_input::extracellular_ph; break;
+        case Signal_Kind::biomass_production: packed.source = gpu_rule_input::biomass_flux; break;
         case Signal_Kind::hypoxia_memory: packed.source = gpu_rule_input::hypoxia_memory; break;
+        case Signal_Kind::atp_oxidative:
+        case Signal_Kind::atp_glycolytic:
+        case Signal_Kind::atp_total:
+            packed.source = gpu_rule_input::atp_flux;
+            packed.index = input.source.kind == Signal_Kind::atp_oxidative ? 0u :
+                input.source.kind == Signal_Kind::atp_glycolytic ? 1u : 2u;
+            break;
         case Signal_Kind::gradient: packed.source = gpu_rule_input::gradient; packed.index = input.source.target; break;
         case Signal_Kind::volume: packed.source = gpu_rule_input::volume; break;
         case Signal_Kind::custom_scalar: packed.source = gpu_rule_input::custom_scalar; packed.index = input.source.target; break;
@@ -243,7 +252,7 @@ static void pack_resident_rules(const Signal_Behavior& dictionary,
         }
         case Behavior_Kind::cycle_entry:
         case Behavior_Kind::cycle_exit:
-            if (!descriptor.target && (type.growth.nutrient.half || type.growth.crowding.half))
+            if (!descriptor.target && (type.growth.nutrient.half || type.growth.crowding.half || type.growth.biomass.half))
                 throw std::invalid_argument("Growth control already owns cycle entry for " + definition.name);
             if (descriptor.target >= definition.phenotype.cycle.model().phase_links.size() ||
                 definition.phenotype.cycle.model().phase_links[descriptor.target].empty())
@@ -534,6 +543,9 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		type.live_phase = pack_resident_cycle(initial, phenotype.cycle.model(), phenotype.cycle.data);
         type.hypoxia = phenotype.hypoxia;
         type.growth = phenotype.growth;
+        type.share_voxel_response = phenotype.share_voxel_response;
+        type.support_footprint = phenotype.support_footprint;
+        initial.metabolism.hybrid_metabolism |= phenotype.share_voxel_response;
         type.matrix_guidance = phenotype.matrix_guidance;
         if (type.growth.source == supply_source::uptake)
             type.growth.input = initial.metabolism.column_index(metabolic_direction::uptake, type.growth.input);

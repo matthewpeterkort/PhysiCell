@@ -3,6 +3,7 @@
 #include "contact_graph_capture.h"
 #include "simulation/population/mechanics/mechanics.h"
 #include "simulation/population/phenotype/phenotype.h"
+#include "simulation/population/phenotype/atp_projection.h"
 
 #include <algorithm>
 #include <bit>
@@ -210,10 +211,12 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, residen
 {
     // Reuse the two key buffers. Neither is live between index construction
     // and the next step, and contact capture keeps its own sorted geometry.
-    if (!p.compact_snapshots || !p.capture_contacts || p.view.custom_width || p.view.attacks ||
-        p.view.rule_state.rate_width || p.view.substrate_profiles || p.view.affinity_profiles ||
-        p.view.attachment_limits || p.view.internalized_substrates || p.view.metabolism.width || p.view.intracellular ||
-        p.view.hypoxia || p.view.lineage || !p.view.orientation || !p.view.pressure || count < resident_transfer_rows)
+    if (!p.compact_snapshots || !p.capture_contacts || p.view.custom_width || p.view.attacks || p.view.rule_state.rate_width ||
+        p.view.substrate_profiles || p.view.affinity_profiles || p.view.attachment_limits || p.view.internalized_substrates ||
+        p.view.metabolism.width || p.view.intracellular || p.view.buffer.enabled() ||
+        p.view.biosynthesis.enabled() || p.view.hypoxia || p.view.lineage ||
+        !p.view.orientation || !p.view.pressure ||
+        count < resident_transfer_rows)
         return 0;
     const auto buckets = std::bit_floor(count / 2);
     snapshot_profiles profiles{p.view, snapshot_words(p.bin_keys), buckets - 1, false};
@@ -486,6 +489,48 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     {
         snapshot.membrane_release[i] = p.membrane_layout[i].release;
         snapshot.membrane_transfer[i] = p.membrane_layout[i].transfer;
+    }
+    if (p.view.atp_rates.enabled())
+    {
+        snapshot.tracks_atp = true;
+        snapshot.atp_rates.resize(static_cast<std::size_t>(count) * resident_atp_columns);
+        device_buffer<real> staging;
+        staging.reserve(static_cast<std::size_t>(atp_projection_rows) * resident_atp_columns);
+        for (unsigned int offset = 0; offset < count; offset += atp_projection_rows)
+        {
+            const auto rows = std::min<unsigned int>(atp_projection_rows, count - offset);
+            materialize_atp_rows(p.view, offset, rows, staging.data());
+            download_bytes(snapshot.atp_rates.data() + static_cast<std::size_t>(offset) * resident_atp_columns,
+                           staging.data(), static_cast<std::size_t>(rows) * resident_atp_columns * sizeof(real));
+        }
+    }
+    else
+    {
+        snapshot.tracks_atp = false;
+        snapshot.atp_rates.clear();
+    }
+    if (p.view.buffer.enabled())
+    {
+        snapshot.tracks_buffer = true;
+        snapshot.buffer_ph.resize(count);
+        download_bytes(snapshot.buffer_ph.data(), p.view.buffer.data(), snapshot.buffer_ph.size() * sizeof(real));
+    }
+    else
+    {
+        snapshot.tracks_buffer = false;
+        snapshot.buffer_ph.clear();
+    }
+    if (p.view.biosynthesis.enabled())
+    {
+        snapshot.tracks_biosynthesis = true;
+        snapshot.biosynthesis_rates.resize(static_cast<std::size_t>(count) * resident_biosynthesis_columns);
+        download_bytes(snapshot.biosynthesis_rates.data(), p.view.biosynthesis.data(),
+                       snapshot.biosynthesis_rates.size() * sizeof(real));
+    }
+    else
+    {
+        snapshot.tracks_biosynthesis = false;
+        snapshot.biosynthesis_rates.clear();
     }
     snapshot.tracks_hypoxia = bool(p.view.hypoxia);
     snapshot.tracks_lineage = bool(p.view.lineage);

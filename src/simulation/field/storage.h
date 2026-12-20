@@ -34,6 +34,7 @@ struct gpu_field
     std::size_t next_boundary_change = 0;
     std::vector<Medium_Change> medium_schedule;
     std::size_t next_medium_change = 0;
+    resident_buffer_parameters buffer;
     unsigned int fixed_face_blocks = 0;
     unsigned int nd = 0, nn = 0;
 };

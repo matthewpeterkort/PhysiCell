@@ -295,6 +295,16 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 
     signal_to_int["hypoxia memory"] = ++map_index;
     describe_signal(map_index, Signal_Kind::hypoxia_memory);
+    signal_to_int["oxidative ATP production"] = ++map_index;
+    describe_signal(map_index, Signal_Kind::atp_oxidative);
+    signal_to_int["glycolytic ATP production"] = ++map_index;
+    describe_signal(map_index, Signal_Kind::atp_glycolytic);
+    signal_to_int["total ATP production"] = ++map_index;
+    describe_signal(map_index, Signal_Kind::atp_total);
+    signal_to_int["extracellular pH"] = ++map_index;
+    describe_signal(map_index, Signal_Kind::extracellular_ph);
+    signal_to_int["biomass production"] = ++map_index;
+    describe_signal(map_index, Signal_Kind::biomass_production);
 
     const auto describe = [&](Behavior_Kind kind, Initial_Override initial = Initial_Override::unsupported,
                               unsigned int target = 0) {

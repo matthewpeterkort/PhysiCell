@@ -229,7 +229,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	for (int s = 0; s < substrates; ++s)
 	{
 		const auto index = static_cast<std::size_t>(row.type) * substrates + s;
-		value(index < snapshot.membrane_transfer.size() ? snapshot.membrane_transfer[index] : 1.0);
+		value(index < snapshot.membrane_transfer.size() ? snapshot.membrane_transfer[index] : 0.0);
 	}
 
 	// Interactions, transitions, and integrity
@@ -269,6 +269,15 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 					slot * static_cast<std::size_t>(substrates) + column.substrate];
 				value(total > 0 ? amount / (total * 1e-3) : 0);
 			}
+	if (snapshot.tracks_atp)
+		for (unsigned int i = 0; i < resident_atp_columns; ++i)
+			value(snapshot.atp_rates.empty() ? 0 : snapshot.atp_rates[slot * resident_atp_columns + i]);
+	if (snapshot.tracks_buffer)
+		value(snapshot.buffer_ph.empty() ? 0 : snapshot.buffer_ph[slot]);
+	if (snapshot.tracks_biosynthesis)
+		for (unsigned int i = 0; i < resident_biosynthesis_columns; ++i)
+			value(snapshot.biosynthesis_rates.empty() ? 0 :
+				snapshot.biosynthesis_rates[slot * resident_biosynthesis_columns + i]);
 	if (snapshot.tracks_hypoxia)
 		value(snapshot.hypoxia_memory[slot]);
 

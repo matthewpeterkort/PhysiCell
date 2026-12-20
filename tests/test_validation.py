@@ -220,6 +220,46 @@ def test_duplicate_medium_event_rejected(tmp_path):
     assert result.returncode == 1 and "Invalid medium schedule" in result.stderr
 
 
+@pytest.mark.parametrize(("change", "error"), [
+    ({"unknown": 1}, "Unknown ATP setting"),
+    ({"oxygen": "missing"}, "Unknown metabolic substrate"),
+    ({"oxygen": "glutamate"}, "requires uptake"),
+    ({"lactate": "glutamate"}, "requires release"),
+    ({"p_to_o2": 0}, "p_to_o2 must be positive"),
+    ({"leak_weight": 1.1}, "leak_weight must be between zero and one"),
+    ({"atp_linked_fraction": 0.9, "leak_fraction": 0.2}, "cannot sum above one"),
+    ({"glycolytic_atp_per_lactate": -1}, "finite and nonnegative"),
+])
+def test_invalid_atp_accounting(tmp_path, change, error):
+    settings = yaml.safe_load(METABOLISM.read_text())
+    fields = settings["microenvironment_setup"]["substrates"]
+    for name in ("lactate", "glutamate"):
+        fields.append(dict(fields[0], name=name, initial_condition=0))
+    metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
+    metabolism["glycolysis"] = {"glucose": "glucose", "lactate": "lactate",
+                                "lactate_per_glucose": 1.5}
+    metabolism["atp"] = {
+        "oxygen": "oxygen", "lactate": "lactate", "p_to_o2": 5.45,
+        "leak_weight": 0.1, "atp_linked_fraction": 0.7, "leak_fraction": 0.2,
+        "glycolytic_atp_per_lactate": 1.0, **change,
+    }
+    path = tmp_path / "model.yaml"
+    path.write_text(yaml.safe_dump(settings))
+    result = validate("--validate", path)
+    assert result.returncode == 1 and error in result.stderr
+
+
+def test_atp_rule_requires_accounting(tmp_path):
+    settings = yaml.safe_load(METABOLISM.read_text())
+    rules = tmp_path / "rules.csv"
+    rules.write_text("HCT116,total ATP production,increases,cycle entry,1,1,1,0\n")
+    settings["cell_rules"] = [{"enabled": True, "folder": str(tmp_path), "filename": "rules.csv"}]
+    path = tmp_path / "model.yaml"
+    path.write_text(yaml.safe_dump(settings))
+    result = validate("--validate", path)
+    assert result.returncode == 1 and "No ATP accounting configured" in result.stderr
+
+
 def test_duplicate_membrane_substrate_rejected(tmp_path):
     settings = yaml.safe_load(METABOLISM.read_text())
     metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
@@ -327,7 +367,8 @@ def test_duplicate_conversion_product_with_glycolysis(tmp_path):
     fields = settings["microenvironment_setup"]["substrates"]
     fields.append(dict(fields[0], name="lactate", initial_condition=0))
     metabolism = settings["cell_definitions"][0]["phenotype"]["metabolism"]
-    metabolism["glycolysis"] = {"glucose": "glucose", "lactate": "lactate", "lactate_per_glucose": 1}
+    metabolism["glycolysis"] = {"glucose": "glucose", "lactate": "lactate",
+                                "lactate_per_glucose": 1}
     metabolism["conversions"] = [{
         "substrate": "glucose", "product": "lactate", "yield_per_uptake": 0.5,
     }]

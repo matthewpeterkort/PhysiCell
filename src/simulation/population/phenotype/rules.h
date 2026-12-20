@@ -34,6 +34,13 @@ struct resident_signal_reader
             return view.intracellular.concentration(slot, input.index, view.cells[slot].total_volume);
         case gpu_rule_input::hypoxia_memory:
             return view.hypoxia.value(slot);
+        case gpu_rule_input::atp_flux:
+            return view.atp_rates.read(slot, input.index, view.cells[slot].type,
+                                       view.metabolism.row(slot));
+        case gpu_rule_input::extracellular_ph:
+            return view.buffer.read(slot);
+        case gpu_rule_input::biomass_flux:
+            return view.biosynthesis.read_biomass(slot);
         case gpu_rule_input::gradient:
         {
             real gradient[3];

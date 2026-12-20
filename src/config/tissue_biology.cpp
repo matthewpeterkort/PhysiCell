@@ -240,5 +240,61 @@ void configure_tissue_biology(Config_Node model, BioFVM::Microenvironment& field
                           static_cast<BioFVM::real>(fraction), fresh});
     }
     std::sort(medium.begin(), medium.end(), [](const auto& a, const auto& b) { return a.step < b.step; });
+
+    if (const auto buffer_node = model.get("buffer_model"))
+    {
+        for (const auto& [key, value] : buffer_node.members())
+            if (key != "acid_field" && key != "initial_ph" && key != "water_p_kw" &&
+                key != "components" && key != "share_voxel_response")
+                throw std::invalid_argument("Unknown buffer_model setting " + key);
+        const auto acid = field.find_density_index(buffer_node.require("acid_field").as_string());
+        if (acid < 0)
+            throw std::invalid_argument("Unknown buffer_model acid_field");
+        const auto initial_ph = buffer_node.require("initial_ph").as_double();
+        const auto water_p_kw = buffer_node.require("water_p_kw").as_double();
+        if (!std::isfinite(initial_ph) || initial_ph < 0 || initial_ph > 14 ||
+            !std::isfinite(water_p_kw) || water_p_kw <= 0 || water_p_kw > BioFVM::largest_real)
+            throw std::invalid_argument("Invalid buffer_model initial_ph or water_p_kw");
+        auto& destination = field.options.buffer;
+        destination = {};
+        destination.active = true;
+        destination.share_voxel_response = buffer_node.get("share_voxel_response").as_bool(false);
+        destination.acid_substrate = static_cast<unsigned int>(acid);
+        destination.initial_ph = initial_ph;
+        destination.water_p_kw = water_p_kw;
+        std::set<std::string> names;
+        for (const auto node : buffer_node.require("components").items())
+        {
+            for (const auto& [key, value] : node.members())
+                if (key != "name" && key != "kind" && key != "pka" && key != "total_mM" && key != "co2_mM")
+                    throw std::invalid_argument("Unknown buffer component setting " + key);
+            const std::string name = node.require("name").as_string();
+            const std::string_view kind = node.get("kind").as_string("closed");
+            const auto pka = node.require("pka").as_double();
+            const auto total = node.get("total_mM").as_double(0);
+            const auto co2 = node.get("co2_mM").as_double(0);
+            if (name.empty() || !names.insert(name).second || !std::isfinite(pka) || pka <= 0 ||
+                pka > BioFVM::largest_real || !std::isfinite(total) || total < 0 || total > BioFVM::largest_real ||
+                !std::isfinite(co2) || co2 < 0 || co2 > BioFVM::largest_real)
+                throw std::invalid_argument("Invalid buffer component name, pka or concentration");
+            if (kind == "closed")
+            {
+                if (!(total > 0) || co2 != 0)
+                    throw std::invalid_argument("Closed buffer requires positive total_mM and zero co2_mM");
+            }
+            else if (kind == "open_co2")
+            {
+                if (!(co2 > 0) || total != 0)
+                    throw std::invalid_argument("Open CO2 buffer requires positive co2_mM and zero total_mM");
+            }
+            else
+                throw std::invalid_argument("Unknown buffer component kind");
+            if (destination.components.size() >= 8)
+                throw std::invalid_argument("At most eight buffer components are supported");
+            destination.components.push_back({pka, total, co2});
+        }
+        if (destination.components.empty())
+            throw std::invalid_argument("At least one buffer component is required");
+    }
 }
 }

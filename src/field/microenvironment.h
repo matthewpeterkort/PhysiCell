@@ -69,6 +69,20 @@ struct Initial_Field_File
     std::string path;
 };
 
+struct Buffer_Component
+{
+    double pka, total_mM, co2_mM;
+};
+
+struct Buffer_Model
+{
+    bool active = false;
+    bool share_voxel_response = false;
+    unsigned int acid_substrate = 0;
+    double initial_ph = 7.4, water_p_kw = 13.62;
+    std::vector<Buffer_Component> components;
+};
+
 struct Microenvironment_Options
 {
     std::string name = "microenvironment";
@@ -86,6 +100,7 @@ struct Microenvironment_Options
     std::vector<Fixed_Field_Face> fixed_faces;
     std::vector<Boundary_Change> boundary_schedule;
     std::vector<Medium_Change> medium_schedule;
+    Buffer_Model buffer;
     std::vector<fiber_direction> fibers;
     std::vector<vessel_exchange> vessels;
     bool track_internalized_substrates_in_each_agent = false;

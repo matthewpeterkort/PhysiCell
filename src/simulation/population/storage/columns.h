@@ -208,6 +208,47 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         p.metabolic_yields.upload(initial.metabolism.yields);
         const auto width = static_cast<unsigned int>(p.metabolic_columns.size());
         view.metabolism = {columns.allocate<real>(slots, false, width), width};
+        p.support_footprint = initial.metabolism.support_footprint;
+        if (p.support_footprint)
+            p.support_demand.reserve(p.field.p.nv);
+    }
+    if (!initial.metabolism.atp.empty())
+    {
+        p.atp_parameters.upload(initial.metabolism.atp);
+        view.atp_rates.parameters = p.atp_parameters.data();
+        view.atp_rates.valid = columns.allocate<std::uint8_t>(slots);
+    }
+    if (!initial.metabolism.biosynthesis_types.empty())
+    {
+        p.biosynthesis_types.upload(initial.metabolism.biosynthesis_types);
+        p.biosynthesis_terms.upload(initial.metabolism.biosynthesis_terms);
+        view.biosynthesis.types = p.biosynthesis_types.data();
+        view.biosynthesis.terms = p.biosynthesis_terms.data();
+        view.biosynthesis.values = columns.allocate<real>(slots, false, resident_biosynthesis_columns);
+    }
+    if (!initial.metabolism.oxidation.empty())
+    {
+        p.oxidation_parameters.upload(initial.metabolism.oxidation);
+        view.oxidation.parameters = p.oxidation_parameters.data();
+    }
+    if (!initial.metabolism.carbon_entry_types.empty())
+    {
+        p.carbon_entry_types.upload(initial.metabolism.carbon_entry_types);
+        p.carbon_entry_reactions.upload(initial.metabolism.carbon_entry_reactions);
+        p.carbon_entry_terms.upload(initial.metabolism.carbon_entry_terms);
+        view.carbon_entry.types = p.carbon_entry_types.data();
+        view.carbon_entry.reactions = p.carbon_entry_reactions.data();
+        view.carbon_entry.terms = p.carbon_entry_terms.data();
+    }
+    if (p.field.buffer.active && p.field.buffer.component_count > 0)
+    {
+        p.buffer_components.upload(p.field.buffer.components);
+        view.buffer.components = p.buffer_components.data();
+        view.buffer.component_count = p.field.buffer.component_count;
+        view.buffer.acid_substrate = p.field.buffer.acid_substrate;
+        view.buffer.initial_ph = p.field.buffer.initial_ph;
+        view.buffer.water_p_kw = p.field.buffer.water_p_kw;
+        view.buffer.ph = columns.allocate<real>(slots);
     }
     if (initial.substrates.size() > initial.types.size() * view.substrates_count)
     {
@@ -334,6 +375,9 @@ static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cel
             view.internalized_at(slot)[s] = real(0);
     view.intracellular.seed(slot, seed.state.type, seed.state.total_volume);
     view.metabolism.clear(slot);
+    view.atp_rates.seed(slot);
+    view.buffer.seed(slot);
+    view.biosynthesis.seed(slot);
     view.rule_state.seed(slot);
 }
 

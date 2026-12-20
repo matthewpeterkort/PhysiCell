@@ -124,6 +124,7 @@ public:
     int find_behavior_index(std::string_view name) const;
     Behavior_Descriptor describe_behavior(int index) const;
     int custom_scalar_index(int behavior) const;
+    bool has_buffer_model() const;
     void set_initial_behavior(Phenotype& phenotype, bool& movable, int index, double parameter) const;
     double get_single_base_behavior(Cell_Definition& definition, int index) const;
 };

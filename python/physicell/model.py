@@ -15,6 +15,7 @@ import yaml
 from ._xml import xml_to_yaml
 from .biology import (
     BoundaryChange,
+    BufferModel,
     ContactGuidance,
     FiberMatrix,
     GrowthControl,
@@ -232,6 +233,7 @@ class Model:
         vascular_supply: PerfusedVessels | None = None,
         boundary_schedule: Sequence[BoundaryChange] | None = None,
         medium_schedule: Sequence[MediumChange] | None = None,
+        buffer_model: BufferModel | None = None,
         track_lineage: bool | None = None,
         settings: Mapping[str, Any] | None = None,
         input_root: str | PathLike[str] | None = None,
@@ -255,6 +257,10 @@ class Model:
                     del event["concentration"]
                 events.append(event)
             self.settings["medium_schedule"] = events
+        if buffer_model is not None:
+            if not isinstance(buffer_model, BufferModel):
+                raise TypeError("buffer_model must be a BufferModel")
+            self.settings["buffer_model"] = buffer_model._settings()
         if track_lineage is not None:
             self.settings["track_lineage"] = track_lineage
         if domain is not None:

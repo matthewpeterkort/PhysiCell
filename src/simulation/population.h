@@ -54,6 +54,8 @@ struct resident_type
     bool deferred_motility : 1;
     bool observes_contacts : 1;
     bool apoptosis_first : 1;
+    bool share_voxel_response : 1;
+    bool support_footprint : 1;
 
     PC_HOST_DEVICE bool is_apoptotic(int death) const
     {
@@ -149,6 +151,15 @@ struct metabolic_program
     std::vector<michaelis_menten> kinetics;
     std::vector<product_release> yields;
     std::vector<resident_membrane> membrane;
+    std::vector<resident_atp> atp;
+    std::vector<resident_biosynthesis_type> biosynthesis_types;
+    std::vector<resident_biosynthesis_term> biosynthesis_terms;
+    std::vector<resident_oxidation_type> oxidation;
+    std::vector<resident_carbon_entry_type> carbon_entry_types;
+    std::vector<resident_carbon_entry_reaction> carbon_entry_reactions;
+    std::vector<resident_carbon_entry_term> carbon_entry_terms;
+    bool hybrid_metabolism = false;
+    bool support_footprint = false;
 
     unsigned int column_index(metabolic_direction direction, unsigned int substrate) const;
 };
@@ -188,10 +199,13 @@ struct Population_Setup
         bool snapshots = false;
         bool compact = false;
         bool phase_times = false;
+        bool shared_counters = false;
     } observation;
     bool death_requires_rupture[resident_death_models]{};
     bool track_lineage = false;
     bool track_internalized_substrates = false;
+    bool tracks_buffer = false;
+    real buffer_initial_ph = 0;
     bool interactions_enabled;
     bool transformations_enabled, asymmetric_enabled;
     bool springs_enabled, attacks_enabled;
@@ -277,6 +291,12 @@ struct resident_snapshot
     std::vector<real> intracellular_substrates;
     std::vector<real> membrane_release;
     std::vector<real> membrane_transfer;
+    bool tracks_atp = false;
+    std::vector<real> atp_rates;
+    bool tracks_buffer = false;
+    std::vector<real> buffer_ph;
+    bool tracks_biosynthesis = false;
+    std::vector<real> biosynthesis_rates;
     bool tracks_hypoxia = false, tracks_lineage = false;
     std::vector<real> hypoxia_memory;
     std::vector<lineage_entry> ancestry;
@@ -315,7 +335,7 @@ struct resident_snapshot
 };
 
 
-static_assert(sizeof(resident_type) == (sizeof(real) == 4 ? 352 : 584));
+static_assert(sizeof(resident_type) == (sizeof(real) == 4 ? 360 : 600));
 static_assert(sizeof(resident_cell) == (sizeof(real) == 4 ? 216 : 392));
 static_assert(sizeof(resident_death) == (sizeof(real) == 4 ? 36 : 64));
 static_assert(sizeof(resident_phase) == (sizeof(real) == 4 ? 20 : 32));

@@ -282,6 +282,23 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         for (const auto& column : snapshot.metabolic_columns)
             if (column.direction == metabolic_direction::consumption)
                 add("intracellular_" + field.density_names[column.substrate], "mM", 1);
+    if (snapshot.tracks_atp)
+    {
+        add("atp_oxidative", "fmol/min", 1);
+        add("atp_glycolytic", "fmol/min", 1);
+        add("atp_total", "fmol/min", 1);
+        add("oxygen_atp_linked", "fmol/min", 1);
+        add("oxygen_leak", "fmol/min", 1);
+        add("oxygen_unassigned", "fmol/min", 1);
+    }
+    if (snapshot.tracks_buffer)
+        add("extracellular_ph", "none", 1);
+    if (snapshot.tracks_biosynthesis)
+    {
+        add("biomass_produced", "fmol/min", 1);
+        add("biomass_maintenance_satisfied", "none", 1);
+        add("biomass_maintenance_shortfall", "fmol/min", 1);
+    }
     if (snapshot.tracks_hypoxia)
         add("hypoxia_memory", "none", 1);
     const auto& custom = schema.custom_data;

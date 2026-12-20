@@ -101,6 +101,21 @@ void report_resident_state(const gpu_resident_cells& p)
               << " nonfinite " << result.invalid << " cells_hash " << result.cells
               << " volumes_hash " << result.volumes << " field_hash " << result.field << " diffusion_steps " << p.diffusion_epoch
               << " mechanics_steps " << p.mechanics_epoch << " phenotype_steps " << p.phenotype_epoch << '\n';
+    if (p.hybrid_metabolism_stats.capacity())
+    {
+        hybrid_metabolism_diagnostics stats{};
+        download_bytes(&stats, p.hybrid_metabolism_stats.data(), sizeof(stats));
+        std::clog << "CUDA hybrid eligible " << stats.eligible << " leaders " << stats.leaders
+                  << " comparisons " << stats.comparisons << " voxel_solves " << stats.voxel_solves
+                  << " shared_saved " << (stats.eligible - stats.leaders) << '\n';
+    }
+    if (p.buffer_shared_stats.capacity())
+    {
+        buffer_shared_diagnostics stats{};
+        download_bytes(&stats, p.buffer_shared_stats.data(), sizeof(stats));
+        std::clog << "CUDA buffer_shared voxel_solves " << stats.voxel_solves << " cells " << stats.cells
+                  << " cleared " << stats.cleared << '\n';
+    }
     if (result.invalid)
         throw std::runtime_error("Non-finite value in final CUDA state");
 }

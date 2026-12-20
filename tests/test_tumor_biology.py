@@ -146,9 +146,28 @@ def test_non_tail_removal_preserves_the_moved_cells_state(tmp_path):
     phenotype = survivor["phenotype"]
     phenotype["adaptation"]["initial"] = 0.75
     phenotype["metabolism"]["uptake"][0]["max_rate"] = 1e-12
+    model.settings["microenvironment_setup"]["substrates"].append({
+        "name": "stored_carbon", "units": "mM", "initial_condition": 0,
+        "physical_parameter_set": {"diffusion_coefficient": 0, "decay_rate": 0},
+    })
+    phenotype["metabolism"]["uptake"].append(
+        {"substrate": "stored_carbon", "max_rate": 1e-12, "half_saturation": 1.0})
     phenotype["metabolism"]["membrane"] = [
         {"substrate": "glucose", "kin": 1e-9, "kout": 1e-9, "initial_concentration": 0.625},
+        {"substrate": "stored_carbon", "kin": 1e-9, "kout": 1e-9, "initial_concentration": 0.0},
     ]
+    phenotype["metabolism"]["carbon_entry"] = {
+        "species": [
+            {"substrate": "glucose", "carbon_atoms": 6},
+            {"substrate": "stored_carbon", "carbon_atoms": 1},
+        ],
+        "reactions": [{
+            "name": "stored_carbon_synthesis",
+            "inputs": [{"substrate": "glucose", "coefficient": 1}],
+            "outputs": [{"substrate": "stored_carbon", "coefficient": 6}],
+            "requested_rate": 0.25,
+        }],
+    }
     positions = tmp_path / "positions.csv"
     positions.write_text("x,y,z,type\n0,0,0,target\n2,0,0,tumor\n40,0,0,survivor\n")
     model.settings["initial_conditions"]["cell_positions"]["filename"] = str(positions)
@@ -159,6 +178,10 @@ def test_non_tail_removal_preserves_the_moved_cells_state(tmp_path):
     assert final.lineage["founder"][moved] == 2
     assert final.lineage["generation"][moved] == 0
     assert final.cell_column("hypoxia_memory")[moved] == pytest.approx(1 - 0.25 * math.exp(-0.25))
-    assert final.cell_column("intracellular_glucose")[moved] == pytest.approx(0.625)
+    glucose = final.cell_column("intracellular_glucose")[moved]
+    stored = final.cell_column("intracellular_stored_carbon")[moved]
+    assert glucose < 0.625
+    assert stored > 0
+    assert glucose + stored / 6.0 == pytest.approx(0.625, abs=1e-6)
     with (tmp_path / "compaction" / "lineage.csv").open() as stream:
         assert [(r["event"], r["cell_id"]) for r in csv.DictReader(stream)] == [("loss", "0")]

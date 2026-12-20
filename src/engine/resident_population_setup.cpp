@@ -277,6 +277,16 @@ static void initial_biology_snapshot(resident_snapshot& snapshot, const Populati
             }
         }
     }
+    snapshot.tracks_atp = std::any_of(initial.metabolism.atp.begin(), initial.metabolism.atp.end(),
+        [](const auto& parameters) { return parameters.p_to_o2 > 0; });
+    if (snapshot.tracks_atp)
+        snapshot.atp_rates.assign(snapshot.size() * resident_atp_columns, 0);
+    snapshot.tracks_buffer = initial.tracks_buffer;
+    if (snapshot.tracks_buffer)
+        snapshot.buffer_ph.assign(snapshot.size(), initial.buffer_initial_ph);
+    snapshot.tracks_biosynthesis = !initial.metabolism.biosynthesis_types.empty();
+    if (snapshot.tracks_biosynthesis)
+        snapshot.biosynthesis_rates.assign(snapshot.size() * resident_biosynthesis_columns, 0);
     if (snapshot.tracks_lineage)
         for (std::size_t row = 0; row < snapshot.size(); ++row)
             snapshot.ancestry.push_back({snapshot.id(row), gpu_no_cell, 0});
@@ -330,6 +340,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
         .snapshots = settings.enable_full_saves,
         .compact = settings.enable_full_saves && format == Snapshot_Format::compact,
         .phase_times = runtime_options.report_phase_times,
+        .shared_counters = runtime_options.report_state,
     };
 	initial.springs_enabled = !settings.disable_automated_spring_adhesions;
 	const auto types = definitions.ordered.size();
@@ -337,6 +348,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		throw std::invalid_argument("CUDA models support at most 65536 cell types");
 	initial.track_lineage = settings.track_lineage;
 	initial.metabolism = pack_metabolism(definitions, microenvironment, settings);
+	initial.tracks_buffer = microenvironment.options.buffer.active;
+	initial.buffer_initial_ph = real(microenvironment.options.buffer.initial_ph);
 	auto model = pack_resident_model(microenvironment, definitions, signals, substrates, initial);
     for (const auto& type : initial.types)
     {
@@ -705,6 +718,8 @@ Resident_Population::Resident_Population(Microenvironment& field, const Cell_Def
 	resident_field = prepare_device_field(microenvironment, steps.diffusion, runtime_options.devices);
 	const auto field_ready = std::chrono::steady_clock::now();
 	auto [initial, seed_defaults, capacity, initial_written] = population.get();
+	if (initial.metabolism.support_footprint && runtime_options.devices > 1)
+		throw std::invalid_argument("Metabolism support_footprint currently requires a single CUDA device");
 	auto initial_field = microenvironment.take_initial_concentrations();
 	const auto upload = std::chrono::steady_clock::now();
 	resident_cells = make_resident_cells(*resident_field, initial, capacity);

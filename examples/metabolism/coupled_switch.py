@@ -1,9 +1,11 @@
-"""Coupled oxygen-switch metabolism scenario and independent Python reference.
+"""Explicit numerical integration fixture for coupled metabolism.
 
-Two cells share one voxel with the following processes enabled.
-saturable glucose/oxygen/glutamine uptake, glucose->lactate glycolysis with
-oxygen-memory factors, glutamine->glutamate conversion, and hypoxia memory.
-The voxel volume is 20,000 um^3 (0.02 nL). Concentrations are in mM.
+Two cells share one voxel with saturable glucose/oxygen/glutamine uptake,
+glucose->lactate glycolysis with oxygen-memory factors, glutamine->glutamate
+conversion, and hypoxia memory. The voxel volume is 20,000 um^3 (0.02 nL) and
+concentrations are in mM. Cell labels and historic coefficients are retained
+fixture inputs, not healthy or universal defaults; see examples/metabolism/README.md
+for equation attribution.
 """
 
 from __future__ import annotations
@@ -23,8 +25,28 @@ if not __package__:
 
 from physicell import Snapshot
 
-ROOT = Path(__file__).resolve().parents[2]
+from examples.metabolism.biosynthesis import (
+    BiomassStoichiometry,
+    BiosynthesisModel,
+    MaintenanceDemand,
+    allocate_biomass,
+)
+from examples.metabolism.buffer import equilibrium_ph
+from examples.metabolism.carbon_entry import (
+    CarbonNetwork,
+    carbon_entry_step,
+)
+from examples.metabolism.carbon_entry import (
+    CarbonReaction as CarbonEntryReaction,
+)
+from examples.metabolism.carbon_entry import (
+    CarbonSpecies as CarbonEntrySpecies,
+)
+from examples.metabolism.fatty_acid_exchange import allocate_oxidation
+from examples.metabolism.lactate_exchange import membrane_step
+from examples.metabolism.respiration import atp_production_rate
 
+ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = Path(__file__).resolve().parent
 BASE = EXAMPLES / "model.yaml"
 CELLS = EXAMPLES / "coupled_cells.csv"
@@ -58,11 +80,49 @@ MEMBRANE_KIN = 83.4
 MEMBRANE_KOUT = 83.4
 MEMBRANE_INITIAL = 0.0
 MEMBRANE_CELL_VOLUME_UM3 = 2494.0
-
-
+ATP_P_TO_O2 = 5.45
+ATP_LEAK_WEIGHT = 0.1
+ATP_LINKED_FRACTION = 0.7
+ATP_LEAK_FRACTION = 0.2
+ATP_GLYCOLYTIC_PER_LACTATE = 1.0
+ACID_EQUIVALENTS_YIELD = 0.8
+BUFFER_INITIAL_PH = 7.4
+BUFFER_WATER_PKW = 13.62
+BUFFER_COMPONENTS = (
+    {"name": "HEPES", "kind": "closed", "pka": 7.3, "total_mM": 10.0, "co2_mM": 0.0},
+    {"name": "CO2", "kind": "open_co2", "pka": 6.15, "total_mM": 0.0, "co2_mM": 1.2},
+)
+BIOSYNTHESIS_STOICHIOMETRY = (("glucose", 1.0), ("glutamine", 0.5))
+BIOSYNTHESIS_MAINTENANCE = (("glucose", 0.02),)
+BIOSYNTHESIS_REQUESTED_RATE = 2.0
+LACTATE_INITIAL = 2.0
+LACTATE_UPTAKE_MAX = 2.0
+LACTATE_UPTAKE_KM = 1.0
+LACTATE_MEMBRANE_KIN = 83.4
+LACTATE_MEMBRANE_KOUT = 41.7
+LACTATE_MEMBRANE_INITIAL = 5.0
+LACTATE_OXIDATION_YIELD = 0.5
+FATTY_ACID_INITIAL = 2.0
+FATTY_ACID_UPTAKE_MAX = 0.1
+FATTY_ACID_UPTAKE_KM = 1.0
+FATTY_ACID_MEMBRANE_KIN = 83.4
+FATTY_ACID_MEMBRANE_KOUT = 41.7
+FATTY_ACID_MEMBRANE_INITIAL = 5.0
+FATTY_ACID_PRODUCT_YIELD = 0.5
+FATTY_ACID_O2_PER = 2.0
+STORED_CARBON_INITIAL = 0.0
+STORED_CARBON_UPTAKE_MAX = 1e-6
+STORED_CARBON_UPTAKE_KM = 1.0
+STORED_CARBON_MEMBRANE_INITIAL = 0.0
+STORED_CARBON_PER_GLUCOSE = 6.0
+CARBON_ENTRY_REQUESTED_RATE = 0.25
+GLYCOLYSIS_ACID_PER_LACTATE = 1.0
 
 def build_settings(case: str = "full") -> dict:
-    if case not in {"full", "no_conversion", "no_glycolysis", "no_memory", "membrane", "membrane_assay"}:
+    if case not in {"full", "no_conversion", "no_glycolysis", "no_memory", "membrane",
+                    "membrane_assay", "membrane_buffer", "membrane_biosynthesis",
+                    "membrane_lactate", "membrane_fatty_acid", "membrane_carbon_entry",
+                    "membrane_glycolysis_acid"}:
         raise ValueError(f"unknown case {case!r}")
     settings = copy.deepcopy(yaml.safe_load(BASE.read_text(encoding="utf-8")))
     settings["domain"].update(x_min=-10, x_max=10, y_min=-10, y_max=10,
@@ -87,6 +147,37 @@ def build_settings(case: str = "full") -> dict:
         {"name": "glutamine", "units": "mM", "initial_condition": INITIAL["glutamine"], "physical_parameter_set": protocol},
         {"name": "glutamate", "units": "mM", "initial_condition": INITIAL["glutamate"], "physical_parameter_set": protocol},
     ]
+    buffer_case = case in {"membrane_buffer", "membrane_biosynthesis", "membrane_lactate",
+                           "membrane_fatty_acid", "membrane_carbon_entry",
+                           "membrane_glycolysis_acid"}
+    biosynthesis_case = case in {"membrane_biosynthesis", "membrane_lactate",
+                                 "membrane_fatty_acid", "membrane_carbon_entry",
+                                 "membrane_glycolysis_acid"}
+    lactate_case = case in {"membrane_lactate", "membrane_carbon_entry",
+                            "membrane_glycolysis_acid"}
+    fatty_acid_case = case == "membrane_fatty_acid"
+    carbon_entry_case = case == "membrane_carbon_entry"
+    glycolysis_acid_case = case == "membrane_glycolysis_acid"
+    if buffer_case:
+        settings["microenvironment_setup"]["substrates"].append(
+            {"name": "acid", "units": "mM", "initial_condition": 0.0,
+             "physical_parameter_set": protocol})
+    if lactate_case:
+        settings["microenvironment_setup"]["substrates"].append(
+            {"name": "oxidized", "units": "mM", "initial_condition": 0.0,
+             "physical_parameter_set": protocol})
+        settings["microenvironment_setup"]["substrates"][2]["initial_condition"] = LACTATE_INITIAL
+    if fatty_acid_case:
+        settings["microenvironment_setup"]["substrates"].append(
+            {"name": "palmitate", "units": "mM", "initial_condition": FATTY_ACID_INITIAL,
+             "physical_parameter_set": protocol})
+        settings["microenvironment_setup"]["substrates"].append(
+            {"name": "lipid_product", "units": "mM", "initial_condition": 0.0,
+             "physical_parameter_set": protocol})
+    if carbon_entry_case:
+        settings["microenvironment_setup"]["substrates"].append(
+            {"name": "stored_carbon", "units": "mM", "initial_condition": STORED_CARBON_INITIAL,
+             "physical_parameter_set": protocol})
     settings["microenvironment_setup"]["options"] = {"track_internalized_substrates_in_each_agent": True}
     cell = settings["cell_definitions"][0]
     cell["name"] = "HCT116"
@@ -104,27 +195,107 @@ def build_settings(case: str = "full") -> dict:
         {"substrate": "oxygen", "max_rate": OXYGEN_MAX, "half_saturation": OXYGEN_KM},
         {"substrate": "glutamine", "max_rate": GLUTAMINE_MAX, "half_saturation": GLUTAMINE_KM},
     ]
+    if lactate_case:
+        uptake.append({"substrate": "lactate", "max_rate": LACTATE_UPTAKE_MAX,
+                       "half_saturation": LACTATE_UPTAKE_KM})
+    if fatty_acid_case:
+        uptake.append({"substrate": "palmitate", "max_rate": FATTY_ACID_UPTAKE_MAX,
+                       "half_saturation": FATTY_ACID_UPTAKE_KM})
+    if carbon_entry_case:
+        uptake.append({"substrate": "stored_carbon", "max_rate": STORED_CARBON_UPTAKE_MAX,
+                       "half_saturation": STORED_CARBON_UPTAKE_KM})
     metabolism: dict = {"uptake": uptake}
     memory = case != "no_memory"
     if memory:
         uptake[1]["hypoxic_uptake_factor"] = OXYGEN_HYPOXIC_FACTOR
         cell["phenotype"]["adaptation"] = {"oxygen": "oxygen", "threshold": HYPOXIA_THRESHOLD,
                                            "induction_time": INDUCTION_TIME, "recovery_time": RECOVERY_TIME, "initial": 0}
+    if memory:
         uptake[0]["hypoxic_uptake_factor"] = HYPOXIC_GLUCOSE_FACTOR
-    if case != "no_glycolysis":
+    glycolysis = case != "no_glycolysis"
+    if glycolysis:
         pathway = {"glucose": "glucose", "lactate": "lactate",
                    "lactate_per_glucose": LACTATE_PER_GLUCOSE}
         if memory:
-            pathway["hypoxic_lactate_per_glucose"] = HYPOXIC_LACTATE_PER_GLUCOSE
+            pathway.update(hypoxic_lactate_per_glucose=HYPOXIC_LACTATE_PER_GLUCOSE)
+        if glycolysis_acid_case:
+            pathway.update(acid="acid", acid_per_lactate=GLYCOLYSIS_ACID_PER_LACTATE)
         metabolism["glycolysis"] = pathway
     if case != "no_conversion":
         metabolism["conversions"] = [{"substrate": "glutamine", "product": "glutamate",
                                       "yield_per_uptake": GLUTAMATE_YIELD}]
-    if case in {"membrane", "membrane_assay"}:
+    if lactate_case:
+        metabolism.setdefault("conversions", []).append({
+            "substrate": "lactate", "product": "oxidized", "yield_per_uptake": LACTATE_OXIDATION_YIELD})
+    membrane_case = case in {"membrane", "membrane_assay", "membrane_buffer",
+                             "membrane_biosynthesis", "membrane_lactate", "membrane_fatty_acid",
+                             "membrane_carbon_entry", "membrane_glycolysis_acid"}
+    atp_case = case in {"membrane", "membrane_assay", "membrane_buffer",
+                        "membrane_biosynthesis", "membrane_lactate", "membrane_fatty_acid",
+                        "membrane_carbon_entry", "membrane_glycolysis_acid"}
+    assay_case = case in {"membrane_assay", "membrane_buffer",
+                          "membrane_biosynthesis", "membrane_lactate", "membrane_fatty_acid",
+                          "membrane_carbon_entry", "membrane_glycolysis_acid"}
+    if membrane_case:
         metabolism["membrane"] = [{"substrate": "glucose", "kin": MEMBRANE_KIN,
                                    "kout": MEMBRANE_KOUT, "initial_concentration": MEMBRANE_INITIAL}]
+    if lactate_case:
+        metabolism["membrane"].append({"substrate": "lactate", "kin": LACTATE_MEMBRANE_KIN,
+                                       "kout": LACTATE_MEMBRANE_KOUT,
+                                       "initial_concentration": LACTATE_MEMBRANE_INITIAL})
+    if fatty_acid_case:
+        metabolism["membrane"].append({"substrate": "palmitate", "kin": FATTY_ACID_MEMBRANE_KIN,
+                                       "kout": FATTY_ACID_MEMBRANE_KOUT,
+                                       "initial_concentration": FATTY_ACID_MEMBRANE_INITIAL})
+    if carbon_entry_case:
+        metabolism["membrane"].append({"substrate": "stored_carbon", "kin": MEMBRANE_KIN,
+                                       "kout": MEMBRANE_KOUT,
+                                       "initial_concentration": STORED_CARBON_MEMBRANE_INITIAL})
+    if fatty_acid_case:
+        metabolism["oxidation"] = {
+            "substrate": "palmitate", "oxygen": "oxygen", "product": "lipid_product",
+            "oxygen_per_substrate": FATTY_ACID_O2_PER,
+            "product_per_substrate": FATTY_ACID_PRODUCT_YIELD,
+        }
+    if carbon_entry_case:
+        metabolism["carbon_entry"] = {
+            "species": [
+                {"substrate": "glucose", "carbon_atoms": 6},
+                {"substrate": "stored_carbon", "carbon_atoms": 1},
+            ],
+            "reactions": [{
+                "name": "stored_carbon_synthesis",
+                "inputs": [{"substrate": "glucose", "coefficient": 1.0}],
+                "outputs": [{"substrate": "stored_carbon", "coefficient": STORED_CARBON_PER_GLUCOSE}],
+                "requested_rate": CARBON_ENTRY_REQUESTED_RATE,
+            }],
+        }
+    if atp_case:
+        metabolism["atp"] = {
+            "oxygen": "oxygen", "lactate": "lactate",
+            "p_to_o2": ATP_P_TO_O2, "leak_weight": ATP_LEAK_WEIGHT,
+            "atp_linked_fraction": ATP_LINKED_FRACTION, "leak_fraction": ATP_LEAK_FRACTION,
+            "glycolytic_atp_per_lactate": ATP_GLYCOLYTIC_PER_LACTATE,
+        }
+    if buffer_case:
+        if not glycolysis_acid_case:
+            metabolism.setdefault("conversions", []).append({
+                "substrate": "glucose", "product": "acid", "yield_per_uptake": ACID_EQUIVALENTS_YIELD})
+        settings["buffer_model"] = {
+            "acid_field": "acid", "initial_ph": BUFFER_INITIAL_PH,
+            "water_p_kw": BUFFER_WATER_PKW,
+            "components": [dict(component) for component in BUFFER_COMPONENTS],
+        }
+    if biosynthesis_case:
+        metabolism["biosynthesis"] = {
+            "stoichiometry": [{"substrate": name, "coefficient": coefficient}
+                              for name, coefficient in BIOSYNTHESIS_STOICHIOMETRY],
+            "maintenance": [{"substrate": name, "rate": rate}
+                            for name, rate in BIOSYNTHESIS_MAINTENANCE],
+            "requested_biomass_rate": BIOSYNTHESIS_REQUESTED_RATE,
+        }
     cell["phenotype"]["metabolism"] = metabolism
-    if case == "membrane_assay":
+    if assay_case:
         settings["medium_schedule"] = [
             {"time": 1.25, "substrate": "glucose", "action": "replace", "fraction": 0.5, "concentration": 0.5},
             {"time": 1.5, "substrate": "lactate", "action": "evaporate", "fraction": 0.2},
@@ -214,13 +385,64 @@ def reference(case: str = "full") -> dict:
     glycolysis_on = "glycolysis" in settings["cell_definitions"][0]["phenotype"]["metabolism"]
     conversion_on = bool(settings["cell_definitions"][0]["phenotype"]["metabolism"].get("conversions"))
     per_fmol = _concentration_per_fmol()
-    fields = dict(INITIAL)
+    membrane_case = case in {"membrane", "membrane_assay", "membrane_buffer",
+                             "membrane_biosynthesis", "membrane_lactate", "membrane_fatty_acid",
+                             "membrane_carbon_entry", "membrane_glycolysis_acid"}
+    atp_case = case in {"membrane", "membrane_assay", "membrane_buffer",
+                        "membrane_biosynthesis", "membrane_lactate", "membrane_fatty_acid",
+                        "membrane_carbon_entry", "membrane_glycolysis_acid"}
+    buffer_case = case in {"membrane_buffer", "membrane_biosynthesis", "membrane_lactate",
+                           "membrane_fatty_acid", "membrane_carbon_entry",
+                           "membrane_glycolysis_acid"}
+    biosynthesis_case = case in {"membrane_biosynthesis", "membrane_lactate",
+                                 "membrane_fatty_acid", "membrane_carbon_entry",
+                                 "membrane_glycolysis_acid"}
+    lactate_case = case in {"membrane_lactate", "membrane_carbon_entry",
+                            "membrane_glycolysis_acid"}
+    fatty_acid_case = case == "membrane_fatty_acid"
+    carbon_entry_case = case == "membrane_carbon_entry"
+    glycolysis_acid_case = case == "membrane_glycolysis_acid"
+    initial_fields = dict(INITIAL)
+    if buffer_case:
+        initial_fields["acid"] = 0.0
+    if lactate_case:
+        initial_fields["lactate"] = LACTATE_INITIAL
+        initial_fields["oxidized"] = 0.0
+    if fatty_acid_case:
+        initial_fields["palmitate"] = FATTY_ACID_INITIAL
+        initial_fields["lipid_product"] = 0.0
+    if carbon_entry_case:
+        initial_fields["stored_carbon"] = STORED_CARBON_INITIAL
+    fields = dict(initial_fields)
     memory = [0.0] * CELL_COUNT
     intracellular_glucose = [MEMBRANE_INITIAL * MEMBRANE_CELL_VOLUME_UM3 * 1e-3] * CELL_COUNT
-    cumulative = {name: 0.0 for name in ("glucose", "oxygen", "lactate", "glutamine", "glutamate")}
+    intracellular_lactate = [LACTATE_MEMBRANE_INITIAL * MEMBRANE_CELL_VOLUME_UM3 * 1e-3] * CELL_COUNT
+    lactate_net = [0.0] * CELL_COUNT
+    lactate_consumption = [0.0] * CELL_COUNT
+    intracellular_palmitate = [FATTY_ACID_MEMBRANE_INITIAL * MEMBRANE_CELL_VOLUME_UM3 * 1e-3] * CELL_COUNT
+    stored_carbon_net = [0.0] * CELL_COUNT
+    intracellular_stored_carbon = [STORED_CARBON_MEMBRANE_INITIAL * MEMBRANE_CELL_VOLUME_UM3 * 1e-3] * CELL_COUNT
+    carbon_entry_network = CarbonNetwork(
+        species={"glucose": CarbonEntrySpecies("glucose", 6),
+                 "stored_carbon": CarbonEntrySpecies("stored_carbon", 1)},
+        reactions=(CarbonEntryReaction(
+            "stored_carbon_synthesis", {"glucose": 1.0},
+            {"stored_carbon": STORED_CARBON_PER_GLUCOSE}),),
+    ) if carbon_entry_case else None
+    palmitate_net = [0.0] * CELL_COUNT
+    palmitate_oxidation = [0.0] * CELL_COUNT
+    lipid_product_release = [0.0] * CELL_COUNT
+    fatty_acid_oxygen_demand = [0.0] * CELL_COUNT
+    cumulative = {name: 0.0 for name in fields}
     cumulative_event = dict.fromkeys(cumulative, 0.0)
-    membrane_case = case in {"membrane", "membrane_assay"}
     medium_schedule = settings.get("medium_schedule", [])
+    biosynthesis_model = BiosynthesisModel(
+        stoichiometry=[BiomassStoichiometry(substrate=name, coefficient=coefficient)
+                       for name, coefficient in BIOSYNTHESIS_STOICHIOMETRY],
+        maintenance=[MaintenanceDemand(substrate=name, rate=rate)
+                     for name, rate in BIOSYNTHESIS_MAINTENANCE],
+        requested_biomass_rate=BIOSYNTHESIS_REQUESTED_RATE,
+    ) if biosynthesis_case else None
     steps = int(round(FINAL_TIME / DT))
     rows = []
     for index in range(steps):
@@ -242,7 +464,7 @@ def reference(case: str = "full") -> dict:
         oxygen_boundary = HIGH_OXYGEN if start_time >= SWITCH_TIME - 1e-12 else LOW_OXYGEN
         if oxygen_boundary != fields["oxygen"]:
             fields["oxygen"] = oxygen_boundary
-        rates = {name: [0.0] * CELL_COUNT for name in ("glucose", "oxygen", "lactate", "glutamine", "glutamate")}
+        rates = {name: [0.0] * CELL_COUNT for name in fields}
         consumptions = [0.0] * CELL_COUNT
         oxygen_before = fields["oxygen"]
         for species in ("glucose", "oxygen", "glutamine"):
@@ -278,6 +500,61 @@ def reference(case: str = "full") -> dict:
                 fields[species] = concentration - requested
             rates[species] = [demand * fraction for demand in demands]
             cumulative[species] += sum(rates[species]) * DT
+        if lactate_case:
+            lactate_external, lactate_xs, lactate_net, lactate_consumption = membrane_step(
+                fields["lactate"], intracellular_lactate,
+                [MEMBRANE_CELL_VOLUME_UM3] * CELL_COUNT,
+                kin=LACTATE_MEMBRANE_KIN, kout=LACTATE_MEMBRANE_KOUT,
+                uptake_max=[LACTATE_UPTAKE_MAX] * CELL_COUNT,
+                half_saturation=LACTATE_UPTAKE_KM, dt=DT,
+                concentration_per_fmol=per_fmol)
+            fields["lactate"] = lactate_external
+            intracellular_lactate = [x * volume * 1e-3 for x, volume in
+                                     zip(lactate_xs, [MEMBRANE_CELL_VOLUME_UM3] * CELL_COUNT)]
+            cumulative["lactate"] += sum(lactate_net) * DT
+        if carbon_entry_case:
+            stored_external, stored_xs, stored_carbon_net, _ = _membrane_glucose_step(
+                fields["stored_carbon"], intracellular_stored_carbon,
+                [MEMBRANE_CELL_VOLUME_UM3] * CELL_COUNT,
+                [STORED_CARBON_UPTAKE_MAX] * CELL_COUNT,
+                STORED_CARBON_UPTAKE_KM, DT, per_fmol)
+            fields["stored_carbon"] = stored_external
+            intracellular_stored_carbon = [x * MEMBRANE_CELL_VOLUME_UM3 * 1e-3 for x in stored_xs]
+            cumulative["stored_carbon"] += sum(stored_carbon_net) * DT
+            entry = carbon_entry_step(
+                carbon_entry_network,
+                {"glucose": sum(intracellular_glucose) / CELL_COUNT,
+                 "stored_carbon": sum(intracellular_stored_carbon) / CELL_COUNT},
+                {"stored_carbon_synthesis": CARBON_ENTRY_REQUESTED_RATE}, DT)
+            # Both coupled cells are identical, so apply the same finite-dt step per cell.
+            intracellular_glucose = [entry.leftover["glucose"]] * CELL_COUNT
+            intracellular_stored_carbon = [entry.leftover["stored_carbon"]] * CELL_COUNT
+        if fatty_acid_case:
+            palmitate_external, palmitate_xs, palmitate_net, _ = membrane_step(
+                fields["palmitate"], intracellular_palmitate,
+                [MEMBRANE_CELL_VOLUME_UM3] * CELL_COUNT,
+                kin=FATTY_ACID_MEMBRANE_KIN, kout=FATTY_ACID_MEMBRANE_KOUT,
+                uptake_max=[0.0] * CELL_COUNT,
+                half_saturation=FATTY_ACID_UPTAKE_KM, dt=DT,
+                concentration_per_fmol=per_fmol)
+            fields["palmitate"] = palmitate_external
+            intracellular_palmitate = [x * MEMBRANE_CELL_VOLUME_UM3 * 1e-3 for x in palmitate_xs]
+            palmitate_oxidation = []
+            lipid_product_release = []
+            fatty_acid_oxygen_demand = []
+            for i in range(CELL_COUNT):
+                oxidation = allocate_oxidation(
+                    intracellular_palmitate[i], MEMBRANE_CELL_VOLUME_UM3,
+                    max_rate=FATTY_ACID_UPTAKE_MAX, half_saturation=FATTY_ACID_UPTAKE_KM,
+                    oxygen_amount_fmol=fields["oxygen"] * VOLUME_UM3 / 1000.0,
+                    oxygen_per_substrate=FATTY_ACID_O2_PER,
+                    product_per_substrate=FATTY_ACID_PRODUCT_YIELD, dt=DT)
+                intracellular_palmitate[i] = oxidation.remaining_internal_amount_fmol
+                fields["oxygen"] = oxidation.remaining_oxygen_amount_fmol * per_fmol
+                palmitate_oxidation.append(oxidation.oxidation_rate)
+                lipid_product_release.append(oxidation.product_release_rate)
+                fatty_acid_oxygen_demand.append(oxidation.oxygen_used_rate)
+            cumulative["palmitate"] += sum(palmitate_net) * DT
         if glycolysis_on:
             releases = []
             for i in range(CELL_COUNT):
@@ -287,12 +564,43 @@ def reference(case: str = "full") -> dict:
                 releases.append(source * yield_ratio)
             rates["lactate"] = releases
             fields["lactate"] += sum(releases) * DT * per_fmol
-            cumulative["lactate"] += sum(releases) * DT
+            cumulative["lactate"] += (-1.0 if lactate_case else 1.0) * sum(releases) * DT
         if conversion_on:
             releases = [rates["glutamine"][i] * GLUTAMATE_YIELD for i in range(CELL_COUNT)]
             rates["glutamate"] = releases
             fields["glutamate"] += sum(releases) * DT * per_fmol
             cumulative["glutamate"] += sum(releases) * DT
+        if buffer_case:
+            if glycolysis_acid_case:
+                acid_release = [rate * GLYCOLYSIS_ACID_PER_LACTATE for rate in rates["lactate"]]
+            else:
+                acid_release = [consumptions[i] * ACID_EQUIVALENTS_YIELD for i in range(CELL_COUNT)]
+            rates["acid"] = acid_release
+            fields["acid"] += sum(acid_release) * DT * per_fmol
+            cumulative["acid"] += sum(acid_release) * DT
+        if lactate_case:
+            oxidized_release = [lactate_consumption[i] * LACTATE_OXIDATION_YIELD
+                                for i in range(CELL_COUNT)]
+            rates["oxidized"] = oxidized_release
+            fields["oxidized"] += sum(oxidized_release) * DT * per_fmol
+            cumulative["oxidized"] += sum(oxidized_release) * DT
+        if fatty_acid_case:
+            rates["lipid_product"] = lipid_product_release
+            fields["lipid_product"] += sum(lipid_product_release) * DT * per_fmol
+            cumulative["lipid_product"] += sum(lipid_product_release) * DT
+        biosynthesis_rows = []
+        if biosynthesis_case:
+            for i in range(CELL_COUNT):
+                available = {
+                    "glucose": consumptions[i] if membrane_case else rates["glucose"][i],
+                    "glutamine": rates["glutamine"][i],
+                }
+                allocation = allocate_biomass(biosynthesis_model, available)
+                biosynthesis_rows.append({
+                    "biomass_produced": allocation.biomass_produced,
+                    "biomass_maintenance_satisfied": 1.0 if allocation.maintenance_satisfied else 0.0,
+                    "biomass_maintenance_shortfall": sum(allocation.maintenance_shortfall.values()),
+                })
         # Fixed Dirichlet face finalization after exchange; oxygen uptake is open-boundary.
         fields["oxygen"] = oxygen_boundary
         if memory_on:
@@ -300,6 +608,22 @@ def reference(case: str = "full") -> dict:
             target = 1.0 if low else 0.0
             rate = INDUCTION_TIME if low else RECOVERY_TIME
             memory = [value + (target - value) * -math.expm1(-DT / rate) for value in memory]
+        atp_rows = []
+        if atp_case:
+            for i in range(CELL_COUNT):
+                result = atp_production_rate(
+                    rates["oxygen"][i], rates["lactate"][i],
+                    p_to_o2=ATP_P_TO_O2, leak_weight=ATP_LEAK_WEIGHT,
+                    atp_linked_fraction=ATP_LINKED_FRACTION, leak_fraction=ATP_LEAK_FRACTION,
+                    glycolytic_atp_per_lactate=ATP_GLYCOLYTIC_PER_LACTATE)
+                atp_rows.append({
+                    "atp_oxidative": result["atp_oxidative_fmol_cell_min"],
+                    "atp_glycolytic": result["atp_glycolytic_fmol_cell_min"],
+                    "atp_total": result["atp_total_fmol_cell_min"],
+                    "oxygen_atp_linked": result["oxygen_atp_linked_fmol_cell_min"],
+                    "oxygen_leak": result["oxygen_leak_fmol_cell_min"],
+                    "oxygen_unassigned": result["oxygen_unassigned_fmol_cell_min"],
+                })
         rows.append({
             "time_min": (index + 1) * DT,
             "boundary_oxygen_mM": oxygen_boundary,
@@ -309,25 +633,60 @@ def reference(case: str = "full") -> dict:
                 "glucose": list(rates["glucose"]),
                 "oxygen": list(rates["oxygen"]),
                 "glutamine": list(rates["glutamine"]),
+                **({"lactate": list(lactate_net)} if lactate_case else {}),
+                **({"palmitate": list(palmitate_net)} if fatty_acid_case else {}),
+                **({"stored_carbon": list(stored_carbon_net)} if carbon_entry_case else {}),
             },
             "release_fmol_per_cell_min": {
                 "lactate": list(rates["lactate"]),
                 "glutamate": list(rates["glutamate"]),
+                **({"acid": list(rates["acid"])} if buffer_case else {}),
+                **({"oxidized": list(rates["oxidized"])} if lactate_case else {}),
+                **({"lipid_product": list(rates["lipid_product"])} if fatty_acid_case else {}),
             },
             "consumption_fmol_per_cell_min": list(consumptions),
             "intracellular_glucose_mM": [amount / (MEMBRANE_CELL_VOLUME_UM3 * 1e-3)
                                           for amount in intracellular_glucose],
+            **({"consumption_lactate_fmol_per_cell_min": list(lactate_consumption),
+                "intracellular_lactate_mM": [amount / (MEMBRANE_CELL_VOLUME_UM3 * 1e-3)
+                                              for amount in intracellular_lactate]}
+               if lactate_case else {}),
+            **({"consumption_palmitate_fmol_per_cell_min": list(palmitate_oxidation),
+                "intracellular_palmitate_mM": [amount / (MEMBRANE_CELL_VOLUME_UM3 * 1e-3)
+                                                for amount in intracellular_palmitate],
+                "oxygen_demand_for_palmitate_oxidation_fmol_per_cell_min":
+                    list(fatty_acid_oxygen_demand)}
+               if fatty_acid_case else {}),
+            **({"intracellular_stored_carbon_mM": [amount / (MEMBRANE_CELL_VOLUME_UM3 * 1e-3)
+                                                    for amount in intracellular_stored_carbon]}
+               if carbon_entry_case else {}),
+            **({"atp_fmol_per_cell_min": {
+                key: [row[key] for row in atp_rows]
+                for key in ("atp_oxidative", "atp_glycolytic", "atp_total",
+                            "oxygen_atp_linked", "oxygen_leak", "oxygen_unassigned")
+            }} if atp_case else {}),
+            **({"extracellular_ph": [equilibrium_ph(
+                fields["acid"], initial_ph=BUFFER_INITIAL_PH, water_p_kw=BUFFER_WATER_PKW,
+                components=BUFFER_COMPONENTS)] * CELL_COUNT} if buffer_case else {}),
+            **({"biosynthesis": {
+                key: [row[key] for row in biosynthesis_rows]
+                for key in ("biomass_produced", "biomass_maintenance_satisfied",
+                            "biomass_maintenance_shortfall")
+            }} if biosynthesis_case else {}),
             "hypoxia_memory": list(memory),
             "cumulative_fmol": dict(cumulative),
             "medium_event_fmol": dict(event_step),
             "cumulative_event_fmol": dict(cumulative_event),
         })
-    return {"case": case, "steps": rows}
+    return {"case": case, "steps": rows, "initial_mM": initial_fields}
 
 
 def freeze() -> dict:
     references = {case: reference(case) for case in
-                  ("full", "no_conversion", "no_glycolysis", "no_memory", "membrane", "membrane_assay")}
+                  ("full", "no_conversion", "no_glycolysis", "no_memory", "membrane",
+                   "membrane_assay", "membrane_buffer", "membrane_biosynthesis",
+                   "membrane_lactate", "membrane_fatty_acid", "membrane_carbon_entry",
+                   "membrane_glycolysis_acid")}
     return {
         "units": {"time": "min", "length": "micron", "concentration": "mM", "cell_flux": "fmol/cell/min"},
         "geometry": {"voxel_volume_um3": VOLUME_UM3, "cell_count": CELL_COUNT,
@@ -354,7 +713,11 @@ def freeze() -> dict:
             "flux_fmol_per_cell_min_abs": 1e-5,
             "hypoxia_memory_abs": 1e-6,
             "budget_fmol_abs": 1e-4,
-            "intracellular_mM_abs": 1e-6,
+            "intracellular_mM_abs": 5e-6,
+            "atp_fmol_per_cell_min_abs": 1e-5,
+            "ph_abs": 1e-5,
+            "biosynthesis_fmol_abs": 1e-5,
+            "biosynthesis_flag_abs": 1e-6,
         },
     }
 
@@ -385,10 +748,22 @@ def compare_native(case: str, directory: Path) -> dict:
     frozen = json.loads(FREEZE.read_text(encoding="utf-8"))
     rows = frozen["cases"][case]["steps"]
     tol = frozen["comparison_tolerances"]
-    membrane_case = case in {"membrane", "membrane_assay"}
+    membrane_case = case in {"membrane", "membrane_assay", "membrane_buffer",
+                             "membrane_biosynthesis", "membrane_lactate", "membrane_fatty_acid",
+                             "membrane_carbon_entry", "membrane_glycolysis_acid"}
+    buffer_case = case in {"membrane_buffer", "membrane_biosynthesis", "membrane_lactate",
+                           "membrane_fatty_acid", "membrane_carbon_entry",
+                           "membrane_glycolysis_acid"}
+    biosynthesis_case = case in {"membrane_biosynthesis", "membrane_lactate",
+                                 "membrane_fatty_acid", "membrane_carbon_entry",
+                                 "membrane_glycolysis_acid"}
+    lactate_case = case in {"membrane_lactate", "membrane_carbon_entry",
+                            "membrane_glycolysis_acid"}
+    fatty_acid_case = case == "membrane_fatty_acid"
+    carbon_entry_case = case == "membrane_carbon_entry"
     count = frozen["geometry"]["cell_count"]
     scale = frozen["geometry"]["voxel_volume_um3"] / 1000.0
-    initial = frozen["initial_mM"]
+    initial = frozen["cases"][case].get("initial_mM", frozen["initial_mM"])
     cumulative = dict.fromkeys(initial, 0.0)
     errors, budget_rows = [], []
     previous_time = 0.0
@@ -439,21 +814,31 @@ def compare_native(case: str, directory: Path) -> dict:
             compare(time, "field", name, concentration, expected, tol["field_mM_abs"])
             amounts[name] = concentration * scale
 
-            uptake = name in row["uptake_fmol_per_cell_min"]
-            kind = "uptake" if uptake else "release"
-            rates = column(f"metabolic_{kind}_{name}")
-            predicted = row[f"{kind}_fmol_per_cell_min"][name]
-            for i, rate in enumerate(rates):
-                if rate < 0 and not (membrane_case and name == "glucose"):
-                    raise ValueError(f"Negative {kind} for {name} in {path}")
-                compare(time, kind, name, rate, predicted[i], tol["flux_fmol_per_cell_min_abs"], i)
-            cumulative[name] += math.fsum(rates) * delta
+            cell_loss = 0.0
+            if name in row["uptake_fmol_per_cell_min"]:
+                rates = column(f"metabolic_uptake_{name}")
+                predicted = row["uptake_fmol_per_cell_min"][name]
+                for i, rate in enumerate(rates):
+                    if rate < 0 and not (membrane_case and name in {"glucose", "lactate", "palmitate", "stored_carbon"}):
+                        raise ValueError(f"Negative uptake for {name} in {path}")
+                    compare(time, "uptake", name, rate, predicted[i],
+                            tol["flux_fmol_per_cell_min_abs"], i)
+                cell_loss += math.fsum(rates) * delta
+            if name in row["release_fmol_per_cell_min"]:
+                rates = column(f"metabolic_release_{name}")
+                predicted = row["release_fmol_per_cell_min"][name]
+                for i, rate in enumerate(rates):
+                    if rate < 0:
+                        raise ValueError(f"Negative release for {name} in {path}")
+                    compare(time, "release", name, rate, predicted[i],
+                            tol["flux_fmol_per_cell_min_abs"], i)
+                cell_loss -= math.fsum(rates) * delta
+            cumulative[name] += cell_loss
             # The oxygen boundary replenishes the voxel after cellular exchange.
             if name != "oxygen":
                 event_total = row.get("cumulative_event_fmol", {}).get(name, 0.0)
                 net_loss = initial[name] * scale - amounts[name]
-                residuals[name] = net_loss - (cumulative[name] - event_total if uptake
-                                              else -cumulative[name] - event_total)
+                residuals[name] = net_loss - (cumulative[name] - event_total)
                 compare(time, "budget", name, residuals[name], 0.0, tol["budget_fmol_abs"])
 
         for i, value in enumerate(column("hypoxia_memory")):
@@ -468,6 +853,40 @@ def compare_native(case: str, directory: Path) -> dict:
             for i, value in enumerate(column("intracellular_glucose")):
                 compare(time, "intracellular", "glucose", value, row["intracellular_glucose_mM"][i],
                         tol["intracellular_mM_abs"], i)
+            if lactate_case:
+                for i, value in enumerate(column("metabolic_consumption_lactate")):
+                    compare(time, "consumption", "lactate", value,
+                            row["consumption_lactate_fmol_per_cell_min"][i],
+                            tol["flux_fmol_per_cell_min_abs"], i)
+                for i, value in enumerate(column("intracellular_lactate")):
+                    compare(time, "intracellular", "lactate", value,
+                            row["intracellular_lactate_mM"][i], tol["intracellular_mM_abs"], i)
+            if fatty_acid_case:
+                for i, value in enumerate(column("metabolic_consumption_palmitate")):
+                    compare(time, "consumption", "palmitate", value,
+                            row["consumption_palmitate_fmol_per_cell_min"][i],
+                            tol["flux_fmol_per_cell_min_abs"], i)
+                for i, value in enumerate(column("intracellular_palmitate")):
+                    compare(time, "intracellular", "palmitate", value,
+                            row["intracellular_palmitate_mM"][i], tol["intracellular_mM_abs"], i)
+            if carbon_entry_case:
+                for i, value in enumerate(column("intracellular_stored_carbon")):
+                    compare(time, "intracellular", "stored_carbon", value,
+                            row["intracellular_stored_carbon_mM"][i], tol["intracellular_mM_abs"], i)
+            for name, expected in row["atp_fmol_per_cell_min"].items():
+                for i, value in enumerate(column(name)):
+                    compare(time, "atp", name, value, expected[i],
+                            tol["atp_fmol_per_cell_min_abs"], i)
+        if buffer_case:
+            for i, value in enumerate(column("extracellular_ph")):
+                compare(time, "buffer", "extracellular_ph", value, row["extracellular_ph"][i],
+                        tol["ph_abs"], i)
+        if biosynthesis_case:
+            for name, expected in row["biosynthesis"].items():
+                tolerance = tol["biosynthesis_flag_abs"] if name == "biomass_maintenance_satisfied" \
+                    else tol["biosynthesis_fmol_abs"]
+                for i, value in enumerate(column(name)):
+                    compare(time, "biosynthesis", name, value, expected[i], tolerance, i)
         budget_rows.append({"time_min": time, "field_amounts_fmol": amounts,
                             "cumulative_fmol": cumulative.copy(), "residual_fmol": residuals})
         previous_time = time

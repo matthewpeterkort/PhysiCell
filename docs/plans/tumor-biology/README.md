@@ -1,12 +1,12 @@
 # Tissue feature roadmap
 
-Use the [coupled example](../../../examples/tumor_biology/README.md) to exercise cell and field behavior together. Model authors supply substrate names, rates, thresholds, yields and couplings with units. The simulator validates inputs, advances the shared fields and accounts for the resources each cell receives.
+This directory records implementation contracts for the tissue features exercised by the [coupled example](../../../examples/tumor_biology/README.md). The simulator owns structural math and validation (conservation, unit conversion, positivity, finite bounds and zero-safe denominators). Model authors supply biological choices: named substrates, rates, thresholds, yields, couplings and units. These documents describe machinery and explicit inputs, not calibrated parameter sets.
 
 | Step | Detail | Primary controls |
 | --- | --- | --- |
-| 1. [Cellular metabolism](metabolism.md) | Saturable uptake, membrane exchange and product release | `Metabolism`, `MichaelisMenten`, `MembraneExchange`, `Glycolysis`, `Conversion` |
-| 2. [Growth regulation](growth.md) | Nutrient and pressure responses | `GrowthControl`, `MinimumSupply`, `PressureInhibition` |
-| 3. [Cellular adaptation](adaptation.md) | Bounded oxygen-exposure memory with separate induction and recovery | `HypoxiaResponse`, `hypoxic_uptake_factor` |
+| 1. [Cellular metabolism](metabolism.md) | Saturable uptake, reversible membrane exchange, releases, energy/carbon readouts and nutrient-coupled demand | `Metabolism`, `MichaelisMenten`, `MembraneExchange`, `Glycolysis`, `Conversion`, `ATPAccounting`, `Biosynthesis`, `Oxidation`, `CarbonEntry`, `BufferModel` |
+| 2. [Growth regulation](growth.md) | Multiplicative nutrient, crowding and biomass gates on first-live-phase entry | `GrowthControl`, `MinimumSupply`, `PressureInhibition`, `MinimumBiomass` |
+| 3. [Cellular adaptation](adaptation.md) | Bounded oxygen-exposure memory with separate induction and recovery | `HypoxiaResponse`; oxygen uptake `hypoxic_uptake_factor` |
 | 4. [Clonal evolution](evolution.md) | Stable-ID ancestry and event tracking through divisions, losses and removals | `track_lineage` |
 | 5. [Extracellular matrix](matrix.md) | Static fiber axes with explicit contact guidance | `FiberMatrix`, `ContactGuidance` |
 | 6. [Vascularization](vascularization.md) | Prescribed perfused vessel segments exchanging named substrates | `PerfusedVessels`, `VesselExchange` |

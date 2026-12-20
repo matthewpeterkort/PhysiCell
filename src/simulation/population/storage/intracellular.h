@@ -8,6 +8,29 @@
 
 namespace BioFVM
 {
+class intracellular_pool_row
+{
+    real* values;
+
+  public:
+    explicit PC_HOST_DEVICE intracellular_pool_row(real* amounts) : values(amounts) {}
+
+    PC_HOST_DEVICE real* data() const
+    {
+        return values;
+    }
+
+    PC_HOST_DEVICE real operator[](unsigned int substrate) const
+    {
+        return values[substrate];
+    }
+
+    PC_HOST_DEVICE real& at(unsigned int substrate) const
+    {
+        return values[substrate];
+    }
+};
+
 // Amounts are in fmol. Membrane parameters are indexed by cell type,
 // whereas each live cell has its own row of amounts. Zero width disables both.
 struct intracellular_pools
@@ -19,6 +42,11 @@ struct intracellular_pools
     explicit operator bool() const
     {
         return width != 0;
+    }
+
+    PC_HOST_DEVICE intracellular_pool_row row(cell_slot slot) const
+    {
+        return intracellular_pool_row{amounts + static_cast<std::size_t>(slot) * width};
     }
 
     PC_HOST_DEVICE const resident_membrane& membrane(unsigned int type, unsigned int substrate) const

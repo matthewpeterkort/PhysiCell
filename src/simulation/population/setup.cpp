@@ -38,6 +38,8 @@ static void distribute_population(gpu_resident_cells& p)
         p.centers, p.neighbor_offsets, p.neighbors, p.heads, p.tails, p.members);
     spread(p.spring_counts, p.spring_targets, p.spring_owners, p.detachments, p.attacks, p.attack_index, p.interaction_events,
         p.interaction_claims, p.interaction_keys, p.ordered_interaction_keys);
+    spread(p.hybrid_group_rows, p.hybrid_group_x, p.hybrid_group_slope,
+        p.hybrid_metabolism_stats, p.buffer_shared_stats);
     spread(p.contact_locations, p.contact_members, p.contact_heads);
     for (auto* index : {&p.diffusion_index, &p.mechanics_index})
         spread(index->offsets, index->masks, index->prefixes);
@@ -59,6 +61,7 @@ static population_plan configure_population(gpu_resident_cells& p,
     p.capture_contacts = initial.observation.snapshots;
     p.compact_snapshots = initial.observation.compact;
     p.report_phase_times = initial.observation.phase_times;
+    p.report_shared_counters = initial.observation.shared_counters;
     const bool automatic_springs = initial.springs_enabled &&
         ((initial.spring_degree && initial.rule_program.changes_attachments) ||
          std::any_of(initial.types.begin(), initial.types.end(), [](const resident_type& type) {
@@ -226,6 +229,34 @@ static resident_view initialize_columns(gpu_resident_cells& p, const Population_
     return view;
 }
 
+static void reserve_hybrid_scratch(gpu_resident_cells& p, const Population_Setup& initial)
+{
+    const bool metabolism = initial.metabolism.hybrid_metabolism && !initial.metabolism.membrane.empty();
+    const bool buffer = p.field.buffer.active && p.field.buffer.share_voxel_response;
+    if (!metabolism && !buffer)
+        return;
+    const auto capacity = static_cast<std::size_t>(p.view.capacity);
+    if (metabolism)
+    {
+        p.hybrid_group_rows.reserve(capacity);
+        p.hybrid_group_x.reserve(capacity);
+        p.hybrid_group_slope.reserve(capacity);
+    }
+    if (p.report_shared_counters)
+    {
+        if (metabolism)
+        {
+            p.hybrid_metabolism_stats.reserve(1);
+            fill_bytes(p.hybrid_metabolism_stats.data(), 0, sizeof(hybrid_metabolism_diagnostics));
+        }
+        if (buffer)
+        {
+            p.buffer_shared_stats.reserve(1);
+            fill_bytes(p.buffer_shared_stats.data(), 0, sizeof(buffer_shared_diagnostics));
+        }
+    }
+}
+
 static void reserve_event_scratch(gpu_resident_cells& p, const Population_Setup& initial)
 {
     const auto capacity = p.view.capacity;
@@ -290,6 +321,7 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
     prepare_force_strengths(p, initial);
     prepare_interaction_reach(p, initial);
     reserve_mechanics_scratch(p);
+    reserve_hybrid_scratch(p, initial);
     reserve_event_scratch(p, initial);
     try_stage_motion(p);
     p.columns.check_growth_budget();

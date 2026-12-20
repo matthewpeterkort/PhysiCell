@@ -9,6 +9,28 @@ using namespace BioFVM;
 
 namespace
 {
+void test_carbon_entry_reaction()
+{
+    const resident_carbon_entry_term terms[] = {{0, real(1)}, {1, real(6)}};
+    const resident_carbon_entry_reaction glucose_to_storage{0, 1, 1, 1, real(2)};
+    real amounts[] = {real(1), real(0)};
+    const auto rate = carbon_entry_reaction_step(glucose_to_storage, terms, amounts, real(0.25));
+    assert(rate == real(2));
+    assert(amounts[0] == real(0.5));
+    assert(amounts[1] == real(3));
+    assert(carbon_entry_reaction_step(glucose_to_storage, terms, amounts, real(0.25)) == real(2));
+    assert(amounts[0] == 0 && amounts[1] == real(6));
+    assert(carbon_entry_reaction_step(glucose_to_storage, terms, amounts, real(0.25)) == 0);
+    assert(amounts[1] == real(6));
+    amounts[0] = real(1);
+    const resident_carbon_entry_reaction disabled{0, 1, 1, 1, real(0)};
+    assert(carbon_entry_reaction_step(disabled, terms, amounts, real(0.25)) == 0);
+    const resident_carbon_entry_reaction large_request{0, 1, 1, 1, real(100)};
+    const auto limited = carbon_entry_reaction_step(large_request, terms, amounts, real(0.25));
+    assert(limited == real(4));
+    assert(amounts[0] == 0 && amounts[1] == real(12));
+}
+
 void test_flux_rows()
 {
     real rates[] = {1, 2, 3, 4, 5, 6};
@@ -44,6 +66,7 @@ double depletion_error(int steps)
 int main()
 {
     test_flux_rows();
+    test_carbon_entry_reaction();
     const michaelis_menten kinetics{4, 2};
     assert(kinetics.demand(0) == 0);
     assert(kinetics.demand(2) == 2);

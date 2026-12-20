@@ -1,4 +1,4 @@
-"""Nutrient kinetics, finite shared supply and the lifetime of measured fluxes."""
+"""Nutrient kinetics, finite shared supply and the lifetime of realized fluxes."""
 
 import math
 from copy import deepcopy
@@ -6,6 +6,7 @@ from copy import deepcopy
 import numpy as np
 import pytest
 from physicell import (
+    ATPAccounting,
     CellType,
     Conversion,
     Glycolysis,
@@ -116,6 +117,32 @@ def test_medium_replace_evaporate_and_checkpoint_cursor(tmp_path):
     np.testing.assert_array_equal(final.cells(), resumed.cells())
 
 
+@pytest.mark.parametrize("value,expected", [(True, True), (False, False),
+                                             ("true", True), (" TRUE ", True),
+                                             ("false", False), (" False ", False)])
+def test_typed_share_voxel_response_boolean_round_trip(tmp_path, value, expected):
+    model = Model.from_yaml(EXAMPLE)
+    tumor = model.get_cell_type("HCT116")
+    base = tumor.phenotype.metabolism
+    settings = base._settings()
+    settings["share_voxel_response"] = value
+    restored = Metabolism._read(settings)
+    assert restored.share_voxel_response is expected
+    tumor.configure(metabolism=restored)
+    path = tmp_path / "hybrid.yaml"
+    path.write_text(model.to_yaml())
+    reread = Model.from_yaml(path).get_cell_type("HCT116").phenotype.metabolism
+    assert reread.share_voxel_response is expected
+
+
+@pytest.mark.parametrize("value", ["yes", "1", 1, None, "on"])
+def test_typed_share_voxel_response_rejects_other_values(value):
+    with pytest.raises(ValueError, match="share_voxel_response"):
+        Metabolism._read({"uptake": [], "share_voxel_response": value})
+    with pytest.raises(TypeError, match="share_voxel_response"):
+        Metabolism(share_voxel_response=value)
+
+
 def test_typed_membrane_round_trip_and_removal(tmp_path):
     glucose = MichaelisMenten(substrate="glucose", max_rate=4.272, half_saturation=0.092)
     exchange = MembraneExchange(substrate="glucose", kin=83.4, kout=83.4,
@@ -165,6 +192,130 @@ def test_membrane_optional_fractions_default_inert():
     assert exchange.initial_concentration == 0
     assert exchange.lysis_release_fraction == 0
     assert exchange.ingestion_transfer_fraction == 0
+
+
+def test_typed_atp_accounting_round_trip_and_validation(tmp_path):
+    glucose = MichaelisMenten(substrate="glucose", max_rate=4.272, half_saturation=0.092)
+    oxygen = MichaelisMenten(substrate="oxygen", max_rate=3.81, half_saturation=0.00133)
+    accounting = ATPAccounting(
+        oxygen="oxygen", lactate="lactate", p_to_o2=5.45, leak_weight=0.1,
+        atp_linked_fraction=0.7, leak_fraction=0.2, glycolytic_atp_per_lactate=1.0)
+    metabolism = Metabolism(
+        uptake=[glucose, oxygen], glycolysis=Glycolysis(glucose="glucose", lactate="lactate", lactate_per_glucose=1.5), atp=accounting)
+    model = Model.from_yaml(EXAMPLE)
+    tumor = model.get_cell_type("HCT116")
+    tumor.configure(metabolism=metabolism)
+    path = tmp_path / "atp.yaml"
+    path.write_text(model.to_yaml())
+    restored = Model.from_yaml(path).get_cell_type("HCT116")
+    assert restored.phenotype.metabolism.atp == accounting
+    restored.configure(metabolism=Metabolism(uptake=[glucose, oxygen],
+                                             glycolysis=Glycolysis(glucose="glucose", lactate="lactate", lactate_per_glucose=1.5)))
+    assert restored.phenotype.metabolism.atp is None
+    with pytest.raises(ValueError, match="different substrates"):
+        ATPAccounting(oxygen="lactate", lactate="lactate", p_to_o2=5.45, leak_weight=0.1,
+                      atp_linked_fraction=0.7, leak_fraction=0.2, glycolytic_atp_per_lactate=1)
+    with pytest.raises(ValueError, match="sum above one"):
+        ATPAccounting(oxygen="oxygen", lactate="lactate", p_to_o2=5.45, leak_weight=0.1,
+                      atp_linked_fraction=0.8, leak_fraction=0.3, glycolytic_atp_per_lactate=1)
+    with pytest.raises(ValueError, match="requires release"):
+        Metabolism(uptake=[glucose, oxygen],
+                   glycolysis=Glycolysis(glucose="glucose", lactate="lactate", lactate_per_glucose=1.5),
+                   atp=ATPAccounting(oxygen="oxygen", lactate="glutamate", p_to_o2=5.45,
+                                     leak_weight=0.1, atp_linked_fraction=0.7, leak_fraction=0.2,
+                                     glycolytic_atp_per_lactate=1))
+    with pytest.raises(TypeError, match="ATPAccounting"):
+        Metabolism(uptake=[glucose, oxygen],
+                   glycolysis=Glycolysis(glucose="glucose", lactate="lactate", lactate_per_glucose=1.5),
+                   atp={})
+
+
+@pytest.mark.gpu
+def test_large_atp_checkpoint_round_trip_beyond_projection_batch(tmp_path):
+    model = read_model(EXAMPLE)
+    model["overall"].update(max_time=0.5, dt_diffusion=0.25, dt_phenotype=0.25, dt_mechanics=0.25)
+    model["domain"].update(x_min=0, x_max=200, y_min=0, y_max=200,
+                           z_min=-25, z_max=25, dx=20, dy=20, dz=50, use_2D=True)
+    model["save"]["full_data"]["interval"] = 0.5
+    fields = model["microenvironment_setup"]["substrates"]
+    fields[0]["initial_condition"] = 0.35
+    fields[1]["initial_condition"] = 0.17
+    fields.append(dict(fields[0], name="lactate", initial_condition=0))
+    phenotype = model["cell_definitions"][0]["phenotype"]
+    phenotype["mechanics"] = {"cell_cell_repulsion_strength": 0, "cell_cell_adhesion_strength": 0}
+    phenotype["metabolism"] = {
+        "uptake": [
+            {"substrate": "glucose", "max_rate": 4.272, "half_saturation": 0.092},
+            {"substrate": "oxygen", "max_rate": 3.81, "half_saturation": 0.00133},
+        ],
+        "glycolysis": {"glucose": "glucose", "lactate": "lactate", "lactate_per_glucose": 1.5},
+        "atp": {
+            "oxygen": "oxygen", "lactate": "lactate", "p_to_o2": 5.45,
+            "leak_weight": 0.1, "atp_linked_fraction": 0.7, "leak_fraction": 0.2,
+            "glycolytic_atp_per_lactate": 1.0,
+        },
+    }
+    count = 8203
+    positions = tmp_path / "positions.csv"
+    rows = ["x,y,z,type"]
+    for index in range(count):
+        rows.append(f"{2 * (index % 91)},{2 * (index // 91)},0,HCT116")
+    positions.write_text("\n".join(rows) + "\n")
+    model["initial_conditions"] = {"cell_positions": {
+        "enabled": True, "type": "csv", "folder": str(tmp_path), "filename": positions.name}}
+    model["user_parameters"]["number_of_cells"]["value"] = 0
+    state = tmp_path / "large.pc"
+    original = simulate(model, tmp_path / "original", "--capacity", str(count + 21),
+                        "--checkpoint", str(state), "--checkpoint-interval", "0.5")
+    assert state.stat().st_size > 0
+    assert original.cell_count == count
+    # The checkpoint is written at t=0.5 and resume must continue the final step to t=0.75.
+    assert float(original.simulation_time) == pytest.approx(0.75)
+    assert float(original.cell_column("atp_total").max()) > 0
+    resumed = simulate(model, tmp_path / "resumed", "--capacity", str(count + 21),
+                       "--resume", str(state))
+    np.testing.assert_array_equal(original.cells(), resumed.cells())
+    np.testing.assert_array_equal(original.fields(), resumed.fields())
+
+
+@pytest.mark.gpu
+def test_atp_production_columns_and_rule(tmp_path):
+    model = read_model(EXAMPLE)
+    model["overall"].update(max_time=0, dt_diffusion=0.25)
+    model["save"]["full_data"]["interval"] = 0.25
+    fields = model["microenvironment_setup"]["substrates"]
+    fields.append(dict(fields[0], name="lactate", initial_condition=0))
+    cell = model["cell_definitions"][0]
+    cell["custom_data"] = {"response": {"value": 0}}
+    phenotype = cell["phenotype"]
+    phenotype["metabolism"] = {
+        "uptake": [
+            {"substrate": "glucose", "max_rate": 4.272, "half_saturation": 0.092},
+            {"substrate": "oxygen", "max_rate": 3.81, "half_saturation": 0.00133},
+        ],
+        "glycolysis": {"glucose": "glucose", "lactate": "lactate", "lactate_per_glucose": 1.5},
+        "atp": {
+            "oxygen": "oxygen", "lactate": "lactate", "p_to_o2": 5.45,
+            "leak_weight": 0.1, "atp_linked_fraction": 0.7, "leak_fraction": 0.2,
+            "glycolytic_atp_per_lactate": 1.0,
+        },
+    }
+    final = simulate(model, tmp_path / "atp", rules=(
+        "HCT116,total ATP production,increases,custom:response,2,1,1,0\n"))
+    oxygen = float(final.cell_column("metabolic_uptake_oxygen")[0])
+    lactate = float(final.cell_column("metabolic_release_lactate")[0])
+    oxidative = float(final.cell_column("atp_oxidative")[0])
+    glycolytic = float(final.cell_column("atp_glycolytic")[0])
+    total = float(final.cell_column("atp_total")[0])
+    assert float(final.cell_column("oxygen_atp_linked")[0]) == pytest.approx(0.7 * oxygen, rel=1e-5)
+    assert float(final.cell_column("oxygen_leak")[0]) == pytest.approx(0.2 * oxygen, rel=1e-5)
+    assert float(final.cell_column("oxygen_unassigned")[0]) == pytest.approx(0.1 * oxygen, rel=1e-5)
+    assert oxidative == pytest.approx(5.45 * (0.7 * oxygen + 0.1 * 0.2 * oxygen), rel=1e-5)
+    assert glycolytic == pytest.approx(lactate, rel=1e-5)
+    assert total == pytest.approx(oxidative + glycolytic, rel=1e-6)
+    assert float(final.cell_column("response")[0]) == pytest.approx(2 * total / (1 + total), rel=1e-4)
+    assert all("pool" not in item["name"] for item in final.metadata["cells"]["columns"]
+               if "atp" in item["name"])
 
 
 def test_glycolysis_round_trip_and_removal(tmp_path):
@@ -217,7 +368,7 @@ def test_glycolysis_requires_explicit_substrates_and_migrates_factor():
         Metabolism._read({"uptake": [], "glycolysis": {
             "glucose": "glucose", "lactate": "lactate",
             "lactate_per_glucose": 1, "hypoxic_uptake_factor": 2}})
-    with pytest.raises(ValueError, match="cannot exceed two"):
+    with pytest.raises(ValueError, match="between zero and two"):
         Glycolysis(glucose="glucose", lactate="lactate", lactate_per_glucose=2.1)
 
 
@@ -331,8 +482,8 @@ def test_membrane_glycolysis_uses_consumed_not_imported_glucose(tmp_path):
     fields[0]["initial_condition"] = 0.5
     metabolism = model["cell_definitions"][0]["phenotype"]["metabolism"]
     metabolism["membrane"][0]["initial_concentration"] = 0.0
-    metabolism["glycolysis"] = {
-        "glucose": "glucose", "lactate": "lactate", "lactate_per_glucose": 1.5}
+    metabolism["glycolysis"] = {"glucose": "glucose", "lactate": "lactate",
+                                "lactate_per_glucose": 1.5}
     final = simulate(model, tmp_path / "release")
     uptake = float(final.cell_column("metabolic_uptake_glucose")[0])
     consumption = float(final.cell_column("metabolic_consumption_glucose")[0])

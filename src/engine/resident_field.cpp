@@ -18,6 +18,16 @@ gpu_solver_params resident_diffusion_parameters(const Microenvironment& field, d
     params.fixed_faces = field.options.fixed_faces;
     params.boundary_schedule = field.options.boundary_schedule;
     params.medium_schedule = field.options.medium_schedule;
+    const auto& buffer = field.options.buffer;
+    params.buffer.active = buffer.active;
+    params.buffer.share_voxel_response = buffer.share_voxel_response;
+    params.buffer.acid_substrate = buffer.acid_substrate;
+    params.buffer.initial_ph = real(buffer.initial_ph);
+    params.buffer.water_p_kw = real(buffer.water_p_kw);
+    params.buffer.component_count = static_cast<unsigned int>(buffer.components.size());
+    params.buffer.components.reserve(buffer.components.size());
+    for (const auto& component : buffer.components)
+        params.buffer.components.push_back({real(component.pka), real(component.total_mM), real(component.co2_mM)});
     params.vessels = field.options.vessels;
     params.fibers = field.options.fibers;
     params.dimension = model_dimension(field.options.simulate_2D);

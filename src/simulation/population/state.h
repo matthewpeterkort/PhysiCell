@@ -4,8 +4,13 @@
 
 #include "lineage.h"
 #include "mechanics/attack_graph.h"
+#include "phenotype/atp.h"
+#include "phenotype/biosynthesis.h"
+#include "phenotype/buffer.h"
+#include "phenotype/carbon_entry.h"
 #include "phenotype/hypoxia.h"
 #include "phenotype/metabolic_fluxes.h"
+#include "phenotype/oxidation.h"
 #include "phenotype/rule_state.h"
 #include "simulation/population.h"
 #include "simulation/cell/forces.h"
@@ -110,6 +115,11 @@ struct resident_view
     real* internalized_substrates;
     intracellular_pools intracellular;
     metabolic_fluxes metabolism;
+    atp_fluxes atp_rates;
+    resident_buffer_readout buffer;
+    resident_biosynthesis_view biosynthesis;
+    resident_oxidation_view oxidation;
+    resident_carbon_entry_view carbon_entry;
     hypoxia_memory hypoxia;
     resident_lineage lineage;
     const fiber_direction* fibers;
@@ -261,6 +271,20 @@ struct gpu_resident_cells
     device_buffer<michaelis_menten> metabolic_kinetics;
     device_buffer<product_release> metabolic_yields;
     device_buffer<resident_membrane> membrane_parameters;
+    device_buffer<resident_atp> atp_parameters;
+    device_buffer<resident_biosynthesis_type> biosynthesis_types;
+    device_buffer<resident_biosynthesis_term> biosynthesis_terms;
+    device_buffer<resident_oxidation_type> oxidation_parameters;
+    device_buffer<resident_carbon_entry_type> carbon_entry_types;
+    device_buffer<resident_carbon_entry_reaction> carbon_entry_reactions;
+    device_buffer<resident_carbon_entry_term> carbon_entry_terms;
+    device_buffer<resident_buffer_component> buffer_components;
+    device_buffer<cell_slot> hybrid_group_rows;
+    device_buffer<real> hybrid_group_x, hybrid_group_slope;
+    device_buffer<real> support_demand;
+    bool support_footprint = false;
+    device_buffer<hybrid_metabolism_diagnostics> hybrid_metabolism_stats;
+    device_buffer<buffer_shared_diagnostics> buffer_shared_stats;
     std::vector<resident_membrane> membrane_layout;
     bool membrane_lysis_release = false;
     lineage_storage lineage;
@@ -315,6 +339,7 @@ struct gpu_resident_cells
     cell_slot projected_count = 0;
     bool refresh_work_rows = false;
     bool report_phase_times = false;
+    bool report_shared_counters = false;
     bool implicit_mechanics_bins = false;
     std::unique_ptr<extensions::Devices> extensions;
     bool ordered_contacts = false;
