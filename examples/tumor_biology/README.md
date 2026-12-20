@@ -22,7 +22,7 @@ The model combines explicit glucose uptake, a short cycle timing for a one-minut
 
 ## Verification
 
-`tests/test_tumor_biology.py` compares uninterrupted and checkpoint-resumed runs across the oxygen switch and checks disabled/control behavior: removing vascular supply keeps cells quiescent; enabling pressure suppresses cycle entry in a crowded pair after oxygen recovery; vessel-only exchange matches analytical washout. See the [feature map](../../docs/plans/tumor-biology/feature-map.md) and [settings reference](../../docs/settings-reference.md) for controls, units and limits.
+`tests/test_tumor_biology.py` compares uninterrupted and checkpoint-resumed runs across the oxygen switch and checks disabled/control behavior: removing vascular supply keeps cells quiescent; enabling pressure suppresses cycle entry in a crowded pair after oxygen recovery; vessel-only exchange matches analytical washout. See the [settings reference](../../docs/settings-reference.md) for controls, units and limits.
 
 ## Snapshot spheroid readout
 

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from metabolism_checks.glycolysis_acid import glycolytic_acid_release
 from physicell import (
     Conversion,
     Glycolysis,
@@ -14,8 +15,6 @@ from physicell import (
     Snapshot,
 )
 from resident_cases import ROOT, launch, read_model, write_model
-
-from examples.metabolism.glycolysis_acid import glycolytic_acid_release
 
 
 def test_acid_release_follows_explicit_stoichiometry_and_zero_source():

@@ -7,11 +7,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
+from metabolism_checks import hybrid_3d as hybrid
+from metabolism_checks import support_exchange as support
+from metabolism_checks.transport_step import membrane_step
 from physicell import Metabolism, MichaelisMenten, Snapshot
-
-from examples.metabolism import hybrid_3d as hybrid
-from examples.metabolism import support_exchange as support
-from examples.metabolism.transport_step import membrane_step
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = ROOT / "examples/metabolism/model.yaml"

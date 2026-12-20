@@ -21,37 +21,37 @@ from pathlib import Path
 import yaml
 
 if not __package__:
-    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from physicell import Snapshot
 
-from examples.metabolism.biosynthesis import (
+from metabolism_checks.biosynthesis import (
     BiomassStoichiometry,
     BiosynthesisModel,
     MaintenanceDemand,
     allocate_biomass,
 )
-from examples.metabolism.buffer import equilibrium_ph
-from examples.metabolism.carbon_entry import (
+from metabolism_checks.buffer import equilibrium_ph
+from metabolism_checks.carbon_entry import (
     CarbonNetwork,
     carbon_entry_step,
 )
-from examples.metabolism.carbon_entry import (
+from metabolism_checks.carbon_entry import (
     CarbonReaction as CarbonEntryReaction,
 )
-from examples.metabolism.carbon_entry import (
+from metabolism_checks.carbon_entry import (
     CarbonSpecies as CarbonEntrySpecies,
 )
-from examples.metabolism.fatty_acid_exchange import allocate_oxidation
-from examples.metabolism.lactate_exchange import membrane_step
-from examples.metabolism.respiration import atp_production_rate
+from metabolism_checks.fatty_acid_exchange import allocate_oxidation
+from metabolism_checks.lactate_exchange import membrane_step
+from metabolism_checks.respiration import atp_production_rate
 
 ROOT = Path(__file__).resolve().parents[2]
-EXAMPLES = Path(__file__).resolve().parent
-BASE = EXAMPLES / "model.yaml"
-CELLS = EXAMPLES / "coupled_cells.csv"
+FIXTURES = Path(__file__).resolve().parent
+BASE = ROOT / "examples/metabolism/model.yaml"
+CELLS = FIXTURES / "coupled_cells.csv"
 DEFAULT_OUTPUT = ROOT / "output/tumor-biology/coupled-switch"
-FREEZE = EXAMPLES / "coupled_switch_freeze.json"
+FREEZE = FIXTURES / "coupled_switch_freeze.json"
 
 DT = 0.25
 MAX_TIME = 1.75
@@ -691,7 +691,7 @@ def freeze() -> dict:
         "units": {"time": "min", "length": "micron", "concentration": "mM", "cell_flux": "fmol/cell/min"},
         "geometry": {"voxel_volume_um3": VOLUME_UM3, "cell_count": CELL_COUNT,
                      "membrane_cell_volume_um3": MEMBRANE_CELL_VOLUME_UM3,
-                     "cells": "examples/metabolism/coupled_cells.csv"},
+                     "cells": "tests/metabolism_checks/coupled_cells.csv"},
         "initial_mM": INITIAL,
         "oxygen_switch": {"time_min": SWITCH_TIME, "low_mM": LOW_OXYGEN, "high_mM": HIGH_OXYGEN},
         "medium_schedule": build_settings("membrane_assay").get("medium_schedule", []),

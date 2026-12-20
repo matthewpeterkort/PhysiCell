@@ -1,8 +1,7 @@
 """Synthetic checks for explicit ATP production-rate accounting."""
 
 import pytest
-
-from examples.metabolism.respiration import atp_production_rate, stoichiometric_bound
+from metabolism_checks.respiration import atp_production_rate, stoichiometric_bound
 
 
 def test_atp_production_rate_partitions_oxygen_and_glycolysis_explicitly():

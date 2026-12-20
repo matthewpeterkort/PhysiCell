@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from examples.metabolism.transport_step import (
+from metabolism_checks.transport_step import (
     _finite_nonnegative,
     _finite_positive,
     membrane_step,

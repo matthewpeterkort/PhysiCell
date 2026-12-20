@@ -1,6 +1,6 @@
 """A coupled 40-layer numerical check of direct uptake and reversible membrane exchange.
 
-Run with PYTHONPATH=python:. python -m examples.metabolism.spatial_exchange.
+Run with PYTHONPATH=python:tests:. python -m metabolism_checks.spatial_exchange.
 The geometry and kinetics are explicit illustrative test inputs. The reference
 is a continuous-time method of lines with closed ends; native parity, mass
 budgets and oxygen-pulse controls are checked without measured comparisons.

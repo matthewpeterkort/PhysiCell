@@ -22,8 +22,8 @@ import numpy as np
 import yaml
 from physicell import Snapshot
 
-from examples.metabolism import coupled_switch as coupled
-from examples.metabolism.biomass_growth import biomass_cycle_entry_rate
+from metabolism_checks import coupled_switch as coupled
+from metabolism_checks.biomass_growth import biomass_cycle_entry_rate
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OUTPUT = ROOT / "output/tumor-biology/hybrid-3d"
@@ -72,7 +72,7 @@ TISSUE_PRESSURE_HALF = 2.0
 TISSUE_CAPACITY = 512
 
 ASSUMPTIONS = {
-    "base_case": "membrane_biosynthesis from examples/metabolism/coupled_switch.py",
+    "base_case": "membrane_biosynthesis from tests/metabolism_checks/coupled_switch.py",
     "domain": "60 x 60 x 60 um^3, 20 um 3D voxels, 27 voxels",
     "diffusion": f"all substrates D={DIFFUSION_UM2_PER_MIN} um^2/min; dt=0.25 min is stable",
     "oxygen": "Dirichlet low 0.02 mM, boundary switch to 0.2 mM at 1.0 min; oxygen-memory recovery follows",

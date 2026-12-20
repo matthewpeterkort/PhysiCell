@@ -10,7 +10,7 @@ from resident_cases import ROOT, launch, write_model
 
 scipy = pytest.importorskip("scipy")
 
-from examples.metabolism.membrane import (  # noqa: E402
+from metabolism_checks.membrane import (  # noqa: E402
     CELL_VOLUME_UM3,
     INITIAL_MM,
     MEDIUM_PER_CELL_UM3,

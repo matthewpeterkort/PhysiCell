@@ -6,14 +6,13 @@ from copy import deepcopy
 
 import numpy as np
 import pytest
-from physicell import Snapshot
-from resident_cases import ROOT, launch, read_model, write_model
-
-from examples.metabolism.volume_feedback import (
+from metabolism_checks.volume_feedback import (
     FeedbackParameters,
     mass_budget,
     simulate_volume_feedback,
 )
+from physicell import Snapshot
+from resident_cases import ROOT, launch, read_model, write_model
 
 EXAMPLE = ROOT / "examples/metabolism/model.yaml"
 

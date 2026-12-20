@@ -8,11 +8,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
-from physicell import Snapshot
-from resident_cases import launch
-
-from examples.metabolism import coupled_switch
-from examples.metabolism.coupled_switch import (
+from metabolism_checks import coupled_switch
+from metabolism_checks.coupled_switch import (
     DT,
     FINAL_TIME,
     FREEZE,
@@ -20,6 +17,8 @@ from examples.metabolism.coupled_switch import (
     _run_native,
     compare_native,
 )
+from physicell import Snapshot
+from resident_cases import launch
 
 ROOT = Path(__file__).resolve().parents[1]
 

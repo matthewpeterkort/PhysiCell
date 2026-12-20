@@ -6,9 +6,8 @@ from copy import deepcopy
 import numpy as np
 import pytest
 import yaml
+from metabolism_checks import coupled_switch as coupled
 from physicell import Snapshot
-
-from examples.metabolism import coupled_switch as coupled
 
 FRESH_MM = {"glucose": 0.2, "lactate": 0.0, "glutamine": 2.0, "glutamate": 0.0}
 

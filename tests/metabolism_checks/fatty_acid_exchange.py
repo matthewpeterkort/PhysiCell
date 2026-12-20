@@ -20,7 +20,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from examples.metabolism.transport_step import membrane_step
+from metabolism_checks.transport_step import membrane_step
 
 
 @dataclass(frozen=True)

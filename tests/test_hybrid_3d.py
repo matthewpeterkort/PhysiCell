@@ -7,9 +7,8 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from metabolism_checks import hybrid_3d as hybrid
 from physicell import Snapshot
-
-from examples.metabolism import hybrid_3d as hybrid
 
 
 def frames(directory: Path) -> list[Snapshot]:
@@ -292,7 +291,7 @@ def test_native_hybrid_3d_biomass_gate_nutrient_restoration_feedback(tmp_path):
     # (fmol biomass/cell/min) and the unchanged gate parameters. The snapshot
     # biomass is the transport-step rate ending at that snapshot; divisions in
     # that snapshot's phenotype phase use it; new daughters reset to zero.
-    from examples.metabolism.biomass_growth import biomass_cycle_entry_rate
+    from metabolism_checks.biomass_growth import biomass_cycle_entry_rate
     for biomass in by_time[2.0].cell_column("biomass_produced"):
         result = biomass_cycle_entry_rate(
             hybrid.FEEDBACK_CYCLE_RATE_PER_MIN, float(biomass), hybrid.FEEDBACK_BIOMASS_HALF)

@@ -3,8 +3,7 @@
 import math
 
 import pytest
-
-from examples.metabolism.biosynthesis import (
+from metabolism_checks.biosynthesis import (
     BiomassStoichiometry,
     BiosynthesisModel,
     MaintenanceDemand,

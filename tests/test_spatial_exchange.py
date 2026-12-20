@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 pytest.importorskip("scipy")
-from examples.metabolism import spatial_exchange as spatial
+from metabolism_checks import spatial_exchange as spatial
 
 
 def test_column_preserves_assay_geometry_and_carbon_accounting():

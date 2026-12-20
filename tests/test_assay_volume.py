@@ -1,8 +1,7 @@
 """Checks for well-mixed assay volume and sampling bookkeeping."""
 
 import pytest
-
-from examples.metabolism.assay_volume import (
+from metabolism_checks.assay_volume import (
     amount_to_concentration,
     concentration_to_amount,
     evaporation_concentration,

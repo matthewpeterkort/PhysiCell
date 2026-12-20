@@ -4,16 +4,15 @@ import math
 
 import numpy as np
 import pytest
-from physicell import BufferComponent, BufferModel, Model, Snapshot
-from resident_cases import ROOT, launch, read_model, write_model
-
-from examples.metabolism.buffer import (
+from metabolism_checks.buffer import (
     BICARBONATE_PKA,
     HEPES_PKA,
     buffer_capacity,
     buffer_residual,
     equilibrium_ph,
 )
+from physicell import BufferComponent, BufferModel, Model, Snapshot
+from resident_cases import ROOT, launch, read_model, write_model
 
 EXAMPLE = ROOT / "examples/metabolism/model.yaml"
 COMPONENTS = (

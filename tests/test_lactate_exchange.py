@@ -4,10 +4,9 @@ import math
 
 import numpy as np
 import pytest
+from metabolism_checks.lactate_exchange import lactate_step, membrane_step
 from physicell import Snapshot
 from resident_cases import ROOT, launch, read_model, write_model
-
-from examples.metabolism.lactate_exchange import lactate_step, membrane_step
 
 EXAMPLE = ROOT / "examples/metabolism/model.yaml"
 

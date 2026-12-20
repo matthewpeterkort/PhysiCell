@@ -52,13 +52,4 @@ Leaving out the metabolism block allows inheritance. Pass `Metabolism()` or `met
 
 Both options default to off. Set `share_voxel_response=True` to reuse identical membrane responses within a voxel. Set `support_footprint=True` to distribute exchange over the cell volume. The footprint option requires a single CUDA device and all cell types participating. Pick at most one of these two metabolism options.
 
-## Numerical checks
-
-[Coupled switch](coupled_switch.py) combines oxygen memory, uptake, release and a finite medium. Its [reference](coupled_switch_freeze.json) fixes numerical results for regression testing. [Spatial exchange](spatial_exchange.py) compares transport and uptake with an independent Python calculation. The [tissue example](../tumor_biology/README.md) exercises the response together with growth and interactions.
-
-```sh
-PYTHONPATH=python:. python -m examples.metabolism.coupled_switch --case full --run output/metabolism/coupled
-python -m pytest tests/test_metabolism.py tests/test_coupled_switch.py tests/test_spatial_exchange.py -q
-```
-
-[Hybrid 3D cases](hybrid_3d.py) exercise moving cells, biomass feedback and interactions with the field. [Support exchange](support_exchange.py) checks the spatial weights. The transfer equation uses Mao et al. (Eq. S8), ATP accounting follows Desousa et al. (Eqs. 2–4), and the buffer equations follow Michl, Park and Swietach.
+Run [the test suite](../../tests/test_metabolism.py) to verify the model controls. The [tissue example](../tumor_biology/README.md) combines metabolism with growth and cell interactions. Use [glucose_report.py](glucose_report.py) to summarize glucose in a saved run.

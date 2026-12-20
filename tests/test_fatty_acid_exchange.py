@@ -4,6 +4,11 @@ import math
 
 import numpy as np
 import pytest
+from metabolism_checks.fatty_acid_exchange import (
+    fatty_acid_step,
+    oxygen_coupled_fatty_acid_step,
+)
+from metabolism_checks.transport_step import membrane_step
 from physicell import (
     MembraneExchange,
     Metabolism,
@@ -13,12 +18,6 @@ from physicell import (
     Snapshot,
 )
 from resident_cases import ROOT, launch, read_model, write_model
-
-from examples.metabolism.fatty_acid_exchange import (
-    fatty_acid_step,
-    oxygen_coupled_fatty_acid_step,
-)
-from examples.metabolism.transport_step import membrane_step
 
 EXAMPLE = ROOT / "examples/metabolism/model.yaml"
 

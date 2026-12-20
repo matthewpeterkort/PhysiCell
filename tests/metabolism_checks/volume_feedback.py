@@ -16,14 +16,14 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
-from examples.metabolism.biomass_volume import apply_biomass_volume, biomass_volume_increment
-from examples.metabolism.biosynthesis import (
+from metabolism_checks.biomass_volume import apply_biomass_volume, biomass_volume_increment
+from metabolism_checks.biosynthesis import (
     BiomassStoichiometry,
     BiosynthesisModel,
     MaintenanceDemand,
     allocate_biomass,
 )
-from examples.metabolism.transport_step import membrane_step
+from metabolism_checks.transport_step import membrane_step
 
 
 @dataclass(frozen=True)

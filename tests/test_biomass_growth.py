@@ -5,6 +5,10 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from metabolism_checks.biomass_growth import (
+    biomass_cycle_entry_rate,
+    response_activation,
+)
 from physicell import (
     BiomassStoichiometry,
     Biosynthesis,
@@ -17,11 +21,6 @@ from physicell import (
     Snapshot,
 )
 from resident_cases import ROOT, launch, read_model, write_model
-
-from examples.metabolism.biomass_growth import (
-    biomass_cycle_entry_rate,
-    response_activation,
-)
 
 
 def test_biomass_gate_limits_and_combined_factors():

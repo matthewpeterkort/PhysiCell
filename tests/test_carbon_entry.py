@@ -5,6 +5,15 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from metabolism_checks.carbon_entry import (
+    CarbonNetwork,
+    allocate_carbon_entry,
+    anaplerosis_storage_network,
+    carbon_entry_step,
+)
+from metabolism_checks.carbon_entry import CarbonReaction as RefReaction
+from metabolism_checks.carbon_entry import CarbonSpecies as RefSpecies
+from metabolism_checks.transport_step import membrane_step
 from physicell import (
     CarbonEntry,
     CarbonReaction,
@@ -17,16 +26,6 @@ from physicell import (
     Snapshot,
 )
 from resident_cases import ROOT, launch, read_model, write_model
-
-from examples.metabolism.carbon_entry import (
-    CarbonNetwork,
-    allocate_carbon_entry,
-    anaplerosis_storage_network,
-    carbon_entry_step,
-)
-from examples.metabolism.carbon_entry import CarbonReaction as RefReaction
-from examples.metabolism.carbon_entry import CarbonSpecies as RefSpecies
-from examples.metabolism.transport_step import membrane_step
 
 
 def test_network_validates_carbon_balance_and_structure():

@@ -4,6 +4,10 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from metabolism_checks.biomass_volume import (
+    apply_biomass_volume,
+    biomass_volume_increment,
+)
 from physicell import (
     BiomassStoichiometry,
     Biosynthesis,
@@ -14,11 +18,6 @@ from physicell import (
     Snapshot,
 )
 from resident_cases import ROOT, launch, read_model, write_model
-
-from examples.metabolism.biomass_volume import (
-    apply_biomass_volume,
-    biomass_volume_increment,
-)
 
 
 def initial_volume():

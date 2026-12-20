@@ -4,6 +4,13 @@ from copy import deepcopy
 
 import numpy as np
 import pytest
+from metabolism_checks.biosynthesis import BiomassStoichiometry as RefStoichiometry
+from metabolism_checks.biosynthesis import BiosynthesisModel as RefModel
+from metabolism_checks.biosynthesis import MaintenanceDemand as RefMaintenance
+from metabolism_checks.biosynthesis import (
+    allocate_biomass,
+    budget_residuals,
+)
 from physicell import (
     BiomassStoichiometry,
     Biosynthesis,
@@ -14,14 +21,6 @@ from physicell import (
     Snapshot,
 )
 from resident_cases import ROOT, launch, read_model, write_model
-
-from examples.metabolism.biosynthesis import BiomassStoichiometry as RefStoichiometry
-from examples.metabolism.biosynthesis import BiosynthesisModel as RefModel
-from examples.metabolism.biosynthesis import MaintenanceDemand as RefMaintenance
-from examples.metabolism.biosynthesis import (
-    allocate_biomass,
-    budget_residuals,
-)
 
 EXAMPLE = ROOT / "examples/metabolism/model.yaml"
 

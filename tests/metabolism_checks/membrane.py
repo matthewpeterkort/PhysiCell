@@ -60,7 +60,7 @@ def direct_remaining(initial: float, *, maximum: float, half: float,
 def native_well_mixed_settings(*, shared: bool, folder: str = ".", filename: str = "cells.csv",
                                cells: int = NATIVE_WELL_MIXED_CELLS) -> dict:
     """Build a one-voxel synthetic native model with four equivalent cells."""
-    model = yaml.safe_load(Path(__file__).with_name("model.yaml").read_text())
+    model = yaml.safe_load((Path(__file__).resolve().parents[2] / "examples/metabolism/model.yaml").read_text())
     width = 100.0
     depth = cells * MEDIUM_PER_CELL_UM3 / width ** 2
     model["domain"].update(x_min=-width / 2, x_max=width / 2,
