@@ -19,4 +19,6 @@ result = model.simulate(output_dir="output/demo", snapshots=True)
 print(result.cell_count)
 ```
 
+Use the [flat-well assay example](../examples/flat_well/README.md) to run matched drug doses and vehicle controls and export live-cell count curves.
+
 [User guide](https://github.com/matthewpeterkort/PhysiCell/blob/main/docs/user-guide.md) · [Supported settings](https://github.com/matthewpeterkort/PhysiCell/blob/main/docs/settings-reference.md) · [Source](https://github.com/matthewpeterkort/PhysiCell)

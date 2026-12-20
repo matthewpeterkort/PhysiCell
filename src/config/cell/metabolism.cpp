@@ -30,10 +30,13 @@ Membrane_Exchange read_membrane(const Metabolism& metabolism, const std::string&
 {
     for (const auto& [key, value] : node.members())
         if (key != "substrate" && key != "kin" && key != "kout" && key != "initial_concentration" &&
-            key != "lysis_release_fraction" && key != "ingestion_transfer_fraction")
+            key != "lysis_release_fraction" && key != "ingestion_transfer_fraction" && key != "transport_only")
             throw std::invalid_argument("Unknown membrane setting " + key + " for " + cell_name);
     const auto substrate = metabolic_substrate(field, node.require("substrate").as_string(), cell_name);
-    if (!metabolism.uptake.contains(substrate))
+    const auto transport_only = node.get("transport_only").as_bool();
+    if (transport_only && metabolism.uptake.contains(substrate))
+        throw std::invalid_argument("Transport-only membrane cannot declare metabolic uptake for " + cell_name);
+    if (!transport_only && !metabolism.uptake.contains(substrate))
         throw std::invalid_argument("Membrane exchange requires uptake of " +
                                     field.density_names[substrate] + " for " + cell_name);
     const auto kin = node.require("kin").as_double();
@@ -55,7 +58,7 @@ Membrane_Exchange read_membrane(const Metabolism& metabolism, const std::string&
     }
     if (release > 1 || transfer > 1)
         throw std::invalid_argument("Membrane release and transfer fractions must be between zero and one for " + cell_name);
-    return {substrate, kin, kout, initial, release, transfer};
+    return {substrate, kin, kout, initial, release, transfer, transport_only};
 }
 
 Glycolysis read_glycolysis(const Metabolism& metabolism, const std::string& cell_name,
@@ -443,6 +446,10 @@ void configure_metabolism(Cell_Definition& cell, Config_Node node, const BioFVM:
         if (cell.phenotype.secretion.uptake_rates[substrate] != 0)
             throw std::invalid_argument("Cannot combine metabolic uptake and uptake_rate for " +
                                         cell.name + " and " + field.density_names[substrate]);
+    for (const auto& membrane : metabolism.membrane)
+        if (membrane.transport_only && cell.phenotype.secretion.uptake_rates[membrane.substrate] != 0)
+            throw std::invalid_argument("Cannot combine transport-only membrane and uptake_rate for " + cell.name +
+                                        " and " + field.density_names[membrane.substrate]);
     if (parsed)
         cell.phenotype.metabolism = std::move(*parsed);
 }

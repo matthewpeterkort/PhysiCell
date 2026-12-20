@@ -96,6 +96,8 @@ struct Initial_Cell_Loader
 };
 
 constexpr int initial_volume = -1;
+constexpr int initial_phase_index = -2;
+constexpr int initial_phase_elapsed = -3;
 enum class Distribution_Kind { uniform, log_uniform, normal, log_normal, log10_normal };
 
 struct Initial_Distribution

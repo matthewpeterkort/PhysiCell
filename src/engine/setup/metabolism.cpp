@@ -124,7 +124,7 @@ BioFVM::metabolic_program pack_metabolism(const Cell_Definitions& definitions, c
 
     for (unsigned int s = 0; s < substrates_count; ++s)
     {
-        if (std::none_of(definitions.ordered.begin(), definitions.ordered.end(), [s](const auto& cell) {
+        if (!has_membrane[s] && std::none_of(definitions.ordered.begin(), definitions.ordered.end(), [s](const auto& cell) {
                 return cell->phenotype.metabolism.uptake.contains(s);
             }))
             continue;
@@ -173,8 +173,8 @@ BioFVM::metabolic_program pack_metabolism(const Cell_Definitions& definitions, c
         for (const auto& exchange : definitions.ordered[type]->phenotype.metabolism.membrane)
         {
             const auto& cell = *definitions.ordered[type];
-            const bool storage_only = cell.phenotype.metabolism.oxidation &&
-                cell.phenotype.metabolism.oxidation->substrate == exchange.substrate;
+            const bool storage_only = exchange.transport_only || (cell.phenotype.metabolism.oxidation &&
+                cell.phenotype.metabolism.oxidation->substrate == exchange.substrate);
             program.membrane[static_cast<std::size_t>(type) * substrates_count + exchange.substrate] = {
                 real(exchange.kin), real(exchange.kout), real(exchange.initial_concentration),
                 real(exchange.lysis_release_fraction), real(exchange.ingestion_transfer_fraction),

@@ -46,6 +46,12 @@ struct resident_lineage
             record({id, gpu_no_cell, lineage_event_kind::loss});
     }
 
+    KOKKOS_FUNCTION void record_fate(gpu_cell_id id, lineage_event_kind kind, unsigned int index) const
+    {
+        if (ancestry)
+            record({id, index, kind});
+    }
+
     KOKKOS_FUNCTION void relocate(cell_slot from, cell_slot to) const
     {
         if (ancestry)
@@ -73,7 +79,7 @@ class lineage_storage
     device_buffer<unsigned long long> count;
 
   public:
-    resident_lineage allocate(column_storage& columns, cell_slot slots);
+    resident_lineage allocate(column_storage& columns, cell_slot slots, bool tracks_fate);
     std::vector<lineage_event> drain();
 };
 } // namespace BioFVM

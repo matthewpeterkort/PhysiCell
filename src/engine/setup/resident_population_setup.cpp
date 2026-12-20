@@ -76,6 +76,7 @@
 #include "initial_rates.h"
 #include "initial_snapshot.h"
 #include "metabolism.h"
+#include "intracellular_chemistry.h"
 #include "resident_model_packing.h"
 #include "resident_field.h"
 #include "gpu/context.h"
@@ -299,6 +300,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	initial.tracks_buffer = microenvironment.options.buffer.active;
 	initial.buffer_initial_ph = real(microenvironment.options.buffer.initial_ph);
 	auto model = pack_resident_model(microenvironment, definitions, signals, substrates, initial);
+    pack_intracellular_chemistry(definitions, microenvironment, settings.time_units, settings.space_units, initial);
     for (const auto& type : initial.types)
     {
         if (type.matrix_guidance > 0 && microenvironment.options.fibers.empty())
@@ -427,6 +429,15 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		    [&](std::size_t slot) { return definitions.ordered[imports.types[slot]]->type; },
 		    [&](std::size_t slot, int behavior, double value, std::string_view label) {
 			    auto& definition = *definitions.ordered[imports.types[slot]];
+                if (behavior == initial_phase_index || behavior == initial_phase_elapsed)
+                {
+                    const auto phases = definition.phenotype.cycle.model().phases.size();
+                    if (value < 0 || value > static_cast<double>(largest_real) ||
+                        (behavior == initial_phase_index && (value >= phases || std::floor(value) != value)))
+                        throw std::invalid_argument("Invalid initial cell CSV value for " + std::string(label));
+                    overrides[slot].emplace_back(behavior, value);
+                    return;
+                }
 			    const auto support = require_resident_initial_override(
 			        definition, behavior, label, signals);
 			    if (support == Initial_Override::custom_scalar)
@@ -475,9 +486,20 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		    const std::vector<Behavior_Override>& changes) {
 			seed_phenotype = seed_defaults[cell.type];
 			bool movable = definitions.ordered[cell.type]->is_movable && !cell.outside;
+            auto& cycle = seed_phenotype.cycle.data;
+            for (const auto& [field, value] : changes)
+                if (field == initial_phase_index)
+                {
+                    cycle.current_phase_index = static_cast<int>(value);
+                    cycle.elapsed_time_in_phase = 0;
+                }
 			for (const auto& change : changes)
 			{
-				if (change.first == initial_volume)
+                if (change.first == initial_phase_index)
+                    continue;
+                if (change.first == initial_phase_elapsed)
+                    cycle.elapsed_time_in_phase = change.second;
+				else if (change.first == initial_volume)
 				{
 					auto& volume = seed_phenotype.volume;
 					if (std::abs(volume.total - change.second) > 1e-16)

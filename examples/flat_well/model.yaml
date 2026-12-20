@@ -1,0 +1,28 @@
+domain: {x_min: -200, x_max: 200, y_min: -200, y_max: 200, z_min: -10, z_max: 10, dx: 20, dy: 20, dz: 20, use_2D: true}
+overall: {max_time: 120, time_units: min, space_units: micron, dt_diffusion: 0.25, dt_mechanics: 1, dt_phenotype: 2}
+options: {virtual_wall_at_domain_edge: true, disable_automated_spring_adhesions: true}
+microenvironment_setup:
+  substrates:
+    - name: demo_compound
+      units: uM
+      initial_condition: 0
+      physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+cell_definitions:
+  - name: cancer
+    ID: 0
+    phenotype:
+      cycle:
+        code: 5
+        name: live
+        phase_transition_rates:
+          - {start_index: 0, end_index: 0, fixed_duration: false, value: 0.002}
+      death:
+        - {code: 100, name: apoptosis, death_rate: 0}
+        - {code: 101, name: necrosis, death_rate: 0}
+      volume: {total: 2494, nuclear: 540, fluid_fraction: 0.75}
+initial_conditions:
+  cell_positions: {type: csv, enabled: true, folder: examples/flat_well, filename: cells.csv}
+user_parameters:
+  number_of_cells: {type: int, value: 0}
+cell_rules:
+  - {enabled: true, protocol: CBHG, version: "3.0", format: csv, folder: examples/flat_well, filename: rules.csv}

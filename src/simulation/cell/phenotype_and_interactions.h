@@ -86,7 +86,9 @@ PC_HOST_DEVICE
 static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, const gpu_cycle_link* links,
                                                const gpu_death_choice* deaths, real dt, unsigned int seed,
                                                std::uint64_t step, real cycle_multiplier = 1,
-                                               const real* cycle_entry_rate = nullptr)
+                                               const real* cycle_entry_rate = nullptr,
+                                               unsigned int blocked_link = ~0u,
+                                               unsigned int stress_death_model = ~0u, real stress_hazard = 0)
 {
     auto phase = cell.current_phase;
     auto rupture = cell.rupture_volume;
@@ -94,7 +96,10 @@ static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, c
     for (auto i = cell.first_death; i < cell.end_death; ++i)
     {
         const auto model = i - cell.first_death;
-        if (event_occurs(deaths[i].rate * dt, seed, step, cell.id, 2, model))
+        auto probability = deaths[i].rate * dt;
+        if (model == stress_death_model && stress_hazard > 0 && probability < 1)
+            probability += (1 - probability) * -expm1(-stress_hazard);
+        if (event_occurs(probability, seed, step, cell.id, 2, model))
         {
             result.death_model = static_cast<int>(model);
             phase = deaths[i].initial_phase;
@@ -106,7 +111,8 @@ static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, c
     for (auto i = phase.first_link; i < phase.end_link; ++i)
     {
         const auto& link = links[i];
-        if (link.waits_for_rupture && cell.total_volume < rupture)
+        if ((result.death_model < 0 && i == blocked_link) ||
+            (link.waits_for_rupture && cell.total_volume < rupture))
             continue;
         auto rate = link.rate;
         if (cycle_entry_rate && result.death_model < 0 && i == phase.first_link)

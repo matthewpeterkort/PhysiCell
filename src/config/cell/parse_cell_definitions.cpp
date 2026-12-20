@@ -225,6 +225,7 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 	configure_volume_mechanics_motility(*pCD, cd_node, microenvironment, definitions);
 	configure_secretion_and_interactions(*pCD, cd_node, microenvironment, definitions);
 	configure_metabolism(*pCD, cd_node.get("phenotype").get("metabolism"), microenvironment);
+	configure_intracellular_chemistry(*pCD, cd_node.get("phenotype").get("intracellular_chemistry"));
 	configure_cell_biology(*pCD, cd_node.get("phenotype"), microenvironment);
 
 	// set up custom data

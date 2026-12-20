@@ -4,10 +4,12 @@
 #include "rule_program.h"
 #include "metabolic_columns.h"
 #include "cell/metabolic_parameters.h"
+#include "cell/chemistry_parameters.h"
 #include "extensions/plan.h"
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <vector>
 
 namespace BioFVM
@@ -33,6 +35,16 @@ struct metabolic_program
     unsigned int column_index(metabolic_direction direction, unsigned int substrate) const;
 };
 
+struct chemistry_program
+{
+    std::vector<chemical_profile> profiles;
+    std::vector<chemical_species> species;
+    std::vector<chemical_reaction> reactions;
+    std::vector<chemical_term> terms;
+    std::vector<std::string> pool_names, flux_names;
+    bool replicates = false;
+};
+
 struct Population_Setup
 {
     gpu_motion_step motion;
@@ -50,6 +62,7 @@ struct Population_Setup
     std::vector<resident_type> types;
     std::vector<resident_substrate> substrates;
     metabolic_program metabolism;
+    chemistry_program chemistry;
     std::vector<real> chemotaxis, affinities, voxel_reach;
     gpu_pair_membership membership;
     resident_rule_program rule_program;

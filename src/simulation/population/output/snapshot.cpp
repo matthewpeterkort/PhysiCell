@@ -216,7 +216,7 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, residen
     // and the next step, and contact capture keeps its own sorted geometry.
     if (!p.compact_snapshots || !p.capture_contacts || p.view.custom_width || p.view.attacks || p.view.rule_state.rate_width ||
         p.view.substrate_profiles || p.view.affinity_profiles || p.view.attachment_limits || p.view.internalized_substrates ||
-        p.view.metabolism.width || p.view.intracellular || p.view.buffer.enabled() ||
+        p.view.metabolism.width || p.view.intracellular || p.view.chemistry || p.view.buffer.enabled() ||
         p.view.biosynthesis.enabled() || p.view.hypoxia || p.view.lineage ||
         !p.view.orientation || !p.view.pressure ||
         count < resident_transfer_rows)
@@ -486,6 +486,22 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     if (!snapshot.intracellular_substrates.empty())
         download_bytes(snapshot.intracellular_substrates.data(), pools.amounts,
                        snapshot.intracellular_substrates.size() * sizeof(real));
+    snapshot.chemical_pool_names = p.chemical_pool_names;
+    const auto& chemistry = p.view.chemistry;
+    snapshot.chemical_amounts.resize(static_cast<std::size_t>(count) * chemistry.width);
+    if (!snapshot.chemical_amounts.empty())
+        download_bytes(snapshot.chemical_amounts.data(), chemistry.amounts, snapshot.chemical_amounts.size() * sizeof(real));
+    snapshot.chemical_flux_names = p.chemical_flux_names;
+    snapshot.chemical_fluxes.resize(static_cast<std::size_t>(count) * chemistry.flux_width);
+    if (!snapshot.chemical_fluxes.empty())
+        download_bytes(snapshot.chemical_fluxes.data(), chemistry.fluxes, snapshot.chemical_fluxes.size() * sizeof(chemical_flux));
+    snapshot.chemical_removed.resize(chemistry.removed_width());
+    if (!snapshot.chemical_removed.empty())
+        download_bytes(snapshot.chemical_removed.data(), chemistry.removed, snapshot.chemical_removed.size() * sizeof(real));
+    snapshot.tracks_replication = chemistry.replication != nullptr;
+    snapshot.replication.resize(snapshot.tracks_replication ? count : 0);
+    if (!snapshot.replication.empty())
+        download_bytes(snapshot.replication.data(), chemistry.replication, snapshot.replication.size() * sizeof(replication_state));
     snapshot.membrane_release.resize(p.membrane_layout.size());
     snapshot.membrane_transfer.resize(p.membrane_layout.size());
     for (std::size_t i = 0; i < p.membrane_layout.size(); ++i)

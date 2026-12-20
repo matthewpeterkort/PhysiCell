@@ -65,6 +65,7 @@
 ###############################################################################
 */
 
+#include <cmath>
 #include "cell_config.h"
 #include "cell_model/constants.h"
 #include "numerics/vector_math.h"
@@ -191,6 +192,22 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
 		auto& cycle = cell.phenotype.cycle;
 		configure_phase_times(cycle.model(), cycle.data,
 		                      node.get("phase_transition_rates").items(), node.get("phase_durations").items());
+
+        if (const auto initial = node.get("initial_phase"))
+        {
+            const auto phase = initial.as_int();
+            if (phase < 0 || static_cast<std::size_t>(phase) >= cycle.model().phases.size())
+                throw std::invalid_argument("Initial cycle phase out of range for " + cell.name);
+            cycle.data.current_phase_index = phase;
+            cycle.data.elapsed_time_in_phase = 0;
+        }
+        if (const auto elapsed = node.get("initial_elapsed"))
+        {
+            const auto time = elapsed.as_double();
+            if (!std::isfinite(time) || time < 0)
+                throw std::invalid_argument("Initial cycle elapsed time must be finite and nonnegative");
+            cycle.data.elapsed_time_in_phase = time;
+        }
 
 		node = node.get( "standard_asymmetric_division" );
 		if( node && node.get("enabled").as_bool() )

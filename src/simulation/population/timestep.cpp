@@ -10,6 +10,7 @@ void advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double p
 {
     p.projected_count = 0;
     advance_transport(p, diffusion_dt, !(phenotype_dt > 0.0 || mechanics_dt > 0.0));
+    advance_intracellular_chemistry(p, diffusion_dt);
     ++p.diffusion_epoch;
     if (phenotype_dt > 0.0)
         advance_phenotype(p, phenotype_dt, time);
@@ -32,6 +33,8 @@ cell_slot resident_cell_count(const gpu_resident_cells& population)
         throw std::runtime_error("Resident CUDA cell IDs exhausted");
     if (state.exhausted & invalid_division_probabilities)
         throw std::runtime_error("Asymmetric division probabilities from cell rules cannot be normalized");
+    if (state.exhausted & invalid_chemistry_amount)
+        throw std::overflow_error("Intracellular chemistry exceeded the selected numerical precision");
     if (state.exhausted)
         throw std::runtime_error("Resident CUDA slot or spring degree capacity exhausted");
     return state.count;

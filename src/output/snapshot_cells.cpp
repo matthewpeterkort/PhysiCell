@@ -270,6 +270,25 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 					slot * static_cast<std::size_t>(substrates) + column.substrate];
 				value(total > 0 ? amount / (total * 1e-3) : 0);
 			}
+	const auto pool_width = snapshot.chemical_pool_names.size();
+	for (std::size_t i = 0; i < pool_width; ++i)
+		value(snapshot.chemical_amounts[slot * pool_width + i]);
+	const auto flux_width = snapshot.chemical_flux_names.size();
+	for (std::size_t i = 0; i < flux_width; ++i)
+	{
+		const auto& flux = snapshot.chemical_fluxes[slot * flux_width + i];
+		value(flux.rate);
+		value(flux.extent);
+	}
+	if (snapshot.tracks_replication)
+	{
+		const auto& state = snapshot.replication[slot];
+		value(state.progress);
+		value(state.incorporated);
+		value(state.analog_incorporated);
+		value(state.stress);
+		value(state.arrested);
+	}
 	if (snapshot.tracks_atp)
 		for (unsigned int i = 0; i < resident_atp_columns; ++i)
 			value(snapshot.atp_rates.empty() ? 0 : snapshot.atp_rates[slot * resident_atp_columns + i]);

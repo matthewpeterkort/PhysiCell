@@ -7,12 +7,13 @@
 
 namespace BioFVM
 {
-resident_lineage lineage_storage::allocate(column_storage& columns, cell_slot slots)
+resident_lineage lineage_storage::allocate(column_storage& columns, cell_slot slots, bool tracks_fate)
 {
-    if (slots > std::numeric_limits<std::size_t>::max() / (3 * sizeof(lineage_event)))
+    const auto events_per_slot = tracks_fate ? 5u : 3u;
+    if (slots > std::numeric_limits<std::size_t>::max() / (events_per_slot * sizeof(lineage_event)))
         throw std::length_error("Lineage event buffer size overflows");
     auto* ancestry = columns.allocate<lineage_entry>(slots);
-    events.reserve(static_cast<std::size_t>(slots) * 3);
+    events.reserve(static_cast<std::size_t>(slots) * events_per_slot);
     count.reserve(1);
     fill_bytes(count.data(), 0, sizeof(unsigned long long));
     return {ancestry, events.data(), count.data(), events.capacity()};

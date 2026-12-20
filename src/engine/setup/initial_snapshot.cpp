@@ -41,6 +41,33 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
             }
         }
     }
+    const auto& chemistry = initial.chemistry;
+    if (!chemistry.profiles.empty())
+    {
+        snapshot.chemical_pool_names = chemistry.pool_names;
+        snapshot.chemical_flux_names = chemistry.flux_names;
+        snapshot.chemical_fluxes.resize(snapshot.size() * chemistry.flux_names.size());
+        const auto width = chemistry.pool_names.size();
+        snapshot.chemical_amounts.resize(snapshot.size() * width);
+        snapshot.tracks_replication = chemistry.replicates;
+        const auto membrane_width = initial.metabolism.membrane.empty() ? 0 : initial.substrates.size() / initial.types.size();
+        snapshot.chemical_removed.resize(width + membrane_width + (chemistry.replicates ? 2 : 0) + chemistry.flux_names.size());
+        if (snapshot.tracks_replication)
+            snapshot.replication.resize(snapshot.size());
+        for (std::size_t row = 0; row < snapshot.size(); ++row)
+        {
+            const auto& cell = snapshot.cell(row);
+            const auto& profile = chemistry.profiles[cell.type];
+            for (unsigned int i = 0; i < profile.species_count; ++i)
+            {
+                const auto& species = chemistry.species[profile.species_first + i];
+                if (!species.membrane)
+                    snapshot.chemical_amounts[row * width + species.column] = species.initial;
+            }
+            if (snapshot.tracks_replication)
+                snapshot.replication[row] = replication_state::seed(profile.replication, cell.phase);
+        }
+    }
     snapshot.tracks_atp = std::any_of(initial.metabolism.atp.begin(), initial.metabolism.atp.end(),
         [](const auto& parameters) { return parameters.p_to_o2 > 0; });
     if (snapshot.tracks_atp)

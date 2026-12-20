@@ -29,6 +29,7 @@ from .biology import (
     PressureInhibition,
     VesselExchange,
 )
+from .chemistry import IntracellularChemistry, IntracellularReaction, IntracellularSpecies, Replication
 from .config import (
     AdvancedChemotaxis,
     Chemotaxis,
@@ -73,6 +74,9 @@ __all__ = [
     "GrowthControl",
     "HypoxiaResponse",
     "InitialConditions",
+    "IntracellularChemistry",
+    "IntracellularReaction",
+    "IntracellularSpecies",
     "MaintenanceDemand",
     "Mechanics",
     "MediumChange",
@@ -89,6 +93,7 @@ __all__ = [
     "PhaseTransition",
     "Phenotype",
     "PressureInhibition",
+    "Replication",
     "RunResult",
     "Secretion",
     "Snapshot",

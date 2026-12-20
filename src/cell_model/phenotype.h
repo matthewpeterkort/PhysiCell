@@ -314,6 +314,7 @@ struct Membrane_Exchange
 {
     unsigned int substrate;
     double kin, kout, initial_concentration, lysis_release_fraction, ingestion_transfer_fraction;
+    bool transport_only = false;
 };
 
 struct Glycolysis
@@ -388,6 +389,8 @@ struct Carbon_Entry
     std::vector<Carbon_Entry_Reaction> reactions;
 };
 
+struct Intracellular_Chemistry;
+
 struct Metabolism
 {
     std::map<unsigned int, Michaelis_Menten> uptake;
@@ -421,6 +424,7 @@ class Phenotype
 	Motility motility; 
 	Secretion secretion; 
     Metabolism metabolism;
+    std::shared_ptr<const Intracellular_Chemistry> intracellular_chemistry;
 	BioFVM::growth_control growth;
 	BioFVM::hypoxia_response hypoxia;
 	BioFVM::real matrix_guidance{};

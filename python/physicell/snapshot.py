@@ -101,6 +101,46 @@ class Snapshot:
         return tuple(SnapshotSubstrate(item["name"], item.get("units", ""))
                      for item in self.metadata["fields"]["substrates"])
 
+    def well_material_fmol(self) -> dict[str, dict[str, float]]:
+        """Sum field and cellular amounts and return the committed removal ledger.
+
+        Reaction extents describe turnover. They are not an extra material pool.
+        """
+        import numpy as np
+
+        scales = {"mM": 1e-3, "uM": 1e-6, "µM": 1e-6, "μM": 1e-6, "nM": 1e-9}
+        volume = self.mesh.voxel_volume
+        bath = {
+            substrate.name: float(np.sum(self.substrate(substrate.name), dtype=np.float64) * volume * scales[substrate.units])
+            for substrate in self.substrates if substrate.units in scales
+        }
+        columns = [
+            row["name"] for row in self.metadata["cells"]["columns"]
+            if row["name"].startswith(("chemical_pool_", "chemical_extent_", "intracellular_"))
+            or row["name"] in {"dna_nucleotide", "dna_analog"}
+        ]
+        membrane = [i for i, name in enumerate(columns) if name.startswith("intracellular_")]
+        intracellular = [i for i, name in enumerate(columns) if not name.startswith("intracellular_")]
+        totals = np.zeros(len(columns))
+        if self.cell_count and columns:
+            for _, block in self.iter_cell_blocks([("total_volume", 1), *((name, 1) for name in columns)]):
+                values = block[:, 1:]
+                totals[intracellular] += values[:, intracellular].sum(axis=0)
+                if membrane:
+                    totals[membrane] += (block[:, :1] * 1e-3 * values[:, membrane]).sum(axis=0)
+        amounts = {}
+        extents = {}
+        for name, amount in zip(columns, totals, strict=True):
+            if name.startswith("intracellular_"):
+                name = "membrane_" + name.removeprefix("intracellular_")
+            target = extents if name.startswith("chemical_extent_") else amounts
+            target[name] = float(amount)
+        retained = self.metadata.get("removed_chemistry_fmol", {})
+        for name in retained:
+            if name.startswith("membrane_"):
+                amounts.setdefault(name, 0.0)
+        return {"field": bath, "intracellular": amounts, "reaction_extent": extents, "removed": dict(retained)}
+
     @property
     def cell_types(self) -> dict[int, str]:
         return {item["id"]: item["name"] for item in self.metadata["cells"]["types"]}

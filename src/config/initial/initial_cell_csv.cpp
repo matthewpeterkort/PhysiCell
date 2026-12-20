@@ -142,6 +142,10 @@ static std::vector<Cell_Column> cell_columns(const std::string& header, const Si
             continue;
         if (label == "volume")
             column.behavior = initial_volume;
+        else if (label == "phase_index")
+            column.behavior = initial_phase_index;
+        else if (label == "phase_elapsed")
+            column.behavior = initial_phase_elapsed;
         else if (const auto index = signals.find_behavior_index(label); index >= 0)
             column.behavior = index;
     }

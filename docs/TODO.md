@@ -29,8 +29,23 @@ Track engine changes, scientific validation and the checks each stage must pass 
 - [ ] Use a second model to evaluate which compiled behaviors should become shared rules. Compare authoring and build requirements before expanding the API.
 - [ ] Test competing claims with the same geometry and cell types while permuting IDs and slots independently. Compare event eligibility and winner distributions with upstream for each proposed extension.
 
+## Flat-well cancer assays
+
+- [ ] [Build configurable flat-well cancer assays](au565-gemcitabine.md) with
+  reusable exposure schedules, intracellular kinetics, replication, and
+  observation inputs. Use the OHSU AU565 gemcitabine experiment as the first
+  reference, then verify reuse with a different cell profile and compound.
+- [ ] [Implement well setup and experimental readouts](flat-well-assay-plan.md)
+  through the reusable assay runner and existing engine entry points.
+
 ## Intracellular models
 
+- [ ] [Generalize intracellular chemistry](intracellular-chemistry-plan.md)
+  with internal-only pools, configurable reaction kinetics, and verified
+  coupling to existing membrane exchange.
+- [ ] [Implement replication, checkpoints, and cell fate](replication-implementation-plan.md)
+  with verified coupling to intracellular pools, cell transitions, and
+  experimental observations.
 - [ ] Run one small Boolean network and one small ODE in a mixed population. Give each model type its own state layout and allocate state only for cells that use it. Measure the resulting bytes per participating cell and step time. Include [optional columns, geometry and scratch](engine-architecture.md#how-storage-is-chosen) in the total.
 - [ ] Check each solver against a reference trajectory. Exercise inheritance at division, cleanup at death, and state transfer when a cell moves between owners.
 

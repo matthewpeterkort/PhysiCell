@@ -12,6 +12,7 @@ inline constexpr std::string_view initial = "initial";
 inline constexpr std::string_view final = "final";
 inline constexpr std::string_view numbered_prefix = "output";
 inline constexpr std::string_view lineage_events = "lineage.csv";
+inline constexpr std::string_view fate_events = "cell_fate.csv";
 inline constexpr std::string_view run_summary = "run.json";
 
 enum class File

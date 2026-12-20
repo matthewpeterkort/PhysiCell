@@ -24,6 +24,7 @@ from .biology import (
     Metabolism,
     PerfusedVessels,
 )
+from .chemistry import IntracellularChemistry
 from .config import (
     Cycle,
     DeathModel,
@@ -180,6 +181,7 @@ class CellType:
         mechanics: Mechanics | None = None,
         secretion: Sequence[Secretion] | None = None,
         metabolism: Metabolism | None = None,
+        intracellular_chemistry: IntracellularChemistry | None = None,
         growth: GrowthControl | None = None,
         adaptation: HypoxiaResponse | None = None,
         matrix_response: ContactGuidance | None = None,
@@ -188,10 +190,11 @@ class CellType:
         updates = Phenotype(
             cycle=cycle, death=death, motility=motility, volume=volume, mechanics=mechanics,
             secretion=secretion, metabolism=metabolism, growth=growth,
+            intracellular_chemistry=intracellular_chemistry,
             adaptation=adaptation, matrix_response=matrix_response,
         )._settings()
         existing = self._definition.setdefault("phenotype", {})
-        for key in ("cycle", "metabolism", "growth", "adaptation", "matrix_response"):
+        for key in ("cycle", "metabolism", "intracellular_chemistry", "growth", "adaptation", "matrix_response"):
             if key in updates:
                 existing[key] = updates.pop(key)
         motility_options = updates.get("motility", {}).get("options", {})

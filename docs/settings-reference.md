@@ -233,6 +233,66 @@ After membrane exchange in each diffusion step, live cells process reactions in 
 
 Add `conversions` alongside `uptake` when a product should be released in proportion to a different uptake substrate. In Python use `Conversion(substrate=..., product=..., yield_per_uptake=...)`; in YAML add entries with those keys and optional `hypoxic_yield_per_uptake`. Both substrate and product must name existing concentration fields and the substrate must have an uptake curve. `yield_per_uptake` is the released product in fmol per fmol of realized substrate uptake and must be finite and nonnegative. The optional `hypoxic_yield_per_uptake` defaults to the normal yield and interpolates linearly with `phenotype.adaptation` memory; it requires a configured hypoxia response with oxygen distinct from the conversion substrate and product. Each cell type may have at most one release pathway per product, including `glycolysis`. Like glycolysis, release follows all uptake in the same step and is exposed as `metabolic_release_<product>`. The calculation is an effective stoichiometric conversion; it does not impose carbon or nitrogen conservation or represent intracellular intermediates.
 
+## Intracellular chemistry and replication
+
+`phenotype.intracellular_chemistry` defines an optional network on a cell type.
+The Python classes `IntracellularChemistry`, `IntracellularSpecies`,
+`IntracellularReaction`, and `Replication` serialize to the same settings.
+Use minutes and microns. An empty `species` list with no reactions or
+replication clears an inherited network.
+
+| Setting | Meaning |
+| --- | --- |
+| `species[].name` | Name used in reaction and replication references. Declare at most 32 species per type. |
+| `species[].initial_fmol` | Starting amount of an internal pool. |
+| `species[].substrate` | An alternative to `initial_fmol` that aliases the amount owned by an existing membrane exchange entry. Set `metabolism.membrane[].transport_only: true` for compounds without a legacy consumption law. |
+| `species[].inventory` | Map from conserved quantity to positive stoichiometric weight. |
+| `reactions[].reactants` and `products` | Maps from species name to positive coefficient per fmol of reaction extent. Up to 64 reactions per type. |
+| `reactions[].law` | `constant` and `saturation` use a maximum rate in fmol/min. `first_order` uses a rate in 1/min. |
+| `reactions[].driver` and `half_mM` | First-order and saturation laws require a driver. Saturation also requires a positive half-saturation concentration. |
+| `reactions[].inhibitor` and `inhibition_half_mM` | Divide the reaction rate by `1 + [inhibitor] / inhibition_half_mM`. Stoichiometry determines any consumption. |
+| `reactions[].external` | Permit a declared source or sink across the network boundary. Closed reactions preserve every declared inventory. |
+| `substeps` | Equal reaction and replication updates per diffusion step. |
+| `record_fluxes` | Capture the realized reaction rate across the latest diffusion step and cumulative extent. |
+
+Reactions within a substep request from the same pool amounts and commit
+together. Each request is limited by the most depleted reactant in that
+reaction. Reaction products are available to the next chemistry substep.
+Replication uses the committed products in the same substep.
+
+Set `replication.phase` and `exit_phase` to zero-based model phase indices.
+The replication phase must have a single exit. Specify `nucleotide`,
+`target_fmol` and `rate_fmol_per_min`. An optional `analog` and
+`analog_weight` compete with the natural nucleotide. Both debit the
+corresponding free pools and add to separate bound amounts. Only the
+natural nucleotide advances progress. Synthesis ends when progress reaches the target
+within a substep. Use `stress_per_fmol` for analog
+incorporation, `shortage_stress_per_fmol` for unmet synthesis, and
+`repair_per_min` for recovery. Set `arrest_threshold` and
+`recovery_threshold` to enable hysteresis. `death_rate_per_stress` adds
+an integrated hazard to the apoptosis choice. Optional `initial_progress`
+is a fraction of the target and requires seeding in the replication phase.
+`initial_stress` seeds checkpoint stress.
+
+Set `cycle.initial_phase` and `cycle.initial_elapsed` to seed at the cell
+type level. Coordinate CSVs can override them per cell with `phase_index`
+and `phase_elapsed`. Division partitions soluble and DNA-bound amounts
+and begins a fresh replication round. The engine rejects ingestion or
+fusion with chemistry enabled and cell type changes with replication
+enabled, where transfer is undefined.
+
+Compact snapshots record removed pools and reaction extents in the
+`removed_chemistry_fmol` metadata. The removal ledger includes the
+unreleased fraction of a membrane pool discarded during lysis. For
+absolute well balances, account for additions and replacements in the
+medium protocol and any other processes that exchange with the domain.
+With `track_lineage` enabled, `cell_fate.csv` reports committed phase
+changes and death onset for replication-enabled cell types. Lineage
+division and removal remain in `lineage.csv`.
+
+The [mechanistic well fixture](../examples/flat_well/mechanistic.yaml)
+uses synthetic coefficients and exercises dosing and washout.
+
 ## Initial cells
 
 | YAML path | Support and effect |

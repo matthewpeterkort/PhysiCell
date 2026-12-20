@@ -78,6 +78,8 @@ static KOKKOS_FUNCTION void resident_start_death(const resident_view& view, cell
                                             int model, real* cytoplasmic_target, bool defer_exchange = false)
 {
     auto& cell = view.cells[slot];
+    if (view.chemistry.replication && view.chemistry.profiles[cell.type].replication.phase != no_chemical_index)
+        view.lineage.record_fate(cell.id, lineage_event_kind::death_onset, model);
     cell.death = model;
     cell.phase = type.deaths[model].first_phase;
     cell.elapsed = 0;
@@ -238,8 +240,21 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
         const real rupture = view.rupture_volume ? view.rupture_volume[slot] : real(0);
         const gpu_lifecycle_cell input{cell.total_volume, rupture, phase, cell.id,
             0, cell.death < 0 ? resident_death_models : 0};
+        unsigned int blocked_link = no_chemical_index, stress_model = no_chemical_index;
+        real stress_hazard = 0;
+        const replication_parameters* replication = nullptr;
+        if (view.chemistry.replication && cell.death < 0)
+        {
+            replication = &view.chemistry.profiles[cell.type].replication;
+            auto& state = view.chemistry.replication[slot];
+            if (cell.phase == replication->phase && state.blocks_exit(*replication))
+                blocked_link = replication->exit_link;
+            stress_hazard = state.consume_hazard();
+            stress_model = replication->death_model;
+        }
         const auto result = evaluate_lifecycle<custom>(input, view.links, choices, dt, view.seed, epoch,
-            cycle_multiplier, cycle_entry_rate == no_rule_result ? nullptr : &cycle_entry_rate);
+            cycle_multiplier, cycle_entry_rate == no_rule_result ? nullptr : &cycle_entry_rate,
+            blocked_link, stress_model, stress_hazard);
         if (result.death_model >= 0)
         {
             resident_start_death(view, slot, type, result.death_model, cytoplasmic_target);
@@ -250,7 +265,13 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
         if (result.destination >= 0)
         {
             const auto first = cell.death < 0 ? type.live_phase : type.deaths[cell.death].first_phase;
-            cell.phase = first + result.destination;
+            const auto destination = first + result.destination;
+            if (replication && cell.death < 0 && destination == replication->phase && cell.phase != destination)
+                view.chemistry.replication[slot].start_round();
+            if (view.chemistry.replication && destination != cell.phase &&
+                view.chemistry.profiles[cell.type].replication.phase != no_chemical_index)
+                view.lineage.record_fate(cell.id, lineage_event_kind::phase_change, result.destination);
+            cell.phase = destination;
             resident_enter(view, slot, type, view.phases[cell.phase].entry, cytoplasmic_target);
         }
         cell.divide = result.divide;

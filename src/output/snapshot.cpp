@@ -283,6 +283,21 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         for (const auto& column : snapshot.metabolic_columns)
             if (column.direction == metabolic_direction::consumption)
                 add("intracellular_" + field.density_names[column.substrate], "mM", 1);
+    for (const auto& name : snapshot.chemical_pool_names)
+        add("chemical_pool_" + name, "fmol", 1);
+    for (const auto& name : snapshot.chemical_flux_names)
+    {
+        add("chemical_rate_" + name, "fmol/min", 1);
+        add("chemical_extent_" + name, "fmol", 1);
+    }
+    if (snapshot.tracks_replication)
+    {
+        add("replication_progress", "fmol", 1);
+        add("dna_nucleotide", "fmol", 1);
+        add("dna_analog", "fmol", 1);
+        add("replication_stress", "none", 1);
+        add("replication_arrested", "none", 1);
+    }
     if (snapshot.tracks_atp)
     {
         add("atp_oxidative", "fmol/min", 1);
@@ -393,7 +408,32 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         output << ", \"index\": " << i + 4 << ", \"diffusion_coefficient\": "
                << field.diffusion_coefficients[i] << ", \"decay_rate\": " << field.decay_rates[i] << '}';
     }
-    output << "\n  ]},\n  \"cells\": {\"file\": ";
+    output << "\n  ]},\n";
+    if (!snapshot.chemical_removed.empty())
+    {
+        output << "  \"removed_chemistry_fmol\": {";
+        std::size_t i = 0;
+        const auto amount = [&](const std::string& name) {
+            if (i > 0)
+                output << ", ";
+            string(name);
+            output << ": " << snapshot.chemical_removed[i++];
+        };
+        for (const auto& name : snapshot.chemical_pool_names)
+            amount("chemical_pool_" + name);
+        if (!snapshot.membrane_release.empty())
+            for (const auto& name : field.density_names)
+                amount("membrane_" + name);
+        if (snapshot.tracks_replication)
+        {
+            amount("dna_nucleotide");
+            amount("dna_analog");
+        }
+        for (const auto& name : snapshot.chemical_flux_names)
+            amount("chemical_extent_" + name);
+        output << "},\n";
+    }
+    output << "  \"cells\": {\"file\": ";
     filename(cell_path);
     output << ", \"count\": " << snapshot.size() << ", \"width\": " << width << ", \"scalar_type\": ";
     string(sizeof(real) == 4 ? "f32-le" : "f64-le");

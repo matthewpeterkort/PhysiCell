@@ -1,0 +1,83 @@
+# Synthetic numerical fixture. Concentrations and kinetic coefficients are illustrative.
+domain: {x_min: -20, x_max: 20, y_min: -20, y_max: 20, z_min: -20, z_max: 20, dx: 40, dy: 40, dz: 40, use_2D: true}
+overall: {max_time: 3.625, time_units: min, space_units: micron, dt_diffusion: 0.25, dt_mechanics: 0.5, dt_phenotype: 0.5}
+options: {virtual_wall_at_domain_edge: true, disable_automated_spring_adhesions: true, random_seed: 1}
+track_lineage: true
+save:
+  full_data: {enable: true, interval: 0.25}
+microenvironment_setup:
+  substrates:
+    - name: compound
+      units: mM
+      initial_condition: 0
+      physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+medium_schedule:
+  - {time: 0.25, substrate: compound, fraction: 1, concentration: 0.1}
+  - {time: 2, substrate: compound, fraction: 1, concentration: 0}
+cell_definitions:
+  - name: cancer
+    ID: 0
+    phenotype:
+      cycle:
+        code: 6
+        initial_phase: 1
+        phase_durations:
+          - {index: 0, value: 100, fixed_duration: true}
+          - {index: 1, value: 0.5, fixed_duration: true}
+          - {index: 2, value: 100, fixed_duration: true}
+          - {index: 3, value: 100, fixed_duration: true}
+      death:
+        - {code: 100, name: apoptosis, death_rate: 0}
+        - {code: 101, name: necrosis, death_rate: 0}
+      volume: {total: 2494, nuclear: 540, fluid_fraction: 0.75}
+      metabolism:
+        uptake: []
+        membrane:
+          - {substrate: compound, kin: 20, kout: 10, transport_only: true}
+      intracellular_chemistry:
+        substeps: 2
+        record_fluxes: true
+        species:
+          - {name: parent, substrate: compound, inventory: {drug: 1}}
+          - {name: active, initial_fmol: 0, inventory: {drug: 1}}
+          - {name: cleared, initial_fmol: 0, inventory: {drug: 1}}
+          - {name: precursor, initial_fmol: 2, inventory: {nucleotide: 1}}
+          - {name: natural, initial_fmol: 0.2, inventory: {nucleotide: 1}}
+        reactions:
+          - name: activation
+            law: first_order
+            driver: parent
+            rate: 4
+            reactants: {parent: 1}
+            products: {active: 1}
+          - name: clearance
+            law: first_order
+            driver: active
+            rate: 1.5
+            reactants: {active: 1}
+            products: {cleared: 1}
+          - name: replenish
+            law: saturation
+            driver: precursor
+            rate: 0.5
+            half_mM: 0.1
+            inhibitor: active
+            inhibition_half_mM: 0.02
+            reactants: {precursor: 1}
+            products: {natural: 1}
+        replication:
+          phase: 1
+          exit_phase: 2
+          nucleotide: natural
+          analog: active
+          target_fmol: 0.5
+          rate_fmol_per_min: 1
+          analog_weight: 2
+          stress_per_fmol: 10
+          repair_per_min: 1
+          arrest_threshold: 0.4
+          recovery_threshold: 0.2
+initial_conditions:
+  cell_positions: {type: csv, enabled: true, folder: examples/flat_well, filename: mechanistic_cells.csv}
+user_parameters:
+  number_of_cells: {type: int, value: 0}

@@ -164,6 +164,7 @@ static void resident_lysis_release(const ExecutionSpace& space, std::size_t work
     const auto* control = p.view.control;
     const auto* phases = p.view.phases;
     const auto pools = p.view.intracellular;
+    const auto chemistry = p.view.chemistry;
     const auto offset = static_cast<std::uint64_t>(first) * resident_block;
     for (const auto& column : p.metabolic_columns)
     {
@@ -186,7 +187,11 @@ static void resident_lysis_release(const ExecutionSpace& space, std::size_t work
                         (cell.death >= 0 && phases[cell.phase].entry == resident_entry::lysis);
                     if (!triggered)
                         continue;
-                    released += pools.release(slot, cell.type, substrate);
+                    const auto before = chemistry.removed ? pools.row(slot)[substrate] : real(0);
+                    const auto mobilized = pools.release(slot, cell.type, substrate);
+                    if (mobilized > 0)
+                        chemistry.record_membrane_loss(substrate, before - mobilized);
+                    released += mobilized;
                 }
                 density[bin.voxel] += released * per_fmol;
             });

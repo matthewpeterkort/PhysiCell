@@ -85,7 +85,8 @@ check-gpu-with-bindings: check-kokkos $(BUILD)/test_repeated_runs_gpu python-ext
 	PHYSICELL_TEST_EXTENSION="$(abspath $(BUILD)/_native.so)" \
 		$(PYTEST) --require-gpu --build-dir $(BUILD) tests/python/integration/test_resident_model.py tests/python/integration/test_replay.py tests/python/integration/test_checkpoint.py \
 		tests/python/integration/test_column_storage.py tests/python/api/test_python_bindings.py \
-		tests/python/integration/test_metabolism_run.py tests/python/integration/test_glioblastoma.py -k "not peer_treatment"
+		tests/python/integration/test_metabolism_run.py tests/python/integration/test_intracellular_chemistry_run.py \
+		tests/python/integration/test_glioblastoma.py -k "not peer_treatment"
 
 check-gpu-memcheck: project_gpu
 	$(PYTEST) --require-gpu --memcheck tests/python/integration/test_column_storage.py tests/python/integration/test_checkpoint.py::test_restart_without_snapshots \

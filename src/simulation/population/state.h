@@ -23,6 +23,7 @@
 #include "storage/column_storage.h"
 #include "storage/control.h"
 #include "storage/intracellular.h"
+#include "storage/chemistry.h"
 #include "storage/volume_storage.h"
 
 #include <algorithm>
@@ -31,6 +32,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 namespace BioFVM
@@ -99,6 +101,7 @@ struct resident_view
     unsigned int* attachment_limits;
     real* internalized_substrates;
     intracellular_pools intracellular;
+    resident_chemistry chemistry;
     metabolic_fluxes metabolism;
     atp_fluxes atp_rates;
     resident_buffer_readout buffer;
@@ -256,6 +259,12 @@ struct gpu_resident_cells
     device_buffer<michaelis_menten> metabolic_kinetics;
     device_buffer<product_release> metabolic_yields;
     device_buffer<resident_membrane> membrane_parameters;
+    device_buffer<chemical_profile> chemical_profiles;
+    device_buffer<chemical_species> chemical_species_records;
+    device_buffer<chemical_reaction> chemical_reactions;
+    device_buffer<chemical_term> chemical_terms;
+    device_buffer<real> removed_chemistry;
+    std::vector<std::string> chemical_pool_names, chemical_flux_names;
     device_buffer<resident_atp> atp_parameters;
     device_buffer<resident_biosynthesis_type> biosynthesis_types;
     device_buffer<resident_biosynthesis_term> biosynthesis_terms;

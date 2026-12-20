@@ -8,6 +8,7 @@ from os import PathLike
 from typing import Any, Literal
 
 from .biology import ContactGuidance, GrowthControl, HypoxiaResponse, Metabolism
+from .chemistry import IntracellularChemistry
 
 _CYCLE_MODELS = {
     "advanced_ki67": (0, "ki67 (advanced)"),
@@ -76,10 +77,16 @@ class Cycle:
     transitions: Sequence[PhaseTransition] | None = None
     durations: Sequence[PhaseDuration] | None = None
     asymmetric_division: Mapping[str, float] | None = None
+    initial_phase: int | None = None
+    initial_elapsed: float | None = None
 
     def _settings(self) -> dict[str, Any]:
         settings = _phases(self.transitions, self.durations)
         settings["code"] = _CYCLE_MODELS[self.model][0]
+        if self.initial_phase is not None:
+            settings["initial_phase"] = self.initial_phase
+        if self.initial_elapsed is not None:
+            settings["initial_elapsed"] = self.initial_elapsed
         if self.asymmetric_division is not None:
             settings["standard_asymmetric_division"] = {
                 "enabled": bool(self.asymmetric_division),
@@ -252,13 +259,14 @@ class Phenotype:
     mechanics: Mechanics | None = None
     secretion: Sequence[Secretion] | None = None
     metabolism: Metabolism | None = None
+    intracellular_chemistry: IntracellularChemistry | None = None
     growth: GrowthControl | None = None
     adaptation: HypoxiaResponse | None = None
     matrix_response: ContactGuidance | None = None
 
     def _settings(self) -> dict[str, Any]:
         settings = _specified(self)
-        for key in ("cycle", "motility", "mechanics", "metabolism", "growth"):
+        for key in ("cycle", "motility", "mechanics", "metabolism", "growth", "intracellular_chemistry"):
             if key in settings:
                 settings[key] = settings[key]._settings()
         if self.death is not None:
@@ -321,7 +329,12 @@ def _read_cycle(settings: Mapping[str, Any]) -> Cycle | None:
     probabilities = {
         row["name"]: float(row["value"]) for row in asymmetric.get("probabilities", ())
     } if _enabled(asymmetric) else None
-    return Cycle(model=cycle, asymmetric_division=probabilities, **_read_phases(settings))
+    return Cycle(
+        model=cycle, asymmetric_division=probabilities,
+        initial_phase=int(settings["initial_phase"]) if "initial_phase" in settings else None,
+        initial_elapsed=float(settings["initial_elapsed"]) if "initial_elapsed" in settings else None,
+        **_read_phases(settings),
+    )
 
 
 def _read_death(settings: Mapping[str, Any]) -> DeathModel | None:
@@ -398,6 +411,8 @@ def _read_phenotype(settings: Mapping[str, Any]) -> Phenotype:
             for row in settings["secretion"]
         ] if "secretion" in settings else None,
         metabolism=Metabolism._read(settings["metabolism"]) if "metabolism" in settings else None,
+        intracellular_chemistry=IntracellularChemistry._read(settings["intracellular_chemistry"])
+        if "intracellular_chemistry" in settings else None,
         growth=GrowthControl._read(settings["growth"]) if "growth" in settings else None,
         adaptation=HypoxiaResponse(
             oxygen=settings["adaptation"]["oxygen"],

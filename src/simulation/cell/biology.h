@@ -38,7 +38,7 @@ struct fiber_direction
     real alignment{};
 };
 
-enum class lineage_event_kind : unsigned char { division, loss };
+enum class lineage_event_kind : unsigned char { division, loss, death_onset, phase_change };
 struct lineage_event
 {
     std::uint64_t cell, daughter;

@@ -1,5 +1,6 @@
 """Check field and cell mass balances through the compiled simulator."""
 
+import numpy as np
 import pytest
 from physicell import Snapshot
 from resident_cases import ROOT, launch, named, read_model, write_model
@@ -85,3 +86,60 @@ def test_oxygen_switch_closes_glucose_and_lactate_budgets(tmp_path):
     assert yields[0] == pytest.approx(0.5)
     assert yields[0] < yields[1] <= 1.5
     assert yields[-1] < max(yields)
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("checkpoint_time", (0.5, 0.625))
+def test_well_dosing_refresh_and_washout_survive_restart(tmp_path, checkpoint_time):
+    model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    model["domain"].update(x_min=-20, x_max=20, y_min=-20, y_max=20, dz=12, use_2D=True)
+    model["overall"].update(max_time=0.75, dt_diffusion=0.125, dt_phenotype=0.125, dt_mechanics=0.125)
+    model["save"]["full_data"].update(interval=0.125, enable=True)
+    model["initial_conditions"]["cell_positions"]["enabled"] = False
+
+    substrates = model["microenvironment_setup"]["substrates"]
+    substrates[0].update(
+        name="compound", units="uM", initial_condition=0,
+        physical_parameter_set={"diffusion_coefficient": 0, "decay_rate": 0},
+    )
+    substrates.append({
+        "name": "tracer", "units": "uM", "initial_condition": 1,
+        "physical_parameter_set": {"diffusion_coefficient": 0, "decay_rate": 0},
+    })
+    model["cell_definitions"][0]["phenotype"].pop("secretion")
+    model["medium_schedule"] = [
+        {"time": 0.125, "substrate": "compound", "fraction": 1, "concentration": 2},
+        {"time": 0.5, "substrate": "compound", "fraction": 0.25, "concentration": 10},
+        {"time": 0.75, "substrate": "compound", "fraction": 1, "concentration": 0},
+    ]
+    path = tmp_path / "well.yaml"
+    write_model(model, path)
+
+    def run(destination, *flags):
+        result = launch(ROOT / "project_gpu", path, "--run-dir", destination, "--snapshots", "on",
+                        "--snapshot-format", "compact", "--capacity", "8", *flags, timeout=120)
+        assert result.returncode == 0, result.stderr + result.stdout
+        return [Snapshot(manifest) for manifest in sorted(destination.glob("output*.json"))]
+
+    checkpoint = tmp_path / "restart.pc"
+    reference = tmp_path / "reference"
+    frames = run(reference, "--checkpoint", checkpoint, "--checkpoint-interval", str(checkpoint_time))
+    assert checkpoint.is_file()
+    assert [frame.simulation_time for frame in frames] == [step / 8 for step in range(1, 8)]
+
+    initial = Snapshot(reference / "initial.json")
+    assert initial.cell_count == 0
+    voxel_volume = initial.mesh.voxel_volume
+    assert voxel_volume == 4800
+    for frame, concentration in zip([initial, *frames], [0, 0, 2, 2, 2, 4, 4, 0], strict=True):
+        assert frame.cell_count == 0
+        compound = frame.substrate("compound")
+        np.testing.assert_array_equal(compound, np.full(4, concentration))
+        np.testing.assert_array_equal(frame.substrate("tracer"), np.ones(4))
+        assert compound.sum() * voxel_volume * 1e-6 == pytest.approx(concentration * 0.0192)
+
+    resumed = run(tmp_path / "resumed", "--resume", checkpoint)
+    expected = [frame for frame in frames if frame.simulation_time > checkpoint_time]
+    assert [frame.simulation_time for frame in resumed] == [frame.simulation_time for frame in expected]
+    for actual, prior in zip(resumed, expected, strict=True):
+        np.testing.assert_array_equal(actual.substrate("compound"), prior.substrate("compound"))

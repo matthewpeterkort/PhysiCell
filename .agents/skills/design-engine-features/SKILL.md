@@ -1,47 +1,99 @@
 ---
 name: design-engine-features
-description: Design, implement or review PhysiCell features across Python and YAML inputs, C++ and Kokkos kernels, cell and field state, lifecycle, snapshots and restart.
+description: Design, implement, or review PhysiCell engine changes that affect model inputs, numerical kernels, resident state, cell lifecycle, snapshots, or restart.
 ---
 
 # Design PhysiCell engine features
 
-Keep the simulation readable at two levels. The caller should show **when** an event happens. The type responsible for a feature should explain **what changes** and preserve its invariants.
+Translate the requested behavior into an engine contract. Keep the scheduler
+responsible for when work runs. Give each stateful feature a named type that
+owns its transitions and preserves its invariants.
 
-## Find the owner before writing code
+## Trace the current path
 
-Read [engine ownership and execution](../../../docs/engine-architecture.md#ownership-and-execution). Trace one existing feature from input to output. Compare the current branch with its base when reviewing a PR. Use [resident_rule_state](../../../src/simulation/population/phenotype/rule_state.h) for column operations and [resident_attack_graph](../../../src/simulation/population/mechanics/attack_graph.h) for relationships that must survive a move.
+Read [engine ownership and execution](../../../docs/engine-architecture.md#ownership-and-execution)
+and [where to change the code](../../../docs/engine-architecture.md#where-to-change-the-code).
+Follow the closest implementation from Python and direct YAML through
+validation, packing, kernel execution, and its consumers. Read the actual
+state, call sites, and tests. For a PR review, compare with the base branch.
+Cover snapshots and checkpoint transfer if state or output changes.
 
-In the current plan or review, name the quantity, units, lifetime, writer, consumers and the invariant a test will protect. Keep this short. Choose the smallest design that expresses the behavior.
+For the affected behavior, identify the quantity and units, lifetime, sole
+writer at each transition, consumers, and the invariant and failure case that
+a test can distinguish. When phases interact, identify the commit point and
+say whether each consumer sees the state before or after it. State which
+existing behavior the change must preserve, including when it is disabled.
 
-- For a new coefficient in an existing equation, extend its typed parameters.
-- For a stateless relationship, write a small host/device function on domain values. See [consume_nutrient](../../../src/simulation/cell/metabolism.h). Return the result to the calling phase. Keep file I/O, allocation, kernel launches and the full population view outside it.
-- For independent state or lifecycle rules, give the feature a named type with operations that maintain those rules. Keep related data together in a focused header beside the subsystem. Let [state.h](../../../src/simulation/population/state.h) compose these views. Keep the implementation in the feature file. Derive transient quantities when cheap. Avoid a new persistent column for a value needed only during one phase.
+## Choose the smallest seam that owns the behavior
 
-## Put each decision at its boundary
+| Change | Default implementation |
+| --- | --- |
+| An additional coefficient in an existing equation | Extend the existing typed parameters. |
+| A stateless equation or allocation rule | Use a focused host/device function on domain values. Pass the inputs it needs and return the result. Keep allocation, file I/O, and kernel dispatch at their current owners. |
+| Persistent state with independent transitions | Give it a named type with operations for those transitions. Keep its layout, arithmetic, and transfer rules together. Use [rule state](../../../src/simulation/population/phenotype/rule_state.h) for a column example and the [attack graph](../../../src/simulation/population/mechanics/attack_graph.h) for relationships. |
+| A consumer across subsystems | Pass a typed value or borrowed view for just the columns and operations it needs. The owner computes offsets and controls mutation. For a shared budget, return the amount actually committed so the next phase can use it. |
+| A configurable family of mechanisms | Reuse the same executable with typed parameters when the equations and invariants are shared. Add another mechanism type when the state or transition rules differ. Exercise a second materially different configuration before claiming reuse. |
 
-1. Parse external inputs in the Python and native entry points that accept them. Exercise direct YAML too. Reject invalid units, missing required coefficients, unknown or removed keys and incompatible combinations there. Resolve names and pack typed indices and parameters before launching kernels. Validate checkpoint compatibility at restore. Trust the resolved types inside the simulation.
-2. Give the model author control over named fields, rates, yields, thresholds and couplings. State the units. Keep conservation, unit conversions and numerical bounds in the shared equation. Preserve inheritance. A child that omits `metabolism` inherits its parent's block. `Metabolism()` or `metabolism: {uptake: []}` clears it. A disabled mechanism must have no effect.
-3. Keep allocations with the existing host storage owner. Give device code a small borrowed view over just the columns it needs. Centralize optional storage and disabled behavior in that view or skip an entire disabled phase. Preserve real runtime checks such as available mass, capacity and concurrent writes.
-4. Keep the timestep responsible for ordering. Let each phase consume explicit inputs and publish its result once. Share equations across backends. Keep backend operations in GPU adapters. When mechanisms interact, identify which phase owns each budget and whether consumers read the old or updated value.
-5. Let output code serialize captured state. Retain archive order and the meaning of existing fields. Version an unavoidable format change and test its compatibility policy.
+Name the specific invariant, dependency, or measured cost that justifies a new
+type, interface, kernel, or resident column. Derive transient values when
+cheap. Use direct calls from shared phases. A wrapper around the full
+`resident_view` still couples the consumer to the full state. If a header
+cycle appears, extract the shared value type or narrow the dependency.
 
-## Review division and relocation as different events
+If two feasible designs differ in accuracy, memory traffic, or build cost,
+prototype the smallest case that separates them. Compare against the current
+implementation on the same inputs. Measure the relevant quantity, such as
+timing error, bytes per cell, launches, or incremental rebuild time.
+Recommend the design supported by those results. Leave choices about which
+biology or assay to support to the model author or user.
 
-Use the existing `view.rule_state.inherit(parent, daughter)` and `view.rule_state.relocate(from, to)` calls in [lifecycle.cpp](../../../src/simulation/population/lifecycle.cpp) as the pattern. A lifecycle caller may pass slots, stable IDs or a split fraction. Keep feature-specific arithmetic, indexing, enable checks and event writes inside the responsible type.
+## Preserve engine contracts
 
-| Quantity | Division | Relocation of a surviving cell |
+- Validate external inputs in Python and direct YAML as applicable. Resolve
+  names and units during setup. Reject invalid values, unknown settings, and
+  unsupported combinations there. Pass typed indices and parameters into
+  kernels. Keep conservation, capacity, and concurrent-write checks where
+  the live state is updated.
+- Keep measured rates, yields, thresholds, and couplings in model input.
+  Preserve inheritance and explicit disable semantics. For example, an omitted
+  `metabolism` block inherits, while `Metabolism()` or
+  `metabolism: {uptake: []}` clears it.
+- Allocate through the existing host owner and give device code a phase-local
+  view. Skip optional state and work when the mechanism is disabled. Share
+  equations across backends and keep backend operations in GPU adapters.
+- Keep snapshot writers on captured state. Preserve the order and meaning of
+  existing serialized data. When a format change is necessary, version it and
+  test which older inputs, readers, and checkpoints it supports.
+
+## Trace the lifecycle
+
+Cover the transitions the feature actually uses, including seeding and
+scheduled insertion, division, relocation, type change, ingestion or fusion,
+death, removal, slot reuse, and restore. Check generic column copies before
+adding a transfer. Shared lifecycle code passes the slots, IDs, or split
+fraction. The owning type performs its own update.
+
+| State | On division | On relocation |
 | --- | --- | --- |
-| [Hypoxia memory](../../../src/simulation/population/phenotype/hypoxia.h) | Copy the intensive value before any daughter type change | Preserve the value |
-| [Intracellular amount](../../../src/simulation/population/storage/intracellular.h) | Partition once and check the two amounts sum to the original | Move the full amount once |
-| [Lineage](../../../src/simulation/population/lineage.h) | Increment the generation, preserve the founder and emit one division with stable IDs | Preserve ancestry and emit no birth or loss |
-| Per-step flux | Clear the new daughter's transient rates | Preserve the survivor's rates |
+| Intensive state such as hypoxia memory | Inherit the value before any daughter type change. | Preserve the value. |
+| Conserved intracellular amount | Partition once. Verify that both amounts sum to the original. | Move the full amount once. |
+| Lineage | Preserve ancestry and emit one division with stable IDs. | Preserve ancestry without emitting a birth or loss. |
+| Per-step flux | Clear the daughter's value. | Preserve the survivor's value. |
 
-Trace seeding and later insertion, type changes, ingestion, death, removal, slot reuse, snapshots and restore where relevant. Check existing generic column copies before adding a transfer. A feature must have one writer per transition.
+## Verify behavior before handoff
 
-## Check the diff before handing off
-
-- Read the shared callers. If a new feature adds a chain of pointer checks, a per-column loop or a biological equation there, move the behavior into the owning type. A wrapper accepting the entire `resident_view` and repeating those assignments still leaks the dependency. Remove the old path in the same change.
-- Preserve types when moving code into a header. If an include cycle appears, extract the shared type or pass a narrower view. For example, pass [one cell’s metabolic flux row](../../../src/simulation/population/phenotype/metabolic_fluxes.h) to a consumer. The storage type alone calculates the offset. Reject a change that makes consumers reconstruct it from a raw pointer, width and slot.
-- Read the feature alone. Its state transitions should be understandable without reconstructing them from the scheduler. Prefer direct typed calls. Avoid a generic callback registry, virtual dispatch or a catch-all feature container.
-- Test the smallest case that can expose an error. For instance, vary an uptake rate with release disabled and then enabled. Check that the product follows actual consumption under limited supply. Verify disabled behavior, invalid input and affected lifecycle transitions by stable ID.
-- When equations change, compare the native path to a Python calculation with the same inputs. Run the nearest coupled case and check resource budgets and restart consistency. Follow the [build guidance](../../../AGENTS.md#fast-iteration) and report which backends ran.
+- Use the smallest input that exposes the failure, such as two consumers
+  over-requesting one pool or a division and relocation exercising the same
+  columns. Test outcomes through the native entry point or production kernel.
+  Use exact stable IDs for lifecycle assertions.
+- When equations change, compare against an independent calculation using the
+  same inputs. Refine the timestep or mesh when it can affect the conclusion.
+  For coupled features, test relevant phase order, exhausted supply, and
+  restart across a real transition. Check the disabled case and changed
+  Python and YAML inputs.
+- Read the diff from the caller and the owner. The caller should reveal the
+  order and the owner should reveal the behavior. Check for duplicated writers,
+  unnecessary state, and broad imports. Follow [the repo's build and verification guidance](../../../AGENTS.md#fast-iteration).
+  Report the configurations and backends that ran, the observable checked,
+  and what remains unverified. A numerical check establishes behavior for the
+  tested inputs. Biological validation compares against independent observations.

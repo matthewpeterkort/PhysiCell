@@ -3,8 +3,10 @@
 #include "population_records.h"
 #include "metabolic_columns.h"
 #include "rule_program.h"
+#include "cell/replication_state.h"
 
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace BioFVM
@@ -44,6 +46,11 @@ struct resident_snapshot
     std::vector<metabolic_column> metabolic_columns;
     std::vector<real> metabolic_rates;
     std::vector<real> intracellular_substrates;
+    std::vector<std::string> chemical_pool_names, chemical_flux_names;
+    std::vector<chemical_flux> chemical_fluxes;
+    std::vector<real> chemical_amounts, chemical_removed;
+    std::vector<replication_state> replication;
+    bool tracks_replication = false;
     std::vector<real> membrane_release;
     std::vector<real> membrane_transfer;
     bool tracks_atp = false;
@@ -61,7 +68,8 @@ struct resident_snapshot
 
     bool imports_share_type_defaults() const
     {
-        return !imports.empty() && custom_values.empty() && rule_rates.values.empty();
+        return !imports.empty() && custom_values.empty() && rule_rates.values.empty() &&
+            chemical_pool_names.empty() && chemical_flux_names.empty() && !tracks_replication;
     }
     std::size_t size() const
     {

@@ -60,9 +60,12 @@ class MembraneExchange:
     initial_concentration: float = 0.0
     lysis_release_fraction: float = 0.0
     ingestion_transfer_fraction: float = 0.0
+    transport_only: bool = False
 
     def __post_init__(self) -> None:
         _name(self.substrate)
+        if not isinstance(self.transport_only, bool):
+            raise TypeError("Membrane transport_only must be a bool")
         _positive("kin", self.kin)
         _positive("kout", self.kout)
         _positive("initial_concentration", self.initial_concentration, zero_ok=True)
@@ -472,7 +475,9 @@ class Metabolism:
         if len(transported) != len(self.membrane):
             raise ValueError("Specify membrane exchange only once per substrate")
         for item in self.membrane:
-            if item.substrate not in nutrients:
+            if item.transport_only and item.substrate in nutrients:
+                raise ValueError(f"Transport-only membrane cannot declare metabolic uptake of {item.substrate!r}")
+            if not item.transport_only and item.substrate not in nutrients:
                 raise ValueError(f"Membrane exchange requires uptake of {item.substrate!r}")
         products: set[str] = set()
         if self.glycolysis is not None:
@@ -535,7 +540,10 @@ class Metabolism:
         if self.support_footprint:
             settings["support_footprint"] = True
         if self.membrane:
-            settings["membrane"] = [asdict(item) for item in self.membrane]
+            settings["membrane"] = [
+                {key: value for key, value in asdict(item).items() if key != "transport_only" or value}
+                for item in self.membrane
+            ]
         if self.glycolysis is not None:
             settings["glycolysis"] = {k: v for k, v in asdict(self.glycolysis).items() if v is not None}
         if self.conversions:
@@ -587,6 +595,7 @@ class Metabolism:
                     initial_concentration=float(row.get("initial_concentration", 0)),
                     lysis_release_fraction=float(row.get("lysis_release_fraction", 0)),
                     ingestion_transfer_fraction=float(row.get("ingestion_transfer_fraction", 0)),
+                    transport_only=_read_bool("transport_only", row.get("transport_only", False)),
                 )
                 for row in settings.get("membrane", [])
             ],

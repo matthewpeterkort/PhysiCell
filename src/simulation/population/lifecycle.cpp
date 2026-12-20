@@ -44,6 +44,7 @@ static KOKKOS_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
             view.internalized_at(slot)[s] *= real(0.5);
     resident_copy_columns(view, slot, daughter_slot);
     view.intracellular.divide(slot, daughter_slot);
+    view.chemistry.divide(slot, daughter_slot);
     view.lineage.divide(slot, daughter_slot, parent.id, daughter_id);
     view.metabolism.clear(daughter_slot);
     view.atp_rates.inherit(slot, daughter_slot);
@@ -171,6 +172,7 @@ static KOKKOS_FUNCTION void resident_move_tail(const resident_view& view, cell_s
     view.buffer.relocate(tail, slot);
     view.biosynthesis.relocate(tail, slot);
     view.intracellular.relocate(tail, slot);
+    view.chemistry.relocate(tail, slot);
     view.lineage.relocate(tail, slot);
     view.rule_state.relocate(tail, slot);
     if (view.nuclei)
@@ -194,6 +196,7 @@ void resident_index_removals(std::size_t work_items, resident_view view, residen
             return;
         const auto slot = pending.slots[rank];
         view.lineage.record_loss(view.cells[slot].id);
+        view.chemistry.record_removal(slot, view.intracellular);
         pending.indices[slot] = rank;
         if (rank == 0)
         {
@@ -283,6 +286,7 @@ void resident_commit_population(resident_view view, gpu_motion_step grids, std::
         {
             const auto slot = removals[i];
             view.lineage.record_loss(view.cells[slot].id);
+            view.chemistry.record_removal(slot, view.intracellular);
             resident_disconnect(view, slot);
             resident_remove_from_bin(view, slot);
             const auto tail = --control.count;

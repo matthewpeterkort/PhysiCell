@@ -240,6 +240,7 @@ void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_
     if (v.internalized_substrates)
         stream.column(v.internalized_substrates, static_cast<std::size_t>(count) * v.substrates_count);
     v.intracellular.checkpoint(stream, count);
+    v.chemistry.checkpoint(stream, count);
     v.hypoxia.checkpoint(stream, count);
     v.lineage.checkpoint(stream, count);
     if (v.metabolism.width)

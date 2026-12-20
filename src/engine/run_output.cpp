@@ -37,7 +37,7 @@ void Run_Output::Directory_Lease::acquire(const std::string& path)
     {
         const auto name = entry.path().filename().string();
         if (name == snapshot_paths::run_summary ||
-            (snapshot_paths::is_manifest(name) || name == snapshot_paths::lineage_events))
+            (snapshot_paths::is_manifest(name) || (name == snapshot_paths::lineage_events || name == snapshot_paths::fate_events)))
             throw std::invalid_argument("Output directory already contains published results: " + entry.path().string());
     }
 }
@@ -59,7 +59,7 @@ void Run_Output::check_checkpoint_path(const std::filesystem::path& path,
     const bool directly_in_output = relative.parent_path().empty();
     if (*first == output_reservation ||
         (directly_in_output && ((writes_summary && name == snapshot_paths::run_summary) ||
-                                (settings.track_lineage && name == snapshot_paths::lineage_events) ||
+                                (settings.track_lineage && (name == snapshot_paths::lineage_events || name == snapshot_paths::fate_events)) ||
                                 (settings.enable_full_saves && snapshot_paths::is_snapshot_file(name)))))
         throw std::invalid_argument("Checkpoint path conflicts with simulation output: " + path.string());
 }
@@ -70,7 +70,9 @@ void Run_Output::start(const PhysiCell_Settings& settings, const Run_Options& op
         directory.acquire(settings.folder);
     if (settings.track_lineage)
     {
-        lineage.open(std::filesystem::path(settings.folder) / snapshot_paths::lineage_events);
+        const auto folder = std::filesystem::path(settings.folder);
+        fate_path = folder / snapshot_paths::fate_events;
+        lineage.open(folder / snapshot_paths::lineage_events);
         lineage.exceptions(std::ios::failbit | std::ios::badbit);
         lineage.imbue(std::locale::classic());
         lineage << "time,event,cell_id,daughter_id\n";
@@ -86,13 +88,34 @@ void Run_Output::write_lineage(double time, std::span<const BioFVM::lineage_even
     lineage << std::setprecision(17);
     for (const auto& event : events)
     {
-        const bool division = event.kind == BioFVM::lineage_event_kind::division;
+        using BioFVM::lineage_event_kind;
+        if (event.kind == lineage_event_kind::phase_change || event.kind == lineage_event_kind::death_onset)
+        {
+            if (!fate.is_open())
+            {
+                fate.open(fate_path);
+                fate.exceptions(std::ios::failbit | std::ios::badbit);
+                fate.imbue(std::locale::classic());
+                fate << std::setprecision(17) << "time,event,cell_id,phase_index,death_model_index\n";
+            }
+            const bool phase = event.kind == lineage_event_kind::phase_change;
+            fate << time << ',' << (phase ? "phase_change" : "death_onset") << ',' << event.cell << ',';
+            if (phase)
+                fate << event.daughter << ',';
+            else
+                fate << ',' << event.daughter;
+            fate << '\n';
+            continue;
+        }
+        const bool division = event.kind == lineage_event_kind::division;
         lineage << time << ',' << (division ? "division" : "loss") << ',' << event.cell << ',';
         if (division)
             lineage << event.daughter;
         lineage << '\n';
     }
     lineage.flush();
+    if (fate.is_open())
+        fate.flush();
 }
 
 void Run_Output::transfer_schedule(checkpoint::Archive& archive, double checkpoint_interval)

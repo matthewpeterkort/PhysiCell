@@ -97,6 +97,12 @@ PC_HOST_DEVICE inline membrane_flux_eval membrane_exchange_step(
     const real g_in = inward * surface * real(1e-3);
     const real g_out = outward * surface * real(1e-3);
     const real R = amount + dt * g_in * external;
+    if (vmax == 0 && km == 0)
+    {
+        const auto denominator = cap + dt * g_out;
+        const auto x = R / denominator;
+        return {x, g_in * external - g_out * x, 0, g_in * cap / denominator};
+    }
     if (R > 0)
     {
         const real aq = cap + dt * g_out;

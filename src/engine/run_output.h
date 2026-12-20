@@ -23,7 +23,8 @@ class Run_Output
         void acquire(const std::string& path);
     } directory;
 
-    std::ofstream lineage;
+    std::ofstream lineage, fate;
+    std::filesystem::path fate_path;
     double until_snapshot = 0;
     double until_checkpoint = 0;
     std::uint64_t snapshot_index = 0;
