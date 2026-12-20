@@ -56,6 +56,7 @@
 
 #include "mesh.h"
 #include "field/boundary.h"
+#include "field/vascular_supply.h"
 #include "simulation/cell/biology.h"
 
 namespace BioFVM

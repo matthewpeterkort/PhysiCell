@@ -123,7 +123,9 @@ struct Run_Model
 
         finish_phase("configuration");
         initialize_microenvironment(field);
-        configure_tissue_biology(model, field, settings, before_read);
+        if (const auto vessels = configure_tissue_biology(model, field, settings, before_read))
+            field.options.vessels = prepare_vessel_exchange(
+                field.mesh, field.options.fixed_faces, *vessels, settings.time_steps.diffusion);
         finish_phase("host_field");
         auto signals = configure_cell_model(model, field, definitions);
         setup_cell_rules(model.get("cell_rules"), signals, definitions, before_read);

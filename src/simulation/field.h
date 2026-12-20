@@ -3,6 +3,7 @@
 #include "geometry.h"
 #include "precision.h"
 #include "field/boundary.h"
+#include "field/vascular_supply.h"
 #include "cell/biology.h"
 #include "cell/metabolism.h"
 

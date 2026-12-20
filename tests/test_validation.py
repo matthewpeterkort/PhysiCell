@@ -905,3 +905,17 @@ def test_overlapping_boundary_changes_rejected(tmp_path):
     result = validate("--validate", path)
     assert result.returncode == 1
     assert "Overlapping boundary changes" in result.stderr
+
+
+def test_vessel_exchange_rejects_a_fixed_face_for_the_same_substrate(tmp_path):
+    from examples.tumor_biology.model import tissue
+
+    model = yaml.safe_load(tissue().to_yaml())
+    substrates = model["microenvironment_setup"]["substrates"]
+    glucose = next(substrate for substrate in substrates if substrate["name"] == "glucose")
+    glucose["Dirichlet_options"] = [{"ID": "ymin", "enabled": True, "value": 0}]
+    path = tmp_path / "invalid.yaml"
+    path.write_text(yaml.safe_dump(model, sort_keys=False))
+    result = validate("--validate", path)
+    assert result.returncode == 1
+    assert "Vessel exchange overlaps a fixed face for the same substrate" in result.stderr

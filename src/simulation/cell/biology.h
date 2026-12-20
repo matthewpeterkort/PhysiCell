@@ -101,12 +101,6 @@ PC_HOST_DEVICE inline void guide_along_fibers(real* velocity, fiber_direction fi
         velocity[i] *= speed / norm;
 }
 
-struct vessel_exchange
-{
-    std::size_t index;
-    real blood, fraction;
-};
-
 enum class lineage_event_kind : unsigned char { division, loss };
 struct lineage_event
 {

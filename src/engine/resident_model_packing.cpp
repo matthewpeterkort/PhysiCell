@@ -543,9 +543,9 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		type.live_phase = pack_resident_cycle(initial, phenotype.cycle.model(), phenotype.cycle.data);
         type.hypoxia = phenotype.hypoxia;
         type.growth = phenotype.growth;
-        type.share_voxel_response = phenotype.share_voxel_response;
-        type.support_footprint = phenotype.support_footprint;
-        initial.metabolism.hybrid_metabolism |= phenotype.share_voxel_response;
+        type.share_voxel_response = phenotype.metabolism.share_voxel_response;
+        type.support_footprint = phenotype.metabolism.support_footprint;
+        initial.metabolism.hybrid_metabolism |= phenotype.metabolism.share_voxel_response;
         type.matrix_guidance = phenotype.matrix_guidance;
         if (type.growth.source == supply_source::uptake)
             type.growth.input = initial.metabolism.column_index(metabolic_direction::uptake, type.growth.input);

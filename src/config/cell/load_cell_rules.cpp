@@ -137,33 +137,30 @@ void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definit
 
     if (source->kind == Signal_Kind::unsupported)
         throw std::invalid_argument("Unsupported resident CUDA signal " + signal + " in rule " + behavior);
-    if (source->kind == Signal_Kind::metabolic_uptake && !definition->phenotype.metabolic_uptake.contains(source->target))
+    const auto& metabolism = definition->phenotype.metabolism;
+    if (source->kind == Signal_Kind::metabolic_uptake && !metabolism.uptake.contains(source->target))
         throw std::invalid_argument("No " + signal + " configured for " + cell_type);
     if (source->kind == Signal_Kind::metabolic_release &&
-        (!definition->phenotype.glycolysis ||
-         (definition->phenotype.glycolysis->lactate != source->target &&
-          (!definition->phenotype.glycolysis->has_acid || definition->phenotype.glycolysis->acid != source->target))) &&
-        std::none_of(definition->phenotype.conversions.begin(), definition->phenotype.conversions.end(),
+        (!metabolism.glycolysis ||
+         (metabolism.glycolysis->lactate != source->target &&
+          (!metabolism.glycolysis->has_acid || metabolism.glycolysis->acid != source->target))) &&
+        std::none_of(metabolism.conversions.begin(), metabolism.conversions.end(),
                      [&](const auto& pathway) { return pathway.product == source->target; }))
         throw std::invalid_argument("No " + signal + " configured for " + cell_type);
     if (source->kind == Signal_Kind::hypoxia_memory && !definition->phenotype.hypoxia.threshold)
         throw std::invalid_argument("No hypoxia response configured for " + cell_type);
     if ((source->kind == Signal_Kind::atp_oxidative || source->kind == Signal_Kind::atp_glycolytic ||
-         source->kind == Signal_Kind::atp_total) && !definition->phenotype.atp)
+         source->kind == Signal_Kind::atp_total) && !metabolism.atp)
         throw std::invalid_argument("No ATP accounting configured for " + signal + " in " + cell_type);
     if (source->kind == Signal_Kind::extracellular_ph && !signals.has_buffer_model())
         throw std::invalid_argument("No buffer_model configured for " + signal + " in " + cell_type);
-    if (source->kind == Signal_Kind::biomass_production && !definition->phenotype.biosynthesis)
+    if (source->kind == Signal_Kind::biomass_production && !metabolism.biosynthesis)
         throw std::invalid_argument("No biosynthesis configured for " + signal + " in " + cell_type);
-    const auto has_membrane = [&](unsigned int substrate) {
-        return std::any_of(definition->phenotype.membrane.begin(), definition->phenotype.membrane.end(),
-            [&](const auto& exchange) { return exchange.substrate == substrate; });
-    };
     if ((source->kind == Signal_Kind::metabolic_consumption ||
-         source->kind == Signal_Kind::intracellular_concentration) && !has_membrane(source->target))
+         source->kind == Signal_Kind::intracellular_concentration) && !metabolism.has_membrane(source->target))
         throw std::invalid_argument("No membrane exchange configured for " + signal + " in " + cell_type);
     const auto target = signals.describe_behavior(behavior_index);
-    if (target.kind == Behavior_Kind::uptake && definition->phenotype.metabolic_uptake.contains(target.target))
+    if (target.kind == Behavior_Kind::uptake && metabolism.uptake.contains(target.target))
         throw std::invalid_argument("Cannot target linear uptake for a metabolic substrate: " + behavior);
 
     // Retain the first occurrence of each behavior and the input order

@@ -68,6 +68,7 @@
 #ifndef __PhysiCell_phenotype_h__
 #define __PhysiCell_phenotype_h__
 
+#include <algorithm>
 #include <array>
 #include <vector>
 #include <string>
@@ -387,6 +388,26 @@ struct Carbon_Entry
     std::vector<Carbon_Entry_Reaction> reactions;
 };
 
+struct Metabolism
+{
+    std::map<unsigned int, Michaelis_Menten> uptake;
+    std::vector<Membrane_Exchange> membrane;
+    std::optional<Glycolysis> glycolysis;
+    std::vector<Conversion> conversions;
+    std::optional<ATP_Accounting> atp;
+    std::optional<Biosynthesis> biosynthesis;
+    std::optional<Oxidation> oxidation;
+    std::optional<Carbon_Entry> carbon_entry;
+    bool share_voxel_response = false;
+    bool support_footprint = false;
+
+    bool has_membrane(unsigned int substrate) const
+    {
+        return std::any_of(membrane.begin(), membrane.end(),
+            [substrate](const auto& exchange) { return exchange.substrate == substrate; });
+    }
+};
+
 class Phenotype
 {
  private:
@@ -399,16 +420,7 @@ class Phenotype
 	Mechanics mechanics; 
 	Motility motility; 
 	Secretion secretion; 
-	std::map<unsigned int, Michaelis_Menten> metabolic_uptake;
-    std::vector<Membrane_Exchange> membrane;
-    std::optional<Glycolysis> glycolysis;
-    std::vector<Conversion> conversions;
-    std::optional<ATP_Accounting> atp;
-    std::optional<Biosynthesis> biosynthesis;
-    std::optional<Oxidation> oxidation;
-    std::optional<Carbon_Entry> carbon_entry;
-    bool share_voxel_response = false;
-    bool support_footprint = false;
+    Metabolism metabolism;
 	BioFVM::growth_control growth;
 	BioFVM::hypoxia_response hypoxia;
 	BioFVM::real matrix_guidance{};

@@ -7,7 +7,6 @@
 #include <array>
 #include <cmath>
 #include <fstream>
-#include <map>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -80,13 +79,11 @@ void load_fibers(Config_Node config, BioFVM::Microenvironment& field, const auto
     });
 }
 
-void load_vessels(Config_Node config, BioFVM::Microenvironment& field, double dt, const auto& before_read)
+BioFVM::Vascular_Supply read_vascular_supply(Config_Node config, const BioFVM::Microenvironment& field,
+                                             const auto& before_read)
 {
     const auto& mesh = field.mesh;
-    const auto& bounds = mesh.bounding_box;
-    const std::array spacing{mesh.dx, mesh.dy, mesh.dz};
-    const std::array dimensions{mesh.x_coordinates.size(), mesh.y_coordinates.size(), mesh.z_coordinates.size()};
-    std::map<unsigned int, double> area;
+    BioFVM::Vascular_Supply supply;
     std::set<double> ids;
     read_csv<8>(config, "id,x0,y0,z0,x1,y1,z1,radius", before_read, [&](const auto& row) {
         const auto [id, x, y, z, x1, y1, z1, radius] = row;
@@ -94,38 +91,13 @@ void load_vessels(Config_Node config, BioFVM::Microenvironment& field, double dt
             radius <= 0 || !mesh.is_position_valid(x, y, z) || !mesh.is_position_valid(x1, y1, z1) ||
             (field.options.simulate_2D && (z != 0 || z1 != 0)))
             throw std::invalid_argument("Invalid vessel segment ID, radius or position");
-        const std::array start{x, y, z};
-        const std::array delta{x1 - x, y1 - y, z1 - z};
-        const auto length = std::hypot(delta[0], delta[1], delta[2]);
-        if (!(length > 0))
+        if (x == x1 && y == y1 && z == z1)
             throw std::invalid_argument("Vessel segment has zero length");
-        std::vector<double> cuts{0, 1};
-        for (int axis = 0; axis < 3; ++axis)
-            if (delta[axis] != 0)
-            {
-                const auto lo = std::min(start[axis], start[axis] + delta[axis]);
-                const auto hi = std::max(start[axis], start[axis] + delta[axis]);
-                const auto first = static_cast<std::size_t>(std::max(0.0, std::floor((lo - bounds[axis]) / spacing[axis]))) + 1;
-                for (auto i = first; i < dimensions[axis]; ++i)
-                {
-                    const auto plane = bounds[axis] + i * spacing[axis];
-                    if (plane >= hi)
-                        break;
-                    cuts.push_back((plane - start[axis]) / delta[axis]);
-                }
-            }
-        std::sort(cuts.begin(), cuts.end());
-        for (std::size_t i = 1; i < cuts.size(); ++i)
-        {
-            if (cuts[i] - cuts[i - 1] < 1e-14)
-                continue;
-            const auto mid = (cuts[i] + cuts[i - 1]) * .5;
-            const auto voxel = mesh.nearest_voxel_index(x + mid * delta[0], y + mid * delta[1], z + mid * delta[2]);
-            area[voxel] += 2 * std::acos(-1.0) * radius * length * (cuts[i] - cuts[i - 1]);
-        }
+        supply.segments.push_back({{x, y, z}, {x1, y1, z1}, radius});
     });
-    if (area.empty())
+    if (supply.segments.empty())
         throw std::invalid_argument("Vascular supply needs at least one segment");
+
     std::set<unsigned int> substrates;
     for (const auto node : config.require("exchange").items())
     {
@@ -135,41 +107,29 @@ void load_vessels(Config_Node config, BioFVM::Microenvironment& field, double dt
         if (substrate < 0 || !substrates.insert(substrate).second || blood < 0 ||
             blood > BioFVM::largest_real || permeability <= 0)
             throw std::invalid_argument("Invalid or duplicate vessel exchange");
-        for (const auto& [voxel, surface] : area)
-        {
-            const std::array<std::size_t, 3> index{
-                voxel % dimensions[0], voxel / dimensions[0] % dimensions[1], voxel / dimensions[0] / dimensions[1]};
-            for (const auto& fixed : field.options.fixed_faces)
-            {
-                const auto face = static_cast<unsigned int>(fixed.face);
-                if (fixed.substrate == static_cast<unsigned int>(substrate) &&
-                    index[face / 2] == (face % 2 ? dimensions[face / 2] - 1 : 0))
-                    throw std::invalid_argument("Vessel exchange overlaps a fixed face for the same substrate");
-            }
-            const auto fraction = -std::expm1(-permeability * surface * dt / mesh.dV);
-            if (!std::isfinite(surface) || !std::isfinite(fraction) || fraction <= 0)
-                throw std::invalid_argument("Invalid vessel transfer coefficient");
-            field.options.vessels.push_back({static_cast<std::size_t>(substrate) * mesh.voxel_count() + voxel,
-                                            static_cast<BioFVM::real>(blood), static_cast<BioFVM::real>(fraction)});
-        }
+        supply.permeabilities.push_back({static_cast<unsigned int>(substrate), static_cast<BioFVM::real>(blood),
+                                         permeability});
     }
-    if (substrates.empty())
+    if (supply.permeabilities.empty())
         throw std::invalid_argument("Vascular supply requires substrate exchange");
+    return supply;
 }
 }
 
-void configure_tissue_biology(Config_Node model, BioFVM::Microenvironment& field, PhysiCell_Settings& settings,
-                              const std::function<void(const std::filesystem::path&)>& before_read)
+std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
+    Config_Node model, BioFVM::Microenvironment& field, PhysiCell_Settings& settings,
+    const std::function<void(const std::filesystem::path&)>& before_read)
 {
     settings.track_lineage = model.get("track_lineage").as_bool();
     if (const auto matrix = model.get("matrix"))
         load_fibers(matrix, field, before_read);
     const auto dt = settings.time_steps.diffusion;
+    std::optional<BioFVM::Vascular_Supply> vascular_supply;
     if (const auto vessels = model.get("vascular_supply"))
     {
         if (settings.time_units != "min" || settings.space_units != "micron")
             throw std::invalid_argument("Vascular supply requires min and micron units");
-        load_vessels(vessels, field, dt, before_read);
+        vascular_supply = read_vascular_supply(vessels, field, before_read);
     }
 
     constexpr std::array<std::string_view, 6> faces{"xmin", "xmax", "ymin", "ymax", "zmin", "zmax"};
@@ -296,5 +256,6 @@ void configure_tissue_biology(Config_Node model, BioFVM::Microenvironment& field
         if (destination.components.empty())
             throw std::invalid_argument("At least one buffer component is required");
     }
+    return vascular_supply;
 }
 }

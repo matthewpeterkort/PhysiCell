@@ -57,11 +57,11 @@ void configure_cell_biology(Cell_Definition& cell, Config_Node phenotype, const 
         if (const auto biomass = growth.get("biomass"))
         {
             p.growth.biomass = curve(biomass);
-            if (!p.biosynthesis)
+            if (!p.metabolism.biosynthesis)
                 throw std::invalid_argument("Growth biomass control requires biosynthesis for " + cell.name);
         }
     }
-    if (p.growth.source == BioFVM::supply_source::uptake && !p.metabolic_uptake.contains(p.growth.input))
+    if (p.growth.source == BioFVM::supply_source::uptake && !p.metabolism.uptake.contains(p.growth.input))
         throw std::invalid_argument("Growth control requires metabolic uptake for " + cell.name);
     if (p.growth.nutrient.half || p.growth.crowding.half || p.growth.biomass.half)
     {

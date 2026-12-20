@@ -69,6 +69,9 @@
 #include "signal_behavior.h"
 #include "cell_definitions.h"
 
+#include <array>
+#include <utility>
+
 using namespace BioFVM;
 
 namespace PhysiCell{
@@ -279,32 +282,30 @@ Signal_Behavior::Signal_Behavior(const Cell_Definitions& definitions, Microenvir
 
 
 
+    const auto add_signal = [&](std::string name, Signal_Kind kind, unsigned int target = 0) {
+        signal_to_int[std::move(name)] = ++map_index;
+        describe_signal(map_index, kind, target);
+    };
+    constexpr std::array substrate_signals{
+        std::pair{"metabolic uptake of ", Signal_Kind::metabolic_uptake},
+        std::pair{"metabolic release of ", Signal_Kind::metabolic_release},
+        std::pair{"metabolic consumption of ", Signal_Kind::metabolic_consumption},
+        std::pair{"intracellular concentration of ", Signal_Kind::intracellular_concentration},
+    };
     for (int i = 0; i < m; ++i)
-    {
-        const auto& name = microenvironment.density_names[i];
-        signal_to_int["metabolic uptake of " + name] = ++map_index;
-        describe_signal(map_index, Signal_Kind::metabolic_uptake, i);
-        signal_to_int["metabolic release of " + name] = ++map_index;
-        describe_signal(map_index, Signal_Kind::metabolic_release, i);
-        signal_to_int["metabolic consumption of " + name] = ++map_index;
-        describe_signal(map_index, Signal_Kind::metabolic_consumption, i);
-        signal_to_int["intracellular concentration of " + name] = ++map_index;
-        describe_signal(map_index, Signal_Kind::intracellular_concentration, i);
-    }
+        for (const auto& [prefix, kind] : substrate_signals)
+            add_signal(prefix + microenvironment.density_names[i], kind, i);
 
-
-    signal_to_int["hypoxia memory"] = ++map_index;
-    describe_signal(map_index, Signal_Kind::hypoxia_memory);
-    signal_to_int["oxidative ATP production"] = ++map_index;
-    describe_signal(map_index, Signal_Kind::atp_oxidative);
-    signal_to_int["glycolytic ATP production"] = ++map_index;
-    describe_signal(map_index, Signal_Kind::atp_glycolytic);
-    signal_to_int["total ATP production"] = ++map_index;
-    describe_signal(map_index, Signal_Kind::atp_total);
-    signal_to_int["extracellular pH"] = ++map_index;
-    describe_signal(map_index, Signal_Kind::extracellular_ph);
-    signal_to_int["biomass production"] = ++map_index;
-    describe_signal(map_index, Signal_Kind::biomass_production);
+    constexpr std::array cell_signals{
+        std::pair{"hypoxia memory", Signal_Kind::hypoxia_memory},
+        std::pair{"oxidative ATP production", Signal_Kind::atp_oxidative},
+        std::pair{"glycolytic ATP production", Signal_Kind::atp_glycolytic},
+        std::pair{"total ATP production", Signal_Kind::atp_total},
+        std::pair{"extracellular pH", Signal_Kind::extracellular_ph},
+        std::pair{"biomass production", Signal_Kind::biomass_production},
+    };
+    for (const auto& [name, kind] : cell_signals)
+        add_signal(name, kind);
 
     const auto describe = [&](Behavior_Kind kind, Initial_Override initial = Initial_Override::unsupported,
                               unsigned int target = 0) {

@@ -196,7 +196,7 @@ static Initial_Override require_resident_initial_override(const Cell_Definition&
 	if (behavior == initial_volume)
 		return Initial_Override::stored_per_cell;
 	const auto descriptor = signals.describe_behavior(behavior);
-	if (descriptor.kind == Behavior_Kind::uptake && definition.phenotype.metabolic_uptake.contains(descriptor.target))
+	if (descriptor.kind == Behavior_Kind::uptake && definition.phenotype.metabolism.uptake.contains(descriptor.target))
 		throw std::invalid_argument("Cannot override linear uptake for a metabolic substrate: " + std::string(label));
 	const auto support = descriptor.initial;
 	if (support == Initial_Override::custom_scalar &&
