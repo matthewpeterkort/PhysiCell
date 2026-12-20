@@ -17,8 +17,8 @@ namespace BioFVM
 void order_events(const std::uint64_t* input, std::uint64_t* keys,
                   const cell_slot* slots, cell_slot* ordered, std::size_t count)
 {
-    copy_device(keys, input, count * sizeof(Key));
-    copy_device(ordered, slots, count * sizeof(Value));
+    copy_device(keys, input, count * sizeof(*keys));
+    copy_device(ordered, slots, count * sizeof(*ordered));
     gpu::stable_sort_by_key(ExecutionSpace{}, keys, ordered, count);
 }
 
