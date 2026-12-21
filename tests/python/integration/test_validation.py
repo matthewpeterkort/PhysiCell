@@ -35,7 +35,7 @@ PROFILES = STUDY.parent / "profiles"
 MODELS = sorted(
     path
     for path in (ROOT / "examples").rglob("*")
-    if path.suffix in {".yaml", ".yml"} and path != STUDY and path.parent != PROFILES
+    if path.suffix in {".yaml", ".yml"} and path != STUDY and PROFILES not in path.parents
 )
 pytestmark = pytest.mark.skipif(
     not EXECUTABLE.is_file(), reason="build project_gpu to validate YAML"
@@ -134,6 +134,22 @@ def test_default_model_is_the_bundled_example():
     result = validate("--validate")
     assert result.returncode == 0, result.stderr
     assert "Validated examples/tumor_immune/model.yaml" in result.stdout
+
+
+def test_native_inputs_composed_from_assay_components(tmp_path):
+    from examples.flat_well.density_study import density_study
+    from examples.flat_well.fork_pulse import pulse_study
+    from examples.flat_well.independent_inputs import dck_model
+
+    density = density_study(tmp_path / "density", spacing=15, repulsion=1, mitogen=2, yap=0.0002,
+                            contact_inhibition=True)
+    positions = tmp_path / "enzyme.csv"
+    positions.write_text("x,y,z,type,pool_fmol.parent\n20,100,0,compartment,0.1\n")
+    for model in (dck_model(positions), next(density.resolve()).model, next(pulse_study().resolve()).model):
+        path = tmp_path / "composed.yaml"
+        path.write_text(model.to_yaml())
+        result = validate("--validate", path)
+        assert result.returncode == 0, result.stderr
 
 
 def test_all_study_profiles_resolve_to_valid_native_models(tmp_path):

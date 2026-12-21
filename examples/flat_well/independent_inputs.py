@@ -9,7 +9,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from physicell import Model, Snapshot
-from physicell.study_profiles import canonical, fingerprint
+from physicell.study_profiles import canonical, fingerprint, read_input
 from physicell.well_observations import write_rows
 
 DCK_SOURCE = "https://doi.org/10.1371/journal.pone.0140741.t002"
@@ -74,16 +74,8 @@ def dck_model(positions):
             "cycle": {"code": 5, "phase_transition_rates": [{"start_index": 0, "end_index": 0, "value": 0}]},
             "death": [{"code": code, "death_rate": 0} for code in (100, 101)],
             "volume": {"total": 1000, "nuclear": 200, "fluid_fraction": 0.75},
-            "intracellular_chemistry": {
-                "record_fluxes": True,
-                "species": [{"name": "dCK", "initial_fmol": 0.0003}, {"name": "parent", "inventory": {"drug": 1}},
-                            {"name": "ATP", "initial_fmol": 4, "inventory": {"adenosine": 1}},
-                            {"name": "product", "inventory": {"drug": 1}},
-                            {"name": "ADP", "inventory": {"adenosine": 1}}],
-                "reactions": [{"name": "activation", "law": "enzyme", "driver": "parent", "catalyst": "dCK",
-                               "rate": 0.57 * 60, "half_mM": 46.7 / 1000,
-                               "reactants": {"parent": 1, "ATP": 1}, "products": {"product": 1, "ADP": 1}}],
-            }}}],
+            "intracellular_chemistry": read_input(Path(__file__).parent / "profiles/components/dck.yaml"),
+        }}],
         "initial_conditions": {"cell_positions": {"type": "csv", "enabled": True, "filename": str(positions)}},
         "user_parameters": {"number_of_cells": {"type": "int", "value": 0}},
     })

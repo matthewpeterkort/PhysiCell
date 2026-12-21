@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 
@@ -27,10 +28,11 @@ def perturbation(reference, name):
         return replace(reference, observation=replace(observation, interval_min=1))
     if name == "mesh":
         return replace(reference, protocol=replace(protocol, mesh_xy=(2, 2)))
-    study = replace(reference, cell=Profile.read(read_input(HERE / "profiles/epithelial.yaml")),
-                    condition=Profile.read(read_input(HERE / "profiles/gemcitabine-numerical.yaml")))
+    study = deepcopy(reference)
     settings = study.cell.settings
-    chemistry = settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+    phenotype = settings["cell_definitions"][0]["phenotype"]
+    chemistry = phenotype["intracellular_chemistry"]
+    compound = study.compound.settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
     params = study.condition.parameters
     if name == "finer_chemistry":
         chemistry["substeps"] *= 2
@@ -44,25 +46,19 @@ def perturbation(reference, name):
     elif name in ("transport", "no_activation", "influx_only", "efflux_only"):
         params["activation"] = replace(params["activation"], values=(0,))
         if name != "no_activation":
-            compound = Profile.read(read_input(HERE / "profiles/gemcitabine.yaml"))
-            reactions = compound.settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]["reactions"]
+            reactions = compound["reactions"]
             next(r for r in reactions if r["name"] == "deamination")["rate"] = 0
-            study = replace(study, compound=compound)
         if name == "influx_only":
             params["efflux"] = replace(params["efflux"], values=(0,))
         if name == "efflux_only":
             params["influx"] = replace(params["influx"], values=(0,))
             study.compound.settings["cell_definitions"][0]["phenotype"]["metabolism"]["membrane"][0].update(
-                initial_concentration=0.0001)
+                initial_concentration=read_input(HERE / "profiles/components/controls.yaml")["efflux_initial_mM"])
     elif name == "no_RNR_binding":
-        compound = Profile.read(read_input(HERE / "profiles/gemcitabine.yaml"))
-        reactions = compound.settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]["reactions"]
+        reactions = compound["reactions"]
         next(r for r in reactions if r["name"] == "inhibit_RNR")["rate"] = 0
-        study = replace(study, compound=compound)
     elif name == "no_incorporation":
-        compound = Profile.read(read_input(HERE / "profiles/gemcitabine.yaml"))
-        compound.settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]["replication"]["analog_weight"] = 0
-        study = replace(study, compound=compound)
+        compound["replication"]["analog_weight"] = 0
     elif name in ("early_route", "late_route"):
         fork = chemistry["replication"]["forks"]
         if name == "early_route":
@@ -73,12 +69,16 @@ def perturbation(reference, name):
                         "initial_phosphorylated", "phosphorylation_per_mM_min", "dephosphorylation_per_min"):
                 fork.pop(key)
     elif name in ("execution", "no_pore", "execution_fine"):
-        chemistry["intrinsic_apoptosis"].update(mode="last_site_cleavage", target_sites=4)
+        sites = read_input(HERE / "profiles/components/controls.yaml")["execution_target_sites"]
+        chemistry["intrinsic_apoptosis"].update(mode="last_site_cleavage", target_sites=sites)
         if name == "no_pore":
             next(r for r in chemistry["reactions"] if r["name"] == "assemble_pore")["rate"] = 0
         if name == "execution_fine":
             chemistry["substeps"] *= 2
     elif name == "no_p53_response":
+        for target in phenotype.get("protein_synthesis", {}).get("proteins", []):
+            if target["name"] in ("p21", "BH3"):
+                target["synthesis_fmol_per_min"] = 0
         for reaction in chemistry["reactions"]:
             if reaction["name"] in ("p21_synthesis", "BH3_induction"):
                 reaction["rate"] = 0

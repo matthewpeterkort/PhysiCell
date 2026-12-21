@@ -1,0 +1,14 @@
+# Paired numerical interventions. Baseline rates come from the experiment's cell profile.
+translation_inhibitor_mM: 0.002
+background_fmol_per_min: 0.2
+recycling_fraction: 0.25
+execution_target_sites: 4
+efflux_initial_mM: 0.0001
+generation:
+  plated_cells: 1
+  volume_ml: 0.00001
+  exchanges_min: [60, 720]
+  end_min: 1440
+  interval_min: 30
+  initial_CDC7_fmol: 0
+challenge_nM: 100

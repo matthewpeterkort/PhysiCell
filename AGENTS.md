@@ -8,6 +8,17 @@ The engine enforces conservation and shared resource budgets. Model authors choo
 
 Finish feature work once the requested controls and their observable effects are verified. Compare with study measurements only when the user asks. Fitting parameters requires a separate explicit request.
 
+## Model configuration
+
+Researchers must be able to change biology and assay assumptions without editing source or rebuilding. Give each mechanism an explicit configuration path in direct YAML and the Python API. Keep rates, initial pools, capacities, thresholds, couplings, schedules and readout assumptions in editable model or study inputs with units and provenance. This includes synthetic examples and values borrowed from other systems. Never hide these choices in a kernel, parser fallback, setup routine or study builder. Keep mathematical identities, unit conversions, numerical algorithms and conservation checks in code.
+
+| Rule | Enforcement |
+| --- | --- |
+| Study builders read biological values from configuration and preserve explicit overrides. | [Host CI](.github/workflows/ci.yml) runs the [kinetic input and override checks](tests/python/tools/test_study_config.py) and [plating tests](tests/python/tools/test_gross_plating.py). Extend the check for new input families. |
+| Each new control reaches the actual update through both input paths. | Exercise two distinct settings with the same executable. Check a downstream observable, an invalid input and the disabled case. Use [native YAML checks](tests/python/integration/test_validation.py) and [production behavior tests](tests/python/integration/test_intracellular_chemistry_run.py) as examples. |
+
+## Upstream skills
+
 To make the following upstream skills available after cloning or switching branches, run `git submodule update --init --recursive`. Each submodule checks out the revision pinned by PhysiCell.
 
 - For C++ implementation, modernization, and review, read [Trail of Bits' modern-cpp skill](.claude/skills/modern-cpp/plugins/modern-cpp/skills/modern-cpp/SKILL.md). [Upstream revision](https://github.com/trailofbits/skills/tree/c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5/plugins/modern-cpp/skills/modern-cpp)

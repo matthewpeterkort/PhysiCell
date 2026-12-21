@@ -1,0 +1,23 @@
+# Purified wild-type dCK reference, https://doi.org/10.1371/journal.pone.0140741.t002
+# 0.57/s × 60 s/min and 46.7 uM / 1000 uM/mM. Test compartment is 1 pL.
+record_fluxes: true
+species:
+  - {name: dCK, initial_fmol: 0.0003}
+  - name: parent
+    inventory: {drug: 1}
+  - name: ATP
+    initial_fmol: 4
+    inventory: {adenosine: 1}
+  - name: product
+    inventory: {drug: 1}
+  - name: ADP
+    inventory: {adenosine: 1}
+reactions:
+  - name: activation
+    law: enzyme
+    driver: parent
+    catalyst: dCK
+    rate: 34.199999999999996
+    half_mM: 0.046700000000000005
+    reactants: {parent: 1, ATP: 1}
+    products: {product: 1, ADP: 1}

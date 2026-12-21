@@ -1,0 +1,8 @@
+# Jones et al. Fig. 1D, https://pmc.ncbi.nlm.nih.gov/articles/PMC4185294/
+# Synthetic mitogen and starting population.
+plated_cells: 1
+end_min: 1560
+dose_nM: 2000
+exchanges:
+  - {time_min: 0, fraction: 1, fresh_nM: {mitogen: 40, drug: dose}}
+  - {time_min: 120, fraction: 1, fresh_nM: {mitogen: 40, drug: 0}}
