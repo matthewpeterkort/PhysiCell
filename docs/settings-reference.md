@@ -101,7 +101,7 @@ Set a unique `name` and nonnegative unique integer `ID` on each entry in `cell_d
 | --- | --- |
 | `phenotype.cycle.{code,name}` | Supports advanced Ki67 (`0`), basic Ki67 (`1`), basic flow cytometry (`2`), Live (`5`), separated flow cytometry (`6`), and cycling–quiescent (`7`). Legacy codes `3` and `4` use Live. Cell definitions inherit the advanced Ki67 default unless an ancestor or the definition supplies a cycle. |
 | `phenotype.cycle.phase_transition_rates[].{start_index,end_index,fixed_duration,value}` | Supported for all standard cycles. `value` is a transition rate per unit time. |
-| `phenotype.cycle.phase_durations[].{index,fixed_duration,value}` | Supported for all standard cycles. Use a phase duration in simulation time units. Durations are applied after transition rates if both are present. |
+| `phenotype.cycle.phase_durations[].{index,fixed_duration,value,erlang_stages}` | Use a duration in simulation time units. A duration overrides the transition rate for the same phase. See [phase timing](#phase-timing). |
 | `phenotype.cycle.standard_asymmetric_division.enabled` and `probabilities[].{name,value}` | Supported. The entries set daughter type probabilities by target name. |
 | `phenotype.death[].{code,name,death_rate}` | Limited to the standard apoptosis (code `100`) and necrosis (code `101`) models. Both models must be present in the resolved phenotype, with zero rates allowed. |
 | `phenotype.death[].{phase_transition_rates,phase_durations}` | Supported for standard death phases. Entries use the same rate and duration shape as `cycle`. YAML also accepts the legacy `transition_rates` spelling here. |
@@ -120,7 +120,7 @@ Set a unique `name` and nonnegative unique integer `ID` on each entry in `cell_d
 | `phenotype.metabolism.uptake[].{substrate,max_rate,half_saturation,hypoxic_uptake_factor}` | Optional [saturable uptake](#saturable-uptake) for living cells. The optional hypoxia multiplier defaults to one. Available in Python and YAML. |
 | `phenotype.metabolism.share_voxel_response` | Optional GPU sharing switch (default false; Python `Metabolism(..., share_voxel_response=True)`). Groups legacy per-voxel membrane-solve cells only when type, hypoxia memory, volume and available membrane pool are bit-identical; distinct histories fall back to separate singleton evaluations, with a bounded 16-row lookup. No persistent state, column or checkpoint change. Mutually exclusive with `support_footprint`. |
 | `phenotype.metabolism.support_footprint` | Optional opt-in (default false; Python `Metabolism(..., support_footprint=True)`) cell-volume support exchange for uptake and membrane columns. Replaces nearest-voxel exchange with a mesh-independent physical cube support equal to the cell volume, coarsened over the transport grid by exact overlap weights. Requires all cell types to enable it, a single CUDA device, and no `share_voxel_response`; release/oxidation/carbon-entry columns stay on the legacy per-voxel path. No persistent state, snapshot column or checkpoint change. |
-| `phenotype.metabolism.membrane[].{substrate,kin,kout,initial_concentration,lysis_release_fraction,ingestion_transfer_fraction}` | Optional [reversible membrane exchange](#reversible-membrane-exchange) with an intracellular pool. `kin` and `kout` are positive membrane mass-transfer coefficients in micron/min; initial concentration is nonnegative mM; optional lysis release and ingestion transfer fractions are in [0,1] and default to zero. Available in Python as `MembraneExchange`. |
+| `phenotype.metabolism.membrane[].{substrate,kin,kout,initial_concentration,lysis_release_fraction,ingestion_transfer_fraction}` | Optional [reversible membrane exchange](#reversible-membrane-exchange) with an intracellular pool. `kin` and `kout` are membrane mass-transfer coefficients in micron/min. They must be positive except on `transport_only` pools, where either or both can be zero. The initial concentration is nonnegative mM; optional lysis release and ingestion transfer fractions are in [0,1] and default to zero. Available in Python as `MembraneExchange`. |
 | `phenotype.metabolism.glycolysis` | Optional [product release](#glucose-dependent-lactate-release) based on one named uptake substrate, with explicit `glucose` and `lactate` field names and optional explicit `acid`/`acid_per_lactate` [release](#glycolytic-acid-equivalent-release). `hypoxic_uptake_factor` belongs on `uptake[]`; the old glycolysis key is rejected. |
 | `phenotype.metabolism.biosynthesis.{stoichiometry[],maintenance[],requested_biomass_rate,volume_per_biomass_fmol}` | Optional [stoichiometric biosynthesis demand](#biosynthesis-and-growth-coupled-demand). Requires explicit precursor coefficients, maintenance demands and requested biomass production rate; optional positive `volume_per_biomass_fmol` enables [biomass-to-volume growth](#biomass-to-volume-growth); available in Python as `Biosynthesis`. |
 | `phenotype.metabolism.oxidation.{substrate,oxygen,product,oxygen_per_substrate,product_per_substrate}` | Optional [oxygen-coupled intracellular oxidation](#oxygen-coupled-oxidation). Requires substrate uptake and membrane exchange, distinct oxygen/product fields and explicit stoichiometry; available in Python as `Oxidation`. |
@@ -233,25 +233,66 @@ After membrane exchange in each diffusion step, live cells process reactions in 
 
 Add `conversions` alongside `uptake` when a product should be released in proportion to a different uptake substrate. In Python use `Conversion(substrate=..., product=..., yield_per_uptake=...)`; in YAML add entries with those keys and optional `hypoxic_yield_per_uptake`. Both substrate and product must name existing concentration fields and the substrate must have an uptake curve. `yield_per_uptake` is the released product in fmol per fmol of realized substrate uptake and must be finite and nonnegative. The optional `hypoxic_yield_per_uptake` defaults to the normal yield and interpolates linearly with `phenotype.adaptation` memory; it requires a configured hypoxia response with oxygen distinct from the conversion substrate and product. Each cell type may have at most one release pathway per product, including `glycolysis`. Like glycolysis, release follows all uptake in the same step and is exposed as `metabolic_release_<product>`. The calculation is an effective stoichiometric conversion; it does not impose carbon or nitrogen conservation or represent intracellular intermediates.
 
+## Phase timing
+
+Use `fixed_duration: true` for a fixed delay. Without a fixed delay the
+legacy stochastic model uses `rate * dt` per update. To model a delay with
+variation, supply the mean duration and a positive integer `erlang_stages`
+from 1 to 255. More stages reduce the spread at the same mean. The
+coefficient of variation is the inverse square root of the stage count.
+
+```yaml
+phase_durations:
+  - {index: 0, value: 600, erlang_stages: 4}
+  - {index: 1, value: 120, fixed_duration: true}
+```
+
+The Python equivalent for the first entry is
+`PhaseDuration(index=0, duration=600, erlang_stages=4)`. Omitting both
+options keeps the existing defaults. Typed Python durations are fixed
+and direct YAML durations are stochastic. A fixed delay cannot also
+specify stages. A child that repeats its parent's cycle model now inherits
+the timing mode along with the rate at each unchanged transition. Earlier
+versions could restore the standard timing mode. A replacement rate or
+duration clears inherited stages unless the replacement duration supplies
+its own count.
+
+For a constant rate, the chance of exit is conditional on the elapsed
+phase time. The engine uses the Erlang survival ratio over the update,
+including for a cell seeded partway through the phase. A single stage
+gives exact exponential survival. Exits are recorded at update boundaries.
+Use a phenotype step short enough to resolve the phase. A changed rate
+is applied at the current phase age. The clock keeps aging during an
+arrest and a blocked transition cannot fire. A phase change resets the
+clock. Only the existing elapsed time is stored per cell and in checkpoints.
+The stages describe timing variability. They have no individual biochemical
+state or reporter signal.
+
 ## Intracellular chemistry and replication
 
 `phenotype.intracellular_chemistry` defines an optional network on a cell type.
-The Python classes `IntracellularChemistry`, `IntracellularSpecies`,
-`IntracellularReaction`, and `Replication` serialize to the same settings.
-Use minutes and microns. An empty `species` list with no reactions or
-replication clears an inherited network.
+Use `IntracellularChemistry`, `IntracellularSpecies`, `IntracellularReaction`,
+`ReactionRegulator`, `DNADamage`, `MolecularCheckpoint` and `Replication` in
+Python. Use minutes and microns. Omitting this block inherits the parent's
+network. Use `intracellular_chemistry: {species: []}` or
+`IntracellularChemistry(species=[])` to clear it. Supplying a new network
+replaces all of its settings together.
 
 | Setting | Meaning |
 | --- | --- |
-| `species[].name` | Name used in reaction and replication references. Declare at most 32 species per type. |
+| `species[].name` | Name used in reaction and replication references. Declare at most 48 species per type. |
 | `species[].initial_fmol` | Starting amount of an internal pool. |
 | `species[].substrate` | An alternative to `initial_fmol` that aliases the amount owned by an existing membrane exchange entry. Set `metabolism.membrane[].transport_only: true` for compounds without a legacy consumption law. |
 | `species[].inventory` | Map from conserved quantity to positive stoichiometric weight. |
 | `reactions[].reactants` and `products` | Maps from species name to positive coefficient per fmol of reaction extent. Up to 64 reactions per type. |
-| `reactions[].law` | `constant` and `saturation` use a maximum rate in fmol/min. `first_order` uses a rate in 1/min. |
+| `reactions[].law` | `constant` and `saturation` use a maximum rate in fmol/min. `first_order` uses a rate in 1/min. `mass_action` uses a coefficient in 1/(mM min) for two distinct unit reactants. |
+| `reactions[].law: enzyme` | A named internal `catalyst` multiplies turnover `rate` in 1/min. A consumed `driver` supplies the concentration in `C / (half_mM + C)`. The enzyme amount is read before competing reactions commit. Declare consumed cofactors in `reactants`. |
 | `reactions[].driver` and `half_mM` | First-order and saturation laws require a driver. Saturation also requires a positive half-saturation concentration. |
 | `reactions[].inhibitor` and `inhibition_half_mM` | Divide the reaction rate by `1 + [inhibitor] / inhibition_half_mM`. Stoichiometry determines any consumption. |
 | `reactions[].external` | Permit a declared source or sink across the network boundary. Closed reactions preserve every declared inventory. |
+| `reactions[].regulators` | Multiply the base rate by every specified activating or inhibiting response. |
+| `reactions[].phase` | Restrict the reaction to one zero-based live phase. |
+| `reactions[].cycle_state` | Restrict the reaction to `quiescent` or `cycling` cells. Requires a molecular checkpoint. A quiescent reaction can only run in the checkpoint phase. |
 | `substeps` | Equal reaction and replication updates per diffusion step. |
 | `record_fluxes` | Capture the realized reaction rate across the latest diffusion step and cumulative extent. |
 
@@ -276,19 +317,217 @@ is a fraction of the target and requires seeding in the replication phase.
 
 Set `cycle.initial_phase` and `cycle.initial_elapsed` to seed at the cell
 type level. Coordinate CSVs can override them per cell with `phase_index`
-and `phase_elapsed`. Division partitions soluble and DNA-bound amounts
+and `phase_elapsed`. Mid-cycle seeds now start with the solid volume targets
+of a cell that entered that phase normally. For example, starting in S
+doubles the targets without changing the supplied cell size. This changes
+growth and exchange in older runs that seeded cells after this transition.
+Existing checkpoints retain their stored targets. Division partitions soluble and DNA-bound amounts
 and begins a fresh replication round. The engine rejects ingestion or
-fusion with chemistry enabled and cell type changes with replication
-enabled, where transfer is undefined.
+fusion with chemistry enabled. Replication, lesion counts and molecular
+checkpoints also require stable cell types. Transformations and asymmetric
+type changes need explicit mappings for those states.
+
+### Measured cell state
+
+Use the same extra CSV columns for initial and scheduled cells. After
+`x,y,z,type`, supply `phase_index`, `phase_elapsed`, `pool_fmol.NAME`,
+`replication_fraction`, `dna_nucleotide_fmol`, `dna_analog_fmol` and
+`dna_lesions` where applicable. Blank entries retain the type defaults.
+`NAME` identifies the chemical species, including a membrane alias.
+A positive replication fraction requires a replicating cell and enough
+measured DNA-bound inventory to account for the copied template. Elapsed
+minutes alone never set synthesis progress. A cell seeded partway through
+fork-dependent S needs `initial_fired_origins`. Repeated, incompatible
+or negative chemical measurements are errors.
+
+### Contact-sensitive chemistry
+
+The optional regulator `membrane_contacts` in `cells` counts live neighbors
+within the sum of cell radii at the last mechanics update. Adhesive reach
+alone does not count. The first chemistry update precedes mechanics.
+Seeding and division clear this count until the next mechanics update.
+A snapshot exposes the most recent count. Image-derived area coverage
+and relative pressure use different measurements.
+
+### Replication forks
+
+Use `replication.forks` or `ReplicationForks` in place of the legacy
+capacity and rate. Supply `entry_phase` with one non-dividing transition
+into `phase`. This mechanism owns both entry and completion. It cannot
+share entry with the legacy molecular switch. See the [cell
+profile](../examples/flat_well/profiles/epithelial.yaml) for the full schema.
+
+- `template_bp` counts parental base pairs. `nucleotides_per_bp` is 2 for
+  the full nucleotide budget or the GC fraction for dCTP alone. Divide the
+  product by 602214076 molecules/fmol. Each progressing fork copies at
+  `speed_bp_per_min`. Both normal and analog incorporations debit the
+  respective free pools and advance copied template. This is a coarse-grained
+  competitive incorporation model. Sequence-specific termination is unresolved.
+- `licensed_origins` is the initial number of available sites. The early
+  kinase route requires `licensing_kinase`, `early_kinase`, an
+  `initial_phosphorylated` fraction, `phosphorylation_per_mM_min`,
+  `dephosphorylation_per_min` and `early_firing_per_mM_min`. The
+  alternative requires `late_kinase` and `late_firing_per_mM_min`.
+  Kinase names refer to active intracellular species in whole-cell mM.
+  The two per-origin propensities add, with the early term weighted by
+  phosphorylated occupancy. A unit exponential waiting exposure selects
+  first firing. The next phenotype update admits the cell to S. Further
+  origin counts evolve as expectations. A fired origin contributes two forks.
+- `stall_per_min` and `restart_per_min` act on active and stalled cohorts.
+  `stall_per_analog` is an optional probability per incorporated molecule.
+  Poisson thinning gives a stop probability of
+  `1 - exp(-stall_per_min × dt - probability × analog_molecules / active)`.
+  Restart and `collapse_per_min` compete for the previously stalled cohort.
+  Optional collapse requires `bp_per_collapse`, `gap_fill_bp_per_min` and
+  `daughter_fraction`. Each unresolved tract consumes remaining template
+  without crediting synthesis. An unbiased draw chooses which sister
+  receives the stated fraction. The inherited template consumes normal
+  nucleotide before new initiation. Zero gap filling leaves those daughters
+  blocked. Remaining forks close when the available template is exhausted.
+- `dna_damage.lesions_per_collapse` requires an explicit `lesion_class`
+  and collapse. The expected count remains distinct from fluorescent
+  markers, stalled forks and unreplicated base pairs. Regulation can use
+  `stalled_forks` in `forks` or `inherited_loci` in `loci` (remaining
+  inherited bp divided by the configured tract size).
+
+Snapshots report MCM occupancy, fired origins, active, stalled, restarted,
+collapsed and completed forks, remaining and unresolved template, inherited
+and gap-filled bp, inherited locus equivalents and physical firing and
+synthesis times. A negative event time means the event has not been observed
+in this lifetime. The population model treats forks as cohorts without
+genome coordinates or explicit collisions.
+
+### Intrinsic apoptosis
+
+`intrinsic_apoptosis` or `IntrinsicApoptosis` names nine distinct internal
+pools in fmol. Release between `mitochondrial_c` and `cytosolic_c` uses
+`pore` abundance in molecules and `conductance_um3_per_pore_min`.
+The two `*_fraction` volumes are fractions of total cell volume. The
+concentration difference relaxes with rate `conductance × pores × (1/Vm + 1/Vc)`.
+Each cytosolic molecule bound to `apaf` creates one `loaded_apaf` monomer
+equivalent. The available assembly amount is that pool divided by
+`apaf_subunits`, a rapid assembly approximation. `pro9` converts to
+`active9`, then `pro3` to `active3`. Each transfer is bounded by actual
+precursor. The loader checks the conserved inventory for all four transfers.
+Assembly, activation and cleavage coefficients use 1/(mM min) in cytosol.
+
+Declare a `cleavage_target` and `mode`. In `observe`, integrated exposure
+H to free active caspase reports expected cleavage `1 - exp(-H)`. There is
+no death request. The optional `last_site_cleavage` mode requires a
+positive integer `target_sites` N and an independently justified essential
+structure. Under independent irreversible cleavage, the probability all
+sites have been cleaved is `(1 - exp(-H))^N`. A single draw selects that
+event time. Phenotype consumes it once, before division and competing
+death choices. This mode excludes `death_rate_per_stress`. At division
+each daughter starts with a renewed target. Protein amounts still split.
+The example supplies no biological evidence for lethal last-site cleavage.
+
+With lineage enabled, `origin_firing`, `synthesis_onset` and
+`apoptosis_commitment` in `cell_fate.csv` use chemistry time. A subsequent
+`death_onset` uses the phenotype clock. Scheduled `insertion` events in
+`lineage.csv` occur after the image at that boundary. Disabled mechanisms
+add no resident columns or checkpoint bytes. Fork, contact and apoptosis state use the
+versioned molecular lifetime block. Restore rejects incompatible
+experimental layouts. Lifetime draws are independent of the chemistry clock. Snapshots expose
+`medium_changes_applied` after the first applied change.
+
+### Binding and regulation
+
+For a reaction with `law: mass_action` and `reactants: {A: 1, B: 1}`,
+the requested extent in fmol is `rate × amount_A × [B] × dt`. Intracellular
+concentrations in mM equal `1000 × amount_fmol / volume_um3`. Use a separate
+first-order reaction to dissociate the complex. Give the complex the
+inventory of both partners so setup can reject unbalanced stoichiometry.
+
+Every regulator specifies a positive `half`, its `units`, a positive
+`hill` exponent and an `effect`. For signal x, half-response K and exponent n,
+`activate` multiplies the rate by xⁿ/(Kⁿ+xⁿ). The `inhibit` multiplier
+is Kⁿ/(Kⁿ+xⁿ). Separate reactions can supply parallel routes or a basal rate.
+
+| `source` | `name` | `units` | Quantity read at the start of a chemistry substep |
+| --- | --- | --- | --- |
+| `species` | Local species or membrane alias | `mM` | Concentration in the cell's current volume |
+| `substrate` | Field name | Exact field units | Local extracellular concentration after transport |
+| `pressure` | Omit | `none` | Most recent relative mechanical pressure |
+| `dna_damage` | Omit | `lesions` | Expected unresolved lesions per cell, requires `dna_damage` |
+| `replication_stress` | Omit | `none` | Existing model-defined stress, requires `replication` |
+
+Reading a signal consumes no material. For a finite supply of ligand or drug,
+configure membrane exchange and list the imported species as a reactant.
+Use `cycle_state` to vary chemistry during rest. It reads the last committed
+phenotype state. Active cells remain in their live phase until a transition.
+
+### DNA damage
+
+`dna_damage.initial_lesions` sets a nonnegative expected count. Fractions
+are allowed. `lesions_per_min` supplies an induction rate and `repair_per_min`
+sets a first-order removal rate. Their optional `induction_regulators` and
+`repair_regulators` use the same response inputs as reactions. The production
+rate and each yield default to zero when omitted.
+
+Additional lesion sources use the realized replication increment for this
+substep. `synthesis_lesions_per_fmol` multiplies incorporated normal nucleotide,
+`analog_lesions_per_fmol` multiplies incorporated analog and
+`shortage_lesions_per_fmol` multiplies unmet demand. These yields require
+replication. The analog yield requires an analog pool. If A is the sum of
+all new lesions over the substep and x is the regulated repair rate times
+the substep duration, the expected count becomes
+`L × exp(-x) + A × (1 - exp(-x)) / x`. At zero repair it becomes `L + A`.
+This assumes uniform production during the substep. Reactions sense the new
+count on the next substep.
+
+At division the new ID receives `daughter_fraction` of the residual count
+(default 0.5, range 0 to 1). The continuing ID retains the remainder.
+Both daughters inherit the same intensive replication stress. Repairing a
+lesion changes the lesion count only. DNA-bound material stays in its ledger.
+
+### Molecular checkpoint
+
+Use `molecular_checkpoint` to control one live transition with a named
+internal activity species. `phase` must have one non-dividing, non-removing
+exit to `next_phase`. When modeling replication, that destination must be
+`replication.phase`. Other phases retain their usual rules.
+
+At seeding and on entry to the checkpoint phase, the cell rests if activity
+is at or below `pause_mM`. The phenotype step samples the updated pools and
+volume. Rest persists until activity reaches `resume_mM`. The cell can
+pause again before commitment. Set
+`0 <= pause_mM < resume_mM <= commit_mM`. Between recovery and commitment
+the cell is cycling in the same phase. The elapsed phase time includes time
+spent resting. Death takes precedence in either mode.
+
+| Mode | Decision when activity reaches `commit_mM` |
+| --- | --- |
+| `molecular` | Enter the next phase immediately on this phenotype update. A growth control or rule targeting that same clock would conflict and is rejected. |
+| `gated_clock` | Allow the existing fixed or stochastic clock to act. Activity must still be high enough when the clock fires. |
+
+Entry into the destination phase commits the transition. A later fall in
+activity cannot reverse it. DNA synthesis starts on the next chemistry
+update and the existing completion and stress checks still control S exit.
+Snapshots add `dna_lesions` and `quiescent` (0 or 1) only for networks
+using the corresponding mechanisms. In mixed populations a type without
+that mechanism has zero in the column. Both columns survive relocation and
+restart. Existing inputs need no migration. Replication now credits the
+amount removed from each floating-point pool. This can move completion
+by a time step in runs near a numerical threshold.
+
+See the [reusable checkpoint example](../examples/flat_well/README.md#compare-molecular-checkpoints)
+for a complete model and a study-specific change to a rate.
+
+### Chemistry output
 
 Compact snapshots record removed pools and reaction extents in the
 `removed_chemistry_fmol` metadata. The removal ledger includes the
 unreleased fraction of a membrane pool discarded during lysis. For
 absolute well balances, account for additions and replacements in the
 medium protocol and any other processes that exchange with the domain.
-With `track_lineage` enabled, `cell_fate.csv` reports committed phase
-changes and death onset for replication-enabled cell types. Lineage
-division and removal remain in `lineage.csv`.
+With `track_lineage` enabled, `cell_fate.csv` reports committed live
+phase changes and death onset for every cell type, including cells
+without replication chemistry. The file appears on the first such event.
+The phase index is the destination in the live cycle. Division and
+removal remain in `lineage.csv`. Models that track lineage without
+replication now reserve room for five events per slot instead of three.
+With tracking disabled no event buffer is allocated.
 
 The [mechanistic well fixture](../examples/flat_well/mechanistic.yaml)
 uses synthetic coefficients and exercises dosing and washout.

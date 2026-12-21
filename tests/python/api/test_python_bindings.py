@@ -1,5 +1,6 @@
 """Exercise the Python binding against the selected native engine."""
 
+import csv
 import os
 import subprocess
 import sys
@@ -10,7 +11,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
-from physicell import Model, Snapshot
+from physicell import InitialConditions, Model, Snapshot
+from physicell.assay import FlatWellAssay
 
 ROOT = Path(__file__).resolve().parents[3]
 MODEL = ROOT / "examples/tumor_immune/model.yaml"
@@ -51,6 +53,28 @@ def test_checkpoint_paths_before_launch(tmp_path):
 @pytest.mark.gpu
 @pytest.mark.usefixtures("native_extension")
 class TestPythonBindings:
+    def test_checkpoint_assay_records_both_daughters_after_division(self, tmp_path):
+        model = load_model(ROOT / "examples/flat_well/checkpoint.yaml")
+        model.settings["medium_schedule"] = model.settings["medium_schedule"][:1]
+        run = tmp_path / "assay"
+        assay = FlatWellAssay(
+            model=model, drug="damaging_agent", concentrations=(0, 0.001), dose_times=(60,),
+            washout_times=(120,), seeds=(17,), sample_interval=100, record_lineage=True,
+            cell_readouts=("quiescent", "dna_lesions", "chemical_pool_active_CDK2", "replication_progress"),
+        )
+        assay.run(run, cell_capacity=8)
+        for index, count in enumerate((2, 1)):
+            well = run / f"dose-{index:03d}" / "seed-17"
+            final = Snapshot(well / "final.json")
+            assert final.cell_count == count
+            assert np.max(np.abs(final.cell_column("position"))) < 20
+            with (well / "cell_readouts.csv").open() as stream:
+                rows = [r for r in csv.DictReader(stream) if float(r["time"]) == 900]
+            assert [int(r["ID"]) for r in rows] == final.cell_column("ID").tolist()
+            for name in assay.cell_readouts:
+                np.testing.assert_allclose([float(r[name]) for r in rows], final.cell_column(name), rtol=1e-6)
+            assert np.all(final.cell_column("replication_progress") > 0)
+
     def test_resume_in_new_directory(self, tmp_path):
         first = load_model().simulate(output_dir=tmp_path / "original", snapshots=True, checkpoint_interval=0.3)
         assert first.checkpoint_path == first.directory / "latest.pc"
@@ -274,14 +298,9 @@ class TestPythonBindings:
             "x,y,z,type,damage rate\n10,10,0,tumor,0.2\n20,20,0,tumor,0.8\n40,40,0,t_cell,0.4\n",
             encoding="utf-8",
         )
-        model = directory / "model.yaml"
-        model.write_text(
-            MODEL.read_text().replace(
-                'folder: "./config", filename: cells.csv', f'folder: "{directory}", filename: overrides.csv'
-            ),
-            encoding="utf-8",
-        )
-        result = load_model(model).simulate(output_dir=directory / "compact", snapshots=True)
+        model = load_model()
+        model.configure_initial_conditions(InitialConditions(positions=directory / "overrides.csv"))
+        result = model.simulate(output_dir=directory / "compact", snapshots=True)
         snapshot = Snapshot(result.snapshots[0])
         rate = snapshot.cell_column("damage_rate")
         expected = np.array([0.2, 0.8, 0.4], dtype=rate.dtype)

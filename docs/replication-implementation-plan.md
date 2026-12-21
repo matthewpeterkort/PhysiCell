@@ -1,5 +1,11 @@
 # Replication, checkpoints, and cell fate implementation plan
 
+For predictive work follow the [drug-response implementation plan](well-drug-response-plan.md).
+The existing stress-dependent hazard below is a reduced numerical model.
+It has no established mapping to AU565 apoptotic commitment. Use it only
+within the evidence limits of a study that explicitly supports it or as a
+numerical fixture.
+
 Build a configurable per-cell mechanism that uses actual nucleotide supply
 and analog incorporation to advance DNA synthesis and determine whether a
 cell can progress, recover, or die. The [chemistry-to-replication handoff](chemistry-replication-handoff.md)

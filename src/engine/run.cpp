@@ -229,7 +229,7 @@ struct Simulation::State : Run_Model
         const auto dt = settings.time_steps.diffusion;
         if (!(time + dt > time))
             throw std::overflow_error("Diffusion step no longer advances the simulation clock");
-        insertions.apply_due(*cells, time, dt);
+        insertions.apply_due(*cells, time, dt, output);
         const auto events = cells->advance(time, settings.track_lineage);
         time += dt;
         output.write_lineage(time, events);

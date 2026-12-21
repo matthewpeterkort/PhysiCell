@@ -66,8 +66,8 @@ class MembraneExchange:
         _name(self.substrate)
         if not isinstance(self.transport_only, bool):
             raise TypeError("Membrane transport_only must be a bool")
-        _positive("kin", self.kin)
-        _positive("kout", self.kout)
+        _positive("kin", self.kin, zero_ok=self.transport_only)
+        _positive("kout", self.kout, zero_ok=self.transport_only)
         _positive("initial_concentration", self.initial_concentration, zero_ok=True)
         _fraction("lysis_release_fraction", self.lysis_release_fraction)
         _fraction("ingestion_transfer_fraction", self.ingestion_transfer_fraction)

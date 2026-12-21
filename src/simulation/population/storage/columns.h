@@ -95,7 +95,8 @@ static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cel
         for (unsigned int s = 0; s < view.substrates_count; ++s)
             view.internalized_at(slot)[s] = real(0);
     view.intracellular.seed(slot, seed.state.type, seed.state.total_volume);
-    view.chemistry.seed(slot, seed.state.type, seed.state.phase);
+    view.chemistry.seed(slot, seed.state.type, seed.state.phase, seed.state.total_volume,
+                        view.seed, view.cells[slot].id);
     view.metabolism.clear(slot);
     view.atp_rates.seed(slot);
     view.buffer.seed(slot);

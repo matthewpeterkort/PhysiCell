@@ -189,12 +189,16 @@ def test_repeated_runs(tmp_path, pytestconfig):
         result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True)
         assert result.returncode == 0, result.stdout + result.stderr
 
-    def payloads(directory):
-        files = {
-            path.name: path.read_bytes()
-            for path in directory.iterdir()
-            if path.suffix in {".json", ".mat", ".txt", ".bin"} and path.name != "run.json"
-        }
+    def payloads(*directories):
+        files = {}
+        for directory in directories:
+            for path in directory.iterdir():
+                if path.suffix not in {".json", ".mat", ".txt", ".bin"} or path.name == "run.json":
+                    continue
+                data = path.read_bytes()
+                if path.name in files:
+                    assert path.name == "initial_mesh0.mat" and files[path.name] == data
+                files[path.name] = data
         assert {"initial.json", "final.json", "initial_cells.mat", "final_cells.mat"} <= files.keys()
         return files
 
@@ -204,23 +208,23 @@ def test_repeated_runs(tmp_path, pytestconfig):
     stepped = root / "stepped"
     subprocess.run([executable, "--step", second_model, stepped], cwd=ROOT, check=True, timeout=60)
     assert payloads(stepped) == payloads(fresh[1]), "Stepping split changed the trajectory or snapshot cadence"
-    resumed = root / "resumed"
-    subprocess.run([executable, "--pause", second_model, resumed], cwd=ROOT, check=True, timeout=60)
-    assert (resumed / "output00000002.json").is_file()
-    assert not (resumed / "output00000003.json").exists()
-    assert not (resumed / "final.json").exists()
-    initial_time = (resumed / "initial.json").stat().st_mtime_ns
+    paused, resumed = root / "paused", root / "resumed"
+    subprocess.run([executable, "--pause", second_model, paused], cwd=ROOT, check=True, timeout=60)
+    assert (paused / "output00000002.json").is_file()
+    assert not (paused / "output00000003.json").exists()
+    assert not (paused / "final.json").exists()
+    initial_time = (paused / "initial.json").stat().st_mtime_ns
     subprocess.run(
         [
             ROOT / "project_gpu", second_model, "--run-dir", resumed, "--snapshots", "on",
-            "--resume", resumed / "state.pc",
+            "--resume", paused / "state.pc",
         ],
         cwd=ROOT,
         check=True,
         timeout=60,
     )
-    assert (resumed / "initial.json").stat().st_mtime_ns == initial_time
-    assert payloads(resumed) == payloads(fresh[1]), "Restart changed snapshot bytes or schedule"
+    assert (paused / "initial.json").stat().st_mtime_ns == initial_time
+    assert payloads(paused, resumed) == payloads(fresh[1]), "Restart changed snapshot bytes or schedule"
     overridden = root / "overridden"
     run_cases((override_model, overridden))
     assert payloads(overridden) == payloads(fresh[1]), "Legacy seed override changed the trajectory"

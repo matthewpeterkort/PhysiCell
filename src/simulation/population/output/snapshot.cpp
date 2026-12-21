@@ -1,5 +1,6 @@
 #include "simulation/population/output/snapshot.h"
 #include "simulation/population_snapshot.h"
+#include "simulation/field.h"
 #include "gpu/algorithms.h"
 #include "contact_graph_capture.h"
 #include "simulation/cell/random.h"
@@ -469,6 +470,7 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
 {
     const auto count = snapshot_count(resident_cell_count(p));
     snapshot.frame = p.view.frame;
+    snapshot.medium_changes_applied = medium_schedule_cursor(p.field);
     snapshot.substrate_profiles = p.snapshot_substrate_profiles;
     snapshot.affinity_profiles = p.snapshot_affinity_profiles;
     if (count > p.columns.row_limit())
@@ -502,6 +504,27 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     snapshot.replication.resize(snapshot.tracks_replication ? count : 0);
     if (!snapshot.replication.empty())
         download_bytes(snapshot.replication.data(), chemistry.replication, snapshot.replication.size() * sizeof(replication_state));
+    snapshot.tracks_damage = chemistry.damage != nullptr;
+    snapshot.dna_damage.resize(snapshot.tracks_damage ? count : 0);
+    if (!snapshot.dna_damage.empty())
+        download_bytes(snapshot.dna_damage.data(), chemistry.damage, snapshot.dna_damage.size() * sizeof(dna_damage_state));
+    snapshot.gates_entry = chemistry.checkpoints != nullptr;
+    snapshot.checkpoints.resize(snapshot.gates_entry ? count : 0);
+    if (!snapshot.checkpoints.empty())
+        download_bytes(snapshot.checkpoints.data(), chemistry.checkpoints, snapshot.checkpoints.size() * sizeof(molecular_checkpoint));
+    snapshot.tracks_contacts = chemistry.membrane_contacts != nullptr;
+    snapshot.membrane_contacts.resize(snapshot.tracks_contacts ? count : 0);
+    if (!snapshot.membrane_contacts.empty())
+        download_bytes(snapshot.membrane_contacts.data(), chemistry.membrane_contacts, count * sizeof(unsigned int));
+    snapshot.tracks_forks = chemistry.forks != nullptr;
+    snapshot.fork_profiles = p.fork_profiles;
+    snapshot.forks.resize(snapshot.tracks_forks ? count : 0);
+    if (!snapshot.forks.empty())
+        download_bytes(snapshot.forks.data(), chemistry.forks, snapshot.forks.size() * sizeof(replication_forks));
+    snapshot.tracks_apoptosis = chemistry.apoptosis != nullptr;
+    snapshot.apoptosis.resize(snapshot.tracks_apoptosis ? count : 0);
+    if (!snapshot.apoptosis.empty())
+        download_bytes(snapshot.apoptosis.data(), chemistry.apoptosis, snapshot.apoptosis.size() * sizeof(intrinsic_apoptosis));
     snapshot.membrane_release.resize(p.membrane_layout.size());
     snapshot.membrane_transfer.resize(p.membrane_layout.size());
     for (std::size_t i = 0; i < p.membrane_layout.size(); ++i)

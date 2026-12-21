@@ -1,6 +1,7 @@
 #include "initial_snapshot.h"
 
 #include "simulation/population_setup.h"
+#include "simulation/cell/chemical_seed.h"
 #include "simulation/population_snapshot.h"
 
 #include <algorithm>
@@ -54,6 +55,25 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
         snapshot.chemical_removed.resize(width + membrane_width + (chemistry.replicates ? 2 : 0) + chemistry.flux_names.size());
         if (snapshot.tracks_replication)
             snapshot.replication.resize(snapshot.size());
+        snapshot.tracks_damage = chemistry.tracks_damage;
+        snapshot.gates_entry = chemistry.gates_entry;
+        snapshot.tracks_forks = chemistry.tracks_forks;
+        snapshot.tracks_apoptosis = chemistry.tracks_apoptosis;
+        snapshot.tracks_contacts = chemistry.tracks_contacts;
+        if (snapshot.tracks_contacts)
+            snapshot.membrane_contacts.resize(snapshot.size());
+        if (snapshot.tracks_forks)
+        {
+            snapshot.forks.resize(snapshot.size());
+            snapshot.fork_profiles = chemistry.profiles;
+        }
+        if (snapshot.tracks_apoptosis)
+            snapshot.apoptosis.resize(snapshot.size());
+        if (snapshot.tracks_damage)
+            snapshot.dna_damage.resize(snapshot.size());
+        if (snapshot.gates_entry)
+            snapshot.checkpoints.resize(snapshot.size());
+        auto measured = initial.measurements.begin();
         for (std::size_t row = 0; row < snapshot.size(); ++row)
         {
             const auto& cell = snapshot.cell(row);
@@ -66,6 +86,21 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
             }
             if (snapshot.tracks_replication)
                 snapshot.replication[row] = replication_state::seed(profile.replication, cell.phase);
+            if (snapshot.tracks_damage)
+                snapshot.dna_damage[row] = {profile.damage.initial};
+            if (snapshot.tracks_forks)
+                snapshot.forks[row] = replication_forks::seed(profile.forks, profile.replication.phase == cell.phase);
+            const chemical_seed seed{profile, chemistry.species.data(),
+                width ? snapshot.chemical_amounts.data() + row * width : nullptr,
+                membrane_width ? snapshot.intracellular_substrates.data() + row * membrane_width : nullptr,
+                snapshot.tracks_replication ? snapshot.replication.data() + row : nullptr,
+                snapshot.tracks_damage ? snapshot.dna_damage.data() + row : nullptr};
+            while (measured != initial.measurements.end() && measured->row == row)
+                seed.assign(*measured++);
+            const auto& gate = profile.checkpoint;
+            if (snapshot.gates_entry && gate.phase == cell.phase)
+                snapshot.checkpoints[row] = molecular_checkpoint::seed(
+                    gate, snapshot.chemical_amounts[row * width + gate.activity_column], cell.phenotype.total);
         }
     }
     snapshot.tracks_atp = std::any_of(initial.metabolism.atp.begin(), initial.metabolism.atp.end(),

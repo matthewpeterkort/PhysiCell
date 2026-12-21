@@ -72,6 +72,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 #include <span>
 #include <sstream>
 #include <stdexcept>
@@ -91,6 +92,8 @@ void configure_phase_times(Cycle_Model& model, Cycle_Data& data,
     };
     for (const auto transition : transitions)
     {
+        if (transition.get("erlang_stages"))
+            throw std::invalid_argument("Specify erlang_stages on a phase duration");
         const auto start = transition.get("start_index").as_int();
         const auto end = transition.get("end_index").as_int();
         if (!valid_phase(start) || !valid_phase(end))
@@ -103,14 +106,27 @@ void configure_phase_times(Cycle_Model& model, Cycle_Data& data,
                                         " to phase " + std::to_string(end) + " in " + model.name);
         data.transition_rate(start, end) = transition.get("value").as_double();
         link->fixed_duration = transition.get("fixed_duration").as_bool();
+        link->erlang_stages = 0;
     }
     for (const auto duration : durations)
     {
         const auto index = duration.get("index").as_int();
         if (!valid_phase(index) || model.phase_links[index].empty())
             throw std::invalid_argument("Invalid duration phase index in " + model.name);
-        data.exit_rate(index) = 1.0 / (duration.get("value").as_double() + 1e-16);
-        model.phase_links[index][0].fixed_duration = duration.get("fixed_duration").as_bool();
+        auto& link = model.phase_links[index].front();
+        const double value = duration.get("value").as_double();
+        link.fixed_duration = duration.get("fixed_duration").as_bool();
+        link.erlang_stages = 0;
+        if (const auto stages = duration.get("erlang_stages"))
+        {
+            const auto count = stages.as_int();
+            if (count < 1 || count > std::numeric_limits<std::uint8_t>::max() || link.fixed_duration)
+                throw std::invalid_argument("erlang_stages requires 1 to 255 stages and a stochastic duration");
+            if (!(value > 0) || 1.0 / value > largest_real || !std::isnormal(real(1.0 / value)))
+                throw std::invalid_argument("Erlang mean duration must give a positive rate in the selected precision");
+            link.erlang_stages = static_cast<std::uint8_t>(count);
+        }
+        data.exit_rate(index) = link.erlang_stages ? 1.0 / value : 1.0 / (value + 1e-16);
     }
 }
 }
@@ -175,21 +191,15 @@ void configure_cycle_and_death(Cell_Definition& cell, Cell_Definition* pParent,
 		}
 		cell.phenotype.cycle.sync_to_cycle_model(cell.cycle_model);
 
-		// now, if we inherited from another cell, AND
-		// if that parent type has the same cylce model,
-		// then overwrite with their transition rates
-
-		if( pParent != NULL )
+		auto& cycle = cell.phenotype.cycle;
+		if (pParent && cycle.model().code == pParent->phenotype.cycle.model().code)
 		{
-			if( cell.phenotype.cycle.model().code == pParent->phenotype.cycle.model().code )
-			{
-				std::cout << "copying data ... " << std::endl;
-				std::cout<< pParent->name << " to " << cell.name << std::endl;
-				cell.phenotype.cycle.data = pParent->phenotype.cycle.data;
-			}
+			// A duration's distribution and rate are inherited together.
+			cell.cycle_model.phase_links = pParent->phenotype.cycle.model().phase_links;
+			cycle.data = pParent->phenotype.cycle.data;
+			cycle.data.pCycle_Model = &cell.cycle_model;
 		}
 
-		auto& cycle = cell.phenotype.cycle;
 		configure_phase_times(cycle.model(), cycle.data,
 		                      node.get("phase_transition_rates").items(), node.get("phase_durations").items());
 

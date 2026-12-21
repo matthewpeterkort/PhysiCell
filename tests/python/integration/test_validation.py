@@ -20,7 +20,9 @@ from physicell import (
     Substrate,
     TimeSettings,
 )
+from physicell.study import WellStudy
 
+from examples.flat_well.study_controls import CASES, perturbation
 from examples.glioblastoma.prepare import INPUTS, prepare
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -28,10 +30,12 @@ EXECUTABLE = ROOT / "project_gpu"
 SOURCE = ROOT / "examples/tumor_immune/model.yaml"
 GLIOBLASTOMA = ROOT / "examples/glioblastoma/model.yaml"
 METABOLISM = ROOT / "examples/metabolism/model.yaml"
+STUDY = ROOT / "examples/flat_well/study.yaml"
+PROFILES = STUDY.parent / "profiles"
 MODELS = sorted(
     path
     for path in (ROOT / "examples").rglob("*")
-    if path.suffix in {".yaml", ".yml"}
+    if path.suffix in {".yaml", ".yml"} and path != STUDY and path.parent != PROFILES
 )
 pytestmark = pytest.mark.skipif(
     not EXECUTABLE.is_file(), reason="build project_gpu to validate YAML"
@@ -130,6 +134,21 @@ def test_default_model_is_the_bundled_example():
     result = validate("--validate")
     assert result.returncode == 0, result.stderr
     assert "Validated examples/tumor_immune/model.yaml" in result.stdout
+
+
+def test_all_study_profiles_resolve_to_valid_native_models(tmp_path):
+    reference = WellStudy.from_yaml(STUDY)
+    profiles = set()
+    for case in CASES:
+        study = perturbation(reference, case)
+        profiles.update(profile.name for profile in (study.cell, study.compound, study.condition))
+        for resolved in study.resolve():
+            path = tmp_path / f"{case}-{resolved.well.name}.yaml"
+            path.write_text(resolved.model.to_yaml())
+            result = validate("--validate", path)
+            assert result.returncode == 0, (path, result.stderr)
+    supplied = [yaml.safe_load(p.read_text())["name"] for p in PROFILES.glob("*.y*ml")]
+    assert sorted(profiles) == sorted(supplied)
 
 
 @pytest.mark.parametrize("model", MODELS, ids=lambda path: str(path.relative_to(ROOT)))

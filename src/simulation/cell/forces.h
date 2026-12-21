@@ -286,6 +286,10 @@ static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, cel
         real distance = sqrt(distance_squared);
         if (distance < real(0.00001))
             distance = real(0.00001);
+        // Physical contact and the longer adhesive interaction range differ.
+        if constexpr (requires { contact.touch(other_index); })
+            if (distance <= radius)
+                contact.touch(other_index);
         const bool adjacent = distance < reach;
         if (write_contacts)
         {

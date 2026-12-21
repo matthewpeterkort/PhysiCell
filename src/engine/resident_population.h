@@ -113,7 +113,8 @@ public:
                         const std::string& initial_path, double time, Snapshot_Format format,
                         Async_Snapshot_Writer& writer, std::size_t scheduled_cells);
     std::vector<BioFVM::lineage_event> advance(double time, bool track_lineage);
-    void insert(std::span<const BioFVM::scheduled_cell> batch);
+    std::uint64_t insert(std::span<const BioFVM::scheduled_cell> batch,
+                         std::span<const BioFVM::initial_measurement> measurements);
     void transfer_state(checkpoint::Archive& archive);
     void write_snapshot(const std::string& path, double time, Async_Snapshot_Writer& writer) const;
     std::size_t cell_count() const;

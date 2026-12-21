@@ -13,6 +13,7 @@ namespace PhysiCell
 class Cell_Definitions;
 class Config_Node;
 class Resident_Population;
+class Run_Output;
 struct PhysiCell_Settings;
 namespace checkpoint { class Archive; class Inputs; }
 
@@ -22,6 +23,7 @@ class Insertion_Schedule
     {
         double step;
         std::vector<BioFVM::scheduled_cell> cells;
+        std::vector<BioFVM::initial_measurement> measurements;
     };
     std::vector<Batch> batches;
     std::uint64_t next = 0;
@@ -33,7 +35,7 @@ public:
                                    checkpoint::Inputs* inputs);
     std::size_t cell_count() const { return count; }
     bool due_at(double time, double dt) const;
-    void apply_due(Resident_Population& cells, double time, double dt);
+    void apply_due(Resident_Population& cells, double time, double dt, Run_Output& output);
     void transfer_cursor(checkpoint::Archive& archive, double time, double dt);
 };
 }

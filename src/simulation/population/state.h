@@ -260,8 +260,10 @@ struct gpu_resident_cells
     device_buffer<product_release> metabolic_yields;
     device_buffer<resident_membrane> membrane_parameters;
     device_buffer<chemical_profile> chemical_profiles;
+    std::vector<chemical_profile> fork_profiles;
     device_buffer<chemical_species> chemical_species_records;
     device_buffer<chemical_reaction> chemical_reactions;
+    device_buffer<chemical_regulator> chemical_regulators;
     device_buffer<chemical_term> chemical_terms;
     device_buffer<real> removed_chemistry;
     std::vector<std::string> chemical_pool_names, chemical_flux_names;

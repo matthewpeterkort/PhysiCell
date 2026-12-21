@@ -126,6 +126,15 @@ struct column_requirements
         }
         pressure |= std::any_of(initial.types.begin(), initial.types.end(),
             [](const auto& type) { return type.growth.crowding.half > 0; });
+        pressure |= std::any_of(initial.chemistry.regulators.begin(), initial.chemistry.regulators.end(),
+            [](const auto& input) { return input.source == regulator_source::pressure; });
+        for (const auto& profile : initial.chemistry.profiles)
+        {
+            if (profile.apoptosis.death_model < resident_death_models)
+                can_die[profile.apoptosis.death_model] = true;
+            if (profile.replication.death_rate && profile.replication.death_model < resident_death_models)
+                can_die[profile.replication.death_model] = true;
+        }
         const auto& requested = initial.extensions.needs;
         nuclear_target |= requested.nuclear_target;
         for (unsigned int s = 0; s < substrates; ++s)
@@ -186,7 +195,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     if (std::any_of(initial.types.begin(), initial.types.end(), [](const auto& type) { return type.hypoxia.threshold > 0; }))
         view.hypoxia = {columns.allocate<real>(slots)};
     if (initial.track_lineage)
-        view.lineage = p.lineage.allocate(columns, slots, initial.chemistry.replicates);
+        view.lineage = p.lineage.allocate(columns, slots);
     if (initial.track_internalized_substrates)
         view.internalized_substrates = columns.allocate<real>(slots, false, view.substrates_count);
     if (!initial.metabolism.membrane.empty())
@@ -204,8 +213,11 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         p.chemical_pool_names = chemistry.pool_names;
         p.chemical_flux_names = chemistry.flux_names;
         p.chemical_profiles.upload(chemistry.profiles);
+        if (chemistry.tracks_forks)
+            p.fork_profiles = chemistry.profiles;
         p.chemical_species_records.upload(chemistry.species);
         p.chemical_reactions.upload(chemistry.reactions);
+        p.chemical_regulators.upload(chemistry.regulators);
         p.chemical_terms.upload(chemistry.terms);
         const auto width = static_cast<unsigned int>(p.chemical_pool_names.size());
         const auto flux_width = static_cast<unsigned int>(chemistry.flux_names.size());
@@ -213,7 +225,12 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
                           p.chemical_terms.data(), width ? columns.allocate<real>(slots, false, width) : nullptr,
                           chemistry.replicates ? columns.allocate<replication_state>(slots) : nullptr, width,
                           flux_width ? columns.allocate<chemical_flux>(slots, false, flux_width) : nullptr, flux_width,
-                          nullptr, view.intracellular.width, view.distributed};
+                          nullptr, view.intracellular.width, view.distributed, p.chemical_regulators.data(),
+                          chemistry.tracks_damage ? columns.allocate<dna_damage_state>(slots) : nullptr,
+                          chemistry.gates_entry ? columns.allocate<molecular_checkpoint>(slots) : nullptr,
+                          chemistry.tracks_forks ? columns.allocate<replication_forks>(slots) : nullptr,
+                          chemistry.tracks_apoptosis ? columns.allocate<intrinsic_apoptosis>(slots) : nullptr,
+                          chemistry.tracks_contacts ? columns.allocate<unsigned int>(slots) : nullptr};
         if (const auto count = view.chemistry.removed_width())
         {
             p.removed_chemistry.reserve(count);

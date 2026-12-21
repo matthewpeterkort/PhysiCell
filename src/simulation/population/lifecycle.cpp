@@ -44,7 +44,7 @@ static KOKKOS_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
             view.internalized_at(slot)[s] *= real(0.5);
     resident_copy_columns(view, slot, daughter_slot);
     view.intracellular.divide(slot, daughter_slot);
-    view.chemistry.divide(slot, daughter_slot);
+    view.chemistry.divide(slot, daughter_slot, parent.type, view.seed, daughter_id);
     view.lineage.divide(slot, daughter_slot, parent.id, daughter_id);
     view.metabolism.clear(daughter_slot);
     view.atp_rates.inherit(slot, daughter_slot);

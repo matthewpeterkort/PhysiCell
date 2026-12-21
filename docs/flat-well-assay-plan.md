@@ -1,5 +1,9 @@
 # Flat-well assay implementation plan
 
+The [drug-response integration plan](well-drug-response-plan.md) defines
+the next implementation work and its evidence requirements. This document
+covers the plate geometry, preparation and measurement details.
+
 Reproduce the physical setup, treatment schedule, and measurements of a
 published flat-well experiment through reusable inputs. The
 [AU565 gemcitabine protocol](au565-gemcitabine.md) is the reference case.

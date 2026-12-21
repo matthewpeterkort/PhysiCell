@@ -12,13 +12,35 @@ def main():
     parser.add_argument("output_dir", type=Path)
     parser.add_argument("--executable", type=Path, help="Use the standalone CLI instead of the Python backend")
     parser.add_argument("--gpus", type=int)
-    parser.add_argument("--mechanistic", action="store_true", help="Run the chemistry and replication example")
+    example = parser.add_mutually_exclusive_group()
+    example.add_argument("--mechanistic", action="store_true", help="Run the chemistry and replication example")
+    example.add_argument("--checkpoint", action="store_true", help="Compare growth alone with a DNA damage pulse")
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parents[2]
-    filename = "mechanistic.yaml" if args.mechanistic else "model.yaml"
+    filename = "checkpoint.yaml" if args.checkpoint else "mechanistic.yaml" if args.mechanistic else "model.yaml"
     model = Model.from_yaml(Path(__file__).with_name(filename), input_root=root)
-    if args.mechanistic:
+    if args.checkpoint:
+        model.settings["medium_schedule"] = [
+            event for event in model.settings["medium_schedule"] if event["substrate"] != "damaging_agent"
+        ]
+        assay = FlatWellAssay(
+            model=model,
+            drug="damaging_agent",
+            concentrations=(0, 0.001),
+            dose_times=(60,),
+            washout_times=(120,),
+            seeds=(17,),
+            sample_interval=10,
+            record_lineage=True,
+            cell_readouts=(
+                "current_phase", "total_volume", "quiescent", "dna_lesions", "replication_progress",
+                "chemical_pool_p53", "chemical_pool_p21", "chemical_pool_cyclin_D", "chemical_pool_p27",
+                "chemical_pool_phospho_Rb", "chemical_pool_E2F", "chemical_pool_active_CDK2",
+                "chemical_pool_p21_CDK2", "chemical_pool_p27_CDK2",
+            ),
+        )
+    elif args.mechanistic:
         model.settings.pop("medium_schedule")
         model.duration = 3.75
         assay = FlatWellAssay(

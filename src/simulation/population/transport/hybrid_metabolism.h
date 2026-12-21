@@ -78,7 +78,7 @@ struct hybrid_membrane_solver
         const auto& k = kinetics[cell.type];
         const auto vmax = membrane.storage_only ? real(0) :
             k.max_rate + memory * (k.hypoxic_max_rate - k.max_rate);
-        return vmax > 0 || membrane.inward > 0;
+        return vmax > 0 || membrane.exchanges();
     }
 
     PC_HOST_DEVICE bool same_state(cell_slot slot, cell_slot representative) const
@@ -90,7 +90,7 @@ struct hybrid_membrane_solver
         if (!same_bits(hypoxia.value(slot), hypoxia.value(representative)))
             return false;
         const auto& membrane = pools.membrane(cell.type, substrate);
-        if (membrane.inward > 0)
+        if (membrane.exchanges())
         {
             if (!same_bits(cell.total_volume, other.total_volume))
                 return false;
@@ -160,9 +160,9 @@ struct hybrid_membrane_solver
         const auto& membrane = pools.membrane(cell.type, substrate);
         const auto vmax = membrane.storage_only ? real(0) :
             k.max_rate + memory * (k.hypoxic_max_rate - k.max_rate);
-        if (!(vmax > 0) && !(membrane.inward > 0))
+        if (!(vmax > 0) && !(membrane.exchanges()))
             return false;
-        if (membrane.inward > 0)
+        if (membrane.exchanges())
             ev = membrane_exchange_step(pools.available(slot, substrate), cell.total_volume, membrane.inward,
                                         membrane.outward, vmax, k.half_saturation, dt, guess);
         else
@@ -180,7 +180,7 @@ struct hybrid_membrane_solver
             if (cell.death >= 0 || !(cell.total_volume > 0))
                 continue;
             const auto& membrane = pools.membrane(cell.type, substrate);
-            if (membrane.inward > 0)
+            if (membrane.exchanges())
                 total += pools.available(slot, substrate) * per_fmol;
         }
         return total;
@@ -273,7 +273,7 @@ struct hybrid_membrane_solver
             }
             const auto& cell = cells[slot];
             const auto& membrane = pools.membrane(cell.type, substrate);
-            if (membrane.inward > 0)
+            if (membrane.exchanges())
                 pools.set_concentration(slot, substrate, cell.total_volume, ev.x);
             fluxes.at(slot, column) = ev.flux;
             fluxes.at(slot, paired) = ev.consumed;
@@ -319,7 +319,7 @@ struct hybrid_membrane_solver
             fluxes.at(slot, paired) = consumed;
             const auto& cell = cells[slot];
             const auto& membrane = pools.membrane(cell.type, substrate);
-            if (membrane.inward > 0)
+            if (membrane.exchanges())
                 pools.set_concentration(slot, substrate, cell.total_volume, workspace.shared_x[representative_row]);
             if (internalized)
                 internalized[static_cast<std::size_t>(slot) * substrates_count + substrate] +=

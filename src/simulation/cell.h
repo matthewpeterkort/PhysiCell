@@ -176,6 +176,7 @@ struct gpu_cycle_link
     real rate;
     int destination;
     bool fixed_duration, waits_for_rupture;
+    std::uint8_t erlang_stages{};
 };
 
 struct gpu_cycle_phase

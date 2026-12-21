@@ -126,7 +126,7 @@ static unsigned int pack_resident_cycle(Population_Setup& initial, const Cycle_M
 		const auto first = static_cast<unsigned int>(initial.links.size());
 		for (const auto& link : model.phase_links[index])
 			initial.links.push_back({real(data.transition_rate(index, link.end_phase_index)), link.end_phase_index,
-			                         link.fixed_duration, link.arrest_until_rupture});
+			                         link.fixed_duration, link.arrest_until_rupture, link.erlang_stages});
 		initial.phases.push_back({{real(data.elapsed_time_in_phase), first, static_cast<unsigned int>(initial.links.size()),
 		                          phase.division_at_phase_exit, phase.removal_at_phase_exit}, pack_phase_entry(phase.entry)});
 	}

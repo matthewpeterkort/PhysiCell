@@ -279,7 +279,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     add("damage_repair_rate", "1/min", 1, true);
     for (const auto& column : snapshot.metabolic_columns)
         add(column.name(field.density_names[column.substrate]), "fmol/min", 1);
-    if (!snapshot.intracellular_substrates.empty())
+    if (!snapshot.membrane_release.empty())
         for (const auto& column : snapshot.metabolic_columns)
             if (column.direction == metabolic_direction::consumption)
                 add("intracellular_" + field.density_names[column.substrate], "mM", 1);
@@ -298,6 +298,30 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         add("replication_stress", "none", 1);
         add("replication_arrested", "none", 1);
     }
+    if (snapshot.tracks_damage)
+        add("dna_lesions", "lesions", 1);
+    if (snapshot.gates_entry)
+        add("quiescent", "none", 1);
+    if (snapshot.tracks_forks)
+    {
+        add("mcm_phosphorylated_fraction", "none", 1);
+        add("fired_origins", "origins", 1);
+        for (const auto* name : {"active_forks", "stalled_forks", "restarted_forks", "collapsed_forks", "completed_forks"})
+            add(name, "forks", 1);
+        for (const auto* name : {"remaining_template_bp", "unresolved_bp", "inherited_bp", "gap_filled_bp"})
+            add(name, "bp", 1);
+        add("inherited_loci", "loci", 1);
+        add("origin_firing_time", "min", 1);
+        add("synthesis_onset_time", "min", 1);
+    }
+    if (snapshot.tracks_apoptosis)
+    {
+        add("cleaved_target_fraction", "none", 1);
+        add("apoptosis_commitment_time", "min", 1);
+        add("apoptosis_pending", "none", 1);
+    }
+    if (snapshot.tracks_contacts)
+        add("membrane_contacts", "cells", 1);
     if (snapshot.tracks_atp)
     {
         add("atp_oxidative", "fmol/min", 1);
@@ -409,6 +433,8 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
                << field.diffusion_coefficients[i] << ", \"decay_rate\": " << field.decay_rates[i] << '}';
     }
     output << "\n  ]},\n";
+    if (snapshot.medium_changes_applied)
+        output << "  \"medium_changes_applied\": " << snapshot.medium_changes_applied << ",\n";
     if (!snapshot.chemical_removed.empty())
     {
         output << "  \"removed_chemistry_fmol\": {";

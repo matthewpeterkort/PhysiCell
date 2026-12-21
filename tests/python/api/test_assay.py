@@ -101,3 +101,22 @@ def test_field_observations_keep_phase_bins_and_visibility_distinct():
                      for time in (0, 1))
     assert before[4:] == (1, 0, None, None, "G1", 1, 1)
     assert after[4:] == (0, 1, 1, 1, "G1", 0, None)
+
+
+def test_well_readouts_stream_exact_ids_and_selected_scalar_values(tmp_path):
+    from physicell.assay import _save_cell_readouts
+
+    columns = dict(ID=np.array([2**54 + 1], dtype=np.uint64), cell_type=[7], dead=[0], quiescent=[1])
+    frame = SimpleNamespace(
+        metadata={"cells": {"columns": [{"name": key, "size": 1} for key in columns]}},
+        simulation_time=0, cell_count=1, cell_column=columns.__getitem__,
+    )
+    path = tmp_path / "readouts.csv"
+    _save_cell_readouts(path, {0: frame, 1: SimpleNamespace(cell_count=0)}, 0.25, 3, ("quiescent",))
+    with path.open() as stream:
+        assert list(csv.reader(stream)) == [
+            ["dose", "seed", "time", "ID", "cell_type", "dead", "quiescent"],
+            ["0.25", "3", "0", str(2**54 + 1), "7", "0", "1"],
+        ]
+    with pytest.raises(ValueError, match="missing_signal"):
+        _save_cell_readouts(path, {0: frame}, 0.25, 3, ("missing_signal",))

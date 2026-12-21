@@ -9,6 +9,12 @@ Translate the requested behavior into an engine contract. Keep the scheduler
 responsible for when work runs. Give each stateful feature a named type that
 owns its transitions and preserves its invariants.
 
+For biological changes, use [mechanistic-modeling](../mechanistic-modeling/SKILL.md)
+during design and diff review. Start with two interventions the researcher
+must be able to distinguish. If existing inputs and outputs already express
+both, demonstrate them in a model. Add engine code only for the missing
+behavior or a demonstrated defect.
+
 ## Trace the current path
 
 Read [engine ownership and execution](../../../docs/engine-architecture.md#ownership-and-execution)
@@ -94,6 +100,5 @@ fraction. The owning type performs its own update.
 - Read the diff from the caller and the owner. The caller should reveal the
   order and the owner should reveal the behavior. Check for duplicated writers,
   unnecessary state, and broad imports. Follow [the repo's build and verification guidance](../../../AGENTS.md#fast-iteration).
-  Report the configurations and backends that ran, the observable checked,
-  and what remains unverified. A numerical check establishes behavior for the
-  tested inputs. Biological validation compares against independent observations.
+  Report the input a researcher can change, the observable it affects,
+  the configurations and backends that ran, and what remains unverified.

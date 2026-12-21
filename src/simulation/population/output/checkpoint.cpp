@@ -60,6 +60,13 @@ class Checkpoint_Columns
         range(pointer, pointer, pointer ? rows : 0);
     }
 
+    void chemistry(const resident_chemistry& state, cell_slot rows)
+    {
+        if (state.forks || state.apoptosis || state.membrane_contacts)
+            archive.expect<std::uint32_t>(0x43484d31, "molecular lifetime format");
+        state.checkpoint(*this, rows);
+    }
+
     void atp(resident_view view, cell_slot rows)
     {
         if (rows > std::numeric_limits<std::size_t>::max() / resident_atp_columns / sizeof(real))
@@ -240,7 +247,7 @@ void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_
     if (v.internalized_substrates)
         stream.column(v.internalized_substrates, static_cast<std::size_t>(count) * v.substrates_count);
     v.intracellular.checkpoint(stream, count);
-    v.chemistry.checkpoint(stream, count);
+    stream.chemistry(v.chemistry, count);
     v.hypoxia.checkpoint(stream, count);
     v.lineage.checkpoint(stream, count);
     if (v.metabolism.width)

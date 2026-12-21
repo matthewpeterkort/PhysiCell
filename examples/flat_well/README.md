@@ -1,5 +1,9 @@
 # Flat-well drug-response assay
 
+To explore a mechanism, start with [drug entry and activation](../../docs/well-study.md#distinguish-drug-entry-from-activation).
+Change the inward permeability or block phosphorylation. Inspect the parent
+drug and the active metabolite separately in the same well.
+
 Run a planar culture at several doses and compare live-cell counts with zero-dose
 vehicle wells. The included model is a numerical example with synthetic response
 parameters. For an experimental comparison, supply the actual cell-line model,
@@ -13,6 +17,82 @@ Use `--executable ./project_gpu` to run an existing standalone engine on a machi
 where it can execute. Validate the base YAML from the repository root with
 `./project_gpu --validate examples/flat_well/model.yaml`. The runner saves an ordinary engine
 `model.yaml` in each well directory for replay with the standalone CLI.
+
+## Compare molecular checkpoints
+
+Run a matched pair of synthetic wells with the [checkpoint model](checkpoint.yaml).
+
+```sh
+python examples/flat_well/run.py output/checkpoint --checkpoint --executable ./project_gpu
+```
+
+Both wells receive a growth signal at 60 minutes. One also receives a
+60-minute pulse of a damaging agent. The runner samples every 10 minutes
+through minute 900. Each `dose-*/seed-17/cell_readouts.csv` gives the
+cell ID, type, death flag and selected molecular values. Check the exact
+time of entry into phase 1 in `cell_fate.csv`. Use `lineage.csv` to split
+the history of the ID retained across division. A resting cell stays
+in G1 and has `quiescent=1`.
+
+The example separates two routes that influence the same decision.
+
+* A pulse creates an expected number of lesions. Damage slows p53
+  turnover. p53 induces p21, which binds active cyclin E–CDK2.
+  Repair can lower p53 and release the inhibition over time.
+* Mitogen promotes cyclin D production and suppresses p27 synthesis.
+  Relative pressure inhibits cyclin D production. Cyclin D activity
+  promotes Rb phosphorylation, freeing E2F to induce cyclin E. Cyclin E
+  binds CDK2. Active CDK2 reinforces E2F release, while p27 can bind
+  and inhibit the complex.
+
+The free active complex controls entry into S. The concentrations of
+free p21 and CDK2-bound p21 are different measurements. For total p21
+in this network, sum `chemical_pool_p21` and `chemical_pool_p21_CDK2`.
+Convert amounts to mM with `1000 * amount_fmol / total_volume`.
+Select any scalar snapshot quantities with `FlatWellAssay(cell_readouts=...)`.
+The runner writes one row per cell per sample, including dead cells
+that have yet to be removed. An empty selection skips this file.
+
+### Change a study without rebuilding
+
+This example disables one production reaction while retaining all other
+coefficients. The reference network is unchanged.
+
+```python
+from dataclasses import replace
+from pathlib import Path
+from physicell import Model
+
+model = Model.from_yaml("examples/flat_well/checkpoint.yaml", input_root=Path.cwd())
+cell = model.get_cell_type("cancer")
+base = cell.phenotype.intracellular_chemistry
+variant = base.with_reaction_rates({"p21_synthesis": 0})
+cell.configure(intracellular_chemistry=variant)
+Path("without-p21-induction.yaml").write_text(model.to_yaml())
+
+# A separate control varies repair alone.
+slow_repair = replace(base.dna_damage, repair_per_min=base.dna_damage.repair_per_min / 4)
+cell.configure(intracellular_chemistry=replace(base, dna_damage=slow_repair))
+Path("slower-repair.yaml").write_text(model.to_yaml())
+```
+
+Use the [settings reference](../../docs/settings-reference.md#binding-and-regulation)
+to replace the reactions, species names, field inputs and threshold
+measurements for another study. Each model can use a different set of
+reactions per cell type. The initial example uses one cell, uniform
+extracellular signals, deterministic lesion partition, effective protein
+production and turnover, and a concentration threshold for commitment.
+It does not resolve individual DNA lesions, receptor binding, transcriptional
+bursts, or the nutrient cost of producing each protein. The nucleotide,
+CDK2, Rb and E2F balances can be checked independently.
+
+The mechanism draws on [Heldt et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC5877942/),
+[Arora et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC5533606/) and
+[Fan and Meyer](https://pmc.ncbi.nlm.nih.gov/articles/PMC8924979/).
+Reaction rates, lesion yields and thresholds here are synthetic. No
+published AU565 response was used to select them. For validation, measure
+each pathway in the chosen line and reserve independent controls and
+perturbations to check the prediction.
 
 ## Define an assay
 
@@ -92,6 +172,62 @@ the authors' fitting-time smoothing. The source tables contain relative
 population measurements. Compare them with simulated observations using
 the same normalization, initial conditions, and sampling.
 
+### Reproduce the AU565 checks
+
+Use the pinned [study data](https://github.com/meyer-lab/DrugResponseModel.jl/tree/377638d2adde53065f995255a8636bd17b1a6cf4/data)
+and a built CLI. The commands below run from the PhysiCell root. On ARC
+run them inside a [Slurm compute allocation](../../docs/arc.md).
+Set `DATA` to the authors' `data` directory and choose a fresh `OUT` path.
+
+```sh
+export PYTHONPATH=python
+EX=examples/flat_well
+OUT=build/au565
+python "$EX/au565_delivery.py" "$DATA/AU565_round1" "$OUT/delivery" --executable ./project_gpu
+python "$EX/au565_phase_comparison.py" "$DATA/AU565_round1" "$DATA/CCDurations.xlsx" \
+  "$OUT/vehicle" --clock erlang --executable ./project_gpu
+python "$EX/au565_field_controls.py" "$DATA/AU565_round2and3_model_subset_level2.csv" \
+  "$DATA/CCDurations.xlsx" "$OUT/fields" --executable ./project_gpu
+```
+
+- `delivery.csv` checks each medium change in a cell-free well. The two
+  labels distinguish fresh material from material that should have left.
+- `population_comparison.csv` compares live counts and reporter fractions.
+  The script checks the event history against snapshots and saves the
+  starting assumptions in `inputs.json`. Use `--clock fixed`, `--clock
+  stochastic`, `--clock erlang --phase-age zero`, or `--timestep-minutes 15`
+  with the Erlang clock to repeat the timing checks. Use `--seed 29` and
+  `--seed 53` to repeat the seed-17 controls with different random draws.
+- The default `--drug Gemcitabine` selects the corresponding vehicle.
+  Repeat with `Doxorubicin`, `Lapatinib`, `Paclitaxel` and `Palbociclib`.
+  The observation importer accepts the same arm names. For a conditional
+  timing check, add `--phase-only-dose` in nM. The workbook provides
+  gemcitabine 5 and 10, lapatinib 25 and 50, and paclitaxel 2 and 3.
+  Those runs use treated phase durations as inputs. They cannot test
+  whether a drug produces the measured delay.
+- `fields.csv` groups descendants by exact founder ID and checks later
+  vehicle fields using each field's own initial count and phase fraction.
+  It assumes no cell exchange between fields.
+
+For the lineage check, point `THMM` to a trusted local checkout of the
+[published tracking code](https://github.com/meyer-lab/tHMM/tree/5efb3ea1d8c00733d34ff8bb80ca71772495c3e0).
+The exporter imports that checkout's spreadsheet reader, which needs pandas
+and openpyxl. Run the comparison against the gemcitabine vehicle above.
+
+```sh
+python "$EX/au565_lineage_intervals.py" "$THMM" "$OUT/intervals.csv"
+python "$EX/au565_lineage_comparison.py" "$DATA/AU565_round1" "$OUT/intervals.csv" \
+  "$OUT/vehicle" "$OUT/lineages"
+```
+
+`events.csv` keeps observed division, death and censoring counts by plate.
+`exits.csv` separates cells already in a phase at dosing from cells observed
+entering it. `daughters_48h.csv` compares division, death and continued
+G1 or S/G2 occupancy at the same daughter age. `sisters.csv` compares sister pairs with other families born
+in the same window and generation. Combine rates across plates by weighting
+each by its number of eligible pairs. See the
+[results and unresolved mechanisms](../../docs/au565-gemcitabine.md#what-the-paper-check-established).
+
 For a test of the spatial model, the
 [HMS LINCS seeding-density dataset](https://lincs.hms.harvard.edu/hafner-natmethods-2016/)
 reports cell counts and growth-rate inhibition across starting densities. Use
@@ -138,4 +274,73 @@ The matched vehicle and treated wells use the same synthetic model.
 ```sh
 PYTHONPATH=python python examples/flat_well/run.py build/mechanistic-sweep \
   --mechanistic --executable ./project_gpu
+```
+
+
+## Populated protocol, profiles and independent comparisons
+
+See the [study guide](../../docs/well-study.md) for the input contracts,
+reductions and numerical assumptions. Run these examples from the repository
+root. Each command uses a fresh output path.
+
+```sh
+export PYTHONPATH=python
+EX=examples/flat_well
+REV=$(git rev-parse HEAD)
+python -m physicell.study "$EX/study.yaml" build/well-pair --diagnostic \
+  --executable ./project_gpu --backend cuda --revision "$REV" --capacity 64
+python "$EX/study_controls.py" build/well-controls \
+  --executable ./project_gpu --backend cuda --revision "$REV"
+python "$EX/fork_pulse.py" build/fiber-pulse \
+  --executable ./project_gpu --backend cuda --revision "$REV"
+python "$EX/density_study.py" build/well-spacing \
+  --executable ./project_gpu --backend cuda --revision "$REV"
+```
+
+The controls include a zero bath, zero transport, uptake alone, efflux
+alone, blocked activation, both target branches, independent kinase routes,
+a second compound, clock and mesh changes. The density example varies
+repulsion independently of initial spacing. The pulse assay labels the
+initially active population and measures restart separately from new origins.
+
+To generate a [Gross study](https://pmc.ncbi.nlm.nih.gov/articles/PMC10257663/)
+use the [AU565 trial table](https://github.com/meyer-lab/DrugResponseModel.jl/tree/377638d2adde53065f995255a8636bd17b1a6cf4/data/AU565_round1)
+or the [HCC1143 release](https://www.synapse.org/Synapse:syn51239126).
+For HCC1143, place the HC00701, HC00901 and HC01301 metadata workbooks
+and corresponding level-2 CSVs in one input directory. Model generation
+only needs the workbooks. The released tables give 30-minute timestamps,
+while the methods say two hours. Use `--methods-cadence` to restrict the
+comparison to the two-hour subset.
+
+```sh
+python "$EX/gross_study.py" "$DATA/AU565_round1" build/gross.yaml
+python "$EX/gross_study.py" "$DATA/AU565_round1" build/palbociclib.yaml --drug Palbociclib
+python "$EX/gross_study.py" "$HCC" build/hcc1143.yaml --line HCC1143
+python "$EX/gross_study.py" "$DATA/AU565_round1" build/au565-run --well R1-T7 \
+  --run-diagnostic --executable ./project_gpu --backend cuda --revision "$REV"
+python "$EX/score_gross.py" build/au565-run "$DATA/AU565_round1" build/au565-score
+```
+
+The selected exposure includes its matched vehicle at both candidate fill
+volumes. Each well starts with 25,000 cells by default. Pass
+`--plating-cells cells.csv` to supply a
+[population at plating](../../docs/well-study.md#specify-the-cells-at-plating).
+Allow substantial
+space for compact snapshots. The diagnostic transfer uses synthetic cell
+profiles. Review `coverage.json` for missing measurements. The study's
+initial image is immediately after treatment. PhysiCell samples before
+the exchange at that instant, which preserves resident cell counts and
+avoids mistaking old medium for newly delivered drug.
+
+For independent observation checks, use the extracted
+[Fan data](https://zenodo.org/records/4960626) with SciPy,
+[Upadhya A008](https://zenodo.org/records/19927106) with h5py and
+[Ferrick source workbook](https://www.nature.com/articles/s42003-026-09590-2)
+with the standard library. These studies use different lines and reporter
+conventions. Their values remain outside the study's kinetic inputs.
+
+```sh
+python "$EX/checkpoint_references.py" fan "$FAN/sample_data/Data" build/fan-reference
+python "$EX/checkpoint_references.py" upadhya "$A008" build/kinase-reference
+python "$EX/checkpoint_references.py" ferrick "$FERRICK_XLSX" build/mitogen-reference
 ```

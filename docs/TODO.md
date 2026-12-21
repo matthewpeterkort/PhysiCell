@@ -31,6 +31,7 @@ Track engine changes, scientific validation and the checks each stage must pass 
 
 ## Flat-well cancer assays
 
+- [ ] [Connect the well protocol, independently sourced cell and drug inputs, and mechanistic cell fate](well-drug-response-plan.md).
 - [ ] [Build configurable flat-well cancer assays](au565-gemcitabine.md) with
   reusable exposure schedules, intracellular kinetics, replication, and
   observation inputs. Use the OHSU AU565 gemcitabine experiment as the first

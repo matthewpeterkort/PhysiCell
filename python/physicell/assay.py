@@ -55,6 +55,8 @@ class FlatWellAssay:
     Times and concentrations use the model's declared units. Every dose condition
     uses the same seeds and bath schedule. A bath event replaces the named drug
     field uniformly. Other medium changes can be supplied in the base model.
+    Select scalar snapshot columns in cell_readouts to save per-cell time
+    courses in each well directory, including exact IDs and death flags.
     """
 
     model: Model
@@ -68,6 +70,7 @@ class FlatWellAssay:
     phase_bins: Mapping[str, Sequence[int]] | None = None
     record_lineage: bool = False
     record_material: bool = False
+    cell_readouts: Sequence[str] = ()
 
     def run(
         self,
@@ -134,6 +137,11 @@ class FlatWellAssay:
         names = [window.name for window in windows]
         if "well" in names or len(set(names)) != len(names):
             raise ValueError("Fields of view need unique names other than well")
+        readouts = tuple(self.cell_readouts)
+        reserved = {"dose", "seed", "time", "ID", "cell_type", "dead"}
+        if (isinstance(self.cell_readouts, str) or any(not isinstance(n, str) or not n for n in readouts)
+                or reserved.intersection(readouts) or len(set(readouts)) != len(readouts)):
+            raise ValueError("cell_readouts requires distinct scalar names beyond dose, seed, time, ID, cell_type and dead")
 
         binary = Path(executable).resolve(strict=True) if executable is not None else None
         root = Path(output_dir).resolve()
@@ -154,6 +162,7 @@ class FlatWellAssay:
             "fields_of_view": [{"name": window.name, "x": window.x, "y": window.y} for window in windows],
             "record_lineage": self.record_lineage,
             "record_material": self.record_material,
+            **({"cell_readouts": readouts} if readouts else {}),
         }, indent=2) + "\n", encoding="utf-8")
 
         controls = {}
@@ -194,6 +203,8 @@ class FlatWellAssay:
                         subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, check=True)
                     result = _read_result(case, None)
                 frames = _assay_frames(result.snapshots, dt, interval_steps, duration_steps)
+                if readouts:
+                    _save_cell_readouts(case / "cell_readouts.csv", frames, dose, seed, readouts)
                 counts = _well_counts(frames)
                 if windows or phase_bins:
                     observations.extend(_field_observations(frames, dose, seed, windows, phase_bins))
@@ -255,6 +266,21 @@ class FlatWellAssay:
                 writer.writerow(("dose", "seed", "time", "compartment", "quantity", "fmol"))
                 writer.writerows(material)
         return counts_path
+
+
+def _save_cell_readouts(path, frames, dose, seed, readouts):
+    columns = ("ID", "cell_type", "dead", *readouts)
+    first = next(iter(frames.values()))
+    scalar = {c["name"] for c in first.metadata["cells"]["columns"] if c["size"] == 1}
+    if missing := set(columns) - scalar:
+        raise ValueError(f"Expected scalar cell readouts. Missing or vector columns {sorted(missing)}")
+    with path.open("x", newline="", encoding="utf-8") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(("dose", "seed", "time", *columns))
+        for frame in frames.values():
+            if frame.cell_count:
+                values = (frame.cell_column(column) for column in columns)
+                writer.writerows((dose, seed, frame.simulation_time, *row) for row in zip(*values, strict=True))
 
 
 def _growth_rate_inhibition(live: int, initial: int, control: int, initial_control: int) -> float | None:

@@ -84,9 +84,10 @@ using namespace BioFVM;
 
 namespace PhysiCell{
 
-void Resident_Population::insert(std::span<const BioFVM::scheduled_cell> batch)
+std::uint64_t Resident_Population::insert(std::span<const BioFVM::scheduled_cell> batch,
+                         std::span<const BioFVM::initial_measurement> measurements)
 {
-    BioFVM::insert_resident_cells(*resident_cells, batch);
+    return BioFVM::insert_resident_cells(*resident_cells, batch, measurements);
 }
 
 std::vector<lineage_event> Resident_Population::advance(double t, bool track_lineage)
@@ -99,13 +100,13 @@ std::vector<lineage_event> Resident_Population::advance(double t, bool track_lin
 	    cycle_elapsed > steps.phenotype - 0.5 * steps.diffusion ? cycle_elapsed : 0.0;
 	const auto mechanics_step = !initialized ? steps.mechanics :
 	    mechanics_elapsed > steps.mechanics - 0.5 * steps.diffusion ? mechanics_elapsed : 0.0;
-	advance_resident_cells(*resident_cells, steps.diffusion, cycle_step, mechanics_step, t);
+	const bool can_emit_events = advance_resident_cells(*resident_cells, steps.diffusion, cycle_step, mechanics_step, t);
 	if (cycle_step > 0.0)
 		last_cell_cycle_time = t;
 	if (mechanics_step > 0.0)
 		last_mechanics_time = t;
 	initialized = true;
-    return track_lineage && (cycle_step > 0 || mechanics_step > 0) ? drain_lineage_events(*resident_cells) :
+    return track_lineage && can_emit_events ? drain_lineage_events(*resident_cells) :
            std::vector<lineage_event>{};
 }
 

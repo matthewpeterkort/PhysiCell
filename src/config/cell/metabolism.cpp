@@ -45,7 +45,7 @@ Membrane_Exchange read_membrane(const Metabolism& metabolism, const std::string&
     const auto release = node.get("lysis_release_fraction").as_double(0);
     const auto transfer = node.get("ingestion_transfer_fraction").as_double(0);
     for (const auto& [label, value, allow_zero] : std::array{
-             std::tuple{"kin", kin, false}, std::tuple{"kout", kout, false},
+             std::tuple{"kin", kin, transport_only}, std::tuple{"kout", kout, transport_only},
              std::tuple{"initial_concentration", initial, true},
              std::tuple{"lysis_release_fraction", release, true},
              std::tuple{"ingestion_transfer_fraction", transfer, true}})

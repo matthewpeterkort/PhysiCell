@@ -1,9 +1,11 @@
-"""Convert the published AU565 gemcitabine time series to long-form observations."""
+"""Convert published AU565 single-drug time series to long-form observations."""
 
 import argparse
 import csv
 import math
 from pathlib import Path
+
+DRUGS = ("Gemcitabine", "Doxorubicin", "Lapatinib", "Paclitaxel", "Palbociclib")
 
 
 def read_series(path, trial_columns):
@@ -24,20 +26,33 @@ def read_series(path, trial_columns):
         return series
 
 
-def observations(source):
-    """Yield published dose, replicate, time, and phase measurements."""
+def concentrations(source, drug="Gemcitabine"):
+    """Read only the protocol's nominal concentrations in nM."""
+    if drug not in DRUGS:
+        raise ValueError(f"Unknown AU565 single-drug arm {drug}")
     with (source / "concentrations.csv").open(newline="", encoding="utf-8-sig") as stream:
-        dose_rows = [row[1:] for row in csv.reader(stream) if row and row[0].strip().lower() == "gemcitabine"]
+        rows = [(row[0].strip().lower(), row[1:]) for row in csv.reader(stream) if row]
+    dose_rows = [values for name, values in rows if name == drug.lower()]
+    if drug == "Palbociclib" and not dose_rows:
+        # The pinned table omits this row. setup_data in the authors' importData.jl
+        # selects the lapatinib series, confirmed by the AU00602 plate map.
+        dose_rows = [values for name, values in rows if name == "lapatinib"]
     if len(dose_rows) != 1:
-        raise ValueError("Expected one gemcitabine concentration row")
+        raise ValueError(f"Expected one {drug} concentration row")
     doses = [float(value) for value in dose_rows[0]]
     if (not doses or doses[0] != 0 or len(set(doses)) != len(doses)
             or any(not math.isfinite(dose) or dose < 0 for dose in doses)):
         raise ValueError("Expected distinct nonnegative doses starting with the zero-dose control")
+    return doses
+
+
+def observations(source, drug="Gemcitabine"):
+    """Yield published dose, replicate, time, and phase measurements."""
+    doses = concentrations(source, drug)
     trials = [f"trial{index}" for index in range(1, len(doses) + 1)]
     for replicate in range(1, 4):
-        phase = read_series(source / f"Gemcitabine{replicate}.csv", trials)
-        population = read_series(source / f"Gemcitabine{replicate}_pop.csv", trials)
+        phase = read_series(source / f"{drug}{replicate}.csv", trials)
+        population = read_series(source / f"{drug}{replicate}_pop.csv", trials)
         if phase.keys() != population.keys():
             raise ValueError(f"Replicate {replicate}: phase and population observation times differ")
         for time, fractions in phase.items():
@@ -56,9 +71,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path, help="Path to the authors' data/AU565_round1 directory")
     parser.add_argument("output", type=Path, help="Output observation CSV")
+    parser.add_argument("--drug", choices=DRUGS, default="Gemcitabine")
     args = parser.parse_args()
     try:
-        rows = list(observations(args.source))
+        rows = list(observations(args.source, args.drug))
     except (OSError, TypeError, ValueError) as error:
         parser.error(str(error))
     with args.output.open("x", newline="", encoding="utf-8") as stream:

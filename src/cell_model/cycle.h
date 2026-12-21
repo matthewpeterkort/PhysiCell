@@ -69,6 +69,7 @@
 #define PHYSICELL_CYCLE_H
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -105,6 +106,7 @@ class Phase_Link
 	bool fixed_duration;
 
 	bool arrest_until_rupture = false;
+	std::uint8_t erlang_stages = 0;
 
 	Phase_Link(); // done
 };

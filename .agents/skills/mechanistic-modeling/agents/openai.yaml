@@ -1,0 +1,4 @@
+interface:
+  display_name: "Mechanistic modeling"
+  short_description: "Check which biological controls researchers can vary"
+  default_prompt: "Use $mechanistic-modeling to map the critical interventions to configurable inputs and observables, identify gaps, and verify the differences with paired controls."

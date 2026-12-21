@@ -230,6 +230,8 @@ struct resident_mechanics_contact
     resident_rule_contacts<sorted> observe;
     resident_contact_event<rule_driven_attack> propose;
 
+    KOKKOS_FUNCTION void touch(cell_slot other) const { observe.touch(other); }
+
     KOKKOS_FUNCTION void operator()(cell_slot other, unsigned int draw)
     {
         observe(other, draw);

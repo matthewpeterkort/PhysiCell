@@ -37,6 +37,8 @@ struct resident_membrane
 {
     real inward, outward, initial, release, transfer;
     bool storage_only = false;
+
+    PC_HOST_DEVICE bool exchanges() const { return inward > 0 || outward > 0; }
 };
 
 struct resident_atp

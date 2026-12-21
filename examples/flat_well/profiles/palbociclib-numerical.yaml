@@ -1,0 +1,14 @@
+name: numerical-palbociclib-inputs
+revision: "1"
+evidence: &numeric
+  status: synthetic
+  source: Numerical perturbations specified with this example
+  condition: Closed mixed bath with synthetic epithelial cells
+  method: Exercise independent transport and target mechanisms
+  uncertainty: Unknown in biological cells
+  conversion: Values specified directly in the stated units
+settings: {}
+parameters:
+  influx: {quantity: Inward permeability, compartment: plasma membrane, units: um/min, values: [20], evidence: *numeric}
+  efflux: {quantity: Outward permeability, compartment: plasma membrane, units: um/min, values: [10], evidence: *numeric}
+  binding: {quantity: Effective binding to cyclin D kinase, compartment: cell, units: 1/(mM min), values: [4000], evidence: *numeric}

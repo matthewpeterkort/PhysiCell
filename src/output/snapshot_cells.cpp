@@ -289,6 +289,39 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(state.stress);
 		value(state.arrested);
 	}
+	if (snapshot.tracks_damage)
+		value(snapshot.dna_damage[slot].lesions);
+	if (snapshot.gates_entry)
+		value(snapshot.checkpoints[slot].quiescent);
+	if (snapshot.tracks_forks)
+	{
+		const auto& sites = snapshot.forks[slot];
+		const auto& profile = snapshot.fork_profiles[snapshot.cell(slot).type];
+		const auto& p = profile.forks;
+		value(sites.phosphorylated);
+		value(sites.fired);
+		value(sites.active);
+		value(sites.stalled);
+		value(sites.restarted);
+		value(sites.collapsed);
+		value(sites.completed);
+		value(p.enabled() ? (profile.replication.target - snapshot.replication[slot].progress) / p.fmol_per_bp : 0);
+		value(sites.unresolved_bp);
+		value(sites.inherited_bp);
+		value(sites.repaired_bp);
+		value(sites.inherited_loci(p));
+		value(sites.firing_time);
+		value(sites.synthesis_time);
+	}
+	if (snapshot.tracks_apoptosis)
+	{
+		const auto& state = snapshot.apoptosis[slot];
+		value(state.cleaved_fraction());
+		value(state.commitment_time);
+		value(state.pending());
+	}
+	if (snapshot.tracks_contacts)
+		value(snapshot.membrane_contacts[slot]);
 	if (snapshot.tracks_atp)
 		for (unsigned int i = 0; i < resident_atp_columns; ++i)
 			value(snapshot.atp_rates.empty() ? 0 : snapshot.atp_rates[slot * resident_atp_columns + i]);

@@ -1,0 +1,147 @@
+# Illustrative single-cell well, in minutes, microns, fmol and mM.
+# Parameters are synthetic. This is a mechanism test, not a cell-line profile.
+domain: {x_min: -20, x_max: 20, y_min: -20, y_max: 20, z_min: -20, z_max: 20, dx: 40, dy: 40, dz: 40, use_2D: true}
+overall: {max_time: 900, time_units: min, space_units: micron, dt_diffusion: 1, dt_mechanics: 1, dt_phenotype: 1}
+options: {virtual_wall_at_domain_edge: true, disable_automated_spring_adhesions: true, random_seed: 17}
+track_lineage: true
+save:
+  full_data: {enable: true, interval: 10}
+microenvironment_setup:
+  substrates:
+    - name: mitogen
+      units: mM
+      initial_condition: 0
+      physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    - name: damaging_agent
+      units: mM
+      initial_condition: 0
+      physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+medium_schedule:
+  - {time: 60, substrate: mitogen, fraction: 1, concentration: 0.00004}
+  - {time: 60, substrate: damaging_agent, fraction: 1, concentration: 0.001}
+  - {time: 120, substrate: damaging_agent, fraction: 1, concentration: 0}
+cell_definitions:
+  - name: cancer
+    ID: 0
+    phenotype:
+      cycle:
+        code: 6
+        initial_phase: 0
+        phase_durations:
+          - {index: 1, value: 300, fixed_duration: true}
+          - {index: 2, value: 100, fixed_duration: true}
+          - {index: 3, value: 30, fixed_duration: true}
+      death:
+        - {code: 100, name: apoptosis, death_rate: 0}
+        - {code: 101, name: necrosis, death_rate: 0}
+      volume: {total: 2494, nuclear: 540, fluid_fraction: 0.75}
+      intracellular_chemistry:
+        substeps: 8
+        species:
+          - {name: dNTP, initial_fmol: 24}
+          - {name: p53, initial_fmol: 0.000008}
+          - {name: p21}
+          - {name: p27, initial_fmol: 0.0001}
+          - {name: cyclin_D}
+          - {name: Rb_E2F, initial_fmol: 0.0001, inventory: {Rb: 1, E2F: 1}}
+          - {name: phospho_Rb, inventory: {Rb: 1}}
+          - {name: Rb, inventory: {Rb: 1}}
+          - {name: E2F, inventory: {E2F: 1}}
+          - {name: cyclin_E}
+          - {name: CDK2, initial_fmol: 0.0001, inventory: {CDK2: 1}}
+          - {name: active_CDK2, inventory: {CDK2: 1}}
+          - {name: p21_CDK2, inventory: {CDK2: 1}}
+          - {name: p27_CDK2, inventory: {CDK2: 1}}
+        dna_damage:
+          lesions_per_min: 0.25
+          induction_regulators:
+            - {source: substrate, name: damaging_agent, effect: activate, half: 0.0001, units: mM, hill: 1}
+          repair_per_min: 0.012
+          synthesis_lesions_per_fmol: 0.1
+          daughter_fraction: 0.5
+        reactions:
+          # Lesions stabilize p53. The p53 response induces p21 production.
+          - {name: p53_synthesis, rate: 0.0000008, products: {p53: 1}, external: true}
+          - name: p53_turnover
+            law: first_order
+            driver: p53
+            rate: 0.1
+            reactants: {p53: 1}
+            external: true
+            regulators:
+              - {source: dna_damage, effect: inhibit, half: 2, units: lesions, hill: 2}
+          - name: p21_synthesis
+            rate: 0.000002
+            products: {p21: 1}
+            external: true
+            regulators:
+              - {source: species, name: p53, effect: activate, half: 0.000012, units: mM, hill: 4}
+          - {name: p21_turnover, law: first_order, driver: p21, rate: 0.012, reactants: {p21: 1}, external: true}
+          # Mitogen and local compression regulate growth signals.
+          - name: cyclin_D_synthesis
+            rate: 0.0000015
+            products: {cyclin_D: 1}
+            external: true
+            regulators:
+              - {source: substrate, name: mitogen, effect: activate, half: 0.00001, units: mM, hill: 2}
+              - {source: pressure, effect: inhibit, half: 1, units: none, hill: 2}
+          - {name: cyclin_D_turnover, law: first_order, driver: cyclin_D, rate: 0.02, reactants: {cyclin_D: 1}, external: true}
+          - name: p27_synthesis
+            rate: 0.000002
+            products: {p27: 1}
+            external: true
+            regulators:
+              - {source: substrate, name: mitogen, effect: inhibit, half: 0.00001, units: mM, hill: 2}
+          - {name: p27_turnover, law: first_order, driver: p27, rate: 0.02, reactants: {p27: 1}, external: true}
+          # Effective cyclin D kinase activity releases E2F. Active CDK2 reinforces release.
+          - name: Rb_phosphorylation
+            law: first_order
+            driver: Rb_E2F
+            rate: 0.05
+            reactants: {Rb_E2F: 1}
+            products: {phospho_Rb: 1, E2F: 1}
+            regulators:
+              - {source: species, name: cyclin_D, effect: activate, half: 0.000012, units: mM, hill: 2}
+              - {source: species, name: p27, effect: inhibit, half: 0.00002, units: mM, hill: 2}
+          - name: CDK2_feedback
+            law: first_order
+            driver: Rb_E2F
+            rate: 0.08
+            reactants: {Rb_E2F: 1}
+            products: {phospho_Rb: 1, E2F: 1}
+            regulators:
+              - {source: species, name: active_CDK2, effect: activate, half: 0.00001, units: mM, hill: 2}
+          - {name: Rb_dephosphorylation, law: first_order, driver: phospho_Rb, rate: 0.015, reactants: {phospho_Rb: 1}, products: {Rb: 1}}
+          - {name: bind_E2F, law: mass_action, rate: 2000, reactants: {Rb: 1, E2F: 1}, products: {Rb_E2F: 1}}
+          - name: cyclin_E_synthesis
+            phase: 0
+            rate: 0.0000015
+            products: {cyclin_E: 1}
+            external: true
+            regulators:
+              - {source: species, name: E2F, effect: activate, half: 0.000012, units: mM, hill: 2}
+          - {name: cyclin_E_turnover, law: first_order, driver: cyclin_E, rate: 0.02, reactants: {cyclin_E: 1}, external: true}
+          - {name: activate_CDK2, law: mass_action, rate: 3000, reactants: {cyclin_E: 1, CDK2: 1}, products: {active_CDK2: 1}}
+          - {name: dissociate_CDK2, law: first_order, driver: active_CDK2, rate: 0.01, reactants: {active_CDK2: 1}, products: {cyclin_E: 1, CDK2: 1}}
+          - {name: bind_p21, law: mass_action, rate: 10000, reactants: {p21: 1, active_CDK2: 1}, products: {p21_CDK2: 1}}
+          - {name: release_p21, law: first_order, driver: p21_CDK2, rate: 0.02, reactants: {p21_CDK2: 1}, products: {p21: 1, active_CDK2: 1}}
+          - {name: bind_p27, law: mass_action, rate: 6000, reactants: {p27: 1, active_CDK2: 1}, products: {p27_CDK2: 1}}
+          - {name: release_p27, law: first_order, driver: p27_CDK2, rate: 0.04, reactants: {p27_CDK2: 1}, products: {p27: 1, active_CDK2: 1}}
+        molecular_checkpoint:
+          phase: 0
+          next_phase: 1
+          mode: molecular
+          activity: active_CDK2
+          pause_mM: 0.000002
+          resume_mM: 0.000005
+          commit_mM: 0.000012
+        replication:
+          phase: 1
+          exit_phase: 2
+          nucleotide: dNTP
+          target_fmol: 10
+          rate_fmol_per_min: 0.025
+initial_conditions:
+  cell_positions: {type: csv, enabled: true, folder: examples/flat_well, filename: mechanistic_cells.csv}
+user_parameters:
+  number_of_cells: {type: int, value: 0}

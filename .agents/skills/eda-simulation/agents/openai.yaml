@@ -1,0 +1,7 @@
+interface:
+  display_name: "Compare a PhysiCell study"
+  short_description: "Compare specified readouts with lab measurements"
+  default_prompt: "Use $eda-simulation to compare the requested readout and controls with the supplied measurements and report the discrepancies and limits."
+
+policy:
+  allow_implicit_invocation: false

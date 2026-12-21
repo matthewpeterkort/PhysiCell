@@ -1,8 +1,12 @@
 # Repository skills
 
+Use [mechanistic-modeling](.agents/skills/mechanistic-modeling/SKILL.md) for biological model design and study inputs. Treat a paper as a source of interventions, mechanisms, and readouts. Verify that researchers can vary each critical input and observe its effect. An unknown rate can stay unknown in the study while a labeled numerical example exercises the mechanism.
+
 For any simulator feature or engine review, read [design-engine-features](.agents/skills/design-engine-features/SKILL.md) before editing model inputs, resident state, kernels, lifecycle or output. Follow it again when reviewing the diff. Give each stateful feature a named type that owns its transitions. Keep shared phases focused on ordering. After a resume or compaction, read the file directly if its guidance is missing from context.
 
-Model authors supply the biological inputs and decide where they apply. Use explicit fields, rates, thresholds, yields and couplings with units. Keep example values out of engine defaults. Only fit parameters or compare with studies when the user asks. A numerical test shows that the simulator follows its inputs. It cannot establish biological validity.
+The engine enforces conservation and shared resource budgets. Model authors choose the mechanisms and supply explicit fields, rates, thresholds, yields, and couplings with units. Keep example values out of engine defaults. A numerical test shows that the simulator follows its inputs. It cannot establish biological validity.
+
+Finish feature work once the requested controls and their observable effects are verified. Compare with study measurements only when the user asks. Fitting parameters requires a separate explicit request.
 
 To make the following upstream skills available after cloning or switching branches, run `git submodule update --init --recursive`. Each submodule checks out the revision pinned by PhysiCell.
 
@@ -21,5 +25,13 @@ Use [Where to change the code](docs/engine-architecture.md#where-to-change-the-c
 - Batch related native edits and run the targeted check on one backend first. Build the second backend and run broader regressions before handing off the native changes for review.
 
 ## Verification
+
+Choose the smallest test that reaches the behavior in question.
+
+| Question | Verification |
+| --- | --- |
+| Does a molecular equation or event work in isolation? | Run `make check-molecular` locally for intracellular chemistry, replication, and apoptosis. The host `make check` suite runs the same binary in CI. |
+| Does the engine consume the event and update cell fate? | Run the smallest existing integration case that exercises the transition, including a disabled control. Use a CPU backend when it exercises the same path. |
+| Does an effect depend on population scale, spatial coupling, or a specific device? | Use a representative run at the scale or on the backend the question requires. |
 
 Check the affected inputs through Python and direct YAML. For interacting mechanisms, trace one change through the cell and the shared field, check the resource balance and confirm the disabled case. Report what was tested, any gaps, and any input migration that changes older runs.

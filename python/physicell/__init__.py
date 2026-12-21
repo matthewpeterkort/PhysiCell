@@ -29,7 +29,17 @@ from .biology import (
     PressureInhibition,
     VesselExchange,
 )
-from .chemistry import IntracellularChemistry, IntracellularReaction, IntracellularSpecies, Replication
+from .chemistry import (
+    DNADamage,
+    IntracellularChemistry,
+    IntracellularReaction,
+    IntracellularSpecies,
+    IntrinsicApoptosis,
+    MolecularCheckpoint,
+    ReactionRegulator,
+    Replication,
+    ReplicationForks,
+)
 from .config import (
     AdvancedChemotaxis,
     Chemotaxis,
@@ -68,6 +78,7 @@ __all__ = [
     "Cycle",
     "DeathModel",
     "DeathParameters",
+    "DNADamage",
     "Domain",
     "FiberMatrix",
     "Glycolysis",
@@ -77,6 +88,7 @@ __all__ = [
     "IntracellularChemistry",
     "IntracellularReaction",
     "IntracellularSpecies",
+    "IntrinsicApoptosis",
     "MaintenanceDemand",
     "Mechanics",
     "MediumChange",
@@ -86,6 +98,7 @@ __all__ = [
     "MinimumBiomass",
     "MinimumSupply",
     "Model",
+    "MolecularCheckpoint",
     "Motility",
     "Oxidation",
     "PerfusedVessels",
@@ -93,7 +106,9 @@ __all__ = [
     "PhaseTransition",
     "Phenotype",
     "PressureInhibition",
+    "ReactionRegulator",
     "Replication",
+    "ReplicationForks",
     "RunResult",
     "Secretion",
     "Snapshot",

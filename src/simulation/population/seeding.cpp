@@ -3,6 +3,7 @@
 #include "storage/profile_setup.h"
 #include "storage/columns.h"
 #include "simulation/cell/random.h"
+#include "simulation/cell/chemical_seed.h"
 #include "simulation/spatial/bin_membership.h"
 
 #include <algorithm>
@@ -177,6 +178,62 @@ static void resident_order_initial_bins(std::size_t work_items, unsigned int vox
     });
 }
 
+static void apply_measurements(resident_view view, cell_slot first, std::span<const initial_measurement> input)
+{
+    if (input.empty())
+        return;
+    device_buffer<initial_measurement> staging;
+    staging.reserve(std::min<std::size_t>(input.size(), resident_transfer_rows));
+    while (!input.empty())
+    {
+        auto count = std::min(input.size(), staging.capacity());
+        while (count < input.size() && count && input[count].row == input[count - 1].row)
+            --count;
+        if (!count)
+            throw std::length_error("One measurement row exceeds the staging buffer");
+        const auto* values = staging.upload(input.first(count));
+        Kokkos::parallel_for("seed_measurements", RowRange(ExecutionSpace{}, 0, count), KOKKOS_LAMBDA(std::size_t i) {
+            const auto row = values[i].row;
+            if (i && values[i - 1].row == row)
+                return;
+            auto end = i + 1;
+            while (end < count && values[end].row == row)
+                ++end;
+            const auto slot = first + row;
+            auto& cell = view.cells[slot];
+            const auto& chemistry = view.chemistry;
+            // Establish phase first even when its CSV column comes last.
+            for (auto j = i; j < end; ++j)
+            {
+                const auto& entry = values[j];
+                if (entry.quantity != measured_quantity::phase)
+                    continue;
+                cell.phase = view.types[cell.type].live_phase + entry.index;
+                cell.elapsed = 0;
+                if (view.nuclear_target)
+                    view.nuclear_target[slot] *= entry.value;
+                if (view.cytoplasmic_target)
+                    view.cytoplasmic_target[slot] *= entry.value;
+                chemistry.seed(slot, cell.type, cell.phase, cell.total_volume, view.seed, cell.id);
+            }
+            for (auto j = i; j < end; ++j)
+                if (values[j].quantity == measured_quantity::elapsed)
+                    cell.elapsed = values[j].value;
+            if (!chemistry.profiles)
+                return;
+            const chemical_seed seed{chemistry.profiles[cell.type], chemistry.species,
+                chemistry.width ? &chemistry.internal(slot, 0) : nullptr,
+                view.intracellular.width ? view.intracellular.row(slot).data() : nullptr,
+                chemistry.replication ? chemistry.replication + slot : nullptr,
+                chemistry.damage ? chemistry.damage + slot : nullptr};
+            for (auto j = i; j < end; ++j)
+                seed.assign(values[j]);
+            chemistry.reset_checkpoint(slot, cell.type, cell.phase, cell.total_volume);
+        });
+        input = input.subspan(count);
+    }
+}
+
 void load_imports(gpu_resident_cells& p, const Population_Setup& initial,
                          std::span<const resident_seed> seeds_by_type, resident_profile_tables& profiles)
 {
@@ -225,6 +282,7 @@ void load_imports(gpu_resident_cells& p, const Population_Setup& initial,
             offset += rows;
         }
     }
+    apply_measurements(p.view, 0, initial.measurements);
     // Seed kernels clear each rate row. Overlay imported rates once, in slot order.
     if (!initial.initial_rates.empty())
         upload_bytes(p.view.rule_state.rates, initial.initial_rates.data(), initial.initial_rates.size() * sizeof(real));
@@ -282,10 +340,11 @@ static void link_insertions(resident_view view, cell_slot first, cell_slot end)
     });
 }
 
-void insert_resident_cells(gpu_resident_cells& p, std::span<const scheduled_cell> batch)
+std::uint64_t insert_resident_cells(gpu_resident_cells& p, std::span<const scheduled_cell> batch,
+                                    std::span<const initial_measurement> measurements)
 {
     if (batch.empty())
-        return;
+        return gpu_no_cell;
     if (!p.insertion_seeds.data())
         throw std::logic_error("Scheduled cell templates are missing");
     const auto started = std::chrono::steady_clock::now();
@@ -315,6 +374,7 @@ void insert_resident_cells(gpu_resident_cells& p, std::span<const scheduled_cell
                                  });
         offset += rows;
     }
+    apply_measurements(p.view, first, measurements);
     if (p.view.members)
     {
         // Linked mechanics observes stable insertion order inside each voxel.
@@ -330,5 +390,6 @@ void insert_resident_cells(gpu_resident_cells& p, std::span<const scheduled_cell
                   << staging.capacity() * sizeof(scheduled_cell) << " upload_bytes " << batch.size_bytes()
                   << " seconds " << std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count()
                   << '\n';
+    return first_id;
 }
 } // namespace BioFVM

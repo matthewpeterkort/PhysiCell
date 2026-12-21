@@ -125,6 +125,12 @@ static void load_cells_csv_v1(std::istream& file, std::string line, const std::s
 	} while (std::getline(file, line));
 }
 
+static bool chemical_column(std::string_view label)
+{
+    return label.starts_with("pool_fmol.") || label == "replication_fraction" || label == "dna_lesions" ||
+           label == "dna_nucleotide_fmol" || label == "dna_analog_fmol";
+}
+
 struct Cell_Column
 {
     std::string label;
@@ -146,6 +152,8 @@ static std::vector<Cell_Column> cell_columns(const std::string& header, const Si
             column.behavior = initial_phase_index;
         else if (label == "phase_elapsed")
             column.behavior = initial_phase_elapsed;
+        else if (chemical_column(label))
+            column.behavior = initial_chemistry;
         else if (const auto index = signals.find_behavior_index(label); index >= 0)
             column.behavior = index;
     }
@@ -214,7 +222,7 @@ static void process_csv_v2_line(std::string_view line, const std::vector<Cell_Co
     {
         const auto value = tokens[column];
         const auto& [label, behavior] = columns[column];
-        if (value.empty() || value.front() == 's' || value.front() == 'S')
+        if (value.empty() || (behavior != initial_chemistry && (value.front() == 's' || value.front() == 'S')))
         {
             std::cout << "\tNote: Skipping " << label << " for this cell.\n";
             continue;
@@ -303,14 +311,24 @@ void load_initial_cells_csv(const std::string& filename, const Signal_Behavior& 
 
 void load_scheduled_positions_csv(const std::string& filename,
     const std::function<void(std::string_view, const std::array<double, 3>&)>& append,
+    const std::function<void(std::string_view, double)>& measure,
     const std::function<void(std::size_t)>& reserve)
 {
     auto file = open_cell_csv(filename);
     std::string line;
-    if (!std::getline(file, line) || (line != "x,y,z,type" && line != "x,y,z,type\r"))
+    if (!std::getline(file, line))
         throw std::invalid_argument("Scheduled cell CSV requires the x,y,z,type header");
-    std::vector<std::string_view> tokens;
-    tokens.reserve(4);
+    if (!line.empty() && line.back() == '\r')
+        line.pop_back();
+    const auto header = line;
+    std::vector<std::string_view> labels, tokens;
+    split_cell_row(header, labels);
+    if (labels.size() < 4 || labels[0] != "x" || labels[1] != "y" || labels[2] != "z" || labels[3] != "type")
+        throw std::invalid_argument("Scheduled cell CSV requires the x,y,z,type header");
+    for (std::size_t i = 4; i < labels.size(); ++i)
+        if (!chemical_column(labels[i]) && labels[i] != "phase_index" && labels[i] != "phase_elapsed")
+            throw std::invalid_argument("Unsupported scheduled cell measurement " + std::string(labels[i]));
+    tokens.reserve(labels.size());
     reserve_cell_rows(file, filename, reserve);
     while (std::getline(file, line))
     {
@@ -319,12 +337,15 @@ void load_scheduled_positions_csv(const std::string& filename,
         if (line.empty())
             continue;
         split_cell_row(line, tokens);
-        if (tokens.size() != 4)
+        if (tokens.size() < 4 || tokens.size() > labels.size())
             throw std::invalid_argument("Scheduled cell CSV requires x,y,z,type rows");
         const std::array position{
             parse_cell_csv_number(tokens[0], "x"), parse_cell_csv_number(tokens[1], "y"),
             parse_cell_csv_number(tokens[2], "z")};
         append(tokens[3], position);
+        for (std::size_t i = 4; i < tokens.size(); ++i)
+            if (!tokens[i].empty())
+                measure(labels[i], parse_cell_csv_number(tokens[i], labels[i]));
     }
     if (file.bad())
         throw std::runtime_error("Cannot read initial cell CSV " + filename);

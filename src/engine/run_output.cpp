@@ -81,6 +81,16 @@ void Run_Output::start(const PhysiCell_Settings& settings, const Run_Options& op
     until_checkpoint = options.checkpoint_interval.value_or(0);
 }
 
+void Run_Output::write_insertions(double time, std::uint64_t first, std::size_t count)
+{
+    if (!lineage.is_open())
+        return;
+    lineage << std::setprecision(17);
+    for (std::size_t row = 0; row < count; ++row)
+        lineage << time << ",insertion," << first + row << ",\n";
+    lineage.flush();
+}
+
 void Run_Output::write_lineage(double time, std::span<const BioFVM::lineage_event> events)
 {
     if (events.empty())
@@ -89,7 +99,7 @@ void Run_Output::write_lineage(double time, std::span<const BioFVM::lineage_even
     for (const auto& event : events)
     {
         using BioFVM::lineage_event_kind;
-        if (event.kind == lineage_event_kind::phase_change || event.kind == lineage_event_kind::death_onset)
+        if (event.kind != lineage_event_kind::division && event.kind != lineage_event_kind::loss)
         {
             if (!fate.is_open())
             {
@@ -97,6 +107,15 @@ void Run_Output::write_lineage(double time, std::span<const BioFVM::lineage_even
                 fate.exceptions(std::ios::failbit | std::ios::badbit);
                 fate.imbue(std::locale::classic());
                 fate << std::setprecision(17) << "time,event,cell_id,phase_index,death_model_index\n";
+            }
+            if (event.kind == lineage_event_kind::origin_firing || event.kind == lineage_event_kind::synthesis_onset ||
+                event.kind == lineage_event_kind::apoptosis_commitment)
+            {
+                const char* name = event.kind == lineage_event_kind::origin_firing ?
+                                   "origin_firing" : event.kind == lineage_event_kind::synthesis_onset ?
+                                   "synthesis_onset" : "apoptosis_commitment";
+                fate << event.physical_time << ',' << name << ',' << event.cell << ",,\n";
+                continue;
             }
             const bool phase = event.kind == lineage_event_kind::phase_change;
             fate << time << ',' << (phase ? "phase_change" : "death_onset") << ',' << event.cell << ',';

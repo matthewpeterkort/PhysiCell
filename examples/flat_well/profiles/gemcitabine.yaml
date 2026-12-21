@@ -1,0 +1,51 @@
+name: gemcitabine-chemistry
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC1964847/
+  condition: Synthetic finite-supply assay
+  method: Trace the drug moiety through phosphorylation, clearance, RNR sequestration and DNA binding
+  uncertainty: Route motivated by the literature, all coefficients and effective stoichiometries unmeasured
+  conversion: Whole-cell amounts in fmol, concentrations in mM, time in minutes
+settings:
+  microenvironment_setup:
+    substrates:
+      - name: drug
+        units: mM
+        initial_condition: 0
+        physical_parameter_set: {diffusion_coefficient: 12000, decay_rate: 0}
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        metabolism:
+          uptake: []
+          membrane:
+            - substrate: drug
+              kin: {parameter: influx, units: um/min}
+              kout: {parameter: efflux, units: um/min}
+              transport_only: true
+              lysis_release_fraction: 0.4
+        intracellular_chemistry:
+          species:
+            - {name: parent, substrate: drug, inventory: {drug: 1}}
+            - {name: dFdCMP, inventory: {drug: 1}}
+            - {name: dFdCDP, inventory: {drug: 1}}
+            - {name: dFdCTP, inventory: {drug: 1}}
+            - {name: deaminated, inventory: {drug: 1}}
+            - {name: RNR_adduct, inventory: {drug: 1, RNR: 1}}
+          replication:
+            analog: dFdCTP
+            analog_weight: 1
+            forks:
+              stall_per_analog: {parameter: stop_probability, units: probability}
+          reactions:
+            - name: first_phosphate
+              law: mass_action
+              rate: {parameter: activation, units: 1/(mM min)}
+              reactants: {parent: 1, ATP: 1}
+              products: {dFdCMP: 1, ADP: 1}
+            - {name: second_phosphate, law: mass_action, rate: 0.1, reactants: {dFdCMP: 1, ATP: 1}, products: {dFdCDP: 1, ADP: 1}}
+            - {name: third_phosphate, law: mass_action, rate: 0.02, reactants: {dFdCDP: 1, ATP: 1}, products: {dFdCTP: 1, ADP: 1}}
+            - {name: deamination, law: first_order, driver: parent, rate: 0.02, reactants: {parent: 1}, products: {deaminated: 1}}
+            - {name: clearance, law: first_order, driver: deaminated, rate: 0.005, reactants: {deaminated: 1}, external: true}
+            - {name: inhibit_RNR, law: mass_action, rate: 500, reactants: {RNR: 1, dFdCDP: 1}, products: {RNR_adduct: 1}}

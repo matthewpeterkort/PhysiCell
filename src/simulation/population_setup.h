@@ -5,6 +5,7 @@
 #include "metabolic_columns.h"
 #include "cell/metabolic_parameters.h"
 #include "cell/chemistry_parameters.h"
+#include "cell/initial_measurement.h"
 #include "extensions/plan.h"
 
 #include <algorithm>
@@ -40,9 +41,11 @@ struct chemistry_program
     std::vector<chemical_profile> profiles;
     std::vector<chemical_species> species;
     std::vector<chemical_reaction> reactions;
+    std::vector<chemical_regulator> regulators;
     std::vector<chemical_term> terms;
     std::vector<std::string> pool_names, flux_names;
-    bool replicates = false;
+    bool replicates = false, tracks_damage = false, gates_entry = false;
+    bool tracks_forks = false, tracks_apoptosis = false, tracks_contacts = false;
 };
 
 struct Population_Setup
@@ -63,6 +66,7 @@ struct Population_Setup
     std::vector<resident_substrate> substrates;
     metabolic_program metabolism;
     chemistry_program chemistry;
+    std::vector<initial_measurement> measurements;
     std::vector<real> chemotaxis, affinities, voxel_reach;
     gpu_pair_membership membership;
     resident_rule_program rule_program;

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields
+from math import isfinite
 from os import PathLike
 from typing import Any, Literal
 
@@ -43,14 +44,27 @@ class PhaseTransition:
 
 @dataclass(kw_only=True)
 class PhaseDuration:
-    """Set the duration of a phase by index."""
+    """Set a phase duration, or its mean for a stochastic phase."""
 
     index: int
     duration: float
-    fixed_duration: bool = True
+    fixed_duration: bool | None = None
+    erlang_stages: int | None = None
+
+    def __post_init__(self):
+        if self.fixed_duration is None:
+            self.fixed_duration = self.erlang_stages is None
+        if self.erlang_stages is not None:
+            if type(self.erlang_stages) is not int or not 1 <= self.erlang_stages <= 255 or self.fixed_duration:
+                raise ValueError("erlang_stages requires 1 to 255 stages and a stochastic duration")
+            if not isfinite(self.duration) or self.duration <= 0:
+                raise ValueError("Erlang mean duration must be finite and positive")
 
     def _settings(self) -> dict[str, Any]:
-        return {"index": self.index, "value": self.duration, "fixed_duration": self.fixed_duration}
+        settings = {"index": self.index, "value": self.duration, "fixed_duration": self.fixed_duration}
+        if self.erlang_stages is not None:
+            settings["erlang_stages"] = self.erlang_stages
+        return settings
 
 
 def _phases(
@@ -303,7 +317,8 @@ def _enabled(settings: Mapping[str, Any], key: str = "enabled") -> bool:
 def _read_phases(settings, *, transition_key="phase_transition_rates"):
     durations = [
         PhaseDuration(index=int(row["index"]), duration=float(row["value"]),
-                      fixed_duration=_enabled(row, "fixed_duration"))
+                      fixed_duration=_enabled(row, "fixed_duration"),
+                      erlang_stages=int(str(row["erlang_stages"])) if "erlang_stages" in row else None)
         for row in settings.get("phase_durations", ())
     ]
     timed = {duration.index for duration in durations}

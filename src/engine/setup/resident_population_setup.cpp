@@ -75,6 +75,7 @@
 #include "config/initial/initial_tissue.h"
 #include "initial_rates.h"
 #include "initial_snapshot.h"
+#include "cell_measurements.h"
 #include "metabolism.h"
 #include "intracellular_chemistry.h"
 #include "resident_model_packing.h"
@@ -179,6 +180,11 @@ static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, uns
 	row.attachment_limit = phenotype.mechanics.maximum_number_of_attachments;
 	row.nuclei = 1;
 	row.cytoplasmic_target = phenotype.volume.target_solid_cytoplasmic;
+	if (initial_targets_doubled(phenotype.cycle, phenotype.cycle.data.current_phase_index))
+	{
+		row.phenotype.target_nuclear *= real(2);
+		row.cytoplasmic_target *= real(2);
+	}
 	row.active = active;
 	row.movable = movable;
 	row.outside = outside;
@@ -429,6 +435,11 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		    [&](std::size_t slot) { return definitions.ordered[imports.types[slot]]->type; },
 		    [&](std::size_t slot, int behavior, double value, std::string_view label) {
 			    auto& definition = *definitions.ordered[imports.types[slot]];
+                if (behavior == initial_chemistry)
+                {
+                    append_measurement(initial.measurements, definition, slot, label, value);
+                    return;
+                }
                 if (behavior == initial_phase_index || behavior == initial_phase_elapsed)
                 {
                     const auto phases = definition.phenotype.cycle.model().phases.size();
@@ -555,6 +566,16 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			std::copy_n(row.orientation, 3, updated.orientation);
 			row = updated;
 		}
+        for (std::size_t i = 0; i < initial.measurements.size();)
+        {
+            const auto begin = i;
+            const auto slot = initial.measurements[begin].row;
+            const auto& cell = imports.empty() ? initial.cells[slot] : initial.seed_types[imports.types[slot]];
+            while (i < initial.measurements.size() && initial.measurements[i].row == slot)
+                ++i;
+            validate_measurements(std::span(initial.measurements).subspan(begin, i - begin),
+                                  *definitions.ordered[cell.type], cell.phase - initial.types[cell.type].live_phase);
+        }
 		if (initial.linked_mechanics())
 		{
 			if (!host_bins)

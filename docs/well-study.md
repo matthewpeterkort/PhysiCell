@@ -1,0 +1,241 @@
+# Explore mechanisms in a flat well
+
+A [study](../examples/flat_well/study.yaml) combines a physical protocol, a
+cell model, a compound, condition-specific inputs and an observation plan.
+The examples use synthetic coefficients. You can change the mechanisms
+without fitting a study or rebuilding the engine.
+
+## Distinguish drug entry from activation
+
+Two changes can leave a cell with no active drug. To tell them apart,
+measure how much unconverted drug remains inside the cells. Run these controls
+with a built CUDA executable and a new output directory.
+
+```sh
+export PYTHONPATH=python
+python examples/flat_well/study_controls.py build/entry-check \
+  --executable ./project_gpu --backend cuda --revision "$(git rev-parse HEAD)" \
+  --case closed --case no_activation --case full
+```
+
+Read the `exposure` rows in `build/entry-check/controls.csv`. These columns
+sum intracellular amounts over the well at minute 120, before washout.
+
+| Case | Parent drug in `membrane_drug_fmol` | Active metabolite in `chemical_pool_dFdCTP_fmol` |
+| --- | --- | --- |
+| `closed` | Zero | Zero |
+| `no_activation` | Present | Zero |
+| `full` | Present | Present |
+
+Check the matching `vehicle` rows for zero drug in both columns. Use
+`material.csv` for the time course and `bath.csv` for the whole-well balance.
+In `cell_readouts.csv`, `intracellular_drug` is a concentration in mM
+and `chemical_pool_dFdCTP` is an amount in fmol. To recover parent drug
+in fmol for a single cell, include `total_volume` in the readouts and
+multiply its concentration by the cell volume in µm³ and divide by 1000.
+
+To vary one rate, change `influx.values` under `parameters` in the
+[numerical profile](../examples/flat_well/profiles/gemcitabine-numerical.yaml)
+from `[20]` to `[0, 10, 20]` in µm/min. Run the matched pair below.
+Each value produces a separate vehicle and exposure. The
+[compound profile](../examples/flat_well/profiles/gemcitabine.yaml) connects
+that input to `kin`. The outward permeability and activation rate stay fixed.
+Use the resolved `model.yaml` to check the applied rates for each variant.
+
+## Run a matched pair
+
+From the repository root with a built CLI, choose an unused output directory.
+
+```sh
+export PYTHONPATH=python
+EX=examples/flat_well
+python -m physicell.study "$EX/study.yaml" build/pulse \
+  --executable ./project_gpu --backend cuda --capacity 64 \
+  --revision "$(git rev-parse HEAD)" --diagnostic --checkpoint-interval 100
+```
+
+For the Python API use `WellStudy.from_yaml(path)` in
+[physicell.study](../python/physicell/study.py). Iterating `study.resolve()`
+returns every condition, volume, parameter combination and seed. Each has a
+normal `Model` that can run through the CLI or bindings. The batch driver
+validates all resolved YAML with the same executable before starting any well.
+
+## Specify the cells at plating
+
+Set `protocol.positions` to a cell CSV and `protocol.plated_cells` to
+the number of rows in that file, excluding the header. For the Gross
+adapter, pass `--plating-cells cells.csv` and the adapter counts the rows.
+The same initial population is used for each well in the comparison.
+
+Start the CSV with `x,y,z,type`. Coordinates are in microns and `z` is
+zero for the planar well. The default Gross profile uses type
+`epithelial`. Use `phase_index` for the zero-based cell-cycle phase and
+`phase_elapsed` for time in that phase in minutes. If cells start partway
+through S phase, supply their replication state separately as described
+in the [cell CSV reference](settings-reference.md#measured-cell-state).
+See the [four-cell numerical example](../examples/flat_well/study_cells.csv)
+for the file format.
+
+The CSV represents time zero. In the Gross protocol, dosing occurs 24
+hours later. Measurements collected at dosing describe a different
+starting time and require a protocol that starts at dosing. The plating
+input describes cells already present in the well. It does not simulate
+attachment to the plate.
+
+### Resolve the study profiles
+
+Each profile has its own revision and evidence. Both an inline mapping and a
+path relative to the study file are accepted. A named record in two profiles
+merges by `name` or `substrate`. A conflicting setting requires the later
+profile to name its full path in `replaces`, for example
+`/cell_definitions/epithelial/phenotype/cycle/initial_phase`. A replacement
+measurement names `parameters/influx` and must use the same units. Original
+records remain in `coverage.json`. A value such as
+`{parameter: influx, units: um/min}` requires a matching measurement. List
+all values to carry uncertainty through the experiment. Missing evidence
+takes status `unknown` with no values. It cannot substitute a numerical
+coefficient. Synthetic numerical profiles require an explicit diagnostic
+run. A complete source record still requires independent validation.
+
+The planar mesh represents a square of the specified area and one mixed
+layer of depth `volume_ml × 10¹² / area_um2` in microns. A fixed-volume
+exchange replaces the same fraction of every field once. Set `fresh_nM`
+to the fresh concentrations, or use `dose` for the assigned concentration
+of a particular field. Each well names its matched zero-dose control in the
+same biological replicate. A model can include several compounds. Use one
+inventory name per tracked compound. Omit a compound from a fresh recipe
+only by explicitly setting its incoming concentration to zero.
+
+All exchange times must have a saved pre-exchange image. Material enters
+on the step starting at that time. The receipt in the next image checks
+how many substrate replacements actually ran, even if the old and new bath
+concentrations are identical. Intracellular material remains with the cell.
+The volume is checked against the native mesh. Changing fill volume during
+a run, a curved wall or vertical stratification would require a different
+geometry or delivery model.
+
+| Artifact | Interpretation |
+| --- | --- |
+| `study.json`, per-case `model.yaml` and `coverage.json` | Frozen protocol, independent sources, input hashes, model, software revision, binary hash, backend, seed, assumptions and missing measurements |
+| `exchanges.csv`, `bath.csv`, `material.csv` | Incoming, discarded, retained, dissolved, resident, removed and externally cleared amounts in fmol. Boundary extents enter only at their net stoichiometric weight. Ordinary turnover is excluded from inventory. |
+| `native/lineage.csv`, `native/cell_fate.csv` | Insertion, division and removal by stable ID, plus molecular and lifecycle events when present |
+| `lifetimes.csv`, `reconciliation.csv`, `crossings.csv` | Separate daughter lifetimes, closed-well live counts and field censoring. A corpse removed later contributes no second death. |
+| `predictions.csv`, `runtime.csv`, `complete.json` | Frozen measurements by field, well and seed, native wall time and file fingerprints |
+
+An initial cell is left-censored. The age of its existing cell cycle is
+independent of the amount of newly synthesized DNA. The reader starts both
+daughters at birth, even when one keeps the original ID. It rejects an
+unexplained change in ID or viability. The accounting assumes binary
+fission and no fusion. Removals of living cells, onset of death and loss of
+visibility have different meanings.
+
+## Interpret the readouts
+
+Declare phase codes in live-cycle index order. The example groups S, G2
+and M in a reporter proxy, with G1 and rest sharing one bin. A measured
+nuclear and cytoplasmic reporter can replace that proxy via `reporter`
+with `nuclear` and `ring` scalar column names, a `calibration` containing
+`ratio`, `nuclear_background`, `ring_background`, and nonoverlapping
+`ranges` by bin. Use half-open ranges. A zero denominator or missing
+channel leaves the reading unclassified. A phase proxy can use a measured
+`phase_lag_min`. A reporter-positive dead cell must still be visible after
+`death_lag_min`. Raw readings and event times stay separate.
+
+[Microscopy functions](../python/physicell/microscopy.py) accept raw image
+masks, calibrated pixels, registered marker coordinates and timed reporter
+tracks. A projected spherical nucleus is an explicit optical approximation.
+The density observation counts the foreground union within a complete disk,
+subtracts the focal area and excludes borders. Contacts use sphere
+intersection and pressure comes from mechanics. For sister comparisons
+set `sisters` to `{window_min: 180, birth_bin_min: 60, density_bin: 0.025,
+age_min: 1440}` with an appropriate density window and frames. A complete
+maternal interval and different founder families are required for matched
+comparisons. Keep unresolved foci distinct from DNA breaks.
+
+## Optional comparison with measurements
+
+The [Gross comparison](au565-gemcitabine.md) still needs independent
+measurements of the reporter line, transport, target engagement,
+replication, and death.
+
+The [scorer](../python/physicell/study_scoring.py) takes a completed
+directory, a separate CSV and a new output path. Its columns are `well`,
+`field`, `minutes_since_dosing`, `metric`, `observed`, and optional
+`quality`. Use `well` for whole-well fields. Blank measurements, missing
+frames and flags are preserved. The scorer verifies the frozen fingerprints,
+keeps every parameter combination and reports the envelope, seed variation
+and biological replicate variation separately. No outcome changes model
+settings. A measured tolerance band and a prospective holdout must be
+specified before any claim of predictive agreement.
+
+## Physical hypotheses and independent tests
+
+The [cell inputs](../examples/flat_well/profiles/epithelial.yaml) expose
+two initiation routes. CDC7 activity changes licensed MCM occupancy and
+cyclin E kinase can fire an occupied site. An alternative cyclin A kinase
+route competes with APC/C–Cdh1 turnover and EMI1 sequestration. See
+[Upadhya et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC13507225/) and
+[Cappell et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC6649667/).
+The count of licensed origins, kinase activation constants and renewed
+licensing at division are model inputs or reductions. Compare activity
+and the independent onset marker at withdrawal. A single activity cutoff
+cannot establish an irreversible molecular switch.
+
+[Gemcitabine](../examples/flat_well/profiles/gemcitabine.yaml) imports
+parent, accounts for three ATP-dependent phosphorylation steps, tracks
+deamination and clearance, and distinguishes diphosphate sequestration
+of RNR from triphosphate competition for incorporation. The RNR adduct
+retains one drug moiety as a mass-accounting approximation to
+[enzyme inactivation](https://pmc.ncbi.nlm.nih.gov/articles/PMC1964847/).
+Test the two arms separately with active RNR, free dCTP, incorporated
+analog and labeled fork measurements. Effective activation omits detailed
+kinase binding. ATP regeneration and protein expression consume external
+resources. Measure their supply before attributing a response to energy
+limitation. [Palbociclib](../examples/flat_well/profiles/palbociclib.yaml)
+sequesters an effective cyclin D kinase pool. Its [target class](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=89a142d5-7e61-48bf-9e77-e2cd124c4792)
+does not establish line-specific intracellular binding rates.
+
+The example treats the link from fork stalling to p53 turnover as a
+hypothesis. It omits upstream damage-sensor biochemistry. BH3 proteins
+compete for anti-apoptotic binding. A reduced BAX pore conducts
+cytochrome c between compartments. Loaded Apaf activates a caspase
+cascade with a competing XIAP complex. See [BAX and release](https://pubmed.ncbi.nlm.nih.gov/9890985/)
+and [apoptosome and XIAP](https://pmc.ncbi.nlm.nih.gov/articles/PMC145489/).
+The oligomer sizes, compartment fractions, reaction rates, susceptibility
+of structural targets and even the relevant death route require evidence
+in the line of interest. The supplied profile only observes cleavage.
+The optional last-site event is a testable model of a finite essential
+structure. Recovery after that event, nonrenewal of the structure at
+division, or execution without it would falsify this reduction.
+
+To exercise the death path in the Gross adapter, pass
+`--apoptosis-target-sites N` with an explicit positive site count. This
+uses the profile's synthetic cleavage target in every selected well,
+including vehicle. The four-site numerical control is an example input.
+Read `commitment_min` and `death_min` in `lifetimes.csv` to distinguish
+the chemistry event from the later lifecycle transition. Compare an
+otherwise identical run in observation mode or with pore assembly
+blocked. A synthetic site count cannot identify the lethal target or
+predict the AU565 death rate.
+
+The [controls](../examples/flat_well/study_controls.py) vary supply,
+transport, activation, target choice, entry pathway, timestep, phenotype
+clock, image frequency and mesh. The [pulse assay](../examples/flat_well/fork_pulse.py)
+uses the [Jones exposure](https://pmc.ncbi.nlm.nih.gov/articles/PMC4185294/).
+Its labeled cohort estimator needs every chemistry substep and assumes
+equal susceptibility of coexisting forks. Censor at completion. Compare
+the pre-existing cohort and new initiations separately. Actual fiber
+labeling, selection and detection require a further mapping before a
+quantitative comparison.
+
+The [spacing assay](../examples/flat_well/density_study.py) varies cell
+spacing, repulsive strength, active YAP–TEAD and mitogen supply separately.
+It tests a candidate transcriptional increase in receptor abundance.
+The optional `contact_inhibition` branch uses the count of touching living
+neighbors to drive YAP phosphorylation. Compare this with the same spacing
+and contact response disabled. Both branches use the same mechanics.
+The [Ferrick experiment](https://www.nature.com/articles/s42003-026-09590-2)
+provides a perturbation check. Nuclear coverage, reporter intensity and
+mechanical pressure have no assumed numerical conversion. A density effect
+at matched mitogen with no change in the simulated pathway leaves the
+contact-to-signaling link open.

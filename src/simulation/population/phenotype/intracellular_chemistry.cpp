@@ -1,3 +1,4 @@
+#include "simulation/cell/reaction_kinetics.h"
 #include "simulation/population/phases.h"
 #include "simulation/population/state.h"
 
@@ -8,32 +9,18 @@ namespace BioFVM
 {
 namespace
 {
-KOKKOS_FUNCTION real reaction_amount(const chemical_reaction& reaction, const real* pools, real inverse_volume, real dt)
-{
-    auto rate = reaction.rate;
-    if (reaction.law == chemical_rate::first_order)
-        rate *= pools[reaction.driver];
-    if (reaction.law == chemical_rate::saturation)
-    {
-        const auto concentration = pools[reaction.driver] * inverse_volume;
-        rate *= concentration > 0 ? real(1) / (real(1) + reaction.half / concentration) : real(0);
-    }
-    if (reaction.inhibitor != no_chemical_index)
-        rate /= 1 + pools[reaction.inhibitor] * inverse_volume / reaction.inhibition_half;
-    return rate * dt;
-}
-
 KOKKOS_FUNCTION bool react(const resident_chemistry& chemistry, const chemical_profile& profile,
-                           cell_slot slot, const intracellular_pool_row& membrane, real inverse_volume, real dt, real inverse_step)
+                           cell_slot slot, const intracellular_pool_row& membrane, const reaction_inputs& inputs,
+                           real dt, real inverse_step)
 {
-    std::array<real, chemistry_species_limit> supply, remaining, demand{}, generated{};
+    std::array<real, chemistry_species_limit> remaining, demand{}, generated{};
     std::array<real, chemistry_reaction_limit> requests;
     for (unsigned int s = 0; s < profile.species_count; ++s)
-        remaining[s] = supply[s] = chemistry.pool(slot, profile.species_first + s, membrane);
+        remaining[s] = inputs.pools[s];
     for (unsigned int r = 0; r < profile.reaction_count; ++r)
     {
         const auto& reaction = chemistry.reactions[profile.reaction_first + r];
-        const auto requested = reaction_amount(reaction, supply.data(), inverse_volume, dt);
+        const auto requested = inputs.request(reaction, chemistry.terms, chemistry.regulators, dt);
         if (!Kokkos::isfinite(requested))
             return false;
         requests[r] = requested;
@@ -53,8 +40,8 @@ KOKKOS_FUNCTION bool react(const resident_chemistry& chemistry, const chemical_p
         for (auto i = reaction.first; i < reaction.products; ++i)
         {
             const auto species = chemistry.terms[i].species;
-            if (demand[species] > supply[species])
-                fraction = fmin(fraction, supply[species] / demand[species]);
+            if (demand[species] > inputs.pools[species])
+                fraction = fmin(fraction, inputs.pools[species] / demand[species]);
         }
         const auto achieved = requests[r] * fraction;
         if (profile.flux_first != no_chemical_index)
@@ -86,56 +73,120 @@ KOKKOS_FUNCTION bool react(const resident_chemistry& chemistry, const chemical_p
     return true;
 }
 
-KOKKOS_FUNCTION bool replicate(const resident_chemistry& chemistry, const chemical_profile& profile, cell_slot slot,
-                               unsigned int phase, const intracellular_pool_row& membrane, real dt)
+struct chemistry_clock
 {
-    const auto& parameters = profile.replication;
-    if (parameters.phase == no_chemical_index)
-        return true;
+    resident_lineage lineage;
+    double time;
+    gpu_cell_id id;
+};
+
+KOKKOS_FUNCTION bool advance_replication(const resident_chemistry& chemistry, const chemical_profile& profile,
+                                         cell_slot slot, const intracellular_pool_row& membrane,
+                                         const reaction_inputs& inputs, real dt, replication_withdrawals& withdrawals,
+                                         const chemistry_clock& clock, replication_increment& dna)
+{
+    const auto& p = profile.replication;
     auto& state = chemistry.replication[slot];
-    real added_stress = 0;
-    if (phase == parameters.phase && state.progress < parameters.target)
+    auto& nucleotide = chemistry.pool(slot, profile.species_first + p.nucleotide, membrane);
+    real* analog = p.analog == no_chemical_index ? nullptr :
+                   &chemistry.pool(slot, profile.species_first + p.analog, membrane);
+    const auto& f = profile.forks;
+    if (f.enabled())
     {
-        auto& nucleotide = chemistry.pool(slot, profile.species_first + parameters.nucleotide, membrane);
-        real* analog = parameters.analog == no_chemical_index ? nullptr :
-            &chemistry.pool(slot, profile.species_first + parameters.analog, membrane);
-        const auto attempts = parameters.rate * dt;
-        const auto remaining = parameters.target - state.progress;
-        const auto competition = analog ? *analog * parameters.analog_weight : real(0);
-        const auto analog_fraction = competition > 0 ? real(1) / (real(1) + nucleotide / competition) : real(0);
-        const auto normal_requested = attempts * (1 - analog_fraction);
-        const auto incorporated = fmin(remaining, fmin(nucleotide, normal_requested));
-        const bool completed = incorporated >= remaining;
-        // Once the last normal site is filled, the unused portion of the
-        // interval cannot incorporate either species.
-        const auto demand = completed ? attempts * (remaining / normal_requested) : attempts;
-        const auto lesions = analog ? fmin(*analog, demand * analog_fraction) : real(0);
-        nucleotide -= incorporated;
-        if (analog)
-            *analog -= lesions;
-        state.progress = completed ? parameters.target : state.progress + incorporated;
-        state.incorporated += incorporated;
-        state.analog_incorporated += lesions;
-        added_stress = lesions * parameters.analog_stress +
-                       fmax(real(0), demand - incorporated - lesions) * parameters.shortage_stress;
+        auto& sites = chemistry.forks[slot];
+        if (inputs.phase == f.entry || inputs.phase == p.phase)
+        {
+            const auto rate = sites.firing_rate(f, inputs.pools, inputs.inverse_volume, dt);
+            if (!Kokkos::isfinite(rate))
+                return false;
+            if (inputs.phase == f.entry)
+            {
+                sites.fill_gaps(f, state, nucleotide, dt, withdrawals.nucleotide);
+                if (sites.initiate(f, rate, dt, clock.time))
+                    clock.lineage.record_molecular(clock.id, lineage_event_kind::origin_firing, sites.firing_time);
+            }
+            else if (!sites.blocks_exit(f, p, state))
+                sites.finish();
+            else
+            {
+                const bool first = sites.synthesis_time < 0;
+                dna = sites.elongate(f, p, state, nucleotide, analog, rate, dt, clock.time, withdrawals);
+                if (first && sites.synthesis_time >= 0)
+                    clock.lineage.record_molecular(clock.id, lineage_event_kind::synthesis_onset, sites.synthesis_time);
+            }
+        }
+        if (!sites.finite())
+            return false;
     }
-    const auto initial = state.stress;
-    state.stress = (initial + added_stress) / (1 + dt * parameters.repair);
-    if (parameters.arrest > 0)
-    {
-        if (state.arrested)
-            state.arrested = state.stress > parameters.recovery;
-        else
-            state.arrested = state.stress >= parameters.arrest;
-    }
-    state.death_hazard += (initial * real(0.5) + state.stress * real(0.5)) * dt * parameters.death_rate;
-    return Kokkos::isfinite(state.incorporated) && Kokkos::isfinite(state.analog_incorporated) &&
-           Kokkos::isfinite(state.stress) && Kokkos::isfinite(state.death_hazard);
+    else if (inputs.phase == p.phase && state.progress < p.target)
+        dna = state.synthesize(p, nucleotide, analog, dt, withdrawals);
+    return state.advance_stress(p, dna, dt);
 }
+
+KOKKOS_FUNCTION bool advance_substep(const resident_chemistry& chemistry, const chemical_profile& profile,
+                                     cell_slot slot, const intracellular_pool_row& membrane,
+                                     reaction_inputs inputs, real dt, real inverse_step,
+                                     replication_withdrawals& withdrawals, const chemistry_clock& clock)
+{
+    std::array<real, chemistry_species_limit> supply;
+    for (unsigned int s = 0; s < profile.species_count; ++s)
+        supply[s] = chemistry.pool(slot, profile.species_first + s, membrane);
+    inputs.pools = supply.data();
+    inputs.lesions = chemistry.damage ? chemistry.damage[slot].lesions : 0;
+    inputs.stress = chemistry.replication ? chemistry.replication[slot].stress : 0;
+    if (profile.forks.enabled())
+    {
+        inputs.stalled = chemistry.forks[slot].stalled;
+        inputs.inherited = chemistry.forks[slot].inherited_loci(profile.forks);
+    }
+    if (profile.reaction_count && !react(chemistry, profile, slot, membrane, inputs, dt, inverse_step))
+        return false;
+
+    replication_increment dna{};
+    if (profile.replication.phase != no_chemical_index &&
+        !advance_replication(chemistry, profile, slot, membrane, inputs, dt, withdrawals, clock, dna))
+        return false;
+    if (profile.apoptosis.enabled())
+    {
+        auto& execution = chemistry.apoptosis[slot];
+        const bool before = execution.commitment_time < 0;
+        if (!execution.advance(profile.apoptosis, &chemistry.internal(slot, 0), real(1e3) / inputs.inverse_volume,
+                               dt, clock.time))
+            return false;
+        if (before && execution.pending())
+            clock.lineage.record_molecular(clock.id, lineage_event_kind::apoptosis_commitment, execution.commitment_time);
+    }
+    if (chemistry.damage)
+    {
+        auto& damage = chemistry.damage[slot];
+        const auto& p = profile.damage;
+        damage.advance(p, dna, inputs.modulation(chemistry.regulators, p.induction_regulators),
+                       inputs.modulation(chemistry.regulators, p.repair_regulators), dt);
+        if (!Kokkos::isfinite(damage.lesions))
+            return false;
+    }
+    return true;
+}
+
+struct local_environment
+{
+    const gpu_cell_location* locations;
+    const real* concentrations;
+    unsigned int voxels;
+    const real* pressure;
+
+    KOKKOS_FUNCTION reaction_inputs sample(cell_slot slot, unsigned int phase, real volume) const
+    {
+        const auto voxel = locations[slot].diffusion_voxel;
+        return {nullptr, real(1e3) / volume, voxel >= 0 ? concentrations + voxel : nullptr,
+                voxels, pressure ? pressure[slot] : real(0), 0, 0, phase};
+    }
+};
 
 void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin, cell_slot rows,
                   resident_chemistry chemistry, intracellular_pools pools, const resident_cell_state* cells,
-                  resident_control* control, bool distributed, real dt)
+                  resident_control* control, bool distributed, local_environment environment, real dt,
+                  resident_lineage lineage, double time)
 {
     Kokkos::parallel_for("resident_intracellular_chemistry", RowRange(space, 0, work), KOKKOS_LAMBDA(std::size_t flat) {
         const auto slot = begin + flat;
@@ -150,12 +201,14 @@ void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin
             return;
         const auto membrane = pools.width ? pools.row(slot) : intracellular_pool_row{nullptr};
         const auto substep = dt / profile.substeps;
-        const auto inverse_volume = real(1e3) / cell.total_volume;
+        auto inputs = environment.sample(slot, cell.phase, cell.total_volume);
+        inputs.membrane_contacts = chemistry.membrane_contacts ? chemistry.membrane_contacts[slot] : 0;
+        inputs.quiescent = chemistry.checkpoints && chemistry.checkpoints[slot].quiescent;
+        replication_withdrawals withdrawals;
         for (unsigned int i = 0; i < profile.substeps; ++i)
         {
-            if ((profile.reaction_count &&
-                 !react(chemistry, profile, slot, membrane, inverse_volume, substep, real(1) / dt)) ||
-                !replicate(chemistry, profile, slot, cell.phase, membrane, substep))
+            const chemistry_clock clock{lineage, time + double(i) * substep, cell.id};
+            if (!advance_substep(chemistry, profile, slot, membrane, inputs, substep, real(1) / dt, withdrawals, clock))
             {
                 resident_set_bits(&control->exhausted, invalid_chemistry_amount, distributed);
                 return;
@@ -165,7 +218,7 @@ void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin
 }
 }
 
-void advance_intracellular_chemistry(gpu_resident_cells& p, real dt)
+void advance_intracellular_chemistry(gpu_resident_cells& p, real dt, double time)
 {
     const auto view = p.view;
     if (!view.chemistry)
@@ -174,7 +227,9 @@ void advance_intracellular_chemistry(gpu_resident_cells& p, real dt)
     p.field.devices.dispatch(p.cell_scope, resident_blocks(rows),
         [&](const ExecutionSpace& space, auto first, auto blocks) {
             advance_rows(space, static_cast<std::size_t>(blocks) * resident_block, first * resident_block, rows,
-                         view.chemistry, view.intracellular, view.cells, view.control, view.distributed, dt);
+                         view.chemistry, view.intracellular, view.cells, view.control, view.distributed,
+                         {view.locations, p.field.concentrations.data(), p.field.p.nv, view.pressure}, dt,
+                         view.lineage, time);
         });
 }
 }

@@ -2,7 +2,11 @@
 
 #include "intracellular.h"
 #include "gpu/execution.h"
-#include "simulation/cell/replication_state.h"
+#include "simulation/cell/dna_damage.h"
+#include "simulation/cell/random.h"
+#include "simulation/cell/molecular_checkpoint.h"
+#include "simulation/cell/replication_forks.h"
+#include "simulation/cell/intrinsic_apoptosis.h"
 
 namespace BioFVM
 {
@@ -20,6 +24,20 @@ struct resident_chemistry
     real* removed{};
     unsigned int membrane_width{};
     bool distributed{};
+    const chemical_regulator* regulators{};
+    dna_damage_state* damage{};
+    molecular_checkpoint* checkpoints{};
+    replication_forks* forks{};
+    intrinsic_apoptosis* apoptosis{};
+    unsigned int* membrane_contacts{};
+
+    PC_HOST_DEVICE unsigned int* begin_contacts(cell_slot slot) const
+    {
+        if (!membrane_contacts)
+            return nullptr;
+        membrane_contacts[slot] = 0;
+        return membrane_contacts + slot;
+    }
 
     PC_HOST_DEVICE unsigned int removed_width() const
     {
@@ -80,7 +98,45 @@ struct resident_chemistry
         return item.membrane ? membrane.at(item.column) : internal(slot, item.column);
     }
 
-    PC_HOST_DEVICE void seed(cell_slot slot, unsigned int type, unsigned int phase) const
+    PC_HOST_DEVICE void reset_checkpoint(cell_slot slot, unsigned int type, unsigned int phase, real volume) const
+    {
+        if (!checkpoints)
+            return;
+        const auto& gate = profiles[type].checkpoint;
+        checkpoints[slot] = phase == gate.phase ?
+            molecular_checkpoint::seed(gate, internal(slot, gate.activity_column), volume) : molecular_checkpoint{};
+    }
+
+    PC_HOST_DEVICE void enter_phase(cell_slot slot, unsigned int type, unsigned int phase, real volume) const
+    {
+        reset_checkpoint(slot, type, phase, volume);
+        if (replication && phase == profiles[type].replication.phase)
+            replication[slot].start_round();
+    }
+
+    PC_HOST_DEVICE void stop_cycle(cell_slot slot) const
+    {
+        if (checkpoints)
+            checkpoints[slot] = {};
+    }
+
+    // One draw per biological lifetime, independent of the substep at which
+    // the enzyme first appears. Every division creates one new, unique ID.
+    PC_HOST_DEVICE void start_lifetime(cell_slot slot, unsigned int type, unsigned int seed,
+                                       gpu_cell_id birth, unsigned int sister) const
+    {
+        const auto draw = [=](unsigned int purpose) {
+            const auto bits = cell_random_bits(seed, 0, birth, purpose, sister);
+            return (double(bits >> 32) + 0.5) * 0x1.0p-32;
+        };
+        if (forks && profiles[type].forks.enabled())
+            forks[slot].arm(draw(41));
+        if (apoptosis)
+            apoptosis[slot].arm(profiles[type].apoptosis, draw(42));
+    }
+
+    PC_HOST_DEVICE void seed(cell_slot slot, unsigned int type, unsigned int phase, real volume,
+                             unsigned int seed, gpu_cell_id id) const
     {
         if (!profiles)
             return;
@@ -100,9 +156,19 @@ struct resident_chemistry
             const auto& parameters = profile.replication;
             replication[slot] = replication_state::seed(parameters, phase);
         }
+        if (forks)
+            forks[slot] = replication_forks::seed(profile.forks, phase == profile.replication.phase);
+        if (apoptosis)
+            apoptosis[slot] = {};
+        begin_contacts(slot);
+        start_lifetime(slot, type, seed, id, 0);
+        if (damage)
+            damage[slot] = {profile.damage.initial};
+        reset_checkpoint(slot, type, phase, volume);
     }
 
-    PC_HOST_DEVICE void divide(cell_slot from, cell_slot to) const
+    PC_HOST_DEVICE void divide(cell_slot from, cell_slot to, unsigned int type,
+                               unsigned int seed, gpu_cell_id birth) const
     {
         for (unsigned int col = 0; col < width; ++col)
         {
@@ -121,6 +187,26 @@ struct resident_chemistry
             replication[from].split();
             replication[to] = replication[from];
         }
+        const bool reverse = forks && profiles[type].forks.enabled() && cell_random(seed, 0, birth, 43, 0) < real(0.5);
+        if (damage)
+        {
+            const auto share = profiles[type].damage.daughter_fraction;
+            damage[to] = damage[from].split(reverse ? real(1) - share : share);
+        }
+        if (forks)
+            forks[to] = forks[from].split(profiles[type].forks, reverse);
+        if (apoptosis)
+        {
+            // The per-lifetime structural target is renewed at cytokinesis.
+            apoptosis[from] = {};
+            apoptosis[to] = {};
+        }
+        start_lifetime(from, type, seed, birth, 1);
+        start_lifetime(to, type, seed, birth, 0);
+        begin_contacts(from);
+        begin_contacts(to);
+        if (checkpoints)
+            checkpoints[to] = checkpoints[from];
     }
 
     PC_HOST_DEVICE void relocate(cell_slot from, cell_slot to) const
@@ -131,6 +217,16 @@ struct resident_chemistry
             flux(to, col) = flux(from, col);
         if (replication)
             replication[to] = replication[from];
+        if (damage)
+            damage[to] = damage[from];
+        if (forks)
+            forks[to] = forks[from];
+        if (apoptosis)
+            apoptosis[to] = apoptosis[from];
+        if (membrane_contacts)
+            membrane_contacts[to] = membrane_contacts[from];
+        if (checkpoints)
+            checkpoints[to] = checkpoints[from];
     }
 
     template<class Stream> void checkpoint(Stream& stream, cell_slot count) const
@@ -143,6 +239,16 @@ struct resident_chemistry
             stream.column(fluxes, static_cast<std::size_t>(count) * flux_width);
         if (removed)
             stream.column(removed, removed_width());
+        if (damage)
+            stream.column(damage, count);
+        if (checkpoints)
+            stream.column(checkpoints, count);
+        if (forks)
+            stream.column(forks, count);
+        if (apoptosis)
+            stream.column(apoptosis, count);
+        if (membrane_contacts)
+            stream.column(membrane_contacts, count);
     }
 };
 }

@@ -1,0 +1,17 @@
+#pragma once
+
+#include "simulation/cell.h"
+
+namespace BioFVM
+{
+// Sparse, row-ordered inputs. Indices are local to the declared cell type.
+enum class measured_quantity : unsigned char { pool, progress, lesions, nucleotide, analog, phase, elapsed };
+
+struct initial_measurement
+{
+    cell_slot row;
+    measured_quantity quantity;
+    unsigned int index;
+    real value;
+};
+}

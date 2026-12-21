@@ -175,7 +175,7 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
                 if (membrane)
                 {
                     const auto& attachment = view.intracellular.membrane(cell.type, substrate);
-                    if (attachment.inward > 0)
+                    if (attachment.exchanges())
                     {
                         parameters.membrane = true;
                         parameters.amount = view.intracellular.available(slot, substrate);
@@ -186,7 +186,7 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
                             parameters.vmax = 0;
                     }
                 }
-                if (!(parameters.vmax > 0) && !(parameters.membrane && parameters.inward > 0))
+                if (!(parameters.vmax > 0) && !parameters.membrane)
                 {
                     clear();
                     return;
@@ -256,7 +256,7 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
                 if (membrane)
                 {
                     const auto& attachment = view.intracellular.membrane(cell.type, substrate);
-                    membrane_cell = attachment.inward > 0;
+                    membrane_cell = attachment.exchanges();
                     if (membrane_cell)
                     {
                         const auto& kinetic = kinetics[cell.type];

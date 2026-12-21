@@ -6,6 +6,8 @@
 #include "config/yaml_config.h"
 #include "field/microenvironment.h"
 #include "resident_population.h"
+#include "run_output.h"
+#include "setup/cell_measurements.h"
 #include "simulation/motion_grid.h"
 
 #include <algorithm>
@@ -43,8 +45,19 @@ Insertion_Schedule Insertion_Schedule::load(Config_Node schedule, const Microenv
         const std::string path = event.require("positions").as_string();
         if (inputs)
             inputs->add(path);
-        auto& batch = result.batches.emplace_back(Batch{step, {}}).cells;
+        auto& item = result.batches.emplace_back(Batch{step, {}, {}});
+        auto& batch = item.cells;
+        std::size_t first = 0;
+        const auto finish_row = [&] {
+            if (item.measurements.size() == first)
+                return;
+            auto& definition = *definitions.ordered[batch.back().type];
+            validate_measurements(std::span(item.measurements).subspan(first), definition,
+                                  definition.phenotype.cycle.data.current_phase_index);
+            first = item.measurements.size();
+        };
         load_scheduled_positions_csv(path, [&](std::string_view name, const std::array<double, 3>& position) {
+            finish_row();
             const auto* definition = definitions.find_loaded(std::string(name));
             if (!definition)
                 throw std::invalid_argument("Unknown scheduled cell type " + std::string(name));
@@ -58,7 +71,10 @@ Insertion_Schedule Insertion_Schedule::load(Config_Node schedule, const Microenv
             for (int axis = 0; axis < 3; ++axis)
                 row.position[axis] = import_coordinate(point[axis], bounds.data(), grid, axis);
             batch.push_back(row);
+        }, [&](std::string_view label, double value) {
+            append_measurement(item.measurements, *definitions.ordered[batch.back().type], batch.size() - 1, label, value);
         }, [&](std::size_t count) { batch.reserve(count); });
+        finish_row();
         if (batch.empty())
             throw std::invalid_argument("Scheduled cell CSV contains no cells");
         if (batch.size() > std::numeric_limits<std::size_t>::max() - result.count)
@@ -70,15 +86,17 @@ Insertion_Schedule Insertion_Schedule::load(Config_Node schedule, const Microenv
     return result;
 }
 
-void Insertion_Schedule::apply_due(Resident_Population& cells, double time, double dt)
+void Insertion_Schedule::apply_due(Resident_Population& cells, double time, double dt, Run_Output& output)
 {
     if (next == batches.size())
         return;
     const auto step = std::round(time / dt);
     while (next < batches.size() && batches[next].step <= step)
     {
-        cells.insert(batches[next].cells);
+        const auto first = cells.insert(batches[next].cells, batches[next].measurements);
+        output.write_insertions(time, first, batches[next].cells.size());
         std::vector<scheduled_cell>{}.swap(batches[next].cells);
+        std::vector<initial_measurement>{}.swap(batches[next].measurements);
         ++next;
     }
 }
@@ -101,6 +119,9 @@ void Insertion_Schedule::transfer_cursor(checkpoint::Archive& archive, double ti
     if (next != static_cast<std::uint64_t>(due - batches.begin()))
         throw std::runtime_error("Invalid checkpoint scheduled insertion cursor");
     for (auto batch = batches.begin(); batch != due; ++batch)
+    {
         std::vector<scheduled_cell>{}.swap(batch->cells);
+        std::vector<initial_measurement>{}.swap(batch->measurements);
+    }
 }
 }
