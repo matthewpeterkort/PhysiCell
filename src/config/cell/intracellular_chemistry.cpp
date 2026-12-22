@@ -78,6 +78,7 @@ Reaction_Regulators read_regulators(Config_Node node, bool capacity = false)
         const auto hill = number(item, "hill");
         if ((!named && source != "dna_damage" && source != "replication_stress" && source != "pressure" &&
              source != "stalled_forks" && source != "inherited_loci" && source != "membrane_contacts" &&
+             source != "basal_traction" &&
              source != "maintenance_shortfall") ||
             (source == "maintenance_shortfall" && (!capacity || effect != "inhibit")) ||
             named != bool(item.get("name")) || (effect != "activate" && effect != "inhibit") ||

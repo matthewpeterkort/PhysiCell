@@ -20,7 +20,7 @@ from time import perf_counter
 from .assay import FieldOfView, _assay_frames, _enabled, _steps, _validate_seeds
 from .founders import FounderMaterialization, FounderPlan, _derived_seed, materialize_founder_csv
 from .model import Domain, InitialConditions, Model
-from .plate import PlateWash
+from .plate import PlateSurface, PlateWash
 from .runner import _read_result
 from .withdrawal import WithdrawalObservation
 from .study_profiles import Evidence, Profile, canonical, digest, fingerprint, read_input, resolve_profiles
@@ -119,6 +119,7 @@ class WellProtocol:
     founders: FounderPlan | None = None
     track_medium: bool = False
     plate_washes: tuple[PlateWash, ...] = ()
+    plate_surface: PlateSurface | None = None
 
     def __post_init__(self):
         if not self.name or not self.revision or self.mixing != "vertically_mixed":
@@ -131,6 +132,8 @@ class WellProtocol:
         if (not all(isinstance(gas, GasTransfer) for gas in self.gas_transfer)
                 or len({gas.substrate for gas in self.gas_transfer}) != len(self.gas_transfer)):
             raise ValueError("Declare at most one gas transfer law per substrate")
+        if self.plate_surface is not None and not isinstance(self.plate_surface, PlateSurface):
+            raise ValueError("Expected PlateSurface")
         if self.founders is not None and not isinstance(self.founders, FounderPlan):
             raise ValueError("Founder inputs must be a FounderPlan")
         times = [event.time_min for event in self.exchanges]
@@ -171,6 +174,7 @@ class WellProtocol:
         return cls(**{**data, "volumes_ml": tuple(data["volumes_ml"]),
                       "mesh_xy": tuple(data.get("mesh_xy", (1, 1))),
                       "gas_transfer": tuple(GasTransfer(**x) for x in data.get("gas_transfer", ())),
+                      "plate_surface": PlateSurface.read(data["plate_surface"]) if data.get("plate_surface") else None,
                       "plate_washes": tuple(PlateWash.read(x) for x in data.get("plate_washes", ())),
                       "exchanges": tuple(Exchange(**x) for x in data["exchanges"]),
                       "wells": tuple(Well(**x) for x in data["wells"]), "evidence": Evidence(**data["evidence"]),
@@ -541,7 +545,8 @@ class WellStudy:
                             insertion["positions"] = replacement_path
                     model = Model(settings=model_settings, domain=domain, initial_conditions=initial,
                                   input_root=self.input_root,
-                                  track_lineage=True, seed=seed, plate_washes=p.plate_washes or None)
+                                  track_lineage=True, seed=seed, plate_washes=p.plate_washes or None,
+                                  plate_surface=p.plate_surface)
                     model.duration = (duration - 0.5) * dt
                     model.settings["save"] = {"full_data": {"enable": True, "interval": plan.interval_min}}
                     if not well.doses_nM.keys() <= fields.keys():

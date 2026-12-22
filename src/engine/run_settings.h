@@ -38,6 +38,7 @@ struct PhysiCell_Settings
     double full_save_interval = 60;
     bool track_lineage = false;
     bool track_medium = false;
+    BioFVM::plate_surface surface{};
     std::vector<BioFVM::plate_wash> plate_washes;
     bool enable_full_saves = false;
     bool disable_automated_spring_adhesions = false;

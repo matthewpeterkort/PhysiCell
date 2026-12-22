@@ -617,6 +617,12 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
         snapshot.tracks_biosynthesis = false;
         snapshot.biosynthesis_rates.clear();
     }
+    snapshot.tracks_spreading = p.view.footprints != nullptr;
+    if (snapshot.tracks_spreading)
+    {
+        snapshot.footprints.resize(count);
+        if (count) download_bytes(snapshot.footprints.data(), p.view.footprints, count * sizeof(cell_footprint));
+    }
     snapshot.tracks_plate = p.view.plate != nullptr;
     if (snapshot.tracks_plate)
     {

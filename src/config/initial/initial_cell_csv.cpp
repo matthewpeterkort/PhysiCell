@@ -128,7 +128,7 @@ static void load_cells_csv_v1(std::istream& file, std::string line, const std::s
 
 static bool measured_column(std::string_view label)
 {
-    return label == "plate_gap_um" || label == "plate_attached" ||
+    return label == "plate_area_um2" || label == "plate_gap_um" || label == "plate_attached" ||
            label.starts_with("pool_fmol.") || label == "replication_fraction" || label == "dna_lesions" || label.starts_with("dna_lesions.") ||
            label == "dna_nucleotide_fmol" || label == "dna_analog_fmol";
 }

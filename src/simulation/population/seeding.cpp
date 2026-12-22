@@ -26,6 +26,9 @@ static KOKKOS_FUNCTION resident_cell_state& seed_resident_row(const resident_vie
     view.volumes[slot] = seed.volume;
     view.hypoxia.reset(slot, view.types[cell.type].hypoxia);
     if (view.plate) view.plate[slot] = plate_attachment::seed(view.plate_types[cell.type]);
+    if (view.footprints)
+        view.footprints[slot] = cell_footprint::seed(view.plate_types[cell.type].spreading, cell.total_volume,
+                                                     cell.radius, view.plate[slot].attached);
     view.lineage.seed(slot, id);
     resident_seed_columns(view, slot, seed);
     if (view.attacks)
@@ -217,13 +220,18 @@ static void apply_measurements(resident_view view, cell_slot first, std::span<co
                     view.cytoplasmic_target[slot] *= entry.value;
                 chemistry.seed(slot, cell.type, cell.phase, cell.total_volume, view.seed, cell.id);
             }
+            real area = 0;
             for (auto j = i; j < end; ++j)
             {
                 const auto& value = values[j];
+                if (value.quantity == measured_quantity::plate_area) area = value.value;
                 if (value.quantity == measured_quantity::elapsed) cell.elapsed = value.value;
                 if (value.quantity == measured_quantity::plate_gap) view.plate[slot].gap_um = value.value;
                 if (value.quantity == measured_quantity::plate_attached) view.plate[slot].attached = value.value != 0;
             }
+            if (view.footprints)
+                view.footprints[slot] = cell_footprint::seed(view.plate_types[cell.type].spreading, cell.total_volume,
+                                                             cell.radius, view.plate[slot].attached, area);
             if (!chemistry.profiles)
                 return;
             const chemical_seed seed{chemistry.profiles[cell.type], chemistry.species,

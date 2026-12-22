@@ -244,6 +244,19 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
     }
     std::sort(medium.begin(), medium.end(), [](const auto& a, const auto& b) { return a.step < b.step; });
 
+    if (const auto surface = model.get("plate_surface"))
+    {
+        for (const auto& [key, value] : surface.members())
+            if (key != "stiffness_kPa" && key != "ligand_sites_per_um2")
+                throw std::invalid_argument("Unknown plate_surface setting " + key);
+        const auto read = [&](const char* key) {
+            const auto x = surface.require(key).as_double();
+            if (!std::isfinite(x) || x < 0 || x > BioFVM::largest_real || (x && !std::isnormal(BioFVM::real(x))))
+                throw std::invalid_argument(std::string("Invalid plate_surface ") + key);
+            return BioFVM::real(x);
+        };
+        settings.surface = {read("stiffness_kPa"), read("ligand_sites_per_um2"), true};
+    }
     settings.plate_washes = read_washes(model.get("plate_washes"), field, settings);
     if (const auto buffer_node = model.get("buffer_model"))
     {

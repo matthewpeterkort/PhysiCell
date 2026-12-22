@@ -200,6 +200,8 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     {
         view.plate_types = p.plate_types.upload(initial.plate);
         view.plate = columns.allocate<plate_attachment>(slots);
+        if (std::any_of(initial.plate.begin(), initial.plate.end(), [](const auto& p) { return p.spreading.target_area > 0; }))
+            view.footprints = columns.allocate<cell_footprint>(slots);
     }
     if (initial.track_lineage)
         view.lineage = p.lineage.allocate(columns, slots);

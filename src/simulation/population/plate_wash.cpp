@@ -15,8 +15,14 @@ void advance_plate(gpu_resident_cells& p, real dt)
     const auto settle = KOKKOS_LAMBDA(std::size_t row) {
         if (row >= view.control->count) return;
         const auto& cell = view.cells[row];
-        if (cell.death < 0)
-            view.plate[row].advance(view.plate_types[cell.type], dt, view.seed, epoch, cell.id);
+        if (cell.death >= 0) return;
+        const auto& p = view.plate_types[cell.type];
+        auto& state = view.plate[row];
+        const auto was_attached = state.attached;
+        if (view.footprints)
+            view.footprints[row].advance(p.spreading, dt, cell.total_volume, cell.radius, was_attached);
+        state.advance(p, dt, view.seed, epoch, cell.id);
+        if (was_attached != state.attached) view.adjust_footprint(row);
     };
     p.field.devices.dispatch(p.cell_scope, resident_blocks(p.work_rows), [&](const ExecutionSpace& space, auto first, auto blocks) {
         const auto begin = static_cast<std::size_t>(first) * resident_block;

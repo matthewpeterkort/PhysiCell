@@ -1,0 +1,22 @@
+name: spreading
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC2755619/
+  condition: Attached cells on a deformable support
+  method: Follow the circular projection and a constitutive estimate of scalar traction
+  conversion: Height in microns, area in square microns, stress in kPa, force in pN and time in minutes
+  uncertainty: No measured shape, modulus or force kinetics for this cell line
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        spreading:
+          initial_area_um2: 240
+          target_area_um2: 640
+          relaxation_min: 8
+          minimum_height_um: 2
+          maximum_height_um: 24
+          division: split
+          detachment: round
+          traction: {initial_pN: 0, cell_modulus_kPa: 5, contractile_strain: 0.05, ligand_half_per_um2: 100, relaxation_min: 2}

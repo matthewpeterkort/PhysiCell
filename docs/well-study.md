@@ -125,6 +125,27 @@ by viability and plate state. Discarded cargo in `bath.csv` appears in
 [withdrawal logs](settings-reference.md#plate-attachment-and-wash-loss)
 preserve the corresponding cell identities.
 
+## Vary contact area and support stiffness
+
+Run the [spreading pair](../examples/flat_well/spreading.yaml) at fixed
+volume. Edit `target_area_um2` from 400 to 120 to remove the initial
+physical contact. Replace the contact regulator with a
+[force-sensitive reaction](settings-reference.md#spreading-and-surface-mechanics)
+to test a mechanical signal at fixed area. The synthetic clock only
+tests the order of events. Then repeat the wash experiment with
+[observed force](../examples/flat_well/profiles/components/spreading-controls.yaml).
+No force response is enabled in that profile.
+
+```sh
+./project_gpu examples/flat_well/spreading.yaml --run-dir build/spread --capacity 32
+PYTHONPATH=python python examples/flat_well/plate_study.py build/spread-plate \
+  --config examples/flat_well/profiles/components/spreading-controls.yaml \
+  --executable ./project_gpu --backend cuda --revision "$(git rev-parse HEAD)"
+```
+
+Inspect `cell_readouts.csv` per native ID, `lineage.csv` for divisions
+and the pre-exchange attachment state in `wash_cells.csv`.
+
 ## Specify the cells at plating
 
 Set `protocol.positions` to a cell CSV and `protocol.plated_cells` to

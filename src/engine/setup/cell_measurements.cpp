@@ -48,6 +48,14 @@ void append_measurement(std::vector<initial_measurement>& values, Cell_Definitio
     }
     else if (label == "phase_elapsed")
         item.quantity = measured_quantity::elapsed;
+    else if (label == "plate_area_um2")
+    {
+        const auto& p = definition.phenotype.plate.spreading;
+        const auto total = definition.phenotype.volume.total;
+        if (!p.target_area || value <= 0 || total / value > p.maximum_height || total / value < p.minimum_height)
+            throw std::invalid_argument("plate_area_um2 requires spreading and an admissible height");
+        item.quantity = measured_quantity::plate_area;
+    }
     else if (label == "plate_gap_um" || label == "plate_attached")
     {
         if (!definition.phenotype.plate.enabled || (label == "plate_attached" && value != 0 && value != 1))
@@ -127,6 +135,10 @@ void validate_measurements(std::span<const initial_measurement> row, Cell_Defini
             if (item.quantity == measured_quantity::plate_gap) gap = item.value;
             if (item.quantity == measured_quantity::plate_attached) attached = item.value != 0;
         }
+        if (!attached && plate.spreading.round_on_release)
+            for (const auto& item : row)
+                if (item.quantity == measured_quantity::plate_area)
+                    throw std::invalid_argument("Cannot specify plate_area_um2 for a detached round cell");
         if (gap > depth_um) throw std::invalid_argument("Measured plate gap exceeds medium depth");
         if (attached && gap > 0)
             throw std::invalid_argument("An attached cell needs zero plate gap");

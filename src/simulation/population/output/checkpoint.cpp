@@ -109,6 +109,13 @@ class Checkpoint_Columns
         column(state, rows);
     }
 
+    void spreading(cell_footprint* state, cell_slot rows)
+    {
+        if (!state) return;
+        archive.expect<std::uint32_t>(0x41524501, "cell footprint format");
+        column(state, rows);
+    }
+
     void chemistry(const resident_chemistry& state, cell_slot rows)
     {
         if (state.forks || state.apoptosis || state.membrane_contacts)
@@ -326,6 +333,7 @@ void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_
     v.intracellular.checkpoint(stream, count);
     stream.chemistry(v.chemistry, count);
     stream.plate(v.plate, count);
+    stream.spreading(v.footprints, count);
     v.hypoxia.checkpoint(stream, count);
     v.lineage.checkpoint(stream, count);
     if (v.metabolism.width)

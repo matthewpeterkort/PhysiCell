@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from typing import Literal
 
 from .biology import _fraction, _positive, _read_bool
@@ -58,23 +58,110 @@ class PlateWash:
         return cls(**{k: float(v) if isinstance(v, str) else v for k, v in row.items()})
 
 
+@dataclass(frozen=True, kw_only=True)
+class PlateSurface:
+    """Effective support modulus and density of accessible adhesion sites."""
+
+    stiffness_kPa: float
+    ligand_sites_per_um2: float
+
+    def __post_init__(self):
+        for key in ("stiffness_kPa", "ligand_sites_per_um2"):
+            _positive(key, getattr(self, key), zero_ok=True)
+
+    @classmethod
+    def read(cls, row):
+        return cls(**{k: float(v) if isinstance(v, str) else v for k, v in row.items()})
+
+
+@dataclass(frozen=True, kw_only=True)
+class BasalTraction:
+    """Coarse contractile force on the substrate, with a finite response time."""
+
+    cell_modulus_kPa: float
+    contractile_strain: float
+    ligand_half_per_um2: float
+    relaxation_min: float
+    initial_pN: float
+
+    def __post_init__(self):
+        for name, value in asdict(self).items():
+            _positive(name, value, zero_ok=name in ("contractile_strain", "initial_pN"))
+
+    @classmethod
+    def read(cls, row):
+        return cls(**{k: float(v) if isinstance(v, str) else v for k, v in row.items()})
+
+
+@dataclass(frozen=True, kw_only=True)
+class CellSpreading:
+    """Projected disk with an independent volume and an optional traction response."""
+
+    initial_area_um2: float
+    target_area_um2: float
+    relaxation_min: float
+    minimum_height_um: float
+    maximum_height_um: float
+    division: Literal["round", "split"]
+    detachment: Literal["round", "relax"]
+    traction: BasalTraction | None = None
+
+    def __post_init__(self):
+        for key in ("initial_area_um2", "target_area_um2", "relaxation_min", "minimum_height_um", "maximum_height_um"):
+            _positive(key, getattr(self, key))
+        if (self.minimum_height_um > self.maximum_height_um or self.division not in ("round", "split")
+                or self.detachment not in ("round", "relax")):
+            raise ValueError("Invalid spreading height or division or detachment policy")
+        if self.traction is not None and not isinstance(self.traction, BasalTraction):
+            raise ValueError("Expected BasalTraction")
+
+    @classmethod
+    def read(cls, row):
+        settings = {k: float(v) if k not in ("division", "detachment") and isinstance(v, str) else v
+                    for k, v in row.items()}
+        if "traction" in settings:
+            settings["traction"] = BasalTraction.read(settings["traction"])
+        return cls(**settings)
+
+    def _settings(self):
+        return {k: v for k, v in asdict(self).items() if v is not None}
+
+
+def _uses_traction(node):
+    if isinstance(node, dict):
+        return node.get("source") == "basal_traction" or any(_uses_traction(v) for v in node.values())
+    return isinstance(node, (list, tuple)) and any(_uses_traction(v) for v in node)
+
+
 def validate_plate(settings):
     washes = tuple(PlateWash.read(row) for row in settings.get("plate_washes", ()))
-    if not washes and not any(row.get("phenotype", {}).get("plate_attachment")
-                              for row in settings.get("cell_definitions", ())):
+    surface = PlateSurface.read(settings["plate_surface"]) if "plate_surface" in settings else None
+    if not washes and not surface and not any(
+        row.get("phenotype", {}).get("plate_attachment") or row.get("phenotype", {}).get("spreading")
+        or _uses_traction(row.get("phenotype")) for row in settings.get("cell_definitions", ())
+    ):
         return
     from .protein import effective_cell_definitions
 
     domain = settings.get("domain", {})
     if not _read_bool("use_2D", domain.get("use_2D", False)):
         raise ValueError("Plate clearance requires a planar mixed well")
+    has_traction = False
     for definition in effective_cell_definitions(settings):
+        spreading = definition["phenotype"].get("spreading")
+        traction = spreading and CellSpreading.read(spreading).traction
+        if traction:
+            has_traction = True
+        elif _uses_traction(definition["phenotype"]):
+            raise ValueError("basal_traction requires spreading.traction")
         block = definition["phenotype"].get("plate_attachment")
         if not block:
             raise ValueError("Plate experiments require plate_attachment on all cell types")
         parameters = PlateAttachment.read(block)
         if parameters.initial_gap_um > float(domain["dz"]):
             raise ValueError("Initial plate gap exceeds the medium depth")
+    if has_traction != bool(surface):
+        raise ValueError("plate_surface and spreading.traction must be supplied together")
     if not washes:
         return
     if not _read_bool("track_lineage", settings.get("track_lineage", False)):

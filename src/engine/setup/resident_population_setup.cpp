@@ -315,16 +315,34 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
         if (type.hypoxia.threshold > 0 && settings.time_units != "min")
             throw std::invalid_argument("Hypoxia response requires min units");
     }
-    const auto on_plate = [](const auto& definition) { return definition->phenotype.plate.enabled; };
+    const auto on_plate = [](const auto& definition) {
+        const auto& plate = definition->phenotype.plate;
+        return plate.enabled || plate.spreading.target_area;
+    };
     if (std::any_of(definitions.ordered.begin(), definitions.ordered.end(), on_plate) || !settings.plate_washes.empty())
     {
-        if (!std::all_of(definitions.ordered.begin(), definitions.ordered.end(), on_plate))
+        if (!std::all_of(definitions.ordered.begin(), definitions.ordered.end(),
+                         [](const auto& d) { return d->phenotype.plate.enabled; }))
             throw std::invalid_argument("Plate experiments require plate_attachment on all cell types");
         for (const auto& definition : definitions.ordered)
         {
             if (definition->phenotype.plate.initial_gap_um > microenvironment.mesh.dz)
                 throw std::invalid_argument("Initial plate gap exceeds the medium depth");
-            initial.plate.push_back(definition->phenotype.plate);
+            auto& plate = initial.plate.emplace_back(definition->phenotype.plate);
+            auto& spreading = plate.spreading;
+            if (spreading.traction_min)
+            {
+                if (!settings.surface.enabled)
+                    throw std::invalid_argument("Traction requires plate_surface");
+                const double coating = settings.surface.ligand_sites_per_um2;
+                const double support = settings.surface.stiffness_kPa;
+                const auto modulus = support / (1 + support / spreading.cell_modulus_kPa);
+                const auto stress = 1000 * modulus * spreading.contractile_strain *
+                                    (coating / (coating + spreading.ligand_half_per_um2));
+                if (!std::isfinite(stress) || stress * std::max(spreading.target_area, spreading.initial_area) > largest_real)
+                    throw std::invalid_argument("Invalid plate traction in selected precision");
+                spreading.traction_pN_per_um2 = stress;
+            }
         }
         if (settings.time_units != "min" || (settings.space_units != "micron" && settings.space_units != "um" &&
                                               settings.space_units != "µm"))
@@ -332,6 +350,9 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
         if (!planar)
             throw std::invalid_argument("Plate clearance requires a planar mixed well");
     }
+    if (settings.surface.enabled && std::none_of(initial.plate.begin(), initial.plate.end(),
+                                                  [](const auto& p) { return p.spreading.traction_min > 0; }))
+        throw std::invalid_argument("plate_surface requires a spreading traction consumer");
     if (initial.track_lineage &&
         (std::any_of(initial.interaction_rates.begin(), initial.interaction_rates.end(),
                      [](const auto& rate) { return rate.fusion > 0; }) ||

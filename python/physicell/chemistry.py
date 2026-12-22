@@ -37,7 +37,7 @@ def _read_phase(value: str | int) -> int:
 class ReactionRegulator:
     """One activating or inhibiting Hill response. Half is in the source's stated units."""
 
-    source: Literal["species", "substrate", "pressure", "replication_stress", "dna_damage", "lesion", "stalled_forks", "inherited_loci", "membrane_contacts", "maintenance_shortfall"]
+    source: Literal["species", "substrate", "pressure", "replication_stress", "dna_damage", "lesion", "stalled_forks", "inherited_loci", "membrane_contacts", "maintenance_shortfall", "basal_traction"]
     name: str | None = None
     effect: Literal["activate", "inhibit"]
     half: float
@@ -47,7 +47,7 @@ class ReactionRegulator:
     def __post_init__(self):
         units = {"species": "mM", "substrate": self.units, "pressure": "none",
                  "replication_stress": "none", "dna_damage": "lesions", "lesion": "lesions", "stalled_forks": "forks",
-                 "inherited_loci": "loci", "membrane_contacts": "cells", "maintenance_shortfall": "none"}
+                 "inherited_loci": "loci", "membrane_contacts": "cells", "basal_traction": "pN", "maintenance_shortfall": "none"}
         if not self.units or units.get(self.source) != self.units:
             raise ValueError(f"Invalid regulator source or units for {self.source}")
         if (self.source in {"species", "substrate", "lesion"}) != (self.name is not None) or self.name == "":

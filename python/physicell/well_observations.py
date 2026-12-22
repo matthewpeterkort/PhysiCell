@@ -71,7 +71,10 @@ def _views(frame, plan):
 
 
 def _frame_contacts(frame):
-    radii = np.cbrt(frame.cell_column("total_volume") * (3 / (4 * np.pi)))
+    try:
+        radii = frame.cell_column("mechanical_radius_um")
+    except KeyError:
+        radii = np.cbrt(frame.cell_column("total_volume") * (3 / (4 * np.pi)))
     return touching_counts(frame.cell_column("position"), radii)
 
 

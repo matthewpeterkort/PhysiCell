@@ -16,7 +16,7 @@ inline constexpr double molecules_per_fmol = 602214076.0;
 enum class chemical_rate : unsigned char { constant, first_order, saturation, mass_action, enzyme };
 enum class reaction_cycle_state : unsigned char { any, cycling, quiescent };
 enum class regulator_source : unsigned char { species, substrate, pressure, dna_damage, replication_stress,
-                                               stalled_forks, inherited_loci, membrane_contacts, maintenance_shortfall, lesion };
+                                               stalled_forks, inherited_loci, membrane_contacts, maintenance_shortfall, lesion, basal_traction };
 
 struct chemical_regulator
 {

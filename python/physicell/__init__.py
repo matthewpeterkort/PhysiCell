@@ -81,7 +81,7 @@ from .protein import (
     SolidGrowth,
     TranslationActivity,
 )
-from .plate import PlateAttachment, PlateWash
+from .plate import BasalTraction, CellSpreading, PlateAttachment, PlateSurface, PlateWash
 from .runner import RunResult
 from .withdrawal import WithdrawalObservation
 from .snapshot import Snapshot, SnapshotMesh, SnapshotSubstrate
@@ -145,6 +145,9 @@ __all__ = [
     "PhaseDuration",
     "PhaseTransition",
     "Phenotype",
+    "BasalTraction",
+    "CellSpreading",
+    "PlateSurface",
     "PlateAttachment",
     "PlateWash",
     "PressureInhibition",

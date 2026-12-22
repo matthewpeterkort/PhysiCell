@@ -104,6 +104,7 @@ static KOKKOS_FUNCTION void update_cell_volume(const resident_view& view, cell_s
     if (view.cytoplasmic_target)
         view.cytoplasmic_target[slot] = updated.target_cytoplasmic;
     cell.radius = updated.radius;
+    view.adjust_footprint(slot);
 }
 
 static KOKKOS_FUNCTION void resident_start_death(const resident_view& view, cell_slot slot, const resident_type& type,
@@ -115,6 +116,7 @@ static KOKKOS_FUNCTION void resident_start_death(const resident_view& view, cell
     view.lineage.record_fate(cell.id, lineage_event_kind::death_onset, model);
     cell.death = model;
     if (view.plate) view.plate[slot].on_death(view.plate_types[cell.type]);
+    view.adjust_footprint(slot);
     view.chemistry.stop_cycle(slot);
     cell.phase = type.deaths[model].first_phase;
     cell.elapsed = 0;

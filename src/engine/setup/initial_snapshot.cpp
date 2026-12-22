@@ -28,6 +28,20 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
             if (value.quantity == measured_quantity::plate_attached) snapshot.plate[value.row].attached = value.value != 0;
         }
     }
+    snapshot.tracks_spreading = std::any_of(initial.plate.begin(), initial.plate.end(),
+                                             [](const auto& p) { return p.spreading.target_area > 0; });
+    if (snapshot.tracks_spreading)
+    {
+        snapshot.footprints.reserve(snapshot.size());
+        for (std::size_t row = 0; row < snapshot.size(); ++row)
+        {
+            const auto& cell = snapshot.cell(row);
+            snapshot.footprints.push_back(cell_footprint::seed(initial.plate[cell.type].spreading,
+                cell.phenotype.total, cell.radius, snapshot.plate[row].attached));
+        }
+        for (const auto& value : initial.measurements)
+            if (value.quantity == measured_quantity::plate_area) snapshot.footprints[value.row].area = value.value;
+    }
     snapshot.tracks_hypoxia = std::any_of(initial.types.begin(), initial.types.end(),
         [](const auto& type) { return type.hypoxia.threshold > 0; });
     if (!initial.metabolism.membrane.empty() && !initial.types.empty())

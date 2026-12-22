@@ -167,6 +167,61 @@ Those amounts already enter the cumulative removal ledger. Reaction
 extents are history and are excluded from cargo. Do not carry a pre-wash
 image forward as a post-wash observation.
 
+### Spreading and surface mechanics
+
+[The two-cell input](../examples/flat_well/spreading.yaml) declares a root
+`plate_surface`, a `phenotype.plate_attachment` program and a
+`phenotype.spreading` record. In Python use `PlateSurface` in `Model` or
+`WellProtocol`, and `CellSpreading` with optional `BasalTraction` in
+`Phenotype` or `cell.configure`. Surface and traction require each other.
+Omit both to study area alone. An omitted spreading block inherits from
+the parent definition. An empty mapping clears it in YAML.
+
+During each diffusion step the opening attachment state determines the
+target. For an attached cell area A approaches `target_area_um2` with
+time constant `relaxation_min`. Clamp area and target between volume
+divided by `maximum_height_um` and volume divided by `minimum_height_um`.
+Then commit the attachment transition. Detachment resets tension and
+either restores the spherical projection immediately (`round`) or
+relaxes toward it (`relax`). A cell first binding at this boundary
+can spread during the following interval. The measured initial or
+inserted `plate_area_um2` in a positions CSV overrides `initial_area_um2`
+and must respect the height interval. An immediately rounded detached
+cell cannot take an area override.
+
+The contact disk has radius √(A/π). Its mean height is V/A. This radius
+drives the search reach, wall and pair forces, physical contact and
+division displacement. Volume still determines the usual spherical
+radius, chemical concentrations and membrane exchange. Projected nuclear
+area still comes from nuclear volume. A change of area consumes no
+material. This model cannot resolve a polar shape or individual bonds.
+
+For a cell modulus E, support stiffness K (both kPa), strain e, ligand
+density L and half density H (both sites/µm²), define the scalar force
+target in pN as `1000 A e K/(1 + K/E) L/(L + H)`. This series elastic
+approximation assumes comparable effective compliance lengths and a
+saturable fraction of engaged sites. It represents total contractile load,
+without adding a net horizontal force or estimating ATP cost.
+`initial_pN` initializes the load. Integrate the lag toward the moving
+target with the traction block's own `relaxation_min`. A reaction may use
+`{source: basal_traction, units: pN, half: 5000, hill: 2, effect: activate}`
+as a synthetic regulator. Chemistry sees the current force and the
+previous completed mechanics sample of `membrane_contacts`. Snapshot
+`touching_cells` in the analysis reconstructs contact at the saved
+positions, which may have moved since that sample.
+
+On division, `split` halves area and force per daughter. `round` starts
+each daughter at its own spherical projection with zero force. The
+attachment rule and height bounds still apply. Type conversion preserves
+the physical state subject to new bounds and clears unavailable force.
+On death contractility stops and the detachment shape rule applies.
+Ingestion and fusion keep the actor's shape, subject to its new volume.
+Relocation and versioned restart preserve both variables. Removal drops
+them. Without spreading there is no state column or format change.
+Inspect `plate_area_um2`, `plate_height_um`, `mechanical_radius_um` and
+`plate_traction_pN` alongside `plate_attached` to distinguish projection
+from actual basal contact.
+
 ### Extracellular buffer readout
 
 Add top-level `buffer_model` to compute an equilibrium extracellular pH readout from an explicitly declared acid-equivalent concentration field. In Python use `BufferModel(acid_field=..., initial_ph=..., water_p_kw=..., components=[BufferComponent(...), ...])` with `Model(..., buffer_model=...)`; in YAML add the corresponding `buffer_model` block. `acid_field` must name an existing concentration field; `initial_ph` must be between zero and 14; `water_p_kw` must be positive; and there must be one to eight uniquely named components. A `closed` component requires positive `total_mM` and zero `co2_mM`; an `open_co2` component requires positive `co2_mM` and zero `total_mM`; every `pka` must be positive and at most 14. Invalid names, duplicate components, wrong kinds and nonfinite values are rejected at both Python and native entry points.

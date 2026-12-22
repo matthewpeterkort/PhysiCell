@@ -426,6 +426,13 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         add("plate_attached", "none", 1);
         add("plate_floor_contact", "none", 1);
     }
+    if (snapshot.tracks_spreading)
+    {
+        add("plate_area_um2", "micron^2", 1);
+        add("plate_height_um", "micron", 1);
+        add("mechanical_radius_um", "micron", 1);
+        add("plate_traction_pN", "pN", 1);
+    }
     const auto& custom = schema.custom_data;
     for (int i = 0; i < custom.scalar_count(); ++i)
     {

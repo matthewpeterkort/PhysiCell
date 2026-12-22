@@ -30,6 +30,7 @@ struct Chemistry_Inputs
     const ATP_Coupling_Config* coupling;
     unsigned int live_phase;
     std::size_t phase_count;
+    bool has_traction;
 
     unsigned int phase(unsigned int index) const;
     unsigned int internal(const std::string& name) const;

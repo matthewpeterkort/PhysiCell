@@ -6,6 +6,7 @@
 #include "simulation/cell/intrinsic_apoptosis.h"
 #include "simulation/cell/binomial.h"
 #include "simulation/cell/plate_attachment.h"
+#include "simulation/cell/cell_footprint.h"
 
 #include <gtest/gtest.h>
 
@@ -1780,4 +1781,33 @@ TEST(PlateAttachment, CountsConvergeToTheSameReversibleBindingLaw)
         const double expected = 0.8 * (1 - std::exp(-0.5 * (4 - 1.25)));
         EXPECT_NEAR(double(retained) / count, expected, 0.016);
     }
+}
+
+TEST(CellFootprint, IntegratesEqualTimeConstantsAndSplitsForceAtFixedHeight)
+{
+    spreading_parameters p{120, 400, 2, 2, 20};
+    p.traction_min = 2;
+    p.traction_pN_per_um2 = 100;
+    auto cell = cell_footprint::seed(p, 1000, 6, true);
+    for (int i = 0; i < 8; ++i)
+        cell.advance(p, real(0.25), 1000, 6, true);
+    const auto area = 400 - 280 / std::exp(1.);
+    const auto force = 100 * (400 - 680 / std::exp(1.));
+    EXPECT_NEAR(cell.area, area, area * 2e-6);
+    EXPECT_NEAR(cell.traction, force, force * 2e-6);
+    cell_footprint other;
+    cell.divide(other, p, 500, 5, true);
+    EXPECT_EQ(other.area, cell.area);
+    EXPECT_EQ(other.traction, cell.traction);
+    EXPECT_NEAR(cell.area + other.area, area, area * 2e-6);
+    EXPECT_NEAR(cell.traction + other.traction, force, force * 2e-6);
+    cell.advance(p, 100, 500, 5, true);
+    EXPECT_EQ(cell.area, 250);
+    cell.advance(p, 100, 500, 5, false);
+    EXPECT_EQ(cell.traction, 0);
+    EXPECT_NEAR(cell.radius(), 5, 1e-5);
+    p.round_on_release = true;
+    other.adjust(p, 500, 5, false);
+    EXPECT_NEAR(other.radius(), 5, 1e-5);
+    EXPECT_EQ(other.traction, 0);
 }

@@ -84,13 +84,14 @@ struct pack_mechanics_row
             const auto& cell = view.cells[row];
             const auto& type = view.types[cell.type];
             const auto relative = view.rule_value(row, resident_behavior::adhesion_distance, 0, type.relative_reach);
-            const auto reach = gpu::rounded_product(cell.radius, relative);
+            const auto radius = view.mechanical_radius(row);
+            const auto reach = gpu::rounded_product(radius, relative);
             if (contacts.reach)
                 contacts.reach[row] = reach;
             if (voxel >= 0)
-                extent = fmax(cell.radius, reach);
+                extent = fmax(radius, reach);
             if (pairs)
-                pairs[row] = {cell.radius, cell.type, cell.movable && !cell.outside, type.wall};
+                pairs[row] = {radius, cell.type, cell.movable && !cell.outside, type.wall};
         }
         if (voxel_reach && extent > 0.0)
         {
@@ -148,7 +149,7 @@ static void resident_pack_sorted_geometry(const ExecutionSpace& space, std::size
         positions[rank] = {{xyz[0], xyz[1], xyz[2]}};
         auto& pair = pairs[rank];
         if constexpr (std::is_same_v<Cell, single_type_radius>)
-            pair = {view.cells[row].radius};
+            pair = {view.mechanical_radius(row)};
         else
             pair = resident_force_input(view, row);
     });

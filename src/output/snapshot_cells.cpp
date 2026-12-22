@@ -427,6 +427,14 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(pose.attached);
 		value(pose.gap_um == 0);
 	}
+	if (snapshot.tracks_spreading)
+	{
+		const auto& footprint = snapshot.footprints[slot];
+		value(footprint.area);
+		value(footprint.area > 0 ? total / footprint.area : 0);
+		value(footprint.radius());
+		value(footprint.traction);
+	}
 
 	if (!snapshot.custom_values.empty())
 	{

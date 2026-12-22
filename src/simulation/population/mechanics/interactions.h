@@ -99,6 +99,7 @@ static KOKKOS_FUNCTION bool resident_absorb(const resident_view& view, cell_slot
     volume.fluid += other.fluid;
     absorber.total_volume = total;
     absorber.radius = pow(total / real(4.188790204786391), real(0.333333333333333333333));
+    view.adjust_footprint(source);
     if (!fuse && view.custom_width)
     {
         auto* totals = resident_custom(view, source);

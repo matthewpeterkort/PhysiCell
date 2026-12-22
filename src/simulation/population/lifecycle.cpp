@@ -22,7 +22,7 @@ static KOKKOS_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
     const auto orientation = view.orientation ? view.orientation[slot] : resident_direction{};
     const auto geometry = view.geometry_type ? view.geometry_type[slot] : parent.type;
     const gpu_division_input input{{orientation.axes[0], orientation.axes[1], orientation.axes[2]},
-        parent.radius, view.types[geometry].polarity, parent.id};
+        view.mechanical_radius(slot), view.types[geometry].polarity, parent.id};
     const auto dimension = grids.diffusion_grid.dimension;
     const auto split = compute_division_displacement(input, view.seed, epoch, dimension);
     parent.total_volume *= real(0.5);
@@ -44,6 +44,9 @@ static KOKKOS_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
             view.internalized_at(slot)[s] *= real(0.5);
     resident_copy_columns(view, slot, daughter_slot);
     if (view.plate) view.plate[slot].divide(view.plate[daughter_slot], view.plate_types[parent.type]);
+    if (view.footprints)
+        view.footprints[slot].divide(view.footprints[daughter_slot], view.plate_types[parent.type].spreading,
+                                    parent.total_volume, parent.radius, view.plate[slot].attached);
     view.intracellular.divide(slot, daughter_slot);
     view.chemistry.divide(slot, daughter_slot, parent.type, view.seed, daughter_id);
     view.lineage.divide(slot, daughter_slot, parent.id, daughter_id);
@@ -173,6 +176,7 @@ static KOKKOS_FUNCTION void resident_move_tail(const resident_view& view, cell_s
     view.buffer.relocate(tail, slot);
     view.biosynthesis.relocate(tail, slot);
     if (view.plate) view.plate[slot] = view.plate[tail];
+    if (view.footprints) view.footprints[slot] = view.footprints[tail];
     view.intracellular.relocate(tail, slot);
     view.chemistry.relocate(tail, slot);
     view.lineage.relocate(tail, slot);

@@ -5,7 +5,7 @@ import csv
 from dataclasses import replace
 from pathlib import Path
 
-from physicell import PlateWash
+from physicell import PlateSurface, PlateWash
 from physicell.study import Exchange, WellStudy
 from physicell.study_profiles import fingerprint, read_input
 from physicell.well_observations import write_rows
@@ -18,7 +18,10 @@ def studies(config):
     if settings["schema_version"] != 1:
         raise ValueError("Expected plate control schema 1")
     study = WellStudy.from_yaml(HERE / settings["study"]).with_profile(HERE / settings["profile"])
-    protocol = replace(study.protocol, positions=settings["positions"])
+    if "spreading" in settings:
+        study = study.with_profile(HERE / settings["spreading"])
+    surface = PlateSurface.read(settings["plate_surface"]) if "plate_surface" in settings else None
+    protocol = replace(study.protocol, positions=settings["positions"], plate_surface=surface)
     event, = protocol.exchanges
     observation = replace(study.observation, cell_readouts=(*study.observation.cell_readouts, *settings["cell_readouts"]))
     reference = replace(study, protocol=protocol, observation=observation,

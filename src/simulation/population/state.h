@@ -25,6 +25,7 @@
 #include "storage/intracellular.h"
 #include "storage/chemistry.h"
 #include "simulation/cell/plate_attachment.h"
+#include "simulation/cell/cell_footprint.h"
 #include "storage/volume_storage.h"
 
 #include <algorithm>
@@ -111,6 +112,7 @@ struct resident_view
     resident_carbon_entry_view carbon_entry;
     hypoxia_memory hypoxia;
     plate_attachment* plate{};
+    cell_footprint* footprints{};
     const plate_parameters* plate_types{};
     resident_lineage lineage;
     const fiber_direction* fibers;
@@ -162,6 +164,21 @@ struct resident_view
     real* rates[resident_rate_count]{};
     bool distributed;
 
+    KOKKOS_FUNCTION real mechanical_radius(cell_slot slot) const
+    {
+        return footprints ? footprints[slot].radius() : cells[slot].radius;
+    }
+
+    KOKKOS_FUNCTION void adjust_footprint(cell_slot slot) const
+    {
+        if (footprints)
+        {
+            const auto& cell = cells[slot];
+            footprints[slot].adjust(plate_types[cell.type].spreading, cell.total_volume, cell.radius,
+                                    plate[slot].attached && cell.death < 0);
+        }
+    }
+
     KOKKOS_FUNCTION real rule_value(cell_slot slot, resident_behavior behavior, unsigned int index, real base) const
     {
         const auto& cache = rule_program.rates;
@@ -194,7 +211,7 @@ struct resident_pair_cell
 static KOKKOS_FUNCTION resident_pair_cell resident_force_input(const resident_view& view, cell_slot slot)
 {
     const auto& cell = view.cells[slot];
-    return {cell.radius, cell.type,
+    return {view.mechanical_radius(slot), cell.type,
             cell.movable && !cell.outside, view.types[cell.type].wall};
 }
 

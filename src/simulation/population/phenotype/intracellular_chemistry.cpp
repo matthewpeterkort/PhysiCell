@@ -266,6 +266,7 @@ struct local_environment
     volume_column volumes;
     atp_fluxes atp;
     metabolic_fluxes fluxes;
+    const cell_footprint* footprints;
 
     KOKKOS_FUNCTION reaction_inputs sample(cell_slot slot, unsigned int phase, real volume) const
     {
@@ -312,6 +313,7 @@ void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin
         auto inputs = environment.sample(slot, cell.phase, cell.total_volume);
         if (lineage.ancestry)
             inputs.generation = lineage.ancestry[slot].generation;
+        inputs.traction = environment.footprints ? environment.footprints[slot].traction : 0;
         inputs.membrane_contacts = chemistry.membrane_contacts ? chemistry.membrane_contacts[slot] : 0;
         inputs.quiescent = chemistry.checkpoints && chemistry.checkpoints[slot].quiescent;
         replication_withdrawals withdrawals;
@@ -343,7 +345,7 @@ void advance_intracellular_chemistry(gpu_resident_cells& p, real dt, double time
     const auto stride = p.chemical_stride;
     const auto batch = stride ? p.chemical_scratch.capacity() / stride : rows;
     const local_environment environment{view.locations, p.field.concentrations.data(), p.field.p.nv,
-                                        view.pressure, view.volumes, view.atp_rates, view.metabolism};
+                                        view.pressure, view.volumes, view.atp_rates, view.metabolism, view.footprints};
     for (std::size_t base = 0; base < rows; base += batch)
     {
         const auto count = std::min(rows - base, batch);

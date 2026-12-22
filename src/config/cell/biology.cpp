@@ -53,6 +53,46 @@ BioFVM::plate_parameters read_attachment(Config_Node node)
     return p;
 }
 
+BioFVM::spreading_parameters read_spreading(Config_Node node)
+{
+    if (node.members().empty()) return {};
+    for (const auto& [key, value] : node.members())
+        if (key != "initial_area_um2" && key != "target_area_um2" && key != "relaxation_min" &&
+            key != "minimum_height_um" && key != "maximum_height_um" && key != "division" &&
+            key != "detachment" && key != "traction")
+            throw std::invalid_argument("Unknown spreading setting " + key);
+    BioFVM::spreading_parameters p;
+    p.initial_area = positive(node.require("initial_area_um2"), "initial_area_um2");
+    p.target_area = positive(node.require("target_area_um2"), "target_area_um2");
+    p.relaxation_min = positive(node.require("relaxation_min"), "relaxation_min");
+    p.minimum_height = positive(node.require("minimum_height_um"), "minimum_height_um");
+    p.maximum_height = positive(node.require("maximum_height_um"), "maximum_height_um");
+    const std::string_view division = node.require("division").as_string();
+    const std::string_view detachment = node.require("detachment").as_string();
+    p.round_on_division = division == "round";
+    p.round_on_release = detachment == "round";
+    if (p.minimum_height > p.maximum_height || (!p.round_on_division && division != "split") ||
+        (!p.round_on_release && detachment != "relax"))
+        throw std::invalid_argument("Invalid spreading height, division or detachment policy");
+    if (const auto traction = node.get("traction"))
+    {
+        for (const auto& [key, value] : traction.members())
+            if (key != "cell_modulus_kPa" && key != "contractile_strain" && key != "ligand_half_per_um2" &&
+                key != "initial_pN" && key != "relaxation_min")
+                throw std::invalid_argument("Unknown traction setting " + key);
+        const auto nonnegative = [&](const char* key) {
+            const auto x = traction.require(key);
+            return x.as_double() == 0 ? BioFVM::real(0) : positive(x, key);
+        };
+        p.cell_modulus_kPa = positive(traction.require("cell_modulus_kPa"), "cell_modulus_kPa");
+        p.ligand_half_per_um2 = positive(traction.require("ligand_half_per_um2"), "ligand_half_per_um2");
+        p.contractile_strain = nonnegative("contractile_strain");
+        p.initial_force = nonnegative("initial_pN");
+        p.traction_min = positive(traction.require("relaxation_min"), "traction relaxation_min");
+    }
+    return p;
+}
+
 BioFVM::response_curve curve(Config_Node node)
 {
     return {positive(node.require("half_response"), "half_response"), positive(node.get("power"), "power", 1)};
@@ -63,7 +103,13 @@ void configure_cell_biology(Cell_Definition& cell, Config_Node phenotype, const 
 {
     auto& p = cell.phenotype;
     if (const auto plate = phenotype.get("plate_attachment"))
+    {
+        const auto previous = p.plate.spreading;
         p.plate = read_attachment(plate);
+        if (p.plate.enabled) p.plate.spreading = previous;
+    }
+    if (const auto spreading = phenotype.get("spreading"))
+        p.plate.spreading = read_spreading(spreading);
     if (const auto growth = phenotype.get("growth"))
     {
         for (const auto& [key, value] : growth.members())

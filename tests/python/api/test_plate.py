@@ -57,3 +57,29 @@ def test_wash_of_a_newborn_and_a_corpse_reconciles_after_the_image():
     assert history.total["wash_dead"] == 1
     assert history.life_by_key[7, 1].washed
     assert history.life_by_key[8, 0].inserted
+
+
+def test_spreading_and_force_survive_configuration_and_explicit_zero():
+    from physicell import BasalTraction, CellSpreading, PlateSurface, ReactionRegulator
+    m = Model.from_yaml(WELLS / "spreading.yaml", input_root=ROOT)
+    m.validate()
+    original = m.get_cell_type("epithelial").phenotype.spreading
+    assert isinstance(original, CellSpreading) and isinstance(original.traction, BasalTraction)
+    surface = PlateSurface(stiffness_kPa=0, ligand_sites_per_um2=200)
+    typed = Model(settings=m.settings, plate_surface=surface, input_root=ROOT)
+    cell = typed.get_cell_type("epithelial")
+    cell.configure(spreading=replace(original, traction=replace(original.traction, contractile_strain=0)))
+    typed.validate()
+    assert cell.phenotype.spreading.traction.contractile_strain == 0
+    assert PlateSurface.read(typed.settings["plate_surface"]) == surface
+    with pytest.raises(ValueError):
+        replace(original, minimum_height_um=21)
+    with pytest.raises(ValueError):
+        replace(surface, stiffness_kPa=-1)
+    with pytest.raises(ValueError, match="units"):
+        ReactionRegulator(source="basal_traction", units="kPa", effect="activate", half=3, hill=2)
+    cell.configure(spreading=replace(original, traction=None))
+    with pytest.raises(ValueError, match="plate_surface"):
+        typed.validate()
+    del typed.settings["plate_surface"]
+    typed.validate()

@@ -26,6 +26,7 @@ struct reaction_inputs
     const chromatin_parameters* loci{};
     const lesion_parameters* classes{};
     const lesion_value* damage_by_class{};
+    real traction{};
 
     PC_HOST_DEVICE real signal(const chemical_regulator& input) const
     {
@@ -35,6 +36,7 @@ struct reaction_inputs
         case regulator_source::substrate: return voxel ? voxel[static_cast<std::size_t>(input.index) * voxels] : 0;
         case regulator_source::pressure: return pressure;
         case regulator_source::membrane_contacts: return membrane_contacts;
+        case regulator_source::basal_traction: return traction;
         case regulator_source::maintenance_shortfall: return maintenance_shortfall;
         case regulator_source::dna_damage: return lesions;
         case regulator_source::lesion: return real(damage_by_class[classes[input.index].column].count);

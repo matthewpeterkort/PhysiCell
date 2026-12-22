@@ -4,9 +4,9 @@ The [execution plan](flat-well-assay-plan.md#execution-order) owns the dependenc
 
 ## Current state
 
-W0 and W1 passed their matched controls. W2 is active. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
+W0 through W2 passed the single-device controls. W3 is active. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
 
-W2 needs the attached state. Develop W3, W4 and W6 before the shared W8 controls. Then exercise W5, W7, W9, W10, W11 and repeat W12 with the integrated configuration. The separate [Python inventory](experiment-capabilities.md) defines workflow opportunities outside these work packages.
+Develop W3, W4 and W6 before the shared W8 controls. Then exercise W5, W7, W9, W10, W11 and repeat W12 with the integrated configuration. The separate [Python inventory](experiment-capabilities.md) defines workflow opportunities outside these work packages.
 
 ## W0 · Untreated controls and balances
 
@@ -53,6 +53,23 @@ A [settling column study](https://aiche.onlinelibrary.wiley.com/doi/10.1002/btpr
 ## W2 · Independent spreading
 
 Compare two physically identical cells just beyond their spherical contact distance. Vary spread area at constant volume and measure the native contact, reaction and division. Then vary surface stiffness and ligand density at the same area. Verify that a force-sensitive consumer sees the change and that disabling the regulator removes the direct response. Repeat with new daughters and after a wash.
+
+The [adhesive area experiment](https://pubmed.ncbi.nlm.nih.gov/9162012/) separated spreading from ligand density. [Klein et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC2755619/) altered matrix rigidity and measured cyclin D1 and cell-cycle entry. They motivate independent interventions. The elastic model and reduced kinase are explicit synthetic hypotheses. Measuring area and traction at equal contact count would test the transfer.
+
+### Results
+
+| Check | Evidence |
+| --- | --- |
+| First failure | SYCL before implementation, `build/wells/w2before/m{120,400}`. Both 1,000 µm³ cells at 20 µm spacing entered S at minute 6 and divided at minute 18 for both footprints. The first fixture omitted a phase duration. Adding an explicit fixed S-phase clock permitted exit after the existing copying gate. |
+| Geometry and contact | ARC 11812821, `build/wells/11812821/data/m{120,400}`. The wider disk reached 326.19 µm² at minute 2 and touched its neighbor. Kinase amounts first separated a minute later. Through minute 24, neither wide cell entered S. The narrow pair divided at minute 18. Removing contact inhibition restored both divisions. The analytic convolution for force and area matched within 4 × 10⁻⁶ relative at 1 and ¼ minute steps. At 32 µm spacing the stationary pair became neighbors after spreading across bins and moved apart. |
+| Force and imaging | Replacing the kinase input with basal traction left contact and an independent reporter unchanged. The 20 kPa coated arm divided. At 0.1 kPa the force fell below 5,000 pN. No coating or zero stiffness gave zero force and kinase activation. None of these three divided. The first test omitted the separate contact sensor and could not observe counts. Fixed snapshot contact analysis to use the mechanical radius. Rescoring ID 0 at 1 and ½ µm per pixel gave 45 and 169 nuclear pixels and one contact each. |
+| Tests | 61 host molecular tests at both precisions and 279 API/tool tests with 12 skipped. CUDA FP32 11812838 and FP64 11812839 passed 23 cases, including division, rounding, measured insertion, wash compaction, checkpoint and invalid input. SYCL CPU passed 15 + 8 cases in `build/wells/w2{reg,more}.log`. ARC 11812845 repeated 23 with image rescoring. |
+| Integration and cost | [Plate driver](well-study.md#vary-contact-area-and-support-stiffness), ARC 11812829 vs 11812842. The 24 wells with unconnected force retained all W1 counts and peak residual 4.214 × 10⁻⁸ fmol. Native totals were 2.060 vs 1.989 s. With spreading disabled 8,721 W1 payloads were byte identical. Optional state adds two scalars per slot, 8 or 16 bytes. ARC 11812845 recorded host peaks of 218,804 vs 218,832 KiB. Peak device usage sampled at 50 ms across the pair was 409 MiB including runtime overhead. |
+| Peer allocation | ARC 11812841 could not run the two-device checks because its allocated A40 pair lacked native peer atomics. A connected A100 check remains pending. Repeat with the combined W12 inputs. |
+
+## W3 · Changing fill
+
+The old SYCL engine left both amounts and volume unchanged at the two requested operations in `build/wells/w3before`. Move ownership of volume and the physical event cursor into the resident field. Verify the four independent tracer controls in the plan, then test cellular competition, exchange replay and the plate study. Neither medium concentration scaling nor a cell count can identify a volume transfer alone.
 
 ## Scientific scope and sources
 

@@ -57,6 +57,13 @@ chemical_regulator Chemistry_Inputs::resolve(const Reaction_Regulator& source) c
         result.index = index;
         units = field.density_units[index];
     }
+    else if (source.source == "basal_traction")
+    {
+        if (!has_traction)
+            throw std::invalid_argument("basal_traction requires spreading.traction");
+        result.source = regulator_source::basal_traction;
+        units = "pN";
+    }
     else if (source.source == "membrane_contacts")
     {
         result.source = regulator_source::membrane_contacts;
@@ -767,7 +774,8 @@ void pack_intracellular_chemistry(const Cell_Definitions& definitions, const Bio
         }
         const auto* coupling = has_coupling ? &*definition.phenotype.metabolism.atp->coupling : nullptr;
         const Chemistry_Inputs inputs{field, *chemistry, indices, coupling, initial.types[type].live_phase,
-                                      definition.phenotype.cycle.model().phases.size()};
+                                      definition.phenotype.cycle.model().phases.size(),
+                                      definition.phenotype.plate.spreading.traction_min > 0};
         const auto generated_reaction_names = pack_cell_reactions(program, inputs, definition, profile);
         pack_chromatin(program, inputs, profile);
         profile.reaction_count = checked_index(program.reactions.size() - profile.reaction_first,
