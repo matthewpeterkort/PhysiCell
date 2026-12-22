@@ -76,6 +76,8 @@
 #include <array>
 #include <charconv>
 #include <chrono>
+#include <cmath>
+#include <limits>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -287,6 +289,22 @@ void configure_run(Config_Node root, PhysiCell_Settings& settings,
 
     configure_options(root.get("options"), settings, random);
     configure_domain(root.require("domain"), field.options);
+    if (root.get("well_fluid").get("geometry"))
+    {
+        // A shaped well requires whole pixels. Keep the existing Cartesian
+        // ceiling from adding a dry row when a width rounds up by one ulp.
+        const auto pitch = field.options.dx;
+        for (const auto* axis : {&field.options.X_range, &field.options.Y_range})
+        {
+            const auto width = axis->back() - axis->front();
+            const auto n = std::round(width / pitch);
+            if (!(n > 0) || std::abs(width - n * pitch) > pitch * 1e-8)
+                throw std::invalid_argument("Well geometry needs whole lateral voxels");
+            if (width / field.options.dx > n)
+                field.options.dx = std::nextafter(width / n, std::numeric_limits<double>::infinity());
+        }
+        field.options.dy = field.options.dx;
+    }
     if (const auto layers = root.get("well_fluid").get("layers"))
     {
         const auto n = layers.as_int();

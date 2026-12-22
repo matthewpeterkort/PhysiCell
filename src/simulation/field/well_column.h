@@ -2,6 +2,7 @@
 
 #include "gpu/device_buffer.h"
 #include "simulation/field.h"
+#include "wet_column.h"
 
 namespace BioFVM
 {
@@ -16,7 +17,7 @@ class well_column
 {
     std::vector<double> diffusivity, units;
     std::vector<surface_gas> gases;
-    unsigned int plane{}, layers{};
+    unsigned int plane{}, layers{}, wet{};
     double dt{}, previous_depth{};
     device_buffer<double> exchanged;
     device_buffer<layer_weight> weights;
@@ -27,7 +28,7 @@ public:
     void diffuse(gpu_field& field) const;
 
     void initialize(const gpu_solver_params& params);
-    void advance_surface(real* concentrations, const fluid_snapshot& fill);
+    void advance_surface(real* concentrations, const fluid_snapshot& fill, well_section section);
     std::vector<double> net_fmol() const;
     bool layered() const { return layers > 1; }
 

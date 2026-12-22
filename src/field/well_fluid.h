@@ -54,6 +54,19 @@ struct fluid_program
     std::vector<liquid_inlet> inlets;
     std::vector<double> column_fraction; // Fraction of initial fill, summed over z.
 
+    double center_x{}, center_y{}, radius{}, dx{}, dy{}, grid_depth_um{}, xmin{}, ymin{};
+    unsigned int wet_columns{};
+
+    bool in_disk(double x, double y) const
+    {
+        const double u = x - center_x, v = y - center_y;
+        return !radius || u * u + v * v <= radius * radius;
+    }
+    bool admits(double x, double y, int voxel) const
+    {
+        return column_fraction.empty() || (voxel >= 0 && column_fraction[voxel % column_fraction.size()] > 0 &&
+                                           in_disk(x, y));
+    }
     bool spatial() const { return !ports.empty() || !column_fraction.empty(); }
     double share(std::size_t voxel, std::size_t count) const
     {

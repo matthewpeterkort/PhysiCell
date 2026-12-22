@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 
 from .biology import _positive, _read_bool
+from .well_geometry import WellGeometry, grid_shape
 
 FIELD_UNITS_PER_MM = {"mM": 1, "uM": 1e3, "μM": 1e3, "µM": 1e3, "nM": 1e6}
 
@@ -169,9 +170,12 @@ class WellFluid:
     layers: int = 1
     surface_gases: tuple[SurfaceGas, ...] = ()
     circulation: tuple[LiquidFlow, ...] = ()
+    geometry: WellGeometry | None = None
 
     def __post_init__(self):
         _positive("initial_ml", self.initial_ml)
+        if self.geometry is not None and not isinstance(self.geometry, WellGeometry):
+            raise ValueError("Expected WellGeometry")
         if type(self.layers) is not int or self.layers < 1:
             raise ValueError("well_fluid layers must be a positive integer")
         if (not all(isinstance(gas, SurfaceGas) for gas in self.surface_gases)
@@ -207,6 +211,7 @@ class WellFluid:
         events = [{k: v for k, v in asdict(event).items() if v is not None and (k != "duration_min" or v)}
                   for event in self.events]
         return {"initial_ml": self.initial_ml, "events": events,
+                **({"geometry": self.geometry._settings()} if self.geometry else {}),
                 **({"circulation": [asdict(link) for link in self.circulation]} if self.circulation else {}),
                 "layers": self.layers, "surface_gases": [asdict(gas) for gas in self.surface_gases]}
 
@@ -214,6 +219,7 @@ class WellFluid:
     def read(cls, row):
         layers = row.get("layers", 1)
         return cls(**{**row, "initial_ml": _number(row["initial_ml"]),
+                      "geometry": WellGeometry.read(row["geometry"]) if "geometry" in row else None,
                       "layers": int(layers) if isinstance(layers, str) else layers,
                       "surface_gases": tuple(SurfaceGas.read(g) for g in row.get("surface_gases", ())),
                       "circulation": tuple(LiquidFlow.read(g) for g in row.get("circulation", ())),
@@ -251,7 +257,15 @@ def validate_fluid(settings):
             or overall.get("space_units", "micron") not in ("micron", "um", "µm")):
         raise ValueError("well_fluid requires a closed planar well in minutes and microns")
     area = math.prod(float(d[a + "_max"]) - float(d[a + "_min"]) for a in "xy")
-    if not math.isclose(program.initial_ml, area * float(d["dz"]) / 1e12, rel_tol=1e-8):
+    capacity = area * float(d["dz"])
+    fractions = None
+    if program.geometry:
+        area, volumes = program.geometry.capacity(d)
+        capacity = math.fsum(volumes)
+        if capacity <= 0 or not math.isfinite(capacity):
+            raise ValueError("Invalid measured capacity")
+        fractions = [v / capacity / program.layers for v in volumes] * program.layers
+    if not math.isclose(program.initial_ml, capacity / 1e12, rel_tol=1e-8):
         raise ValueError("well_fluid initial_ml disagrees with grid capacity")
     fields = settings["microenvironment_setup"]["substrates"]
     names = {r["name"] for r in fields}
@@ -262,14 +276,15 @@ def validate_fluid(settings):
     dt = float(overall["dt_diffusion"])
     if not (dt > 0 and math.isfinite(dt)):
         raise ValueError("Invalid well diffusion interval")
-    count = program.layers * math.prod(math.ceil(1e-16 + (float(d[a + "_max"]) - float(d[a + "_min"])) /
-                                                 float(d["d" + a])) for a in "xy")
+    count = program.layers * math.prod(grid_shape(d, whole=bool(program.geometry)))
     if any(max(link.from_voxel, link.to_voxel) >= count for link in program.circulation):
         raise ValueError("Well circulation contains an unknown voxel")
+    if fractions and any(not fractions[i] for link in program.circulation for i in (link.from_voxel, link.to_voxel)):
+        raise ValueError("Circulation must connect wet voxels")
     volume = program.initial_ml
     for event in program.operations(dt):
         if any(m is not None for m in (event.withdrawal_mask, event.addition_mask, event.evaporation_mask)):
-            event.check_capacity([1 / count] * count, volume)
+            event.check_capacity(fractions or [1 / count] * count, volume)
         volume = event.remaining(volume)
         if abs(event.time / dt - round(event.time / dt)) > 1e-7 or event.time > float(overall["max_time"]):
             raise ValueError("Well fluid operations must be on diffusion boundaries inside the run")

@@ -451,6 +451,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			    for (int axis = 0; axis < 3; ++axis)
 				    location.position[axis] = import_coordinate(point[axis], bounds.data(), grid, axis);
 			    location.diffusion_voxel = motion_voxel(grid, location.position);
+			    if (!microenvironment.options.fluid.admits(point[0], point[1], location.diffusion_voxel))
+				    throw std::invalid_argument("Initial cell position outside wet well geometry");
 			    location.mechanics_voxel = host_bins ? motion_voxel(initial.motion.mechanics_grid, location.position) : -1;
 			    if (host_bins && location.mechanics_voxel < 0)
 				    location.mechanics_voxel = underlying_mesh.nearest_voxel_index(point[0], point[1], point[2]);

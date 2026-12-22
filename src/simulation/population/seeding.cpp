@@ -103,6 +103,21 @@ static void resident_generate_cells(const ExecutionSpace& space, std::size_t wor
                 cell_random(view.seed, 0, slot, 15, axis);
 #endif
         }
+        if (view.well.grid)
+        {
+            const auto& grid = *view.well.grid;
+            const auto bin = static_cast<unsigned int>(cell_random_bits(view.seed, 0, slot, 15, 5) >> 32);
+            const auto site = view.well.sites[(static_cast<std::uint64_t>(bin) * grid.count) >> 32];
+            const auto x = grid.xmin + (site % grid.nx) * grid.dx;
+            const auto y = grid.ymin + (site / grid.nx) * grid.dy;
+            location.position[0] = coordinate(x + grid.dx * cell_random(view.seed, 0, slot, 15, 0) - view.frame.origin[0]);
+            location.position[1] = coordinate(y + grid.dy * cell_random(view.seed, 0, slot, 15, 1) - view.frame.origin[1]);
+            if (!view.well.permits(view.frame.world(location.position[0], 0), view.frame.world(location.position[1], 1)))
+            {
+                location.position[0] = coordinate(x + 0.5 * grid.dx - view.frame.origin[0]);
+                location.position[1] = coordinate(y + 0.5 * grid.dy - view.frame.origin[1]);
+            }
+        }
         if (view.orientation)
             random_unit_direction(cell_random(view.seed, 0, slot, 15, 3),
                                   cell_random(view.seed, 0, slot, 15, 4), is_planar(bounds.dimension), view.orientation[slot].axes);

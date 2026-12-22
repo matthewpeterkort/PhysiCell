@@ -90,3 +90,23 @@ def test_timed_and_local_exchange_round_trip_and_overlap():
         replace(part, addition_mask=(1, -1, 0))
     with pytest.raises(ValueError, match="balance"):
         replace(program, circulation=program.circulation[:-1])
+
+
+def test_measured_geometry_and_optical_mask_exclude_dry_sites():
+    import numpy as np
+    from physicell import WellGeometry
+    from physicell.microscopy import nuclear_coverage, project_nuclei
+
+    data = Model.from_yaml(ROOT / "meniscus.yaml").settings
+    floor = WellFluid.read(data["well_fluid"]).geometry
+    assert floor.capacity(data["domain"]) == (20000, (500000, 1500000, 0))
+    with pytest.raises(ValueError):
+        WellGeometry(shape="measured", depths_um=(0, 0))
+    with pytest.raises(ValueError):
+        WellGeometry(shape="disk", radius_um=150, center_um=(100, 50)).capacity(data["domain"])
+    wet = np.ones((41, 41), dtype=bool)
+    wet[:, 21:] = False
+    xy = np.array([[20, 20]])
+    mask, areas = project_nuclei(wet.shape, xy, [3], pixel_um=1, wet_mask=wet)
+    assert not mask[:, 21:].any() and areas[0] == mask.sum()
+    assert np.isnan(nuclear_coverage(mask, xy, areas, pixel_um=1, radius_um=5, wet_mask=wet)[0])

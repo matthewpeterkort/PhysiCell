@@ -22,7 +22,9 @@ void advance_plate(gpu_resident_cells& p, real dt)
         const auto& cell = view.cells[row];
         const auto& p = view.plate_types[cell.type];
         auto& state = view.plate[row];
-        if (depth > 0 && state.gap_um > depth) state.gap_um = depth;
+        auto& voxel = view.locations[row].diffusion_voxel;
+        const auto local_depth = voxel < 0 ? depth : depth * view.well.section.height_scale(voxel);
+        if (local_depth > 0 && state.gap_um > local_depth) state.gap_um = local_depth;
         if (cell.death < 0)
         {
             const auto was_attached = state.attached;
@@ -31,10 +33,9 @@ void advance_plate(gpu_resident_cells& p, real dt)
             state.advance(p, dt, view.seed, epoch, cell.id);
             if (was_attached != state.attached) view.adjust_footprint(row);
         }
-        auto& voxel = view.locations[row].diffusion_voxel;
-        if (layers && voxel >= 0)
+        if (layers && voxel >= 0 && local_depth > 0)
         {
-            const auto z = static_cast<unsigned int>(state.gap_um / depth * layers);
+            const auto z = static_cast<unsigned int>(state.gap_um / local_depth * layers);
             voxel = (z < layers ? z : layers - 1) * plane + static_cast<unsigned int>(voxel) % plane;
         }
     };

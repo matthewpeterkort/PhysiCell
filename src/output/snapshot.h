@@ -102,9 +102,11 @@ struct Run_Summary
 
 void write_run_summary(const std::string& path, const Run_Summary& summary);
 
-void write_snapshot_mesh(const std::string& path, const BioFVM::Cartesian_Mesh& mesh);
+void write_snapshot_mesh(const std::string& path, const BioFVM::Cartesian_Mesh& mesh,
+                         std::span<const double> column_fraction = {});
 std::string_view write_snapshot_field(const std::string& path, const BioFVM::Cartesian_Mesh& mesh, std::size_t substrates,
-                                      std::span<const BioFVM::real> values, Snapshot_Format format);
+                                      std::span<const BioFVM::real> values, Snapshot_Format format,
+                                      std::span<const double> column_fraction = {});
 
 struct Snapshot_Graph_Files
 {

@@ -1,0 +1,18 @@
+# Synthetic. Radius derived from the prescribed 10,000 µm² culture area.
+compound: gemcitabine
+profiles: [profiles/components/attached.yaml, profiles/components/spreading.yaml]
+tracer_profile: profiles/components/ninth-field.yaml
+geometry: {shape: disk, center_um: [50, 50], radius_um: 56.41895835477563}
+mesh_xy: [9, 9]
+plate_surface: {stiffness_kPa: 20, ligand_sites_per_um2: 100}
+positions: [study_pair.csv, study_cells.csv]
+volumes_ml: [0.000001, 0.000002]
+layers: [1, 8]
+liquid_events:
+  - {time: 20, duration_min: 4, withdraw_ml: 0, add_ml: 0, evaporate_ml: 0.00000004, fresh_mM: {}}
+surface_gases:
+  - {substrate: oxygen, equilibrium_mM: 0.2, velocity_um_per_min: 0}
+  - {substrate: oxygen, equilibrium_mM: 0.2, velocity_um_per_min: 8}
+end_min: 60
+interval_min: 1
+readouts: [metabolic_uptake_oxygen, atp_total, atp_oxidative, atp_glycolytic, plate_attached, plate_area_um2]

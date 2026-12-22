@@ -73,7 +73,9 @@ class Snapshot:
             raise ValueError(f"{self.path}: invalid mesh bounding box")
         if any(not axis or not all(map(math.isfinite, axis)) for axis in coords):
             raise ValueError(f"{self.path}: invalid mesh coordinates")
-        if self.metadata["schema_version"] == 1 and "voxel_volume" not in mesh:
+        if "column_fraction" in self.metadata.get("well_fluid", {}):
+            volume = self.metadata["well_fluid"]["volume_ml"] * 1e12 / math.prod(map(len, coords))
+        elif self.metadata["schema_version"] == 1 and "voxel_volume" not in mesh:
             # Legacy field matrices store XYZ and volume before the substrates.
             volume = self.fields()[0, 3]
         else:
@@ -101,6 +103,49 @@ class Snapshot:
         return tuple(SnapshotSubstrate(item["name"], item.get("units", ""))
                      for item in self.metadata["fields"]["substrates"])
 
+    def liquid_columns(self):
+        """Return x-fastest fractions of liquid volume or None for a uniform well."""
+        import numpy as np
+
+        fractions = self.metadata.get("well_fluid", {}).get("column_fraction")
+        if fractions is None:
+            return None
+        nx, ny, _ = map(len, self.mesh.coordinates)
+        weights = np.asarray(fractions, dtype=np.float64)
+        if (weights.shape != (nx * ny,) or (weights < 0).any()
+                or not math.isclose(float(weights.sum()), 1, rel_tol=1e-8)):
+            raise ValueError(f"{self.path}: invalid liquid volume map")
+        return weights
+
+    def voxel_volumes_um3(self):
+        """One volume per field voxel in µm³. Dry locations have zero capacity."""
+        import numpy as np
+
+        nx, ny, nz = map(len, self.mesh.coordinates)
+        weights = self.liquid_columns()
+        if weights is None:
+            return np.broadcast_to(float(self.mesh.voxel_volume), nx * ny * nz)
+        return np.tile(weights, nz) * (self.metadata["well_fluid"]["volume_ml"] * 1e12 / nz)
+
+    def well_mask(self, x_um, y_um):
+        """Evaluate the wet floor at broadcastable world-coordinate arrays."""
+        import numpy as np
+
+        x, y = np.broadcast_arrays(x_um, y_um)
+        bounds = self.mesh.bounding_box
+        nx, ny, _ = map(len, self.mesh.coordinates)
+        inside = (x >= bounds[0]) & (x < bounds[3]) & (y >= bounds[1]) & (y < bounds[4])
+        weights = self.liquid_columns()
+        if weights is not None:
+            ix = np.clip(((x - bounds[0]) * nx / (bounds[3] - bounds[0])).astype(int), 0, nx - 1)
+            iy = np.clip(((y - bounds[1]) * ny / (bounds[4] - bounds[1])).astype(int), 0, ny - 1)
+            inside &= weights[iy * nx + ix] > 0
+            disk = self.metadata["well_fluid"].get("disk")
+            if disk:
+                u, v = disk["center_um"]
+                inside &= (x - u)**2 + (y - v)**2 <= disk["radius_um"]**2
+        return inside
+
     def well_material_fmol(self) -> dict[str, dict[str, float]]:
         """Sum field and cellular amounts and return the committed removal ledger.
 
@@ -109,9 +154,16 @@ class Snapshot:
         import numpy as np
 
         scales = {"mM": 1e-3, "uM": 1e-6, "µM": 1e-6, "μM": 1e-6, "nM": 1e-9}
-        volume = self.mesh.voxel_volume
+        volumes = self.voxel_volumes_um3() if "column_fraction" in self.metadata.get("well_fluid", {}) else None
+
+        def weighted_sum(name):
+            data = self.substrate(name)
+            if volumes is None:
+                return np.sum(data, dtype=np.float64) * self.mesh.voxel_volume
+            return np.dot(data, volumes)
+
         bath = {
-            substrate.name: float(np.sum(self.substrate(substrate.name), dtype=np.float64) * volume * scales[substrate.units])
+            substrate.name: float(weighted_sum(substrate.name) * scales[substrate.units])
             for substrate in self.substrates if substrate.units in scales
         }
         columns = [
@@ -413,7 +465,12 @@ class Snapshot:
             grid[..., 0] = np.asarray(x)[None, None, :]
             grid[..., 1] = np.asarray(y)[None, :, None]
             grid[..., 2] = np.asarray(z)[:, None, None]
-            grid[..., 3] = mesh["voxel_volume"]
+            weights = self.liquid_columns()
+            if weights is not None:
+                grid[..., 2] *= weights.reshape(len(y), len(x)) * np.count_nonzero(weights)
+                rows[:, 3] = self.voxel_volumes_um3()
+            else:
+                grid[..., 3] = mesh["voxel_volume"]
             rows[:, 4:] = values
             rows.flags.writeable = False
             return rows

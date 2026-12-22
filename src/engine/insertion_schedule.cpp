@@ -67,6 +67,8 @@ Insertion_Schedule Insertion_Schedule::load(Config_Node schedule, const Microenv
             const auto point = model_cell_position(grid.dimension, position);
             if (!field.mesh.is_position_valid(point[0], point[1], point[2]))
                 throw std::invalid_argument("Scheduled cell position lies outside the configured domain");
+            if (!field.options.fluid.admits(point[0], point[1], field.mesh.nearest_voxel_index(point[0], point[1], point[2])))
+                throw std::invalid_argument("Scheduled cell position outside wet well geometry");
             scheduled_cell row{.position = {}, .type = static_cast<resident_type_index>(type)};
             for (int axis = 0; axis < 3; ++axis)
                 row.position[axis] = import_coordinate(point[axis], bounds.data(), grid, axis);

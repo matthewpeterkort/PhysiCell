@@ -1,4 +1,5 @@
 #include "well_fluid.h"
+#include "well_geometry.h"
 #include "yaml_config.h"
 #include "engine/run_settings.h"
 #include "field/microenvironment.h"
@@ -93,7 +94,7 @@ void configure_flow(Config_Node links, BioFVM::fluid_program& program, std::size
 void configure_well_fluid(Config_Node node, BioFVM::Microenvironment& field, const PhysiCell_Settings& settings)
 {
     if (!node) return;
-    check_keys(node, {"initial_ml", "events", "layers", "surface_gases", "circulation"});
+    check_keys(node, {"initial_ml", "events", "layers", "surface_gases", "circulation", "geometry"});
     if (!field.options.simulate_2D || !field.options.medium_schedule.empty() ||
         !field.options.fixed_faces.empty() || settings.time_units != "min" ||
         (settings.space_units != "micron" && settings.space_units != "um" && settings.space_units != "µm"))
@@ -101,11 +102,7 @@ void configure_well_fluid(Config_Node node, BioFVM::Microenvironment& field, con
     auto& program = field.options.fluid;
     const auto& mesh = field.mesh;
     const auto amount = node.require("initial_ml").as_double();
-    const double volume = mesh.dV * mesh.voxel_count() / 1e12;
-    if (!(amount > 0) || !std::isfinite(amount) || std::abs(volume - amount) > amount * 1e-8)
-        throw std::invalid_argument("well_fluid initial_ml disagrees with grid capacity");
-    program.initial_ml = amount;
-    program.area_um2 = mesh.dx * mesh.dy * mesh.x_coordinates.size() * mesh.y_coordinates.size();
+    configure_well_geometry(node.get("geometry"), field, amount);
     for (const auto& units : field.density_units)
         program.field_units_per_mM.push_back(concentration_units(units));
     if (mesh.z_coordinates.size() != program.layers)

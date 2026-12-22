@@ -1,6 +1,6 @@
 # Flat-well assay implementation plan
 
-**Execution record.** W0 through W4, W6 and W8 passed their controls, including a two-A100 check. W5 is active. Follow the [current evidence and remaining work](well-progress.md).
+**Execution record.** W0 through W6 and W8 passed their controls, including a two-A100 check. W7 is active. Follow the [current evidence and remaining work](well-progress.md).
 
 The [drug-response integration plan](well-drug-response-plan.md) defines
 the next implementation work and its evidence requirements. This document

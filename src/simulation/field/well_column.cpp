@@ -13,6 +13,7 @@ void well_column::initialize(const gpu_solver_params& params)
     if (!params.fluid.enabled()) return;
     layers = params.fluid.layers;
     plane = params.nx * params.ny;
+    wet = params.fluid.wet_columns ? params.fluid.wet_columns : plane;
     dt = params.diffusion_dt;
     diffusivity = params.diffusion_um2_per_min;
     gases = params.fluid.gases;
@@ -94,26 +95,30 @@ void well_column::diffuse(gpu_field& field) const
     });
 }
 
-void well_column::advance_surface(real* concentrations, const fluid_snapshot& fill)
+void well_column::advance_surface(real* concentrations, const fluid_snapshot& fill, well_section section)
 {
     if (!layers) return;
     const auto depth = fill.depth_um();
-    update_sweep(depth);
+    if (!section.columns) update_sweep(depth);
     const auto thickness = depth / layers;
     for (std::size_t i = 0; i < gases.size(); ++i)
     {
         const auto& gas = gases[i];
         if (gas.velocity_um_per_min == 0) continue;
-        const auto fraction = -std::expm1(-dt * gas.velocity_um_per_min / thickness);
-        const auto to_fmol = thickness * fill.area_um2 / plane * 0.001 / units[i];
+        const auto exponent = -dt * gas.velocity_um_per_min / thickness;
+        const auto uniform_fraction = -std::expm1(exponent);
+        const auto to_fmol = thickness * fill.area_um2 / wet * 0.001 / units[i];
         const auto target = gas.equilibrium;
         auto* top = concentrations + ((std::size_t(gas.substrate) + 1) * layers - 1) * plane;
         auto* ledger = exchanged.data() + i * plane;
         Kokkos::parallel_for("gas_boundary", RowRange(ExecutionSpace{}, 0, plane), KOKKOS_LAMBDA(std::size_t xy) {
+            const double height = section.columns ? section.columns[xy].depth_scale : 1.;
+            if (!height) return;
+            const auto fraction = section.columns ? -expm1(exponent / height) : uniform_fraction;
             const auto before = top[xy];
             const auto after = real(double(before) + fraction * (double(target) - before));
             top[xy] = after;
-            ledger[xy] += (double(after) - before) * to_fmol;
+            ledger[xy] += (double(after) - before) * to_fmol * height;
         });
     }
 }

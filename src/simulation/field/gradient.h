@@ -10,10 +10,10 @@ namespace BioFVM
 {
 PC_HOST_DEVICE
 static real axis_gradient(const real* center, unsigned int coordinate, unsigned int extent,
-                          std::ptrdiff_t stride, real spacing)
+                          std::ptrdiff_t stride, real spacing, well_section section, unsigned int voxel)
 {
-    const bool low = coordinate == 0;
-    const bool high = coordinate == extent - 1;
+    const bool low = coordinate == 0 || !section.volume_scale(voxel - stride);
+    const bool high = coordinate == extent - 1 || !section.volume_scale(voxel + stride);
     const real scale = real{1} / ((low || high) ? spacing : (real{2} * spacing));
     return (center[high ? 0 : stride] - center[low ? 0 : -stride]) * scale;
 }
@@ -25,8 +25,9 @@ static void sample_gradient(const real* field, unsigned int nx, unsigned int ny,
 {
     const auto plane = static_cast<std::size_t>(nx) * ny;
     const auto* center = field + static_cast<std::size_t>(substrate) * nv + voxel;
-    values[0] = axis_gradient(center, voxel % nx, nx, 1, static_cast<real>(spacing.dx));
-    values[1] = axis_gradient(center, (voxel / nx) % ny, ny, nx, static_cast<real>(spacing.dy));
-    values[2] = axis_gradient(center, voxel / plane, nz, plane, static_cast<real>(spacing.dz));
+    values[0] = axis_gradient(center, voxel % nx, nx, 1, spacing.dx, spacing.section, voxel);
+    values[1] = axis_gradient(center, (voxel / nx) % ny, ny, nx, spacing.dy, spacing.section, voxel);
+    values[2] = axis_gradient(center, voxel / plane, nz, plane, spacing.dz * spacing.section.height_scale(voxel),
+                              spacing.section, voxel);
 }
 } // namespace BioFVM

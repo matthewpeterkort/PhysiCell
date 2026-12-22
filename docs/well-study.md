@@ -223,6 +223,17 @@ Read `bath.csv` for the tracer retained by the well and cells, and
 `cell_readouts.csv` for intracellular tracer and retained product.
 The paired vehicle and exposure wells exercise the same executable.
 
+## Compare local delivery and well geometry
+
+```sh
+PYTHONPATH=python python examples/flat_well/geometry_study.py runs/mixing --executable ./project_gpu
+PYTHONPATH=python python examples/flat_well/oxygen_study.py runs/round \
+  --config examples/flat_well/profiles/components/disk-controls.yaml \
+  --executable ./project_gpu --backend cuda --revision "$(git rev-parse HEAD)"
+```
+
+The [mixing design](../examples/flat_well/profiles/components/geometry-controls.yaml) varies location, mesh and transport interval while holding pulse volume, concentration, detector positions and image interval fixed. Read `detectors.csv` within each case. The first saved sample at or above the declared concentration counts as arrival. A blank means there was no observed crossing. The [integrated disk](../examples/flat_well/profiles/components/disk-controls.yaml) adds a finite surface supply, local ATP accounting, a ninth field and a four-minute solvent loss. See [well geometry](settings-reference.md#well-shape-and-local-depth) for the numerical assumptions.
+
 ## Separate signaling, energy and contact
 
 Start with the [sender and receiver](../examples/flat_well/communication.yaml) or the [two consumers](../examples/flat_well/resource_control.yaml). Each is a standalone input for the same executable. Every rate, stoichiometry and experimental clock is synthetic. Run from the repository root in a clean output location.

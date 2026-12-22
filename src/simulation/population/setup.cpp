@@ -53,6 +53,7 @@ static population_plan configure_population(gpu_resident_cells& p,
         throw std::invalid_argument("Invalid resident population capacity");
     p.motion = initial.motion;
     p.spacing = initial.spacing;
+    p.spacing.section = p.field.mesh.section();
     p.voxel_volume = initial.voxel_volume;
     p.sample_clearance = !initial.plate.empty() && p.field.column.layered() &&
         (std::any_of(initial.plate.begin(), initial.plate.end(), [](const auto& t) { return t.initial_gap_um > 0; }) ||
@@ -343,6 +344,7 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
     resident_profile_tables profiles;
     const auto types = prepare_profile_types(initial, profiles);
     p.view = initialize_columns(p, initial, plan, types, needs);
+    p.view.well = p.field.mesh.boundary();
     p.view.fibers = p.field.fibers.data();
     p.rule_driven_attacks = initial.rule_program.changes_attack_rates;
     if (initial.rule_program.rate_width && initial.observation.snapshots)

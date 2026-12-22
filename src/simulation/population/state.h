@@ -109,6 +109,7 @@ struct resident_view
     resident_oxidation_view oxidation;
     resident_carbon_entry_view carbon_entry;
     hypoxia_memory hypoxia;
+    well_boundary well{};
     plate_attachment* plate{};
     cell_footprint* footprints{};
     const plate_parameters* plate_types{};

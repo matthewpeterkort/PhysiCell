@@ -466,6 +466,11 @@ static void enqueue_diffusion(gpu_field* g, bool final_reset)
                 first, g->concentrations.data(), grid.nv, g->non_diffusing.data(), g->nn, g->decay.data());
         });
     }
+    if (g->mesh.active())
+    {
+        g->mesh.diffuse(*g);
+        return;
+    }
     if (!g->nd)
     {
         if constexpr (Fixed_Boundaries)
@@ -525,12 +530,12 @@ static void enqueue_diffusion(gpu_field* g, bool final_reset)
 void enqueue_LOD(gpu_field* g, fixed_face_finalization finalization)
 {
     if (g->circulation.active()) g->circulation.transport(g->concentrations.data(), g->liquid.capture());
-    if (g->column.active()) g->column.advance_surface(g->concentrations.data(), g->liquid.capture());
+    if (g->column.active()) g->column.advance_surface(g->concentrations.data(), g->liquid.capture(), g->mesh.section());
     const auto enforce_after_lod = finalization == fixed_face_finalization::after_lod;
     if (g->fixed_face_blocks)
         enqueue_diffusion<true>(g, enforce_after_lod);
     else
         enqueue_diffusion<false>(g, true);
-    if (g->column.layered() && g->nd) g->column.diffuse(*g);
+    if (!g->mesh.active() && g->column.layered() && g->nd) g->column.diffuse(*g);
 }
 } // namespace BioFVM

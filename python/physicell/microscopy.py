@@ -27,7 +27,7 @@ def _centers(xy):
     return centers
 
 
-def project_nuclei(shape, xy, radii_um, *, pixel_um):
+def project_nuclei(shape, xy, radii_um, *, pixel_um, wet_mask=None):
     """Rasterize disks into one foreground mask and individual areas before overlap."""
     centers = _centers(xy)
     mask = np.zeros(shape, dtype=bool)
@@ -42,12 +42,14 @@ def project_nuclei(shape, xy, radii_um, *, pixel_um):
             continue
         rows, cols = np.ogrid[top:bottom, left:right]
         disk = (rows - y) ** 2 + (cols - x) ** 2 <= r * r
+        if wet_mask is not None:
+            disk &= wet_mask[top:bottom, left:right]
         mask[top:bottom, left:right] |= disk
         areas.append(np.count_nonzero(disk))
     return mask, np.asarray(areas)
 
 
-def nuclear_coverage(mask, xy, areas_px, *, radius_um, pixel_um):
+def nuclear_coverage(mask, xy, areas_px, *, radius_um, pixel_um, wet_mask=None):
     """Count foreground in a complete disk, excluding the focal nuclear area.
 
     Each focal nucleus must fit within its disk. Union masks count a shared
@@ -63,9 +65,12 @@ def nuclear_coverage(mask, xy, areas_px, *, radius_um, pixel_um):
     rows = np.arange(-math.floor(r), math.floor(r) + 1)
     half_width = np.floor(np.sqrt(r * r - rows ** 2)).astype(int)
     prefix = np.pad(np.cumsum(foreground, axis=1, dtype=np.int64), ((0, 0), (1, 0)))
+    dry = None if wet_mask is None else np.pad(np.cumsum(~wet_mask, axis=1, dtype=np.int64), ((0, 0), (1, 0)))
     result = np.full(len(areas), np.nan)
     for i, (x, y) in enumerate(centers):
         if not (r <= x <= width - 1 - r and r <= y <= height - 1 - r):
+            continue
+        if dry is not None and (dry[y + rows, x + half_width + 1] != dry[y + rows, x - half_width]).any():
             continue
         total = (prefix[y + rows, x + half_width + 1] - prefix[y + rows, x - half_width]).sum()
         if areas[i] > total:

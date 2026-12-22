@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
-from physicell import PlateSurface, Snapshot, SurfaceGas
+from physicell import LiquidEvent, PlateSurface, Snapshot, SurfaceGas, WellGeometry
 from physicell.study_profiles import fingerprint, read_input
 from physicell.well_observations import write_rows
 
@@ -39,6 +39,9 @@ def studies(config):
             cells = len(list(csv.DictReader(stream)))
         protocol = replace(p, end_min=period, exchanges=tuple(e for e in p.exchanges if e.time_min < period),
                            positions=positions, plated_cells=cells, track_medium=True,
+                           mesh_xy=tuple(design.get("mesh_xy", p.mesh_xy)),
+                           geometry=WellGeometry.read(design["geometry"]) if design.get("geometry") else p.geometry,
+                           liquid_events=tuple(LiquidEvent.read(op) for op in design.get("liquid_events", ())),
                            plate_surface=PlateSurface.read(design["plate_surface"]),
                            wells=tuple(w for w in p.wells if w.name == w.control),
                            volumes_ml=tuple(design["volumes_ml"]), liquid_layers=n,
@@ -68,10 +71,15 @@ def oxygen_budget(case, directory):
         oxygen = frame.substrate("oxygen").reshape(len(frame.mesh.coordinates[2]), -1)
         uptake += dt * frame.cell_column("metabolic_uptake_oxygen").sum(dtype=float)
         amount = frame.well_material_fmol()["field"]["oxygen"]
+        weights = frame.liquid_columns()
+        if weights is None:
+            bottom, top, mean = oxygen[0].mean(dtype=float), oxygen[-1].mean(dtype=float), oxygen.mean(dtype=float)
+        else:
+            layers = oxygen @ weights
+            bottom, top, mean = layers[0], layers[-1], layers.mean()
         yield dict(minute=frame.simulation_time, cells=frame.cell_count,
                    depth_um=frame.metadata["well_fluid"]["depth_um"],
-                   bottom_mM=oxygen[0].mean(dtype=float), top_mM=oxygen[-1].mean(dtype=float),
-                   mean_mM=oxygen.mean(dtype=float), gas_fmol=gas, net_added_fmol=supplied,
+                   bottom_mM=bottom, top_mM=top, mean_mM=mean, gas_fmol=gas, net_added_fmol=supplied,
                    uptake_fmol=uptake, field_fmol=amount, residual_fmol=amount + uptake - gas - supplied - opening,
                    oxidative_fmol_min=frame.cell_column("atp_oxidative").sum(dtype=float),
                    total_atp_fmol_min=frame.cell_column("atp_total").sum(dtype=float))

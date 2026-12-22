@@ -47,6 +47,7 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
     const auto* all_kinetics = p.metabolic_kinetics.data();
     const auto types_count = p.types_count;
     const auto volume = field.liquid.voxel_volume(p.voxel_volume);
+    const auto section = field.mesh.section();
     const auto offset = static_cast<std::uint64_t>(first) * resident_block;
     std::size_t product_offset = 0;
     for (unsigned int column = 0; column < fluxes.width; ++column)
@@ -82,7 +83,7 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
                             internalized[static_cast<std::size_t>(slot) * substrates + nutrient.substrate] -=
                                 rate * scale * volume;
                     }
-                    density[bin.voxel] += total * scale;
+                    density[bin.voxel] += total * scale * section.inverse_scale(bin.voxel);
                 });
             continue;
         }
@@ -111,7 +112,8 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
                     }
                     hybrid_membrane_solver solver(
                         cells, types, slots, kinetics, hypoxia, pools, fluxes, hybrid, column, paired,
-                        substrate, dt, per_fmol, scale, volume, internalized, substrates, bin.first, run_end);
+                        substrate, dt, per_fmol * section.inverse_scale(bin.voxel), scale * section.inverse_scale(bin.voxel),
+                        volume * section.volume_scale(bin.voxel), internalized, substrates, bin.first, run_end);
                     solver.voxel_fields = concentrations + bin.voxel;
                     solver.voxel_stride = voxels;
                     const auto guess = solver.solve(density[bin.voxel]);
@@ -136,7 +138,7 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
                     fluxes.at(slot, column) = rate;
                     total += rate;
                 }
-                const auto balance = consume_nutrient(concentration, total, scale);
+                const auto balance = consume_nutrient(concentration, total, scale * section.inverse_scale(bin.voxel));
                 density[bin.voxel] = balance.remaining;
                 if (balance.fraction == real(1) && !internalized)
                     return;
@@ -174,6 +176,7 @@ static void resident_lysis_release(const ExecutionSpace& space, std::size_t work
         if (column.direction != metabolic_direction::consumption)
             continue;
         const auto substrate = column.substrate;
+        const auto section = field.mesh.section();
         const auto per_fmol = column.concentration_per_fmol * field.liquid.inverse_capacity_ratio();
         auto* density = field.concentrations.data() + static_cast<std::size_t>(substrate) * voxels;
         Kokkos::parallel_for("metabolic_lysis_release", RowRange(space, 0, work_items),
@@ -196,7 +199,7 @@ static void resident_lysis_release(const ExecutionSpace& space, std::size_t work
                         chemistry.record_membrane_loss(substrate, before - mobilized);
                     released += mobilized;
                 }
-                density[bin.voxel] += released * per_fmol;
+                density[bin.voxel] += released * per_fmol * section.inverse_scale(bin.voxel);
             });
     }
 }
@@ -249,7 +252,8 @@ static void resident_oxidation(const ExecutionSpace& space, std::size_t work_ite
     const auto* control = p.view.control;
     const auto pools = p.view.intracellular;
     const auto oxidation = p.view.oxidation;
-    const auto inverse_capacity = field.liquid.inverse_capacity_ratio();
+    const auto section = field.mesh.section();
+    const auto fill_scale = field.liquid.inverse_capacity_ratio();
     const auto fluxes = p.view.metabolism;
     const auto offset = static_cast<std::uint64_t>(first) * resident_block;
     Kokkos::parallel_for("metabolic_oxidation", RowRange(space, 0, work_items),
@@ -271,6 +275,7 @@ static void resident_oxidation(const ExecutionSpace& space, std::size_t work_ite
                 auto* product_density = concentrations +
                     static_cast<std::size_t>(pathway.product) * voxels;
                 const auto oxygen_mM = oxygen_density[bin.voxel];
+                const auto inverse_capacity = fill_scale * section.inverse_scale(bin.voxel);
                 const auto oxygen_per_fmol = pathway.oxygen_per_fmol * inverse_capacity;
                 const auto oxygen_amount = oxygen_mM > 0 ? oxygen_mM / oxygen_per_fmol : real(0);
                 const auto values = allocate_oxidation(

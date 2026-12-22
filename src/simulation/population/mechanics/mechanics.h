@@ -162,6 +162,7 @@ static KOKKOS_FUNCTION void resident_integrate_motion(const resident_view& view,
     if (cell.outside || !cell.movable)
         return;
     auto& location = view.locations[row];
+    const auto original = location;
     const auto motility = springs ? resident_direction{} : view.motility_or_zero(row);
     for (int axis = 0; axis < active_axes(dimension); ++axis)
     {
@@ -172,6 +173,12 @@ static KOKKOS_FUNCTION void resident_integrate_motion(const resident_view& view,
     }
     if (is_planar(dimension))
         cell.previous_velocity[2] = 0;
+    if (view.well.grid && !view.well.permits_move(view.frame, original.position, location.position))
+    {
+        location = original;
+        for (auto& rate : cell.previous_velocity) rate = 0;
+        return;
+    }
     resident_rebin(view, location, cell, motion);
 }
 

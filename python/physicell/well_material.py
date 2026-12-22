@@ -488,8 +488,10 @@ class BathLedger:
                     profile = frame.substrate(field).reshape(self.fluid.layers, -1)
                     scale = {"nM": 1, "uM": 1e3, "µM": 1e3, "μM": 1e3, "mM": 1e6}
                     factor = scale[next(s.units for s in frame.substrates if s.name == field)]
-                    self.ledger[-1].update(bottom_nM=float(profile[0].mean(dtype=float)) * factor,
-                                           surface_nM=float(profile[-1].mean(dtype=float)) * factor)
+                    weights = frame.liquid_columns()
+                    def mean(layer):
+                        return float(layer.mean(dtype=float) if weights is None else layer @ weights) * factor
+                    self.ledger[-1].update(bottom_nM=mean(profile[0]), surface_nM=mean(profile[-1]))
                 self.ledger[-1].update(volume_ml=self.volume, depth_um=frame.metadata["well_fluid"]["depth_um"])
             self.samples[t][field + "_nM"] = self.ledger[-1]["concentration_nM"]
         self._protein_rows(material, t)

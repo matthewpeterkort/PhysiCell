@@ -467,11 +467,12 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const auto liquid = snapshot.fluid.volume_ml ? snapshot.fluid : fluid_snapshot{plan.initial_ml, plan.area_um2, 0};
     std::optional<Cartesian_Mesh> captured_mesh;
     if (liquid.volume_ml) captured_mesh.emplace(liquid_mesh(field.mesh, liquid));
+    if (captured_mesh && plan.wet_columns) captured_mesh->uniform_mesh = false;
     const auto& mesh = captured_mesh ? *captured_mesh : field.mesh;
     const auto frame_mesh = snapshot_paths::path(base, snapshot_paths::File::mesh);
     if (!compact && (captured_mesh || mesh_path == frame_mesh))
-        write_snapshot_mesh(frame_mesh, mesh);
-    const auto field_layout = write_snapshot_field(field_path, mesh, m, captured_field, format);
+        write_snapshot_mesh(frame_mesh, mesh, plan.column_fraction);
+    const auto field_layout = write_snapshot_field(field_path, mesh, m, captured_field, format, plan.column_fraction);
     std::vector<std::size_t> shared_columns;
     if (compact)
         for (const auto& label : labels)
@@ -549,6 +550,19 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     {
         output << "  \"well_fluid\": {\"volume_ml\": " << liquid.volume_ml << ", \"area_um2\": " << liquid.area_um2
                << ", \"depth_um\": " << liquid.depth_um() << ", \"events_applied\": " << liquid.cursor;
+        if (plan.wet_columns)
+        {
+            output << ", \"column_fraction\": [";
+            for (std::size_t i = 0; i < plan.column_fraction.size(); ++i)
+            {
+                if (i) output << ',';
+                output << plan.column_fraction[i];
+            }
+            output << ']';
+            if (plan.radius)
+                output << ", \"disk\": {\"center_um\": [" << plan.center_x << ',' << plan.center_y
+                       << "], \"radius_um\": " << plan.radius << '}';
+        }
         if (!plan.gases.empty())
         {
             output << ", \"gas_net_fmol\": {";

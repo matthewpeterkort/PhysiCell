@@ -1,0 +1,160 @@
+"""Close pulse, reaction and cell balances on the same measured footprint."""
+
+import math
+from dataclasses import replace
+
+import numpy as np
+import pytest
+from examples.flat_well.assay_case import frames, run_case
+from examples.flat_well.geometry_study import CONFIG, configuration
+from physicell import LiquidEvent, Model, Snapshot, SurfaceGas, WellFluid
+from physicell.fluid import liquid_receipts
+from physicell.study_profiles import read_input
+from resident_cases import ROOT, launch, read_model, write_model
+from resident_well import simulate
+
+pytestmark = pytest.mark.gpu
+HERE = ROOT / "examples/flat_well"
+MEASURED = HERE / "meniscus.yaml"
+CLI = ROOT / "project_gpu"
+
+
+def test_measured_capacity_is_used_for_uptake_and_release(tmp_path):
+    f = simulate(MEASURED, tmp_path / "measured")
+    first = Snapshot(tmp_path / "measured/output00000001.json")
+    np.testing.assert_allclose(first.fields()[:, 3], [5e5, 15e5, 0])
+    np.testing.assert_allclose(first.cell_column("metabolic_uptake_glucose"), [0.5, 1.5])
+    np.testing.assert_allclose(first.cell_column("atp_total"), [1, 3], rtol=1e-6)
+    np.testing.assert_array_equal(f.cell_column("atp_total"), 0)
+    np.testing.assert_allclose(f.substrate("lactate"), [0.002, 0.002, 0], rtol=1e-6)
+    assert f.well_material_fmol()["field"]["lactate"] == pytest.approx(4)
+    data = read_model(MEASURED)
+    data["well_fluid"]["geometry"]["depths_um"] = [150, 50, 0]
+    run_case(tmp_path / "reverse", CLI, Model(settings=data), 8)
+    image = Snapshot(tmp_path / "reverse/native/output00000001.json")
+    np.testing.assert_allclose(image.cell_column("atp_total"), [3, 1], rtol=1e-6)
+
+
+def test_weighted_finite_volume_diffusion_and_closed_wall(tmp_path):
+    data = read_model(MEASURED)
+    del data["initial_conditions"]
+    fields = data["microenvironment_setup"]["substrates"]
+    fields[0]["physical_parameter_set"]["diffusion_coefficient"] = 1000
+    fields[0]["initial_condition"] = 0
+    field_names = {f["name"]: 0 for f in fields}
+    label = LiquidEvent(time=0, withdraw_ml=1e-7, add_ml=1e-7, evaporate_ml=0,
+                        withdrawal_mask=(1, 0, 0), addition_mask=(1, 0, 0), fresh_mM={**field_names, "glucose": 1})
+    program = replace(WellFluid.read(data["well_fluid"]), events=(label,))
+    final = run_case(tmp_path / "pulse", CLI, Model(settings=data, well_fluid=program), 8)
+    first = Snapshot(tmp_path / "pulse/native/output00000001.json")
+    # A 100 x 50 face and 100 µm between centers. Conductance 50,000 µm³/min.
+    vol = np.diag([5e5, 15e5])
+    delta = np.array([[1, -1], [-1, 1]]) * 5e4
+    reference = np.linalg.solve(vol + delta, np.array([1e5, 0]))
+    np.testing.assert_allclose(first.substrate("glucose"), [*reference, 0], rtol=2e-6)
+    assert final.well_material_fmol()["field"]["glucose"] == pytest.approx(100)
+    with pytest.raises(ValueError, match="wet"):
+        invalid = replace(label, addition_mask=(0, 0, 1))
+        Model(settings=data, well_fluid=replace(program, events=(invalid,))).validate()
+
+
+def test_gas_and_evaporation_use_wet_area_and_preserve_restart(tmp_path):
+    data = read_model(MEASURED)
+    del data["initial_conditions"]
+    data["overall"].update(max_time=4.5)
+    gas = SurfaceGas(substrate="oxygen", equilibrium_mM=0.25, velocity_um_per_min=10)
+    evaporation = LiquidEvent(time=1, withdraw_ml=0, evaporate_ml=1e-7, add_ml=0,
+                              fresh_mM={}, evaporation_mask=(0, 0, 0, 1, 0, 0))
+    p = replace(WellFluid.read(data["well_fluid"]), layers=2, surface_gases=(gas,), events=(evaporation,))
+    model = Model(settings=data, well_fluid=p)
+    full = run_case(tmp_path / "film", CLI, model, 8, checkpoint=3)
+    path = tmp_path / "film/native"
+    first = Snapshot(path / "output00000001.json")
+    depth = np.array([25., 75.])
+    np.testing.assert_allclose(first.fields()[:, 2], [12.5, 37.5, 0, 37.5, 112.5, 0], rtol=1e-6)
+    np.testing.assert_allclose(first.substrate("oxygen")[3:5], -0.25 * np.expm1(-10 / depth), rtol=1e-6)
+    assert full.voxel_volumes_um3().sum() == pytest.approx(1.9e6)
+    assert full.well_material_fmol()["field"]["glucose"] == pytest.approx(2)
+    assert full.well_material_fmol()["field"]["oxygen"] == pytest.approx(
+        full.metadata["well_fluid"]["gas_net_fmol"]["oxygen"])
+    liquid_receipts(path / "medium_events.csv", model, Snapshot(path / "initial.json"))
+    restored = run_case(tmp_path / "replay", CLI, model, 8, resume=tmp_path / "film/state.pc")
+    np.testing.assert_array_equal(full.fields(), restored.fields())
+    assert full.metadata["well_fluid"] == restored.metadata["well_fluid"]
+
+
+def test_disk_generated_cells_motion_and_no_leakage(tmp_path):
+    d = read_input(CONFIG)
+    model = configuration(d, "disk", 17, 1, 0)
+    model.settings["user_parameters"]["number_of_cells"]["value"] = 64
+    p = model.settings["cell_definitions"][0]["phenotype"]
+    p["motility"] = dict(speed=100, persistence_time=2, migration_bias=0, options=dict(enabled=True, use_2D=True))
+    model.settings["overall"]["max_time"] = 7.5
+    final = run_case(tmp_path / "disk", CLI, model, 128)
+    x0 = next(frames(tmp_path / "disk")).cell_column("position")
+    assert (x0 != final.cell_column("position")).any()
+    for f in frames(tmp_path / "disk"):
+        volumes = f.voxel_volumes_um3()
+        assert volumes.sum() == pytest.approx(math.pi * 400**2 * 100)
+        xy = f.cell_column("position")[:, :2]
+        assert len(xy) == 64 and f.well_mask(xy[:, 0], xy[:, 1]).all()
+        assert not f.well_mask(np.array([399]), np.array([399])).any()
+        np.testing.assert_array_equal(f.substrate("tracer")[volumes == 0], 0)
+        np.testing.assert_allclose(f.substrate("marker")[volumes > 0], 0.001, rtol=1e-6)
+        assert f.well_material_fmol()["field"]["tracer"] == pytest.approx(100 if f.simulation_time else 0, rel=2e-6)
+
+
+@pytest.mark.parametrize("how", ("initial", "scheduled", "negative", "volume"))
+def test_rejects_bad_geometry_and_outside_placements(tmp_path, how):
+    model = read_model(MEASURED)
+    cells = tmp_path / "dry.csv"
+    cells.write_text("x,y,z,type\n250,50,0,probe\n")
+    if how == "initial":
+        model["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=cells.name)
+    elif how == "scheduled":
+        model["cell_insertions"] = [dict(time=1, positions=str(cells))]
+    elif how == "negative":
+        model["well_fluid"]["geometry"]["depths_um"] = [-1, 201, 0]
+    else:
+        model["well_fluid"]["initial_ml"] = 3e-6
+    if how in ("volume", "negative"):
+        with pytest.raises(ValueError):
+            Model(settings=model).validate()
+    path = tmp_path / "invalid.yaml"
+    write_model(model, path)
+    result = launch(CLI, path, "--run-dir", tmp_path / "bad", "--snapshots", "off", "--capacity", "8", timeout=60)
+    assert result.returncode and any(k in result.stderr for k in ("wet well", "depths", "capacity"))
+
+
+def test_dry_strip_cannot_be_crossed_in_one_movement(tmp_path):
+    m = read_model(MEASURED)
+    del m["initial_conditions"]
+    m["well_fluid"]["geometry"]["depths_um"] = [100, 0, 100]
+    m["user_parameters"]["number_of_cells"]["value"] = 96
+    p = m["cell_definitions"][0]["phenotype"]
+    p["mechanics"] = dict(cell_cell_adhesion_strength=0, cell_cell_repulsion_strength=0,
+                          relative_maximum_adhesion_distance=1)
+    p["motility"] = dict(speed=120, persistence_time=2, migration_bias=0, options=dict(enabled=True, use_2D=True))
+    m["overall"]["max_time"] = 7.5
+    run_case(tmp_path / "strip", CLI, Model(settings=m), 128)
+    path = frames(tmp_path / "strip")
+    start = next(path).cell_column("position")[:, 0]
+    assert (start < 100).any() and (start > 200).any()
+    for f in path:
+        x = f.cell_column("position")[:, 0]
+        assert ((x < 100) | (x >= 200)).all()
+        np.testing.assert_array_equal(x < 100, start < 100)
+
+
+def test_disk_in_renewal_study_preserves_requested_grid_and_footprint(tmp_path):
+    from examples.flat_well.oxygen_study import studies
+
+    study = next(studies(HERE / "profiles/components/disk-controls.yaml"))[1]
+    case = next(study.resolve())
+    f = run_case(tmp_path / "round", CLI, case.model, 16)
+    assert tuple(map(len, f.mesh.coordinates)) == (9, 9, 1)
+    assert f.metadata["well_fluid"]["events_applied"] == 5
+    assert f.voxel_volumes_um3().sum() == pytest.approx(960000)
+    assert f.cell_column("plate_attached").all()
+    assert f.well_material_fmol()["intracellular"]["chemical_pool_retained_tracer"] > 0
+    assert f.metadata["well_fluid"]["area_um2"] == pytest.approx(study.protocol.area_um2)

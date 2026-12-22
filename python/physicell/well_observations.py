@@ -85,8 +85,12 @@ def projected_density(frame, field, ids, selected, *, pixel_um, radius_um, conta
     shape = tuple(math.ceil((bounds[1] - bounds[0]) / pixel_um) for bounds in (field.y, field.x))
     xy = (frame.cell_column("position")[selected, :2] - [field.x[0], field.y[0]]) / pixel_um
     radii = np.cbrt(frame.cell_column("nuclear_volume")[selected] * (3 / (4 * np.pi)))
-    mask, areas = project_nuclei(shape, xy, radii, pixel_um=pixel_um)
-    coverage = nuclear_coverage(mask, xy, areas, radius_um=radius_um, pixel_um=pixel_um)
+    wet = None
+    if "column_fraction" in frame.metadata.get("well_fluid", {}):
+        j, i = np.ogrid[:shape[0], :shape[1]]
+        wet = frame.well_mask(field.x[0] + i * pixel_um, field.y[0] + j * pixel_um)
+    mask, areas = project_nuclei(shape, xy, radii, pixel_um=pixel_um, wet_mask=wet)
+    coverage = nuclear_coverage(mask, xy, areas, radius_um=radius_um, pixel_um=pixel_um, wet_mask=wet)
     pressures = frame.cell_column("pressure")[selected]
     if contacts is None:
         contacts = _frame_contacts(frame)
@@ -108,10 +112,19 @@ def local_field_readings(frame, field, selected, substrates):
     positions = frame.cell_column("position")[selected]
     if "well_fluid" in frame.metadata and counts[2] > 1:
         try:
-            positions[:, 2] = np.minimum(frame.cell_column("plate_gap_um")[selected], upper[2])
+            gap = frame.cell_column("plate_gap_um")[selected]
+            if "column_fraction" in frame.metadata["well_fluid"]:
+                weights = frame.liquid_columns()
+                ij = np.floor((positions[:, :2] - lower[:2]) / spacing[:2]).astype(int)
+                col = np.clip(ij, 0, counts[:2] - 1) @ [1, counts[0]]
+                scale = np.count_nonzero(weights) * weights[col]
+                gap = np.divide(gap, scale, out=np.zeros_like(gap), where=scale > 0)
+            positions[:, 2] = np.minimum(gap, upper[2])
         except KeyError:
             pass
     inside = ((positions >= lower) & (positions <= upper)).all(axis=1)
+    if "column_fraction" in frame.metadata.get("well_fluid", {}):
+        inside &= frame.well_mask(positions[:, 0], positions[:, 1])
     indices = np.floor((positions - lower) / spacing).astype(np.int64)
     indices = np.minimum(np.maximum(indices, 0), counts - 1)
     voxels = (indices[:, 2] * counts[1] + indices[:, 1]) * counts[0] + indices[:, 0]

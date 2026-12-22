@@ -119,11 +119,17 @@ static KOKKOS_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
                               view.orientation[daughter_slot].axes);
     auto& parent_location = view.locations[slot];
     auto& daughter_location = view.locations[daughter_slot];
+    const auto original = parent_location;
     daughter_location = parent_location;
     for (int axis = 0; axis < 3; ++axis)
     {
         move_coordinate(daughter_location.position[axis], split.displacement[axis]);
         move_coordinate(parent_location.position[axis], -real(0.5) * split.displacement[axis]);
+    }
+    if (view.well.grid)
+    {
+        if (!view.well.permits_move(view.frame, original.position, daughter_location.position)) daughter_location = original;
+        if (!view.well.permits_move(view.frame, original.position, parent_location.position)) parent_location = original;
     }
     resident_rebin(view, daughter_location, daughter, grids);
     resident_rebin(view, parent_location, parent, grids);

@@ -13,11 +13,12 @@ namespace
 // Both legacy matrices start with voxel centers and volume. Only the
 // concentration matrix has additional substrate rows.
 void write_grid(const std::string& path, std::string_view name, const BioFVM::Cartesian_Mesh& mesh,
-                std::size_t substrates, std::span<const real> values)
+                std::size_t substrates, std::span<const real> values, std::span<const double> columns)
 {
     const std::size_t voxels = mesh.voxel_count();
     const bool uniform = values.size() == substrates;
     const auto width = 4 + substrates;
+    const auto wet = std::count_if(columns.begin(), columns.end(), [](double v) { return v > 0; });
     auto file = open_matlab_matrix(path, width, voxels, name);
     constexpr std::size_t batch = 16384;
     std::vector<real> rows(std::min(voxels, batch) * width);
@@ -30,6 +31,12 @@ void write_grid(const std::string& path, std::string_view name, const BioFVM::Ca
             const auto center = mesh.voxel_center(start + i);
             std::transform(center.begin(), center.end(), row, [](double value) { return static_cast<real>(value); });
             row[3] = static_cast<real>(mesh.dV);
+            if (!columns.empty())
+            {
+                const double share = columns[(start + i) % columns.size()];
+                row[3] = real(mesh.dV * columns.size() * share);
+                row[2] = real(center[2] * wet * share);
+            }
             for (std::size_t s = 0; s < substrates; ++s)
                 row[4 + s] = values[uniform ? s : s * voxels + start + i];
         }
@@ -39,13 +46,13 @@ void write_grid(const std::string& path, std::string_view name, const BioFVM::Ca
 }
 } // namespace
 
-void write_snapshot_mesh(const std::string& path, const BioFVM::Cartesian_Mesh& mesh)
+void write_snapshot_mesh(const std::string& path, const BioFVM::Cartesian_Mesh& mesh, std::span<const double> columns)
 {
-    write_grid(path, "mesh", mesh, 0, {});
+    write_grid(path, "mesh", mesh, 0, {}, columns);
 }
 
 std::string_view write_snapshot_field(const std::string& path, const BioFVM::Cartesian_Mesh& mesh, std::size_t substrates,
-                                      std::span<const real> values, Snapshot_Format format)
+                                      std::span<const real> values, Snapshot_Format format, std::span<const double> columns)
 {
     const std::size_t voxels = mesh.voxel_count();
     const bool uniform = values.size() == substrates;
@@ -61,7 +68,7 @@ std::string_view write_snapshot_field(const std::string& path, const BioFVM::Car
                        : (sizeof(real) == 4 ? "substrate-major-f32-le" : "substrate-major-f64-le");
     }
 
-    write_grid(path, "multiscale_microenvironment", mesh, substrates, values);
+    write_grid(path, "multiscale_microenvironment", mesh, substrates, values, columns);
     return {};
 }
 

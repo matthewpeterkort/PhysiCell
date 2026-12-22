@@ -34,7 +34,7 @@ template <bool sorted_keys, bool extended_exchange>
 static void resident_secretion(const ExecutionSpace& space, std::size_t work_items, unsigned int first_block,
                                resident_view view, const cell_slot* ranges, const cell_slot* slots,
                                const secretion_input* inputs, real* density, unsigned int voxels, real dt,
-                               exchange_voxel_volume volume)
+                               exchange_voxel_volume base)
 {
     Kokkos::parallel_for("resident_secretion", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto thread = static_cast<std::uint64_t>(first_block) * resident_block + static_cast<std::uint64_t>(flat);
@@ -43,6 +43,8 @@ static void resident_secretion(const ExecutionSpace& space, std::size_t work_ite
         if (bin.first == bin.limit)
             return;
         const auto substrate = static_cast<unsigned int>(thread % view.substrates_count);
+        const auto volume = view.well.section.columns ?
+            exchange_voxel_volume{base.value * view.well.section.volume_scale(bin.voxel)} : base;
         auto& destination = density[static_cast<std::size_t>(substrate) * voxels + bin.voxel];
         real value = destination;
         for (auto index = bin.first; bin.contains(index, ranges); ++index)

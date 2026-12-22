@@ -26,7 +26,26 @@ PC_HOST_DEVICE inline bool make_cell_support(const resident_view& view, cell_slo
     const double side = support_box_side(view.cells[slot].total_volume);
     if (!(side > 0.0))
         return false;
-    return box.initialize(center, 0.5 * side, grid.minimum, grid.spacing, grid.extent);
+    const double gap = view.plate ? view.plate[slot].gap_um : real(0);
+    if (view.well.section.columns) center[2] = grid.minimum[2];
+    if (!box.initialize(center, 0.5 * side, grid.minimum, grid.spacing, grid.extent)) return false;
+    if (view.well.section.columns)
+    {
+        box.section = view.well.section;
+        box.width = grid.extent[0];
+        box.bottom = fmax(0., gap - 0.5 * side);
+        box.top = gap + 0.5 * side;
+        box.first[2] = 0;
+        box.last[2] = static_cast<int>(grid.extent[2]) - 1;
+        double sum{};
+        for (int iz = 0; iz <= box.last[2]; ++iz)
+            for (int iy = box.first[1]; iy <= box.last[1]; ++iy)
+                for (int ix = box.first[0]; ix <= box.last[0]; ++ix)
+                    sum += support_weight(box, ix, iy, iz);
+        if (!(sum > 0)) return false;
+        box.normalization = 1 / sum;
+    }
+    return true;
 }
 
 PC_HOST_DEVICE inline void support_sample(const resident_view& view, const support_box& box,
@@ -36,27 +55,15 @@ PC_HOST_DEVICE inline void support_sample(const resident_view& view, const suppo
     average = 0;
     response = 0;
     for (int iz = box.first[2]; iz <= box.last[2]; ++iz)
-    {
-        const auto wz = box.axis_weight(2, iz);
-        if (!(wz > 0))
-            continue;
         for (int iy = box.first[1]; iy <= box.last[1]; ++iy)
-        {
-            const auto wy = box.axis_weight(1, iy);
-            if (!(wy > 0))
-                continue;
             for (int ix = box.first[0]; ix <= box.last[0]; ++ix)
             {
-                const auto wx = box.axis_weight(0, ix);
-                if (!(wx > 0))
-                    continue;
-                const auto weight = static_cast<real>(wx * wy * wz);
+                const auto weight = support_weight(box, ix, iy, iz);
+                if (!(weight > 0)) continue;
                 const auto voxel = support_voxel(box, grid.extent, ix, iy, iz);
                 average += weight * concentration[voxel];
-                response += weight * weight * per_fmol;
+                response += weight * weight * per_fmol * box.section.inverse_scale(voxel);
             }
-        }
-    }
 }
 
 PC_HOST_DEVICE inline void support_demand_scatter(const resident_view& view, const support_box& box,
@@ -103,7 +110,7 @@ PC_HOST_DEVICE inline void support_export_deposit(const support_box& box, const 
                 if (!(weight > 0))
                     continue;
                 const auto voxel = support_voxel(box, grid.extent, ix, iy, iz);
-                Kokkos::atomic_add(&density[voxel], -rate * dt * per_fmol * weight);
+                Kokkos::atomic_add(&density[voxel], -rate * dt * per_fmol * weight * box.section.inverse_scale(voxel));
             }
 }
 }
@@ -116,7 +123,7 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
     const auto voxels = field.p.nv;
     const auto types_count = p.types_count;
     auto grid = p.motion.diffusion_grid;
-    if (field.column.layered())
+    if (field.column.layered() || field.mesh.active())
         grid.spacing[2] = real(field.liquid.capture().depth_um() / grid.extent[2]);
     const auto view = p.view;
     auto* demand = p.support_demand.data();
@@ -217,7 +224,7 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
                     demand[voxel] = 0;
                     return;
                 }
-                const auto removed = total * dt * per_fmol;
+                const auto removed = total * dt * per_fmol * view.well.section.inverse_scale(voxel);
                 if (removed >= concentration)
                 {
                     const auto ratio = concentration / removed;

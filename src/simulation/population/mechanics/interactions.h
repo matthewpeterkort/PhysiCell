@@ -74,6 +74,7 @@ static KOKKOS_FUNCTION bool resident_absorb(const resident_view& view, cell_slot
     const auto total = absorber.total_volume + absorbed.total_volume;
     if (fuse)
     {
+        const auto original = view.locations[source];
         auto& point = view.locations[source].position;
         const auto& other_point = view.locations[target].position;
         const auto inverse = real(1) / total;
@@ -82,6 +83,8 @@ static KOKKOS_FUNCTION bool resident_absorb(const resident_view& view, cell_slot
             merge_coordinate(point[axis], other_point[axis], absorber.total_volume,
                              absorbed.total_volume, inverse);
         }
+        if (view.well.grid && !view.well.permits_move(view.frame, original.position, point))
+            view.locations[source] = original;
         if (view.nuclei)
             view.nuclei[source] += view.nuclei[target];
         volume.nuclear += other.nuclear;

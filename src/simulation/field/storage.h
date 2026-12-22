@@ -4,6 +4,7 @@
 #include "simulation/field.h"
 #include "well_column.h"
 #include "circulation.h"
+#include "well_mesh.h"
 
 namespace BioFVM
 {
@@ -38,6 +39,7 @@ struct gpu_field
     well_fluid_state liquid;
     well_column column;
     well_circulation circulation;
+    well_mesh mesh;
     std::size_t next_medium_change = 0;
     resident_buffer_parameters buffer;
     unsigned int fixed_face_blocks = 0;

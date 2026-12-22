@@ -20,7 +20,8 @@ from time import perf_counter
 from .assay import FieldOfView, _assay_frames, _enabled, _steps, _validate_seeds
 from .founders import FounderMaterialization, FounderPlan, _derived_seed, materialize_founder_csv
 from .model import Domain, InitialConditions, Model
-from .fluid import LiquidEvent, SurfaceGas, WellFluid
+from .fluid import LiquidEvent, LiquidFlow, SurfaceGas, WellFluid
+from .well_geometry import WellGeometry
 from .plate import PlateSurface, PlateWash
 from .runner import _read_result
 from .withdrawal import WithdrawalObservation
@@ -124,6 +125,8 @@ class WellProtocol:
     liquid_events: tuple[LiquidEvent, ...] = ()
     liquid_layers: int = 1
     surface_gases: tuple[SurfaceGas, ...] = ()
+    geometry: WellGeometry | None = None
+    circulation: tuple[LiquidFlow, ...] = ()
 
     def __post_init__(self):
         if (not self.name or not self.revision or type(self.liquid_layers) is not int or self.liquid_layers < 1
@@ -145,6 +148,16 @@ class WellProtocol:
             raise ValueError("Expected PlateSurface")
         if self.founders is not None and not isinstance(self.founders, FounderPlan):
             raise ValueError("Founder inputs must be a FounderPlan")
+        if self.geometry is not None:
+            if not isinstance(self.geometry, WellGeometry):
+                raise ValueError("Expected WellGeometry")
+            if self.geometry.shape == "disk" and not math.isclose(
+                    math.pi * self.geometry.radius_um**2, self.area_um2, rel_tol=1e-8):
+                raise ValueError("Disk area disagrees with protocol area_um2")
+            if self.geometry.shape == "measured" and len(self.geometry.depths_um) != math.prod(self.mesh_xy):
+                raise ValueError("Measured map size disagrees with mesh_xy")
+        if not all(isinstance(link, LiquidFlow) for link in self.circulation):
+            raise ValueError("Expected LiquidFlow")
         times = [event.time_min for event in self.exchanges]
         physical = [event.time for event in self.liquid_events]
         if (physical != sorted(set(physical)) or set(physical) & set(times) or
@@ -189,6 +202,8 @@ class WellProtocol:
                       "mesh_xy": tuple(data.get("mesh_xy", (1, 1))),
                       "gas_transfer": tuple(GasTransfer(**x) for x in data.get("gas_transfer", ())),
                       "surface_gases": tuple(SurfaceGas.read(g) for g in data.get("surface_gases", ())),
+                      "geometry": WellGeometry.read(data["geometry"]) if data.get("geometry") else None,
+                      "circulation": tuple(LiquidFlow.read(f) for f in data.get("circulation", ())),
                       "liquid_events": tuple(LiquidEvent.read(x) for x in data.get("liquid_events", ())),
                       "plate_surface": PlateSurface.read(data["plate_surface"]) if data.get("plate_surface") else None,
                       "plate_washes": tuple(PlateWash.read(x) for x in data.get("plate_washes", ())),
@@ -487,8 +502,18 @@ class WellStudy:
                 founders = self._validate_founder_fields(settings, p.founders)
             side = math.sqrt(p.area_um2)
             depth = volume * 1e12 / p.area_um2
-            domain = Domain(x_min=0, x_max=side, y_min=0, y_max=side, z_min=-depth/2, z_max=depth/2,
-                            dx=side/p.mesh_xy[0], dy=side/p.mesh_xy[1], dz=depth, use_2d=True)
+            x0 = y0 = 0
+            extent_x = extent_y = side
+            if p.geometry and p.geometry.shape == "disk":
+                x, y = p.geometry.center_um
+                x0, y0 = x - p.geometry.radius_um, y - p.geometry.radius_um
+                extent_x = extent_y = 2 * p.geometry.radius_um
+            elif p.geometry:
+                pitch = math.sqrt(p.area_um2 / sum(v > 0 for v in p.geometry.depths_um))
+                extent_x, extent_y = (pitch * n for n in p.mesh_xy)
+            domain = Domain(x_min=x0, x_max=x0 + extent_x, y_min=y0, y_max=y0 + extent_y,
+                            z_min=-depth/2, z_max=depth/2, dx=extent_x/p.mesh_xy[0], dy=extent_y/p.mesh_xy[1],
+                            dz=depth, use_2d=True)
             replicate_inputs = {}
             founder_receipts = {}
             replicate_names = {well.replicate for well in p.wells}
@@ -587,7 +612,7 @@ class WellStudy:
                             dose = well.doses_nM[name] if value == "dose" else value
                             schedule.append({"time": exchange.time_min, "substrate": name, "fraction": exchange.fraction,
                                              "concentration": dose / _NM[fields[name]["units"]]})
-                    physical = p.liquid_events or p.surface_gases or p.liquid_layers > 1
+                    physical = p.liquid_events or p.surface_gases or p.liquid_layers > 1 or p.circulation or p.geometry
                     if physical:
                         if p.gas_transfer and any(not math.isclose(x.interval_min, dt) for x in p.gas_transfer):
                             raise ValueError("Dynamic gas boundaries run each diffusion step. Use surface_gases or match interval_min")
@@ -597,7 +622,7 @@ class WellStudy:
                         fluid = WellFluid.compose(volume, p.liquid_events, p.exchanges, well.doses_nM,
                                                   layers=p.liquid_layers, surface_gases=gases)
                         del model.settings["medium_schedule"]
-                        model.settings["well_fluid"] = fluid._settings()
+                        model.settings["well_fluid"] = replace(fluid, geometry=p.geometry, circulation=p.circulation)._settings()
                         model.validate()
                     if p.gas_transfer and not physical:
                         changes = {(_steps(x["time"], dt, "Exchange"), x["substrate"]): x for x in schedule}

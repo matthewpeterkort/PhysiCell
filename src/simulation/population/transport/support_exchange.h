@@ -3,6 +3,7 @@
 #include "simulation/cell.h"
 #include "simulation/cell/metabolism.h"
 #include "simulation/field/spacing.h"
+#include "simulation/field/wet_column.h"
 
 #include <cmath>
 
@@ -16,6 +17,10 @@ struct support_box
 {
     double minimum[3]{}, clipped_min[3]{}, clipped_max[3]{}, spacing[3]{};
     int first[3]{}, last[3]{};
+    well_section section{};
+    double bottom{}, top{}, normalization{1};
+    unsigned int width{};
+
 
     PC_HOST_DEVICE bool initialize(const double center[3], double half, const real grid_minimum[3],
                                    const real grid_spacing[3], const unsigned int extent[3])
@@ -72,6 +77,13 @@ PC_HOST_DEVICE inline real support_weight(const support_box& box, int ix, int iy
     const double wy = box.axis_weight(1, iy);
     if (!(wy > 0.0))
         return real(0);
+    if (box.section.columns)
+    {
+        const auto voxel = static_cast<unsigned int>(iy) * box.width + ix;
+        const auto dz = box.spacing[2] * box.section.height_scale(voxel);
+        const auto overlap = fmax(0., fmin(box.top, dz * (iz + 1)) - fmax(box.bottom, dz * iz));
+        return real(wx * wy * overlap * box.normalization);
+    }
     const double wz = box.axis_weight(2, iz);
     if (!(wz > 0.0))
         return real(0);
