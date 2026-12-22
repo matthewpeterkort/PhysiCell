@@ -20,7 +20,7 @@ from time import perf_counter
 from .assay import FieldOfView, _assay_frames, _enabled, _steps, _validate_seeds
 from .founders import FounderMaterialization, FounderPlan, _derived_seed, materialize_founder_csv
 from .model import Domain, InitialConditions, Model
-from .fluid import LiquidEvent, WellFluid
+from .fluid import LiquidEvent, SurfaceGas, WellFluid
 from .plate import PlateSurface, PlateWash
 from .runner import _read_result
 from .withdrawal import WithdrawalObservation
@@ -122,10 +122,17 @@ class WellProtocol:
     plate_washes: tuple[PlateWash, ...] = ()
     plate_surface: PlateSurface | None = None
     liquid_events: tuple[LiquidEvent, ...] = ()
+    liquid_layers: int = 1
+    surface_gases: tuple[SurfaceGas, ...] = ()
 
     def __post_init__(self):
-        if not self.name or not self.revision or self.mixing != "vertically_mixed":
-            raise ValueError("Declare a versioned, vertically mixed fixed-volume well")
+        if (not self.name or not self.revision or type(self.liquid_layers) is not int or self.liquid_layers < 1
+                or self.mixing != ("vertically_mixed" if self.liquid_layers == 1 else "depth_resolved")):
+            raise ValueError("Declare a versioned well with matching mixing and liquid_layers")
+        if self.gas_transfer and self.surface_gases:
+            raise ValueError("Choose one gas boundary per well")
+        if not all(isinstance(g, SurfaceGas) for g in self.surface_gases):
+            raise ValueError("Expected SurfaceGas inputs")
         if (not self.volumes_ml or len(set(self.volumes_ml)) != len(self.volumes_ml)
                 or not all(math.isfinite(v) and v > 0 for v in (*self.volumes_ml, self.area_um2, self.end_min))
                 or type(self.plated_cells) is not int or self.plated_cells < 0
@@ -181,6 +188,7 @@ class WellProtocol:
         return cls(**{**data, "volumes_ml": tuple(data["volumes_ml"]),
                       "mesh_xy": tuple(data.get("mesh_xy", (1, 1))),
                       "gas_transfer": tuple(GasTransfer(**x) for x in data.get("gas_transfer", ())),
+                      "surface_gases": tuple(SurfaceGas.read(g) for g in data.get("surface_gases", ())),
                       "liquid_events": tuple(LiquidEvent.read(x) for x in data.get("liquid_events", ())),
                       "plate_surface": PlateSurface.read(data["plate_surface"]) if data.get("plate_surface") else None,
                       "plate_washes": tuple(PlateWash.read(x) for x in data.get("plate_washes", ())),
@@ -576,14 +584,19 @@ class WellStudy:
                             dose = well.doses_nM[name] if value == "dose" else value
                             schedule.append({"time": exchange.time_min, "substrate": name, "fraction": exchange.fraction,
                                              "concentration": dose / _NM[fields[name]["units"]]})
-                    if p.liquid_events:
-                        if p.gas_transfer:
-                            raise ValueError("Variable fill needs a dynamic gas boundary")
-                        fluid = WellFluid.compose(volume, p.liquid_events, p.exchanges, well.doses_nM)
+                    physical = p.liquid_events or p.surface_gases or p.liquid_layers > 1
+                    if physical:
+                        if p.gas_transfer and any(not math.isclose(x.interval_min, dt) for x in p.gas_transfer):
+                            raise ValueError("Dynamic gas boundaries run each diffusion step. Use surface_gases or match interval_min")
+                        gases = p.surface_gases or tuple(SurfaceGas(substrate=g.substrate,
+                            equilibrium_mM=g.equilibrium_nM / 1e6, velocity_um_per_min=g.velocity_um_per_min)
+                            for g in p.gas_transfer)
+                        fluid = WellFluid.compose(volume, p.liquid_events, p.exchanges, well.doses_nM,
+                                                  layers=p.liquid_layers, surface_gases=gases)
                         del model.settings["medium_schedule"]
                         model.settings["well_fluid"] = fluid._settings()
                         model.validate()
-                    if p.gas_transfer:
+                    if p.gas_transfer and not physical:
                         changes = {(_steps(x["time"], dt, "Exchange"), x["substrate"]): x for x in schedule}
                         for gas in p.gas_transfer:
                             name = gas.substrate

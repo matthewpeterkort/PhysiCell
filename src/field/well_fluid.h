@@ -16,11 +16,20 @@ struct liquid_event
     std::vector<real> incoming; // Per substrate in its declared field units.
 };
 
+struct surface_gas
+{
+    unsigned int substrate;
+    real equilibrium;
+    double velocity_um_per_min;
+};
+
 struct fluid_program
 {
     double area_um2{}, initial_ml{};
     std::vector<liquid_event> events;
     std::vector<double> field_units_per_mM;
+    unsigned int layers = 1;
+    std::vector<surface_gas> gases;
 
     bool enabled() const { return initial_ml > 0; }
 };

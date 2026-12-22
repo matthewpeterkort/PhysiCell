@@ -54,6 +54,11 @@ static population_plan configure_population(gpu_resident_cells& p,
     p.motion = initial.motion;
     p.spacing = initial.spacing;
     p.voxel_volume = initial.voxel_volume;
+    p.sample_clearance = !initial.plate.empty() && p.field.column.layered() &&
+        (std::any_of(initial.plate.begin(), initial.plate.end(), [](const auto& t) { return t.initial_gap_um > 0; }) ||
+         std::any_of(initial.measurements.begin(), initial.measurements.end(), [](const auto& m) {
+             return m.quantity == measured_quantity::plate_gap && m.value > 0;
+         }));
     p.types_count = static_cast<unsigned int>(initial.types.size());
     p.capture_contacts = initial.observation.snapshots;
     p.compact_snapshots = initial.observation.compact;

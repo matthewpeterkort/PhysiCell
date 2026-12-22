@@ -474,6 +474,14 @@ void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Arc
         archive.value(cursor);
         archive.value(amount);
         if (archive.loading()) p.field.liquid.restore(cursor, amount);
+        p.field.column.checkpoint(stream, archive);
+        if (p.field.column.layered() && p.view.plate)
+        {
+            auto sample = static_cast<std::uint8_t>(p.sample_clearance);
+            archive.value(sample);
+            if (sample > 1) throw std::runtime_error("Invalid checkpoint clearance sampling flag");
+            p.sample_clearance = sample;
+        }
     }
     if (archive.loading())
     {

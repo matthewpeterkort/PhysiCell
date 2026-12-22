@@ -186,8 +186,8 @@ static Cartesian_Mesh liquid_mesh(const Cartesian_Mesh& initial, const fluid_sna
     const auto depth = fluid.depth_um();
     mesh.dz = depth / mesh.z_coordinates.size();
     mesh.dV = fluid.volume_ml * 1e12 / mesh.voxel_count();
-    mesh.bounding_box[2] = -depth / 2;
-    mesh.bounding_box[5] = depth / 2;
+    mesh.bounding_box[2] = mesh.z_coordinates.size() > 1 ? 0 : -depth / 2;
+    mesh.bounding_box[5] = mesh.bounding_box[2] + depth;
     for (std::size_t z = 0; z < mesh.z_coordinates.size(); ++z)
         mesh.z_coordinates[z] = mesh.bounding_box[2] + (z + 0.5) * mesh.dz;
     mesh.uniform_mesh = mesh.dx == mesh.dy && mesh.dx == mesh.dz;
@@ -546,8 +546,22 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     }
     output << "\n  ]},\n";
     if (liquid.volume_ml)
+    {
         output << "  \"well_fluid\": {\"volume_ml\": " << liquid.volume_ml << ", \"area_um2\": " << liquid.area_um2
-               << ", \"depth_um\": " << liquid.depth_um() << ", \"events_applied\": " << liquid.cursor << "},\n";
+               << ", \"depth_um\": " << liquid.depth_um() << ", \"events_applied\": " << liquid.cursor;
+        if (!plan.gases.empty())
+        {
+            output << ", \"gas_net_fmol\": {";
+            for (std::size_t i = 0; i < plan.gases.size(); ++i)
+            {
+                if (i) output << ", ";
+                string(field.density_names[plan.gases[i].substrate]);
+                output << ": " << (snapshot.gas_net_fmol.empty() ? 0 : snapshot.gas_net_fmol.at(i));
+            }
+            output << '}';
+        }
+        output << "},\n";
+    }
     if (snapshot.medium_changes_applied)
         output << "  \"medium_changes_applied\": " << snapshot.medium_changes_applied << ",\n";
     if (!snapshot.chemical_removed.empty())

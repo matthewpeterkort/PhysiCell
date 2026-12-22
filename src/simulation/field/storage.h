@@ -2,6 +2,7 @@
 
 #include "gpu/device_buffer.h"
 #include "simulation/field.h"
+#include "well_column.h"
 
 namespace BioFVM
 {
@@ -34,6 +35,7 @@ struct gpu_field
     std::size_t next_boundary_change = 0;
     std::vector<Medium_Change> medium_schedule;
     well_fluid_state liquid;
+    well_column column;
     std::size_t next_medium_change = 0;
     resident_buffer_parameters buffer;
     unsigned int fixed_face_blocks = 0;

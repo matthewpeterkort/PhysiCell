@@ -351,6 +351,7 @@ struct gpu_resident_cells
     resident_bin_index mechanics_index, diffusion_index;
     partition_workspace partitions;
     bool diffusion_index_dirty = true;
+    bool sample_clearance = false;
     unsigned int mechanics_voxels = 0, types_count = 0;
     real previous_mechanics_dt = 0;
     bool capture_contacts = false, generic_spring_forces = false;

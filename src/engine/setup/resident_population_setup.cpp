@@ -280,6 +280,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	const bool planar = is_planar(dimension);
 
 	const auto& bounds = microenvironment.mesh.bounding_box;
+    const auto full_depth = microenvironment.mesh.dz * microenvironment.mesh.z_coordinates.size();
 
 	Prepared_Population prepared;
 	auto& initial = prepared.initial;
@@ -326,7 +327,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
             throw std::invalid_argument("Plate experiments require plate_attachment on all cell types");
         for (const auto& definition : definitions.ordered)
         {
-            if (definition->phenotype.plate.initial_gap_um > microenvironment.mesh.dz)
+            if (definition->phenotype.plate.initial_gap_um > full_depth)
                 throw std::invalid_argument("Initial plate gap exceeds the medium depth");
             auto& plate = initial.plate.emplace_back(definition->phenotype.plate);
             auto& spreading = plate.spreading;
@@ -380,7 +381,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	const bool host_bins = width == 30;
 	Cartesian_Mesh underlying_mesh;
 	underlying_mesh.resize(bounds[0], bounds[3], bounds[1], bounds[4], bounds[2], bounds[5],
-	                       width, width, planar ? microenvironment.mesh.dz : width);
+	                       width, width, planar ? full_depth : width);
 	initial.motion.mechanics_grid = pack_motion_grid(underlying_mesh, dimension);
 	initial.mechanics_voxels = underlying_mesh.voxel_count();
 	if (host_bins)
@@ -622,14 +623,14 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
                 ++i;
             validate_measurements(std::span(initial.measurements).subspan(begin, i - begin),
                                   *definitions.ordered[cell.type], cell.phase - initial.types[cell.type].live_phase,
-                                  microenvironment.mesh.dz);
+                                  full_depth);
         }
 		if (initial.linked_mechanics())
 		{
 			if (!host_bins)
 			{
 				underlying_mesh.resize(bounds[0], bounds[3], bounds[1], bounds[4], bounds[2], bounds[5],
-				                      30, 30, planar ? microenvironment.mesh.dz : 30);
+				                      30, 30, planar ? full_depth : 30);
 				initial.motion.mechanics_grid = pack_motion_grid(underlying_mesh, dimension);
 				initial.mechanics_voxels = underlying_mesh.voxel_count();
 				initial.stencil_size = stencil_size(initial.motion.mechanics_grid);

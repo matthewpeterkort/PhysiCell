@@ -4,9 +4,9 @@ The [execution plan](flat-well-assay-plan.md#execution-order) owns the dependenc
 
 ## Current state
 
-W0 through W3 passed the single-device controls. W4 is active. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
+W0 through W4 passed the single-device controls. W6 is active. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
 
-Develop W4 and W6 before the shared W8 controls. Then exercise W5, W7, W9, W10, W11 and repeat W12 with the integrated configuration. The separate [Python inventory](experiment-capabilities.md) defines workflow opportunities outside these work packages.
+Complete W6 before the shared W8 controls. Then exercise W5, W7, W9, W10, W11 and repeat W12 with the integrated configuration. The separate [Python inventory](experiment-capabilities.md) defines workflow opportunities outside these work packages.
 
 ## W0 · Untreated controls and balances
 
@@ -87,6 +87,24 @@ The old SYCL engine left both amounts and volume unchanged at the two requested 
 ## W4 · Cell exposure through depth
 
 ARC 11812902 (`build/wells/11812902/data/column-*`) reproduced the old mixed result. In a synthetic 2 mm column with D = 30,000 µm²/min and a 2 or 20 µm/min bottom sink, all positions read 0.941767 or 0.548976 mM after 60 min. This makes the cell surface and bulk indistinguishable. Use a separate chemical depth grid, a prescribed gas boundary and the same fixed cell volume and sink. Compare layer means and bottom exposure with the independent column solution and close the sum of uptake, top flux and remaining field. Verify growth or energy coupling, changing depth, mesh refinement and restart.
+
+[Oxygen microsensor measurements](https://pmc.ncbi.nlm.nih.gov/articles/PMC6495700/) distinguish concentrations through the medium from exposure at a monolayer. The [column](well-study.md#compare-bottom-and-bulk-exposure) and [renewal study](../examples/flat_well/oxygen_study.py) use synthetic inputs. A direct oxygen profile and per-cell uptake at the same density and time are needed to quantify a specific line.
+
+### Results
+
+| Check | Evidence |
+| --- | --- |
+| W4.1 · Different transport and motion dimensions | A planar cell samples the lowest liquid layer. A settling cell follows its measured clearance, then samples the floor. The top boundary reports its own net amount by substrate. With no sink or top flux an initially uniform column stayed uniform. Nonzero gas, no diffusion, fast diffusion, independent dense solves, layer removal, refill and restart are exercised in [column tests](../tests/python/integration/test_column_run.py). |
+| W4.2 · Numerical failure | ARC 11812913, 27 closed cases. At 12,000 steps FP32 drift reached 2.127 fmol in 20,000. ARC 11812944 isolated a zero-flux membrane creating 2.50 × 10⁻⁶ fmol with and without grouped solves. Commit `56a8617` keeps a zero transfer exact. ARC 11812952 reduced the worst residual to 0.737 fmol. A host prototype (`build/wells/precision.cpp`) isolated the rest in the vertical sweep. Keeping the rounded right-hand-side remainder in adjacent equations preserves balance without an additional field buffer. |
+| W4.3 · Depth and time refinement | Final CUDA FP32 11812978, FP64 11812979. See `build/wells/<job>/data/columns/comparison.csv`. At 20 µm/min, 64 layers and 0.005 min steps the mean and bottom were 0.650020 and 0.443815 mM. Independent values were 0.651439 mean, 0.447248 first-layer average and 0.442654 at the support. At 32 layers the largest profile error fell from 0.01087 to 0.00607 mM between 0.1 and 0.005 min steps. At 64 layers and the finer time it was 0.00343 mM. Total residuals over 27 cases stayed below 0.00738 fmol FP32 and 2.19 × 10⁻¹¹ fmol FP64. The finite-layer approximation has visible spatial error. |
+| W4.4 · Downstream control | The 16 integrated wells per precision crossed two or four starting cells, 100 or 200 µm depth, one or eight layers and 0 or 8 µm/min gas supply. At 200 µm with four cells and supply, first-minute oxidative ATP production was 2.784 vs 0.0482 fmol/min. The mixed and layered controls agreed at matched pre-uptake oxygen in the separate native test. Integrated peak oxygen residuals were 1.78 × 10⁻⁴ fmol FP32 and 2.85 × 10⁻¹³ FP64. Inspect `data/oxygen/comparison.csv` and each `oxygen.csv`. The examples measure direct uptake every diffusion step. |
+| W4.5 · Regression and compatibility | 39 checks per precision on CUDA and 39 on SYCL CPU. ARC 11813011 passed 65 chemistry and synthesis cases. Host checks and 282 API/tool tests passed with 12 skipped. SYCL CPU repeated the refill at the restore boundary in `build/wells/w4refill.log`. 11812990 repeated W3 and the plate tests. All 40 count, phase and lineage files and 16 wash censuses matched. The numerical correction changed low-order amounts in the 40 cell and bath tables. Rerun older membrane studies to compare at a common revision. No configuration migration. |
+| W4.6 · Cost | 27 native runs took 6.49 s total FP32 and 6.92 s FP64. A separate 600-step pair used 217,568 and 217,712 KiB host peak, 319 MiB sampled device peak across both and 67,064 and 78,452 output bytes for one and 64 layers. The field itself costs one scalar per field per voxel. The vertical sweep stores two doubles per field per layer, and the gas ledger one double per gas per XY column. No extra per-cell allocation. Short runs include startup variation. |
+| W4.7 · Applicability | The grid stretches uniformly with the fill. It does not advect a parcel from a pipette or model shear. Surface equilibrium is prescribed. A gas species declared as both a legacy and surface source is rejected. The W5 experiment tests localized delivery. |
+
+## W6 · Field capacity
+
+ARC 11812986 ran the eight-field renewal pair input and rejected the same model with one inert field. ARC 11812992 built an isolated 32-field fixed-array alternative from the W4 sources. Compare it with field-sized secretion storage, keeping death columns independent. Run 1, 8, 9 and 32 fields, inert and active ninth fields, explicit death, reordered fields, replay and the compiled extension.
 
 ## Scientific scope and sources
 

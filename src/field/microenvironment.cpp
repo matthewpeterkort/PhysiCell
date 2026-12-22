@@ -244,7 +244,7 @@ void initialize_microenvironment(Microenvironment& field)
     field.spatial_units = options.spatial_units;
     field.time_units = options.time_units;
     field.mesh.units = options.spatial_units;
-    if (options.simulate_2D)
+    if (options.simulate_2D && options.fluid.layers == 1)
         options.Z_range = {-options.dz / 2.0, options.dz / 2.0};
     field.mesh.resize(options.X_range[0], options.X_range[1], options.Y_range[0], options.Y_range[1],
                       options.Z_range[0], options.Z_range[1], options.dx, options.dy, options.dz);

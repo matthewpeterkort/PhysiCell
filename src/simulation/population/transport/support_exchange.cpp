@@ -21,6 +21,8 @@ PC_HOST_DEVICE inline bool make_cell_support(const resident_view& view, cell_slo
     double center[3];
     for (int axis = 0; axis < 3; ++axis)
         center[axis] = local_real(view.locations[slot].position[axis]);
+    if (is_planar(grid.dimension) && grid.extent[2] > 1)
+        center[2] = grid.minimum[2] + (view.plate ? view.plate[slot].gap_um : real(0));
     const double side = support_box_side(view.cells[slot].total_volume);
     if (!(side > 0.0))
         return false;
@@ -113,7 +115,9 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
     auto& field = p.field;
     const auto voxels = field.p.nv;
     const auto types_count = p.types_count;
-    const auto grid = p.motion.diffusion_grid;
+    auto grid = p.motion.diffusion_grid;
+    if (field.column.layered())
+        grid.spacing[2] = real(field.liquid.capture().depth_um() / grid.extent[2]);
     const auto view = p.view;
     auto* demand = p.support_demand.data();
     const auto raw_kinetics = p.metabolic_kinetics.data();

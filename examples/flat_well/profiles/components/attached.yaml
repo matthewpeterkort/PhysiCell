@@ -1,0 +1,21 @@
+name: attached
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pubmed.ncbi.nlm.nih.gov/23099065/
+  condition: Immobile floor contact control
+  method: Hold initial attachment and settling fixed while varying medium depth
+  conversion: Gaps in microns, velocity in microns per minute, rates in inverse minutes
+  uncertainty: Does not quantify adhesion kinetics for any line
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        plate_attachment:
+          initial_gap_um: 0
+          initially_attached: true
+          settling_um_per_min: 0
+          attachment_per_min: 0
+          detachment_per_min: 0
+          division: inherit
+          death: release

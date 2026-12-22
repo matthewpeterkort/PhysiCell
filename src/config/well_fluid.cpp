@@ -31,7 +31,7 @@ void check_keys(Config_Node node, std::initializer_list<std::string_view> keys)
 void configure_well_fluid(Config_Node node, BioFVM::Microenvironment& field, const PhysiCell_Settings& settings)
 {
     if (!node) return;
-    check_keys(node, {"initial_ml", "events"});
+    check_keys(node, {"initial_ml", "events", "layers", "surface_gases"});
     if (!field.options.simulate_2D || !field.options.medium_schedule.empty() ||
         !field.options.fixed_faces.empty() || settings.time_units != "min" ||
         (settings.space_units != "micron" && settings.space_units != "um" && settings.space_units != "µm"))
@@ -46,6 +46,22 @@ void configure_well_fluid(Config_Node node, BioFVM::Microenvironment& field, con
     program.area_um2 = mesh.dx * mesh.dy * mesh.x_coordinates.size() * mesh.y_coordinates.size();
     for (const auto& units : field.density_units)
         program.field_units_per_mM.push_back(concentration_units(units));
+    if (mesh.z_coordinates.size() != program.layers)
+        throw std::invalid_argument("well_fluid layer count differs from the mesh");
+    for (const auto entry : node.get("surface_gases").items())
+    {
+        check_keys(entry, {"substrate", "velocity_um_per_min", "equilibrium_mM"});
+        const auto field_id = field.find_density_index(entry.require("substrate").as_string());
+        if (field_id < 0 || std::any_of(program.gases.begin(), program.gases.end(),
+            [field_id](const auto& item) { return item.substrate == static_cast<unsigned int>(field_id); }))
+            throw std::invalid_argument("Unknown or duplicate well_fluid gas field");
+        const auto speed = entry.require("velocity_um_per_min").as_double();
+        const auto target = entry.require("equilibrium_mM").as_double() * program.field_units_per_mM[field_id];
+        if (speed < 0 || !std::isfinite(speed) || !std::isfinite(target) || target < 0 || target > BioFVM::largest_real ||
+            (target && !std::isnormal(BioFVM::real(target))))
+            throw std::invalid_argument("Invalid well_fluid gas velocity or equilibrium");
+        program.gases.push_back({static_cast<unsigned int>(field_id), BioFVM::real(target), speed});
+    }
     const double dt = settings.time_steps.diffusion;
     double current = amount;
     for (const auto row : node.require("events").items())

@@ -472,6 +472,7 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     snapshot.frame = p.view.frame;
     snapshot.medium_changes_applied = medium_schedule_cursor(p.field);
     snapshot.fluid = p.field.liquid.capture();
+    snapshot.gas_net_fmol = p.field.column.net_fmol();
     snapshot.substrate_profiles = p.snapshot_substrate_profiles;
     snapshot.affinity_profiles = p.snapshot_affinity_profiles;
     if (count > p.columns.row_limit())

@@ -61,14 +61,40 @@ class LiquidEvent:
 
 
 @dataclass(frozen=True, kw_only=True)
+class SurfaceGas:
+    """Exchange with an imposed equilibrium at the free liquid surface."""
+
+    substrate: str
+    equilibrium_mM: float
+    velocity_um_per_min: float
+
+    def __post_init__(self):
+        if not isinstance(self.substrate, str) or not self.substrate.strip():
+            raise ValueError("Expected a surface gas substrate")
+        _positive("equilibrium_mM", self.equilibrium_mM, zero_ok=True)
+        _positive("velocity_um_per_min", self.velocity_um_per_min, zero_ok=True)
+
+    @classmethod
+    def read(cls, row):
+        return cls(**{k: v if k == "substrate" else _number(v) for k, v in row.items()})
+
+
+@dataclass(frozen=True, kw_only=True)
 class WellFluid:
     """Finite fill over the area of the well. All nonvolatile fields share these volumes."""
 
     initial_ml: float
     events: tuple[LiquidEvent, ...]
+    layers: int = 1
+    surface_gases: tuple[SurfaceGas, ...] = ()
 
     def __post_init__(self):
         _positive("initial_ml", self.initial_ml)
+        if type(self.layers) is not int or self.layers < 1:
+            raise ValueError("well_fluid layers must be a positive integer")
+        if (not all(isinstance(gas, SurfaceGas) for gas in self.surface_gases)
+                or len(set(g.substrate for g in self.surface_gases)) != len(self.surface_gases)):
+            raise ValueError("Specify one SurfaceGas per gas field")
         previous = -1
         amount = self.initial_ml
         for event in self.events:
@@ -78,15 +104,19 @@ class WellFluid:
             previous = event.time
 
     def _settings(self):
-        return {"initial_ml": self.initial_ml, "events": [asdict(event) for event in self.events]}
+        return {"initial_ml": self.initial_ml, "events": [asdict(event) for event in self.events],
+                "layers": self.layers, "surface_gases": [asdict(gas) for gas in self.surface_gases]}
 
     @classmethod
     def read(cls, row):
+        layers = row.get("layers", 1)
         return cls(**{**row, "initial_ml": _number(row["initial_ml"]),
+                      "layers": int(layers) if isinstance(layers, str) else layers,
+                      "surface_gases": tuple(SurfaceGas.read(g) for g in row.get("surface_gases", ())),
                       "events": tuple(LiquidEvent.read(x) for x in row["events"])})
 
     @classmethod
-    def compose(cls, initial_ml, events, exchanges, doses_nM):
+    def compose(cls, initial_ml, events, exchanges, doses_nM, *, layers=1, surface_gases=()):
         """Resolve fractional study exchanges against the fill immediately before each event."""
         ordered = [(e.time, e) for e in events] + [(e.time_min, e) for e in exchanges]
         amount = initial_ml
@@ -103,7 +133,7 @@ class WellFluid:
                                      add_ml=0 if returned else withdrawn, fresh_mM=fresh, return_sample=returned)
             amount = change.remaining(amount)
             result.append(change)
-        return cls(initial_ml=initial_ml, events=tuple(result))
+        return cls(initial_ml=initial_ml, events=tuple(result), layers=layers, surface_gases=surface_gases)
 
 
 def validate_fluid(settings):
@@ -121,6 +151,8 @@ def validate_fluid(settings):
         raise ValueError("well_fluid initial_ml disagrees with grid capacity")
     fields = settings["microenvironment_setup"]["substrates"]
     names = {r["name"] for r in fields}
+    if any(gas.substrate not in names for gas in program.surface_gases):
+        raise ValueError("Unknown well_fluid gas field")
     if any(f["units"] not in FIELD_UNITS_PER_MM for f in fields):
         raise ValueError("well_fluid requires mM, uM or nM substrates")
     dt = float(overall["dt_diffusion"])

@@ -287,6 +287,17 @@ void configure_run(Config_Node root, PhysiCell_Settings& settings,
 
     configure_options(root.get("options"), settings, random);
     configure_domain(root.require("domain"), field.options);
+    if (const auto layers = root.get("well_fluid").get("layers"))
+    {
+        const auto n = layers.as_int();
+        if (!field.options.simulate_2D || n < 1) throw std::invalid_argument("well_fluid layers require a planar well and positive count");
+        field.options.fluid.layers = static_cast<unsigned int>(n);
+        if (n > 1)
+        {
+            field.options.Z_range = {0, field.options.dz};
+            field.options.dz /= n;
+        }
+    }
     configure_microenvironment(root, field);
     settings.cells_per_type = read_user_parameters(root, random);
 

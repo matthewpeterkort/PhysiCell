@@ -1,0 +1,15 @@
+# All values are synthetic. Initial oxygen is zero in the renewal profile.
+# Use raw gas measurements and per-cell demand for a specific line.
+# Motivation https://pmc.ncbi.nlm.nih.gov/articles/PMC6495700/
+compound: gemcitabine
+profiles: [profiles/components/attached.yaml, profiles/components/spreading.yaml]
+plate_surface: {stiffness_kPa: 20, ligand_sites_per_um2: 100}
+positions: [study_pair.csv, study_cells.csv]
+volumes_ml: [0.000001, 0.000002]
+layers: [1, 8]
+surface_gases:
+  - {substrate: oxygen, equilibrium_mM: 0.2, velocity_um_per_min: 0}
+  - {substrate: oxygen, equilibrium_mM: 0.2, velocity_um_per_min: 8}
+end_min: 60
+interval_min: 1
+readouts: [metabolic_uptake_oxygen, atp_total, atp_oxidative, atp_glycolytic, plate_attached, plate_area_um2]

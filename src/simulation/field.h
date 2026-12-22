@@ -55,6 +55,8 @@ struct gpu_solver_params
     std::span<const Boundary_Change> boundary_schedule;
     std::span<const Medium_Change> medium_schedule;
     fluid_program fluid;
+    double diffusion_dt{};
+    std::vector<double> diffusion_um2_per_min;
     resident_buffer_parameters buffer;
     std::span<const vessel_exchange> vessels;
     std::span<const fiber_direction> fibers;

@@ -324,8 +324,13 @@ class BathLedger:
                 fresh = {f["name"]: None for f in case.model.settings["microenvironment_setup"]["substrates"]}
             self.exchanges[exchange.time_min] = exchange.fraction, fresh
         self.liquid = {}
+        self.surface_exchange = {}
+        self.fluid = None
         if "well_fluid" in case.model.settings:
             program = WellFluid.read(case.model.settings["well_fluid"])
+            self.fluid = program
+            self.gases = ()
+            self.surface_exchange = {g.substrate: 0 for g in program.surface_gases}
             self.liquid = {op.time: op for op in program.events}
             self.exchanges.clear()
         self.expected_cursor = 0
@@ -435,6 +440,17 @@ class BathLedger:
         if not math.isclose(represented, self.volume, rel_tol=2e-6):
             raise ValueError(f"Mesh represents {represented:g} mL instead of {self.volume:g} mL")
         material = frame.well_material_fmol()
+        if self.surface_exchange:
+            net = frame.metadata["well_fluid"]["gas_net_fmol"]
+            if net.keys() != self.surface_exchange.keys():
+                raise ValueError("Native surface gas fields differ from the protocol")
+            for name, amount in net.items():
+                delta = amount - self.surface_exchange[name]
+                self.added[name] += max(0, delta)
+                self.discarded[name] += max(0, -delta)
+                self.surface_exchange[name] = amount
+                self.gas_receipts.append(dict(time_min=t, substrate=name, net_transfer_fmol=delta,
+                                              cumulative_fmol=amount))
         for field, (weights, sinks) in self.weights.items():
             bath = material["field"][field]
             intracellular = material["intracellular"]
@@ -449,7 +465,13 @@ class BathLedger:
                 "added_fmol": self.added[field], "inserted_fmol": inserted, "discarded_fmol": self.discarded[field],
                 "bath_fmol": bath, "cellular_fmol": cells, "removed_fmol": lost, "net_clearance_fmol": cleared,
                 "residual_fmol": residual, "concentration_nM": bath / (1000 * self.volume)})
-            if self.liquid:
+            if self.fluid:
+                if self.fluid.layers > 1:
+                    profile = frame.substrate(field).reshape(self.fluid.layers, -1)
+                    scale = {"nM": 1, "uM": 1e3, "µM": 1e3, "μM": 1e3, "mM": 1e6}
+                    factor = scale[next(s.units for s in frame.substrates if s.name == field)]
+                    self.ledger[-1].update(bottom_nM=float(profile[0].mean(dtype=float)) * factor,
+                                           surface_nM=float(profile[-1].mean(dtype=float)) * factor)
                 self.ledger[-1].update(volume_ml=self.volume, depth_um=frame.metadata["well_fluid"]["depth_um"])
             self.samples[t][field + "_nM"] = self.ledger[-1]["concentration_nM"]
         self._protein_rows(material, t)

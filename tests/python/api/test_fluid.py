@@ -44,3 +44,22 @@ def test_closed_volume_round_trip_and_zero_time_sample():
         replace(sample, add_ml=0.1)
     with pytest.raises(ValueError):
         replace(sample, time=True)
+
+
+def test_study_resolves_a_layered_well_and_rejects_duplicate_gas_sources():
+    from physicell import SurfaceGas
+    from physicell.study import GasTransfer
+    base = WellStudy.from_yaml(ROOT / "baseline.yaml")
+    gas = SurfaceGas(substrate="mitogen", velocity_um_per_min=0, equilibrium_mM=0)
+    protocol = replace(base.protocol, mixing="depth_resolved", liquid_layers=4, surface_gases=(gas,))
+    for case in replace(base, protocol=protocol).resolve():
+        settings = case.model.settings
+        assert "medium_schedule" not in settings
+        fluid = WellFluid.read(settings["well_fluid"])
+        assert fluid.layers == 4 and fluid.surface_gases == (gas,)
+        assert len(fluid.events) == 1
+    with pytest.raises(ValueError, match="gas boundary"):
+        replace(protocol, gas_transfer=(GasTransfer(substrate="mitogen", interval_min=1,
+                                                   equilibrium_nM=1, velocity_um_per_min=1),))
+    with pytest.raises(ValueError, match="mixing"):
+        replace(base.protocol, liquid_layers=4)

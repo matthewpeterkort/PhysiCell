@@ -12,17 +12,31 @@ void advance_plate(gpu_resident_cells& p, real dt)
 {
     const auto view = p.view;
     const auto epoch = p.diffusion_epoch;
+    const auto fill = p.field.liquid.capture();
+    const auto depth = fill.volume_ml ? real(fill.depth_um()) : real(0);
+    const auto layers = p.sample_clearance ? p.field.p.nz : 0;
+    const auto plane = p.field.p.nx * p.field.p.ny;
+    if (layers) p.diffusion_index_dirty = true;
     const auto settle = KOKKOS_LAMBDA(std::size_t row) {
         if (row >= view.control->count) return;
         const auto& cell = view.cells[row];
-        if (cell.death >= 0) return;
         const auto& p = view.plate_types[cell.type];
         auto& state = view.plate[row];
-        const auto was_attached = state.attached;
-        if (view.footprints)
-            view.footprints[row].advance(p.spreading, dt, cell.total_volume, cell.radius, was_attached);
-        state.advance(p, dt, view.seed, epoch, cell.id);
-        if (was_attached != state.attached) view.adjust_footprint(row);
+        if (depth > 0 && state.gap_um > depth) state.gap_um = depth;
+        if (cell.death < 0)
+        {
+            const auto was_attached = state.attached;
+            if (view.footprints)
+                view.footprints[row].advance(p.spreading, dt, cell.total_volume, cell.radius, was_attached);
+            state.advance(p, dt, view.seed, epoch, cell.id);
+            if (was_attached != state.attached) view.adjust_footprint(row);
+        }
+        auto& voxel = view.locations[row].diffusion_voxel;
+        if (layers && voxel >= 0)
+        {
+            const auto z = static_cast<unsigned int>(state.gap_um / depth * layers);
+            voxel = (z < layers ? z : layers - 1) * plane + static_cast<unsigned int>(voxel) % plane;
+        }
     };
     p.field.devices.dispatch(p.cell_scope, resident_blocks(p.work_rows), [&](const ExecutionSpace& space, auto first, auto blocks) {
         const auto begin = static_cast<std::size_t>(first) * resident_block;

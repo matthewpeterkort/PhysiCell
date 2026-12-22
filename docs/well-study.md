@@ -168,6 +168,44 @@ See the [input contract](settings-reference.md#physical-transfers-and-evaporatio
 for time ordering and units. The synthetic evaporation schedule does
 not predict local humidity or the evaporation of volatile compounds.
 
+## Compare bottom and bulk exposure
+
+The [column experiment](../examples/flat_well/column_study.py) solves
+a closed column with an irreversible membrane sink. Its independent
+continuum reference expands the uniform initial field into cosine modes
+satisfying the Robin sink at the plate and zero flux at the top.
+For sink speed k, depth H and diffusivity D, each root satisfies
+`λ tan(λ) = k H / D`. Each mode decays as `exp(−D λ² t / H²)`.
+Read `surface_mM` as the analytic value at the cell surface and
+`analytic_bottom_layer_mM` as the mean over the first layer.
+`bottom_mM` is the simulator's first-layer concentration. These three
+quantities only coincide in the refinement limit.
+
+```sh
+PYTHONPATH=python python examples/flat_well/column_study.py build/column --executable ./project_gpu
+PYTHONPATH=python python examples/flat_well/oxygen_study.py build/oxygen \
+  --executable ./project_gpu --backend cuda --revision "$(git rev-parse HEAD)"
+```
+
+The [integrated experiment](../examples/flat_well/oxygen_study.py)
+holds the first two founder records fixed and includes two additional
+cells in the denser arms. It crosses 100 and 200 µm fills, mixed and
+layered transport, and a closed or supplied surface. Edit
+[the design](../examples/flat_well/profiles/components/oxygen-controls.yaml)
+and the [renewal metabolism](../examples/flat_well/profiles/components/renewal.yaml)
+independently. These controls start with no oxygen before the first
+medium exchange. They deliberately amplify the distinction between the
+arrival of oxygen at the top and at the plate.
+
+`oxygen.csv` reports concentration, supply, consumption and ATP.
+`local_fields.csv` samples the saved field at each selected cell.
+`gas_transfer.csv` reports net transfers since the previous image and
+the cumulative exchange. The independent uptake sum requires a saved
+rate each diffusion step. If a removal or type change erases that
+rate before capture, inspect the residual and do not use that sum as
+evidence of a closed budget. The [field settings](settings-reference.md#depth-and-gas-transfer)
+describe the numerical assumptions.
+
 ## Specify the cells at plating
 
 Set `protocol.positions` to a cell CSV and `protocol.plated_cells` to

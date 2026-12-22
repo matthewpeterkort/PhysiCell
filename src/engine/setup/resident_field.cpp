@@ -19,6 +19,8 @@ gpu_solver_params resident_diffusion_parameters(const Microenvironment& field, d
     params.boundary_schedule = field.options.boundary_schedule;
     params.medium_schedule = field.options.medium_schedule;
     params.fluid = field.options.fluid;
+    params.diffusion_dt = dt;
+    if (params.fluid.layers > 1) params.diffusion_um2_per_min = field.diffusion_coefficients;
     const auto& buffer = field.options.buffer;
     params.buffer.active = buffer.active;
     params.buffer.share_voxel_response = buffer.share_voxel_response;

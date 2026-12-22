@@ -147,6 +147,63 @@ Count each volume change once. Each image carries the current mesh and
 preserves the amount and cursor and verifies them against the loaded plan.
 Legacy field matrices have a mesh for each changing-volume image.
 
+### Depth and gas transfer
+
+Keep `domain.use_2D: true` for planar motion. Add `layers` to
+`well_fluid` to resolve transport vertically. For the
+[oxygen column](../examples/flat_well/column.yaml) the initial depth
+`domain.dz` is 2,000 µm and the field has 32 layers of 62.5 µm.
+With multiple layers z = 0 is the support. Layer centers run from half
+a layer above the support to half a layer below the top. A single
+mixed layer retains the legacy centered mesh. The field spacing
+follows the fill. A spatial initial CSV must use the full initial grid.
+
+```yaml
+well_fluid:
+  initial_ml: 0.00002
+  layers: 32
+  events: []
+  surface_gases:
+    - {substrate: oxygen, equilibrium_mM: 0.2, velocity_um_per_min: 8}
+```
+
+These numbers are synthetic. Each `SurfaceGas` declares a field, an
+equilibrium concentration in mM and a nonnegative transfer velocity in
+µm/min. No gas source is implied by a field name. After physical
+transfers, each exposed top voxel relaxes toward equilibrium by the
+fraction `1 − exp(−velocity × dt / layer_thickness)`. The signed amount
+actually exchanged is accumulated per column and gas in fmol. Snapshot
+metadata `well_fluid.gas_net_fmol` sums these amounts over the well.
+Negative totals describe net loss. Checkpoint replay preserves the
+running totals. The reservoir is prescribed. Gas depletion in a sealed
+headspace would require additional state.
+
+Horizontal diffusion and decay use the existing sweeps. The vertical
+sweep solves a no-flux backward Euler step with scale
+`diffusivity × dt / layer_thickness²`. It reuses normalized Thomas
+elimination and carries the rounding remainder from each equation to
+its neighbor. A volume change maps the contents of each layer to the
+same fractional depth, with uniform withdrawal and addition. It preserves
+amounts under evaporation and recomputes vertical spacing and coefficients.
+A localized inflow cannot be inferred from a uniformly distributed addition.
+
+After diffusion, attached cells exchange with the bottom voxel.
+A settling cell samples the layer containing its current clearance,
+limited by the liquid surface. The support-volume option instead
+weights overlapping layers. All consumers of a voxel share that
+voxel's finite amount. The uptake rate is still determined by the cell
+model. The bottom layer is an average over a nonzero thickness. Test
+convergence with respect to both layer count and step size before treating
+it as a membrane measurement.
+
+In Python use `WellFluid(initial_ml=..., events=(), layers=32,
+surface_gases=(SurfaceGas(...),))`. For studies use
+`protocol.mixing: depth_resolved`, `liquid_layers: 32` and
+`protocol.surface_gases`. For one layer select `vertically_mixed`.
+A dynamic-fill study can use its previous `gas_transfer` input only if
+its interval is one diffusion step. Do not specify both gas sources.
+The original fixed-volume, mixed legacy schedule retains its old cadence.
+
 ### Plate attachment and wash loss
 
 Use `phenotype.plate_attachment` on every participating type, or
@@ -351,6 +408,13 @@ with both concentrations in mM and `kin`/`kout` in micron/min (Mao et al. 2018 S
 Snapshots add `metabolic_consumption_<substrate>` (realized intracellular consumption, fmol/min) and `intracellular_<substrate>` (pool concentration, mM) alongside the existing `metabolic_uptake_<substrate>` (now net membrane exchange, signed fmol/min). Glycolysis and conversion pathways whose source substrate uses membrane exchange release product from realized intracellular consumption rather than net import, avoiding double counting while the pool fills or exports. Rules can read `metabolic consumption of <substrate>` and `intracellular concentration of <substrate>`; these require a matching membrane entry. Leaving `membrane` empty preserves the original direct extracellular uptake path.
 
 An optional `lysis_release_fraction`, defaulting to zero, controls release of the intracellular membrane pool on death: at the next diffusion exchange after lysis-phase entry (for example the standard necrosis `necrolysed` phase), or immediately before apoptotic/other removal if no lysis phase occurred, the configured fraction of the remaining pool is added to the containing voxel (fmol pool amount × fraction × concentration per fmol); the rest of that substrate's pool is discarded and the pool is set to zero so release cannot repeat. A zero fraction preserves the previous behavior and leaves the pool unchanged until removal. `fraction_released_at_death` in snapshots reports the configured lysis fraction for each membrane substrate and zero elsewhere, while `fraction_transferred_when_ingested` reports the configured ingestion transfer fraction (zero when no membrane entry is configured). These mechanisms apply to the membrane intracellular pool, not to the net-exchange `internalized_total_substrates` tracker.
+
+**Numerical migration.** The membrane solver now commits a positive net
+gain as rate × step in fmol. A zero net flux preserves the stored amount
+exactly. For a loss the solver uses the positive implicit root times the
+same capacity as the uptake calculation. Oxidation stores its remaining
+amount directly. These corrections can change low-order digits in prior
+runs, especially after many FP32 steps. No input conversion is required.
 
 ### Cell-volume support exchange (`support_footprint`)
 

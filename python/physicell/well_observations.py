@@ -106,6 +106,11 @@ def local_field_readings(frame, field, selected, substrates):
     lower, upper = bounds[:3], bounds[3:]
     spacing = (upper - lower) / counts
     positions = frame.cell_column("position")[selected]
+    if "well_fluid" in frame.metadata and counts[2] > 1:
+        try:
+            positions[:, 2] = np.minimum(frame.cell_column("plate_gap_um")[selected], upper[2])
+        except KeyError:
+            pass
     inside = ((positions >= lower) & (positions <= upper)).all(axis=1)
     indices = np.floor((positions - lower) / spacing).astype(np.int64)
     indices = np.minimum(np.maximum(indices, 0), counts - 1)

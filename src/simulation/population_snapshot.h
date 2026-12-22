@@ -36,6 +36,7 @@ struct resident_snapshot
     position_frame frame{};
     std::size_t medium_changes_applied{};
     fluid_snapshot fluid;
+    std::vector<double> gas_net_fmol;
     // Projected snapshots store one full record per distinct shared profile.
     // profile_indices maps every dense row to a record in cells.
     std::vector<resident_cell> cells;

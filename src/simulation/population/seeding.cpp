@@ -402,6 +402,9 @@ std::uint64_t insert_resident_cells(gpu_resident_cells& p, std::span<const sched
         offset += rows;
     }
     apply_measurements(p.view, first, measurements);
+    if (p.view.plate && p.field.column.layered() && std::any_of(measurements.begin(), measurements.end(),
+        [](const auto& m) { return m.quantity == measured_quantity::plate_gap && m.value > 0; }))
+        p.sample_clearance = true;
     if (p.view.members)
     {
         // Linked mechanics observes stable insertion order inside each voxel.
