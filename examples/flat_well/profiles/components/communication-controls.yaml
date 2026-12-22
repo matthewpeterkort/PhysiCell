@@ -1,0 +1,11 @@
+# Numerical perturbations, not cell line parameters.
+model: communication.yaml
+sender: sender
+receiver: receiver
+ligand: ligand
+nutrient: nutrient
+contact_separation_um: 10
+sample: {time: 8, withdraw_ml: 0.0000005, evaporate_ml: 0, add_ml: 0, fresh_mM: {}}
+transfer: {donor_time: 8, time: 8, volume_ml: 0.0000005, replace_ml: 0.0000005}
+readouts: [plate_area_um2, pressure, membrane_contacts, chemical_pool_precursor, intracellular_ligand, intracellular_nutrient,
+           chemical_pool_ATP, metabolic_uptake_nutrient, chemical_pool_active_receptor, chemical_pool_active_kinase, current_phase, replication_progress]

@@ -14,8 +14,8 @@ else:
 PROFILE = Path(__file__).parent / "profiles/components/ninth-field.yaml"
 
 
-def renewal_with_tracer(*, active=True, profile=PROFILE):
-    study = paired_study().with_profile(profile)
+def renewal_with_tracer(*, active=True, profile=PROFILE, study=None):
+    study = (study if study is not None else paired_study()).with_profile(profile)
     tracer = study.additional_profiles[-1]
     field, = tracer.settings["microenvironment_setup"]["substrates"]
     name = field["name"]

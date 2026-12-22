@@ -12,8 +12,10 @@ from physicell.study_profiles import fingerprint, read_input
 from physicell.well_observations import write_rows
 
 if __package__:
+    from .field_capacity import renewal_with_tracer
     from .protein_study import paired_study
 else:
+    from field_capacity import renewal_with_tracer
     from protein_study import paired_study
 
 HERE = Path(__file__).parent
@@ -24,6 +26,8 @@ def studies(config):
     base = paired_study(design["compound"])
     for profile in design["profiles"]:
         base = base.with_profile(HERE / profile)
+    if design.get("tracer_profile"):
+        base = renewal_with_tracer(profile=HERE / design["tracer_profile"], study=base)
     p, plan = base.protocol, base.observation
     period = design["end_min"]
     observation = replace(plan, interval_min=design["interval_min"], holdouts=(),

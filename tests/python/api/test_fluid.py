@@ -2,7 +2,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from physicell import LiquidEvent, Model, WellFluid
+from physicell import LiquidEvent, MediumTransfer, Model, WellFluid
 from physicell.study import WellStudy
 
 ROOT = Path(__file__).resolve().parents[3] / "examples" / "flat_well"
@@ -63,3 +63,11 @@ def test_study_resolves_a_layered_well_and_rejects_duplicate_gas_sources():
                                                    equilibrium_nM=1, velocity_um_per_min=1),))
     with pytest.raises(ValueError, match="mixing"):
         replace(base.protocol, liquid_layers=4)
+
+
+def test_conditioned_sample_is_finite_and_has_two_independent_clocks():
+    transfer = MediumTransfer(donor_time=30, time=0, volume_ml=0.1, replace_ml=0)
+    assert transfer.donor_time == 30
+    for invalid in (dict(donor_time=-1), dict(time=True), dict(volume_ml=0), dict(replace_ml=float("inf"))):
+        with pytest.raises(ValueError):
+            replace(transfer, **invalid)

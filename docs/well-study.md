@@ -223,6 +223,31 @@ Read `bath.csv` for the tracer retained by the well and cells, and
 `cell_readouts.csv` for intracellular tracer and retained product.
 The paired vehicle and exposure wells exercise the same executable.
 
+## Separate signaling, energy and contact
+
+Start with the [sender and receiver](../examples/flat_well/communication.yaml) or the [two consumers](../examples/flat_well/resource_control.yaml). Each is a standalone input for the same executable. Every rate, stoichiometry and experimental clock is synthetic. Run from the repository root in a clean output location.
+
+```sh
+PYTHONPATH=python python examples/flat_well/communication_study.py runs/cue --executable ./project_gpu
+PYTHONPATH=python python examples/flat_well/resource_study.py runs/supply --executable ./project_gpu
+```
+
+Each driver writes a comparison, resolved inputs and raw snapshots. A missing native event stream after a successful run denotes no events of that kind. The cue trace also computes projected disk overlaps from saved centers and areas. These are independent of whether the engine needs a contact counter. A blank counter is unobserved. The kinase reads the last mechanics sample. Inspect receptor and kinase separately. Blocking secretion, blocking reception, taking away glucose and contact inhibition can all prevent S entry.
+
+The [transfer design](../examples/flat_well/profiles/components/communication-controls.yaml) withdraws cell-free liquid from a single sender. Pass its actual run directory and model to `ConditionedMedium`, then spend the inventory of one sample with `deliver`. The bank verifies field names, withdrawal, receipt and final amount before admitting the stock. Its lifetime is one experiment in one Python process. Use the same instance for every recipient of that sample. Reconstructing a bank starts a separate experiment. In the recipient the resolved `well_fluid.events` specify the addition in mL and its composition in mM, so the native run can be repeated without a donor process. Transfer of cells, chemical change in storage and selection of a particular depth are outside this uniform sampling control.
+
+```python
+from physicell import ConditionedMedium, MediumTransfer, Model
+
+donor = Model.from_yaml("runs/cue/conditioned-donor/model.yaml")
+stock = ConditionedMedium(donor, "runs/cue/conditioned-donor/native")
+other = Model.from_yaml("examples/flat_well/communication.yaml", input_root=".")
+mixed = stock.deliver(other, MediumTransfer(donor_time=8, time=4, volume_ml=5e-7, replace_ml=5e-7))
+assert stock.available_ml(8) == 0
+```
+
+The [resource controls](../examples/flat_well/profiles/components/resource-controls.yaml) change glucose, buffering, production capacity and numerical resolution separately. The balance table subtracts physical transfers from field change. It compares glucose with lactate, acid and potential ATP, then committed recharge with maintenance, translation and the ATP pool. Growth counts only the designated bulk protein. Bound cyclin is still protein. The migration rule covers the rising acidic branch of a [measured biphasic response](https://pubmed.ncbi.nlm.nih.gov/15946960/). Extrapolation to an alkaline bath is unwarranted. The pressure and contact response is a testable hypothesis motivated by [contact-dependent regulation](https://pmc.ncbi.nlm.nih.gov/articles/PMC2045129/). The bath experiments are motivated by [controlled buffering](https://www.nature.com/articles/s42003-019-0393-7) and [conditioned medium](https://pubmed.ncbi.nlm.nih.gov/7720642/). These systems do not identify AU565 rates.
+
 ## Specify the cells at plating
 
 Set `protocol.positions` to a cell CSV and `protocol.plated_cells` to

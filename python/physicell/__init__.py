@@ -82,6 +82,7 @@ from .protein import (
     TranslationActivity,
 )
 from .fluid import LiquidEvent, SurfaceGas, WellFluid
+from .conditioned_medium import ConditionedMedium, MediumTransfer
 from .plate import BasalTraction, CellSpreading, PlateAttachment, PlateSurface, PlateWash
 from .runner import RunResult
 from .withdrawal import WithdrawalObservation
@@ -132,6 +133,8 @@ __all__ = [
     "MaintenanceDemand",
     "Mechanics",
     "MediumChange",
+    "ConditionedMedium",
+    "MediumTransfer",
     "LiquidEvent",
     "WellFluid",
     "SurfaceGas",
