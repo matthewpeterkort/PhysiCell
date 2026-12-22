@@ -146,6 +146,28 @@ PYTHONPATH=python python examples/flat_well/plate_study.py build/spread-plate \
 Inspect `cell_readouts.csv` per native ID, `lineage.csv` for divisions
 and the pre-exchange attachment state in `wash_cells.csv`.
 
+## Verify fluid amounts with cells present
+
+The [empty well](../examples/flat_well/liquid.yaml) samples 0.25 mL
+from 1 mL and replaces it a minute later. Then add
+[the scheduled transfers](../examples/flat_well/profiles/components/liquid-controls.yaml)
+to the spreading and wash comparison. The `fill` and `fill-wash` arms
+sample and evaporate before treatment, replace half the remaining medium,
+and top up the well afterwards. The fixed-fill arms preserve the same
+initial cells, fields and random seeds.
+
+```sh
+PYTHONPATH=python python examples/flat_well/plate_study.py build/fill-plate \
+  --config examples/flat_well/profiles/components/liquid-controls.yaml \
+  --executable ./project_gpu --backend cuda --revision "$(git rev-parse HEAD)"
+```
+
+Read the physical volumes and committed amounts in `exchanges.csv`.
+`bath.csv` contains the subsequent concentration and inventory residual.
+See the [input contract](settings-reference.md#physical-transfers-and-evaporation)
+for time ordering and units. The synthetic evaporation schedule does
+not predict local humidity or the evaporation of volatile compounds.
+
 ## Specify the cells at plating
 
 Set `protocol.positions` to a cell CSV and `protocol.plated_cells` to

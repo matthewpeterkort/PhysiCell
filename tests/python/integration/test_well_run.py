@@ -1,31 +1,14 @@
 """Plate interventions through the production command line."""
 
-import csv
-
 import numpy as np
 import pytest
 from physicell import Model, PlateWash, Snapshot
 from physicell.lineage import WellHistory, read_events
+from resident_well import simulate, table, values
 from resident_cases import ROOT, launch, read_model, write_model
 
 pytestmark = pytest.mark.gpu
 EXAMPLE = ROOT / "examples/flat_well/attachment.yaml"
-
-
-def table(path):
-    with path.open() as stream:
-        return list(csv.DictReader(stream))
-
-
-def simulate(path, output, *flags):
-    result = launch(ROOT / "project_gpu", path, "--run-dir", output, "--snapshots", "on",
-                    "--snapshot-format", "compact", "--capacity", "32", *flags, timeout=120)
-    assert result.returncode == 0, result.stderr + result.stdout
-    return Snapshot(output / "final.json")
-
-
-def values(frame, column):
-    return frame.cell_column(column).ravel().tolist() if frame.cell_count else []
 
 
 def test_wash_is_one_loss_and_no_lysis_even_with_two_substrates(tmp_path):

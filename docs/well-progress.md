@@ -4,9 +4,9 @@ The [execution plan](flat-well-assay-plan.md#execution-order) owns the dependenc
 
 ## Current state
 
-W0 through W2 passed the single-device controls. W3 is active. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
+W0 through W3 passed the single-device controls. W4 is active. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
 
-Develop W3, W4 and W6 before the shared W8 controls. Then exercise W5, W7, W9, W10, W11 and repeat W12 with the integrated configuration. The separate [Python inventory](experiment-capabilities.md) defines workflow opportunities outside these work packages.
+Develop W4 and W6 before the shared W8 controls. Then exercise W5, W7, W9, W10, W11 and repeat W12 with the integrated configuration. The separate [Python inventory](experiment-capabilities.md) defines workflow opportunities outside these work packages.
 
 ## W0 · Untreated controls and balances
 
@@ -70,6 +70,23 @@ The [adhesive area experiment](https://pubmed.ncbi.nlm.nih.gov/9162012/) separat
 ## W3 · Changing fill
 
 The old SYCL engine left both amounts and volume unchanged at the two requested operations in `build/wells/w3before`. Move ownership of volume and the physical event cursor into the resident field. Verify the four independent tracer controls in the plan, then test cellular competition, exchange replay and the plate study. Neither medium concentration scaling nor a cell count can identify a volume transfer alone.
+
+### Results
+
+[An evaporation and compensation experiment](https://pmc.ncbi.nlm.nih.gov/articles/PMC5990580/) followed liquid losses and osmolality in small-scale culture. This motivates the independent sample and solvent-loss controls. No evaporation rate is inferred from that system.
+
+| Check | Evidence |
+| --- | --- |
+| Fluid ownership | The [finite fill](settings-reference.md#physical-transfers-and-evaporation) applies withdrawal, evaporation and addition once per boundary. Nutrient, membrane, secretion, lysis, support overlap and oxidation calculations use current voxel capacity. Snapshots use a captured mesh. The changes are shared across all cells. Their inherited and intracellular quantities are unaffected by a pure fill operation. |
+| Analytic branches | ARC 11812860 FP32 and 11812862 FP64. [One mL, two tracers](../examples/flat_well/liquid.yaml). Removing ¼ mL left 1,500 pmol at 2 µM, evaporation left 2,000 pmol at 8/3 µM, top-up left 2,000 pmol at 1.6 µM and exchange gave 4,000 pmol at 4 µM. Two cells saw the same first uptake and soluble amount as a half-depth well with matched starting concentration. No pool was diluted. |
+| Failure and replay | ARC 11812852 failed on an unsupported nested CUDA lambda. The shared transfer now launches through a named kernel. In 11812858 the second periodic checkpoint overwrote the first at minute 4. The fixture now ends after minute 3 so restoring minute 2 consumes the refill exactly once and restoring minute 3 consumes none. The original and resumed fields matched exactly. |
+| Integration | [Changing fill](well-study.md#verify-fluid-amounts-with-cells-present), 40 wells per precision in `build/wells/<job>/data/plate`. In the thinner well the mitogen concentration at dosing was 41.885 nM after sampling and evaporation vs 36.448 nM unaltered. Peak residuals for the 16 variable-fill cases were 3.135 × 10⁻⁸ and 3.47 × 10⁻¹⁷ fmol. The 8,804 pre-existing per-case control payloads matched W2. |
+| Costs | The eight FP32 fill cases ran for 0.675 s native total and emitted 25.60 MB vs 0.669 s and 25.49 MB unchanged. ARC 11812901 measured 211,116 KiB peak RSS with fluid events vs 211,280 without, with 319 MiB sampled peak device usage including the runtime across the pair. No resident per-cell or per-voxel state was added. Storage scales with scheduled operations × fields. |
+| Checks | 18 CUDA checks on both precisions and SYCL CPU, then ARC 11812902 and SYCL included the 19th test with 4 × 4 mesh, ¼ minute steps, µM conversion, conditional return and tampered receipt rejection. ARC 11812901 passed 27 earlier plate and metabolic cases. Host checks plus 281 Python checks passed with 12 skipped. Variable-fill gas exchange remains a W4 dependency. |
+
+## W4 · Cell exposure through depth
+
+ARC 11812902 (`build/wells/11812902/data/column-*`) reproduced the old mixed result. In a synthetic 2 mm column with D = 30,000 µm²/min and a 2 or 20 µm/min bottom sink, all positions read 0.941767 or 0.548976 mM after 60 min. This makes the cell surface and bulk indistinguishable. Use a separate chemical depth grid, a prescribed gas boundary and the same fixed cell volume and sink. Compare layer means and bottom exposure with the independent column solution and close the sum of uptake, top flux and remaining field. Verify growth or energy coupling, changing depth, mesh refinement and restart.
 
 ## Scientific scope and sources
 

@@ -1,4 +1,5 @@
 #include "tissue_biology.h"
+#include "well_fluid.h"
 #include "yaml_config.h"
 #include "engine/run_settings.h"
 #include "field/microenvironment.h"
@@ -98,7 +99,14 @@ std::vector<BioFVM::plate_wash> read_washes(Config_Node schedule, const BioFVM::
         const auto first = std::lower_bound(changes.begin(), changes.end(), step,
             [](const auto& change, double t) { return change.step < t; });
         const auto last = std::find_if(first, changes.end(), [step](const auto& change) { return change.step != step; });
-        if (first == last || std::size_t(last - first) != field.number_of_densities() ||
+        const auto& fluid = field.options.fluid;
+        if (fluid.enabled())
+        {
+            if (std::none_of(fluid.events.begin(), fluid.events.end(), [step](const auto& e) {
+                return e.step == step && e.withdraw_ml > 0;
+            })) throw std::invalid_argument("Plate wash requires a physical well_fluid withdrawal");
+        }
+        else if (first == last || std::size_t(last - first) != field.number_of_densities() ||
             first->action == BioFVM::Medium_Action::evaporate || !(first->fraction > 0) ||
             std::any_of(first, last, [&](const auto& change) {
                 return change.action != first->action || change.fraction != first->fraction;
@@ -244,6 +252,10 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
     }
     std::sort(medium.begin(), medium.end(), [](const auto& a, const auto& b) { return a.step < b.step; });
 
+    configure_well_fluid(model.get("well_fluid"), field, settings);
+    settings.dynamic_fill = field.options.fluid.enabled();
+    if (settings.dynamic_fill && vascular_supply)
+        throw std::invalid_argument("well_fluid cannot share a fixed vascular volume");
     if (const auto surface = model.get("plate_surface"))
     {
         for (const auto& [key, value] : surface.members())

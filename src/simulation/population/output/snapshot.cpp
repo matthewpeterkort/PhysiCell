@@ -471,6 +471,7 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     const auto count = snapshot_count(resident_cell_count(p));
     snapshot.frame = p.view.frame;
     snapshot.medium_changes_applied = medium_schedule_cursor(p.field);
+    snapshot.fluid = p.field.liquid.capture();
     snapshot.substrate_profiles = p.snapshot_substrate_profiles;
     snapshot.affinity_profiles = p.snapshot_affinity_profiles;
     if (count > p.columns.row_limit())

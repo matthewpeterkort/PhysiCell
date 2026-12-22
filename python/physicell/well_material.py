@@ -7,6 +7,7 @@ import math
 from collections import Counter, defaultdict
 
 from .assay import _enabled
+from .fluid import WellFluid, liquid_receipts
 from .protein import effective_cell_definitions
 
 _ATP_DIAGNOSTICS = (
@@ -257,6 +258,8 @@ def _inserted_material(model, weights):
 
 def medium_receipts(path, model, frame):
     """Check native pre-transport reductions against the resolved schedule, including zero net changes."""
+    if "well_fluid" in model.settings:
+        return liquid_receipts(path, model, frame)
     fields = frame.substrates
     mesh = frame.mesh
     voxels = math.prod(map(len, mesh.coordinates))
@@ -320,6 +323,11 @@ class BathLedger:
                 self.returns.add(exchange.time_min)
                 fresh = {f["name"]: None for f in case.model.settings["microenvironment_setup"]["substrates"]}
             self.exchanges[exchange.time_min] = exchange.fraction, fresh
+        self.liquid = {}
+        if "well_fluid" in case.model.settings:
+            program = WellFluid.read(case.model.settings["well_fluid"])
+            self.liquid = {op.time: op for op in program.events}
+            self.exchanges.clear()
         self.expected_cursor = 0
         self.start = {}
         self.added, self.discarded = Counter(), Counter()
@@ -396,6 +404,29 @@ class BathLedger:
             "translation_capacity_fmol_residues": totals["translation_capacity"],
         })
 
+    def _transfer(self, t, material):
+        event = self.liquid[t]
+        after = event.remaining(self.volume)
+        fraction = event.withdraw_ml / self.volume
+        self.expected_cursor += len(material["field"])
+        for field, opening in material["field"].items():
+            removed = fraction * opening
+            added = removed if event.return_sample else event.fresh_mM.get(field, 0) * event.add_ml * 1e9
+            self.added[field] += added
+            self.discarded[field] += removed
+            row = dict(time_min=t, substrate=field, replacement_fraction=fraction, before_fmol=opening,
+                       incoming_fmol=added, discarded_fmol=removed, retained_fmol=opening - removed,
+                       before_ml=self.volume, withdrawn_ml=event.withdraw_ml, evaporated_ml=event.evaporate_ml,
+                       added_ml=event.withdraw_ml if event.return_sample else event.add_ml, after_ml=after,
+                       action="return" if event.return_sample else "transfer", expected_cursor=self.expected_cursor)
+            if self.commits is not None:
+                sequence, before, committed = self.commits[round(t / self.dt), field]
+                if not math.isclose(before, opening, rel_tol=2e-6):
+                    raise ValueError(f"Native pre-transfer amount differs at {t:g} min for {field}")
+                row.update(sequence=sequence, committed_fmol=committed)
+            self.receipts.append(row)
+        self.volume = after
+
     def sample(self, frame, t):
         if frame.metadata.get("medium_changes_applied", 0) != self.expected_cursor:
             raise ValueError(f"Native medium exchange receipt does not match protocol at {t:g} min")
@@ -418,8 +449,12 @@ class BathLedger:
                 "added_fmol": self.added[field], "inserted_fmol": inserted, "discarded_fmol": self.discarded[field],
                 "bath_fmol": bath, "cellular_fmol": cells, "removed_fmol": lost, "net_clearance_fmol": cleared,
                 "residual_fmol": residual, "concentration_nM": bath / (1000 * self.volume)})
+            if self.liquid:
+                self.ledger[-1].update(volume_ml=self.volume, depth_um=frame.metadata["well_fluid"]["depth_um"])
             self.samples[t][field + "_nM"] = self.ledger[-1]["concentration_nM"]
         self._protein_rows(material, t)
+        if t in self.liquid:
+            self._transfer(t, material)
         if t in self.exchanges:
             fraction, fresh = self.exchanges[t]
             self.expected_cursor += len(fresh)

@@ -33,6 +33,7 @@ struct gpu_field
     std::vector<Boundary_Change> boundary_schedule;
     std::size_t next_boundary_change = 0;
     std::vector<Medium_Change> medium_schedule;
+    well_fluid_state liquid;
     std::size_t next_medium_change = 0;
     resident_buffer_parameters buffer;
     unsigned int fixed_face_blocks = 0;

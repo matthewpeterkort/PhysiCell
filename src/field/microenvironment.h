@@ -56,6 +56,7 @@
 
 #include "mesh.h"
 #include "field/boundary.h"
+#include "field/well_fluid.h"
 #include "field/vascular_supply.h"
 #include "simulation/cell/biology.h"
 
@@ -101,6 +102,7 @@ struct Microenvironment_Options
     std::vector<Fixed_Field_Face> fixed_faces;
     std::vector<Boundary_Change> boundary_schedule;
     std::vector<Medium_Change> medium_schedule;
+    fluid_program fluid;
     Buffer_Model buffer;
     std::vector<fiber_direction> fibers;
     std::vector<vessel_exchange> vessels;

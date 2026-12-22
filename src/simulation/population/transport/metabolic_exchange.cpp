@@ -46,14 +46,15 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
     auto* internalized = p.view.internalized_substrates;
     const auto* all_kinetics = p.metabolic_kinetics.data();
     const auto types_count = p.types_count;
-    const auto volume = p.voxel_volume;
+    const auto volume = field.liquid.voxel_volume(p.voxel_volume);
     const auto offset = static_cast<std::uint64_t>(first) * resident_block;
     std::size_t product_offset = 0;
     for (unsigned int column = 0; column < fluxes.width; ++column)
     {
         const auto nutrient = p.metabolic_columns[column];
         auto* density = field.concentrations.data() + static_cast<std::size_t>(nutrient.substrate) * voxels;
-        const auto scale = dt * nutrient.concentration_per_fmol;
+        const auto per_fmol = nutrient.concentration_per_fmol * field.liquid.inverse_capacity_ratio();
+        const auto scale = dt * per_fmol;
         // All uptake kernels run first. Products become available for uptake on the next step.
         if (nutrient.direction == metabolic_direction::consumption)
             continue;
@@ -90,7 +91,6 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
         {
             const auto paired = nutrient.paired_column;
             const auto substrate = nutrient.substrate;
-            const auto per_fmol = nutrient.concentration_per_fmol;
             const hybrid_metabolism_workspace hybrid{
                 p.hybrid_group_rows.data(), p.hybrid_group_x.data(),
                 p.hybrid_group_slope.data(),
@@ -174,7 +174,7 @@ static void resident_lysis_release(const ExecutionSpace& space, std::size_t work
         if (column.direction != metabolic_direction::consumption)
             continue;
         const auto substrate = column.substrate;
-        const auto per_fmol = column.concentration_per_fmol;
+        const auto per_fmol = column.concentration_per_fmol * field.liquid.inverse_capacity_ratio();
         auto* density = field.concentrations.data() + static_cast<std::size_t>(substrate) * voxels;
         Kokkos::parallel_for("metabolic_lysis_release", RowRange(space, 0, work_items),
             KOKKOS_LAMBDA(std::size_t flat) {
@@ -249,6 +249,7 @@ static void resident_oxidation(const ExecutionSpace& space, std::size_t work_ite
     const auto* control = p.view.control;
     const auto pools = p.view.intracellular;
     const auto oxidation = p.view.oxidation;
+    const auto inverse_capacity = field.liquid.inverse_capacity_ratio();
     const auto fluxes = p.view.metabolism;
     const auto offset = static_cast<std::uint64_t>(first) * resident_block;
     Kokkos::parallel_for("metabolic_oxidation", RowRange(space, 0, work_items),
@@ -270,15 +271,16 @@ static void resident_oxidation(const ExecutionSpace& space, std::size_t work_ite
                 auto* product_density = concentrations +
                     static_cast<std::size_t>(pathway.product) * voxels;
                 const auto oxygen_mM = oxygen_density[bin.voxel];
-                const auto oxygen_amount = oxygen_mM > 0 ? oxygen_mM / pathway.oxygen_per_fmol : real(0);
+                const auto oxygen_per_fmol = pathway.oxygen_per_fmol * inverse_capacity;
+                const auto oxygen_amount = oxygen_mM > 0 ? oxygen_mM / oxygen_per_fmol : real(0);
                 const auto values = allocate_oxidation(
                     pools.available(slot, pathway.substrate), cell.total_volume,
                     pathway.max_rate, pathway.half_saturation, oxygen_amount,
                     pathway.oxygen_per_substrate, pathway.product_per_substrate, dt);
                 if (values.remaining_oxygen_amount != oxygen_amount)
-                    oxygen_density[bin.voxel] = values.remaining_oxygen_amount * pathway.oxygen_per_fmol;
+                    oxygen_density[bin.voxel] = values.remaining_oxygen_amount * oxygen_per_fmol;
                 if (values.product_amount > 0)
-                    product_density[bin.voxel] += values.product_amount * pathway.product_per_fmol;
+                    product_density[bin.voxel] += values.product_amount * (pathway.product_per_fmol * inverse_capacity);
                 if (values.oxidation_rate > 0)
                     pools.set_concentration(slot, pathway.substrate, cell.total_volume,
                         values.remaining_internal_amount / (cell.total_volume * real(1e-3)));

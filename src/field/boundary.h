@@ -1,6 +1,7 @@
 #pragma once
 
 #include "simulation/precision.h"
+#include "well_fluid.h"
 #include <cstddef>
 
 namespace BioFVM
@@ -12,7 +13,7 @@ struct Boundary_Change
     real value;
 };
 
-enum class Medium_Action : unsigned char { replace, evaporate, return_sample };
+enum class Medium_Action : unsigned char { replace, evaporate, return_sample, transfer };
 
 struct Medium_Change
 {
@@ -31,6 +32,7 @@ struct Medium_Receipt
     Medium_Change change;
     unsigned int voxels;
     double before_sum, after_sum;
+    fluid_transfer liquid{};
 };
 
 enum class Field_Face : unsigned int { xmin, xmax, ymin, ymax, zmin, zmax };

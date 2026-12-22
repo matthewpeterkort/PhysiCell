@@ -465,6 +465,16 @@ void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Arc
     Checkpoint_Columns stream(archive);
     checkpoint_columns(stream, p, count);
     checkpoint_contacts(archive, stream, p);
+    const auto fluid = p.field.liquid.capture();
+    if (fluid.volume_ml)
+    {
+        archive.expect<std::uint32_t>(0x4c495101, "well fluid format");
+        auto cursor = static_cast<std::uint64_t>(fluid.cursor);
+        double amount = fluid.volume_ml;
+        archive.value(cursor);
+        archive.value(amount);
+        if (archive.loading()) p.field.liquid.restore(cursor, amount);
+    }
     if (archive.loading())
     {
         upload_bytes(p.control.data(), &control, sizeof(control));

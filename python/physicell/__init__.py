@@ -81,6 +81,7 @@ from .protein import (
     SolidGrowth,
     TranslationActivity,
 )
+from .fluid import LiquidEvent, WellFluid
 from .plate import BasalTraction, CellSpreading, PlateAttachment, PlateSurface, PlateWash
 from .runner import RunResult
 from .withdrawal import WithdrawalObservation
@@ -131,6 +132,8 @@ __all__ = [
     "MaintenanceDemand",
     "Mechanics",
     "MediumChange",
+    "LiquidEvent",
+    "WellFluid",
     "MembraneExchange",
     "ReversibleCarrier",
     "Metabolism",

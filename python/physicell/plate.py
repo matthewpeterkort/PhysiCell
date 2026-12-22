@@ -175,6 +175,11 @@ def validate_plate(settings):
                 or wash.time > float(settings["overall"]["max_time"])):
             raise ValueError("Plate washes require distinct, ordered diffusion boundaries")
         previous = step
+        if "well_fluid" in settings:
+            if not any(round(float(event["time"]) / dt) == step and float(event["withdraw_ml"]) > 0
+                       for event in settings["well_fluid"]["events"]):
+                raise ValueError("Plate wash requires a physical well_fluid withdrawal")
+            continue
         rows = [r for r in settings.get("medium_schedule", ()) if round(float(r["time"]) / dt) == step]
         withdrawals = {(r.get("action", "replace"), float(r["fraction"])) for r in rows}
         if (len(rows) != len(names) or {r["substrate"] for r in rows} != names or len(withdrawals) != 1

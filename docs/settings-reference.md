@@ -97,6 +97,56 @@ option adds no cell state or checkpoint bytes. Disabled runs skip the
 reductions and file. Legacy per-field evaporation changes concentration
 only and cannot account for physical volume loss.
 
+### Physical transfers and evaporation
+
+Use [well_fluid](../examples/flat_well/liquid.yaml) for an explicit fill.
+The initial volume in mL must agree with wet area times initial depth in
+µm³ divided by 10¹². `domain.dz` is the initial depth of a mixed column.
+Use minutes, microns and concentration fields in mM, µM or nM.
+`medium_schedule` remains available for legacy fixed-capacity operations.
+Choose one scheme for a run. Fixed faces and vascular exchange have
+independent sources that this fluid ledger excludes.
+
+```yaml
+well_fluid:
+  initial_ml: 1
+  events:
+    - {time: 1, withdraw_ml: 0.25, evaporate_ml: 0, add_ml: 0, fresh_mM: {}}
+    - {time: 2, withdraw_ml: 0, evaporate_ml: 0, add_ml: 0.25, fresh_mM: {tracer: 0.01, marker: 0}}
+```
+
+Each event is a single ordered operation at a diffusion boundary.
+Withdraw W from the current volume V, evaporate E of pure solvent,
+then add A of the declared fresh mixture. The new volume is V − W − E + A.
+With concentrations in the same units, the new concentration is
+`((V − W) C + A Cfresh) / (V − W − E + A)`. For each solute,
+the removal is W times its old concentration. All solutes are nonvolatile.
+The example evenly samples and replaces the same fraction of each voxel,
+preserving the remaining spatial differences. Evaporation is the measured
+or imposed loss over the previous interval. Use smaller, more frequent
+events for a gradual loss. A single operation can exchange the full fill.
+Dry intervals and evaporating the entire remaining solution are unsupported.
+Use `return_sample: true` with only a positive withdrawal to return
+conditioned liquid to its original voxels. A coincident `plate_washes`
+record can discard cells in either type of withdrawal.
+
+Python accepts `Model(..., well_fluid=WellFluid(initial_ml=1, events=(... ,)))`
+with `LiquidEvent` records using the same field names. `WellFluid.read` reads
+the direct YAML mapping. A study can add `protocol.liquid_events` alongside
+its fractional `exchanges`. The runner resolves the fraction against the
+volume immediately before that operation. An addition must provide every
+field in mM, including explicit zero concentrations. The study's existing
+well-specific doses remain in nM. Do not schedule two events at one time.
+
+All concentration-to-amount conversions use the committed voxel capacity.
+No intracellular pool is rescaled. With `track_medium`, the per-substrate
+rows of `medium_events.csv` repeat the same physical volumes in mL and
+record field sums in native units immediately before and after the operation.
+Count each volume change once. Each image carries the current mesh and
+`well_fluid` volume, wet area, depth and completed event count. A checkpoint
+preserves the amount and cursor and verifies them against the loaded plan.
+Legacy field matrices have a mesh for each changing-volume image.
+
 ### Plate attachment and wash loss
 
 Use `phenotype.plate_attachment` on every participating type, or

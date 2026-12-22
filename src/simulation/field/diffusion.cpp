@@ -86,7 +86,7 @@ static void k_medium_evaporate(const ExecutionSpace& space, std::size_t work_ite
 
 std::size_t medium_schedule_cursor(const gpu_field& field)
 {
-    return field.next_medium_change;
+    return field.next_medium_change + field.liquid.capture().cursor * field.p.ns;
 }
 
 void restore_medium_schedule_cursor(gpu_field& field, std::size_t cursor)
@@ -120,8 +120,46 @@ static double concentration_sum(const real* density, unsigned int voxels)
     return std::accumulate(values.begin(), values.end(), 0.0);
 }
 
+static void transfer_liquid(const ExecutionSpace& space, std::size_t start, std::size_t end,
+                            real* density, real retained, real incoming)
+{
+    Kokkos::parallel_for("liquid_transfer", RowRange(space, start, end), KOKKOS_LAMBDA(std::size_t i) {
+        density[i] = retained * density[i] + incoming;
+    });
+}
+
+static void advance_liquid(gpu_field& field, const liquid_event& event, std::vector<Medium_Receipt>* receipts)
+{
+    const auto update = field.liquid.next();
+    const auto count = field.p.nv;
+    const auto blocks = (count - 1) / diffusion_block + 1;
+    const auto sequence = medium_schedule_cursor(field);
+    for (unsigned int s = 0; s < field.p.ns; ++s)
+    {
+        auto* density = field.concentrations.data() + static_cast<std::size_t>(s) * count;
+        const double before = receipts ? concentration_sum(density, count) : 0;
+        const real retained = real(update.retained_scale);
+        const real incoming = real(update.added_scale * event.incoming[s]);
+        if (retained != 1 || incoming != 0)
+            field.devices.dispatch(field.transport, blocks, [&](const ExecutionSpace& space, auto first, auto length) {
+                const auto start = static_cast<std::size_t>(first) * diffusion_block;
+                const auto end = std::min<std::size_t>(count, start + std::size_t(length) * diffusion_block);
+                transfer_liquid(space, start, end, density, retained, incoming);
+            });
+        if (receipts)
+        {
+            const Medium_Change change{event.step, s, event.return_sample ? Medium_Action::return_sample : Medium_Action::transfer,
+                                       real(event.withdraw_ml / update.before_ml), event.incoming[s]};
+            receipts->push_back({sequence + s + 1, change, count, before, concentration_sum(density, count), update});
+        }
+    }
+    field.liquid.commit(update);
+}
+
 void advance_medium_schedule(gpu_field& field, double step, std::vector<Medium_Receipt>* receipts)
 {
+    while (const auto* event = field.liquid.due(step))
+        advance_liquid(field, *event, receipts);
     const auto& schedule = field.medium_schedule;
     auto& next = field.next_medium_change;
     if (next >= schedule.size())

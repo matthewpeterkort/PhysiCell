@@ -1,6 +1,6 @@
 # Flat-well assay implementation plan
 
-**Execution record.** [W0 through W2 passed their single-device controls](well-progress.md). W3 is active. Peer verification remains open. Follow the [current evidence and remaining work](well-progress.md).
+**Execution record.** [W0 through W3 passed their single-device controls](well-progress.md). W4 is active, including gas transfer at variable fill. Peer verification remains open. Follow the [current evidence and remaining work](well-progress.md).
 
 The [drug-response integration plan](well-drug-response-plan.md) defines
 the next implementation work and its evidence requirements. This document

@@ -96,7 +96,7 @@ template <bool sorted_keys> static void enqueue_secretion(gpu_resident_cells& p,
 {
     const auto& index = p.diffusion_index;
     auto& field = p.field;
-    const exchange_voxel_volume volume{p.voxel_volume};
+    const exchange_voxel_volume volume{p.field.liquid.voxel_volume(p.voxel_volume)};
     const auto rows = sorted_keys ? static_cast<std::size_t>(p.work_rows) :
         static_cast<std::size_t>(field.p.nv);
     const auto scope = p.partitions.active(p.work_rows) ? device_scope::all : field.transport;

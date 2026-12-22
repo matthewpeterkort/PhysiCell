@@ -5,7 +5,7 @@ import csv
 from dataclasses import replace
 from pathlib import Path
 
-from physicell import PlateSurface, PlateWash
+from physicell import LiquidEvent, PlateSurface, PlateWash
 from physicell.study import Exchange, WellStudy
 from physicell.study_profiles import fingerprint, read_input
 from physicell.well_observations import write_rows
@@ -34,6 +34,10 @@ def studies(config):
     yield "returned", replace(vehicle, protocol=replace(vehicle.protocol, exchanges=(returned,)))
     yield "fresh", reference
     yield "wash", replace(reference, protocol=replace(protocol, plate_washes=(wash,)))
+    if "liquid_events" in settings:
+        fill = replace(protocol, liquid_events=tuple(LiquidEvent.read(e) for e in settings["liquid_events"]))
+        yield "fill", replace(reference, protocol=fill)
+        yield "fill-wash", replace(reference, protocol=replace(fill, plate_washes=(wash,)))
 
 
 def records(path):
@@ -51,7 +55,7 @@ def run(output, config, **options):
             location = output / name / case.key
             counts = list(records(location / "reconciliation.csv"))
             before = next(r for r in counts if float(r["time_min"]) == time)
-            losses = [r for r in records(location / "wash_census.csv") if r["viability"] == "live"] if name == "wash" else []
+            losses = [r for r in records(location / "wash_census.csv") if r["viability"] == "live"] if study.protocol.plate_washes else []
             discarded = sum(int(row["discarded"]) for row in losses)
             cargo = [row for row in records(location / "bath.csv") if float(row["time_min"]) == study.protocol.end_min]
             for row in cargo:

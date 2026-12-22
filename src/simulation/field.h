@@ -54,6 +54,7 @@ struct gpu_solver_params
     std::vector<Fixed_Field_Face> fixed_faces;
     std::span<const Boundary_Change> boundary_schedule;
     std::span<const Medium_Change> medium_schedule;
+    fluid_program fluid;
     resident_buffer_parameters buffer;
     std::span<const vessel_exchange> vessels;
     std::span<const fiber_direction> fibers;

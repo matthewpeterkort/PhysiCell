@@ -6,6 +6,7 @@
 #include "cell/chromatin.h"
 #include "cell/plate_attachment.h"
 #include "cell/cell_footprint.h"
+#include "field/well_fluid.h"
 #include "cell/dna_damage.h"
 #include "cell/molecular_checkpoint.h"
 #include "cell/replication_forks.h"
@@ -34,6 +35,7 @@ struct resident_snapshot
 {
     position_frame frame{};
     std::size_t medium_changes_applied{};
+    fluid_snapshot fluid;
     // Projected snapshots store one full record per distinct shared profile.
     // profile_indices maps every dense row to a record in cells.
     std::vector<resident_cell> cells;

@@ -38,6 +38,7 @@ from .config import (
 )
 from .protein import ProteinSynthesis, validate_model_settings
 from .runner import RunResult, _simulate
+from .fluid import WellFluid, validate_fluid
 from .plate import CellSpreading, PlateAttachment, PlateSurface, PlateWash, validate_plate
 
 
@@ -248,6 +249,7 @@ class Model:
         vascular_supply: PerfusedVessels | None = None,
         boundary_schedule: Sequence[BoundaryChange] | None = None,
         medium_schedule: Sequence[MediumChange] | None = None,
+        well_fluid: WellFluid | None = None,
         buffer_model: BufferModel | None = None,
         track_lineage: bool | None = None,
         track_medium: bool | None = None,
@@ -267,6 +269,10 @@ class Model:
             }
         if boundary_schedule is not None:
             self.settings["boundary_schedule"] = [asdict(change) for change in boundary_schedule]
+        if well_fluid is not None:
+            if not isinstance(well_fluid, WellFluid):
+                raise TypeError("Expected WellFluid")
+            self.settings["well_fluid"] = well_fluid._settings()
         if medium_schedule is not None:
             events = []
             for change in medium_schedule:
@@ -411,6 +417,7 @@ class Model:
             chemistry = definition.get("phenotype", {}).get("intracellular_chemistry", {})
             if chemistry and "substeps" in chemistry:
                 _substeps(chemistry["substeps"])
+        validate_fluid(self.settings)
         validate_plate(self.settings)
         validate_model_settings(self.settings)
 

@@ -44,11 +44,10 @@ void write_snapshot_mesh(const std::string& path, const BioFVM::Cartesian_Mesh& 
     write_grid(path, "mesh", mesh, 0, {});
 }
 
-std::string_view write_snapshot_field(const std::string& path, const BioFVM::Microenvironment& field,
+std::string_view write_snapshot_field(const std::string& path, const BioFVM::Cartesian_Mesh& mesh, std::size_t substrates,
                                       std::span<const real> values, Snapshot_Format format)
 {
-    const std::size_t voxels = field.number_of_voxels();
-    const std::size_t substrates = field.number_of_densities();
+    const std::size_t voxels = mesh.voxel_count();
     const bool uniform = values.size() == substrates;
     if (!uniform && values.size() != voxels * substrates)
         throw std::invalid_argument("Captured field size does not match the mesh");
@@ -62,7 +61,7 @@ std::string_view write_snapshot_field(const std::string& path, const BioFVM::Mic
                        : (sizeof(real) == 4 ? "substrate-major-f32-le" : "substrate-major-f64-le");
     }
 
-    write_grid(path, "multiscale_microenvironment", field.mesh, substrates, values);
+    write_grid(path, "multiscale_microenvironment", mesh, substrates, values);
     return {};
 }
 

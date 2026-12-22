@@ -20,6 +20,7 @@ from time import perf_counter
 from .assay import FieldOfView, _assay_frames, _enabled, _steps, _validate_seeds
 from .founders import FounderMaterialization, FounderPlan, _derived_seed, materialize_founder_csv
 from .model import Domain, InitialConditions, Model
+from .fluid import LiquidEvent, WellFluid
 from .plate import PlateSurface, PlateWash
 from .runner import _read_result
 from .withdrawal import WithdrawalObservation
@@ -120,6 +121,7 @@ class WellProtocol:
     track_medium: bool = False
     plate_washes: tuple[PlateWash, ...] = ()
     plate_surface: PlateSurface | None = None
+    liquid_events: tuple[LiquidEvent, ...] = ()
 
     def __post_init__(self):
         if not self.name or not self.revision or self.mixing != "vertically_mixed":
@@ -137,7 +139,12 @@ class WellProtocol:
         if self.founders is not None and not isinstance(self.founders, FounderPlan):
             raise ValueError("Founder inputs must be a FounderPlan")
         times = [event.time_min for event in self.exchanges]
-        if not all(isinstance(w, PlateWash) and w.time in times for w in self.plate_washes):
+        physical = [event.time for event in self.liquid_events]
+        if (physical != sorted(set(physical)) or set(physical) & set(times) or
+                any(t >= self.end_min for t in physical)):
+            raise ValueError("Well fluid times must be ordered, in range and distinct from exchanges")
+        withdrawals = times + [event.time for event in self.liquid_events if event.withdraw_ml]
+        if not all(isinstance(w, PlateWash) and w.time in withdrawals for w in self.plate_washes):
             raise ValueError("Each plate wash needs a matching medium intervention")
         if type(self.track_medium) is not bool:
             raise ValueError("track_medium must be a boolean")
@@ -174,6 +181,7 @@ class WellProtocol:
         return cls(**{**data, "volumes_ml": tuple(data["volumes_ml"]),
                       "mesh_xy": tuple(data.get("mesh_xy", (1, 1))),
                       "gas_transfer": tuple(GasTransfer(**x) for x in data.get("gas_transfer", ())),
+                      "liquid_events": tuple(LiquidEvent.read(x) for x in data.get("liquid_events", ())),
                       "plate_surface": PlateSurface.read(data["plate_surface"]) if data.get("plate_surface") else None,
                       "plate_washes": tuple(PlateWash.read(x) for x in data.get("plate_washes", ())),
                       "exchanges": tuple(Exchange(**x) for x in data["exchanges"]),
@@ -439,6 +447,9 @@ class WellStudy:
                         _steps(at, plan.interval_min, "Withdrawal image")
             if not sample or duration % sample:
                 raise ValueError("Image interval must divide the horizon")
+            for event in p.liquid_events:
+                _steps(event.time, plan.interval_min, "Liquid transfer image")
+                _steps(event.time, dt, "Liquid transfer")
             for event in p.exchanges:
                 _steps(event.time_min, plan.interval_min, "Exchange image")
             fields = {v["name"]: v for v in settings["microenvironment_setup"]["substrates"]}
@@ -565,6 +576,13 @@ class WellStudy:
                             dose = well.doses_nM[name] if value == "dose" else value
                             schedule.append({"time": exchange.time_min, "substrate": name, "fraction": exchange.fraction,
                                              "concentration": dose / _NM[fields[name]["units"]]})
+                    if p.liquid_events:
+                        if p.gas_transfer:
+                            raise ValueError("Variable fill needs a dynamic gas boundary")
+                        fluid = WellFluid.compose(volume, p.liquid_events, p.exchanges, well.doses_nM)
+                        del model.settings["medium_schedule"]
+                        model.settings["well_fluid"] = fluid._settings()
+                        model.validate()
                     if p.gas_transfer:
                         changes = {(_steps(x["time"], dt, "Exchange"), x["substrate"]): x for x in schedule}
                         for gas in p.gas_transfer:

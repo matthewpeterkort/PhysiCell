@@ -99,7 +99,9 @@ void Run_Output::start(const PhysiCell_Settings& settings, const Run_Options& op
         medium.open(std::filesystem::path(settings.folder) / snapshot_paths::medium_events);
         medium.exceptions(std::ios::failbit | std::ios::badbit);
         medium.imbue(std::locale::classic());
-        medium << std::setprecision(17) << "time,sequence,substrate_index,action,fraction,fresh_concentration,voxels,before_sum,after_sum\n";
+        medium << std::setprecision(17) << "time,sequence,substrate_index,action,fraction,fresh_concentration,voxels,before_sum,after_sum";
+        if (settings.dynamic_fill) medium << ",before_ml,withdrawn_ml,evaporated_ml,added_ml,after_ml";
+        medium << '\n';
     }
     until_snapshot = settings.full_save_interval;
     until_checkpoint = options.checkpoint_interval.value_or(0);
@@ -134,10 +136,17 @@ void Run_Output::write_medium(double time, std::span<const BioFVM::Medium_Receip
     {
         const auto& change = receipt.change;
         const auto* action = change.action == BioFVM::Medium_Action::replace ? "replace" :
-                             change.action == BioFVM::Medium_Action::evaporate ? "evaporate" : "return";
+                             change.action == BioFVM::Medium_Action::evaporate ? "evaporate" :
+                             change.action == BioFVM::Medium_Action::transfer ? "transfer" : "return";
         medium << time << ',' << receipt.sequence << ',' << change.substrate << ',' << action << ',' << change.fraction << ',';
-        if (change.action == BioFVM::Medium_Action::replace) medium << change.fresh;
-        medium << ',' << receipt.voxels << ',' << receipt.before_sum << ',' << receipt.after_sum << '\n';
+        if (change.action == BioFVM::Medium_Action::replace || change.action == BioFVM::Medium_Action::transfer)
+            medium << change.fresh;
+        medium << ',' << receipt.voxels << ',' << receipt.before_sum << ',' << receipt.after_sum;
+        const auto& v = receipt.liquid;
+        if (v.before_ml)
+            medium << ',' << v.before_ml << ',' << v.withdrawn_ml << ',' << v.evaporated_ml << ',' << v.added_ml
+                   << ',' << v.after_ml;
+        medium << '\n';
     }
     medium.flush();
 }

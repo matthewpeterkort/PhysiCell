@@ -180,6 +180,20 @@ void write_run_summary(const std::string& path, const Run_Summary& summary)
     publication.publish();
 }
 
+static Cartesian_Mesh liquid_mesh(const Cartesian_Mesh& initial, const fluid_snapshot& fluid)
+{
+    auto mesh = initial;
+    const auto depth = fluid.depth_um();
+    mesh.dz = depth / mesh.z_coordinates.size();
+    mesh.dV = fluid.volume_ml * 1e12 / mesh.voxel_count();
+    mesh.bounding_box[2] = -depth / 2;
+    mesh.bounding_box[5] = depth / 2;
+    for (std::size_t z = 0; z < mesh.z_coordinates.size(); ++z)
+        mesh.z_coordinates[z] = mesh.bounding_box[2] + (z + 0.5) * mesh.dz;
+    mesh.uniform_mesh = mesh.dx == mesh.dy && mesh.dx == mesh.dz;
+    return mesh;
+}
+
 void save_snapshot(const std::string& base, const std::string& mesh_path, const Microenvironment& field,
     const Cell_Definitions& definitions, double time, const resident_snapshot& snapshot,
     const std::vector<resident_type>& types, Snapshot_Format format,
@@ -449,9 +463,15 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const auto field_path = snapshot_paths::path(base, compact ? snapshot_paths::File::concentrations : snapshot_paths::File::legacy_field);
     const auto policy = snapshot.size() >= 65536 ? std::launch::async : std::launch::deferred;
     auto graphs = std::async(policy, [&] { return write_snapshot_graphs(snapshot, base, format); });
-    if (!compact && mesh_path == snapshot_paths::path(base, snapshot_paths::File::mesh))
-        write_snapshot_mesh(mesh_path, field.mesh);
-    const auto field_layout = write_snapshot_field(field_path, field, captured_field, format);
+    const auto& plan = field.options.fluid;
+    const auto liquid = snapshot.fluid.volume_ml ? snapshot.fluid : fluid_snapshot{plan.initial_ml, plan.area_um2, 0};
+    std::optional<Cartesian_Mesh> captured_mesh;
+    if (liquid.volume_ml) captured_mesh.emplace(liquid_mesh(field.mesh, liquid));
+    const auto& mesh = captured_mesh ? *captured_mesh : field.mesh;
+    const auto frame_mesh = snapshot_paths::path(base, snapshot_paths::File::mesh);
+    if (!compact && (captured_mesh || mesh_path == frame_mesh))
+        write_snapshot_mesh(frame_mesh, mesh);
+    const auto field_layout = write_snapshot_field(field_path, mesh, m, captured_field, format);
     std::vector<std::size_t> shared_columns;
     if (compact)
         for (const auto& label : labels)
@@ -486,24 +506,24 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     output << ", \"citation_doi\": \"10.1371/journal.pcbi.1005991\"},";
     output << "\n  \"mesh\": {";
     if (compact)
-        output << std::showpoint << "\"voxel_volume\": " << field.mesh.dV << ", ";
+        output << std::showpoint << "\"voxel_volume\": " << mesh.dV << ", ";
     else
     {
         output << "\"file\": ";
-        filename(mesh_path);
+        filename(captured_mesh ? frame_mesh : mesh_path);
         output << ", ";
     }
     output << "\"units\": ";
-    string(field.mesh.units);
-    output << ", \"uniform\": " << field.mesh.uniform_mesh << ", \"regular\": " << field.mesh.regular_mesh
+    string(mesh.units);
+    output << ", \"uniform\": " << mesh.uniform_mesh << ", \"regular\": " << mesh.regular_mesh
            << ", \"bounding_box\": ";
-    write_json_numbers(output, field.mesh.bounding_box);
+    write_json_numbers(output, mesh.bounding_box);
     output << ", \"x_coordinates\": ";
-    write_json_numbers(output, field.mesh.x_coordinates);
+    write_json_numbers(output, mesh.x_coordinates);
     output << ", \"y_coordinates\": ";
-    write_json_numbers(output, field.mesh.y_coordinates);
+    write_json_numbers(output, mesh.y_coordinates);
     output << ", \"z_coordinates\": ";
-    write_json_numbers(output, field.mesh.z_coordinates);
+    write_json_numbers(output, mesh.z_coordinates);
     output << std::noshowpoint;
     output << "},\n  \"fields\": {\"file\": ";
     filename(field_path);
@@ -525,6 +545,9 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
                << field.diffusion_coefficients[i] << ", \"decay_rate\": " << field.decay_rates[i] << '}';
     }
     output << "\n  ]},\n";
+    if (liquid.volume_ml)
+        output << "  \"well_fluid\": {\"volume_ml\": " << liquid.volume_ml << ", \"area_um2\": " << liquid.area_um2
+               << ", \"depth_um\": " << liquid.depth_um() << ", \"events_applied\": " << liquid.cursor << "},\n";
     if (snapshot.medium_changes_applied)
         output << "  \"medium_changes_applied\": " << snapshot.medium_changes_applied << ",\n";
     if (!snapshot.chemical_removed.empty())

@@ -118,7 +118,7 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
     auto* demand = p.support_demand.data();
     const auto raw_kinetics = p.metabolic_kinetics.data();
     const auto work_rows = p.work_rows;
-    const auto voxel_volume = p.voxel_volume;
+    const auto voxel_volume = field.liquid.voxel_volume(p.voxel_volume);
 
     for (unsigned int column = 0; column < p.metabolic_columns.size(); ++column)
     {
@@ -128,7 +128,7 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
         const auto substrate = nutrient.substrate;
         const auto paired = nutrient.paired_column;
         const bool membrane = paired != no_metabolic_column;
-        const auto per_fmol = nutrient.concentration_per_fmol;
+        const auto per_fmol = nutrient.concentration_per_fmol * field.liquid.inverse_capacity_ratio();
         auto* density = field.concentrations.data() + static_cast<std::size_t>(substrate) * voxels;
         const auto* kinetics = raw_kinetics + static_cast<std::size_t>(column) * types_count;
 
