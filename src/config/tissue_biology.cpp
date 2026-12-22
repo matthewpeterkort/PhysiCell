@@ -121,6 +121,7 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
     const std::function<void(const std::filesystem::path&)>& before_read)
 {
     settings.track_lineage = model.get("track_lineage").as_bool();
+    settings.track_medium = model.get("track_medium").as_bool();
     if (const auto matrix = model.get("matrix"))
         load_fibers(matrix, field, before_read);
     const auto dt = settings.time_steps.diffusion;
@@ -187,6 +188,12 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
             if (!std::isfinite(value) || value < 0 || value > BioFVM::largest_real)
                 throw std::invalid_argument("Medium replace concentration must be finite and nonnegative");
             fresh = static_cast<BioFVM::real>(value);
+        }
+        else if (action_text == "return")
+        {
+            if (fresh_node || fraction == 0)
+                throw std::invalid_argument("Returning conditioned medium requires a positive fraction and no concentration");
+            action = BioFVM::Medium_Action::return_sample;
         }
         else if (action_text == "evaporate")
         {

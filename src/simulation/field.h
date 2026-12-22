@@ -69,7 +69,7 @@ struct gpu_telemetry
 
 [[nodiscard]] Device_Field make_device_field(const gpu_solver_params& params, unsigned int devices = 1);
 void advance_boundary_schedule(gpu_field& field, double step);
-void advance_medium_schedule(gpu_field& field, double step);
+void advance_medium_schedule(gpu_field& field, double step, std::vector<Medium_Receipt>* receipts);
 std::size_t medium_schedule_cursor(const gpu_field& field);
 void restore_medium_schedule_cursor(gpu_field& field, std::size_t cursor);
 void report_device_work(const gpu_field& field);

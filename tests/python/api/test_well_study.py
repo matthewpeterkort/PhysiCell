@@ -650,3 +650,58 @@ def test_withdrawal_challenge_tracks_reused_ids_competing_outcomes_and_missing_f
     assert list(observer.rows(cells))[6]["outcome"] == "division_only"
     with pytest.raises(ValueError):
         replace(rule, pulse_min=10081)
+
+def test_baseline_vehicle_changes_only_the_handling_and_uses_distinct_depths():
+    from examples.flat_well.baseline import cases
+
+    plans = dict(cases(EXAMPLE / "baseline.yaml", "baseline_sparse.csv", "baseline_census.csv"))
+    for density in ("sparse", "dense"):
+        trios = {}
+        for handling in ("fresh", "untouched", "returned"):
+            for run in plans[density + "-" + handling].resolve():
+                if run.well.name != "vehicle":
+                    continue
+                settings = dict(run.model.settings)
+                schedule = settings.pop("medium_schedule")
+                key = run.seed, run.volume_ml
+                assert settings["track_medium"]
+                assert (settings, run.plating_sha256) == trios.setdefault(key, (settings, run.plating_sha256))
+                if handling == "untouched":
+                    assert schedule == []
+                elif handling == "returned":
+                    assert len(schedule) == 2
+                    assert all(x["action"] == "return" and "concentration" not in x for x in schedule)
+                else:
+                    assert [e["concentration"] for e in schedule] == [0, 4e-5]
+        assert len(trios) == 4
+    assert {p.protocol.plated_cells for p in plans.values()} == {0, 2, 4}
+
+
+def test_native_receipt_requires_every_commit_even_if_the_return_has_zero_net_flux(tmp_path):
+    from types import SimpleNamespace
+
+    from physicell import MediumChange
+    from physicell.study import Exchange
+    from physicell.well_material import medium_receipts
+
+    model = Model(settings={"overall": {"dt_diffusion": 1}}, track_medium=True, medium_schedule=[
+        MediumChange(time=2, substrate="label", fraction=0.25, action="return"),
+        MediumChange(time=4, substrate="label", fraction=0.25, concentration=10)])
+    frame = SimpleNamespace(substrates=[SimpleNamespace(name="label", units="uM")],
+                            mesh=SimpleNamespace(coordinates=((0, 1), (0,), (0,)), voxel_volume=0.5e12))
+    path = tmp_path / "medium_events.csv"
+    header = "time,sequence,substrate_index,action,fraction,fresh_concentration,voxels,before_sum,after_sum\n"
+    returned = "2,1,0,return,0.25,,2,4,4\n"
+    fresh = "4,2,0,replace,0.25,10,2,4,8\n"
+    path.write_text(header + returned + fresh)
+    assert medium_receipts(path, model, frame) == {(2, "label"): (1, 2e6, 2e6), (4, "label"): (2, 2e6, 4e6)}
+    path.write_text(header + returned)
+    with pytest.raises(ValueError, match="Missing medium receipt"):
+        medium_receipts(path, model, frame)
+    path.write_text(header + returned + fresh.replace(",4,8", ",4,11"))
+    with pytest.raises(ValueError, match="Medium balance failed"):
+        medium_receipts(path, model, frame)
+    with pytest.raises(ValueError):
+        Exchange(time_min=2, fraction=0.5, action="return", fresh_nM={"label": 1})
+    with pytest.raises(ValueError):
+        MediumChange(time=2, substrate="label", fraction=0.25, action="return", concentration=1)

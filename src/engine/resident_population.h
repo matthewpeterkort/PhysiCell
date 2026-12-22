@@ -113,7 +113,8 @@ public:
                         const Gpu_Runtime_Options& runtime_options,
                         const std::string& initial_path, double time, Snapshot_Format format,
                         Async_Snapshot_Writer& writer, Insertion_Requirements insertions);
-    std::vector<BioFVM::lineage_event> advance(double time, bool track_lineage);
+    std::vector<BioFVM::lineage_event> advance(double time, bool track_lineage,
+                                              std::vector<BioFVM::Medium_Receipt>* receipts);
     std::uint64_t insert(std::span<const BioFVM::scheduled_cell> batch,
                          std::span<const BioFVM::initial_measurement> measurements);
     void transfer_state(checkpoint::Archive& archive);

@@ -230,7 +230,9 @@ struct Simulation::State : Run_Model
         if (!(time + dt > time))
             throw std::overflow_error("Diffusion step no longer advances the simulation clock");
         insertions.apply_due(*cells, time, dt, output);
-        const auto events = cells->advance(time, settings.track_lineage);
+        std::vector<BioFVM::Medium_Receipt> medium;
+        const auto events = cells->advance(time, settings.track_lineage, settings.track_medium ? &medium : nullptr);
+        if (!medium.empty()) output.write_medium(time, medium);
         time += dt;
         output.write_lineage(time, events);
         if (const auto snapshot = output.next_snapshot(settings, dt))

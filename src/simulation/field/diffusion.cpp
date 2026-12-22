@@ -2,7 +2,9 @@
 #include "storage.h"
 #include "thomas.h"
 
+#include <algorithm>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <type_traits>
 
@@ -94,7 +96,31 @@ void restore_medium_schedule_cursor(gpu_field& field, std::size_t cursor)
     field.next_medium_change = cursor;
 }
 
-void advance_medium_schedule(gpu_field& field, double step)
+static double concentration_sum(const real* density, unsigned int voxels)
+{
+    // Use a fixed summation order across backends. A host-result SYCL
+    // reduction dropped lanes on short grids. Bound readback at 32 KiB.
+    constexpr unsigned int lanes = 4096;
+    if (voxels <= lanes)
+    {
+        std::vector<real> values(voxels);
+        download_bytes(values.data(), density, voxels * sizeof(real));
+        return std::accumulate(values.begin(), values.end(), 0.0);
+    }
+    device_buffer<double> partial;
+    partial.reserve(lanes);
+    auto* sums = partial.data();
+    Kokkos::parallel_for("medium_receipt", RowRange(ExecutionSpace{}, 0, lanes), KOKKOS_LAMBDA(std::size_t lane) {
+        double sum = 0;
+        for (auto i = lane; i < voxels; i += lanes) sum += density[i];
+        sums[lane] = sum;
+    });
+    std::vector<double> values(lanes);
+    partial.download(values);
+    return std::accumulate(values.begin(), values.end(), 0.0);
+}
+
+void advance_medium_schedule(gpu_field& field, double step, std::vector<Medium_Receipt>* receipts)
 {
     const auto& schedule = field.medium_schedule;
     auto& next = field.next_medium_change;
@@ -105,14 +131,19 @@ void advance_medium_schedule(gpu_field& field, double step)
     {
         const auto change = schedule[next];
         auto* density = field.concentrations.data() + static_cast<std::size_t>(change.substrate) * field.p.nv;
-        field.devices.dispatch(field.transport, blocks, [&](const ExecutionSpace& space, auto first, auto count) {
-            const auto work = static_cast<std::size_t>(count) * diffusion_block;
-            if (change.action == Medium_Action::replace)
-                k_medium_replace(space, work, first, density, field.p.nv, change.fraction, change.fresh);
-            else
-                k_medium_evaporate(space, work, first, density, field.p.nv, change.fraction);
-        });
+        const double before = receipts ? concentration_sum(density, field.p.nv) : 0;
+        // Returning the sample to its original voxels leaves concentrations unchanged.
+        if (change.action != Medium_Action::return_sample)
+            field.devices.dispatch(field.transport, blocks, [&](const ExecutionSpace& space, auto first, auto count) {
+                const auto work = static_cast<std::size_t>(count) * diffusion_block;
+                if (change.action == Medium_Action::replace)
+                    k_medium_replace(space, work, first, density, field.p.nv, change.fraction, change.fresh);
+                else
+                    k_medium_evaporate(space, work, first, density, field.p.nv, change.fraction);
+            });
         ++next;
+        if (receipts)
+            receipts->push_back({next, change, field.p.nv, before, concentration_sum(density, field.p.nv)});
     }
 }
 

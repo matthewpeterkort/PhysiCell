@@ -34,7 +34,7 @@ STUDY = ROOT / "examples/flat_well/study.yaml"
 PROFILES = STUDY.parent / "profiles"
 # The study runners compose these into native models before --validate.
 STUDY_RECIPES = {STUDY, *(STUDY.parent / name for name in (
-    "multigeneration.yaml", "variation.yaml", "neighborhood.yaml", "g1-challenge.yaml",
+    "baseline.yaml", "multigeneration.yaml", "variation.yaml", "neighborhood.yaml", "g1-challenge.yaml",
     "damage-response.yaml", "stress-renewal.yaml", "rechallenge.yaml", "withdrawal.yaml"))}
 MODELS = sorted(
     path

@@ -24,7 +24,8 @@ class Frame:
 
 
 class Bath:
-    def __init__(self, study, case):
+    def __init__(self, study, case, *, commits=None):
+        assert commits is None
         self.samples = {}
         self.ledger = []
         self.protein_ledger = []

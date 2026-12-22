@@ -246,6 +246,7 @@ class Model:
         medium_schedule: Sequence[MediumChange] | None = None,
         buffer_model: BufferModel | None = None,
         track_lineage: bool | None = None,
+        track_medium: bool | None = None,
         settings: Mapping[str, Any] | None = None,
         input_root: str | PathLike[str] | None = None,
     ):
@@ -264,7 +265,7 @@ class Model:
             events = []
             for change in medium_schedule:
                 event = asdict(change)
-                if change.action == "evaporate":
+                if change.action != "replace":
                     del event["concentration"]
                 events.append(event)
             self.settings["medium_schedule"] = events
@@ -272,6 +273,10 @@ class Model:
             if not isinstance(buffer_model, BufferModel):
                 raise TypeError("buffer_model must be a BufferModel")
             self.settings["buffer_model"] = buffer_model._settings()
+        if track_medium is not None:
+            if type(track_medium) is not bool:
+                raise TypeError("track_medium must be a boolean")
+            self.settings["track_medium"] = track_medium
         if track_lineage is not None:
             self.settings["track_lineage"] = track_lineage
         if domain is not None:

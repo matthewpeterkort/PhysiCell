@@ -71,6 +71,39 @@ returns every condition, volume, parameter combination and seed. Each has a
 normal `Model` that can run through the CLI or bindings. The batch driver
 validates all resolved YAML with the same executable before starting any well.
 
+## Check vehicle handling and actual delivery
+
+Run the [synthetic baseline](../examples/flat_well/baseline.yaml) through
+the production CLI. The output directory must be new.
+
+```sh
+PYTHONPATH=python python examples/flat_well/baseline.py build/vehicle-check \
+  --executable ./project_gpu --backend cuda --revision "$(git rev-parse HEAD)"
+```
+
+The driver runs two cell densities, two fill depths and two seeds. Each
+trio uses the same frozen cells and includes an untouched well, a sham and
+a half-volume replacement. A finite membrane pool takes up mitogen in all
+three. Additional arms check a matched exposure, an empty bath, and a
+known death, division and field exit. `cases.json` records the model and
+plate fingerprints, the changed operations, hashes of the actual initial
+and pre-exchange payloads, and the first differing image. `balances.csv`
+keeps sample and commit records separate. The smaller `interventions.csv`
+selects the pre-exchange, commit and following update. In a cell-free well,
+a relative live count is undefined.
+
+Set `protocol.track_medium: true` for native receipts. Leave `exchanges: []`
+for an unhandled vehicle. A sham entry is
+`{time_min: 30, fraction: 0.5, action: return}` or
+`Exchange(time_min=30, fraction=0.5, action="return")`. It returns the same
+aliquot at its source. It accepts no fresh recipe. It cannot be combined
+with the composed mixed gas schedule. A vehicle with neither fresh
+exchange nor drug still declares a zero dose and a reference time.
+After checking each [native receipt](settings-reference.md#assay-medium-schedule)
+against the resolved schedule, `exchanges.csv` includes the actual
+`committed_fmol`. A later image may include uptake or diffusion. Reduced
+sums and optical counts have independent error sources.
+
 ## Specify the cells at plating
 
 Set `protocol.positions` to a cell CSV and `protocol.plated_cells` to

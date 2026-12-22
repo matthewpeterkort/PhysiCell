@@ -90,9 +90,10 @@ std::uint64_t Resident_Population::insert(std::span<const BioFVM::scheduled_cell
     return BioFVM::insert_resident_cells(*resident_cells, batch, measurements);
 }
 
-std::vector<lineage_event> Resident_Population::advance(double t, bool track_lineage)
+std::vector<lineage_event> Resident_Population::advance(double t, bool track_lineage,
+                                                         std::vector<Medium_Receipt>* receipts)
 {
-    advance_medium_schedule(*resident_field, std::round(t / steps.diffusion));
+    advance_medium_schedule(*resident_field, std::round(t / steps.diffusion), receipts);
     advance_boundary_schedule(*resident_field, std::round(t / steps.diffusion));
 	const auto cycle_elapsed = t - last_cell_cycle_time;
 	const auto mechanics_elapsed = t - last_mechanics_time;

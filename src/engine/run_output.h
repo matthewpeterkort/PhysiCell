@@ -1,6 +1,7 @@
 #pragma once
 
 #include "output/snapshot.h"
+#include "field/boundary.h"
 
 #include <cstdint>
 #include <filesystem>
@@ -23,7 +24,7 @@ class Run_Output
         void acquire(const std::string& path);
     } directory;
 
-    std::ofstream lineage, fate;
+    std::ofstream lineage, fate, medium;
     std::filesystem::path fate_path;
     double until_snapshot = 0;
     double until_checkpoint = 0;
@@ -38,6 +39,7 @@ public:
     static void check_checkpoint_path(const std::filesystem::path& path,
                                       const PhysiCell_Settings& settings, bool writes_summary);
     void write_insertions(double time, std::uint64_t first, std::size_t count);
+    void write_medium(double time, std::span<const BioFVM::Medium_Receipt> receipts);
     void write_lineage(double time, std::span<const BioFVM::lineage_event> events);
     void transfer_schedule(checkpoint::Archive& archive, double checkpoint_interval);
     std::optional<std::string> next_snapshot(const PhysiCell_Settings& settings, double dt);

@@ -79,6 +79,24 @@ domain:
 
 `medium_schedule[]` applies an instantaneous, well-mixed assay operation to one substrate field at a diffusion-step boundary. Each entry requires `time` (nonnegative, aligned with `dt_diffusion`, at most `max_time`), `substrate`, `fraction`, and optional `action` (`replace`, the default, or `evaporate`). A `replace` event with `concentration` (default zero, finite and nonnegative) maps every voxel concentration to `(1 - fraction) × C + fraction × C_fresh`; an `evaporate` event with `0 ≤ fraction < 1` maps every voxel to `C / (1 - fraction)` and rejects a concentration value. Duplicate events for the same step and substrate are rejected, as are unknown keys and unaligned times. The operation is uniform across all voxels (a well-mixed medium approximation; it does not track a separate medium-volume state). Snapshots/checkpoints preserve the field and the schedule cursor so resume does not repeat an event. In Python use `MediumChange(time=..., substrate=..., action=..., fraction=..., concentration=...)` with `Model(..., medium_schedule=[...])` or `model.settings["medium_schedule"]`. These are explicit assay inputs, not a parameter fit; sampling that removes fluid without changing well-mixed concentration needs no concentration event.
 
+Use `action: return` with a positive `fraction` and no fresh concentration
+to take a sample and return it to its original voxels at the same instant.
+The Python equivalent is `MediumChange(time=30, substrate="drug", action="return", fraction=0.5)`.
+This ideal sham leaves the liquid composition unchanged. It assumes no
+storage interval or mixing between voxels. Omitting the schedule leaves
+the well untouched.
+
+Set top-level `track_medium: true` or pass `Model(track_medium=True, ...)`
+to write `medium_events.csv`. The native operation records the time before
+transport, the one-based schedule cursor, zero-based substrate index,
+action, fraction, fresh concentration if applicable, voxel count and
+the sums of the concentrations just before and after the update. To
+convert a sum in mM to fmol, multiply by the uniform voxel volume in µm³
+and by 0.001. A resumed run only writes newly executed operations. The
+option adds no cell state or checkpoint bytes. Disabled runs skip the
+reductions and file. Legacy per-field evaporation changes concentration
+only and cannot account for physical volume loss.
+
 ### Extracellular buffer readout
 
 Add top-level `buffer_model` to compute an equilibrium extracellular pH readout from an explicitly declared acid-equivalent concentration field. In Python use `BufferModel(acid_field=..., initial_ph=..., water_p_kw=..., components=[BufferComponent(...), ...])` with `Model(..., buffer_model=...)`; in YAML add the corresponding `buffer_model` block. `acid_field` must name an existing concentration field; `initial_ph` must be between zero and 14; `water_p_kw` must be positive; and there must be one to eight uniquely named components. A `closed` component requires positive `total_mM` and zero `co2_mM`; an `open_co2` component requires positive `co2_mM` and zero `total_mM`; every `pka` must be positive and at most 14. Invalid names, duplicate components, wrong kinds and nonfinite values are rejected at both Python and native entry points.

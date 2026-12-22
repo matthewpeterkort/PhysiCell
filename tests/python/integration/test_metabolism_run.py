@@ -1,5 +1,7 @@
 """Check field and cell mass balances through the compiled simulator."""
 
+import csv
+
 import numpy as np
 import pytest
 from physicell import Snapshot
@@ -107,8 +109,10 @@ def test_well_dosing_refresh_and_washout_survive_restart(tmp_path, checkpoint_ti
         "physical_parameter_set": {"diffusion_coefficient": 0, "decay_rate": 0},
     })
     model["cell_definitions"][0]["phenotype"].pop("secretion")
+    model["track_medium"] = True
     model["medium_schedule"] = [
         {"time": 0.125, "substrate": "compound", "fraction": 1, "concentration": 2},
+        {"time": 0.25, "substrate": "compound", "action": "return", "fraction": 0.5},
         {"time": 0.5, "substrate": "compound", "fraction": 0.25, "concentration": 10},
         {"time": 0.75, "substrate": "compound", "fraction": 1, "concentration": 0},
     ]
@@ -138,8 +142,45 @@ def test_well_dosing_refresh_and_washout_survive_restart(tmp_path, checkpoint_ti
         np.testing.assert_array_equal(frame.substrate("tracer"), np.ones(4))
         assert compound.sum() * voxel_volume * 1e-6 == pytest.approx(concentration * 0.0192)
 
+    def receipts(folder):
+        with (folder / "medium_events.csv").open() as stream:
+            return list(csv.DictReader(stream))
+
+    changes = receipts(reference)
+    assert [(r["action"], float(r["before_sum"]), float(r["after_sum"])) for r in changes] == [
+        ("replace", 0, 8), ("return", 8, 8), ("replace", 8, 16), ("replace", 16, 0)]
     resumed = run(tmp_path / "resumed", "--resume", checkpoint)
+    assert receipts(tmp_path / "resumed") == [r for r in changes if float(r["time"]) >= checkpoint_time]
     expected = [frame for frame in frames if frame.simulation_time > checkpoint_time]
     assert [frame.simulation_time for frame in resumed] == [frame.simulation_time for frame in expected]
     for actual, prior in zip(resumed, expected, strict=True):
         np.testing.assert_array_equal(actual.substrate("compound"), prior.substrate("compound"))
+
+@pytest.mark.gpu
+def test_medium_receipt_large_grid_is_passive_and_rejects_an_ambiguous_return(tmp_path):
+    model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
+    model["domain"].update(x_min=0, y_min=0, x_max=1300, y_max=1300, dx=20, dy=20, dz=20, use_2D=True)
+    model["overall"].update(max_time=0.1, dt_diffusion=DT, dt_phenotype=DT, dt_mechanics=DT)
+    model["initial_conditions"]["cell_positions"]["enabled"] = False
+    field = model["microenvironment_setup"]["substrates"][0]
+    field.update(initial_condition=2, physical_parameter_set={"diffusion_coefficient": 0, "decay_rate": 0})
+    model["medium_schedule"] = [dict(time=0, substrate=field["name"], fraction=0.25, concentration=10)]
+    path = tmp_path / "tracer.yaml"
+    for name, enabled in (("off", False), ("on", True)):
+        model["track_medium"] = enabled
+        write_model(model, path)
+        result = launch(ROOT / "project_gpu", path, "--run-dir", tmp_path / name, "--snapshots", "on",
+                        "--snapshot-format", "compact", "--capacity", "8", timeout=120)
+        assert result.returncode == 0, result.stderr + result.stdout
+        frame = Snapshot(tmp_path / name / "final.json")
+        np.testing.assert_array_equal(frame.substrate(field["name"]), np.full(65**2, 4))
+    assert not (tmp_path / "off/medium_events.csv").exists()
+    with (tmp_path / "on/medium_events.csv").open() as stream:
+        row, = csv.DictReader(stream)
+    assert int(row["voxels"]) == 65**2
+    assert float(row["before_sum"]) == 2 * 65**2
+    assert float(row["after_sum"]) == 4 * 65**2
+    model["medium_schedule"][0]["action"] = "return"
+    write_model(model, path)
+    result = launch(ROOT / "project_gpu", "--validate", path, timeout=120)
+    assert result.returncode != 0 and "conditioned medium" in result.stderr + result.stdout

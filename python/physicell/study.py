@@ -48,11 +48,13 @@ class Exchange:
 
     time_min: float
     fraction: float
-    fresh_nM: Mapping[str, float | str]
+    fresh_nM: Mapping[str, float | str] = field(default_factory=dict)
+    action: str = "replace"
 
     def __post_init__(self):
         if (not math.isfinite(self.time_min) or self.time_min < 0 or not 0 < self.fraction <= 1
-                or not self.fresh_nM or any(v != "dose" and (isinstance(v, bool)
+                or self.action not in ("replace", "return") or (self.action == "replace") != bool(self.fresh_nM)
+                or any(v != "dose" and (isinstance(v, bool)
                     or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0)
                     for v in self.fresh_nM.values())):
             raise ValueError("Invalid time, replacement fraction or medium concentration")
@@ -114,6 +116,7 @@ class WellProtocol:
     mixing: str = "vertically_mixed"
     gas_transfer: tuple[GasTransfer, ...] = ()
     founders: FounderPlan | None = None
+    track_medium: bool = False
 
     def __post_init__(self):
         if not self.name or not self.revision or self.mixing != "vertically_mixed":
@@ -129,7 +132,12 @@ class WellProtocol:
         if self.founders is not None and not isinstance(self.founders, FounderPlan):
             raise ValueError("Founder inputs must be a FounderPlan")
         times = [event.time_min for event in self.exchanges]
-        if times != sorted(set(times)) or self.treatment_min not in times or times[-1] >= self.end_min:
+        if type(self.track_medium) is not bool:
+            raise ValueError("track_medium must be a boolean")
+        if self.gas_transfer and any(e.action == "return" for e in self.exchanges):
+            raise ValueError("Sample return and a composed mixed gas schedule require distinct operations")
+        if (times != sorted(set(times)) or (times and (self.treatment_min not in times or times[-1] >= self.end_min))
+                or not math.isfinite(self.treatment_min) or not 0 <= self.treatment_min < self.end_min):
             raise ValueError("Supply ordered, batched exchanges including treatment and before the endpoint")
         by_name = {w.name: w for w in self.wells}
         if not by_name or len(by_name) != len(self.wells):
@@ -149,8 +157,9 @@ class WellProtocol:
         fields = {k for event in self.exchanges for k, v in event.fresh_nM.items() if v == "dose"}
         for well in self.wells:
             control = by_name.get(well.control)
+            vehicle_only = not any(well.doses_nM.values()) and all(e.action == "return" for e in self.exchanges)
             if (control is None or control.replicate != well.replicate or control.control != control.name
-                    or any(control.doses_nM.values()) or fields != well.doses_nM.keys()):
+                    or any(control.doses_nM.values()) or (not vehicle_only and fields != well.doses_nM.keys())):
                 raise ValueError(f"{well.name} needs a matched zero-dose control and a dose for every assigned field")
 
     @classmethod
@@ -410,6 +419,7 @@ class WellStudy:
                 raise ValueError("Expected positive diffusion clock")
             duration = _steps(p.end_min, dt, "Horizon")
             sample = _steps(plan.interval_min, dt, "Image interval")
+            _steps(p.treatment_min, plan.interval_min, "Treatment image")
             if rule := plan.withdrawal:
                 if not {"G1", "S"} <= plan.phase_codes.keys() or rule.challenge_min > p.end_min:
                     raise ValueError("Withdrawal observations require G1, S and a challenge within the protocol")
@@ -527,8 +537,16 @@ class WellStudy:
                                   track_lineage=True, seed=seed)
                     model.duration = (duration - 0.5) * dt
                     model.settings["save"] = {"full_data": {"enable": True, "interval": plan.interval_min}}
+                    if not well.doses_nM.keys() <= fields.keys():
+                        raise ValueError("A well dose names an unknown substrate")
+                    if p.track_medium:
+                        model.settings["track_medium"] = True
                     schedule = model.settings["medium_schedule"] = []
                     for exchange in p.exchanges:
+                        if exchange.action == "return":
+                            schedule.extend({"time": exchange.time_min, "action": "return", "substrate": name,
+                                             "fraction": exchange.fraction} for name in fields)
+                            continue
                         if exchange.fresh_nM.keys() != fields.keys():
                             raise ValueError("Each physical exchange needs a fresh concentration for every field")
                         for name, value in exchange.fresh_nM.items():

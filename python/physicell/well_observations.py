@@ -11,7 +11,7 @@ import numpy as np
 from .assay import _save_cell_readouts
 from .lineage import ObservedCohort, WellHistory, read_events, sister_contrasts, transition_rows
 from .microscopy import Reporter, maternal_mean, nuclear_coverage, project_nuclei
-from .well_material import BathLedger
+from .well_material import BathLedger, medium_receipts
 from .withdrawal import WithdrawalTracks
 
 
@@ -252,7 +252,7 @@ def _select_sampled_rows(study, case, plan, predictions, receipts):
                     row.update(before, exchange_side=side, cells_carried=True)
                 for receipt in matches:
                     volume = case.volume_ml
-                    post_fmol = receipt["retained_fmol"] + receipt["incoming_fmol"]
+                    post_fmol = receipt.get("committed_fmol", receipt["retained_fmol"] + receipt["incoming_fmol"])
                     row[receipt["substrate"] + "_nM"] = post_fmol / (1000 * volume)
                 row["bath_derived"] = bool(matches)
             else:
@@ -316,7 +316,9 @@ def observe_well(study, case, directory, frames):
                           initial.cell_column("dead") if initial.cell_count else (), read_events(directory / "native"))
     dt = float(case.model.settings["overall"]["dt_diffusion"])
     identity = _identity(case)
-    bath = BathLedger(study, case)
+    commits = (medium_receipts(directory / "native" / "medium_events.csv", case.model, initial)
+               if study.protocol.track_medium else None)
+    bath = BathLedger(study, case, commits=commits)
     baseline = {}
     predictions, reconciliation, material_rows, crossings, channels, density, local_fields = [], [], [], [], [], [], []
     fields = {field.name: field for field in plan.fields}

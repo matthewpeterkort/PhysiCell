@@ -255,8 +255,56 @@ def _inserted_material(model, weights):
             yield float(insertion["time"]), name, sum(amounts[k] * w for k, w in columns.items())
 
 
+def medium_receipts(path, model, frame):
+    """Check native pre-transport reductions against the resolved schedule, including zero net changes."""
+    fields = frame.substrates
+    mesh = frame.mesh
+    voxels = math.prod(map(len, mesh.coordinates))
+    dt = float(model.settings["overall"]["dt_diffusion"])
+    expected = {(round(float(e["time"]) / dt), e["substrate"]): e
+                for e in model.settings.get("medium_schedule", ())}
+    checked = {}
+    scales = {"mM": 1e-3, "uM": 1e-6, "µM": 1e-6, "μM": 1e-6, "nM": 1e-9}
+    previous = -1
+    with path.open(newline="", encoding="utf-8") as stream:
+        for number, row in enumerate(csv.DictReader(stream), start=1):
+            index = int(row["substrate_index"])
+            time = float(row["time"])
+            step = round(time / dt)
+            if (int(row["sequence"]) != number or int(row["voxels"]) != voxels or not 0 <= index < len(fields)
+                    or step < previous or abs(time / dt - step) > 1e-6):
+                raise ValueError(f"Invalid medium receipt at event {number}")
+            previous = step
+            field = fields[index]
+            event = expected.pop((step, field.name), None)
+            if event is None or event.get("action", "replace") != row["action"]:
+                raise ValueError(f"Unexpected medium receipt at {time:g} min for {field.name}")
+            fraction = float(row["fraction"])
+            before, after = float(row["before_sum"]), float(row["after_sum"])
+            target = before
+            if row["action"] == "replace":
+                incoming = float(row["fresh_concentration"])
+                if not math.isclose(incoming, float(event["concentration"]), rel_tol=2e-7):
+                    raise ValueError(f"Wrong incoming concentration at event {number}")
+                target = (1 - fraction) * before + voxels * fraction * incoming
+            elif row["action"] != "return" or row["fresh_concentration"]:
+                raise ValueError("Fixed-volume studies support replacement and conditioned sample return")
+            if (not math.isclose(fraction, float(event["fraction"]), rel_tol=2e-7)
+                    or not all(math.isfinite(x) and x >= 0 for x in (before, after))
+                    or not math.isclose(after, target, rel_tol=5e-7)):
+                raise ValueError(f"Medium balance failed at {time:g} min for {field.name}")
+            scale = mesh.voxel_volume * scales[field.units]
+            checked[step, field.name] = (number, before * scale, after * scale)
+    if expected:
+        raise ValueError(f"Missing medium receipt at {min(expected)}")
+    return checked
+
+
 class BathLedger:
-    def __init__(self, study, case):
+    def __init__(self, study, case, *, commits=None):
+        self.commits = commits
+        self.dt = float(case.model.settings["overall"]["dt_diffusion"]) if commits is not None else None
+        self.returns = set()
         self.volume = case.volume_ml
         self.programs = _protein_programs(case.model)
         self.weights = inventory_weights(case.model, study.inventories)
@@ -268,6 +316,9 @@ class BathLedger:
         self.exchanges = {}
         for exchange in study.protocol.exchanges:
             fresh = {k: case.well.doses_nM[k] if v == "dose" else v for k, v in exchange.fresh_nM.items()}
+            if exchange.action == "return":
+                self.returns.add(exchange.time_min)
+                fresh = {f["name"]: None for f in case.model.settings["microenvironment_setup"]["substrates"]}
             self.exchanges[exchange.time_min] = exchange.fraction, fresh
         self.expected_cursor = 0
         self.start = {}
@@ -373,14 +424,20 @@ class BathLedger:
             fraction, fresh = self.exchanges[t]
             self.expected_cursor += len(fresh)
             for field, dose in fresh.items():
-                incoming = fraction * 1000 * self.volume * dose
                 outgoing = fraction * material["field"][field]
+                incoming = outgoing if t in self.returns else fraction * 1000 * self.volume * dose
                 self.added[field] += incoming
                 self.discarded[field] += outgoing
                 self.receipts.append({"time_min": t, "substrate": field, "replacement_fraction": fraction,
                                       "before_fmol": material["field"][field], "incoming_fmol": incoming,
                                       "discarded_fmol": outgoing, "retained_fmol": material["field"][field] - outgoing,
                                       "expected_cursor": self.expected_cursor})
+                if self.commits is not None:
+                    sequence, before, after = self.commits[round(t / self.dt), field]
+                    if not math.isclose(before, material["field"][field], rel_tol=2e-6):
+                        raise ValueError(f"Native pre-exchange amount differs at {t:g} min for {field}")
+                    self.receipts[-1].update(sequence=sequence, action="return" if t in self.returns else "replace",
+                                             committed_fmol=after)
         for gas in self.gases:
             if (not gas.velocity_um_per_min or t >= self.end_min or
                     not math.isclose(t / gas.interval_min, round(t / gas.interval_min), rel_tol=0, abs_tol=1e-7)):

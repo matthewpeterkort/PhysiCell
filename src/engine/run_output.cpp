@@ -36,8 +36,9 @@ void Run_Output::Directory_Lease::acquire(const std::string& path)
     for (const auto& entry : std::filesystem::directory_iterator(path))
     {
         const auto name = entry.path().filename().string();
-        if (name == snapshot_paths::run_summary ||
-            (snapshot_paths::is_manifest(name) || (name == snapshot_paths::lineage_events || name == snapshot_paths::fate_events)))
+        if (name == snapshot_paths::run_summary || snapshot_paths::is_manifest(name) ||
+            name == snapshot_paths::lineage_events || name == snapshot_paths::fate_events ||
+            name == snapshot_paths::medium_events)
             throw std::invalid_argument("Output directory already contains published results: " + entry.path().string());
     }
 }
@@ -45,7 +46,7 @@ void Run_Output::Directory_Lease::acquire(const std::string& path)
 void Run_Output::check_checkpoint_path(const std::filesystem::path& path,
                                       const PhysiCell_Settings& settings, bool writes_summary)
 {
-    if (!settings.enable_full_saves && !writes_summary && !settings.track_lineage)
+    if (!settings.enable_full_saves && !writes_summary && !settings.track_lineage && !settings.track_medium)
         return;
     // Resolve directory aliases while preserving the destination entry itself.
     // Archive replaces the entry, and rejects existing symlinks.
@@ -60,13 +61,14 @@ void Run_Output::check_checkpoint_path(const std::filesystem::path& path,
     if (*first == output_reservation ||
         (directly_in_output && ((writes_summary && name == snapshot_paths::run_summary) ||
                                 (settings.track_lineage && (name == snapshot_paths::lineage_events || name == snapshot_paths::fate_events)) ||
+                                (settings.track_medium && name == snapshot_paths::medium_events) ||
                                 (settings.enable_full_saves && snapshot_paths::is_snapshot_file(name)))))
         throw std::invalid_argument("Checkpoint path conflicts with simulation output: " + path.string());
 }
 
 void Run_Output::start(const PhysiCell_Settings& settings, const Run_Options& options)
 {
-    if (settings.enable_full_saves || options.output_directory || settings.track_lineage)
+    if (settings.enable_full_saves || options.output_directory || settings.track_lineage || settings.track_medium)
         directory.acquire(settings.folder);
     if (settings.track_lineage)
     {
@@ -77,8 +79,29 @@ void Run_Output::start(const PhysiCell_Settings& settings, const Run_Options& op
         lineage.imbue(std::locale::classic());
         lineage << "time,event,cell_id,daughter_id\n";
     }
+    if (settings.track_medium)
+    {
+        medium.open(std::filesystem::path(settings.folder) / snapshot_paths::medium_events);
+        medium.exceptions(std::ios::failbit | std::ios::badbit);
+        medium.imbue(std::locale::classic());
+        medium << std::setprecision(17) << "time,sequence,substrate_index,action,fraction,fresh_concentration,voxels,before_sum,after_sum\n";
+    }
     until_snapshot = settings.full_save_interval;
     until_checkpoint = options.checkpoint_interval.value_or(0);
+}
+
+void Run_Output::write_medium(double time, std::span<const BioFVM::Medium_Receipt> receipts)
+{
+    for (const auto& receipt : receipts)
+    {
+        const auto& change = receipt.change;
+        const auto* action = change.action == BioFVM::Medium_Action::replace ? "replace" :
+                             change.action == BioFVM::Medium_Action::evaporate ? "evaporate" : "return";
+        medium << time << ',' << receipt.sequence << ',' << change.substrate << ',' << action << ',' << change.fraction << ',';
+        if (change.action == BioFVM::Medium_Action::replace) medium << change.fresh;
+        medium << ',' << receipt.voxels << ',' << receipt.before_sum << ',' << receipt.after_sum << '\n';
+    }
+    medium.flush();
 }
 
 void Run_Output::write_insertions(double time, std::uint64_t first, std::size_t count)

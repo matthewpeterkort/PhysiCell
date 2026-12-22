@@ -12,7 +12,7 @@ struct Boundary_Change
     real value;
 };
 
-enum class Medium_Action : unsigned char { replace, evaporate };
+enum class Medium_Action : unsigned char { replace, evaporate, return_sample };
 
 struct Medium_Change
 {
@@ -21,6 +21,16 @@ struct Medium_Change
     Medium_Action action;
     real fraction;
     real fresh;
+};
+
+// A field sum is in the native concentration units. Each voxel has the
+// same capacity for this fixed-volume schedule.
+struct Medium_Receipt
+{
+    std::size_t sequence;
+    Medium_Change change;
+    unsigned int voxels;
+    double before_sum, after_sum;
 };
 
 enum class Field_Face : unsigned int { xmin, xmax, ymin, ymax, zmin, zmax };

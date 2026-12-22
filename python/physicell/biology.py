@@ -847,11 +847,11 @@ class BufferModel:
 
 @dataclass(frozen=True, kw_only=True)
 class MediumChange:
-    """Well-mixed medium replacement or evaporative concentration at a diffusion step."""
+    """Replace, concentrate or withdraw and return a sample at a diffusion boundary."""
 
     time: float
     substrate: str
-    action: Literal["replace", "evaporate"] = "replace"
+    action: Literal["replace", "evaporate", "return"] = "replace"
     fraction: float = 0
     concentration: float = 0
 
@@ -860,8 +860,10 @@ class MediumChange:
         _positive("time", self.time, zero_ok=True)
         _fraction("fraction", self.fraction)
         _positive("concentration", self.concentration, zero_ok=True)
-        if self.action not in ("replace", "evaporate"):
+        if self.action not in ("replace", "evaporate", "return"):
             raise ValueError("Unknown medium action")
+        if self.action == "return" and (not self.fraction or self.concentration):
+            raise ValueError("Returning conditioned medium requires a positive fraction and no concentration")
         if self.action == "evaporate" and (self.fraction >= 1 or self.concentration != 0):
             raise ValueError("Evaporation requires fraction below one and no concentration")
 
