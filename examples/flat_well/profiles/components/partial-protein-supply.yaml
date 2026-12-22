@@ -1,0 +1,20 @@
+name: partial-protein-supply
+revision: "1"
+evidence:
+  status: synthetic
+  source: Sensitivity control between intact and disabled production
+  condition: Retain both p53 outputs and replenish procaspase-9 slowly
+  method: Set p21 source to 10 percent and pro9 source to one quarter of the renewal intervention
+  uncertainty: Numerical sensitivity controls. Neither rate is measured in AU565.
+  conversion: Reference-cell fmol per minute
+replaces:
+  - /cell_definitions/epithelial/phenotype/protein_synthesis/proteins/p21/synthesis_fmol_per_min
+  - /cell_definitions/epithelial/phenotype/protein_synthesis/proteins/pro9/synthesis_fmol_per_min
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        protein_synthesis:
+          proteins:
+            - {name: p21, synthesis_fmol_per_min: 0.0000002}
+            - {name: pro9, synthesis_fmol_per_min: 5.208333333333333e-08}

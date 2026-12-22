@@ -12,6 +12,8 @@ INPUTS = {
     "template_bp", "nucleotides_per_bp", "daughter_fraction", "lesions_per_collapse",
     "permeability", "maintenance_memory_min", "initial_concentration", "solid_um3_per_fmol_residue",
     "plated_cells", "area_um2", "treatment_min", "end_min",
+    "extension_nt", "competitor_half_mM", "lesions_per_cleavage", "energy_per_lesion",
+    "followup_min", "viable_generations", "min_gain_fmol",
 }
 
 

@@ -36,7 +36,8 @@ static KOKKOS_FUNCTION live_cycle_control molecular_cycle_control(
         }
         if (phase == replication.phase)
         {
-            const bool hold = origins.enabled() ? chemistry.forks[slot].blocks_exit(origins, replication, state) :
+            const bool hold = origins.enabled() ? chemistry.forks[slot].blocks_exit(origins, replication, state,
+                origins.responds() ? &chemistry.response[slot] : nullptr) :
                                                   state.blocks_exit(replication);
             if (hold)
                 control.blocked_link = replication.exit_link;

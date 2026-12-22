@@ -69,6 +69,7 @@ struct scheduled_cell
 {
     coordinate position[3];
     resident_type_index type;
+    real total_volume{};
 };
 
 struct resident_cell_attributes

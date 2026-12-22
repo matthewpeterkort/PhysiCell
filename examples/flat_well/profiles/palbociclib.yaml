@@ -27,7 +27,7 @@ settings:
         intracellular_chemistry:
           species:
             - {name: parent, substrate: drug, inventory: {drug: 1}}
-            - {name: inhibited_D_CDK, inventory: {drug: 1, D_CDK: 1}}
+            - {name: inhibited_D_CDK, inventory: {drug: 1, cyclin_D_CDK46: 1}}
           reactions:
             - name: drug_binding
               law: mass_action

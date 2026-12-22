@@ -1,0 +1,52 @@
+name: dctp-turnover
+revision: "1"
+evidence: &abundance
+  status: synthetic
+  source: Paired numerical control for the epithelial profile
+  condition: One initial cytosolic enzyme pool partitioned at division
+  method: Compare absent enzyme with a finite starting amount, without renewal
+  uncertainty: Active DCTPP1 abundance and turnover in AU565 are unknown
+  conversion: Whole-cell fmol per plated cell
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+            - {name: DCTPP1, initial_fmol: {parameter: active_DCTPP1, units: fmol}}
+            - {name: dCMP, inventory: {cytidine: 1}}
+            - {name: pyrophosphate}
+          reactions:
+            - name: dCTP_hydrolysis
+              law: enzyme
+              catalyst: DCTPP1
+              driver: dCTP
+              rate: {parameter: DCTPP1_turnover, units: 1/min}
+              half_mM: {parameter: DCTPP1_Km, units: mM}
+              reactants: {dCTP: 1}
+              products: {dCMP: 1, pyrophosphate: 1}
+parameters:
+  active_DCTPP1:
+    quantity: Starting active DCTPP1
+    compartment: cell
+    units: fmol
+    values: [0, 0.0001]
+    evidence: *abundance
+  DCTPP1_turnover:
+    quantity: Hydrolysis turnover number for dCTP
+    compartment: purified enzyme assay
+    units: 1/min
+    values: [22.02]
+    evidence: &kinetics
+      status: transferred
+      source: https://www.nature.com/articles/oncsis201510#Tab1
+      condition: Recombinant human DCTPP1 with dCTP as substrate
+      method: Single-substrate Michaelis-Menten kinetics from Table 1
+      uncertainty: SD 0.43 per min for turnover and 10.91 µM for Km, cellular transfer unknown
+      conversion: Turnover per minute, Km of 152.3 µM divided by 1000 for mM
+  DCTPP1_Km:
+    quantity: Michaelis constant for dCTP
+    compartment: purified enzyme assay
+    units: mM
+    values: [0.1523]
+    evidence: *kinetics

@@ -31,6 +31,9 @@ Track engine changes, scientific validation and the checks each stage must pass 
 
 ## Flat-well cancer assays
 
+- [ ] [Complete cellular variation, damage tolerance, fork protection, senescence and inherited expression](flat-well-stress-response-plan.md) with matched controls and a stopping rule for further engine work.
+- [x] [Resolve replicate inputs, medium recipes, protein turnover and field-specific observations for the AU565 well](au565-gemcitabine-audit.md#implementation-order-and-acceptance-checks).
+- [ ] [Separate the untreated G1 discrepancy from the response to gemcitabine](au565-daughter-state-audit.md#remaining-mechanisms-and-how-to-distinguish-them).
 - [ ] [Connect the well protocol, independently sourced cell and drug inputs, and mechanistic cell fate](well-drug-response-plan.md).
 - [ ] [Build configurable flat-well cancer assays](au565-gemcitabine.md) with
   reusable exposure schedules, intracellular kinetics, replication, and
@@ -41,6 +44,14 @@ Track engine changes, scientific validation and the checks each stage must pass 
 
 ## Intracellular models
 
+- [x] [Support larger chemistry profiles with bounded scratch storage](protein-synthesis-plan.md#p0-fit-the-combined-chemistry-profile).
+- [x] [Balance ATP recharge, maintenance and competing demands under multiple shortages](protein-synthesis-plan.md#p1a-let-metabolism-power-the-cell).
+- [x] [Regulate shared translation capacity, mature proteins and recycle residues](protein-synthesis-plan.md#p1b-allocate-cell-wide-translation-capacity-and-material).
+- [x] [Connect structural protein to cell growth and maintenance deficits to recovery](protein-synthesis-plan.md#p1c-connect-protein-production-to-growth-and-recovery).
+- [x] [Expose the controls and material balances in Python and study files](protein-synthesis-plan.md#p2-expose-the-same-model-through-python-and-study-files).
+- [x] [Charge regulated protein production to shared resources](protein-synthesis-plan.md#p3a-charge-regulated-protein-production-to-the-shared-budget).
+- [x] [Replenish nucleotide precursors and energy carriers](protein-synthesis-plan.md#p3b-replenish-precursors-and-energy-carriers).
+- [x] [Verify replenishment across generations](protein-study.md#follow-daughters-through-replication) with a G1 founder, matched depletion and a restart before daughter division.
 - [ ] [Generalize intracellular chemistry](intracellular-chemistry-plan.md)
   with internal-only pools, configurable reaction kinetics, and verified
   coupling to existing membrane exchange.

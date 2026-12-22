@@ -43,9 +43,19 @@ struct chemistry_program
     std::vector<chemical_reaction> reactions;
     std::vector<chemical_regulator> regulators;
     std::vector<chemical_term> terms;
+    std::vector<real> partition_shares;
+    std::vector<lesion_parameters> lesion_classes;
+    std::vector<repair_parameters> repairs;
+    std::vector<std::string> lesion_columns;
+    std::vector<chromatin_parameters> loci;
+    std::vector<std::string> locus_names;
     std::vector<std::string> pool_names, flux_names;
+    std::vector<std::string> variation_targets;
     bool replicates = false, tracks_damage = false, gates_entry = false;
     bool tracks_forks = false, tracks_apoptosis = false, tracks_contacts = false;
+    bool tracks_labels = false;
+    bool tracks_response = false;
+    bool tracks_fork_recovery = false, tracks_dormant_origins = false;
 };
 
 struct Population_Setup
@@ -59,6 +69,7 @@ struct Population_Setup
     bool host_columns = false;
     std::vector<resident_cell> seed_types;
     std::vector<resident_cell> insertion_types;
+    bool inserted_volume = false;
     resident_imports imports;
     std::vector<resident_cell> cells;
     std::vector<gpu_cell_location> locations;

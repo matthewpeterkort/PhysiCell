@@ -1,0 +1,17 @@
+name: g1-cyclin-a-turnover
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC6649667/
+  condition: Isolate APC/C-Cdh1-dependent loss of cyclin A complexes in the epithelial renewal example
+  method: Restrict the two Cdh1-regulated loss reactions to G1 and retain separate mitotic degradation
+  uncertainty: Phase restriction approximates loss of Cdh1 activity. Timing in AU565 is unknown.
+  conversion: Native phase index 0 denotes G1 in this profile
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          reactions:
+            - {name: A_CDK_turnover, phase: 0}
+            - {name: bound_A_CDK_turnover, phase: 0}

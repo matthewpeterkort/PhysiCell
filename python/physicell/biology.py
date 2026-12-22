@@ -9,6 +9,8 @@ from numbers import Real
 from os import PathLike
 from typing import Any, Literal
 
+from .protein import ATPCoupling
+
 
 def _name(name: str) -> None:
     if not isinstance(name, str) or not name.strip():
@@ -45,6 +47,29 @@ class MichaelisMenten:
 
 
 @dataclass(frozen=True, kw_only=True)
+class ReversibleCarrier:
+    """One saturable, reversible carrier per substrate with optional external competition."""
+
+    capacity_fmol_per_min: float
+    half_mM: float
+    competitor: str | None = None
+    competitor_half_mM: float | None = None
+
+    def __post_init__(self):
+        _positive("capacity_fmol_per_min", self.capacity_fmol_per_min, zero_ok=True)
+        _positive("half_mM", self.half_mM)
+        if (self.competitor is None) != (self.competitor_half_mM is None):
+            raise ValueError("Specify a competitor and its affinity together")
+        if self.competitor is not None:
+            _name(self.competitor)
+            _positive("competitor_half_mM", self.competitor_half_mM)
+
+    @classmethod
+    def _read(cls, row):
+        return cls(**{k: float(v) if k != "competitor" and isinstance(v, str) else v for k, v in row.items()})
+
+
+@dataclass(frozen=True, kw_only=True)
 class MembraneExchange:
     """Reversible membrane exchange with an intracellular substrate pool.
 
@@ -61,9 +86,13 @@ class MembraneExchange:
     lysis_release_fraction: float = 0.0
     ingestion_transfer_fraction: float = 0.0
     transport_only: bool = False
+    carrier: ReversibleCarrier | None = None
 
     def __post_init__(self) -> None:
         _name(self.substrate)
+        if self.carrier is not None and (not isinstance(self.carrier, ReversibleCarrier)
+                                         or not self.transport_only or self.carrier.competitor == self.substrate):
+            raise ValueError("A carrier requires transport_only and a distinct competitor")
         if not isinstance(self.transport_only, bool):
             raise TypeError("Membrane transport_only must be a bool")
         _positive("kin", self.kin, zero_ok=self.transport_only)
@@ -91,6 +120,7 @@ class ATPAccounting:
     atp_linked_fraction: float
     leak_fraction: float
     glycolytic_atp_per_lactate: float
+    coupling: ATPCoupling | None = None
 
     def __post_init__(self) -> None:
         _name(self.oxygen)
@@ -104,6 +134,8 @@ class ATPAccounting:
         if self.atp_linked_fraction + self.leak_fraction > 1.0 + 1e-12:
             raise ValueError("atp_linked_fraction and leak_fraction cannot sum above one")
         _positive("glycolytic_atp_per_lactate", self.glycolytic_atp_per_lactate, zero_ok=True)
+        if self.coupling is not None and not isinstance(self.coupling, ATPCoupling):
+            raise TypeError("ATP accounting coupling requires an ATPCoupling value")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -457,6 +489,8 @@ class Metabolism:
             raise TypeError("Metabolism share_voxel_response must be a bool")
         if not isinstance(self.support_footprint, bool):
             raise TypeError("Metabolism support_footprint must be a bool")
+        if self.support_footprint and any(item.carrier for item in self.membrane):
+            raise ValueError("A carrier requires single-voxel membrane exchange")
         if self.support_footprint and self.share_voxel_response:
             raise ValueError("Metabolism support_footprint and share_voxel_response are mutually exclusive")
         object.__setattr__(self, "uptake", tuple(self.uptake))
@@ -541,7 +575,8 @@ class Metabolism:
             settings["support_footprint"] = True
         if self.membrane:
             settings["membrane"] = [
-                {key: value for key, value in asdict(item).items() if key != "transport_only" or value}
+                {key: ({k: v for k, v in value.items() if v is not None} if key == "carrier" else value)
+                 for key, value in asdict(item).items() if value is not None and (key != "transport_only" or value)}
                 for item in self.membrane
             ]
         if self.glycolysis is not None:
@@ -552,7 +587,19 @@ class Metabolism:
                 for item in self.conversions
             ]
         if self.atp is not None:
-            settings["atp"] = asdict(self.atp)
+            settings["atp"] = {
+                "oxygen": self.atp.oxygen,
+                "lactate": self.atp.lactate,
+                "p_to_o2": self.atp.p_to_o2,
+                "leak_weight": self.atp.leak_weight,
+                "atp_linked_fraction": self.atp.atp_linked_fraction,
+                "leak_fraction": self.atp.leak_fraction,
+                "glycolytic_atp_per_lactate": self.atp.glycolytic_atp_per_lactate,
+            }
+            if self.atp.coupling is not None:
+                settings["atp"]["coupling"] = {
+                    key: value for key, value in asdict(self.atp.coupling).items() if value is not None
+                }
         if self.biosynthesis is not None:
             settings["biosynthesis"] = {
                 "stoichiometry": [asdict(item) for item in self.biosynthesis.stoichiometry],
@@ -590,6 +637,7 @@ class Metabolism:
             membrane=[
                 MembraneExchange(
                     substrate=row["substrate"],
+                    carrier=ReversibleCarrier._read(row["carrier"]) if "carrier" in row else None,
                     kin=float(row["kin"]),
                     kout=float(row["kout"]),
                     initial_concentration=float(row.get("initial_concentration", 0)),
@@ -611,6 +659,8 @@ class Metabolism:
                 atp_linked_fraction=float(settings["atp"]["atp_linked_fraction"]),
                 leak_fraction=float(settings["atp"]["leak_fraction"]),
                 glycolytic_atp_per_lactate=float(settings["atp"]["glycolytic_atp_per_lactate"]),
+                coupling=(ATPCoupling._read(settings["atp"]["coupling"])
+                          if "coupling" in settings["atp"] else None),
             ) if "atp" in settings else None),
             biosynthesis=Biosynthesis._read(settings["biosynthesis"]) if "biosynthesis" in settings else None,
             oxidation=Oxidation._read(settings["oxidation"]) if "oxidation" in settings else None,

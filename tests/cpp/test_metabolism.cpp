@@ -303,3 +303,23 @@ TEST(Metabolism, ImplicitSupportUptakeUsesTheAvailableConcentrationBudget)
     EXPECT_NEAR(step.x + real(0.5) * step.flux, 2, 1e-6);
     EXPECT_EQ(solve_support_scalar(uptake, 0, real(0.5)).flux, 0);
 }
+
+TEST(CarrierExchange, FiniteReversibleSharedOccupancy)
+{
+    resident_membrane p{};
+    p.capacity = 2;
+    p.half = 1;
+    p.competitor_half = 1;
+    const auto initial = carrier_exchange_step(0, 1000, p, 0, 1, 0);
+    const auto crowded = carrier_exchange_step(0, 1000, p, 0, 1, 2);
+    EXPECT_NEAR(initial.flux, 1, 1e-6);
+    EXPECT_NEAR(crowded.flux, 0.5, 1e-6);
+    EXPECT_NEAR(carrier_exchange_step(0, 1000, p, 0, 100000, 0).flux, 2, 3e-5);
+    EXPECT_EQ(carrier_exchange_step(1, 1000, p, 1, 1, 0).flux, 0);
+    const auto inward = carrier_exchange_step(0, 1000, p, 1, 1, 0);
+    EXPECT_NEAR(inward.x, std::sqrt(6.0) - 2, 1e-6);
+    EXPECT_NEAR(inward.flux, inward.x, 1e-6);
+    const auto outward = carrier_exchange_step(1, 1000, p, 1, 0, 0);
+    EXPECT_LT(outward.flux, 0);
+    EXPECT_NEAR(1 + outward.flux, outward.x, 1e-6);
+}

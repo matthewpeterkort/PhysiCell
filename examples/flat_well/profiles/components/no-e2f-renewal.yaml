@@ -1,0 +1,17 @@
+name: no-e2f-renewal
+revision: "1"
+evidence:
+  status: synthetic
+  source: Matched control for S-phase E2F production
+  condition: Same ATP and translation laws with E2F synthesis disabled
+  method: Suppress only the E2F translation request
+  uncertainty: Numerical control for generation-specific release
+  conversion: Production in fmol/min
+replaces: [/cell_definitions/epithelial/phenotype/protein_synthesis/proteins/E2F/synthesis_fmol_per_min]
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        protein_synthesis:
+          proteins:
+            - {name: E2F, synthesis_fmol_per_min: 0}

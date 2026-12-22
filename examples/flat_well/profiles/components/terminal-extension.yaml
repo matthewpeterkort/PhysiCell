@@ -1,0 +1,29 @@
+name: terminal-extension
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC3801042/
+  condition: Synthetic epithelial mechanism challenge
+  method: MK2-dependent recruitment of an effective extension polymerase
+  uncertainty: Transferred mechanism only. All rates, abundances and couplings are illustrative, not AU565 estimates.
+  conversion: Pools in fmol, time in min, rates with concentration in mM, length in bp
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+            - {name: POLH, initial_fmol: 0.0001, inventory: {POLH: 1}}
+            - {name: engaged_POLH, inventory: {POLH: 1}}
+            - {name: active_MK2, initial_fmol: 0.0001}
+          replication:
+            forks:
+              tolerance:
+                polymerase: POLH
+                bound_polymerase: engaged_POLH
+                recruitment_per_mM_min: 100
+                release_per_min: 0.02
+                tract_bp: 25
+                speed_bp_per_min: 50
+                regulators:
+                  - {source: species, name: active_MK2, effect: inhibit, half: 0.00004, units: mM, hill: 2}

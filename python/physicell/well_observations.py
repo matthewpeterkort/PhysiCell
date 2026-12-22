@@ -9,9 +9,10 @@ from collections import defaultdict
 import numpy as np
 
 from .assay import _save_cell_readouts
-from .lineage import WellHistory, read_events, sister_contrasts
+from .lineage import ObservedCohort, WellHistory, read_events, sister_contrasts, transition_rows
 from .microscopy import Reporter, maternal_mean, nuclear_coverage, project_nuclei
 from .well_material import BathLedger
+from .withdrawal import WithdrawalTracks
 
 
 def write_rows(path, rows, *, columns=None):
@@ -20,11 +21,43 @@ def write_rows(path, rows, *, columns=None):
     if first is None and columns is None:
         return
     with path.open("x", newline="", encoding="utf-8") as stream:
-        writer = csv.DictWriter(stream, fieldnames=columns or list(first))
-        writer.writeheader()
+        names = tuple(columns or first)
+        writer = csv.writer(stream)
+        writer.writerow(names)
+        fallback = csv.DictWriter(stream, fieldnames=names)
         if first is not None:
-            writer.writerow(first)
-        writer.writerows(rows)
+            fallback.writerow(first)
+        for row in rows:
+            if tuple(row) == names:
+                writer.writerow(row.values())
+            else:
+                fallback.writerow(row)
+
+
+def touching_counts(positions, radii):
+    """Count exact sphere contacts using neighboring spatial bins."""
+    positions = np.asarray(positions, dtype=float)
+    radii = np.asarray(radii, dtype=float)
+    if (positions.shape != (len(radii), 3) or not np.isfinite(positions).all()
+            or not np.isfinite(radii).all() or (radii < 0).any()):
+        raise ValueError("Contact counts need finite XYZ positions and one radius per cell")
+    if not len(radii):
+        return np.empty(0, dtype=np.int64)
+    width = max(2 * float(radii.max()), np.finfo(float).eps)
+    keys = np.floor(positions / width).astype(np.int64)
+    bins = defaultdict(list)
+    for index, key in enumerate(keys):
+        bins[tuple(key)].append(index)
+    offsets = tuple((x, y, z) for x in (-1, 0, 1) for y in (-1, 0, 1) for z in (-1, 0, 1))
+    counts = np.zeros(len(radii), dtype=np.int64)
+    for index, (x, y, z) in enumerate(keys.tolist()):
+        neighbors = []
+        for dx, dy, dz in offsets:
+            neighbors.extend(bins.get((x + dx, y + dy, z + dz), ()))
+        delta = positions[neighbors] - positions[index]
+        limits = radii[neighbors] + radii[index]
+        counts[index] = int(np.count_nonzero(np.einsum("ij,ij->i", delta, delta) <= limits * limits)) - 1
+    return counts
 
 
 def _views(frame, plan):
@@ -36,7 +69,12 @@ def _views(frame, plan):
                                & (field.y[0] <= pos[:, 1]) & (pos[:, 1] < field.y[1]))
 
 
-def projected_density(frame, field, ids, selected, *, pixel_um, radius_um):
+def _frame_contacts(frame):
+    radii = np.cbrt(frame.cell_column("total_volume") * (3 / (4 * np.pi)))
+    return touching_counts(frame.cell_column("position"), radii)
+
+
+def projected_density(frame, field, ids, selected, *, pixel_um, radius_um, contacts=None):
     """Project a spherical nucleus at measured scale. Do not infer chemistry from the image."""
     if not selected.any():
         return
@@ -46,28 +84,60 @@ def projected_density(frame, field, ids, selected, *, pixel_um, radius_um):
     mask, areas = project_nuclei(shape, xy, radii, pixel_um=pixel_um)
     coverage = nuclear_coverage(mask, xy, areas, radius_um=radius_um, pixel_um=pixel_um)
     pressures = frame.cell_column("pressure")[selected]
-    # Test sphere contact in the original coordinates, including neighbors outside the image.
-    positions = frame.cell_column("position")
-    cell_radii = np.cbrt(frame.cell_column("total_volume") * (3 / (4 * np.pi)))
+    if contacts is None:
+        contacts = _frame_contacts(frame)
     for i, area, measure, pressure in zip(np.flatnonzero(selected), areas, coverage, pressures, strict=True):
         cell = ids[i]
-        delta = positions - positions[i]
-        contact = np.einsum("ij,ij->i", delta, delta) <= (cell_radii + cell_radii[i]) ** 2
         yield {"field": field.name, "time_min": frame.simulation_time, "cell_id": int(cell), "area_px": area,
                "coverage": measure if math.isfinite(measure) else None, "pressure": pressure,
-               "touching_cells": int(contact.sum()) - 1}
+               "touching_cells": int(contacts[i])}
+
+
+def local_field_readings(frame, field, selected, substrates):
+    """Read the native field voxel used at each selected cell position, in mM."""
+    if not selected.any():
+        return
+    counts = np.asarray([len(axis) for axis in frame.mesh.coordinates], dtype=np.int64)
+    bounds = np.asarray(frame.mesh.bounding_box, dtype=float)
+    lower, upper = bounds[:3], bounds[3:]
+    spacing = (upper - lower) / counts
+    positions = frame.cell_column("position")[selected]
+    inside = ((positions >= lower) & (positions <= upper)).all(axis=1)
+    indices = np.floor((positions - lower) / spacing).astype(np.int64)
+    indices = np.minimum(np.maximum(indices, 0), counts - 1)
+    voxels = (indices[:, 2] * counts[1] + indices[:, 1]) * counts[0] + indices[:, 0]
+    units = {item.name: item.units for item in frame.substrates}
+    concentration_to_mM = {"mM": 1.0, "uM": 1e-3, "µM": 1e-3, "μM": 1e-3, "nM": 1e-6}
+    cells = np.flatnonzero(selected)
+    ids = frame.cell_column("ID")
+    for name in substrates:
+        unit = units.get(name)
+        if unit not in concentration_to_mM:
+            raise ValueError(f"Local field readout {name!r} needs supported concentration units")
+        values = frame.substrate(name)[voxels] * concentration_to_mM[unit]
+        for index in np.flatnonzero(inside):
+            yield {"time_min": frame.simulation_time, "field": field, "cell_id": int(ids[cells[index]]),
+                   "substrate": name, "concentration_mM": float(values[index])}
 
 
 def _read_channel(frame, plan, ids, time, rows):
     channel = plan.reporter
     reporter = Reporter(**channel["calibration"])
     if frame.cell_count:
-        readings = reporter.measure(frame.cell_column(channel["nuclear"]), frame.cell_column(channel["ring"]))
+        signals = [frame.cell_column(channel[name]) for name in ("nuclear", "ring")]
+        if (volumes := channel.get("volume_columns")) is not None:
+            # fmol divided by cubic microns, then converted to mM.
+            for i, name in enumerate(("nuclear", "ring")):
+                volume = frame.cell_column(volumes[name])
+                signals[i] = np.divide(1000.0 * signals[i], volume,
+                                       out=np.full(volume.shape, np.nan), where=volume > 0)
+        readings = reporter.measure(*signals)
     else:
         readings = reporter.measure([], [])
     for index, cell in enumerate(ids):
-        rows.append({"cell_id": int(cell), "time_min": time, **{k: v[index] for k, v in readings.items()}})
-    return readings["ratio"]
+        values = {k: v[index] for k, v in readings.items() if k != "valid" or plan.mode == "sampled_fields"}
+        rows.append({"cell_id": int(cell), "time_min": time, **values})
+    return readings
 
 
 def _identity(case):
@@ -76,43 +146,187 @@ def _identity(case):
             **{f"dose_{k}_nM": v for k, v in case.well.doses_nM.items()}}
 
 
+def _sample_is_requested(plan, elapsed):
+    return not plan.sample_times_min or any(math.isclose(elapsed, at, rel_tol=0, abs_tol=1e-7)
+                                             for at in plan.sample_times_min)
+
+
+def _exchange_side(plan, elapsed):
+    return next((side for at, side in plan.exchange_sides.items()
+                 if math.isclose(float(at), elapsed, rel_tol=0, abs_tol=1e-7)), "pre_exchange")
+
+
+def _blank_sample(identity, time, elapsed, field, side):
+    return {**identity, "time_min": time, "minutes_since_dosing": elapsed, "field": field,
+            "available": False, "exchange_side": side, "bath_derived": False,
+            "live_cells": None, "dead_present": None, "deaths_detected_present": None,
+            "relative_population": None, "visible_nuclei": None, "classified_nuclei": None,
+            "invalid_readings": None, "population_count": None, "baseline_count": None,
+            "unclassified": None}
+
+
+def _aggregate_sampled(fields, weights, identity, time, elapsed, phase_denominator, count_denominator):
+    rows = [row for row in fields if row.get("available")]
+    side = fields[0]["exchange_side"] if fields else "pre_exchange"
+    if not rows:
+        return _blank_sample(identity, time, elapsed, "sampled", side)
+    result = {**identity, "time_min": time, "minutes_since_dosing": elapsed, "field": "sampled",
+              "available": True, "exchange_side": side, "bath_derived": False,
+              "cells_carried": any(row.get("cells_carried") for row in rows),
+              "field_count": len(rows), "count_denominator": count_denominator,
+              "phase_denominator": phase_denominator, "phase_source": rows[0]["phase_source"]}
+    summed = {}
+    for name in ("live_cells", "dead_present", "deaths_detected_present", "visible_nuclei", "classified_nuclei",
+                 "invalid_readings", "population_count", "baseline_count", "unclassified"):
+        values = [(weights.get(row["field"], 1.0), row.get(name)) for row in rows]
+        if all(value is not None for _, value in values):
+            summed[name] = sum(w * value for w, value in values)
+    result.update(summed)
+    result["relative_population"] = (summed["population_count"] / summed["baseline_count"]
+                                     if summed.get("baseline_count") else None)
+    denominator = {"live_cells": summed.get("live_cells"), "visible_nuclei": summed.get("visible_nuclei"),
+                   "classified_nuclei": summed.get("classified_nuclei")}.get(phase_denominator)
+    phase_counts = {key: sum(weights.get(row["field"], 1.0) * row.get(key, 0) for row in rows)
+                    for key in rows[0] if key.startswith("phase_") and key.endswith("_count")}
+    result.update(phase_counts)
+    for key, value in phase_counts.items():
+        label = key.removeprefix("phase_").removesuffix("_count")
+        result[label + "_fraction"] = value / denominator if denominator else None
+        result[key.removesuffix("_count") + "_fraction"] = result[label + "_fraction"]
+    return result
+
+
+def _first_frame_baseline(rows, count):
+    """Use the first count usable exposure images per field, never pre-dose history."""
+    starts = defaultdict(list)
+    for row in sorted(rows, key=lambda r: r["time_min"]):
+        values = starts[row["field"]]
+        if row["minutes_since_dosing"] >= 0 and row["available"] and len(values) < count:
+            values.append(row["population_count"])
+    for row in rows:
+        values = starts[row["field"]]
+        baseline = sum(values) / count if len(values) == count else None
+        row["baseline_count"] = baseline
+        row["relative_population"] = row["population_count"] / baseline if baseline and row["available"] else None
+        for key in tuple(row):
+            if key.startswith("phase_") and key.endswith("_count"):
+                label = key[6:-6]
+                row["relative_" + label + "_population"] = row[key] / baseline if baseline else None
+
+
+def _select_sampled_rows(study, case, plan, predictions, receipts):
+    """Keep exact requested frames; preserve gaps as unavailable rows."""
+    available = {(round(row["time_min"], 7), row["field"]): row for row in predictions}
+    dose = study.protocol.treatment_min
+    fields = ["well", *(view.name for view in plan.fields)]
+    if not plan.sample_times_min:
+        selected = list(predictions)
+        times = sorted({row["time_min"] for row in predictions})
+        for time in times:
+            elapsed = time - dose
+            field_rows = [available[round(time, 7), name] for name in fields[1:]
+                          if (round(time, 7), name) in available]
+            selected.append(_aggregate_sampled(field_rows, plan.field_weights, _identity(case), time, elapsed,
+                                               plan.phase_denominator, plan.count_denominator))
+        if plan.baseline_frames:
+            _first_frame_baseline(selected, plan.baseline_frames)
+        return selected
+
+    selected = []
+    receipt_times = defaultdict(list)
+    for receipt in receipts:
+        receipt_times[round(receipt["time_min"], 7)].append(receipt)
+    for elapsed in plan.sample_times_min:
+        time = dose + elapsed
+        side = _exchange_side(plan, elapsed)
+        requested = []
+        for name in fields:
+            row = available.get((round(time, 7), name)) if side == "pre_exchange" else None
+            if row is not None:
+                row = {**row, "exchange_side": side, "available": True}
+            elif side == "post_exchange":
+                row = _blank_sample(_identity(case), time, elapsed, name, side)
+                matches = receipt_times.get(round(time, 7), ())
+                before = available.get((round(time, 7), name))
+                if plan.carry_exchange_cells and matches and before is not None:
+                    row.update(before, exchange_side=side, cells_carried=True)
+                for receipt in matches:
+                    volume = case.volume_ml
+                    post_fmol = receipt["retained_fmol"] + receipt["incoming_fmol"]
+                    row[receipt["substrate"] + "_nM"] = post_fmol / (1000 * volume)
+                row["bath_derived"] = bool(matches)
+            else:
+                row = _blank_sample(_identity(case), time, elapsed, name, side)
+            requested.append(row)
+            selected.append(row)
+        pooled = _aggregate_sampled(requested[1:], plan.field_weights, _identity(case), time, elapsed,
+                                    plan.phase_denominator, plan.count_denominator)
+        if side == "post_exchange":
+            pooled.update({key: value for key, value in requested[0].items() if key.endswith("_nM")})
+            pooled["bath_derived"] = requested[0]["bath_derived"]
+        selected.append(pooled)
+    if plan.baseline_frames:
+        _first_frame_baseline(selected, plan.baseline_frames)
+    return selected
+
+
 def _phase_bins(history, frame, ids, dead, plan, t, channels):
     codes = frame.cell_column("current_phase") if len(ids) else np.empty(0)
     phases = list(plan.phase_codes)
     indices = {code: i for i, code in enumerate(plan.phase_codes.values())}
     if any(int(code) not in indices for code in np.unique(codes[~dead])):
         raise ValueError("Missing live phase mapping")
-    for cell, code, is_dead in zip(ids, codes, dead, strict=True):
-        life = history.current[int(cell)]
-        if not is_dead and not life.phases:
-            life.phases.append((life.start, indices[int(code)]))
+    history.record_initial_phases(ids, codes, dead, indices)
     if plan.reporter:
-        ratios = _read_channel(frame, plan, ids, t, channels)
+        readings = _read_channel(frame, plan, ids, t, channels)
+        ratios = readings["ratio"]
         groups = {}
-        for name, bounds in plan.reporter["ranges"].items():
-            low, high = bounds
-            groups[name] = np.isfinite(ratios) & (ratios >= low) & (ratios < high)
-        return groups
+        if "threshold" in plan.reporter:
+            threshold = plan.reporter["threshold"]
+            names = plan.reporter["threshold_bins"]
+            groups[names["below"]] = readings["valid"] & (ratios < threshold)
+            groups[names["at_or_above"]] = readings["valid"] & (ratios >= threshold)
+        else:
+            for name, bounds in plan.reporter["ranges"].items():
+                low, high = bounds
+                groups[name] = readings["valid"] & (ratios >= low) & (ratios < high)
+        return groups, readings["valid"]
     if plan.phase_lag_min:
         lagged = [history.current[int(i)].phase_at(t - plan.phase_lag_min) for i in ids]
         codes = np.array([plan.phase_codes[phases[i]] if i is not None else -1 for i in lagged])
-    return {label: np.isin(codes, [plan.phase_codes[name] for name in members]) for label, members in plan.bins.items()}
+    return ({label: np.isin(codes, [plan.phase_codes[name] for name in members])
+             for label, members in plan.bins.items()}, np.ones(len(ids), dtype=bool))
 
 
 def observe_well(study, case, directory, frames):
     """Write auditable per-well records. Scoring is a separate, one-way read of predictions."""
     plan = study.observation
+    withdrawal = WithdrawalTracks(plan.withdrawal, plan.phase_codes) if plan.withdrawal else None
     initial = frames[0]
     if initial.cell_count != study.protocol.plated_cells:
         raise ValueError("Native seeding differs from the plated count")
+    if plan.local_field_substrates:
+        units = {item.name: item.units for item in initial.substrates}
+        missing = set(plan.local_field_substrates) - units.keys()
+        unsupported = {name: units[name] for name in plan.local_field_substrates if name in units
+                       and units[name] not in {"mM", "uM", "µM", "μM", "nM"}}
+        if missing or unsupported:
+            raise ValueError(f"Invalid local-field substrates. Missing {sorted(missing)}, unsupported units {unsupported}")
     history = WellHistory(initial.cell_column("ID") if initial.cell_count else (),
                           initial.cell_column("dead") if initial.cell_count else (), read_events(directory / "native"))
     dt = float(case.model.settings["overall"]["dt_diffusion"])
     identity = _identity(case)
     bath = BathLedger(study, case)
     baseline = {}
-    predictions, reconciliation, material_rows, crossings, channels, density = [], [], [], [], [], []
+    predictions, reconciliation, material_rows, crossings, channels, density, local_fields = [], [], [], [], [], [], []
     fields = {field.name: field for field in plan.fields}
+    sampled = plan.mode == "sampled_fields"
+    age = plan.daughter_followup["age_min"] if plan.daughter_followup else None
+    cohorts = {name: ObservedCohort(name, excluded_ids=plan.excluded_ids, followup_age=age)
+               for name in fields} if sampled else {}
+    cohort_last = {}
+    baseline_sum = defaultdict(float)
+    baseline_n = defaultdict(int)
     mother_traces = defaultdict(list)
     newborn_loci = {}
     if plan.cell_readouts:
@@ -134,7 +348,15 @@ def observe_well(study, case, directory, frames):
         if plan.death_lag_min:
             for i in np.flatnonzero(dead):
                 detected[i] = history.current[int(ids[i])].death + plan.death_lag_min <= t
-        groups = _phase_bins(history, frame, ids, dead, plan, t, channels)
+        groups, reporter_valid = _phase_bins(history, frame, ids, dead, plan, t, channels)
+        if withdrawal:
+            withdrawal.observe(t, frame, history, ids, dead)
+        phase_calls = {}
+        if sampled and since_dose >= -1e-7 and _sample_is_requested(plan, since_dose):
+            for label, phases in plan.bins.items():
+                status = "pre_s" if "G1" in phases else "entered_s" if "S" in phases else label
+                for i in np.flatnonzero(eligible & ~dead & groups[label]):
+                    phase_calls[int(ids[i])] = status
         if plan.sisters and frame.cell_count and any(
             c["name"] == "inherited_loci" for c in frame.metadata["cells"]["columns"]
         ):
@@ -142,40 +364,90 @@ def observe_well(study, case, directory, frames):
                 life = history.current[int(cell)]
                 if life.start == t and life.parent is not None:
                     newborn_loci[life.key] = float(count)
+        contacts = _frame_contacts(frame) if plan.density and plan.fields and frame.cell_count else None
         for field, selected in _views(frame, plan):
             if field != "well":
                 if plan.density:
-                    for reading in projected_density(frame, fields[field], ids, selected, **plan.density):
+                    for reading in projected_density(frame, fields[field], ids, selected, contacts=contacts, **plan.density):
                         life = history.current[reading["cell_id"]]
                         reading["generation"] = life.generation
                         density.append(reading)
                         if plan.sisters and life.death is None:
                             mother_traces[field, life.key].append((t, reading["coverage"]))
+                if plan.local_field_substrates and (field != "well" or not plan.fields):
+                    local_fields.extend(local_field_readings(frame, field, selected, plan.local_field_substrates))
                 entries, exits, censored = history.field_crossings(field, ids[selected & eligible])
                 for event, keys in (("visible", entries), ("field_exit", censored), ("lifetime_end", exits - censored)):
                     crossings.extend({"time_min": t, "field": field, "cell_id": i, "generation": g, "event": event}
                                      for i, g in sorted(keys))
+                elapsed = t - study.protocol.treatment_min
+                if sampled and elapsed >= -1e-7 and _sample_is_requested(plan, elapsed) and (
+                    _exchange_side(plan, elapsed) == "pre_exchange" or
+                    (plan.carry_exchange_cells and bath.receipts and bath.receipts[-1]["time_min"] == t)
+                ):
+                    calls = {int(cell): phase_calls[int(cell)] for cell in ids[selected] if int(cell) in phase_calls}
+                    cohorts[field].observe(t, ids[selected], history, detected_deaths=ids[selected & detected],
+                                           phase_calls=calls)
+                    cohort_last[field] = t
             live = selected & eligible & ~dead
             count = int(live.sum())
             if abs(since_dose) < 1e-7:
                 baseline[field] = count
+            visible_nuclei = int((selected & eligible).sum())
+            if plan.reporter:
+                in_phase_bin = np.logical_or.reduce(tuple(groups.values())) if groups else np.zeros(len(ids), dtype=bool)
+                classified = int((selected & eligible & ~dead & in_phase_bin).sum())
+            else:
+                classified = count
+            invalid = int((selected & eligible & ~reporter_valid).sum()) if plan.reporter else 0
+            count_value = count if plan.count_denominator == "live_cells" else visible_nuclei
+            if sampled and abs(since_dose) < 1e-7:
+                baseline[field] = count_value
+            if sampled and plan.baseline_rule == "pre_dose_mean" and t < study.protocol.treatment_min:
+                baseline_sum[field] += count_value
+                baseline_n[field] += 1
+            sampled_baseline = (baseline.get(field) if plan.baseline_rule == "treatment_pre" else
+                                baseline_sum[field] / baseline_n[field] if baseline_n[field] else None)
             row = {**identity, "time_min": t, "minutes_since_dosing": since_dose, "field": field,
                    "live_cells": count, "dead_present": int((selected & eligible & dead).sum()),
                    "deaths_detected_present": int((selected & eligible & detected).sum()),
                    "relative_population": count / baseline[field] if baseline.get(field) else None,
                    **bath.samples[t]}
+            if sampled:
+                phase_denominator = {"live_cells": count, "visible_nuclei": visible_nuclei,
+                                     "classified_nuclei": classified}[plan.phase_denominator]
+                row.update({"available": True, "exchange_side": "pre_exchange", "bath_derived": False,
+                            "cells_carried": False,
+                            "visible_nuclei": visible_nuclei, "classified_nuclei": classified,
+                            "invalid_readings": invalid, "count_denominator": plan.count_denominator,
+                            "phase_denominator": plan.phase_denominator, "population_count": count_value,
+                            "baseline_count": sampled_baseline,
+                            "relative_population": (count_value / sampled_baseline
+                                                    if sampled_baseline is not None and sampled_baseline else None),
+                            "phase_source": "reporter" if plan.reporter else "phase_proxy",
+                            "field_weight": plan.field_weights.get(field, 1.0) if field != "well" else 1.0})
             assigned = 0
             for name, mask in groups.items():
                 n = int((live & mask).sum())
                 assigned += n
-                row[name + "_fraction"] = n / count if count else None
+                denominator = phase_denominator if sampled else count
+                row[name + "_fraction"] = n / denominator if denominator else None
                 row["relative_" + name + "_population"] = n / baseline[field] if baseline.get(field) else None
+                if sampled:
+                    row["phase_" + name + "_count"] = n
+                    row["phase_" + name + "_fraction"] = n / denominator if denominator else None
             row["unclassified"] = count - assigned
             for key in ("insertion", "division", "death_onset", "live_removal", "corpse_removal"):
                 row[key] = reconciled[key] if field == "well" else None
             predictions.append(row)
     if history.cursor != len(history.events):
         raise ValueError("Unmatched events beyond final frame")
+    if withdrawal:
+        write_rows(directory / "withdrawal.csv", withdrawal.rows(history.tracks))
+    if plan.transition_readouts:
+        write_rows(directory / "transitions.csv", transition_rows(
+            history.tracks, frames, dt=dt, phase_names=list(plan.phase_codes),
+            columns=plan.transition_readouts, identity=identity))
     synthesis = list(plan.phase_codes).index("S")
     write_rows(directory / "lifetimes.csv", (life.outcome(study.protocol.end_min, synthesis_phase=synthesis)
                                             for life in history.tracks))
@@ -208,7 +480,27 @@ def observe_well(study, case, directory, frames):
         matching = {key: plan.sisters[key] for key in ("birth_bin_min", "density_bin", "age_min")}
         write_rows(directory / "sisters.csv", (dict(row, field=field) for field in fields
                    for row in sister_contrasts((c for c in candidates if c["field"] == field), **matching)))
+    if sampled:
+        for field, cohort in cohorts.items():
+            rows = cohort.finish(cohort_last.get(field, t))
+            write_rows(directory / f"observed_lifetimes_{field}.csv", rows,
+                       columns=["field", "cell_id", "generation", "parent_id", "parent_generation", "founder",
+                                "start_min", "last_visible_min", "end_min", "end_reason", "excluded_reason",
+                                "death_onset_min", "visible_death_min", "corpse_removal_min",
+                                "last_g1_min", "first_s_bin_min"])
+        if plan.daughter_followup:
+            cutoff = study.protocol.treatment_min + plan.daughter_followup["latest_birth_min"]
+            write_rows(directory / "observed_first_daughters.csv",
+                       (row for cohort in cohorts.values() for row in cohort.first_daughters(cutoff)),
+                       columns=["field", "cell_id", "generation", "mother_id", "mother_generation",
+                                "birth_min", "age_min", "status"])
+        predictions = _select_sampled_rows(study, case, plan, predictions, bath.receipts)
     for name, rows in (("reconciliation", reconciliation), ("material", material_rows), ("bath", bath.ledger),
-                       ("exchanges", bath.receipts), ("crossings", crossings), ("channels", channels), ("density", density)):
+                       ("gas_transfer", bath.gas_receipts), ("exchanges", bath.receipts), ("crossings", crossings),
+                       ("channels", channels), ("density", density)):
         write_rows(directory / f"{name}.csv", rows)
+    if plan.local_field_substrates:
+        write_rows(directory / "local_fields.csv", local_fields,
+                   columns=("time_min", "field", "cell_id", "substrate", "concentration_mM"))
+    write_rows(directory / "protein_material.csv", bath.protein_ledger)
     return predictions

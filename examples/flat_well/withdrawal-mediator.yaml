@@ -1,0 +1,70 @@
+# Synthetic two-cell control. One finite precursor supplies a diffusible ligand.
+# Reaction rates in 1/min or fmol/min, membrane coefficients in um/min.
+domain: {x_min: -30, x_max: 30, y_min: -30, y_max: 30, z_min: -30, z_max: 30, dx: 60, dy: 60, dz: 60, use_2D: true}
+overall: {max_time: 8, time_units: min, space_units: micron, dt_diffusion: 0.25, dt_mechanics: 0.5, dt_phenotype: 0.5}
+options: {virtual_wall_at_domain_edge: true, disable_automated_spring_adhesions: true, random_seed: 17}
+track_lineage: true
+save:
+  full_data: {enable: true, interval: 1}
+microenvironment_setup:
+  substrates:
+    - name: ligand
+      units: mM
+      initial_condition: 0
+      physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+medium_schedule:
+  - {time: 4, substrate: ligand, fraction: 1, concentration: 0}
+cell_definitions:
+  - name: sender
+    ID: 0
+    phenotype:
+      cycle:
+        code: 6
+        initial_phase: 0
+        phase_durations:
+          - {index: 0, value: 100, fixed_duration: true}
+          - {index: 1, value: 100, fixed_duration: true}
+          - {index: 2, value: 100, fixed_duration: true}
+          - {index: 3, value: 100, fixed_duration: true}
+      death:
+        - {code: 100, name: apoptosis, death_rate: 0}
+        - {code: 101, name: necrosis, death_rate: 0}
+      volume: {total: 2494, nuclear: 540, fluid_fraction: 0.75}
+      metabolism:
+        uptake: []
+        membrane:
+          - {substrate: ligand, kin: 0, kout: 2, transport_only: true}
+      intracellular_chemistry:
+        record_fluxes: true
+        species:
+          - {name: precursor, initial_fmol: 1, inventory: {ligand: 1}}
+          - {name: mediator, substrate: ligand, inventory: {ligand: 1}}
+          - {name: damage_signal, initial_fmol: 0.1}
+        reactions:
+          - name: mobilize
+            law: first_order
+            driver: precursor
+            rate: 0.5
+            reactants: {precursor: 1}
+            products: {mediator: 1}
+            regulators: [{source: species, name: damage_signal, effect: activate, half: 0.001, units: mM, hill: 1}]
+  - name: receiver
+    parent_type: sender
+    ID: 1
+    phenotype:
+      intracellular_chemistry:
+        species:
+          - {name: receptor, initial_fmol: 0.01, inventory: {receptor: 1}}
+          - {name: active, inventory: {receptor: 1}}
+        reactions:
+          - name: sense
+            law: first_order
+            driver: receptor
+            rate: 0.5
+            reactants: {receptor: 1}
+            products: {active: 1}
+            regulators: [{source: substrate, name: ligand, effect: activate, half: 0.001, units: mM, hill: 1}]
+initial_conditions:
+  cell_positions: {type: csv, enabled: true, folder: examples/flat_well, filename: withdrawal-mediator.csv}
+user_parameters:
+  number_of_cells: {type: int, value: 0}

@@ -43,6 +43,8 @@ struct hybrid_membrane_solver
     real* internalized{};
     unsigned int substrates_count{};
     cell_slot first{}, limit{};
+    const real* voxel_fields{};
+    std::size_t voxel_stride{};
 
     PC_HOST_DEVICE hybrid_membrane_solver(
         const resident_cell_state* cells_, const resident_type* types_, const cell_slot* slots_,
@@ -162,7 +164,14 @@ struct hybrid_membrane_solver
             k.max_rate + memory * (k.hypoxic_max_rate - k.max_rate);
         if (!(vmax > 0) && !(membrane.exchanges()))
             return false;
-        if (membrane.exchanges())
+        if (membrane.capacity > 0)
+        {
+            const real competitor = membrane.competitor_half > 0 ?
+                voxel_fields[voxel_stride * membrane.competitor] : real(0);
+            ev = carrier_exchange_step(pools.available(slot, substrate), cell.total_volume, membrane,
+                                       dt, guess, competitor);
+        }
+        else if (membrane.exchanges())
             ev = membrane_exchange_step(pools.available(slot, substrate), cell.total_volume, membrane.inward,
                                         membrane.outward, vmax, k.half_saturation, dt, guess);
         else
@@ -244,6 +253,10 @@ struct hybrid_membrane_solver
                 if (residual == 0)
                     break;
                 real next = derivative > 0 ? guess - residual / derivative : real(0.5) * (low + high);
+                // A rounded Newton step can already be stationary in FP32.
+                // Bisecting from there would move away from the solution.
+                if (next == guess)
+                    break;
                 if (!(next > low && next < high))
                     next = 0.5 * (low + high);
                 if (fabs(next - guess) <= real(1e-10) * (1 + high))

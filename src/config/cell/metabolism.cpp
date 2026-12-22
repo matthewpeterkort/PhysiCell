@@ -30,7 +30,7 @@ Membrane_Exchange read_membrane(const Metabolism& metabolism, const std::string&
 {
     for (const auto& [key, value] : node.members())
         if (key != "substrate" && key != "kin" && key != "kout" && key != "initial_concentration" &&
-            key != "lysis_release_fraction" && key != "ingestion_transfer_fraction" && key != "transport_only")
+            key != "lysis_release_fraction" && key != "ingestion_transfer_fraction" && key != "transport_only" && key != "carrier")
             throw std::invalid_argument("Unknown membrane setting " + key + " for " + cell_name);
     const auto substrate = metabolic_substrate(field, node.require("substrate").as_string(), cell_name);
     const auto transport_only = node.get("transport_only").as_bool();
@@ -58,7 +58,32 @@ Membrane_Exchange read_membrane(const Metabolism& metabolism, const std::string&
     }
     if (release > 1 || transfer > 1)
         throw std::invalid_argument("Membrane release and transfer fractions must be between zero and one for " + cell_name);
-    return {substrate, kin, kout, initial, release, transfer, transport_only};
+    Membrane_Exchange result{substrate, kin, kout, initial, release, transfer, transport_only};
+    if (const auto carrier = node.get("carrier"))
+    {
+        for (const auto& [key, unused] : carrier.members())
+            if (key != "capacity_fmol_per_min" && key != "half_mM" && key != "competitor" && key != "competitor_half_mM")
+                throw std::invalid_argument("Unknown carrier key " + key);
+        const auto kinetic = [&](const char* key, bool zero = false) {
+            const auto value = carrier.require(key).as_double();
+            if (!(zero && value == 0) && (!(value > 0) || !std::isnormal(BioFVM::real(value))))
+                throw std::invalid_argument(std::string("Invalid carrier ") + key);
+            return value;
+        };
+        if (!transport_only || field.density_units[substrate] != "mM" ||
+            bool(carrier.get("competitor")) != bool(carrier.get("competitor_half_mM")))
+            throw std::invalid_argument("Carrier requires transport_only, mM and paired competitor inputs");
+        result.capacity = kinetic("capacity_fmol_per_min", true);
+        result.half = kinetic("half_mM");
+        if (carrier.get("competitor"))
+        {
+            result.competitor = metabolic_substrate(field, carrier.require("competitor").as_string(), cell_name);
+            result.competitor_half = kinetic("competitor_half_mM");
+            if (result.competitor == substrate || field.density_units[result.competitor] != "mM")
+                throw std::invalid_argument("Carrier competitor must be a distinct mM substrate");
+        }
+    }
+    return result;
 }
 
 Glycolysis read_glycolysis(const Metabolism& metabolism, const std::string& cell_name,
@@ -135,7 +160,7 @@ ATP_Accounting read_atp(const Metabolism& metabolism, const std::string& cell_na
     for (const auto& [key, value] : node.members())
         if (key != "oxygen" && key != "lactate" && key != "p_to_o2" && key != "leak_weight" &&
             key != "atp_linked_fraction" && key != "leak_fraction" &&
-            key != "glycolytic_atp_per_lactate")
+            key != "glycolytic_atp_per_lactate" && key != "coupling")
             throw std::invalid_argument("Unknown ATP setting " + key + " for " + cell_name);
     const auto oxygen = metabolic_substrate(field, node.require("oxygen").as_string(), cell_name);
     const auto lactate = metabolic_substrate(field, node.require("lactate").as_string(), cell_name);
@@ -164,7 +189,44 @@ ATP_Accounting read_atp(const Metabolism& metabolism, const std::string& cell_na
         throw std::invalid_argument("ATP linked and leak fractions cannot sum above one for " + cell_name);
     if (!std::isfinite(glycolytic) || glycolytic < 0 || glycolytic > BioFVM::largest_real)
         throw std::invalid_argument("ATP glycolytic_atp_per_lactate must be finite and nonnegative for " + cell_name);
-    return {oxygen, lactate, p_to_o2, leak_weight, linked, leak, glycolytic};
+    ATP_Accounting result{oxygen, lactate, p_to_o2, leak_weight, linked, leak, glycolytic};
+    if (const auto coupling = node.get("coupling"))
+    {
+        for (const auto& [key, value] : coupling.members())
+            if (key != "energy_pool" && key != "spent_energy_pool" && key != "size_basis" &&
+                key != "maintenance_fmol_per_min" && key != "reference_volume_um3" &&
+                key != "max_recharges_per_carrier_per_min" && key != "maintenance_memory_min")
+                throw std::invalid_argument("Unknown ATP coupling setting " + key + " for " + cell_name);
+        ATP_Coupling_Config config;
+        config.energy_pool = coupling.require("energy_pool").as_string();
+        config.spent_energy_pool = coupling.require("spent_energy_pool").as_string();
+        config.size_basis = coupling.get("size_basis").as_string("total");
+        config.maintenance_fmol_per_min = coupling.require("maintenance_fmol_per_min").as_double();
+        config.reference_volume_um3 = coupling.require("reference_volume_um3").as_double();
+        config.max_recharges_per_carrier_per_min =
+            coupling.require("max_recharges_per_carrier_per_min").as_double();
+        if (coupling.get("maintenance_memory_min"))
+            config.maintenance_memory_min = coupling.get("maintenance_memory_min").as_double();
+        const auto valid_positive = [](double value) {
+            return std::isfinite(value) && value > 0 && value <= BioFVM::largest_real &&
+                   std::isnormal(BioFVM::real(value));
+        };
+        const auto valid_nonnegative = [](double value) {
+            return std::isfinite(value) && value >= 0 && value <= BioFVM::largest_real &&
+                   (value == 0 || std::isnormal(BioFVM::real(value)));
+        };
+        if (config.energy_pool.empty() || config.spent_energy_pool.empty() ||
+            config.energy_pool == config.spent_energy_pool ||
+            (config.size_basis != "total" && config.size_basis != "solid") ||
+            !valid_nonnegative(config.maintenance_fmol_per_min) ||
+            !valid_positive(config.reference_volume_um3) ||
+            !valid_positive(config.max_recharges_per_carrier_per_min) ||
+            (config.maintenance_memory_min &&
+             (!valid_positive(*config.maintenance_memory_min) || config.maintenance_fmol_per_min == 0)))
+            throw std::invalid_argument("Invalid ATP coupling settings for " + cell_name);
+        result.coupling = std::move(config);
+    }
+    return result;
 }
 
 Biosynthesis read_biosynthesis(const Metabolism& metabolism, const std::string& cell_name,

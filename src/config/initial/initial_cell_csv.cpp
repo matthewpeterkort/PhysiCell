@@ -66,6 +66,7 @@
 */
 
 #include "config/initial/initial_cell_csv.h"
+#include "simulation/precision.h"
 
 #include "cell_model/cell_definitions.h"
 #include "cell_model/signal_behavior.h"
@@ -127,7 +128,7 @@ static void load_cells_csv_v1(std::istream& file, std::string line, const std::s
 
 static bool chemical_column(std::string_view label)
 {
-    return label.starts_with("pool_fmol.") || label == "replication_fraction" || label == "dna_lesions" ||
+    return label.starts_with("pool_fmol.") || label == "replication_fraction" || label == "dna_lesions" || label.starts_with("dna_lesions.") ||
            label == "dna_nucleotide_fmol" || label == "dna_analog_fmol";
 }
 
@@ -167,7 +168,7 @@ static double parse_cell_csv_number(std::string_view value, std::string_view col
     int integer;
     const auto end = value.data() + value.size();
     const auto parsed = std::from_chars(value.data(), end, integer);
-    if (parsed.ec == std::errc{} && parsed.ptr == end)
+    if (parsed.ec == std::errc{} && parsed.ptr == end && column != "volume")
         return integer == 0 && value.front() == '-' ? -0.0 : static_cast<double>(integer);
 
     const std::string token(value);
@@ -176,6 +177,8 @@ static double parse_cell_csv_number(std::string_view value, std::string_view col
     if (stop == token.c_str() || !std::isfinite(number) ||
         value.find_first_not_of(" \t\r", stop - token.c_str()) != std::string_view::npos)
         throw std::invalid_argument("Invalid initial cell CSV number '" + token + "' in column " + std::string(column));
+    if (column == "volume" && (number <= 0 || number > BioFVM::largest_real || !std::isnormal(BioFVM::real(number))))
+        throw std::invalid_argument("Cell CSV volume must be positive and representable");
     return number;
 }
 
@@ -325,8 +328,15 @@ void load_scheduled_positions_csv(const std::string& filename,
     split_cell_row(header, labels);
     if (labels.size() < 4 || labels[0] != "x" || labels[1] != "y" || labels[2] != "z" || labels[3] != "type")
         throw std::invalid_argument("Scheduled cell CSV requires the x,y,z,type header");
+    bool has_volume = false;
     for (std::size_t i = 4; i < labels.size(); ++i)
-        if (!chemical_column(labels[i]) && labels[i] != "phase_index" && labels[i] != "phase_elapsed")
+        if (labels[i] == "volume")
+        {
+            if (has_volume)
+                throw std::invalid_argument("Scheduled cell CSV repeats the volume column");
+            has_volume = true;
+        }
+        else if (!chemical_column(labels[i]) && labels[i] != "phase_index" && labels[i] != "phase_elapsed")
             throw std::invalid_argument("Unsupported scheduled cell measurement " + std::string(labels[i]));
     tokens.reserve(labels.size());
     reserve_cell_rows(file, filename, reserve);

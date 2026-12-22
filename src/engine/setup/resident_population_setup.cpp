@@ -71,6 +71,7 @@
 #include "cell_model/signal_behavior.h"
 #include "config/initial/host_random.h"
 #include "engine/resident_population.h"
+#include "engine/insertion_schedule.h"
 #include "output/snapshot.h"
 #include "config/initial/initial_tissue.h"
 #include "initial_rates.h"
@@ -271,7 +272,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
     const Cell_Definitions& definitions, const Initial_Tissue& tissue, Host_Random& random, const Signal_Behavior& signals,
     const PhysiCell_Settings& settings, const Gpu_Runtime_Options& runtime_options,
     const std::string& initial_path,
-    const std::string& resident_snapshot_mesh, double time, Snapshot_Format format, std::size_t scheduled_cells)
+    const std::string& resident_snapshot_mesh, double time, Snapshot_Format format, Insertion_Requirements insertions)
 {
 	if (!microenvironment.mesh.regular_mesh)
 		throw std::invalid_argument("Resident CUDA cells require a regular mesh");
@@ -361,7 +362,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	for (unsigned int type = 0; type < types; ++type)
 		initial.seed_types.push_back(pack_initial_cell(seed_defaults[type], 0, type, initial.types[type],
 		    definitions.ordered[type]->is_movable, true, false, planar));
-	if (scheduled_cells)
+	initial.inserted_volume = insertions.measured_volume;
+	if (insertions.count)
 		initial.insertion_types = initial.seed_types;
 	if (generated && !tissue.positions && tissue.distributions.empty())
 	{
@@ -448,6 +450,13 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
                         throw std::invalid_argument("Invalid initial cell CSV value for " + std::string(label));
                     overrides[slot].emplace_back(behavior, value);
                     return;
+                }
+                if (behavior == initial_volume)
+                {
+                    const auto& changes = overrides[slot];
+                    if (std::any_of(changes.begin(), changes.end(),
+                                    [](const auto& item) { return item.first == initial_volume; }))
+                        throw std::invalid_argument("Multiple writers for initial cell volume");
                 }
 			    const auto support = require_resident_initial_override(
 			        definition, behavior, label, signals);
@@ -644,7 +653,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		capacity = *runtime_options.cell_capacity;
 	else
 	{
-		const auto seeded = checked_sum(count, scheduled_cells, "Initial and scheduled cell count");
+		const auto seeded = checked_sum(count, insertions.count, "Initial and scheduled cell count");
 		const auto headroom = division_enabled ? seeded / 2 : 0;
 		capacity = std::max<std::size_t>(64, checked_sum(seeded, headroom, "Resident CUDA capacity headroom"));
 	}
@@ -677,11 +686,11 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 void validate_population(Microenvironment& field, const Cell_Definitions& definitions,
                          const Initial_Tissue& tissue, Host_Random& random, const Signal_Behavior& signals,
                          const PhysiCell_Settings& settings, const Gpu_Runtime_Options& runtime_options,
-                         Snapshot_Format format, std::size_t scheduled_cells)
+                         Snapshot_Format format, Insertion_Requirements insertions)
 {
     // An empty initial path keeps CSV overrides in memory, even for models with saves enabled.
     prepare_population(field, definitions, tissue, random, signals, settings, runtime_options,
-                       {}, {}, 0.0, format, scheduled_cells);
+                       {}, {}, 0.0, format, insertions);
 }
 
 Resident_Population::Resident_Population(Microenvironment& field, const Cell_Definitions& definitions,
@@ -689,7 +698,7 @@ Resident_Population::Resident_Population(Microenvironment& field, const Cell_Def
                                          const Signal_Behavior& signals, const PhysiCell_Settings& settings,
                                          const Gpu_Runtime_Options& runtime_options, const std::string& initial_path,
                                          double time, Snapshot_Format format, Async_Snapshot_Writer& writer,
-                                         std::size_t scheduled_cells)
+                                         Insertion_Requirements insertions)
     : resident_snapshot_mesh(snapshot_paths::path((std::filesystem::path(settings.folder) / snapshot_paths::initial).string(),
                              snapshot_paths::File::mesh)), snapshot_format(format), microenvironment(field),
       definitions(definitions), steps(settings.time_steps)
@@ -701,7 +710,7 @@ Resident_Population::Resident_Population(Microenvironment& field, const Cell_Def
 	auto population = std::async(tissue.positions ? std::launch::async : std::launch::deferred, [&] {
 		const auto begin = std::chrono::steady_clock::now();
 		auto model = prepare_population(field, definitions, tissue, random, signals, settings, runtime_options,
-		                                initial_path, resident_snapshot_mesh, time, format, scheduled_cells);
+		                                initial_path, resident_snapshot_mesh, time, format, insertions);
 		host_seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - begin).count();
 		return model;
 	});

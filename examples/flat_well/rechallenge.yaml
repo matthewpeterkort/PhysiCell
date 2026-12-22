@@ -1,0 +1,28 @@
+# All concentrations in nM. Synthetic timepoints are minutes from plating.
+study: g1-challenge.yaml
+arms:
+  p16:
+    profiles: []
+    readouts: []
+    baseline: {mitogen: 40, p16_off: 0, drug: 0}
+    release: {p16_off: 1000}
+  oxidative:
+    isolate: profiles/components/withdrawal-bh3-block.yaml
+    profiles: [profiles/components/withdrawal-feedback.yaml]
+    readouts: [chemical_pool_oxidant, dna_lesions_epithelial.oxidative]
+    baseline: {mitogen: 40, p16_off: 1000, oxidant_off: 0, drug: 0}
+    release: {oxidant_off: 1000}
+  chromatin:
+    profiles: [profiles/components/withdrawal-memory.yaml]
+    readouts: [chromatin_persistent_D1, chemical_pool_CCND1_mRNA]
+    baseline: {mitogen: 40, p16_off: 1000, eraser_on: 0, drug: 0}
+    release: {eraser_on: 1000}
+  combined:
+    isolate: profiles/components/withdrawal-bh3-block.yaml
+    profiles: [profiles/components/withdrawal-feedback.yaml, profiles/components/withdrawal-memory.yaml]
+    readouts: [chemical_pool_oxidant, dna_lesions_epithelial.oxidative, chromatin_persistent_D1, chemical_pool_CCND1_mRNA]
+    baseline: {mitogen: 40, p16_off: 1000, oxidant_off: 0, eraser_on: 0, drug: 0}
+    release: {oxidant_off: 1000, eraser_on: 1000}
+interruption_min: [240, 1680]
+initial_nM: {mitogen: 0, drug: 0, p16_off: 0, eraser_on: 0, oxidant_off: 0}
+capacity: 2048

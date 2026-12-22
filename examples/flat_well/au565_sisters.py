@@ -1,4 +1,4 @@
-"""Check agreement between sister cells and between cells from different founder families."""
+"""Legacy phase-exit contrasts and entry points for the V0 outcome analysis."""
 
 import csv
 import math
@@ -6,11 +6,12 @@ from bisect import bisect_right
 from collections import Counter, defaultdict
 
 
-def observed_pairs(path):
+def observed_pairs(path, *, dose_nM):
     births = defaultdict(list)
     with path.open(newline="") as stream:
         for row in csv.DictReader(stream):
-            if float(row["dose_nM"]) or row["phase"] != "G1" or int(row["founder"]):
+            if (not math.isclose(float(row["dose_nM"]), dose_nM, abs_tol=1e-9, rel_tol=0)
+                    or row["phase"] != "G1" or int(row["founder"])):
                 continue
             start = float(row["phase_entry_hours"])
             if start > 95 - 24:
@@ -20,10 +21,10 @@ def observed_pairs(path):
             if row["outcome"] == "censor" and duration < 24:
                 raise ValueError("Sister pair censored before 24 h")
             births[key].append(duration if row["outcome"] == "advance" else math.inf)
-    for (plate, field, start, generation, founder, parent), times in births.items():
+    for (plate, field, start, generation, family, parent), times in births.items():
         if len(times) != 2 or not parent:
             raise ValueError("Expected two daughters of a known parent")
-        yield plate, field, start, generation, founder, times
+        yield plate, field, start, generation, family, times
 
 
 def simulated_pairs(run):
@@ -44,18 +45,15 @@ def simulated_pairs(run):
             times = []
             for cell in (old, new):
                 entries = exits[cell]
-                # The mother ID is reused by one daughter at each division.
                 index = bisect_right(entries, start)
                 times.append(entries[index] - start if index < len(entries) else math.inf)
             yield "native", "well", start, generation + 1, founder, times
 
 
 def contrasts(pairs, width, age):
-    """Compare each eligible pair with all daughters in other families in its stratum."""
     groups = defaultdict(list)
     for plate, field, start, generation, founder, times in pairs:
-        group = plate, field, int(start // width), generation
-        groups[group].append((founder, sum(t <= age for t in times)))
+        groups[plate, field, int(start // width), generation].append((founder, sum(t <= age for t in times)))
     totals = defaultdict(Counter)
     for (plate, *_), rows in groups.items():
         family_size = Counter()
@@ -78,16 +76,20 @@ def contrasts(pairs, width, age):
     return totals
 
 
-def compare_sisters(intervals, run, output):
+def compare_sisters(intervals, run, output, *, dose_nM):
+    """Write the prior G1-exit view for native-event-only run folders."""
+    output = output / "sisters.csv"
     with output.open("x", newline="") as stream:
         writer = csv.writer(stream)
         writer.writerow(("plate", "birth_bin_h", "age_h", "pairs", "advanced", "discordant", "matched_pairs",
                          "sister_disagreement", "unrelated_disagreement"))
-        for source in (observed_pairs(intervals), simulated_pairs(run)):
+        sources = (observed_pairs(intervals, dose_nM=dose_nM), simulated_pairs(run))
+        for source in sources:
             pairs = list(source)
             for width in (1, 3, 6, 12):
                 for age in (12, 24):
                     for plate, values in sorted(contrasts(pairs, width, age).items()):
                         n = values["matched"]
                         writer.writerow((plate, width, age, values["pairs"], values["advanced"], values["mixed"], n,
-                                         values["sisters"] / n if n else None, values["unrelated"] / n if n else None))
+                                         values["sisters"] / n if n else None,
+                                         values["unrelated"] / n if n else None))

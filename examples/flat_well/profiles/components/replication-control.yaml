@@ -1,0 +1,61 @@
+# Synthetic loading and checkpoint kinetics. The 12000 fork cap is a transferred
+# modeling assumption (https://pmc.ncbi.nlm.nih.gov/articles/PMC4829661/).
+# seeded_s_origins applies only to the diagnostic mixture with S cells.
+seeded_s_origins: 5000
+forks:
+  initial_fired_origins: 0
+  max_concurrent_forks: 12000
+  origin_licensing: {free_helicase: MCM, loaded_helicase: loaded_MCM, helicases_per_origin: 2, minimum_loaded_origins: 25000}
+  firing_regulators:
+    - {source: species, name: active_CHK1, effect: inhibit, half: 2.0e-05, units: mM, hill: 2}
+species:
+  - name: MCM
+    inventory: {MCM: 1}
+    initial_fmol: 0.0002
+  - name: loaded_MCM
+    inventory: {MCM: 1}
+    initial_fmol: 0
+  - name: CHK1
+    inventory: {CHK1: 1}
+    initial_fmol: 0.0002
+  - name: active_CHK1
+    inventory: {CHK1: 1}
+    initial_fmol: 0
+proteins:
+  - name: MCM
+    synthesis_fmol_per_min: 2.0e-07
+    residues_per_protein: 4500
+    energy_per_protein: 18000
+    half_life_min: 1440
+    recycling_fraction: 0.75
+    priority: 0
+  - name: CHK1
+    synthesis_fmol_per_min: 2.0e-07
+    residues_per_protein: 480
+    energy_per_protein: 1920
+    half_life_min: 1440
+    recycling_fraction: 0.75
+    priority: 0
+reactions:
+  - name: load_MCM
+    phase: 0
+    law: saturation
+    driver: MCM
+    rate: 2.0e-07
+    half_mM: 5.0e-05
+    reactants: {MCM: 1, ATP: 1}
+    products: {loaded_MCM: 1, ADP: 1}
+  - name: activate_CHK1
+    law: first_order
+    driver: CHK1
+    rate: 0.1
+    reactants: {CHK1: 1, ATP: 1}
+    products: {active_CHK1: 1, ADP: 1}
+    regulators:
+      - {source: stalled_forks, half: 5000, units: forks, effect: activate, hill: 2}
+  - name: deactivate_CHK1
+    law: first_order
+    driver: active_CHK1
+    rate: 0.02
+    reactants: {active_CHK1: 1}
+    products: {CHK1: 1}

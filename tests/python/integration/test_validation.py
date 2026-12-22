@@ -32,10 +32,12 @@ GLIOBLASTOMA = ROOT / "examples/glioblastoma/model.yaml"
 METABOLISM = ROOT / "examples/metabolism/model.yaml"
 STUDY = ROOT / "examples/flat_well/study.yaml"
 PROFILES = STUDY.parent / "profiles"
+STUDY_RECIPES = {STUDY, *(STUDY.parent / name for name in (
+    "multigeneration.yaml", "variation.yaml", "neighborhood.yaml"))}
 MODELS = sorted(
     path
     for path in (ROOT / "examples").rglob("*")
-    if path.suffix in {".yaml", ".yml"} and path != STUDY and PROFILES not in path.parents
+    if path.suffix in {".yaml", ".yml"} and path not in STUDY_RECIPES and PROFILES not in path.parents
 )
 pytestmark = pytest.mark.skipif(
     not EXECUTABLE.is_file(), reason="build project_gpu to validate YAML"
@@ -163,6 +165,13 @@ def test_all_study_profiles_resolve_to_valid_native_models(tmp_path):
             path.write_text(resolved.model.to_yaml())
             result = validate("--validate", path)
             assert result.returncode == 0, (path, result.stderr)
+    turnover = reference.with_profile(PROFILES / "dctp-turnover.yaml")
+    profiles.update(profile.name for profile in turnover.additional_profiles)
+    for resolved in turnover.resolve():
+        path = tmp_path / f"turnover-{resolved.variant}-{resolved.well.name}.yaml"
+        path.write_text(resolved.model.to_yaml())
+        result = validate("--validate", path)
+        assert result.returncode == 0, (path, result.stderr)
     supplied = [yaml.safe_load(p.read_text())["name"] for p in PROFILES.glob("*.y*ml")]
     assert sorted(profiles) == sorted(supplied)
 
@@ -518,6 +527,8 @@ def test_python_authored_model(tmp_path, typed_phenotype):
             "", "Invalid simulation time", id="enabled-snapshot-interval",
         ),
         pytest.param({"options": {"random_seed": 0}}, "", "", id="integer-seed"),
+        pytest.param({"options": {"random_seed": 2**32 - 1}}, "", "", id="maximum-seed"),
+        pytest.param({"options": {"random_seed": 2**32}}, "", "options.random_seed", id="overflow-seed"),
         pytest.param({"options": {"random_seed": -1}}, "", "options.random_seed", id="negative-seed"),
         *[
             pytest.param({"options": options}, "Using system clock for random seed", "", id=case)
@@ -675,6 +686,27 @@ def test_imported_overrides_cannot_write_a_snapshot(tmp_path):
         and str(cells) in result.stderr
         and "not found" in result.stderr
     )
+
+
+@pytest.mark.parametrize("source", ["initial", "scheduled"])
+@pytest.mark.parametrize("volume", ["0", "-1", "nan"])
+def test_cell_csv_volume_must_be_positive_and_finite(tmp_path, source, volume):
+    config = yaml.load(SOURCE.read_text(), Loader=yaml.BaseLoader)
+    cells = tmp_path / "cells.csv"
+    cells.write_text(f"x,y,z,type,volume\n30,30,0,tumor,{volume}\n")
+    if source == "initial":
+        config["initial_conditions"]["cell_positions"].update(
+            enabled="true", folder=str(tmp_path), filename=cells.name
+        )
+    else:
+        config["cell_insertions"] = [{"time": "0", "positions": str(cells)}]
+    model = tmp_path / f"invalid-{source}-{volume}.yaml"
+    model.write_text(yaml.safe_dump(config, sort_keys=False))
+
+    result = validate("--validate", model)
+
+    assert result.returncode == 1
+    assert "volume" in result.stderr.lower()
 
 
 @pytest.mark.parametrize("behavior", ["attack tumor", "attack damage rate", "attack duration", "immunogenicity to t_cell"])
@@ -954,3 +986,261 @@ def test_vessel_exchange_rejects_a_fixed_face_for_the_same_substrate(tmp_path):
     result = validate("--validate", path)
     assert result.returncode == 1
     assert "Vessel exchange overlaps a fixed face for the same substrate" in result.stderr
+
+
+def test_protein_synthesis_rejects_invalid_native_configuration(tmp_path):
+    data = yaml.safe_load((ROOT / "examples/flat_well/mechanistic.yaml").read_text())
+    p = data["cell_definitions"][0]["phenotype"]
+    p["intracellular_chemistry"] = {"species": [
+        {"name": "aa"}, {"name": "P"}, {"name": "ATP", "inventory": {"carrier": 1}},
+        {"name": "ADP", "inventory": {"carrier": 1}}]}
+    protein = dict(name="P", synthesis_fmol_per_min=1, residues_per_protein=2, energy_per_protein=3)
+    program = dict(reference_volume_um3=1000, size_basis="total", capacity_fmol_residues_per_min=2,
+                   amino_acid_pool="aa", energy_pool="ATP", spent_energy_pool="ADP", proteins=[protein])
+    path = tmp_path / "synthesis.yaml"
+    p["protein_synthesis"] = program
+    path.write_text(yaml.safe_dump(data))
+    result = validate("--validate", path)
+    assert result.returncode == 0, result.stderr
+    for invalid in (
+        dict(proteins=[protein, protein]),
+        dict(proteins=[dict(protein, half_life_min=1, recycling_fraction=1.1)]),
+        dict(proteins=[dict(protein, immature_pool="P")]),
+        dict(proteins=[dict(protein, phase=100)]),
+        dict(proteins=[dict(protein, translation_activity=dict(
+            on_rate_per_min=0, off_rate_per_min=1, initial="on", daughter="inherit"))]),
+        dict(proteins=[dict(protein, translation_activity=dict(
+            on_rate_per_min=1, off_rate_per_min=1, initial="on", daughter="split"))]),
+        dict(expression_capacities=[dict(name="bad", targets=["P"], log_sigma=0.2, rho=1.01)]),
+        dict(expression_capacities=[
+            dict(name="one", targets=["P"], log_sigma=0.2, rho=0),
+            dict(name="two", targets=["P"], log_sigma=0.2, rho=0),
+        ]),
+        dict(energy_pool="ADP"), dict(amino_acid_pool="missing"),
+        dict(capacity_regulators=[dict(source="maintenance_shortfall", units="none", half=1, hill=1, effect="inhibit")]),
+    ):
+        p["protein_synthesis"] = {**program, **invalid}
+        path.write_text(yaml.safe_dump(data))
+        assert validate("--validate", path).returncode == 1, invalid
+
+
+@pytest.mark.parametrize("compound", ["gemcitabine", "palbociclib"])
+def test_full_protein_well_uses_supported_native_inputs(tmp_path, compound):
+    from examples.flat_well.protein_study import paired_study
+
+    case = next(paired_study(compound).resolve())
+    model = tmp_path / "protein-well.yaml"
+    model.write_text(case.model.to_yaml())
+    result = validate("--validate", model)
+    assert result.returncode == 0, result.stderr
+
+
+def test_native_recovery_components_validate_species_and_rates(tmp_path):
+    study = WellStudy.from_yaml(STUDY)
+    for component in ("caspase-turnover", "dormant-origins"):
+        study = study.with_profile(PROFILES / "components" / (component + ".yaml"))
+    data = yaml.safe_load(next(study.resolve()).model.to_yaml())
+    path = tmp_path / "recovery.yaml"
+    path.write_text(yaml.safe_dump(data))
+    assert validate("--validate", path).returncode == 0
+    network = data["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+    apoptosis = network["intrinsic_apoptosis"]
+    timer = apoptosis["caspase9_timer"]
+    dormant = network["replication"]["forks"]["dormant_origins"]
+    for node, key, invalid in (
+        (apoptosis, "apaf_subunits", 5), (timer, "released9", "pro9"),
+        (timer, "released9", "active3"), (timer, "release_per_min", 0),
+        (dormant, "kinase", "missing"), (dormant, "sites_per_stalled_fork", -1),
+        (dormant, "firing_per_mM_min", 0),
+    ):
+        previous, node[key] = node[key], invalid
+        path.write_text(yaml.safe_dump(data))
+        assert validate("--validate", path).returncode == 1, key
+        node[key] = previous
+
+
+def test_native_origin_loading_requires_balanced_pools_and_valid_capacity(tmp_path):
+    from examples.flat_well.gross_study import gross_study
+
+    (tmp_path / "concentrations.csv").write_text("Gemcitabine,0,30\n")
+    study = gross_study(tmp_path, replication_control=True, bax_traffic=True)
+    data = yaml.safe_load(next(study.resolve()).model.to_yaml())
+    path = tmp_path / "origins.yaml"
+    path.write_text(yaml.safe_dump(data))
+    assert validate("--validate", path).returncode == 0
+    chemistry = data["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+    forks = chemistry["replication"]["forks"]
+    loading = forks["origin_licensing"]
+    reaction = next(r for r in chemistry["reactions"] if r["name"] == "load_MCM")
+    chemistry["species"].append({"name": "dATP"})
+    forks["additional_nucleotides_per_bp"] = {"dATP": 0.59}
+    recovery = {"source": "species", "name": "dATP", "half": 0.1, "units": "mM",
+                "effect": "activate", "hill": 1}
+    forks["restart_regulators"] = [recovery]
+    forks["collapse_regulators"] = []
+    path.write_text(yaml.safe_dump(data))
+    assert validate("--validate", path).returncode == 0
+    for node, key, invalid in (
+        (forks, "restart_per_min", 0),
+        (forks, "restart_regulators", [dict(recovery, name="unknown")]),
+        (forks, "collapse_regulators", [recovery]),
+        *((forks, "additional_nucleotides_per_bp", bad) for bad in (
+            {"dATP": 0}, {"dATP": 2}, {"dATP": -1}, {"unknown": 1}, {"dCTP": 1}, {"dFdCTP": 1}, {"parent": 1},
+        )),
+        (loading, "free_helicase", "ATP"), (loading, "loaded_helicase", "MCM"),
+        (loading, "helicases_per_origin", 0), (loading, "minimum_loaded_origins", 50001),
+        (forks, "initial_fired_origins", 1), (forks, "max_concurrent_forks", 1),
+        (reaction, "phase", 1), (chemistry["intrinsic_apoptosis"], "pore_counting", "invalid"),
+    ):
+        previous, node[key] = node[key], invalid
+        path.write_text(yaml.safe_dump(data))
+        assert validate("--validate", path).returncode == 1, key
+        node[key] = previous
+
+
+@pytest.mark.parametrize(("species", "rule", "reactions", "error"), [
+    ([{"name": "A", "initial_fmol": 0.0002}],
+     {"name": "count", "pools": ["A"], "mode": "binomial"}, [], "integral initial molecule count"),
+    ([{"name": "A", "initial_fmol": 1 / 602_214_076}, {"name": "B"}],
+     {"name": "count", "pools": ["A"], "mode": "binomial"},
+     [{"name": "consume", "law": "first_order", "driver": "A", "rate": 1,
+       "reactants": {"A": 1}, "products": {"B": 1}}], "without continuous reactions"),
+    ([{"name": "A"}], {"name": "empirical", "pools": ["A"], "mode": "empirical",
+                          "shares": [{"A": -0.1}]}, [], "Invalid empirical daughter share"),
+])
+def test_native_division_partition_rejects_unsupported_count_inputs(tmp_path, species, rule, reactions, error):
+    data = yaml.safe_load((ROOT / "examples/flat_well/mechanistic.yaml").read_text())
+    phenotype = data["cell_definitions"][0]["phenotype"]
+    phenotype.pop("metabolism", None)
+    phenotype.pop("protein_synthesis", None)
+    phenotype["intracellular_chemistry"] = {
+        "species": species, "reactions": reactions, "division_partition": [rule],
+    }
+    path = tmp_path / "invalid-division-partition.yaml"
+    path.write_text(yaml.safe_dump(data))
+    result = validate("--validate", path)
+    assert result.returncode == 1 and error in result.stderr
+
+
+def test_native_csv_counted_pool_override_requires_integral_molecules(tmp_path):
+    data = yaml.safe_load((ROOT / "examples/flat_well/mechanistic.yaml").read_text())
+    phenotype = data["cell_definitions"][0]["phenotype"]
+    phenotype.pop("metabolism", None)
+    phenotype.pop("protein_synthesis", None)
+    phenotype["intracellular_chemistry"] = {
+        "species": [{"name": "A", "initial_fmol": 1 / 602_214_076}],
+        "division_partition": [{"name": "count", "pools": ["A"], "mode": "binomial"}],
+    }
+    data["initial_conditions"]["cell_positions"] = {
+        "type": "csv", "enabled": True, "folder": str(tmp_path), "filename": "count.csv",
+    }
+    model_path = tmp_path / "counted.yaml"
+    model_path.write_text(yaml.safe_dump(data))
+    positions = tmp_path / "count.csv"
+    positions.write_text(f"x,y,z,type,pool_fmol.A\n0,0,0,cancer,{2 / 602_214_076:.17g}\n")
+    result = validate("--validate", model_path)
+    assert result.returncode == 0, result.stderr
+    positions.write_text(f"x,y,z,type,pool_fmol.A\n0,0,0,cancer,{1.5 / 602_214_076:.17g}\n")
+    result = validate("--validate", model_path)
+    assert result.returncode == 1
+    assert "Measured binomial pool requires an integral" in result.stderr
+
+
+def test_native_tile_plating(tmp_path):
+    from examples.flat_well.gross_tile import diagnostic_tile
+
+    (tmp_path / "concentrations.csv").write_text("Gemcitabine,0,30\n")
+    tile = diagnostic_tile(tmp_path, tmp_path / "plating.csv", cells=8, seed=17,
+                           wells=["R1-T2"], execute_sites=4)
+    path = tmp_path / "tile.yaml"
+    path.write_text(next(tile.resolve()).model.to_yaml())
+    result = validate("--validate", path)
+    assert result.returncode == 0, result.stderr
+
+
+def test_measured_volume_rejects_a_second_writer(tmp_path):
+    config = yaml.load(SOURCE.read_text(), Loader=yaml.BaseLoader)
+    cells = tmp_path / "cells.csv"
+    cells.write_text("x,y,z,type,volume\n30,30,0,tumor,1500\n")
+    config["initial_conditions"]["cell_positions"].update(enabled="true", folder=str(tmp_path), filename=cells.name)
+    config["cell_definitions"][0]["initial_parameter_distributions"] = {
+        "distributions": [dict(behavior="volume", type="Uniform", min=1000, max=2000, check_base=False)]}
+    path = tmp_path / "collision.yaml"
+    path.write_text(yaml.safe_dump(config, sort_keys=False))
+    result = validate("--validate", path)
+    assert result.returncode == 1
+    assert "Multiple writers" in result.stderr
+
+
+@pytest.mark.parametrize("challenge", ["bax", "transcript", "restored", "withdrawn", "capture", "enzyme_history", "stress_response"])
+def test_matched_heterogeneity_recipes_validate_as_native_inputs(tmp_path, challenge):
+    from examples.flat_well.variation import comparison
+
+    (tmp_path / "concentrations.csv").write_text("Gemcitabine,0,0.25,1,2.5,5,10,30,100\n")
+    studies = dict(comparison(tmp_path, STUDY.parent / "variation_plate.csv", tmp_path, challenge, seeds=(17,)))
+    vehicle, drug = studies["lognormal-empirical"].resolve()
+    assert vehicle.plating_sha256 == drug.plating_sha256
+    for case in (vehicle, drug):
+        path = tmp_path / f"{case.well.name}.yaml"
+        path.write_text(case.model.to_yaml())
+        result = validate("--validate", path)
+        assert result.returncode == 0, result.stderr
+
+
+def test_neighborhood_recipe_validates_as_native_input(tmp_path):
+    from physicell.study_profiles import read_input
+
+    from examples.flat_well.neighborhood import NeighborhoodControl, build_study, write_plating
+
+    config = STUDY.parent / "neighborhood.yaml"
+    positions = write_plating(STUDY.parent / "study_cells.csv", tmp_path / "plate.csv",
+                              cells=64, side_um=200, position_assignment="fixed")
+    control = NeighborhoodControl("resolved", 1, 100, "fixed", "enabled")
+    study = build_study(WellStudy.from_yaml(STUDY), config, read_input(config), control, positions, cells=64)
+    path = tmp_path / "neighborhood.yaml"
+    path.write_text(next(study.resolve()).model.to_yaml())
+    result = validate("--validate", path)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("value, valid", [(True, False), (1.9, False), (0, False), (1025, False), (1, True), (1024, True)])
+def test_native_chemistry_clock(tmp_path, value, valid):
+    model = yaml.safe_load((STUDY.parent / "mechanistic.yaml").read_text())
+    model["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]["substeps"] = value
+    path = tmp_path / "clock.yaml"
+    path.write_text(yaml.safe_dump(model))
+    result = validate("--validate", path)
+    assert result.returncode == (0 if valid else 1), result.stderr
+
+
+@pytest.mark.parametrize("defect", ["unknown_signal", "duplicate_yield", "bad_energy", "invalid_carrier",
+                                     "extension_count", "unknown_enzyme", "ambiguous_damage"])
+def test_damage_response_rejects_invalid_native_input(tmp_path, defect):
+    from examples.flat_well.variation import comparison
+
+    (tmp_path / "concentrations.csv").write_text("Gemcitabine,0,0.25,1,2.5,5,10,30,100\n")
+    base = STUDY.parent
+    study = dict(comparison(tmp_path, base / "variation_plate.csv", tmp_path, "response",
+                            config=base / "damage-response.yaml", seeds=(17,)))["lognormal-empirical"]
+    model = yaml.safe_load(next(study.resolve()).model.to_yaml())
+    phenotype = model["cell_definitions"][0]["phenotype"]
+    network = phenotype["intracellular_chemistry"]
+    forks = network["replication"]["forks"]
+    breaks, oxidative = network["lesion_classes"]
+    if defect == "unknown_signal":
+        next(r for r in network["reactions"] if r["name"] == "sense_breaks")["regulators"][0]["name"] = "absent"
+    elif defect == "duplicate_yield":
+        oxidative["lesions_per_cleavage"] = 1
+    elif defect == "bad_energy":
+        breaks["repair_routes"][0]["spent_energy_pool"] = "dCTP"
+    elif defect == "invalid_carrier":
+        next(m for m in phenotype["metabolism"]["membrane"] if "carrier" in m)["carrier"]["half_mM"] = 0
+    elif defect == "extension_count":
+        forks["termination"]["extension_nt"] = 1.5
+    elif defect == "unknown_enzyme":
+        forks["cleavage"]["nuclease"] = "missing"
+    elif defect == "ambiguous_damage":
+        network["dna_damage"] = {"lesions_per_min": 1}
+    path = tmp_path / "invalid.yaml"
+    path.write_text(yaml.safe_dump(model))
+    assert validate("--validate", path).returncode != 0

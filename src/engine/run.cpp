@@ -179,7 +179,7 @@ struct Simulation::State : Run_Model
         cells = std::make_unique<Resident_Population>(
             field, definitions, prepared.tissue, random, prepared.signals, settings, runtime_options,
             !resume && settings.enable_full_saves ? (std::filesystem::path(settings.folder) / snapshot_paths::initial).string() : "", time, options.snapshot_format,
-            output.writer, insertions.cell_count());
+            output.writer, insertions.requirements());
         if (resume)
         {
             cells->transfer_state(*resume);
@@ -383,7 +383,7 @@ void validate_model(const std::string& path, const Run_Options& options)
     apply_output_options(model.settings, options);
     resident_diffusion_parameters(model.field, model.settings.time_steps.diffusion);
     validate_population(model.field, model.definitions, prepared.tissue, model.random, prepared.signals, model.settings,
-                        model.runtime_options, options.snapshot_format, prepared.insertions.cell_count());
+                        model.runtime_options, options.snapshot_format, prepared.insertions.requirements());
     std::cout << "Validated " << path << " (fp" << sizeof(BioFVM::real) * 8 << ")\n";
 }
 

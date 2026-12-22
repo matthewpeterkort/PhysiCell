@@ -1,0 +1,26 @@
+name: drug-triphosphate-hydrolysis
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC6205433/
+  condition: Multigeneration epithelial perturbation
+  method: Isolate the SAMHD1 reaction on gemcitabine triphosphate with parent returned to the transport pool
+  uncertainty: Illustrative kinetic laws and amounts. The cited evidence does not establish AU565 parameters.
+  conversion: Amounts in fmol, concentrations in mM, time in minutes and rates in the indicated reaction law units
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+            - {name: active_SAMHD1, initial_fmol: 0.0001}
+            - {name: triphosphate}
+          reactions:
+            - name: hydrolyze_dFdCTP
+              law: enzyme
+              catalyst: active_SAMHD1
+              driver: dFdCTP
+              half_mM: 0.1
+              rate: 1
+              reactants: {dFdCTP: 1}
+              products: {parent: 1, triphosphate: 1}

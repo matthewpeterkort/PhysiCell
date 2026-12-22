@@ -3,10 +3,12 @@
 #include "population_records.h"
 #include "metabolic_columns.h"
 #include "rule_program.h"
+#include "cell/chromatin.h"
 #include "cell/dna_damage.h"
 #include "cell/molecular_checkpoint.h"
 #include "cell/replication_forks.h"
 #include "cell/intrinsic_apoptosis.h"
+#include "simulation/cell/production_variation.h"
 
 #include <memory>
 #include <string>
@@ -52,6 +54,12 @@ struct resident_snapshot
     std::vector<real> intracellular_substrates;
     std::vector<std::string> chemical_pool_names, chemical_flux_names;
     std::vector<chemical_flux> chemical_fluxes;
+    std::vector<std::string> lesion_columns;
+    std::vector<lesion_value> lesion_counts;
+    std::vector<chromatin_state> chromatin;
+    std::vector<std::string> locus_names;
+    std::vector<std::string> production_variation_targets;
+    std::vector<production_variation_state> production_variation;
     std::vector<real> chemical_amounts, chemical_removed;
     std::vector<replication_state> replication;
     bool tracks_replication = false;
@@ -59,10 +67,19 @@ struct resident_snapshot
     std::vector<molecular_checkpoint> checkpoints;
     bool tracks_damage = false, gates_entry = false;
     std::vector<replication_forks> forks;
+    std::vector<fork_recovery_state> fork_recovery;
     std::vector<intrinsic_apoptosis> apoptosis;
     std::vector<chemical_profile> fork_profiles;
     bool tracks_forks = false, tracks_apoptosis = false, tracks_contacts = false;
+    bool tracks_labels = false;
+    std::vector<fork_label> labels;
+    bool tracks_response = false;
+    std::vector<fork_response_state> response;
+    bool tracks_fork_recovery = false, tracks_dormant_origins = false;
+    std::vector<real> dormant_origins;
     std::vector<unsigned int> membrane_contacts;
+    bool tracks_protein_growth = false, tracks_maintenance = false;
+    std::vector<real> pending_solid, maintenance_history;
     std::vector<real> membrane_release;
     std::vector<real> membrane_transfer;
     bool tracks_atp = false;
@@ -82,7 +99,11 @@ struct resident_snapshot
     {
         return !imports.empty() && custom_values.empty() && rule_rates.values.empty() &&
             chemical_pool_names.empty() && chemical_flux_names.empty() && !tracks_replication &&
-            !tracks_damage && !gates_entry && !tracks_forks && !tracks_apoptosis && !tracks_contacts;
+            lesion_columns.empty() &&
+            locus_names.empty() &&
+            production_variation_targets.empty() &&
+            !tracks_damage && !gates_entry && !tracks_forks && !tracks_apoptosis && !tracks_contacts &&
+            !tracks_protein_growth && !tracks_maintenance;
     }
     std::size_t size() const
     {

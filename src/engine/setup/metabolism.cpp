@@ -173,12 +173,14 @@ BioFVM::metabolic_program pack_metabolism(const Cell_Definitions& definitions, c
         for (const auto& exchange : definitions.ordered[type]->phenotype.metabolism.membrane)
         {
             const auto& cell = *definitions.ordered[type];
+            if (exchange.half && program.support_footprint)
+                throw std::invalid_argument("A carrier requires single-voxel membrane exchange");
             const bool storage_only = exchange.transport_only || (cell.phenotype.metabolism.oxidation &&
                 cell.phenotype.metabolism.oxidation->substrate == exchange.substrate);
             program.membrane[static_cast<std::size_t>(type) * substrates_count + exchange.substrate] = {
                 real(exchange.kin), real(exchange.kout), real(exchange.initial_concentration),
                 real(exchange.lysis_release_fraction), real(exchange.ingestion_transfer_fraction),
-                storage_only};
+                storage_only, real(exchange.capacity), real(exchange.half), real(exchange.competitor_half), exchange.competitor};
         }
 
     // Resolve each source after all uptake and consumption columns exist.

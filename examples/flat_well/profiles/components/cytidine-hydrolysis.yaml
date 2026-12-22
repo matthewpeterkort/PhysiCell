@@ -1,0 +1,36 @@
+name: cytidine-hydrolysis
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC6205433/
+  condition: Isolate the two cytidine substrates of active SAMHD1
+  method: Transfer Table 2 catalytic rates and Michaelis constants from purified enzyme. Use the other substrate's Michaelis constant as a reciprocal inhibition scale.
+  conversion: Multiply per-second turnover by 60 and divide micromolar concentrations by 1000 for mM
+  uncertainty: Illustrative enzyme amount and reciprocal inhibition. Excludes allosteric assembly, competing purines and thymidine, enzyme renewal and nucleoside salvage.
+replaces:
+  - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/hydrolyze_dFdCTP/half_mM
+  - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/hydrolyze_dFdCTP/rate
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+            - {name: deoxycytidine, inventory: {cytidine: 1}}
+          reactions:
+            - name: hydrolyze_dFdCTP
+              half_mM: 0.379
+              rate: 144
+              inhibitor: dCTP
+              inhibition_half_mM: 0.648
+            - name: hydrolyze_dCTP
+              law: enzyme
+              catalyst: active_SAMHD1
+              driver: dCTP
+              half_mM: 0.648
+              rate: 282
+              inhibitor: dFdCTP
+              inhibition_half_mM: 0.379
+              reactants: {dCTP: 1}
+              products: {deoxycytidine: 1, triphosphate: 1}
+

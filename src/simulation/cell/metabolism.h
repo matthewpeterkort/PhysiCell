@@ -124,6 +124,28 @@ PC_HOST_DEVICE inline membrane_flux_eval membrane_exchange_step(
     return {0, g_in * external, consumed, g_in * (cap + curvature) / denominator_x};
 }
 
+// Solve the intracellular end concentration for a trial bath concentration.
+// The two directions compete for one carrier. Linear permeation is parallel.
+PC_HOST_DEVICE inline membrane_flux_eval carrier_exchange_step(
+    real amount, real volume, const resident_membrane& p, real dt, real external, real competitor)
+{
+    const double cap = volume * 1e-3;
+    const double area = pow(double(volume), 2.0 / 3.0) * 1e-3;
+    const double half = p.half * (1.0 + (p.competitor_half > 0 ? double(competitor) / p.competitor_half : 0));
+    const double sum = half + external;
+    const double a = cap + dt * area * p.outward;
+    const double rhs = amount + dt * area * p.inward * external;
+    const double b = a * sum - rhs + double(dt) * p.capacity;
+    const double c = rhs * sum + double(dt) * p.capacity * external;
+    const double root = sqrt(b * b + 4 * a * c);
+    const double x = b < 0 ? (root - b) / (2 * a) : 2 * c / (root + b);
+    const double occupancy = p.capacity / (sum + x);
+    const double flux = area * (p.inward * double(external) - p.outward * x) + occupancy * (external - x);
+    const double forward = area * p.inward + occupancy * (half + 2 * x) / (sum + x);
+    const double backward = area * p.outward + occupancy * (half + 2 * external) / (sum + x);
+    return {real(x), real(flux), 0, real(forward * cap / (cap + dt * backward))};
+}
+
 PC_HOST_DEVICE inline membrane_flux_eval direct_uptake_step(real vmax, real km, real external)
 {
     const real c = external > 0 ? external : real(0);

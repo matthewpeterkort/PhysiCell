@@ -7,6 +7,7 @@ Missing or unobservable measurements remain NaN.
 from __future__ import annotations
 
 import math
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -108,7 +109,7 @@ class Reporter:
             a, b = b, a
         valid = np.isfinite(a) & np.isfinite(b) & (a >= 0) & (b > 0)
         ratio = np.divide(a, b, out=np.full(a.shape, np.nan), where=valid)
-        return {"nuclear": n, "ring": c, "ratio": ratio}
+        return {"nuclear": n, "ring": c, "ratio": ratio, "valid": valid}
 
     def image(self, intensities, nucleus_mask, ring_mask):
         data = np.asarray(intensities, dtype=float)
@@ -116,6 +117,189 @@ class Reporter:
         if n.shape != data.shape or c.shape != n.shape or (n & c).any():
             raise ValueError("Use disjoint nuclear and ring masks in image coordinates")
         return self.measure(*(data[m].mean() if m.any() else math.nan for m in (n, c)))
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReporterRescoring:
+    """A threshold and sampling schedule applied to frozen channel measurements."""
+
+    reporter: Reporter
+    threshold: float
+    positive_below: bool = True
+    sampling_interval_min: float | None = None
+    sample_times_min: tuple[float, ...] | None = None
+    sampling_origin_min: float = 0
+
+    def __post_init__(self):
+        if not math.isfinite(self.threshold) or self.threshold < 0:
+            raise ValueError("Reporter threshold must be finite and nonnegative")
+        if type(self.positive_below) is not bool:
+            raise ValueError("positive_below must be a boolean")
+        if not math.isfinite(self.sampling_origin_min):
+            raise ValueError("Sampling origin must be finite")
+        if self.sampling_interval_min is not None and (
+            not math.isfinite(self.sampling_interval_min) or self.sampling_interval_min <= 0
+        ):
+            raise ValueError("Sampling interval must be finite and positive")
+        if self.sampling_interval_min is not None and self.sample_times_min is not None:
+            raise ValueError("Choose a sampling interval or explicit sample times")
+        if self.sample_times_min is not None:
+            times = self.sample_times_min
+            if (not times or not all(math.isfinite(t) for t in times)
+                    or any(right <= left for left, right in zip(times, times[1:]))):
+                raise ValueError("Explicit sample times must be finite, nonempty and strictly increasing")
+
+
+def rescore_reporter_lifetimes(lifetimes: Iterable[Mapping], channels: Iterable[Mapping], *,
+                               plan: ReporterRescoring) -> list[dict]:
+    """Rescore reporter calls without changing native lifetime events.
+
+    Channel rows need cell_id, time_min, nuclear and ring values. Lifetime
+    rows need cell_id, generation, start_min, end_min and outcome. Channel
+    values are frozen regional means, so backgrounds and thresholds can be
+    changed here; masks and segmentation cannot be reconstructed from them.
+    Sampling selects exact stored frames and never interpolates.
+    """
+    life_rows = list(lifetimes)
+    channel_rows = list(channels)
+
+    def number(row, name, *, optional=False):
+        value = row.get(name)
+        if optional and value in (None, ""):
+            return None
+        try:
+            result = float(value)
+        except (TypeError, ValueError) as error:
+            raise ValueError(f"Missing or invalid {name} in reanalysis input") from error
+        if not math.isfinite(result):
+            if optional:
+                return None
+            raise ValueError(f"Non-finite {name} in reanalysis input")
+        return result
+
+    frame_times = set()
+    by_cell_time = {}
+    for row in channel_rows:
+        try:
+            cell = str(row["cell_id"])
+        except KeyError as error:
+            raise ValueError("Channel rows need cell_id") from error
+        time = number(row, "time_min")
+        key = cell, round(time, 7)
+        if key in by_cell_time:
+            raise ValueError("Duplicate channel reading for one cell and frame")
+        by_cell_time[key] = row
+        frame_times.add(round(time, 7))
+    if frame_times:
+        latest_frame = max(frame_times)
+    else:
+        latest_frame = -math.inf
+
+    if not frame_times:
+        scheduled = []
+    elif plan.sample_times_min is not None:
+        scheduled = [round(t, 7) for t in plan.sample_times_min if t <= latest_frame + 1e-7]
+    elif plan.sampling_interval_min is not None:
+        first_life_start = min((number(life, "start_min") for life in life_rows), default=plan.sampling_origin_min)
+        first = math.ceil((first_life_start - plan.sampling_origin_min) / plan.sampling_interval_min - 1e-10)
+        last = math.floor((latest_frame - plan.sampling_origin_min) / plan.sampling_interval_min + 1e-10)
+        scheduled = [round(plan.sampling_origin_min + index * plan.sampling_interval_min, 7)
+                     for index in range(first, last + 1)]
+    else:
+        scheduled = sorted(frame_times)
+
+    seen_lifetimes = set()
+    result = []
+    for life in life_rows:
+        try:
+            cell = str(life["cell_id"])
+            generation = int(life["generation"])
+        except (KeyError, TypeError, ValueError) as error:
+            raise ValueError("Lifetime rows need cell_id and integer generation") from error
+        identity = cell, generation
+        if identity in seen_lifetimes:
+            raise ValueError("Duplicate cell lifetime identity")
+        seen_lifetimes.add(identity)
+        start, end = number(life, "start_min"), number(life, "end_min")
+        if end < start:
+            raise ValueError("Lifetime end precedes birth")
+        expected = [t for t in scheduled if start <= t < end]
+        present = [by_cell_time.get((cell, t)) for t in expected]
+        missing_samples = sum(row is None for row in present)
+        readings = []
+        invalid_readings = 0
+        for time, sample in zip(expected, present, strict=True):
+            if sample is None:
+                continue
+            nuclear = number(sample, "nuclear", optional=True)
+            ring = number(sample, "ring", optional=True)
+            measured = plan.reporter.measure(
+                np.asarray([math.nan if nuclear is None else nuclear]),
+                np.asarray([math.nan if ring is None else ring]))
+            if not bool(measured["valid"][0]):
+                invalid_readings += 1
+                continue
+            ratio = float(measured["ratio"][0])
+            positive = ratio < plan.threshold if plan.positive_below else ratio >= plan.threshold
+            readings.append((time, positive))
+
+        positives = [index for index, (_, positive) in enumerate(readings) if positive]
+        crossing_status = "unobserved" if not readings else "right_censored"
+        lower = upper = None
+        missing_between = 0
+        if positives:
+            positive_index = positives[0]
+            upper = readings[positive_index][0]
+            prior_negative = [time for time, positive in readings[:positive_index] if not positive]
+            if prior_negative:
+                crossing_status = "interval_censored"
+                lower = prior_negative[-1]
+                valid_times = {time for time, _ in readings}
+                missing_between = sum(lower < time < upper and time not in valid_times for time in expected)
+            else:
+                crossing_status = "left_censored"
+        elif readings and str(life.get("outcome", "")) not in ("", "right_censored"):
+            crossing_status = "competing_event"
+
+        row = {
+            "cell_id": cell,
+            "generation": generation,
+            "native_outcome": life.get("outcome", ""),
+            "native_start_min": start,
+            "native_end_min": end,
+            "native_origin_min": number(life, "origin_min", optional=True),
+            "native_s_entry_min": number(life, "s_entry_min", optional=True),
+            "native_synthesis_min": number(life, "synthesis_min", optional=True),
+            "native_s_exit_min": number(life, "s_exit_min", optional=True),
+            "native_commitment_min": number(life, "commitment_min", optional=True),
+            "native_division_min": number(life, "division_min", optional=True),
+            "native_death_min": number(life, "death_min", optional=True),
+            "native_disposal_min": number(life, "disposal_min", optional=True),
+            "optical_crossing_status": crossing_status,
+            "optical_positive_below": plan.positive_below,
+            "optical_threshold": plan.threshold,
+            "optical_ratio": plan.reporter.ratio,
+            "optical_nuclear_background": plan.reporter.nuclear_background,
+            "optical_ring_background": plan.reporter.ring_background,
+            "optical_sampling_interval_min": plan.sampling_interval_min,
+            "optical_sampling_origin_min": plan.sampling_origin_min,
+            "optical_crossing_lower_min": lower,
+            "optical_crossing_upper_min": upper,
+            "optical_left_censored": crossing_status == "left_censored",
+            "optical_valid_samples": len(readings),
+            "optical_invalid_readings": invalid_readings,
+            "optical_missing_samples": missing_samples,
+            "optical_missing_between_crossing_frames": missing_between,
+            "optical_first_valid_min": readings[0][0] if readings else None,
+            "optical_last_valid_min": readings[-1][0] if readings else None,
+        }
+        for event in ("s_entry", "synthesis", "s_exit", "division", "death"):
+            event_time = row[f"native_{event}_min"]
+            for bound, crossing_time in (("lower", lower), ("upper", upper)):
+                row[f"optical_minus_native_{event}_{bound}_min"] = (
+                    crossing_time - event_time if crossing_time is not None and event_time is not None else None)
+        result.append(row)
+    return result
 
 
 def _series(times, values):

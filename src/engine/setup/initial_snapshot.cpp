@@ -48,6 +48,12 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
         snapshot.chemical_pool_names = chemistry.pool_names;
         snapshot.chemical_flux_names = chemistry.flux_names;
         snapshot.chemical_fluxes.resize(snapshot.size() * chemistry.flux_names.size());
+        snapshot.lesion_columns = chemistry.lesion_columns;
+        snapshot.lesion_counts.resize(snapshot.size() * chemistry.lesion_columns.size());
+        snapshot.locus_names = chemistry.locus_names;
+        snapshot.chromatin.resize(snapshot.size() * chemistry.locus_names.size());
+        snapshot.production_variation_targets = chemistry.variation_targets;
+        snapshot.production_variation.resize(snapshot.size() * chemistry.variation_targets.size());
         const auto width = chemistry.pool_names.size();
         snapshot.chemical_amounts.resize(snapshot.size() * width);
         snapshot.tracks_replication = chemistry.replicates;
@@ -58,8 +64,27 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
         snapshot.tracks_damage = chemistry.tracks_damage;
         snapshot.gates_entry = chemistry.gates_entry;
         snapshot.tracks_forks = chemistry.tracks_forks;
+        snapshot.tracks_labels = chemistry.tracks_labels;
+        if (snapshot.tracks_labels) snapshot.labels.resize(snapshot.size());
+        snapshot.tracks_response = chemistry.tracks_response;
+        if (snapshot.tracks_response) snapshot.response.resize(snapshot.size());
+        snapshot.tracks_dormant_origins = chemistry.tracks_dormant_origins;
+        if (snapshot.tracks_dormant_origins)
+            snapshot.dormant_origins.resize(snapshot.size());
+        snapshot.tracks_fork_recovery = chemistry.tracks_fork_recovery;
+        if (snapshot.tracks_fork_recovery)
+            snapshot.fork_recovery.resize(snapshot.size());
         snapshot.tracks_apoptosis = chemistry.tracks_apoptosis;
         snapshot.tracks_contacts = chemistry.tracks_contacts;
+        for (const auto& profile : chemistry.profiles)
+        {
+            snapshot.tracks_protein_growth |= profile.synthesis.solid_yield > 0;
+            snapshot.tracks_maintenance |= profile.synthesis.memory_min > 0;
+        }
+        if (snapshot.tracks_protein_growth)
+            snapshot.pending_solid.resize(snapshot.size());
+        if (snapshot.tracks_maintenance)
+            snapshot.maintenance_history.resize(snapshot.size());
         if (snapshot.tracks_contacts)
             snapshot.membrane_contacts.resize(snapshot.size());
         if (snapshot.tracks_forks)
@@ -78,6 +103,24 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
         {
             const auto& cell = snapshot.cell(row);
             const auto& profile = chemistry.profiles[cell.type];
+            for (auto i = profile.lesion_first; i < profile.lesion_end; ++i)
+            {
+                const auto& p = chemistry.lesion_classes[i];
+                snapshot.lesion_counts[row * chemistry.lesion_columns.size() + p.column].count = p.kinetics.initial;
+            }
+            for (auto i = profile.locus_first; i < profile.locus_end; ++i)
+            {
+                const auto& p = chemistry.loci[i];
+                snapshot.chromatin[row * chemistry.locus_names.size() + p.column] = {p.reversible, p.persistent};
+            }
+            for (unsigned int r = 0; !chemistry.variation_targets.empty() && r < profile.reaction_count; ++r)
+            {
+                const auto& reaction = chemistry.reactions[profile.reaction_first + r];
+                if (reaction.variation.column == no_chemical_index)
+                    continue;
+                snapshot.production_variation[row * chemistry.variation_targets.size() + reaction.variation.column]
+                    .start(reaction.variation, initial.seed, cell.id, 0, false, false, false, 0);
+            }
             for (unsigned int i = 0; i < profile.species_count; ++i)
             {
                 const auto& species = chemistry.species[profile.species_first + i];
@@ -94,7 +137,8 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
                 width ? snapshot.chemical_amounts.data() + row * width : nullptr,
                 membrane_width ? snapshot.intracellular_substrates.data() + row * membrane_width : nullptr,
                 snapshot.tracks_replication ? snapshot.replication.data() + row : nullptr,
-                snapshot.tracks_damage ? snapshot.dna_damage.data() + row : nullptr};
+                snapshot.tracks_damage ? snapshot.dna_damage.data() + row : nullptr, chemistry.lesion_classes.data(),
+                snapshot.lesion_counts.empty() ? nullptr : snapshot.lesion_counts.data() + row * snapshot.lesion_columns.size()};
             while (measured != initial.measurements.end() && measured->row == row)
                 seed.assign(*measured++);
             const auto& gate = profile.checkpoint;

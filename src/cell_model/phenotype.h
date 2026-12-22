@@ -315,6 +315,8 @@ struct Membrane_Exchange
     unsigned int substrate;
     double kin, kout, initial_concentration, lysis_release_fraction, ingestion_transfer_fraction;
     bool transport_only = false;
+    double capacity{}, half{}, competitor_half{};
+    unsigned int competitor{};
 };
 
 struct Glycolysis
@@ -332,10 +334,21 @@ struct Conversion
     double yield_per_uptake, hypoxic_yield_per_uptake;
 };
 
+struct ATP_Coupling_Config
+{
+    std::string energy_pool, spent_energy_pool;
+    std::string size_basis = "total";
+    double maintenance_fmol_per_min = 0;
+    double reference_volume_um3 = 0;
+    double max_recharges_per_carrier_per_min = 0;
+    std::optional<double> maintenance_memory_min;
+};
+
 struct ATP_Accounting
 {
     unsigned int oxygen, lactate;
     double p_to_o2, leak_weight, atp_linked_fraction, leak_fraction, glycolytic_atp_per_lactate;
+    std::optional<ATP_Coupling_Config> coupling;
 };
 
 struct Biomass_Stoichiometry
@@ -390,6 +403,7 @@ struct Carbon_Entry
 };
 
 struct Intracellular_Chemistry;
+struct Protein_Synthesis_Config;
 
 struct Metabolism
 {
@@ -425,6 +439,7 @@ class Phenotype
 	Secretion secretion; 
     Metabolism metabolism;
     std::shared_ptr<const Intracellular_Chemistry> intracellular_chemistry;
+    std::shared_ptr<const Protein_Synthesis_Config> protein_synthesis;
 	BioFVM::growth_control growth;
 	BioFVM::hypoxia_response hypoxia;
 	BioFVM::real matrix_guidance{};

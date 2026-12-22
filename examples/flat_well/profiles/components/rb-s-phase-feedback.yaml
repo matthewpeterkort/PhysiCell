@@ -1,0 +1,31 @@
+name: synthetic-rb-s-phase-feedback
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC7189330/
+  condition: Maintenance of inactive Rb after S entry
+  method: Cyclin E/A-CDK2 phosphorylation releases E2F after native S entry
+  uncertainty: Rates are synthetic. The model groups Rb phosphoforms into two activity classes.
+  conversion: First-order phosphorylation maxima in 1/min and active kinase half-activation in mM
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          reactions:
+            - name: E_CDK_phosphorylates_Rb
+              phase: 1
+              law: first_order
+              driver: Rb_E2F
+              rate: 0.05
+              reactants: {Rb_E2F: 1}
+              products: {phospho_Rb: 1, E2F: 1}
+              regulators: [{source: species, name: cyclin_E_CDK2, effect: activate, half: 0.00001, units: mM, hill: 2}]
+            - name: A_CDK_phosphorylates_Rb
+              phase: 1
+              law: first_order
+              driver: Rb_E2F
+              rate: 0.05
+              reactants: {Rb_E2F: 1}
+              products: {phospho_Rb: 1, E2F: 1}
+              regulators: [{source: species, name: cyclin_A_CDK, effect: activate, half: 0.00001, units: mM, hill: 2}]

@@ -1,0 +1,24 @@
+name: g2-e2f-clearance
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC6588466/
+  condition: Post-replication turnover of free activator E2F in the S-phase renewal example
+  method: Approximate cyclin F dependent tagging in G2 followed by degradation of tagged E2F
+  uncertainty: Rates and restriction to G2 are illustrative. The evidence comes from other cell lines.
+  conversion: First-order tagging and degradation rates per minute
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+            - {name: ubiquitinated_E2F, inventory: {E2F: 1}}
+          reactions:
+            - {name: tag_free_E2F, phase: 2, law: first_order, driver: E2F, rate: 0.01155, reactants: {E2F: 1}, products: {ubiquitinated_E2F: 1}}
+            - {name: clear_tagged_E2F, law: first_order, driver: ubiquitinated_E2F, rate: 0.1, reactants: {ubiquitinated_E2F: 1}, external: true}
+        protein_synthesis:
+          proteins:
+            - name: E2F
+              degradation_reactions: [clear_tagged_E2F]
+              recycling_fraction: 0.75

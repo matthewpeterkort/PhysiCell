@@ -1,0 +1,54 @@
+name: fork-breaks
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC4185294/
+  condition: Synthetic epithelial assay
+  method: Separate irreversible generic loss from cleavage of susceptible reversed fronts
+  uncertainty: Effective couplings and rates are hypothetical. No AU565 kinetic measurements or curve fitting.
+  conversion: Amounts in fmol, concentrations in mM, time in min, damage in expected lesions per cell
+replaces:
+  - /cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/recovery/analog_collapse_per_min
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+            - {name: active_MUS81, initial_fmol: 0.00005}
+            - {name: active_RAD51, initial_fmol: 0.00004}
+            - {name: active_end_joining, initial_fmol: 0.00002}
+          replication:
+            forks:
+              bp_per_collapse: 250
+              gap_fill_bp_per_min: 500
+              daughter_fraction: 0.5
+              recovery:
+                analog_collapse_per_min: 0.00001
+              cleavage:
+                nuclease: active_MUS81
+                rate_per_mM_min: 2
+                turnover_per_min: 1
+                regulators:
+                  - {source: species, name: active_RAD51, effect: activate, half: 0.00001, units: mM, hill: 1}
+          lesion_classes:
+            - lesion_class: breaks
+              daughter_fraction: 0.5
+              lesions_per_collapse: 1
+              lesions_per_cleavage: 1
+              repair_routes:
+                - name: homologous
+                  enzyme: active_RAD51
+                  phase: 1
+                  rate_per_min: 0.01
+                  turnover_per_min: 0.02
+                  energy_pool: ATP
+                  spent_energy_pool: ADP
+                  energy_per_lesion: 1000
+                - name: joining
+                  enzyme: active_end_joining
+                  rate_per_min: 0.005
+                  turnover_per_min: 0.01
+                  energy_pool: ATP
+                  spent_energy_pool: ADP
+                  energy_per_lesion: 500

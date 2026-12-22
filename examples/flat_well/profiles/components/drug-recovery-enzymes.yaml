@@ -1,0 +1,26 @@
+name: cell-specific-drug-recovery
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pubmed.ncbi.nlm.nih.gov/22490663/ and https://pmc.ncbi.nlm.nih.gov/articles/PMC7259961/
+  condition: Gemcitabine with fork-recovery enabled
+  method: Scale the existing first phosphorylation and analog excision rates by active enzyme abundance
+  uncertainty: Saturation laws and enzyme amounts are illustrative. Neither enzyme is synthesized in this example.
+  conversion: Initial amounts in fmol and half-activity concentrations in mM
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+            - {name: active_dCK, initial_fmol: 0.0003}
+            - {name: active_MRE11, initial_fmol: 0.0001}
+          reactions:
+            - name: first_phosphate
+              regulators:
+                - {source: species, name: active_dCK, effect: activate, half: 0.0001, units: mM, hill: 1}
+          replication:
+            forks:
+              recovery:
+                repair_regulators:
+                  - {source: species, name: active_MRE11, effect: activate, half: 0.00005, units: mM, hill: 1}

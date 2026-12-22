@@ -1,0 +1,20 @@
+name: s-e2f-renewal
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC317048/
+  condition: S-phase E2F supply challenge with Rb renewal
+  method: Translate an E2F1-like activator from the shared residue and ATP budgets
+  uncertainty: Illustrative supply equal to the example Rb source. No AU565 kinetic estimate.
+  conversion: fmol per reference cell per minute, four ATP equivalents per residue
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        protein_synthesis:
+          proteins:
+            - name: E2F
+              phase: 1
+              synthesis_fmol_per_min: 0.000001
+              residues_per_protein: 437
+              energy_per_protein: 1748

@@ -1,0 +1,18 @@
+name: cycle-diagnostic
+revision: "1"
+evidence:
+  status: synthetic
+  source: Matched S-phase intervention and carrier tests
+  condition: Frozen plating with inactive kinase reserve and S-specific CDP reduction
+  method: Restrict reduction to phase 1, retain a disabled reserve and signal both birth states
+  conversion: Phase index and first-order rate in 1/min
+  uncertainty: Sensitivity test only. Neither the supply law nor the starting state is measured in AU565.
+replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/release_A_CDK2/rate]
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          reactions:
+            - {name: reduction, phase: 1}
+            - {name: release_A_CDK2, rate: 0}

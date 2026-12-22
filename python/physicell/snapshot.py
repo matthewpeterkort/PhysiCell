@@ -135,6 +135,32 @@ class Snapshot:
                 name = "membrane_" + name.removeprefix("intracellular_")
             target = extents if name.startswith("chemical_extent_") else amounts
             target[name] = float(amount)
+        if self.cell_count:
+            pools = [key for key in columns if key.startswith("chemical_pool_")]
+            for column in self.metadata["cells"]["columns"]:
+                name = column["name"]
+                if name.startswith("repair_carrier_"):
+                    index = int(name.removeprefix("repair_carrier_").split(".", 1)[0])
+                    amounts[pools[index]] += float(self.cell_column(name).sum(dtype=np.float64))
+        if self.cell_count and any(c["name"] == "repair_free_index" for c in self.metadata["cells"]["columns"]):
+            names = [k for k in columns if k.startswith("chemical_pool_")]
+            names += ["membrane_" + substrate.name for substrate in self.substrates]
+            for column in self.metadata["cells"]["columns"]:
+                if column["name"].startswith("fork_aux_index_"):
+                    indices = self.cell_column(column["name"])
+                    low = self.cell_column(column["name"].replace("_index_", "_remainder_"))
+                    for index in np.unique(indices):
+                        if index >= 0:
+                            amounts[names[int(index)]] += float(low[indices == index].sum(dtype=np.float64))
+            for role in ("free", "product"):
+                indices = self.cell_column(f"repair_{role}_index")
+                low = self.cell_column(f"repair_{role}_remainder")
+                for index in np.unique(indices):
+                    if index >= 0:
+                        key = names[int(index)]
+                        amounts[key] = amounts.get(key, 0) + float(low[indices == index].sum(dtype=np.float64))
+            for role, key in (("natural", "dna_nucleotide"), ("analog", "dna_analog")):
+                amounts[key] += float(self.cell_column(f"repair_{role}_remainder").sum(dtype=np.float64))
         retained = self.metadata.get("removed_chemistry_fmol", {})
         for name in retained:
             if name.startswith("membrane_"):

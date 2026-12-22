@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cycle_control.h"
+#include "simulation/population/phases.h"
 #include "simulation/extensions/phenotype.h"
 #include "profile_transition.h"
 #include "type_change.h"
@@ -74,10 +75,43 @@ static KOKKOS_FUNCTION void stop_secretion(const resident_view& view, cell_slot 
     }
 }
 
+static KOKKOS_FUNCTION void update_cell_volume(const resident_view& view, cell_slot slot, real dt)
+{
+    auto& cell = view.cells[slot];
+    auto input = resident_phenotype_input(view, slot);
+    if (cell.death < 0 && view.chemistry.growth)
+    {
+        const auto& program = view.chemistry.profiles[cell.type].synthesis;
+        if (program.solid_yield > 0)
+        {
+            input.nuclear_rate = input.cytoplasmic_rate = 0;
+            if (!view.chemistry.growth[slot].apply(input.nuclear_solid, input.cytoplasmic_solid,
+                                                    program.nuclear_fraction))
+            {
+                resident_set_bits(&view.control->exhausted, invalid_chemistry_amount, view.distributed);
+                return;
+            }
+        }
+    }
+    const auto rate = cell.death < 0 ? view.biosynthesis.volume_rate(slot, cell.type) : real(0);
+    const auto updated = update_phenotype_values(input, dt, rate);
+    cell.total_volume = updated.total;
+    view.volumes[slot] = {updated.nuclear, updated.fluid, updated.nuclear_solid, updated.cytoplasmic_solid};
+    if (view.calcified)
+        view.calcified[slot] = updated.calcified;
+    if (view.damage)
+        view.damage[slot] = updated.damage;
+    if (view.cytoplasmic_target)
+        view.cytoplasmic_target[slot] = updated.target_cytoplasmic;
+    cell.radius = updated.radius;
+}
+
 static KOKKOS_FUNCTION void resident_start_death(const resident_view& view, cell_slot slot, const resident_type& type,
                                             int model, real* cytoplasmic_target, bool defer_exchange = false)
 {
     auto& cell = view.cells[slot];
+    if (view.chemistry.growth && view.chemistry.growth[slot].pending != 0)
+        update_cell_volume(view, slot, 0);
     view.lineage.record_fate(cell.id, lineage_event_kind::death_onset, model);
     cell.death = model;
     view.chemistry.stop_cycle(slot);
@@ -214,21 +248,8 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
         const auto cycle_multiplier = rule(extensions::PhenotypeCell(cell, slot, scalars, view.rates,
                                                                       density, voxels, voxel));
 
-        const auto biomass_volume_rate = cell.death < 0 ?
-            view.biosynthesis.volume_rate(slot, cell.type) : real(0);
-        const auto updated = update_phenotype_values(
-            resident_phenotype_input(view, slot), dt, biomass_volume_rate);
-        cell.total_volume = updated.total;
-        view.volumes[slot] = {updated.nuclear, updated.fluid, updated.nuclear_solid, updated.cytoplasmic_solid};
-        if (view.calcified)
-            view.calcified[slot] = updated.calcified;
-        if (view.damage)
-            view.damage[slot] = updated.damage;
+        update_cell_volume(view, slot, dt);
         auto* cytoplasmic_target = view.cytoplasmic_target ? view.cytoplasmic_target + slot : nullptr;
-        if (cytoplasmic_target)
-            *cytoplasmic_target = updated.target_cytoplasmic;
-        cell.radius = updated.radius;
-
         auto phase = view.phases[cell.phase].cycle;
         phase.elapsed = cell.elapsed;
         gpu_death_choice choices[resident_death_models];

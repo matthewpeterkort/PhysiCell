@@ -15,9 +15,15 @@ from statistics import mean, stdev
 
 import numpy as np
 
-from .model import Model
+from .model import Model, _valid_seed
 from .runner import _read_result
 from .snapshot import Snapshot
+
+
+def _validate_seeds(seeds: Sequence[int]) -> None:
+    if (not seeds or any(not _valid_seed(seed) for seed in seeds)
+            or len(set(seeds)) != len(seeds)):
+        raise ValueError("Expected unique unsigned 32-bit seeds")
 
 
 def _enabled(value) -> bool:
@@ -92,8 +98,7 @@ class FlatWellAssay:
         if not self.seeds or any(isinstance(value, bool) for value in self.seeds):
             raise ValueError("Supply distinct unsigned integer seeds")
         seeds = tuple(index(value) for value in self.seeds)
-        if len(set(seeds)) != len(seeds) or any(not 0 <= seed < 2**64 for seed in seeds):
-            raise ValueError("Supply distinct unsigned 64-bit seeds")
+        _validate_seeds(seeds)
         for name, value in (("gpus", gpus), ("cell_capacity", cell_capacity)):
             if value is not None and (isinstance(value, bool) or index(value) < 1):
                 raise ValueError(f"{name} must be a positive integer")

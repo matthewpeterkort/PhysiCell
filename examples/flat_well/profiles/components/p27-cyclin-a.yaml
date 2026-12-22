@@ -1,0 +1,32 @@
+name: p27-cyclin-a
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pubmed.ncbi.nlm.nih.gov/8684460/
+  condition: Cyclin A–CDK2 inhibition by the same finite p27 pool that opposes cyclin E–CDK2
+  method: Sequester the active complex, allow dissociation and recycle cyclin A on APC-dependent or mitotic turnover
+  uncertainty: Example binding and release use the cyclin E control values. Bound cyclin turnover assumes the same access as the p21 complex. No AU565 kinetic estimates.
+  conversion: Association in 1/(mM min), first-order rates in 1/min, all molecular amounts in fmol
+replaces: [/cell_definitions/epithelial/phenotype/protein_synthesis/proteins/cyclin_A/degradation_reactions]
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+            - {name: p27_A_CDK, inventory: {p27: 1, cyclin_A: 1, CDK2: 1}}
+          reactions:
+            - {name: bind_p27_to_A_CDK, law: mass_action, rate: 4000, reactants: {p27: 1, cyclin_A_CDK: 1}, products: {p27_A_CDK: 1}}
+            - {name: release_p27_from_A_CDK, law: first_order, driver: p27_A_CDK, rate: 0.005, reactants: {p27_A_CDK: 1}, products: {p27: 1, cyclin_A_CDK: 1}}
+            - name: p27_bound_A_turnover
+              law: first_order
+              driver: p27_A_CDK
+              rate: 0.1
+              reactants: {p27_A_CDK: 1}
+              products: {p27: 1, CDK2: 1}
+              regulators: [{source: species, name: APC_Cdh1, effect: activate, half: 0.00002, units: mM, hill: 1}]
+            - {name: mitotic_p27_bound_A_turnover, phase: 3, law: first_order, driver: p27_A_CDK, rate: 0.1, reactants: {p27_A_CDK: 1}, products: {p27: 1, CDK2: 1}}
+        protein_synthesis:
+          proteins:
+            - name: cyclin_A
+              degradation_reactions: [A_CDK_turnover, bound_A_CDK_turnover, mitotic_A_turnover, mitotic_bound_A_turnover, p27_bound_A_turnover, mitotic_p27_bound_A_turnover]

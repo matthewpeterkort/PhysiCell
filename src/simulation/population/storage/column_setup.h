@@ -2,6 +2,7 @@
 
 #include "simulation/population/state.h"
 #include "simulation/population_setup.h"
+#include "simulation/cell/chemical_allocation.h"
 
 #include <algorithm>
 #include <array>
@@ -68,6 +69,7 @@ struct column_requirements
         // by two before another phase can read them. Fusion, asymmetric type
         // changes and nonstandard cycles need independent per-cell values.
         nuclear_target = initial.interactions_enabled || initial.asymmetric_enabled;
+        nuclear_target |= initial.inserted_volume;
         for (const auto& phase : initial.phases)
             nuclear_target |= phase.cycle.divide != (phase.entry == resident_entry::double_volume_targets);
         for (const auto& rule : initial.rule_program.rules)
@@ -212,6 +214,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     {
         p.chemical_pool_names = chemistry.pool_names;
         p.chemical_flux_names = chemistry.flux_names;
+        p.production_variation_targets = chemistry.variation_targets;
         p.chemical_profiles.upload(chemistry.profiles);
         if (chemistry.tracks_forks)
             p.fork_profiles = chemistry.profiles;
@@ -219,6 +222,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         p.chemical_reactions.upload(chemistry.reactions);
         p.chemical_regulators.upload(chemistry.regulators);
         p.chemical_terms.upload(chemistry.terms);
+        p.chemical_partition_shares.upload(chemistry.partition_shares);
         const auto width = static_cast<unsigned int>(p.chemical_pool_names.size());
         const auto flux_width = static_cast<unsigned int>(chemistry.flux_names.size());
         view.chemistry = {p.chemical_profiles.data(), p.chemical_species_records.data(), p.chemical_reactions.data(),
@@ -231,6 +235,63 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
                           chemistry.tracks_forks ? columns.allocate<replication_forks>(slots) : nullptr,
                           chemistry.tracks_apoptosis ? columns.allocate<intrinsic_apoptosis>(slots) : nullptr,
                           chemistry.tracks_contacts ? columns.allocate<unsigned int>(slots) : nullptr};
+        p.lesion_columns = chemistry.lesion_columns;
+        if (!p.lesion_columns.empty())
+        {
+            p.lesion_classes.upload(chemistry.lesion_classes);
+            p.repairs.upload(chemistry.repairs);
+            view.chemistry.classes = p.lesion_classes.data();
+            view.chemistry.routes = p.repairs.data();
+            view.chemistry.lesion_width = static_cast<unsigned int>(p.lesion_columns.size());
+            view.chemistry.lesions = columns.allocate<lesion_value>(slots, false, view.chemistry.lesion_width);
+        }
+        p.locus_names = chemistry.locus_names;
+        if (!p.locus_names.empty())
+        {
+            p.loci.upload(chemistry.loci);
+            view.chemistry.loci = p.loci.data();
+            view.chemistry.locus_width = static_cast<unsigned int>(p.locus_names.size());
+            view.chemistry.chromatin = columns.allocate<chromatin_state>(slots, false, view.chemistry.locus_width);
+        }
+        view.chemistry.partition_shares = p.chemical_partition_shares.data();
+        if (chemistry.tracks_labels)
+            view.chemistry.labels = columns.allocate<fork_label>(slots);
+        if (chemistry.tracks_response)
+            view.chemistry.response = columns.allocate<fork_response_state>(slots);
+        if (chemistry.tracks_dormant_origins)
+            view.chemistry.dormant_origins = columns.allocate<real>(slots);
+        if (chemistry.tracks_fork_recovery)
+            view.chemistry.fork_recovery = columns.allocate<fork_recovery_state>(slots);
+        if (!chemistry.variation_targets.empty())
+        {
+            view.chemistry.variation_width = static_cast<unsigned int>(chemistry.variation_targets.size());
+            view.chemistry.variation = columns.allocate<production_variation_state>(slots, false,
+                                                                                     view.chemistry.variation_width);
+        }
+        bool growth = false, memory = false;
+        std::size_t stride = 0;
+        for (const auto& profile : chemistry.profiles)
+        {
+            growth |= profile.synthesis.solid_yield > 0;
+            memory |= profile.synthesis.memory_min > 0;
+            stride = std::max(stride, chemical_workspace::width(profile));
+        }
+        if (growth)
+            view.chemistry.growth = columns.allocate<protein_growth_state>(slots);
+        if (memory)
+            view.chemistry.maintenance = columns.allocate<maintenance_history>(slots);
+        if (stride > chemical_workspace::local_values)
+        {
+            // Reuse bounded scratch across batches, including mixed populations.
+            constexpr std::size_t max_bytes = 32u * 1024u * 1024u;
+            const auto bytes = std::min(max_bytes, p.field.devices.free_bytes(0) / 16);
+            const auto rows = bytes / sizeof(real) / stride;
+            if (!rows)
+                throw std::length_error("Chemistry row needs " + std::to_string(stride * sizeof(real)) +
+                                        " scratch bytes, budget is " + std::to_string(bytes));
+            p.chemical_stride = stride;
+            p.chemical_scratch.reserve(std::min<std::size_t>(rows, slots) * stride);
+        }
         if (const auto count = view.chemistry.removed_width())
         {
             p.removed_chemistry.reserve(count);

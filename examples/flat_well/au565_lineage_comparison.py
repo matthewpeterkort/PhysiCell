@@ -69,12 +69,13 @@ def daughter_outcome(intervals, age):
     raise ValueError("Incomplete daughter history")
 
 
-def compare_first_daughters(intervals, run, output):
+def compare_first_daughters(intervals, run, output, *, dose_nM):
     """Follow daughters born by hour 47 for an equal 48 h in both data sources."""
     cells = defaultdict(list)
     with intervals.open(newline="") as stream:
         for row in csv.DictReader(stream):
-            if float(row["dose_nM"]) or int(row["generation"]) != 1:
+            if (not math.isclose(float(row["dose_nM"]), dose_nM, abs_tol=1e-9, rel_tol=0)
+                    or int(row["generation"]) != 1):
                 continue
             key = row["plate"], row["file"], row["lineage"], row["cell_index"]
             start = float(row["phase_entry_hours"])
@@ -118,7 +119,7 @@ def compare_first_daughters(intervals, run, output):
             writer.writerow((plate, counts.total(), *(counts[name] for name in outcomes)))
 
 
-def compare(source, lineage_csv, vehicle, output):
+def compare(source, lineage_csv, vehicle, output, *, dose_nM):
     measured = defaultdict(list)
     for _, dose, time, relative, sg2, *_ in observations(source):
         if relative is not None and sg2 is not None:
@@ -144,8 +145,8 @@ def compare(source, lineage_csv, vehicle, output):
                 for group, hour, entered, advanced, censored in phase_exits(track, stop):
                     timing.writerow((plate, group, hour, entered, advanced, censored,
                                      advanced / entered if not censored else None, simulated[group, hour]))
-    compare_sisters(lineage_csv, vehicle / "native", output / "sisters.csv")
-    compare_first_daughters(lineage_csv, vehicle / "native", output / "daughters_48h.csv")
+    compare_sisters(lineage_csv, vehicle / "native", output, dose_nM=dose_nM)
+    compare_first_daughters(lineage_csv, vehicle / "native", output / "daughters_48h.csv", dose_nM=dose_nM)
 
 
 def main():
@@ -154,8 +155,9 @@ def main():
     parser.add_argument("lineage_csv", type=Path, help="Normalized intervals from au565_lineage_intervals.py")
     parser.add_argument("vehicle", type=Path, help="Native vehicle run directory with phase_exits.csv and native/")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--dose-nm", type=float, required=True, help="Select the explicit released interval dose")
     args = parser.parse_args()
-    compare(args.source, args.lineage_csv, args.vehicle, args.output)
+    compare(args.source, args.lineage_csv, args.vehicle, args.output, dose_nM=args.dose_nm)
 
 
 if __name__ == "__main__":

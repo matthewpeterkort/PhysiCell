@@ -2,11 +2,14 @@
 
 import csv
 import math
+from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 from physicell import (
     DNADamage,
+    InitialConditions,
     IntracellularChemistry,
     IntracellularReaction,
     IntracellularSpecies,
@@ -16,7 +19,8 @@ from physicell import (
     Replication,
     Snapshot,
 )
-from resident_cases import ROOT, launch, read_model, write_model
+from physicell.study import WellStudy
+from resident_cases import ROOT, launch, named, read_model, write_model
 
 EXAMPLE = ROOT / "examples/flat_well/mechanistic.yaml"
 CHECKPOINT = ROOT / "examples/flat_well/checkpoint.yaml"
@@ -28,6 +32,101 @@ def _run(model, destination, *flags):
                     "--snapshot-format", "compact", "--capacity", "8", *flags, timeout=120)
     assert result.returncode == 0, result.stderr + result.stdout
     return [Snapshot(path) for path in sorted(destination.glob("output*.json"))]
+
+
+@pytest.mark.gpu
+def test_hdhb_export_depends_on_cdk_activity(tmp_path):
+    example = ROOT / "examples/flat_well"
+    study = WellStudy.from_yaml(example / "study.yaml").with_profile(
+        example / "profiles/components/hdhb-reporter.yaml")
+    data = next(study.resolve()).model.settings
+    data["overall"]["max_time"] = 5
+    data["save"]["full_data"]["interval"] = 5
+    data.pop("medium_schedule", None)
+    phenotype = data["cell_definitions"][0]["phenotype"]
+    chemistry = phenotype["intracellular_chemistry"]
+    # Keep active kinase fixed to isolate transport and remove DNA synthesis.
+    del chemistry["replication"]
+    chemistry["reactions"] = [r for r in chemistry["reactions"]
+                              if r["name"].startswith("HDHB_")]
+    final_ratios = []
+    for label, amount in (("off", 0), ("on", 1)):
+        named(chemistry["species"], "cyclin_E_CDK2")["initial_fmol"] = amount
+        model = Model(settings=data)
+        model.configure_initial_conditions(InitialConditions(cells_per_type=1, load_positions=False))
+        path = tmp_path / f"{label}.yaml"
+        path.write_text(model.to_yaml())
+        frame = _run(path, tmp_path / label)[-1]
+        nucleus = frame.cell_column("chemical_pool_HDHB_nuclear").item()
+        cytoplasm = frame.cell_column("chemical_pool_HDHB_cytoplasmic").item()
+        assert nucleus + cytoplasm == pytest.approx(0.00011, rel=1e-5)
+        final_ratios.append(nucleus / cytoplasm)
+    assert final_ratios[1] < final_ratios[0]
+
+
+@pytest.mark.gpu
+def test_daughters_resume_dna_synthesis_after_mitogen_returns(tmp_path):
+    profile = ROOT / "examples/flat_well/profiles/epithelial.yaml"
+    restore_min = 140
+    traces = {}
+    for p21 in (0, 0.004):
+        for restored in (False, True):
+            data = yaml.safe_load(profile.read_text())["settings"]
+            data.update(
+                domain=dict(x_min=-80, x_max=80, y_min=-80, y_max=80, z_min=-80, z_max=80,
+                            dx=160, dy=160, dz=160, use_2D=True),
+                track_lineage=True,
+                save={"full_data": {"enable": True, "interval": 5}},
+            )
+            data["overall"]["max_time"] = 359
+            data["options"]["random_seed"] = 17
+            data["medium_schedule"] = [dict(time=5, substrate="mitogen", fraction=1, concentration=0)]
+            if restored:
+                data["medium_schedule"].append(
+                    dict(time=restore_min, substrate="mitogen", fraction=1, concentration=0.00004))
+            phenotype = data["cell_definitions"][0]["phenotype"]
+            phenotype["cycle"]["initial_phase"] = 3
+            pools = phenotype["intracellular_chemistry"]["species"]
+            # Seed a mother in M so both daughters inherit the same configured pools.
+            for name, amount in (("p21", p21), ("cyclin_D_CDK46", 0), ("cyclin_A_CDK", 0.00004)):
+                named(pools, name)["initial_fmol"] = amount
+            model = Model(settings=data)
+            model.configure_initial_conditions(InitialConditions(cells_per_type=1))
+            label = f"p21-{p21}-restore-{restored}"
+            path = tmp_path / f"{label}.yaml"
+            if restored:
+                path.write_text(model.to_yaml())
+            else:
+                write_model(model.settings, path)
+            frames = {f.simulation_time: f for f in _run(path, tmp_path / label)}
+            traces[p21, restored] = frames
+
+    def pools(frame, name):
+        return frame.cell_column("chemical_pool_" + name)
+
+    def onset(frames):
+        return next((t for t, frame in frames.items() if np.any(frame.cell_column("dna_nucleotide") > 0)),
+                    float("inf"))
+
+    for p21 in (0, 0.004):
+        deprived, restored = traces[p21, False], traces[p21, True]
+        before = restored[restore_min]
+        assert before.cell_column("dna_nucleotide").tolist() == [0, 0]
+        assert pools(restored[50], "CCND1_mRNA").min() > pools(before, "CCND1_mRNA").max() > 0
+        for pool in ("CCND1_mRNA", "cyclin_D_CDK46", "cyclin_E_CDK2", "phospho_Treslin_TopBP1"):
+            assert pools(restored[180], pool).sum() > pools(deprived[180], pool).sum()
+        assert restore_min < onset(restored) < onset(deprived)
+        assert restored[355].cell_column("dna_nucleotide").min() > 0
+        # Neither partition nor the reactions create a Treslin inventory.
+        for frames in (deprived, restored):
+            for time in (50, 180, 355):
+                assert sum(pools(frames[time], n).sum() for n in
+                           ("Treslin", "phospho_Treslin", "phospho_Treslin_TopBP1")) == pytest.approx(
+                               0.0001, rel=1e-4)
+    early, delayed = traces[0, True], traces[0.004, True]
+    assert pools(delayed[restore_min], "p21").min() > pools(early[restore_min], "p21").max()
+    assert pools(delayed[180], "cyclin_E_CDK2").sum() < pools(early[180], "cyclin_E_CDK2").sum()
+    assert onset(early) < onset(delayed)
 
 
 def _reference(frames):
@@ -243,6 +342,73 @@ def test_division_partitions_free_and_bound_material_and_resets_progress(tmp_pat
 
 
 @pytest.mark.gpu
+def test_binomial_division_partitions_one_counted_molecule_once(tmp_path):
+    model = read_model(EXAMPLE)
+    model.pop("medium_schedule")
+    model["overall"].update(max_time=1.625, dt_phenotype=0.25)
+    phenotype = model["cell_definitions"][0]["phenotype"]
+    phenotype.pop("metabolism")
+    phenotype["cycle"]["initial_phase"] = 3
+    phenotype["cycle"]["phase_durations"] = [
+        {"index": index, "value": duration, "fixed_duration": True}
+        for index, duration in enumerate((100, 0.5, 0.5, 0.5))
+    ]
+    phenotype["intracellular_chemistry"] = {
+        "species": [{"name": "counted", "initial_fmol": 1 / 602_214_076}],
+        "division_partition": [{"name": "molecule", "pools": ["counted"], "mode": "binomial"}],
+    }
+    configured = Model(settings=model)
+    configured.configure_initial_conditions(InitialConditions(cells_per_type=1, load_positions=False))
+    path = tmp_path / "binomial-division.yaml"
+    write_model(configured.settings, path)
+    frames = _run(path, tmp_path / "binomial-output")
+    before, after = next((a, b) for a, b in zip(frames, frames[1:]) if a.cell_count == 1 and b.cell_count == 2)
+    molecules = after.cell_column("chemical_pool_counted") * 602_214_076
+    assert sorted(np.rint(molecules).astype(int)) == [0, 1]
+    assert molecules.sum() == pytest.approx(1, abs=1e-6)
+
+
+@pytest.mark.gpu
+def test_empirical_division_uses_one_joint_share_row_for_both_sisters(tmp_path):
+    def run(fixed_first, label):
+        model = read_model(EXAMPLE)
+        model.pop("medium_schedule")
+        model["overall"].update(max_time=1.625, dt_phenotype=0.25)
+        phenotype = model["cell_definitions"][0]["phenotype"]
+        phenotype.pop("metabolism")
+        phenotype["cycle"]["initial_phase"] = 3
+        phenotype["cycle"]["phase_durations"] = [
+            {"index": index, "value": duration, "fixed_duration": True}
+            for index, duration in enumerate((100, 0.5, 0.5, 0.5))
+        ]
+        molecule = 1 / 602_214_076
+        empirical = {
+            "name": "paired", "pools": ["a", "b"], "mode": "empirical",
+            "shares": [{"a": 1, "b": 0}, {"a": 0, "b": 1}],
+        }
+        fixed = {"name": "unrelated", "pools": ["control"], "mode": "fixed_fraction", "fraction": 0.4}
+        phenotype["intracellular_chemistry"] = {
+            "species": [{"name": name, "initial_fmol": molecule} for name in ("a", "b", "control")],
+            "division_partition": [fixed, empirical] if fixed_first else [empirical, fixed],
+        }
+        configured = Model(settings=model)
+        configured.configure_initial_conditions(InitialConditions(cells_per_type=1, load_positions=False))
+        path = tmp_path / f"empirical-division-{label}.yaml"
+        write_model(configured.settings, path)
+        frames = _run(path, tmp_path / f"empirical-output-{label}")
+        return next((a, b) for a, b in zip(frames, frames[1:]) if a.cell_count == 1 and b.cell_count == 2)[1]
+
+    after = run(False, "empirical-first")
+    reordered = run(True, "fixed-first")
+    for frame in (after, reordered):
+        a = np.rint(frame.cell_column("chemical_pool_a") * 602_214_076).astype(int)
+        b = np.rint(frame.cell_column("chemical_pool_b") * 602_214_076).astype(int)
+        assert set(zip(a.tolist(), b.tolist())) == {(1, 0), (0, 1)}
+    assert after.cell_column("chemical_pool_a") == pytest.approx(reordered.cell_column("chemical_pool_a"))
+    assert after.cell_column("chemical_pool_b") == pytest.approx(reordered.cell_column("chemical_pool_b"))
+
+
+@pytest.mark.gpu
 def test_kinase_recovery_after_washout_and_restart_inside_the_hysteresis_band(tmp_path):
     model = Model.from_yaml(EXAMPLE, input_root=ROOT)
     settings = model.settings
@@ -392,7 +558,7 @@ def test_native_checkpoint_validation_rejects_invalid_couplings(tmp_path):
         ("regulator", {"units": "uM"}, "requires units mM"),
         ("regulator", {"name": "missing"}, "regulatory substrate"),
         ("regulator", {"hill": 0}, "Invalid reaction regulator"),
-        ("binding", {"reactants": {"Rb": 2}}, "two unit reactants"),
+        ("binding", {"reactants": {"Rb": 3}}, "two unit reactants"),
     ):
         model = read_model(CHECKPOINT)
         network = model["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
@@ -479,11 +645,23 @@ def test_study_exchange_receipts_and_checkpoint_through_refresh(tmp_path):
                     observation=replace(study.observation, interval_min=1))
     result = study.run(tmp_path / "results", executable=ROOT / "project_gpu", backend="integration",
                        revision="fixture", capacity=8, diagnostic=True, checkpoint_interval=3)
+    scratch = tmp_path / "scratch"
+    scratch.mkdir()
+    staged = study.run(tmp_path / "staged", executable=ROOT / "project_gpu", backend="integration",
+                       revision="fixture", capacity=8, diagnostic=True, checkpoint_interval=3,
+                       temporary_snapshots=scratch)
+    assert staged.read_bytes() == result.read_bytes()
+    assert not list(scratch.iterdir())
     with result.open() as stream:
         rows = [row for row in csv.DictReader(stream) if row["field"] == "well"]
     assert len(rows) == 12
     for case in study.resolve():
         directory = result.parent / case.key
+        saved = staged.parent / case.key
+        for name in ("bath.csv", "lifetimes.csv", "native/lineage.csv", "native/cell_fate.csv"):
+            assert (saved / name).read_bytes() == (directory / name).read_bytes()
+        assert (saved / "native/latest.pc").is_file()
+        assert not (saved / "native/final.json").exists()
         with (directory / "bath.csv").open() as stream:
             amounts = list(csv.DictReader(stream))
         assert max(abs(float(row["residual_fmol"])) for row in amounts) < 2e-6
@@ -518,6 +696,264 @@ def test_study_exchange_receipts_and_checkpoint_through_refresh(tmp_path):
             for key in ("active_forks", "stalled_forks", "origin_firing_time", "chemical_pool_dFdCTP", "dna_analog"):
                 np.testing.assert_array_equal(frame.cell_column(key), baseline.cell_column(key))
         assert resumed[-1].metadata["medium_changes_applied"] == 6
+
+
+def _finite_fork_settings():
+    settings = read_model(EXAMPLE)
+    del settings["medium_schedule"]
+    settings["overall"].update(dt_diffusion=1, dt_phenotype=1, dt_mechanics=1, max_time=8.5)
+    settings["save"]["full_data"]["interval"] = 1
+    phenotype = settings["cell_definitions"][0]["phenotype"]
+    del phenotype["metabolism"]
+    # Four moving forks at 20 million bp/min finish a 602214076 bp test
+    # template on minute eight. No kinase is left to start another origin.
+    phenotype["intracellular_chemistry"] = {
+        "substeps": 4,
+        "species": [{"name": "kinase"}, {"name": "nucleotide", "initial_fmol": 2}],
+        "replication": {"phase": 1, "exit_phase": 2, "nucleotide": "nucleotide", "forks": {
+            "entry_phase": 0, "licensed_origins": 8, "initial_fired_origins": 2, "max_concurrent_forks": 4,
+            "template_bp": 602214076, "nucleotides_per_bp": 1, "speed_bp_per_min": 20000000,
+            "late_kinase": "kinase", "late_firing_per_mM_min": 1, "stall_per_min": 0, "restart_per_min": 0,
+        }},
+    }
+    return settings
+
+
+@pytest.mark.gpu
+def test_recovery_enzymes_separate_activation_and_excision_in_the_same_well(tmp_path):
+    example = ROOT / "examples/flat_well"
+    study = WellStudy.from_yaml(example / "study.yaml")
+    for component in ("fork-recovery", "drug-recovery-enzymes", "dormant-origins", "caspase-turnover"):
+        study = study.with_profile(example / "profiles/components" / (component + ".yaml"))
+    _, treated = study.resolve()
+    model = treated.model
+    plate = tmp_path / "enzymes.csv"
+    plate.write_text(
+        "x,y,z,type,phase_index,phase_elapsed,pool_fmol.active_dCK,pool_fmol.active_MRE11\n"
+        "30,30,0,epithelial,1,0,0,0.0001\n"
+        "70,30,0,epithelial,1,0,0.0003,0\n"
+        "30,70,0,epithelial,1,0,0.0003,0.0001\n"
+    )
+    model.settings["initial_conditions"]["cell_positions"]["filename"] = str(plate)
+    path = tmp_path / "enzymes.yaml"
+    path.write_text(model.to_yaml())
+    frames = _run(path, tmp_path / "enzymes")
+    frame = next(f for f in frames if f.simulation_time == 60)
+    order = np.argsort(frame.cell_column("ID"))
+    activated = frame.cell_column("chemical_pool_dFdCTP")[order]
+    excised = frame.cell_column("chemical_pool_excised_gemcitabine")[order]
+    assert activated[0] == 0 and min(activated[1:]) > 0
+    assert excised[0] == excised[1] == 0 and excised[2] > 0
+    assert frame.cell_column("analog_blocked_forks")[order[1]] > 0
+
+
+@pytest.mark.gpu
+def test_dormant_origins_copy_after_stalling_without_restarting_existing_forks(tmp_path):
+    settings = _finite_fork_settings()
+    network = settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+    network["substeps"] = 1
+    network["species"].append({"name": "local", "initial_fmol": 1})
+    forks = network["replication"]["forks"]
+    # First four forks copy 80 Mbp then stall. Six spare origins can finish
+    # the remaining 220 Mbp, using the same nucleotide pool.
+    forks.update(template_bp=300000000, max_concurrent_forks=16, stall_per_min=100,
+                 dormant_origins=dict(kinase="local", firing_per_mM_min=1000, sites_per_stalled_fork=2,
+                                      regulators=[dict(source="substrate", name="compound", effect="activate",
+                                                       half=1, units="mM", hill=1)]))
+    path, checkpoint = tmp_path / "dormant.yaml", tmp_path / "dormant.pc"
+    write_model(settings, path)
+    blocked = _run(path, tmp_path / "blocked")[-1]
+    assert blocked.cell_column("fired_dormant_origins").item() == 0
+    assert blocked.cell_column("stalled_forks").item() == 4
+    assert blocked.cell_column("current_phase").item() == 10
+    settings["medium_schedule"] = [{"time": 2, "substrate": "compound", "fraction": 1, "concentration": 1}]
+    write_model(settings, path)
+    frames = _run(path, tmp_path / "rescue", "--checkpoint", checkpoint, "--checkpoint-interval", "5")
+    initial = Snapshot(tmp_path / "rescue" / "initial.json")
+    assert initial.cell_column("fired_dormant_origins").item() == 0
+    resumed = _run(path, tmp_path / "replay", "--resume", checkpoint)
+    assert resumed
+    for frame in (*frames, *resumed):
+        started = frame.simulation_time > 2
+        assert frame.cell_column("fired_dormant_origins").item() == (6 if started else 0)
+        assert frame.cell_column("fired_origins").item() == (8 if started else 2)
+        assert frame.cell_column("restarted_forks").item() == 0
+        assert frame.cell_column("dna_nucleotide").item() == pytest.approx(
+            (300000000 if started else 80000000) / 602214076, abs=1e-6)
+        assert (frame.cell_column("dna_nucleotide") + frame.cell_column("chemical_pool_nucleotide")).item() == pytest.approx(2)
+    assert frames[-1].cell_column("current_phase").item() == 12
+
+
+@pytest.mark.gpu
+def test_caspase9_timer_changes_execution_and_preserves_bound_inventory(tmp_path):
+    settings = _finite_fork_settings()
+    phenotype = settings["cell_definitions"][0]["phenotype"]
+    source = _drug_model().settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+    execution = source["intrinsic_apoptosis"]
+    execution.update(mode="last_site_cleavage", target_sites=4, activation3_per_mM_min=1,
+                     cleavage_per_mM_min=10, cytosolic_fraction=0.5)
+    names = ("pore", "mitochondrial_c", "cytosolic_c", "apaf", "loaded_apaf", "pro9", "active9", "pro3", "active3")
+    species = [dict(name=execution[k], inventory=named(source["species"], execution[k])["inventory"]) for k in names]
+    named(species, "active9").update(initial_fmol=1, inventory={"caspase9": 1, "cytochrome_c": 7, "Apaf": 7})
+    named(species, "pro3").update(initial_fmol=1)
+    species.append(dict(name="released9", inventory={"caspase9": 1}))
+    phenotype["intracellular_chemistry"] = dict(species=species, substeps=4, intrinsic_apoptosis=execution)
+    for label, rate in (("short", 100000), ("long", 0.1)):
+        execution["caspase9_timer"] = dict(released9="released9", release_per_min=rate)
+        path, run = tmp_path / (label + ".yaml"), tmp_path / label
+        write_model(settings, path)
+        frames = _run(path, run)
+        first = frames[0]
+        bound = first.cell_column("chemical_pool_active9").item()
+        assert bound == pytest.approx(math.exp(-rate), abs=1e-6)
+        assert bound + first.cell_column("chemical_pool_released9").item() == pytest.approx(1)
+        assert 7 * bound + first.cell_column("chemical_pool_loaded_Apaf").item() == pytest.approx(7)
+        with (run / "cell_fate.csv").open() as f:
+            events = [row["event"] for row in csv.DictReader(f)]
+        assert events.count("apoptosis_commitment") == events.count("death_onset") == int(label == "long")
+
+
+@pytest.mark.gpu
+def test_finite_forks_finish_after_kinase_loss_and_restart(tmp_path):
+    settings = _finite_fork_settings()
+    path, checkpoint = tmp_path / "fork.yaml", tmp_path / "fork.pc"
+    write_model(settings, path)
+    frames = _run(path, tmp_path / "original", "--checkpoint", checkpoint, "--checkpoint-interval", "5")
+    resumed = _run(path, tmp_path / "resumed", "--resume", checkpoint)
+    assert [f.simulation_time for f in resumed] == [6, 7, 8, 9]
+    for f in (*frames, *resumed):
+        expected = min(1, f.simulation_time * 80000000 / 602214076)
+        assert f.cell_column("dna_nucleotide").item() == pytest.approx(expected, abs=3e-6)
+        assert f.cell_column("chemical_pool_nucleotide").item() == pytest.approx(2 - expected, abs=3e-6)
+        assert f.cell_column("fired_origins").item() == 2
+        assert f.cell_column("current_phase").item() == (10 if f.simulation_time < 8 else 12)
+
+
+@pytest.mark.gpu
+def test_refeeding_cannot_remove_a_dna_bound_fork_block(tmp_path):
+    settings = _finite_fork_settings()
+    settings["overall"]["max_time"] = 10.5
+    settings["microenvironment_setup"]["substrates"].append({
+        "name": "repair", "units": "mM", "initial_condition": 0,
+        "physical_parameter_set": {"diffusion_coefficient": 0, "decay_rate": 0},
+    })
+    settings["medium_schedule"] = [
+        {"time": 2, "substrate": "compound", "fraction": 1, "concentration": 1},
+        {"time": 6, "substrate": "repair", "fraction": 1, "concentration": 1},
+    ]
+    phenotype = settings["cell_definitions"][0]["phenotype"]
+    phenotype["metabolism"] = {"uptake": [], "membrane": [
+        {"substrate": "compound", "kin": 20, "kout": 0, "transport_only": True},
+    ]}
+    chemistry = phenotype["intracellular_chemistry"]
+    dose = 2 / 602214076
+    chemistry["species"] = [{"name": "kinase"}, {"name": "nucleotide"},
+                            {"name": "supply", "substrate": "compound"},
+                            {"name": "analog", "initial_fmol": dose, "inventory": {"drug": 1}},
+                            {"name": "excised", "inventory": {"drug": 1}}]
+    chemistry["reactions"] = [{"name": "feed", "law": "first_order", "driver": "supply", "rate": 1,
+                               "reactants": {"supply": 1}, "products": {"nucleotide": 1}}]
+    replication = chemistry["replication"]
+    replication.update(analog="analog", analog_weight=1)
+    replication["forks"].update(stall_per_analog=1, recovery={
+        "shortage_restart_per_min": 0.5, "analog_repair_per_min": 0.2, "excised_analog": "excised",
+        "repair_regulators": [{"source": "substrate", "name": "repair", "effect": "activate",
+                              "half": 1, "hill": 1, "units": "mM"}],
+    })
+    path, checkpoint = tmp_path / "recovery.yaml", tmp_path / "recovery.pc"
+    write_model(settings, path)
+    frames = _run(path, tmp_path / "full", "--checkpoint", checkpoint, "--checkpoint-interval", "6")
+    resumed = _run(path, tmp_path / "resumed", "--resume", checkpoint)
+    at = {int(f.simulation_time): f for f in frames}
+    first, before_repair, after_repair = (at[t] for t in (1, 6, 8))
+    def read(frame, key):
+        return frame.cell_column(key).item()
+    assert read(first, "nucleotide_starved_forks") > 0
+    assert read(first, "analog_blocked_forks") > 0
+    assert read(before_repair, "nucleotide_starved_forks") < read(first, "nucleotide_starved_forks")
+    assert read(before_repair, "analog_blocked_forks") == read(first, "analog_blocked_forks")
+    assert read(before_repair, "chemical_pool_excised") == 0
+    assert read(after_repair, "analog_blocked_forks") < read(before_repair, "analog_blocked_forks")
+    assert read(after_repair, "chemical_pool_excised") > 0
+    for frame in frames:
+        assert (read(frame, "dna_analog") + read(frame, "chemical_pool_analog")
+                + read(frame, "chemical_pool_excised")) == pytest.approx(dose, abs=1e-13)
+    for a, b in zip(frames[-len(resumed):], resumed, strict=True):
+        for key in ("nucleotide_starved_forks", "analog_blocked_forks", "dna_analog", "chemical_pool_excised"):
+            np.testing.assert_array_equal(a.cell_column(key), b.cell_column(key))
+
+
+@pytest.mark.gpu
+def test_stalled_forks_resume_when_the_recovery_signal_returns(tmp_path):
+    settings = _finite_fork_settings()
+    settings["medium_schedule"] = [{"time": 4, "substrate": "compound", "fraction": 1, "concentration": 1}]
+    chemistry = settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+    chemistry["substeps"] = 1
+    forks = chemistry["replication"]["forks"]
+    forks.update(stall_per_min=100, restart_per_min=1, restart_regulators=[
+        {"source": "substrate", "name": "compound", "half": 1, "units": "mM", "effect": "activate", "hill": 1},
+    ])
+    path = tmp_path / "recovery.yaml"
+    write_model(settings, path)
+    gated = _run(path, tmp_path / "gated")
+    del forks["restart_regulators"]
+    write_model(settings, path)
+    fixed = _run(path, tmp_path / "fixed")
+    early = next(f for f in gated if f.simulation_time == 4)
+    ungated = next(f for f in fixed if f.simulation_time == 4)
+    assert early.cell_column("restarted_forks").item() == 0
+    assert early.cell_column("stalled_forks").item() == pytest.approx(4)
+    assert ungated.cell_column("restarted_forks").item() > 0
+    assert gated[-1].cell_column("restarted_forks").item() > 0
+    assert gated[-1].cell_column("dna_nucleotide").item() > early.cell_column("dna_nucleotide").item()
+    assert gated[-1].cell_column("fired_origins").item() == 2
+
+
+@pytest.mark.gpu
+def test_forks_wait_for_the_limiting_base_and_resume_from_the_well(tmp_path):
+    settings = _finite_fork_settings()
+    settings["overall"]["max_time"] = 14.5
+    settings["medium_schedule"] = [{"time": 6, "substrate": "compound", "fraction": 1, "concentration": 1}]
+    phenotype = settings["cell_definitions"][0]["phenotype"]
+    phenotype["metabolism"] = {"uptake": [], "membrane": [
+        {"substrate": "compound", "kin": 20, "kout": 0, "transport_only": True},
+    ]}
+    chemistry = phenotype["intracellular_chemistry"]
+    chemistry["species"].extend([
+        {"name": "source", "substrate": "compound", "inventory": {"A": 1}},
+        {"name": "A", "initial_fmol": 0.1875, "inventory": {"A": 1}},
+        {"name": "G", "initial_fmol": 1}, {"name": "T", "initial_fmol": 1},
+    ])
+    chemistry["reactions"] = [{"name": "supply", "law": "first_order", "driver": "source",
+                               "rate": 1, "reactants": {"source": 1}, "products": {"A": 1}}]
+    # One round costs 0.25 fmol of the primary nucleotide, 0.25 G, 0.75 A
+    # and 0.75 T. Only A starts below the required amount.
+    chemistry["replication"]["forks"].update(
+        nucleotides_per_bp=0.25, additional_nucleotides_per_bp={"A": 0.75, "G": 0.25, "T": 0.75})
+    path, checkpoint = tmp_path / "feed.yaml", tmp_path / "feed.pc"
+    write_model(settings, path)
+    frames = _run(path, tmp_path / "before", "--checkpoint", checkpoint, "--checkpoint-interval", "8")
+    resumed = _run(path, tmp_path / "restart", "--resume", checkpoint)
+    assert len(resumed) == 7
+    for frame in (*frames, *resumed):
+        t = frame.simulation_time
+        material = frame.well_material_fmol()
+        amounts = material["intracellular"]
+        copied = amounts["dna_nucleotide"]
+        assert copied + amounts["chemical_pool_nucleotide"] == pytest.approx(2, abs=5e-6)
+        assert copied + amounts["chemical_pool_G"] == pytest.approx(1, abs=5e-6)
+        assert 3 * copied + amounts["chemical_pool_T"] == pytest.approx(1, abs=5e-6)
+        total_a = 3 * copied + amounts["chemical_pool_A"] + amounts["membrane_compound"] + material["field"]["compound"]
+        assert total_a == pytest.approx(0.1875 + (64 if t > 6 else 0), abs=2e-5)
+        if 2 <= t <= 6:
+            assert copied == pytest.approx(0.0625, abs=2e-6)
+            assert frame.cell_column("current_phase").item() == 10
+        if t == 15:
+            assert copied == pytest.approx(0.25, abs=2e-6)
+            assert frame.cell_column("current_phase").item() == 12
+    for frame, replay in zip(frames[-len(resumed):], resumed, strict=True):
+        for label in ("chemical_pool_A", "dna_nucleotide", "replication_progress", "current_phase"):
+            np.testing.assert_array_equal(frame.cell_column(label), replay.cell_column(label))
 
 
 @pytest.mark.gpu
@@ -702,3 +1138,376 @@ def test_purified_enzyme_concentration_series_on_native_backend(tmp_path):
     assert len(rows) == 7
     assert rows[0]["native_uM_per_s"] == 0
     assert rows[2]["native_uM_per_s"] == pytest.approx(0.3 * 0.57 / 2, rel=2e-6)
+
+
+@pytest.mark.gpu
+def test_timed_dormant_firing_matches_the_same_preintervention_state(tmp_path):
+    from examples.flat_well.matched_history import require_common_history
+
+    cfg = _finite_fork_settings()
+    network = cfg["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+    network["species"].append({"name": "local", "initial_fmol": 1})
+    network["replication"]["forks"].update(
+        max_concurrent_forks=16, stall_per_min=0.05,
+        dormant_origins=dict(kinase="local", firing_per_mM_min=100, sites_per_stalled_fork=2,
+                             regulators=[dict(source="substrate", name="compound", effect="activate",
+                                              half=1, units="mM", hill=1)]))
+    frames = {}
+    for label, amount in (("sham", 0), ("repeat", 0), ("switch", 1)):
+        cfg["medium_schedule"] = [dict(time=5, substrate="compound", fraction=1, concentration=amount)]
+        path = tmp_path / (label + ".yaml")
+        write_model(cfg, path)
+        frames[label] = _run(path, tmp_path / label, "--checkpoint", tmp_path / (label + ".pc"),
+                             "--checkpoint-interval", "5")
+        if label != "sham":
+            require_common_history(tmp_path / "sham", tmp_path / label, at_min=5,
+                                   checkpoints=(tmp_path / "sham.pc", tmp_path / (label + ".pc")))
+    for a, b, c in zip(*frames.values(), strict=True):
+        for name in ("active_forks", "dna_nucleotide", "fired_dormant_origins"):
+            np.testing.assert_array_equal(a.cell_column(name), b.cell_column(name))
+            if a.simulation_time <= 5:
+                np.testing.assert_array_equal(a.cell_column(name), c.cell_column(name))
+    assert frames["switch"][-1].cell_column("fired_dormant_origins").item() > 0
+    assert frames["sham"][-1].cell_column("fired_dormant_origins").item() == 0
+
+
+@pytest.mark.gpu
+def test_fork_pulse_counts_first_restoration_once_and_keeps_chemistry_unchanged(tmp_path):
+    cfg = _finite_fork_settings()
+    network = cfg["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+    forks = network["replication"]["forks"]
+    forks.update(stall_per_min=100, restart_per_min=100)
+    network["substeps"] = 1
+    path = tmp_path / "label.yaml"
+    write_model(cfg, path)
+    baseline = _run(path, tmp_path / "unmarked")
+    forks["label_at_min"] = 0
+    write_model(cfg, path)
+    original = _run(path, tmp_path / "pulse", "--checkpoint", tmp_path / "pulse.pc", "--checkpoint-interval", "5")
+    replay = _run(path, tmp_path / "restored", "--resume", tmp_path / "pulse.pc")
+    for a, b in zip(baseline, original, strict=True):
+        for key in ("dna_nucleotide", "active_forks", "stalled_forks", "restarted_forks"):
+            np.testing.assert_array_equal(a.cell_column(key), b.cell_column(key))
+    for frame in (original[-1], replay[-1]):
+        assert frame.cell_column("pulse_first_stops").item() == 4
+        assert frame.cell_column("pulse_first_resumed").item() == 4
+        assert frame.cell_column("pulse_repeat_stops").item() > 4
+
+
+@pytest.mark.gpu
+def test_fork_response_separates_extension_gap_and_protection(tmp_path):
+    def run(name, route, enzyme=0.01, protector=0, kinase=0):
+        settings = _finite_fork_settings()
+        network = settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+        network["substeps"] = 1
+        amounts = {"drug": 0.01, "pol": enzyme, "bound": 0, "kin": kinase, "primase": 1,
+                   "fill": 0, "motor": 1, "restore": 0, "shield": protector, "held": 0,
+                   "nuclease": 1, "energy": 1, "spent": 0, "removed": 0, "removed_drug": 0}
+        network["species"].extend(dict(name=k, initial_fmol=v) for k, v in amounts.items())
+        replication = network["replication"]
+        replication.update(analog="drug", analog_weight=1)
+        forks = replication["forks"]
+        forks.update(stall_per_analog=1, recovery=dict(shortage_restart_per_min=0), label_at_min=0)
+        if route == "extend":
+            forks["tolerance"] = dict(polymerase="pol", bound_polymerase="bound", tract_bp=1000000,
+                                      speed_bp_per_min=10000000, recruitment_per_mM_min=100000,
+                                      release_per_min=0, regulators=[dict(source="species", name="kin",
+                                      effect="inhibit", half=0.001, units="mM", hill=4)])
+        if route == "skip":
+            forks["repriming"] = dict(primase="primase", fill_enzyme="fill", gap_bp=1000,
+                                      recruitment_per_mM_min=10000, fill_bp_per_min=10, exit_policy="block")
+        if route == "reverse":
+            forks["remodeling"] = dict(
+                obstruction="analog", remodeler="motor", restorer="restore", protector="shield",
+                bound_protector="held", nuclease="nuclease", energy_pool="energy", spent_energy_pool="spent",
+                reversal_per_mM_min=10000, restore_per_mM_min=100, binding_per_mM_min=10000,
+                release_per_min=0, collapse_per_min=0, degradation_bp_per_min=10000,
+                accessible_bp=100000, atp_per_reversal=10, atp_per_restoration=10,
+                nuclease_turnover_per_min=10, products={"nucleotide": "removed", "drug": "removed_drug"})
+        network.update(IntracellularChemistry._read(network)._settings())
+        path, checkpoint = tmp_path / (name + ".yaml"), tmp_path / (name + ".pc")
+        write_model(settings, path)
+        frames = _run(path, tmp_path / name, "--checkpoint", checkpoint, "--checkpoint-interval", "5")
+        replay = _run(path, tmp_path / (name + "-replay"), "--resume", checkpoint)
+        for column in ("active_forks", "dna_analog", "fork_engaged", "fork_gaps", "fork_reversed", "fork_degraded"):
+            np.testing.assert_array_equal(replay[-1].cell_column(column), frames[-1].cell_column(column))
+        return lambda column: frames[-1].cell_column(column).item()
+
+    extend = run("active", "extend")
+    assert extend("fork_bypasses") > 0 and extend("fork_gaps") == 0
+    assert extend("chemical_pool_pol") + extend("chemical_pool_bound") == pytest.approx(0.01)
+    assert extend("dna_analog") + extend("chemical_pool_drug") == pytest.approx(0.01)
+    assert run("depleted", "extend", enzyme=0)("fork_bypasses") == 0
+    assert run("inhibited", "extend", kinase=1)("fork_bypasses") < extend("fork_bypasses")
+    skip = run("skip", "skip")
+    assert skip("fork_gaps") == pytest.approx(skip("fork_reprimed") * 1000)
+    assert skip("fork_gaps") > 0 and skip("fork_bypasses") == 0
+    exposed = run("exposed", "reverse")
+    shielded = run("shielded", "reverse", protector=1)
+    assert exposed("fork_reversed") > 0 and exposed("fork_degraded") > shielded("fork_degraded")
+    assert exposed("chemical_pool_removed") + exposed("chemical_pool_removed_drug") == pytest.approx(
+        exposed("fork_degraded") / 602214076)
+    assert exposed("chemical_pool_nucleotide") + exposed("dna_nucleotide") + exposed("chemical_pool_removed") == pytest.approx(2)
+
+
+
+@pytest.mark.gpu
+def test_chromatin_controls_paid_transcription_and_erasure_after_switch(tmp_path):
+    def run(erase):
+        settings = _finite_fork_settings()
+        settings["medium_schedule"] = [{"time": 2, "substrate": "compound", "fraction": 1, "concentration": 1}]
+        network = settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+        network["record_fluxes"] = True
+        network["species"] += [{"name": "precursor", "initial_fmol": 1}, {"name": "message"}]
+        network["reactions"] = [dict(name="transcribe", rate=0.05, reactants={"precursor": 1}, products={"message": 1})]
+        network["chromatin"] = [dict(name="reporter", transcription=["transcribe"], initial_accessible=0,
+            initial_persistent=1, initial_reversible=0, accessible_output=1, reversible_output=0, persistent_output=0,
+            write_per_min=0, lock_per_min=0, reopen_per_min=0, erase_per_min=erase, maintenance=1,
+            eraser=[dict(source="substrate", name="compound", units="mM", half=1, effect="activate", hill=1)])]
+        path, checkpoint = tmp_path / f"{erase}.yaml", tmp_path / f"{erase}.pc"
+        write_model(settings, path)
+        frames = _run(path, tmp_path / str(erase), "--checkpoint", checkpoint, "--checkpoint-interval", "5")
+        replay = _run(path, tmp_path / f"replay-{erase}", "--resume", checkpoint)
+        for column in ("chromatin_persistent_reporter", "chemical_pool_message"):
+            np.testing.assert_array_equal(replay[-1].cell_column(column), frames[-1].cell_column(column))
+        assert frames[0].cell_column("chemical_pool_message").item() == 0
+        for frame in frames:
+            exposure = max(0, frame.simulation_time - 2)
+            expected = math.exp(-0.5 * erase * exposure)
+            assert frame.cell_column("chromatin_persistent_reporter").item() == pytest.approx(expected, abs=2e-6)
+        return frames[-1]
+
+    locked = run(0)
+    erased = run(math.log(2) / 3)
+    assert locked.cell_column("chemical_pool_message").item() == 0
+    message = erased.cell_column("chemical_pool_message").item()
+    assert message > 0
+    assert message + erased.cell_column("chemical_pool_precursor").item() == pytest.approx(1)
+
+
+@pytest.mark.gpu
+def test_synthetic_mediator_from_finite_precursor_to_receiver(tmp_path):
+    def run(name, secretion=2, sensing=0.5):
+        model = read_model(ROOT / "examples/flat_well/withdrawal-mediator.yaml")
+        sender, receiver = model["cell_definitions"]
+        sender["phenotype"]["metabolism"]["membrane"][0]["kout"] = secretion
+        receiver["phenotype"]["intracellular_chemistry"]["reactions"][0]["rate"] = sensing
+        path = tmp_path / (name + ".yaml")
+        write_model(model, path)
+        frames = _run(path, tmp_path / name)
+        before = next(frame for frame in frames if frame.simulation_time == 4)
+        after = next(frame for frame in frames if frame.simulation_time == 5)
+        amounts = before.well_material_fmol()
+        cells = amounts["intracellular"]
+        total = amounts["field"]["ligand"] + cells["membrane_ligand"] + cells["chemical_pool_precursor"]
+        assert total == pytest.approx(1, abs=2e-6)
+        return amounts["field"]["ligand"], cells["chemical_pool_active"], after.well_material_fmol()["field"]["ligand"]
+
+    medium, active, after = run("open")
+    assert medium > after and active > 0
+    assert run("sealed", secretion=0)[:2] == (0, 0)
+    assert run("insensitive", sensing=0)[:2] == pytest.approx((medium, 0))
+
+
+@pytest.mark.gpu
+def test_reversible_carrier_shares_one_voxel_and_washes_out(tmp_path):
+    from physicell import MembraneExchange, Metabolism, ReversibleCarrier
+
+    def run(label, capacity, competitor):
+        settings = _finite_fork_settings()
+        medium = settings["microenvironment_setup"]["substrates"]
+        medium[0]["initial_condition"] = 0.01
+        medium.append({**medium[0], "name": "competitor", "initial_condition": competitor})
+        settings["medium_schedule"] = [
+            dict(time=4, substrate="compound", fraction=1, concentration=0),
+            dict(time=4, substrate="competitor", fraction=1, concentration=0)]
+        plate = tmp_path / "plate.csv"
+        plate.write_text("x,y,z,type\n-10,0,0,cancer\n10,0,0,cancer\n")
+        settings["initial_conditions"]["cell_positions"]["filename"] = str(plate)
+        phenotype = settings["cell_definitions"][0]["phenotype"]
+        phenotype["metabolism"] = Metabolism(uptake=(), membrane=[MembraneExchange(
+            substrate="compound", transport_only=True, kin=0, kout=0,
+            carrier=ReversibleCarrier(capacity_fmol_per_min=capacity, half_mM=0.01,
+                                      competitor="competitor", competitor_half_mM=0.001))])._settings()
+        path = tmp_path / (label + ".yaml")
+        write_model(settings, path)
+        frames = _run(path, tmp_path / label)
+        before = next(f for f in frames if f.simulation_time == 4)
+        material = before.well_material_fmol()
+        total = material["field"]["compound"] + material["intracellular"]["membrane_compound"]
+        assert total == pytest.approx(0.64, abs=3e-6)
+        a, b = before.cell_column("intracellular_compound")
+        assert a == pytest.approx(b, abs=1e-6)
+        return a, frames[-1].cell_column("intracellular_compound")[0]
+
+    open_pool, washed = run("open", 0.01, 0)
+    assert open_pool > washed >= 0
+    assert run("competitive", 0.01, 0.1)[0] < open_pool
+    assert run("disabled", 0, 0) == (0, 0)
+    assert run("limiting", 100, 0)[0] > 0
+
+
+@pytest.mark.gpu
+def test_named_break_repair_controls_checkpoint_and_replay(tmp_path):
+    def run(label, enzyme):
+        settings = _finite_fork_settings()
+        network = settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+        network["species"] += [dict(name="repair", initial_fmol=enzyme),
+                               dict(name="inactive", initial_fmol=1), dict(name="active")]
+        network["lesion_classes"] = [
+            dict(lesion_class="breaks", daughter_fraction=0.5, repair_routes=[
+                dict(name="joining", enzyme="repair", turnover_per_min=1, rate_per_min=math.log(2))]),
+            dict(lesion_class="oxidative", daughter_fraction=0.25, initial_lesions=5)]
+        network["reactions"] = [dict(name="sense", driver="inactive", law="first_order", rate=0.1,
+            reactants={"inactive": 1}, products={"active": 1},
+            regulators=[dict(source="lesion", name="breaks", units="lesions", half=2, effect="activate", hill=1)])]
+        plate = tmp_path / "damage.csv"
+        plate.write_text("x,y,z,type,dna_lesions.breaks\n0,0,0,cancer,8\n")
+        settings["initial_conditions"]["cell_positions"]["filename"] = str(plate)
+        path, cp = tmp_path / (label + ".yaml"), tmp_path / (label + ".pc")
+        write_model(settings, path)
+        frames = _run(path, tmp_path / label, "--checkpoint", cp, "--checkpoint-interval", "5")
+        replay = _run(path, tmp_path / (label + "-resume"), "--resume", cp)
+        for frame in frames:
+            breaks = frame.cell_column("dna_lesions_cancer.breaks").item()
+            paid = frame.cell_column("dna_repair_cancer.breaks_joining").item()
+            assert breaks == pytest.approx(8 * 0.5 ** frame.simulation_time if enzyme else 8, rel=2e-5)
+            assert breaks + paid == pytest.approx(8, abs=1e-5)
+            assert frame.cell_column("dna_lesions_cancer.oxidative").item() == 5
+        for column in ("chemical_pool_active", "dna_lesions_cancer.breaks", "dna_repair_cancer.breaks_joining"):
+            np.testing.assert_array_equal(replay[-1].cell_column(column), frames[-1].cell_column(column))
+        return frames[-1].cell_column("chemical_pool_active").item()
+
+    assert run("repair", 0.01) < run("no_repair", 0)
+
+
+@pytest.mark.gpu
+def test_dctp_feedback_acts_before_incorporation(tmp_path):
+    profile = ROOT / "examples/flat_well/profiles/components/dctp-feedback.yaml"
+    feedback = read_model(profile)["settings"]["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+    def run(label, dctp, enabled):
+        settings = _finite_fork_settings()
+        network = settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+        del network["replication"]
+        network["species"] = [dict(name=name, initial_fmol=value)
+                              for name, value in (("parent", 1), ("dCTP", dctp), ("dFdCMP", 0), ("ATP", 1), ("ADP", 0))]
+        request = dict(name="first_phosphate", law="mass_action", rate=0.01,
+                       reactants={"parent": 1, "ATP": 1}, products={"dFdCMP": 1, "ADP": 1})
+        if enabled:
+            request.update(feedback["reactions"][0])
+        network["reactions"] = [request]
+        path = tmp_path / (label + ".yaml")
+        write_model(settings, path)
+        first = _run(path, tmp_path / label)[0]
+        amount = first.cell_column("chemical_pool_dFdCMP").item()
+        assert amount == pytest.approx(first.cell_column("chemical_pool_ADP").item())
+        return amount
+    baseline = run("reference", 0, False)
+    assert run("without_feedback", 1, False) == baseline
+    assert run("with_feedback", 1, True) < run("zero_dctp", 0, True) == baseline
+
+
+@pytest.mark.gpu
+def test_delayed_termination_requires_an_extra_base_and_preserves_tracer(tmp_path):
+    def run(label, extra, extension):
+        settings = _finite_fork_settings()
+        network = settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+        network["substeps"] = 1
+        network["species"].append({"name": "analog", "initial_fmol": 2})
+        network["replication"].update(analog="analog", analog_weight=1)
+        forks = network["replication"]["forks"]
+        forks.update(stall_per_analog=1, label_at_min=0, recovery={"shortage_restart_per_min": 0},
+                     termination={"extension_nt": extra, "extension_per_min": extension})
+        path, cp = tmp_path / (label + ".yaml"), tmp_path / (label + ".pc")
+        write_model(settings, path)
+        frames = _run(path, tmp_path / label, "--checkpoint", cp, "--checkpoint-interval", "5")
+        replay = _run(path, tmp_path / (label + "-resume"), "--resume", cp)
+        for column in ("fork_pending_extension", "fork_masked_total", "analog_blocked_forks", "dna_analog"):
+            np.testing.assert_array_equal(frames[-1].cell_column(column), replay[-1].cell_column(column))
+        assert frames[-1].cell_column("pulse_first_stops").item() == pytest.approx(4)
+        assert frames[-1].cell_column("pulse_first_resumed").item() == 0
+        return frames
+
+    immediate = run("immediate", 0, 0)
+    waiting = run("waiting", 1, 0)
+    delayed = run("delayed", 1, 1)
+    assert immediate[-1].cell_column("analog_blocked_forks").item() == pytest.approx(4)
+    assert waiting[-1].cell_column("fork_pending_extension").item() == pytest.approx(4)
+    assert waiting[-1].cell_column("analog_blocked_forks").item() == 0
+    for frame in delayed:
+        expected = 4 * math.exp(-(frame.simulation_time - 1))
+        assert frame.cell_column("fork_pending_extension").item() == pytest.approx(expected, abs=2e-6)
+        assert frame.cell_column("fork_masked_total").item() == pytest.approx(4 - expected, abs=2e-6)
+        assert frame.cell_column("analog_blocked_forks").item() == pytest.approx(4 - expected, abs=2e-6)
+        assert frame.cell_column("dna_analog").item() * 602214076 == pytest.approx(4, abs=2e-5)
+
+
+@pytest.mark.gpu
+def test_damage_response_pulse_preserves_common_history_and_replays(tmp_path):
+    from examples.flat_well.matched_history import require_common_history
+    from examples.flat_well.variation import comparison
+
+    base = ROOT / "examples/flat_well"
+    (tmp_path / "concentrations.csv").write_text("Gemcitabine,0,0.25,1,2.5,5,10,30,100\n")
+    study = dict(comparison(tmp_path, base / "variation_plate.csv", tmp_path, "response",
+                            config=base / "damage-response.yaml", seeds=(17,), reserve_min=30))["lognormal-empirical"]
+    _, case = study.resolve()
+    plate = tmp_path / "single.csv"
+    with Path(case.positions).open() as src, plate.open("w") as dst:
+        rows = csv.DictReader(src)
+        writer = csv.DictWriter(dst, rows.fieldnames)
+        writer.writeheader()
+        writer.writerow(next(row for row in rows if row["phase_index"] == "1"))
+    settings = case.model.settings
+    settings["initial_conditions"]["cell_positions"]["filename"] = str(plate)
+    settings["overall"]["max_time"] = 38.5
+    settings["save"]["full_data"]["interval"] = 1
+    network = settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+    network["replication"]["forks"]["label_at_min"] = 3
+    results = {}
+    for label, concentration in (("continuous", 1e-5), ("sham", 1e-5), ("washout", 0)):
+        settings["medium_schedule"] = [
+            dict(time=4, substrate="drug", fraction=1, concentration=1e-5),
+            dict(time=20, substrate="drug", fraction=1, concentration=concentration)]
+        path, cp = tmp_path / (label + ".yaml"), tmp_path / (label + ".pc")
+        path.write_text(case.model.to_yaml())
+        frames = _run(path, tmp_path / label, "--checkpoint", cp, "--checkpoint-interval", "20")
+        if label != "continuous":
+            require_common_history(tmp_path / "continuous", tmp_path / label, at_min=20,
+                                   checkpoints=(tmp_path / "continuous.pc", cp))
+        results[label] = frames[-1]
+    resumed = _run(path, tmp_path / "resumed", "--resume", cp)
+    for column in ("pulse_labeled", "pulse_first_resumed", "pulse_new_origins", "fork_masked_total",
+                   "fork_cleaved", "dna_lesions_epithelial.breaks", "chemical_pool_active_ATM",
+                   "chemical_pool_dFdCTP", "dna_analog", "replication_progress"):
+        np.testing.assert_array_equal(results["continuous"].cell_column(column), results["sham"].cell_column(column))
+        np.testing.assert_array_equal(results["washout"].cell_column(column), resumed[-1].cell_column(column))
+    assert results["washout"].cell_column("pulse_labeled").item() > 0
+    assert results["washout"].cell_column("dna_analog").item() > 0
+    assert results["washout"].cell_column("intracellular_drug").item() < results["continuous"].cell_column("intracellular_drug").item()
+
+
+@pytest.mark.gpu
+def test_g1_challenge_restores_mitogen_to_matched_live_cells(tmp_path):
+    from dataclasses import replace
+
+    study = WellStudy.from_yaml(ROOT / "examples/flat_well/g1-challenge.yaml")
+    plan = study.observation
+    rule = replace(plan.withdrawal, followup_min=360)
+    study = replace(study, observation=replace(plan, withdrawal=rule),
+                    protocol=replace(study.protocol, end_min=rule.end))
+    out = tmp_path / "challenge"
+    study.run(out, executable=ROOT / "project_gpu", backend="integration",
+              revision="fixture", capacity=8, diagnostic=True)
+    values = {}
+    for case in study.resolve():
+        with (out / case.key / "withdrawal.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        assert len(rows) == 2
+        assert all(row["challenge_phase"] == "G1" and not row["first_energy_shortfall_min"] for row in rows)
+        values[case.well.name] = rows
+    for a, b in zip(values["maintained"], values["released"], strict=True):
+        assert a["challenge_chemical_pool_p16"] == b["challenge_chemical_pool_p16"]
+        assert float(a["final_chemical_pool_p16"]) > float(b["final_chemical_pool_p16"])
+        assert a["outcome"] == "viable_withdrawal"
+        assert b["outcome"] == "reentry"

@@ -6,7 +6,9 @@ For any simulator feature or engine review, read [design-engine-features](.agent
 
 The engine enforces conservation and shared resource budgets. Model authors choose the mechanisms and supply explicit fields, rates, thresholds, yields, and couplings with units. Keep example values out of engine defaults. A numerical test shows that the simulator follows its inputs. It cannot establish biological validity.
 
-Finish feature work once the requested controls and their observable effects are verified. Compare with study measurements only when the user asks. Fitting parameters requires a separate explicit request.
+For a requested simulation fix, follow [physicell-reality](.agents/skills/physicell-reality/SKILL.md) through implementation and verification in the original scenario. Check every requested outcome, its controls and affected downstream behavior. Reopen failures exposed by integration and continue until the checks pass or a specific blocker remains. Keep plan-only requests scoped to the plan. Compare with study measurements only when the user asks. Fitting parameters requires a separate explicit request.
+
+When a simulation disagrees with an experiment, ask why before changing any rates. Use [physicell-reality](.agents/skills/physicell-reality/SKILL.md) to trace the first differing event. Check the observation method, numerical convergence and material balances. Use primary research to connect a causal intervention to a measurable intermediate, the engine transition and the outcome. Test competing explanations with matched controls at fixed kinetics. Distinguish a simulator defect, a mechanism the engine cannot express, a missing connection in the study profile and a missing measurement. State what evidence would separate the remaining explanations.
 
 ## Model configuration
 
@@ -30,6 +32,9 @@ Use [Where to change the code](docs/engine-architecture.md#where-to-change-the-c
 
 ## Fast iteration
 
+- Start an assay investigation with the saved outputs and plots. Identify the first divergence in time and the intermediate event or pool that could explain it. Share the updated comparison as soon as it is available.
+- Use small temporary Python scripts to construct and run matched input variants on the existing executable. Keep the seed and unrelated inputs fixed. Disable or restore a mechanism, change the timing of a physical intervention, or compare a published alternative. Plot the result against the reference and inspect the intermediate signal before choosing the next control. Never edit measured observations or predictions to make a comparison agree.
+- Escalate from a lifetime or a reduced well to larger runs when the discrepancy depends on scale. When a pair of distinct physical interventions yields the same result because the engine cannot express one of them, implement the missing distinction and reproduce that pair before widening the run. Use numerical tests to verify the mechanism and return promptly to the assay-level diagnostic.
 - Use a small independent Python calculation to check changes to equations.
 - Reuse the built CLI or native Python extension for Python, YAML, and input data edits. Run the relevant check directly. These changes do not require a native rebuild.
 - When a native change needs verification, build incrementally in the existing directory for that backend and precision. Keep compiler flags stable and reuse the installed Kokkos libraries and local SYCL kernel cache. Build the CLI or Python extension required by the check.

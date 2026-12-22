@@ -2,18 +2,26 @@
 
 from __future__ import annotations
 
+import copy
 import csv
+import hashlib
 import itertools
 import math
 import re
+import shutil
 import subprocess
+import tempfile
 from collections.abc import Mapping
-from dataclasses import asdict, dataclass, field
+from contextlib import nullcontext
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
+from time import perf_counter
 
-from .assay import FieldOfView, _assay_frames, _enabled, _steps
+from .assay import FieldOfView, _assay_frames, _enabled, _steps, _validate_seeds
+from .founders import FounderMaterialization, FounderPlan, _derived_seed, materialize_founder_csv
 from .model import Domain, InitialConditions, Model
 from .runner import _read_result
+from .withdrawal import WithdrawalObservation
 from .study_profiles import Evidence, Profile, canonical, digest, fingerprint, read_input, resolve_profiles
 
 _NM = {"nM": 1, "uM": 1e3, "µM": 1e3, "μM": 1e3, "mM": 1e6}
@@ -28,7 +36,8 @@ class Well:
 
     def __post_init__(self):
         if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", self.name) or not self.replicate or not self.control
-                or not self.doses_nM or any(isinstance(v, bool) or not math.isfinite(v) or v < 0
+                or not self.doses_nM or any(isinstance(v, bool) or not isinstance(v, (int, float))
+                                            or not math.isfinite(v) or v < 0
                                             for v in self.doses_nM.values())):
             raise ValueError("Require safe well IDs, replicate, control and nonnegative doses")
 
@@ -43,9 +52,47 @@ class Exchange:
 
     def __post_init__(self):
         if (not math.isfinite(self.time_min) or self.time_min < 0 or not 0 < self.fraction <= 1
-                or not self.fresh_nM or any(v != "dose" and (isinstance(v, bool) or not math.isfinite(v) or v < 0)
-                                             for v in self.fresh_nM.values())):
+                or not self.fresh_nM or any(v != "dose" and (isinstance(v, bool)
+                    or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0)
+                    for v in self.fresh_nM.values())):
             raise ValueError("Invalid time, replacement fraction or medium concentration")
+
+
+@dataclass(frozen=True, kw_only=True)
+class ReplicateInput:
+    """Optional starting positions and simulation seeds for one biological replicate."""
+
+    positions: str | None = None
+    seeds: tuple[int, ...] | None = None
+
+    def __post_init__(self):
+        if self.positions is not None and (not isinstance(self.positions, str) or not self.positions.strip()):
+            raise ValueError("A replicate positions input must be a nonempty path")
+        if self.seeds is not None:
+            _validate_seeds(self.seeds)
+
+    @classmethod
+    def read(cls, data):
+        return cls(**{**data, "seeds": tuple(data["seeds"]) if data.get("seeds") is not None else None})
+
+
+@dataclass(frozen=True, kw_only=True)
+class GasTransfer:
+    """Exchange with a gas reservoir at the free surface of a vertically mixed well."""
+
+    substrate: str
+    equilibrium_nM: float
+    velocity_um_per_min: float
+    interval_min: float
+
+    def __post_init__(self):
+        if (not self.substrate or self.interval_min <= 0 or any(
+                isinstance(value, bool) or not math.isfinite(value) or value < 0
+                for value in (self.equilibrium_nM, self.velocity_um_per_min, self.interval_min))):
+            raise ValueError("Invalid gas transfer parameters")
+
+    def fraction(self, depth_um):
+        return -math.expm1(-self.velocity_um_per_min * self.interval_min / depth_um)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -60,9 +107,13 @@ class WellProtocol:
     exchanges: tuple[Exchange, ...]
     wells: tuple[Well, ...]
     evidence: Evidence
+    initial_nM: Mapping[str, float] | None = None
+    replicate_inputs: Mapping[str, ReplicateInput] = field(default_factory=dict)
     positions: str | None = None
     mesh_xy: tuple[int, int] = (1, 1)
     mixing: str = "vertically_mixed"
+    gas_transfer: tuple[GasTransfer, ...] = ()
+    founders: FounderPlan | None = None
 
     def __post_init__(self):
         if not self.name or not self.revision or self.mixing != "vertically_mixed":
@@ -72,12 +123,29 @@ class WellProtocol:
                 or type(self.plated_cells) is not int or self.plated_cells < 0
                 or len(self.mesh_xy) != 2 or not all(type(v) is int and v > 0 for v in self.mesh_xy)):
             raise ValueError("Invalid volume range, area, horizon, initial count or mesh")
+        if (not all(isinstance(gas, GasTransfer) for gas in self.gas_transfer)
+                or len({gas.substrate for gas in self.gas_transfer}) != len(self.gas_transfer)):
+            raise ValueError("Declare at most one gas transfer law per substrate")
+        if self.founders is not None and not isinstance(self.founders, FounderPlan):
+            raise ValueError("Founder inputs must be a FounderPlan")
         times = [event.time_min for event in self.exchanges]
         if times != sorted(set(times)) or self.treatment_min not in times or times[-1] >= self.end_min:
             raise ValueError("Supply ordered, batched exchanges including treatment and before the endpoint")
         by_name = {w.name: w for w in self.wells}
         if not by_name or len(by_name) != len(self.wells):
             raise ValueError("Require unique well identities")
+        replicates = {well.replicate for well in self.wells}
+        if any(not isinstance(name, str) or not name for name in self.replicate_inputs):
+            raise ValueError("Replicate input IDs must be nonempty strings")
+        if set(self.replicate_inputs) - replicates:
+            raise ValueError(f"Unknown replicate inputs: {sorted(set(self.replicate_inputs) - replicates)}")
+        if any(not isinstance(value, ReplicateInput) for value in self.replicate_inputs.values()):
+            raise ValueError("Replicate inputs must be ReplicateInput records")
+        if self.initial_nM is not None and (not self.initial_nM or any(
+            isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0
+            for value in self.initial_nM.values()
+        )):
+            raise ValueError("Pre-dose concentrations must be a nonempty map of finite nonnegative nM values")
         fields = {k for event in self.exchanges for k, v in event.fresh_nM.items() if v == "dose"}
         for well in self.wells:
             control = by_name.get(well.control)
@@ -89,8 +157,12 @@ class WellProtocol:
     def read(cls, data):
         return cls(**{**data, "volumes_ml": tuple(data["volumes_ml"]),
                       "mesh_xy": tuple(data.get("mesh_xy", (1, 1))),
+                      "gas_transfer": tuple(GasTransfer(**x) for x in data.get("gas_transfer", ())),
                       "exchanges": tuple(Exchange(**x) for x in data["exchanges"]),
-                      "wells": tuple(Well(**x) for x in data["wells"]), "evidence": Evidence(**data["evidence"])})
+                      "wells": tuple(Well(**x) for x in data["wells"]), "evidence": Evidence(**data["evidence"]),
+                      "founders": FounderPlan.read(data["founders"]) if data.get("founders") is not None else None,
+                      "replicate_inputs": {name: ReplicateInput.read(value)
+                                           for name, value in data.get("replicate_inputs", {}).items()}})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -105,6 +177,8 @@ class ObservationPlan:
     bands: Mapping[str, float] = field(default_factory=dict)
     fields: tuple[FieldOfView, ...] = ()
     cell_readouts: tuple[str, ...] = ()
+    local_field_substrates: tuple[str, ...] = ()
+    transition_readouts: tuple[str, ...] = ()
     phase_lag_min: float = 0
     death_lag_min: float = 0
     excluded_ids: tuple[int, ...] = ()
@@ -113,8 +187,26 @@ class ObservationPlan:
     density: Mapping | None = None
     sisters: Mapping | None = None
     daughter_followup: Mapping | None = None
+    withdrawal: WithdrawalObservation | None = None
+    mode: str = "whole_well"
+    sample_times_min: tuple[float, ...] = ()
+    exchange_sides: Mapping[float, str] = field(default_factory=dict)
+    carry_exchange_cells: bool = False
+    baseline_rule: str = "treatment_pre"
+    baseline_frames: int | None = None
+    field_weights: Mapping[str, float] = field(default_factory=dict)
+    count_denominator: str = "live_cells"
+    phase_denominator: str = "live_cells"
 
     def __post_init__(self):
+        if (isinstance(self.transition_readouts, str)
+                or any(not isinstance(c, str) or not c for c in self.transition_readouts)
+                or len(set(self.transition_readouts)) != len(self.transition_readouts)):
+            raise ValueError("Choose distinct scalar transition readouts")
+        if (isinstance(self.local_field_substrates, str)
+                or any(not isinstance(name, str) or not name for name in self.local_field_substrates)
+                or len(set(self.local_field_substrates)) != len(self.local_field_substrates)):
+            raise ValueError("Choose distinct named local-field substrates")
         names = [view.name for view in self.fields]
         assigned = [phase for values in self.bins.values() for phase in values]
         if (not self.revision or self.sampling != "pre_exchange" or not self.metrics
@@ -125,21 +217,73 @@ class ObservationPlan:
         if (not math.isfinite(self.interval_min) or self.interval_min <= 0 or not self.bands.keys() <= set(self.metrics)
                 or any(not math.isfinite(v) or v < 0 for v in (self.phase_lag_min, self.death_lag_min, *self.bands.values()))):
             raise ValueError("Invalid observation clock, delays or tolerance band")
+        if self.mode not in {"whole_well", "sampled_fields"}:
+            raise ValueError("Observation mode must be whole_well or sampled_fields")
+        if self.mode == "sampled_fields" and any(
+                name == "sampled" or "/" in name or "\\" in name for name in names):
+            raise ValueError("Use field names without path separators or the reserved name sampled")
+        if self.mode == "sampled_fields" and not self.fields:
+            raise ValueError("Sampled-field observations require explicit half-open fields")
+        if (any(not math.isfinite(t) or t < 0 for t in self.sample_times_min)
+                or any(b <= a for a, b in zip(self.sample_times_min, self.sample_times_min[1:]))):
+            raise ValueError("Exposure-relative sample times must be finite, nonnegative and strictly increasing")
+        if type(self.carry_exchange_cells) is not bool or self.carry_exchange_cells and self.mode != "sampled_fields":
+            raise ValueError("Cell carry-forward requires sampled_fields and a boolean setting")
+        if self.baseline_rule == "first_frames":
+            if self.mode != "sampled_fields" or type(self.baseline_frames) is not int or self.baseline_frames < 1:
+                raise ValueError("first_frames requires sampled_fields and a positive baseline_frames count")
+        elif self.baseline_rule not in {"treatment_pre", "pre_dose_mean"} or self.baseline_frames is not None:
+            raise ValueError("Use treatment_pre, pre_dose_mean or first_frames with baseline_frames")
+        if (self.count_denominator not in {"live_cells", "visible_nuclei"}
+                or self.phase_denominator not in {"live_cells", "visible_nuclei", "classified_nuclei"}):
+            raise ValueError("Choose explicit count and phase denominators")
+        if set(self.field_weights) - set(names) or any(
+            isinstance(v, bool) or not math.isfinite(v) or v <= 0 for v in self.field_weights.values()
+        ):
+            raise ValueError("Field weights must be positive finite values for declared fields")
+        if any(side not in {"pre_exchange", "post_exchange"} for side in self.exchange_sides.values()):
+            raise ValueError("Exchange sides must be pre_exchange or post_exchange")
+        if set(map(float, self.exchange_sides)) - set(self.sample_times_min):
+            raise ValueError("Declare an exchange side only for a requested sample time")
         if self.density and not self.fields or self.sisters and not self.density:
             raise ValueError("Maternal matching needs density measurements in declared image fields")
         if self.reporter:
-            ranges = sorted(self.reporter["ranges"].values())
-            if (self.phase_lag_min or set(self.reporter["ranges"]) != set(self.bins)
-                    or any(len(b) != 2 or not b[0] < b[1] for b in ranges)
-                    or any(a[1] > b[0] for a, b in zip(ranges, ranges[1:]))):
-                raise ValueError("Use disjoint calibrated reporter bins or a phase proxy with lag")
+            if self.phase_lag_min:
+                raise ValueError("A calibrated reporter cannot also use a phase proxy lag")
+            volumes = self.reporter.get("volume_columns")
+            if volumes is not None and (
+                not isinstance(volumes, Mapping) or set(volumes) != {"nuclear", "ring"}
+                or any(not isinstance(v, str) or not v for v in volumes.values())
+            ):
+                raise ValueError("Reporter volume_columns requires nuclear and ring snapshot column names")
+            if "threshold" in self.reporter:
+                labels = self.reporter.get("threshold_bins", {})
+                if (not math.isfinite(self.reporter["threshold"])
+                        or set(labels) != {"below", "at_or_above"}
+                        or set(labels.values()) != set(self.bins)):
+                    raise ValueError("Threshold reporter requires a finite threshold and two phase-bin labels")
+            else:
+                ranges = sorted(self.reporter["ranges"].values())
+                if (set(self.reporter["ranges"]) != set(self.bins)
+                        or any(len(b) != 2 or not b[0] < b[1] for b in ranges)
+                        or any(a[1] > b[0] for a, b in zip(ranges, ranges[1:]))):
+                    raise ValueError("Use disjoint calibrated reporter bins or a phase proxy with lag")
 
     @classmethod
     def read(cls, data):
+        if data.get("withdrawal") is not None:
+            data = {**data, "withdrawal": WithdrawalObservation(**data["withdrawal"])}
+        if isinstance(data.get("transition_readouts"), str):
+            raise ValueError("Transition readouts must be a sequence of column names")
+        if isinstance(data.get("local_field_substrates"), str):
+            raise ValueError("Local-field substrates must be a sequence of field names")
         return cls(**{**data, "fields": tuple(FieldOfView(**x) for x in data.get("fields", ())),
                       "evidence": Evidence(**data["evidence"]),
                       "bins": {k: tuple(v) for k, v in data["bins"].items()},
-                      **{k: tuple(data.get(k, ())) for k in ("cell_readouts", "metrics", "holdouts", "excluded_ids")}})
+                      "sample_times_min": tuple(data.get("sample_times_min", ())),
+                      **{k: tuple(data.get(k, ())) for k in ("cell_readouts", "local_field_substrates",
+                                                               "transition_readouts", "metrics", "holdouts",
+                                                               "excluded_ids")}})
 
 
 @dataclass(frozen=True)
@@ -149,8 +293,12 @@ class ResolvedWell:
     volume_ml: float
     variant: int
     seed: int
+    positions: str | None
+    plated_cells: int
+    plating_sha256: str | None
     coverage: dict
     inputs: dict
+    founders: tuple[FounderMaterialization, ...] = ()
 
     @property
     def key(self):
@@ -170,6 +318,14 @@ class WellStudy:
     inventories: Mapping[str, str]
     input_root: Path = Path(".")
     files: Mapping[str, str] = field(default_factory=dict)
+    additional_profiles: tuple[Profile, ...] = ()
+
+    def with_profile(self, path):
+        """Apply one more versioned settings fragment after the three base profiles."""
+        source = Path(path).resolve(strict=True)
+        profile = Profile.read(read_input(source))
+        return replace(self, files={**self.files, str(source): fingerprint(source)},
+                       additional_profiles=(*self.additional_profiles, profile))
 
     @classmethod
     def from_yaml(cls, path):
@@ -179,21 +335,36 @@ class WellStudy:
         if data.pop("schema_version") != 1:
             raise ValueError("Unsupported study schema")
         files = {path.name: fingerprint(path)}
-        for key, parser in (("protocol", WellProtocol.read), ("cell", Profile.read), ("compound", Profile.read),
-                            ("condition", Profile.read), ("observation", ObservationPlan.read)):
-            doc = data[key]
+        declared_hashes = data.pop("input_sha256", {})
+        if not isinstance(declared_hashes, Mapping) or any(
+            not isinstance(name, str) or not isinstance(checksum, str) for name, checksum in declared_hashes.items()
+        ):
+            raise ValueError("input_sha256 must map input paths to fingerprints")
+        files.update(declared_hashes)
+        def document(doc, parser):
             if isinstance(doc, str):
                 files[doc] = fingerprint(root / doc)
                 doc = read_input(root / doc)
-            data[key] = parser(doc)
+            return parser(doc)
+
+        for key, parser in (("protocol", WellProtocol.read), ("cell", Profile.read), ("compound", Profile.read),
+                            ("condition", Profile.read), ("observation", ObservationPlan.read)):
+            data[key] = document(data[key], parser)
+        extra = data.pop("additional_profiles", [])
+        if not isinstance(extra, list):
+            raise ValueError("additional_profiles must be a list of profile files or records")
+        data["additional_profiles"] = tuple(document(doc, Profile.read) for doc in extra)
         return cls(**data, files=files, input_root=root)
 
     def __post_init__(self):
-        if (not self.seeds or len(set(self.seeds)) != len(self.seeds)
-                or any(type(s) is not int or not 0 <= s < 2**64 for s in self.seeds)):
-            raise ValueError("Expected unique unsigned 64-bit seeds")
+        _validate_seeds(self.seeds)
         if set(self.observation.holdouts) - {w.name for w in self.protocol.wells}:
             raise ValueError("Unknown reserved well")
+        exchange_times = {event.time_min - self.protocol.treatment_min for event in self.protocol.exchanges}
+        for time, side in self.observation.exchange_sides.items():
+            if side == "post_exchange" and not any(math.isclose(float(time), event, rel_tol=0, abs_tol=1e-7)
+                                                    for event in exchange_times):
+                raise ValueError("A post_exchange sample must coincide with a declared bath replacement")
         if not self.inventories or len(set(self.inventories.values())) != len(self.inventories):
             raise ValueError("Assign one distinct material inventory to each monitored bath species")
 
@@ -202,19 +373,34 @@ class WellStudy:
         for name, checksum in files.items():
             if fingerprint(self.input_root / name) != checksum:
                 raise ValueError(f"Study input changed after loading: {name}")
-        if name := self.protocol.positions:
+        positions_names = {self.protocol.positions} if self.protocol.positions else set()
+        positions_names.update(record.positions for record in self.protocol.replicate_inputs.values() if record.positions)
+        names = set(positions_names)
+        scheduled_names = set()
+        if self.protocol.founders is not None:
+            if self.protocol.founders.table:
+                names.add(self.protocol.founders.table)
+            scheduled_names = set(self.protocol.founders.scheduled_outputs)
+            names.update(scheduled_names)
+        for name in names:
+            if name is None:
+                continue
             path = self.input_root / name
             files[name] = fingerprint(path)
-            with path.open(newline="", encoding="utf-8-sig") as stream:
-                rows = csv.reader(stream)
-                if next(rows)[:4] != ["x", "y", "z", "type"] or sum(bool(row) for row in rows) != self.protocol.plated_cells:
-                    raise ValueError("Plated count or positions header does not match the protocol")
+            if name in positions_names:
+                with path.open(newline="", encoding="utf-8-sig") as stream:
+                    rows = csv.reader(stream)
+                    if next(rows, [])[:4] != ["x", "y", "z", "type"]:
+                        raise ValueError("Plating CSV must begin with x,y,z,type")
+                    if sum(bool(row) for row in rows) != self.protocol.plated_cells:
+                        raise ValueError("Plated count or positions rows do not match the protocol")
         return files
 
     def resolve(self):
         p, plan = self.protocol, self.observation
         files = self._inputs()
-        combinations = itertools.product(resolve_profiles(self.cell, self.compound, self.condition), p.volumes_ml)
+        profiles = resolve_profiles(self.cell, self.compound, self.condition, *self.additional_profiles)
+        combinations = itertools.product(profiles, p.volumes_ml)
         for variant, ((settings, coverage), volume) in enumerate(combinations):
             overall = settings["overall"]
             if overall.get("time_units") != "min" or overall.get("space_units") not in ("micron", "um", "µm"):
@@ -224,11 +410,24 @@ class WellStudy:
                 raise ValueError("Expected positive diffusion clock")
             duration = _steps(p.end_min, dt, "Horizon")
             sample = _steps(plan.interval_min, dt, "Image interval")
+            if rule := plan.withdrawal:
+                if not {"G1", "S"} <= plan.phase_codes.keys() or rule.challenge_min > p.end_min:
+                    raise ValueError("Withdrawal observations require G1, S and a challenge within the protocol")
+                for at in (rule.challenge_min, rule.pulse_min, rule.followup_min):
+                    if at:
+                        _steps(at, plan.interval_min, "Withdrawal image")
             if not sample or duration % sample:
                 raise ValueError("Image interval must divide the horizon")
             for event in p.exchanges:
                 _steps(event.time_min, plan.interval_min, "Exchange image")
             fields = {v["name"]: v for v in settings["microenvironment_setup"]["substrates"]}
+            if p.initial_nM is not None:
+                if p.initial_nM.keys() != fields.keys():
+                    raise ValueError("A pre-dose formulation needs an initial concentration for every field")
+                for name, value in p.initial_nM.items():
+                    if fields[name].get("units") not in _NM:
+                        raise ValueError(f"Unsupported initial field concentration units for {name}")
+                    fields[name]["initial_condition"] = value / _NM[fields[name]["units"]]
             if not self.inventories.keys() <= fields.keys():
                 raise ValueError("An inventory refers to a missing substrate")
             for k, v in fields.items():
@@ -241,34 +440,133 @@ class WellStudy:
             for insertion in settings.get("cell_insertions", ()):
                 name = insertion["positions"]
                 files[name] = fingerprint(self.input_root / name)
-            if not p.positions and len(settings["cell_definitions"]) != 1 and p.plated_cells:
-                raise ValueError("Specify positions for mixed plating")
+            if p.founders is not None:
+                founders = self._validate_founder_fields(settings, p.founders)
             side = math.sqrt(p.area_um2)
             depth = volume * 1e12 / p.area_um2
             domain = Domain(x_min=0, x_max=side, y_min=0, y_max=side, z_min=-depth/2, z_max=depth/2,
                             dx=side/p.mesh_xy[0], dy=side/p.mesh_xy[1], dz=depth, use_2d=True)
-            initial = InitialConditions(positions=p.positions) if p.positions else InitialConditions(cells_per_type=p.plated_cells)
-            for well, seed in itertools.product(p.wells, self.seeds):
-                model = Model(settings=settings, domain=domain, initial_conditions=initial, input_root=self.input_root,
-                              track_lineage=True, seed=seed)
-                model.duration = (duration - 0.5) * dt
-                model.settings["save"] = {"full_data": {"enable": True, "interval": plan.interval_min}}
-                schedule = model.settings["medium_schedule"] = []
-                for exchange in p.exchanges:
-                    if exchange.fresh_nM.keys() != fields.keys():
-                        raise ValueError("Each physical exchange needs a fresh concentration for every field")
-                    for name, value in exchange.fresh_nM.items():
-                        dose = well.doses_nM[name] if value == "dose" else value
-                        schedule.append({"time": exchange.time_min, "substrate": name, "fraction": exchange.fraction,
-                                         "concentration": dose / _NM[fields[name]["units"]]})
-                from .well_material import inventory_weights
-                inventory_weights(model, self.inventories)
-                evidence = dict(coverage)
-                if any(x.evidence.status not in {"measured", "derived"} for x in (p, plan)):
-                    evidence["status"] = "open"
-                yield ResolvedWell(model, well, volume, variant, seed, evidence, dict(files))
+            replicate_inputs = {}
+            founder_receipts = {}
+            replicate_names = {well.replicate for well in p.wells}
+            for replicate in sorted(replicate_names):
+                override = p.replicate_inputs.get(replicate)
+                positions = override.positions if override and override.positions is not None else p.positions
+                seeds = override.seeds if override and override.seeds is not None else self.seeds
+                plating_sha256 = files.get(positions) if positions else None
+                founder_receipt = None
+                if p.founders is not None and positions is not None:
+                    output = p.founders.output
+                    founder_seed = p.founders.seed
+                    if len(replicate_names) > 1:
+                        path = Path(output)
+                        suffix = hashlib.sha256(replicate.encode("utf-8")).hexdigest()[:10]
+                        output = str(path.with_name(f"{path.stem}.rep-{suffix}{path.suffix}"))
+                        founder_seed = _derived_seed(founder_seed, f"replicate:{replicate}")
+                    founder_receipt = materialize_founder_csv(
+                        founders, positions, output, root=self.input_root, seed=founder_seed)
+                    positions = founder_receipt.path
+                    plating_sha256 = founder_receipt.output_sha256
+                    files[positions] = founder_receipt.output_sha256
+                elif p.founders is not None and not p.founders.scheduled_outputs:
+                    raise ValueError("Founder plate sampling needs real initial positions")
+                founder_receipts[replicate] = [founder_receipt] if founder_receipt is not None else []
+                replicate_inputs[replicate] = (positions, tuple(seeds), p.plated_cells, plating_sha256)
+            if len(settings["cell_definitions"]) != 1 and p.plated_cells and any(
+                not data[0] for data in replicate_inputs.values()
+            ):
+                raise ValueError("Specify positions for every mixed-type replicate")
+            scheduled_by_replicate = {}
+            scheduled_paths_by_replicate = {}
+            if p.founders is not None and p.founders.scheduled_outputs:
+                source_to_output = {str((self.input_root / source).resolve()): output
+                                    for source, output in p.founders.scheduled_outputs.items()}
+                observed_sources = set()
+                for insertion in settings.get("cell_insertions", ()):
+                    source_path = insertion["positions"]
+                    source_identity = str((self.input_root / source_path).resolve())
+                    if source_identity not in source_to_output:
+                        continue
+                    observed_sources.add(source_identity)
+                    base_output = source_to_output[source_identity]
+                    for replicate in sorted(replicate_names):
+                        replicate_paths = scheduled_paths_by_replicate.setdefault(replicate, {})
+                        if source_identity in replicate_paths:
+                            continue
+                        output = base_output
+                        if len(replicate_names) > 1:
+                            path = Path(output)
+                            suffix = hashlib.sha256(replicate.encode("utf-8")).hexdigest()[:10]
+                            output = str(path.with_name(f"{path.stem}.rep-{suffix}{path.suffix}"))
+                        insertion_seed = _derived_seed(p.founders.seed,
+                            f"scheduled:{replicate}:{insertion['time']}:{source_path}")
+                        receipts = scheduled_by_replicate.setdefault(replicate, [])
+                        if any(receipt.path == str((self.input_root / output).resolve()) for receipt in receipts):
+                            continue
+                        receipt = materialize_founder_csv(
+                            founders, source_path, output, root=self.input_root, seed=insertion_seed)
+                        files[receipt.path] = receipt.output_sha256
+                        founder_receipts[replicate].append(receipt)
+                        receipts.append(receipt)
+                        replicate_paths[source_identity] = receipt.path
+                unmatched = set(source_to_output) - observed_sources
+                if unmatched:
+                    raise ValueError(f"Scheduled founder sources do not match cell_insertions: {sorted(unmatched)}")
+            for well in p.wells:
+                positions, seeds, plated_cells, plating_sha256 = replicate_inputs[well.replicate]
+                initial = InitialConditions(positions=positions) if positions else InitialConditions(cells_per_type=plated_cells)
+                for seed in seeds:
+                    model_settings = copy.deepcopy(settings)
+                    for insertion in model_settings.get("cell_insertions", ()):
+                        source_identity = str((self.input_root / insertion["positions"]).resolve())
+                        replacement_path = scheduled_paths_by_replicate.get(well.replicate, {}).get(source_identity)
+                        if replacement_path is not None:
+                            insertion["positions"] = replacement_path
+                    model = Model(settings=model_settings, domain=domain, initial_conditions=initial,
+                                  input_root=self.input_root,
+                                  track_lineage=True, seed=seed)
+                    model.duration = (duration - 0.5) * dt
+                    model.settings["save"] = {"full_data": {"enable": True, "interval": plan.interval_min}}
+                    schedule = model.settings["medium_schedule"] = []
+                    for exchange in p.exchanges:
+                        if exchange.fresh_nM.keys() != fields.keys():
+                            raise ValueError("Each physical exchange needs a fresh concentration for every field")
+                        for name, value in exchange.fresh_nM.items():
+                            dose = well.doses_nM[name] if value == "dose" else value
+                            schedule.append({"time": exchange.time_min, "substrate": name, "fraction": exchange.fraction,
+                                             "concentration": dose / _NM[fields[name]["units"]]})
+                    if p.gas_transfer:
+                        changes = {(_steps(x["time"], dt, "Exchange"), x["substrate"]): x for x in schedule}
+                        for gas in p.gas_transfer:
+                            name = gas.substrate
+                            stride = _steps(gas.interval_min, dt, "Gas interval")
+                            if (name not in fields or name in well.doses_nM or not stride or stride % sample
+                                    or duration % stride or any(_steps(e.time_min, dt, "Exchange") % stride
+                                                               for e in p.exchanges)):
+                                raise ValueError("Gas transfer needs a non-dose field and aligned image and exchange times")
+                            fraction = gas.fraction(depth)
+                            if not fraction:
+                                continue
+                            target = gas.equilibrium_nM / _NM[fields[name]["units"]]
+                            for step in range(0, duration, stride):
+                                change = changes.setdefault((step, name), dict(
+                                    time=step * dt, substrate=name, fraction=0, concentration=0))
+                                # Compose replacement followed by exact gas-only relaxation in one native update.
+                                retained = (1 - fraction) * change["fraction"]
+                                change["concentration"] = ((retained * change["concentration"] + fraction * target)
+                                                           / (retained + fraction))
+                                change["fraction"] = retained + fraction
+                        schedule[:] = sorted(changes.values(), key=lambda change: change["time"])
+                    from .well_material import inventory_weights
+                    inventory_weights(model, self.inventories)
+                    evidence = dict(coverage)
+                    if any(x.evidence.status not in {"measured", "derived"} for x in (p, plan)):
+                        evidence["status"] = "open"
+                    yield ResolvedWell(model, well, volume, variant, seed, positions, plated_cells, plating_sha256,
+                                       evidence, dict(files), tuple(founder_receipts[well.replicate]))
 
-    def run(self, output, *, executable, backend, revision, capacity, diagnostic=False, checkpoint_interval=None):
+    def run(self, output, *, executable, backend, revision, capacity, diagnostic=False, checkpoint_interval=None,
+            temporary_snapshots=None):
         """Validate all native inputs before advancing a well. Diagnostic runs retain every open assumption."""
         from .well_observations import observe_well, write_rows
 
@@ -278,22 +576,53 @@ class WellStudy:
             raise ValueError("Record backend, revision and sufficient native capacity")
         if checkpoint_interval is not None and (not math.isfinite(checkpoint_interval) or checkpoint_interval <= 0):
             raise ValueError("Invalid checkpoint clock")
+        if temporary_snapshots is not None and not Path(temporary_snapshots).is_dir():
+            raise ValueError("Temporary snapshot storage requires an existing scratch directory")
         cases = list(self.resolve())
         root.mkdir(parents=True)
         metadata = {"schema_version": 1, "protocol": asdict(self.protocol), "observation": asdict(self.observation),
                     "seeds": self.seeds, "inventories": self.inventories, "diagnostic": diagnostic,
                     "binary_sha256": fingerprint(binary), "backend": backend, "revision": revision,
-                    "capacity": capacity, "checkpoint_interval": checkpoint_interval, "cases": []}
+                    "capacity": capacity, "checkpoint_interval": checkpoint_interval, "cases": [],
+                    "retain_snapshots": temporary_snapshots is None, "replicate_inputs": {}}
+        for replicate in sorted({case.well.replicate for case in cases}):
+            entries = [case for case in cases if case.well.replicate == replicate]
+            metadata["replicate_inputs"][replicate] = {
+                "positions": entries[0].positions,
+                "positions_sha256": entries[0].plating_sha256,
+                "resolved_count": entries[0].plated_cells,
+                "seeds": sorted({case.seed for case in entries}),
+            }
         for case in cases:
             directory = root / case.key
             directory.mkdir(parents=True)
             model = case.model.to_yaml()
             (directory / "model.yaml").write_text(model, encoding="utf-8")
             (directory / "coverage.json").write_text(canonical(case.coverage), encoding="utf-8")
-            metadata["cases"].append({"path": case.key, "well": case.well.name, "variant": case.variant,
-                                      "volume_ml": case.volume_ml, "seed": case.seed, "input_sha256": case.inputs,
+            metadata["cases"].append({"path": case.key, "well": case.well.name, "replicate": case.well.replicate,
+                                      "variant": case.variant, "volume_ml": case.volume_ml, "seed": case.seed,
+                                      "plating_input": {"path": case.positions, "sha256": case.plating_sha256,
+                                                        "resolved_count": case.plated_cells},
+                                      "input_sha256": case.inputs,
+                                      "founder_materialization": [asdict(row) for row in case.founders],
                                       "model_sha256": digest(model.encode()), "coverage_sha256":
                                       fingerprint(directory / "coverage.json"), "evidence": case.coverage["status"]})
+        reused = {}
+        for identity in metadata["cases"]:
+            source = identity["plating_input"]
+            key = (source["sha256"], identity["seed"], identity["variant"])
+            group = reused.setdefault(key, {"sha256": source["sha256"], "seed": identity["seed"],
+                                            "paths": set(), "replicates": set(), "cases": []})
+            if source["path"]:
+                group["paths"].add(source["path"])
+            group["replicates"].add(identity["replicate"])
+            group["cases"].append(identity["path"])
+        metadata["starting_input_reuse"] = [
+            {"sha256": row["sha256"], "seed": row["seed"], "paths": sorted(row["paths"]),
+             "replicates": sorted(row["replicates"]), "cases": row["cases"],
+             "cross_replicate": len(row["replicates"]) > 1}
+            for row in reused.values() if len(row["cases"]) > 1
+        ]
         manifest = canonical(metadata)
         (root / "study.json").write_text(manifest, encoding="utf-8")
         if not diagnostic and any(case.coverage["status"] == "open" for case in cases):
@@ -306,31 +635,88 @@ class WellStudy:
         observations, performance = [], []
         for case, identity in zip(cases, metadata["cases"], strict=True):
             directory = root / case.key
-            run = directory / "native"
             path = directory / "model.yaml"
             if fingerprint(path) != identity["model_sha256"] or any(
                 fingerprint(self.input_root / k) != v for k, v in case.inputs.items()
             ):
                 raise ValueError("Frozen study inputs changed during execution")
-            command = [str(binary), str(path), "--run-dir", str(run), "--snapshots", "on",
-                       "--snapshot-format", "compact", "--capacity", str(capacity)]
-            if checkpoint_interval is not None:
-                command.extend(("--checkpoint", str(run / "latest.pc"), "--checkpoint-interval", str(checkpoint_interval)))
-            with (directory / "native.log").open("x", encoding="utf-8") as log:
-                subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT)
-            result = _read_result(run, None)
-            dt = float(case.model.settings["overall"]["dt_diffusion"])
-            frames = _assay_frames(result.snapshots, dt, round(self.observation.interval_min / dt),
-                                   round(self.protocol.end_min / dt))
-            observations.extend(observe_well(self, case, directory, frames))
+            if temporary_snapshots is not None:
+                (directory / "native").mkdir()
+            storage = (tempfile.TemporaryDirectory(dir=temporary_snapshots, prefix="physicell-")
+                       if temporary_snapshots is not None else nullcontext(directory))
+            started = perf_counter()
+            with storage as work:
+                run = Path(work) / "native"
+                command = [str(binary), str(path), "--run-dir", str(run), "--snapshots", "on",
+                           "--snapshot-format", "compact", "--capacity", str(capacity)]
+                if checkpoint_interval is not None:
+                    command.extend(("--checkpoint", str(directory / "native" / "latest.pc"), "--checkpoint-interval", str(checkpoint_interval)))
+                with (directory / "native.log").open("x", encoding="utf-8") as log:
+                    subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT)
+                analysis_start = perf_counter()
+                result = _read_result(run, None)
+                if temporary_snapshots is not None:
+                    for event_log in run.glob("*.csv"):
+                        shutil.copyfile(event_log, directory / "native" / event_log.name)
+                dt = float(case.model.settings["overall"]["dt_diffusion"])
+                frames = _assay_frames(result.snapshots, dt, round(self.observation.interval_min / dt),
+                                       round(self.protocol.end_min / dt))
+                observations.extend(observe_well(self, case, directory, frames))
+                del frames
+            finished = perf_counter()
             performance.append({"path": case.key, "wall_seconds": result.simulation_wall_seconds,
+                                "cli_seconds": analysis_start - started, "analysis_seconds": finished - analysis_start,
                                 "seconds_per_simulated_hour": result.simulation_wall_seconds * 60 / self.protocol.end_min,
                                 "final_cells": result.cell_count})
-        write_rows(root / "predictions.csv", observations)
+        columns = None
+        if self.observation.mode == "sampled_fields":
+            columns = list(dict.fromkeys(key for row in observations for key in row))
+        write_rows(root / "predictions.csv", observations, columns=columns)
         write_rows(root / "runtime.csv", performance)
         receipt = {"study_sha256": digest(manifest.encode()), "predictions_sha256": fingerprint(root / "predictions.csv")}
         (root / "complete.json").write_text(canonical(receipt), encoding="utf-8")
         return root / "predictions.csv"
+
+    @staticmethod
+    def _validate_founder_fields(settings, plan):
+        definitions = {cell["name"]: cell for cell in settings.get("cell_definitions", ())}
+        if plan.cell_type not in definitions:
+            raise ValueError(f"Founder cell type {plan.cell_type!r} is not declared by the resolved cell profile")
+        definition = definitions[plan.cell_type]
+        phenotype = definition.get("phenotype", {})
+        chemistry = phenotype.get("intracellular_chemistry", {})
+        species = {row.get("name") for row in chemistry.get("species", ())}
+        counted = {row["name"] for row in phenotype.get("protein_synthesis", {}).get("proteins", ())
+                   if row.get("counting") is not None}
+        for name in plan.fields:
+            if name.removeprefix("pool_fmol.") in counted:
+                raise ValueError(f"Founder field {name!r} conflicts with counting.initial_molecules")
+            if name.startswith("pool_fmol.") and name.removeprefix("pool_fmol.") not in species:
+                raise ValueError(f"Founder field {name!r} is not a configured chemical pool")
+            if name in {"replication_fraction", "dna_nucleotide_fmol", "dna_analog_fmol"} and not chemistry.get("replication"):
+                raise ValueError(f"Founder field {name!r} requires configured replication")
+            if name.startswith("dna_lesions.") and name.split(".", 1)[1] not in {
+                    d["lesion_class"] for d in chemistry.get("lesion_classes", ())}:
+                raise ValueError(f"Unknown named lesion field {name}")
+            if name == "dna_lesions" and not chemistry.get("dna_damage"):
+                raise ValueError("Founder field 'dna_lesions' requires configured DNA damage")
+        distributions = definition.get("initial_parameter_distributions", {})
+        if _enabled(distributions.get("enabled", True)):
+            collisions = {row.get("behavior") for row in distributions.get("distributions", ())
+                          if _enabled(row.get("enabled", True))} & set(plan.fields)
+            if collisions:
+                raise ValueError(f"Founder fields collide with initial parameter distributions: {sorted(collisions)}")
+        if "replication_fraction" in plan.fields:
+            from .chemistry import Replication
+            rep = Replication._read(chemistry["replication"])
+            target = rep.forks.target_fmol if rep.forks else rep.target_fmol
+            if plan.replication_target_fmol is not None and not math.isclose(target, plan.replication_target_fmol):
+                raise ValueError("Founder replication target conflicts with the resolved cell type")
+            linked = set(plan.linked_fields)
+            if rep.forks and (gate := rep.forks.origin_licensing):
+                linked.update(("pool_fmol." + gate.free_helicase, "pool_fmol." + gate.loaded_helicase))
+            plan = replace(plan, replication_target_fmol=target, linked_fields=tuple(sorted(linked)))
+        return plan
 
 
 def main():
@@ -344,11 +730,13 @@ def main():
     parser.add_argument("--revision", required=True)
     parser.add_argument("--capacity", type=int, required=True)
     parser.add_argument("--checkpoint-interval", type=float)
+    parser.add_argument("--temporary-snapshots", type=Path, metavar="DIR",
+                        help="Use scratch for frames and discard them after analysis. Keep events, tables and checkpoints.")
     parser.add_argument("--diagnostic", action="store_true", help="Allow explicitly labeled provisional inputs")
     args = parser.parse_args()
     result = WellStudy.from_yaml(args.study).run(args.output, executable=args.executable, backend=args.backend,
         revision=args.revision, capacity=args.capacity, diagnostic=args.diagnostic,
-        checkpoint_interval=args.checkpoint_interval)
+        checkpoint_interval=args.checkpoint_interval, temporary_snapshots=args.temporary_snapshots)
     print(result)
 
 

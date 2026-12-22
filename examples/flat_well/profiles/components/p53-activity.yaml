@@ -1,0 +1,28 @@
+name: p53-activity
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://www.atcc.org/-/media/product-assets/documents/panels/cell-biology/breast-cancer-p53-hotspot-mutation-cell-panel.pdf
+  condition: Multigeneration epithelial perturbation
+  method: Separate competent p53 from total p53 and expose the two target responses independently
+  uncertainty: Illustrative kinetic laws and amounts. The cited evidence does not establish AU565 parameters.
+  conversion: Amounts in fmol, concentrations in mM, time in minutes and rates in the indicated reaction law units
+replaces:
+  - /cell_definitions/epithelial/phenotype/protein_synthesis/proteins/p21/regulators
+  - /cell_definitions/epithelial/phenotype/protein_synthesis/proteins/BH3/regulators
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+            - {name: active_p53, inventory: {p53: 1}}
+          reactions:
+            - {name: activate_p53, law: first_order, driver: p53, rate: 0.01, reactants: {p53: 1}, products: {active_p53: 1}}
+            - {name: deactivate_p53, law: first_order, driver: active_p53, rate: 0.02, reactants: {active_p53: 1}, products: {p53: 1}}
+        protein_synthesis:
+          proteins:
+            - name: p21
+              regulators: [{source: species, name: active_p53, effect: activate, half: 0.000012, units: mM, hill: 4}]
+            - name: BH3
+              regulators: [{source: species, name: active_p53, effect: activate, half: 0.00002, units: mM, hill: 4}]

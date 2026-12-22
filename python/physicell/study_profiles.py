@@ -15,6 +15,7 @@ from typing import Any
 import yaml
 
 from .chemistry import IntracellularChemistry
+from .protein import validate_model_settings
 
 
 class _Loader(yaml.SafeLoader):
@@ -110,7 +111,7 @@ class Profile:
 
 
 def _name(row):
-    return str(row.get("name", row.get("substrate", ""))) if isinstance(row, dict) else ""
+    return str(row.get("name", row.get("substrate", row.get("lesion_class", "")))) if isinstance(row, dict) else ""
 
 
 def _merge(left, right, path, replaces):
@@ -122,6 +123,8 @@ def _merge(left, right, path, replaces):
         for key, value in right.items():
             left[key] = _merge(left[key], value, f"{path}/{key}", replaces) if key in left else deepcopy(value)
     elif isinstance(left, list) and isinstance(right, list):
+        if path.endswith("/proteins") and not right:
+            return []
         records = {_name(row): i for i, row in enumerate(left)}
         if "" in records or len(records) != len(left) or len({_name(row) for row in right}) != len(right):
             raise ValueError(f"Ambiguous profile list at {path}")
@@ -145,6 +148,27 @@ def _native_unit(key, row):
                 "mass_action": "1/(mM min)", "enzyme": "1/min"}.get(row.get("law", "constant"))
     if key == "half":
         return row.get("units")
+    native_units = {
+        "reference_volume_um3": "um3",
+        "sites_per_stalled_fork": "origins/fork",
+        "capacity_fmol_residues_per_min": "fmol_residues/min",
+        "synthesis_fmol_per_min": "fmol/min",
+        "residues_per_protein": "residues/protein",
+        "energy_per_protein": "fmol_ATP/fmol_protein",
+        "half_life_min": "min",
+        "recycling_fraction": "none",
+        "maintenance_fmol_per_min": "fmol/min",
+        "max_recharges_per_carrier_per_min": "1/min",
+        "maintenance_memory_min": "min",
+        "solid_um3_per_fmol_residue": "um3/fmol_residue",
+        "nuclear_fraction": "none",
+        "log_sigma": "none",
+        "rho": "none",
+        "priority": "none",
+        "phase": "none",
+    }
+    if key in native_units:
+        return native_units[key]
     for suffix, unit in (("_um3_per_pore_min", "um3/(pore min)"), ("_bp_per_min", "bp/min"),
                          ("_per_mM_min", "1/(mM min)"), ("_fmol_per_min", "fmol/min"),
                          ("_per_min", "1/min"), ("_fmol", "fmol"), ("_mM", "mM")):
@@ -165,7 +189,7 @@ def _resolve(node, records, values, used, path="", parent=None, key=""):
     name = node["parameter"]
     if set(node) != {"parameter", "units"} or name not in records:
         raise ValueError(f"Unknown or malformed parameter at {path}")
-    native = _native_unit(key, parent)
+    native = "nt/bp" if path.rpartition("/")[0].endswith("/additional_nucleotides_per_bp") else _native_unit(key, parent)
     if records[name].units != node["units"] or (native and native != node["units"]):
         raise ValueError(f"Unit conflict for {name} at {path}, expected {native or node['units']}")
     if name not in values:
@@ -174,10 +198,11 @@ def _resolve(node, records, values, used, path="", parent=None, key=""):
     return values[name]
 
 
-def resolve_profiles(cell: Profile, compound: Profile, condition: Profile):
+def resolve_profiles(cell: Profile, compound: Profile, condition: Profile, *additional: Profile):
     """Yield every declared combination. Unknown evidence stays visible and cannot supply a value."""
     native, records, history = {}, {}, []
-    for profile in (cell, compound, condition):
+    profiles = (cell, compound, condition, *additional)
+    for profile in profiles:
         replaces = set(profile.replaces)
         native = _merge(native, profile.settings, "", replaces)
         for key, measurement in profile.parameters.items():
@@ -202,8 +227,9 @@ def resolve_profiles(cell: Profile, compound: Profile, condition: Profile):
             chemistry = definition["phenotype"].get("intracellular_chemistry")
             if chemistry:
                 IntracellularChemistry._read(chemistry)
+        validate_model_settings({**settings, "track_lineage": True})
         gaps = [name for name, value in records.items() if value.evidence.status == "unknown"]
-        provisional = [profile.name for profile in (cell, compound, condition) if profile.evidence.status
+        provisional = [profile.name for profile in profiles if profile.evidence.status
                        not in {"measured", "derived"}]
         provisional.extend(name for name, m in records.items() if m.evidence.status not in {"measured", "derived", "unknown"})
         yield settings, {"inputs": history, "resolved": values, "locations": used, "missing": gaps,

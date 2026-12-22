@@ -1,0 +1,35 @@
+name: chromatin-challenge
+revision: "1"
+evidence:
+  status: synthetic
+  source: Numerical reporter occupancy challenge
+  condition: Compare continued CCND1 silencing with a timed eraser
+  method: Use an independent field to activate reopening of a persistent locus
+  uncertainty: The locus and its initial occupancy are hypotheses
+  conversion: Response time in min and signal in mM
+settings:
+  microenvironment_setup:
+    substrates:
+      - name: eraser_on
+        units: mM
+        initial_condition: 0
+        physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          chromatin:
+            - name: D1
+              transcription: [CCND1_transcription]
+              initial_accessible: 0
+              initial_reversible: 0
+              initial_persistent: 1
+              write_per_min: 0
+              lock_per_min: 0
+              reopen_per_min: 0
+              erase_per_min: 0.02
+              accessible_output: 1
+              reversible_output: 0.2
+              persistent_output: 0
+              maintenance: 1
+              eraser: [{source: substrate, name: eraser_on, effect: activate, half: 0.00001, units: mM, hill: 1}]

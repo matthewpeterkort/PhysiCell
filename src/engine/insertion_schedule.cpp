@@ -72,14 +72,20 @@ Insertion_Schedule Insertion_Schedule::load(Config_Node schedule, const Microenv
                 row.position[axis] = import_coordinate(point[axis], bounds.data(), grid, axis);
             batch.push_back(row);
         }, [&](std::string_view label, double value) {
-            append_measurement(item.measurements, *definitions.ordered[batch.back().type], batch.size() - 1, label, value);
+            if (label == "volume")
+            {
+                batch.back().total_volume = static_cast<real>(value);
+                result.needs.measured_volume = true;
+            }
+            else
+                append_measurement(item.measurements, *definitions.ordered[batch.back().type], batch.size() - 1, label, value);
         }, [&](std::size_t count) { batch.reserve(count); });
         finish_row();
         if (batch.empty())
             throw std::invalid_argument("Scheduled cell CSV contains no cells");
-        if (batch.size() > std::numeric_limits<std::size_t>::max() - result.count)
+        if (batch.size() > std::numeric_limits<std::size_t>::max() - result.needs.count)
             throw std::length_error("Scheduled cell count overflows size_t");
-        result.count += batch.size();
+        result.needs.count += batch.size();
     }
     std::stable_sort(result.batches.begin(), result.batches.end(),
         [](const auto& a, const auto& b) { return a.step < b.step; });

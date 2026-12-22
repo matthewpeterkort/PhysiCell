@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 from .biology import ContactGuidance, GrowthControl, HypoxiaResponse, Metabolism
 from .chemistry import IntracellularChemistry
+from .protein import ProteinSynthesis
 
 _CYCLE_MODELS = {
     "advanced_ki67": (0, "ki67 (advanced)"),
@@ -274,13 +275,15 @@ class Phenotype:
     secretion: Sequence[Secretion] | None = None
     metabolism: Metabolism | None = None
     intracellular_chemistry: IntracellularChemistry | None = None
+    protein_synthesis: ProteinSynthesis | None = None
     growth: GrowthControl | None = None
     adaptation: HypoxiaResponse | None = None
     matrix_response: ContactGuidance | None = None
 
     def _settings(self) -> dict[str, Any]:
         settings = _specified(self)
-        for key in ("cycle", "motility", "mechanics", "metabolism", "growth", "intracellular_chemistry"):
+        for key in ("cycle", "motility", "mechanics", "metabolism", "growth", "intracellular_chemistry",
+                    "protein_synthesis"):
             if key in settings:
                 settings[key] = settings[key]._settings()
         if self.death is not None:
@@ -428,6 +431,8 @@ def _read_phenotype(settings: Mapping[str, Any]) -> Phenotype:
         metabolism=Metabolism._read(settings["metabolism"]) if "metabolism" in settings else None,
         intracellular_chemistry=IntracellularChemistry._read(settings["intracellular_chemistry"])
         if "intracellular_chemistry" in settings else None,
+        protein_synthesis=ProteinSynthesis._read(settings["protein_synthesis"])
+        if "protein_synthesis" in settings else None,
         growth=GrowthControl._read(settings["growth"]) if "growth" in settings else None,
         adaptation=HypoxiaResponse(
             oxygen=settings["adaptation"]["oxygen"],

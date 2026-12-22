@@ -1,0 +1,22 @@
+name: local-origin-firing
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pubmed.ncbi.nlm.nih.gov/18079179/
+  condition: Within active replication clusters only
+  method: Allow unused licensed sites near stalled forks to fire through cyclin A and Treslin
+  uncertainty: Synthetic site accessibility and firing kinetics. The model averages over genomic locations.
+  conversion: Sites per stalled fork, kinase coefficient per mM per minute, regulator half concentration in mM
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          replication:
+            forks:
+              dormant_origins:
+                kinase: cyclin_A_CDK
+                sites_per_stalled_fork: 1
+                firing_per_mM_min: 140
+                regulators:
+                  - {source: species, name: phospho_Treslin_TopBP1, effect: activate, half: 0.00002, units: mM, hill: 1}

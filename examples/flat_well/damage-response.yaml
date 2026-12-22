@@ -1,0 +1,178 @@
+# Synthetic independent founder amounts, finite turnover and paired sister shares.
+cycle_recipe: multigeneration.yaml
+plate_seed: 29
+simulation_seeds: [17, 29, 41]
+cell_type: epithelial
+challenges:
+  response:
+    arm: recovery
+    profiles: [drug-recovery-enzymes, repair-production, terminal-extension, repriming, fork-protection,
+               expression-memory, fork-renewal, p16-inhibition, carrier-transport, dctp-feedback,
+               drug-triphosphate-hydrolysis, masked-termination, fork-breaks, checkpoint-sensors, g2-recovery]
+    mesh_xy: [4, 4]
+    fields:
+      active_dCK: {mean_fmol: 0.0003, cv: 0.4}
+      active_MRE11: {mean_fmol: 0.0001, cv: 0.4}
+      CCND1_mRNA: {mean_fmol: 0.001, cv: 0.4}
+      POLH: {mean_fmol: 0.0001, cv: 0.4}
+      protector: {mean_fmol: 0.00001, cv: 0.4}
+    partitions:
+      activation_repair:
+        - {active_dCK: 0.55, active_MRE11: 0.45}
+        - {active_dCK: 0.60, active_MRE11: 0.40}
+      tolerance_protection:
+        - {POLH: 0.55, protector: 0.55}
+        - {POLH: 0.60, protector: 0.60}
+      message:
+        - {CCND1_mRNA: 0.55}
+        - {CCND1_mRNA: 0.60}
+    readouts: [dFdCTP, dCTP, excised_gemcitabine, cyclin_D_CDK46, engaged_POLH, bound_protector, repair_mRNA,
+               active_ATR, active_ATM, active_CHK1, active_CHK2, active_B_CDK1, p21, p53, BH3, BAX_pore,
+               cytosolic_c, oxidant, dFdCMP, dFdCDP, RNR, RNR_adduct, deaminated, lost_analog]
+    observables: [chemical_rate_epithelial.first_phosphate, expression_capacity_active_dCK,
+                  chemical_pool_cyclin_E_CDK2, chemical_pool_MCM, chemical_pool_p27, chemical_pool_Rb,
+                  chemical_pool_dATP, chemical_pool_dTTP, chemical_pool_dGTP, chemical_rate_epithelial.load_MCM,
+                  inherited_bp, gap_filled_bp, unresolved_bp, fork_inherited,
+                  translation_active_time_active_MRE11_min, replication_progress, active_forks,
+                  fork_recruited, fork_bypasses, fork_gaps, fork_filled, fork_reversed, fork_protected_count,
+                  fork_degraded, fork_resynthesized, chromatin_accessible_D1, chromatin_persistent_repair,
+                  chemical_rate_epithelial.repair_transcription, chemical_rate_epithelial.synthesize_POLH,
+                  dna_lesions_epithelial.breaks, dna_formed_epithelial.breaks, dna_repaired_epithelial.breaks,
+                  dna_repair_epithelial.breaks_homologous, dna_repair_epithelial.breaks_joining,
+                  dna_lesions_epithelial.oxidative, fork_terminal_repairs, fork_pending_extension,
+                  fork_masked_total, fork_cleaved, collapsed_forks, dna_analog, intracellular_drug]
+    controls:
+      no_polh_production:
+        section: protein_synthesis
+        replace: [proteins/POLH/synthesis_fmol_per_min]
+        settings: {proteins: [{name: POLH, synthesis_fmol_per_min: 0}]}
+      no_protector_production:
+        section: protein_synthesis
+        replace: [proteins/protector/synthesis_fmol_per_min]
+        settings: {proteins: [{name: protector, synthesis_fmol_per_min: 0}]}
+      no_recruitment:
+        replace: [replication/forks/tolerance/recruitment_per_mM_min]
+        settings: {replication: {forks: {tolerance: {recruitment_per_mM_min: 0}}}}
+      no_cleavage:
+        replace: [replication/forks/cleavage/turnover_per_min]
+        settings: {replication: {forks: {cleavage: {turnover_per_min: 0}}}}
+      no_break_repair:
+        replace: [lesion_classes/breaks/repair_routes/homologous/rate_per_min, lesion_classes/breaks/repair_routes/joining/rate_per_min]
+        settings:
+          lesion_classes:
+            - lesion_class: breaks
+              repair_routes: [{name: homologous, rate_per_min: 0}, {name: joining, rate_per_min: 0}]
+      no_atr:
+        replace: [reactions/sense_stalls/rate]
+        settings: {reactions: [{name: sense_stalls, rate: 0}]}
+      no_atm:
+        replace: [reactions/sense_breaks/rate]
+        settings: {reactions: [{name: sense_breaks, rate: 0}]}
+      no_carrier:
+        section: metabolism
+        replace: [membrane/drug/carrier/capacity_fmol_per_min]
+        settings: {membrane: [{substrate: drug, carrier: {capacity_fmol_per_min: 0}}]}
+      immediate:
+        replace: [replication/forks/termination]
+        settings: {replication: {forks: {termination: {extension_nt: 0, extension_per_min: 0}}}}
+      no_activation_feedback:
+        omit_profiles: [dctp-feedback]
+      no_hydrolysis:
+        replace: [reactions/hydrolyze_dFdCTP/rate]
+        settings: {reactions: [{name: hydrolyze_dFdCTP, rate: 0}]}
+      no_feedback_or_hydrolysis:
+        omit_profiles: [dctp-feedback]
+        replace: [reactions/hydrolyze_dFdCTP/rate]
+        settings: {reactions: [{name: hydrolyze_dFdCTP, rate: 0}]}
+      no_break_signal:
+        replace: [lesion_classes/breaks/lesions_per_collapse, lesion_classes/breaks/lesions_per_cleavage]
+        settings: {lesion_classes: [{lesion_class: breaks, lesions_per_collapse: 0, lesions_per_cleavage: 0}]}
+      no_collapse:
+        replace: [replication/forks/recovery/analog_collapse_per_min, replication/forks/cleavage/turnover_per_min]
+        settings:
+          replication:
+            forks:
+              recovery: {analog_collapse_per_min: 0}
+              cleavage: {turnover_per_min: 0}
+      cdc6:
+        add_profiles: [cdc6-licensing]
+        observables: [chemical_pool_CDC6]
+      reset_licensing:
+        add_profiles: [cdc6-licensing, g2-e2f-clearance, physical-licensing, p27-cyclin-a]
+        observables: [chemical_pool_CDC6, chemical_pool_p27_A_CDK]
+      no_activation:
+        condition_values: {activation: 0}
+      late_a:
+        add_profiles: [cdc6-licensing, g2-e2f-clearance, physical-licensing, p27-cyclin-a, cyclin-a-supply]
+        observables: [chemical_pool_CDC6, chemical_pool_p27_A_CDK]
+      variable_licensing:
+        add_profiles: [cdc6-licensing, g2-e2f-clearance, physical-licensing, p27-cyclin-a, licensing-expression]
+        observables: [chemical_pool_CDC6, chemical_pool_p27_A_CDK, expression_capacity_MCM]
+      coupled_licensing:
+        add_profiles: [cdc6-licensing, g2-e2f-clearance, physical-licensing, p27-cyclin-a, licensing-expression, cyclin-a-supply, licensing-cdk2]
+        observables: [chemical_pool_CDC6, chemical_pool_p27_A_CDK, expression_capacity_MCM]
+      coupled_no_feedback:
+        omit_profiles: [dctp-feedback]
+        add_profiles: [cdc6-licensing, g2-e2f-clearance, physical-licensing, p27-cyclin-a, licensing-expression, cyclin-a-supply, licensing-cdk2]
+        observables: [chemical_pool_CDC6, chemical_pool_p27_A_CDK, expression_capacity_MCM]
+
+      cytidine_turnover:
+        add_profiles: [cytidine-hydrolysis]
+        observables: [chemical_pool_deoxycytidine, chemical_pool_active_SAMHD1, chemical_rate_epithelial.hydrolyze_dCTP]
+      analog_turnover:
+        add_profiles: [cytidine-hydrolysis]
+        replace: [reactions/hydrolyze_dCTP/rate]
+        settings: {reactions: [{name: hydrolyze_dCTP, rate: 0}]}
+      licensing_turnover:
+        add_profiles: [cdc6-licensing, g2-e2f-clearance, physical-licensing, p27-cyclin-a, licensing-expression, cyclin-a-supply, licensing-cdk2, cytidine-hydrolysis]
+        observables: [chemical_pool_CDC6, chemical_pool_p27_A_CDK, expression_capacity_MCM, chemical_pool_deoxycytidine, chemical_pool_active_SAMHD1]
+
+      dck_turnover:
+        omit_condition: [activation]
+        add_profiles: [cdc6-licensing, g2-e2f-clearance, physical-licensing, p27-cyclin-a, licensing-expression, cyclin-a-supply, licensing-cdk2, dck-turnover]
+        observables: [chemical_pool_CDC6, chemical_pool_p27_A_CDK, expression_capacity_MCM]
+      dck_no_feedback:
+        omit_condition: [activation]
+        omit_profiles: [dctp-feedback]
+        add_profiles: [cdc6-licensing, g2-e2f-clearance, physical-licensing, p27-cyclin-a, licensing-expression, cyclin-a-supply, licensing-cdk2, dck-turnover]
+        observables: [chemical_pool_CDC6, chemical_pool_p27_A_CDK, expression_capacity_MCM]
+
+      g1_cytidine:
+        add_profiles: [cdc6-licensing, g2-e2f-clearance, physical-licensing, p27-cyclin-a, licensing-expression, cyclin-a-supply, licensing-cdk2, cytidine-hydrolysis]
+        replace: []
+        settings: {reactions: [{name: hydrolyze_dCTP, phase: 0}]}
+        observables: [chemical_pool_deoxycytidine, chemical_pool_active_SAMHD1]
+      g1_dck:
+        omit_condition: [activation]
+        add_profiles: [cdc6-licensing, g2-e2f-clearance, physical-licensing, p27-cyclin-a, licensing-expression, cyclin-a-supply, licensing-cdk2, cytidine-hydrolysis, dck-turnover]
+        replace: []
+        settings: {reactions: [{name: hydrolyze_dCTP, phase: 0}]}
+        observables: [chemical_pool_deoxycytidine, chemical_pool_active_SAMHD1]
+
+      selective_reporter:
+        add_profiles: [cdc6-licensing, g2-e2f-clearance, physical-licensing, p27-cyclin-a, licensing-expression, cyclin-a-supply, licensing-cdk2, hdhb-selectivity]
+      selective_dck:
+        omit_condition: [activation]
+        add_profiles: [cdc6-licensing, g2-e2f-clearance, physical-licensing, p27-cyclin-a, licensing-expression, cyclin-a-supply, licensing-cdk2, dck-turnover, hdhb-selectivity]
+
+      g1_dck_insertion:
+        omit_condition: [activation]
+        add_profiles: [cdc6-licensing, g2-e2f-clearance, physical-licensing, p27-cyclin-a, licensing-expression, cyclin-a-supply, licensing-cdk2, cytidine-hydrolysis, dck-turnover, bax-insertion]
+        replace: []
+        settings: {reactions: [{name: hydrolyze_dCTP, phase: 0}]}
+        observables: [chemical_pool_deoxycytidine, chemical_pool_active_SAMHD1, chemical_pool_inserted_BAX]
+      g1_dck_no_recruitment:
+        omit_condition: [activation]
+        add_profiles: [cdc6-licensing, g2-e2f-clearance, physical-licensing, p27-cyclin-a, licensing-expression, cyclin-a-supply, licensing-cdk2, cytidine-hydrolysis, dck-turnover]
+        replace: [replication/forks/tolerance/recruitment_per_mM_min]
+        settings: {reactions: [{name: hydrolyze_dCTP, phase: 0}], replication: {forks: {tolerance: {recruitment_per_mM_min: 0}}}}
+
+      # Retrospective plate 1 fit only. The inhibition scale was the boundary
+      # of the search. It has no independent biochemical support in AU565.
+      gross_plate1_fit:
+        omit_condition: [activation]
+        add_profiles: [cdc6-licensing, g2-e2f-clearance, physical-licensing, p27-cyclin-a, licensing-expression, cyclin-a-supply, licensing-cdk2, dck-turnover, hdhb-selectivity]
+        replace: [reactions/first_phosphate/inhibition_half_mM]
+        settings: {reactions: [{name: first_phosphate, inhibition_half_mM: 0.4}]}
+        reporter_threshold: 0.749
+

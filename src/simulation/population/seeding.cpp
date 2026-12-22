@@ -225,7 +225,8 @@ static void apply_measurements(resident_view view, cell_slot first, std::span<co
                 chemistry.width ? &chemistry.internal(slot, 0) : nullptr,
                 view.intracellular.width ? view.intracellular.row(slot).data() : nullptr,
                 chemistry.replication ? chemistry.replication + slot : nullptr,
-                chemistry.damage ? chemistry.damage + slot : nullptr};
+                chemistry.damage ? chemistry.damage + slot : nullptr,
+                chemistry.classes, chemistry.lesions ? chemistry.counts(slot) : nullptr};
             for (auto j = i; j < end; ++j)
                 seed.assign(values[j]);
             chemistry.reset_checkpoint(slot, cell.type, cell.phase, cell.total_volume);
@@ -316,7 +317,20 @@ static void seed_insertions(const ExecutionSpace& space, std::size_t work_items,
             return;
         const auto slot = first + row;
         const auto& inserted = input[row];
-        const auto& seed = templates[inserted.type];
+        auto seed = templates[inserted.type];
+        if (inserted.total_volume > 0)
+        {
+            const auto ratio = inserted.total_volume / seed.state.total_volume;
+            seed.volume.nuclear *= ratio;
+            seed.volume.fluid *= ratio;
+            seed.volume.nuclear_solid *= ratio;
+            seed.volume.cytoplasmic_solid *= ratio;
+            seed.state.total_volume = inserted.total_volume;
+            seed.state.radius = pow(inserted.total_volume / real(4.188790204786391), real(1) / real(3));
+            seed.nuclear_target *= ratio;
+            seed.cytoplasmic_target *= ratio;
+            seed.rupture_volume *= ratio;
+        }
         auto& cell = seed_resident_row(view, slot, seed, first_id + row);
         auto& location = view.locations[slot];
         for (int axis = 0; axis < 3; ++axis)

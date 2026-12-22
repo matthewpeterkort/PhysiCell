@@ -17,6 +17,12 @@ class Run_Output;
 struct PhysiCell_Settings;
 namespace checkpoint { class Archive; class Inputs; }
 
+struct Insertion_Requirements
+{
+    std::size_t count{};
+    bool measured_volume{};
+};
+
 class Insertion_Schedule
 {
     struct Batch
@@ -27,13 +33,13 @@ class Insertion_Schedule
     };
     std::vector<Batch> batches;
     std::uint64_t next = 0;
-    std::size_t count = 0;
+    Insertion_Requirements needs;
 
 public:
     static Insertion_Schedule load(Config_Node schedule, const BioFVM::Microenvironment& field,
                                    const Cell_Definitions& definitions, const PhysiCell_Settings& settings,
                                    checkpoint::Inputs* inputs);
-    std::size_t cell_count() const { return count; }
+    Insertion_Requirements requirements() const { return needs; }
     bool due_at(double time, double dt) const;
     void apply_due(Resident_Population& cells, double time, double dt, Run_Output& output);
     void transfer_cursor(checkpoint::Archive& archive, double time, double dt);

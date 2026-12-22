@@ -1,0 +1,32 @@
+name: cdc6-licensing
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pubmed.ncbi.nlm.nih.gov/16153703/
+  condition: Effective CDC6-dependent MCM loading in G1
+  method: APC/C–Cdh1 promotes CDC6 turnover. Cyclin E–CDK2 protects CDC6. Finite protein stimulates the existing loading reaction.
+  uncertainty: Reduced turnover law with no explicit phosphoforms. Rates and the starting pool are sensitivity inputs, unmeasured in AU565.
+  conversion: Synthesis in fmol/min at reference volume, half-life in minutes and whole-cell half-activation in mM
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+            - {name: CDC6, initial_fmol: 0.00002, inventory: {CDC6: 1}}
+          reactions:
+            - name: load_MCM
+              regulators: [{source: species, name: CDC6, effect: activate, half: 0.00001, units: mM, hill: 1}]
+        protein_synthesis:
+          proteins:
+            - name: CDC6
+              phase: 0
+              synthesis_fmol_per_min: 0.000001
+              residues_per_protein: 560
+              energy_per_protein: 2240
+              regulators: [{source: species, name: E2F, effect: activate, half: 0.000015, units: mM, hill: 2}]
+              half_life_min: 30
+              recycling_fraction: 0.75
+              turnover_regulators:
+                - {source: species, name: APC_Cdh1, effect: activate, half: 0.00002, units: mM, hill: 1}
+                - {source: species, name: cyclin_E_CDK2, effect: inhibit, half: 0.00002, units: mM, hill: 1}

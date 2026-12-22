@@ -1,0 +1,16 @@
+name: cyclin-a-supply
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pubmed.ncbi.nlm.nih.gov/1532660/
+  condition: Separate the G1 cyclin E route from later cyclin A activity
+  method: Limit new cyclin A translation to S while retaining complex formation, turnover and inheritance
+  uncertainty: Phase-restricted translation is an isolation test. The paper measures kinase activity, not a translation switch.
+  conversion: Phase index 1 denotes S. The existing maximum synthesis rate and ATP cost remain unchanged.
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        protein_synthesis:
+          proteins: [{name: cyclin_A, phase: 1}]
+

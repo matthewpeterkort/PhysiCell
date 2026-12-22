@@ -96,6 +96,7 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
                 p.hybrid_group_slope.data(),
                 p.report_shared_counters ? p.hybrid_metabolism_stats.data() : nullptr};
             const auto* types = p.view.types;
+            const auto* concentrations = field.concentrations.data();
             Kokkos::parallel_for("metabolic_membrane", RowRange(space, 0, work_items),
                 KOKKOS_LAMBDA(std::size_t flat) {
                     const auto bin = exchange_voxel<sorted_keys>::locate(offset + flat, ranges, control->count, voxels);
@@ -111,6 +112,8 @@ static void resident_metabolism(const ExecutionSpace& space, std::size_t work_it
                     hybrid_membrane_solver solver(
                         cells, types, slots, kinetics, hypoxia, pools, fluxes, hybrid, column, paired,
                         substrate, dt, per_fmol, scale, volume, internalized, substrates, bin.first, run_end);
+                    solver.voxel_fields = concentrations + bin.voxel;
+                    solver.voxel_stride = voxels;
                     const auto guess = solver.solve(density[bin.voxel]);
                     solver.apply(guess);
                     density[bin.voxel] = guess;

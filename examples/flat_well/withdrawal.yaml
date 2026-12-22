@@ -1,0 +1,39 @@
+# Reduced, synthetic 7-day rechallenge. Only the vehicle well is required.
+cells: 4
+seed: 17
+volume_ml: 0.8
+wells: [R1-T1]
+capacity: 4096
+early_age_min: 720
+components: [fork-recovery, hdhb-reporter, rb-renewal, s-kinase-release, s-e2f, cycle-diagnostic,
+             energy-responsive-translation, four-base-supply, shared-rnr-feedback, caspase-turnover, dormant-origins]
+optics: hdhb-observation
+transitions: [chemical_pool_p21, chemical_pool_E2F, replication_progress, active_forks]
+readouts: [current_phase, chemical_pool_p21, chemical_pool_p53, chemical_pool_cyclin_D_CDK46,
+           chemical_pool_phospho_Rb, chemical_pool_E2F, chemical_pool_loaded_MCM, replication_progress]
+arms:
+  reversible:
+    execute_sites: 4
+    medium: &challenge
+      - {time_min: 1440, fresh_nM: {mitogen: 0}}
+      - {time_min: 4320, fresh_nM: {mitogen: 40}}
+    withdrawal: &observation
+      challenge_min: 4320
+      followup_min: 10080
+      pulse_min: 120
+      min_gain_fmol: 0.001
+      viable_generations: 2
+      viability_minima: {chemical_pool_ATP: 0.000001}
+      panel: [chemical_pool_p21, chemical_pool_E2F, chemical_pool_phospho_Rb]
+  feedback:
+    components: [oxidative-withdrawal]
+    execute_sites: 4
+    readouts: [chemical_pool_oxidant, dna_lesions]
+    medium: *challenge
+    withdrawal: *observation
+  p16:
+    components: [p16-inhibition]
+    execute_sites: 4
+    readouts: [chemical_pool_p16, chemical_pool_inhibited_D]
+    medium: *challenge
+    withdrawal: *observation

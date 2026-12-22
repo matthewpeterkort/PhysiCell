@@ -265,8 +265,16 @@ struct gpu_resident_cells
     device_buffer<chemical_reaction> chemical_reactions;
     device_buffer<chemical_regulator> chemical_regulators;
     device_buffer<chemical_term> chemical_terms;
+    device_buffer<lesion_parameters> lesion_classes;
+    device_buffer<repair_parameters> repairs;
+    std::vector<std::string> lesion_columns;
+    device_buffer<chromatin_parameters> loci;
+    std::vector<std::string> locus_names;
+    device_buffer<real> chemical_partition_shares;
     device_buffer<real> removed_chemistry;
-    std::vector<std::string> chemical_pool_names, chemical_flux_names;
+    device_buffer<real> chemical_scratch;
+    std::size_t chemical_stride{};
+    std::vector<std::string> chemical_pool_names, chemical_flux_names, production_variation_targets;
     device_buffer<resident_atp> atp_parameters;
     device_buffer<resident_biosynthesis_type> biosynthesis_types;
     device_buffer<resident_biosynthesis_term> biosynthesis_terms;

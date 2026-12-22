@@ -1,0 +1,19 @@
+name: isolate-oxidative-withdrawal
+revision: "1"
+evidence:
+  status: synthetic
+  source: Control for the synthetic oxidative challenge
+  condition: Both arms lack inducible BH3 from plating
+  method: Suppress p53-dependent BH3 synthesis while retaining p21 production and native death
+  uncertainty: A pathway isolation control cannot establish survival with intact BH3
+  conversion: Inducible synthesis in fmol per minute
+replaces:
+  - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/BH3_induction/rate
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          reactions:
+            - {name: BH3_induction, rate: 0}
+

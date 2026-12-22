@@ -13,22 +13,120 @@ struct replication_withdrawal
 {
     real error{};
 
-    PC_HOST_DEVICE real take(real& pool, real request)
+    PC_HOST_DEVICE real take(real& pool, real request, real copied = 0)
     {
         if (!(request > 0))
             return 0;
         const auto before = pool;
-        const real debit = fmin(before, fmax(real(0), request + error));
-        pool -= debit;
+        real debit = fmax(real(0), request + error);
+        // Round the transfer on the coarser of the two balances. Otherwise
+        // small debits can empty the supply before the copy reaches its target.
+        if (copied > before && request < before)
+            debit = (copied + debit) - copied;
+        pool -= fmin(before, debit);
         const auto taken = before - pool;
         error += request - taken;
         return taken;
     }
 };
 
+// Each term specifies an internal column and the fmol required for a
+// complete template. No sequence or per-cell bound amounts are stored.
+struct template_nucleotides
+{
+    const chemical_term* terms{};
+    real* pools{};
+    real* closing{};
+    unsigned int count{};
+    real target{};
+
+    PC_HOST_DEVICE real capacity(real request, real remaining) const
+    {
+        if (!count || !(request > 0))
+            return request;
+        const real fraction = remaining / target;
+        for (unsigned int i = 0; i < count; ++i)
+        {
+            const auto& term = terms[i];
+            const auto available = pools[term.species];
+            if (!(available > 0))
+                return 0;
+            if (available < fraction * term.coefficient)
+                request = fmin(request, (available / term.coefficient) * target);
+        }
+        return request;
+    }
+
+    PC_HOST_DEVICE bool pay(real length, real remaining, real next) const
+    {
+        const real tract = length / target;
+        const real from = remaining / target;
+        const real to = next / target;
+        for (unsigned int i = 0; i < count; ++i)
+        {
+            const auto& term = terms[i];
+            const auto before = pools[term.species];
+            // With exact supply keep the free balance equal to the amount
+            // still owed. Otherwise preserve free + copied at working precision.
+            const real due = from * term.coefficient;
+            const real future = to * term.coefficient;
+            const real previous = (tract - from) * term.coefficient;
+            const real bound = (tract - to) * term.coefficient;
+            const real total = before + previous;
+            if (next == 0 && before < due)
+                return false;
+            if (before <= due)
+                closing[i] = fmax(real(0), future - (due - before));
+            else
+                closing[i] = fmax(real(0), total - bound);
+            if (closing[i] >= before)
+            {
+                // The last debit may already be present in the rounded total.
+                // Never credit a whole round that cannot move the free pool.
+                if (next > 0 || total <= before || before + bound != total)
+                    return false;
+                closing[i] = before;
+            }
+        }
+        // Commit only after every pool can pay its share.
+        for (unsigned int i = 0; i < count; ++i)
+            pools[terms[i].species] = closing[i];
+        return true;
+    }
+};
+
 struct replication_withdrawals
 {
     replication_withdrawal nucleotide, analog;
+    template_nucleotides additional{};
+
+    PC_HOST_DEVICE replication_increment copy(real& pool, real* competitor, real normal, real alternative,
+                                                real progress, real target)
+    {
+        auto remaining = pool;
+        auto other = competitor ? *competitor : real(0);
+        auto primary = nucleotide;
+        auto substitute = analog;
+        const real taken = primary.take(remaining, normal, progress);
+        const real bound = competitor ? substitute.take(other, alternative) : real(0);
+        if (additional.count && taken + bound > 0)
+        {
+            const real owed = target - progress;
+            const bool last = normal + alternative == owed && (normal == 0 || taken > 0) &&
+                              (alternative == 0 || bound > 0);
+            const real next = last ? real(0) : real(fmax(real(0), target - (progress + (taken + bound))));
+            if (!additional.pay(target, owed, next))
+                return {};
+        }
+        pool = remaining;
+        nucleotide = primary;
+        if (competitor)
+        {
+            *competitor = other;
+            analog = substitute;
+        }
+        return {taken, bound};
+    }
 };
 
 struct replication_state

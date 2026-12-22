@@ -4,10 +4,23 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
-from math import isfinite
+from math import fsum, isfinite
+from sys import float_info
 from typing import Any, Literal
 
 from .biology import _read_bool
+from .fork_response import (ForkCleavage, ForkRemodeling, ForkRepriming, ForkTermination, ForkTolerance,
+                            validate_routes)
+
+_ROUTES = ("tolerance", "repriming", "remodeling", "cleavage", "termination")
+
+
+def _substeps(value):
+    if isinstance(value, str) and value.isascii() and value.isdecimal():
+        value = int(value)
+    if type(value) is not int or not 1 <= value <= 1024:
+        raise ValueError("Chemistry substeps must be an integer from 1 through 1024")
+    return value
 
 
 def _phase(value: int) -> int:
@@ -24,7 +37,7 @@ def _read_phase(value: str | int) -> int:
 class ReactionRegulator:
     """One activating or inhibiting Hill response. Half is in the source's stated units."""
 
-    source: Literal["species", "substrate", "pressure", "replication_stress", "dna_damage", "stalled_forks", "inherited_loci", "membrane_contacts"]
+    source: Literal["species", "substrate", "pressure", "replication_stress", "dna_damage", "lesion", "stalled_forks", "inherited_loci", "membrane_contacts", "maintenance_shortfall"]
     name: str | None = None
     effect: Literal["activate", "inhibit"]
     half: float
@@ -33,12 +46,12 @@ class ReactionRegulator:
 
     def __post_init__(self):
         units = {"species": "mM", "substrate": self.units, "pressure": "none",
-                 "replication_stress": "none", "dna_damage": "lesions", "stalled_forks": "forks",
-                 "inherited_loci": "loci", "membrane_contacts": "cells"}
+                 "replication_stress": "none", "dna_damage": "lesions", "lesion": "lesions", "stalled_forks": "forks",
+                 "inherited_loci": "loci", "membrane_contacts": "cells", "maintenance_shortfall": "none"}
         if not self.units or units.get(self.source) != self.units:
             raise ValueError(f"Invalid regulator source or units for {self.source}")
-        if (self.source in {"species", "substrate"}) != (self.name is not None) or self.name == "":
-            raise ValueError("Only species and substrate regulators require a name")
+        if (self.source in {"species", "substrate", "lesion"}) != (self.name is not None) or self.name == "":
+            raise ValueError("Only species, substrate and lesion regulators require a name")
         if self.effect not in ("activate", "inhibit") or not all(isfinite(x) and x > 0 for x in (self.half, self.hill)):
             raise ValueError("Regulation requires an effect, a positive half and a positive Hill exponent")
 
@@ -80,6 +93,64 @@ class DNADamage:
             if key in ("induction_regulators", "repair_regulators") else value if key == "lesion_class" else float(value)
             for key, value in row.items()
         })
+
+
+@dataclass(frozen=True, kw_only=True)
+class LesionRepair:
+    """Competing first-order repair with a shared enzyme turnover limit."""
+
+    name: str
+    enzyme: str
+    rate_per_min: float
+    turnover_per_min: float
+    phase: int | None = None
+    energy_pool: str | None = None
+    spent_energy_pool: str | None = None
+    energy_per_lesion: float | None = None
+    regulators: Sequence[ReactionRegulator] = ()
+
+    def __post_init__(self):
+        _rates(self, ("name", "enzyme", "energy_pool", "spent_energy_pool", "regulators"))
+        if not self.name or not self.enzyme:
+            raise ValueError("Repair requires a name and enzyme")
+        if self.phase is not None:
+            _phase(self.phase)
+        if any(v is not None for v in (self.energy_pool, self.spent_energy_pool, self.energy_per_lesion)):
+            if (not self.energy_pool or not self.spent_energy_pool or not self.energy_per_lesion
+                    or self.energy_pool == self.spent_energy_pool):
+                raise ValueError("Specify distinct repair carriers and positive cost")
+
+    @classmethod
+    def _read(cls, row):
+        values = dict(row)
+        for key in ("rate_per_min", "turnover_per_min", "energy_per_lesion", "phase"):
+            if isinstance(values.get(key), str):
+                values[key] = int(values[key]) if key == "phase" else float(values[key])
+        values["regulators"] = tuple(ReactionRegulator._read(r) for r in row.get("regulators", ()))
+        return cls(**values)
+
+
+@dataclass(frozen=True, kw_only=True)
+class LesionClass(DNADamage):
+    lesion_class: str
+    daughter_fraction: float
+    lesions_per_cleavage: float = 0
+    repair_routes: Sequence[LesionRepair] = ()
+
+    def __post_init__(self):
+        super().__post_init__()
+        if (not self.lesion_class or isinstance(self.lesions_per_cleavage, bool)
+                or not isfinite(self.lesions_per_cleavage) or self.lesions_per_cleavage < 0
+                or len({r.name for r in self.repair_routes}) != len(self.repair_routes)):
+            raise ValueError("Expected a named lesion class, finite yields and distinct repair routes")
+
+    @classmethod
+    def _read(cls, row):
+        values = dict(row)
+        routes = tuple(LesionRepair._read(r) for r in values.pop("repair_routes", ()))
+        if "daughter_fraction" not in values:
+            raise ValueError("Specify a daughter fraction for each lesion class")
+        return replace(super()._read(values), repair_routes=routes)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -125,8 +196,12 @@ class IntracellularSpecies:
     def _read(cls, row: Mapping[str, Any]) -> IntracellularSpecies:
         values = dict(row)
         if "initial_fmol" in values:
+            if isinstance(values["initial_fmol"], bool):
+                raise ValueError("initial_fmol must be a numeric amount")
             values["initial_fmol"] = float(values["initial_fmol"])
         if "inventory" in values:
+            if any(isinstance(value, bool) for value in values["inventory"].values()):
+                raise ValueError("inventory weights must be numeric")
             values["inventory"] = {key: float(value) for key, value in values["inventory"].items()}
         return cls(**values)
 
@@ -136,7 +211,7 @@ class IntracellularReaction:
     """A rate and its stoichiometry, with optional concentration-based inhibition.
 
     Constant and saturation rates are in fmol/min. First-order rates are in 1/min.
-    Mass action rates are in 1/(mM min) for two unit reactants.
+    Mass action rates are in 1/(mM min) for two partners, including a homodimer.
     An enzyme rate is its turnover per minute per active catalyst molecule.
     An external reaction can add to or remove from a declared inventory.
     """
@@ -153,12 +228,15 @@ class IntracellularReaction:
     inhibition_half_mM: float | None = None
     external: bool = False
     phase: int | None = None
+    generation: int | None = None
     cycle_state: Literal["quiescent", "cycling"] | None = None
     regulators: Sequence[ReactionRegulator] = ()
 
     def __post_init__(self):
         if self.phase is not None:
             _phase(self.phase)
+        if self.generation is not None:
+            _count(self.generation, minimum=0)
         if self.cycle_state not in (None, "quiescent", "cycling"):
             raise ValueError("Expected cycling or quiescent for cycle_state")
         if self.law not in ("constant", "first_order", "saturation", "mass_action", "enzyme"):
@@ -171,10 +249,10 @@ class IntracellularReaction:
         elif self.catalyst is not None:
             raise ValueError("Only enzyme kinetics accept a catalyst")
         if self.law == "mass_action" and (
-            self.driver is not None or self.half_mM is not None or len(self.reactants) != 2
-            or any(n != 1 for n in self.reactants.values()) or not isfinite(self.rate) or self.rate < 0
+            self.driver is not None or self.half_mM is not None or tuple(self.reactants.values()) not in ((1, 1), (2,))
+            or not isfinite(self.rate) or self.rate < 0
         ):
-            raise ValueError("Mass action needs two unit reactants and a nonnegative rate without a separate driver")
+            raise ValueError("Mass action needs two unit reactants or two copies and a nonnegative rate without a driver")
 
     @classmethod
     def _read(cls, row: Mapping[str, Any]) -> IntracellularReaction:
@@ -189,8 +267,108 @@ class IntracellularReaction:
             values["external"] = _read_bool("external", values["external"])
         if "phase" in values:
             values["phase"] = _read_phase(values["phase"])
+        if isinstance(values.get("generation"), str):
+            values["generation"] = int(values["generation"])
         if "regulators" in values:
             values["regulators"] = tuple(ReactionRegulator._read(item) for item in values["regulators"])
+        return cls(**values)
+
+
+@dataclass(frozen=True, kw_only=True)
+class OriginLicensing:
+    """Count prepared sites from a conserved helicase pool loaded during G1."""
+
+    free_helicase: str
+    loaded_helicase: str
+    helicases_per_origin: int
+    minimum_loaded_origins: int
+    limit_loading: bool = False
+
+    def __post_init__(self):
+        if not isinstance(self.limit_loading, bool):
+            raise ValueError("limit_loading must be boolean")
+        _count(self.helicases_per_origin)
+        _count(self.minimum_loaded_origins, minimum=0)
+        if not self.free_helicase or not self.loaded_helicase or self.free_helicase == self.loaded_helicase:
+            raise ValueError("Origin licensing needs distinct free and loaded helicase pools")
+
+    @classmethod
+    def _read(cls, row):
+        values = _kinetic_values(row, {"free_helicase", "loaded_helicase", "limit_loading"},
+                                 {"helicases_per_origin", "minimum_loaded_origins"})
+        if "limit_loading" in row:
+            values["limit_loading"] = _read_bool("limit_loading", row["limit_loading"])
+        return cls(**values)
+
+    def validate_pools(self, species, reactions, forks):
+        pools = {s.name: s for s in species if s.substrate is None and s.inventory}
+        free, bound = pools.get(self.free_helicase), pools.get(self.loaded_helicase)
+        if free is None or bound is None or free.inventory != bound.inventory:
+            raise ValueError("Origin licensing needs internal pools with equal helicase inventories")
+        if self.limit_loading:
+            if sum(self.loaded_helicase in r.products for r in reactions) != 1:
+                raise ValueError("Physical origin capacity requires a single loading reaction")
+            if (bound.initial_fmol or 0) > forks.licensed_origins * self.helicases_per_origin / 602214076:
+                raise ValueError("Initial loading exceeds physical origin capacity")
+        if (bound.initial_fmol or 0) * 602214076 / self.helicases_per_origin < forks.initial_fired_origins:
+            raise ValueError("Initial fired origins exceed the loaded helicase supply")
+        for reaction in reactions:
+            if self.loaded_helicase in reaction.reactants or (self.loaded_helicase in reaction.products and
+                    (reaction.external or reaction.phase != forks.entry_phase)):
+                raise ValueError("Loaded helicase requires conserved loading in the entry phase")
+
+
+@dataclass(frozen=True, kw_only=True)
+class ForkRecovery:
+    """Separate transitions from substrate shortage and analog blockage."""
+
+    shortage_restart_per_min: float
+    shortage_collapse_per_min: float = 0
+    analog_repair_per_min: float = 0
+    analog_collapse_per_min: float = 0
+    excised_analog: str | None = None
+    repair_regulators: Sequence[ReactionRegulator] = ()
+
+    def __post_init__(self):
+        _rates(self, ("excised_analog", "repair_regulators"))
+        if self.excised_analog is not None and (
+                not isinstance(self.excised_analog, str) or not self.excised_analog.strip()):
+            raise ValueError("Excised analog must name a product pool")
+        if bool(self.analog_repair_per_min) != bool(self.excised_analog) or (
+                self.repair_regulators and not self.analog_repair_per_min):
+            raise ValueError("Analog repair requires a positive rate and a product pool")
+        if any(r.source == "maintenance_shortfall" for r in self.repair_regulators):
+            raise ValueError("Maintenance shortfall can regulate translation capacity only")
+
+    @classmethod
+    def _read(cls, row):
+        values = _kinetic_values(row, ("excised_analog", "repair_regulators"), set())
+        values["repair_regulators"] = tuple(ReactionRegulator._read(r) for r in row.get("repair_regulators", ()))
+        return cls(**values)
+
+
+@dataclass(frozen=True, kw_only=True)
+class DormantOrigins:
+    """Spare licenses accessible near stalled forks, with an independent S-phase firing route."""
+
+    kinase: str
+    sites_per_stalled_fork: float
+    firing_per_mM_min: float
+    regulators: Sequence[ReactionRegulator] = ()
+
+    def __post_init__(self):
+        _rates(self, ("kinase", "regulators"))
+        if not isinstance(self.kinase, str) or not self.kinase.strip():
+            raise ValueError("Dormant origins require a kinase")
+        if not self.sites_per_stalled_fork or not self.firing_per_mM_min:
+            raise ValueError("Dormant origins require positive sites per stalled fork and firing rate")
+        if any(r.source == "maintenance_shortfall" for r in self.regulators):
+            raise ValueError("Maintenance shortfall can regulate translation capacity only")
+
+    @classmethod
+    def _read(cls, row):
+        values = _kinetic_values(row, ("kinase", "regulators"), set())
+        values["regulators"] = tuple(ReactionRegulator._read(r) for r in row.get("regulators", ()))
         return cls(**values)
 
 
@@ -219,23 +397,58 @@ class ReplicationForks:
     bp_per_collapse: float = 0
     gap_fill_bp_per_min: float | None = None
     daughter_fraction: float | None = None
+    origin_licensing: OriginLicensing | None = None
+    firing_regulators: Sequence[ReactionRegulator] = ()
+    max_concurrent_forks: int | None = None
+    additional_nucleotides_per_bp: Mapping[str, float] | None = None
+    restart_regulators: Sequence[ReactionRegulator] = ()
+    collapse_regulators: Sequence[ReactionRegulator] = ()
+    recovery: ForkRecovery | None = None
+    dormant_origins: DormantOrigins | None = None
+    label_at_min: float | None = None
+    tolerance: ForkTolerance | None = None
+    repriming: ForkRepriming | None = None
+    remodeling: ForkRemodeling | None = None
+    cleavage: ForkCleavage | None = None
+    termination: ForkTermination | None = None
 
     def __post_init__(self):
         _phase(self.entry_phase)
         _count(self.licensed_origins)
         _count(self.initial_fired_origins, minimum=0)
-        _rates(self, _KINASES)
+        if self.max_concurrent_forks is not None:
+            _count(self.max_concurrent_forks, minimum=max(2, 2 * self.initial_fired_origins))
+        _rates(self, (*_KINASES, *_FORK_REGULATORS, "origin_licensing", "additional_nucleotides_per_bp", "recovery", "dormant_origins", *_ROUTES))
+        if self.origin_licensing and self.origin_licensing.minimum_loaded_origins > self.licensed_origins:
+            raise ValueError("Origin licensing checkpoint exceeds the number of sites")
+        if any(r.source == "maintenance_shortfall" for name in _FORK_REGULATORS for r in getattr(self, name)):
+            raise ValueError("Maintenance shortfall can regulate translation capacity only")
+        if (self.restart_regulators and not self.restart_per_min) or (self.collapse_regulators and not self.collapse_per_min):
+            raise ValueError("Fork restart and collapse regulators require a positive corresponding rate")
         if (self.initial_fired_origins > self.licensed_origins or self.template_bp <= 0
                 or not 0 < self.nucleotides_per_bp <= 2 or self.speed_bp_per_min <= 0
                 or self.stall_per_analog > 1 or (self.initial_phosphorylated or 0) > 1):
             raise ValueError("Invalid replication fork count, speed, template or fraction")
+        if self.additional_nucleotides_per_bp is not None:
+            requirements = self.additional_nucleotides_per_bp
+            if not isinstance(requirements, Mapping) or any(
+                not isinstance(pool, str) or not pool.strip() or isinstance(amount, bool)
+                or not isinstance(amount, (int, float)) or not isfinite(amount) or not 0 < amount <= 2
+                for pool, amount in requirements.items()
+            ):
+                raise ValueError("Additional nucleotide requirements must name pools and positive bases per bp")
+            if self.nucleotides_per_bp + fsum(requirements.values()) > 2 + 8 * float_info.epsilon:
+                raise ValueError("Copying both strands requires at most two nucleotides per template bp")
         early = bool(self.early_firing_per_mM_min)
         late = bool(self.late_firing_per_mM_min)
         kinetics = (self.phosphorylation_per_mM_min, self.dephosphorylation_per_min, self.initial_phosphorylated)
         if (not (early or late) or early != bool(self.licensing_kinase) or early != bool(self.early_kinase)
                 or late != bool(self.late_kinase) or (early and None in kinetics) or (not early and any(kinetics))):
             raise ValueError("Specify the kinase pools and kinetics of each origin firing route")
-        if self.collapse_per_min:
+        if (self.recovery and not self.stall_per_analog
+                and (self.recovery.analog_repair_per_min or self.recovery.analog_collapse_per_min)):
+            raise ValueError("Analog fork recovery requires an enabled analog stall")
+        if self.can_collapse:
             if not (self.bp_per_collapse and self.gap_fill_bp_per_min is not None
                     and self.daughter_fraction is not None and self.daughter_fraction <= 1):
                 raise ValueError("Collapse requires tract length, gap filling and partition")
@@ -243,15 +456,47 @@ class ReplicationForks:
             raise ValueError("Tract carryover requires fork collapse")
 
     @property
+    def can_collapse(self):
+        return bool(self.collapse_per_min or self.cleavage and self.cleavage.rate_per_mM_min
+                    or self.remodeling and self.remodeling.collapse_per_min or self.recovery and (
+            self.recovery.shortage_collapse_per_min or self.recovery.analog_collapse_per_min))
+
+    @property
     def target_fmol(self):
         return self.template_bp * self.nucleotides_per_bp / 602214076
 
     @classmethod
     def _read(cls, row):
-        return cls(**_kinetic_values(row, _KINASES, {"entry_phase", "licensed_origins", "initial_fired_origins"}))
+        values = _kinetic_values(row, (*_KINASES, *_FORK_REGULATORS, "origin_licensing",
+                                      "additional_nucleotides_per_bp", "recovery", "dormant_origins", *_ROUTES),
+                                 {"entry_phase", "licensed_origins", "initial_fired_origins", "max_concurrent_forks"})
+        if isinstance(extra := values.get("additional_nucleotides_per_bp"), Mapping):
+            values["additional_nucleotides_per_bp"] = {
+                k: float(v) if isinstance(v, str) else v for k, v in extra.items()
+            }
+        if "origin_licensing" in values:
+            values["origin_licensing"] = OriginLicensing._read(values["origin_licensing"])
+        if "tolerance" in values:
+            values["tolerance"] = ForkTolerance._read(values["tolerance"])
+        if "repriming" in values:
+            values["repriming"] = ForkRepriming._read(values["repriming"])
+        if "cleavage" in values:
+            values["cleavage"] = ForkCleavage._read(values["cleavage"])
+        if "termination" in values:
+            values["termination"] = ForkTermination._read(values["termination"])
+        if "remodeling" in values:
+            values["remodeling"] = ForkRemodeling._read(values["remodeling"])
+        if "dormant_origins" in values:
+            values["dormant_origins"] = DormantOrigins._read(values["dormant_origins"])
+        if "recovery" in values:
+            values["recovery"] = ForkRecovery._read(values["recovery"])
+        for name in _FORK_REGULATORS:
+            values[name] = tuple(ReactionRegulator._read(r) for r in row.get(name, ()))
+        return cls(**values)
 
 
 _KINASES = ("licensing_kinase", "early_kinase", "late_kinase")
+_FORK_REGULATORS = ("firing_regulators", "restart_regulators", "collapse_regulators")
 _PROTEINS = ("pore", "mitochondrial_c", "cytosolic_c", "apaf", "loaded_apaf", "pro9", "active9", "pro3", "active3")
 
 
@@ -269,6 +514,19 @@ def _rates(config, labels):
 def _kinetic_values(row, labels, integers):
     return {k: v if k in labels else (int(v) if isinstance(v, str) else v) if k in integers else float(v)
             for k, v in row.items()}
+
+
+@dataclass(frozen=True, kw_only=True)
+class Caspase9Timer:
+    """Release processed caspase-9 from bound active9 to an inactive pool."""
+
+    released9: str
+    release_per_min: float
+
+    def __post_init__(self):
+        _rates(self, ("released9",))
+        if not isinstance(self.released9, str) or not self.released9.strip() or not self.release_per_min:
+            raise ValueError("Caspase-9 timer requires a released pool and a positive release rate")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -295,10 +553,14 @@ class IntrinsicApoptosis:
     cleavage_per_mM_min: float
     mode: Literal["observe", "last_site_cleavage"]
     target_sites: int | None = None
+    pore_counting: Literal["continuous", "whole"] | None = None
+    caspase9_timer: Caspase9Timer | None = None
 
     def __post_init__(self):
         _count(self.apaf_subunits)
-        _rates(self, (*_PROTEINS, "cleavage_target", "mode"))
+        _rates(self, (*_PROTEINS, "cleavage_target", "mode", "pore_counting", "caspase9_timer"))
+        if self.pore_counting not in (None, "continuous", "whole"):
+            raise ValueError("pore_counting requires continuous or whole")
         if (not self.cleavage_target or not self.mitochondrial_fraction or not self.cytosolic_fraction
                 or self.mitochondrial_fraction + self.cytosolic_fraction > 1):
             raise ValueError("Invalid apoptosis compartments or cleavage target")
@@ -310,18 +572,30 @@ class IntrinsicApoptosis:
     def validate_pools(self, species):
         pools = {s.name: s.inventory for s in species if s.substrate is None and s.inventory}
         names = [getattr(self, key) for key in _PROTEINS]
+        if self.caspase9_timer:
+            names.append(self.caspase9_timer.released9)
         if len(set(names)) != len(names) or not set(names) <= pools.keys():
             raise ValueError("Intrinsic apoptosis requires distinct, inventoried protein pools")
         combined = dict(pools[self.cytosolic_c])
         for key, amount in pools[self.apaf].items():
             combined[key] = combined.get(key, 0) + amount
+        active9 = dict(pools[self.pro9])
+        if self.caspase9_timer:
+            if pools[self.caspase9_timer.released9] != active9:
+                raise ValueError("Released caspase-9 must preserve the procaspase inventory")
+            for key, amount in combined.items():
+                active9[key] = active9.get(key, 0) + self.apaf_subunits * amount
         if (pools[self.mitochondrial_c] != pools[self.cytosolic_c] or combined != pools[self.loaded_apaf]
-                or pools[self.pro9] != pools[self.active9] or pools[self.pro3] != pools[self.active3]):
+                or active9 != pools[self.active9] or pools[self.pro3] != pools[self.active3]):
             raise ValueError("Intrinsic apoptosis transfer would violate protein inventory")
 
     @classmethod
     def _read(cls, row):
-        return cls(**_kinetic_values(row, (*_PROTEINS, "cleavage_target", "mode"), {"apaf_subunits", "target_sites"}))
+        values = _kinetic_values(row, (*_PROTEINS, "cleavage_target", "mode", "pore_counting", "caspase9_timer"),
+                                 {"apaf_subunits", "target_sites"})
+        if "caspase9_timer" in values:
+            values["caspase9_timer"] = Caspase9Timer(**_kinetic_values(values["caspase9_timer"], ("released9",), set()))
+        return cls(**values)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -372,6 +646,90 @@ class Replication:
 
 
 @dataclass(frozen=True, kw_only=True)
+class DivisionPartition:
+    """Partition named pools together at division under one inheritance law."""
+
+    name: str
+    pools: Sequence[str]
+    fraction: float | None = None
+    shares: Sequence[Mapping[str, float]] = ()
+    mode: Literal["fixed_fraction", "empirical", "binomial"] = "fixed_fraction"
+    orientation: Literal["random_sister"] = "random_sister"
+
+    def __post_init__(self):
+        if (not isinstance(self.name, str) or not self.name.strip() or not self.pools or isinstance(self.pools, str)
+                or any(not isinstance(pool, str) or not pool.strip() for pool in self.pools)
+                or len(set(self.pools)) != len(self.pools) or self.mode not in ("fixed_fraction", "empirical", "binomial")
+                or self.orientation != "random_sister"):
+            raise ValueError("Invalid division_partition rule")
+        object.__setattr__(self, "pools", tuple(self.pools))
+        if self.mode == "fixed_fraction":
+            if (isinstance(self.fraction, bool) or not isinstance(self.fraction, (int, float))
+                    or not isfinite(self.fraction) or not 0 <= self.fraction <= 1 or self.shares):
+                raise ValueError("fixed_fraction requires one fraction and does not accept empirical shares")
+        elif self.mode == "empirical":
+            if self.fraction is not None or not self.shares or isinstance(self.shares, (str, bytes)):
+                raise ValueError("empirical partition requires share rows and no fixed fraction")
+            normalized = []
+            for row in self.shares:
+                if not isinstance(row, Mapping) or set(row) != set(self.pools):
+                    raise ValueError("Each empirical share row must define every partition pool exactly once")
+                if any(isinstance(row[pool], bool) for pool in self.pools):
+                    raise ValueError("Empirical daughter shares must be numeric fractions")
+                shares = {pool: float(row[pool]) for pool in self.pools}
+                if not all(isfinite(value) and 0 <= value <= 1 for value in shares.values()):
+                    raise ValueError("Empirical daughter shares must be finite fractions in [0, 1]")
+                normalized.append(shares)
+            object.__setattr__(self, "shares", tuple(normalized))
+        elif self.fraction is not None or self.shares or len(self.pools) != 1:
+            raise ValueError("binomial partition requires one pool and does not accept share fractions")
+
+    @classmethod
+    def _read(cls, row):
+        values = dict(row)
+        if isinstance(values.get("fraction"), str):
+            values["fraction"] = float(values["fraction"])
+        if "shares" in values:
+            values["shares"] = tuple(dict(share) for share in values["shares"])
+        return cls(**values)
+
+
+@dataclass(frozen=True, kw_only=True)
+class ChromatinLocus:
+    """A conserved occupancy over accessible, reversible and persistent states."""
+
+    name: str
+    transcription: Sequence[str]
+    initial_accessible: float
+    initial_reversible: float
+    initial_persistent: float
+    write_per_min: float
+    lock_per_min: float
+    reopen_per_min: float
+    erase_per_min: float
+    accessible_output: float
+    reversible_output: float
+    persistent_output: float
+    maintenance: float
+    writer: Sequence[ReactionRegulator] = ()
+    eraser: Sequence[ReactionRegulator] = ()
+
+    def __post_init__(self):
+        _rates(self, ("name", "transcription", "writer", "eraser"))
+        total = self.initial_accessible + self.initial_reversible + self.initial_persistent
+        if (not isinstance(self.name, str) or not self.name or not self.transcription
+                or isinstance(self.transcription, str) or abs(total - 1) > 1e-9 or self.maintenance > 1):
+            raise ValueError("Invalid chromatin name, transcription, occupancy or maintenance")
+
+    @classmethod
+    def _read(cls, row):
+        values = _kinetic_values(row, ("name", "transcription", "writer", "eraser"), set())
+        for group in ("writer", "eraser"):
+            values[group] = tuple(ReactionRegulator._read(signal) for signal in row.get(group, ()))
+        return cls(**values)
+
+
+@dataclass(frozen=True, kw_only=True)
 class IntracellularChemistry:
     """Species and reactions scoped to a cell type."""
 
@@ -380,19 +738,75 @@ class IntracellularChemistry:
     substeps: int = 1
     replication: Replication | None = None
     dna_damage: DNADamage | None = None
+    lesion_classes: Sequence[LesionClass] = ()
     molecular_checkpoint: MolecularCheckpoint | None = None
     intrinsic_apoptosis: IntrinsicApoptosis | None = None
     record_fluxes: bool = False
+    division_partition: Sequence[DivisionPartition] = ()
+    chromatin: Sequence[ChromatinLocus] = ()
+
+    def continuous_pools(self):
+        """Pools with continuous consumption outside the ordinary reaction list."""
+        mechanisms = {pool for cls in self.lesion_classes for route in cls.repair_routes
+                      for pool in (route.energy_pool, route.spent_energy_pool, route.enzyme) if pool}
+        if self.replication:
+            mechanisms.update((self.replication.nucleotide, self.replication.analog))
+            if self.replication.forks:
+                mechanisms.update(self.replication.forks.additional_nucleotides_per_bp or ())
+        if self.intrinsic_apoptosis:
+            mechanisms.update(getattr(self.intrinsic_apoptosis, key) for key in _PROTEINS)
+            mechanisms.add(self.intrinsic_apoptosis.cleavage_target)
+            if timer := self.intrinsic_apoptosis.caspase9_timer:
+                mechanisms.add(timer.released9)
+        if self.replication and self.replication.forks and (loading := self.replication.forks.origin_licensing):
+            mechanisms.update((loading.free_helicase, loading.loaded_helicase))
+        return mechanisms
 
     def __post_init__(self):
+        object.__setattr__(self, "substeps", _substeps(self.substeps))
         names = {item.name for item in self.species}
         damage = self.dna_damage
         gate = self.molecular_checkpoint
         forks = self.replication.forks if self.replication else None
+        if self.division_partition:
+            allowed = {s.name for s in self.species if s.substrate is None}
+            if forks and (loading := forks.origin_licensing):
+                allowed.difference_update((loading.free_helicase, loading.loaded_helicase))
+            assigned = [pool for rule in self.division_partition for pool in rule.pools]
+            if (len(assigned) != len(set(assigned)) or set(assigned) - allowed
+                    or len({r.name for r in self.division_partition}) != len(self.division_partition)):
+                raise ValueError("Invalid, reserved or duplicate division_partition pool or rule")
+            species_by_name = {item.name: item for item in self.species}
+            for rule in self.division_partition:
+                if rule.mode != "binomial":
+                    continue
+                pool = rule.pools[0]
+                item = species_by_name[pool]
+                if isinstance(item.initial_fmol, bool):
+                    raise ValueError(f"Binomial partition requires a numeric initial amount for {pool}")
+                count = (item.initial_fmol or 0) * 602_214_076
+                if (not isfinite(count) or count < 0 or count > 9_007_199_254_740_991
+                        or abs(count - round(count)) > 1e-8):
+                    raise ValueError(f"Binomial partition requires an integral initial molecule count for {pool}")
+                if any(isinstance(value, bool) or not isfinite(value) or value < 0 or value != round(value)
+                       for value in item.inventory.values()):
+                    raise ValueError(f"Binomial partition requires integral molecular inventory for {pool}")
+                if pool in self.continuous_pools():
+                    raise ValueError(f"Binomial partition requires a pool outside other intracellular mechanisms: {pool}")
+                used = any(pool in reaction.reactants or pool in reaction.products or
+                           pool in (reaction.driver, reaction.inhibitor, reaction.catalyst)
+                           for reaction in self.reactions)
+                if used:
+                    raise ValueError(f"Binomial partition requires an independent pool with no continuous reactions: {pool}")
         if forks:
             internal = {s.name for s in self.species if s.substrate is None}
-            if gate or any(getattr(forks, key) not in internal | {None} for key in _KINASES):
+            extra = set(forks.additional_nucleotides_per_bp or ())
+            if extra - internal or extra.intersection((self.replication.nucleotide, self.replication.analog)):
+                raise ValueError("Additional nucleotides require distinct internal pools separate from the primary and analog")
+            if (gate and gate.phase == forks.entry_phase) or any(getattr(forks, key) not in internal | {None} for key in _KINASES):
                 raise ValueError("Origin firing needs internal kinases and exclusive entry control")
+            if forks.origin_licensing:
+                forks.origin_licensing.validate_pools(self.species, self.reactions, forks)
         if self.intrinsic_apoptosis:
             self.intrinsic_apoptosis.validate_pools(self.species)
             if (self.intrinsic_apoptosis.mode == "last_site_cleavage"
@@ -401,9 +815,40 @@ class IntracellularChemistry:
         if gate:
             if gate.activity not in {item.name for item in self.species if item.substrate is None}:
                 raise ValueError(f"Checkpoint activity requires an internal species: {gate.activity}")
-            if self.replication and gate.next_phase != self.replication.phase:
-                raise ValueError("Molecular checkpoint must lead into the replication phase")
+            if self.replication:
+                post = gate.phase == self.replication.exit_phase and gate.next_phase != self.replication.phase
+                if not post and (forks or gate.next_phase != self.replication.phase):
+                    raise ValueError("Molecular checkpoint conflicts with replication entry or exit")
         regulators = [item for reaction in self.reactions for item in reaction.regulators]
+        assigned = set()
+        if len({c.name for c in self.chromatin}) != len(self.chromatin):
+            raise ValueError("Duplicate chromatin locus")
+        for locus in self.chromatin:
+            signals = (*locus.writer, *locus.eraser)
+            regulators.extend(signals)
+            for target in locus.transcription:
+                rx = next((r for r in self.reactions if r.name == target), None)
+                if (target in assigned or not rx or not rx.products or
+                        set(rx.products) - {s.name for s in self.species if s.substrate is None} or
+                        any(r.source == "species" and r.name in rx.products for r in signals)):
+                    raise ValueError(f"Invalid, duplicate or circular transcription target {target}")
+                assigned.add(target)
+        if forks:
+            for name in _FORK_REGULATORS:
+                regulators.extend(getattr(forks, name))
+            regulators.extend(validate_routes(self))
+            if dormant := forks.dormant_origins:
+                if dormant.kinase not in internal:
+                    raise ValueError("Dormant origins require an internal kinase")
+                regulators.extend(dormant.regulators)
+            if recovery := forks.recovery:
+                regulators.extend(recovery.repair_regulators)
+                if product := recovery.excised_analog:
+                    internal = {s.name: s.inventory for s in self.species if s.substrate is None}
+                    analog = self.replication.analog
+                    if (product in {analog, self.replication.nucleotide, *(forks.additional_nucleotides_per_bp or ())}
+                            or not internal.get(analog) or internal.get(product) != internal.get(analog)):
+                        raise ValueError("Excised analog requires a distinct internal pool with the analog inventory")
         for reaction in self.reactions:
             if reaction.catalyst and reaction.catalyst not in {s.name for s in self.species if s.substrate is None}:
                 raise ValueError("An enzyme requires an internal catalyst pool")
@@ -411,25 +856,51 @@ class IntracellularChemistry:
                 not gate or (reaction.cycle_state == "quiescent" and reaction.phase not in (None, gate.phase))
             ):
                 raise ValueError("Reaction cycle_state requires a compatible molecular checkpoint")
-        if damage:
+        classes = {row.lesion_class for row in self.lesion_classes}
+        if (classes and damage) or len(classes) != len(self.lesion_classes):
+            raise ValueError("Use distinct lesion classes without legacy dna_damage")
+        for key in ("lesions_per_collapse", "lesions_per_cleavage", "analog_lesions_per_fmol",
+                    "synthesis_lesions_per_fmol", "shortage_lesions_per_fmol"):
+            if sum(bool(getattr(c, key)) for c in self.lesion_classes) > 1:
+                raise ValueError(f"Duplicate lesion source {key}")
+        inventories = {s.name: s.inventory for s in self.species if s.substrate is None}
+        turnover, products = {}, {}
+        for cls in self.lesion_classes:
+            if cls.lesions_per_cleavage and not (forks and forks.cleavage):
+                raise ValueError("Cleavage yield requires a fork cleavage route")
+            for route in cls.repair_routes:
+                regulators.extend(route.regulators)
+                if (route.enzyme not in inventories or
+                        turnover.setdefault(route.enzyme, route.turnover_per_min) != route.turnover_per_min):
+                    raise ValueError("Shared repair enzyme requires one turnover rate and internal pool")
+                if pool := route.energy_pool:
+                    spent = route.spent_energy_pool
+                    if (not inventories.get(pool) or inventories[pool] != inventories.get(spent)
+                            or products.setdefault(pool, spent) != spent):
+                        raise ValueError("Repair carriers require matching inventories and one product")
+        if set(products) & set(products.values()) or set(turnover) & (set(products) | set(products.values())):
+            raise ValueError("Conflicting repair carrier roles")
+        for source in ((damage,) if damage else self.lesion_classes):
             if not self.species:
                 raise ValueError("Intracellular chemistry requires species")
-            if not self.replication and (damage.synthesis_lesions_per_fmol or damage.shortage_lesions_per_fmol):
+            if not self.replication and (source.synthesis_lesions_per_fmol or source.shortage_lesions_per_fmol):
                 raise ValueError("Replication-linked DNA damage requires replication")
-            if damage.analog_lesions_per_fmol and not (self.replication and self.replication.analog):
+            if source.analog_lesions_per_fmol and not (self.replication and self.replication.analog):
                 raise ValueError("Analog damage requires a replication analog")
-            if damage.lesions_per_collapse and not (forks and forks.collapse_per_min):
+            if source.lesions_per_collapse and not (forks and forks.can_collapse):
                 raise ValueError("Lesions per collapse require a fork collapse mechanism")
-            regulators.extend(damage.induction_regulators)
-            regulators.extend(damage.repair_regulators)
+            regulators.extend(source.induction_regulators)
+            regulators.extend(source.repair_regulators)
         for item in regulators:
             if ((item.source == "stalled_forks" and not forks)
-                    or (item.source == "inherited_loci" and not (forks and forks.collapse_per_min))):
+                    or (item.source == "inherited_loci" and not (forks and forks.can_collapse))):
                 raise ValueError("Missing replication forks or tract carryover")
             if item.source == "species" and item.name not in names:
                 raise ValueError(f"Unknown regulatory species {item.name}")
             if item.source == "replication_stress" and self.replication is None:
                 raise ValueError("Replication stress regulator requires replication")
+            if item.source == "lesion" and item.name not in classes:
+                raise ValueError(f"Unknown lesion class {item.name}")
             if item.source == "dna_damage" and damage is None:
                 raise ValueError("DNA damage regulator requires dna_damage")
 
@@ -448,7 +919,7 @@ class IntracellularChemistry:
     def _settings(self) -> dict[str, Any]:
         def specified(value):
             settings = {key: item for key, item in asdict(value).items() if item is not None}
-            for key in ("regulators", "induction_regulators", "repair_regulators"):
+            for key in ("regulators", "induction_regulators", "repair_regulators", "extension_regulators", "writer", "eraser", *_FORK_REGULATORS):
                 if entries := settings.pop(key, ()):
                     settings[key] = [{k: v for k, v in entry.items() if v is not None} for entry in entries]
             return settings
@@ -459,12 +930,33 @@ class IntracellularChemistry:
             "substeps": self.substeps,
             "record_fluxes": self.record_fluxes,
         }
+        if self.chromatin:
+            settings["chromatin"] = [specified(locus) for locus in self.chromatin]
+        if self.division_partition:
+            settings["division_partition"] = [
+                {**{"name": rule.name, "pools": list(rule.pools), "mode": rule.mode,
+                    "orientation": rule.orientation},
+                 **({"fraction": rule.fraction} if rule.fraction is not None else {}),
+                 **({"shares": [dict(row) for row in rule.shares]} if rule.shares else {})}
+                for rule in self.division_partition
+            ]
         if self.replication is not None:
             settings["replication"] = specified(self.replication)
             if self.replication.forks:
                 settings["replication"]["forks"] = specified(self.replication.forks)
+                for key in _ROUTES:
+                    if option := getattr(self.replication.forks, key):
+                        settings["replication"]["forks"][key] = specified(option)
+                if self.replication.forks.dormant_origins:
+                    settings["replication"]["forks"]["dormant_origins"] = specified(self.replication.forks.dormant_origins)
+                if self.replication.forks.recovery:
+                    settings["replication"]["forks"]["recovery"] = specified(self.replication.forks.recovery)
         if self.intrinsic_apoptosis:
             settings["intrinsic_apoptosis"] = specified(self.intrinsic_apoptosis)
+        if self.lesion_classes:
+            settings["lesion_classes"] = [
+                {**specified(c), "repair_routes": [specified(route) for route in c.repair_routes]}
+                for c in self.lesion_classes]
         if self.dna_damage is not None:
             settings["dna_damage"] = specified(self.dna_damage)
         if self.molecular_checkpoint is not None:
@@ -474,16 +966,22 @@ class IntracellularChemistry:
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> IntracellularChemistry:
         values = dict(settings)
+        if "chromatin" in settings:
+            values["chromatin"] = tuple(ChromatinLocus._read(row) for row in settings["chromatin"])
+        if "division_partition" in settings:
+            values["division_partition"] = tuple(DivisionPartition._read(r) for r in settings["division_partition"])
         values["species"] = [IntracellularSpecies._read(row) for row in settings.get("species", ())]
         values["reactions"] = [IntracellularReaction._read(row) for row in settings.get("reactions", ())]
         if "substeps" in settings:
-            values["substeps"] = int(settings["substeps"])
+            values["substeps"] = _substeps(settings["substeps"])
         if "record_fluxes" in settings:
             values["record_fluxes"] = _read_bool("record_fluxes", settings["record_fluxes"])
         if "replication" in settings:
             values["replication"] = Replication._read(settings["replication"])
         if "intrinsic_apoptosis" in settings:
             values["intrinsic_apoptosis"] = IntrinsicApoptosis._read(settings["intrinsic_apoptosis"])
+        if "lesion_classes" in settings:
+            values["lesion_classes"] = tuple(LesionClass._read(row) for row in settings["lesion_classes"])
         if "dna_damage" in settings:
             values["dna_damage"] = DNADamage._read(settings["dna_damage"])
         if "molecular_checkpoint" in settings:

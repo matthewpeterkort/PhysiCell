@@ -5,6 +5,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import yaml
 from physicell import MembraneExchange, Model, ReactionRegulator
 from physicell.lineage import Event, WellHistory, sister_contrasts
 from physicell.microscopy import (
@@ -17,11 +18,28 @@ from physicell.microscopy import (
     nuclear_coverage,
     project_nuclei,
 )
-from physicell.study import WellStudy
+from physicell.study import ObservationPlan, ReplicateInput, WellStudy
 from physicell.study_profiles import Profile, canonical, fingerprint, read_input
 from physicell.study_scoring import score_study
 
 EXAMPLE = Path(__file__).resolve().parents[3] / "examples" / "flat_well"
+
+
+def test_additional_profile_keeps_base_inputs_and_records_both_enzyme_controls():
+    source = EXAMPLE / "profiles" / "dctp-turnover.yaml"
+    baseline = WellStudy.from_yaml(EXAMPLE / "study.yaml")
+    study = baseline.with_profile(source)
+    cases = list(study.resolve())
+    assert len(cases) == 4
+    assert {case.coverage["resolved"]["active_DCTPP1"] for case in cases} == {0, 0.0001}
+    for case in cases:
+        assert case.inputs[str(source)] == fingerprint(source)
+        network = case.model.get_cell_type("epithelial").phenotype.intracellular_chemistry
+        reaction = next(r for r in network.reactions if r.name == "dCTP_hydrolysis")
+        assert reaction.reactants == {"dCTP": 1}
+        assert reaction.products == {"dCMP": 1, "pyrophosphate": 1}
+        assert network.replication.analog == "dFdCTP"
+    assert len(list(baseline.resolve())) == 2
 
 
 def test_profile_roundtrip_transport_units_and_alternative_compound(tmp_path):
@@ -163,11 +181,13 @@ def test_fiber_and_sister_denominators():
 def test_scoring_keeps_missing_data_and_envelopes_without_modifying_predictions(tmp_path):
     manifest = {"protocol": {"wells": [{"name": "A", "replicate": "R", "doses_nM": {"drug": 5}}]},
                 "observation": {"metrics": ["live_cells"], "holdouts": ["A"], "bands": {}},
-                "seeds": [1, 2], "cases": [{"variant": i, "well": "A"} for i in range(2)], "diagnostic": True}
+                "seeds": [1], "cases": [{"variant": 0, "well": "A", "seed": 1},
+                                          {"variant": 1, "well": "A", "seed": 2},
+                                          {"variant": 1, "well": "A", "seed": 3}], "diagnostic": True}
     (tmp_path / "study.json").write_text(canonical(manifest))
     path = tmp_path / "predictions.csv"
     path.write_text("well,field,minutes_since_dosing,variant,seed,live_cells\n"
-                    "A,well,0,0,1,1\nA,well,0,0,2,3\nA,well,0,1,1,5\nA,well,0,1,2,7\n")
+                    "A,well,0,0,1,2\nA,well,0,1,2,5\nA,well,0,1,3,7\n")
     receipt = {"study_sha256": fingerprint(tmp_path / "study.json"), "predictions_sha256": fingerprint(path)}
     (tmp_path / "complete.json").write_text(canonical(receipt))
     for value in ("2", "42"):
@@ -178,7 +198,7 @@ def test_scoring_keeps_missing_data_and_envelopes_without_modifying_predictions(
         with output.open() as stream:
             rows = list(csv.DictReader(stream))
         assert [r["status"] for r in rows] == ["descriptive"] * 2 + ["missing_observation"] * 2
-        assert rows[0]["use"] == "reserved" and float(rows[0]["seed_sd"]) == pytest.approx(math.sqrt(2))
+        assert rows[0]["use"] == "reserved" and rows[0]["seed_sd"] == ""
         assert fingerprint(path) == receipt["predictions_sha256"]
         with (output.parent / "envelope.csv").open() as stream:
             row = next(csv.DictReader(stream))
@@ -199,3 +219,434 @@ def test_published_enzyme_inputs_are_compartment_specific_and_exclude_inactive_e
         replace(network, reactions=[replace(activation, catalyst="missing")])
     bounds = list(transporter_bounds([100]))
     assert max(r["linear_limit_excess_fraction"] for r in bounds) == pytest.approx(0.1 / 24)
+
+
+def test_gas_exchange_compiles_to_exact_relaxation_after_medium_change():
+    from physicell.study import GasTransfer
+
+    base = WellStudy.from_yaml(EXAMPLE / "study.yaml")
+    depth = base.protocol.volumes_ml[0] * 1e12 / base.protocol.area_um2
+    gas = GasTransfer(substrate="mitogen", equilibrium_nM=80, interval_min=5,
+                      velocity_um_per_min=math.log(2) * depth / 5)
+    study = replace(base, protocol=replace(base.protocol, gas_transfer=(gas,)))
+    schedule = next(study.resolve()).model.settings["medium_schedule"]
+    pulses = [row for row in schedule if row["substrate"] == "mitogen"]
+    assert len(pulses) == 48
+    assert pulses[0]["fraction"] == pytest.approx(0.5)
+    assert pulses[2]["time"] == 10 and pulses[2]["fraction"] == 1
+    assert pulses[2]["concentration"] / pulses[0]["concentration"] == pytest.approx(0.75)
+    closed = replace(base.protocol, gas_transfer=(replace(gas, velocity_um_per_min=0),))
+    assert next(replace(base, protocol=closed).resolve()).model.to_yaml() == next(base.resolve()).model.to_yaml()
+    for bad in (replace(gas, substrate="drug"), replace(gas, interval_min=3)):
+        with pytest.raises(ValueError, match="Gas transfer"):
+            next(replace(base, protocol=replace(base.protocol, gas_transfer=(bad,))).resolve())
+
+
+def test_transition_samples_never_borrow_the_reused_id():
+    from physicell.lineage import transition_rows
+
+    history = WellHistory([4], [False], [Event(2, "division", 4, 8)])
+    history.reconcile(3, [4, 8], [False, False])
+
+    class Frame:
+        def __init__(self, ids, values):
+            self.columns = {"ID": np.array(ids), "message": np.array(values)}
+            self.cell_count = len(ids)
+
+        def cell_column(self, key):
+            return self.columns[key]
+
+    frames = {0: Frame([4], [1]), 3: Frame([4, 8], [0.4, 0.6])}
+    rows = list(transition_rows(history.tracks, frames, dt=1, phase_names=["G1"], columns=["message"], identity={}))
+    split = next(row for row in rows if row["event"] == "division")
+    births = [row for row in rows if row["event"] == "birth"]
+    assert split["before_message"] == 1 and split["at_or_after_message"] is None
+    assert [r["sister_id"] for r in births] == [8, 4]
+    assert all(r["generation"] == 1 and r["before_message"] is None for r in births)
+    assert sum(r["at_or_after_message"] for r in births) == pytest.approx(1)
+
+
+def test_study_seed_range_matches_native():
+    study = WellStudy.from_yaml(EXAMPLE / "study.yaml")
+    for seeds in ((0,), (2**32 - 1,)):
+        assert replace(study, seeds=seeds).seeds == ReplicateInput(seeds=seeds).seeds
+    for seeds in ((-1,), (2**32,), (2**64 - 1,), (True,), (17, 17), ()):
+        with pytest.raises(ValueError, match="32-bit"):
+            replace(study, seeds=seeds)
+        with pytest.raises(ValueError, match="32-bit"):
+            ReplicateInput(seeds=seeds)
+
+
+@pytest.mark.parametrize("at", [9, 10, 11])
+def test_first_daughters_require_mother_in_dosing_image(at):
+    history = WellHistory([1], [False], [Event(at, "insertion", 7), Event(15, "division", 7, 8),
+                                         Event(15, "division", 1, 2)])
+    present = [1, 7] if at < 10 else [1]
+    history.reconcile(10, present, [False] * len(present))
+    history.reconcile(40, [1, 2, 7, 8], [False] * 4)
+    rows = history.first_daughters(anchor=10, latest_birth=20, age=20, synthesis_phase=1)
+    assert sorted(r["mother_id"] for r in rows) == sorted(present * 2)
+
+
+def test_v3_neighborhood_matrix_preserves_strata_and_crosses_depth_density(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(EXAMPLE))
+    from neighborhood import NeighborhoodControl, build_study, control_matrix, write_plating
+
+    config_path = EXAMPLE / "neighborhood.yaml"
+    configuration = read_input(config_path)
+    controls = control_matrix(configuration)
+    assert len(controls) == 32
+    with pytest.raises(ValueError, match="Local-field substrates"):
+        ObservationPlan.read({**read_input(EXAMPLE / "study.yaml")["observation"],
+                              "local_field_substrates": "mitogen"})
+    source = EXAMPLE / "study_cells.csv"
+    fixed = write_plating(source, tmp_path / "fixed.csv", cells=64, side_um=200, position_assignment="fixed")
+    permuted = write_plating(source, tmp_path / "permuted.csv", cells=64, side_um=200,
+                             position_assignment="within_phase_stratum")
+    with fixed.open(newline="") as stream:
+        left = list(csv.DictReader(stream))
+    with permuted.open(newline="") as stream:
+        right = list(csv.DictReader(stream))
+    assert len(left) == len(right) == 64
+    assert any((a["x"], a["y"]) != (b["x"], b["y"]) for a, b in zip(left, right, strict=True))
+    for a, b in zip(left, right, strict=True):
+        assert {k: v for k, v in a.items() if k not in {"x", "y", "z"}} == {
+            k: v for k, v in b.items() if k not in {"x", "y", "z"}}
+    for phase in {row["phase_index"] for row in left}:
+        first_positions = {(r["x"], r["y"]) for r in left if r["phase_index"] == phase}
+        second_positions = {(r["x"], r["y"]) for r in right if r["phase_index"] == phase}
+        assert first_positions == second_positions
+
+    base = WellStudy.from_yaml(EXAMPLE / "study.yaml")
+    resolved = NeighborhoodControl("resolved", 3, 400, "within_phase_stratum", "enabled")
+    study = build_study(base, config_path, configuration, resolved, fixed, cells=64)
+    case = next(study.resolve())
+    assert case.plated_cells == 64
+    assert float(case.model.settings["domain"]["x_max"]) == pytest.approx(math.sqrt(40000 / 3))
+    assert case.volume_ml * 1e12 / study.protocol.area_um2 == pytest.approx(400)
+    assert study.protocol.mesh_xy == (3, 3)
+    assert len(study.observation.fields) == 4
+    assert study.observation.local_field_substrates == ("mitogen",)
+    phenotype = case.model.settings["cell_definitions"][0]["phenotype"]
+    assert phenotype["metabolism"]["uptake"] == [{"substrate": "mitogen", "max_rate": 0.00005,
+                                                    "half_saturation": 0.00001}]
+    assert {row["time"] for row in case.model.settings["medium_schedule"]} >= {10, 30, 60}
+    native_yaml = tmp_path / "neighborhood-model.yaml"
+    native_yaml.write_text(case.model.to_yaml())
+    loaded = Model.from_yaml(native_yaml)
+    assert loaded.get_cell_type("epithelial").phenotype.metabolism.uptake[0].max_rate == pytest.approx(0.00005)
+
+    disabled = build_study(base, config_path, configuration,
+                           replace(resolved, uptake="disabled"), fixed, cells=64)
+    disabled_case = next(disabled.resolve())
+    assert disabled_case.model.settings["cell_definitions"][0]["phenotype"]["metabolism"]["uptake"] == []
+    assert "metabolic_uptake_mitogen" not in disabled.observation.cell_readouts
+
+    scaled_side = math.sqrt(configuration["base_area_um2"] * 25000 / configuration["reference_cells"] / 3)
+    scaled_positions = write_plating(source, tmp_path / "scaled-positions.csv", cells=25000,
+                                     side_um=scaled_side, position_assignment="fixed")
+    scaled = build_study(base, config_path, configuration,
+                         replace(resolved, position_assignment="fixed"), scaled_positions, cells=25000)
+    scaled_case = next(scaled.resolve())
+    assert scaled_case.plated_cells == 25000
+    assert scaled.protocol.mesh_xy == (math.ceil(scaled_side / 50),) * 2
+
+
+def test_founder_lognormal_is_exactly_mean_matched_and_replayable(tmp_path):
+    from physicell import FounderPlan, materialize_founder_csv
+
+    positions = tmp_path / "positions.csv"
+    positions.write_text("x,y,z,type\n-10,0,0,epithelial\n0,0,0,epithelial\n10,0,0,epithelial\n20,0,0,epithelial\n")
+    variable = FounderPlan.read({
+        "source": "synthetic", "mode": "lognormal", "cell_type": "epithelial", "seed": 91,
+        "output": "variable.csv",
+        "fields": {"pool_fmol.BAX": {"unit": "fmol", "mean": 0.0002, "cv": 0.4,
+                                      "zero_fraction": 0.0, "evidence": "Synthetic challenge"}},
+    })
+    constant = FounderPlan.read({
+        "source": "synthetic", "mode": "constant_mean", "cell_type": "epithelial", "seed": 91,
+        "output": "constant.csv",
+        "fields": {"pool_fmol.BAX": {"unit": "fmol", "mean": 0.0002,
+                                      "evidence": "Arithmetic mean matched to variable plate"}},
+    })
+    first = materialize_founder_csv(variable, positions, variable.output, root=tmp_path)
+    replay = materialize_founder_csv(variable, positions, variable.output, root=tmp_path)
+    fixed = materialize_founder_csv(constant, positions, constant.output, root=tmp_path)
+    assert first.output_sha256 == replay.output_sha256 == fingerprint(first.path)
+    assert first.seed == 91
+    assert first.totals["pool_fmol.BAX"] == pytest.approx(4 * 0.0002, rel=1e-15)
+    assert fixed.totals["pool_fmol.BAX"] == pytest.approx(first.totals["pool_fmol.BAX"], rel=1e-15)
+    with open(first.path, newline="") as stream:
+        variable_values = [float(row["pool_fmol.BAX"]) for row in csv.DictReader(stream)]
+    with open(fixed.path, newline="") as stream:
+        fixed_values = [float(row["pool_fmol.BAX"]) for row in csv.DictReader(stream)]
+    assert len(set(variable_values)) > 1
+    assert fixed_values == [0.0002] * 4
+    assert sum(variable_values) == pytest.approx(sum(fixed_values), rel=1e-15)
+
+
+def test_founder_zero_mass_is_explicit_and_zero_mean_outputs_zero(tmp_path):
+    from physicell import FounderPlan, materialize_founder_csv
+
+    positions = tmp_path / "positions.csv"
+    positions.write_text("x,y,z,type\n0,0,0,epithelial\n1,0,0,epithelial\n2,0,0,epithelial\n3,0,0,epithelial\n")
+    with pytest.raises(ValueError, match="explicit cv and zero_fraction"):
+        FounderPlan.read({"source": "synthetic", "mode": "lognormal", "cell_type": "epithelial",
+                          "seed": 2, "output": "missing.csv",
+                          "fields": {"pool_fmol.BAX": {"unit": "fmol", "mean": 0.0,
+                                                           "evidence": "Synthetic"}}})
+    plan = FounderPlan.read({
+        "source": "synthetic", "mode": "lognormal", "cell_type": "epithelial", "seed": 2,
+        "output": "zeros.csv",
+        "fields": {"pool_fmol.BAX": {"unit": "fmol", "mean": 0, "cv": 0.7,
+                                      "zero_fraction": 0.25, "evidence": "Synthetic zero-mean check"}},
+    })
+    receipt = materialize_founder_csv(plan, positions, plan.output, root=tmp_path)
+    assert receipt.totals["pool_fmol.BAX"] == 0
+    with open(receipt.path, newline="") as stream:
+        assert {float(row["pool_fmol.BAX"]) for row in csv.DictReader(stream)} == {0}
+
+    positions.write_text("x,y,z,type\n" + "".join(f"{i},0,0,epithelial\n" for i in range(40)))
+    positive = replace(plan, output="positive-with-zeros.csv", seed=202,
+                       fields={"pool_fmol.BAX": replace(plan.fields["pool_fmol.BAX"], mean=0.001)})
+    positive_receipt = materialize_founder_csv(positive, positions, positive.output, root=tmp_path)
+    with open(positive_receipt.path, newline="") as stream:
+        positive_values = [float(row["pool_fmol.BAX"]) for row in csv.DictReader(stream)]
+    assert any(value == 0 for value in positive_values) and any(value > 0 for value in positive_values)
+    assert sum(positive_values) == pytest.approx(40 * 0.001, rel=1e-15)
+
+
+def test_empirical_founders_keep_joint_rows_or_shuffle_only_within_strata(tmp_path):
+    from physicell import FounderPlan, materialize_founder_csv
+
+    positions = tmp_path / "positions.csv"
+    positions.write_text("x,y,z,type\n" + "".join(f"{i},0,0,epithelial\n" for i in range(8)))
+    table = tmp_path / "measured.csv"
+    rows = ["cell_type,condition,phase,pool_fmol.A,pool_fmol.B"]
+    for phase in ("G1", "S"):
+        for i in range(4):
+            value = (1 if phase == "G1" else 101) + i
+            rows.append(f"epithelial,reference,{phase},{value},{10 * value}")
+    table.write_text("\n".join(rows) + "\n")
+    fields = {name: {"unit": "fmol", "evidence": "Measured joint founder sample"}
+              for name in ("pool_fmol.A", "pool_fmol.B")}
+    common = {"source": "empirical", "table": table.name, "cell_type": "epithelial", "condition": "reference",
+              "seed": 417, "strata": ["phase"], "fields": fields}
+    joint = FounderPlan.read({**common, "mode": "whole_rows", "output": "joint.csv"})
+    shuffle = FounderPlan.read({**common, "mode": "within_stratum_shuffle", "output": "shuffle.csv"})
+    joint_receipt = materialize_founder_csv(joint, positions, joint.output, root=tmp_path)
+    shuffle_receipt = materialize_founder_csv(shuffle, positions, shuffle.output, root=tmp_path)
+    with open(joint_receipt.path, newline="") as stream:
+        paired = list(csv.DictReader(stream))
+    with open(shuffle_receipt.path, newline="") as stream:
+        shuffled = list(csv.DictReader(stream))
+    assert all(float(row["pool_fmol.B"]) == 10 * float(row["pool_fmol.A"]) for row in paired)
+    assert sorted(float(row["pool_fmol.A"]) for row in paired) == sorted(float(row["pool_fmol.A"]) for row in shuffled)
+    assert sorted(float(row["pool_fmol.B"]) for row in paired) == sorted(float(row["pool_fmol.B"]) for row in shuffled)
+    assert shuffle_receipt.totals == joint_receipt.totals
+    assert any(float(row["pool_fmol.B"]) != 10 * float(row["pool_fmol.A"]) for row in shuffled)
+    assert all(len(shuffle_receipt.field_source_rows[name]) == 8 for name in fields)
+    assert any(a != b for a, b in zip(shuffle_receipt.field_source_rows["pool_fmol.A"],
+                                      shuffle_receipt.field_source_rows["pool_fmol.B"], strict=True))
+    assert joint_receipt.input_sha256[str(positions)] == fingerprint(positions)
+    assert joint_receipt.input_sha256[str(table)] == fingerprint(table)
+
+
+def test_founder_rejects_unknown_fields_invalid_units_and_existing_writers(tmp_path):
+    from physicell import FounderPlan, materialize_founder_csv
+
+    common = {"source": "synthetic", "mode": "lognormal", "cell_type": "epithelial", "seed": 9,
+              "output": "out.csv"}
+    with pytest.raises(ValueError, match="Unsupported native founder field"):
+        FounderPlan.read({**common, "fields": {"unknown_signal": {"unit": "1", "mean": 1, "cv": 0.2,
+                                                                     "zero_fraction": 0, "evidence": "Synthetic"}}})
+    with pytest.raises(ValueError, match="requires units"):
+        FounderPlan.read({**common, "fields": {"pool_fmol.BAX": {"unit": "nM", "mean": 1, "cv": 0.2,
+                                                                   "zero_fraction": 0, "evidence": "Synthetic"}}})
+    positions = tmp_path / "positions.csv"
+    positions.write_text("x,y,z,type,pool_fmol.BAX\n0,0,0,epithelial,0.1\n")
+    plan = FounderPlan.read({**common, "fields": {"pool_fmol.BAX": {"unit": "fmol", "mean": 1, "cv": 0.2,
+                                                                     "zero_fraction": 0, "evidence": "Synthetic"}}})
+    with pytest.raises(ValueError, match="collide with nonempty values"):
+        materialize_founder_csv(plan, positions, plan.output, root=tmp_path)
+    clear_positions = tmp_path / "clear-positions.csv"
+    clear_positions.write_text("x,y,z,type\n0,0,0,epithelial\n")
+    protected = tmp_path / "out.csv"
+    protected.write_text("operator-owned file\n")
+    with pytest.raises(ValueError, match="already exists with different content"):
+        materialize_founder_csv(plan, clear_positions, protected, root=tmp_path)
+    assert protected.read_text() == "operator-owned file\n"
+
+
+def test_founder_plan_materializes_initial_and_scheduled_native_csvs(tmp_path):
+    from physicell import FounderPlan
+
+    base = WellStudy.from_yaml(EXAMPLE / "study.yaml")
+    scheduled = tmp_path / "scheduled.csv"
+    scheduled.write_text("x,y,z,type\n-5,0,0,epithelial\n5,0,0,epithelial\n")
+    cell = replace(base.cell, settings={**base.cell.settings,
+        "cell_insertions": [{"time": 30, "positions": str(scheduled)}]})
+    fields = {"pool_fmol.BAX": {"unit": "fmol", "mean": 0.0002, "cv": 0.5,
+                                "zero_fraction": 0.0, "evidence": "Synthetic starting abundance"}}
+    founder = FounderPlan.read({"source": "synthetic", "mode": "lognormal", "cell_type": "epithelial",
+        "seed": 31, "output": str(tmp_path / "initial-founders.csv"), "fields": fields,
+        "scheduled_outputs": {str(scheduled): str(tmp_path / "scheduled-founders.csv")}})
+    study = replace(base, cell=cell, input_root=EXAMPLE, protocol=replace(base.protocol, founders=founder))
+    case = next(study.resolve())
+    settings = yaml.safe_load(case.model.to_yaml())
+    assert Path(settings["initial_conditions"]["cell_positions"]["filename"]) == tmp_path / "initial-founders.csv"
+    assert Path(settings["cell_insertions"][0]["positions"]) == tmp_path / "scheduled-founders.csv"
+    assert len(case.founders) == 2
+    assert all(receipt.output_sha256 == fingerprint(receipt.path) for receipt in case.founders)
+    assert case.founders[0].source_rows == (None,) * base.protocol.plated_cells
+    assert case.inputs[case.founders[1].path] == case.founders[1].output_sha256
+
+
+def test_founder_plan_is_read_from_study_yaml_and_handed_to_native_csv_loader(tmp_path):
+    raw = yaml.safe_load((EXAMPLE / "study.yaml").read_text())
+    raw["cell"] = str((EXAMPLE / raw["cell"]).resolve())
+    raw["compound"] = str((EXAMPLE / raw["compound"]).resolve())
+    raw["condition"] = str((EXAMPLE / raw["condition"]).resolve())
+    raw["protocol"]["positions"] = str((EXAMPLE / raw["protocol"]["positions"]).resolve())
+    raw["protocol"]["founders"] = {
+        "source": "synthetic", "mode": "lognormal", "cell_type": "epithelial", "seed": 109,
+        "output": str(tmp_path / "founder-plate.csv"),
+        "fields": {"pool_fmol.BAX": {"unit": "fmol", "mean": 0.0002, "cv": 0.4,
+                                      "zero_fraction": 0.0, "evidence": "Synthetic YAML challenge"}},
+    }
+    path = tmp_path / "founder-study.yaml"
+    path.write_text(yaml.safe_dump(raw, sort_keys=False))
+    study = WellStudy.from_yaml(path)
+    case = next(study.resolve())
+    paired_case = next(replace(study, seeds=(18,)).resolve())
+    model_yaml = yaml.safe_load(case.model.to_yaml())
+    native_positions = Path(model_yaml["initial_conditions"]["cell_positions"]["filename"])
+    assert native_positions == tmp_path / "founder-plate.csv"
+    assert fingerprint(native_positions) == case.plating_sha256
+    assert case.founders[0].seed == 109
+    assert paired_case.seed != case.seed
+    assert paired_case.founders[0].output_sha256 == case.founders[0].output_sha256
+    with native_positions.open(newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert [row["type"] for row in rows] == ["epithelial"] * study.protocol.plated_cells
+    assert all("pool_fmol.BAX" in row for row in rows)
+
+
+def test_founder_distribution_collision_and_unmatched_scheduled_source_are_rejected(tmp_path):
+    from physicell import FounderPlan
+
+    base = WellStudy.from_yaml(EXAMPLE / "study.yaml")
+    founder = FounderPlan.read({"source": "synthetic", "mode": "lognormal", "cell_type": "epithelial",
+        "seed": 31, "output": str(tmp_path / "initial.csv"),
+        "fields": {"pool_fmol.BAX": {"unit": "fmol", "mean": 0.0002, "cv": 0.5,
+                                      "zero_fraction": 0, "evidence": "Synthetic"}}})
+    cell_settings = dict(base.cell.settings)
+    definitions = [dict(row) for row in cell_settings["cell_definitions"]]
+    definitions[0]["initial_parameter_distributions"] = {"enabled": True, "distributions": [
+        {"behavior": "pool_fmol.BAX", "type": "Uniform", "min": 0, "max": 1}]}
+    cell_settings["cell_definitions"] = definitions
+    colliding = replace(base, cell=replace(base.cell, settings=cell_settings), input_root=EXAMPLE,
+                        protocol=replace(base.protocol, founders=founder))
+    with pytest.raises(ValueError, match="collide with initial parameter distributions"):
+        next(colliding.resolve())
+
+    unmatched_source = tmp_path / "unmatched.csv"
+    unmatched_source.write_text("x,y,z,type\n0,0,0,epithelial\n")
+    scheduled_source = tmp_path / "scheduled.csv"
+    scheduled_source.write_text("x,y,z,type\n1,0,0,epithelial\n")
+    with_schedule = replace(founder, scheduled_outputs={str(unmatched_source): str(tmp_path / "out.csv")})
+    cell = replace(base.cell, settings={**base.cell.settings,
+        "cell_insertions": [{"time": 30, "positions": str(scheduled_source)}]})
+    unmatched = replace(base, cell=cell, input_root=EXAMPLE,
+                        protocol=replace(base.protocol, founders=with_schedule))
+    with pytest.raises(ValueError, match="do not match cell_insertions"):
+        next(unmatched.resolve())
+
+
+def test_empirical_concentration_uses_the_matching_compartment_volume(tmp_path):
+    from physicell import FounderField, FounderPlan, materialize_founder_csv
+
+    plate = tmp_path / "input.csv"
+    plate.write_text("x,y,z,type\n0,0,0,A\n")
+    table = tmp_path / "observed.csv"
+    table.write_text("pool_fmol.P,nucleus_um3,volume\n0.25,100,1200\n")
+    field = FounderField(unit="mM", evidence="Synthetic nuclear concentration",
+                         compartment_volume_um3_column="nucleus_um3")
+    plan = FounderPlan(source="empirical", mode="whole_rows", table=table.name, condition="synthetic",
+                       output="output.csv", cell_type="A", seed=12, fields={"pool_fmol.P": field})
+    result = materialize_founder_csv(plan, plate, plan.output, root=tmp_path)
+    assert result.totals["pool_fmol.P"] == pytest.approx(0.025)
+    with pytest.raises(ValueError, match="compartment volume"):
+        replace(plan, fields={"pool_fmol.P": replace(field, compartment_volume_um3_column=None)})
+
+
+def test_founder_shuffle_preserves_bound_dna_and_independent_enzyme(tmp_path):
+    from physicell import FounderPlan, materialize_founder_csv
+
+    source = tmp_path / "joint.csv"
+    source.write_text("phase_index,replication_fraction,dna_nucleotide_fmol,pool_fmol.enzyme\n" +
+                      "".join(f"1,{i/10},{i/10},{i}\n" for i in range(1, 10)))
+    plate = tmp_path / "plate.csv"
+    plate.write_text("x,y,z,type,phase_index\n" + "".join(f"{i},0,0,c,1\n" for i in range(64)))
+    fields = {k: dict(unit=u, evidence="synthetic") for k, u in [
+        ("replication_fraction", "1"), ("dna_nucleotide_fmol", "fmol"), ("pool_fmol.enzyme", "fmol")]}
+    common = dict(source="empirical", seed=29, cell_type="c", table=source.name, condition="test",
+                  fields=fields, strata=["phase_index"], replication_target_fmol=1)
+    def sample(mode):
+        plan = FounderPlan.read(dict(common, mode=mode, output=mode+".csv"))
+        return materialize_founder_csv(plan, plate, plan.output, root=tmp_path)
+    whole = sample("whole_rows")
+    mixed = sample("within_stratum_shuffle")
+    assert mixed == sample("within_stratum_shuffle")
+    assert whole.totals == mixed.totals
+    rows = mixed.field_source_rows
+    assert rows["replication_fraction"] == rows["dna_nucleotide_fmol"] != rows["pool_fmol.enzyme"]
+    with pytest.raises(ValueError, match="linked"):
+        FounderPlan.read(dict(common, mode="within_stratum_shuffle", output="x",
+                              shuffle_groups=[["replication_fraction"]]))
+    source.write_text(source.read_text().replace("1,0.1,0.1,", "1,0.1,0,"))
+    with pytest.raises(ValueError, match="DNA-bound"):
+        sample("whole_rows")
+
+
+def test_withdrawal_challenge_tracks_reused_ids_competing_outcomes_and_missing_followup():
+    from physicell import WithdrawalObservation
+    from physicell.lineage import Lifetime
+    from physicell.withdrawal import WithdrawalTracks
+
+    rule = WithdrawalObservation(challenge_min=0, followup_min=10080, pulse_min=120, min_gain_fmol=0.001,
+                                 viable_generations=2, panel=("p21",), viability_minima={"ATP": 1})
+    observer = WithdrawalTracks(rule, ("G1", "S", "G2"))
+    cells = [
+        Lifetime(0, 0, 0, phases=[(0, 0)]),
+        Lifetime(1, 0, 0, phases=[(0, 0), (240, 1)]),
+        Lifetime(2, 0, 0, phases=[(0, 1)]),
+        Lifetime(3, 0, 0, phases=[(0, 2)]),
+        Lifetime(4, 0, 0, phases=[(0, 0)], death=600),
+        Lifetime(5, 0, 0, phases=[(0, 0)], removal=2880),
+        Lifetime(6, 0, 0, phases=[(0, 0), (90, 1)], division=1440),
+        Lifetime(6, 1, 1440, parent=(6, 0), division=3000),
+        Lifetime(6, 2, 3000, parent=(6, 1)),
+    ]
+    observer.times.update((0, 120, rule.end))
+    opening = {"ATP": 2, "p21": 1, "replication_progress": 0}
+    observer.samples[0] = {life.key: opening for life in cells if life.generation == 0}
+    observer.samples[120] = dict(observer.samples[0])
+    observer.samples[120][6, 0] = {**opening, "replication_progress": 0.1}
+    observer.samples[rule.end] = {life.key: opening for life in cells if life.cell < 4 or life.generation == 2}
+    rows = list(observer.rows(cells))
+    assert [r["outcome"] for r in rows] == ["viable_withdrawal", "reentry", "s_arrest", "post_s_arrest",
+                                             "death", "insufficient_followup", "productive_division"]
+    assert rows[5]["observed_min"] == 2880
+    assert rows[2]["challenge_phase"] == "S"
+    observer.exhaustion = {(0, 0): 600, (6, 1): 2000}
+    exhausted = list(observer.rows(cells))
+    assert exhausted[0]["outcome"] == "energy_exhaustion"
+    assert exhausted[0]["first_energy_shortfall_min"] == 600
+    assert exhausted[6]["outcome"] == "division_only"
+    observer.exhaustion.clear()
+    assert rows[6]["pulse_positive"] and rows[6]["viable_descendant_generations"] == 2
+    observer.samples[rule.end][6, 2] = {**opening, "ATP": 0}
+    assert list(observer.rows(cells))[6]["outcome"] == "division_only"
+    with pytest.raises(ValueError):
+        replace(rule, pulse_min=10081)

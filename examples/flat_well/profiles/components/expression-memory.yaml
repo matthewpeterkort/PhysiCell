@@ -1,0 +1,33 @@
+name: expression-memory
+revision: "1"
+evidence:
+  status: synthetic
+  source: Synthetic occupancy control
+  condition: Synthetic epithelial mechanism challenge
+  method: Reduce CCND1 transcription and allow explicit reopening after erasure
+  uncertainty: Transferred mechanism only. All rates, abundances and couplings are illustrative, not AU565 estimates.
+  conversion: Pools in fmol, time in min, rates with concentration in mM, length in bp
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+            - {name: writer, initial_fmol: 0.00001}
+            - {name: eraser, initial_fmol: 0.00002}
+          chromatin:
+            - name: D1
+              transcription: [CCND1_transcription]
+              initial_accessible: 1
+              initial_reversible: 0
+              initial_persistent: 0
+              write_per_min: 0.0001
+              lock_per_min: 0.0002
+              reopen_per_min: 0.001
+              erase_per_min: 0.0001
+              accessible_output: 1
+              reversible_output: 0.2
+              persistent_output: 0
+              maintenance: 0.9
+              writer: [{source: species, name: writer, effect: activate, half: 0.00001, units: mM, hill: 1}]
+              eraser: [{source: species, name: eraser, effect: activate, half: 0.00001, units: mM, hill: 1}]

@@ -24,7 +24,7 @@ from .biology import (
     Metabolism,
     PerfusedVessels,
 )
-from .chemistry import IntracellularChemistry
+from .chemistry import IntracellularChemistry, _substeps
 from .config import (
     Cycle,
     DeathModel,
@@ -36,7 +36,12 @@ from .config import (
     Volume,
     _read_phenotype,
 )
+from .protein import ProteinSynthesis, validate_model_settings
 from .runner import RunResult, _simulate
+
+
+def _valid_seed(seed: int) -> bool:
+    return type(seed) is int and 0 <= seed < 2**32
 
 
 class _ModelLoader(yaml.BaseLoader):
@@ -182,6 +187,7 @@ class CellType:
         secretion: Sequence[Secretion] | None = None,
         metabolism: Metabolism | None = None,
         intracellular_chemistry: IntracellularChemistry | None = None,
+        protein_synthesis: ProteinSynthesis | None = None,
         growth: GrowthControl | None = None,
         adaptation: HypoxiaResponse | None = None,
         matrix_response: ContactGuidance | None = None,
@@ -191,10 +197,12 @@ class CellType:
             cycle=cycle, death=death, motility=motility, volume=volume, mechanics=mechanics,
             secretion=secretion, metabolism=metabolism, growth=growth,
             intracellular_chemistry=intracellular_chemistry,
+            protein_synthesis=protein_synthesis,
             adaptation=adaptation, matrix_response=matrix_response,
         )._settings()
         existing = self._definition.setdefault("phenotype", {})
-        for key in ("cycle", "metabolism", "intracellular_chemistry", "growth", "adaptation", "matrix_response"):
+        for key in ("cycle", "metabolism", "intracellular_chemistry", "protein_synthesis",
+                    "growth", "adaptation", "matrix_response"):
             if key in updates:
                 existing[key] = updates.pop(key)
         motility_options = updates.get("motility", {}).get("options", {})
@@ -283,6 +291,8 @@ class Model:
         if initial_conditions is not None:
             self.configure_initial_conditions(initial_conditions)
         if seed is not None:
+            if not _valid_seed(seed) and seed not in ("random", "system_clock"):
+                raise ValueError("Expected an unsigned 32-bit seed or a clock seed")
             parameters = self.settings.get("user_parameters", {})
             legacy_seed = parameters.get("random_seed", {})
             if legacy_seed.get("type") == "int":
@@ -352,10 +362,13 @@ class Model:
         settings = yaml.load(text, Loader=_ModelLoader)
         if not isinstance(settings, dict):
             raise ValueError(f"{source}: expected a model settings mapping")
-        return cls(settings=settings, input_root=source.parent if input_root is None else input_root)
+        model = cls(settings=settings, input_root=source.parent if input_root is None else input_root)
+        model.validate()
+        return model
 
     def to_yaml(self) -> str:
         """Serialize the model with absolute paths for standalone input files."""
+        self.validate()
         settings = deepcopy(self.settings)
         initial = settings.get("initial_conditions", {})
         if isinstance(initial, dict):
@@ -376,6 +389,14 @@ class Model:
             for insertion in insertions:
                 _resolve_filename(insertion, self.input_root, key="positions")
         return yaml.dump(settings, Dumper=_ModelDumper, sort_keys=False, allow_unicode=True)
+
+    def validate(self) -> None:
+        """Validate ATP coupling and protein references on effective cell definitions."""
+        for definition in self.settings.get("cell_definitions", ()):
+            chemistry = definition.get("phenotype", {}).get("intracellular_chemistry", {})
+            if chemistry and "substeps" in chemistry:
+                _substeps(chemistry["substeps"])
+        validate_model_settings(self.settings)
 
     def simulate(
         self,

@@ -2,6 +2,7 @@
 
 #include "cell_model/cell_definitions.h"
 #include "cell_model/intracellular_chemistry.h"
+#include "simulation/cell/chemistry_parameters.h"
 
 #include <algorithm>
 #include <cmath>
@@ -52,11 +53,37 @@ void append_measurement(std::vector<initial_measurement>& values, Cell_Definitio
     else if (label.starts_with("pool_fmol."))
     {
         const auto name = label.substr(std::string_view("pool_fmol.").size());
+        if (const auto& synthesis = definition.phenotype.protein_synthesis)
+            for (const auto& protein : synthesis->proteins)
+                if (protein.initial_molecules && protein.name == name)
+                    throw std::invalid_argument("Counted initial molecules cannot also be set by CSV");
         const auto found = std::find_if(c->species.begin(), c->species.end(),
                                         [&](const auto& s) { return s.name == name; });
         if (found == c->species.end())
             throw std::invalid_argument("Unknown measured chemical pool " + std::string(name));
+        const auto partition = std::find_if(c->division_partition.begin(), c->division_partition.end(),
+            [&](const auto& rule) {
+                return rule.mode == "binomial" && rule.pools.size() == 1 && rule.pools.front() == name;
+            });
+        if (partition != c->division_partition.end())
+        {
+            const double molecules = value * molecules_per_fmol;
+            const double max_representable = 0.25 / std::numeric_limits<real>::epsilon();
+            if (molecules > std::min(9007199254740991.0, max_representable) ||
+                std::abs(molecules - std::nearbyint(molecules)) > 1e-8)
+                throw std::invalid_argument("Measured binomial pool requires an integral, representable molecule count");
+        }
         item.index = static_cast<unsigned int>(found - c->species.begin());
+    }
+    else if (label.starts_with("dna_lesions."))
+    {
+        const auto key = label.substr(std::string_view("dna_lesions.").size());
+        const auto& classes = c->lesion_classes;
+        const auto found = std::find_if(classes.begin(), classes.end(),
+                                        [&](const auto& damage) { return damage.lesion_class == key; });
+        if (found == classes.end()) throw std::invalid_argument("Unknown lesion measurement " + std::string(key));
+        item.quantity = measured_quantity::named_lesions;
+        item.index = static_cast<unsigned int>(found - classes.begin());
     }
     else if (label == "dna_lesions" && c->dna_damage)
         item.quantity = measured_quantity::lesions;
@@ -69,7 +96,7 @@ void append_measurement(std::vector<initial_measurement>& values, Cell_Definitio
     else
         throw std::invalid_argument("Invalid or unsupported cell measurement " + std::string(label));
     for (auto it = values.rbegin(); it != values.rend() && it->row == row; ++it)
-        if (it->quantity == item.quantity && (item.quantity != measured_quantity::pool || it->index == item.index))
+        if (it->quantity == item.quantity && ((item.quantity != measured_quantity::pool && item.quantity != measured_quantity::named_lesions) || it->index == item.index))
             throw std::invalid_argument("Repeated cell measurement " + std::string(label));
     values.push_back(item);
 }
@@ -96,6 +123,20 @@ void validate_measurements(std::span<const initial_measurement> row, Cell_Defini
         throw std::invalid_argument("Positive replication_fraction requires the replication phase");
     if (fraction > 0 && replication.forks && !replication.forks->initial_fired)
         throw std::invalid_argument("Measured progress requires initially fired origins");
+    if (replication.forks && replication.forks->origin_licensing)
+    {
+        const auto& f = *replication.forks;
+        const auto& loading = *f.origin_licensing;
+        for (const auto& item : row)
+            if (item.quantity == measured_quantity::pool && c->species[item.index].name == loading.loaded_helicase)
+            {
+                const real per_fmol = real(molecules_per_fmol / loading.helicases_per_origin);
+                if (phase == replication.phase && item.value * per_fmol < real(f.initial_fired))
+                    throw std::invalid_argument("Measured helicase cannot support the initially fired origins");
+                if (loading.limit_loading && item.value > real(f.licensed_origins) / per_fmol)
+                    throw std::invalid_argument("Measured helicase exceeds physical origin capacity");
+            }
+    }
     if (fraction * replication.target > bound * (1 + 4 * std::numeric_limits<real>::epsilon()))
         throw std::invalid_argument("Measured DNA-bound inventory cannot account for replication_fraction");
 }

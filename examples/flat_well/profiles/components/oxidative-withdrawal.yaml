@@ -1,0 +1,37 @@
+name: oxidative-withdrawal
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC2835567/
+  condition: Synthetic epithelial mechanism challenge
+  method: Reduced p21 to cytosolic oxidant to nuclear lesion feedback with effective first-order repair
+  uncertainty: Transferred mechanism only. All rates, abundances and couplings are illustrative, not AU565 estimates.
+  conversion: Pools in fmol, time in min, rates with concentration in mM, length in bp
+replaces:
+  - /cell_definitions/epithelial/phenotype/protein_synthesis/proteins/p53/turnover_regulators
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+            - {name: oxidant}
+          dna_damage:
+            lesion_class: oxidative_base_damage
+            lesions_per_min: 0.01
+            repair_per_min: 0.002
+            daughter_fraction: 0.5
+            induction_regulators: [{source: species, name: oxidant, effect: activate, half: 0.0001, units: mM, hill: 2}]
+          reactions:
+            - name: oxidant_production
+              rate: 0.000002
+              products: {oxidant: 1}
+              external: true
+              regulators: [{source: species, name: p21, effect: activate, half: 0.00005, units: mM, hill: 2}]
+            - {name: detoxification, law: first_order, driver: oxidant, rate: 0.02, reactants: {oxidant: 1}, external: true}
+        protein_synthesis:
+          proteins:
+            - name: p53
+              turnover_regulators:
+                - {source: stalled_forks, effect: inhibit, half: 5000, units: forks, hill: 2}
+                - {source: dna_damage, effect: inhibit, half: 2, units: lesions, hill: 2}

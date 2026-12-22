@@ -1,0 +1,46 @@
+name: replication-coupled-p21-turnover
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pubmed.ncbi.nlm.nih.gov/30943414/
+  condition: Test additional p21 turnover during replication
+  method: A finite pool of PCNA sites binds free p21 in S. Cdt2-dependent degradation returns sites and recycles p21 residues. Dissociation returns intact p21.
+  uncertainty: S-phase eligibility approximates DNA-loaded PCNA. Amounts, affinity, activity and rates are synthetic. Neither protein is replenished here.
+  conversion: Effective binding per mM per minute, release and degradation per minute, abundance in fmol and Cdt2 concentration in mM
+replaces:
+  - /cell_definitions/epithelial/phenotype/protein_synthesis/proteins/p21/degradation_reactions
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+            - {name: PCNA_sites, initial_fmol: 0.0003, inventory: {PCNA_sites: 1}}
+            - {name: Cdt2, initial_fmol: 0.0001}
+            - {name: PCNA_p21, inventory: {PCNA_sites: 1, p21: 1}}
+          reactions:
+            - name: load_PCNA_p21
+              phase: 1
+              law: mass_action
+              rate: 4000
+              reactants: {p21: 1, PCNA_sites: 1}
+              products: {PCNA_p21: 1}
+            - name: release_PCNA_p21
+              law: first_order
+              driver: PCNA_p21
+              rate: 0.02
+              reactants: {PCNA_p21: 1}
+              products: {PCNA_sites: 1, p21: 1}
+            - name: Cdt2_degrades_p21
+              phase: 1
+              law: first_order
+              driver: PCNA_p21
+              rate: 0.1
+              reactants: {PCNA_p21: 1}
+              products: {PCNA_sites: 1}
+              regulators: [{source: species, name: Cdt2, effect: activate, half: 0.00001, units: mM, hill: 1}]
+        protein_synthesis:
+          proteins:
+            - name: p21
+              degradation_reactions: [degrade_bound_p21, degrade_A_CDK_bound_p21, Cdt2_degrades_p21]
+

@@ -1,0 +1,26 @@
+name: synthetic-translation-variation
+revision: "1"
+evidence:
+  status: synthetic
+  source: Matched stationary mean control for the epithelial profile
+  condition: Stochastic translation of cyclin D with inherited expression capacity
+  method: "Equal on and off rates give a stationary active fraction of 0.5. Double the active rate to preserve the unconstrained mean at reference volume."
+  uncertainty: The switching rates, log spread and mother-daughter correlation are synthetic.
+  conversion: Whole protein fmol per minute, switching rates per minute and dimensionless capacity
+replaces:
+  - /cell_definitions/epithelial/phenotype/protein_synthesis/proteins/cyclin_D_CDK46/synthesis_fmol_per_min
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        protein_synthesis:
+          proteins:
+            - name: cyclin_D_CDK46
+              synthesis_fmol_per_min: 0.000006
+              translation_activity:
+                on_rate_per_min: 0.05
+                off_rate_per_min: 0.05
+                initial: stationary
+                daughter: inherit
+          expression_capacities:
+            - {name: cyclin_D_family, targets: [cyclin_D_CDK46], log_sigma: 0.25, rho: 0.6}

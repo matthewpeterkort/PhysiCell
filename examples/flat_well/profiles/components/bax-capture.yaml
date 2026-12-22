@@ -1,0 +1,28 @@
+name: bax-capture
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC1478188/
+  condition: Competition for BCL-2 between BH3 and membrane-inserted BAX
+  method: Reversibly bind one inserted BAX monomer before dimerization using the same finite BCL-2 pool
+  uncertainty: Effective whole-cell association and release use the existing BH3 binding example as a numerical control. Neither affinity is an AU565 measurement.
+  conversion: Association in 1/(mM min), release in 1/min, both constituent identities in fmol
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+            - {name: BCL2_BAX, inventory: {BAX: 1, BCL2: 1}}
+          reactions:
+            - name: capture_inserted_BAX
+              law: mass_action
+              reactants: {inserted_BAX: 1, BCL2: 1}
+              products: {BCL2_BAX: 1}
+              rate: 4000
+            - name: release_inserted_BAX
+              law: first_order
+              driver: BCL2_BAX
+              reactants: {BCL2_BAX: 1}
+              products: {inserted_BAX: 1, BCL2: 1}
+              rate: 0.002

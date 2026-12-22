@@ -1,0 +1,16 @@
+name: cleavage-exposure
+revision: "1"
+evidence:
+  status: synthetic
+  source: Retrospective fit to early and late deaths in 10 nM plate 006
+  condition: Scaled AU565 gemcitabine with sustained precursor production
+  method: Scale the cleavage constant alone. Preserve all four independent sites and event sampling.
+  conversion: Inverse millimolar minutes
+  uncertainty: Effective four-site parameter only. Does not identify an AU565 substrate or establish the mechanism of delayed death.
+replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/intrinsic_apoptosis/cleavage_per_mM_min]
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          intrinsic_apoptosis: {cleavage_per_mM_min: 1.0393016023857784}

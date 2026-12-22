@@ -175,6 +175,7 @@ def test_initial_conditions(tmp_path, scalar):
         assert count == 8
         assert read_column(initial_gpu, "ID", snapshot="initial") == tuple(range(8))
         if case == "seed-v2":
+            assert read_column(initial_gpu, "total_volume", snapshot="initial")[7] == 3000
             assert read_column(initial_gpu, "sample")[6] == 8.0
             assert read_column(initial_gpu, "migration_speed")[-2:] == (scalar(0.31), scalar(0.41))
             assert read_column(initial_gpu, "secretion_rates")[6] == 3.125

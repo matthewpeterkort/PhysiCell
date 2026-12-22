@@ -116,8 +116,8 @@ def configure(directory, case):
         else:
             (directory / (case + ".csv")).write_text(
                 "x,y,z,type,volume,custom:sample,migration speed,anti_tumoral_factor secretion,apoptosis\n"
-                "1,2,3,tumor,3000,8,0.31,3.125,0.0007\n"
-                "4,5,6,t_cell,skip,,0.41,skip,skip\n"
+                "1,2,3,tumor,skip,8,0.31,3.125,0.0007\n"
+                "4,5,6,t_cell,3000,,0.41,skip,skip\n"
             )
             definition = named(config["cell_definitions"], "tumor")
             distributions = definition["initial_parameter_distributions"]

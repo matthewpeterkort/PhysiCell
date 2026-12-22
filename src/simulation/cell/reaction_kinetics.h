@@ -1,6 +1,7 @@
 #pragma once
 
 #include "chemistry_parameters.h"
+#include "chromatin.h"
 #include "gpu/host_device.h"
 
 #include <cmath>
@@ -18,7 +19,13 @@ struct reaction_inputs
     real pressure, lesions, stress;
     unsigned int phase;
     bool quiescent{};
-    real stalled{}, inherited{}, membrane_contacts{};
+    real stalled{}, inherited{}, membrane_contacts{}, maintenance_shortfall{};
+
+    unsigned long long generation{};
+    const chromatin_state* chromatin{};
+    const chromatin_parameters* loci{};
+    const lesion_parameters* classes{};
+    const lesion_value* damage_by_class{};
 
     PC_HOST_DEVICE real signal(const chemical_regulator& input) const
     {
@@ -28,7 +35,9 @@ struct reaction_inputs
         case regulator_source::substrate: return voxel ? voxel[static_cast<std::size_t>(input.index) * voxels] : 0;
         case regulator_source::pressure: return pressure;
         case regulator_source::membrane_contacts: return membrane_contacts;
+        case regulator_source::maintenance_shortfall: return maintenance_shortfall;
         case regulator_source::dna_damage: return lesions;
+        case regulator_source::lesion: return real(damage_by_class[classes[input.index].column].count);
         case regulator_source::replication_stress: return stress;
         case regulator_source::stalled_forks: return stalled;
         case regulator_source::inherited_loci: return inherited;
@@ -58,12 +67,19 @@ struct reaction_inputs
     PC_HOST_DEVICE real request(const chemical_reaction& reaction, const chemical_term* terms,
                                 const chemical_regulator* inputs, real dt) const
     {
+        if (reaction.generation != no_chemical_index && reaction.generation != generation)
+            return 0;
         if (reaction.phase != no_chemical_index && reaction.phase != phase)
             return 0;
         if (reaction.cycle_state != reaction_cycle_state::any &&
             (reaction.cycle_state == reaction_cycle_state::quiescent) != quiescent)
             return 0;
         auto rate = reaction.rate;
+        if (reaction.locus != no_chemical_index)
+        {
+            const auto& locus = loci[reaction.locus];
+            rate *= chromatin[locus.column].expression(locus);
+        }
         switch (reaction.law)
         {
         case chemical_rate::constant: break;

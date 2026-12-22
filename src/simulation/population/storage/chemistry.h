@@ -1,9 +1,15 @@
 #pragma once
 
+#include "simulation/cell/lesion_repair.h"
+#include "simulation/cell/chromatin.h"
+#include "simulation/cell/production_variation.h"
+
 #include "intracellular.h"
 #include "gpu/execution.h"
 #include "simulation/cell/dna_damage.h"
+#include "simulation/cell/binomial.h"
 #include "simulation/cell/random.h"
+#include "simulation/cell/synthesis_state.h"
 #include "simulation/cell/molecular_checkpoint.h"
 #include "simulation/cell/replication_forks.h"
 #include "simulation/cell/intrinsic_apoptosis.h"
@@ -30,6 +36,45 @@ struct resident_chemistry
     replication_forks* forks{};
     intrinsic_apoptosis* apoptosis{};
     unsigned int* membrane_contacts{};
+    protein_growth_state* growth{};
+    maintenance_history* maintenance{};
+    fork_recovery_state* fork_recovery{};
+    const real* partition_shares{};
+    production_variation_state* variation{};
+    unsigned int variation_width{};
+    const lesion_parameters* classes{};
+    const repair_parameters* routes{};
+    lesion_value* lesions{};
+    unsigned int lesion_width{};
+
+    PC_HOST_DEVICE lesion_value* counts(cell_slot slot) const
+    {
+        return lesions + static_cast<std::size_t>(slot) * lesion_width;
+    }
+
+    PC_HOST_DEVICE lesion_ledger ledger(cell_slot slot, const chemical_profile& p) const
+    {
+        return {classes + p.lesion_first, routes, counts(slot), p.lesion_end - p.lesion_first};
+    }
+    const chromatin_parameters* loci{};
+    chromatin_state* chromatin{};
+    unsigned int locus_width{};
+
+    PC_HOST_DEVICE chromatin_state* occupancy(cell_slot slot) const
+    {
+        return chromatin + static_cast<std::size_t>(slot) * locus_width;
+    }
+    fork_label* labels{};
+    fork_response_state* response{};
+    real* dormant_origins{};
+
+    PC_HOST_DEVICE bool record_extent(cell_slot slot, unsigned int column, real amount, real inverse_step) const
+    {
+        auto& value = flux(slot, column);
+        value.rate += amount * inverse_step;
+        value.extent += amount;
+        return std::isfinite(value.rate) && std::isfinite(value.extent);
+    }
 
     PC_HOST_DEVICE unsigned int* begin_contacts(cell_slot slot) const
     {
@@ -50,7 +95,7 @@ struct resident_chemistry
             accumulate(removed + width + substrate, amount, distributed);
     }
 
-    KOKKOS_FUNCTION void record_removal(cell_slot slot, const intracellular_pools& membrane) const
+    KOKKOS_FUNCTION void record_removal(cell_slot slot, unsigned int type, const intracellular_pools& membrane) const
     {
         if (!removed)
             return;
@@ -59,10 +104,28 @@ struct resident_chemistry
                 accumulate(removed + i, amount, distributed);
         for (unsigned int i = 0; i < membrane_width; ++i)
             record_membrane_loss(i, membrane.row(slot)[i]);
+        if (lesions)
+            ledger(slot, profiles[type]).carriers([&](unsigned pool, unsigned low) {
+                if (const auto extra = counts(slot)[low].count; extra > 0)
+                    accumulate(removed + pool, real(extra), distributed);
+            });
         auto offset = width + membrane_width;
         if (replication)
         {
             const auto& state = replication[slot];
+            if (fork_recovery)
+            {
+                const auto& low = fork_recovery[slot].residual;
+                const auto& p = profiles[type].forks.recovery;
+                if (response)
+                    for (unsigned i = 0; i < fork_parameters::auxiliary_count; ++i)
+                        if (const auto remainder = response[slot].residual[i]; remainder > 0)
+                            accumulate(removed + profiles[type].forks.auxiliary[i], remainder, distributed);
+                if (low.nucleotide) accumulate(removed + (p.membrane_free ? width : 0) + p.free_column, low.nucleotide, distributed);
+                if (low.product) accumulate(removed + p.product_column, low.product, distributed);
+                if (low.incorporated) accumulate(removed + offset, low.incorporated, distributed);
+                if (low.analog) accumulate(removed + offset + 1, low.analog, distributed);
+            }
             if (state.incorporated > 0)
                 accumulate(removed + offset, state.incorporated, distributed);
             if (state.analog_incorporated > 0)
@@ -90,6 +153,11 @@ struct resident_chemistry
     PC_HOST_DEVICE real& internal(cell_slot slot, unsigned int column) const
     {
         return amounts[static_cast<std::size_t>(slot) * width + column];
+    }
+
+    PC_HOST_DEVICE production_variation_state& variation_at(cell_slot slot, unsigned int column) const
+    {
+        return variation[static_cast<std::size_t>(slot) * variation_width + column];
     }
 
     PC_HOST_DEVICE real& pool(cell_slot slot, unsigned int index, const intracellular_pool_row& membrane) const
@@ -140,11 +208,21 @@ struct resident_chemistry
     {
         if (!profiles)
             return;
+        for (unsigned int col = 0; col < variation_width; ++col)
+            variation_at(slot, col) = {};
         for (unsigned int col = 0; col < width; ++col)
             internal(slot, col) = 0;
         for (unsigned int col = 0; col < flux_width; ++col)
             flux(slot, col) = {};
         const auto& profile = profiles[type];
+        for (unsigned int r = 0; variation_width && r < profile.reaction_count; ++r)
+        {
+            const auto& reaction = reactions[profile.reaction_first + r];
+            if (reaction.variation.column == no_chemical_index)
+                continue;
+            auto& state = variation_at(slot, reaction.variation.column);
+            state.start(reaction.variation, seed, id, 0, false, false, false, 0);
+        }
         for (unsigned int i = 0; i < profile.species_count; ++i)
         {
             const auto& item = species[profile.species_first + i];
@@ -158,8 +236,29 @@ struct resident_chemistry
         }
         if (forks)
             forks[slot] = replication_forks::seed(profile.forks, phase == profile.replication.phase);
+        for (unsigned int col = 0; col < locus_width; ++col) occupancy(slot)[col] = {};
+        for (auto i = profile.locus_first; i < profile.locus_end; ++i)
+        {
+            const auto& p = loci[i];
+            occupancy(slot)[p.column] = {p.reversible, p.persistent};
+        }
+        if (lesions)
+        {
+            for (unsigned i = 0; i < lesion_width; ++i) counts(slot)[i] = {};
+            ledger(slot, profile).seed();
+        }
+        if (labels) labels[slot] = {};
+        if (response) response[slot] = {};
+        if (dormant_origins)
+            dormant_origins[slot] = 0;
+        if (fork_recovery)
+            fork_recovery[slot] = {};
         if (apoptosis)
             apoptosis[slot] = {};
+        if (growth)
+            growth[slot] = {};
+        if (maintenance)
+            maintenance[slot] = {};
         begin_contacts(slot);
         start_lifetime(slot, type, seed, id, 0);
         if (damage)
@@ -170,11 +269,56 @@ struct resident_chemistry
     PC_HOST_DEVICE void divide(cell_slot from, cell_slot to, unsigned int type,
                                unsigned int seed, gpu_cell_id birth) const
     {
+        if (forks)
+        {
+            const auto& loading = profiles[type].forks.loading;
+            if (loading.enabled())
+                loading.unload(internal(from, loading.free_column), internal(from, loading.loaded_column));
+        }
         for (unsigned int col = 0; col < width; ++col)
         {
             auto& original = internal(from, col);
             original *= real(0.5);
             internal(to, col) = original;
+        }
+        if (profiles && profiles[type].partitions)
+        {
+            const auto& profile = profiles[type];
+            for (unsigned int i = 0; i < profile.species_count; ++i)
+            {
+                const auto& pool = species[profile.species_first + i];
+                const auto& rule = pool.partition;
+                if (rule.group)
+                {
+                    auto& retained = internal(from, pool.column);
+                    auto& daughter = internal(to, pool.column);
+                    if (rule.mode == chemical_partition_mode::binomial)
+                    {
+                        const auto total = retained + daughter;
+                        const auto molecules = static_cast<std::uint64_t>(
+                            static_cast<double>(total) * molecules_per_fmol + 0.5);
+                        const auto retained_molecules = cell_binomial(molecules, real(0.5), seed, 0, birth,
+                                                                     binomial_partition_purpose, rule.draw_key);
+                        retained = real(static_cast<double>(retained_molecules) / molecules_per_fmol);
+                        daughter = real(static_cast<double>(molecules - retained_molecules) / molecules_per_fmol);
+                    }
+                    else if (rule.mode == chemical_partition_mode::empirical)
+                    {
+                        const auto row = static_cast<unsigned int>(
+                            cell_random(seed, 0, birth, empirical_partition_row_purpose, rule.draw_key) *
+                            real(rule.share_count));
+                        const auto safe_row = row < rule.share_count ? row : rule.share_count - 1;
+                        const auto share = partition_shares[rule.share_first + safe_row * rule.pool_count +
+                                                            rule.pool_order];
+                        const bool reverse = cell_random(seed, 0, birth, empirical_partition_orientation_purpose,
+                                                         rule.draw_key) < real(0.5);
+                        rule.split(retained, daughter, share, reverse);
+                    }
+                    else
+                        rule.split(retained, daughter, rule.fraction,
+                                   cell_random(seed, 0, birth, 44, rule.group) < real(0.5));
+                }
+            }
         }
         for (unsigned int col = 0; col < flux_width; ++col)
         {
@@ -182,11 +326,31 @@ struct resident_chemistry
             original.extent *= real(0.5);
             flux(to, col) = {0, original.extent};
         }
+        if (variation_width)
+        {
+            const auto& profile = profiles[type];
+            for (unsigned int r = 0; r < profile.reaction_count; ++r)
+            {
+                const auto& reaction = reactions[profile.reaction_first + r];
+                const auto column = reaction.variation.column;
+                if (column == no_chemical_index)
+                    continue;
+                const auto old = variation_at(from, column);
+                auto& parent_state = variation_at(from, column);
+                auto& daughter_state = variation_at(to, column);
+                parent_state.start(reaction.variation, seed, birth, 1, true, old.activity.active, true, old.capacity.z);
+                daughter_state.start(reaction.variation, seed, birth, 0, true, old.activity.active, true, old.capacity.z);
+            }
+        }
         if (replication)
         {
             replication[from].split();
             replication[to] = replication[from];
         }
+        if (growth)
+            growth[to] = growth[from].split();
+        if (maintenance)
+            maintenance[to] = maintenance[from];
         const bool reverse = forks && profiles[type].forks.enabled() && cell_random(seed, 0, birth, 43, 0) < real(0.5);
         if (damage)
         {
@@ -195,6 +359,40 @@ struct resident_chemistry
         }
         if (forks)
             forks[to] = forks[from].split(profiles[type].forks, reverse);
+        for (unsigned int col = 0; col < locus_width; ++col)
+        {
+            occupancy(from)[col].covered = 0;
+            occupancy(to)[col] = occupancy(from)[col];
+        }
+        if (lesions)
+        {
+            for (unsigned i = 0; i < lesion_width; ++i) counts(to)[i] = {};
+            auto current = ledger(from, profiles[type]);
+            current.divide(counts(to), reverse);
+            current.carriers([&](unsigned pool, unsigned low) {
+                const double total = double(internal(from, pool)) + internal(to, pool);
+                auto& remaining = counts(from)[low].count;
+                counts(to)[low].count = remaining * (total > 0 ? internal(to, pool) / total : 0.5);
+                remaining -= counts(to)[low].count;
+            });
+        }
+        if (labels) labels[from] = labels[to] = {};
+        if (dormant_origins)
+            dormant_origins[from] = dormant_origins[to] = 0;
+        if (fork_recovery)
+        {
+            const auto& repair = profiles[type].forks.recovery;
+            const auto share = [&](unsigned int column) {
+                if (column == no_chemical_index) return real(0.5);
+                const auto sum = internal(from, column) + internal(to, column);
+                return sum > 0 ? internal(to, column) / sum : real(0.5);
+            };
+            if (response) response[to] = response[from].split(profiles[type].forks, share);
+            fork_recovery[from].finish();
+            fork_recovery[to] = {};
+            fork_recovery[to].residual = fork_recovery[from].residual.split(
+                repair.membrane_free ? real(0.5) : share(repair.free_column), share(repair.product_column));
+        }
         if (apoptosis)
         {
             // The per-lifetime structural target is renewed at cytokinesis.
@@ -221,8 +419,24 @@ struct resident_chemistry
             damage[to] = damage[from];
         if (forks)
             forks[to] = forks[from];
+        for (unsigned int col = 0; col < locus_width; ++col)
+            occupancy(to)[col] = occupancy(from)[col];
+        for (unsigned i = 0; i < lesion_width; ++i)
+            counts(to)[i] = counts(from)[i];
+        if (labels) labels[to] = labels[from];
+        if (response) response[to] = response[from];
+        if (dormant_origins)
+            dormant_origins[to] = dormant_origins[from];
+        if (fork_recovery)
+            fork_recovery[to] = fork_recovery[from];
+        for (unsigned int col = 0; col < variation_width; ++col)
+            variation_at(to, col) = variation_at(from, col);
         if (apoptosis)
             apoptosis[to] = apoptosis[from];
+        if (growth)
+            growth[to] = growth[from];
+        if (maintenance)
+            maintenance[to] = maintenance[from];
         if (membrane_contacts)
             membrane_contacts[to] = membrane_contacts[from];
         if (checkpoints)
@@ -249,6 +463,20 @@ struct resident_chemistry
             stream.column(apoptosis, count);
         if (membrane_contacts)
             stream.column(membrane_contacts, count);
+        if (growth)
+            stream.column(growth, count);
+        if (maintenance)
+            stream.column(maintenance, count);
+        if (chromatin) stream.column(chromatin, static_cast<std::size_t>(count) * locus_width);
+        if (lesions) stream.column(lesions, static_cast<std::size_t>(count) * lesion_width);
+        if (labels) stream.column(labels, count);
+        if (response) stream.column(response, count);
+        if (dormant_origins)
+            stream.column(dormant_origins, count);
+        if (fork_recovery)
+            stream.column(fork_recovery, count);
+        if (variation)
+            stream.column(variation, static_cast<std::size_t>(count) * variation_width);
     }
 };
 }

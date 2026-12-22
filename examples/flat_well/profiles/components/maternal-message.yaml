@@ -1,0 +1,16 @@
+name: maternal-message
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC6544019/
+  condition: Unequal inheritance of a maternal transcript
+  method: Choose a random sister for the indicated share at each birth
+  uncertainty: A 60/40 split is a conservation challenge. AU565 sister shares are unknown.
+  conversion: Fraction of pre-division fmol
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          division_partition:
+            - {name: growth_message, pools: [CCND1_mRNA], fraction: 0.6, mode: fixed_fraction, orientation: random_sister}

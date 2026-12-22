@@ -280,6 +280,22 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(flux.rate);
 		value(flux.extent);
 	}
+	for (std::size_t i = 0; i < snapshot.lesion_columns.size(); ++i)
+		value(snapshot.lesion_counts[slot * snapshot.lesion_columns.size() + i].count);
+	for (std::size_t i = 0; i < snapshot.locus_names.size(); ++i)
+	{
+		const auto& state = snapshot.chromatin[slot * snapshot.locus_names.size() + i];
+		value(state.accessible());
+		value(state.reversible);
+		value(state.persistent);
+	}
+	for (std::size_t i = 0; i < snapshot.production_variation_targets.size(); ++i)
+	{
+		const auto& state = snapshot.production_variation[slot * snapshot.production_variation_targets.size() + i];
+		value(state.initialized ? real(state.activity.total_active_min) : real(0));
+		value(state.initialized ? real(state.requested_fmol) : real(0));
+		value(state.initialized ? state.capacity.multiplier : real(1));
+	}
 	if (snapshot.tracks_replication)
 	{
 		const auto& state = snapshot.replication[slot];
@@ -313,6 +329,68 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(sites.firing_time);
 		value(sites.synthesis_time);
 	}
+	if (snapshot.tracks_labels)
+	{
+		const auto& detail = snapshot.labels[slot];
+		value(detail.labeled);
+		value(detail.first_stops);
+		value(detail.first_resumed);
+		value(detail.repeat_stops);
+		value(detail.lost);
+		value(detail.closed);
+		value(detail.new_origins);
+	}
+	if (snapshot.tracks_response)
+	{
+		const auto& detail = snapshot.response[slot];
+		value(detail.engaged);
+		value(detail.recruited);
+		value(detail.bypasses);
+		value(detail.aborts);
+		value(detail.bypass_bp);
+		value(detail.reprimed);
+		value(detail.gaps);
+		value(detail.inherited);
+		value(detail.filled);
+		value(detail.resynthesized);
+		value(detail.resected);
+		value(detail.reversed);
+		value(detail.protected_count);
+		value(detail.restored);
+		value(detail.degraded);
+		value(detail.accessible);
+		value(detail.nascent);
+		value(detail.nascent_analog);
+		value(detail.released_analog);
+		value(detail.ordinary_bp);
+		value(detail.cleared);
+		value(detail.cleaved);
+		value(detail.pending);
+		value(detail.masked);
+		value(detail.terminal_repairs);
+		value(detail.progress_low);
+		const auto& p = snapshot.fork_profiles[row.type].forks;
+		for (unsigned i = 0; i < p.auxiliary_count; ++i)
+		{
+			value(p.auxiliary[i] == no_chemical_index ? -1.0 : double(p.auxiliary[i]));
+			value(detail.residual[i]);
+		}
+	}
+	if (snapshot.tracks_dormant_origins)
+		value(snapshot.dormant_origins[slot]);
+	if (snapshot.tracks_fork_recovery)
+	{
+		const auto& recovery = snapshot.fork_recovery[slot];
+		value(recovery.shortage);
+		value(recovery.analog_blocked);
+		const auto& p = snapshot.fork_profiles[row.type].forks.recovery;
+		value(recovery.residual.nucleotide);
+		value(recovery.residual.product);
+		value(recovery.residual.incorporated);
+		value(recovery.residual.analog);
+		value(p.free_column == no_chemical_index ? -1.0 : p.free_column + (p.membrane_free ? pool_width : 0));
+		value(p.product_column == no_chemical_index ? -1.0 : double(p.product_column));
+	}
 	if (snapshot.tracks_apoptosis)
 	{
 		const auto& state = snapshot.apoptosis[slot];
@@ -322,6 +400,10 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	}
 	if (snapshot.tracks_contacts)
 		value(snapshot.membrane_contacts[slot]);
+	if (snapshot.tracks_protein_growth)
+		value(snapshot.pending_solid[slot]);
+	if (snapshot.tracks_maintenance)
+		value(snapshot.maintenance_history[slot]);
 	if (snapshot.tracks_atp)
 		for (unsigned int i = 0; i < resident_atp_columns; ++i)
 			value(snapshot.atp_rates.empty() ? 0 : snapshot.atp_rates[slot * resident_atp_columns + i]);

@@ -59,7 +59,7 @@ domain:
 | `overall.{dt_diffusion,dt_mechanics,dt_phenotype}` | Supported. Positive step lengths. Defaults are 0.01, 0.1 and 6, respectively. |
 | `save.folder` | Supported. Defaults to `output`. Override with `--run-dir`. |
 | `save.full_data.{enable,interval}` | Supported. Saves are off unless enabled or overridden with `--snapshots on`. The default interval is 60 simulated time units. Enabled saves include initial, scheduled and final frames. |
-| `options.random_seed` | Supported. Use an unsigned integer, `random` or `system_clock`. With no `options` block the seed is 0. An `options` mapping without a seed uses the clock. A typed integer `user_parameters.random_seed` takes precedence in existing files. Passing `seed=` explicitly to Python's `Model` replaces this legacy override. A common seed does not guarantee the same CPU and CUDA trajectories. |
+| `options.random_seed` | Supported. Use an unsigned 32-bit integer (0 to 4294967295), `random` or `system_clock`. With no `options` block the seed is 0. An `options` mapping without a seed uses the clock. A typed integer `user_parameters.random_seed` takes precedence in existing files. Passing `seed=` explicitly to Python's `Model` replaces this legacy override. A common seed does not guarantee the same CPU and CUDA trajectories. |
 | `options.{virtual_wall_at_domain_edge,disable_automated_spring_adhesions}` | Supported. The wall applies forces near the domain edge. Disabling automated springs turns off the built-in attachment/detachment mechanism. |
 | `options.legacy_cell_defaults_copy` | Supported. Enables legacy copying of implicit default-cell settings during type inheritance. |
 
@@ -270,6 +270,10 @@ state or reporter signal.
 
 ## Intracellular chemistry and replication
 
+See [multigeneration controls](multigeneration-assay.md#configuring-a-different-model)
+for generation-specific synthesis, grouped partition, finite origin loading,
+a checkpoint after S phase, and time-resolved transition readouts.
+
 `phenotype.intracellular_chemistry` defines an optional network on a cell type.
 Use `IntracellularChemistry`, `IntracellularSpecies`, `IntracellularReaction`,
 `ReactionRegulator`, `DNADamage`, `MolecularCheckpoint` and `Replication` in
@@ -280,12 +284,12 @@ replaces all of its settings together.
 
 | Setting | Meaning |
 | --- | --- |
-| `species[].name` | Name used in reaction and replication references. Declare at most 48 species per type. |
+| `species[].name` | Name used in reaction and replication references. Names must be unique within the cell type. |
 | `species[].initial_fmol` | Starting amount of an internal pool. |
 | `species[].substrate` | An alternative to `initial_fmol` that aliases the amount owned by an existing membrane exchange entry. Set `metabolism.membrane[].transport_only: true` for compounds without a legacy consumption law. |
 | `species[].inventory` | Map from conserved quantity to positive stoichiometric weight. |
-| `reactions[].reactants` and `products` | Maps from species name to positive coefficient per fmol of reaction extent. Up to 64 reactions per type. |
-| `reactions[].law` | `constant` and `saturation` use a maximum rate in fmol/min. `first_order` uses a rate in 1/min. `mass_action` uses a coefficient in 1/(mM min) for two distinct unit reactants. |
+| `reactions[].reactants` and `products` | Maps from species name to positive coefficient per fmol of reaction extent. |
+| `reactions[].law` | `constant` and `saturation` use a maximum rate in fmol/min. `first_order` uses a rate in 1/min. `mass_action` uses a coefficient in 1/(mM min) for two partners, including two copies of one species. |
 | `reactions[].law: enzyme` | A named internal `catalyst` multiplies turnover `rate` in 1/min. A consumed `driver` supplies the concentration in `C / (half_mM + C)`. The enzyme amount is read before competing reactions commit. Declare consumed cofactors in `reactants`. |
 | `reactions[].driver` and `half_mM` | First-order and saturation laws require a driver. Saturation also requires a positive half-saturation concentration. |
 | `reactions[].inhibitor` and `inhibition_half_mM` | Divide the reaction rate by `1 + [inhibitor] / inhibition_half_mM`. Stoichiometry determines any consumption. |
@@ -295,6 +299,37 @@ replaces all of its settings together.
 | `reactions[].cycle_state` | Restrict the reaction to `quiescent` or `cycling` cells. Requires a molecular checkpoint. A quiescent reaction can only run in the checkpoint phase. |
 | `substeps` | Equal reaction and replication updates per diffusion step. |
 | `record_fluxes` | Capture the realized reaction rate across the latest diffusion step and cumulative extent. |
+
+`division_partition` is an optional list of named internal-pool rules. A
+`fixed_fraction` rule keeps the configured fraction for one random sister and
+gives the other the remainder. An `empirical` rule has a `shares` list of
+joint rows, each mapping every pool in the rule to a fraction in [0,1]. The
+engine samples one row per birth, so measured covariation between pools is
+preserved. For example:
+
+```yaml
+division_partition:
+  - name: paired_message
+    pools: [CCND1_mRNA, p21]
+    mode: empirical
+    shares:
+      - {CCND1_mRNA: 0.6, p21: 0.4}
+      - {CCND1_mRNA: 0.3, p21: 0.7}
+```
+
+`mode: binomial` accepts exactly one freely mixed, independent pool with an
+integral initial molecule count (`initial_fmol * 602214076`) and integral
+inventory weights. No continuous reaction may read or change the pool, and it
+cannot belong to replication, protein synthesis or apoptosis. At the current
+equal-volume division, the engine samples each molecule into one
+sister with probability 0.5. Configure measured or synthetic values in the
+model input. The count law does not add synthesis or turnover noise.
+
+The local chemistry workspace holds 256 scalar values. Each species uses
+three values. Each reaction, including a generated one, uses one value or two when counting is enabled.
+If any profile exceeds this budget, the engine reuses bounded storage
+across batches. The allocation and product stages share one temporary
+array since they run in sequence.
 
 Reactions within a substep request from the same pool amounts and commit
 together. Each request is limited by the most depleted reactant in that
@@ -330,15 +365,124 @@ type changes need explicit mappings for those states.
 ### Measured cell state
 
 Use the same extra CSV columns for initial and scheduled cells. After
-`x,y,z,type`, supply `phase_index`, `phase_elapsed`, `pool_fmol.NAME`,
+`x,y,z,type`, supply `volume` (positive µm³), `phase_index`, `phase_elapsed`, `pool_fmol.NAME`,
 `replication_fraction`, `dna_nucleotide_fmol`, `dna_analog_fmol` and
-`dna_lesions` where applicable. Blank entries retain the type defaults.
+`dna_lesions` where applicable. Blank entries retain the type defaults. A measured volume scales the cell compartments and solid targets together. Explicit molecular amounts remain in fmol.
 `NAME` identifies the chemical species, including a membrane alias.
 A positive replication fraction requires a replicating cell and enough
 measured DNA-bound inventory to account for the copied template. Elapsed
 minutes alone never set synthesis progress. A cell seeded partway through
 fork-dependent S needs `initial_fired_origins`. Repeated, incompatible
 or negative chemical measurements are errors.
+
+### Cell-level protein synthesis
+
+Add `protein_synthesis` beside `intracellular_chemistry` in a cell's
+phenotype. The following fragment uses synthetic amounts and rates.
+It runs on a finite ATP store. All pools belong to chemistry, including
+the optional immature form.
+
+```yaml
+intracellular_chemistry:
+  record_fluxes: true
+  species:
+    - {name: residues, initial_fmol: 4}
+    - {name: ATP, initial_fmol: 6, inventory: {adenosine: 1}}
+    - {name: ADP, inventory: {adenosine: 1}}
+    - {name: nascent_P, inventory: {P: 1}}
+    - {name: P, inventory: {P: 1}}
+protein_synthesis:
+  size_basis: total
+  reference_volume_um3: 1000
+  capacity_fmol_residues_per_min: 4
+  amino_acid_pool: residues
+  energy_pool: ATP
+  spent_energy_pool: ADP
+  proteins:
+    - name: P
+      synthesis_fmol_per_min: 2
+      residues_per_protein: 2
+      energy_per_protein: 4
+      immature_pool: nascent_P
+      maturation_per_min: 0.5
+      half_life_min: 60
+      recycling_fraction: 0.75
+```
+
+In Python use `ProteinSynthesis` and a sequence of `ProteinProduction`
+records on the cell phenotype. Omission inherits the parent program.
+A supplied block replaces it. Use `protein_synthesis: {proteins: []}`
+to clear it. In a study, override a named protein using the same list
+overlay rules as named chemical reactions.
+
+- Scale capacity and requested rates by total or solid volume divided
+  by the matching reference volume in µm³. `capacity_regulators` multiply
+  the common ceiling. Each target supports its own `regulators`, optional
+  zero-based live `phase` and nonnegative integer `priority`. Lower values
+  claim capacity first. Priority defaults to zero. Ties share proportionally.
+- Each fmol produced consumes the specified number of fmol of residues
+  and ATP equivalents, returning the same amount of ADP as ATP spent.
+  Use `fmol_ATP/fmol_protein` for study parameters bound to
+  `energy_per_protein`. Replace the former ambiguous `fmol_ATP/protein`
+  label in both the parameter and its reference after checking the value
+  is a molar ratio. Direct numerical coefficients retain their meaning.
+  Amino acids may alias a transport-only membrane pool. A reaction blocked
+  on one material releases the remaining budget for feasible consumers.
+  This progressive allocation applies when translation or ATP coupling
+  is enabled. Each active request advances by an equal fraction until a
+  required pool runs out. Other profiles keep the original allocation rule.
+- Without a maturation pair, synthesis credits the mature pool directly.
+  With one, a fraction `1 − exp(−k × dt)` of the opening immature pool
+  matures per step. A zero rate retains new protein in that pool.
+  Maturation costs no further ATP in this model.
+- A positive `half_life_min` turns over free mature protein with rate
+  `ln(2) / half_life_min` per minute. Optional `turnover_regulators`
+  multiply that rate. Use `degradation_reactions` to name first-order
+  reactions that remove one copy of a bound protein and preserve all
+  partner tags. Include the protein name as an inventory tag on its forms.
+  Declare `recycling_fraction` in [0, 1] for either loss route. The
+  engine automatically returns this fraction of the residues. The
+  remainder leaves the modeled inventory. For well accounting, map
+  the amino acid field to `residues` in `inventories`.
+- With `size_basis: solid`, optionally supply `solid_growth` or
+  `SolidGrowth` with selected `proteins`, positive
+  `solid_um3_per_fmol_residue` and `nuclear_fraction` in [0, 1].
+  Their net incorporated residues replace live solid target relaxation.
+  Accumulated changes are consumed once per phenotype update. Fluid
+  dynamics continue independently. Do not also specify a biomass
+  volume yield. No cell-cycle transition is implied by growth.
+
+#### Coupled metabolic energy
+
+To spend [realized metabolic supply](#atp-production-rate-accounting),
+set `metabolism.atp.coupling` or pass `ATPCoupling` to `ATPAccounting`.
+Supply the two energy pool names, reference volume and size basis as above,
+`maintenance_fmol_per_min` and a positive
+`max_recharges_per_carrier_per_min`. Remove independent ATP regeneration.
+The reaction network must return ADP for ATP spent. A balanced precursor
+reaction may add new ADP for use on the next substep.
+
+Recharge is limited by realized supply, the carrier turnover ceiling and
+the ADP available including that released by actual spending. Maintenance
+has first claim. No carriers means no recharge. With no coupling the
+metabolic readout has no effect on the chemical stores.
+
+To model delayed recovery, set positive `maintenance_memory_min` and
+include an inhibitory `capacity_regulators` entry with
+`source: maintenance_shortfall`, `units: none`, `half` and `hill`.
+The signal is an exponentially weighted fraction of unpaid maintenance.
+It is zero at initialization and its input is zero when demand is zero.
+It affects the following substep. No death event is attached to a deficit.
+
+With `record_fluxes`, read `chemical_rate_<type>.<name>` in fmol/min
+and `chemical_extent_<type>.<name>` in fmol. Generated names include
+`synthesize_P`, `mature_P`, `degrade_P`, `atp_recharged`, `atp_unused`,
+`maintenance_paid`, `maintenance_unmet` and `translation_capacity`.
+Capacity uses residue units. The optional `pending_protein_solid` in µm³
+partitions on division and daughters inherit `maintenance_shortfall_history`.
+Both follow relocation and checkpoint restore. Models with these programs
+reject type conversion or asymmetric division into a different profile.
+See the [paired well example](protein-study.md) for full inputs and outputs.
 
 ### Contact-sensitive chemistry
 
@@ -373,11 +517,51 @@ profile](../examples/flat_well/profiles/epithelial.yaml) for the full schema.
   phosphorylated occupancy. A unit exponential waiting exposure selects
   first firing. The next phenotype update admits the cell to S. Further
   origin counts evolve as expectations. A fired origin contributes two forks.
+- For separate base pools, set `additional_nucleotides_per_bp` to a map
+  from internal species names to amounts in nucleotides per template base pair.
+  For example, with `nucleotide: dCTP` and `nucleotides_per_bp: 0.41`, the
+  other amounts can be `{dGTP: 0.41, dATP: 0.59, dTTP: 0.59}` for an
+  illustrative double-stranded sequence. The sum cannot exceed 2. The pools
+  are debited together and the shortest supply limits copying and gap repair.
+  An analog replaces only the primary base. `dna_nucleotide` and
+  `dna_analog` retain their primary-site units. The well ledger derives
+  the other bound amounts from their sum and the declared composition.
+  Omitting the map uses a single primary pool.
+- With `origin_licensing` (`OriginLicensing` in Python), `licensed_origins`
+  becomes a ceiling. Name two distinct internal pools, `free_helicase` and
+  `loaded_helicase`, with identical inventories. A conserving reaction in
+  `entry_phase` loads the latter. Available sites equal loaded fmol times
+  602214076 divided by the positive integer `helicases_per_origin`, capped
+  at the ceiling. The first firing requires at least one site and
+  `minimum_loaded_origins` prepared sites. Zero removes the additional
+  checkpoint. Seeds in S must have enough loaded material for
+  `initial_fired_origins`. Division returns loaded material to the free
+  pool before partition. Omit the block for fixed licensing.
+- Optional `firing_regulators` multiply the combined initiation rate for
+  both kinase routes. The [example](../examples/flat_well/profiles/components/replication-control.yaml)
+  uses active CHK1. This does not change the speed of a moving fork.
+  An optional `max_concurrent_forks` limits active plus stalled forks.
+  Supply an integer at least two and large enough for the initial cohort.
+  Each substep admits new starts up to free capacity. The maximum
+  turnover is copied template divided by the mean tract length (template
+  bp divided by twice the prepared site count). Recycle at most the number
+  of moving fronts needed to accommodate anticipated starts beyond spare
+  capacity at the current firing rate. A kinase shutdown stops new starts.
+  Existing moving fronts can keep copying until the template is complete.
+  This is a population average without genomic coordinates. Omit the
+  limit to keep the original unlimited model.
 - `stall_per_min` and `restart_per_min` act on active and stalled cohorts.
   `stall_per_analog` is an optional probability per incorporated molecule.
   Poisson thinning gives a stop probability of
   `1 - exp(-stall_per_min × dt - probability × analog_molecules / active)`.
   Restart and `collapse_per_min` compete for the previously stalled cohort.
+  Optional `restart_regulators` and `collapse_regulators` scale their
+  respective rates independently using the same Hill responses as
+  `firing_regulators`. A missing list leaves that rate constant.
+  Each regulator sees the pools and signals at the start of the chemistry
+  substep. The total rate sets the fraction of stalled forks that leave,
+  and the relative rates allocate that fraction between restart and collapse.
+  If both rates are zero, the cohort stays stalled.
   Optional collapse requires `bp_per_collapse`, `gap_fill_bp_per_min` and
   `daughter_fraction`. Each unresolved tract consumes remaining template
   without crediting synthesis. An unbiased draw chooses which sister
@@ -397,6 +581,68 @@ synthesis times. A negative event time means the event has not been observed
 in this lifetime. The population model treats forks as cohorts without
 genome coordinates or explicit collisions.
 
+#### Recovery from shortage and incorporated analog
+
+Add `replication.forks.recovery` or set `ReplicationForks(recovery=ForkRecovery(...))`
+to classify a stall by its cause. The
+[gemcitabine example](../examples/flat_well/profiles/components/fork-recovery.yaml)
+uses a study overlay with synthetic values. Load it with
+`WellStudy.with_profile(path)` or pass `--add-profile path` to either Gross
+runner. Both pool names and rates can be changed in the file.
+
+| Field | Meaning |
+| --- | --- |
+| `shortage_restart_per_min` | Required base rate for restarting intact, substrate-limited forks. It is multiplied by the fraction of the opening substep demand the natural nucleotide pools can cover. Zero disables restart for this cohort. |
+| `shortage_collapse_per_min` | Optional base rate for collapse during continued shortage. It is multiplied by one minus the same supply fraction. |
+| `analog_repair_per_min` | Optional rate for excising a blocking analog and replacing its site with a normal base. Free analog washout alone leaves this cohort blocked. A repair requires opening nucleotide supply and a normal nucleotide still available after copying during the substep. |
+| `excised_analog` | Required for positive analog repair. Name a distinct internal species with the same inventory tags and amounts per molecule as the analog. Excision transfers the drug moiety from DNA to this pool. Other reactions can process it from the next chemistry substep onward. |
+| `repair_regulators` | Optional Hill factors on analog repair. These can read named molecular pools such as the concentration of a repair enzyme. Concentrations and rates come from the model. |
+| `analog_collapse_per_min` | Optional competing exit for blocked forks. The analog remains in DNA on collapse. |
+
+A configured collapse rate requires the same tract length, gap-fill rate and
+daughter partition as ordinary fork collapse. Basal stalls still use
+`restart_per_min` and `collapse_per_min`. With the recovery block omitted,
+the one-cohort calculation and its checkpoint layout remain available.
+
+Snapshots add `nucleotide_starved_forks` and `analog_blocked_forks`.
+Both are expected counts already included in `stalled_forks`. They keep
+replication factors occupied. Repair preserves the copied template length
+and spends one normal base per replaced analog. The model approximates
+masked chain termination as a stall at the incorporation substep and does
+not resolve the neighboring base or map forks to genomic coordinates.
+When the aggregate template is complete, other forks may have provided
+coverage and remaining analog can stay bound in DNA. The checkpoint retains
+both cohorts through a restart. Daughters start with fresh fork counts and
+inherit only the configured unresolved tract burden and DNA material.
+
+### Dormant origins during S phase
+
+Add `replication.forks.dormant_origins` in YAML or pass a
+`DormantOrigins` instance to `ReplicationForks`. The
+[example](../examples/flat_well/profiles/components/dormant-origins.yaml)
+models extra initiation near stalled forks using population averages.
+[Ge and colleagues](https://pubmed.ncbi.nlm.nih.gov/18079179/) found that
+reducing the excess licensed MCM supply suppressed dormant origin use
+under replication stress. The example's accessibility and rates are synthetic.
+
+- `kinase` names an internal pool. `firing_per_mM_min` is a positive
+  coefficient multiplied by its concentration and optional `regulators`.
+  The local route has its own regulators. Include each shared requirement
+  explicitly. The example retains the Treslin dependency and assumes local
+  starts can proceed despite checkpoint suppression of ordinary starts.
+- `sites_per_stalled_fork` is a positive mean number of nearby candidate
+  licenses per opening stall. Ordinary starts have first use of the available
+  licenses. The local candidate count is capped by the licenses left.
+  Each substep a fraction `1 - exp(-rate × dt)` can fire, limited to two
+  available fork slots per start. Both routes draw on the same nucleotide
+  pools. No genomic positions are tracked.
+- The route only operates in S. It cannot initiate entry from G1. Each start
+  adds two fronts, leaves the original stall in place and increments
+  `fired_dormant_origins`, a subset of `fired_origins`. The counter survives
+  checkpoint restore and resets at division. `restarted_forks` records
+  recovery of previous fronts separately. Omit the block to disable local
+  firing and its extra counter.
+
 ### Intrinsic apoptosis
 
 `intrinsic_apoptosis` or `IntrinsicApoptosis` names nine distinct internal
@@ -404,12 +650,44 @@ pools in fmol. Release between `mitochondrial_c` and `cytosolic_c` uses
 `pore` abundance in molecules and `conductance_um3_per_pore_min`.
 The two `*_fraction` volumes are fractions of total cell volume. The
 concentration difference relaxes with rate `conductance × pores × (1/Vm + 1/Vc)`.
+With `pore_counting: continuous` (the default), the mean pore count
+conducts. With `whole`, only its integer part conducts. Both modes keep
+the full amount in the chemical inventory. The [BAX example](../examples/flat_well/profiles/components/bax-traffic.yaml)
+adds reversible recruitment, pairing and assembly. Rounding conductance
+does not model stochastic opening or separate mitochondria.
 Each cytosolic molecule bound to `apaf` creates one `loaded_apaf` monomer
 equivalent. The available assembly amount is that pool divided by
 `apaf_subunits`, a rapid assembly approximation. `pro9` converts to
 `active9`, then `pro3` to `active3`. Each transfer is bounded by actual
 precursor. The loader checks the conserved inventory for all four transfers.
 Assembly, activation and cleavage coefficients use 1/(mM min) in cytosol.
+
+#### Finite caspase-9 activity
+
+The optional [caspase turnover profile](../examples/flat_well/profiles/components/caspase-turnover.yaml)
+adds `caspase9_timer` to `intrinsic_apoptosis`. The Python equivalent is
+`Caspase9Timer(released9="released9", release_per_min=0.05)`. The example
+rate is synthetic. The [apoptosome timer experiments](https://pubmed.ncbi.nlm.nih.gov/19494828/)
+motivate limiting catalytic activity to the bound form.
+
+With this block, one `active9` represents one occupied scaffold. Its inventory
+must include one `pro9` plus `apaf_subunits` copies of `loaded_apaf`.
+`released9` names a separate inactive pool with the same inventory as
+`pro9`. Change the inventory and any initial amounts together when enabling
+the timer. Omission retains the previous free-enzyme convention.
+
+During a substep, recruitment uses the opening free scaffolds and is capped
+by their number. Each opening bound complex releases processed caspase-9
+at a positive first-order rate `release_per_min` and returns the scaffold.
+The integrated occupancy over that substep drives caspase-3 activation.
+Newly recruited complexes act on the next step. The pools partition as
+ordinary intracellular amounts, including occupied complexes. The example
+also adds a separate reaction to inactivate XIAP-bound caspase-3, return
+XIAP and retain the caspase inventory in `inactive3`. Remove that reaction
+to isolate caspase-9 release. Neither reaction undoes cleavage or rescinds
+a committed death.
+
+#### Execution
 
 Declare a `cleavage_target` and `mode`. In `observe`, integrated exposure
 H to free active caspase reports expected cleavage `1 - exp(-H)`. There is
@@ -438,6 +716,9 @@ the requested extent in fmol is `rate × amount_A × [B] × dt`. Intracellular
 concentrations in mM equal `1000 × amount_fmol / volume_um3`. Use a separate
 first-order reaction to dissociate the complex. Give the complex the
 inventory of both partners so setup can reject unbalanced stoichiometry.
+For `reactants: {A: 2}`, the extent is `rate × amount_A × [A] × dt`.
+Each reaction consumes two copies of A. Include any symmetry factor in
+the supplied coefficient. A coefficient of three is unsupported.
 
 Every regulator specifies a positive `half`, its `units`, a positive
 `hill` exponent and an `effect`. For signal x, half-response K and exponent n,
@@ -582,3 +863,65 @@ Pressure and contacts come from the most recent mechanics pass. A contact count 
 - [Launch settings](user-guide.md#launch-settings) cover capacity, GPU count, checkpoints, snapshot format and diagnostics.
 
 When adding support for an upstream setting, update its entry here and check the XML converter, host configuration reader and resident CUDA path. A converter accepting a setting is only the first of those checks.
+
+## Variable protein production
+
+The [paired example](biological-variation.md) exercises two independent
+controls. In Python use `TranslationActivity` on a `ProteinProduction`
+and `ExpressionCapacity` groups on `ProteinSynthesis`. Native YAML uses
+the same field names in the cell's `protein_synthesis` block.
+
+```yaml
+proteins:
+  - name: P
+    synthesis_fmol_per_min: 0.000006
+    residues_per_protein: 200
+    energy_per_protein: 800
+    translation_activity:
+      on_rate_per_min: 0.05
+      off_rate_per_min: 0.05
+      initial: stationary
+      daughter: inherit
+expression_capacities:
+  - {name: regulator, targets: [P], log_sigma: 0.25, rho: 0.6}
+```
+
+These are synthetic values. The synthesis coefficient applies while active
+at the reference volume. Both switching rates must be positive. Set
+`initial` to `stationary`, `"on"` or `"off"`. At birth `daughter: inherit`
+keeps the mother's current activity and draws a new wait. `stationary`
+redraws the state. Every switch contributes to the integrated active time.
+
+Each capacity group shares a dimensionless multiplier across its named
+targets. A target can occur in one group. `log_sigma` is the standard
+deviation on the log scale. `rho` is the generation-to-generation
+correlation of the standardized log capacity. Neither parameter sets a
+daughter's fate. Both mechanisms alter demand before shared translation,
+amino acid and ATP allocation.
+
+Snapshots include `translation_active_time_P_min`, `translation_requested_P_fmol`
+and `expression_capacity_P` for configured targets. The first two counters
+restart at birth. The activity clock only accumulates for switched targets.
+Enable `record_fluxes` to see `chemical_extent_CELLTYPE.synthesize_P`.
+This extent splits at division. Subtract the inherited extent to compute
+the new production of a daughter.
+
+### Low-copy proteins
+
+Add `counting: {initial_molecules: 37}` to a free protein target or use
+`CountedProtein(initial_molecules=37)`. This example value is synthetic.
+Keep the matching internal species empty in the chemistry input.
+Use one chemistry substep. Mature products draw Poisson requests.
+Opening molecules turn over with probability `1 - exp(-k Δt)`. A newly
+made molecule can first turn over in the following update. Daughter counts
+use a complementary binomial split with equal volumes.
+
+The allocator first computes the continuous budget shares. It commits
+whole events and redistributes feasible remainder by priority and a
+seeded target order. Committed extents charge the shared pools. The count
+path excludes maturation, structural growth, manual splits and competing
+continuous consumers of that protein. Each counted profile uses one
+additional workspace scalar per reaction. The supported pool size and
+Poisson mean per step are each at most one million molecules. An update
+that exceeds the pool limit fails. Reduce the physical timestep to test
+sensitivity to event grouping. Use the continuous model for abundant targets.

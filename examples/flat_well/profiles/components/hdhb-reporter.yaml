@@ -1,0 +1,33 @@
+name: synthetic-hdhb-reporter
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC5790185/
+  condition: Live-cell HDHB localization readout
+  method: CDK-dependent export opposed by effective nuclear return
+  uncertainty: Translocation kinetics and optical calibration are synthetic. Reporter expression and mitotic redistribution are not modeled.
+  conversion: Pool amounts in fmol, kinase half-activation in mM, transfer rates per minute
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+            - {name: HDHB_nuclear, initial_fmol: 0.0001, inventory: {HDHB: 1}}
+            - {name: HDHB_cytoplasmic, initial_fmol: 0.00001, inventory: {HDHB: 1}}
+          reactions:
+            - name: HDHB_export_by_cyclin_E
+              law: first_order
+              driver: HDHB_nuclear
+              rate: 0.1
+              reactants: {HDHB_nuclear: 1}
+              products: {HDHB_cytoplasmic: 1}
+              regulators: [{source: species, name: cyclin_E_CDK2, effect: activate, half: 0.00001, units: mM, hill: 1}]
+            - name: HDHB_export_by_cyclin_A
+              law: first_order
+              driver: HDHB_nuclear
+              rate: 0.1
+              reactants: {HDHB_nuclear: 1}
+              products: {HDHB_cytoplasmic: 1}
+              regulators: [{source: species, name: cyclin_A_CDK, effect: activate, half: 0.00001, units: mM, hill: 1}]
+            - {name: HDHB_nuclear_return, law: first_order, driver: HDHB_cytoplasmic, rate: 0.01, reactants: {HDHB_cytoplasmic: 1}, products: {HDHB_nuclear: 1}}

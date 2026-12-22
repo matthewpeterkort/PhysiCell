@@ -217,7 +217,7 @@ and openpyxl. Run the comparison against the gemcitabine vehicle above.
 ```sh
 python "$EX/au565_lineage_intervals.py" "$THMM" "$OUT/intervals.csv"
 python "$EX/au565_lineage_comparison.py" "$DATA/AU565_round1" "$OUT/intervals.csv" \
-  "$OUT/vehicle" "$OUT/lineages"
+  "$OUT/vehicle" "$OUT/lineages" --dose-nm 0
 ```
 
 `events.csv` keeps observed division, death and censoring counts by plate.
@@ -227,6 +227,23 @@ G1 or S/G2 occupancy at the same daughter age. `sisters.csv` compares sister pai
 in the same window and generation. Combine rates across plates by weighting
 each by its number of eligible pairs. See the
 [results and unresolved mechanisms](../../docs/au565-gemcitabine.md#what-the-paper-check-established).
+
+## Compare sister outcomes
+
+Use the released interval file and a saved run with `first_daughters.csv`,
+`lifetimes.csv`, and `channels.csv`. Select the same dose in both sources.
+Pass the absolute treatment time when the run has no study manifest.
+
+```sh
+python "$EX/au565_sister_analysis.py" "build/renewal/recheck-intervals.csv" \
+  "build/renewal/multigeneration-results/committed/R1-T6" "$OUT/sisters-10nM" \
+  --dose-nm 10 --treatment-minutes 1440 --variant committed --replicate R1 \
+  --well R1-T6 --simulation-seed 17
+```
+
+The command writes pair outcomes, denominators by generation, timing
+differences, matched unrelated comparisons, family-label shuffles, and
+founder-family bootstrap intervals. The reporter threshold defaults to 1.
 
 For a test of the spatial model, the
 [HMS LINCS seeding-density dataset](https://lincs.hms.harvard.edu/hafner-natmethods-2016/)
@@ -344,3 +361,48 @@ python "$EX/checkpoint_references.py" fan "$FAN/sample_data/Data" build/fan-refe
 python "$EX/checkpoint_references.py" upadhya "$A008" build/kinase-reference
 python "$EX/checkpoint_references.py" ferrick "$FERRICK_XLSX" build/mitogen-reference
 ```
+
+## Neighborhood controls
+
+`neighborhood.yaml` supplies a labeled synthetic mitogen pulse, uptake rate,
+diffusion coefficient, density and depth ranges. `neighborhood.py` repeats the
+four existing `study_cells.csv` states evenly to make 64 synthetic rows, then
+replays the same starting rows with a one-voxel mixed field or a resolved field,
+then crosses density, depth, within-phase position assignment and uptake on or
+off. The default 64-cell matrix has 32 matched runs. Four image fields cover
+the well. The position control rotates coordinates among cells with the same
+starting phase while preserving each phase's positions and starting values.
+
+```sh
+export PYTHONPATH=python:examples/flat_well
+python examples/flat_well/neighborhood.py build/neighborhood-64 \
+  --executable ./project_gpu --backend cuda --revision "$REV"
+```
+
+Each run saves whole-well and four-field counts in `predictions.csv`, native
+per-cell local mitogen in `local_fields.csv` (converted to mM), projected
+coverage and contacts in `density.csv`, and uptake plus downstream mediator,
+licensing and fate readouts in `cell_readouts.csv` and `lifetimes.csv`. The
+zero-uptake control sets `metabolism.uptake` to an empty list; compare its
+uniform local field trace with the enabled uptake condition.
+
+Select a single 25,000-cell geometry when checking scale-up. The input
+templates are repeated to create a synthetic plate, and mesh spacing remains
+50 µm in the resolved case.
+
+```sh
+python examples/flat_well/neighborhood.py build/neighborhood-25k \
+  --executable ./project_gpu --backend cuda --revision "$REV" --cells 25000 \
+  --capacity 65000 --layout resolved --density-factor 1 --depth-um 100 \
+  --position-assignment fixed --uptake enabled
+```
+
+These examples test configured behavior. Their rates and starting rows are
+synthetic and do not estimate AU565 neighborhood effects.
+
+## Compare starting abundance and inheritance
+
+The [variation guide](../../docs/biological-variation.md) uses the
+[frozen plate](variation_plate.csv) to cross founder distributions with
+division rules. The [results](../../docs/variation-results.md) report DNA
+synthesis, HDHB observations, and paired outcomes separately.

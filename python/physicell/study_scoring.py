@@ -37,6 +37,9 @@ def score_study(run, observations, output):
     plan = manifest["observation"]
     wells = {w["name"]: w for w in manifest["protocol"]["wells"]}
     metrics = plan["metrics"]
+    expected_seeds = defaultdict(set)
+    for case in manifest["cases"]:
+        expected_seeds[(case["well"], str(case["variant"]))].add(case["seed"])
     lookup = defaultdict(list)
     with (root / "predictions.csv").open(newline="") as stream:
         for row in csv.DictReader(stream):
@@ -62,7 +65,7 @@ def score_study(run, observations, output):
                       "observed": target["observed"], "quality": quality}
             variants = defaultdict(list)
             for prediction in lookup.get(key, ()):
-                value = _number(prediction[metric])
+                value = _number(prediction.get(metric) if prediction.get("available") == "False" else prediction[metric])
                 if value is not None:
                     variants[prediction["variant"]].append(value)
                 per_seed.append({**prefix, "variant": prediction["variant"], "seed": prediction["seed"],
@@ -80,7 +83,7 @@ def score_study(run, observations, output):
                     status = "missing_observation"
                 elif not lookup.get(key):
                     status = "unsampled"
-                elif predicted is None or len(values) != len(manifest["seeds"]):
+                elif predicted is None or len(values) != len(expected_seeds[(well, variant)]):
                     status = "missing_prediction"
                 elif quality and quality != "ok":
                     status = "flagged"

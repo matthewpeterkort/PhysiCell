@@ -1,0 +1,26 @@
+name: repriming
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://www.nature.com/articles/nsmb.2719
+  condition: Synthetic epithelial mechanism challenge
+  method: Hypothetical downstream repriming at a terminal analog with separately funded gap repair
+  uncertainty: Transferred mechanism only. All rates, abundances and couplings are illustrative, not AU565 estimates.
+  conversion: Pools in fmol, time in min, rates with concentration in mM, length in bp
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+            - {name: primase, initial_fmol: 0.00002}
+            - {name: gap_polymerase, initial_fmol: 0.00001}
+          replication:
+            forks:
+              repriming:
+                primase: primase
+                fill_enzyme: gap_polymerase
+                recruitment_per_mM_min: 50
+                gap_bp: 200
+                fill_bp_per_min: 25
+                exit_policy: block

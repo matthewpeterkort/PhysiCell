@@ -290,6 +290,20 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         add("chemical_rate_" + name, "fmol/min", 1);
         add("chemical_extent_" + name, "fmol", 1);
     }
+    for (const auto& column : snapshot.lesion_columns)
+        add(column, column.starts_with("repair_carrier_") ? "fmol" : "lesions", 1);
+    for (const auto& locus : snapshot.locus_names)
+    {
+        add("chromatin_accessible_" + locus, "none", 1);
+        add("chromatin_reversible_" + locus, "none", 1);
+        add("chromatin_persistent_" + locus, "none", 1);
+    }
+    for (const auto& target : snapshot.production_variation_targets)
+    {
+        add("translation_active_time_" + target + "_min", "min", 1);
+        add("translation_requested_" + target + "_fmol", "fmol", 1);
+        add("expression_capacity_" + target, "none", 1);
+    }
     if (snapshot.tracks_replication)
     {
         add("replication_progress", "fmol", 1);
@@ -314,6 +328,62 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         add("origin_firing_time", "min", 1);
         add("synthesis_onset_time", "min", 1);
     }
+    if (snapshot.tracks_labels)
+    {
+        add("pulse_labeled", "forks", 1);
+        add("pulse_first_stops", "forks", 1);
+        add("pulse_first_resumed", "forks", 1);
+        add("pulse_repeat_stops", "forks", 1);
+        add("pulse_lost", "forks", 1);
+        add("pulse_closed", "forks", 1);
+        add("pulse_new_origins", "origins", 1);
+    }
+    if (snapshot.tracks_response)
+    {
+        add("fork_engaged", "forks", 1);
+        add("fork_recruited", "forks", 1);
+        add("fork_bypasses", "forks", 1);
+        add("fork_aborts", "forks", 1);
+        add("fork_bypass_bp", "bp", 1);
+        add("fork_reprimed", "forks", 1);
+        add("fork_gaps", "bp", 1);
+        add("fork_inherited", "bp", 1);
+        add("fork_filled", "bp", 1);
+        add("fork_resynthesized", "bp", 1);
+        add("fork_resected", "bp", 1);
+        add("fork_reversed", "forks", 1);
+        add("fork_protected_count", "forks", 1);
+        add("fork_restored", "forks", 1);
+        add("fork_degraded", "bp", 1);
+        add("fork_accessible", "bp", 1);
+        add("fork_nascent", "fmol", 1);
+        add("fork_nascent_analog", "fmol", 1);
+        add("fork_released_analog", "fmol", 1);
+        add("fork_ordinary_bp", "bp", 1);
+        add("fork_cleared", "forks", 1);
+        add("fork_cleaved", "forks", 1);
+        add("fork_pending_extension", "forks", 1);
+        add("fork_masked_total", "forks", 1);
+        add("fork_terminal_repairs", "forks", 1);
+        add("fork_progress_remainder", "fmol", 1);
+        for (unsigned i = 0; i < BioFVM::fork_parameters::auxiliary_count; ++i)
+        {
+            add("fork_aux_index_" + std::to_string(i), "none", 1);
+            add("fork_aux_remainder_" + std::to_string(i), "fmol", 1);
+        }
+    }
+    if (snapshot.tracks_dormant_origins)
+        add("fired_dormant_origins", "origins", 1);
+    if (snapshot.tracks_fork_recovery)
+    {
+        add("nucleotide_starved_forks", "forks", 1);
+        add("analog_blocked_forks", "forks", 1);
+        for (const auto* name : {"repair_free_remainder", "repair_product_remainder",
+                                 "repair_natural_remainder", "repair_analog_remainder"})
+            add(name, "fmol", 1);
+        add("repair_free_index", "none", 1);
+        add("repair_product_index", "none", 1);
+    }
     if (snapshot.tracks_apoptosis)
     {
         add("cleaved_target_fraction", "none", 1);
@@ -322,6 +392,10 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     }
     if (snapshot.tracks_contacts)
         add("membrane_contacts", "cells", 1);
+    if (snapshot.tracks_protein_growth)
+        add("pending_protein_solid", "um^3", 1);
+    if (snapshot.tracks_maintenance)
+        add("maintenance_shortfall_history", "none", 1);
     if (snapshot.tracks_atp)
     {
         add("atp_oxidative", "fmol/min", 1);

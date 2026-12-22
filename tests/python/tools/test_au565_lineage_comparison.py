@@ -55,3 +55,28 @@ def test_daughter_followup_uses_birth_time_and_distinguishes_death_from_delay(co
     assert comparison.daughter_outcome([("g1", 25, 74, "death")], 48) == "g1"
     assert comparison.daughter_outcome([("g1", 25, 60, "death")], 48) == "dead"
     assert comparison.daughter_outcome([("g1", 25, 60, "censor")], 48) == "unknown"
+
+
+def test_compare_sisters_legacy_call_keeps_explicit_dose_and_output_path(comparison, tmp_path):
+    import csv
+
+    intervals = tmp_path / "intervals.csv"
+    with intervals.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(("dose_nM", "plate", "file", "lineage", "founder", "phase", "duration_hours",
+                         "outcome", "phase_entry_hours", "generation", "recorded_daughters", "cell_index",
+                         "parent_index"))
+        writer.writerows(((0, "P", "F", "L", 1, "G1", 1, "advance", 0, 0, 0, 0, ""),
+                          (0, "P", "F", "L", 0, "G1", 5, "advance", 1, 1, 0, 1, 0),
+                          (0, "P", "F", "L", 0, "G1", 30, "censor", 1, 1, 0, 2, 0),
+                          (10, "P", "F", "L", 1, "G1", 9, "advance", 0, 0, 0, 0, "")))
+    native = tmp_path / "native"
+    native.mkdir()
+    (native / "lineage.csv").write_text("event,time,cell_id,daughter_id\n", encoding="utf-8")
+    (native / "cell_fate.csv").write_text("event,time,cell_id,phase_index\n", encoding="utf-8")
+    output = tmp_path / "out"
+    output.mkdir()
+
+    comparison.compare_sisters(intervals, native, output, dose_nM=0)
+
+    assert (output / "sisters.csv").is_file()

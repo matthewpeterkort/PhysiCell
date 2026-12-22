@@ -84,12 +84,13 @@ namespace checkpoint { class Archive; }
 class Cell_Definitions;
 class Signal_Behavior;
 class Async_Snapshot_Writer;
+struct Insertion_Requirements;
 struct Gpu_Runtime_Options;
 
 void validate_population(BioFVM::Microenvironment& field, const Cell_Definitions& definitions,
                          const Initial_Tissue& tissue, Host_Random& random, const Signal_Behavior& signals,
                          const PhysiCell_Settings& settings, const Gpu_Runtime_Options& runtime_options,
-                         Snapshot_Format format, std::size_t scheduled_cells);
+                         Snapshot_Format format, Insertion_Requirements insertions);
 
 class Resident_Population
 {
@@ -111,7 +112,7 @@ public:
                         const PhysiCell_Settings& settings,
                         const Gpu_Runtime_Options& runtime_options,
                         const std::string& initial_path, double time, Snapshot_Format format,
-                        Async_Snapshot_Writer& writer, std::size_t scheduled_cells);
+                        Async_Snapshot_Writer& writer, Insertion_Requirements insertions);
     std::vector<BioFVM::lineage_event> advance(double time, bool track_lineage);
     std::uint64_t insert(std::span<const BioFVM::scheduled_cell> batch,
                          std::span<const BioFVM::initial_measurement> measurements);

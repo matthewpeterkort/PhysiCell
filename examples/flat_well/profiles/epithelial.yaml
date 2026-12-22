@@ -1,7 +1,7 @@
 # All kinetics and starting amounts here are numerical test inputs.
 # No AU565, HCC1143 or patient measurements are implied.
 name: synthetic-epithelial
-revision: "1"
+revision: "2"
 evidence:
   status: synthetic
   source: Numerical checks in tests/python/integration/test_intracellular_chemistry_run.py
@@ -45,7 +45,8 @@ settings:
             - {name: ATP, initial_fmol: 10, inventory: {adenosine: 1}}
             - {name: ADP, inventory: {adenosine: 1}}
             - {name: RNR, initial_fmol: 0.0004, inventory: {RNR: 1}}
-            - {name: cyclin_D_CDK46, initial_fmol: 0.00004, inventory: {D_CDK: 1}}
+            - {name: cyclin_D_CDK46, initial_fmol: 0.00004, inventory: {cyclin_D_CDK46: 1}}
+            - {name: CCND1_mRNA}
             - {name: p27, initial_fmol: 0.00004}
             - {name: Rb_E2F, initial_fmol: 0.0002, inventory: {Rb: 1, E2F: 1}}
             - {name: phospho_Rb, inventory: {Rb: 1}}
@@ -59,8 +60,14 @@ settings:
             - {name: CDC7, initial_fmol: 0.0001}
             - {name: EMI1}
             - {name: APC_Cdh1, initial_fmol: 0.00012, inventory: {APC: 1}}
+            - {name: APC_phospho_Cdh1, inventory: {APC: 1}}
             - {name: APC_EMI1, inventory: {APC: 1}}
             - {name: cyclin_A_CDK, inventory: {CDK2: 1}}
+            - {name: p21_A_CDK, inventory: {CDK2: 1}}
+            - {name: Treslin, initial_fmol: 0.0001, inventory: {Treslin: 1}}
+            - {name: phospho_Treslin, inventory: {Treslin: 1}}
+            - {name: phospho_Treslin_TopBP1, inventory: {Treslin: 1, TopBP1: 1}}
+            - {name: TopBP1, initial_fmol: 0.0001, inventory: {TopBP1: 1}}
             - {name: p53, initial_fmol: 0.000008}
             - {name: p21}
             - {name: BH3}
@@ -97,6 +104,8 @@ settings:
               early_firing_per_mM_min: 160
               late_kinase: cyclin_A_CDK
               late_firing_per_mM_min: 140
+              firing_regulators:
+                - {source: species, name: phospho_Treslin_TopBP1, effect: activate, half: 0.00002, units: mM, hill: 1}
               stall_per_min: 0.0002
               restart_per_min: 0.008
           intrinsic_apoptosis:
@@ -131,11 +140,19 @@ settings:
               regulators: [{source: species, name: RNR, half: 0.00008, units: mM, effect: activate, hill: 1}]
             - {name: dCTP_production, law: mass_action, rate: 0.05, reactants: {dCDP: 1, ATP: 1}, products: {dCTP: 1, ADP: 1}}
             - {name: ATP_regeneration, law: first_order, rate: 0.04, driver: ADP, reactants: {ADP: 1}, products: {ATP: 1}, external: true}
+            # Mitogen drives CCND1 transcription. The transcript pool partitions at
+            # division and continues to support cyclin D production in daughters.
+            - name: CCND1_transcription
+              rate: 0.000003
+              products: {CCND1_mRNA: 1}
+              external: true
+              regulators: [{source: substrate, name: mitogen, half: 0.00001, units: mM, effect: activate, hill: 1}]
+            - {name: CCND1_mRNA_decay, law: first_order, rate: 0.02, driver: CCND1_mRNA, reactants: {CCND1_mRNA: 1}, external: true}
             - name: D_CDK_production
               rate: 0.000003
               products: {cyclin_D_CDK46: 1}
               external: true
-              regulators: [{source: substrate, name: mitogen, half: 0.00001, units: mM, effect: activate, hill: 1}]
+              regulators: [{source: species, name: CCND1_mRNA, half: 0.00001, units: mM, effect: activate, hill: 1}]
             - {name: D_CDK_decay, law: first_order, rate: 0.02, driver: cyclin_D_CDK46, reactants: {cyclin_D_CDK46: 1}, external: true}
             - name: p27_production
               rate: 0.000004
@@ -165,6 +182,30 @@ settings:
             - {name: E_CDK_decay, law: first_order, driver: cyclin_E_CDK2, rate: 0.02, reactants: {cyclin_E_CDK2: 1}, products: {CDK2: 1}}
             - {name: bind_p21, law: mass_action, rate: 4000, reactants: {p21: 1, cyclin_E_CDK2: 1}, products: {p21_bound: 1}}
             - {name: release_p21, law: first_order, driver: p21_bound, rate: 0.005, reactants: {p21_bound: 1}, products: {p21: 1, cyclin_E_CDK2: 1}}
+            - {name: degrade_bound_p21, law: first_order, driver: p21_bound, rate: 0.012, reactants: {p21_bound: 1}, products: {cyclin_E_CDK2: 1}}
+            # This cyclin A complex uses CDK2, so it also binds p21.
+            - {name: bind_p21_to_A_CDK, law: mass_action, rate: 4000, reactants: {p21: 1, cyclin_A_CDK: 1}, products: {p21_A_CDK: 1}}
+            - {name: release_p21_from_A_CDK, law: first_order, driver: p21_A_CDK, rate: 0.005, reactants: {p21_A_CDK: 1}, products: {p21: 1, cyclin_A_CDK: 1}}
+            - {name: degrade_A_CDK_bound_p21, law: first_order, driver: p21_A_CDK, rate: 0.012, reactants: {p21_A_CDK: 1}, products: {cyclin_A_CDK: 1}}
+            # Both free kinases can produce phosphorylated Treslin, which
+            # recruits TopBP1. These reactions lump the phosphorylation sites.
+            - name: E_CDK_phosphorylates_Treslin
+              law: first_order
+              driver: Treslin
+              rate: 0.12
+              reactants: {Treslin: 1}
+              products: {phospho_Treslin: 1}
+              regulators: [{source: species, name: cyclin_E_CDK2, effect: activate, half: 0.00001, units: mM, hill: 2}]
+            - name: A_CDK_phosphorylates_Treslin
+              law: first_order
+              driver: Treslin
+              rate: 0.12
+              reactants: {Treslin: 1}
+              products: {phospho_Treslin: 1}
+              regulators: [{source: species, name: cyclin_A_CDK, effect: activate, half: 0.00001, units: mM, hill: 2}]
+            - {name: dephosphorylate_Treslin, law: first_order, driver: phospho_Treslin, rate: 0.05, reactants: {phospho_Treslin: 1}, products: {Treslin: 1}}
+            - {name: recruit_TopBP1, law: mass_action, rate: 2000, reactants: {phospho_Treslin: 1, TopBP1: 1}, products: {phospho_Treslin_TopBP1: 1}}
+            - {name: release_TopBP1, law: first_order, driver: phospho_Treslin_TopBP1, rate: 0.05, reactants: {phospho_Treslin_TopBP1: 1}, products: {Treslin: 1, TopBP1: 1}}
             - {name: bind_p27, law: mass_action, rate: 4000, reactants: {p27: 1, cyclin_E_CDK2: 1}, products: {p27_bound: 1}}
             - {name: release_p27, law: first_order, driver: p27_bound, rate: 0.005, reactants: {p27_bound: 1}, products: {p27: 1, cyclin_E_CDK2: 1}}
             - name: EMI1_synthesis
@@ -172,7 +213,16 @@ settings:
               external: true
               products: {EMI1: 1}
               regulators: [{source: species, name: E2F, effect: activate, half: 0.00003, units: mM, hill: 2}]
-            - {name: inhibit_APC, law: mass_action, rate: 4000, reactants: {APC_Cdh1: 1, EMI1: 1}, products: {APC_EMI1: 1}}
+            # CDK activity inactivates Cdh1. Emi1 stabilizes the inactive APC state.
+            - name: phosphorylate_Cdh1
+              law: first_order
+              driver: APC_Cdh1
+              rate: 0.08
+              reactants: {APC_Cdh1: 1}
+              products: {APC_phospho_Cdh1: 1}
+              regulators: [{source: species, name: cyclin_E_CDK2, effect: activate, half: 0.00002, units: mM, hill: 2}]
+            - {name: dephosphorylate_Cdh1, law: first_order, driver: APC_phospho_Cdh1, rate: 0.02, reactants: {APC_phospho_Cdh1: 1}, products: {APC_Cdh1: 1}}
+            - {name: inhibit_APC, law: mass_action, rate: 4000, reactants: {APC_phospho_Cdh1: 1, EMI1: 1}, products: {APC_EMI1: 1}}
             - {name: restore_APC, law: first_order, driver: APC_EMI1, rate: 0.004, reactants: {APC_EMI1: 1}, products: {APC_Cdh1: 1}}
             - name: APC_degrades_EMI1
               law: first_order
@@ -195,6 +245,16 @@ settings:
               reactants: {cyclin_A_CDK: 1}
               products: {CDK2: 1}
               regulators: [{source: species, name: APC_Cdh1, effect: activate, half: 0.00002, units: mM, hill: 1}]
+            - name: bound_A_CDK_turnover
+              law: first_order
+              driver: p21_A_CDK
+              rate: 0.1
+              reactants: {p21_A_CDK: 1}
+              products: {p21: 1, CDK2: 1}
+              regulators: [{source: species, name: APC_Cdh1, effect: activate, half: 0.00002, units: mM, hill: 1}]
+            # Mitotic APC/C–Cdc20 removes cyclin A independently of Cdh1.
+            - {name: mitotic_A_turnover, phase: 3, law: first_order, driver: cyclin_A_CDK, rate: 0.1, reactants: {cyclin_A_CDK: 1}, products: {CDK2: 1}}
+            - {name: mitotic_bound_A_turnover, phase: 3, law: first_order, driver: p21_A_CDK, rate: 0.1, reactants: {p21_A_CDK: 1}, products: {p21: 1, CDK2: 1}}
             # This response to stalled forks is a reduced hypothesis. The molecular
             # cause of p53 stabilization in a given cell line remains an input gap.
             - {name: p53_synthesis, rate: 0.0000008, products: {p53: 1}, external: true}

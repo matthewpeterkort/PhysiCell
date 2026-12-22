@@ -12,23 +12,23 @@ from physicell.study_scoring import score_study
 from physicell.well_observations import write_rows
 
 
-def _target(well, time, metric, value, quality="ok"):
-    return {"well": well, "field": "well", "minutes_since_dosing": time, "metric": metric,
+def _target(well, time, metric, value, quality="ok", *, field="well"):
+    return {"well": well, "field": field, "minutes_since_dosing": time, "metric": metric,
             "observed": value, "quality": quality}
 
 
-def au565_targets(source, drug, wells):
+def au565_targets(source, drug, wells, *, field="well"):
     assigned = {(well["replicate"], well["doses_nM"]["drug"]): well["name"] for well in wells}
     for replicate, dose, time, relative, sg2, *_ in observations(source, drug):
         if (str(replicate), dose) not in assigned:
             continue
         name = assigned[str(replicate), dose]
         flag = drug == "Gemcitabine" and replicate == 3 and time == 330 and dose in (0, 0.25)
-        yield _target(name, time, "relative_population", relative)
-        yield _target(name, time, "sg2_fraction", sg2, "low_green_contrast" if flag else "ok")
+        yield _target(name, time, "relative_population", relative, field=field)
+        yield _target(name, time, "sg2_fraction", sg2, "low_green_contrast" if flag else "ok", field=field)
 
 
-def hcc_targets(source, wells, *, methods_cadence=False):
+def hcc_targets(source, wells, *, methods_cadence=False, field="well"):
     """Pool nuclear counts across available fields, weighting G1 fractions by their cell counts."""
     assigned = {well["name"]: well for well in wells}
     for plate in sorted({well["replicate"] for well in wells}):
@@ -53,11 +53,11 @@ def hcc_targets(source, wells, *, methods_cadence=False):
             total = sum(int(r["n"]) for r in rows)
             start = sum(int(r["n_0"]) for r in rows)
             quality = "ok" if len(rows) == 4 else "partial_field_coverage"
-            yield _target(well, time, "relative_population", total / start if start else None, quality)
+            yield _target(well, time, "relative_population", total / start if start else None, quality, field=field)
             sg2 = None
             if total and all(r["G1_proportion"] not in ("", "NA", "NaN") for r in rows):
                 sg2 = 1 - sum(int(r["n"]) * float(r["G1_proportion"]) for r in rows) / total
-            yield _target(well, time, "sg2_fraction", sg2, quality)
+            yield _target(well, time, "sg2_fraction", sg2, quality, field=field)
 
 
 def compare_daughters(run, manifest, intervals):
@@ -77,8 +77,10 @@ def compare_daughters(run, manifest, intervals):
         if history[0][1] <= 47:
             observations[dose][daughter_outcome(history, 48)] += 1
     labels = {"pre_s": "g1", "entered_s": "sg2", "live_removal": "unknown"}
+    sampled = manifest["observation"].get("mode") == "sampled_fields"
+    filename = "observed_first_daughters.csv" if sampled else "first_daughters.csv"
     for case in manifest["cases"]:
-        with (run / case["path"] / "first_daughters.csv").open() as stream:
+        with (run / case["path"] / filename).open() as stream:
             simulated = Counter(labels.get(r["status"], r["status"]) for r in csv.DictReader(stream))
         dose = doses[case["well"]]
         measured = observations[dose]
@@ -95,12 +97,14 @@ def score(run, source, output, intervals=None):
     protocol = manifest["protocol"]
     _, line, drug = protocol["name"].split("-")
     wells = protocol["wells"]
+    target_field = "sampled" if manifest["observation"].get("mode") == "sampled_fields" else "well"
     if line == "AU565":
-        rows = au565_targets(source, drug, wells)
+        rows = au565_targets(source, drug, wells, field=target_field)
         inputs = list(source.glob(f"{drug}*.csv")) + [source / "concentrations.csv"]
     elif line == "HCC1143":
         inputs = [source / f"{name}_CtcK_level_2.csv" for name in {w["replicate"] for w in wells}]
-        rows = hcc_targets(source, wells, methods_cadence=manifest["observation"]["interval_min"] == 120)
+        rows = hcc_targets(source, wells, methods_cadence=manifest["observation"]["interval_min"] == 120,
+                           field=target_field)
     else:
         raise ValueError("Unknown Gross experiment")
     output.mkdir(parents=True)

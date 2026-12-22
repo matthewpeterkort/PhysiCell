@@ -53,9 +53,13 @@ observation:
     - restarted_forks
     - fired_origins
     - mcm_phosphorylated_fraction
+    - chemical_pool_CCND1_mRNA
+    - chemical_pool_cyclin_D_CDK46
+    - chemical_pool_p21
     - chemical_pool_cyclin_E_CDK2
     - chemical_pool_cyclin_A_CDK
     - chemical_pool_APC_Cdh1
+    - chemical_pool_phospho_Treslin_TopBP1
     - chemical_pool_BAX_pore
     - chemical_pool_cytosolic_c
     - chemical_pool_active3

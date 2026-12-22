@@ -1,0 +1,186 @@
+# Synthetic epithelial inputs. Medium in mM, diffusion in um²/min, volumes in um³.
+# Reuse the rates and regulators of the listed reactions from epithelial.yaml.
+# Translation costs are ATP equivalents per protein. Counts are illustrative.
+medium_mM: {glucose: 0.5, oxygen: 0.2, lactate: 0.0, amino_acids: 0.002, cdp_precursor: 0.0001, adenylate_precursor: 0.0001}
+diffusion_um2_per_min: {glucose: 600.0, oxygen: 600.0, lactate: 600.0, amino_acids: 250.0, cdp_precursor: 250.0, adenylate_precursor: 250.0}
+volume: {total: 2000, nuclear: 400, fluid_fraction: 0.5}
+reference_volume_um3: {solid: 1000, total: 2000}
+inventory_tags:
+  APC_EMI1: {EMI1: 1}
+  BCL2_BH3: {BH3: 1}
+  cyclin_E_CDK2: {cyclin_E: 1, CDK2: 1}
+  p21_bound: {p21: 1, cyclin_E: 1, CDK2: 1}
+  p21_A_CDK: {p21: 1, CDK2: 1, cyclin_A: 1}
+  p27_bound: {p27: 1, cyclin_E: 1, CDK2: 1}
+  cyclin_A_CDK: {CDK2: 1, cyclin_A: 1}
+  ATP: {adenosine: 1}
+  ADP: {adenosine: 1}
+species:
+  - {name: cyclin_A, inventory: {cyclin_A: 1}}
+  - {name: amino_acids, substrate: amino_acids}
+  - {name: CDP_source, substrate: cdp_precursor, inventory: {cytidine: 1}}
+  - {name: adenylate_source, substrate: adenylate_precursor, inventory: {adenosine: 1}}
+  - {name: CDC7_immature, inventory: {CDC7: 1}}
+  - {name: activated_adenylate, inventory: {adenosine: 1}}
+  - {name: bulk_protein, inventory: {bulk_protein: 1}}
+initial_fmol: {CDP: 0.1, dCTP: 0, ATP: 0.01, ADP: 9.99, bulk_protein: 0.01}
+sources:
+  - production: D_CDK_production
+    turnover: D_CDK_decay
+    residues_per_protein: 600
+    energy_per_protein: 2400
+    recycling_fraction: 0.75
+  - production: E_production
+    turnover: E_turnover
+    residues_per_protein: 164
+    energy_per_protein: 656
+    recycling_fraction: 0.75
+    degradation_reactions:
+      - E_CDK_decay
+  - production: p27_production
+    turnover: p27_turnover
+    residues_per_protein: 198
+    energy_per_protein: 792
+    recycling_fraction: 0.75
+  - production: EMI1_synthesis
+    turnover: APC_degrades_EMI1
+    residues_per_protein: 450
+    energy_per_protein: 1800
+    recycling_fraction: 0.75
+    degradation_reactions:
+      - restore_APC
+  - production: p53_synthesis
+    turnover: p53_turnover
+    residues_per_protein: 393
+    energy_per_protein: 1572
+    recycling_fraction: 0.75
+  - production: p21_synthesis
+    turnover: p21_turnover
+    residues_per_protein: 164
+    energy_per_protein: 656
+    recycling_fraction: 0.75
+    degradation_reactions:
+      - degrade_bound_p21
+      - degrade_A_CDK_bound_p21
+  - production: BH3_induction
+    turnover: BH3_turnover
+    residues_per_protein: 180
+    energy_per_protein: 720
+    recycling_fraction: 0.75
+protein_synthesis:
+  capacity_fmol_residues_per_min: 20
+  amino_acid_pool: amino_acids
+  energy_pool: ATP
+  spent_energy_pool: ADP
+  capacity_regulators:
+    - {source: maintenance_shortfall, half: 0.5, units: none, effect: inhibit, hill: 2}
+  proteins:
+    - name: cyclin_A
+      synthesis_fmol_per_min: 1.0e-06
+      residues_per_protein: 430
+      energy_per_protein: 1720
+      half_life_min: 60
+      recycling_fraction: 0.75
+      priority: 0
+      degradation_reactions:
+        - A_CDK_turnover
+        - bound_A_CDK_turnover
+        - mitotic_A_turnover
+        - mitotic_bound_A_turnover
+    - name: CDK2
+      synthesis_fmol_per_min: 5.0e-05
+      residues_per_protein: 298
+      energy_per_protein: 1192
+      half_life_min: 240
+      recycling_fraction: 0.75
+      priority: 0
+      regulators:
+        - {source: species, name: E2F, half: 2.5e-05, units: mM, effect: activate, hill: 2}
+      phase: 0
+    - name: CDC7
+      synthesis_fmol_per_min: 5.0e-05
+      residues_per_protein: 574
+      energy_per_protein: 2296
+      half_life_min: 180
+      recycling_fraction: 0.75
+      priority: 0
+      regulators:
+        - {source: species, name: E2F, half: 2.5e-05, units: mM, effect: activate, hill: 2}
+      phase: 0
+      immature_pool: CDC7_immature
+      maturation_per_min: 0.2
+    - name: RNR
+      synthesis_fmol_per_min: 5.0e-05
+      residues_per_protein: 793
+      energy_per_protein: 3172
+      half_life_min: 240
+      recycling_fraction: 0.75
+      priority: 0
+      phase: 1
+    - name: bulk_protein
+      synthesis_fmol_per_min: 0.03
+      residues_per_protein: 500
+      energy_per_protein: 2000
+      half_life_min: 720
+      recycling_fraction: 0.75
+      priority: 0
+  solid_growth:
+    proteins:
+      - bulk_protein
+    solid_um3_per_fmol_residue: 2
+    nuclear_fraction: 0.25
+metabolism:
+  uptake:
+    - {substrate: glucose, max_rate: 0.2, half_saturation: 0.05}
+    - {substrate: oxygen, max_rate: 0.2, half_saturation: 0.001}
+  membrane:
+    - {substrate: amino_acids, kin: 0.2, kout: 0.01, transport_only: true}
+    - {substrate: cdp_precursor, kin: 0.2, kout: 0.01, transport_only: true}
+    - {substrate: adenylate_precursor, kin: 0.2, kout: 0.01, transport_only: true}
+  glycolysis: {glucose: glucose, lactate: lactate, lactate_per_glucose: 1.5}
+  atp:
+    oxygen: oxygen
+    lactate: lactate
+    p_to_o2: 5.45
+    leak_weight: 0.1
+    atp_linked_fraction: 0.7
+    leak_fraction: 0.2
+    glycolytic_atp_per_lactate: 1
+    coupling:
+      energy_pool: ATP
+      spent_energy_pool: ADP
+      maintenance_fmol_per_min: 0.005
+      max_recharges_per_carrier_per_min: 0.2
+      maintenance_memory_min: 30
+cyclin_assembly:
+  name: A_CDK_assembly
+  law: mass_action
+  rate: 2000
+  reactants: {cyclin_A: 1, CDK2: 1}
+  products: {cyclin_A_CDK: 1}
+precursor_reactions:
+  - name: CDP_precursor_conversion
+    law: mass_action
+    rate: 10
+    reactants: {CDP_source: 1, ATP: 1}
+    products: {CDP: 1, ADP: 1}
+  - name: adenylate_activation
+    law: mass_action
+    rate: 10
+    reactants: {adenylate_source: 1, ATP: 1}
+    products: {activated_adenylate: 1, ADP: 1}
+  - name: adenylate_release
+    law: first_order
+    driver: activated_adenylate
+    rate: 10
+    reactants: {activated_adenylate: 1}
+    products: {ADP: 1}
+inhibitor: {source: species, name: translation_inhibitor, half: 0.001, units: mM, effect: inhibit, hill: 1}
+sustained:
+  medium_mM: {glucose: 2, oxygen: 0.8, lactate: 0.0, amino_acids: 1, cdp_precursor: 0.1, adenylate_precursor: 0.01}
+  mitogen_nM: 40
+  kin: {amino_acids: 8, cdp_precursor: 2}
+  max_rate: {glucose: 1.6, oxygen: 1.6}
+  max_recharges_per_carrier_per_min: 2
+  capacity_fmol_residues_per_min: 1
+  bulk_synthesis_fmol_per_min: 0.0013

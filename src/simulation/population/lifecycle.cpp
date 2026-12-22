@@ -196,7 +196,7 @@ void resident_index_removals(std::size_t work_items, resident_view view, residen
             return;
         const auto slot = pending.slots[rank];
         view.lineage.record_loss(view.cells[slot].id);
-        view.chemistry.record_removal(slot, view.intracellular);
+        view.chemistry.record_removal(slot, view.cells[slot].type, view.intracellular);
         pending.indices[slot] = rank;
         if (rank == 0)
         {
@@ -286,7 +286,7 @@ void resident_commit_population(resident_view view, gpu_motion_step grids, std::
         {
             const auto slot = removals[i];
             view.lineage.record_loss(view.cells[slot].id);
-            view.chemistry.record_removal(slot, view.intracellular);
+            view.chemistry.record_removal(slot, view.cells[slot].type, view.intracellular);
             resident_disconnect(view, slot);
             resident_remove_from_bin(view, slot);
             const auto tail = --control.count;

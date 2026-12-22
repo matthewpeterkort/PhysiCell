@@ -29,6 +29,29 @@ approximations and gaps. Use the smallest action that resolves each gap.
 | The state exists but the researcher cannot observe the distinction | Expose the event or measurement. Keep sampling, reporter delay, and censoring separate from cell behavior. |
 | An expected effect is absent, or a balance fails | Check the limiting case and trace the first broken update before adding biology. |
 
+## Choose the level of detail the experiment needs
+
+For processes inside cells and interactions between cells, start with
+the simplest model that preserves the requested interventions, shared
+resource limits, and observable consequences. State what it averages
+over and an experiment that would expose the approximation.
+
+Follow the [metabolism example](../../../docs/settings-reference.md#biosynthesis-and-growth-coupled-demand).
+It accounts for maintenance and limits growth by the available substrates.
+For protein synthesis, a model could share translation capacity across
+proteins, charge amino acids and energy once for actual production, and
+track each protein's abundance and turnover. Model individual ribosomes
+only if their behavior matters to the question. For signaling between
+cells, use a local concentration field when the response depends on
+exposure. Preserve contact or sender identity when the experiment
+distinguishes them.
+
+Before adding detail, name the intervention or observable that needs it.
+Consider memory per cell, work per step, and update frequency at the
+intended population size. If the tradeoff is unclear, compare the two
+models on the smallest case that should distinguish them. Measure the
+effect on the readout and the runtime cost.
+
 ## Admit a control only when it means something
 
 - Define the quantity, compartment, units, admissible range, and how it

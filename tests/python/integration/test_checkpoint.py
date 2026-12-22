@@ -503,6 +503,63 @@ def test_scheduled_insertion(tmp_path):
     assert "model inputs" in execute(model, tmp_path / "changed", "--resume", before, success=False)
 
 
+def test_scheduled_volume_overrides_live_volume_and_targets(tmp_path):
+    model = model_for(tmp_path, "empty")
+    data = read_model(model)
+    data["overall"].update(max_time="0.01", dt_phenotype="0.1", dt_mechanics="0.1")
+    data["save"]["full_data"]["interval"] = "0.01"
+    default_volume = float(named(data["cell_definitions"], "tumor")["phenotype"]["volume"]["total"])
+    dose = tmp_path / "volume-dose.csv"
+    dose.write_text("x,y,z,type,volume\n10,30,0,tumor,1200\n30,30,0,tumor,1600\n50,30,0,tumor\n")
+    data["cell_insertions"] = [{"time": "0", "positions": str(dose)}]
+    write_model(data, model)
+
+    output = tmp_path / "scheduled-volume"
+    execute(model, output, "--capacity", "16")
+    frame = Snapshot(output / "final.json")
+    by_id = {
+        int(cell_id): index
+        for index, cell_id in enumerate(frame.cell_column("ID"))
+    }
+    volumes = frame.cell_column("total_volume")
+    assert [volumes[by_id[cell_id]] for cell_id in (0, 1, 2)] == pytest.approx(
+        [1200, 1600, default_volume]
+    )
+    radii = frame.cell_column("radius")
+    for cell_id, volume in ((0, 1200), (1, 1600), (2, default_volume)):
+        assert radii[by_id[cell_id]] == pytest.approx((volume / 4.188790204786391) ** (1 / 3))
+    for target in ("target_solid_nuclear", "target_solid_cytoplasmic"):
+        values = frame.cell_column(target)
+        assert values[by_id[1]] / values[by_id[0]] == pytest.approx(1600 / 1200)
+        assert values[by_id[2]] / values[by_id[0]] == pytest.approx(default_volume / 1200)
+
+
+def test_scheduled_volume_matches_initial_csv_override(tmp_path):
+    model = model_for(tmp_path, "empty")
+    data = read_model(model)
+    data["overall"].update(max_time="0.01", dt_phenotype="0.1", dt_mechanics="0.1")
+    initial = tmp_path / "initial-volume.csv"
+    initial.write_text("x,y,z,type,volume\n10,30,0,tumor,1400\n")
+    dose = tmp_path / "scheduled-volume.csv"
+    dose.write_text("x,y,z,type,volume\n50,30,0,tumor,1400\n")
+    data["initial_conditions"]["cell_positions"].update(
+        enabled="true", folder=str(tmp_path), filename=initial.name
+    )
+    data["cell_insertions"] = [{"time": "0", "positions": str(dose)}]
+    write_model(data, model)
+
+    output = tmp_path / "volume-parity"
+    execute(model, output, "--capacity", "16")
+    frame = Snapshot(output / "final.json")
+    assert tuple(frame.cell_column("ID")) == (0, 1)
+    for column in (
+        "total_volume", "nuclear_volume", "cytoplasmic_volume", "radius",
+        "target_solid_nuclear", "target_solid_cytoplasmic",
+    ):
+        values = frame.cell_column(column)
+        assert values[0] == pytest.approx(values[1]), column
+
+
 def test_scheduled_insertion_crosses_page(tmp_path, pytestconfig):
     model = model_for(tmp_path, "empty")
     data = read_model(model)

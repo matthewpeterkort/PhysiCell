@@ -14,6 +14,8 @@ struct chemical_seed
     real* membrane;
     replication_state* replication;
     dna_damage_state* damage;
+    const lesion_parameters* classes{};
+    lesion_value* counts{};
 
     PC_HOST_DEVICE void assign(const initial_measurement& item) const
     {
@@ -28,6 +30,9 @@ struct chemical_seed
         case measured_quantity::progress: replication->progress = item.value * profile.replication.target; break;
         case measured_quantity::analog: replication->analog_incorporated = item.value; break;
         case measured_quantity::nucleotide: replication->incorporated = item.value; break;
+        case measured_quantity::named_lesions:
+            counts[classes[profile.lesion_first + item.index].column].count = item.value;
+            break;
         case measured_quantity::lesions: damage->lesions = item.value; break;
         case measured_quantity::phase:
         case measured_quantity::elapsed: break;

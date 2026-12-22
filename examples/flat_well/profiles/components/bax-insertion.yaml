@@ -1,0 +1,28 @@
+name: bax-insertion
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC4231651/
+  condition: Sensitivity to BAX membrane insertion in the epithelial traffic model
+  method: Branch recruited BAX between return and insertion. Only inserted BAX participates in reversible dimerization.
+  uncertainty: A limiting case with negligible extraction after insertion. BH3 activation remains in recruitment. Insertion and dimerization order may differ in cells.
+  conversion: Insertion hazard in 1/min and molecule inventory in BAX monomer equivalents
+replaces:
+  - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/pair_BAX/reactants
+  - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/unpair_BAX/products
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+            - {name: inserted_BAX, inventory: {BAX: 1}}
+          reactions:
+            - name: insert_BAX
+              law: first_order
+              driver: mitochondrial_BAX
+              rate: 0.06
+              reactants: {mitochondrial_BAX: 1}
+              products: {inserted_BAX: 1}
+            - {name: pair_BAX, reactants: {inserted_BAX: 2}}
+            - {name: unpair_BAX, products: {inserted_BAX: 2}}

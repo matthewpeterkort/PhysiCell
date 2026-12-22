@@ -1,0 +1,17 @@
+name: carrier-transport
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pubmed.ncbi.nlm.nih.gov/10547395/
+  condition: Synthetic epithelial assay
+  method: Add saturable exchange alongside the configured permeabilities
+  uncertainty: Effective couplings and rates are hypothetical. No AU565 kinetic measurements or curve fitting.
+  conversion: Amounts in fmol, concentrations in mM, time in min, damage in expected lesions per cell
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        metabolism:
+          membrane:
+            - substrate: drug
+              carrier: {capacity_fmol_per_min: 0.0002, half_mM: 0.0001}

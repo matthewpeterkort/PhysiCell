@@ -1,0 +1,4 @@
+interface:
+  display_name: "PhysiCell reality check"
+  short_description: "Audit and close assay gaps from inputs to outcomes"
+  default_prompt: "Use $physicell-reality to trace every requested assay outcome, close authorized gaps and verify the complete experiment against its controls."

@@ -1,0 +1,45 @@
+# Synthetic independent founder amounts, finite turnover and paired sister shares.
+cycle_recipe: multigeneration.yaml
+plate_seed: 29
+simulation_seeds: [17, 29, 41]
+cell_type: epithelial
+challenges:
+  renewal:
+    arm: recovery
+    profiles: [drug-recovery-enzymes, repair-production, terminal-extension, repriming, fork-protection,
+               expression-memory, fork-renewal, p16-inhibition, oxidative-withdrawal]
+    mesh_xy: [4, 4]
+    fields:
+      active_dCK: {mean_fmol: 0.0003, cv: 0.4}
+      active_MRE11: {mean_fmol: 0.0001, cv: 0.4}
+      CCND1_mRNA: {mean_fmol: 0.001, cv: 0.4}
+      POLH: {mean_fmol: 0.0001, cv: 0.4}
+      protector: {mean_fmol: 0.00001, cv: 0.4}
+    partitions:
+      activation_repair:
+        - {active_dCK: 0.55, active_MRE11: 0.45}
+        - {active_dCK: 0.60, active_MRE11: 0.40}
+      tolerance_protection:
+        - {POLH: 0.55, protector: 0.55}
+        - {POLH: 0.60, protector: 0.60}
+      message:
+        - {CCND1_mRNA: 0.55}
+        - {CCND1_mRNA: 0.60}
+    readouts: [dFdCTP, dCTP, excised_gemcitabine, cyclin_D_CDK46, engaged_POLH, bound_protector, repair_mRNA]
+    observables: [chemical_rate_epithelial.first_phosphate, expression_capacity_active_dCK,
+                  translation_active_time_active_MRE11_min, replication_progress, active_forks,
+                  fork_recruited, fork_bypasses, fork_gaps, fork_filled, fork_reversed, fork_protected_count,
+                  fork_degraded, fork_resynthesized, chromatin_accessible_D1, chromatin_persistent_repair,
+                  chemical_rate_epithelial.repair_transcription, chemical_rate_epithelial.synthesize_POLH, dna_lesions]
+    controls:
+      no_polh_production:
+        section: protein_synthesis
+        replace: [proteins/POLH/synthesis_fmol_per_min]
+        settings: {proteins: [{name: POLH, synthesis_fmol_per_min: 0}]}
+      no_protector_production:
+        section: protein_synthesis
+        replace: [proteins/protector/synthesis_fmol_per_min]
+        settings: {proteins: [{name: protector, synthesis_fmol_per_min: 0}]}
+      no_recruitment:
+        replace: [replication/forks/tolerance/recruitment_per_mM_min]
+        settings: {replication: {forks: {tolerance: {recruitment_per_mM_min: 0}}}}

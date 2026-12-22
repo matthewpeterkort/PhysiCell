@@ -1,0 +1,18 @@
+name: continuous-firing
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC2972510/
+  condition: Licensing checkpoint bypass with kinase-dependent per-origin initiation
+  method: Remove the population-wide minimum while retaining the requirement for a physically licensed origin
+  uncertainty: Limiting control. Unknown licensing response in AU565. A bypass may produce severe underlicensing.
+  conversion: Dimensionless origin count. All firing, loading and elongation laws are unchanged.
+replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/origin_licensing/minimum_loaded_origins]
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          replication:
+            forks:
+              origin_licensing: {minimum_loaded_origins: 0}

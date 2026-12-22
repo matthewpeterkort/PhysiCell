@@ -8,7 +8,7 @@ generation:
   plated_cells: 1
   volume_ml: 0.00001
   exchanges_min: [60, 720]
-  end_min: 1440
+  end_min: 5190
   interval_min: 30
   initial_CDC7_fmol: 0
 challenge_nM: 100

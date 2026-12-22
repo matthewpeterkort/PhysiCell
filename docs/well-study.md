@@ -5,6 +5,11 @@ cell model, a compound, condition-specific inputs and an observation plan.
 The examples use synthetic coefficients. You can change the mechanisms
 without fitting a study or rebuilding the engine.
 
+For nutrient and protein budgets, run the [protein renewal example](protein-study.md).
+The Gross adapter accepts [replicate and medium inputs](gross-inputs.md)
+and [sampled microscope fields](sampled-observations.md).
+Use the [multigeneration example](multigeneration-assay.md) to compare licensing, energy use, inheritance and recovery across matched wells.
+
 ## Distinguish drug entry from activation
 
 Two changes can leave a cell with no active drug. To tell them apart,
@@ -54,6 +59,12 @@ python -m physicell.study "$EX/study.yaml" build/pulse \
   --revision "$(git rev-parse HEAD)" --diagnostic --checkpoint-interval 100
 ```
 
+List optional settings fragments under `additional_profiles` in study YAML,
+or load them in the same order using `WellStudy.with_profile(path)`. Each
+fragment can add settings or explicitly replace settings with `replaces`.
+The manifest retains its source hash and parameter evidence. The Gross
+runners accept repeatable `--add-profile` flags.
+
 For the Python API use `WellStudy.from_yaml(path)` in
 [physicell.study](../python/physicell/study.py). Iterating `study.resolve()`
 returns every condition, volume, parameter combination and seed. Each has a
@@ -83,6 +94,12 @@ input describes cells already present in the well. It does not simulate
 attachment to the plate.
 
 ### Resolve the study profiles
+
+The Gross adapter accepts `--cell-profile profile.yaml` for profiles with
+an `epithelial` cell definition compatible with the compound settings.
+Use this option to apply the same cell-cycle settings to matched vehicle
+and treatment wells. The exported study YAML embeds the supplied profile.
+For a direct run, the input manifest records the profile's file fingerprint.
 
 Each profile has its own revision and evidence. Both an inline mapping and a
 path relative to the study file are accepted. A named record in two profiles
@@ -121,6 +138,16 @@ geometry or delivery model.
 | `native/lineage.csv`, `native/cell_fate.csv` | Insertion, division and removal by stable ID, plus molecular and lifecycle events when present |
 | `lifetimes.csv`, `reconciliation.csv`, `crossings.csv` | Separate daughter lifetimes, closed-well live counts and field censoring. A corpse removed later contributes no second death. |
 | `predictions.csv`, `runtime.csv`, `complete.json` | Frozen measurements by field, well and seed, native wall time and file fingerprints |
+
+By default all native frames remain available. To reduce shared storage
+traffic, pass an existing local directory to `--temporary-snapshots DIR`
+or `WellStudy.run(..., temporary_snapshots=path)`. Each well uses a private
+temporary directory. Its raw frames disappear after analysis, including
+on failure. Replaying a different measurement then requires another run.
+The study retains the model, tables, event CSVs, logs and any requested
+checkpoint. `runtime.csv` separates native simulation time, CLI time
+including that simulation, and analysis including cleanup. Do not add
+the native time twice.
 
 An initial cell is left-censored. The age of its existing cell cycle is
 independent of the amount of newly synthesized DNA. The reader starts both
@@ -189,9 +216,12 @@ retains one drug moiety as a mass-accounting approximation to
 [enzyme inactivation](https://pmc.ncbi.nlm.nih.gov/articles/PMC1964847/).
 Test the two arms separately with active RNR, free dCTP, incorporated
 analog and labeled fork measurements. Effective activation omits detailed
-kinase binding. ATP regeneration and protein expression consume external
-resources. Measure their supply before attributing a response to energy
-limitation. [Palbociclib](../examples/flat_well/profiles/palbociclib.yaml)
+kinase binding. The base example uses external inputs for ATP regeneration
+and protein production. The [renewal option](gross-inputs.md#use-the-protein-renewal-profile)
+accounts for nutrient supply and competing ATP costs. For custom overlays,
+use the inventory tag `cyclin_D_CDK46` in both free and drug-bound species
+in place of the former `D_CDK` tag.
+[Palbociclib](../examples/flat_well/profiles/palbociclib.yaml)
 sequesters an effective cyclin D kinase pool. Its [target class](https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=89a142d5-7e61-48bf-9e77-e2cd124c4792)
 does not establish line-specific intracellular binding rates.
 
@@ -239,3 +269,49 @@ provides a perturbation check. Nuclear coverage, reporter intensity and
 mechanical pressure have no assumed numerical conversion. A density effect
 at matched mitogen with no change in the simulated pathway leaves the
 contact-to-signaling link open.
+
+## Sample a plate independently of simulation seeds
+
+Supply a native positions CSV and a `founders` mapping inside `protocol`.
+Python accepts the same fields through `FounderPlan.read`. The resolver
+materializes the CSV before native execution. The model points to the
+resulting file. Preserve it with the resolved YAML when moving a run.
+The study manifest includes both file hashes, per-field source rows and totals.
+
+```yaml
+founders:
+  source: synthetic
+  mode: lognormal
+  cell_type: epithelial
+  seed: 29
+  output: plate-bax.csv
+  fields:
+    pool_fmol.BAX:
+      unit: fmol
+      mean: 0.0002
+      cv: 0.4
+      zero_fraction: 0
+      evidence: Synthetic plate challenge
+```
+
+`mean` is the arithmetic plate mean including zeros. `cv` specifies the
+positive lognormal component before the draws are rescaled to fix the
+total. The realized spread varies across finite plates. `constant_mean`
+uses the same total. Omit `cv` and `zero_fraction` in that mode.
+The founder generator accepts an unsigned 64-bit seed. Simulation seeds
+must be integers from 0 through 4294967295.
+
+For joint measurements set `source: empirical`, `mode: whole_rows`, a
+`table` CSV path and a `condition`. Each sampled cell uses one source row.
+Declare units and evidence for every selected field. Keep the position
+file's first four columns as `x,y,z,type`. The sampler accepts a single
+cell type per file. To sample a concentration, specify `unit: mM` for
+the target pool and `compartment_volume_um3_column` for its measured
+source volume. The CSV handed to the CLI stores fmol.
+
+Use `within_stratum_shuffle` with `strata: [phase]` to break associations
+while preserving marginal amounts in the sampled phase groups. Use
+`scheduled_outputs` to map a scheduled source CSV to a new output path.
+Each input field has one writer. A nonempty position value, another
+distribution or a counted initial state can conflict with sampling.
+See the [matched experiment](biological-variation.md) for rerun commands.

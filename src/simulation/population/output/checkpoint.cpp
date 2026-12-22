@@ -21,6 +21,43 @@ namespace
 {
 using PhysiCell::checkpoint::Archive;
 
+// Uninitialized device padding can make equal histories bytewise unequal.
+// Only clear tail bytes after the last declared member, before hashing.
+// The layout, restore validation and all biological fields are unchanged.
+template<class T>
+void canonicalize(std::span<std::byte> bytes, std::size_t offset)
+{
+    if constexpr (std::is_same_v<T, intrinsic_apoptosis> || std::is_same_v<T, replication_state> ||
+                  std::is_same_v<T, production_variation_state>)
+    {
+        // Hash block boundaries are part of the file format. A record may
+        // straddle two blocks, so clear only the intersection with this one.
+        for (auto i = offset - offset % sizeof(T); i < offset + bytes.size(); i += sizeof(T))
+        {
+            const auto tail = [&](std::size_t first, std::size_t end) {
+                const auto begin = std::max(i + first, offset);
+                const auto limit = std::min(i + end, offset + bytes.size());
+                if (begin < limit)
+                    std::fill_n(bytes.data() + (begin - offset), limit - begin, std::byte{});
+            };
+            if constexpr (std::is_same_v<T, intrinsic_apoptosis>)
+                tail(offsetof(T, consumed) + sizeof(T::consumed), sizeof(T));
+            else if constexpr (std::is_same_v<T, replication_state>)
+                tail(offsetof(T, arrested) + sizeof(T::arrested), sizeof(T));
+            else
+            {
+                using Activity = translation_activity_state;
+                using Capacity = expression_capacity_state;
+                tail(offsetof(T, activity) + offsetof(Activity, initialized) + sizeof(Activity::initialized),
+                     offsetof(T, capacity));
+                tail(offsetof(T, capacity) + offsetof(Capacity, multiplier) + sizeof(Capacity::multiplier),
+                     offsetof(T, requested_fmol));
+                tail(offsetof(T, initialized) + sizeof(T::initialized), sizeof(T));
+            }
+        }
+    }
+}
+
 // A single bounded staging buffer serves both mapped and device columns.
 // All kernels have joined the primary stream before the first transfer.
 class Checkpoint_Columns
@@ -47,7 +84,10 @@ class Checkpoint_Columns
             const auto size = std::min(bytes - offset, buffer.size());
             auto batch = std::span(buffer).first(size);
             if (!archive.loading())
+            {
                 download_bytes(batch.data(), reinterpret_cast<const std::byte*>(source) + offset, size);
+                canonicalize<T>(batch, offset);
+            }
             archive.transfer(batch);
             if (archive.loading())
                 upload_bytes(reinterpret_cast<std::byte*>(destination) + offset, batch.data(), size);
@@ -64,6 +104,33 @@ class Checkpoint_Columns
     {
         if (state.forks || state.apoptosis || state.membrane_contacts)
             archive.expect<std::uint32_t>(0x43484d31, "molecular lifetime format");
+        if (state.growth || state.maintenance)
+        {
+            archive.expect<std::uint32_t>(0x50524f31, "protein synthesis format");
+            archive.expect<std::uint32_t>((state.growth ? 1u : 0u) | (state.maintenance ? 2u : 0u),
+                                          "protein synthesis columns");
+        }
+        if (state.labels) archive.expect<std::uint32_t>(0x4c424c31, "labels format");
+        if (state.response) archive.expect<std::uint32_t>(0x46525303, "response format");
+        if (state.dormant_origins)
+            archive.expect<std::uint32_t>(0x444f5231, "dormant origin format");
+        if (state.fork_recovery)
+            archive.expect<std::uint32_t>(0x46524b32, "fork recovery format");
+        if (state.lesion_width)
+        {
+            archive.expect<std::uint32_t>(0x4c455302, "lesion class format");
+            archive.expect<std::uint32_t>(state.lesion_width, "lesion columns");
+        }
+        if (state.locus_width)
+        {
+            archive.expect<std::uint32_t>(0x43485201, "chromatin format");
+            archive.expect<std::uint32_t>(state.locus_width, "chromatin columns");
+        }
+        if (state.variation_width)
+        {
+            archive.expect<std::uint32_t>(0x50565231, "production variation format");
+            archive.expect<std::uint32_t>(state.variation_width, "production variation columns");
+        }
         state.checkpoint(*this, rows);
     }
 

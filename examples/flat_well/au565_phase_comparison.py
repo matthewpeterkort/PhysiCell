@@ -14,8 +14,12 @@ from statistics import mean
 
 import numpy as np
 import yaml
-from au565_observations import DRUGS, observations
 from physicell import Snapshot
+
+if __package__:
+    from .au565_observations import DRUGS, observations
+else:
+    from au565_observations import DRUGS, observations
 
 SHEET = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 SNAPSHOT_MIN = 360
