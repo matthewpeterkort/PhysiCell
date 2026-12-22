@@ -287,7 +287,7 @@ struct hybrid_membrane_solver
             const auto& cell = cells[slot];
             const auto& membrane = pools.membrane(cell.type, substrate);
             if (membrane.exchanges())
-                pools.set_concentration(slot, substrate, cell.total_volume, ev.x);
+                pools.commit_exchange(slot, substrate, cell.total_volume, ev.x, ev.flux - ev.consumed, dt);
             fluxes.at(slot, column) = ev.flux;
             fluxes.at(slot, paired) = ev.consumed;
             if (internalized)
@@ -333,7 +333,8 @@ struct hybrid_membrane_solver
             const auto& cell = cells[slot];
             const auto& membrane = pools.membrane(cell.type, substrate);
             if (membrane.exchanges())
-                pools.set_concentration(slot, substrate, cell.total_volume, workspace.shared_x[representative_row]);
+                pools.commit_exchange(slot, substrate, cell.total_volume,
+                                      workspace.shared_x[representative_row], flux - consumed, dt);
             if (internalized)
                 internalized[static_cast<std::size_t>(slot) * substrates_count + substrate] +=
                     flux * scale * voxel_volume;

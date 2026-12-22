@@ -69,6 +69,18 @@ struct intracellular_pools
         amount(slot, substrate) = value * volume * real(1e-3);
     }
 
+    PC_HOST_DEVICE void commit_exchange(cell_slot slot, unsigned int substrate, real volume,
+                                        real final_concentration, real retained_rate, real dt) const
+    {
+        auto& stored = amount(slot, substrate);
+        // A zero flux must be an identity. Update gains directly in fmol.
+        // For depletion the positive implicit root avoids subtractive cancellation.
+        if (retained_rate > 0)
+            stored += dt * retained_rate;
+        else if (retained_rate < 0)
+            stored = final_concentration * (volume * real(1e-3));
+    }
+
     PC_HOST_DEVICE void seed(cell_slot slot, unsigned int type, real volume) const
     {
         for (unsigned int s = 0; s < width; ++s)

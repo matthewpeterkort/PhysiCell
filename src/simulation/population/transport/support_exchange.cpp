@@ -266,7 +266,8 @@ void resident_support_exchange(gpu_resident_cells& p, real dt)
                         const auto value = membrane_internal_from_flux(
                             view.intracellular.available(slot, substrate), cell.total_volume,
                             vmax, kinetic.half_saturation, dt, actual);
-                        view.intracellular.set_concentration(slot, substrate, cell.total_volume, value.x);
+                        view.intracellular.commit_exchange(slot, substrate, cell.total_volume,
+                                                           value.x, actual - value.consumed, dt);
                         view.metabolism.at(slot, column) = actual;
                         view.metabolism.at(slot, paired) = value.consumed;
                     }

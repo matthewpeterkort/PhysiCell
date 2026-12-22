@@ -282,8 +282,7 @@ static void resident_oxidation(const ExecutionSpace& space, std::size_t work_ite
                 if (values.product_amount > 0)
                     product_density[bin.voxel] += values.product_amount * (pathway.product_per_fmol * inverse_capacity);
                 if (values.oxidation_rate > 0)
-                    pools.set_concentration(slot, pathway.substrate, cell.total_volume,
-                        values.remaining_internal_amount / (cell.total_volume * real(1e-3)));
+                    pools.row(slot).at(pathway.substrate) = values.remaining_internal_amount;
                 oxidation.commit(slot, cell.type, values, fluxes);
             }
         });

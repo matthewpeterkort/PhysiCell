@@ -184,3 +184,26 @@ def test_medium_receipt_large_grid_is_passive_and_rejects_an_ambiguous_return(tm
     write_model(model, path)
     result = launch(ROOT / "project_gpu", "--validate", path, timeout=120)
     assert result.returncode != 0 and "conditioned medium" in result.stderr + result.stdout
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("pathway", ("individual", "grouped", "support"))
+def test_closed_membrane_zero_flux_is_an_exact_identity(tmp_path, pathway):
+    settings = read_model(ROOT / "examples/flat_well/attachment.yaml")
+    del settings["medium_schedule"], settings["plate_washes"]
+    settings["overall"].update(max_time=9.95, dt_diffusion=0.1)
+    settings["microenvironment_setup"]["substrates"][0]["initial_condition"] = 0
+    cell = settings["cell_definitions"][0]["phenotype"]
+    cell["volume"].update(fluid_change_rate=0, nuclear_biomass_change_rate=0, cytoplasmic_biomass_change_rate=0)
+    metabolism = cell["metabolism"]
+    metabolism["membrane"][0].update(initial_concentration=1.5, kout=0)
+    metabolism.update(share_voxel_response=pathway == "grouped", support_footprint=pathway == "support")
+    path = tmp_path / "membrane.yaml"
+    write_model(settings, path)
+    output = tmp_path / "out"
+    result = launch(ROOT / "project_gpu", path, "--run-dir", output, "--snapshots", "on",
+                    "--snapshot-format", "compact", "--capacity", "8", timeout=120)
+    assert result.returncode == 0, result.stderr
+    start, finish = [Snapshot(output / f"{stage}.json") for stage in ("initial", "final")]
+    assert finish.substrate("tracer").item() == 0
+    np.testing.assert_array_equal(finish.cell_column("intracellular_tracer"), start.cell_column("intracellular_tracer"))
