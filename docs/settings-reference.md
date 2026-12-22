@@ -75,7 +75,26 @@ domain:
 | `microenvironment_setup.options.track_internalized_substrates_in_each_agent` | Supported. Tracks net substrate exchange per cell, splits the amounts on division, and transfers them on ingestion and fusion. The stock molecular defaults release zero on removal. |
 | `buffer_model.{acid_field,initial_ph,water_p_kw,components[],share_voxel_response}` | Optional explicit equilibrium extracellular pH readout; `share_voxel_response` is an opt-in GPU reuse switch (default false); see [Extracellular buffer readout](#extracellular-buffer-readout). |
 
-### Exposure and copying at transitions
+### Delivery and circulation
+
+The [nine by nine pulse](../examples/flat_well/delivery.yaml) and [three-region circulation](../examples/flat_well/circulation.yaml) are synthetic controls. In a `well_fluid.events` record, the optional `withdrawal_mask`, `addition_mask` and `evaporation_mask` are lists of nonnegative relative intensities, one per voxel, with x varying fastest, then y and z. Multiply by local liquid volume and normalize over wet voxels for each operation. Omission means uniform by volume. Require a positive volume and at least one wet weight for every mask. `duration_min` is an integer multiple of the diffusion interval. Zero or omission applies the entire operation at its stated boundary. Otherwise split the integrated volumes into equal parts starting at that boundary, with one receipt per substrate per step. Do not overlap operations.
+
+Each step removes local conditioned medium, removes solvent without solute, then mixes the addition into that same region. A positive local surplus flows to deficits in proportion to their missing volumes to restore the target depth profile. This instantaneous leveling approximation does not resolve flow paths between source and destination. Use matching masks and amounts for strictly local exchange. A returned sample goes back to its source. With masks, `medium_events.csv` includes actual `withdrawn_fmol`. The normalized before and after sums equal volume-weighted mean concentration times the number of grid voxels. Use `liquid_receipts(...).withdrawn_fmol[step, field]` to obtain a measured withdrawal. The Python bank treats successive steps of a timed withdrawal as separate samples.
+
+Use `well_fluid.circulation` for directed fluxes in µm³/min. Every `from_voxel` and `to_voxel` pair uses distinct wet zero-based indices. Incoming and outgoing flow must balance separately at every participating voxel. After the physical exchange, upwind transfer samples all donors together. The solver subdivides the tick until no outgoing amount exceeds its donor capacity, commits all destinations, then applies gas exchange and diffusion. Refine the transport clock to assess time resolution. The flux graph prescribes mixing, it cannot infer pipette shear or cell detachment. Removing all links removes the extra device work and storage.
+
+```python
+from dataclasses import replace
+from physicell import LiquidFlow, Model, WellFluid
+
+model = Model.from_yaml("examples/flat_well/circulation.yaml")
+fluid = WellFluid.read(model.settings["well_fluid"])
+backward = tuple(LiquidFlow(from_voxel=e.to_voxel, to_voxel=e.from_voxel,
+                            flux_um3_per_min=e.flux_um3_per_min) for e in fluid.circulation)
+reversed_flow = Model(settings=model.settings, well_fluid=replace(fluid, circulation=backward))
+```
+
+## Exposure and copying at transitions
 
 With `buffer_model`, the native `extracellular_ph` column records the last eligible transport sample. A new seed starts at the specified initial pH. Division and type changes keep the last sampled exposure until transport resamples each location. Before this change the newborn daughter and converted cells read initial pH briefly. A transient release or uptake rate still clears at birth.
 

@@ -39,6 +39,7 @@ struct PhysiCell_Settings
     bool track_lineage = false;
     bool track_medium = false;
     bool dynamic_fill = false;
+    bool spatial_fill = false;
     BioFVM::plate_surface surface{};
     std::vector<BioFVM::plate_wash> plate_washes;
     bool enable_full_saves = false;

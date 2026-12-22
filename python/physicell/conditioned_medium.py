@@ -40,15 +40,14 @@ class ConditionedMedium:
         dt = float(donor.settings["overall"]["dt_diffusion"])
         self._stock = {}
         self._concentrations = {}
-        before_ml = program.initial_ml
-        for event in program.events:
+        for event in program.operations(dt):
             if event.withdraw_ml and not event.return_sample:
                 step = round(event.time / dt)
                 self._stock[event.time] = event.withdraw_ml
                 self._concentrations[event.time] = {
-                    field.name: records[step, field.name][1] / (before_ml * 1e9) for field in frame.substrates
+                    field.name: records.withdrawn_fmol[step, field.name] / (event.withdraw_ml * 1e9)
+                    for field in frame.substrates
                 }
-            before_ml = event.remaining(before_ml)
 
     def available_ml(self, donor_time: float) -> float:
         return self._stock.get(donor_time, 0.)

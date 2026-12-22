@@ -100,8 +100,7 @@ MAIN := $(BUILD)/src/main.o
 KOKKOS_COMPONENTS := $(BUILD)/tests/cpp/components/components.o
 GPU_RUNTIME := $(BUILD)/src/gpu/context.o $(BUILD)/src/gpu/$(BACKEND)/context.o \
                $(BUILD)/src/gpu/multi_gpu/device_group.o
-KOKKOS_FIELD := $(BUILD)/src/simulation/field/transfer.o $(BUILD)/src/simulation/field/diffusion.o \
-	$(BUILD)/src/simulation/field/well_column.o
+KOKKOS_FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/simulation/field/*.cpp))
 KOKKOS_POPULATION := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/simulation/population/*.cpp \
     src/simulation/population/*/*.cpp src/simulation/spatial/*.cpp))
 KOKKOS_ENGINE := $(KOKKOS_POPULATION) $(KOKKOS_FIELD) $(GPU_RUNTIME)

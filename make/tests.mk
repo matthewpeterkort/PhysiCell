@@ -54,7 +54,7 @@ $(BUILD)/test_snapshot_ids: $(BUILD)/tests/cpp/test_snapshot_ids.o $(BUILD)/src/
 $(BUILD)/%: $(BUILD)/tests/cpp/%.o $(HOST) $(HOST_LINK_STAMP)
 	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) -o $@
 
-$(BUILD)/%_gpu: $(BUILD)/tests/cpp/%.o $(KOKKOS_COMPONENTS) $(KOKKOS_FIELD) $(GPU_RUNTIME) $(DEVICE_LINK_STAMP)
+$(BUILD)/%_gpu: $(BUILD)/tests/cpp/%.o $(KOKKOS_COMPONENTS) $(KOKKOS_FIELD) $(BUILD)/src/field/liquid_delivery.o $(GPU_RUNTIME) $(DEVICE_LINK_STAMP)
 	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) -o $@
 
 check: $(addprefix $(BUILD)/,$(CHECKS))
@@ -89,7 +89,7 @@ check-gpu-with-bindings: check-kokkos $(BUILD)/test_repeated_runs_gpu python-ext
 		$(PYTEST) --require-gpu --build-dir $(BUILD) tests/python/integration/test_resident_model.py tests/python/integration/test_replay.py tests/python/integration/test_checkpoint.py \
 		tests/python/integration/test_column_storage.py tests/python/api/test_python_bindings.py \
 		tests/python/integration/test_metabolism_run.py tests/python/integration/test_well_run.py tests/python/integration/test_liquid_run.py tests/python/integration/test_column_run.py tests/python/integration/test_field_capacity.py \
-		tests/python/integration/test_culture_run.py \
+		tests/python/integration/test_culture_run.py tests/python/integration/test_delivery_run.py \
 		tests/python/integration/test_intracellular_chemistry_run.py tests/python/integration/test_protein_synthesis_run.py \
 		tests/python/integration/test_glioblastoma.py -k "not peer_treatment"
 

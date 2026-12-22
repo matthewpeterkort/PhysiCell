@@ -254,6 +254,7 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
 
     configure_well_fluid(model.get("well_fluid"), field, settings);
     settings.dynamic_fill = field.options.fluid.enabled();
+    settings.spatial_fill = field.options.fluid.spatial();
     if (settings.dynamic_fill && vascular_supply)
         throw std::invalid_argument("well_fluid cannot share a fixed vascular volume");
     if (const auto surface = model.get("plate_surface"))

@@ -131,6 +131,12 @@ static void transfer_liquid(const ExecutionSpace& space, std::size_t start, std:
 static void advance_liquid(gpu_field& field, const liquid_event& event, std::vector<Medium_Receipt>* receipts)
 {
     const auto update = field.liquid.next();
+    if (field.liquid.definition().spatial())
+    {
+        deliver_locally(field, event, update, receipts);
+        field.liquid.commit(update);
+        return;
+    }
     const auto count = field.p.nv;
     const auto blocks = (count - 1) / diffusion_block + 1;
     const auto sequence = medium_schedule_cursor(field);
@@ -518,6 +524,7 @@ static void enqueue_diffusion(gpu_field* g, bool final_reset)
 
 void enqueue_LOD(gpu_field* g, fixed_face_finalization finalization)
 {
+    if (g->circulation.active()) g->circulation.transport(g->concentrations.data(), g->liquid.capture());
     if (g->column.active()) g->column.advance_surface(g->concentrations.data(), g->liquid.capture());
     const auto enforce_after_lod = finalization == fixed_face_finalization::after_lod;
     if (g->fixed_face_blocks)

@@ -14,6 +14,7 @@ struct liquid_event
     double step{}, withdraw_ml{}, evaporate_ml{}, add_ml{};
     bool return_sample{};
     std::vector<real> incoming; // Per substrate in its declared field units.
+    std::size_t ports{}; // One-based to share the same masks over a timed delivery.
 };
 
 struct surface_gas
@@ -23,6 +24,24 @@ struct surface_gas
     double velocity_um_per_min;
 };
 
+struct delivery_ports
+{
+    std::vector<double> withdrawal, addition, evaporation;
+};
+
+struct liquid_inlet
+{
+    unsigned int source;
+    double fraction;
+};
+
+struct liquid_region
+{
+    unsigned int target;
+    std::size_t first, end;
+    double turnover_per_min;
+};
+
 struct fluid_program
 {
     double area_um2{}, initial_ml{};
@@ -30,6 +49,16 @@ struct fluid_program
     std::vector<double> field_units_per_mM;
     unsigned int layers = 1;
     std::vector<surface_gas> gases;
+    std::vector<delivery_ports> ports;
+    std::vector<liquid_region> regions;
+    std::vector<liquid_inlet> inlets;
+    std::vector<double> column_fraction; // Fraction of initial fill, summed over z.
+
+    bool spatial() const { return !ports.empty() || !column_fraction.empty(); }
+    double share(std::size_t voxel, std::size_t count) const
+    {
+        return column_fraction.empty() ? 1.0 / count : column_fraction[voxel % column_fraction.size()] / layers;
+    }
 
     bool enabled() const { return initial_ml > 0; }
 };
@@ -84,6 +113,7 @@ public:
         return cursor < program.events.size() && program.events[cursor].step <= step ? &program.events[cursor] : nullptr;
     }
 
+    const fluid_program& definition() const { return program; }
     fluid_snapshot capture() const { return {ml, program.area_um2, cursor}; }
     real inverse_capacity_ratio() const { return ml ? real(program.initial_ml / ml) : real(1); }
     real voxel_volume(real reference) const

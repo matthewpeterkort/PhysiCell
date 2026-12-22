@@ -101,6 +101,7 @@ void Run_Output::start(const PhysiCell_Settings& settings, const Run_Options& op
         medium.imbue(std::locale::classic());
         medium << std::setprecision(17) << "time,sequence,substrate_index,action,fraction,fresh_concentration,voxels,before_sum,after_sum";
         if (settings.dynamic_fill) medium << ",before_ml,withdrawn_ml,evaporated_ml,added_ml,after_ml";
+        if (settings.spatial_fill) medium << ",withdrawn_fmol";
         medium << '\n';
     }
     until_snapshot = settings.full_save_interval;
@@ -146,6 +147,7 @@ void Run_Output::write_medium(double time, std::span<const BioFVM::Medium_Receip
         if (v.before_ml)
             medium << ',' << v.before_ml << ',' << v.withdrawn_ml << ',' << v.evaporated_ml << ',' << v.added_ml
                    << ',' << v.after_ml;
+        if (receipt.withdrawn_fmol >= 0) medium << ',' << receipt.withdrawn_fmol;
         medium << '\n';
     }
     medium.flush();

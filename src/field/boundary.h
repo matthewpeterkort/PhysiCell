@@ -33,6 +33,7 @@ struct Medium_Receipt
     unsigned int voxels;
     double before_sum, after_sum;
     fluid_transfer liquid{};
+    double withdrawn_fmol = -1;
 };
 
 enum class Field_Face : unsigned int { xmin, xmax, ymin, ymax, zmin, zmax };

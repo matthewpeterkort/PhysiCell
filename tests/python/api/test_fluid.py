@@ -71,3 +71,22 @@ def test_conditioned_sample_is_finite_and_has_two_independent_clocks():
     for invalid in (dict(donor_time=-1), dict(time=True), dict(volume_ml=0), dict(replace_ml=float("inf"))):
         with pytest.raises(ValueError):
             replace(transfer, **invalid)
+
+
+def test_timed_and_local_exchange_round_trip_and_overlap():
+    model = Model.from_yaml(ROOT / "circulation.yaml")
+    program = WellFluid.read(model.settings["well_fluid"])
+    assert len(program.circulation) == 3
+    part = replace(program.events[0], duration_min=2)
+    split = replace(program, events=(part,))
+    assert WellFluid.read(split._settings()) == split
+    assert [e.time for e in split.operations(0.5)] == [0, 0.5, 1, 1.5]
+    assert sum(e.add_ml for e in split.operations(0.5)) == part.add_ml
+    with pytest.raises(ValueError, match="Overlapping"):
+        list(replace(split, events=(part, replace(part, time=1))).operations(0.5))
+    with pytest.raises(ValueError, match="whole"):
+        list(split.operations(0.3))
+    with pytest.raises(ValueError, match="mask"):
+        replace(part, addition_mask=(1, -1, 0))
+    with pytest.raises(ValueError, match="balance"):
+        replace(program, circulation=program.circulation[:-1])

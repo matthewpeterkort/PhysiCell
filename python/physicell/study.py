@@ -456,7 +456,10 @@ class WellStudy:
             if not sample or duration % sample:
                 raise ValueError("Image interval must divide the horizon")
             for event in p.liquid_events:
-                _steps(event.time, plan.interval_min, "Liquid transfer image")
+                if not p.track_medium:
+                    _steps(event.time, plan.interval_min, "Liquid transfer image")
+                    if event.withdrawal_mask is not None or event.duration_min > dt and sample > 1:
+                        raise ValueError("Timed or local withdrawals between images require track_medium")
                 _steps(event.time, dt, "Liquid transfer")
             for event in p.exchanges:
                 _steps(event.time_min, plan.interval_min, "Exchange image")

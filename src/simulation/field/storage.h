@@ -3,6 +3,7 @@
 #include "gpu/device_buffer.h"
 #include "simulation/field.h"
 #include "well_column.h"
+#include "circulation.h"
 
 namespace BioFVM
 {
@@ -36,6 +37,7 @@ struct gpu_field
     std::vector<Medium_Change> medium_schedule;
     well_fluid_state liquid;
     well_column column;
+    well_circulation circulation;
     std::size_t next_medium_change = 0;
     resident_buffer_parameters buffer;
     unsigned int fixed_face_blocks = 0;
@@ -44,6 +46,8 @@ struct gpu_field
 
 inline constexpr unsigned int fixed_face_threads = 128;
 enum class fixed_face_finalization { after_lod, after_exchange };
+void deliver_locally(gpu_field& field, const liquid_event& event, const fluid_transfer& transfer,
+                     std::vector<Medium_Receipt>* receipts);
 void enqueue_vessel_exchange(gpu_field& field);
 void enqueue_fixed_field_faces(gpu_field& field);
 void enqueue_LOD(gpu_field* field,

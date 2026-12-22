@@ -66,6 +66,7 @@ gpu_field::gpu_field(const gpu_solver_params& params, unsigned int count)
         medium_schedule.assign(params.medium_schedule.begin(), params.medium_schedule.end());
     liquid.initialize(params.fluid);
     column.initialize(params);
+    circulation.initialize(params);
     buffer = params.buffer;
 }
 

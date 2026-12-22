@@ -324,6 +324,8 @@ class BathLedger:
                 fresh = {f["name"]: None for f in case.model.settings["microenvironment_setup"]["substrates"]}
             self.exchanges[exchange.time_min] = exchange.fraction, fresh
         self.liquid = {}
+        self.pending_liquid = iter(())
+        self.next_liquid = None
         self.surface_exchange = {}
         self.fluid = None
         if "well_fluid" in case.model.settings:
@@ -331,7 +333,10 @@ class BathLedger:
             self.fluid = program
             self.gases = ()
             self.surface_exchange = {g.substrate: 0 for g in program.surface_gases}
-            self.liquid = {op.time: op for op in program.events}
+            self.dt = float(case.model.settings["overall"]["dt_diffusion"])
+            self.liquid = {op.time: op for op in program.operations(self.dt)}
+            self.pending_liquid = iter(self.liquid)
+            self.next_liquid = next(self.pending_liquid, None)
             self.exchanges.clear()
         self.expected_cursor = 0
         self.start = {}
@@ -415,7 +420,12 @@ class BathLedger:
         fraction = event.withdraw_ml / self.volume
         self.expected_cursor += len(material["field"])
         for field, opening in material["field"].items():
-            removed = fraction * opening
+            if event.withdrawal_mask is not None:
+                if self.commits is None:
+                    raise ValueError("A localized withdrawal requires track_medium receipts")
+                removed = self.commits.withdrawn_fmol[round(t / self.dt), field]
+            else:
+                removed = fraction * opening
             added = removed if event.return_sample else event.fresh_mM.get(field, 0) * event.add_ml * 1e9
             self.added[field] += added
             self.discarded[field] += removed
@@ -433,6 +443,14 @@ class BathLedger:
         self.volume = after
 
     def sample(self, frame, t):
+        # A timed infusion may span transport updates between images.
+        while self.next_liquid is not None and self.next_liquid < t - 1e-7 * self.dt:
+            if self.commits is None:
+                raise ValueError("Unsampled liquid operations require track_medium receipts")
+            step = round(self.next_liquid / self.dt)
+            opening = {s.name: self.commits[step, s.name][1] for s in frame.substrates}
+            self._transfer(self.next_liquid, {"field": opening})
+            self.next_liquid = next(self.pending_liquid, None)
         if frame.metadata.get("medium_changes_applied", 0) != self.expected_cursor:
             raise ValueError(f"Native medium exchange receipt does not match protocol at {t:g} min")
         mesh = frame.mesh
@@ -475,8 +493,9 @@ class BathLedger:
                 self.ledger[-1].update(volume_ml=self.volume, depth_um=frame.metadata["well_fluid"]["depth_um"])
             self.samples[t][field + "_nM"] = self.ledger[-1]["concentration_nM"]
         self._protein_rows(material, t)
-        if t in self.liquid:
-            self._transfer(t, material)
+        if self.next_liquid is not None and abs(t - self.next_liquid) <= 1e-7 * self.dt:
+            self._transfer(self.next_liquid, material)
+            self.next_liquid = next(self.pending_liquid, None)
         if t in self.exchanges:
             fraction, fresh = self.exchanges[t]
             self.expected_cursor += len(fresh)
