@@ -146,6 +146,31 @@ class Snapshot:
                 inside &= (x - u)**2 + (y - v)**2 <= disk["radius_um"]**2
         return inside
 
+    def extracellular_fmol(self):
+        """Read per-column bound and lost amounts and per-voxel signed extents in fmol."""
+        import numpy as np
+
+        chemistry = self.metadata.get("well_fluid", {}).get("chemistry")
+        if chemistry is None:
+            return {}
+        if chemistry["layout"] != "plate-then-extent-f64-le-v1":
+            raise ValueError("Unsupported extracellular chemistry format")
+        nx, ny, nz = map(len, self.mesh.coordinates)
+        plane, count = nx * ny, nx * ny * nz
+        sites, channels = chemistry["sites"], chemistry["channels"]
+        start = 2 * plane * len(sites)
+        expected = start + count * len(channels)
+        path = self.path.parent / chemistry["file"]
+        if (not expected or len(set((*sites, *channels))) != len(sites) + len(channels)
+                or path.stat().st_size != 8 * expected):
+            raise ValueError("Inconsistent extracellular chemistry layout")
+        payload = np.memmap(path, dtype="<f8", mode="r", shape=(expected,))
+        wall = payload[:start].reshape(len(sites), plane, 2)
+        changes = payload[start:].reshape(len(channels), count)
+        return {"surface_bound": {key: wall[i, :, 0] for i, key in enumerate(sites)},
+                "surface_lost": {key: wall[i, :, 1] for i, key in enumerate(sites)},
+                "extracellular_extent": dict(zip(channels, changes, strict=True))}
+
     def well_material_fmol(self) -> dict[str, dict[str, float]]:
         """Sum field and cellular amounts and return the committed removal ledger.
 
@@ -217,7 +242,10 @@ class Snapshot:
         for name in retained:
             if name.startswith("membrane_"):
                 amounts.setdefault(name, 0.0)
-        return {"field": bath, "intracellular": amounts, "reaction_extent": extents, "removed": dict(retained)}
+        result = {"field": bath, "intracellular": amounts, "reaction_extent": extents, "removed": dict(retained)}
+        for kind, columns in self.extracellular_fmol().items():
+            result[kind] = {key: float(column.sum(dtype=np.float64)) for key, column in columns.items()}
+        return result
 
     @property
     def cell_types(self) -> dict[int, str]:

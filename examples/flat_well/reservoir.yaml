@@ -1,0 +1,61 @@
+# Synthetic 1 nL well. No sorption rate is attributed to a real drug.
+# Experiments motivating separate mobile/plate compartments:
+# https://pmc.ncbi.nlm.nih.gov/articles/PMC3378211/ and https://pubmed.ncbi.nlm.nih.gov/16905298/
+domain: {x_min: -50, x_max: 50, y_min: -50, y_max: 50, z_min: -50, z_max: 50, dx: 100, dy: 100, dz: 100, use_2D: true}
+overall: {max_time: 9.875, time_units: min, space_units: micron, dt_diffusion: 0.25, dt_phenotype: 0.5, dt_mechanics: 0.5}
+save: {folder: output, full_data: {enable: true, interval: 0.25}}
+options: {random_seed: 17, disable_automated_spring_adhesions: true}
+track_lineage: true
+track_medium: true
+microenvironment_setup:
+  substrates:
+    - name: compound
+      units: mM
+      initial_condition: 0.01
+      physical_parameter_set: {diffusion_coefficient: 200, decay_rate: 0}
+    - name: carrier
+      units: mM
+      initial_condition: 0.02
+      physical_parameter_set: {diffusion_coefficient: 50, decay_rate: 0}
+    - name: complex
+      units: mM
+      initial_condition: 0
+      physical_parameter_set: {diffusion_coefficient: 25, decay_rate: 0}
+    - name: inactive
+      units: mM
+      initial_condition: 0
+      physical_parameter_set: {diffusion_coefficient: 150, decay_rate: 0}
+well_fluid:
+  initial_ml: 0.000001
+  events:
+    - {time: 4, withdraw_ml: 0.000001, evaporate_ml: 0, add_ml: 0.000001,
+       fresh_mM: {compound: 0, carrier: 0, complex: 0, inactive: 0}}
+  chemistry:
+    substeps: 4
+    inventories:
+      compound: {drug: 1}
+      carrier: {site: 1}
+      complex: {drug: 1, site: 1}
+      inactive: {drug: 1}
+    binding:
+      - {name: protein_binding, solute: compound, partner: carrier, complex: complex,
+         association_per_mM_min: 50, dissociation_per_min: 0.25}
+    adsorption:
+      - {name: plate, solute: compound, capacity_fmol: 3, initial_occupancy: 0,
+         association_per_mM_min: 100, dissociation_per_min: 0.2, loss_per_min: 0.01}
+    conversions:
+      - {name: hydrolysis, reactant: compound, products: {inactive: 1}, rate_per_min: 0.05}
+      - {name: clearance, reactant: inactive, products: {}, rate_per_min: 0.1}
+cell_definitions:
+  - name: probe
+    ID: 0
+    phenotype:
+      cycle:
+        code: 5
+        phase_transition_rates: [{start_index: 0, end_index: 0, value: 0}]
+      death:
+        - {code: 100, name: apoptosis, death_rate: 0}
+        - {code: 101, name: necrosis, death_rate: 0}
+      volume: {total: 1000, nuclear: 200, fluid_fraction: 0.75}
+user_parameters:
+  number_of_cells: {type: int, value: 0}

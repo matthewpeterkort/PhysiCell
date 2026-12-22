@@ -5,6 +5,7 @@
 #include "well_column.h"
 #include "circulation.h"
 #include "well_mesh.h"
+#include "extracellular.h"
 
 namespace BioFVM
 {
@@ -40,6 +41,7 @@ struct gpu_field
     well_column column;
     well_circulation circulation;
     well_mesh mesh;
+    extracellular_chemistry chemistry;
     std::size_t next_medium_change = 0;
     resident_buffer_parameters buffer;
     unsigned int fixed_face_blocks = 0;

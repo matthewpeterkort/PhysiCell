@@ -101,6 +101,8 @@ struct Run_Summary
 };
 
 void write_run_summary(const std::string& path, const Run_Summary& summary);
+void write_extracellular(const std::string& path, const BioFVM::extracellular_program& program,
+                         const BioFVM::extracellular_snapshot& captured, std::size_t voxels, unsigned int layers);
 
 void write_snapshot_mesh(const std::string& path, const BioFVM::Cartesian_Mesh& mesh,
                          std::span<const double> column_fraction = {});

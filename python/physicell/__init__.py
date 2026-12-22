@@ -81,6 +81,7 @@ from .protein import (
     SolidGrowth,
     TranslationActivity,
 )
+from .extracellular import ExtracellularChemistry, ExtracellularConversion, MobileBinding, SurfaceBinding
 from .fluid import LiquidEvent, LiquidFlow, SurfaceGas, WellFluid
 from .well_geometry import WellGeometry
 from .conditioned_medium import ConditionedMedium, MediumTransfer
@@ -137,6 +138,10 @@ __all__ = [
     "ConditionedMedium",
     "MediumTransfer",
     "LiquidEvent",
+    "ExtracellularChemistry",
+    "ExtracellularConversion",
+    "MobileBinding",
+    "SurfaceBinding",
     "WellGeometry",
     "LiquidFlow",
     "WellFluid",

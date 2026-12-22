@@ -493,6 +493,7 @@ void checkpoint_resident_cells(gpu_resident_cells& p, PhysiCell::checkpoint::Arc
         archive.value(amount);
         if (archive.loading()) p.field.liquid.restore(cursor, amount);
         p.field.column.checkpoint(stream, archive);
+        p.field.chemistry.checkpoint(stream, archive);
         if (p.field.column.layered() && p.view.plate)
         {
             auto sample = static_cast<std::uint8_t>(p.sample_clearance);

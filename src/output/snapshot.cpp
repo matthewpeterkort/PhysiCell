@@ -465,6 +465,9 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     auto graphs = std::async(policy, [&] { return write_snapshot_graphs(snapshot, base, format); });
     const auto& plan = field.options.fluid;
     const auto liquid = snapshot.fluid.volume_ml ? snapshot.fluid : fluid_snapshot{plan.initial_ml, plan.area_um2, 0};
+    const auto bath = snapshot_paths::path(base, snapshot_paths::File::extracellular);
+    if (plan.chemistry.enabled())
+        write_extracellular(bath, plan.chemistry, snapshot.extracellular, field.mesh.voxel_count(), plan.layers);
     std::optional<Cartesian_Mesh> captured_mesh;
     if (liquid.volume_ml) captured_mesh.emplace(liquid_mesh(field.mesh, liquid));
     if (captured_mesh && plan.wet_columns) captured_mesh->uniform_mesh = false;
@@ -562,6 +565,24 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
             if (plan.radius)
                 output << ", \"disk\": {\"center_um\": [" << plan.center_x << ',' << plan.center_y
                        << "], \"radius_um\": " << plan.radius << '}';
+        }
+        if (plan.chemistry.enabled())
+        {
+            output << ", \"chemistry\": {\"layout\": \"plate-then-extent-f64-le-v1\", \"file\": ";
+            filename(bath);
+            output << ", \"sites\": [";
+            for (std::size_t i = 0; i < plan.chemistry.sites.size(); ++i)
+            {
+                if (i) output << ',';
+                string(plan.chemistry.sites[i]);
+            }
+            output << "], \"channels\": [";
+            for (std::size_t i = 0; i < plan.chemistry.channels.size(); ++i)
+            {
+                if (i) output << ',';
+                string(plan.chemistry.channels[i]);
+            }
+            output << "]}";
         }
         if (!plan.gases.empty())
         {

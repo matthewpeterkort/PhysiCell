@@ -22,6 +22,7 @@ from .founders import FounderMaterialization, FounderPlan, _derived_seed, materi
 from .model import Domain, InitialConditions, Model
 from .fluid import LiquidEvent, LiquidFlow, SurfaceGas, WellFluid
 from .well_geometry import WellGeometry
+from .extracellular import ExtracellularChemistry
 from .plate import PlateSurface, PlateWash
 from .runner import _read_result
 from .withdrawal import WithdrawalObservation
@@ -127,6 +128,7 @@ class WellProtocol:
     surface_gases: tuple[SurfaceGas, ...] = ()
     geometry: WellGeometry | None = None
     circulation: tuple[LiquidFlow, ...] = ()
+    extracellular_chemistry: ExtracellularChemistry | None = None
 
     def __post_init__(self):
         if (not self.name or not self.revision or type(self.liquid_layers) is not int or self.liquid_layers < 1
@@ -148,6 +150,8 @@ class WellProtocol:
             raise ValueError("Expected PlateSurface")
         if self.founders is not None and not isinstance(self.founders, FounderPlan):
             raise ValueError("Founder inputs must be a FounderPlan")
+        if self.extracellular_chemistry is not None and not isinstance(self.extracellular_chemistry, ExtracellularChemistry):
+            raise ValueError("Expected ExtracellularChemistry")
         if self.geometry is not None:
             if not isinstance(self.geometry, WellGeometry):
                 raise ValueError("Expected WellGeometry")
@@ -204,6 +208,8 @@ class WellProtocol:
                       "surface_gases": tuple(SurfaceGas.read(g) for g in data.get("surface_gases", ())),
                       "geometry": WellGeometry.read(data["geometry"]) if data.get("geometry") else None,
                       "circulation": tuple(LiquidFlow.read(f) for f in data.get("circulation", ())),
+                      "extracellular_chemistry": ExtracellularChemistry.read(data["extracellular_chemistry"])
+                      if data.get("extracellular_chemistry") else None,
                       "liquid_events": tuple(LiquidEvent.read(x) for x in data.get("liquid_events", ())),
                       "plate_surface": PlateSurface.read(data["plate_surface"]) if data.get("plate_surface") else None,
                       "plate_washes": tuple(PlateWash.read(x) for x in data.get("plate_washes", ())),
@@ -612,7 +618,8 @@ class WellStudy:
                             dose = well.doses_nM[name] if value == "dose" else value
                             schedule.append({"time": exchange.time_min, "substrate": name, "fraction": exchange.fraction,
                                              "concentration": dose / _NM[fields[name]["units"]]})
-                    physical = p.liquid_events or p.surface_gases or p.liquid_layers > 1 or p.circulation or p.geometry
+                    physical = (p.liquid_events or p.surface_gases or p.liquid_layers > 1 or p.circulation or p.geometry
+                                or p.extracellular_chemistry)
                     if physical:
                         if p.gas_transfer and any(not math.isclose(x.interval_min, dt) for x in p.gas_transfer):
                             raise ValueError("Dynamic gas boundaries run each diffusion step. Use surface_gases or match interval_min")
@@ -622,7 +629,9 @@ class WellStudy:
                         fluid = WellFluid.compose(volume, p.liquid_events, p.exchanges, well.doses_nM,
                                                   layers=p.liquid_layers, surface_gases=gases)
                         del model.settings["medium_schedule"]
-                        model.settings["well_fluid"] = replace(fluid, geometry=p.geometry, circulation=p.circulation)._settings()
+                        model.settings["well_fluid"] = replace(
+                            fluid, geometry=p.geometry, circulation=p.circulation,
+                            chemistry=p.extracellular_chemistry)._settings()
                         model.validate()
                     if p.gas_transfer and not physical:
                         changes = {(_steps(x["time"], dt, "Exchange"), x["substrate"]): x for x in schedule}

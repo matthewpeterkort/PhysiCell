@@ -4,9 +4,9 @@ The [execution plan](flat-well-assay-plan.md#execution-order) owns the dependenc
 
 ## Current state
 
-W0 through W6 and W8 passed their controls. W7 is active. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
+W0 through W8 passed their controls. W9 is active. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
 
-Exercise W7, W9, W10, W11 and repeat W12 with the integrated configuration. The separate [Python inventory](experiment-capabilities.md) defines workflow opportunities outside these work packages.
+Exercise W9, W10, W11 and repeat W12 with the integrated configuration. The separate [Python inventory](experiment-capabilities.md) defines workflow opportunities outside these work packages.
 
 ## W0 · Untreated controls and balances
 
@@ -158,6 +158,24 @@ The original W4 transfer applies one scalar to every voxel. In `build/wells/w5be
 ## W7 · Free compound and reservoirs
 
 Trace a reversible mobile pair, a stationary plate store and product or sink through a wash. Compare the same nominal exposure with loss, saturation and cellular uptake independently disabled. Test release without a fresh dose and the downstream metabolism and replication readouts. The [polystyrene measurements](https://pmc.ncbi.nlm.nih.gov/articles/PMC3378211/) show why adsorption depends on compound and culture conditions. All numerical rates for this control must remain labeled synthetic.
+
+### Results
+
+Run the [reservoir study](well-study.md#separate-free-compound-protein-binding-and-sorption). The previous executable rejected chemistry and a full exchange removed the entire 10 fmol pulse in `build/wells/w7before`. The new [program](settings-reference.md#extracellular-chemistry) uses ordinary fields for mobile species, stationary site occupancy for adsorbate and explicit losses.
+
+| Check | Results |
+| --- | --- |
+| Isolated controls | ARC 11815758 FP64 and 11815769 FP32, 21 arms per precision. Before wash the free, carrier-only and plate-only cases contained 10, 2.89448 and 7.60621 fmol free respectively. Binding to the carrier alone could not return compound after a complete wash. A fully occupied plate started with 3 fmol bound and 7 free. Shutting release retained 2.67097 fmol on the plate at minute 10 and returned none to the medium. |
+| First full balance | In 11815266 the minute 4 wash removed 8.31473 fmol, left 1.48682 on the plate and followed 0.19844 of recorded loss. At minute 10, 0.549517 fmol was free without another dose. Cell-free and cellular controls together had peak errors of 3.27 × 10⁻⁶ fmol in FP32 and 1.43 × 10⁻¹⁴ fmol in FP64. |
+| Convergence and spending | Independent RK4 gave 0.54850264 fmol free after the washout interval. Substeps 1, 2, 4, 8 and 16 yielded 0.552621, 0.550542, 0.549517, 0.549008 and 0.548755. In a deliberately overdrawn test two coating types and a conversion shared 10 fmol equally in either order. Movement of the mobile complex through unequal liquid layers left the plate sites fixed. |
+| Intracellular effects | At 0.5 min, disabling the replenishment inhibitor restored copying from 0.421018 to 0.421186 fmol, equal to closed entry. Disabling incorporation preserved active compound but eliminated DNA analog. The default target of 0.5 fmol completed by the 0.75 min image. At transport steps 0.25, 0.125 and 0.0625 min, the phase event occurred at 0.75, 1.125 and 1.0625 min. The 0.5-min phenotype clock checks completion only on due steps. Do not infer a biological delay from the bin. |
+| Integrated renewal | ARC 11816447 FP64, 11816449 FP32, then 11816630 from the checked-in driver. Six matched vehicle/exposure pairs with 11 fields. At minute 120, nominal dose held fixed, adding the synthetic bath reduced free concentration from 76.27 to 8.82 nM and active dFdCTP from 0.034761 to 0.003656 fmol. DNA analog fell from 0.000561 to 0.000318 fmol. Blocking uptake or activation removed both signals. Blocking RNR binding eliminated its adduct while retaining dFdCTP and incorporation. Peak drug residuals across exposures were below 6.76 × 10⁻⁸ and 1.67 × 10⁻¹⁶ fmol. No empirical affinity is inferred. |
+| Verification | [Ten native cases](../tests/python/integration/test_reservoir_run.py) passed on SYCL CPU and both CUDA precisions, including checkpoint replay, payload truncation and invalid input. 11816342 passed 252 CUDA validation, liquid and reservoir cases before the last activation control. Host checks passed for both molecular precisions (63 each) and 287 Python tests with 12 skips. 11816501 compared 1,024 cells, mobile fields and reaction records on one and two A100s. |
+| Cost | ARC 11816500, 1,024 cells, 4,096 voxels, nine fields, 250 steps. Without snapshots the previous and disabled paths ran in 0.144 to 0.146 s with identical final cells and fields. Enabled ran in 0.172 to 0.173 s. Peak RSS without capture was 219,640 vs 220,580 KiB. Device usage sampled every 35 ms peaked at 411 MiB. Disk output grew from 2,624 to 3,072 KiB. No per-cell state. Each site uses 24 bytes per lateral column for capacity and state. Each mobile channel uses 8 bytes per voxel. Scratch is batched at 4 MiB or one row if larger. |
+
+## W9 · Regulatory history and persistent outcomes
+
+Start from the existing withdrawal, memory, renewal and multigeneration controls. Test mitogen and inhibitor release against energy, licensing and incorporation. Check if separately changing transcriptional bursting, RNA turnover, protein turnover and identity is possible before adding state.
 
 ## Scientific scope and sources
 

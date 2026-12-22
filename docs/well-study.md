@@ -223,6 +223,18 @@ Read `bath.csv` for the tracer retained by the well and cells, and
 `cell_readouts.csv` for intracellular tracer and retained product.
 The paired vehicle and exposure wells exercise the same executable.
 
+## Separate free compound, protein binding and sorption
+
+```sh
+PYTHONPATH=python python examples/flat_well/reservoir_study.py runs/reservoir --executable ./project_gpu
+PYTHONPATH=python python examples/flat_well/reservoir_study.py runs/renewal-bath --renewal \
+  --executable ./project_gpu --backend cuda --revision "$(git rev-parse HEAD)" --capacity 64
+```
+
+The [first study](../examples/flat_well/profiles/components/reservoir-controls.yaml) keeps 10 fmol of a synthetic compound across the opening liquid and plate. The preloaded arm starts with some compound already adsorbed. All arms receive a full change into solute-free liquid at minute 4. Read `inventory.csv` before the exchange, the receipt in `native/medium_events.csv` at commit, then the next frame after reactions. Only the cell-free arms isolate release from the plate. With cells, export can also restore free compound after washout.
+
+The second study combines the soluble stocks with the renewal cells and the two original vehicle and treatment arms. It varies the uptake and activation routes and checks binding to ribonucleotide reductase and incorporation into DNA independently. See `bath.csv` for free concentration and total mobile, adsorbed and lost amounts. See `material.csv` for the per-molecule totals and `lifetimes.csv` for the receiver histories. The [mechanism](settings-reference.md#extracellular-chemistry) is motivated by [compound-specific plate adsorption](https://pmc.ncbi.nlm.nih.gov/articles/PMC3378211/) and [separate retention in cells and containers](https://pubmed.ncbi.nlm.nih.gov/16905298/). The carrier and plate coefficients are synthetic in both studies. Neither paper supplies gemcitabine constants for these wells.
+
 ## Compare local delivery and well geometry
 
 ```sh

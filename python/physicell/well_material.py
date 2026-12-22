@@ -8,6 +8,7 @@ from collections import Counter, defaultdict
 
 from .assay import _enabled
 from .fluid import WellFluid, liquid_receipts
+from .extracellular import ExtracellularInventory
 from .protein import effective_cell_definitions
 
 _ATP_DIAGNOSTICS = (
@@ -148,6 +149,12 @@ def _extent(material, cell_type, name):
     return value
 
 
+def _extracellular_weights(model, inventories):
+    settings = model.settings.get("well_fluid")
+    program = WellFluid.read(settings).chemistry if settings else None
+    return {s: ExtracellularInventory.resolve(program, s, tag) for s, tag in inventories.items()}
+
+
 def inventory_weights(model, inventories):
     """Map each conserved moiety once, including aliases, DNA binding and recorded boundary losses."""
     result = {}
@@ -156,7 +163,9 @@ def inventory_weights(model, inventories):
     for cell_type, by_reaction in degradation.items():
         for reaction_name, protein in by_reaction.items():
             _validate_degradation_tags(programs[cell_type], reaction_name, protein)
+    bath = _extracellular_weights(model, inventories)
     for field, moiety in inventories.items():
+        mobile = bath[field].mobile
         pools, sinks = {}, {}
         for definition in effective_cell_definitions(model.settings):
             phenotype = definition["phenotype"]
@@ -177,17 +186,17 @@ def inventory_weights(model, inventories):
                 if "substrate" in item:
                     label = "membrane_" + item["substrate"]
                     is_residue_pool = residue_inventory and item["name"] == program["amino_acid_pool"]
-                    if (field == item["substrate"] and weight != 1 and not is_residue_pool) or (weight and item["substrate"] != field):
+                    if weight != mobile.get(item["substrate"], 0) and not (is_residue_pool and item["substrate"] == field):
                         raise ValueError(f"Wrong membrane inventory for {field}")
                 else:
                     label = "chemical_pool_" + item["name"]
                 if pools.setdefault(label, weight) != weight:
                     raise ValueError(f"{label} has conflicting inventories across cell types")
             for transport in phenotype.get("metabolism", {}).get("membrane", ()):
-                if transport["substrate"] == field:
+                if transport["substrate"] in mobile:
                     if not _enabled(transport.get("transport_only", False)):
                         raise ValueError("Inventoried compounds require explicit chemical consumption")
-                    pools["membrane_" + field] = 1
+                    pools["membrane_" + transport["substrate"]] = mobile[transport["substrate"]]
             if replication := chemistry.get("replication"):
                 # Both primary and analog sites advance the same length of DNA.
                 # Their bound amounts already follow division, insertion and removal.
@@ -311,6 +320,7 @@ class BathLedger:
         self.volume = case.volume_ml
         self.programs = _protein_programs(case.model)
         self.weights = inventory_weights(case.model, study.inventories)
+        self.bath_weights = _extracellular_weights(case.model, study.inventories)
         self.gases = getattr(study.protocol, "gas_transfer", ())
         self.gas_receipts = []
         if self.gases:
@@ -470,19 +480,29 @@ class BathLedger:
                 self.gas_receipts.append(dict(time_min=t, substrate=name, net_transfer_fmol=delta,
                                               cumulative_fmol=amount))
         for field, (weights, sinks) in self.weights.items():
-            bath = material["field"][field]
+            free = material["field"][field]
+            external = self.bath_weights[field]
+            bath = external.dissolved(material["field"])
+            stationary = external.stationary(material)
+            extracellular_loss = external.lost(material)
+            incoming = external.dissolved(self.added)
+            discarded = external.dissolved(self.discarded)
             intracellular = material["intracellular"]
             removed = material["removed"]
             cells = sum(intracellular.get(k, 0) * w for k, w in weights.items())
             lost = sum(removed.get(k, 0) * w for k, w in weights.items())
             cleared = sum((material["reaction_extent"].get(k, 0) + removed.get(k, 0)) * w for k, w in sinks.items())
             inserted = sum(amount for at, name, amount in self.insertions if name == field and at < t)
-            initial = self.start.setdefault(field, bath + cells + lost + cleared)
-            residual = bath + cells + lost + cleared + self.discarded[field] - initial - self.added[field] - inserted
+            accounted = bath + stationary + extracellular_loss + cells + lost + cleared
+            initial = self.start.setdefault(field, accounted)
+            residual = accounted + discarded - initial - incoming - inserted
             self.ledger.append({"time_min": t, "substrate": field, "initial_fmol": initial,
-                "added_fmol": self.added[field], "inserted_fmol": inserted, "discarded_fmol": self.discarded[field],
+                "added_fmol": incoming, "inserted_fmol": inserted, "discarded_fmol": discarded,
                 "bath_fmol": bath, "cellular_fmol": cells, "removed_fmol": lost, "net_clearance_fmol": cleared,
-                "residual_fmol": residual, "concentration_nM": bath / (1000 * self.volume)})
+                "residual_fmol": residual, "concentration_nM": free / (1000 * self.volume)})
+            if self.fluid and self.fluid.chemistry:
+                self.ledger[-1].update(free_fmol=free, other_mobile_fmol=bath - free, plate_fmol=stationary,
+                                       extracellular_loss_fmol=extracellular_loss)
             if self.fluid:
                 if self.fluid.layers > 1:
                     profile = frame.substrate(field).reshape(self.fluid.layers, -1)

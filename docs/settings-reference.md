@@ -75,7 +75,37 @@ domain:
 | `microenvironment_setup.options.track_internalized_substrates_in_each_agent` | Supported. Tracks net substrate exchange per cell, splits the amounts on division, and transfers them on ingestion and fusion. The stock molecular defaults release zero on removal. |
 | `buffer_model.{acid_field,initial_ph,water_p_kw,components[],share_voxel_response}` | Optional explicit equilibrium extracellular pH readout; `share_voxel_response` is an opt-in GPU reuse switch (default false); see [Extracellular buffer readout](#extracellular-buffer-readout). |
 
-### Well shape and local depth
+### Extracellular chemistry
+
+Start from the [washout control](../examples/flat_well/reservoir.yaml). The optional `well_fluid.chemistry` program runs in a finite well with named mobile fields, an optional plate coating and a positive `substeps` count per half-step. Omission disables both reaction work and storage. Fields in the program must have zero ordinary decay. Identify degradation products or record an explicit sink.
+
+| Input | Units and meaning |
+| --- | --- |
+| `inventories` | Positive number of each conserved moiety per molecule of each participating substrate. Mobile species use their own field units, initial values and diffusivities. |
+| `binding` | Each distinct `solute` + `partner` pair makes one mobile `complex` containing both inventories. Supply `association_per_mM_min` in mM⁻¹ min⁻¹ and `dissociation_per_min` in min⁻¹. Free partner is a finite reagent and enters or leaves with the medium. |
+| `adsorption` | One free solute per site. Supply either total `capacity_fmol` or `capacity_fmol_per_um2` of wetted basal area. Set `initial_occupancy` from zero to one, the two binding rates and `loss_per_min`. Optional `site_weights` partition capacity among columns, e.g. a coated perimeter. Otherwise sites are uniform over the wet floor. Dissociation returns material. Irreversible loss frees a site and charges the loss ledger. This is a fixed plate coating, with no model for changing exposure of a vertical wall above the meniscus. |
+| `conversions` | First-order `rate_per_min` on one `reactant`. Positive `products` coefficients specify yields consistent with the source inventory. `products: {}` explicitly records irreversible disappearance of the whole reactant. |
+| `WellProtocol.extracellular_chemistry` | The same typed program. Include every mobile field in stock and wash recipes. Each monitored reference substrate carries one unit of its declared inventory. |
+
+For each update the field first undergoes physical exchange, circulation, gas delivery and diffusion. Extracellular reactions run for half the transport interval, cellular exchange commits against the remaining free concentrations, then the other half runs. Additional chemistry substeps refine each half. The cell and bath cannot both spend the same molecule. This splitting is an approximation when entry and binding occur rapidly relative to the transport interval. Refine both clocks.
+
+Within a reaction substep, irreversible surface loss is applied first. For free amounts A and B, bound C and local capacity V in fmol per mM, the change x solves dx/dt = k_on (A − x)(B − x)/V − k_off (C + x). This reversible pair is solved analytically in isolation. Surface partners are unoccupied sites. Each conversion requests A (1 − exp(−k dt)). Competing requests use the same opening amounts and are scaled by the limiting share of each required reactant. Only committed extents generate products. Products re-enter competition on the next substep. This rule preserves finite inventories but cannot resolve the order of unsampled molecular events.
+
+```python
+from dataclasses import replace
+from physicell import Model, WellFluid
+
+m = Model.from_yaml("examples/flat_well/reservoir.yaml")
+fluid = WellFluid.read(m.settings["well_fluid"])
+plate, = fluid.chemistry.adsorption
+locked = replace(plate, dissociation_per_min=0)
+bath = replace(fluid.chemistry, adsorption=(locked,))
+experiment = Model(settings=m.settings, well_fluid=replace(fluid, chemistry=bath))
+```
+
+`Snapshot.extracellular_fmol()` reads stationary bound and lost fmol per lateral column, signed net mobile binding and cumulative conversion fmol per voxel. The optional file layout `plate-then-extent-f64-le-v1` contains pairs of doubles in site-major order followed by channel-major doubles. `well_material_fmol()` sums the columns. The study ledger separates free exposure in nM, total dissolved inventory, other soluble forms, plate-bound material and extracellular loss. Never add reaction extent to the products it generated. The coated sites survive liquid exchange, cell movement, birth, death, washing, ingestion and removal. Only the exposed free field is available to a transporter of the solute. A transporter of a complex needs its own declaration. Checkpoint section `0x45434d01` preserves the sites and extents. Without chemistry, the existing snapshot and checkpoint payloads are unchanged.
+
+## Well shape and local depth
 
 Use [the measured height example](../examples/flat_well/meniscus.yaml) to supply one height in µm per column. X varies fastest. A zero excludes the location from the liquid, the plate and the projection. A second choice is `well_fluid.geometry: {shape: disk, center_um: [450, 450], radius_um: 400}` for a mesh that contains the circle. In Python use `WellGeometry(shape="measured", depths_um=(50, 150, 0))` or `WellGeometry(shape="disk", center_um=(450, 450), radius_um=400)`. Pass it as `geometry` to `WellFluid` or `WellProtocol`. The protocol requires the actual wet area in µm². It derives a bounding square for a disk and square pixels for a measured map from `area_um2` and `mesh_xy`. `initial_ml` must match the wet volume. Keep the numerical mesh, positions and height measurements in the same frame.
 

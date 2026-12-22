@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass, replace
 
 from .biology import _positive, _read_bool
 from .well_geometry import WellGeometry, grid_shape
+from .extracellular import ExtracellularChemistry
 
 FIELD_UNITS_PER_MM = {"mM": 1, "uM": 1e3, "μM": 1e3, "µM": 1e3, "nM": 1e6}
 
@@ -171,9 +172,12 @@ class WellFluid:
     surface_gases: tuple[SurfaceGas, ...] = ()
     circulation: tuple[LiquidFlow, ...] = ()
     geometry: WellGeometry | None = None
+    chemistry: ExtracellularChemistry | None = None
 
     def __post_init__(self):
         _positive("initial_ml", self.initial_ml)
+        if self.chemistry is not None and not isinstance(self.chemistry, ExtracellularChemistry):
+            raise ValueError("Expected ExtracellularChemistry")
         if self.geometry is not None and not isinstance(self.geometry, WellGeometry):
             raise ValueError("Expected WellGeometry")
         if type(self.layers) is not int or self.layers < 1:
@@ -212,6 +216,7 @@ class WellFluid:
                   for event in self.events]
         return {"initial_ml": self.initial_ml, "events": events,
                 **({"geometry": self.geometry._settings()} if self.geometry else {}),
+                **({"chemistry": self.chemistry._settings()} if self.chemistry else {}),
                 **({"circulation": [asdict(link) for link in self.circulation]} if self.circulation else {}),
                 "layers": self.layers, "surface_gases": [asdict(gas) for gas in self.surface_gases]}
 
@@ -220,6 +225,7 @@ class WellFluid:
         layers = row.get("layers", 1)
         return cls(**{**row, "initial_ml": _number(row["initial_ml"]),
                       "geometry": WellGeometry.read(row["geometry"]) if "geometry" in row else None,
+                      "chemistry": ExtracellularChemistry.read(row["chemistry"]) if "chemistry" in row else None,
                       "layers": int(layers) if isinstance(layers, str) else layers,
                       "surface_gases": tuple(SurfaceGas.read(g) for g in row.get("surface_gases", ())),
                       "circulation": tuple(LiquidFlow.read(g) for g in row.get("circulation", ())),
@@ -277,6 +283,8 @@ def validate_fluid(settings):
     if not (dt > 0 and math.isfinite(dt)):
         raise ValueError("Invalid well diffusion interval")
     count = program.layers * math.prod(grid_shape(d, whole=bool(program.geometry)))
+    if program.chemistry:
+        program.chemistry.validate_grid(fields, count // program.layers, fractions)
     if any(max(link.from_voxel, link.to_voxel) >= count for link in program.circulation):
         raise ValueError("Well circulation contains an unknown voxel")
     if fractions and any(not fractions[i] for link in program.circulation for i in (link.from_voxel, link.to_voxel)):

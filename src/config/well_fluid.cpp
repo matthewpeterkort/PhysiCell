@@ -1,5 +1,6 @@
 #include "well_fluid.h"
 #include "well_geometry.h"
+#include "extracellular_chemistry.h"
 #include "yaml_config.h"
 #include "engine/run_settings.h"
 #include "field/microenvironment.h"
@@ -94,7 +95,7 @@ void configure_flow(Config_Node links, BioFVM::fluid_program& program, std::size
 void configure_well_fluid(Config_Node node, BioFVM::Microenvironment& field, const PhysiCell_Settings& settings)
 {
     if (!node) return;
-    check_keys(node, {"initial_ml", "events", "layers", "surface_gases", "circulation", "geometry"});
+    check_keys(node, {"initial_ml", "events", "layers", "surface_gases", "circulation", "geometry", "chemistry"});
     if (!field.options.simulate_2D || !field.options.medium_schedule.empty() ||
         !field.options.fixed_faces.empty() || settings.time_units != "min" ||
         (settings.space_units != "micron" && settings.space_units != "um" && settings.space_units != "µm"))
@@ -122,6 +123,7 @@ void configure_well_fluid(Config_Node node, BioFVM::Microenvironment& field, con
         program.gases.push_back({static_cast<unsigned int>(field_id), BioFVM::real(target), speed});
     }
     configure_flow(node.get("circulation"), program, mesh.voxel_count());
+    configure_extracellular_chemistry(node.get("chemistry"), field);
     const double dt = settings.time_steps.diffusion;
     double current = amount;
     for (const auto row : node.require("events").items())

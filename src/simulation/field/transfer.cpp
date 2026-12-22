@@ -68,6 +68,7 @@ gpu_field::gpu_field(const gpu_solver_params& params, unsigned int count)
     column.initialize(params);
     circulation.initialize(params);
     mesh.initialize(params);
+    chemistry.initialize(params);
     buffer = params.buffer;
 }
 

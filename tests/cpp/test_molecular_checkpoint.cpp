@@ -6,6 +6,7 @@
 #include "simulation/cell/intrinsic_apoptosis.h"
 #include "simulation/cell/binomial.h"
 #include "simulation/cell/plate_attachment.h"
+#include "simulation/field/extracellular_reaction.h"
 #include "simulation/cell/cell_footprint.h"
 
 #include <gtest/gtest.h>
@@ -16,6 +17,18 @@
 #include <limits>
 
 using namespace BioFVM;
+
+TEST(ExtracellularBinding, HandlesCoincidentRootsReversibilityAndFinitePartners)
+{
+    EXPECT_NEAR(binding_extent(2, 2, 0, 0.25, 0, 2), 1., 1e-12);
+    EXPECT_DOUBLE_EQ(binding_extent(0, 1, 0, 8, 1, 12), 0.);
+    EXPECT_NEAR(binding_extent(0, 0, 3, 0, std::log(2.), 1), -1.5, 1e-12);
+    EXPECT_DOUBLE_EQ(binding_extent(1, 4, 2, 0.5, 1, 4), 0.);
+    const auto half = binding_extent(1, 2, 0.5, 0.2, 0.1, 0.5);
+    const auto rest = binding_extent(1 - half, 2 - half, 0.5 + half, 0.2, 0.1, 0.5);
+    EXPECT_NEAR(half + rest, binding_extent(1, 2, 0.5, 0.2, 0.1, 1), 2e-15);
+    EXPECT_NEAR(binding_extent(10, 2, 0, 1e4, 0, 1), 2, 1e-12);
+}
 
 TEST(BinomialPartition, SamplesRareCountsAndComplementaryProbabilities)
 {

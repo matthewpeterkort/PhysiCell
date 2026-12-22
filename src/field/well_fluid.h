@@ -1,6 +1,7 @@
 #pragma once
 
 #include "simulation/precision.h"
+#include "extracellular_program.h"
 
 #include <cmath>
 #include <cstddef>
@@ -49,6 +50,7 @@ struct fluid_program
     std::vector<double> field_units_per_mM;
     unsigned int layers = 1;
     std::vector<surface_gas> gases;
+    extracellular_program chemistry;
     std::vector<delivery_ports> ports;
     std::vector<liquid_region> regions;
     std::vector<liquid_inlet> inlets;
