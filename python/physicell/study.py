@@ -20,6 +20,7 @@ from time import perf_counter
 from .assay import FieldOfView, _assay_frames, _enabled, _steps, _validate_seeds
 from .founders import FounderMaterialization, FounderPlan, _derived_seed, materialize_founder_csv
 from .model import Domain, InitialConditions, Model
+from .plate import PlateWash
 from .runner import _read_result
 from .withdrawal import WithdrawalObservation
 from .study_profiles import Evidence, Profile, canonical, digest, fingerprint, read_input, resolve_profiles
@@ -117,6 +118,7 @@ class WellProtocol:
     gas_transfer: tuple[GasTransfer, ...] = ()
     founders: FounderPlan | None = None
     track_medium: bool = False
+    plate_washes: tuple[PlateWash, ...] = ()
 
     def __post_init__(self):
         if not self.name or not self.revision or self.mixing != "vertically_mixed":
@@ -132,6 +134,8 @@ class WellProtocol:
         if self.founders is not None and not isinstance(self.founders, FounderPlan):
             raise ValueError("Founder inputs must be a FounderPlan")
         times = [event.time_min for event in self.exchanges]
+        if not all(isinstance(w, PlateWash) and w.time in times for w in self.plate_washes):
+            raise ValueError("Each plate wash needs a matching medium intervention")
         if type(self.track_medium) is not bool:
             raise ValueError("track_medium must be a boolean")
         if self.gas_transfer and any(e.action == "return" for e in self.exchanges):
@@ -167,6 +171,7 @@ class WellProtocol:
         return cls(**{**data, "volumes_ml": tuple(data["volumes_ml"]),
                       "mesh_xy": tuple(data.get("mesh_xy", (1, 1))),
                       "gas_transfer": tuple(GasTransfer(**x) for x in data.get("gas_transfer", ())),
+                      "plate_washes": tuple(PlateWash.read(x) for x in data.get("plate_washes", ())),
                       "exchanges": tuple(Exchange(**x) for x in data["exchanges"]),
                       "wells": tuple(Well(**x) for x in data["wells"]), "evidence": Evidence(**data["evidence"]),
                       "founders": FounderPlan.read(data["founders"]) if data.get("founders") is not None else None,
@@ -369,6 +374,8 @@ class WellStudy:
         _validate_seeds(self.seeds)
         if set(self.observation.holdouts) - {w.name for w in self.protocol.wells}:
             raise ValueError("Unknown reserved well")
+        if self.protocol.plate_washes and self.observation.carry_exchange_cells:
+            raise ValueError("Washed cells cannot be carried from pre-exchange images")
         exchange_times = {event.time_min - self.protocol.treatment_min for event in self.protocol.exchanges}
         for time, side in self.observation.exchange_sides.items():
             if side == "post_exchange" and not any(math.isclose(float(time), event, rel_tol=0, abs_tol=1e-7)
@@ -534,7 +541,7 @@ class WellStudy:
                             insertion["positions"] = replacement_path
                     model = Model(settings=model_settings, domain=domain, initial_conditions=initial,
                                   input_root=self.input_root,
-                                  track_lineage=True, seed=seed)
+                                  track_lineage=True, seed=seed, plate_washes=p.plate_washes or None)
                     model.duration = (duration - 0.5) * dt
                     model.settings["save"] = {"full_data": {"enable": True, "interval": plan.interval_min}}
                     if not well.doses_nM.keys() <= fields.keys():

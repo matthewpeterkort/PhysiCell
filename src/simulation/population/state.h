@@ -24,6 +24,7 @@
 #include "storage/control.h"
 #include "storage/intracellular.h"
 #include "storage/chemistry.h"
+#include "simulation/cell/plate_attachment.h"
 #include "storage/volume_storage.h"
 
 #include <algorithm>
@@ -109,6 +110,8 @@ struct resident_view
     resident_oxidation_view oxidation;
     resident_carbon_entry_view carbon_entry;
     hypoxia_memory hypoxia;
+    plate_attachment* plate{};
+    const plate_parameters* plate_types{};
     resident_lineage lineage;
     const fiber_direction* fibers;
     KOKKOS_FUNCTION real* internalized_at(cell_slot slot) const
@@ -248,6 +251,7 @@ struct gpu_resident_cells
     host_volumes volume_staging;
     device_buffer<resident_control> control;
     device_buffer<resident_type> types;
+    device_buffer<plate_parameters> plate_types;
     device_buffer<resident_volume_profile> volume_profiles;
     device_buffer<resident_phenotype_profile> phenotype_profiles;
     device_buffer<resident_target_transitions> target_transitions;

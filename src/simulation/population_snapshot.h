@@ -4,6 +4,7 @@
 #include "metabolic_columns.h"
 #include "rule_program.h"
 #include "cell/chromatin.h"
+#include "cell/plate_attachment.h"
 #include "cell/dna_damage.h"
 #include "cell/molecular_checkpoint.h"
 #include "cell/replication_forks.h"
@@ -92,6 +93,8 @@ struct resident_snapshot
     std::vector<real> biosynthesis_rates;
     bool tracks_hypoxia = false, tracks_lineage = false;
     std::vector<real> hypoxia_memory;
+    bool tracks_plate{};
+    std::vector<plate_attachment> plate;
     std::vector<lineage_entry> ancestry;
     std::shared_ptr<const std::vector<resident_substrate>> substrate_profiles;
     std::shared_ptr<const std::vector<real>> affinity_profiles;

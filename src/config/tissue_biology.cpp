@@ -79,6 +79,42 @@ void load_fibers(Config_Node config, BioFVM::Microenvironment& field, const auto
     });
 }
 
+std::vector<BioFVM::plate_wash> read_washes(Config_Node schedule, const BioFVM::Microenvironment& field,
+                                                const PhysiCell_Settings& settings)
+{
+    std::vector<BioFVM::plate_wash> result;
+    const double dt = settings.time_steps.diffusion;
+    const auto& changes = field.options.medium_schedule;
+    for (const auto row : schedule.items())
+    {
+        for (const auto& [key, value] : row.members())
+            if (key != "time" && key != "remove_attached" && key != "remove_unbound" && key != "remove_suspended")
+                throw std::invalid_argument("Unknown plate_washes setting " + key);
+        const auto time = row.require("time").as_double();
+        const auto step = std::round(time / dt);
+        if (!settings.track_lineage || !std::isfinite(step) || time < 0 || time > settings.max_time ||
+            std::abs(time / dt - step) > 1e-7 || (!result.empty() && step <= result.back().step))
+            throw std::invalid_argument("Plate washes require track_lineage and distinct, ordered diffusion boundaries");
+        const auto first = std::lower_bound(changes.begin(), changes.end(), step,
+            [](const auto& change, double t) { return change.step < t; });
+        const auto last = std::find_if(first, changes.end(), [step](const auto& change) { return change.step != step; });
+        if (first == last || std::size_t(last - first) != field.number_of_densities() ||
+            first->action == BioFVM::Medium_Action::evaporate || !(first->fraction > 0) ||
+            std::any_of(first, last, [&](const auto& change) {
+                return change.action != first->action || change.fraction != first->fraction;
+            }))
+            throw std::invalid_argument("Plate wash requires a single positive withdrawal across all substrates");
+        const auto probability = [&](const char* name) {
+            const auto x = row.require(name).as_double();
+            if (!std::isfinite(x) || x < 0 || x > 1)
+                throw std::invalid_argument(std::string("Invalid plate wash probability ") + name);
+            return BioFVM::real(x);
+        };
+        result.push_back({step, probability("remove_suspended"), probability("remove_unbound"), probability("remove_attached")});
+    }
+    return result;
+}
+
 BioFVM::Vascular_Supply read_vascular_supply(Config_Node config, const BioFVM::Microenvironment& field,
                                              const auto& before_read)
 {
@@ -208,6 +244,7 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
     }
     std::sort(medium.begin(), medium.end(), [](const auto& a, const auto& b) { return a.step < b.step; });
 
+    settings.plate_washes = read_washes(model.get("plate_washes"), field, settings);
     if (const auto buffer_node = model.get("buffer_model"))
     {
         for (const auto& [key, value] : buffer_node.members())

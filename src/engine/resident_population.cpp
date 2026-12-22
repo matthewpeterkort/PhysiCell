@@ -84,6 +84,11 @@ using namespace BioFVM;
 
 namespace PhysiCell{
 
+wash_receipt Resident_Population::wash(const plate_wash& operation)
+{
+    return wash_plate(*resident_cells, operation, microenvironment.density_names);
+}
+
 std::uint64_t Resident_Population::insert(std::span<const BioFVM::scheduled_cell> batch,
                          std::span<const BioFVM::initial_measurement> measurements)
 {

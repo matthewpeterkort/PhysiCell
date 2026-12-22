@@ -27,7 +27,7 @@ using PhysiCell::checkpoint::Archive;
 template<class T>
 void canonicalize(std::span<std::byte> bytes, std::size_t offset)
 {
-    if constexpr (std::is_same_v<T, intrinsic_apoptosis> || std::is_same_v<T, replication_state> ||
+    if constexpr (std::is_same_v<T, plate_attachment> || std::is_same_v<T, intrinsic_apoptosis> || std::is_same_v<T, replication_state> ||
                   std::is_same_v<T, production_variation_state>)
     {
         // Hash block boundaries are part of the file format. A record may
@@ -40,7 +40,9 @@ void canonicalize(std::span<std::byte> bytes, std::size_t offset)
                 if (begin < limit)
                     std::fill_n(bytes.data() + (begin - offset), limit - begin, std::byte{});
             };
-            if constexpr (std::is_same_v<T, intrinsic_apoptosis>)
+            if constexpr (std::is_same_v<T, plate_attachment>)
+                tail(offsetof(T, attached) + sizeof(T::attached), sizeof(T));
+            else if constexpr (std::is_same_v<T, intrinsic_apoptosis>)
                 tail(offsetof(T, consumed) + sizeof(T::consumed), sizeof(T));
             else if constexpr (std::is_same_v<T, replication_state>)
                 tail(offsetof(T, arrested) + sizeof(T::arrested), sizeof(T));
@@ -98,6 +100,13 @@ class Checkpoint_Columns
     template <class T> void column(T* pointer, std::size_t rows)
     {
         range(pointer, pointer, pointer ? rows : 0);
+    }
+
+    void plate(plate_attachment* state, cell_slot rows)
+    {
+        if (!state) return;
+        archive.expect<std::uint32_t>(0x504c5401, "plate attachment format");
+        column(state, rows);
     }
 
     void chemistry(const resident_chemistry& state, cell_slot rows)
@@ -316,6 +325,7 @@ void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_
         stream.column(v.internalized_substrates, static_cast<std::size_t>(count) * v.substrates_count);
     v.intracellular.checkpoint(stream, count);
     stream.chemistry(v.chemistry, count);
+    stream.plate(v.plate, count);
     v.hypoxia.checkpoint(stream, count);
     v.lineage.checkpoint(stream, count);
     if (v.metabolism.width)

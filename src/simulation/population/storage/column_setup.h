@@ -196,6 +196,11 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     auto& columns = p.columns;
     if (std::any_of(initial.types.begin(), initial.types.end(), [](const auto& type) { return type.hypoxia.threshold > 0; }))
         view.hypoxia = {columns.allocate<real>(slots)};
+    if (!initial.plate.empty())
+    {
+        view.plate_types = p.plate_types.upload(initial.plate);
+        view.plate = columns.allocate<plate_attachment>(slots);
+    }
     if (initial.track_lineage)
         view.lineage = p.lineage.allocate(columns, slots);
     if (initial.track_internalized_substrates)
@@ -294,12 +299,17 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
             p.chemical_stride = stride;
             p.chemical_scratch.reserve(std::min<std::size_t>(rows, slots) * stride);
         }
-        if (const auto count = view.chemistry.removed_width())
-        {
-            p.removed_chemistry.reserve(count);
-            view.chemistry.removed = p.removed_chemistry.data();
-            fill_bytes(view.chemistry.removed, 0, count * sizeof(real));
-        }
+    }
+    else if (view.plate && view.intracellular)
+    {
+        view.chemistry.membrane_width = view.intracellular.width;
+        view.chemistry.distributed = view.distributed;
+    }
+    if (const auto count = view.chemistry.removed_width())
+    {
+        p.removed_chemistry.reserve(count);
+        view.chemistry.removed = p.removed_chemistry.data();
+        fill_bytes(view.chemistry.removed, 0, count * sizeof(real));
     }
     if (!initial.metabolism.columns.empty())
     {

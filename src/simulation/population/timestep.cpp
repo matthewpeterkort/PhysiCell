@@ -9,6 +9,7 @@ namespace BioFVM
 bool advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double phenotype_dt, double mechanics_dt, double time)
 {
     p.projected_count = 0;
+    if (p.view.plate) advance_plate(p, diffusion_dt);
     advance_transport(p, diffusion_dt, !(phenotype_dt > 0.0 || mechanics_dt > 0.0));
     advance_intracellular_chemistry(p, diffusion_dt, time);
     ++p.diffusion_epoch;

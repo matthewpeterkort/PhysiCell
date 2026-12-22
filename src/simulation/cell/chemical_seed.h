@@ -34,6 +34,8 @@ struct chemical_seed
             counts[classes[profile.lesion_first + item.index].column].count = item.value;
             break;
         case measured_quantity::lesions: damage->lesions = item.value; break;
+        case measured_quantity::plate_gap:
+        case measured_quantity::plate_attached:
         case measured_quantity::phase:
         case measured_quantity::elapsed: break;
         }

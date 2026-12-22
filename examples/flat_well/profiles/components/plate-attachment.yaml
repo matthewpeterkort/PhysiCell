@@ -1,0 +1,21 @@
+name: plate-attachment
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pubmed.ncbi.nlm.nih.gov/23099065/
+  condition: Thin synthetic well with explicit cell clearance
+  method: Distinguish arrival, reversible binding and loss during a rinse
+  conversion: Clearance in microns, velocity in microns per minute, binding and release in inverse minutes
+  uncertainty: Rates and seed positions are numerical examples without line-specific adhesion measurements
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        plate_attachment:
+          initial_gap_um: 40
+          initially_attached: false
+          settling_um_per_min: 2
+          attachment_per_min: 0.08
+          detachment_per_min: 0.01
+          division: inherit
+          death: release

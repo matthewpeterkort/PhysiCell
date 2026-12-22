@@ -11,6 +11,7 @@ from typing import Any, Literal
 from .biology import ContactGuidance, GrowthControl, HypoxiaResponse, Metabolism
 from .chemistry import IntracellularChemistry
 from .protein import ProteinSynthesis
+from .plate import PlateAttachment
 
 _CYCLE_MODELS = {
     "advanced_ki67": (0, "ki67 (advanced)"),
@@ -279,6 +280,7 @@ class Phenotype:
     growth: GrowthControl | None = None
     adaptation: HypoxiaResponse | None = None
     matrix_response: ContactGuidance | None = None
+    plate_attachment: PlateAttachment | None = None
 
     def _settings(self) -> dict[str, Any]:
         settings = _specified(self)
@@ -288,7 +290,7 @@ class Phenotype:
                 settings[key] = settings[key]._settings()
         if self.death is not None:
             settings["death"] = [model._settings() for model in self.death]
-        for key in ("volume", "adaptation", "matrix_response"):
+        for key in ("volume", "adaptation", "matrix_response", "plate_attachment"):
             if key in settings:
                 settings[key] = _specified(settings[key])
         if self.secretion is not None:
@@ -434,6 +436,7 @@ def _read_phenotype(settings: Mapping[str, Any]) -> Phenotype:
         protein_synthesis=ProteinSynthesis._read(settings["protein_synthesis"])
         if "protein_synthesis" in settings else None,
         growth=GrowthControl._read(settings["growth"]) if "growth" in settings else None,
+        plate_attachment=PlateAttachment.read(settings["plate_attachment"]) if settings.get("plate_attachment") else None,
         adaptation=HypoxiaResponse(
             oxygen=settings["adaptation"]["oxygen"],
             **_number_fields(HypoxiaResponse, settings["adaptation"], omit=("oxygen",)),

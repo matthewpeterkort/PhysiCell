@@ -230,6 +230,17 @@ struct Simulation::State : Run_Model
         if (!(time + dt > time))
             throw std::overflow_error("Diffusion step no longer advances the simulation clock");
         insertions.apply_due(*cells, time, dt, output);
+        // The checkpointed diffusion clock identifies the next boundary.
+        // All solutes in a withdrawal share a single population decision.
+        if (!settings.plate_washes.empty())
+        {
+            const auto& washes = settings.plate_washes;
+            const auto step = std::round(time / dt);
+            const auto event = std::lower_bound(washes.begin(), washes.end(), step,
+                [](const auto& wash, double at) { return wash.step < at; });
+            if (event != washes.end() && event->step == step)
+                output.write_wash(time, cells->wash(*event));
+        }
         std::vector<BioFVM::Medium_Receipt> medium;
         const auto events = cells->advance(time, settings.track_lineage, settings.track_medium ? &medium : nullptr);
         if (!medium.empty()) output.write_medium(time, medium);

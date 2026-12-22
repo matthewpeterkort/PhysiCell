@@ -104,6 +104,27 @@ against the resolved schedule, `exchanges.csv` includes the actual
 `committed_fmol`. A later image may include uptake or diffusion. Reduced
 sums and optical counts have independent error sources.
 
+## Measure attachment and viable wash losses
+
+The [attachment study](../examples/flat_well/plate_study.py) repeats
+the vehicle comparison with a mixed population of measured initial
+states from a synthetic CSV. Edit the [plate input](../examples/flat_well/profiles/components/plate-attachment.yaml)
+and [wash probabilities](../examples/flat_well/profiles/components/plate-controls.yaml)
+separately. The [native two-cell model](../examples/flat_well/attachment.yaml)
+runs from the repository root.
+
+```sh
+./project_gpu examples/flat_well/attachment.yaml --run-dir build/two-cells --capacity 8
+PYTHONPATH=python python examples/flat_well/plate_study.py build/plate-check \
+  --executable ./project_gpu --backend cuda --revision "$(git rev-parse HEAD)"
+```
+
+Read `summary.csv` for counts and `wash_census.csv` for the breakdown
+by viability and plate state. Discarded cargo in `bath.csv` appears in
+`washed_fmol` as a subset of `removed_fmol`. The raw
+[withdrawal logs](settings-reference.md#plate-attachment-and-wash-loss)
+preserve the corresponding cell identities.
+
 ## Specify the cells at plating
 
 Set `protocol.positions` to a cell CSV and `protocol.plated_cells` to
@@ -122,9 +143,8 @@ for the file format.
 
 The CSV represents time zero. In the Gross protocol, dosing occurs 24
 hours later. Measurements collected at dosing describe a different
-starting time and require a protocol that starts at dosing. The plating
-input describes cells already present in the well. It does not simulate
-attachment to the plate.
+starting time and require a protocol that starts at dosing. Without a plate attachment program, the plating
+input describes cells already present in the well.
 
 ### Resolve the study profiles
 

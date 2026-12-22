@@ -416,7 +416,7 @@ def _merged(parent: Mapping[str, Any], child: Mapping[str, Any]) -> dict[str, An
     """Apply the native partial child override shape without mutating either input."""
     result = dict(parent)
     for key, value in child.items():
-        if key in ("intracellular_chemistry", "protein_synthesis", "metabolism"):
+        if key in ("intracellular_chemistry", "protein_synthesis", "metabolism", "plate_attachment"):
             result[key] = value
         elif isinstance(result.get(key), Mapping) and isinstance(value, Mapping):
             result[key] = _merged(result[key], value)

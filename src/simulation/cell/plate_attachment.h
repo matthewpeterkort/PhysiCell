@@ -1,0 +1,61 @@
+#pragma once
+
+#include "plate_parameters.h"
+#include "random.h"
+
+namespace BioFVM
+{
+// Vertical clearance from the support is independent of the cell's biomass.
+// Only time after arrival at the surface is available to bind.
+struct plate_attachment
+{
+    real gap_um{};
+    bool attached{};
+
+    PC_HOST_DEVICE static plate_attachment seed(const plate_parameters& p)
+    {
+        return {p.initial_gap_um, p.initially_attached};
+    }
+
+    PC_HOST_DEVICE void divide(plate_attachment& daughter, const plate_parameters& p)
+    {
+        if (p.release_at_division) attached = false;
+        daughter = *this;
+    }
+
+    PC_HOST_DEVICE void on_death(const plate_parameters& p)
+    {
+        if (p.release_at_death) attached = false;
+    }
+
+    // Exact two-state transition over the remaining contact interval.
+    PC_HOST_DEVICE real transition(const plate_parameters& p, real dt)
+    {
+        if (gap_um > 0)
+        {
+            if (p.settling_um_per_min <= 0) return 0;
+            const auto arrival = gap_um / p.settling_um_per_min;
+            gap_um = fmax(real(0), gap_um - p.settling_um_per_min * dt);
+            if (arrival >= dt) return 0;
+            gap_um = 0;
+            dt -= arrival;
+        }
+        const auto total = p.attachment_per_min + p.detachment_per_min;
+        const auto rate = attached ? p.detachment_per_min : p.attachment_per_min;
+        return rate > 0 ? real(-expm1(-total * dt) * (rate / total)) : 0;
+    }
+
+    PC_HOST_DEVICE void advance(const plate_parameters& p, real dt, unsigned int seed,
+                                std::uint64_t epoch, gpu_cell_id id)
+    {
+        if (event_occurs(transition(p, dt), seed, epoch, id, 0x504c4154, 0))
+            attached = !attached;
+    }
+
+    PC_HOST_DEVICE bool discarded(const plate_wash& wash, unsigned int seed, std::uint64_t epoch, gpu_cell_id id) const
+    {
+        const auto probability = attached ? wash.remove_attached : gap_um > 0 ? wash.remove_suspended : wash.remove_unbound;
+        return event_occurs(probability, seed, epoch, id, 0x57415348, 0);
+    }
+};
+}

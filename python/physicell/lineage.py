@@ -13,7 +13,7 @@ import numpy as np
 # An insertion occurs after the image at that time. Phase changes belong to
 # the mother when a live division and a phase change have the same timestamp.
 _ORDER = {"origin_firing": 0, "synthesis_onset": 1, "apoptosis_commitment": 1, "phase_change": 2, "death_onset": 3,
-          "division": 4, "loss": 5, "insertion": 6}
+          "division": 4, "loss": 5, "insertion": 6, "wash_loss": 7}
 _DETAIL = {"division": "daughter_id", "phase_change": "phase_index", "death_onset": "death_model_index"}
 _MOLECULAR = {"origin_firing": "origin", "synthesis_onset": "synthesis", "apoptosis_commitment": "commitment"}
 
@@ -67,6 +67,7 @@ class Lifetime:
     death: float | None = None
     death_model: int | None = None
     removal: float | None = None
+    washed: bool = False
     division: float | None = None
 
     @property
@@ -447,7 +448,7 @@ class WellHistory:
             life.left_censored = life.inserted = True
         else:
             life = self.current.get(event.cell)
-            if life is None or (life.death is not None and kind != "loss"):
+            if life is None or (life.death is not None and kind not in ("loss", "wash_loss")):
                 raise ValueError(f"Event on a missing or dead cell {event}")
             if kind == "phase_change":
                 life.phases.append((t, event.detail))
@@ -459,7 +460,10 @@ class WellHistory:
                 life.division = t
                 self._add(life.cell, t, life)
                 self._add(event.detail, t, life)
-            elif kind == "loss":
+            elif kind in ("loss", "wash_loss"):
+                life.washed = kind == "wash_loss"
+                if life.washed:
+                    self.total["wash_live" if life.death is None else "wash_dead"] += 1
                 life.removal = t
                 del self.current[event.cell]
                 kind = "live_removal" if life.death is None else "corpse_removal"
@@ -478,7 +482,7 @@ class WellHistory:
         while self.cursor < len(self.events):
             event = self.events[self.cursor]
             delta = event.time - time
-            if delta > 1e-7 or (event.kind == "insertion" and delta >= -1e-7):
+            if delta > 1e-7 or (event.kind in ("insertion", "wash_loss") and delta >= -1e-7):
                 break
             self._apply(event)
             self.cursor += 1

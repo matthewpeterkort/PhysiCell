@@ -420,6 +420,13 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 				snapshot.biosynthesis_rates[slot * resident_biosynthesis_columns + i]);
 	if (snapshot.tracks_hypoxia)
 		value(snapshot.hypoxia_memory[slot]);
+	if (snapshot.tracks_plate)
+	{
+		const auto& pose = snapshot.plate[slot];
+		value(pose.gap_um);
+		value(pose.attached);
+		value(pose.gap_um == 0);
+	}
 
 	if (!snapshot.custom_values.empty())
 	{

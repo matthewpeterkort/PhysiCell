@@ -38,7 +38,7 @@ void Run_Output::Directory_Lease::acquire(const std::string& path)
         const auto name = entry.path().filename().string();
         if (name == snapshot_paths::run_summary || snapshot_paths::is_manifest(name) ||
             name == snapshot_paths::lineage_events || name == snapshot_paths::fate_events ||
-            name == snapshot_paths::medium_events)
+            name == snapshot_paths::medium_events || name == snapshot_paths::wash_cells || name == snapshot_paths::wash_cargo)
             throw std::invalid_argument("Output directory already contains published results: " + entry.path().string());
     }
 }
@@ -62,6 +62,7 @@ void Run_Output::check_checkpoint_path(const std::filesystem::path& path,
         (directly_in_output && ((writes_summary && name == snapshot_paths::run_summary) ||
                                 (settings.track_lineage && (name == snapshot_paths::lineage_events || name == snapshot_paths::fate_events)) ||
                                 (settings.track_medium && name == snapshot_paths::medium_events) ||
+                                (!settings.plate_washes.empty() && (name == snapshot_paths::wash_cells || name == snapshot_paths::wash_cargo)) ||
                                 (settings.enable_full_saves && snapshot_paths::is_snapshot_file(name)))))
         throw std::invalid_argument("Checkpoint path conflicts with simulation output: " + path.string());
 }
@@ -79,6 +80,20 @@ void Run_Output::start(const PhysiCell_Settings& settings, const Run_Options& op
         lineage.imbue(std::locale::classic());
         lineage << "time,event,cell_id,daughter_id\n";
     }
+    if (!settings.plate_washes.empty())
+    {
+        const auto folder = std::filesystem::path(settings.folder);
+        wash.open(folder / snapshot_paths::wash_cells);
+        cargo.open(folder / snapshot_paths::wash_cargo);
+        for (auto* table : {&wash, &cargo})
+        {
+            table->exceptions(std::ios::failbit | std::ios::badbit);
+            table->imbue(std::locale::classic());
+            *table << std::setprecision(17);
+        }
+        wash << "time,cell_id,generation,plate_gap_um,plate_attached,dead,discarded\n";
+        cargo << "time,cell_id,generation,quantity,amount_fmol\n";
+    }
     if (settings.track_medium)
     {
         medium.open(std::filesystem::path(settings.folder) / snapshot_paths::medium_events);
@@ -88,6 +103,29 @@ void Run_Output::start(const PhysiCell_Settings& settings, const Run_Options& op
     }
     until_snapshot = settings.full_save_interval;
     until_checkpoint = options.checkpoint_interval.value_or(0);
+}
+
+void Run_Output::write_wash(double time, const BioFVM::wash_receipt& receipt)
+{
+    std::size_t i = 0;
+    for (const auto& cell : receipt.cells)
+    {
+        wash << time << ',' << cell.id << ',' << cell.generation << ',' << cell.plate.gap_um << ','
+             << cell.plate.attached << ',' << cell.dead << ',' << cell.discarded << '\n';
+        if (!cell.discarded) continue;
+        lineage << std::setprecision(17) << time << ",wash_loss," << cell.id << ",\n";
+        for (const auto& name : receipt.quantities)
+        {
+            const auto amount = receipt.amounts.at(i++);
+            if (amount != 0)
+                cargo << time << ',' << cell.id << ',' << cell.generation << ',' << std::quoted(name, '"', '"')
+                      << ',' << amount << '\n';
+        }
+    }
+    if (i != receipt.amounts.size()) throw std::logic_error("Unmatched wash inventory");
+    wash.flush();
+    cargo.flush();
+    lineage.flush();
 }
 
 void Run_Output::write_medium(double time, std::span<const BioFVM::Medium_Receipt> receipts)

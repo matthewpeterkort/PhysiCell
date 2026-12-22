@@ -82,6 +82,7 @@ namespace BioFVM { class Microenvironment; }
 
 #include "cycle.h"
 #include "simulation/cell/biology.h"
+#include "simulation/cell/plate_parameters.h"
 
 namespace PhysiCell{
 
@@ -442,6 +443,7 @@ class Phenotype
     std::shared_ptr<const Protein_Synthesis_Config> protein_synthesis;
 	BioFVM::growth_control growth;
 	BioFVM::hypoxia_response hypoxia;
+    BioFVM::plate_parameters plate;
 	BioFVM::real matrix_guidance{};
 	
 	Cell_Integrity cell_integrity; 

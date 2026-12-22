@@ -38,6 +38,7 @@ from .config import (
 )
 from .protein import ProteinSynthesis, validate_model_settings
 from .runner import RunResult, _simulate
+from .plate import PlateAttachment, PlateWash, validate_plate
 
 
 def _valid_seed(seed: int) -> bool:
@@ -191,6 +192,7 @@ class CellType:
         growth: GrowthControl | None = None,
         adaptation: HypoxiaResponse | None = None,
         matrix_response: ContactGuidance | None = None,
+        plate_attachment: PlateAttachment | None = None,
     ) -> None:
         """Update supplied settings. A cycle or sequence replaces its previous value."""
         updates = Phenotype(
@@ -198,11 +200,11 @@ class CellType:
             secretion=secretion, metabolism=metabolism, growth=growth,
             intracellular_chemistry=intracellular_chemistry,
             protein_synthesis=protein_synthesis,
-            adaptation=adaptation, matrix_response=matrix_response,
+            adaptation=adaptation, matrix_response=matrix_response, plate_attachment=plate_attachment,
         )._settings()
         existing = self._definition.setdefault("phenotype", {})
         for key in ("cycle", "metabolism", "intracellular_chemistry", "protein_synthesis",
-                    "growth", "adaptation", "matrix_response"):
+                    "growth", "adaptation", "matrix_response", "plate_attachment"):
             if key in updates:
                 existing[key] = updates.pop(key)
         motility_options = updates.get("motility", {}).get("options", {})
@@ -247,6 +249,7 @@ class Model:
         buffer_model: BufferModel | None = None,
         track_lineage: bool | None = None,
         track_medium: bool | None = None,
+        plate_washes: Sequence[PlateWash] | None = None,
         settings: Mapping[str, Any] | None = None,
         input_root: str | PathLike[str] | None = None,
     ):
@@ -273,6 +276,8 @@ class Model:
             if not isinstance(buffer_model, BufferModel):
                 raise TypeError("buffer_model must be a BufferModel")
             self.settings["buffer_model"] = buffer_model._settings()
+        if plate_washes is not None:
+            self.settings["plate_washes"] = [asdict(wash) for wash in plate_washes]
         if track_medium is not None:
             if type(track_medium) is not bool:
                 raise TypeError("track_medium must be a boolean")
@@ -401,6 +406,7 @@ class Model:
             chemistry = definition.get("phenotype", {}).get("intracellular_chemistry", {})
             if chemistry and "substeps" in chemistry:
                 _substeps(chemistry["substeps"])
+        validate_plate(self.settings)
         validate_model_settings(self.settings)
 
     def simulate(

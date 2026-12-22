@@ -48,6 +48,12 @@ void append_measurement(std::vector<initial_measurement>& values, Cell_Definitio
     }
     else if (label == "phase_elapsed")
         item.quantity = measured_quantity::elapsed;
+    else if (label == "plate_gap_um" || label == "plate_attached")
+    {
+        if (!definition.phenotype.plate.enabled || (label == "plate_attached" && value != 0 && value != 1))
+            throw std::invalid_argument("Plate measurements require plate_attachment and a binary plate_attached value");
+        item.quantity = label == "plate_gap_um" ? measured_quantity::plate_gap : measured_quantity::plate_attached;
+    }
     else if (!c)
         throw std::invalid_argument("Missing intracellular chemistry for " + std::string(label));
     else if (label.starts_with("pool_fmol."))
@@ -108,9 +114,23 @@ void append_measurement(std::vector<initial_measurement>& values, Cell_Definitio
 }
 
 void validate_measurements(std::span<const initial_measurement> row, Cell_Definition& definition,
-                           unsigned int phase)
+                           unsigned int phase, double depth_um)
 {
     const auto& c = definition.phenotype.intracellular_chemistry;
+    const auto& plate = definition.phenotype.plate;
+    if (plate.enabled)
+    {
+        auto gap = plate.initial_gap_um;
+        auto attached = plate.initially_attached;
+        for (const auto& item : row)
+        {
+            if (item.quantity == measured_quantity::plate_gap) gap = item.value;
+            if (item.quantity == measured_quantity::plate_attached) attached = item.value != 0;
+        }
+        if (gap > depth_um) throw std::invalid_argument("Measured plate gap exceeds medium depth");
+        if (attached && gap > 0)
+            throw std::invalid_argument("An attached cell needs zero plate gap");
+    }
     if (!c || !c->replication)
         return;
     const auto& replication = *c->replication;

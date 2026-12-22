@@ -420,6 +420,12 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     }
     if (snapshot.tracks_hypoxia)
         add("hypoxia_memory", "none", 1);
+    if (snapshot.tracks_plate)
+    {
+        add("plate_gap_um", "micron", 1);
+        add("plate_attached", "none", 1);
+        add("plate_floor_contact", "none", 1);
+    }
     const auto& custom = schema.custom_data;
     for (int i = 0; i < custom.scalar_count(); ++i)
     {

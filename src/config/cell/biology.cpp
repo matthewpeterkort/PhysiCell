@@ -26,6 +26,33 @@ BioFVM::real positive(Config_Node node, const char* name, double fallback = 0)
     return value;
 }
 
+BioFVM::plate_parameters read_attachment(Config_Node node)
+{
+    if (node.members().empty()) return {};
+    for (const auto& [key, value] : node.members())
+        if (key != "initial_gap_um" && key != "settling_um_per_min" && key != "initially_attached" &&
+            key != "attachment_per_min" && key != "detachment_per_min" && key != "division" && key != "death")
+            throw std::invalid_argument("Unknown plate_attachment setting " + key);
+    const auto amount = [&](const char* key) {
+        const double value = node.require(key).as_double();
+        if (!std::isfinite(value) || value < 0 || value > BioFVM::largest_real || (value && !std::isnormal(BioFVM::real(value))))
+            throw std::invalid_argument(std::string("Invalid plate_attachment ") + key);
+        return BioFVM::real(value);
+    };
+    const auto release = [&](const char* key, std::string_view other) {
+        const std::string_view policy = node.require(key).as_string();
+        if (policy != other && policy != "release")
+            throw std::invalid_argument(std::string("Invalid plate_attachment policy for ") + key);
+        return policy == "release";
+    };
+    BioFVM::plate_parameters p{amount("initial_gap_um"), amount("settling_um_per_min"), amount("attachment_per_min"),
+                              amount("detachment_per_min"), true, node.require("initially_attached").as_bool(),
+                              release("division", "inherit"), release("death", "retain")};
+    if ((p.initial_gap_um > 0 && p.initially_attached) || !std::isfinite(p.attachment_per_min + p.detachment_per_min))
+        throw std::invalid_argument("Invalid plate_attachment gap or sum of rates");
+    return p;
+}
+
 BioFVM::response_curve curve(Config_Node node)
 {
     return {positive(node.require("half_response"), "half_response"), positive(node.get("power"), "power", 1)};
@@ -35,6 +62,8 @@ BioFVM::response_curve curve(Config_Node node)
 void configure_cell_biology(Cell_Definition& cell, Config_Node phenotype, const BioFVM::Microenvironment& field)
 {
     auto& p = cell.phenotype;
+    if (const auto plate = phenotype.get("plate_attachment"))
+        p.plate = read_attachment(plate);
     if (const auto growth = phenotype.get("growth"))
     {
         for (const auto& [key, value] : growth.members())

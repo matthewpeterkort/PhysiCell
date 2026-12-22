@@ -97,6 +97,76 @@ option adds no cell state or checkpoint bytes. Disabled runs skip the
 reductions and file. Legacy per-field evaporation changes concentration
 only and cannot account for physical volume loss.
 
+### Plate attachment and wash loss
+
+Use `phenotype.plate_attachment` on every participating type, or
+`PlateAttachment(...)` on the Python phenotype. All fields below are
+required. Omission inherits the parent's settings, and an empty mapping
+clears them. The [two-cell fixture](../examples/flat_well/attachment.yaml)
+uses synthetic coefficients and an independent tracer.
+
+```yaml
+plate_attachment:
+  initial_gap_um: 50
+  initially_attached: false
+  settling_um_per_min: 5
+  attachment_per_min: 0.08
+  detachment_per_min: 0.01
+  division: inherit
+  death: release
+```
+
+A positive gap is clearance above the floor. Zero means surface contact.
+Only a cell at zero gap can be attached. The optional plate state in a
+mixed planar well leaves XY motion, volume and transport kinetics intact.
+For imported or inserted cells the CSV columns `plate_gap_um` and
+`plate_attached` (0 or 1) override the type. Gaps outside the medium,
+negative speeds or rates and attached cells above the floor are invalid.
+
+At each diffusion step a live cell settles at the specified velocity
+until contact. Only the remaining time enters the binding calculation.
+For attachment and detachment rates a and b, the transition probability
+from unbound to attached over t minutes of contact is
+a × (1 − exp(−(a+b)t))/(a+b). Substitute b for the prefactor a when
+starting attached. With both rates zero the state is unchanged. This is
+the exact endpoint distribution of a reversible two-state process. It
+does not count intervening attachment events. A detached cell remains on
+the floor. Zero attachment suppresses binding without preventing arrival.
+
+Both daughters inherit clearance. `division: inherit` preserves attachment
+and `division: release` unbinds both. At death `retain` freezes the state
+and `release` also unbinds the cell. Relocation preserves the state.
+Changing type preserves the physical state and switches subsequent rates.
+Ingestion or fusion removes the target and keeps the actor's state
+where the underlying model permits the interaction. Existing limits on
+chemistry and lineage still apply. A checkpoint preserves the versioned
+state and the diffusion clock. The three snapshot columns are
+`plate_gap_um`, `plate_floor_contact` and `plate_attached`.
+
+Add `plate_washes` at the root of native YAML and enable `track_lineage`.
+The equivalent Python keyword accepts a list of `PlateWash` records.
+In a study, use `protocol.plate_washes`. All three fractions are
+probabilities per cell conditional on a physical withdrawal. They apply
+once per wash, independent of the number of substrates.
+
+```yaml
+track_lineage: true
+plate_washes:
+  - {time: 30, remove_suspended: 1, remove_unbound: 0.5, remove_attached: 0}
+```
+
+Each time must match one positive withdrawal on every substrate, with
+the same fraction and action. A wash cannot coincide with evaporation.
+The pre-exchange frame comes first. Insertions are then applied, followed
+by one retention decision per cell, removal, medium update and transport.
+The lineage event `wash_loss` is timestamped at that boundary. A live
+loss is distinct from death. Removed cells do not lyse into the bath.
+`wash_cells.csv` lists all exposed IDs and generations. `wash_cargo.csv`
+lists nonzero discarded membrane, chemical and DNA amounts in fmol.
+Those amounts already enter the cumulative removal ledger. Reaction
+extents are history and are excluded from cargo. Do not carry a pre-wash
+image forward as a post-wash observation.
+
 ### Extracellular buffer readout
 
 Add top-level `buffer_model` to compute an equilibrium extracellular pH readout from an explicitly declared acid-equivalent concentration field. In Python use `BufferModel(acid_field=..., initial_ph=..., water_p_kw=..., components=[BufferComponent(...), ...])` with `Model(..., buffer_model=...)`; in YAML add the corresponding `buffer_model` block. `acid_field` must name an existing concentration field; `initial_ph` must be between zero and 14; `water_p_kw` must be positive; and there must be one to eight uniquely named components. A `closed` component requires positive `total_mM` and zero `co2_mM`; an `open_co2` component requires positive `co2_mM` and zero `total_mM`; every `pka` must be positive and at most 14. Invalid names, duplicate components, wrong kinds and nonfinite values are rejected at both Python and native entry points.

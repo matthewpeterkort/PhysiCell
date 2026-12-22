@@ -73,6 +73,7 @@
 #include <vector>
 #include "engine/run_settings.h"
 #include "simulation/population.h"
+#include "simulation/population/plate_wash.h"
 #include "simulation/field.h"
 #include "output/snapshot_format.h"
 
@@ -115,6 +116,7 @@ public:
                         Async_Snapshot_Writer& writer, Insertion_Requirements insertions);
     std::vector<BioFVM::lineage_event> advance(double time, bool track_lineage,
                                               std::vector<BioFVM::Medium_Receipt>* receipts);
+    BioFVM::wash_receipt wash(const BioFVM::plate_wash& operation);
     std::uint64_t insert(std::span<const BioFVM::scheduled_cell> batch,
                          std::span<const BioFVM::initial_measurement> measurements);
     void transfer_state(checkpoint::Archive& archive);

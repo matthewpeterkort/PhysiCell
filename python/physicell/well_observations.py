@@ -12,6 +12,7 @@ from .assay import _save_cell_readouts
 from .lineage import ObservedCohort, WellHistory, read_events, sister_contrasts, transition_rows
 from .microscopy import Reporter, maternal_mean, nuclear_coverage, project_nuclei
 from .well_material import BathLedger, medium_receipts
+from .well_plate import WashLog
 from .withdrawal import WithdrawalTracks
 
 
@@ -319,6 +320,8 @@ def observe_well(study, case, directory, frames):
     commits = (medium_receipts(directory / "native" / "medium_events.csv", case.model, initial)
                if study.protocol.track_medium else None)
     bath = BathLedger(study, case, commits=commits)
+    wash = (WashLog(directory / "native", study.protocol.plate_washes, history.events, bath.weights)
+            if study.protocol.plate_washes else None)
     baseline = {}
     predictions, reconciliation, material_rows, crossings, channels, density, local_fields = [], [], [], [], [], [], []
     fields = {field.name: field for field in plan.fields}
@@ -341,6 +344,8 @@ def observe_well(study, case, directory, frames):
         reconciled = history.reconcile(t, ids, dead)
         reconciliation.append(reconciled)
         material = bath.sample(frame, t)
+        if wash:
+            wash.sample(t, history, bath)
         for compartment, amounts in material.items():
             material_rows.extend({"time_min": t, "compartment": compartment, "quantity": name, "fmol": amount}
                                  for name, amount in amounts.items())
@@ -442,6 +447,8 @@ def observe_well(study, case, directory, frames):
             for key in ("insertion", "division", "death_onset", "live_removal", "corpse_removal"):
                 row[key] = reconciled[key] if field == "well" else None
             predictions.append(row)
+    if wash:
+        write_rows(directory / "wash_census.csv", wash.finish())
     if history.cursor != len(history.events):
         raise ValueError("Unmatched events beyond final frame")
     if withdrawal:

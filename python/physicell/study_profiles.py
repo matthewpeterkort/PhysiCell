@@ -221,7 +221,7 @@ def resolve_profiles(cell: Profile, compound: Profile, condition: Profile, *addi
         settings = _resolve(native, records, values, used)
         if unused := set(values).difference(used):
             raise ValueError(f"Unused measurements {sorted(unused)}")
-        if set(settings).intersection({"medium_schedule", "boundary_schedule", "domain", "save", "initial_conditions"}):
+        if set(settings).intersection({"medium_schedule", "plate_washes", "boundary_schedule", "domain", "save", "initial_conditions"}):
             raise ValueError("The study protocol owns geometry, seeding, sampling and interventions")
         for definition in settings["cell_definitions"]:
             chemistry = definition["phenotype"].get("intracellular_chemistry")

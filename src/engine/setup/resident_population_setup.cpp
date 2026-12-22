@@ -315,6 +315,23 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
         if (type.hypoxia.threshold > 0 && settings.time_units != "min")
             throw std::invalid_argument("Hypoxia response requires min units");
     }
+    const auto on_plate = [](const auto& definition) { return definition->phenotype.plate.enabled; };
+    if (std::any_of(definitions.ordered.begin(), definitions.ordered.end(), on_plate) || !settings.plate_washes.empty())
+    {
+        if (!std::all_of(definitions.ordered.begin(), definitions.ordered.end(), on_plate))
+            throw std::invalid_argument("Plate experiments require plate_attachment on all cell types");
+        for (const auto& definition : definitions.ordered)
+        {
+            if (definition->phenotype.plate.initial_gap_um > microenvironment.mesh.dz)
+                throw std::invalid_argument("Initial plate gap exceeds the medium depth");
+            initial.plate.push_back(definition->phenotype.plate);
+        }
+        if (settings.time_units != "min" || (settings.space_units != "micron" && settings.space_units != "um" &&
+                                              settings.space_units != "µm"))
+            throw std::invalid_argument("Plate attachment requires minutes and microns");
+        if (!planar)
+            throw std::invalid_argument("Plate clearance requires a planar mixed well");
+    }
     if (initial.track_lineage &&
         (std::any_of(initial.interaction_rates.begin(), initial.interaction_rates.end(),
                      [](const auto& rate) { return rate.fusion > 0; }) ||
@@ -583,7 +600,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
             while (i < initial.measurements.size() && initial.measurements[i].row == slot)
                 ++i;
             validate_measurements(std::span(initial.measurements).subspan(begin, i - begin),
-                                  *definitions.ordered[cell.type], cell.phase - initial.types[cell.type].live_phase);
+                                  *definitions.ordered[cell.type], cell.phase - initial.types[cell.type].live_phase,
+                                  microenvironment.mesh.dz);
         }
 		if (initial.linked_mechanics())
 		{

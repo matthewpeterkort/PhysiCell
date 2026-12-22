@@ -1,6 +1,6 @@
 # Flat-well assay implementation plan
 
-**Execution record.** [W0 passed the fixed-volume balances](well-progress.md#w0--untreated-controls-and-balances). W1 is active. Follow the [current evidence and remaining work](well-progress.md).
+**Execution record.** [W0 and W1 passed their matched controls](well-progress.md). W2 is active. Follow the [current evidence and remaining work](well-progress.md).
 
 The [drug-response integration plan](well-drug-response-plan.md) defines
 the next implementation work and its evidence requirements. This document

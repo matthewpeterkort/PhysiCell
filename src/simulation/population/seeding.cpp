@@ -25,6 +25,7 @@ static KOKKOS_FUNCTION resident_cell_state& seed_resident_row(const resident_vie
     cell.id = id;
     view.volumes[slot] = seed.volume;
     view.hypoxia.reset(slot, view.types[cell.type].hypoxia);
+    if (view.plate) view.plate[slot] = plate_attachment::seed(view.plate_types[cell.type]);
     view.lineage.seed(slot, id);
     resident_seed_columns(view, slot, seed);
     if (view.attacks)
@@ -217,8 +218,12 @@ static void apply_measurements(resident_view view, cell_slot first, std::span<co
                 chemistry.seed(slot, cell.type, cell.phase, cell.total_volume, view.seed, cell.id);
             }
             for (auto j = i; j < end; ++j)
-                if (values[j].quantity == measured_quantity::elapsed)
-                    cell.elapsed = values[j].value;
+            {
+                const auto& value = values[j];
+                if (value.quantity == measured_quantity::elapsed) cell.elapsed = value.value;
+                if (value.quantity == measured_quantity::plate_gap) view.plate[slot].gap_um = value.value;
+                if (value.quantity == measured_quantity::plate_attached) view.plate[slot].attached = value.value != 0;
+            }
             if (!chemistry.profiles)
                 return;
             const chemical_seed seed{chemistry.profiles[cell.type], chemistry.species,

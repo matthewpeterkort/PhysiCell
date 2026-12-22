@@ -5,6 +5,7 @@
 #include "simulation/cell/replication_forks.h"
 #include "simulation/cell/intrinsic_apoptosis.h"
 #include "simulation/cell/binomial.h"
+#include "simulation/cell/plate_attachment.h"
 
 #include <gtest/gtest.h>
 
@@ -1739,4 +1740,44 @@ TEST(CountedBinding, RoundingAnAssemblyDoesNotChargeUnrelatedDepletedPoolsAgain)
     EXPECT_EQ(w.remaining[0], 0);
     EXPECT_NEAR(w.remaining[1] / one, 1.5, 1e-5);
     EXPECT_NEAR(w.remaining[2] / one, 1, 1e-5);
+}
+
+TEST(PlateAttachment, TimeAboveTheFloorCannotBind)
+{
+    plate_parameters p{15, 10, 2, 1, true, false, true, true};
+    auto cell = plate_attachment::seed(p);
+    EXPECT_EQ(cell.transition(p, 1), 0);
+    EXPECT_EQ(cell.gap_um, 5);
+    const auto binds = cell.transition(p, 1);
+    EXPECT_EQ(cell.gap_um, 0);
+    EXPECT_NEAR(binds, (1 - std::exp(-1.5)) * 2 / 3, 1e-7);
+    cell.attached = true;
+    EXPECT_NEAR(cell.transition(p, 1), (1 - std::exp(-3.0)) / 3, 1e-7);
+    plate_attachment daughter{};
+    cell.divide(daughter, p);
+    EXPECT_FALSE(cell.attached);
+    EXPECT_FALSE(daughter.attached);
+    cell.attached = true;
+    cell.on_death(p);
+    EXPECT_FALSE(cell.attached);
+}
+
+TEST(PlateAttachment, CountsConvergeToTheSameReversibleBindingLaw)
+{
+    const plate_parameters p{10, 8, real(0.4), real(0.1), true, false, false, false};
+    constexpr unsigned count = 25000;
+    const plate_wash wash{4, 1, 1, 0};
+    for (const unsigned subdivisions : {1u, 4u, 16u})
+    {
+        unsigned retained = 0;
+        for (unsigned id = 0; id < count; ++id)
+        {
+            auto cell = plate_attachment::seed(p);
+            for (unsigned i = 0; i < 4 * subdivisions; ++i)
+                cell.advance(p, real(1) / subdivisions, 17, i, id);
+            retained += !cell.discarded(wash, 17, 4 * subdivisions, id);
+        }
+        const double expected = 0.8 * (1 - std::exp(-0.5 * (4 - 1.25)));
+        EXPECT_NEAR(double(retained) / count, expected, 0.016);
+    }
 }

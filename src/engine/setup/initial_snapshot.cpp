@@ -16,6 +16,18 @@ using namespace BioFVM;
 void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_Setup& initial)
 {
     snapshot.tracks_lineage = initial.track_lineage;
+    snapshot.tracks_plate = !initial.plate.empty();
+    if (snapshot.tracks_plate)
+    {
+        snapshot.plate.reserve(snapshot.size());
+        for (std::size_t row = 0; row < snapshot.size(); ++row)
+            snapshot.plate.push_back(plate_attachment::seed(initial.plate[snapshot.cell(row).type]));
+        for (const auto& value : initial.measurements)
+        {
+            if (value.quantity == measured_quantity::plate_gap) snapshot.plate[value.row].gap_um = value.value;
+            if (value.quantity == measured_quantity::plate_attached) snapshot.plate[value.row].attached = value.value != 0;
+        }
+    }
     snapshot.tracks_hypoxia = std::any_of(initial.types.begin(), initial.types.end(),
         [](const auto& type) { return type.hypoxia.threshold > 0; });
     if (!initial.metabolism.membrane.empty() && !initial.types.empty())
@@ -42,6 +54,8 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
             }
         }
     }
+    if (snapshot.tracks_plate && !initial.metabolism.membrane.empty())
+        snapshot.chemical_removed.resize(initial.metabolism.membrane.size() / initial.types.size());
     const auto& chemistry = initial.chemistry;
     if (!chemistry.profiles.empty())
     {

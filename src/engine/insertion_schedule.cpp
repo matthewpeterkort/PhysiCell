@@ -53,7 +53,7 @@ Insertion_Schedule Insertion_Schedule::load(Config_Node schedule, const Microenv
                 return;
             auto& definition = *definitions.ordered[batch.back().type];
             validate_measurements(std::span(item.measurements).subspan(first), definition,
-                                  definition.phenotype.cycle.data.current_phase_index);
+                                  definition.phenotype.cycle.data.current_phase_index, field.mesh.dz);
             first = item.measurements.size();
         };
         load_scheduled_positions_csv(path, [&](std::string_view name, const std::array<double, 3>& position) {

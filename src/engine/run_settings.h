@@ -1,6 +1,8 @@
 #pragma once
 
 #include "extensions/plan.h"
+#include "simulation/cell/plate_parameters.h"
+#include <vector>
 
 #include <cstddef>
 #include <optional>
@@ -36,6 +38,7 @@ struct PhysiCell_Settings
     double full_save_interval = 60;
     bool track_lineage = false;
     bool track_medium = false;
+    std::vector<BioFVM::plate_wash> plate_washes;
     bool enable_full_saves = false;
     bool disable_automated_spring_adhesions = false;
     unsigned int gpu_mechanics_bin_width = 10;

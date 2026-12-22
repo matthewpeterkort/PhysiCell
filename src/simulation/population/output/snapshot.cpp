@@ -218,7 +218,7 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, residen
     if (!p.compact_snapshots || !p.capture_contacts || p.view.custom_width || p.view.attacks || p.view.rule_state.rate_width ||
         p.view.substrate_profiles || p.view.affinity_profiles || p.view.attachment_limits || p.view.internalized_substrates ||
         p.view.metabolism.width || p.view.intracellular || p.view.chemistry || p.view.buffer.enabled() ||
-        p.view.biosynthesis.enabled() || p.view.hypoxia || p.view.lineage ||
+        p.view.biosynthesis.enabled() || p.view.hypoxia || p.view.lineage || p.view.plate ||
         !p.view.orientation || !p.view.pressure ||
         count < resident_transfer_rows)
         return 0;
@@ -616,6 +616,12 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     {
         snapshot.tracks_biosynthesis = false;
         snapshot.biosynthesis_rates.clear();
+    }
+    snapshot.tracks_plate = p.view.plate != nullptr;
+    if (snapshot.tracks_plate)
+    {
+        snapshot.plate.resize(count);
+        if (count) download_bytes(snapshot.plate.data(), p.view.plate, count * sizeof(plate_attachment));
     }
     snapshot.tracks_hypoxia = bool(p.view.hypoxia);
     snapshot.tracks_lineage = bool(p.view.lineage);

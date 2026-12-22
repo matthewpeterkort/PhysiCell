@@ -4,7 +4,7 @@ The [execution plan](flat-well-assay-plan.md#execution-order) owns the dependenc
 
 ## Current state
 
-W0 passed for the fixed-volume fixture. W1 is active. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
+W0 and W1 passed their matched controls. W2 is active. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
 
 W2 needs the attached state. Develop W3, W4 and W6 before the shared W8 controls. Then exercise W5, W7, W9, W10, W11 and repeat W12 with the integrated configuration. The separate [Python inventory](experiment-capabilities.md) defines workflow opportunities outside these work packages.
 
@@ -37,6 +37,22 @@ Run [the baseline driver](well-study.md#check-vehicle-handling-and-actual-delive
 The baseline always retains a viable resident through medium replacement. With active cell–cell springs disabled the control pair still has one seeded population and no state for adhesion to the plate. Compare one cell on the surface with one suspended cell at unchanged medium and seed. Require full or zero suspension removal to change the live census by one or zero, with no change to death counts. Verify discarded molecular cargo at native commit and replay the intervention on both sides. Then repeat the W0 trio.
 
 A [settling column study](https://aiche.onlinelibrary.wiley.com/doi/10.1002/btpr.432) measured different velocities across cell lines. [Suspension depletion](https://pubmed.ncbi.nlm.nih.gov/23099065/) followed adhesion separately from rinsing. These support distinguishing arrival, attachment and losses at washing. The example rates remain synthetic.
+
+### Results
+
+| Check | Evidence |
+| --- | --- |
+| First failure | With the W0 binary the two-solute [attachment experiment](../examples/flat_well/attachment.yaml) retained both cells despite the requested wash. ARC 11812596 and SYCL had no removal event. |
+| Mechanism | Plate state tracks free clearance separately from reversible binding. Only elapsed contact time counts toward binding. The same two-state law on 25,000 simulated cells passed the independent probability at 1, ¼ and ¹⁄₁₆ min steps in FP32 and FP64. Each enabled slot uses 8 or 16 bytes. The shared type record kept its original size. |
+| Lost cargo | ARC 11812631 removed live ID 0 at minute 2 and retained bound ID 1. Discarded tracer comprised 0.0039994 fmol in the membrane pool and 0.001 fmol in a second pool. No death or lysis occurred. Zero wash probability and omitted wash both retained two. |
+| Failed checks and fixes | An early implementation bloated every resident type. Moving parameters into an optional array restored the layout assertions. A later profile using `release` exposed a C string comparison by address. A value comparison and release–reattachment regression fixed it. |
+| Coupled wells | [Plate driver](well-study.md#measure-attachment-and-viable-wash-losses), ARC 11812638 FP32 and 11812639 FP64, 24 cases per job. See `build/wells/<job>/data/plate/summary.csv`. After a division, ID 0 was suspended and ID 2 was at the floor at minute 30. With seed 17 ID 2 remained unbound and three cells survived. With seed 29 it was attached and four survived. Neither seed had deaths. The count histories matched across precisions. Peak residuals were 4.214 × 10⁻⁸ and 9.021 × 10⁻¹⁷ fmol. |
+| Regression and cost | 60 host molecular tests, 12 native plate cases on CUDA and SYCL CPU including a coincident insertion, restart, slot reuse, death and two daughter fates, 278 Python tests and 12 skipped, host checks passed. FP32 native totals for eight matched fresh and eight washed wells were 0.655 s each. All 15,031 compared W0 binary and non-timing CSV files matched after the extension. |
+| Scope | The mixed well uses a reduced vertical clearance. It does not resolve collisions during settling, pipette shear or individual adhesion bonds. Death can retain or release attachment. Changing type preserves state, and existing prohibitions on unsupported fusion or uptake of another cell still apply. |
+
+## W2 · Independent spreading
+
+Compare two physically identical cells just beyond their spherical contact distance. Vary spread area at constant volume and measure the native contact, reaction and division. Then vary surface stiffness and ligand density at the same area. Verify that a force-sensitive consumer sees the change and that disabling the regulator removes the direct response. Repeat with new daughters and after a wash.
 
 ## Scientific scope and sources
 

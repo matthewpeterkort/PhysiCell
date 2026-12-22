@@ -6,6 +6,7 @@
 #include "cell/metabolic_parameters.h"
 #include "cell/chemistry_parameters.h"
 #include "cell/initial_measurement.h"
+#include "cell/plate_parameters.h"
 #include "extensions/plan.h"
 
 #include <algorithm>
@@ -75,6 +76,7 @@ struct Population_Setup
     std::vector<resident_cell> cells;
     std::vector<gpu_cell_location> locations;
     std::vector<resident_type> types;
+    std::vector<plate_parameters> plate;
     std::vector<resident_substrate> substrates;
     metabolic_program metabolism;
     chemistry_program chemistry;
