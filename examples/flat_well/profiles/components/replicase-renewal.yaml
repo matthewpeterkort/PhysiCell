@@ -1,0 +1,24 @@
+name: replicase-renewal
+revision: "1"
+evidence:
+  status: synthetic
+  source: Synthetic renewal of the catalytic subunit in the competition profile
+  condition: Same precursor budget and expression variability model as other fork enzymes
+  method: Replenish one initial pool per day at reference size with inherited expression capacity
+  conversion: Divide 0.0004 fmol by 1440 min. Charge four energy units per residue.
+  uncertainty: Amount, size, half-life, transcriptional fluctuations and inheritance are illustrative.
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        protein_synthesis:
+          proteins:
+            - name: replicase
+              synthesis_fmol_per_min: 2.777777777777778e-07
+              residues_per_protein: 2286
+              energy_per_protein: 9144
+              half_life_min: 1440
+              recycling_fraction: 0.75
+              translation_activity: {on_rate_per_min: 0.05, off_rate_per_min: 0.05, initial: stationary, daughter: inherit}
+          expression_capacities:
+            - {name: replicase_supply, targets: [replicase], log_sigma: 0.25, rho: 0.6}

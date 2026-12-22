@@ -258,6 +258,8 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
             view.chemistry.labels = columns.allocate<fork_label>(slots);
         if (chemistry.tracks_response)
             view.chemistry.response = columns.allocate<fork_response_state>(slots);
+        if (chemistry.tracks_handoff)
+            view.chemistry.handoff = columns.allocate<fork_handoff_state>(slots);
         if (chemistry.tracks_dormant_origins)
             view.chemistry.dormant_origins = columns.allocate<real>(slots);
         if (chemistry.tracks_fork_recovery)

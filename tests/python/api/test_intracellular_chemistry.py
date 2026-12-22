@@ -381,3 +381,38 @@ def test_damage_response_public_inputs_and_invalid_combinations(tmp_path):
         replace(forks.termination, extension_nt=True)
     with pytest.raises(ValueError):
         replace(forks.cleavage, rate_per_mM_min=-1)
+
+
+def test_polymerase_kinetics_are_explicit_and_distinct_from_the_bypass_pool(tmp_path):
+    from physicell import ForkPolymerase
+
+    base = ROOT / "examples/flat_well"
+    study = WellStudy.from_yaml(base / "study.yaml")
+    for component in ("fork-recovery", "drug-recovery-enzymes", "terminal-extension",
+                      "replicase-competition", "polymerase-handoff"):
+        study = study.with_profile(base / "profiles/components" / (component + ".yaml"))
+    model = next(study.resolve()).model
+    cell = model.get_cell_type("epithelial")
+    network = cell.phenotype.intracellular_chemistry
+    r = network.replication
+    f = r.forks
+    assert isinstance(f.polymerase, ForkPolymerase)
+    changed = replace(f, polymerase=replace(f.polymerase, analog_kcat_per_min=0),
+                      tolerance=replace(f.tolerance, handoff_per_mM_min=0))
+    cell.configure(intracellular_chemistry=replace(network, replication=replace(r, forks=changed)))
+    path = tmp_path / "competition.yaml"
+    path.write_text(model.to_yaml())
+    restored = Model.from_yaml(path).get_cell_type("epithelial").phenotype.intracellular_chemistry
+    assert restored.replication.forks == changed
+    with pytest.raises(ValueError, match="Km"):
+        replace(f.polymerase, nucleotide_km_mM=0)
+    with pytest.raises(ValueError, match="Handoff"):
+        replace(f, polymerase=None)
+    with pytest.raises(ValueError, match="handoff"):
+        replace(f.tolerance, handoff_per_mM_min=-1)
+    with pytest.raises(ValueError, match="analog_weight"):
+        replace(r, analog_weight=0.5)
+    for enzyme in ("absent", f.tolerance.polymerase, f.tolerance.bound_polymerase, r.nucleotide):
+        with pytest.raises(ValueError, match="distinct internal"):
+            invalid = replace(f, polymerase=replace(f.polymerase, enzyme=enzyme))
+            replace(network, replication=replace(r, forks=invalid))

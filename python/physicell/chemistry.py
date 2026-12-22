@@ -9,10 +9,10 @@ from sys import float_info
 from typing import Any, Literal
 
 from .biology import _read_bool
-from .fork_response import (ForkCleavage, ForkRemodeling, ForkRepriming, ForkTermination, ForkTolerance,
+from .fork_response import (ForkCleavage, ForkPolymerase, ForkRemodeling, ForkRepriming, ForkTermination, ForkTolerance,
                             validate_routes)
 
-_ROUTES = ("tolerance", "repriming", "remodeling", "cleavage", "termination")
+_ROUTES = ("polymerase", "tolerance", "repriming", "remodeling", "cleavage", "termination")
 
 
 def _substeps(value):
@@ -406,6 +406,7 @@ class ReplicationForks:
     recovery: ForkRecovery | None = None
     dormant_origins: DormantOrigins | None = None
     label_at_min: float | None = None
+    polymerase: ForkPolymerase | None = None
     tolerance: ForkTolerance | None = None
     repriming: ForkRepriming | None = None
     remodeling: ForkRemodeling | None = None
@@ -419,6 +420,8 @@ class ReplicationForks:
         if self.max_concurrent_forks is not None:
             _count(self.max_concurrent_forks, minimum=max(2, 2 * self.initial_fired_origins))
         _rates(self, (*_KINASES, *_FORK_REGULATORS, "origin_licensing", "additional_nucleotides_per_bp", "recovery", "dormant_origins", *_ROUTES))
+        if self.tolerance and self.tolerance.handoff_per_mM_min is not None and not self.polymerase:
+            raise ValueError("Handoff requires a replicative polymerase")
         if self.origin_licensing and self.origin_licensing.minimum_loaded_origins > self.licensed_origins:
             raise ValueError("Origin licensing checkpoint exceeds the number of sites")
         if any(r.source == "maintenance_shortfall" for name in _FORK_REGULATORS for r in getattr(self, name)):
@@ -476,6 +479,8 @@ class ReplicationForks:
             }
         if "origin_licensing" in values:
             values["origin_licensing"] = OriginLicensing._read(values["origin_licensing"])
+        if "polymerase" in values:
+            values["polymerase"] = ForkPolymerase._read(values["polymerase"])
         if "tolerance" in values:
             values["tolerance"] = ForkTolerance._read(values["tolerance"])
         if "repriming" in values:
@@ -553,14 +558,14 @@ class IntrinsicApoptosis:
     cleavage_per_mM_min: float
     mode: Literal["observe", "last_site_cleavage"]
     target_sites: int | None = None
-    pore_counting: Literal["continuous", "whole"] | None = None
+    pore_counting: Literal["continuous", "whole", "stochastic"] | None = None
     caspase9_timer: Caspase9Timer | None = None
 
     def __post_init__(self):
         _count(self.apaf_subunits)
         _rates(self, (*_PROTEINS, "cleavage_target", "mode", "pore_counting", "caspase9_timer"))
-        if self.pore_counting not in (None, "continuous", "whole"):
-            raise ValueError("pore_counting requires continuous or whole")
+        if self.pore_counting not in (None, "continuous", "whole", "stochastic"):
+            raise ValueError("pore_counting requires continuous, whole or stochastic")
         if (not self.cleavage_target or not self.mitochondrial_fraction or not self.cytosolic_fraction
                 or self.mitochondrial_fraction + self.cytosolic_fraction > 1):
             raise ValueError("Invalid apoptosis compartments or cleavage target")
@@ -568,6 +573,23 @@ class IntrinsicApoptosis:
             _count(self.target_sites)
         elif self.mode != "observe" or self.target_sites is not None:
             raise ValueError("Declare target_sites only for last_site_cleavage")
+
+    def validate_assembly(self, chemistry):
+        if self.pore_counting != "stochastic":
+            return
+        pore = self.pore
+        amount = next(s.initial_fmol for s in chemistry.species if s.name == pore) or 0
+        molecules = amount * 602_214_076
+        if (molecules > 1_000_000 or abs(molecules - round(molecules)) > 1e-8
+                or any(pore in rule.pools for rule in chemistry.division_partition)):
+            raise ValueError("Stochastic pores require whole initial molecules and automatic binomial partition")
+        sources = [r for r in chemistry.reactions if pore in r.products]
+        sinks = [r for r in chemistry.reactions if pore in r.reactants]
+        if (len(sources) != 1 or len(sinks) != 1 or sources[0].law != "mass_action"
+                or sources[0].products != {pore: 1} or sinks[0].law != "first_order"
+                or sinks[0].driver != pore or sinks[0].reactants != {pore: 1}
+                or sources[0].reactants != sinks[0].products):
+            raise ValueError("Stochastic pores need one binary association and its first-order reverse")
 
     def validate_pools(self, species):
         pools = {s.name: s.inventory for s in species if s.substrate is None and s.inventory}
@@ -631,6 +653,8 @@ class Replication:
               or self.forks.entry_phase == self.phase or (self.forks.stall_per_analog and not self.analog)
               or (self.initial_progress and not self.forks.initial_fired_origins)):
             raise ValueError("Fork-based replication derives capacity and needs compatible phases and pools")
+        elif self.forks.polymerase and (not self.analog or self.analog_weight not in (None, 1)):
+            raise ValueError("Polymerase competition requires an analog and excludes non-unit analog_weight")
 
     @classmethod
     def _read(cls, row: Mapping[str, Any]) -> Replication:
@@ -809,6 +833,7 @@ class IntracellularChemistry:
                 forks.origin_licensing.validate_pools(self.species, self.reactions, forks)
         if self.intrinsic_apoptosis:
             self.intrinsic_apoptosis.validate_pools(self.species)
+            self.intrinsic_apoptosis.validate_assembly(self)
             if (self.intrinsic_apoptosis.mode == "last_site_cleavage"
                     and self.replication and self.replication.death_rate_per_stress):
                 raise ValueError("Execution conflicts with a competing stress hazard")

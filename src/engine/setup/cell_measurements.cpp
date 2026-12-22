@@ -65,6 +65,12 @@ void append_measurement(std::vector<initial_measurement>& values, Cell_Definitio
             [&](const auto& rule) {
                 return rule.mode == "binomial" && rule.pools.size() == 1 && rule.pools.front() == name;
             });
+        if (c->apoptosis && c->apoptosis->pore_counting == Pore_Counting::stochastic && c->apoptosis->pore == name)
+        {
+            const double molecules = value * molecules_per_fmol;
+            if (molecules > counted_protein_maximum_molecules || std::abs(molecules - std::nearbyint(molecules)) > 1e-8)
+                throw std::invalid_argument("Stochastic pores require whole, representable initial molecules");
+        }
         if (partition != c->division_partition.end())
         {
             const double molecules = value * molecules_per_fmol;

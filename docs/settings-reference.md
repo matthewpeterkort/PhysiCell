@@ -615,6 +615,55 @@ coverage and remaining analog can stay bound in DNA. The checkpoint retains
 both cohorts through a restart. Daughters start with fresh fork counts and
 inherit only the configured unresolved tract burden and DNA material.
 
+### Competitive nucleotide incorporation and polymerase exchange
+
+Use [replicase-competition.yaml](../examples/flat_well/profiles/components/replicase-competition.yaml)
+with a named analog to limit synthesis by a catalytic pool. In Python the
+same block is `ReplicationForks(polymerase=ForkPolymerase(...), ...)`.
+The pool named by `enzyme` is the amount of accessible active replicase in
+fmol. It must be an internal species distinct from the substrates and the
+enzymes in the fork response. One effective enzyme represents the selected
+template sites on both strands. The [renewal example](../examples/flat_well/profiles/components/replicase-renewal.yaml)
+adds synthesis, turnover, finite protein costs and inherited expression variation.
+
+Set `nucleotide_km_mM` and `analog_km_mM` to positive Michaelis constants.
+Use positive `nucleotide_kcat_per_min` and nonnegative `analog_kcat_per_min`.
+Omit `analog_weight` or keep its neutral value of one. Without the
+polymerase block the original weighted competition and fork speed still apply.
+
+For live concentrations in mM let `x = [nucleotide] / Km_n` and
+`y = [analog] / Km_a`. Each accessible site can incorporate
+`(kcat_n x + kcat_a y) / (1 + x + y)` primary bases per minute. The
+fraction contributed by the analog is `kcat_a y / (kcat_n x + kcat_a y)`
+when there is productive flux. Zero analog turnover permits binding without
+incorporation. The existing fork speed caps motion in bp/min. Each moving
+front can use at most one enzyme, and the count of working sites cannot
+exceed the molecules available. Replicase is a catalyst. Base withdrawals,
+including the additional nucleotides, still limit the actual copying.
+Inspect the free pools, `dna_analog`, `replication_progress` and
+`analog_blocked_forks` together.
+
+Add [polymerase-handoff.yaml](../examples/flat_well/profiles/components/polymerase-handoff.yaml)
+after the competition and tolerance profiles. Set
+`ForkTolerance(handoff_per_mM_min=..., ...)` in Python. Each paid bypass
+tract increments `fork_bypasses` and moves one front from `fork_engaged`
+to `fork_handoff_waiting`. It holds its bypass enzyme and remains stalled.
+Available replicase molecules in excess of moving fronts drive exchange at
+the specified rate times their concentration. Only fronts waiting at the
+start of this substep can return, at most one per spare enzyme. Exchange
+returns the bypass enzyme, increments `fork_handoff_returned` and allows
+ordinary copying on the next substep. Zero blocks exchange. Omitting the
+rate returns the front immediately. The two handoff columns only exist in
+runs configured to track them.
+
+Finishing the aggregate template releases any remaining bound enzymes
+without counting additional restarts. Pulse marks follow the fronts through
+exchange. Checkpoints retain pending returns and marks. Division resets
+these counts and partitions the enzyme inventories. The handoff adds four
+scalars per slot, 16 bytes in single precision and 32 in double precision.
+The law approximates polymerase exchange at a primer terminus and does not
+resolve PCNA binding states or individual primer sequences.
+
 ### Dormant origins during S phase
 
 Add `replication.forks.dormant_origins` in YAML or pass a
@@ -653,8 +702,30 @@ concentration difference relaxes with rate `conductance × pores × (1/Vm + 1/Vc
 With `pore_counting: continuous` (the default), the mean pore count
 conducts. With `whole`, only its integer part conducts. Both modes keep
 the full amount in the chemical inventory. The [BAX example](../examples/flat_well/profiles/components/bax-traffic.yaml)
-adds reversible recruitment, pairing and assembly. Rounding conductance
-does not model stochastic opening or separate mitochondria.
+adds reversible recruitment, pairing and assembly.
+
+For rare openings choose `pore_counting: stochastic` in YAML or
+`IntrinsicApoptosis(pore_counting="stochastic", ...)` in Python. The
+[stochastic profile](../examples/flat_well/profiles/components/stochastic-pores.yaml)
+changes only that setting. Supply a single mass-action reaction forming one
+pore from two binding partners, and a first-order reaction returning those
+partners. Use the existing rates and regulators. Either rate may be zero.
+The pore pool must start with a whole number of complexes, at most one
+million, and uses automatic binomial partition at division. A separate
+partition rule for this pool is invalid.
+
+Each chemistry substep samples a Poisson association count from the
+opening reaction rate. For identical partners the propensity uses
+`N (N − 1)` in place of `N²` to exclude self-pairing. The partners are
+continuous pools. The shared budget grants only events for which both
+partners are available. Each original complex can dissociate with
+probability `1 − exp(−k Δt)`. Newly formed complexes can conduct after
+the chemistry update and become eligible for dissociation on the next one.
+The realized reaction extents, free precursors and pore counts remain
+visible in snapshots. The discrete model approximates a conducting unit.
+It does not resolve individual mitochondria or a distribution of pore sizes.
+Check the substep size when assembly or dissociation is fast.
+
 Each cytosolic molecule bound to `apaf` creates one `loaded_apaf` monomer
 equivalent. The available assembly amount is that pool divided by
 `apaf_subunits`, a rapid assembly approximation. `pro9` converts to

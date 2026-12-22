@@ -32,8 +32,10 @@ GLIOBLASTOMA = ROOT / "examples/glioblastoma/model.yaml"
 METABOLISM = ROOT / "examples/metabolism/model.yaml"
 STUDY = ROOT / "examples/flat_well/study.yaml"
 PROFILES = STUDY.parent / "profiles"
+# The study runners compose these into native models before --validate.
 STUDY_RECIPES = {STUDY, *(STUDY.parent / name for name in (
-    "multigeneration.yaml", "variation.yaml", "neighborhood.yaml"))}
+    "multigeneration.yaml", "variation.yaml", "neighborhood.yaml", "g1-challenge.yaml",
+    "damage-response.yaml", "stress-renewal.yaml", "rechallenge.yaml", "withdrawal.yaml"))}
 MODELS = sorted(
     path
     for path in (ROOT / "examples").rglob("*")
@@ -1214,7 +1216,9 @@ def test_native_chemistry_clock(tmp_path, value, valid):
 
 
 @pytest.mark.parametrize("defect", ["unknown_signal", "duplicate_yield", "bad_energy", "invalid_carrier",
-                                     "extension_count", "unknown_enzyme", "ambiguous_damage"])
+                                     "extension_count", "unknown_enzyme", "ambiguous_damage",
+                                     "handoff", "bad_km", "double_weight", "replicase_pool",
+                                     "pore_fraction", "pore_sink", "pore_reverse"])
 def test_damage_response_rejects_invalid_native_input(tmp_path, defect):
     from examples.flat_well.variation import comparison
 
@@ -1239,6 +1243,22 @@ def test_damage_response_rejects_invalid_native_input(tmp_path, defect):
         forks["termination"]["extension_nt"] = 1.5
     elif defect == "unknown_enzyme":
         forks["cleavage"]["nuclease"] = "missing"
+    elif defect.startswith("pore_"):
+        network["intrinsic_apoptosis"]["pore_counting"] = "stochastic"
+        if defect == "pore_fraction":
+            next(s for s in network["species"] if s["name"] == "BAX_pore")["initial_fmol"] = 0.5 / 602214076
+        elif defect == "pore_sink":
+            network["reactions"] = [r for r in network["reactions"] if r["name"] != "disassemble_pore"]
+        else:
+            next(r for r in network["reactions"] if r["name"] == "disassemble_pore")["products"] = {"BAX": 4}
+    elif defect == "handoff":
+        forks["tolerance"]["handoff_per_mM_min"] = 0
+    elif defect in {"bad_km", "double_weight", "replicase_pool"}:
+        forks["polymerase"] = dict(enzyme="POLH" if defect == "replicase_pool" else "RNR",
+                                   analog_km_mM=0 if defect == "bad_km" else 0.1, nucleotide_km_mM=0.01,
+                                   nucleotide_kcat_per_min=100, analog_kcat_per_min=50)
+        if defect == "double_weight":
+            network["replication"]["analog_weight"] = 0.1
     elif defect == "ambiguous_damage":
         network["dna_damage"] = {"lesions_per_min": 1}
     path = tmp_path / "invalid.yaml"

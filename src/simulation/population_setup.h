@@ -55,6 +55,7 @@ struct chemistry_program
     bool tracks_forks = false, tracks_apoptosis = false, tracks_contacts = false;
     bool tracks_labels = false;
     bool tracks_response = false;
+    bool tracks_handoff = false;
     bool tracks_fork_recovery = false, tracks_dormant_origins = false;
 };
 

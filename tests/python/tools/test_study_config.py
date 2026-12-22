@@ -58,7 +58,7 @@ def test_study_builders_take_kinetics_from_configuration():
     for directory in ("python/physicell", "examples", "scripts"):
         for path in sorted((ROOT / directory).rglob("*.py")):
             for key, value in _settings(ast.parse(path.read_text(encoding="utf-8"))):
-                if not isinstance(key, str) or not (key in INPUTS or key.endswith(("_per_min", "_per_mM_min"))):
+                if not isinstance(key, str) or not (key in INPUTS or key.endswith(("_per_min", "_per_mM_min", "_km_mM"))):
                     continue
                 if _fixed_number(value):
                     failures.append(f"{path.relative_to(ROOT)}:{value.lineno} {key}={ast.unparse(value)}")
@@ -85,3 +85,13 @@ def test_perturbation_keeps_the_supplied_cell_and_compound_inputs():
     assert next(r for r in result["reactions"] if r["name"] == "deamination")["rate"] == 0.043
     assert result["replication"]["analog_weight"] == 0
     assert drug["replication"]["analog_weight"] == 1
+
+    kinetic = study.with_profile(ROOT / "examples/flat_well/profiles/components/replicase-competition.yaml")
+    control = perturbation(kinetic, "no_incorporation")
+    cell = next(control.resolve()).model.get_cell_type("epithelial")
+    polymerase = cell.phenotype.intracellular_chemistry.replication.forks.polymerase
+    assert polymerase.analog_kcat_per_min == 0
+    cell = next(kinetic.resolve()).model.get_cell_type("epithelial")
+    original = cell.phenotype.intracellular_chemistry.replication.forks.polymerase
+    assert original.analog_kcat_per_min > 0
+    assert original.analog_km_mM == polymerase.analog_km_mM

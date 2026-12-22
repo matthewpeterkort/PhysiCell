@@ -1588,3 +1588,155 @@ TEST(ForkResponse, DelayedTerminalExcisionSharesNucleaseWithTractDegradation)
         EXPECT_NEAR((product + dna.analog_incorporated) / one, 4, 1e-5);
     }
 }
+
+TEST(ForkPolymerase, SiteCapacityDependsOnAbsolutePoolsEvenAtFixedSubstrateRatio)
+{
+    constexpr real one = real(1 / molecules_per_fmol);
+    fork_parameters f{.fmol_per_bp = one, .speed = 100};
+    f.polymerase = {0, 1, 2, 12, 6};
+    for (const real concentration : {real(0.25), real(1)})
+    {
+        // One catalytic site for two fronts. Both ligands have occupancy weight x.
+        const auto flux = polymerase_flux::compete(f, 2, one, 1, concentration, 2 * concentration);
+        EXPECT_NEAR(flux.analog_fraction, 1.0 / 3, 1e-6);
+        EXPECT_NEAR(flux.bp_per_min, 18 * concentration / (1 + 2 * concentration), 1e-5);
+    }
+    EXPECT_EQ(polymerase_flux::compete(f, 2, 0, 1, 1, 2).bp_per_min, 0);
+    f.polymerase.analog_kcat = 0;
+    const auto inhibitor = polymerase_flux::compete(f, 2, 2 * one, 1, 1, 2);
+    EXPECT_EQ(inhibitor.analog_fraction, 0);
+    EXPECT_NEAR(inhibitor.bp_per_min, 8, 1e-5);
+}
+
+TEST(ForkPolymerase, FundedBypassHoldsEnzymeAndLabelUntilExchange)
+{
+    constexpr real one = real(1 / molecules_per_fmol);
+    fork_parameters f{.fmol_per_bp = one, .speed = 10};
+    f.polymerase = {2, 1, 2, 12, 6};
+    auto& t = f.tolerance;
+    t.polymerase = 0;
+    t.bound_polymerase = 1;
+    t.tract_bp = 2;
+    t.speed_bp_per_min = 100;
+    t.handoff = true;
+    t.handoff_per_mM_min = std::log(real(2));
+    real pools[]{0, 4 * one, 4 * one};
+    fork_response_state s{};
+    s.engaged = s.polymerase_label.first = 4;
+    fork_handoff_state handoff{};
+    fork_response_step response{&s, pools, nullptr, 1 / pools[2]};
+    response.handoff = &handoff;
+    fork_label trace{.labeled = 4};
+    fork_recovery_state recovery{};
+    replication_forks sites{.fired = 2, .stalled = 4};
+    replication_state dna{};
+    replication_parameters r{.target = 100 * one};
+    real free = 100 * one, drug{};
+    replication_withdrawals step{};
+    auto run = [&](int time) {
+        sites.elongate(f, r, dna, free, &drug, 2, 0, 1, time, step, {}, &recovery,
+                        {.label = &trace}, {}, response);
+        EXPECT_NEAR(sites.active + sites.stalled, 4, 1e-5);
+        EXPECT_NEAR((pools[0] + pools[1]) / one, 4, 1e-5);
+        EXPECT_NEAR(pools[1] / one, s.engaged + handoff.waiting, 1e-5);
+        EXPECT_NEAR((free + dna.incorporated) / one, 100, 1e-4);
+    };
+    run(0);
+    EXPECT_NEAR(s.bypasses, 4, 1e-5);
+    EXPECT_NEAR(handoff.waiting, 4, 1e-5);
+    EXPECT_EQ(sites.active, 0);
+    EXPECT_EQ(trace.first_resumed, 0);
+    pools[2] = 0;
+    run(1);
+    EXPECT_EQ(sites.active, 0);
+    EXPECT_NEAR(dna.progress / one, 8, 1e-5);
+    pools[2] = 4 * one;
+    run(2);
+    EXPECT_NEAR(sites.active, 2, 1e-5);
+    EXPECT_NEAR(handoff.returned, 2, 1e-5);
+    EXPECT_NEAR(trace.first_resumed, 2, 1e-5);
+    EXPECT_NEAR(dna.progress / one, 8, 1e-5);
+    run(3);
+    EXPECT_GT(dna.progress / one, 8);
+    response.close(f);
+    EXPECT_EQ(handoff.waiting, 0);
+    EXPECT_EQ(pools[1], 0);
+    EXPECT_NEAR(pools[0] / one, 4, 1e-5);
+}
+
+TEST(CountedBinding, PairNeedsTwoPartnersAndDissociationWaitsForAnOpeningComplex)
+{
+    constexpr real one = real(1 / molecules_per_fmol);
+    // Two copies of pool 0 are needed for one complex in pool 1.
+    const chemical_term terms[]{{0, 1}, {0, 1}, {1, 1}, {1, 1}, {0, 2}};
+    const chemical_reaction reactions[]{
+        {.first=0, .products=2, .end=3, .law=chemical_rate::mass_action, .rate=100, .counted=true, .count_key=9},
+        {.first=3, .products=4, .end=5, .driver=1, .law=chemical_rate::first_order, .rate=100,
+         .counted=true, .count_key=9}};
+    const reaction_batch batch{reactions, terms, 2, 2};
+    const protein_synthesis_program program{.counted=true};
+    for (real stock : {real(1), real(1.75), real(2), real(3), real(9)})
+    {
+        std::array<real, 10> data{stock * one, one};
+        auto w = chemical_workspace::row(data.data(), 2, 2, true);
+        const reaction_inputs inputs{.pools=w.opening, .inverse_volume=1 / one};
+        synthesis_step step;
+        ASSERT_TRUE(step.allocate(batch, w, program, inputs, nullptr, 1, 1, 0, 42, 7, 33));
+        ASSERT_TRUE(step.products(batch, w, program));
+        EXPECT_NEAR(w.remaining[1] / one, std::floor(stock / 2), 1e-5);
+        EXPECT_NEAR(w.requests[1] / one, 1, 1e-5);
+        EXPECT_NEAR((w.remaining[0] + 2 * w.remaining[1]) / one, stock + 2, 1e-5);
+    }
+}
+
+TEST(CountedBinding, RareAssociationsDoNotDisappearBelowOneExpectedComplex)
+{
+    constexpr real one = real(1 / molecules_per_fmol);
+    const chemical_term terms[]{{0, 1}, {0, 1}};
+    const chemical_reaction reaction{.first=0, .products=2, .end=3, .law=chemical_rate::mass_action,
+                                     .counted=true, .count_key=9};
+    const real opening[]{10 * one};
+    constexpr unsigned cells = 8192;
+    unsigned opened = 0;
+    for (unsigned cell = 0; cell < cells; ++cell)
+    {
+        real amount = one / 4;
+        std::uint64_t count{};
+        ASSERT_TRUE(counted_binding::sample(reaction, terms, opening, amount, 17, 0, cell, count));
+        opened += count > 0;
+        EXPECT_NEAR(amount / one, count, 1e-5);
+    }
+    // For N=10, correcting self-pairs gives a mean of 0.25 * 9/10.
+    const auto expected = 1 - std::exp(-0.225);
+    EXPECT_NEAR(double(opened) / cells, expected, 5 * std::sqrt(expected * (1 - expected) / cells));
+}
+
+TEST(CountedBinding, RoundingAnAssemblyDoesNotChargeUnrelatedDepletedPoolsAgain)
+{
+    const auto tiny = std::numeric_limits<real>::denorm_min();
+    if (tiny == 0 || 3 * tiny == 0) GTEST_SKIP() << "Subnormal numbers disabled";
+    // A pair of continuous reactions share the last three units of a pool.
+    // Each individually rounded extent is two units. The joint debit is three.
+    constexpr real one = real(1 / molecules_per_fmol);
+    const chemical_term terms[]{{0, 1}, {0, 1}, {1, 1}, {1, 1}, {2, 1}};
+    const chemical_reaction reactions[]{
+        {.first=0, .products=1, .end=1}, {.first=1, .products=2, .end=2},
+        {.first=2, .products=4, .end=5, .law=chemical_rate::mass_action, .counted=true, .count_key=9}};
+    const reaction_batch batch{reactions, terms, 3, 3};
+    const protein_synthesis_program program{.counted=true};
+    std::array<real, 15> data{3 * tiny, real(3.5) * one};
+    auto w = chemical_workspace::row(data.data(), 3, 3, true);
+    w.remaining[0] = w.opening[0];
+    w.remaining[1] = w.opening[1];
+    w.requests[0] = w.requests[1] = 2 * tiny;
+    w.requests[2] = 2 * one;
+    w.counted_requested[2] = 2;
+    ASSERT_TRUE(batch.share(w));
+    EXPECT_EQ(w.remaining[0], 0);
+    synthesis_step step;
+    ASSERT_TRUE(step.whole_counted_events(batch, w, program, 17, 1, 1));
+    ASSERT_TRUE(step.products(batch, w, program));
+    EXPECT_EQ(w.remaining[0], 0);
+    EXPECT_NEAR(w.remaining[1] / one, 1.5, 1e-5);
+    EXPECT_NEAR(w.remaining[2] / one, 1, 1e-5);
+}

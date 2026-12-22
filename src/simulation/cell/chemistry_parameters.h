@@ -230,11 +230,20 @@ struct dormant_origin_parameters
 
 enum class fork_obstruction : unsigned char { basal, shortage, analog };
 
+struct fork_polymerase_parameters
+{
+    unsigned int enzyme = no_chemical_index;
+    real nucleotide_km{}, analog_km{}, nucleotide_kcat{}, analog_kcat{};
+    PC_HOST_DEVICE bool enabled() const { return enzyme != no_chemical_index; }
+};
+
 struct fork_tolerance_parameters
 {
     unsigned int polymerase = no_chemical_index, bound_polymerase = no_chemical_index;
     real recruitment_per_mM_min{}, release_per_min{}, tract_bp{}, speed_bp_per_min{};
     regulator_range regulators{}, extension_regulators{};
+    real handoff_per_mM_min{};
+    bool handoff{};
     PC_HOST_DEVICE bool enabled() const { return polymerase != no_chemical_index; }
 };
 
@@ -289,6 +298,7 @@ struct fork_parameters
     fork_cleavage_parameters cleavage{};
     real extension_per_min{}, primary_per_nt{};
     bool delayed{};
+    fork_polymerase_parameters polymerase{};
     PC_HOST_DEVICE bool responds() const { return primary_per_nt > 0 || tolerance.enabled() || repriming.enabled() || remodeling.enabled(); }
 
     PC_HOST_DEVICE bool enabled() const { return entry != no_chemical_index; }

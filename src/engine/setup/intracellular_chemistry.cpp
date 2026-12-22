@@ -263,6 +263,64 @@ fork_parameters pack_forks(const Chemistry_Inputs& inputs, const Replication_For
     return result;
 }
 
+// A conducting complex is the product of one binary association. The
+// original reactions retain their regulators, flux columns and inventory.
+void pack_pore_assembly(chemistry_program& program, const Chemistry_Inputs& inputs, chemical_profile& profile)
+{
+    const auto& name = inputs.chemistry.apoptosis->pore;
+    const auto index = inputs.internal(name);
+    auto& pore = program.species[profile.species_first + index];
+    const double initial = inputs.chemistry.species[index].initial_amount * molecules_per_fmol;
+    if (initial > counted_protein_maximum_molecules || std::abs(initial - std::nearbyint(initial)) > 1e-8 ||
+        pore.partition.group || pore.counted)
+        throw std::invalid_argument("Stochastic pores require whole initial molecules and automatic binomial partition");
+    const auto key = stable_partition_key("pore:" + name);
+    chemical_reaction* assembly{};
+    chemical_reaction* loss{};
+    for (unsigned i = 0; i < profile.reaction_count; ++i)
+    {
+        auto& r = program.reactions[profile.reaction_first + i];
+        if (r.counted && r.count_key == key)
+            throw std::invalid_argument("Duplicate stochastic molecule stream for " + name);
+        for (auto j = r.first; j < r.end; ++j)
+        {
+            if (program.terms[j].species != index) continue;
+            const bool binds = j >= r.products;
+            auto& channel = binds ? assembly : loss;
+            const bool valid = binds ? r.law == chemical_rate::mass_action && r.end == r.products + 1 :
+                r.law == chemical_rate::first_order && r.driver == index && r.products == r.first + 1;
+            if (channel || !valid || r.action != protein_action::none || program.terms[j].coefficient != 1)
+                throw std::invalid_argument("Stochastic pores need one binary association and its first-order reverse");
+            channel = &r;
+        }
+    }
+    if (!assembly || !loss)
+        throw std::invalid_argument("Stochastic pores need one binary association and its first-order reverse");
+    const auto& a = program.terms[assembly->first];
+    const auto& b = program.terms[assembly->first + 1];
+    const auto returned = [&](unsigned pool) {
+        double amount = 0;
+        for (auto i = loss->products; i < loss->end; ++i)
+            if (program.terms[i].species == pool) amount += program.terms[i].coefficient;
+        return amount;
+    };
+    const bool homodimer = a.species == b.species;
+    const unsigned distinct = homodimer ? 1 : 2;
+    const unsigned copies = homodimer ? 2 : 1;
+    if (a.species == index || b.species == index || loss->end - loss->products != distinct ||
+        returned(a.species) != copies || returned(b.species) != copies)
+        throw std::invalid_argument("Pore dissociation must return both binding partners");
+    for (auto* r : {assembly, loss})
+    {
+        r->counted = true;
+        r->count_key = key;
+    }
+    pore.counted = true;
+    pore.partition = {.group = 1, .mode = chemical_partition_mode::binomial, .draw_key = key};
+    profile.synthesis.counted = true;
+    profile.partitions = true;
+}
+
 apoptosis_parameters pack_apoptosis(const Chemistry_Inputs& inputs, const Intrinsic_Apoptosis_Config& a,
                                      const Population_Setup& initial, unsigned int type, Cell_Definition& definition)
 {
@@ -306,7 +364,7 @@ apoptosis_parameters pack_apoptosis(const Chemistry_Inputs& inputs, const Intrin
     return {column(a.pore), column(a.mitochondrial_c), column(a.cytosolic_c), column(a.apaf), column(a.loaded_apaf),
             column(a.pro9), column(a.active9), column(a.pro3), column(a.active3), death_model,
             real(a.mitochondrial_fraction), real(a.cytosolic_fraction), real(a.conductance), real(a.assembly),
-            real(a.activate9), real(a.activate3), real(a.subunits), real(a.sites), real(a.cleavage), a.whole_pores,
+            real(a.activate9), real(a.activate3), real(a.subunits), real(a.sites), real(a.cleavage), a.pore_counting == Pore_Counting::whole,
             a.caspase9_timer ? column(a.caspase9_timer->released9) : no_chemical_index,
             a.caspase9_timer ? real(a.caspase9_timer->release_per_min) : real(0)};
 }
@@ -467,6 +525,17 @@ void pack_response(chemistry_program& program, const Chemistry_Inputs& inputs, c
 {
     const auto& r = *inputs.chemistry.replication;
     const auto& f = *r.forks;
+    std::set<std::string> used{r.nucleotide, r.analog};
+    for (const auto& term : f.additional_nucleotides_per_bp) used.insert(term.first);
+    if (f.recovery) used.insert(f.recovery->excised_analog);
+    const auto column = [&](const std::string& pool) {
+        if (!used.insert(pool).second)
+            throw std::invalid_argument("Expected distinct internal fork pool " + pool);
+        return program.species[profile.species_first + inputs.internal(pool)].column;
+    };
+    if (const auto& c = f.polymerase)
+        profile.forks.polymerase = {column(c->enzyme), real(c->nucleotide_km_mM), real(c->analog_km_mM),
+                                    real(c->nucleotide_kcat_per_min), real(c->analog_kcat_per_min)};
     if (!f.tolerance && !f.repriming && !f.remodeling && !f.termination) return;
     program.tracks_response = true;
     auto& packed = profile.forks;
@@ -487,13 +556,6 @@ void pack_response(chemistry_program& program, const Chemistry_Inputs& inputs, c
     const auto& primary = program.species[profile.species_first + profile.replication.nucleotide];
     packed.recovery.free_column = primary.column;
     packed.recovery.membrane_free = primary.membrane;
-    std::set<std::string> used{r.nucleotide, r.analog, f.recovery->excised_analog};
-    for (const auto& term : f.additional_nucleotides_per_bp) used.insert(term.first);
-    const auto column = [&](const std::string& pool) {
-        if (!used.insert(pool).second)
-            throw std::invalid_argument("Expected distinct internal fork pool " + pool);
-        return program.species[profile.species_first + inputs.internal(pool)].column;
-    };
     const auto pair = [&](const std::string& source, const std::string& product, bool bound) {
         const auto& a = inputs.chemistry.species[inputs.internal(source)];
         const auto& b = inputs.chemistry.species[inputs.internal(product)];
@@ -519,6 +581,11 @@ void pack_response(chemistry_program& program, const Chemistry_Inputs& inputs, c
         p.speed_bp_per_min = real(c->speed_bp_per_min);
         p.regulators = inputs.pack(program, c->regulators);
         p.extension_regulators = inputs.pack(program, c->extension_regulators);
+        if (c->handoff_per_mM_min)
+        {
+            program.tracks_handoff = p.handoff = true;
+            p.handoff_per_mM_min = real(*c->handoff_per_mM_min);
+        }
         pair(c->polymerase, c->bound_polymerase, true);
     }
     if (const auto& c = f.repriming)
@@ -815,6 +882,8 @@ void pack_intracellular_chemistry(const Cell_Definitions& definitions, const Bio
                 profile.partitions = true;
             }
         }
+        if (chemistry->apoptosis && chemistry->apoptosis->pore_counting == Pore_Counting::stochastic)
+            pack_pore_assembly(program, inputs, profile);
         pack_lesions(program, inputs, profile, definition.name);
         if (chemistry->dna_damage)
         {

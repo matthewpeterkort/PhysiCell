@@ -166,9 +166,19 @@ double required_rate(Config_Node node, const char* key)
 
 void read_response(Config_Node node, Replication_Forks_Config& result)
 {
+    if (auto route = node.get("polymerase"))
+    {
+        keys(route, {"enzyme", "nucleotide_km_mM", "analog_km_mM", "nucleotide_kcat_per_min", "analog_kcat_per_min"});
+        result.polymerase = Fork_Polymerase_Config{
+            name(route, "enzyme"), required_rate(route, "nucleotide_km_mM"), required_rate(route, "analog_km_mM"),
+            required_rate(route, "nucleotide_kcat_per_min"), required_rate(route, "analog_kcat_per_min")};
+        const auto& p = *result.polymerase;
+        if (!p.nucleotide_km_mM || !p.analog_km_mM || !p.nucleotide_kcat_per_min)
+            throw std::invalid_argument("Fork polymerase requires positive Km values and nucleotide turnover");
+    }
     if (auto route = node.get("tolerance"))
     {
-        keys(route, {"polymerase", "bound_polymerase", "recruitment_per_mM_min", "release_per_min", "tract_bp", "speed_bp_per_min", "regulators", "extension_regulators"});
+        keys(route, {"polymerase", "bound_polymerase", "recruitment_per_mM_min", "release_per_min", "tract_bp", "speed_bp_per_min", "regulators", "extension_regulators", "handoff_per_mM_min"});
         auto& c = result.tolerance.emplace();
         c.polymerase = name(route, "polymerase");
         c.bound_polymerase = name(route, "bound_polymerase");
@@ -178,6 +188,11 @@ void read_response(Config_Node node, Replication_Forks_Config& result)
         c.speed_bp_per_min = required_rate(route, "speed_bp_per_min");
         c.regulators = read_regulators(route.get("regulators"));
         c.extension_regulators = read_regulators(route.get("extension_regulators"));
+        if (route.get("handoff_per_mM_min"))
+        {
+            if (!result.polymerase) throw std::invalid_argument("Handoff requires a replicative polymerase");
+            c.handoff_per_mM_min = number(route, "handoff_per_mM_min");
+        }
         if (!c.tract_bp) throw std::invalid_argument("Bypass requires a positive tract");
     }
     if (auto route = node.get("repriming"))
@@ -254,7 +269,7 @@ Replication_Forks_Config read_forks(Config_Node node)
                 "restart_per_min", "collapse_per_min", "bp_per_collapse", "gap_fill_bp_per_min", "daughter_fraction",
                 "origin_licensing", "firing_regulators", "max_concurrent_forks", "additional_nucleotides_per_bp",
                 "restart_regulators", "collapse_regulators", "recovery", "dormant_origins", "label_at_min",
-                "tolerance", "repriming", "remodeling", "cleavage", "termination"});
+                "tolerance", "repriming", "remodeling", "cleavage", "termination", "polymerase"});
     node.require("entry_phase");
     node.require("stall_per_min");
     node.require("restart_per_min");
@@ -356,8 +371,8 @@ Intrinsic_Apoptosis_Config read_apoptosis(Config_Node node)
         node.require(key);
     const auto mode = name(node, "mode");
     const std::string_view counting = node.get("pore_counting").as_string("continuous");
-    if (counting != "continuous" && counting != "whole")
-        throw std::invalid_argument("pore_counting requires continuous or whole");
+    if (counting != "continuous" && counting != "whole" && counting != "stochastic")
+        throw std::invalid_argument("pore_counting requires continuous, whole or stochastic");
     Intrinsic_Apoptosis_Config result{
         name(node, "pore"), name(node, "mitochondrial_c"), name(node, "cytosolic_c"),
         name(node, "apaf"), name(node, "loaded_apaf"), name(node, "pro9"), name(node, "active9"),
@@ -366,7 +381,9 @@ Intrinsic_Apoptosis_Config read_apoptosis(Config_Node node)
         number(node, "assembly_per_mM_min"), number(node, "activation9_per_mM_min"),
         number(node, "activation3_per_mM_min"), integer(node, "apaf_subunits", 0, 1U << 24),
         name(node, "cleavage_target"), integer(node, "target_sites", 0, 1U << 24),
-        number(node, "cleavage_per_mM_min"), mode == "last_site_cleavage", counting == "whole", std::nullopt};
+        number(node, "cleavage_per_mM_min"), mode == "last_site_cleavage",
+        counting == "whole" ? Pore_Counting::whole :
+        counting == "stochastic" ? Pore_Counting::stochastic : Pore_Counting::continuous, std::nullopt};
     if (const auto timer = node.get("caspase9_timer"))
     {
         keys(timer, {"released9", "release_per_min"});
@@ -410,6 +427,8 @@ Replication_Config read_replication(Config_Node node)
         if (node.get("target_fmol") || node.get("rate_fmol_per_min") || f.entry_phase == result.phase ||
             (result.analog.empty() && f.stall_per_analog) || (result.initial_progress && !f.initial_fired))
             throw std::invalid_argument("Fork-based replication derives its own target and speed and requires compatible phases and pools");
+        if (f.polymerase && (result.analog.empty() || result.analog_weight != 1))
+            throw std::invalid_argument("Polymerase competition requires an analog and excludes non-unit analog_weight");
         result.target = f.template_bp * f.nucleotides_per_bp / BioFVM::molecules_per_fmol;
     }
     if (!std::isnormal(BioFVM::real(result.target)) || (!result.forks && result.rate <= 0) || result.initial_progress > 1 ||

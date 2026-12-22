@@ -33,7 +33,7 @@ class _Route:
             key = field.name
             if key.endswith("regulators"):
                 values[key] = tuple(ReactionRegulator._read(r) for r in row.get(key, ()))
-            elif field.type == "float" and isinstance(row.get(key), str):
+            elif field.type in ("float", "float | None") and isinstance(row.get(key), str):
                 values[key] = float(row[key])
         return cls(**values)
 
@@ -71,6 +71,22 @@ class ForkTermination:
 
 
 @dataclass(frozen=True, kw_only=True)
+class ForkPolymerase(_Route):
+    """Accessible replicase and competitive incorporation at primary template sites."""
+
+    enzyme: str
+    nucleotide_km_mM: float
+    analog_km_mM: float
+    nucleotide_kcat_per_min: float
+    analog_kcat_per_min: float
+
+    def __post_init__(self):
+        super().__post_init__()
+        if not (self.nucleotide_km_mM and self.analog_km_mM and self.nucleotide_kcat_per_min):
+            raise ValueError("Fork polymerase requires positive Km values and nucleotide turnover")
+
+
+@dataclass(frozen=True, kw_only=True)
 class ForkTolerance(_Route):
     polymerase: str
     bound_polymerase: str
@@ -80,6 +96,13 @@ class ForkTolerance(_Route):
     speed_bp_per_min: float
     regulators: Sequence[ReactionRegulator] = ()
     extension_regulators: Sequence[ReactionRegulator] = ()
+    handoff_per_mM_min: float | None = None
+
+    def __post_init__(self):
+        super().__post_init__()
+        rate = self.handoff_per_mM_min
+        if rate is not None and (isinstance(rate, bool) or not isfinite(rate) or rate < 0):
+            raise ValueError("Invalid handoff_per_mM_min")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -121,20 +144,23 @@ def validate_routes(chemistry):
     replication = chemistry.replication
     f = replication.forks
     routes = [r for r in (f.tolerance, f.repriming, f.remodeling, f.cleavage) if r]
-    if not routes and not f.termination:
+    if not routes and not f.termination and not f.polymerase:
         return []
     if f.cleavage and not f.remodeling:
         raise ValueError("Cleavage requires remodeled forks")
-    if not f.recovery or (not f.stall_per_analog and (
-            f.termination or f.tolerance or f.repriming or f.remodeling.obstruction == "analog")):
+    if (routes or f.termination) and (not f.recovery or (not f.stall_per_analog and (
+            f.termination or f.tolerance or f.repriming or f.remodeling.obstruction == "analog"))):
         raise ValueError("Fork response requires recovery and the selected obstruction")
     species = {s.name: s for s in chemistry.species if s.substrate is None}
     bases = {replication.nucleotide, *(f.additional_nucleotides_per_bp or ())}
     if replication.analog:
         bases.add(replication.analog)
-    if len(f.additional_nucleotides_per_bp or ()) > 3 or (replication.analog and replication.analog not in species):
+    if (routes or f.termination) and (len(f.additional_nucleotides_per_bp or ()) > 3
+                                      or (replication.analog and replication.analog not in species)):
         raise ValueError("Fork response supports four natural bases and an internal analog")
-    used = bases | {f.recovery.excised_analog}
+    used = bases | ({f.recovery.excised_analog} if f.recovery else set())
+    if f.polymerase:
+        routes.append(f.polymerase)
     regulators = []
     for route in routes:
         for item in fields(route):

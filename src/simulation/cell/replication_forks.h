@@ -139,6 +139,8 @@ struct replication_forks
         auto* extra = response.state;
         response.cut_this_step = &change.cleaved;
         real target = available_target(p, r);
+        const auto& enzyme = p.polymerase;
+        const real stock = enzyme.enabled() ? response.pools[enzyme.enzyme] : 0;
         real completed_tracts{}, capacity = active * p.speed * dt;
         real spent{}, masked{};
         if (extra)
@@ -146,10 +148,13 @@ struct replication_forks
             response.balance = &recovery->residual;
             if (p.delayed && extra->pending > 0)
                 masked = response.mask(p, dna, nucleotide, dt, target, step, repair);
+            if (enzyme.enabled() && extra->resected > 0)
+                capacity = polymerase_flux::compete(p, active, stock, response.inverse_volume, nucleotide, 0).bp_per_min * dt;
+            const real opening_capacity = capacity;
             const real paid = masked * p.primary_per_nt + response.synthesize(p, dna, nucleotide, target, dt, step, capacity, completed_tracts);
             change.synthesized = paid;
             if (paid > 0 && synthesis_time < 0) synthesis_time = time + dt;
-            spent = fmax(real(0), active * p.speed * dt - capacity);
+            spent = fmax(real(0), opening_capacity - capacity);
             target -= extra->debt() * p.fmol_per_bp;
         }
         const real remaining = extra ? real(fmax(0.0, double(available_target(p, r)) - double(extra->debt()) * p.fmol_per_bp -
@@ -195,9 +200,16 @@ struct replication_forks
         if (label) label->new_origins += new_origins;
         fired += new_origins;
         active += 2 * new_origins;
-        real request = fmin(remaining, fmax(real(0), active * p.speed * dt - spent) * p.fmol_per_bp);
-        const real competitor = analog ? *analog * r.analog_weight : real(0);
-        const real fraction = competitor > 0 ? real(1) / (real(1) + nucleotide / competitor) : real(0);
+        polymerase_flux flux{};
+        if (enzyme.enabled())
+            flux = polymerase_flux::compete(p, active, stock, response.inverse_volume, nucleotide, *analog);
+        else
+        {
+            const real competitor = analog ? *analog * r.analog_weight : real(0);
+            flux = {active * p.speed, competitor > 0 ? real(1) / (real(1) + nucleotide / competitor) : real(0)};
+        }
+        real request = fmin(remaining, fmax(real(0), flux.bp_per_min * dt - spent) * p.fmol_per_bp);
+        const real fraction = flux.analog_fraction;
         // The mean distance to the first terminating incorporation truncates
         // the attempted tract. The effective legacy law leaves it intact.
         if (p.primary_per_nt > 0 && active > 0 && fraction > 0 && request > 0)
@@ -268,7 +280,9 @@ struct replication_forks
         // Independently marked incorporations follow Poisson thinning per fork.
         const auto restart = p.restart * modulation.restart;
         const auto collapse = p.collapse * modulation.collapse;
-        const auto other = recovery ? fmax(real(0), stalled - recovery->shortage - recovery->analog_blocked - (extra ? extra->waiting() : 0)) : stalled;
+        const auto other = recovery ? fmax(real(0), stalled - recovery->shortage - recovery->analog_blocked - (extra ? response.waiting() : 0)) : stalled;
+        if (response.handoff)
+            response.spare_polymerases = real(fmax(0.0, stock * molecules_per_fmol - active));
         auto exits = extra ? fork_exits{} : fork_exits::competing(other, restart, collapse, dt);
         fork_label::population opening{};
         if (label)
@@ -319,7 +333,7 @@ struct replication_forks
         active = (active - stalled_now) + exits.restarted;
         stalled = (stalled - exits.leaving) + stalled_now;
         if (recovery)
-            stalled = fmax(stalled, recovery->shortage + recovery->analog_blocked + (extra ? extra->waiting() : 0));
+            stalled = fmax(stalled, recovery->shortage + recovery->analog_blocked + (extra ? response.waiting() : 0));
         if (change.collapsed > 0)
         {
             const auto newly_missing = change.collapsed * p.bp_per_collapse;

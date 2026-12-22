@@ -1,5 +1,6 @@
 #pragma once
 
+#include "fork_polymerase.h"
 #include "fork_recovery.h"
 
 namespace BioFVM
@@ -63,6 +64,13 @@ struct fork_response_step
     real cleavage_activity{1};
     real* cut_this_step{};
     real terminal_request{};
+    fork_handoff_state* handoff{};
+    real spare_polymerases{};
+
+    PC_HOST_DEVICE real waiting() const
+    {
+        return state->waiting() + (handoff ? handoff->waiting : 0);
+    }
 
     // The unrounded increment is also the budget for additional bases.
     // Even a single bp must be payable in a multi-fmol cell. Never round
@@ -143,6 +151,7 @@ struct fork_response_step
         if (const auto& m = f.remodeling; m.enabled())
             transfer(m.bound_protector, m.protector, molecules(m.bound_protector));
         s.reversed = s.protected_count = s.accessible = s.engaged = 0;
+        if (handoff) handoff->close();
         s.pending = 0;
         s.pending_label = s.polymerase_label = s.reverse_label = {};
     }
@@ -277,19 +286,23 @@ struct fork_response_step
         fork_exits exits{};
         real aborted{}, restored{}, restored_clear{}, reversed{}, engaged{}, reprime{};
         real capacity = m.enabled() ? molecules(m.nuclease) * m.nuclease_turnover_per_min * dt : largest_real;
-        if (s.engaged > 0)
+        if (s.engaged > 0 || (handoff && handoff->waiting > 0))
         {
             aborted = (s.engaged - completed) * -expm1(-t.release_per_min * dt);
-            if (label)
+            if (handoff)
+                exits.restarted = handoff->exchange(spare_polymerases, inverse_volume, t.handoff_per_mM_min,
+                                                    dt, s.engaged, completed, s.polymerase_label, label);
+            else
             {
-                label->exit(s.polymerase_label, s.engaged, completed, 0);
-                if (aborted > 0) label->analog.add(s.polymerase_label.take(aborted / (s.engaged - completed)));
+                exits.restarted = completed;
+                if (label) label->exit(s.polymerase_label, s.engaged, completed, 0);
             }
-            transfer(t.bound_polymerase, t.polymerase, completed + aborted);
+            if (label && aborted > 0)
+                label->analog.add(s.polymerase_label.take(aborted / (s.engaged - completed)));
+            transfer(t.bound_polymerase, t.polymerase, exits.restarted + aborted);
             s.engaged = fmax(real(0), s.engaged - completed - aborted);
             s.bypasses += completed;
             s.aborts += aborted;
-            exits.restarted = completed;
         }
         fork_label::population restored_labels{};
         if (s.reversed > 0)

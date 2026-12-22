@@ -372,6 +372,11 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
             add("fork_aux_remainder_" + std::to_string(i), "fmol", 1);
         }
     }
+    if (snapshot.tracks_handoff)
+    {
+        add("fork_handoff_waiting", "forks", 1);
+        add("fork_handoff_returned", "forks", 1);
+    }
     if (snapshot.tracks_dormant_origins)
         add("fired_dormant_origins", "origins", 1);
     if (snapshot.tracks_fork_recovery)

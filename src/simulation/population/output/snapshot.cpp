@@ -548,6 +548,10 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     snapshot.response.resize(snapshot.tracks_response ? count : 0);
     if (!snapshot.response.empty())
         download_bytes(snapshot.response.data(), chemistry.response, count * sizeof(fork_response_state));
+    snapshot.tracks_handoff = chemistry.handoff != nullptr;
+    snapshot.handoff.resize(snapshot.tracks_handoff ? count : 0);
+    if (!snapshot.handoff.empty())
+        download_bytes(snapshot.handoff.data(), chemistry.handoff, count * sizeof(fork_handoff_state));
     snapshot.tracks_dormant_origins = chemistry.dormant_origins != nullptr;
     snapshot.dormant_origins.resize(snapshot.tracks_dormant_origins ? count : 0);
     if (!snapshot.dormant_origins.empty())

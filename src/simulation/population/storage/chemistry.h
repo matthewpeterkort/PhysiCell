@@ -66,6 +66,7 @@ struct resident_chemistry
     }
     fork_label* labels{};
     fork_response_state* response{};
+    fork_handoff_state* handoff{};
     real* dormant_origins{};
 
     PC_HOST_DEVICE bool record_extent(cell_slot slot, unsigned int column, real amount, real inverse_step) const
@@ -249,6 +250,7 @@ struct resident_chemistry
         }
         if (labels) labels[slot] = {};
         if (response) response[slot] = {};
+        if (handoff) handoff[slot] = {};
         if (dormant_origins)
             dormant_origins[slot] = 0;
         if (fork_recovery)
@@ -388,6 +390,7 @@ struct resident_chemistry
                 return sum > 0 ? internal(to, column) / sum : real(0.5);
             };
             if (response) response[to] = response[from].split(profiles[type].forks, share);
+            if (handoff) handoff[to] = handoff[from] = {};
             fork_recovery[from].finish();
             fork_recovery[to] = {};
             fork_recovery[to].residual = fork_recovery[from].residual.split(
@@ -425,6 +428,7 @@ struct resident_chemistry
             counts(to)[i] = counts(from)[i];
         if (labels) labels[to] = labels[from];
         if (response) response[to] = response[from];
+        if (handoff) handoff[to] = handoff[from];
         if (dormant_origins)
             dormant_origins[to] = dormant_origins[from];
         if (fork_recovery)
@@ -471,6 +475,7 @@ struct resident_chemistry
         if (lesions) stream.column(lesions, static_cast<std::size_t>(count) * lesion_width);
         if (labels) stream.column(labels, count);
         if (response) stream.column(response, count);
+        if (handoff) stream.column(handoff, count);
         if (dormant_origins)
             stream.column(dormant_origins, count);
         if (fork_recovery)

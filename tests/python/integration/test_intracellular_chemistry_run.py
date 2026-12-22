@@ -1511,3 +1511,100 @@ def test_g1_challenge_restores_mitogen_to_matched_live_cells(tmp_path):
         assert float(a["final_chemical_pool_p16"]) > float(b["final_chemical_pool_p16"])
         assert a["outcome"] == "viable_withdrawal"
         assert b["outcome"] == "reentry"
+
+
+@pytest.mark.gpu
+def test_polymerase_selection_and_handoff_separate_tract_completion_from_restart(tmp_path):
+    def run(name, handoff, turnover, *, typed=False):
+        settings = _finite_fork_settings()
+        network = settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+        network["substeps"] = 1
+        amounts = {"drug": 0.01, "replicase": 0.001, "pol": 0.01, "bound": 0}
+        network["species"].extend(dict(name=k, initial_fmol=v) for k, v in amounts.items())
+        network["replication"]["analog"] = "drug"
+        forks = network["replication"]["forks"]
+        forks.update(
+            stall_per_analog=1, label_at_min=0,
+            recovery=dict(shortage_restart_per_min=0),
+            termination=dict(extension_nt=0, extension_per_min=0),
+            polymerase=dict(enzyme="replicase", nucleotide_km_mM=0.01, analog_km_mM=0.1,
+                            nucleotide_kcat_per_min=1e8, analog_kcat_per_min=turnover),
+            tolerance=dict(polymerase="pol", bound_polymerase="bound", tract_bp=10000,
+                           speed_bp_per_min=1e6, recruitment_per_mM_min=1e6, release_per_min=0,
+                           handoff_per_mM_min=handoff),
+        )
+        if typed:
+            network.update(IntracellularChemistry._read(network)._settings())
+        path, checkpoint = tmp_path / (name + ".yaml"), tmp_path / (name + ".pc")
+        write_model(settings, path)
+        frames = _run(path, tmp_path / name, "--checkpoint", checkpoint, "--checkpoint-interval", "5")
+        replay = _run(path, tmp_path / (name + "-replay"), "--resume", checkpoint)
+        for column in ("pulse_first_resumed", "fork_handoff_waiting", "fork_handoff_returned",
+                       "chemical_pool_bound", "fork_bypasses", "replication_progress", "active_forks"):
+            np.testing.assert_array_equal(replay[-1].cell_column(column), frames[-1].cell_column(column))
+        for frame in frames:
+            def value(key):
+                return frame.cell_column(key).item()
+
+            assert value("chemical_pool_pol") + value("chemical_pool_bound") == pytest.approx(0.01)
+            assert value("chemical_pool_drug") + value("dna_analog") == pytest.approx(0.01)
+            held = value("fork_handoff_waiting") + value("fork_engaged")
+            assert value("chemical_pool_bound") * 602214076 == pytest.approx(held, abs=2e-5)
+        return lambda column: frames[-1].cell_column(column).item()
+
+    blocked = run("blocked", 0, 1e8)
+    restored = run("restored", 1e6, 1e8, typed=True)
+    resistant = run("excluded", 1e6, 0)
+    assert blocked("fork_bypasses") == pytest.approx(4)
+    assert blocked("fork_handoff_waiting") == pytest.approx(4)
+    assert blocked("pulse_first_resumed") == blocked("fork_handoff_returned") == 0
+    assert restored("pulse_first_resumed") == pytest.approx(4)
+    assert restored("fork_handoff_returned") >= restored("pulse_first_resumed")
+    assert resistant("dna_analog") == resistant("fork_bypasses") == 0
+    assert blocked("replication_progress") < restored("replication_progress") < resistant("replication_progress")
+
+
+@pytest.mark.gpu
+def test_stochastic_pores_conserve_bound_pairs_replay_and_trigger_one_death(tmp_path):
+    settings = _finite_fork_settings()
+    network = settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+    source = _drug_model().settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+    mechanism = source["intrinsic_apoptosis"]
+    mechanism.update(pore_counting="stochastic", conductance_um3_per_pore_min=10,
+                     assembly_per_mM_min=1e6, activation9_per_mM_min=1e6,
+                     activation3_per_mM_min=1e6, cleavage_per_mM_min=1e6)
+    names = ("pore", "mitochondrial_c", "cytosolic_c", "apaf", "loaded_apaf", "pro9", "active9", "pro3", "active3")
+    network["species"].extend(named(source["species"], mechanism[key]) for key in names)
+    network["species"].append(dict(name="unit", initial_fmol=100 / 602214076, inventory={"BAX": 2}))
+    binding = dict(name="assemble", law="mass_action", rate=1e7,
+                   reactants={"unit": 2}, products={"BAX_pore": 1})
+    release = dict(name="release", law="first_order", driver="BAX_pore", rate=0.5,
+                   reactants={"BAX_pore": 1}, products={"unit": 2})
+    network.update(intrinsic_apoptosis=mechanism, reactions=[binding, release], record_fluxes=True)
+    path = tmp_path / "assembly.yaml"
+    checkpoint = tmp_path / "assembly.pc"
+    write_model(settings, path)
+    frames = _run(path, tmp_path / "observe", "--checkpoint", checkpoint, "--checkpoint-interval", "5")
+    replay = _run(path, tmp_path / "resume", "--resume", checkpoint)
+    for frame in frames:
+        complexes = frame.cell_column("chemical_pool_BAX_pore").item() * 602214076
+        units = frame.cell_column("chemical_pool_unit").item() * 602214076
+        assert complexes == pytest.approx(round(complexes), abs=2e-5)
+        assert 2 * complexes + units == pytest.approx(100, abs=2e-4)
+    for frame, again in zip(frames[-len(replay):], replay, strict=True):
+        assert frame.simulation_time == again.simulation_time
+        for name in ("chemical_pool_BAX_pore", "chemical_pool_unit", "chemical_pool_active3"):
+            np.testing.assert_array_equal(frame.cell_column(name), again.cell_column(name))
+    assert frames[-1].cell_column("chemical_pool_active3").item() > 0
+
+    mechanism.update(mode="last_site_cleavage", target_sites=4)
+    for label, rate in (("intact", 1e7), ("blocked", 0)):
+        binding["rate"] = rate
+        copy = dict(network)
+        settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"] = IntracellularChemistry._read(copy)._settings()
+        write_model(settings, path)
+        run = tmp_path / label
+        _run(path, run)
+        with (run / "cell_fate.csv").open() as events:
+            names = [r["event"] for r in csv.DictReader(events)]
+        assert names.count("apoptosis_commitment") == names.count("death_onset") == int(rate > 0)

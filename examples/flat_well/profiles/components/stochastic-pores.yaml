@@ -1,0 +1,18 @@
+name: stochastic-pores
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC4557355/
+  condition: Single-molecule observations of BAX oligomers formed from dimer units
+  method: Sample whole association and dissociation events with the configured rates and partition intact complexes at division
+  conversion: Use the existing pair rate in inverse millimolar minutes and loss rate in inverse minutes
+  uncertainty: A tetramer is one effective conducting unit here. Pore sizes, opening rates and inheritance are unknown in AU565.
+replaces:
+  - /cell_definitions/epithelial/phenotype/intracellular_chemistry/intrinsic_apoptosis/pore_counting
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          intrinsic_apoptosis:
+            pore_counting: stochastic

@@ -2,6 +2,7 @@
 
 #include "simulation/cell/production_variation.h"
 
+#include "counted_binding.h"
 #include "protein_synthesis.h"
 
 #include <cstddef>
@@ -140,6 +141,7 @@ struct synthesis_step
                                              const protein_synthesis_program& program,
                                              unsigned int seed, std::uint64_t event, gpu_cell_id cell)
     {
+        bool outstanding = false;
         for (unsigned int r = 0; r < batch.count; ++r)
         {
             const auto& reaction = batch.reactions[r];
@@ -147,26 +149,26 @@ struct synthesis_step
                 continue;
             const auto requested = static_cast<std::uint64_t>(w.counted_requested[r]);
             auto granted = requested;
-            if (reaction.action == protein_action::synthesis &&
+            if (reaction.action != protein_action::turnover &&
                 !counted_protein_transition::floor_grant(w.requests[r], requested, granted))
                 return false;
             w.counted_requested[r] = real(requested - granted);
-            w.requests[r] = real(double(granted) / molecules_per_fmol);
+            const real used = real(double(granted) / molecules_per_fmol);
+            // share() already paid all consumers together. Refund only the
+            // unusable fraction. Summing rounded extents a second time can
+            // recreate or overdraw the last representable unit in another pool.
+            const real refund = w.requests[r] - used;
+            if (refund > 0)
+                for (auto i = reaction.first; i < reaction.products; ++i)
+                {
+                    const auto& term = batch.terms[i];
+                    w.remaining[term.species] += refund * term.coefficient;
+                }
+            w.requests[r] = used;
+            outstanding |= requested > granted;
         }
-
-        for (unsigned int s = 0; s < batch.species; ++s)
-            w.remaining[s] = program.coupled() && s == program.energy ? energy.available : w.opening[s];
-        if (!batch.total_demand(w))
-            return false;
-        for (unsigned int s = 0; s < batch.species; ++s)
-        {
-            const auto available = w.remaining[s];
-            const auto demand = w.demand[s];
-            const auto tolerance = real(8) * std::numeric_limits<real>::epsilon() * fmax(available, demand);
-            if (demand - available > tolerance)
-                return false;
-            w.remaining[s] = fmax(real(0), available - demand);
-        }
+        if (!outstanding)
+            return true;
 
         real remaining_capacity = program.translates() ? capacity : real(0);
         if (program.translates())
@@ -209,11 +211,14 @@ struct synthesis_step
                 if (events < quantity)
                     quantity = static_cast<std::uint64_t>(events * (1 + 4 * std::numeric_limits<real>::epsilon()));
             };
-            bound(remaining_capacity, reaction.residues);
+            if (reaction.action == protein_action::synthesis)
+                bound(remaining_capacity, reaction.residues);
             for (auto i = reaction.first; i < reaction.products; ++i)
             {
                 const auto& term = batch.terms[i];
-                bound(w.remaining[term.species], term.coefficient);
+                const bool pair = reaction.law == chemical_rate::mass_action &&
+                                  batch.terms[reaction.first].species == batch.terms[reaction.first + 1].species;
+                bound(w.remaining[term.species], pair ? real(2) : term.coefficient);
             }
             if (!quantity)
                 continue;
@@ -279,13 +284,21 @@ struct synthesis_step
                     return false;
                 w.counted_requested[r] = real(requested);
             }
+            else if (reaction.counted && reaction.action == protein_action::none)
+            {
+                std::uint64_t requested{};
+                if (!counted_binding::sample(reaction, batch.terms, w.opening, w.requests[r],
+                                             seed, event, cell, requested))
+                    return false;
+                w.counted_requested[r] = real(requested);
+            }
             if (program.counted && !reaction.counted)
                 w.counted_requested[r] = 0;
             if (!std::isfinite(w.requests[r]) || w.requests[r] < 0)
                 return false;
         }
         batch.loading.constrain(w.opening, w.requests);
-        if (!program.enabled())
+        if (!program.enabled() && !program.counted)
             return batch.legacy(w);
         if (program.coupled())
         {

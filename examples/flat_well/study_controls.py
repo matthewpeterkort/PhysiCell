@@ -58,6 +58,17 @@ def perturbation(reference, name):
         reactions = compound["reactions"]
         next(r for r in reactions if r["name"] == "inhibit_RNR")["rate"] = 0
     elif name == "no_incorporation":
+        # Disable incorporation at the enzyme when an analog can still bind.
+        # Select the last explicit override in the same order as WellStudy.
+        for profile in reversed((study.cell, study.compound, study.condition, *study.additional_profiles)):
+            for cell in profile.settings.get("cell_definitions", ()):
+                if cell["name"] != settings["cell_definitions"][0]["name"]:
+                    continue
+                network = cell["phenotype"].get("intracellular_chemistry", {})
+                enzyme = network.get("replication", {}).get("forks", {}).get("polymerase", {})
+                if "analog_kcat_per_min" in enzyme:
+                    enzyme["analog_kcat_per_min"] = 0
+                    return study
         compound["replication"]["analog_weight"] = 0
     elif name in ("early_route", "late_route"):
         fork = chemistry["replication"]["forks"]

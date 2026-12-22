@@ -75,6 +75,8 @@ struct resident_snapshot
     std::vector<fork_label> labels;
     bool tracks_response = false;
     std::vector<fork_response_state> response;
+    bool tracks_handoff = false;
+    std::vector<fork_handoff_state> handoff;
     bool tracks_fork_recovery = false, tracks_dormant_origins = false;
     std::vector<real> dormant_origins;
     std::vector<unsigned int> membrane_contacts;

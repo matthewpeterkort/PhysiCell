@@ -68,6 +68,8 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
         if (snapshot.tracks_labels) snapshot.labels.resize(snapshot.size());
         snapshot.tracks_response = chemistry.tracks_response;
         if (snapshot.tracks_response) snapshot.response.resize(snapshot.size());
+        snapshot.tracks_handoff = chemistry.tracks_handoff;
+        if (snapshot.tracks_handoff) snapshot.handoff.resize(snapshot.size());
         snapshot.tracks_dormant_origins = chemistry.tracks_dormant_origins;
         if (snapshot.tracks_dormant_origins)
             snapshot.dormant_origins.resize(snapshot.size());

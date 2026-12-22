@@ -112,6 +112,7 @@ class Checkpoint_Columns
         }
         if (state.labels) archive.expect<std::uint32_t>(0x4c424c31, "labels format");
         if (state.response) archive.expect<std::uint32_t>(0x46525303, "response format");
+        if (state.handoff) archive.expect<std::uint32_t>(0x484f4601, "fork handoff format");
         if (state.dormant_origins)
             archive.expect<std::uint32_t>(0x444f5231, "dormant origin format");
         if (state.fork_recovery)

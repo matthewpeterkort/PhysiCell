@@ -32,7 +32,8 @@ KOKKOS_FUNCTION bool react(const resident_chemistry& chemistry, const chemical_p
         if (chemistry.species[profile.species_first + i].counted)
         {
             std::uint64_t count{};
-            if (!counted_protein_transition::molecules(w.remaining[i], count))
+            if (!counted_protein_transition::molecules(w.remaining[i], count) ||
+                !counted_protein_transition::amount(count, w.remaining[i]))
                 return false;
         }
     if (profile.flux_first != no_chemical_index)
@@ -97,6 +98,12 @@ KOKKOS_FUNCTION bool advance_replication(const resident_chemistry& chemistry, co
                 inputs.modulation(chemistry.regulators, f.remodeling.regulators),
                 &chemistry.fork_recovery[slot].residual,
                 inputs.modulation(chemistry.regulators, f.cleavage.regulators)};
+            if (f.tolerance.handoff) response.handoff = &chemistry.handoff[slot];
+        }
+        else if (f.polymerase.enabled())
+        {
+            response.pools = &chemistry.internal(slot, 0);
+            response.inverse_volume = inputs.inverse_volume;
         }
         if (inputs.phase == f.entry || inputs.phase == p.phase)
         {
@@ -149,6 +156,7 @@ KOKKOS_FUNCTION bool advance_replication(const resident_chemistry& chemistry, co
                 dna = sites.elongate(f, p, state, nucleotide, analog, licensed, rate, dt, clock.time, withdrawals,
                                      modulation, recovery, repair, dormant, response);
                 if (response.state && !response.state->finite()) return false;
+                if (response.handoff && !response.handoff->finite()) return false;
                 if (repair.label && !sites.active && !sites.stalled) repair.label->finish();
                 if (recovery && (!recovery->finite() ||
                     (repair.excised_analog && !Kokkos::isfinite(*repair.excised_analog))))
@@ -315,7 +323,7 @@ void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin
         }
         for (unsigned int i = 0; i < profile.substeps; ++i)
         {
-            const chemistry_clock clock{lineage, time + double(i) * substep, cell.id, seed, event};
+            const chemistry_clock clock{lineage, time + double(i) * substep, cell.id, seed, event * profile.substeps + i};
             if (!advance_substep(chemistry, profile, slot, membrane, inputs, substep, real(1) / dt, withdrawals, clock, workspace, env))
             {
                 resident_set_bits(&control->exhausted, invalid_chemistry_amount, distributed);

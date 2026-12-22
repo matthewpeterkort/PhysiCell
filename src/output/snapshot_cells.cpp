@@ -376,6 +376,11 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 			value(detail.residual[i]);
 		}
 	}
+	if (snapshot.tracks_handoff)
+	{
+		value(snapshot.handoff[slot].waiting);
+		value(snapshot.handoff[slot].returned);
+	}
 	if (snapshot.tracks_dormant_origins)
 		value(snapshot.dormant_origins[slot]);
 	if (snapshot.tracks_fork_recovery)

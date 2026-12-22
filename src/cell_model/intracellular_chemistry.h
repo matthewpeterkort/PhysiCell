@@ -83,11 +83,18 @@ struct Dormant_Origin_Config
     Reaction_Regulators regulators;
 };
 
+struct Fork_Polymerase_Config
+{
+    std::string enzyme;
+    double nucleotide_km_mM, analog_km_mM, nucleotide_kcat_per_min, analog_kcat_per_min;
+};
+
 struct Fork_Tolerance_Config
 {
     std::string polymerase, bound_polymerase;
     double recruitment_per_mM_min, release_per_min, tract_bp, speed_bp_per_min;
     Reaction_Regulators regulators, extension_regulators;
+    std::optional<double> handoff_per_mM_min;
 };
 
 struct Fork_Repriming_Config
@@ -140,7 +147,7 @@ struct Replication_Forks_Config
     std::optional<Fork_Remodeling_Config> remodeling;
     std::optional<Fork_Cleavage_Config> cleavage;
     std::optional<Fork_Termination_Config> termination;
-
+    std::optional<Fork_Polymerase_Config> polymerase;
 
     bool can_collapse() const
     {
@@ -154,6 +161,8 @@ struct Caspase9_Timer_Config
     double release_per_min;
 };
 
+enum class Pore_Counting { continuous, whole, stochastic };
+
 struct Intrinsic_Apoptosis_Config
 {
     std::string pore, mitochondrial_c, cytosolic_c, apaf, loaded_apaf, pro9, active9, pro3, active3;
@@ -162,7 +171,8 @@ struct Intrinsic_Apoptosis_Config
     std::string substrate;
     unsigned int sites;
     double cleavage;
-    bool irreversible, whole_pores;
+    bool irreversible;
+    Pore_Counting pore_counting;
     std::optional<Caspase9_Timer_Config> caspase9_timer;
 };
 
