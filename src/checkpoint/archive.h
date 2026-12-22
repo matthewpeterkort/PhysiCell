@@ -48,6 +48,7 @@ class Archive
         return mode == Mode::read;
     }
 
+    [[nodiscard]] bool next_is(std::uint32_t tag) const;
     void transfer(std::span<std::byte> data);
     void finish();
 

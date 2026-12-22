@@ -316,7 +316,10 @@ void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin
         inputs.traction = environment.footprints ? environment.footprints[slot].traction : 0;
         inputs.membrane_contacts = chemistry.membrane_contacts ? chemistry.membrane_contacts[slot] : 0;
         inputs.quiescent = chemistry.checkpoints && chemistry.checkpoints[slot].quiescent;
-        replication_withdrawals withdrawals;
+        auto* residual = chemistry.roundoff && !profile.forks.enabled() &&
+                               profile.replication.target > 0 && cell.phase == profile.replication.phase ?
+                               chemistry.roundoff + slot : nullptr;
+        replication_withdrawals withdrawals{residual ? *residual : replication_roundoff{}};
         if (profile.forks.nucleotide_count)
         {
             withdrawals.additional = {chemistry.terms + profile.forks.nucleotide_first,
@@ -332,6 +335,7 @@ void advance_rows(const ExecutionSpace& space, std::size_t work, cell_slot begin
                 return;
             }
         }
+        if (residual) *residual = withdrawals;
     });
 }
 }

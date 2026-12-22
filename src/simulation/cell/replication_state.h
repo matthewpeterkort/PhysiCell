@@ -7,8 +7,7 @@
 
 namespace BioFVM
 {
-// Local to one diffusion step. Return only what left the free pool and
-// compensate its rounding error on the next withdrawal from that pool.
+// Return only what left the free pool. Carry rounding error to the next debit.
 struct replication_withdrawal
 {
     real error{};
@@ -95,9 +94,13 @@ struct template_nucleotides
     }
 };
 
-struct replication_withdrawals
+struct replication_roundoff
 {
     replication_withdrawal nucleotide, analog;
+};
+
+struct replication_withdrawals : replication_roundoff
+{
     template_nucleotides additional{};
 
     PC_HOST_DEVICE replication_increment copy(real& pool, real* competitor, real normal, real alternative,
@@ -152,18 +155,25 @@ struct replication_state
         const auto competition = analog ? *analog * p.analog_weight : real(0);
         const auto analog_fraction = competition > 0 ? real(1) / (real(1) + nucleotide / competition) : real(0);
         const auto normal_requested = attempts * (1 - analog_fraction);
-        const real available = fmin(remaining, fmin(nucleotide, normal_requested));
-        const bool completed = available >= remaining;
-        // Stop both withdrawals as soon as the last normal site is filled.
-        const auto demand = completed ? attempts * (remaining / normal_requested) : attempts;
+        // An earlier rounded debit changes how much of this substep is
+        // needed. It cannot substitute for an unavailable nucleotide.
+        const real outstanding = fmax(real(0), remaining - step.nucleotide.error);
+        const bool completed = nucleotide >= remaining && normal_requested > 0 && normal_requested >= outstanding;
+        const real available = completed ? remaining : fmin(remaining, fmin(nucleotide, normal_requested));
+        const auto demand = completed ? attempts * (outstanding / normal_requested) : attempts;
+        if (completed)
+            step.nucleotide.error = 0;
         const real alternative = analog ? fmin(*analog, demand * analog_fraction) : real(0);
         const auto normal = step.nucleotide.take(nucleotide, available);
         const auto bound = analog ? step.analog.take(*analog, alternative) : real(0);
+        if (!nucleotide) step.nucleotide.error = 0;
+        if (analog && !*analog) step.analog.error = 0;
         progress = completed && normal > 0 ? p.target : real(fmin(p.target, progress + normal));
         incorporated += normal;
         analog_incorporated += bound;
         // Rounding is not a shortage of substrate.
-        return {normal, bound, real(fmax(real(0), demand - available - alternative))};
+        const auto shortage = completed ? real(0) : real(fmax(real(0), demand - available - alternative));
+        return {normal, bound, shortage};
     }
 
     PC_HOST_DEVICE bool advance_stress(const replication_parameters& p, replication_increment dna, real dt)

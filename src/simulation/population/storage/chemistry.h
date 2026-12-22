@@ -68,6 +68,7 @@ struct resident_chemistry
     fork_response_state* response{};
     fork_handoff_state* handoff{};
     real* dormant_origins{};
+    replication_roundoff* roundoff{};
 
     PC_HOST_DEVICE bool record_extent(cell_slot slot, unsigned int column, real amount, real inverse_step) const
     {
@@ -180,11 +181,15 @@ struct resident_chemistry
     {
         reset_checkpoint(slot, type, phase, volume);
         if (replication && phase == profiles[type].replication.phase)
+        {
             replication[slot].start_round();
+            if (roundoff) roundoff[slot] = {};
+        }
     }
 
     PC_HOST_DEVICE void stop_cycle(cell_slot slot) const
     {
+        if (roundoff) roundoff[slot] = {};
         if (checkpoints)
             checkpoints[slot] = {};
     }
@@ -234,6 +239,7 @@ struct resident_chemistry
         {
             const auto& parameters = profile.replication;
             replication[slot] = replication_state::seed(parameters, phase);
+            if (roundoff) roundoff[slot] = {};
         }
         if (forks)
             forks[slot] = replication_forks::seed(profile.forks, phase == profile.replication.phase);
@@ -347,6 +353,7 @@ struct resident_chemistry
         if (replication)
         {
             replication[from].split();
+            if (roundoff) roundoff[to] = roundoff[from] = {};
             replication[to] = replication[from];
         }
         if (growth)
@@ -418,6 +425,7 @@ struct resident_chemistry
             flux(to, col) = flux(from, col);
         if (replication)
             replication[to] = replication[from];
+        if (roundoff) roundoff[to] = roundoff[from];
         if (damage)
             damage[to] = damage[from];
         if (forks)
@@ -449,6 +457,7 @@ struct resident_chemistry
 
     template<class Stream> void checkpoint(Stream& stream, cell_slot count) const
     {
+        if (roundoff) stream.replication_error(roundoff, count);
         if (width)
             stream.column(amounts, static_cast<std::size_t>(count) * width);
         if (replication)

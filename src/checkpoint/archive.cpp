@@ -31,6 +31,18 @@ void require_checkpoint(std::FILE* file)
 }
 } // namespace
 
+bool Archive::next_is(std::uint32_t tag) const
+{
+    if (!loading()) throw std::logic_error("Cannot inspect the next section while saving");
+    std::fpos_t position{};
+    if (std::fgetpos(file.get(), &position)) failure(target);
+    std::uint32_t next{};
+    if (std::fread(&next, sizeof(next), 1, file.get()) != 1)
+        throw std::runtime_error("Missing checkpoint section");
+    if (std::fsetpos(file.get(), &position)) failure(target);
+    return next == tag;
+}
+
 void Digest::mix(std::uint64_t word)
 {
     hash ^= word;

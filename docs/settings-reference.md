@@ -75,7 +75,13 @@ domain:
 | `microenvironment_setup.options.track_internalized_substrates_in_each_agent` | Supported. Tracks net substrate exchange per cell, splits the amounts on division, and transfers them on ingestion and fusion. The stock molecular defaults release zero on removal. |
 | `buffer_model.{acid_field,initial_ph,water_p_kw,components[],share_voxel_response}` | Optional explicit equilibrium extracellular pH readout; `share_voxel_response` is an opt-in GPU reuse switch (default false); see [Extracellular buffer readout](#extracellular-buffer-readout). |
 
-### Field capacity
+### Exposure and copying at transitions
+
+With `buffer_model`, the native `extracellular_ph` column records the last eligible transport sample. A new seed starts at the specified initial pH. Division and type changes keep the last sampled exposure until transport resamples each location. Before this change the newborn daughter and converted cells read initial pH briefly. A transient release or uptake rate still clears at birth.
+
+For a rate-limited `replication` without an explicit fork program, two numerical debit corrections carry to the next transport update. A correction can change when a fully supplied round completes at working precision. It cannot license a debit from an empty pool. No biological setting changes. This costs two scalars per reserved slot only in a model with that copying mode. A new round, division, death or replacement clears the corrections. Relocation preserves them. The optional checkpoint section uses tag `0x524e4401`. Older files begin with zero correction on resume. Older executables cannot restore a file containing the new section. Compare the original numerical clocks when interpreting older trajectories.
+
+## Field capacity
 
 Each distinct soluble chemical has its own entry in
 `microenvironment_setup.substrates`. Python and direct YAML use the

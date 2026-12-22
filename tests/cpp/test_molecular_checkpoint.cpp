@@ -130,6 +130,33 @@ TEST(DNADamage, FineSubstepsPreserveFreePlusIncorporatedAndAddNoShortageStress)
     }
 }
 
+TEST(Replication, BathClockCannotDiscardSmallPoolDebitsOrReplaceMissingSupply)
+{
+    const replication_parameters p{.target = real(0.01), .rate = real(0.002)};
+    for (const auto subdivisions : {1, 2, 4, 8, 16})
+        for (const real initial : {real(1), real(0.00999)})
+        {
+            replication_state state;
+            replication_roundoff carry{};
+            auto pool = initial;
+            for (int minute = 0; minute < 5; ++minute)
+            {
+                ASSERT_TRUE(state.blocks_exit(p));
+                replication_withdrawals step{carry};
+                for (int i = 0; i < subdivisions && state.blocks_exit(p); ++i)
+                {
+                    const auto actual = state.synthesize(p, pool, nullptr, real(1) / subdivisions, step);
+                    if (initial > p.target)
+                        EXPECT_EQ(actual.shortage, 0);
+                }
+                carry = step;
+                EXPECT_NEAR(pool + state.incorporated, initial, 2 * std::numeric_limits<real>::epsilon());
+            }
+            EXPECT_EQ(state.blocks_exit(p), initial < p.target) << subdivisions << " " << double(state.progress);
+            if (initial < p.target) EXPECT_EQ(pool, 0);
+        }
+}
+
 TEST(ReactionKinetics, RespondsToLocalFieldPressureDamageAndPhaseBeforeBinding)
 {
     const std::array<real, 2> amounts{2, 4};

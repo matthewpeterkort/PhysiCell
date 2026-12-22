@@ -30,7 +30,7 @@ struct resident_buffer_readout
         return ph ? ph[slot] : real(0);
     }
 
-    PC_HOST_DEVICE void reset(cell_slot slot) const
+    PC_HOST_DEVICE void seed(cell_slot slot) const
     {
         if (ph)
             ph[slot] = initial_ph;
@@ -42,20 +42,11 @@ struct resident_buffer_readout
             ph[slot] = 0;
     }
 
-    PC_HOST_DEVICE void seed(cell_slot slot) const
-    {
-        reset(slot);
-    }
-
-    PC_HOST_DEVICE void change_type(cell_slot slot) const
-    {
-        reset(slot);
-    }
-
     PC_HOST_DEVICE void inherit(cell_slot parent, cell_slot daughter) const
     {
-        (void)parent;
-        reset(daughter);
+        // Both daughters share the last exposure sample until transport samples their new locations.
+        if (ph)
+            ph[daughter] = ph[parent];
     }
 
     PC_HOST_DEVICE void relocate(cell_slot from, cell_slot to) const

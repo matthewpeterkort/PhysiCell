@@ -253,6 +253,10 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
                           chemistry.tracks_forks ? columns.allocate<replication_forks>(slots) : nullptr,
                           chemistry.tracks_apoptosis ? columns.allocate<intrinsic_apoptosis>(slots) : nullptr,
                           chemistry.tracks_contacts ? columns.allocate<unsigned int>(slots) : nullptr};
+        if (std::any_of(chemistry.profiles.begin(), chemistry.profiles.end(), [](const auto& profile) {
+                return profile.replication.target > 0 && !profile.forks.enabled();
+            }))
+            view.chemistry.roundoff = columns.allocate<replication_roundoff>(slots);
         p.lesion_columns = chemistry.lesion_columns;
         if (!p.lesion_columns.empty())
         {

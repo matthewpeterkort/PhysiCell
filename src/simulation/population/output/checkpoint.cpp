@@ -102,6 +102,20 @@ class Checkpoint_Columns
         range(pointer, pointer, pointer ? rows : 0);
     }
 
+    void replication_error(replication_roundoff* state, cell_slot rows)
+    {
+        // The older stream starts here with an aligned column byte count.
+        // An odd tag cannot be mistaken for its low word.
+        constexpr std::uint32_t tag = 0x524e4401;
+        if (archive.loading() && !archive.next_is(tag))
+        {
+            if (rows) fill_bytes(state, 0, sizeof(*state) * rows);
+            return;
+        }
+        archive.expect(tag, "replication roundoff format");
+        column(state, rows);
+    }
+
     void plate(plate_attachment* state, cell_slot rows)
     {
         if (!state) return;
