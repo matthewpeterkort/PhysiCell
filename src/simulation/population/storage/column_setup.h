@@ -17,7 +17,14 @@ namespace BioFVM
 {
 struct column_requirements
 {
-    std::array<bool, resident_rate_count> mutable_rates{};
+    std::vector<unsigned char> mutable_secretion;
+    std::array<bool, resident_death_models> mutable_death{};
+
+    std::size_t rate_column_count() const
+    {
+        return std::count(mutable_secretion.begin(), mutable_secretion.end(), 1) +
+               std::count(mutable_death.begin(), mutable_death.end(), true);
+    }
     std::array<bool, resident_death_models> can_die{};
     bool speed{}, geometry{}, nuclei{}, bias{}, motility{}, damage{}, pressure{}, calcified{}, rupture{};
 
@@ -28,7 +35,7 @@ struct column_requirements
         return Kokkos::bit_cast<real_bits>(left) == Kokkos::bit_cast<real_bits>(right);
     }
 
-    void inspect_seed(const resident_cell& cell, const resident_type& type, unsigned int substrates)
+    void inspect_seed(const resident_cell& cell, const resident_type& type)
     {
         const auto& motion = type.motility;
         speed |= !same_bits(cell.speed, motion.speed);
@@ -45,20 +52,21 @@ struct column_requirements
         damage |= state.damage != 0.0 || std::signbit(state.damage) ||
                   state.damage_rate != 0.0 || state.repair_rate != 0.0;
         calcified |= state.calcified != 0.0 || std::signbit(state.calcified) || state.calcification_rate != 0.0;
-        for (unsigned int s = 0; s < substrates; ++s)
-            mutable_rates[s] |= cell.secretion[s] != type.secretion[s];
         for (unsigned int d = 0; d < resident_death_models; ++d)
         {
             can_die[d] |= cell.death_rates[d] != 0.0 || cell.death == static_cast<int>(d);
-            mutable_rates[resident_max_substrates + d] |= cell.death_rates[d] != type.death_rates[d];
+            mutable_death[d] |= cell.death_rates[d] != type.death_rates[d];
         }
     }
 
     explicit column_requirements(const Population_Setup& initial, unsigned int substrates)
+        : mutable_secretion(substrates)
     {
+        for (const auto& m : initial.measurements)
+            if (m.quantity == measured_quantity::secretion) mutable_secretion.at(m.index) = true;
         // An asymmetric division can reset secretion on an inherited death state.
         if (initial.asymmetric_enabled)
-            std::fill_n(mutable_rates.begin(), substrates, true);
+            std::fill(mutable_secretion.begin(), mutable_secretion.end(), true);
         geometry = initial.transformations_enabled || initial.asymmetric_enabled;
         nuclei = std::any_of(initial.rule_program.rules.begin(), initial.rule_program.rules.end(),
             [](const resident_rule& rule) { return rule.target.behavior == resident_behavior::fusion; }) ||
@@ -80,11 +88,11 @@ struct column_requirements
                 speed = true;
                 break;
             case resident_behavior::secretion:
-                mutable_rates[rule.target.index] = true;
+                mutable_secretion.at(rule.target.index) = true;
                 break;
             case resident_behavior::death_rate:
                 can_die[rule.target.index] = true;
-                mutable_rates[resident_max_substrates + rule.target.index] = true;
+                mutable_death.at(rule.target.index) = true;
                 break;
             case resident_behavior::damage_rate:
             case resident_behavior::damage_repair_rate:
@@ -139,12 +147,15 @@ struct column_requirements
         }
         const auto& requested = initial.extensions.needs;
         nuclear_target |= requested.nuclear_target;
-        for (unsigned int s = 0; s < substrates; ++s)
-            mutable_rates[s] |= requested.secretion[s];
+        for (auto s : requested.secretion)
+        {
+            if (s >= substrates) throw std::invalid_argument("Extension requested an unknown secretion field");
+            mutable_secretion[s] = true;
+        }
         for (unsigned int d = 0; d < resident_death_models; ++d)
         {
             can_die[d] |= requested.can_die[d];
-            mutable_rates[resident_max_substrates + d] |= requested.death_rates[d];
+            mutable_death[d] |= requested.death_rates[d];
         }
         for (const auto& type : initial.types)
         {
@@ -166,9 +177,9 @@ struct column_requirements
             }
         }
         for (const auto& cell : initial.cells)
-            inspect_seed(cell, initial.types[cell.type], substrates);
+            inspect_seed(cell, initial.types[cell.type]);
         for (const auto& seed : initial.seed_types)
-            inspect_seed(seed, initial.types[seed.type], substrates);
+            inspect_seed(seed, initial.types[seed.type]);
         for (const auto& type : initial.types)
             for (unsigned int d = 0; d < resident_death_models; ++d)
                 calcified |= can_die[d] && type.deaths[d].calcification_rate != 0.0;
@@ -403,8 +414,16 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     if (needs.bias)
         view.bias_direction = columns.allocate<resident_direction>(slots);
 
-    for (unsigned int i = 0; i < resident_rate_count; ++i)
-        if (needs.mutable_rates[i])
-            view.rates[i] = columns.allocate<real>(slots, initial.host_columns && i >= resident_max_substrates);
+    if (std::any_of(needs.mutable_secretion.begin(), needs.mutable_secretion.end(), [](auto flag) { return flag; }))
+    {
+        p.secretion_columns.resize(view.substrates_count);
+        for (unsigned int s = 0; s < view.substrates_count; ++s)
+            if (needs.mutable_secretion[s])
+                p.secretion_columns[s].values = columns.allocate<real>(slots);
+        view.rates.secretion = p.secretion_table.upload(p.secretion_columns);
+        view.rates.width = view.substrates_count;
+    }
+    for (unsigned int d = 0; d < resident_death_models; ++d)
+        if (needs.mutable_death[d]) view.rates.death[d] = columns.allocate<real>(slots, initial.host_columns);
 }
 } // namespace BioFVM

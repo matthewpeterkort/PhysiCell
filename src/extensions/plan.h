@@ -11,7 +11,7 @@ namespace BioFVM::extensions
 // A model declares writes before the engine chooses the population layout.
 struct Requirements
 {
-    std::array<bool, resident_max_substrates> secretion{};
+    std::vector<unsigned int> secretion;
     std::array<bool, resident_death_models> death_rates{}, can_die{};
     std::vector<unsigned int> deferred_motility;
     unsigned int spring_degree = 0;

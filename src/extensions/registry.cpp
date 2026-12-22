@@ -1,6 +1,7 @@
 #include "model.h"
 #include "registry.h"
 
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -9,9 +10,9 @@ namespace BioFVM::extensions
 {
 void Requirements::write_secretion(unsigned int substrate)
 {
-    if (secretion.at(substrate))
+    if (std::find(secretion.begin(), secretion.end(), substrate) != secretion.end())
         throw std::invalid_argument("Two extensions write the same secretion rate");
-    secretion[substrate] = true;
+    secretion.push_back(substrate);
 }
 
 void Requirements::write_death_rate(unsigned int model)

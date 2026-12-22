@@ -49,13 +49,13 @@ static void resident_secretion(const ExecutionSpace& space, std::size_t work_ite
         {
             const auto slot = slots[index];
             const auto cell = inputs ? inputs[index] : secretion_state(view.cells[slot]);
-            const auto* column = view.rates[substrate];
+            const auto* column = view.rates.column(substrate);
             const auto secretion = column ? column[slot] :
-                cell.live_exchange ? view.types[cell.type].secretion[substrate] : real(0);
+                cell.live_exchange ? view.substrates[std::size_t(cell.type) * view.substrates_count + substrate].secretion : real(0);
             const auto weight = dt * cell.volume * volume.inverse;
             if constexpr (!extended_exchange)
             {
-                const auto& rates = view.substrates[cell.type * view.substrates_count + substrate];
+                const auto& rates = view.substrates[std::size_t(cell.type) * view.substrates_count + substrate];
                 const auto source = ((real(0) + secretion) * rates.saturation) * weight;
                 const auto uptake = cell.live_exchange ? rates.uptake : rates.uptake * real(0.10);
                 const auto exported = cell.live_exchange ?

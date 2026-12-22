@@ -37,7 +37,7 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
     if (view.bias_direction)
         for (int axis = 0; axis < 3; ++axis)
             view.bias_direction[slot].axes[axis] = type.motility.bias_direction[axis];
-    resident_store_rates(view, slot, type.secretion, type.death_rates);
+    resident_store_rates(view, slot, index, type.death_rates);
     if (view.substrate_profiles)
         view.substrate_profiles[slot] = 0;
     if (view.affinity_profiles)

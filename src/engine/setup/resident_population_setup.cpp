@@ -197,7 +197,6 @@ static resident_cell pack_initial_cell(Phenotype& phenotype, gpu_cell_id id, uns
 		row.bias_direction[2] = 0;
 		row.motility[2] = 0;
 	}
-	std::copy(phenotype.secretion.secretion_rates.begin(), phenotype.secretion.secretion_rates.end(), row.secretion);
 	std::copy(phenotype.death.rates.begin(), phenotype.death.rates.end(), row.death_rates);
 	return row;
 }
@@ -286,8 +285,9 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	auto& initial = prepared.initial;
 	auto& slot_capacity = prepared.capacity;
 	const unsigned int substrates = microenvironment.number_of_densities();
-	if (!substrates || substrates > resident_max_substrates)
-		throw std::invalid_argument("Unsupported substrate count for resident CUDA cells");
+	if (!substrates || definitions.ordered.size() > std::numeric_limits<unsigned int>::max() / substrates ||
+        microenvironment.number_of_voxels() > std::numeric_limits<std::size_t>::max() / sizeof(real) / substrates)
+		throw std::invalid_argument("Unsupported field layout for resident cells");
 	initial.motion.diffusion_grid = pack_motion_grid(microenvironment.mesh, dimension);
 	initial.spacing = {real(microenvironment.mesh.dx), real(microenvironment.mesh.dy), real(microenvironment.mesh.dz)};
 	initial.voxel_volume = microenvironment.mesh.dV;
@@ -571,6 +571,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			}
 			return movable;
 		};
+        const auto measured = initial.measurements.size();
 		for (const auto& entry : overrides)
 		{
 			const auto slot = entry.first;
@@ -584,6 +585,9 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			for (unsigned int s = 0; s < substrates; ++s)
 			{
 				const auto& base = defaults[s];
+                const auto secretion = real(exchange.secretion_rates[s]);
+                if (secretion != base.secretion)
+                    initial.measurements.push_back({static_cast<cell_slot>(slot), measured_quantity::secretion, s, secretion});
 				changed |= real(exchange.uptake_rates[s]) != base.uptake ||
 				           real(exchange.saturation_densities[s]) != base.saturation ||
 				           real(exchange.net_export_rates[s]) != base.export_rate;
@@ -596,7 +600,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 				updated.substrate_profile = static_cast<unsigned int>(profile + 1);
 				for (unsigned int s = 0; s < substrates; ++s)
 					initial.substrates.push_back({real(exchange.uptake_rates[s]), real(exchange.saturation_densities[s]),
-					                              real(exchange.net_export_rates[s])});
+					                              real(exchange.net_export_rates[s]), real(exchange.secretion_rates[s])});
 			}
 			const auto& affinities = seed_phenotype.mechanics.cell_adhesion_affinities;
 			const auto affinity_defaults = initial.affinities.begin() + row.type * types;
@@ -614,6 +618,9 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			std::copy_n(row.orientation, 3, updated.orientation);
 			row = updated;
 		}
+        if (initial.measurements.size() != measured)
+            std::stable_sort(initial.measurements.begin(), initial.measurements.end(),
+                             [](const auto& a, const auto& b) { return a.row < b.row; });
         for (std::size_t i = 0; i < initial.measurements.size();)
         {
             const auto begin = i;

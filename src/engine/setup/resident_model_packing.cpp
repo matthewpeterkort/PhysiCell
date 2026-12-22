@@ -228,7 +228,6 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		type.damage_rate = phenotype.cell_integrity.damage_rate;
 		type.repair_rate = phenotype.cell_integrity.damage_repair_rate;
 		type.default_elapsed = phenotype.cycle.data.elapsed_time_in_phase;
-		std::copy_n(secretion.secretion_rates.begin(), substrates, type.secretion);
 		std::copy(death.rates.begin(), death.rates.end(), type.death_rates);
 		const auto& transformations = phenotype.cell_transformations.transformation_rates;
 		if (transformations.size() != types)
@@ -271,7 +270,7 @@ Resident_Model_Packing pack_resident_model(Microenvironment& microenvironment,
 		                          mechanics.cell_adhesion_affinities.end());
 		for (unsigned int s = 0; s < substrates; ++s)
 			initial.substrates.push_back({real(secretion.uptake_rates[s]), real(secretion.saturation_densities[s]),
-			                              real(secretion.net_export_rates[s])});
+			                              real(secretion.net_export_rates[s]), real(secretion.secretion_rates[s])});
 		type.live_phase = pack_resident_cycle(initial, phenotype.cycle.model(), phenotype.cycle.data);
         type.hypoxia = phenotype.hypoxia;
         type.growth = phenotype.growth;

@@ -38,10 +38,11 @@ static gpu_division_output compute_division_displacement(const gpu_division_inpu
     return result;
 }
 
+template<class Weights>
 PC_HOST_DEVICE
 static void compute_motility(const real* field, unsigned int nx, unsigned int ny, unsigned int nz,
                              unsigned int nv, gpu_gradient_spacing spacing,
-                             const gpu_motility_input& input, const real* weights,
+                             const gpu_motility_input& input, const Weights& weights,
                              gpu_motility_output& output, gpu_motility_random random)
 {
     real generated[3];
@@ -100,8 +101,9 @@ static void compute_motility(const real* field, unsigned int nx, unsigned int ny
             sample_gradient(field, nx, ny, nz, nv, input.voxel, s, spacing, gradient);
             if (input.mode == gpu_motility_bias::normalized_weighted)
                 normalize_motility(gradient);
+            const real weight = weights[input.weight_offset + s];
             for (int axis = 0; axis < 3; ++axis)
-                direction[axis] += weights[input.weight_offset + s] * gradient[axis];
+                direction[axis] += weight * gradient[axis];
         }
         normalize_motility(direction);
     }

@@ -281,3 +281,27 @@ def test_peer_treatment(tmp_path, pytestconfig):
     assert attached[0] == {1, 511}
     assert sum(read_column(result, "dead")) == 1
     assert not any(graph(result).values())
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("oxygen,dead", [("10", False), ("0.1", True)])
+def test_compiled_extension_writes_late_secretion_and_independent_necrosis(tmp_path, oxygen, dead):
+    model = treatment_model(tmp_path, "10,10,10,tumor,1,1\n", time="0.11", oxygen=oxygen)
+    settings = read_model(model)
+    fields = settings["microenvironment_setup"]["substrates"]
+    stimulant = named(fields, "tumor_molecule")
+    fields.remove(stimulant)
+    for i in range(8 - len(fields)):
+        fields.append(dict(name=f"inert{i}", units="mM", initial_condition=0,
+                           physical_parameter_set=dict(diffusion_coefficient=0, decay_rate=0)))
+    fields.append(stimulant)
+    settings["extensions"]["glioblastoma"]["tumor"]["stimulant_secretion"] = "3.25"
+    write_model(settings, model)
+    output = tmp_path / "out"
+    execute(model, output, "--snapshot-format", "compact")
+    result = Snapshot(output / "final.json")
+    assert result.substrates[8].name == "tumor_molecule"
+    assert bool(result.cell_column("dead")[0]) == dead
+    if not dead:
+        assert result.cell_column("secretion_rates")[0, 8] == 3.25
+        assert result.cell_column("death_rates")[0, 1] == 0

@@ -4,9 +4,9 @@ The [execution plan](flat-well-assay-plan.md#execution-order) owns the dependenc
 
 ## Current state
 
-W0 through W4 passed the single-device controls. W6 is active. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
+W0 through W4 and W6 passed the single-device controls. W8 is active. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
 
-Complete W6 before the shared W8 controls. Then exercise W5, W7, W9, W10, W11 and repeat W12 with the integrated configuration. The separate [Python inventory](experiment-capabilities.md) defines workflow opportunities outside these work packages.
+Run the shared W8 controls. Then exercise W5, W7, W9, W10, W11 and repeat W12 with the integrated configuration. The separate [Python inventory](experiment-capabilities.md) defines workflow opportunities outside these work packages.
 
 ## W0 · Untreated controls and balances
 
@@ -105,6 +105,21 @@ ARC 11812902 (`build/wells/11812902/data/column-*`) reproduced the old mixed res
 ## W6 · Field capacity
 
 ARC 11812986 ran the eight-field renewal pair input and rejected the same model with one inert field. ARC 11812992 built an isolated 32-field fixed-array alternative from the W4 sources. Compare it with field-sized secretion storage, keeping death columns independent. Run 1, 8, 9 and 32 fields, inert and active ninth fields, explicit death, reordered fields, replay and the compiled extension.
+
+### Results
+
+| Check | Evidence |
+| --- | --- |
+| Storage and cost | [Field capacity](settings-reference.md#field-capacity). ARC 11813035 original, 11813036 fixed 32-field prototype, 11813061 dynamic. With 4,096 cells, 8,192 reserved slots and 250 steps the model-sized layout ran in 0.039 to 0.040 s without snapshots at 1, 8, 9 and 32 fields. The fixed 32 alternative took 0.040 to 0.041 s. Both peaked at 321 MiB device usage sampled every 35 ms. At 32 fields peak host RSS was 216,672 vs 217,672 KiB. Snapshot runs emitted 3.44, 5.16, 5.41 and 11.07 MB. The speed difference is small compared to launch variation. |
+| Choice | Fixed 32 inflated every FP32 captured row to 312 bytes and failed the 36-field case on 11813056. The new captured row is 184 bytes vs 216 originally. Each type uses 328 bytes plus 16 per field in FP32. Each mutable field adds 4 bytes per reserved slot. The old 8-scalar or proposed 32-scalar chemotaxis scratch array became one scalar. Each field costs 4 bytes per voxel plus solver coefficients and optional mechanisms. FP64 doubles scalar storage. |
+| Production | [Ninth-field study](well-study.md#add-a-field-to-the-renewal-assay), 11813061 FP32 and 11813069 FP64. All original per-cell readouts and lineage logs matched the inert addition across both wells. The active vehicle retained 3.05555 fmol in cells by minute 240. Peak tracer residuals were 6.20 × 10⁻⁶ and 7.11 × 10⁻¹⁵ fmol. The eight-field inputs matched the 300 prior binary and non-timing CSV payloads. Nine fields matched all 300 corresponding prototype payloads. |
+| Specific controls | [Native cases](../tests/python/integration/test_field_capacity.py) and the compiled glioblastoma model passed in both CUDA precisions and SYCL CPU. Tested a 36-field well, reordered two-type uptake, CSV overrides, both death rates, late secretion, callback-induced necrosis and exact replay. A separate ninth buffer component was rejected. Fixed initial membrane width when per-cell uptake adds an extra substrate profile. |
+| Compatibility | ARC 11813105 and 11813131 restored prior-revision eight-field and custom rate checkpoints. Final cell and field payloads matched. Missing test tools, ambiguous pytest root and omitted rendering script interrupted different test bundles. ARC 11813067 passed 107 regression cases with one skip, one peer deselected and an absent repeated-run executable. Built the executable and Python extension in 11813085. ARC 11813163 then passed all 21 repeated-run, binding and capacity cases. ARC 11813119 passed 218 direct validation checks. Local checks passed with 282 API/tool cases and 12 skipped. |
+| Follow-up | The direct oxygen uptake balance and the metabolite inventory are separate. The active renewal vehicle at 240 minutes also showed −0.000383 fmol in the FP32 residue balance. W8 must bound that discrepancy against FP64 before interpreting resource limitation. |
+
+## W8 · Contact, finite nutrients and intercellular communication
+
+Start with the existing density, neighborhood, finite ligand and refeeding cases. Confirm physical separation, contact count, local concentrations, metabolic and receptor activation, response, division and conservation. Identify a missing consumer before changing any equation. The transfer control must move measured soluble material from the donor exactly once, including accompanying nutrients, without its cells.
 
 ## Scientific scope and sources
 

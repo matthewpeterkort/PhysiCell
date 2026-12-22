@@ -56,8 +56,6 @@ static void resident_read_cells(std::size_t work_items, resident_view view, resi
             cell.bias_direction[axis] = view.bias_direction ? view.bias_direction[slot].axes[axis]
                                                            : view.types[state.type].motility.bias_direction[axis];
         }
-        for (unsigned int s = 0; s < resident_max_substrates; ++s)
-            cell.secretion[s] = s < view.substrates_count ? resident_secretion_rate(view, slot, s) : real(0);
         for (unsigned int d = 0; d < resident_death_models; ++d)
             cell.death_rates[d] = resident_death_rate(view, slot, d);
     });
@@ -128,8 +126,8 @@ struct snapshot_profiles
             (view.bias_direction && !same_snapshot_bits(view.bias_direction[slot], view.bias_direction[first])) ||
             (view.migration_speed && !same_snapshot_bits(view.migration_speed[slot], view.migration_speed[first])))
             return slot;
-        for (unsigned int s = 0; s < view.substrates_count; ++s)
-            if (!same_snapshot_bits(resident_secretion_rate(view, slot, s), resident_secretion_rate(view, first, s)))
+        for (unsigned int s = 0; s < view.rates.width; ++s)
+            if (view.rates.column(s) && !same_snapshot_bits(resident_secretion_rate(view, slot, s), resident_secretion_rate(view, first, s)))
                 return slot;
         return first;
     }
@@ -327,12 +325,43 @@ void read_projected_rows(gpu_resident_cells& p, unsigned int offset,
         resident_download_projection(p, offset, volumes);
 }
 
+static void capture_secretion(gpu_resident_cells& p, resident_snapshot& snapshot,
+                               const unsigned int* selected, unsigned int records)
+{
+    snapshot.secretion_rates.resize(p.secretion_columns.size());
+    if (!records || p.secretion_columns.empty()) return;
+    for (unsigned int field = 0; field < p.secretion_columns.size(); ++field)
+    {
+        const auto* rates = p.secretion_columns[field].values;
+        if (!rates) continue;
+        auto& saved = snapshot.secretion_rates[field];
+        saved.resize(records);
+        if (!selected)
+        {
+            download_bytes(saved.data(), rates, records * sizeof(real));
+            continue;
+        }
+        snapshot_staging<real> staging(p, records);
+        auto* output = staging.data();
+        for (unsigned int offset = 0; offset < records;)
+        {
+            const auto rows = std::min(staging.size, records - offset);
+            Kokkos::parallel_for("selected_secretion", RowRange(ExecutionSpace{}, 0, rows),
+                KOKKOS_LAMBDA(std::size_t i) { output[i] = rates[selected[offset + i]]; });
+            download_bytes(saved.data() + offset, output, rows * sizeof(real));
+            offset += rows;
+        }
+    }
+}
+
 static void resident_capture_cell_records(gpu_resident_cells& p, resident_snapshot& snapshot,
                                           unsigned int count, unsigned int selected_count)
 {
-    const auto* selected = selected_count ? snapshot_words(p.bin_keys) + std::bit_floor(count / 2) : nullptr;
+    // With one profile the first row is its representative. No index list was built.
+    const auto* selected = selected_count > 1 ? snapshot_words(p.bin_keys) + std::bit_floor(count / 2) : nullptr;
     const auto records = selected_count ? selected_count : count;
     snapshot.cells.resize(records);
+    capture_secretion(p, snapshot, selected, records);
     if (records)
     {
         snapshot_staging<resident_cell> staging(p, records);
@@ -345,7 +374,7 @@ static void resident_capture_cell_records(gpu_resident_cells& p, resident_snapsh
             offset += rows;
         }
     }
-    if (!selected)
+    if (!selected_count)
     {
         snapshot.locations.resize(count);
         if (count)

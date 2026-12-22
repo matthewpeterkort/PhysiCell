@@ -64,7 +64,7 @@ This standalone simulator implements a subset of [PhysiCell 1.14.2](https://gith
 
 | Supported | Outside the current scope |
 | --- | --- |
-| Regular 2D and 3D Cartesian grids with up to eight substrates, fixed-concentration faces, and optional per-cell substrate tracking | Fixed interior field nodes |
+| Regular 2D and 3D Cartesian grids with [model-sized substrate tables](settings-reference.md#field-capacity), fixed-concentration faces, and optional per-cell substrate tracking | Fixed interior field nodes |
 | Standard cell cycles, apoptosis, necrosis, built-in motility, springs, and cell interactions | Custom C++ callbacks and intracellular plug-ins |
 | Scheduled cell insertion and the compiled glioblastoma model | Loading arbitrary device extensions at runtime |
 | [CBHG v3 cell behavior rules](settings-reference.md#cell-behavior-rules), including substrate exchange, cycle rates, custom data, mechanics, and cell interactions | Other rule protocols |

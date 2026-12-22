@@ -67,13 +67,42 @@ domain:
 
 | YAML path | Support and effect |
 | --- | --- |
-| `microenvironment_setup.substrates[].{name,units,initial_condition}` | Supported. Provide one to eight substrates. `name` identifies the field in cell definitions and rules. List order determines field storage. The optional XML `ID` does not control storage order. `initial_condition` sets the starting concentration throughout the field. |
+| `microenvironment_setup.substrates[].{name,units,initial_condition}` | Supported. Provide one or more substrates within the [field capacity](#field-capacity). `name` identifies the field in cell definitions and rules. List order determines field storage. The optional XML `ID` does not control storage order. `initial_condition` sets the starting concentration throughout the field. |
 | `substrates[].physical_parameter_set.{diffusion_coefficient,decay_rate}` | Supported. Diffusion has units of length squared per time and decay has units of inverse time. |
 | `substrates[].Dirichlet_boundary_condition.{enabled,value}` | Supported. Sets a fixed concentration on exterior faces for that substrate. The engine reapplies it after cell exchange. Disabled faces use no flux. |
 | `substrates[].Dirichlet_options[].{ID,enabled,value}` | Supported. Overrides each named face using `xmin`, `xmax`, `ymin`, `ymax`, `zmin` or `zmax`. In 2D, only XY faces affect the field. An omitted value uses the substrate boundary default. |
 | `microenvironment_setup.options.initial_condition.{enabled,type,filename}` | Supported. Load a spatially varying field from `csv` (also `CSV`) or MATLAB v4 (`type: matlab`). Supply voxel coordinates and concentrations. Substrates omitted from CSV use their configured initial concentrations. |
 | `microenvironment_setup.options.track_internalized_substrates_in_each_agent` | Supported. Tracks net substrate exchange per cell, splits the amounts on division, and transfers them on ingestion and fusion. The stock molecular defaults release zero on removal. |
 | `buffer_model.{acid_field,initial_ph,water_p_kw,components[],share_voxel_response}` | Optional explicit equilibrium extracellular pH readout; `share_voxel_response` is an opt-in GPU reuse switch (default false); see [Extracellular buffer readout](#extracellular-buffer-readout). |
+
+### Field capacity
+
+Each distinct soluble chemical has its own entry in
+`microenvironment_setup.substrates`. Python and direct YAML use the
+same ordered list. The field count is resolved when preparing a model.
+Name-based rules, uptake, secretion, gas boundaries, extensions and
+membrane aliases follow the order in that run. Use the unchanged input
+for checkpoint replay. Reordering is a fresh run.
+
+The engine stores a concentration for every field in every voxel. It
+stores fixed secretion, saturation, uptake and export once per type and
+field. A mutable secretion field costs one extra scalar per reserved
+cell. Rules, compiled writers, asymmetric type changes and non-default
+initial rates can require mutable columns. Both death columns are
+independent. Weighted chemotaxis reads its configured field weights on
+demand. Tracking every internalized substrate and enabling membrane
+exchange each require a separate field-width row per cell. These
+costs, available memory, grid and index ranges, and MAT output widths
+constrain the model. The legacy eight-field bound is gone. The
+[equilibrium buffer](#extracellular-buffer-readout) still accepts up to
+eight components. A buffer component is separate from a transported
+substrate.
+
+No changes to model files are required. Older checkpoints preserve
+their eight reserved secretion positions and death columns.
+Rebuild external native modules with these headers if they use the
+former C++ record layout. Compiled phenotype code continues to call
+`set_secretion` and `set_death_rate` using its declared indices.
 
 ### Assay medium schedule
 

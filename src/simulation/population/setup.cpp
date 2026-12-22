@@ -382,7 +382,7 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
         std::clog << "CUDA population source " << (initial.generated_per_type ? "generated" : "imported")
                   << " mechanics " << mechanics << " can_divide " << p.can_divide << " can_die " << can_die
                   << " rate_columns "
-                  << std::count(needs.mutable_rates.begin(), needs.mutable_rates.end(), true) << '\n';
+                  << needs.rate_column_count() << '\n';
         std::clog << "CUDA scratch spatial_bytes " << p.spatial_scratch.capacity()
                   << " voxel_sort_workspace_bytes " << p.voxel_sort.bytes()
                   << " velocity_bytes " << p.velocities.capacity() * sizeof(resident_velocity) << '\n';

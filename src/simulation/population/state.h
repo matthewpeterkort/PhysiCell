@@ -23,6 +23,7 @@
 #include "storage/column_storage.h"
 #include "storage/control.h"
 #include "storage/intracellular.h"
+#include "storage/rate_writer.h"
 #include "storage/chemistry.h"
 #include "simulation/cell/plate_attachment.h"
 #include "simulation/cell/cell_footprint.h"
@@ -45,8 +46,6 @@ static constexpr unsigned int division_event = 1u;
 static constexpr unsigned int removal_event = 2u;
 static constexpr unsigned int stop_attack_event = 4u;
 
-static constexpr unsigned int resident_rate_count = resident_max_substrates + resident_death_models;
-
 struct resident_cell_state : resident_cell_attributes
 {
     real radius, total_volume;
@@ -61,7 +60,6 @@ struct resident_seed
     real pressure, nuclear_target, cytoplasmic_target, speed, damage, calcified, rupture_volume;
     resident_direction orientation, bias_direction, motility;
     unsigned int geometry_type, nuclei;
-    real secretion[resident_max_substrates];
     real death_rates[resident_death_models];
     unsigned int substrate_profile, affinity_profile, attachment_limit;
 };
@@ -161,7 +159,7 @@ struct resident_view
     unsigned int substrates_count;
     cell_slot capacity;
     unsigned int seed;
-    real* rates[resident_rate_count]{};
+    resident_rates rates{};
     bool distributed;
 
     KOKKOS_FUNCTION real mechanical_radius(cell_slot slot) const
@@ -276,6 +274,8 @@ struct gpu_resident_cells
     device_buffer<resident_seed> insertion_seeds;
     device_buffer<type_pair_strength> type_pair_strengths;
     device_buffer<resident_substrate> substrates;
+    std::vector<rate_column> secretion_columns;
+    device_buffer<rate_column> secretion_table;
     std::vector<metabolic_column> metabolic_columns;
     device_buffer<michaelis_menten> metabolic_kinetics;
     device_buffer<product_release> metabolic_yields;

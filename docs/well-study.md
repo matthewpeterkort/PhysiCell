@@ -206,6 +206,23 @@ rate before capture, inspect the residual and do not use that sum as
 evidence of a closed budget. The [field settings](settings-reference.md#depth-and-gas-transfer)
 describe the numerical assumptions.
 
+## Add a field to the renewal assay
+
+[The field comparison](../examples/flat_well/field_capacity.py) runs the
+original eight fields, a ninth independent field with no uptake and
+the same tracer with uptake and conversion. The profile declares the
+[initial concentration, transport and reaction](../examples/flat_well/profiles/components/ninth-field.yaml).
+The new solute does not enter the energy or cycle pathways.
+
+```sh
+PYTHONPATH=python python examples/flat_well/field_capacity.py build/tracer \
+  --executable ./project_gpu --backend cuda --revision "$(git rev-parse HEAD)"
+```
+
+Read `bath.csv` for the tracer retained by the well and cells, and
+`cell_readouts.csv` for intracellular tracer and retained product.
+The paired vehicle and exposure wells exercise the same executable.
+
 ## Specify the cells at plating
 
 Set `protocol.positions` to a cell CSV and `protocol.plated_cells` to

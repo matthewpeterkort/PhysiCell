@@ -175,6 +175,20 @@ static KOKKOS_FUNCTION void resident_integrate_motion(const resident_view& view,
     resident_rebin(view, location, cell, motion);
 }
 
+struct chemotaxis_weights
+{
+    const resident_view& view;
+    cell_slot row;
+    std::size_t first;
+
+    KOKKOS_FUNCTION real operator[](std::size_t index) const
+    {
+        const auto base = view.chemotaxis[index];
+        return view.rule_program.changes_chemotaxis ?
+            view.rule_value(row, resident_behavior::chemotaxis, static_cast<unsigned int>(index - first), base) : base;
+    }
+};
+
 static KOKKOS_FUNCTION void resident_update_motility(const resident_view& view, cell_slot row,
     const real* density, unsigned int nx, unsigned int ny, unsigned int nz, unsigned int voxels,
     gpu_gradient_spacing spacing, real dt, std::uint64_t epoch,
@@ -197,17 +211,7 @@ static KOKKOS_FUNCTION void resident_update_motility(const resident_view& view, 
             for (int axis = 0; axis < 3; ++axis)
                 input.bias_direction[axis] = view.bias_direction[row].axes[axis];
         gpu_motility_output motility;
-        const auto* sensitivities = view.chemotaxis;
-        real effective[resident_max_substrates];
-        if (view.rule_program.changes_chemotaxis &&
-            (input.mode == gpu_motility_bias::weighted || input.mode == gpu_motility_bias::normalized_weighted))
-        {
-            for (unsigned int s = 0; s < input.weight_count; ++s)
-                effective[s] = view.rule_value(row, resident_behavior::chemotaxis, s,
-                                                 sensitivities[input.weight_offset + s]);
-            input.weight_offset = 0;
-            sensitivities = effective;
-        }
+        const chemotaxis_weights sensitivities{view, row, input.weight_offset};
         compute_motility(density, nx, ny, nz, voxels, spacing, input, sensitivities, motility,
                          {epoch, view.seed, dt, true, distribution});
         if (motility.redrawn)

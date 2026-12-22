@@ -46,7 +46,7 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
         [](const auto& type) { return type.hypoxia.threshold > 0; });
     if (!initial.metabolism.membrane.empty() && !initial.types.empty())
     {
-        const auto substrates = initial.substrates.size() / initial.types.size();
+        const auto substrates = initial.metabolism.membrane.size() / initial.types.size();
         const auto rows = snapshot.size();
         snapshot.intracellular_substrates.resize(static_cast<std::size_t>(rows) * substrates);
         snapshot.membrane_release.resize(initial.metabolism.membrane.size());
@@ -85,7 +85,7 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
         const auto width = chemistry.pool_names.size();
         snapshot.chemical_amounts.resize(snapshot.size() * width);
         snapshot.tracks_replication = chemistry.replicates;
-        const auto membrane_width = initial.metabolism.membrane.empty() ? 0 : initial.substrates.size() / initial.types.size();
+        const auto membrane_width = initial.metabolism.membrane.size() / initial.types.size();
         snapshot.chemical_removed.resize(width + membrane_width + (chemistry.replicates ? 2 : 0) + chemistry.flux_names.size());
         if (snapshot.tracks_replication)
             snapshot.replication.resize(snapshot.size());

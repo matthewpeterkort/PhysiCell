@@ -54,8 +54,8 @@ static KOKKOS_FUNCTION void resident_enter(const resident_view& view, cell_slot 
 
 static KOKKOS_FUNCTION void stop_secretion(const resident_view& view, cell_slot slot)
 {
-    for (unsigned int s = 0; s < view.substrates_count; ++s)
-        resident_set_rate(view, slot, s, 0);
+    for (unsigned int s = 0; s < view.rates.width; ++s)
+        view.rates.set_secretion(slot, s, 0);
     if (view.rule_program.changes_exchange_parameters)
     {
         const auto& type = view.types[view.cells[slot].type];
@@ -186,8 +186,8 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
             switch (rule.target.behavior)
             {
             case resident_behavior::migration_speed: view.migration_speed[slot] = result; break;
-            case resident_behavior::death_rate: resident_set_rate(view, slot, resident_max_substrates + rule.target.index, result); break;
-            case resident_behavior::secretion: resident_set_rate(view, slot, rule.target.index, result); break;
+            case resident_behavior::death_rate: view.rates.set_death(slot, rule.target.index, result); break;
+            case resident_behavior::secretion: view.rates.set_secretion(slot, rule.target.index, result); break;
             case resident_behavior::custom_scalar: resident_custom(view, slot)[rule.target.index] = result; break;
             case resident_behavior::movable: cell.movable = result > real(0.5); break;
             case resident_behavior::cycle_entry:

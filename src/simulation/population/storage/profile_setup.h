@@ -108,7 +108,6 @@ struct resident_profile_tables
         result.cytoplasmic_target = cell.cytoplasmic_target;
         std::copy_n(cell.orientation, 3, result.orientation.axes);
         std::copy_n(cell.bias_direction, 3, result.bias_direction.axes);
-        std::copy_n(cell.secretion, resident_max_substrates, result.secretion);
         std::copy_n(cell.death_rates, resident_death_models, result.death_rates);
         return result;
     }

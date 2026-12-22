@@ -308,7 +308,11 @@ void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_
     stream.column(v.migration_speed, count);
     stream.column(v.geometry_type, count);
     stream.column(v.nuclei, count);
-    for (auto* rates : v.rates)
+    // Earlier archives reserve eight secretion positions before the two death columns.
+    constexpr unsigned int legacy_width = 8;
+    for (unsigned int s = 0; s < std::max(legacy_width, v.substrates_count); ++s)
+        stream.column(s < p.secretion_columns.size() ? p.secretion_columns[s].values : nullptr, count);
+    for (auto* rates : v.rates.death)
         stream.column(rates, count);
     v.rule_state.checkpoint(stream, count);
     stream.column(v.custom_values, static_cast<std::size_t>(count) * v.custom_width);

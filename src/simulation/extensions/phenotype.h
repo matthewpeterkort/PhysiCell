@@ -18,7 +18,7 @@ class PhenotypeCell
 {
     const resident_cell_attributes& cell;
     const real* scalars;
-    real* const* rates;
+    resident_rates rates;
     cell_slot slot;
     const real* field;
     unsigned int voxels;
@@ -26,7 +26,7 @@ class PhenotypeCell
 
 public:
     PC_HOST_DEVICE PhenotypeCell(const resident_cell_attributes& cell, cell_slot slot, const real* scalars,
-                                 real* const* rates, const real* density, unsigned int count, int voxel)
+                                 resident_rates rates, const real* density, unsigned int count, int voxel)
         : cell(cell), scalars(scalars), rates(rates), slot(slot), field(density), voxels(count), voxel(voxel) {}
 
     PC_HOST_DEVICE resident_type_index type() const { return cell.type; }
@@ -42,11 +42,11 @@ public:
     }
     PC_HOST_DEVICE void set_secretion(unsigned int substrate, real value) const
     {
-        write_resident_rate(rates, slot, substrate, value);
+        rates.set_secretion(slot, substrate, value);
     }
     PC_HOST_DEVICE void set_death_rate(unsigned int model, real value) const
     {
-        write_resident_rate(rates, slot, resident_max_substrates + model, value);
+        rates.set_death(slot, model, value);
     }
 };
 }

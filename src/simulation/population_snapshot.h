@@ -54,6 +54,7 @@ struct resident_snapshot
     std::vector<resident_attack_state> attacks;
     std::vector<real> custom_values;
     std::vector<real> internalized_substrates;
+    std::vector<std::vector<real>> secretion_rates;
     std::vector<metabolic_column> metabolic_columns;
     std::vector<real> metabolic_rates;
     std::vector<real> intracellular_substrates;

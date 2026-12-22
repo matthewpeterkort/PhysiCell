@@ -203,7 +203,12 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(motility.chemotaxis_direction);
 	for (int s = 0; s < substrates; ++s)
 		value(rule_rate(resident_behavior::chemotaxis, s, motility.chemotactic_sensitivities[s]));
-	buffer_array(row.secretion, substrates);
+	for (int s = 0; s < substrates; ++s)
+	{
+		const auto base = real(secretion.secretion_rates[s]);
+		const bool dynamic = !snapshot.secretion_rates.empty() && !snapshot.secretion_rates[s].empty();
+		value(row.exchange_pending ? real(0) : dynamic ? snapshot.secretion_rates[s][slot] : dead ? real(0) : base);
+	}
 	const auto* exchange = !initial_phenotype && row.substrate_profile ?
 	    snapshot.substrate_profiles->data() + static_cast<std::size_t>(row.substrate_profile - 1) * substrates : nullptr;
 	for (int s = 0; s < substrates; ++s)

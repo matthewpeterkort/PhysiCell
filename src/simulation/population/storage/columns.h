@@ -27,38 +27,27 @@ static KOKKOS_FUNCTION real resident_secretion_rate(const resident_view& view, c
 {
     if (view.cells[slot].exchange_pending)
         return 0;
-    if (const auto* column = view.rates[substrate])
+    if (const auto* column = view.rates.column(substrate))
         return column[slot];
     const auto& cell = view.cells[slot];
-    return cell.death < 0 ? view.types[cell.type].secretion[substrate] : real(0);
+    return cell.death < 0 ? view.substrates[std::size_t(cell.type) * view.substrates_count + substrate].secretion : real(0);
 }
 
 static KOKKOS_FUNCTION real resident_death_rate(const resident_view& view, cell_slot slot, unsigned int model)
 {
-    if (const auto* column = view.rates[resident_max_substrates + model])
+    if (const auto* column = view.rates.death[model])
         return column[slot];
     return view.types[view.cells[slot].type].death_rates[model];
 }
 
-static KOKKOS_FUNCTION void resident_set_rate(const resident_view& view, cell_slot slot, unsigned int index, real value)
-{
-    write_resident_rate(view.rates, slot, index, value);
-}
-
-static KOKKOS_FUNCTION void resident_copy_rates(const resident_view& view, cell_slot from, cell_slot to)
-{
-    for (auto* column : view.rates)
-        if (column)
-            column[to] = column[from];
-}
-
 static KOKKOS_FUNCTION void resident_store_rates(const resident_view& view, cell_slot slot,
-                                            const real* secretion, const real* death)
+                                                  unsigned int type, const real* death)
 {
-    for (unsigned int s = 0; s < view.substrates_count; ++s)
-        resident_set_rate(view, slot, s, secretion[s]);
+    for (unsigned int s = 0; s < view.rates.width; ++s)
+        if (auto* column = view.rates.column(s))
+            column[slot] = view.substrates[std::size_t(type) * view.substrates_count + s].secretion;
     for (unsigned int d = 0; d < resident_death_models; ++d)
-        resident_set_rate(view, slot, resident_max_substrates + d, death[d]);
+        view.rates.set_death(slot, d, death[d]);
 }
 
 template <class Transfer>
@@ -90,7 +79,7 @@ static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cel
         view.pressure[slot] = seed.pressure;
     if (auto* direction = view.motility_at(slot))
         *direction = seed.motility;
-    resident_store_rates(view, slot, seed.secretion, seed.death_rates);
+    resident_store_rates(view, slot, seed.state.type, seed.death_rates);
     if (view.internalized_substrates)
         for (unsigned int s = 0; s < view.substrates_count; ++s)
             view.internalized_at(slot)[s] = real(0);
@@ -114,7 +103,7 @@ static KOKKOS_FUNCTION void resident_copy_columns(const resident_view& view, cel
     });
     if (auto* direction = view.motility_at(to))
         *direction = view.motility_or_zero(from);
-    resident_copy_rates(view, from, to);
+    view.rates.copy(from, to);
     if (view.internalized_substrates)
         for (unsigned int s = 0; s < view.substrates_count; ++s)
             view.internalized_at(to)[s] = view.internalized_at(from)[s];

@@ -224,6 +224,8 @@ static void apply_measurements(resident_view view, cell_slot first, std::span<co
             for (auto j = i; j < end; ++j)
             {
                 const auto& value = values[j];
+                if (value.quantity == measured_quantity::secretion)
+                    view.rates.set_secretion(slot, value.index, value.value);
                 if (value.quantity == measured_quantity::plate_area) area = value.value;
                 if (value.quantity == measured_quantity::elapsed) cell.elapsed = value.value;
                 if (value.quantity == measured_quantity::plate_gap) view.plate[slot].gap_um = value.value;
