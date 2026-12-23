@@ -286,12 +286,12 @@ class Phenotype:
     def _settings(self) -> dict[str, Any]:
         settings = _specified(self)
         for key in ("cycle", "motility", "mechanics", "metabolism", "growth", "intracellular_chemistry",
-                    "protein_synthesis", "spreading"):
+                    "protein_synthesis", "spreading", "plate_attachment"):
             if key in settings:
                 settings[key] = settings[key]._settings()
         if self.death is not None:
             settings["death"] = [model._settings() for model in self.death]
-        for key in ("volume", "adaptation", "matrix_response", "plate_attachment"):
+        for key in ("volume", "adaptation", "matrix_response"):
             if key in settings:
                 settings[key] = _specified(settings[key])
         if self.secretion is not None:

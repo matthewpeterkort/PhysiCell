@@ -28,7 +28,7 @@ struct column_requirements
     std::array<bool, resident_death_models> can_die{};
     bool speed{}, geometry{}, nuclei{}, bias{}, motility{}, damage{}, pressure{}, calcified{}, rupture{};
 
-    bool nuclear_target{}, cytoplasmic_target{};
+    bool nuclear_target{}, cytoplasmic_target{}, extrusion{};
 
     static bool same_bits(real left, real right)
     {
@@ -136,6 +136,9 @@ struct column_requirements
         }
         pressure |= std::any_of(initial.types.begin(), initial.types.end(),
             [](const auto& type) { return type.growth.crowding.half > 0; });
+        extrusion = std::any_of(initial.plate.begin(), initial.plate.end(),
+            [](const auto& p) { return p.extrusion.initiation_per_min > 0; });
+        pressure |= extrusion;
         pressure |= std::any_of(initial.chemistry.regulators.begin(), initial.chemistry.regulators.end(),
             [](const auto& input) { return input.source == regulator_source::pressure; });
         for (const auto& profile : initial.chemistry.profiles)
@@ -211,11 +214,12 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     {
         view.plate_types = p.plate_types.upload(initial.plate);
         view.plate = columns.allocate<plate_attachment>(slots);
+        if (needs.extrusion) view.extrusion = columns.allocate<live_extrusion>(slots);
         if (std::any_of(initial.plate.begin(), initial.plate.end(), [](const auto& p) { return p.spreading.target_area > 0; }))
             view.footprints = columns.allocate<cell_footprint>(slots);
     }
     if (initial.track_lineage)
-        view.lineage = p.lineage.allocate(columns, slots);
+        view.lineage = p.lineage.allocate(columns, slots, needs.extrusion);
     if (initial.track_internalized_substrates)
         view.internalized_substrates = columns.allocate<real>(slots, false, view.substrates_count);
     if (!initial.metabolism.membrane.empty())

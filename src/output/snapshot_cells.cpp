@@ -460,6 +460,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(pose.attached);
 		value(pose.gap_um == 0);
 		if (snapshot.tracks_vertical) value(axial.half_height);
+		if (snapshot.tracks_extrusion) value(snapshot.extrusion[slot].remaining_um);
 	}
 	if (snapshot.tracks_spreading)
 	{

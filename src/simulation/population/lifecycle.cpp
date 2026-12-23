@@ -44,6 +44,7 @@ static KOKKOS_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
             view.internalized_at(slot)[s] *= real(0.5);
     resident_copy_columns(view, slot, daughter_slot);
     if (view.plate) view.plate[slot].divide(view.plate[daughter_slot], view.plate_types[parent.type]);
+    if (view.extrusion) view.extrusion[daughter_slot] = view.extrusion[slot];
     if (view.footprints)
         view.footprints[slot].divide(view.footprints[daughter_slot], view.plate_types[parent.type].spreading,
                                     parent.total_volume, parent.radius, view.plate[slot].attached);
@@ -189,6 +190,7 @@ static KOKKOS_FUNCTION void resident_move_tail(const resident_view& view, cell_s
     view.buffer.relocate(tail, slot);
     view.biosynthesis.relocate(tail, slot);
     if (view.plate) view.plate[slot] = view.plate[tail];
+    if (view.extrusion) view.extrusion[slot] = view.extrusion[tail];
     if (view.footprints) view.footprints[slot] = view.footprints[tail];
     view.intracellular.relocate(tail, slot);
     view.chemistry.relocate(tail, slot);

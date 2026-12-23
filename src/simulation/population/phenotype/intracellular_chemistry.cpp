@@ -119,7 +119,7 @@ KOKKOS_FUNCTION bool advance_replication(const resident_chemistry& chemistry, co
                 sites.fill_gaps(f, state, nucleotide, dt, withdrawals, response);
                 if (response.state) response.fill_inherited(f, state, nucleotide, dt, withdrawals);
                 if ((!response.state || !response.state->inherited) && licensed >= f.loading.minimum && sites.initiate(licensed, rate, dt, clock.time))
-                    clock.lineage.record_molecular(clock.id, lineage_event_kind::origin_firing, sites.firing_time);
+                    clock.lineage.record_timed(clock.id, lineage_event_kind::origin_firing, sites.firing_time);
             }
             else if (!sites.blocks_exit(f, p, state, response.state))
             {
@@ -163,7 +163,7 @@ KOKKOS_FUNCTION bool advance_replication(const resident_chemistry& chemistry, co
                     (repair.excised_analog && !Kokkos::isfinite(*repair.excised_analog))))
                     return false;
                 if (first && sites.synthesis_time >= 0)
-                    clock.lineage.record_molecular(clock.id, lineage_event_kind::synthesis_onset, sites.synthesis_time);
+                    clock.lineage.record_timed(clock.id, lineage_event_kind::synthesis_onset, sites.synthesis_time);
             }
         }
         if (!sites.finite())
@@ -259,7 +259,7 @@ KOKKOS_FUNCTION bool advance_substep(const resident_chemistry& chemistry, const 
                                dt, clock.time))
             return false;
         if (before && execution.pending())
-            clock.lineage.record_molecular(clock.id, lineage_event_kind::apoptosis_commitment, execution.commitment_time);
+            clock.lineage.record_timed(clock.id, lineage_event_kind::apoptosis_commitment, execution.commitment_time);
     }
     if (inputs.classes && !chemistry.ledger(slot, profile).advance(
             dna, inputs, chemistry.regulators, chemistry.width ? &chemistry.internal(slot, 0) : nullptr, dt))

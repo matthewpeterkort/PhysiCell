@@ -13,7 +13,7 @@ import numpy as np
 # An insertion occurs after the image at that time. Phase changes belong to
 # the mother when a live division and a phase change have the same timestamp.
 _MITOTIC = ("mitotic_slippage", "cytokinesis_failure", "missegregation")
-_ORDER = {**dict.fromkeys(_MITOTIC, 1), "origin_firing": 0, "synthesis_onset": 1, "apoptosis_commitment": 1, "phase_change": 2, "death_onset": 3,
+_ORDER = {"live_extrusion": 0, **dict.fromkeys(_MITOTIC, 1), "origin_firing": 0, "synthesis_onset": 1, "apoptosis_commitment": 1, "phase_change": 2, "death_onset": 3,
           "division": 4, "loss": 5, "insertion": 6, "wash_loss": 7}
 _DETAIL = {"division": "daughter_id", "phase_change": "phase_index", "death_onset": "death_model_index"}
 _MOLECULAR = {"origin_firing": "origin", "synthesis_onset": "synthesis", "apoptosis_commitment": "commitment"}
@@ -68,6 +68,7 @@ class Lifetime:
     death: float | None = None
     death_model: int | None = None
     cycle_events: list[Event] | None = None
+    extrusions: list[float] | None = None
     removal: float | None = None
     washed: bool = False
     division: float | None = None
@@ -454,6 +455,10 @@ class WellHistory:
                 raise ValueError(f"Event on a missing or dead cell {event}")
             if kind == "phase_change":
                 life.phases.append((t, event.detail))
+            elif kind == "live_extrusion":
+                if life.extrusions is None:
+                    life.extrusions = []
+                life.extrusions.append(t)
             elif kind in _MITOTIC:
                 if life.cycle_events is None:
                     life.cycle_events = []

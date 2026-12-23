@@ -8,7 +8,7 @@
 
 namespace BioFVM
 {
-void advance_plate(gpu_resident_cells& p, real dt)
+void advance_plate(gpu_resident_cells& p, real dt, double time)
 {
     const auto epoch = p.diffusion_epoch;
     const auto fill = p.field.liquid.capture();
@@ -32,7 +32,14 @@ void advance_plate(gpu_resident_cells& p, real dt)
             const auto was_attached = state.attached;
             if (view.footprints)
                 view.footprints[row].advance(p.spreading, dt, cell.total_volume, cell.radius, was_attached);
-            state.advance(p, dt, view.seed, epoch, cell.id);
+            if (view.extrusion)
+            {
+                const auto onset = view.extrusion[row].advance(state, p, view.pressure[row], dt, view.seed, epoch, cell.id);
+                if (onset >= 0)
+                    view.lineage.record_timed(cell.id, lineage_event_kind::live_extrusion, time + onset);
+            }
+            else
+                state.advance(p, dt, view.seed, epoch, cell.id);
             if (was_attached != state.attached) view.adjust_footprint(row);
         }
         auto height = state.gap_um;

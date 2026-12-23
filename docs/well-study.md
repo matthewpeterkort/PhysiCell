@@ -651,3 +651,41 @@ function or resolve multiple nuclei within one cell. Whole-well lifetime
 events stay independent of all fields. Use [height-resolved plate
 mechanics](settings-reference.md#height-resolved-plate-mechanics) for
 plate-relative centroid positions.
+
+### Crowding, reattachment and physical loss
+
+From the repository root run the same CLI for the [extrusion fixture](../examples/flat_well/extrusion.yaml)
+and its control. Set `PYTHONPATH=python` for a source checkout and use
+new output directories.
+
+```sh
+./project_gpu examples/flat_well/extrusion.yaml --run-dir retained --capacity 32 --snapshots on --snapshot-format compact
+```
+
+```python
+from dataclasses import replace
+from pathlib import Path
+from physicell import Model, Snapshot
+from physicell.lineage import WellHistory, read_events
+
+folder = Path("retained")
+sample = Snapshot(folder / "output00000004.json")
+print(sample.cell_column("position"), sample.cell_column("plate_attached"))
+events = WellHistory([0, 1, 2], [0, 0, 0], read_events(folder))
+print(events.reconcile(4, sample.cell_column("ID"), sample.cell_column("dead")))
+model = Model.from_yaml("examples/flat_well/extrusion.yaml", input_root=Path.cwd())
+cell = model.get_cell_type("responsive")
+plate = cell.phenotype.plate_attachment
+cell.configure(plate_attachment=replace(plate, extrusion=replace(plate.extrusion, initiation_per_min=0)))
+Path("blocked.yaml").write_text(model.to_yaml())
+```
+
+Run the same command on `blocked.yaml` with `--run-dir blocked`. In a
+separate copy of the original YAML set `plate_washes[0].remove_suspended`
+to 1. Check the minute 4 pre-wash frame, the exact ID and cargo in
+`wash_cells.csv` and `wash_cargo.csv`, and the minute 5 census. In a
+fourth copy remove attached cells instead. The responsive suspended cell
+returns to an empty plate and binds again. The direct Python and YAML
+[tests](../tests/python/integration/test_multilayer_run.py) also cover
+opposite cameras, inhibition, dose-independent pressure, division,
+death during a stroke and replay on either side of the wash.

@@ -18,6 +18,9 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
     snapshot.tracks_lineage = initial.track_lineage;
     snapshot.tracks_plate = !initial.plate.empty();
     snapshot.tracks_vertical = snapshot.tracks_plate && initial.plate.front().vertical;
+    snapshot.tracks_extrusion = std::any_of(initial.plate.begin(), initial.plate.end(),
+        [](const auto& p) { return p.extrusion.initiation_per_min > 0; });
+    if (snapshot.tracks_extrusion) snapshot.extrusion.resize(snapshot.size());
     if (snapshot.tracks_plate)
     {
         snapshot.plate.reserve(snapshot.size());

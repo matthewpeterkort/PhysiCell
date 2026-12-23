@@ -662,6 +662,12 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     }
     snapshot.tracks_plate = p.view.plate != nullptr;
     snapshot.tracks_vertical = p.contact_axial != nullptr;
+    snapshot.tracks_extrusion = p.view.extrusion != nullptr;
+    if (snapshot.tracks_extrusion)
+    {
+        snapshot.extrusion.resize(count);
+        if (count) download_bytes(snapshot.extrusion.data(), p.view.extrusion, count * sizeof(live_extrusion));
+    }
     if (snapshot.tracks_plate)
     {
         snapshot.plate.resize(count);

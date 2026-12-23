@@ -9,6 +9,25 @@ from .biology import _fraction, _positive, _read_bool
 
 
 @dataclass(frozen=True, kw_only=True)
+class LiveExtrusion:
+    """Crowding-dependent release (1/min) and directed motion (µm, µm/min)."""
+
+    initiation_per_min: float
+    pressure_half: float
+    hill: float
+    stroke_um: float
+    speed_um_per_min: float
+
+    def __post_init__(self):
+        for key, value in asdict(self).items():
+            _positive(key, value, zero_ok=key == "initiation_per_min")
+
+    @classmethod
+    def read(cls, row):
+        return cls(**{k: float(v) if isinstance(v, str) else v for k, v in row.items()})
+
+
+@dataclass(frozen=True, kw_only=True)
 class PlateAttachment:
     """A clearance in µm, settling speed in µm/min and two rates in 1/min."""
 
@@ -20,12 +39,16 @@ class PlateAttachment:
     division: Literal["inherit", "release"]
     death: Literal["retain", "release"]
     vertical_mobility: float | None = None
+    extrusion: LiveExtrusion | None = None
 
     def __post_init__(self):
         for name in ("initial_gap_um", "settling_um_per_min", "attachment_per_min", "detachment_per_min"):
             _positive(name, getattr(self, name), zero_ok=True)
         if self.vertical_mobility is not None:
             _positive("vertical_mobility", self.vertical_mobility, zero_ok=True)
+        if self.extrusion is not None and (
+                not isinstance(self.extrusion, LiveExtrusion) or self.vertical_mobility is None):
+            raise ValueError("LiveExtrusion requires vertical_mobility")
         if type(self.initially_attached) is not bool or (self.initially_attached and self.initial_gap_um):
             raise ValueError("initially_attached must be boolean and requires zero plate gap when true")
         if self.division not in ("inherit", "release") or self.death not in ("retain", "release"):
@@ -40,7 +63,12 @@ class PlateAttachment:
                 values[key] = float(values[key])
         if "initially_attached" in values:
             values["initially_attached"] = _read_bool("initially_attached", values["initially_attached"])
+        if "extrusion" in values:
+            values["extrusion"] = LiveExtrusion.read(values["extrusion"])
         return cls(**values)
+
+    def _settings(self):
+        return {k: v for k, v in asdict(self).items() if v is not None}
 
 
 @dataclass(frozen=True, kw_only=True)

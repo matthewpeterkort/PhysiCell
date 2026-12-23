@@ -7,10 +7,10 @@
 
 namespace BioFVM
 {
-resident_lineage lineage_storage::allocate(column_storage& columns, cell_slot slots)
+resident_lineage lineage_storage::allocate(column_storage& columns, cell_slot slots, bool extrusion)
 {
     // Live phase changes and death onset can share a step with division and losses.
-    constexpr auto events_per_slot = 5u;
+    const auto events_per_slot = 5u + unsigned(extrusion);
     if (static_cast<std::size_t>(slots) > std::numeric_limits<std::size_t>::max() /
                                           (events_per_slot * sizeof(lineage_event)))
         throw std::length_error("Lineage event buffer size overflows");

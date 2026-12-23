@@ -53,7 +53,7 @@ domain:
 | YAML path | Support and effect |
 | --- | --- |
 | `domain.{x_min,x_max,y_min,y_max,z_min,z_max,dx,dy,dz}` | Required. Supply increasing bounds on the active axes and positive voxel spacings. Use equal spacings for 3D and equal `dx` and `dy` for 2D. |
-| `domain.use_2D` | Supported. Defaults to false. In 2D, the engine replaces the supplied Z bounds with one layer of thickness `dz` centered at zero, and projects positions, movement and division into the XY plane. Radii and volume parameters retain their usual units. |
+| `domain.use_2D` | Supported. Defaults to false. In 2D, the engine replaces the supplied Z bounds with one layer of thickness `dz` centered at zero and projects motion onto XY. [Height-resolved plate mechanics](#height-resolved-plate-mechanics) adds physical height to this mesh. Radii and volume parameters retain their usual units. |
 | `overall.max_time` | Required. Nonnegative simulated duration. The loop can start a step at the requested limit. Read the resulting time in `run.json`. |
 | `overall.{time_units,space_units}` | Supported as labels. |
 | `overall.{dt_diffusion,dt_mechanics,dt_phenotype}` | Supported. Positive step lengths. Defaults are 0.01, 0.1 and 6, respectively. |
@@ -285,7 +285,8 @@ A localized inflow cannot be inferred from a uniformly distributed addition.
 
 After diffusion, attached cells exchange with the bottom voxel.
 A settling cell samples the layer containing its current clearance,
-limited by the liquid surface. The support-volume option instead
+limited by the liquid surface. In height-resolved plate mechanics it
+samples the centroid instead. The support-volume option instead
 weights overlapping layers. All consumers of a voxel share that
 voxel's finite amount. The uptake rate is still determined by the cell
 model. The bottom layer is an average over a nonzero thickness. Test
@@ -461,6 +462,69 @@ Daughters inherit clearance and separate laterally. Rounding, growth and
 division determine the next center from the new volume and projection.
 The last contact geometry is checkpointed with tag `0x41584901` so a
 restart can report the same neighbors before the next mechanical step.
+
+### Live extrusion
+
+To distinguish release by crowding from passive separation and death,
+add this synthetic program under `plate_attachment`. It requires
+`vertical_mobility` on all types. [The example](../examples/flat_well/extrusion.yaml)
+compares two neighboring cells with different responses and a distant cell.
+Its large rates exercise near-certain outcomes. In Python pass
+`LiveExtrusion(...)` as the `extrusion` argument to `PlateAttachment`.
+
+```yaml
+vertical_mobility: 1
+extrusion:
+  initiation_per_min: 1000
+  pressure_half: 2
+  hill: 2
+  stroke_um: 25
+  speed_um_per_min: 5
+```
+
+The instantaneous release rate of a live bound cell is
+`initiation_per_min / (1 + (pressure_half / P)^hill)` for P > 0,
+zero otherwise. P is the last completed relative pressure measurement
+from pair overlap. Both P and `pressure_half` are dimensionless.
+Constrained cells still sense overlap in a height-resolved well. Setting
+`is_movable` to zero blocks passive motion. Prescribed settling and active
+extrusion remain separate. Pressure starts at zero. The first contact sample affects the following
+diffusion step. Use a step small relative to changes in binding and
+crowding, and record the first pressure sample when comparing clocks.
+Set `initiation_per_min: 0` or omit the block to disable this response.
+
+After a cell reaches the floor, ordinary attachment and detachment compete
+with initiation. With U and A the probabilities of being unbound and
+attached, solve U′ = −aU + bA and A′ = aU − (b+k)A, where a, b and k are
+the three rates. The remaining probability is a first release. A draw
+from that distribution sets the event time. The cell detaches, uses the
+configured rounding rule, and moves upward at the specified speed for
+the specified stroke. Initiation can occur once per diffusion step.
+When the stroke ends, the remaining interval is available for settling
+and binding. The ceiling clips movement. Passive normal motion remains
+independent. Neither motion deletes a cell. To sample a wash during
+movement, inspect the gap at the start of the withdrawal.
+
+A newly inserted cell starts with no stroke. Each daughter inherits the
+remaining displacement in µm as a distance, with no new event. A change
+of type switches subsequent speeds or cancels an unsupported stroke.
+Death stops active movement. Relocation preserves the displacement and
+removal retires it. Ingestion or fusion, where supported, keeps the
+actor's stroke. With any active type, snapshots include
+`extrusion_remaining_um` and checkpoints include section `0x45585401`.
+With `track_lineage`, record each `live_extrusion` in `cell_fate.csv`
+at initiation. `WellHistory` retains these times on the exact lifetime
+and distinguishes a later `wash_loss` or `death_onset`.
+
+[Induced epithelial crowding](https://www.nature.com/articles/nature10999)
+motivates testing live release and channel inhibition separately.
+This effective law represents the collective motion of an active
+epithelium. It leaves channel opening, S1P signaling, neighboring
+contractile forces and their ATP costs unresolved. The surrounding tissue
+supplies the prescribed motion. No extra intracellular ATP or solute is
+created. Estimate initiation against measured local packing, then measure
+the path length and speed from axial tracks. Pressure is a proxy and the
+example kinetics have no cell-line attribution.
 
 ### Extracellular buffer readout
 

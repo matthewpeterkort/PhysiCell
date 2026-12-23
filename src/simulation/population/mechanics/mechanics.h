@@ -288,8 +288,7 @@ static void resident_mechanics(const ExecutionSpace& space, std::size_t work_ite
         const auto geometry_row = spatial_geometry ? rank : row;
         if (!view.cells[row].movable || view.cells[row].outside)
         {
-            if constexpr (observe_contacts)
-                observe_stationary_contacts<implicit_bins, dynamic_parameters>(view, row, geometry_row, pairs, observe);
+            observe_stationary_contacts<implicit_bins, dynamic_parameters>(view, row, geometry_row, pairs, observe);
             if (!spatial_geometry)
                 velocities[row] = {};
             if (contact_counts)

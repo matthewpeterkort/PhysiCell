@@ -123,6 +123,13 @@ class Checkpoint_Columns
         column(state, rows);
     }
 
+    void extrusion(live_extrusion* state, cell_slot rows)
+    {
+        if (!state) return;
+        archive.expect<std::uint32_t>(0x45585401, "live extrusion format");
+        column(state, rows);
+    }
+
     void spreading(cell_footprint* state, cell_slot rows)
     {
         if (!state) return;
@@ -352,6 +359,7 @@ void checkpoint_columns(Checkpoint_Columns& stream, gpu_resident_cells& p, cell_
     v.intracellular.checkpoint(stream, count);
     stream.chemistry(v.chemistry, count);
     stream.plate(v.plate, count);
+    stream.extrusion(v.extrusion, count);
     stream.spreading(v.footprints, count);
     v.hypoxia.checkpoint(stream, count);
     v.lineage.checkpoint(stream, count);

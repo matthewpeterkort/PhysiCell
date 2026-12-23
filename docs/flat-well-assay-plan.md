@@ -1,6 +1,6 @@
 # Flat-well assay implementation plan
 
-**Execution record.** W0 through W10 passed single-device controls. W10 peer verification is queued. W11 passive separation passed on CUDA. Active extrusion and W12 remain. Senescence attribution is open. Follow the [current evidence and remaining work](well-progress.md).
+**Execution record.** W0 through W11 passed their software checks. W12 integrated culture, scale and transfer are active. Senescence attribution is open. Follow the [current evidence and remaining work](well-progress.md).
 
 The [drug-response integration plan](well-drug-response-plan.md) defines
 the next implementation work and its evidence requirements. This document

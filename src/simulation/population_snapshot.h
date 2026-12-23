@@ -6,7 +6,7 @@
 #include "rule_program.h"
 #include "cell/chromatin.h"
 #include "cell/mitosis.h"
-#include "cell/plate_attachment.h"
+#include "cell/live_extrusion.h"
 #include "cell/cell_footprint.h"
 #include "field/well_fluid.h"
 #include "cell/dna_damage.h"
@@ -103,7 +103,8 @@ struct resident_snapshot
     std::vector<real> biosynthesis_rates;
     bool tracks_hypoxia = false, tracks_lineage = false;
     std::vector<real> hypoxia_memory;
-    bool tracks_plate{}, tracks_vertical{};
+    bool tracks_plate{}, tracks_vertical{}, tracks_extrusion{};
+    std::vector<live_extrusion> extrusion;
     bool tracks_spreading{};
     std::vector<cell_footprint> footprints;
     std::vector<plate_attachment> plate;

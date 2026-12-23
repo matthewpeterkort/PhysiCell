@@ -88,7 +88,7 @@ from .extracellular import ExtracellularChemistry, ExtracellularConversion, Mobi
 from .fluid import LiquidEvent, LiquidFlow, SurfaceGas, WellFluid
 from .well_geometry import WellGeometry
 from .conditioned_medium import ConditionedMedium, MediumTransfer
-from .plate import BasalTraction, CellSpreading, PlateAttachment, PlateSurface, PlateWash
+from .plate import BasalTraction, CellSpreading, LiveExtrusion, PlateAttachment, PlateSurface, PlateWash
 from .runner import RunResult
 from .withdrawal import WithdrawalObservation
 from .snapshot import Snapshot, SnapshotMesh, SnapshotSubstrate
@@ -166,6 +166,7 @@ __all__ = [
     "BasalTraction",
     "CellSpreading",
     "PlateSurface",
+    "LiveExtrusion",
     "PlateAttachment",
     "PlateWash",
     "PressureInhibition",

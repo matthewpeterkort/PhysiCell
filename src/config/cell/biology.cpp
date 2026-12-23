@@ -26,13 +26,27 @@ BioFVM::real positive(Config_Node node, const char* name, double fallback = 0)
     return value;
 }
 
+BioFVM::extrusion_parameters read_extrusion(Config_Node node)
+{
+    for (const auto& [key, value] : node.members())
+        if (key != "initiation_per_min" && key != "pressure_half" && key != "hill" && key != "stroke_um" &&
+            key != "speed_um_per_min")
+            throw std::invalid_argument("Unknown extrusion setting " + key);
+    const auto rate = node.require("initiation_per_min");
+    return {rate.as_double() == 0 ? BioFVM::real(0) : positive(rate, "extrusion initiation_per_min"),
+            positive(node.require("pressure_half"), "extrusion pressure_half"),
+            positive(node.require("hill"), "extrusion hill"),
+            positive(node.require("stroke_um"), "extrusion stroke_um"),
+            positive(node.require("speed_um_per_min"), "extrusion speed_um_per_min")};
+}
+
 BioFVM::plate_parameters read_attachment(Config_Node node)
 {
     if (node.members().empty()) return {};
     for (const auto& [key, value] : node.members())
         if (key != "initial_gap_um" && key != "settling_um_per_min" && key != "initially_attached" &&
             key != "attachment_per_min" && key != "detachment_per_min" && key != "division" && key != "death" &&
-            key != "vertical_mobility")
+            key != "vertical_mobility" && key != "extrusion")
             throw std::invalid_argument("Unknown plate_attachment setting " + key);
     const auto amount = [&](const char* key) {
         const double value = node.require(key).as_double();
@@ -53,6 +67,11 @@ BioFVM::plate_parameters read_attachment(Config_Node node)
     {
         p.vertical = true;
         p.vertical_mobility = amount("vertical_mobility");
+    }
+    if (const auto block = node.get("extrusion"))
+    {
+        if (!p.vertical) throw std::invalid_argument("Extrusion requires vertical_mobility");
+        p.extrusion = read_extrusion(block);
     }
     if ((p.initial_gap_um > 0 && p.initially_attached) || !std::isfinite(p.attachment_per_min + p.detachment_per_min))
         throw std::invalid_argument("Invalid plate_attachment gap or sum of rates");

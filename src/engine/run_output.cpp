@@ -180,6 +180,11 @@ void Run_Output::write_lineage(double time, std::span<const BioFVM::lineage_even
                 fate.imbue(std::locale::classic());
                 fate << std::setprecision(17) << "time,event,cell_id,phase_index,death_model_index\n";
             }
+            if (event.kind == lineage_event_kind::live_extrusion)
+            {
+                fate << event.physical_time << ",live_extrusion," << event.cell << ",,\n";
+                continue;
+            }
             if (event.kind == lineage_event_kind::origin_firing || event.kind == lineage_event_kind::synthesis_onset ||
                 event.kind == lineage_event_kind::apoptosis_commitment)
             {

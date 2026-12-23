@@ -41,8 +41,7 @@ struct plate_attachment
         confine(depth, half_height);
     }
 
-    // Exact two-state transition over the remaining contact interval.
-    PC_HOST_DEVICE real transition(const plate_parameters& p, real dt)
+    PC_HOST_DEVICE real time_on_floor(const plate_parameters& p, real dt)
     {
         if (gap_um > 0)
         {
@@ -53,6 +52,13 @@ struct plate_attachment
             gap_um = 0;
             dt -= arrival;
         }
+        return dt;
+    }
+
+    // Exact two-state transition over the remaining contact interval.
+    PC_HOST_DEVICE real transition(const plate_parameters& p, real dt)
+    {
+        dt = time_on_floor(p, dt);
         const auto total = p.attachment_per_min + p.detachment_per_min;
         const auto rate = attached ? p.detachment_per_min : p.attachment_per_min;
         return rate > 0 ? real(-expm1(-total * dt) * (rate / total)) : 0;

@@ -14,6 +14,7 @@ INPUTS = {
     "plated_cells", "area_um2", "treatment_min", "end_min",
     "extension_nt", "competitor_half_mM", "lesions_per_cleavage", "energy_per_lesion",
     "followup_min", "viable_generations", "min_gain_fmol",
+    "vertical_mobility", "initiation_per_min", "pressure_half", "stroke_um", "speed_um_per_min",
 }
 
 

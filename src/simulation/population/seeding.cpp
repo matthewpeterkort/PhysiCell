@@ -26,6 +26,7 @@ static KOKKOS_FUNCTION resident_cell_state& seed_resident_row(const resident_vie
     view.volumes[slot] = seed.volume;
     view.hypoxia.reset(slot, view.types[cell.type].hypoxia);
     if (view.plate) view.plate[slot] = plate_attachment::seed(view.plate_types[cell.type]);
+    if (view.extrusion) view.extrusion[slot] = {};
     if (view.footprints)
         view.footprints[slot] = cell_footprint::seed(view.plate_types[cell.type].spreading, cell.total_volume,
                                                      cell.radius, view.plate[slot].attached);

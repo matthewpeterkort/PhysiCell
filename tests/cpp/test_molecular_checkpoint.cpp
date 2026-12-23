@@ -6,7 +6,7 @@
 #include "simulation/cell/intrinsic_apoptosis.h"
 #include "simulation/cell/binomial.h"
 #include "simulation/cell/mitosis.h"
-#include "simulation/cell/plate_attachment.h"
+#include "simulation/cell/live_extrusion.h"
 #include "simulation/field/extracellular_reaction.h"
 #include "simulation/cell/cell_footprint.h"
 
@@ -1909,4 +1909,40 @@ TEST(CellFootprint, IntegratesEqualTimeConstantsAndSplitsForceAtFixedHeight)
     other.adjust(p, 500, 5, false);
     EXPECT_NEAR(other.radius(), 5, 1e-5);
     EXPECT_EQ(other.traction, 0);
+}
+
+TEST(LiveExtrusion, FirstReleaseCompetesWithUnbindingAndRebinding)
+{
+    // With equal attachment and release rates and no ordinary detachment,
+    // an unbound cell must complete two successive exponential waits.
+    const auto equal = floor_competition::rates(2, 0, 2, false);
+    EXPECT_NEAR(equal.at(1, false).extruded, 1 - 3 * std::exp(-2.), 1e-14);
+    EXPECT_NEAR(equal.at(1, false).unbound, std::exp(-2.), 1e-14);
+    const auto wait = equal.onset(1 - 3 * std::exp(-2.), 3, false);
+    EXPECT_NEAR(wait, 1, 4e-7);
+    const auto competing = floor_competition::rates(0, 3, 2, true).at(1, true);
+    EXPECT_NEAR(competing.extruded, 0.4 * (1 - std::exp(-5.)), 1e-14);
+    EXPECT_NEAR(competing.unbound, 0.6 * (1 - std::exp(-5.)), 1e-14);
+}
+
+TEST(LiveExtrusion, OneStrokeSurvivesLossOfTheTriggerAndThenSettles)
+{
+    plate_parameters p{0, 4, 1000, 0, true, true, false, true};
+    p.extrusion = {1000, 1, 2, 6, 3};
+    auto cell = plate_attachment::seed(p);
+    live_extrusion stroke{};
+    EXPECT_LT(stroke.advance(cell, p, 0, 1, 17, 0, 1), 0);
+    EXPECT_TRUE(cell.attached);
+    const auto onset = stroke.advance(cell, p, 1, 1, 17, 1, 1);
+    ASSERT_GE(onset, 0);
+    ASSERT_LT(onset, 1);
+    EXPECT_FALSE(cell.attached);
+    EXPECT_NEAR(cell.gap_um, 3 * (1 - onset), 1e-6);
+    EXPECT_NEAR(cell.gap_um + stroke.remaining_um, 6, 1e-6);
+    EXPECT_LT(stroke.advance(cell, p, 0, 2, 17, 2, 1), 0);
+    EXPECT_NEAR(cell.gap_um, 6 - 4 * (1 - onset), 2e-6);
+    EXPECT_EQ(stroke.remaining_um, 0);
+    EXPECT_LT(stroke.advance(cell, p, 0, 1, 17, 3, 1), 0);
+    EXPECT_TRUE(cell.attached);
+    EXPECT_EQ(cell.gap_um, 0);
 }

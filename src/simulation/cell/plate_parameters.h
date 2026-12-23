@@ -18,6 +18,11 @@ struct spreading_parameters
     bool round_on_division{}, round_on_release{};
 };
 
+struct extrusion_parameters
+{
+    real initiation_per_min{}, pressure_half{}, hill{}, stroke_um{}, speed_um_per_min{};
+};
+
 struct plate_parameters
 {
     real initial_gap_um{}, settling_um_per_min{}, attachment_per_min{}, detachment_per_min{};
@@ -25,6 +30,7 @@ struct plate_parameters
     spreading_parameters spreading{};
     bool vertical{};
     real vertical_mobility{};
+    extrusion_parameters extrusion{};
 };
 
 struct plate_wash

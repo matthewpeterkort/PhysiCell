@@ -26,7 +26,7 @@
 #include "storage/intracellular.h"
 #include "storage/rate_writer.h"
 #include "storage/chemistry.h"
-#include "simulation/cell/plate_attachment.h"
+#include "simulation/cell/live_extrusion.h"
 #include "simulation/cell/axial_extent.h"
 #include "simulation/cell/cell_footprint.h"
 #include "storage/volume_storage.h"
@@ -114,6 +114,7 @@ struct resident_view
     well_boundary well{};
     real axial_depth{};
     plate_attachment* plate{};
+    live_extrusion* extrusion{};
     cell_footprint* footprints{};
     const plate_parameters* plate_types{};
     resident_lineage lineage;

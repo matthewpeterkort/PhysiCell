@@ -10,7 +10,7 @@ bool advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double p
 {
     p.projected_count = 0;
     if (p.field.column.layered()) p.spacing.dz = real(p.field.liquid.capture().depth_um() / p.field.p.nz);
-    if (p.view.plate) advance_plate(p, diffusion_dt);
+    if (p.view.plate) advance_plate(p, diffusion_dt, time);
     advance_transport(p, diffusion_dt, !(phenotype_dt > 0.0 || mechanics_dt > 0.0));
     advance_intracellular_chemistry(p, diffusion_dt, time);
     ++p.diffusion_epoch;
@@ -18,7 +18,7 @@ bool advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double p
         advance_phenotype(p, phenotype_dt, time);
     if (mechanics_dt > 0.0)
         advance_mechanics(p, mechanics_dt, phenotype_dt > 0.0);
-    return phenotype_dt > 0 || mechanics_dt > 0 || p.view.chemistry.forks || p.view.chemistry.apoptosis;
+    return phenotype_dt > 0 || mechanics_dt > 0 || p.view.extrusion || p.view.chemistry.forks || p.view.chemistry.apoptosis;
 }
 
 std::vector<lineage_event> drain_lineage_events(gpu_resident_cells& p)

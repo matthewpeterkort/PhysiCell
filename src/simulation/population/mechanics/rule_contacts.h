@@ -40,14 +40,24 @@ static KOKKOS_FUNCTION auto begin_rule_contacts(const resident_view& view, cell_
         return ignore_pair_contact{};
 }
 
-template<bool implicit_bins, bool dynamic_parameters, class Geometry, bool sorted>
+template<bool implicit_bins, bool dynamic_parameters, class Geometry, class Observer>
 static KOKKOS_FUNCTION void observe_stationary_contacts(const resident_view& view, cell_slot row, cell_slot geometry_row,
-    const Geometry& pairs, resident_rule_contacts<sorted> observe)
+    const Geometry& pairs, Observer observe)
 {
     const auto& cell = view.cells[row];
-    if (cell.outside || (!observe.touching && !view.types[cell.type].observes_contacts))
-        return;
+    if (cell.outside) return;
     gpu_pair_result result{};
-    visit_neighbor_cells<true, implicit_bins, dynamic_parameters>(pairs, geometry_row, result, nullptr, observe);
+    if (pairs.axial && view.pressure)
+    {
+        // A lateral constraint reacts against the load. Keep the pressure
+        // and contact observations but discard the proposed velocity.
+        visit_neighbor_cells<false, implicit_bins, dynamic_parameters>(pairs, geometry_row, result, nullptr, observe);
+        view.pressure[row] = result.pressure;
+    }
+    else if constexpr (requires { observe.touching; })
+    {
+        if (observe.touching || view.types[cell.type].observes_contacts)
+            visit_neighbor_cells<true, implicit_bins, dynamic_parameters>(pairs, geometry_row, result, nullptr, observe);
+    }
 }
 } // namespace BioFVM

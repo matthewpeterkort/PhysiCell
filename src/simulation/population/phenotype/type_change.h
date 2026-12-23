@@ -17,6 +17,7 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
                 values[i] = defaults[i];
     }
     cell.type = index;
+    if (view.extrusion) view.extrusion[slot].change_type(view.plate_types[index].extrusion);
     view.adjust_footprint(slot);
     view.metabolism.clear(slot);
     view.atp_rates.change_type(slot);

@@ -52,7 +52,7 @@ struct resident_lineage
             record({id, index, kind});
     }
 
-    KOKKOS_FUNCTION void record_molecular(gpu_cell_id id, lineage_event_kind kind, double time) const
+    KOKKOS_FUNCTION void record_timed(gpu_cell_id id, lineage_event_kind kind, double time) const
     {
         if (ancestry)
             record({id, gpu_no_cell, kind, time});
@@ -85,7 +85,7 @@ class lineage_storage
     device_buffer<unsigned long long> count;
 
   public:
-    resident_lineage allocate(column_storage& columns, cell_slot slots);
+    resident_lineage allocate(column_storage& columns, cell_slot slots, bool extrusion);
     std::vector<lineage_event> drain();
 };
 } // namespace BioFVM
