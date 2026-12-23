@@ -32,26 +32,28 @@ void configure_well_geometry(Config_Node geometry, BioFVM::Microenvironment& fie
         if (std::abs(box[3] - box[0] - nx * mesh.dx) > mesh.dx * 1e-8 ||
             std::abs(box[4] - box[1] - ny * mesh.dy) > mesh.dy * 1e-8)
             throw std::invalid_argument("Well geometry needs whole lateral voxels");
-        p.xmin = box[0];
-        p.ymin = box[1];
-        p.dx = mesh.dx;
-        p.dy = mesh.dy;
+        p.floor.nx = nx;
+        p.floor.ny = ny;
+        p.floor.xmin = box[0];
+        p.floor.ymin = box[1];
+        p.floor.dx = mesh.dx;
+        p.floor.dy = mesh.dy;
         p.column_fraction.resize(nx * ny);
         if (kind == "disk")
         {
             const auto center = geometry.require("center_um").items();
             if (center.size() != 2) throw std::invalid_argument("Disk center_um requires x and y");
-            p.center_x = center[0].as_double();
-            p.center_y = center[1].as_double();
-            p.radius = geometry.require("radius_um").as_double();
-            if (!(p.radius > 0) || p.center_x - p.radius < box[0] || p.center_y - p.radius < box[1] ||
-                p.center_x + p.radius > box[3] || p.center_y + p.radius > box[4])
+            p.floor.center_x = center[0].as_double();
+            p.floor.center_y = center[1].as_double();
+            p.floor.radius = geometry.require("radius_um").as_double();
+            if (!(p.floor.radius > 0) || p.floor.center_x - p.floor.radius < box[0] || p.floor.center_y - p.floor.radius < box[1] ||
+                p.floor.center_x + p.floor.radius > box[3] || p.floor.center_y + p.floor.radius > box[4])
                 throw std::invalid_argument("Disk must fit inside the well grid");
-            p.area_um2 = std::numbers::pi * p.radius * p.radius;
+            p.area_um2 = std::numbers::pi * p.floor.radius * p.floor.radius;
             capacity = p.area_um2 * depth;
             for (std::size_t j = 0; j < ny; ++j)
                 for (std::size_t i = 0; i < nx; ++i)
-                    if (p.in_disk(mesh.x_coordinates[i], mesh.y_coordinates[j]))
+                    if (p.floor.in_disk(mesh.x_coordinates[i], mesh.y_coordinates[j]))
                         p.column_fraction[j * nx + i] = 1;
         }
         else
@@ -71,12 +73,12 @@ void configure_well_geometry(Config_Node geometry, BioFVM::Microenvironment& fie
         for (auto& value : p.column_fraction)
             if (value > 0)
             {
-                ++p.wet_columns;
+                ++p.floor.wet_columns;
                 value /= total;
             }
         if (kind == "measured")
         {
-            p.area_um2 = mesh.dx * mesh.dy * p.wet_columns;
+            p.area_um2 = mesh.dx * mesh.dy * p.floor.wet_columns;
             capacity = mesh.dx * mesh.dy * total;
         }
         p.grid_depth_um = depth;

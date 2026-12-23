@@ -20,7 +20,7 @@ gpu_solver_params resident_diffusion_parameters(const Microenvironment& field, d
     params.medium_schedule = field.options.medium_schedule;
     params.fluid = field.options.fluid;
     params.diffusion_dt = dt;
-    if (params.fluid.layers > 1 || params.fluid.wet_columns)
+    if (params.fluid.layers > 1 || params.fluid.floor.wet_columns)
         params.diffusion_um2_per_min = field.diffusion_coefficients;
     const auto& buffer = field.options.buffer;
     params.buffer.active = buffer.active;

@@ -13,7 +13,7 @@ void well_column::initialize(const gpu_solver_params& params)
     if (!params.fluid.enabled()) return;
     layers = params.fluid.layers;
     plane = params.nx * params.ny;
-    wet = params.fluid.wet_columns ? params.fluid.wet_columns : plane;
+    wet = params.fluid.floor.wet_columns ? params.fluid.floor.wet_columns : plane;
     dt = params.diffusion_dt;
     diffusivity = params.diffusion_um2_per_min;
     gases = params.fluid.gases;

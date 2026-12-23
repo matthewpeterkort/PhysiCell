@@ -117,6 +117,26 @@ class Snapshot:
             raise ValueError(f"{self.path}: invalid liquid volume map")
         return weights
 
+    def cell_liquid_columns(self):
+        """Exact x-fastest wet column per cell, or None for older and uniform wells."""
+        import numpy as np
+
+        layout = self.metadata.get("well_fluid", {}).get("cell_columns")
+        if layout is None:
+            return None
+        weights = self.liquid_columns()
+        if weights is None or layout.get("layout") != "u32-le-v1":
+            raise ValueError(f"{self.path}: invalid wet column layout")
+        path = self.path.parent / layout["file"]
+        with path.open("rb") as stream:
+            if fstat(stream.fileno()).st_size != 4 * self.cell_count:
+                raise ValueError(f"{path}: wet column count differs from cell count")
+            columns = np.fromfile(stream, dtype="<u4", count=self.cell_count)
+        if len(columns) != self.cell_count or (columns >= len(weights)).any() or (weights[columns] <= 0).any():
+            raise ValueError(f"{path}: invalid wet column for a resident cell")
+        columns.flags.writeable = False
+        return columns
+
     def voxel_volumes_um3(self):
         """One volume per field voxel in µm³. Dry locations have zero capacity."""
         import numpy as np
@@ -131,7 +151,7 @@ class Snapshot:
         """Evaluate the wet floor at broadcastable world-coordinate arrays."""
         import numpy as np
 
-        x, y = np.broadcast_arrays(x_um, y_um)
+        x, y = np.broadcast_arrays(np.asarray(x_um, dtype=float), np.asarray(y_um, dtype=float))
         bounds = self.mesh.bounding_box
         nx, ny, _ = map(len, self.mesh.coordinates)
         inside = (x >= bounds[0]) & (x < bounds[3]) & (y >= bounds[1]) & (y < bounds[4])

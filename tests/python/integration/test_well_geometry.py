@@ -10,6 +10,7 @@ from examples.flat_well.geometry_study import CONFIG, configuration
 from physicell import LiquidEvent, Model, Snapshot, SurfaceGas, WellFluid
 from physicell.fluid import liquid_receipts
 from physicell.study_profiles import read_input
+from physicell.well_observations import local_field_readings
 from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate
 
@@ -33,6 +34,40 @@ def test_measured_capacity_is_used_for_uptake_and_release(tmp_path):
     run_case(tmp_path / "reverse", CLI, Model(settings=data), 8)
     image = Snapshot(tmp_path / "reverse/native/output00000001.json")
     np.testing.assert_allclose(image.cell_column("atp_total"), [3, 1], rtol=1e-6)
+
+
+@pytest.mark.parametrize("scheduled", [False, True])
+def test_narrow_wet_edge_has_a_single_transport_address(tmp_path, scheduled):
+    # This spacing from an integrated disk places the last two wet ticks in
+    # the next (dry) motion bin if the field width is rounded to float32.
+    dx = 196.73963037463741
+    data = read_input(MEASURED)
+    data["domain"].update(x_max=4 * dx, y_max=dx, dx=dx, dy=dx)
+    data["well_fluid"].update(initial_ml=3 * dx**2 * 100e-12,
+                              geometry=dict(shape="measured", depths_um=[100, 100, 100, 0]))
+    cells = tmp_path / "edge.csv"
+    cells.write_text(f"x,y,z,type\n{3 * dx - 0.00002},50,0,probe\n")
+    if scheduled:
+        del data["initial_conditions"]
+        data["cell_insertions"] = [dict(time=0, positions=str(cells))]
+        path = tmp_path / "scheduled.yaml"
+        write_model(data, path)
+        simulate(path, tmp_path / "native")
+    else:
+        data["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=cells.name)
+        run_case(tmp_path / "case", CLI, Model(settings=data), 8)
+    native = tmp_path / "native" if scheduled else tmp_path / "case/native"
+    first = Snapshot(native / "output00000001.json")
+    np.testing.assert_array_equal(first.cell_liquid_columns(), [2])
+    np.testing.assert_allclose(first.cell_column("atp_total"), [5], rtol=1e-6)
+    expected = 0.001 - 2.5e3 / (dx**2 * 100)
+    np.testing.assert_allclose(first.substrate("glucose"), [0.001, 0.001, expected, 0], rtol=1e-6)
+    sample, = local_field_readings(first, "edge", np.array([True]), ["glucose"])
+    assert sample["concentration_mM"] == pytest.approx(expected)
+    payload = native / first.metadata["well_fluid"]["cell_columns"]["file"]
+    payload.write_bytes((3).to_bytes(4, "little"))
+    with pytest.raises(ValueError, match="wet column"):
+        first.cell_liquid_columns()
 
 
 def test_weighted_finite_volume_diffusion_and_closed_wall(tmp_path):

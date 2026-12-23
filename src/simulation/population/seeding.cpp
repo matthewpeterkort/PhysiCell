@@ -108,12 +108,12 @@ static void resident_generate_cells(const ExecutionSpace& space, std::size_t wor
         {
             const auto& grid = *view.well.grid;
             const auto bin = static_cast<unsigned int>(cell_random_bits(view.seed, 0, slot, 15, 5) >> 32);
-            const auto site = view.well.sites[(static_cast<std::uint64_t>(bin) * grid.count) >> 32];
+            const auto site = view.well.sites[(static_cast<std::uint64_t>(bin) * grid.wet_columns) >> 32];
             const auto x = grid.xmin + (site % grid.nx) * grid.dx;
             const auto y = grid.ymin + (site / grid.nx) * grid.dy;
             location.position[0] = coordinate(x + grid.dx * cell_random(view.seed, 0, slot, 15, 0) - view.frame.origin[0]);
             location.position[1] = coordinate(y + grid.dy * cell_random(view.seed, 0, slot, 15, 1) - view.frame.origin[1]);
-            if (!view.well.permits(view.frame.world(location.position[0], 0), view.frame.world(location.position[1], 1)))
+            if (view.well.wet_column(view.frame.world(location.position[0], 0), view.frame.world(location.position[1], 1)) < 0)
             {
                 location.position[0] = coordinate(x + 0.5 * grid.dx - view.frame.origin[0]);
                 location.position[1] = coordinate(y + 0.5 * grid.dy - view.frame.origin[1]);

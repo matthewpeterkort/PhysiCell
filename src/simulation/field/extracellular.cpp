@@ -130,7 +130,7 @@ void extracellular_chemistry::initialize(const gpu_solver_params& p)
     substeps = plan.substeps;
     plane = p.nx * p.ny;
     count = p.nv;
-    liquid_sites = static_cast<std::size_t>(p.fluid.wet_columns ? p.fluid.wet_columns : plane) * p.nz;
+    liquid_sites = static_cast<std::size_t>(p.fluid.floor.wet_columns ? p.fluid.floor.wet_columns : plane) * p.nz;
     species.upload(plan.species);
     binding.upload(plan.binding);
     conversions.upload(plan.conversions);

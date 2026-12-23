@@ -122,13 +122,25 @@ def local_field_readings(frame, field, selected, substrates):
     bounds = np.asarray(frame.mesh.bounding_box, dtype=float)
     lower, upper = bounds[:3], bounds[3:]
     spacing = (upper - lower) / counts
-    positions = np.array(frame.cell_column("position")[selected], copy=True)
+    positions = np.asarray(frame.cell_column("position")[selected], dtype=float)
+    columns = frame.cell_liquid_columns() if "cell_columns" in frame.metadata.get("well_fluid", {}) else None
+    if columns is None:
+        ij = np.floor((positions[:, :2] - lower[:2]) / spacing[:2]).astype(np.int64)
+        col = np.clip(ij, 0, counts[:2] - 1) @ [1, counts[0]]
+        inside = ((positions[:, :2] >= lower[:2]) & (positions[:, :2] <= upper[:2])).all(axis=1)
+        if "column_fraction" in frame.metadata.get("well_fluid", {}):
+            inside &= frame.well_mask(positions[:, 0], positions[:, 1])
+    else:
+        # The solver retained exact lateral addresses before rounding x and y for output.
+        col = columns[selected].astype(np.int64)
+        inside = np.ones(len(col), dtype=bool)
+    z = positions[:, 2]
     try:
         height = frame.cell_column("plate_gap_um")[selected]
     except KeyError:
         height = None
     if height is not None and counts[2] == 1:
-        positions[:, 2] = (lower[2] + upper[2]) / 2
+        z = np.full(len(col), (lower[2] + upper[2]) / 2)
     elif height is not None and "well_fluid" in frame.metadata:
         try:
             height = height + frame.cell_column("plate_half_height_um")[selected]
@@ -136,17 +148,12 @@ def local_field_readings(frame, field, selected, substrates):
             pass
         if "column_fraction" in frame.metadata["well_fluid"]:
             weights = frame.liquid_columns()
-            ij = np.floor((positions[:, :2] - lower[:2]) / spacing[:2]).astype(int)
-            col = np.clip(ij, 0, counts[:2] - 1) @ [1, counts[0]]
             scale = np.count_nonzero(weights) * weights[col]
             height = np.divide(height, scale, out=np.zeros_like(height), where=scale > 0)
-        positions[:, 2] = np.minimum(height, upper[2])
-    inside = ((positions >= lower) & (positions <= upper)).all(axis=1)
-    if "column_fraction" in frame.metadata.get("well_fluid", {}):
-        inside &= frame.well_mask(positions[:, 0], positions[:, 1])
-    indices = np.floor((positions - lower) / spacing).astype(np.int64)
-    indices = np.minimum(np.maximum(indices, 0), counts - 1)
-    voxels = (indices[:, 2] * counts[1] + indices[:, 1]) * counts[0] + indices[:, 0]
+        z = np.minimum(height, upper[2])
+    inside &= (z >= lower[2]) & (z <= upper[2])
+    layer = np.floor((z - lower[2]) / spacing[2]).astype(np.int64)
+    voxels = np.clip(layer, 0, counts[2] - 1) * counts[1] * counts[0] + col
     units = {item.name: item.units for item in frame.substrates}
     concentration_to_mM = {"mM": 1.0, "uM": 1e-3, "µM": 1e-3, "μM": 1e-3, "nM": 1e-6}
     cells = np.flatnonzero(selected)

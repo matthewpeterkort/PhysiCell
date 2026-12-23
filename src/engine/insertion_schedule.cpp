@@ -8,6 +8,7 @@
 #include "resident_population.h"
 #include "run_output.h"
 #include "setup/cell_measurements.h"
+#include "setup/plate_position.h"
 #include "simulation/motion_grid.h"
 
 #include <algorithm>
@@ -67,11 +68,11 @@ Insertion_Schedule Insertion_Schedule::load(Config_Node schedule, const Microenv
             const auto point = model_cell_position(grid.dimension, position);
             if (!field.mesh.is_position_valid(point[0], point[1], point[2]))
                 throw std::invalid_argument("Scheduled cell position lies outside the configured domain");
-            if (!field.options.fluid.admits(point[0], point[1], field.mesh.nearest_voxel_index(point[0], point[1], point[2])))
-                throw std::invalid_argument("Scheduled cell position outside wet well geometry");
             scheduled_cell row{.position = {}, .type = static_cast<resident_type_index>(type)};
             for (int axis = 0; axis < 3; ++axis)
                 row.position[axis] = import_coordinate(point[axis], bounds.data(), grid, axis);
+            if (field.options.fluid.floor.wet_columns)
+                plate_column(field.options.fluid, point[0], point[1], grid.frame, row.position);
             batch.push_back(row);
         }, [&](std::string_view label, double value) {
             if (label == "volume")

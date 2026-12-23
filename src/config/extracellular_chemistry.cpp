@@ -59,7 +59,7 @@ void append_capacity(Config_Node row, const BioFVM::fluid_program& fluid,
     double sum{};
     for (std::size_t i = 0; i < plane; ++i)
     {
-        const bool wet = !fluid.wet_columns || fluid.column_fraction[i] > 0;
+        const bool wet = !fluid.floor.wet_columns || fluid.column_fraction[i] > 0;
         const double value = weights.empty() ? double(wet) : weights[i].as_double();
         if (value < 0 || (!wet && value))
             throw std::invalid_argument("Adsorption sites must lie on wet plate area");

@@ -374,7 +374,7 @@ static void resident_capture_cell_records(gpu_resident_cells& p, resident_snapsh
             offset += rows;
         }
     }
-    if (!selected_count)
+    if (!selected_count || p.view.well.grid)
     {
         snapshot.locations.resize(count);
         if (count)

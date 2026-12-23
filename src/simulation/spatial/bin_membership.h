@@ -14,7 +14,16 @@ static KOKKOS_FUNCTION void resident_rebin(const resident_view& view, gpu_cell_l
             exchange_slot(&view.control->position_error, 1u, view.distributed);
         }
     location.mechanics_voxel = motion_voxel(grids.mechanics_grid, location.position);
-    location.diffusion_voxel = motion_voxel(grids.diffusion_grid, location.position);
+    if (view.well.grid)
+    {
+        const auto& frame = grids.diffusion_grid.frame;
+        location.diffusion_voxel = view.well.wet_column(frame.world(location.position[0], 0),
+                                                        frame.world(location.position[1], 1));
+        if (location.diffusion_voxel < 0)
+            exchange_slot(&view.control->position_error, 1u, view.distributed);
+    }
+    else
+        location.diffusion_voxel = motion_voxel(grids.diffusion_grid, location.position);
     cell.outside = location.mechanics_voxel < 0;
     cell.active &= location.diffusion_voxel >= 0 && !cell.outside;
     cell.movable &= !cell.outside;

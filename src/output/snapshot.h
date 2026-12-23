@@ -104,6 +104,8 @@ void write_run_summary(const std::string& path, const Run_Summary& summary);
 void write_extracellular(const std::string& path, const BioFVM::extracellular_program& program,
                          const BioFVM::extracellular_snapshot& captured, std::size_t voxels, unsigned int layers);
 
+void write_wet_columns(const std::string& path, const BioFVM::resident_snapshot& snapshot,
+                       std::span<const double> weights);
 void write_snapshot_mesh(const std::string& path, const BioFVM::Cartesian_Mesh& mesh,
                          std::span<const double> column_fraction = {});
 std::string_view write_snapshot_field(const std::string& path, const BioFVM::Cartesian_Mesh& mesh, std::size_t substrates,

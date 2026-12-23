@@ -21,14 +21,14 @@ inline constexpr std::string_view run_summary = "run.json";
 enum class File
 {
     manifest, cells, mesh, legacy_field, concentrations, profiles, defaults, ids, attack_target_ids,
-    neighbors, springs, legacy_neighbors, legacy_attached, legacy_springs, lineage, extracellular, count
+    neighbors, springs, legacy_neighbors, legacy_attached, legacy_springs, lineage, extracellular, well_columns, count
 };
 
 inline constexpr auto suffixes = std::to_array<std::string_view>({
     ".json", "_cells.mat", "_mesh0.mat", "_microenvironment0.mat", "_concentrations.bin",
     "_cell_profiles.bin", "_cell_defaults.bin", "_ids.bin", "_attack_target_ids.bin",
     "_neighbors.bin", "_springs.bin", "_cell_neighbor_graph.txt", "_attached_cells_graph.txt",
-    "_spring_attached_cells_graph.txt", "_lineage.bin", "_extracellular.bin",
+    "_spring_attached_cells_graph.txt", "_lineage.bin", "_extracellular.bin", "_well_columns.bin",
 });
 static_assert(suffixes.size() == static_cast<std::size_t>(File::count));
 

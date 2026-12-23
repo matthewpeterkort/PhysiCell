@@ -75,6 +75,7 @@
 #include "output/snapshot.h"
 #include "config/initial/initial_tissue.h"
 #include "initial_rates.h"
+#include "plate_position.h"
 #include "initial_snapshot.h"
 #include "cell_measurements.h"
 #include "metabolism.h"
@@ -452,9 +453,10 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 			    gpu_cell_location location{};
 			    for (int axis = 0; axis < 3; ++axis)
 				    location.position[axis] = import_coordinate(point[axis], bounds.data(), grid, axis);
-			    location.diffusion_voxel = motion_voxel(grid, location.position);
-			    if (!microenvironment.options.fluid.admits(point[0], point[1], location.diffusion_voxel))
-				    throw std::invalid_argument("Initial cell position outside wet well geometry");
+			    const auto& fluid = microenvironment.options.fluid;
+			    location.diffusion_voxel = fluid.floor.wet_columns ?
+			        plate_column(fluid, point[0], point[1], grid.frame, location.position) :
+			        motion_voxel(grid, location.position);
 			    location.mechanics_voxel = host_bins ? motion_voxel(initial.motion.mechanics_grid, location.position) : -1;
 			    if (host_bins && location.mechanics_voxel < 0)
 				    location.mechanics_voxel = underlying_mesh.nearest_voxel_index(point[0], point[1], point[2]);

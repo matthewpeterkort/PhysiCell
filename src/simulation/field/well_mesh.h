@@ -1,5 +1,6 @@
 #pragma once
 
+#include "field/floor_grid.h"
 #include "gpu/device_buffer.h"
 #include "simulation/field.h"
 #include "wet_column.h"
@@ -7,25 +8,16 @@
 
 namespace BioFVM
 {
-struct floor_grid
-{
-    double xmin{}, ymin{}, dx{}, dy{}, x{}, y{}, radius{};
-    unsigned int nx{}, ny{}, count{};
-};
-
 struct well_boundary
 {
     well_section section{};
     const unsigned int* sites{};
     const floor_grid* grid{};
 
-    PC_HOST_DEVICE bool permits(double x, double y) const
+    PC_HOST_DEVICE int wet_column(double x, double y) const
     {
-        const double u = x - grid->x, v = y - grid->y;
-        if (grid->radius && u*u + v*v > grid->radius * grid->radius) return false;
-        const auto a = (x - grid->xmin) / grid->dx, b = (y - grid->ymin) / grid->dy;
-        if (!(a >= 0 && b >= 0 && a < grid->nx && b < grid->ny)) return false;
-        return section.columns[static_cast<unsigned int>(b) * grid->nx + static_cast<unsigned int>(a)].capacity > 0;
+        const auto index = grid->column(x, y);
+        return index >= 0 && section.columns[index].capacity > 0 ? index : -1;
     }
 
     // Reject a displacement if any part enters a dry bin, even when a
@@ -34,7 +26,7 @@ struct well_boundary
                                      const coordinate (&to)[3]) const
     {
         const auto x = frame.world(to[0], 0), y = frame.world(to[1], 1);
-        if (!permits(x, y)) return false;
+        if (wet_column(x, y) < 0) return false;
         const double a = (frame.world(from[0], 0) - grid->xmin) / grid->dx;
         const double b = (frame.world(from[1], 1) - grid->ymin) / grid->dy;
         const double u = (x - grid->xmin) / grid->dx, v = (y - grid->ymin) / grid->dy;

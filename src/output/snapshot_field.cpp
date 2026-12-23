@@ -46,6 +46,31 @@ void write_grid(const std::string& path, std::string_view name, const BioFVM::Ca
 }
 } // namespace
 
+// A recorded world coordinate can round across a wall. Preserve the actual
+// lateral address independently of the scalar format and of cell profiles.
+void write_wet_columns(const std::string& path, const BioFVM::resident_snapshot& snapshot,
+                       std::span<const double> weights)
+{
+    if (snapshot.locations.size() != snapshot.size() || weights.empty())
+        throw std::logic_error("Missing captured wet column addresses");
+    Binary_File file(path);
+    constexpr std::size_t batch = 16384;
+    std::vector<std::uint32_t> columns(std::min(batch, snapshot.size()));
+    for (std::size_t first = 0; first < snapshot.size(); first += batch)
+    {
+        const auto count = std::min(batch, snapshot.size() - first);
+        for (std::size_t i = 0; i < count; ++i)
+        {
+            const auto voxel = snapshot.locations[first + i].diffusion_voxel;
+            if (voxel < 0 || !(weights[voxel % weights.size()] > 0))
+                throw std::logic_error("Captured cell outside wet well geometry");
+            columns[i] = static_cast<std::uint32_t>(voxel % weights.size());
+        }
+        file.write(std::span<const std::uint32_t>(columns.data(), count));
+    }
+    file.finish();
+}
+
 void write_snapshot_mesh(const std::string& path, const BioFVM::Cartesian_Mesh& mesh, std::span<const double> columns)
 {
     write_grid(path, "mesh", mesh, 0, {}, columns);

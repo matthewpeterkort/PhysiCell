@@ -9,26 +9,24 @@ namespace BioFVM
 void well_mesh::initialize(const gpu_solver_params& params)
 {
     const auto& plan = params.fluid;
-    if (!plan.wet_columns) return;
+    if (!plan.floor.wet_columns) return;
     const auto plane = params.nx * params.ny;
-    dx = plan.dx;
-    dy = plan.dy;
-    area_per_site = plan.area_um2 / plan.wet_columns;
+    dx = plan.floor.dx;
+    dy = plan.floor.dy;
+    area_per_site = plan.area_um2 / plan.floor.wet_columns;
     std::vector<wet_column> columns(plane);
     std::vector<unsigned int> active;
-    active.reserve(plan.wet_columns);
+    active.reserve(plan.floor.wet_columns);
     const auto reference = dx * dy * plan.grid_depth_um;
     for (unsigned int i = 0; i < plane; ++i)
     {
         const auto share = plan.column_fraction[i];
         if (!share) continue;
         const auto ratio = real(share * plan.initial_ml * 1e12 / reference);
-        columns[i] = {share * plan.wet_columns, ratio, real(1) / ratio};
+        columns[i] = {share * plan.floor.wet_columns, ratio, real(1) / ratio};
         active.push_back(i);
     }
-    const floor_grid outline{plan.xmin, plan.ymin, dx, dy, plan.center_x, plan.center_y,
-                             plan.radius, params.nx, params.ny, plan.wet_columns};
-    floor = {{sizes.upload(columns), plane}, wet.upload(active), grid.upload(std::span(&outline, 1))};
+    floor = {{sizes.upload(columns), plane}, wet.upload(active), grid.upload(std::span(&plan.floor, 1))};
     for (const auto s : params.diff_subs)
         mobile.push_back({s, params.diffusion_dt * params.diffusion_um2_per_min.at(s), params.axis_decay.at(s)});
     if (!mobile.empty()) incoming.reserve(params.nv);
