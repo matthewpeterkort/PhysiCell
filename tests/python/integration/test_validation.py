@@ -33,7 +33,7 @@ METABOLISM = ROOT / "examples/metabolism/model.yaml"
 STUDY = ROOT / "examples/flat_well/study.yaml"
 PROFILES = STUDY.parent / "profiles"
 # The study runners compose these into native models before --validate.
-STUDY_RECIPES = {STUDY, *(STUDY.parent / "feedback").glob("*.yaml"), *(STUDY.parent / name for name in (
+STUDY_RECIPES = {STUDY, *(STUDY.parent / "entry").glob("*.yaml"), *(STUDY.parent / "feedback").glob("*.yaml"), *(STUDY.parent / name for name in (
     "entry-comparison.yaml", "entry-interaction.yaml", "controls.yaml", "reentry_study.yaml",
     "spindle_licensing.yaml", "baseline-experiment.yaml", "plate-controls.yaml", "spreading-controls.yaml", "liquid-controls.yaml",
     "baseline.yaml", "multigeneration.yaml", "variation.yaml", "neighborhood.yaml", "g1-challenge.yaml",

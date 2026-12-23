@@ -1,6 +1,6 @@
 schema_version: 1
-cell: ../../examples/flat_well/profiles/epithelial.yaml
-compound: ../../examples/flat_well/profiles/gemcitabine.yaml
+cell: ../profiles/epithelial.yaml
+compound: ../profiles/gemcitabine.yaml
 condition: calibration.yaml
 seeds: [17]
 inventories: {drug: drug}
@@ -17,7 +17,7 @@ protocol:
   area_um2: 10000
   volumes_ml: [0.000001]
   plated_cells: 4
-  positions: ../../examples/flat_well/study_cells.csv
+  positions: ../study_cells.csv
   treatment_min: 10
   end_min: 20
   exchanges:

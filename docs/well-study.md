@@ -27,26 +27,26 @@ fragments. Only versioned profiles can be appended to a study.
 
 ## Run a parameter grid without Python scripts
 
-Start with [studies/entry](../studies/entry/experiment.yaml). Copy the folder
+Start with [examples/flat_well/entry](../examples/flat_well/entry/experiment.yaml). Copy the folder
 beside it to keep the relative paths to the shared profiles. For a new model
 using supported mechanisms, point `cell` and `compound` at your own YAML files.
 The example uses four synthetic cells and invented observations.
 
 | File | What to edit |
 | --- | --- |
-| [experiment.yaml](../studies/entry/experiment.yaml) | Profiles, plating, doses, schedule, seeds, readouts and reserved wells |
-| [calibration.yaml](../studies/entry/calibration.yaml) | Candidate `values`, units and evidence for each parameter |
-| [observations.csv](../studies/entry/observations.csv) | Measurements keyed by well, field, minutes since dosing and metric |
+| [experiment.yaml](../examples/flat_well/entry/experiment.yaml) | Profiles, plating, doses, schedule, seeds, readouts and reserved wells |
+| [calibration.yaml](../examples/flat_well/entry/calibration.yaml) | Candidate `values`, units and evidence for each parameter |
+| [observations.csv](../examples/flat_well/entry/observations.csv) | Measurements keyed by well, field, minutes since dosing and metric |
 
 Use the installed `physicell` command, or set `PYTHONPATH=python` and run
 `python -m physicell` from the checkout. Give each run and score a fresh output directory.
 
 ```sh
-physicell validate studies/entry
-physicell explore studies/entry
-physicell run studies/entry build/entry-run --diagnostic \
+physicell validate examples/flat_well/entry
+physicell explore examples/flat_well/entry
+physicell run examples/flat_well/entry build/entry-run --diagnostic \
   --executable ./project_gpu --backend cuda --capacity 64 --revision "$(git rev-parse HEAD)"
-physicell calibrate build/entry-run studies/entry/observations.csv build/entry-score --metric drug_nM
+physicell calibrate build/entry-run examples/flat_well/entry/observations.csv build/entry-score --metric drug_nM
 ```
 
 `validate` checks the resolved models in Python. `explore` prints one JSON

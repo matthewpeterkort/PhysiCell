@@ -697,7 +697,7 @@ def test_grid_calibration_excludes_reserved_flagged_and_missing_targets(tmp_path
     from physicell.cli import main
     from physicell.well_observations import read_rows, write_rows
 
-    source = EXAMPLE.parents[1] / "studies/entry"
+    source = EXAMPLE / "entry"
     main(["explore", str(source)])
     grid = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert {(r["parameters"]["influx"], r["parameters"]["activation"]) for r in grid} == {
