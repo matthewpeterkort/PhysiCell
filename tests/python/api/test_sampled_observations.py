@@ -65,7 +65,7 @@ def test_reporter_compartment_amounts_are_converted_before_classification():
     plan = replace(study.observation, reporter=channel)
     frame = Frame({"ID": [1, 2, 3], "nuclear": [1, 1, 1], "ring": [2, 2, 2],
                    "nv": [500, 2500, 0], "cv": [2000, 2000, 2000]})
-    readings = observed._read_channel(frame, plan, [1, 2, 3], 0, [])
+    readings = observed._read_channel(frame, plan)
     np.testing.assert_allclose(readings["ratio"], [2, 0.4, np.nan])
     assert readings["valid"].tolist() == [True, True, False]
     with pytest.raises(ValueError, match="volume_columns"):
@@ -94,6 +94,11 @@ def test_sampled_reporter_counts_masks_missing_frames_and_field_exit(tmp_path, m
     (directory / "native").mkdir(parents=True)
     (directory / "native" / "lineage.csv").write_text("event,time,cell_id,daughter_id,phase_index\n")
     predictions = observed.observe_well(study, case, directory, {0: t0, 10: t0, 15: t1})
+    with (directory / "channels.csv").open(newline="") as stream:
+        channels = list(csv.DictReader(stream))
+    assert len(channels) == 12
+    assert [float(r["time_min"]) for r in channels] == [0] * 4 + [10] * 4 + [15] * 4
+    assert [r["valid"] for r in channels[:4]] == ["True", "True", "False", "True"]
     samples = [row for row in predictions if row["field"] == "sampled"]
     assert [row["available"] for row in samples] == [True, True, False]
     assert samples[0]["visible_nuclei"] == 3

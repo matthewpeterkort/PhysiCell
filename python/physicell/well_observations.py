@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import math
 from collections import defaultdict
+from itertools import repeat
 
 import numpy as np
 
@@ -160,7 +161,27 @@ def local_field_readings(frame, field, selected, substrates):
                    "substrate": name, "concentration_mM": float(values[index])}
 
 
-def _read_channel(frame, plan, ids, time, rows):
+class _ChannelLog:
+    """Write one measured frame at a time, including exact cell IDs."""
+
+    def __init__(self, path, *, include_valid):
+        self.path = path
+        self.include_valid = include_valid
+        self.started = False
+
+    def write(self, ids, time, readings):
+        if not len(ids):
+            return
+        names = tuple(k for k in readings if k != "valid" or self.include_valid)
+        with self.path.open("a" if self.started else "x", encoding="utf-8", newline="") as stream:
+            writer = csv.writer(stream)
+            if not self.started:
+                writer.writerow(("cell_id", "time_min", *names))
+                self.started = True
+            writer.writerows(zip(map(int, ids), repeat(time, len(ids)), *(readings[k] for k in names), strict=True))
+
+
+def _read_channel(frame, plan):
     channel = plan.reporter
     reporter = Reporter(**channel["calibration"])
     if frame.cell_count:
@@ -174,9 +195,6 @@ def _read_channel(frame, plan, ids, time, rows):
         readings = reporter.measure(*signals)
     else:
         readings = reporter.measure([], [])
-    for index, cell in enumerate(ids):
-        values = {k: v[index] for k, v in readings.items() if k != "valid" or plan.mode == "sampled_fields"}
-        rows.append({"cell_id": int(cell), "time_min": time, **values})
     return readings
 
 
@@ -318,7 +336,8 @@ def _phase_bins(history, frame, ids, dead, plan, t, channels):
         raise ValueError("Missing live phase mapping")
     history.record_initial_phases(ids, codes, dead, indices)
     if plan.reporter:
-        readings = _read_channel(frame, plan, ids, t, channels)
+        readings = _read_channel(frame, plan)
+        channels.write(ids, t, readings)
         ratios = readings["ratio"]
         groups = {}
         if "threshold" in plan.reporter:
@@ -362,7 +381,8 @@ def observe_well(study, case, directory, frames):
     wash = (WashLog(directory / "native", study.protocol.plate_washes, history.events, bath.weights)
             if study.protocol.plate_washes else None)
     baseline = {}
-    predictions, reconciliation, material_rows, crossings, channels, density, local_fields = [], [], [], [], [], [], []
+    predictions, reconciliation, material_rows, crossings, density, local_fields = [], [], [], [], [], []
+    channels = _ChannelLog(directory / "channels.csv", include_valid=plan.mode == "sampled_fields")
     fields = {field.name: field for field in plan.fields}
     sampled = plan.mode == "sampled_fields"
     age = plan.daughter_followup["age_min"] if plan.daughter_followup else None
@@ -545,7 +565,7 @@ def observe_well(study, case, directory, frames):
         predictions = _select_sampled_rows(study, case, plan, predictions, bath.receipts)
     for name, rows in (("reconciliation", reconciliation), ("material", material_rows), ("bath", bath.ledger),
                        ("gas_transfer", bath.gas_receipts), ("exchanges", bath.receipts), ("crossings", crossings),
-                       ("channels", channels), ("density", density)):
+                       ("density", density)):
         write_rows(directory / f"{name}.csv", rows)
     if plan.local_field_substrates:
         write_rows(directory / "local_fields.csv", local_fields,
