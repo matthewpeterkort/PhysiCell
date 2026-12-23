@@ -555,3 +555,32 @@ There the pulse and follow-up definitions in `withdrawal.csv` are
 observation choices. A live cell at the endpoint that never divided can
 still re-enter later. The controls establish which modeled block is
 reversible. They leave senescence classification open.
+
+### Identity after washout and inherited differences
+
+Run `examples/flat_well/commitment.yaml` through the CLI. Remove
+`cell_rules` for the transient pulse control or set the first replacement
+concentration to zero for the no-cue control. Check `chemical_pool_induced`
+alongside `chemical_pool_product`, `chemical_rate_committed.conversion` and
+`cell_type`. The examples preserve the named internal pools across
+conversion, reset phase elapsed time and split both inventories at
+division. Conversion is a reduced, cue-dependent commitment rule. The
+example uses ordinary chemistry and has no transferable replication or
+translation state between types.
+
+```sh
+PYTHONPATH=python python3 examples/flat_well/inheritance_study.py "$OUT/inheritance" \
+  --executable ./project_gpu
+```
+
+Edit [the controls](../examples/flat_well/profiles/components/inheritance-controls.yaml)
+to change the paired shares, correlated expression capacity, plate seed,
+simulation seeds and follow-up. The table is synthetic. Use jointly
+measured rows with matching units and strata to replace it. Each frozen
+plate samples complete rows once. Shuffling permutes within starting
+phase, keeping linked phase measurements together. The two regulators
+affect protein synthesis and are conserved over a lifetime. Inspect
+`pairs.csv` and `lifetimes.csv` in each folder alongside `summary.csv`.
+A missing unrelated match or a censored S-entry time stays empty.
+`marked` selects cells still in the same lifetime at the follow-up age.
+The primary birth count includes all daughters.

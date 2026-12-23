@@ -1,0 +1,51 @@
+# Synthetic G1 culture. The table and paired daughter shares exercise the empirical input format.
+# No values are measured. Concentrations in mM, amounts in fmol and time in minutes.
+model: gene_expression.yaml
+capacity: 512
+seeds: [17, 29]
+end_min: 68
+synthesis_phase: 1
+birth_bin_min: 10
+followup_min: 6
+positions: inheritance_positions.csv
+founders:
+  source: empirical
+  table: inheritance_inputs.csv
+  condition: synthetic-G1
+  cell_type: cancer
+  seed: 41
+  strata: [starting_phase]
+  fields:
+    phase_index: {unit: "1", evidence: "Synthetic G1"}
+    phase_elapsed: {unit: min, evidence: "Synthetic G1 age"}
+    pool_fmol.inducer: {unit: fmol, evidence: "Synthetic activator"}
+    pool_fmol.repressor: {unit: fmol, evidence: "Synthetic inhibitor"}
+domain: {x_min: 0, y_min: 0, x_max: 400, y_max: 400, dx: 100, dy: 100}
+mechanics: {cell_cell_repulsion_strength: 0, cell_cell_adhesion_strength: 0, relative_maximum_adhesion_distance: 1}
+species: [{name: inducer}, {name: repressor}]
+partition:
+  name: polar
+  mode: empirical
+  orientation: random_sister
+  pools: [inducer, repressor]
+  shares:
+    - {inducer: 0.60, repressor: 0.40}
+    - {inducer: 0.55, repressor: 0.48}
+regulators:
+  - {source: species, name: inducer, effect: activate, half: 0.0001, units: mM, hill: 1}
+  - {source: species, name: repressor, effect: inhibit, half: 0.0004, units: mM, hill: 1}
+protein:
+  phase: 0
+  half_life_min: 2
+  recycling_fraction: 0.5
+  degradation_reactions: [inactivate]
+turnover:
+  name: inactivate
+  phase: 3
+  law: first_order
+  driver: active
+  rate: 2
+  reactants: {active: 1}
+  products: {CDK2: 1}
+capacity_variation:
+  - {name: family_output, targets: [cyclin], log_sigma: 0.3, rho: 0.6}

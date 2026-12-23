@@ -4,9 +4,9 @@ The [execution plan](flat-well-assay-plan.md#execution-order) owns the dependenc
 
 ## Current state
 
-W0 through W8 passed their controls. W9 is active. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
+W0 through W9 passed their software controls. W10 is active. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
 
-Exercise W9, W10, W11 and repeat W12 with the integrated configuration. The separate [Python inventory](experiment-capabilities.md) defines workflow opportunities outside these work packages.
+Exercise W10, W11 and repeat W12 with the integrated configuration. The separate [Python inventory](experiment-capabilities.md) defines workflow opportunities outside these work packages.
 
 ## W0 · Untreated controls and balances
 
@@ -191,7 +191,17 @@ In 11817408 the unrestricted control rose from 4.27 s continuous to 11.84 s coun
 
 ARC 11817574 repeated the five burst arms in 24.90 s total native time versus 44.85 s. Uninterrupted supply took 5.50 s. All 45 non-runtime CSV files matched byte for byte including lineage and all sampled cells. ARC 11817573 passed all 65 related FP64 chemistry and protein cases. Ten promoter cases passed both CUDA precisions and SYCL CPU (`build/wells/fastgene.log`).
 
-Next, complete the frozen versus shuffled founder cross and verify inherited function after inducer removal.
+### W9d · Differentiation and inheritance
+
+| ID and intervention | Evidence and scope |
+| --- | --- |
+| W9d · Withdrawal after marker induction | [Erythroleukemia colony experiments](https://pubmed.ncbi.nlm.nih.gov/975244/) assessed differentiated progeny after inducer removal. The [synthetic commitment example](../examples/flat_well/commitment.yaml) uses the existing transformation rule. ARC 11817673, three arms with the same seed. Both pulsed arms had 0.499878 fmol induced reporter at minute 4 and about 5 × 10⁻⁹ fmol at minute 20. Only the committed founder changed type, at minute 3. All four descendants continued conversion after two divisions. The whole lineage had 0.495114 fmol product versus zero in the transient and no-cue controls. The 68 Euler substeps independently predict `1 - 0.99^68`. The transformation resets the target cycle clock and behavior. Internal amounts persist, and the two inventory sums remain 1 fmol each. Capacity comes from the destination reaction law. This tests maintained function after washout, with no claim of a specific lineage or measured commitment rate. |
+| W9e · Covariance and partition | [Inheritance study](../examples/flat_well/inheritance_study.py), ARC 11817727 FP32 and 11817749 FP64. Each used 16 synthetic wells at 16 G1 founders per well over 68 min, two starting-plate modes, two partition rules, constant versus inherited expression capacity, seeds 17 and 29. Plate seed 41. Marginals were identical after within-stratum shuffle. Activator–inhibitor correlation fell from 0.984 to 0.326. The empirical table format here contains simulated rows. No measured covariance or kinetic distribution is inferred. |
+| W9e · Lifetimes | Both precisions recorded 7,382 births, of which 5,592 were still followed in that generation at age six minutes. Across the first two generations all 192 pairs per intervention entered S. Sisters entered at different times for 0 pairs with equal division and constant production, 114 with joint asymmetric partition alone, 121 with capacity variation alone and 139 with both. Unrelated comparison partners existed for 192, 192, 188 and 188 families respectively, matched by arm, generation and ten-minute birth bin with a different founder. Maximum sister-to-mother inventory errors were 7.28 × 10⁻¹² and 2.71 × 10⁻²⁰ fmol. See `build/wells/<job>/data/inheritance` for materialization receipts, controls, pairs, all lifetimes and native snapshots. Both CUDA precision configurations passed all 12 regulator cases. SYCL CPU passed the ten original cases and both additions, including checkpoint replay after conversion and before the second division (`histB.log`). |
+
+## W10 · Mitotic progression and division fidelity
+
+Trace the live M exit, DNA allocation and lineage split with the existing clocks first. Compare equivalent delays with failed cytokinesis, checkpoint slippage and unequal segregation at matched time. Reuse existing death execution.
 
 ## Scientific scope and sources
 

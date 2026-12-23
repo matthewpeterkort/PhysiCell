@@ -188,3 +188,66 @@ def test_promoter_history_follows_a_wash_survivor_and_stops_on_death(tmp_path):
     assert values(first, "dead") == [1, 1]
     for name in ("transcript_molecules_RNA", "transcription_active_time_RNA_min"):
         assert values(dead, name) == values(first, name)
+
+
+def test_induced_marker_wanes_but_committed_progeny_keep_converting(tmp_path):
+    source = ROOT / "examples/flat_well/commitment.yaml"
+    state = tmp_path / "identity.pc"
+    first = {}
+    for arm in ("committed", "transient", "no-cue"):
+        model = Model.from_yaml(source, input_root=ROOT)
+        if arm == "transient":
+            model.settings.pop("cell_rules")
+        if arm == "no-cue":
+            model.settings["medium_schedule"][0]["concentration"] = 0
+        folder = tmp_path / arm
+        final = run(model, folder, "--checkpoint", state, "--checkpoint-interval", "12")
+        first[arm] = sum(values(Snapshot(folder / "output00000004.json"), "chemical_pool_induced"))
+        assert max(values(final, "chemical_pool_induced")) < 1e-7
+        assert final.cell_count == 4
+        assert len(table(folder / "lineage.csv")) == 3
+        assert values(final, "cell_type") == [int(arm == "committed")] * 4
+        if arm == "committed":
+            replay = simulate(folder.with_suffix(".yaml"), tmp_path / "resumed", "--resume", state)
+            # The new type is visible by minute 3. Its new reaction begins at the next step.
+            for key in ("ID", "cell_type", "chemical_pool_product", "chemical_pool_reserve"):
+                np.testing.assert_array_equal(replay.cell_column(key), final.cell_column(key))
+            assert min(values(final, "chemical_rate_committed.conversion")) > 0
+            expected = 1 - (1 - 0.04 / 4) ** (17 * 4)
+            assert sum(values(final, "chemical_pool_product")) == pytest.approx(expected, abs=1e-6)
+        else:
+            assert sum(values(final, "chemical_pool_product")) == 0
+        for path in folder.glob("output*.json"):
+            frame = Snapshot(path)
+            for a, b in (("induced", "basal"), ("product", "reserve")):
+                amount = sum(values(frame, "chemical_pool_" + a)) + sum(values(frame, "chemical_pool_" + b))
+                assert amount == pytest.approx(1, abs=2e-6)
+    assert first["committed"] == first["transient"] > first["no-cue"] == 0
+
+
+def test_inherited_pairs_and_founder_shuffle(tmp_path):
+    from examples.flat_well import inheritance_study as study
+    from physicell.study_profiles import read_input
+
+    config = read_input(study.CONFIG)
+    config["seeds"] = config["seeds"][:1]
+    output = tmp_path / "history"
+    for arm, model, variable in study.models(config, output):
+        if arm.startswith("shuffled") or variable != ("joint" in arm):
+            continue
+        folder = output / arm
+        study.run_case(folder, ROOT / "project_gpu", model, config["capacity"])
+        rows, sisters, mothers = study.trace(folder, config, variable)
+        pairs = list(study.contrasts(config, rows, sisters, mothers))
+        for gen in (1, 2):
+            group = [p for p in pairs if p["generation"] == gen]
+            assert any(p["unrelated_births"] for p in group)
+            assert all(p["max_error_fmol"] < 5e-11 for p in group)
+            assert any(p["s_entry_difference_min"] for p in group) == variable
+            assert any(p["sister_difference_inducer"] > 0 for p in group) == variable
+            assert any(p["sister_difference_capacity"] > 0 for p in group) == variable
+        assert any(not r["marked"] for r in rows)
+    frozen, shuffled = (table(output / name) for name in ("frozen.csv", "shuffled.csv"))
+    for field in config["founders"]["fields"]:
+        assert sorted(x[field] for x in frozen) == sorted(x[field] for x in shuffled)
+    assert frozen != shuffled
