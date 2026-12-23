@@ -2,8 +2,6 @@
 translation_inhibitor_mM: 0.002
 background_fmol_per_min: 0.2
 recycling_fraction: 0.25
-execution_target_sites: 4
-efflux_initial_mM: 0.0001
 generation:
   plated_cells: 1
   volume_ml: 0.00001
@@ -12,3 +10,53 @@ generation:
   interval_min: 30
   initial_CDC7_fmol: 0
 challenge_nM: 100
+
+# Changes relative to study.yaml. Each arm keeps the same paired wells and seeds.
+sample_min: 120
+readouts: [membrane_drug, chemical_pool_dFdCTP, chemical_pool_RNR_adduct, chemical_pool_dCTP,
+           chemical_pool_inhibited_D_CDK, dna_analog, dna_nucleotide]
+arms:
+  empty:
+    protocol: {plated_cells: 0, positions: null}
+  closed:
+    parameters: {influx: [0, um/min], efflux: [0, um/min]}
+  transport:
+    parameters: &inactive {activation: [0, 1/(mM min)]}
+    disable_compound_reactions: [deamination]
+  influx_only:
+    parameters: {activation: [0, 1/(mM min)], efflux: [0, um/min]}
+    disable_compound_reactions: [deamination]
+  efflux_only:
+    parameters: {activation: [0, 1/(mM min)], influx: [0, um/min]}
+    disable_compound_reactions: [deamination]
+    initial_mM: {drug: 0.0001}
+  no_activation: {parameters: *inactive}
+  full: {}
+  no_RNR_binding:
+    disable_compound_reactions: [inhibit_RNR]
+  no_incorporation: {disable_incorporation: true}
+  early_route:
+    omit_fork_inputs: [late_kinase, late_firing_per_mM_min]
+  late_route:
+    omit_fork_inputs: [licensing_kinase, early_kinase, early_firing_per_mM_min,
+                       initial_phosphorylated, phosphorylation_per_mM_min, dephosphorylation_per_min]
+  no_p53_response:
+    disable_synthesis: {p21: p21_synthesis, BH3: BH3_induction}
+  palbociclib:
+    compound: palbociclib.yaml
+    condition: palbociclib-numerical.yaml
+    remove_readouts: [chemical_pool_dFdCDP, chemical_pool_dFdCTP]
+    add_readouts: [chemical_pool_inhibited_D_CDK]
+  execution:
+    apoptosis: &execution {mode: last_site_cleavage, target_sites: 4}
+  execution_fine:
+    apoptosis: *execution
+    substep_factor: 2
+  no_pore:
+    apoptosis: *execution
+    disable_reactions: [assemble_pore]
+  finer_chemistry: {substep_factor: 2}
+  finer_diffusion: {clock_factors: {dt_diffusion: 0.5}}
+  finer_phenotype: {clock_factors: {dt_diffusion: 0.5, dt_phenotype: 0.5}}
+  finer_images: {observation: {interval_min: 1}}
+  mesh: {protocol: {mesh_xy: [2, 2]}}

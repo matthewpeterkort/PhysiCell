@@ -16,24 +16,12 @@ from __future__ import annotations
 
 import argparse
 import csv
-import hashlib
 import json
 from pathlib import Path
 
 from physicell.microscopy import Reporter, ReporterRescoring, rescore_reporter_lifetimes
-
-
-def _rows(path):
-    with path.open(newline="", encoding="utf-8") as stream:
-        yield from csv.DictReader(stream)
-
-
-def _sha256(path):
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
+from physicell.study_profiles import fingerprint
+from physicell.well_observations import read_rows
 
 
 def rescore(directory, output, *, threshold=1, ratio="nuclear/ring", nuclear_background=0,
@@ -46,11 +34,11 @@ def rescore(directory, output, *, threshold=1, ratio="nuclear/ring", nuclear_bac
     inputs = {name: directory / name for name in ("channels.csv", "lifetimes.csv", "first_daughters.csv")}
     if any(not path.is_file() for path in inputs.values()):
         raise ValueError("The frozen run needs channels.csv, lifetimes.csv and first_daughters.csv")
-    hashes = {name: _sha256(path) for name, path in inputs.items()}
-    lifetimes = list(_rows(inputs["lifetimes.csv"]))
-    channels = list(_rows(inputs["channels.csv"]))
+    hashes = {name: fingerprint(path) for name, path in inputs.items()}
+    lifetimes = list(read_rows(inputs["lifetimes.csv"]))
+    channels = list(read_rows(inputs["channels.csv"]))
     daughters = {}
-    for row in _rows(inputs["first_daughters.csv"]):
+    for row in read_rows(inputs["first_daughters.csv"]):
         identity = row["cell_id"], int(row["generation"])
         if identity in daughters:
             raise ValueError("first_daughters.csv contains a duplicate cell generation")
@@ -82,7 +70,7 @@ def rescore(directory, output, *, threshold=1, ratio="nuclear/ring", nuclear_bac
         writer = csv.DictWriter(stream, fieldnames=list(rescored[0]))
         writer.writeheader()
         writer.writerows(rescored)
-    unchanged = all(_sha256(path) == hashes[name] for name, path in inputs.items())
+    unchanged = all(fingerprint(path) == hashes[name] for name, path in inputs.items())
     if not unchanged:
         raise RuntimeError("A frozen input changed during read-only optical rescoring")
     return {"output": str(output), "lifetimes": len(rescored), "selected_daughters": len(daughters),

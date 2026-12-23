@@ -10,6 +10,48 @@ The Gross adapter accepts [replicate and medium inputs](gross-inputs.md)
 and [sampled microscope fields](sampled-observations.md).
 Use the [multigeneration example](multigeneration-assay.md) to compare licensing, energy use, inheritance and recovery across matched wells.
 
+## Run a parameter grid without Python scripts
+
+Start with [studies/entry](../studies/entry/experiment.yaml). Copy the folder
+beside it to keep the relative paths to the shared profiles. For a new model
+using supported mechanisms, point `cell` and `compound` at your own YAML files.
+The example uses four synthetic cells and invented observations.
+
+| File | What to edit |
+| --- | --- |
+| [experiment.yaml](../studies/entry/experiment.yaml) | Profiles, plating, doses, schedule, seeds, readouts and reserved wells |
+| [calibration.yaml](../studies/entry/calibration.yaml) | Candidate `values`, units and evidence for each parameter |
+| [observations.csv](../studies/entry/observations.csv) | Measurements keyed by well, field, minutes since dosing and metric |
+
+Use the installed `physicell` command, or set `PYTHONPATH=python` and run
+`python -m physicell` from the checkout. Give each run and score a fresh output directory.
+
+```sh
+physicell validate studies/entry
+physicell explore studies/entry
+physicell run studies/entry build/entry-run --diagnostic \
+  --executable ./project_gpu --backend cuda --capacity 64 --revision "$(git rev-parse HEAD)"
+physicell calibrate build/entry-run studies/entry/observations.csv build/entry-score --metric drug_nM
+```
+
+`validate` checks the resolved models in Python. `explore` prints one JSON
+record per variant. Three influx values and two activation values give six
+variants. Each uses the same vehicle, exposure and reserved well. `run`
+validates all 18 inputs with the executable before simulation. It never reads
+the observation CSV. Use `--diagnostic` for synthetic inputs.
+
+`calibrate` checks the saved results and ranks the simulated variants in
+`ranking.csv`. It averages predictions over seeds, then computes the root
+mean squared error in the selected metric's units. Each eligible observation
+has equal weight. A blank observed value, a quality flag other than blank or
+`ok`, or a reserved well excludes that row from ranking. These rows remain in
+`comparison.csv`. Missing predictions for eligible observations stop ranking.
+
+To compare against another observation table, rerun only `calibrate` with a
+fresh score directory. To try additional parameter values, edit the grid and
+run a new simulation. The commands also accept a study file such as
+`examples/flat_well/study.yaml` wherever a study directory is used.
+
 ## Distinguish drug entry from activation
 
 Two changes can leave a cell with no active drug. To tell them apart,

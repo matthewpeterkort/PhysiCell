@@ -8,7 +8,7 @@ from math import fsum, isfinite
 from sys import float_info
 from typing import Any, Literal
 
-from .biology import _read_bool
+from ._settings import _read_bool, native_settings
 from .fork_response import (
     ForkCleavage,
     ForkPolymerase,
@@ -1131,81 +1131,24 @@ class IntracellularChemistry:
         ))
 
     def _settings(self) -> dict[str, Any]:
-        def specified(value):
-            settings = {key: item for key, item in asdict(value).items() if item is not None}
-            for key in ("regulators", "induction_regulators", "repair_regulators", "extension_regulators", "writer", "eraser", *_FORK_REGULATORS, *_SPINDLE_REGULATORS):
-                if entries := settings.pop(key, ()):
-                    settings[key] = [{k: v for k, v in entry.items() if v is not None} for entry in entries]
-            return settings
-
-        settings = {
-            "species": [specified(row) for row in self.species],
-            "reactions": [specified(row) for row in self.reactions],
-            "substeps": self.substeps,
-            "record_fluxes": self.record_fluxes,
-        }
-        if self.mitosis:
-            settings["mitosis"] = specified(self.mitosis)
-        if self.gene_expression:
-            settings["gene_expression"] = [asdict(g) for g in self.gene_expression]
-        if self.chromatin:
-            settings["chromatin"] = [specified(locus) for locus in self.chromatin]
-        if self.division_partition:
-            settings["division_partition"] = [
-                {**{"name": rule.name, "pools": list(rule.pools), "mode": rule.mode,
-                    "orientation": rule.orientation},
-                 **({"fraction": rule.fraction} if rule.fraction is not None else {}),
-                 **({"shares": [dict(row) for row in rule.shares]} if rule.shares else {})}
-                for rule in self.division_partition
-            ]
-        if self.replication is not None:
-            settings["replication"] = specified(self.replication)
-            if self.replication.forks:
-                settings["replication"]["forks"] = specified(self.replication.forks)
-                for key in _ROUTES:
-                    if option := getattr(self.replication.forks, key):
-                        settings["replication"]["forks"][key] = specified(option)
-                if self.replication.forks.dormant_origins:
-                    settings["replication"]["forks"]["dormant_origins"] = specified(self.replication.forks.dormant_origins)
-                if self.replication.forks.recovery:
-                    settings["replication"]["forks"]["recovery"] = specified(self.replication.forks.recovery)
-        if self.intrinsic_apoptosis:
-            settings["intrinsic_apoptosis"] = specified(self.intrinsic_apoptosis)
-        if self.lesion_classes:
-            settings["lesion_classes"] = [
-                {**specified(c), "repair_routes": [specified(route) for route in c.repair_routes]}
-                for c in self.lesion_classes]
-        if self.dna_damage is not None:
-            settings["dna_damage"] = specified(self.dna_damage)
-        if self.molecular_checkpoint is not None:
-            settings["molecular_checkpoint"] = specified(self.molecular_checkpoint)
-        return settings
+        return native_settings(self, keep_empty=("reactions", "repair_routes"))
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> IntracellularChemistry:
         values = dict(settings)
-        if "mitosis" in settings:
-            values["mitosis"] = Mitosis._read(settings["mitosis"])
-        if "gene_expression" in settings:
-            values["gene_expression"] = tuple(GeneExpression._read(row) for row in settings["gene_expression"])
-        if "chromatin" in settings:
-            values["chromatin"] = tuple(ChromatinLocus._read(row) for row in settings["chromatin"])
-        if "division_partition" in settings:
-            values["division_partition"] = tuple(DivisionPartition._read(r) for r in settings["division_partition"])
+        for key, record in (("mitosis", Mitosis), ("replication", Replication),
+                            ("intrinsic_apoptosis", IntrinsicApoptosis), ("dna_damage", DNADamage),
+                            ("molecular_checkpoint", MolecularCheckpoint)):
+            if key in settings:
+                values[key] = record._read(settings[key])
+        for key, record in (("gene_expression", GeneExpression), ("chromatin", ChromatinLocus),
+                            ("division_partition", DivisionPartition), ("lesion_classes", LesionClass)):
+            if key in settings:
+                values[key] = tuple(record._read(row) for row in settings[key])
         values["species"] = [IntracellularSpecies._read(row) for row in settings.get("species", ())]
         values["reactions"] = [IntracellularReaction._read(row) for row in settings.get("reactions", ())]
         if "substeps" in settings:
             values["substeps"] = _substeps(settings["substeps"])
         if "record_fluxes" in settings:
             values["record_fluxes"] = _read_bool("record_fluxes", settings["record_fluxes"])
-        if "replication" in settings:
-            values["replication"] = Replication._read(settings["replication"])
-        if "intrinsic_apoptosis" in settings:
-            values["intrinsic_apoptosis"] = IntrinsicApoptosis._read(settings["intrinsic_apoptosis"])
-        if "lesion_classes" in settings:
-            values["lesion_classes"] = tuple(LesionClass._read(row) for row in settings["lesion_classes"])
-        if "dna_damage" in settings:
-            values["dna_damage"] = DNADamage._read(settings["dna_damage"])
-        if "molecular_checkpoint" in settings:
-            values["molecular_checkpoint"] = MolecularCheckpoint._read(settings["molecular_checkpoint"])
         return cls(**values)

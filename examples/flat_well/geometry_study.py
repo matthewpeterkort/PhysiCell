@@ -1,12 +1,11 @@
 """Match disk and square capacity, then refine mixing at fixed detector locations."""
 
-import argparse
 import itertools
 import math
-from pathlib import Path
 
 import numpy as np
 from physicell import Model, WellGeometry
+from physicell.experiments.arguments import case_parser
 from physicell.fluid import liquid_receipts
 from physicell.study_profiles import read_input
 from physicell.well_observations import write_rows
@@ -90,8 +89,4 @@ def run(output, executable, config=CONFIG):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--executable", required=True, type=Path)
-    parser.add_argument("--config", type=Path, default=CONFIG)
-    run(**vars(parser.parse_args()))
+    run(**vars(case_parser(__doc__, config=CONFIG).parse_args()))

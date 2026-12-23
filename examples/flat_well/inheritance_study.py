@@ -1,15 +1,14 @@
 """Cross founder covariance, joint sister partition and inherited production capacity."""
 
-import argparse
 from collections import defaultdict
 from copy import deepcopy
 from dataclasses import asdict
 from itertools import chain, product
-from pathlib import Path
 from statistics import mean
 
 import numpy as np
 from physicell import Model
+from physicell.experiments.arguments import case_parser
 from physicell.founders import FounderPlan, materialize_founder_csv
 from physicell.lineage import WellHistory, read_events
 from physicell.study_profiles import canonical, fingerprint, read_input
@@ -144,9 +143,5 @@ def run(output, executable, path=CONFIG):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--config", type=Path, default=CONFIG)
-    parser.add_argument("--executable", type=Path, required=True)
-    args = parser.parse_args()
+    args = case_parser(__doc__, config=CONFIG).parse_args()
     run(args.output, args.executable, args.config)

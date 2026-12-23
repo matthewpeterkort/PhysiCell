@@ -10,14 +10,14 @@ from pathlib import Path
 
 from physicell.founders import FounderPlan
 from physicell.study_profiles import Profile, fingerprint, read_input
-from physicell.well_observations import write_rows
+from physicell.well_observations import read_rows, write_rows
 
 if __package__:
     from .au565_sister_analysis import outcome_counts, read_simulation
-    from .multigeneration import compare_lifetimes, cycle_study, generations, records
+    from .multigeneration import compare_lifetimes, cycle_study, generations
 else:
     from au565_sister_analysis import outcome_counts, read_simulation
-    from multigeneration import compare_lifetimes, cycle_study, generations, records
+    from multigeneration import compare_lifetimes, cycle_study, generations
 
 RECIPE = Path(__file__).with_suffix(".yaml")
 
@@ -192,7 +192,7 @@ def conserved_amount(directory, chemistry, moiety):
     if not weights:
         raise ValueError(f"No molecular inventory for {moiety}")
     by_time = defaultdict(dict)
-    for row in records(directory / "material.csv"):
+    for row in read_rows(directory / "material.csv"):
         key = row["quantity"]
         if key in weights and row["compartment"] in {"intracellular", "removed"}:
             by_time[float(row["time_min"])][row["compartment"], key] = weights[key] * float(row["fmol"])
@@ -211,7 +211,7 @@ def conserved_amount(directory, chemistry, moiety):
 def first_differences(directory, columns):
     """Compare both sisters only while they are alive in the same generation."""
     grouped = defaultdict(list)
-    for row in records(directory / "lifetimes.csv"):
+    for row in read_rows(directory / "lifetimes.csv"):
         if row["parent_id"]:
             grouped[row["parent_id"], row["parent_generation"]].append(row)
     links = defaultdict(list)
@@ -227,7 +227,7 @@ def first_differences(directory, columns):
         result.update({"first_difference_min_" + key: None for key in columns})
         results.append(result)
         links[a].append((birth, end, b, result))
-    for time, frame in groupby(records(directory / "cell_readouts.csv"), key=lambda row: float(row["time"])):
+    for time, frame in groupby(read_rows(directory / "cell_readouts.csv"), key=lambda row: float(row["time"])):
         live = {row["ID"]: row for row in frame if float(row["dead"]) == 0}
         for a in live:
             for birth, end, b, result in links.get(a, ()):
@@ -247,11 +247,11 @@ def death_intervals(directory, protocol):
     """Count native death onsets between exchanges, including every generation once."""
     boundaries = sorted({protocol.treatment_min, protocol.end_min,
                          *(exchange.time_min for exchange in protocol.exchanges)})
-    times = sorted(float(row["death_min"]) for row in records(directory / "lifetimes.csv")
+    times = sorted(float(row["death_min"]) for row in read_rows(directory / "lifetimes.csv")
                    if row["death_min"])
     if times and not 0 <= times[0] <= times[-1] <= protocol.end_min:
         raise ValueError("Death outside the recorded protocol")
-    if int(list(records(directory / "reconciliation.csv"))[-1]["death_onset"]) != len(times):
+    if int(list(read_rows(directory / "reconciliation.csv"))[-1]["death_onset"]) != len(times):
         raise ValueError("Death times do not reconcile with the native event count")
     start = cursor = 0
     for end in boundaries:

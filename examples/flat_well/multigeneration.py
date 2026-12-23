@@ -1,7 +1,6 @@
 """Replay a versioned set of interventions against the same measured or synthetic plating rows."""
 
 import argparse
-import csv
 import math
 from collections import Counter, defaultdict
 from dataclasses import replace
@@ -10,7 +9,7 @@ from statistics import median
 
 from physicell.study import GasTransfer, WithdrawalObservation
 from physicell.study_profiles import fingerprint, read_input
-from physicell.well_observations import write_rows
+from physicell.well_observations import read_rows, write_rows
 
 if __package__:
     from .gross_tile import diagnostic_tile
@@ -72,11 +71,6 @@ def cycle_study(source, config, arm, plate, *, durations=None, frozen=None, well
                    seeds=tuple(recipe.get("simulation_seeds", study.seeds)))
 
 
-def records(path):
-    with path.open(newline="") as source:
-        yield from csv.DictReader(source)
-
-
 def compare_lifetimes(directory, *, early_age_min, reporter, interval_min=None):
     """Keep each denominator visible and distinguish first-frame calls from witnessed crossings."""
     def key(row):
@@ -85,9 +79,9 @@ def compare_lifetimes(directory, *, early_age_min, reporter, interval_min=None):
     def by_age(row, event, age):
         return bool(row.get(event)) and float(row[event]) <= float(row["start_min"]) + age
 
-    lives = {key(r): r for r in records(directory / "lifetimes.csv")}
+    lives = {key(r): r for r in read_rows(directory / "lifetimes.csv")}
     by_id = defaultdict(list)
-    for daughter in records(directory / "first_daughters.csv"):
+    for daughter in read_rows(directory / "first_daughters.csv"):
         row = lives[key(daughter)]
         row["age"] = float(daughter["age_min"])
         by_id[row["cell_id"]].append(row)
@@ -97,7 +91,7 @@ def compare_lifetimes(directory, *, early_age_min, reporter, interval_min=None):
     if set(reporter["threshold_bins"].values()) != {"g1", "sg2"}:
         raise ValueError("The diagnostic requires a g1/sg2 threshold reporter")
     positive_below = reporter["threshold_bins"]["below"] == "sg2"
-    for sample in records(directory / "channels.csv"):
+    for sample in read_rows(directory / "channels.csv"):
         t = float(sample["time_min"])
         for row in by_id.get(sample["cell_id"], ()):
             start = float(row["start_min"])
@@ -112,7 +106,7 @@ def compare_lifetimes(directory, *, early_age_min, reporter, interval_min=None):
                         row["positive"] = row.get("positive", False) or positive
     daughters = [row for family in by_id.values() for row in family]
     entry_ages = sorted(float(row["age_at_s_min"]) for row in daughters if row.get("age_at_s_min"))
-    last = list(records(directory / "reconciliation.csv"))[-1]
+    last = list(read_rows(directory / "reconciliation.csv"))[-1]
     result = dict(live=int(last["live"]), deaths=int(last["death_onset"]), daughters=len(daughters),
                   native_entrants=len(entry_ages), median_g1_min=median(entry_ages) if entry_ages else None,
                   early_age_min=early_age_min, copied=sum(by_age(r, "synthesis_min", early_age_min) for r in daughters),
@@ -145,11 +139,11 @@ def compare_lifetimes(directory, *, early_age_min, reporter, interval_min=None):
 def matched_g1(control, intervention, *, at_min, g1_code):
     """Match cells at a pre-exchange image and keep both responders and censored pairs."""
     def at_exchange(directory):
-        image = {row["ID"]: row for row in records(directory / "cell_readouts.csv")
+        image = {row["ID"]: row for row in read_rows(directory / "cell_readouts.csv")
                  if math.isclose(float(row["time"]), at_min, abs_tol=1e-7, rel_tol=0)}
         if not image:
             raise ValueError("Require a nonempty pre-exchange image in each arm")
-        active = {(r["cell_id"], r["generation"]): r for r in records(directory / "lifetimes.csv")
+        active = {(r["cell_id"], r["generation"]): r for r in read_rows(directory / "lifetimes.csv")
                   if float(r["start_min"]) <= at_min < float(r["end_min"])}
         return image, active
 
@@ -174,9 +168,9 @@ def matched_g1(control, intervention, *, at_min, g1_code):
 def fate_by_generation(directory):
     """Separate deaths in and outside the selected cohort and preserve the censoring horizon."""
     selected = {(row["cell_id"], row["generation"]): float(row["age_min"])
-                for row in records(directory / "first_daughters.csv")}
+                for row in read_rows(directory / "first_daughters.csv")}
     totals = defaultdict(Counter)
-    for row in records(directory / "lifetimes.csv"):
+    for row in read_rows(directory / "lifetimes.csv"):
         age = selected.get((row["cell_id"], row["generation"]))
         group = totals[int(row["generation"]), age is not None]
         group["lifetimes"] += 1
@@ -195,7 +189,7 @@ def fate_by_generation(directory):
 def generations(directory):
     """Count all births, events and remaining lifetimes without conditioning on successful division."""
     groups = defaultdict(list)
-    for row in records(directory / "lifetimes.csv"):
+    for row in read_rows(directory / "lifetimes.csv"):
         groups[int(row["generation"])].append(row)
     for generation, rows in sorted(groups.items()):
         outcomes = {name: sum(row["outcome"] == name for row in rows)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import itertools
 import math
 import re
@@ -12,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 from physicell import Model, Snapshot, WellFluid
+from physicell.experiments.arguments import case_parser
 from physicell.study_profiles import read_input
 from physicell.well_observations import write_rows
 
@@ -91,8 +91,4 @@ def run(output, executable, config):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--executable", type=Path, required=True)
-    parser.add_argument("--config", type=Path, default=HERE / "profiles/components/column-controls.yaml")
-    run(**vars(parser.parse_args()))
+    run(**vars(case_parser(__doc__, config=HERE / "profiles/components/column-controls.yaml").parse_args()))

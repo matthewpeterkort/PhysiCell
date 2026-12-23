@@ -1,5 +1,10 @@
 # Flat-well drug-response assay
 
+For a new study, start with the [three-file parameter grid](../../docs/well-study.md#run-a-parameter-grid-without-python-scripts).
+The scripts here cover specialized diagnostics, data import and analysis.
+Edit the [assay presets](profiles/components/assays.yaml) for `run.py` or the
+[named interventions](profiles/components/controls.yaml) for `study_controls.py`.
+
 See [the composition and comparison commands](../../docs/biological-systems/workflows.md) to assemble a model, preview changes and read matched results.
 
 To explore a mechanism, start with [drug entry and activation](../../docs/well-study.md#distinguish-drug-entry-from-activation).

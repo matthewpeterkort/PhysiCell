@@ -1,7 +1,5 @@
 """Audit fixed-fill wells from frozen cells, actual field commits, images and lineage events."""
 
-import argparse
-import csv
 import hashlib
 import json
 import math
@@ -10,9 +8,10 @@ from dataclasses import replace
 from pathlib import Path
 
 from physicell import Snapshot
+from physicell.experiments.arguments import study_parser
 from physicell.study import Exchange, WellStudy
 from physicell.study_profiles import canonical, fingerprint, read_input
-from physicell.well_observations import write_rows
+from physicell.well_observations import read_rows, write_rows
 
 HERE = Path(__file__).parent
 
@@ -26,8 +25,7 @@ def cases(source, sparse, census):
     sham = Exchange(time_min=event.time_min, fraction=event.fraction, action="return")
     vehicle = replace(base.observation, holdouts=())
     for tag, plate in (("sparse", sparse), ("dense", protocol.positions)):
-        with (base.input_root / plate).open(newline="") as stream:
-            count = len(list(csv.DictReader(stream)))
+        count = sum(1 for _ in read_rows(base.input_root / plate))
         filled = replace(protocol, plated_cells=count, positions=plate)
         yield tag + "-fresh", replace(base, protocol=filled)
         for name, actions in (("untouched", ()), ("returned", (sham,))):
@@ -37,11 +35,6 @@ def cases(source, sparse, census):
     yield "census", replace(base, observation=vehicle,
         protocol=replace(protocol, positions=census, wells=(control,), volumes_ml=protocol.volumes_ml[:1]))
     yield "empty", replace(base, protocol=replace(protocol, positions=None, plated_cells=0))
-
-
-def rows(path):
-    with path.open(newline="", encoding="utf-8") as stream:
-        return list(csv.DictReader(stream))
 
 
 def captures(folder):
@@ -58,12 +51,12 @@ def captures(folder):
 def budget(case, directory, event_min):
     """Evaluate both sides of the event independently of the following biological update."""
     receipts = directory / "exchanges.csv"
-    commits = {(float(r["time_min"]), r["substrate"]): r for r in rows(receipts)} if receipts.exists() else {}
-    counts = {float(r["time_min"]): int(r["live"]) for r in rows(directory / "reconciliation.csv")}
+    commits = {(float(r["time_min"]), r["substrate"]): r for r in read_rows(receipts)} if receipts.exists() else {}
+    counts = {float(r["time_min"]): int(r["live"]) for r in read_rows(directory / "reconciliation.csv")}
     precision = Snapshot(directory / "native/initial.json").metadata["cells"]["scalar_type"]
     # One FP rounding allowance per transport update, including the reduction at commit.
     tolerance = 1e-5 if precision.startswith("f32") else 1e-11
-    for r in rows(directory / "bath.csv"):
+    for r in read_rows(directory / "bath.csv"):
         t, field = float(r["time_min"]), r["substrate"]
         record = dict(case=case, time_min=t, side="before" if t == event_min else "sample",
                       substrate=field, precision=precision, live=counts[t])
@@ -125,8 +118,8 @@ def run(root, *, source, sparse, census, **options):
                                    first_different_frame_min=first, model_sha256=fingerprint(directory / "model.yaml"),
                                    fixed_settings_sha256=conditions_hash, medium_schedule=actions))
             if tag == "census":
-                final = rows(directory / "reconciliation.csv")[-1]
-                exits = [r for r in rows(directory / "crossings.csv") if r["field"] == "window" and r["event"] == "field_exit"]
+                final = list(read_rows(directory / "reconciliation.csv"))[-1]
+                exits = [r for r in read_rows(directory / "crossings.csv") if r["field"] == "window" and r["event"] == "field_exit"]
                 if (int(final["division"]), int(final["death_onset"]), int(final["live"]), len(exits)) != (1, 1, 4, 1):
                     raise ValueError(f"Census disagrees for {label} with {final} and {exits}")
             for r in evidence:
@@ -140,14 +133,9 @@ def run(root, *, source, sparse, census, **options):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
+    parser = study_parser(__doc__, capacity=64)
     parser.add_argument("--source", type=Path, default=HERE / "baseline.yaml")
     parser.add_argument("--sparse", default="baseline_sparse.csv")
     parser.add_argument("--census", default="baseline_census.csv")
-    parser.add_argument("--executable", required=True, type=Path)
-    parser.add_argument("--backend", required=True)
-    parser.add_argument("--revision", required=True)
-    parser.add_argument("--capacity", type=int, default=64)
     args = vars(parser.parse_args())
     run(args.pop("output"), **args)

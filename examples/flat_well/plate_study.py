@@ -1,14 +1,13 @@
 """Compare no handling, returning a sample, fresh medium and losses from rinsing the same plate."""
 
-import argparse
-import csv
 from dataclasses import replace
 from pathlib import Path
 
 from physicell import LiquidEvent, PlateSurface, PlateWash
+from physicell.experiments.arguments import study_parser
 from physicell.study import Exchange, WellStudy
 from physicell.study_profiles import fingerprint, read_input
-from physicell.well_observations import write_rows
+from physicell.well_observations import read_rows, write_rows
 
 HERE = Path(__file__).parent
 
@@ -40,11 +39,6 @@ def studies(config):
         yield "fill-wash", replace(reference, protocol=replace(fill, plate_washes=(wash,)))
 
 
-def records(path):
-    with path.open() as stream:
-        yield from csv.DictReader(stream)
-
-
 def run(output, config, **options):
     results = []
     output.mkdir(parents=True)
@@ -53,11 +47,11 @@ def run(output, config, **options):
         time = study.protocol.treatment_min
         for case in study.resolve():
             location = output / name / case.key
-            counts = list(records(location / "reconciliation.csv"))
+            counts = list(read_rows(location / "reconciliation.csv"))
             before = next(r for r in counts if float(r["time_min"]) == time)
-            losses = [r for r in records(location / "wash_census.csv") if r["viability"] == "live"] if study.protocol.plate_washes else []
+            losses = [r for r in read_rows(location / "wash_census.csv") if r["viability"] == "live"] if study.protocol.plate_washes else []
             discarded = sum(int(row["discarded"]) for row in losses)
-            cargo = [row for row in records(location / "bath.csv") if float(row["time_min"]) == study.protocol.end_min]
+            cargo = [row for row in read_rows(location / "bath.csv") if float(row["time_min"]) == study.protocol.end_min]
             for row in cargo:
                 total = float(row["initial_fmol"]) + float(row["added_fmol"]) + float(row["inserted_fmol"])
                 if abs(float(row["residual_fmol"])) > 1e-12 + total * 1e-5:
@@ -71,11 +65,4 @@ def run(output, config, **options):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--config", type=Path, default=HERE / "profiles/components/plate-controls.yaml")
-    parser.add_argument("--executable", type=Path, required=True)
-    parser.add_argument("--backend", required=True)
-    parser.add_argument("--revision", required=True)
-    parser.add_argument("--capacity", type=int, default=64)
-    run(**vars(parser.parse_args()))
+    run(**vars(study_parser(__doc__, config=HERE / "profiles/components/plate-controls.yaml", capacity=64).parse_args()))

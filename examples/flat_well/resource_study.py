@@ -1,9 +1,8 @@
 """Trace a finite glucose challenge through maintenance, protein, division and migration."""
 
-import argparse
-from pathlib import Path
 
 from physicell import Model
+from physicell.experiments.arguments import case_parser
 from physicell.fluid import liquid_receipts
 from physicell.study_profiles import read_input
 from physicell.well_observations import write_rows
@@ -152,9 +151,4 @@ def run(output, executable, config=CONFIG, capacity=32):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--config", type=Path, default=CONFIG)
-    parser.add_argument("--executable", type=Path, required=True)
-    parser.add_argument("--capacity", type=int, default=32)
-    run(**vars(parser.parse_args()))
+    run(**vars(case_parser(__doc__, config=CONFIG, capacity=32).parse_args()))

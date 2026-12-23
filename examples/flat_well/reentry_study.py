@@ -1,9 +1,9 @@
 """Withdraw, pulse or restore mitogen in the same G1 culture. Keep censoring in the output."""
 
-import argparse
 from dataclasses import replace
 from pathlib import Path
 
+from physicell.experiments.arguments import case_parser
 from physicell.study import Exchange, Well, WellStudy
 from physicell.study_profiles import fingerprint, read_input
 from physicell.well_observations import write_rows
@@ -61,10 +61,7 @@ def run(output, executable, backend, temporary_snapshots, path=CONFIG, *, burst=
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--config", type=Path, default=CONFIG)
-    parser.add_argument("--executable", type=Path, required=True)
+    parser = case_parser(__doc__, config=CONFIG)
     parser.add_argument("--backend", required=True)
     parser.add_argument("--temporary-snapshots", type=Path)
     parser.add_argument("--burst", action="store_true")

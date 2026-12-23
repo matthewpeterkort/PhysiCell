@@ -2,19 +2,18 @@
 
 from __future__ import annotations
 
-import csv
 import subprocess
 from pathlib import Path
 
 from physicell import Snapshot
 from physicell.study_profiles import canonical, fingerprint
+from physicell.well_observations import read_rows
 
 HERE = Path(__file__).resolve().parent
 
 
 def records(path):
-    with path.open(newline="", encoding="utf-8") as stream:
-        return list(csv.DictReader(stream))
+    return list(read_rows(path))
 
 
 def events(directory, filename):

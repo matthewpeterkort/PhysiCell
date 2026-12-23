@@ -3,31 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
-from math import isfinite
-from numbers import Real
+from dataclasses import dataclass
 from os import PathLike
 from typing import Any, Literal
 
+from ._settings import _fraction, _positive, _read_bool, native_settings
 from .protein import ATPCoupling
 
 
 def _name(name: str) -> None:
     if not isinstance(name, str) or not name.strip():
         raise ValueError("A substrate name is required")
-
-
-def _positive(name: str, value: float, *, zero_ok: bool = False) -> None:
-    if (not isinstance(value, Real) or isinstance(value, bool) or not isfinite(value)
-            or value < 0 or (not zero_ok and value == 0)):
-        bound = "nonnegative" if zero_ok else "positive"
-        raise ValueError(f"{name} must be finite and {bound}")
-
-
-def _fraction(name: str, value: float) -> None:
-    _positive(name, value, zero_ok=True)
-    if value > 1:
-        raise ValueError(f"{name} must be between zero and one")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -457,18 +443,6 @@ class Conversion:
                                       if "hypoxic_yield_per_uptake" in settings else None),
         )
 
-def _read_bool(name: str, value: Any) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str):
-        lowered = value.strip().lower()
-        if lowered == "true":
-            return True
-        if lowered == "false":
-            return False
-    raise ValueError(f"{name} must be true or false")
-
-
 @dataclass(frozen=True, kw_only=True)
 class Metabolism:
     """Nutrient uptake and optional substrate-to-product release in living cells."""
@@ -562,67 +536,16 @@ class Metabolism:
                     raise ValueError(f"Carbon entry requires membrane exchange for {item.substrate!r}")
 
     def _settings(self) -> dict[str, Any]:
-        uptake = []
-        for rate in self.uptake:
-            row = {"substrate": rate.substrate, "max_rate": rate.max_rate, "half_saturation": rate.half_saturation}
-            if rate.hypoxic_uptake_factor != 1:
-                row["hypoxic_uptake_factor"] = rate.hypoxic_uptake_factor
-            uptake.append(row)
-        settings: dict[str, Any] = {"uptake": uptake}
-        if self.share_voxel_response:
-            settings["share_voxel_response"] = True
-        if self.support_footprint:
-            settings["support_footprint"] = True
-        if self.membrane:
-            settings["membrane"] = [
-                {key: ({k: v for k, v in value.items() if v is not None} if key == "carrier" else value)
-                 for key, value in asdict(item).items() if value is not None and (key != "transport_only" or value)}
-                for item in self.membrane
-            ]
-        if self.glycolysis is not None:
-            settings["glycolysis"] = {k: v for k, v in asdict(self.glycolysis).items() if v is not None}
-        if self.conversions:
-            settings["conversions"] = [
-                {k: v for k, v in asdict(item).items() if v is not None}
-                for item in self.conversions
-            ]
-        if self.atp is not None:
-            settings["atp"] = {
-                "oxygen": self.atp.oxygen,
-                "lactate": self.atp.lactate,
-                "p_to_o2": self.atp.p_to_o2,
-                "leak_weight": self.atp.leak_weight,
-                "atp_linked_fraction": self.atp.atp_linked_fraction,
-                "leak_fraction": self.atp.leak_fraction,
-                "glycolytic_atp_per_lactate": self.atp.glycolytic_atp_per_lactate,
-            }
-            if self.atp.coupling is not None:
-                settings["atp"]["coupling"] = {
-                    key: value for key, value in asdict(self.atp.coupling).items() if value is not None
-                }
-        if self.biosynthesis is not None:
-            settings["biosynthesis"] = {
-                "stoichiometry": [asdict(item) for item in self.biosynthesis.stoichiometry],
-                "maintenance": [asdict(item) for item in self.biosynthesis.maintenance],
-                "requested_biomass_rate": self.biosynthesis.requested_biomass_rate,
-            }
-            if self.biosynthesis.volume_per_biomass_fmol is not None:
-                settings["biosynthesis"]["volume_per_biomass_fmol"] = self.biosynthesis.volume_per_biomass_fmol
-        if self.oxidation is not None:
-            settings["oxidation"] = asdict(self.oxidation)
-        if self.carbon_entry is not None:
-            settings["carbon_entry"] = {
-                "species": [asdict(item) for item in self.carbon_entry.species],
-                "reactions": [
-                    {
-                        "name": reaction.name,
-                        "inputs": [asdict(item) for item in reaction.inputs],
-                        "outputs": [asdict(item) for item in reaction.outputs],
-                        "requested_rate": reaction.requested_rate,
-                    }
-                    for reaction in self.carbon_entry.reactions
-                ],
-            }
+        settings = native_settings(self, keep_empty=("uptake",))
+        for key in ("share_voxel_response", "support_footprint"):
+            if not settings[key]:
+                del settings[key]
+        for row in settings["uptake"]:
+            if row["hypoxic_uptake_factor"] == 1:
+                del row["hypoxic_uptake_factor"]
+        for row in settings.get("membrane", ()):
+            if not row["transport_only"]:
+                del row["transport_only"]
         return settings
 
     @classmethod
@@ -708,7 +631,7 @@ class GrowthControl:
     biomass: MinimumBiomass | None = None
 
     def _settings(self) -> dict[str, Any]:
-        return {key: value for key, value in asdict(self).items() if value is not None}
+        return native_settings(self)
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> GrowthControl:
@@ -818,14 +741,9 @@ class BufferModel:
             raise ValueError("Buffer components require unique names")
 
     def _settings(self) -> dict[str, Any]:
-        settings = {
-            "acid_field": self.acid_field,
-            "initial_ph": self.initial_ph,
-            "water_p_kw": self.water_p_kw,
-            "components": [asdict(item) for item in self.components],
-        }
-        if self.share_voxel_response:
-            settings["share_voxel_response"] = True
+        settings = native_settings(self)
+        if not self.share_voxel_response:
+            del settings["share_voxel_response"]
         return settings
 
     @classmethod

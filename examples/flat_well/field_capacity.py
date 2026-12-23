@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-import argparse
 from dataclasses import replace
 from pathlib import Path
+
+from physicell.experiments.arguments import study_parser
 
 if __package__:
     from .protein_study import paired_study
@@ -35,13 +36,7 @@ def renewal_with_tracer(*, active=True, profile=PROFILE, study=None):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--executable", type=Path, required=True)
-    parser.add_argument("--backend", required=True)
-    parser.add_argument("--revision", required=True)
-    parser.add_argument("--capacity", type=int, default=64)
-    args = vars(parser.parse_args())
+    args = vars(study_parser(__doc__, capacity=64).parse_args())
     directory = args.pop("output")
     directory.mkdir(parents=True)
     for label, sample in [("original", paired_study()), ("inert", renewal_with_tracer(active=False)),

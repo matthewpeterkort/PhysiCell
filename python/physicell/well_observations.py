@@ -18,6 +18,12 @@ from .well_summary import WellSummary
 from .withdrawal import WithdrawalTracks
 
 
+def read_rows(path):
+    """Stream records from a saved well table without loading every frame into memory."""
+    with path.open(newline="", encoding="utf-8") as stream:
+        yield from csv.DictReader(stream)
+
+
 def write_rows(path, rows, *, columns=None):
     rows = iter(rows)
     first = next(rows, None)

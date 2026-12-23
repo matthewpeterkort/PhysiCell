@@ -1,6 +1,5 @@
 """Separate geometry, mechanics and signaling in synthetic counterparts of Ferrick et al. Figure 2."""
 
-import argparse
 import csv
 import itertools
 import math
@@ -8,9 +7,10 @@ from dataclasses import replace
 from pathlib import Path
 from statistics import mean
 
+from physicell.experiments.arguments import study_parser
 from physicell.study import Exchange, WellStudy
 from physicell.study_profiles import fingerprint, read_input
-from physicell.well_observations import write_rows
+from physicell.well_observations import read_rows, write_rows
 
 PROFILE = Path(__file__).parent / "profiles/components/density.yaml"
 
@@ -58,12 +58,7 @@ def density_study(directory, *, spacing, repulsion, mitogen, yap, contact_inhibi
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--executable", type=Path, required=True)
-    parser.add_argument("--backend", required=True)
-    parser.add_argument("--revision", required=True)
-    args = parser.parse_args()
+    args = study_parser(__doc__).parse_args()
     summary = []
     inputs = read_input(PROFILE)
     cases = itertools.product(inputs["spacing_um"], inputs["repulsion"], inputs["mitogen_nM"],
@@ -75,10 +70,9 @@ def main():
         study.run(run, executable=args.executable, backend=args.backend, revision=args.revision, capacity=32,
                   diagnostic=True)
         case = run / next(study.resolve()).key
-        with (case / "density.csv").open() as stream:
-            density = {(float(r["time_min"]), int(r["cell_id"])): r for r in csv.DictReader(stream)}
-        with (case / "cell_readouts.csv").open() as stream:
-            rows = [r for r in csv.DictReader(stream) if float(r["time"]) == study.protocol.end_min and int(r["ID"]) == 4]
+        density = {(float(r["time_min"]), int(r["cell_id"])): r for r in read_rows(case / "density.csv")}
+        rows = [r for r in read_rows(case / "cell_readouts.csv")
+                if float(r["time"]) == study.protocol.end_min and int(r["ID"]) == 4]
         center = density[0, 4]
         last = density.get((study.protocol.end_min, 4), {})
         if responds:

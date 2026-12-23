@@ -7,11 +7,7 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 
-from .biology import _positive
-
-
-def _number(value):
-    return float(value) if isinstance(value, str) else value
+from ._settings import _number, _positive
 
 
 def _name(value):

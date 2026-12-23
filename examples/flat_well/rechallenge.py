@@ -1,9 +1,9 @@
 """Apply early or late feedback interruption to an otherwise identical restoration."""
 
-import argparse
 from dataclasses import replace
 from pathlib import Path
 
+from physicell.experiments.arguments import case_parser
 from physicell.study import Exchange, WellStudy
 from physicell.study_profiles import fingerprint, read_input
 
@@ -38,12 +38,9 @@ def rechallenge(config, arm, time, *, isolate=False):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--config", type=Path, default=Path(__file__).with_suffix(".yaml"))
+    parser = case_parser(__doc__, config=Path(__file__).with_suffix(".yaml"))
     parser.add_argument("--arm", required=True)
     parser.add_argument("--time", required=True, type=float)
-    parser.add_argument("--executable", required=True, type=Path)
     parser.add_argument("--backend", required=True)
     parser.add_argument("--temporary-snapshots", type=Path)
     parser.add_argument("--isolate", action="store_true", help="Apply the declared competing-pathway control")

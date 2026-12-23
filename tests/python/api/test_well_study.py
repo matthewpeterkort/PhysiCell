@@ -705,3 +705,46 @@ def test_native_receipt_requires_every_commit_even_if_the_return_has_zero_net_fl
         Exchange(time_min=2, fraction=0.5, action="return", fresh_nM={"label": 1})
     with pytest.raises(ValueError):
         MediumChange(time=2, substrate="label", fraction=0.25, action="return", concentration=1)
+
+
+def test_grid_calibration_excludes_reserved_flagged_and_missing_targets(tmp_path, capsys):
+    import json
+
+    from physicell.cli import main
+    from physicell.well_observations import read_rows, write_rows
+
+    source = EXAMPLE.parents[1] / "studies/entry"
+    main(["explore", str(source)])
+    grid = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert {(r["parameters"]["influx"], r["parameters"]["activation"]) for r in grid} == {
+        (i, a) for i in (10, 20, 40) for a in (0, 0.1)}
+    # Frozen synthetic predictions deliberately favor a different variant in the reserved well.
+    wells = [{"name": name, "replicate": "r", "doses_nM": {}} for name in ("fit", "reserved")]
+    cases = []
+    for variant in (0, 1):
+        folder = tmp_path / str(variant)
+        folder.mkdir()
+        coverage = folder / "coverage.json"
+        coverage.write_text(canonical({"resolved": grid[variant]["parameters"]}))
+        cases.extend(dict(variant=variant, well=w["name"], seed=1, volume_ml=1, path=folder.name,
+                          coverage_sha256=fingerprint(coverage)) for w in wells)
+    manifest = dict(protocol=dict(wells=wells), cases=cases, diagnostic=True,
+                    observation=dict(metrics=["drug_nM"], holdouts=["reserved"], bands={}))
+    (tmp_path / "study.json").write_text(canonical(manifest))
+    write_rows(tmp_path / "predictions.csv", (
+        dict(well=c["well"], field="well", minutes_since_dosing=0, variant=c["variant"], seed=1,
+             drug_nM=(1 if c["well"] == "fit" else 100) * c["variant"]) for c in cases))
+    (tmp_path / "complete.json").write_text(canonical(dict(study_sha256=fingerprint(tmp_path / "study.json"),
+        predictions_sha256=fingerprint(tmp_path / "predictions.csv"))))
+    observations = tmp_path / "observed.csv"
+    observations.write_text("well,field,minutes_since_dosing,metric,observed,quality\n"
+                            "fit,well,0,drug_nM,1,ok\nreserved,well,0,drug_nM,0,ok\n"
+                            "fit,well,5,drug_nM,20,flagged\nfit,well,10,drug_nM,,ok\n")
+    output = tmp_path / "scores"
+    main(["calibrate", str(tmp_path), str(observations), str(output), "--metric", "drug_nM"])
+    best, other = read_rows(output / "ranking.csv")
+    assert (best["parameter.activation"], float(best["rmse"]), float(other["rmse"])) == ("0.1", 0, 1)
+    assert len(list(read_rows(output / "comparison.csv"))) == 8
+    observations.write_text(observations.read_text().replace("flagged", "ok"))
+    with pytest.raises(ValueError, match="Incomplete predictions"):
+        score_study(tmp_path, observations, tmp_path / "invalid", ranking_metric="drug_nM")

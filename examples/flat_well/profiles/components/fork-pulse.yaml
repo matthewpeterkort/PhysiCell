@@ -1,8 +1,77 @@
-# Jones et al. Fig. 1D, https://pmc.ncbi.nlm.nih.gov/articles/PMC4185294/
-# Synthetic mitogen and starting population.
-plated_cells: 1
-end_min: 1560
-dose_nM: 2000
-exchanges:
-  - {time_min: 0, fraction: 1, fresh_nM: {mitogen: 40, drug: dose}}
-  - {time_min: 120, fraction: 1, fresh_nM: {mitogen: 40, drug: 0}}
+schema_version: 1
+seeds: [17]
+inventories: {drug: drug}
+cell: ../epithelial.yaml
+compound: ../gemcitabine.yaml
+condition: ../gemcitabine-numerical.yaml
+additional_profiles:
+  - name: active-fork
+    revision: "1"
+    evidence: &pulse
+      status: synthetic
+      source: https://pmc.ncbi.nlm.nih.gov/articles/PMC4185294/
+      condition: Closed mixed bath with synthetic epithelial cells
+      method: Figure 1D exposure and 24 h recovery. Synthetic geometry and an initially active S cell.
+      uncertainty: No matched line kinetics, fork-to-fiber detection model or measured medium volume
+      conversion: Values specified directly in the stated units
+    replaces:
+      - /cell_definitions/epithelial/phenotype/cycle/initial_phase
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/substeps
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            cycle: {initial_phase: 1}
+            intracellular_chemistry: {substeps: 1}
+protocol:
+  name: Jones-2h-recovery
+  revision: "1"
+  evidence: *pulse
+  area_um2: 10000
+  volumes_ml: [0.000001]
+  plated_cells: 1
+  treatment_min: 0
+  end_min: 1560
+  exchanges:
+    - {time_min: 0, fraction: 1, fresh_nM: {mitogen: 40, drug: dose}}
+    - {time_min: 120, fraction: 1, fresh_nM: {mitogen: 40, drug: 0}}
+  wells:
+    - {name: vehicle, replicate: numerical-1, control: vehicle, doses_nM: {drug: 0}}
+    - {name: exposure, replicate: numerical-1, control: vehicle, doses_nM: {drug: 2000}}
+observation:
+  revision: "1"
+  evidence: *pulse
+  interval_min: 1
+  phase_codes: {G1: 4, S: 10, G2: 12, M: 13}
+  bins: {g1: [G1], sg2: [S, G2, M]}
+  metrics: [relative_population, sg2_fraction, live_cells, death_onset, drug_nM]
+  cell_readouts:
+    - current_phase
+    - intracellular_drug
+    - chemical_pool_dFdCDP
+    - chemical_pool_dFdCTP
+    - chemical_pool_RNR
+    - chemical_pool_dCTP
+    - dna_analog
+    - dna_nucleotide
+    - replication_progress
+    - remaining_template_bp
+    - active_forks
+    - stalled_forks
+    - restarted_forks
+    - fired_origins
+    - mcm_phosphorylated_fraction
+    - chemical_pool_CCND1_mRNA
+    - chemical_pool_cyclin_D_CDK46
+    - chemical_pool_p21
+    - chemical_pool_cyclin_E_CDK2
+    - chemical_pool_cyclin_A_CDK
+    - chemical_pool_APC_Cdh1
+    - chemical_pool_phospho_Treslin_TopBP1
+    - chemical_pool_BAX_pore
+    - chemical_pool_cytosolic_c
+    - chemical_pool_active3
+    - cleaved_target_fraction
+    - apoptosis_commitment_time
+    - collapsed_forks
+    - completed_forks

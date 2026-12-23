@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Literal
 
-from .biology import _fraction, _positive, _read_bool
+from ._settings import _fraction, _positive, _read_bool, native_settings
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -68,7 +68,7 @@ class PlateAttachment:
         return cls(**values)
 
     def _settings(self):
-        return {k: v for k, v in asdict(self).items() if v is not None}
+        return native_settings(self)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -156,7 +156,7 @@ class CellSpreading:
         return cls(**settings)
 
     def _settings(self):
-        return {k: v for k, v in asdict(self).items() if v is not None}
+        return native_settings(self)
 
 
 def _uses_traction(node):

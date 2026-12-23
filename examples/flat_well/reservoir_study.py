@@ -1,10 +1,9 @@
 """Keep dose fixed and separate bath binding, adsorption, conversion and cellular targets."""
 
-import argparse
 from dataclasses import replace
-from pathlib import Path
 
 from physicell import ExtracellularChemistry, Model, PlateSurface, WellFluid
+from physicell.experiments.arguments import case_parser
 from physicell.extracellular import ExtracellularInventory
 from physicell.fluid import liquid_receipts
 from physicell.study_profiles import Profile, fingerprint, read_input
@@ -193,11 +192,7 @@ def paired_controls(output, executable, config, capacity, backend, revision):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--config", type=Path, default=CONFIG)
-    parser.add_argument("--executable", type=Path, required=True)
-    parser.add_argument("--capacity", type=int, default=16)
+    parser = case_parser(__doc__, config=CONFIG, capacity=16)
     parser.add_argument("--backend")
     parser.add_argument("--revision")
     parser.add_argument("--renewal", action="store_true")

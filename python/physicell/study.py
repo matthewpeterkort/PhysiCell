@@ -425,6 +425,11 @@ class WellStudy:
     @classmethod
     def from_yaml(cls, path):
         path = Path(path).resolve(strict=True)
+        if path.is_dir():
+            files = [p for p in (path / "experiment.yaml", path / "study.yaml") if p.is_file()]
+            if len(files) != 1:
+                raise ValueError(f"Expected one experiment.yaml or study.yaml in {path}, or pass a file")
+            path, = files
         root = path.parent
         nodes = {}
         data = read_input(path, nodes=nodes)
@@ -774,26 +779,9 @@ class WellStudy:
         return plan
 
 
-def main():
-    import argparse
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("study", type=Path)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--executable", type=Path, required=True)
-    parser.add_argument("--backend", required=True)
-    parser.add_argument("--revision", required=True)
-    parser.add_argument("--capacity", type=int, required=True)
-    parser.add_argument("--checkpoint-interval", type=float)
-    parser.add_argument("--temporary-snapshots", type=Path, metavar="DIR",
-                        help="Use scratch for frames and discard them after analysis. Keep events, tables and checkpoints.")
-    parser.add_argument("--diagnostic", action="store_true", help="Allow explicitly labeled provisional inputs")
-    args = parser.parse_args()
-    result = WellStudy.from_yaml(args.study).run(args.output, executable=args.executable, backend=args.backend,
-        revision=args.revision, capacity=args.capacity, diagnostic=args.diagnostic,
-        checkpoint_interval=args.checkpoint_interval, temporary_snapshots=args.temporary_snapshots)
-    print(result)
-
-
 if __name__ == "__main__":
-    main()
+    import sys
+
+    from .cli import main
+
+    main(["run", *sys.argv[1:]])

@@ -3,20 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from math import isfinite
 from numbers import Real
 from typing import TYPE_CHECKING, Any, Literal
 
+from ._settings import _positive, native_settings
+
 if TYPE_CHECKING:
     from .chemistry import ReactionRegulator
-
-
-def _positive(name: str, value: float, *, zero_ok: bool = False) -> None:
-    if (not isinstance(value, Real) or isinstance(value, bool) or not isfinite(value)
-            or value < 0 or (not zero_ok and value == 0)):
-        bound = "nonnegative" if zero_ok else "positive"
-        raise ValueError(f"{name} must be finite and {bound}")
 
 
 def _name(name: str, label: str) -> None:
@@ -179,29 +174,6 @@ class ProteinProduction:
         if self.counting is not None and (self.immature_pool is not None or self.degradation_reactions):
             raise ValueError("counted protein pools do not support maturation or bound degradation")
 
-    def _settings(self) -> dict[str, Any]:
-        settings = asdict(self)
-        for key in ("half_life_min", "recycling_fraction", "phase", "generation", "immature_pool", "maturation_per_min"):
-            if settings[key] is None:
-                settings.pop(key)
-        if self.translation_activity is None:
-            settings.pop("translation_activity")
-        for key in ("regulators", "turnover_regulators", "degradation_reactions"):
-            if not settings[key]:
-                settings.pop(key)
-            elif key in ("regulators", "turnover_regulators"):
-                settings[key] = [
-                    {field: value for field, value in row.items() if value is not None}
-                    for row in settings[key]
-                ]
-        if self.translation_activity is not None:
-            settings["translation_activity"] = self.translation_activity._settings()
-        if self.counting is None:
-            settings.pop("counting")
-        else:
-            settings["counting"] = {"initial_molecules": self.counting.initial_molecules}
-        return settings
-
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> ProteinProduction:
         from .chemistry import ReactionRegulator
@@ -248,9 +220,6 @@ class TranslationActivity:
         if self.daughter not in ("inherit", "stationary"):
             raise ValueError("daughter must be 'inherit' or 'stationary'")
 
-    def _settings(self) -> dict[str, Any]:
-        return asdict(self)
-
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> TranslationActivity:
         values = dict(settings)
@@ -282,9 +251,6 @@ class ExpressionCapacity:
                 or self.rho < -1 or self.rho > 1):
             raise ValueError("rho must be between -1 and 1")
         object.__setattr__(self, "targets", targets)
-
-    def _settings(self) -> dict[str, Any]:
-        return asdict(self)
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> ExpressionCapacity:
@@ -370,25 +336,7 @@ class ProteinSynthesis:
         object.__setattr__(self, "expression_capacities", capacities)
 
     def _settings(self) -> dict[str, Any]:
-        settings = {
-            "size_basis": self.size_basis,
-            "reference_volume_um3": self.reference_volume_um3,
-            "capacity_fmol_residues_per_min": self.capacity_fmol_residues_per_min,
-            "amino_acid_pool": self.amino_acid_pool,
-            "energy_pool": self.energy_pool,
-            "spent_energy_pool": self.spent_energy_pool,
-            "proteins": [item._settings() for item in self.proteins],
-        }
-        if self.capacity_regulators:
-            settings["capacity_regulators"] = [
-                {key: value for key, value in asdict(item).items() if value is not None}
-                for item in self.capacity_regulators
-            ]
-        if self.solid_growth is not None:
-            settings["solid_growth"] = asdict(self.solid_growth)
-        if self.expression_capacities:
-            settings["expression_capacities"] = [item._settings() for item in self.expression_capacities]
-        return settings
+        return native_settings(self)
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> ProteinSynthesis | None:

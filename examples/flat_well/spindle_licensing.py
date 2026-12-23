@@ -3,6 +3,7 @@
 from dataclasses import replace
 from pathlib import Path
 
+from physicell.experiments.arguments import case_parser
 from physicell.study_profiles import Profile, fingerprint, read_input
 
 if __package__:
@@ -29,13 +30,8 @@ def challenges(path=CONFIG):
 
 
 if __name__ == "__main__":
-    import argparse
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--config", type=Path, default=CONFIG)
+    parser = case_parser(__doc__, config=CONFIG)
     parser.add_argument("--backend", required=True)
-    parser.add_argument("--executable", type=Path, required=True)
     parser.add_argument("--temporary-snapshots", type=Path)
     args = parser.parse_args()
     for name, study, capacity in challenges(args.config):

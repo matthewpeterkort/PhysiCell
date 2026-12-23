@@ -10,6 +10,9 @@ readme = "python/README.md"
 requires-python = ">=3.10"
 dependencies = ["numpy>=1.24", "PyYAML>=6"]
 
+[project.scripts]
+physicell = "physicell.cli:main"
+
 [project.optional-dependencies]
 cuda = ["physicell-cuda==0.1.0"]
 xpu = ["physicell-xpu==0.1.0"]

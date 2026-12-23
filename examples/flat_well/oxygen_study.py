@@ -1,12 +1,12 @@
 """Cross depth, seeding density and top supply with the same plate and molecular program."""
 
-import argparse
 import csv
 import itertools
 from dataclasses import replace
 from pathlib import Path
 
 from physicell import LiquidEvent, PlateSurface, Snapshot, SurfaceGas, WellGeometry
+from physicell.experiments.arguments import study_parser
 from physicell.study_profiles import fingerprint, read_input
 from physicell.well_observations import write_rows
 
@@ -99,11 +99,4 @@ def run(output, config, **options):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--config", type=Path, default=HERE / "profiles/components/oxygen-controls.yaml")
-    parser.add_argument("--executable", type=Path, required=True)
-    parser.add_argument("--backend", required=True)
-    parser.add_argument("--revision", required=True)
-    parser.add_argument("--capacity", type=int, default=64)
-    run(**vars(parser.parse_args()))
+    run(**vars(study_parser(__doc__, config=HERE / "profiles/components/oxygen-controls.yaml", capacity=64).parse_args()))
