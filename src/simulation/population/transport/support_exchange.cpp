@@ -21,20 +21,20 @@ PC_HOST_DEVICE inline bool make_cell_support(const resident_view& view, cell_slo
     double center[3];
     for (int axis = 0; axis < 3; ++axis)
         center[axis] = local_real(view.locations[slot].position[axis]);
+    const double height = view.axial_depth ? view.axial(slot).center : view.plate ? view.plate[slot].gap_um : real(0);
     if (is_planar(grid.dimension) && grid.extent[2] > 1)
-        center[2] = grid.minimum[2] + (view.plate ? view.plate[slot].gap_um : real(0));
+        center[2] = grid.minimum[2] + height;
     const double side = support_box_side(view.cells[slot].total_volume);
     if (!(side > 0.0))
         return false;
-    const double gap = view.plate ? view.plate[slot].gap_um : real(0);
     if (view.well.section.columns) center[2] = grid.minimum[2];
     if (!box.initialize(center, 0.5 * side, grid.minimum, grid.spacing, grid.extent)) return false;
     if (view.well.section.columns)
     {
         box.section = view.well.section;
         box.width = grid.extent[0];
-        box.bottom = fmax(0., gap - 0.5 * side);
-        box.top = gap + 0.5 * side;
+        box.bottom = fmax(0., height - 0.5 * side);
+        box.top = height + 0.5 * side;
         box.first[2] = 0;
         box.last[2] = static_cast<int>(grid.extent[2]) - 1;
         double sum{};

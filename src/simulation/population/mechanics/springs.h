@@ -242,6 +242,8 @@ static void resident_spring_forces(std::size_t work_items, resident_view view, r
             for (int axis = 0; axis < 3; ++axis)
                 velocity[axis] += strength * coordinate_delta(view.locations[other].position[axis],
                                                               view.locations[slot].position[axis]);
+            if (pairs.axial)
+                velocity[2] += strength * (pairs.axial[other].center - pairs.axial[slot].center);
         }
     });
 }

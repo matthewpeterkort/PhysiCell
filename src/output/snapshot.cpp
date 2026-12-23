@@ -455,6 +455,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         add("plate_gap_um", "micron", 1);
         add("plate_attached", "none", 1);
         add("plate_floor_contact", "none", 1);
+        if (snapshot.tracks_vertical) add("plate_half_height_um", "micron", 1);
     }
     if (snapshot.tracks_spreading)
     {

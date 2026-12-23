@@ -621,3 +621,33 @@ for inherited amounts and replication targets. Do not infer a doubling of
 cell number from a doubling in DNA. A binucleate cell here has one tracked
 position. Nuclear segmentation into two separate objects requires an
 additional observation assumption.
+
+### Focal depth and overlap
+
+Each entry in `observation.fields` accepts optional half-open `z` bounds
+in µm and a projection. These two synthetic fields can rescore the same
+snapshots. A centroid on the upper edge is outside the field.
+
+```yaml
+fields:
+  - {name: basal, x: [0, 100], y: [0, 100], z: [0, 10]}
+  - name: from_above
+    x: [0, 100]
+    y: [0, 100]
+    projection: {camera: above, pixel_um: 0.25, minimum_visible_fraction: 0.5}
+```
+
+`FieldOfView` in `physicell.assay` accepts a
+`physicell.microscopy.NuclearProjection`. Call `view.select(frame,
+frame.cell_column("position"))` for selected IDs. First filter by
+centroid, then rasterize equivalent spherical nuclear projections within
+the field. The fraction counts pixels free of strictly nearer nuclei,
+with ties at equal height left unresolved. Set `camera: below` to reverse
+the direction. `visible_fractions(shape, xyz_um, nuclear_volumes)`
+returns each continuous fraction for field-relative XY positions in µm.
+A nucleus with no projected pixels is invisible. This opaque-disk test
+approximates occlusion. It does not simulate a fluorescent point spread
+function or resolve multiple nuclei within one cell. Whole-well lifetime
+events stay independent of all fields. Use [height-resolved plate
+mechanics](settings-reference.md#height-resolved-plate-mechanics) for
+plate-relative centroid positions.

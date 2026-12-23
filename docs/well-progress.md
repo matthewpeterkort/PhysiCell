@@ -6,7 +6,7 @@ The [execution plan](flat-well-assay-plan.md#execution-order) owns the dependenc
 
 W0 through W10 passed single-device controls. W10 peer verification is queued. W11 is active. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
 
-Exercise W11 and repeat W12 with the integrated configuration. The separate [Python inventory](experiment-capabilities.md) defines workflow opportunities outside these work packages.
+Next exercise active release, washout and reattachment in W11, then repeat W12 with the integrated configuration. The separate [Python inventory](experiment-capabilities.md) defines workflow opportunities outside these work packages.
 
 ## W0 · Untreated controls and balances
 
@@ -215,6 +215,12 @@ ARC 11817574 repeated the five burst arms in 24.90 s total native time versus 44
 ## W11 · Multilayers and live loss
 
 In ARC 11819367, two cells at 8 µm lateral separation had one contact each and 0.00009663 fmol active kinase after three minutes. Placing one 25 µm above the other in a ten-layer plate changed neither result. In ordinary 3D, the same separation yielded zero contacts and 0.00023897 fmol kinase. Ordinary 3D rejected the plate controls. Connect vertical separation to the existing pair forces and transport before testing active extrusion.
+
+| ID | Evidence and limitation |
+| --- | --- |
+| W11a · Passive lift | ARC 11819835, `data/layer-*`, source after 5c003b6. The same 25 µm intervention now removed the contacts and restored 0.00023897 fmol active kinase. With 4 µm clearance and unit repulsion, one cell lifted to 4.09321 µm while remaining in contact. Zero mobility kept clearance at 4. At matched height and attachment both cells stayed on the plate despite positive crowding pressure. A mechanical asymmetry can passively lift a released cell. The release itself is missing. |
+| W11b · Integration | ARC 11820025 passed 59 height, plate, column, geometry and delivery cases in CUDA FP32. 11820026 passed six height cases in FP64. Inspect `build/wells/11820025/data/first`. End clearance at 1, 0.5, 0.25 and 0.125 minute steps was 4.093210, 4.092378, 4.092171 and 4.092118 µm. The first displacement agrees with independent projected overlap and force within 2 × 10⁻⁶ µm. A sensor centered at 503.20 µm with 497 µm floor clearance depleted the second 500 µm layer and retained 19.92032 fmol oxygen. Fluid plus cell closed to 20,000 fmol within 0.01. The same two stacked cells gave two live IDs, one in focus and one selected by each opposite camera. These camera settings test a geometric projection only. |
+| W11c · Reader | The first SYCL run exposed a read-only NumPy slice in the sampled height calculation. Both native solvers agreed. Compute into a new array. Replay of all three captured oxygen cases now reports 0.996016 mM at each center. See `build/wells/axrun.log` and `syaxrun`. The six SYCL height checks then passed within the ongoing wider regression. Native host checks passed 66 cases per precision and the full Python API and tools passed 287 with 12 binding skips. All 19 assay and sampled observation checks passed with the new equal-depth and partial occlusion cases. |
 
 ## Scientific scope and sources
 

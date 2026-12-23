@@ -27,26 +27,66 @@ def _centers(xy):
     return centers
 
 
+def _disk(shape, xy, radius_um, pixel_um):
+    x, y = xy
+    height, width = shape
+    r = _pixels(radius_um, pixel_um)
+    left, right = max(0, math.ceil(x - r)), min(width, math.floor(x + r) + 1)
+    top, bottom = max(0, math.ceil(y - r)), min(height, math.floor(y + r) + 1)
+    if left >= right or top >= bottom:
+        return np.s_[:0, :0], np.empty((0, 0), dtype=bool)
+    rows, cols = np.ogrid[top:bottom, left:right]
+    return np.s_[top:bottom, left:right], (rows - y) ** 2 + (cols - x) ** 2 <= r * r
+
+
 def project_nuclei(shape, xy, radii_um, *, pixel_um, wet_mask=None):
     """Rasterize disks into one foreground mask and individual areas before overlap."""
-    centers = _centers(xy)
     mask = np.zeros(shape, dtype=bool)
-    height, width = mask.shape
     areas = []
-    for (x, y), radius in zip(centers, radii_um, strict=True):
-        r = _pixels(radius, pixel_um)
-        left, right = max(0, math.ceil(x - r)), min(width, math.floor(x + r) + 1)
-        top, bottom = max(0, math.ceil(y - r)), min(height, math.floor(y + r) + 1)
-        if left >= right or top >= bottom:
-            areas.append(0)
-            continue
-        rows, cols = np.ogrid[top:bottom, left:right]
-        disk = (rows - y) ** 2 + (cols - x) ** 2 <= r * r
+    for center, radius in zip(_centers(xy), radii_um, strict=True):
+        region, disk = _disk(shape, center, radius, pixel_um)
         if wet_mask is not None:
-            disk &= wet_mask[top:bottom, left:right]
-        mask[top:bottom, left:right] |= disk
+            disk &= wet_mask[region]
+        mask[region] |= disk
         areas.append(np.count_nonzero(disk))
     return mask, np.asarray(areas)
+
+
+@dataclass(frozen=True, kw_only=True)
+class NuclearProjection:
+    """Approximate occlusion using opaque disks, with the camera above or below the plate."""
+
+    camera: Literal["above", "below"]
+    pixel_um: float
+    minimum_visible_fraction: float
+
+    def __post_init__(self):
+        if (self.camera not in ("above", "below") or not math.isfinite(self.pixel_um) or self.pixel_um <= 0
+                or not 0 < self.minimum_visible_fraction <= 1):
+            raise ValueError("Specify a camera side, positive pixel size and a visible fraction in (0,1]")
+
+    def visible_fractions(self, shape, xyz_um, nuclear_volumes):
+        """Fractions of projected in-frame areas free of strictly nearer nuclei."""
+        positions = np.asarray(xyz_um, dtype=float)
+        volume = np.asarray(nuclear_volumes, dtype=float)
+        if (positions.shape != (len(volume), 3) or volume.ndim != 1 or not np.isfinite(positions).all()
+                or not np.isfinite(volume).all() or (volume < 0).any()):
+            raise ValueError("Supply finite XYZ centers and nonnegative nuclear volumes")
+        radii = np.cbrt(volume * (3 / (4 * np.pi)))
+        centers = positions[:, :2] / self.pixel_um
+        depth = positions[:, 2] if self.camera == "below" else -positions[:, 2]
+        front = np.full(shape, np.inf)
+        fractions = np.zeros(len(volume))
+        for i in np.argsort(depth):
+            if not radii[i]:
+                continue
+            region, disk = _disk(shape, centers[i], radii[i], self.pixel_um)
+            area = np.count_nonzero(disk)
+            if area:
+                visible = disk & (front[region] >= depth[i])
+                fractions[i] = np.count_nonzero(visible) / area
+                front[region][visible] = depth[i]
+        return fractions
 
 
 def nuclear_coverage(mask, xy, areas_px, *, radius_um, pixel_um, wet_mask=None):

@@ -14,7 +14,7 @@ static pair_geometry<Cell, Position, float> resident_fine_pairs(
         p.affinities.data(), p.view.affinity_profiles, p.types_count, nullptr, nullptr, p.compact_maximum_extent.data(),
         p.view.types, p.type_pair_strengths.data(), p.mechanics_index.occupied(),
         p.view.rule_program.changes_pair_strengths ? p.view.rule_program.rates : rule_rate_index{},
-        p.view.rule_state.rates, p.view.rule_state.rate_width};
+        p.view.rule_state.rates, p.view.rule_state.rate_width, nullptr, p.contact_axial};
 }
 
 template<class Operation>

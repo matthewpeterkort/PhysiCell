@@ -56,7 +56,7 @@ static population_plan configure_population(gpu_resident_cells& p,
     p.spacing.section = p.field.mesh.section();
     p.voxel_volume = initial.voxel_volume;
     p.sample_clearance = !initial.plate.empty() && p.field.column.layered() &&
-        (std::any_of(initial.plate.begin(), initial.plate.end(), [](const auto& t) { return t.initial_gap_um > 0; }) ||
+        (std::any_of(initial.plate.begin(), initial.plate.end(), [](const auto& t) { return t.vertical || t.initial_gap_um > 0; }) ||
          std::any_of(initial.measurements.begin(), initial.measurements.end(), [](const auto& m) {
              return m.quantity == measured_quantity::plate_gap && m.value > 0;
          }));
@@ -107,6 +107,8 @@ static void reserve_relationships(gpu_resident_cells& p, const Population_Setup&
         p.attacks.reserve(capacity);
         p.attack_index.reserve(capacity);
     }
+    if (!initial.plate.empty() && initial.plate.front().vertical)
+        p.contact_axial = p.columns.allocate<axial_extent>(capacity);
     if (p.capture_contacts)
     {
         p.contact_counts = p.columns.allocate<unsigned int>(capacity, initial.host_columns);

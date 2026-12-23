@@ -332,7 +332,7 @@ class ObservationPlan:
             raise ValueError("Transition readouts must be a sequence of column names")
         if isinstance(data.get("local_field_substrates"), str):
             raise ValueError("Local-field substrates must be a sequence of field names")
-        return cls(**{**data, "fields": tuple(FieldOfView(**x) for x in data.get("fields", ())),
+        return cls(**{**data, "fields": tuple(FieldOfView.read(x) for x in data.get("fields", ())),
                       "evidence": Evidence(**data["evidence"]),
                       "bins": {k: tuple(v) for k, v in data["bins"].items()},
                       "sample_times_min": tuple(data.get("sample_times_min", ())),

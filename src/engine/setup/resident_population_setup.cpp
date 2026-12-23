@@ -330,6 +330,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
             if (definition->phenotype.plate.initial_gap_um > full_depth)
                 throw std::invalid_argument("Initial plate gap exceeds the medium depth");
             auto& plate = initial.plate.emplace_back(definition->phenotype.plate);
+            if (plate.vertical != initial.plate.front().vertical)
+                throw std::invalid_argument("Specify vertical_mobility on all cell types or omit it on all");
             auto& spreading = plate.spreading;
             if (spreading.traction_min)
             {

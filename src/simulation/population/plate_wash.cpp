@@ -10,10 +10,12 @@ namespace BioFVM
 {
 void advance_plate(gpu_resident_cells& p, real dt)
 {
-    const auto view = p.view;
     const auto epoch = p.diffusion_epoch;
     const auto fill = p.field.liquid.capture();
-    const auto depth = fill.volume_ml ? real(fill.depth_um()) : real(0);
+    const auto depth = fill.volume_ml ? real(fill.depth_um()) :
+        p.contact_axial ? real(p.motion.diffusion_grid.spacing[2]) : real(0);
+    if (p.contact_axial) p.view.axial_depth = depth;
+    const auto view = p.view;
     const auto layers = p.sample_clearance ? p.field.p.nz : 0;
     const auto plane = p.field.p.nx * p.field.p.ny;
     if (layers) p.diffusion_index_dirty = true;
@@ -33,9 +35,16 @@ void advance_plate(gpu_resident_cells& p, real dt)
             state.advance(p, dt, view.seed, epoch, cell.id);
             if (was_attached != state.attached) view.adjust_footprint(row);
         }
+        auto height = state.gap_um;
+        if (p.vertical)
+        {
+            const auto half = view.axial(row).half_height;
+            state.confine(local_depth, half);
+            height = state.gap_um + half;
+        }
         if (layers && voxel >= 0 && local_depth > 0)
         {
-            const auto z = static_cast<unsigned int>(state.gap_um / local_depth * layers);
+            const auto z = static_cast<unsigned int>(fmin(real(1), height / local_depth) * layers);
             voxel = (z < layers ? z : layers - 1) * plane + static_cast<unsigned int>(voxel) % plane;
         }
     };

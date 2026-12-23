@@ -67,6 +67,7 @@
 
 #include "output/snapshot_cells.h"
 #include "simulation/population_snapshot.h"
+#include "simulation/cell/axial_extent.h"
 #include "output/binary_file.h"
 #include "snapshot_projection.h"
 
@@ -128,12 +129,18 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		return snapshot.rule_rates.resolve(slot, row.type, {behavior, target}, rate);
 	};
 
+	const auto axial = snapshot.tracks_vertical ?
+		axial_extent::from_plate(snapshot.plate[slot].gap_um, total, row.radius,
+		                         snapshot.tracks_spreading ? snapshot.footprints[slot].area : real(0)) :
+		axial_extent{};
+
 	// Cell identity, geometry, and state
 	if (snapshot.profile_indices.empty())
 	{
 		value(snapshot_id_matrix_value(snapshot.id(slot)));
 		for (int axis = 0; axis < 3; ++axis)
-			value(snapshot.frame.world(snapshot.locations[slot].position[axis], axis));
+			value(axis == 2 && snapshot.tracks_vertical ? axial.center :
+			      snapshot.frame.world(snapshot.locations[slot].position[axis], axis));
 	}
 	else
 	{
@@ -452,6 +459,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(pose.gap_um);
 		value(pose.attached);
 		value(pose.gap_um == 0);
+		if (snapshot.tracks_vertical) value(axial.half_height);
 	}
 	if (snapshot.tracks_spreading)
 	{

@@ -27,6 +27,7 @@
 #include "storage/rate_writer.h"
 #include "storage/chemistry.h"
 #include "simulation/cell/plate_attachment.h"
+#include "simulation/cell/axial_extent.h"
 #include "simulation/cell/cell_footprint.h"
 #include "storage/volume_storage.h"
 
@@ -111,6 +112,7 @@ struct resident_view
     resident_carbon_entry_view carbon_entry;
     hypoxia_memory hypoxia;
     well_boundary well{};
+    real axial_depth{};
     plate_attachment* plate{};
     cell_footprint* footprints{};
     const plate_parameters* plate_types{};
@@ -163,6 +165,13 @@ struct resident_view
     unsigned int seed;
     resident_rates rates{};
     bool distributed;
+
+    KOKKOS_FUNCTION axial_extent axial(cell_slot slot) const
+    {
+        const auto& cell = cells[slot];
+        return axial_extent::from_plate(plate[slot].gap_um, cell.total_volume, cell.radius,
+                                        footprints ? footprints[slot].area : real(0));
+    }
 
     KOKKOS_FUNCTION real mechanical_radius(cell_slot slot) const
     {
@@ -343,6 +352,7 @@ struct gpu_resident_cells
     unsigned int* contact_counts = nullptr;
     gpu_cell_id* contact_ids = nullptr;
     real* contact_reach = nullptr;
+    axial_extent* contact_axial = nullptr;
     device_buffer<unsigned int> neighbor_offsets, neighbors;
     device_buffer<cell_slot> heads, tails, moved_count;
     device_buffer<mechanics_membership_link> members;

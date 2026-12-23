@@ -19,10 +19,13 @@ class PlateAttachment:
     detachment_per_min: float
     division: Literal["inherit", "release"]
     death: Literal["retain", "release"]
+    vertical_mobility: float | None = None
 
     def __post_init__(self):
         for name in ("initial_gap_um", "settling_um_per_min", "attachment_per_min", "detachment_per_min"):
             _positive(name, getattr(self, name), zero_ok=True)
+        if self.vertical_mobility is not None:
+            _positive("vertical_mobility", self.vertical_mobility, zero_ok=True)
         if type(self.initially_attached) is not bool or (self.initially_attached and self.initial_gap_um):
             raise ValueError("initially_attached must be boolean and requires zero plate gap when true")
         if self.division not in ("inherit", "release") or self.death not in ("retain", "release"):
@@ -31,7 +34,8 @@ class PlateAttachment:
     @classmethod
     def read(cls, settings):
         values = dict(settings)
-        for key in ("initial_gap_um", "settling_um_per_min", "attachment_per_min", "detachment_per_min"):
+        for key in ("initial_gap_um", "settling_um_per_min", "attachment_per_min", "detachment_per_min",
+                    "vertical_mobility"):
             if key in values and isinstance(values[key], str):
                 values[key] = float(values[key])
         if "initially_attached" in values:
@@ -147,6 +151,7 @@ def validate_plate(settings):
     if not _read_bool("use_2D", domain.get("use_2D", False)):
         raise ValueError("Plate clearance requires a planar mixed well")
     has_traction = False
+    vertical_modes = set()
     for definition in effective_cell_definitions(settings):
         spreading = definition["phenotype"].get("spreading")
         traction = spreading and CellSpreading.read(spreading).traction
@@ -158,6 +163,9 @@ def validate_plate(settings):
         if not block:
             raise ValueError("Plate experiments require plate_attachment on all cell types")
         parameters = PlateAttachment.read(block)
+        vertical_modes.add(parameters.vertical_mobility is not None)
+        if len(vertical_modes) > 1:
+            raise ValueError("Specify vertical_mobility on all cell types or omit it on all")
         if parameters.initial_gap_um > float(domain["dz"]):
             raise ValueError("Initial plate gap exceeds the medium depth")
     if has_traction != bool(surface):

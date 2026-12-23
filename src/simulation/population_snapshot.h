@@ -103,7 +103,7 @@ struct resident_snapshot
     std::vector<real> biosynthesis_rates;
     bool tracks_hypoxia = false, tracks_lineage = false;
     std::vector<real> hypoxia_memory;
-    bool tracks_plate{};
+    bool tracks_plate{}, tracks_vertical{};
     bool tracks_spreading{};
     std::vector<cell_footprint> footprints;
     std::vector<plate_attachment> plate;
@@ -114,7 +114,7 @@ struct resident_snapshot
 
     bool imports_share_type_defaults() const
     {
-        return !imports.empty() && custom_values.empty() && rule_rates.values.empty() &&
+        return !imports.empty() && !tracks_plate && custom_values.empty() && rule_rates.values.empty() &&
             chemical_pool_names.empty() && chemical_flux_names.empty() && !tracks_replication &&
             lesion_columns.empty() &&
             locus_names.empty() &&

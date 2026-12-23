@@ -35,8 +35,8 @@ def write_rows(path, rows, *, columns=None):
                 fallback.writerow(row)
 
 
-def touching_counts(positions, radii):
-    """Count exact sphere contacts using neighboring spatial bins."""
+def touching_counts(positions, radii, half_heights=None):
+    """Reconstruct sphere or upright ellipsoid contacts at the captured positions."""
     positions = np.asarray(positions, dtype=float)
     radii = np.asarray(radii, dtype=float)
     if (positions.shape != (len(radii), 3) or not np.isfinite(positions).all()
@@ -45,6 +45,12 @@ def touching_counts(positions, radii):
     if not len(radii):
         return np.empty(0, dtype=np.int64)
     width = max(2 * float(radii.max()), np.finfo(float).eps)
+    if half_heights is not None:
+        half_heights = np.asarray(half_heights, dtype=float)
+        if (half_heights.shape != radii.shape or not np.isfinite(half_heights).all()
+                or (half_heights < 0).any()):
+            raise ValueError("Contact counts need one nonnegative axial half height per cell")
+        width = (width, width, max(2 * float(half_heights.max()), np.finfo(float).eps))
     keys = np.floor(positions / width).astype(np.int64)
     bins = defaultdict(list)
     for index, key in enumerate(keys):
@@ -57,6 +63,9 @@ def touching_counts(positions, radii):
             neighbors.extend(bins.get((x + dx, y + dy, z + dz), ()))
         delta = positions[neighbors] - positions[index]
         limits = radii[neighbors] + radii[index]
+        if half_heights is not None:
+            span = half_heights[neighbors] + half_heights[index]
+            delta[:, 2] *= np.divide(limits, span, out=np.ones_like(limits), where=span > 0)
         counts[index] = int(np.count_nonzero(np.einsum("ij,ij->i", delta, delta) <= limits * limits)) - 1
     return counts
 
@@ -66,8 +75,7 @@ def _views(frame, plan):
     if plan.fields:
         pos = frame.cell_column("position") if frame.cell_count else np.empty((0, 3))
         for field in plan.fields:
-            yield field.name, ((field.x[0] <= pos[:, 0]) & (pos[:, 0] < field.x[1])
-                               & (field.y[0] <= pos[:, 1]) & (pos[:, 1] < field.y[1]))
+            yield field.name, field.select(frame, pos)
 
 
 def _frame_contacts(frame):
@@ -75,7 +83,11 @@ def _frame_contacts(frame):
         radii = frame.cell_column("mechanical_radius_um")
     except KeyError:
         radii = np.cbrt(frame.cell_column("total_volume") * (3 / (4 * np.pi)))
-    return touching_counts(frame.cell_column("position"), radii)
+    try:
+        half_heights = frame.cell_column("plate_half_height_um")
+    except KeyError:
+        half_heights = None
+    return touching_counts(frame.cell_column("position"), radii, half_heights)
 
 
 def projected_density(frame, field, ids, selected, *, pixel_um, radius_um, contacts=None):
@@ -109,19 +121,25 @@ def local_field_readings(frame, field, selected, substrates):
     bounds = np.asarray(frame.mesh.bounding_box, dtype=float)
     lower, upper = bounds[:3], bounds[3:]
     spacing = (upper - lower) / counts
-    positions = frame.cell_column("position")[selected]
-    if "well_fluid" in frame.metadata and counts[2] > 1:
+    positions = np.array(frame.cell_column("position")[selected], copy=True)
+    try:
+        height = frame.cell_column("plate_gap_um")[selected]
+    except KeyError:
+        height = None
+    if height is not None and counts[2] == 1:
+        positions[:, 2] = (lower[2] + upper[2]) / 2
+    elif height is not None and "well_fluid" in frame.metadata:
         try:
-            gap = frame.cell_column("plate_gap_um")[selected]
-            if "column_fraction" in frame.metadata["well_fluid"]:
-                weights = frame.liquid_columns()
-                ij = np.floor((positions[:, :2] - lower[:2]) / spacing[:2]).astype(int)
-                col = np.clip(ij, 0, counts[:2] - 1) @ [1, counts[0]]
-                scale = np.count_nonzero(weights) * weights[col]
-                gap = np.divide(gap, scale, out=np.zeros_like(gap), where=scale > 0)
-            positions[:, 2] = np.minimum(gap, upper[2])
+            height = height + frame.cell_column("plate_half_height_um")[selected]
         except KeyError:
             pass
+        if "column_fraction" in frame.metadata["well_fluid"]:
+            weights = frame.liquid_columns()
+            ij = np.floor((positions[:, :2] - lower[:2]) / spacing[:2]).astype(int)
+            col = np.clip(ij, 0, counts[:2] - 1) @ [1, counts[0]]
+            scale = np.count_nonzero(weights) * weights[col]
+            height = np.divide(height, scale, out=np.zeros_like(height), where=scale > 0)
+        positions[:, 2] = np.minimum(height, upper[2])
     inside = ((positions >= lower) & (positions <= upper)).all(axis=1)
     if "column_fraction" in frame.metadata.get("well_fluid", {}):
         inside &= frame.well_mask(positions[:, 0], positions[:, 1])

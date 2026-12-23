@@ -32,7 +32,7 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phenotype_
     if (p.capture_contacts)
         p.contact_rows = p.work_rows;
     const resident_contact_geometry contacts{p.contact_locations.data(), p.contact_members.data(),
-        p.contact_heads.data(), p.contact_population.data(), p.contact_ids, p.mechanics_voxels, p.contact_reach};
+        p.contact_heads.data(), p.contact_population.data(), p.contact_ids, p.mechanics_voxels, p.contact_reach, p.contact_axial};
     const auto compact = !p.view.members;
     const auto& masks = p.mechanics_index.masks;
     if (masks.data())
@@ -56,7 +56,7 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phenotype_
         p.affinities.data(), p.view.affinity_profiles,
         p.types_count, p.heads.data(), p.members.data(), p.maximum_extent.data(), p.view.types, p.type_pair_strengths.data(), {},
         p.view.rule_program.changes_pair_strengths ? p.view.rule_program.rates : rule_rate_index{},
-        p.view.rule_state.rates, p.view.rule_state.rate_width};
+        p.view.rule_state.rates, p.view.rule_state.rate_width, nullptr, p.contact_axial};
     const bool interactions = p.interaction_events.data() != nullptr;
     if (p.interaction_claims.data())
         fill_bytes(p.interaction_claims.data(), 0xff,

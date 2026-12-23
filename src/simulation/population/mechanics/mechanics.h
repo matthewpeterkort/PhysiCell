@@ -32,6 +32,7 @@ struct resident_contact_geometry
     gpu_cell_id* ids;
     unsigned int voxels;
     real* reach;
+    axial_extent* axial;
 };
 
 struct pack_mechanics_row
@@ -86,6 +87,8 @@ struct pack_mechanics_row
             const auto relative = view.rule_value(row, resident_behavior::adhesion_distance, 0, type.relative_reach);
             const auto radius = view.mechanical_radius(row);
             const auto reach = gpu::rounded_product(radius, relative);
+            if (contacts.axial)
+                contacts.axial[row] = view.axial(row);
             if (contacts.reach)
                 contacts.reach[row] = reach;
             if (voxel >= 0)
@@ -180,6 +183,13 @@ static KOKKOS_FUNCTION void resident_integrate_motion(const resident_view& view,
         return;
     }
     resident_rebin(view, location, cell, motion);
+    if (view.axial_depth)
+    {
+        const auto voxel = location.diffusion_voxel;
+        const auto scale = voxel < 0 ? real(1) : view.well.section.height_scale(voxel);
+        view.plate[row].move(view.plate_types[cell.type], force[2], motion.current_scale + motion.previous_scale,
+                             view.axial_depth * scale, view.axial(row).half_height);
+    }
 }
 
 struct chemotaxis_weights

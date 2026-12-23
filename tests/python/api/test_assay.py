@@ -120,3 +120,22 @@ def test_well_readouts_stream_exact_ids_and_selected_scalar_values(tmp_path):
         ]
     with pytest.raises(ValueError, match="missing_signal"):
         _save_cell_readouts(path, {0: frame}, 0.25, 3, ("missing_signal",))
+
+
+def test_depth_window_and_camera_ranking_keep_equal_depths_unordered():
+    from physicell.assay import FieldOfView
+    from physicell.microscopy import NuclearProjection
+
+    volume = np.array([1, 1, 8, 0]) * 4 * np.pi / 3
+    frame = SimpleNamespace(cell_column=lambda name: volume)
+    xyz = np.array([[8, 8, 2], [8, 8, 2], [8, 8, 12], [8, 8, 4]])
+    # Two coincident disks have 5 pixels each. The deeper disk has 13.
+    view = NuclearProjection(camera="below", pixel_um=1, minimum_visible_fraction=0.75)
+    np.testing.assert_allclose(view.visible_fractions((20, 20), xyz, volume), [1, 1, 8 / 13, 0])
+    field = dict(name="bottom", x=(0, 20), y=(0, 20))
+    focused = FieldOfView(**field, z=(2, 12), projection=view)
+    assert focused.select(frame, xyz).tolist() == [True, True, False, False]
+    with pytest.raises(ValueError, match="bounds"):
+        FieldOfView(**field, z=(3, 3))
+    with pytest.raises(ValueError, match="pixel"):
+        NuclearProjection(camera="above", pixel_um=0, minimum_visible_fraction=1)

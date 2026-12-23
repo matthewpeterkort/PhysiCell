@@ -31,7 +31,8 @@ BioFVM::plate_parameters read_attachment(Config_Node node)
     if (node.members().empty()) return {};
     for (const auto& [key, value] : node.members())
         if (key != "initial_gap_um" && key != "settling_um_per_min" && key != "initially_attached" &&
-            key != "attachment_per_min" && key != "detachment_per_min" && key != "division" && key != "death")
+            key != "attachment_per_min" && key != "detachment_per_min" && key != "division" && key != "death" &&
+            key != "vertical_mobility")
             throw std::invalid_argument("Unknown plate_attachment setting " + key);
     const auto amount = [&](const char* key) {
         const double value = node.require(key).as_double();
@@ -48,6 +49,11 @@ BioFVM::plate_parameters read_attachment(Config_Node node)
     BioFVM::plate_parameters p{amount("initial_gap_um"), amount("settling_um_per_min"), amount("attachment_per_min"),
                               amount("detachment_per_min"), true, node.require("initially_attached").as_bool(),
                               release("division", "inherit"), release("death", "retain")};
+    if (node.get("vertical_mobility"))
+    {
+        p.vertical = true;
+        p.vertical_mobility = amount("vertical_mobility");
+    }
     if ((p.initial_gap_um > 0 && p.initially_attached) || !std::isfinite(p.attachment_per_min + p.detachment_per_min))
         throw std::invalid_argument("Invalid plate_attachment gap or sum of rates");
     return p;

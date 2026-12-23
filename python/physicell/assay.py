@@ -15,6 +15,7 @@ from statistics import mean, stdev
 
 import numpy as np
 
+from .microscopy import NuclearProjection
 from .model import Model, _valid_seed
 from .runner import _read_result
 from .snapshot import Snapshot
@@ -46,11 +47,36 @@ class FieldOfView:
     name: str
     x: tuple[float, float]
     y: tuple[float, float]
+    z: tuple[float, float] | None = None
+    projection: NuclearProjection | None = None
 
     def __post_init__(self):
+        axes = (self.x, self.y) if self.z is None else (self.x, self.y, self.z)
         if not self.name or any(len(bounds) != 2 or not all(map(math.isfinite, bounds)) or bounds[0] >= bounds[1]
-                                for bounds in (self.x, self.y)):
-            raise ValueError("A field of view requires a name and increasing finite x and y bounds")
+                                for bounds in axes):
+            raise ValueError("A field of view requires a name and increasing finite bounds")
+        if self.projection is not None and not isinstance(self.projection, NuclearProjection):
+            raise ValueError("Expected NuclearProjection")
+
+    @classmethod
+    def read(cls, data):
+        if data.get("projection") is not None:
+            data = {**data, "projection": NuclearProjection(**data["projection"])}
+        return cls(**data)
+
+    def select(self, frame, positions):
+        """Filter centroids by focus before projecting the remaining nuclei."""
+        selected = ((self.x[0] <= positions[:, 0]) & (positions[:, 0] < self.x[1])
+                    & (self.y[0] <= positions[:, 1]) & (positions[:, 1] < self.y[1]))
+        if self.z is not None:
+            selected &= (self.z[0] <= positions[:, 2]) & (positions[:, 2] < self.z[1])
+        if self.projection and selected.any():
+            shape = tuple(math.ceil((b - a) / self.projection.pixel_um) for a, b in (self.y, self.x))
+            xyz = positions[selected] - [self.x[0], self.y[0], 0]
+            volume = frame.cell_column("nuclear_volume")[selected]
+            fractions = self.projection.visible_fractions(shape, xyz, volume)
+            selected[selected] = fractions >= self.projection.minimum_visible_fraction
+        return selected
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -340,10 +366,7 @@ def _field_observations(frames, dose, seed, windows, phase_bins):
             phases = np.empty(0, dtype=int)
         views = {"well": np.ones(frame.cell_count, dtype=bool)}
         for window in windows:
-            views[window.name] = (
-                (positions[:, 0] >= window.x[0]) & (positions[:, 0] < window.x[1])
-                & (positions[:, 1] >= window.y[0]) & (positions[:, 1] < window.y[1])
-            )
+            views[window.name] = window.select(frame, positions)
         for name, selected in views.items():
             visible = set(ids[selected])
             prior = visible_before.get(name)

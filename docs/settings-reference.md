@@ -425,6 +425,43 @@ Inspect `plate_area_um2`, `plate_height_um`, `mechanical_radius_um` and
 `plate_traction_pN` alongside `plate_attached` to distinguish projection
 from actual basal contact.
 
+### Height-resolved plate mechanics
+
+Set `vertical_mobility` in every `plate_attachment`, or pass it to
+`PlateAttachment`. Omission on all types preserves the planar model.
+A value of zero enables height-dependent contact and exposure while
+suppressing passive lift. A positive dimensionless value scales the
+normal component of pair and spring velocity relative to lateral mobility.
+A synthetic isotropic example is `vertical_mobility: 1`. Choose the ratio
+from observed motion under load. Keep `use_2D: true` for the plate mesh.
+
+Clearance is the distance between the floor and the bottom of the cell.
+The physical centroid in `position[2]` is clearance plus
+`plate_half_height_um`, measured upward from the floor. In this mode
+the centroid replaces the planar zero in saved positions. Supply measured
+clearance by CSV, independent of the planar grid coordinate. For a sphere
+the half-height is its radius. For an upright ellipsoid with a circular
+footprint it is 3V/(4A). The existing `plate_height_um` remains the
+mean thickness V/A. Lateral projection bounds the neighbor search.
+For two horizontal radii with sum R and half-heights with sum H,
+the squared normalized distance is (Δx² + Δy²)/R² + Δz²/H².
+This contact test is exact for equal aspect ratios and approximate for
+unequal ones. Central pair forces use the physical line between centers.
+
+At each mechanical update, free cells move by the scaled normal velocity
+times the step duration. Bound cells stay on the plate. Vertical motion
+uses a first-order update, with no carry-over across changes of attachment.
+The floor and free surface are closed. Clip clearance to [0, max(0, depth
+− 2h)] using local depth. A film thinner than the cell pins it to the floor.
+Air exposure and capillary deformation are outside this model. Settling
+and attachment still use the diffusion clock. Layered exchange samples the
+centroid after settling and before passive movement. A configured support
+box uses the same center. Its exchange volume and area laws stay unchanged.
+Daughters inherit clearance and separate laterally. Rounding, growth and
+division determine the next center from the new volume and projection.
+The last contact geometry is checkpointed with tag `0x41584901` so a
+restart can report the same neighbors before the next mechanical step.
+
 ### Extracellular buffer readout
 
 Add top-level `buffer_model` to compute an equilibrium extracellular pH readout from an explicitly declared acid-equivalent concentration field. In Python use `BufferModel(acid_field=..., initial_ph=..., water_p_kw=..., components=[BufferComponent(...), ...])` with `Model(..., buffer_model=...)`; in YAML add the corresponding `buffer_model` block. `acid_field` must name an existing concentration field; `initial_ph` must be between zero and 14; `water_p_kw` must be positive; and there must be one to eight uniquely named components. A `closed` component requires positive `total_mM` and zero `co2_mM`; an `open_co2` component requires positive `co2_mM` and zero `total_mM`; every `pka` must be positive and at most 14. Invalid names, duplicate components, wrong kinds and nonfinite values are rejected at both Python and native entry points.

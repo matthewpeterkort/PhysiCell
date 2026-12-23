@@ -17,6 +17,7 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
 {
     snapshot.tracks_lineage = initial.track_lineage;
     snapshot.tracks_plate = !initial.plate.empty();
+    snapshot.tracks_vertical = snapshot.tracks_plate && initial.plate.front().vertical;
     if (snapshot.tracks_plate)
     {
         snapshot.plate.reserve(snapshot.size());

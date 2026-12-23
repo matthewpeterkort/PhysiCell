@@ -23,6 +23,8 @@ struct plate_parameters
     real initial_gap_um{}, settling_um_per_min{}, attachment_per_min{}, detachment_per_min{};
     bool enabled{}, initially_attached{}, release_at_division{}, release_at_death{};
     spreading_parameters spreading{};
+    bool vertical{};
+    real vertical_mobility{};
 };
 
 struct plate_wash

@@ -468,6 +468,7 @@ static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& 
         p.voxel_reach.data(), p.mechanics_index.ranges, p.mechanics_index.sorted_slots, p.neighbor_offsets.data(), p.neighbors.data(), p.affinities.data(), nullptr,
         p.types_count, p.contact_heads.data(), p.contact_members.data(), p.maximum_extent.data(), p.view.types, p.type_pair_strengths.data()};
     view.saved_reach = p.contact_reach;
+    view.axial = p.contact_axial;
     snapshot.contact_ids.resize(previous_count);
     download_bytes(snapshot.contact_ids.data(), p.contact_ids, previous_count * sizeof(gpu_cell_id));
     const auto blocks = resident_blocks(previous_count);
@@ -660,6 +661,7 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
         if (count) download_bytes(snapshot.footprints.data(), p.view.footprints, count * sizeof(cell_footprint));
     }
     snapshot.tracks_plate = p.view.plate != nullptr;
+    snapshot.tracks_vertical = p.contact_axial != nullptr;
     if (snapshot.tracks_plate)
     {
         snapshot.plate.resize(count);

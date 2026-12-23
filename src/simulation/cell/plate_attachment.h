@@ -28,6 +28,19 @@ struct plate_attachment
         if (p.release_at_death) attached = false;
     }
 
+    PC_HOST_DEVICE void confine(real depth, real half_height)
+    {
+        gap_um = fmax(real(0), fmin(gap_um, depth - 2 * half_height));
+    }
+
+    // Overdamped motion on the mechanical clock. No velocity extrapolation
+    // across a change of attachment or contact with a boundary.
+    PC_HOST_DEVICE void move(const plate_parameters& p, real velocity, real dt, real depth, real half_height)
+    {
+        if (!attached) gap_um += dt * p.vertical_mobility * velocity;
+        confine(depth, half_height);
+    }
+
     // Exact two-state transition over the remaining contact interval.
     PC_HOST_DEVICE real transition(const plate_parameters& p, real dt)
     {

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "gpu/numeric.h"
+#include "axial_extent.h"
 
 #include "simulation/population.h"
 #include "simulation/rule_program.h"
@@ -84,6 +85,7 @@ struct pair_geometry
     const real* rule_values = nullptr;
     unsigned int rule_width = 0;
     const real* saved_reach = nullptr;
+    const axial_extent* axial = nullptr;
 };
 
 PC_HOST_DEVICE
@@ -266,6 +268,17 @@ static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, cel
         }
         const real reach = pair_cell_reach<dynamic_parameters>(view, i) + pair_cell_reach<dynamic_parameters>(view, other_index);
         const real radius = cell.radius + other.radius;
+        real physical_squared = distance_squared;
+        if (view.axial)
+        {
+            const auto a = view.axial[sorted_geometry ? view.voxel_cells[i] : i];
+            const auto b = view.axial[sorted_geometry ? view.voxel_cells[other_index] : other_index];
+            const auto scaled = a.scaled_separation(b, radius);
+            distance_squared += scaled * scaled;
+            displacement[2] = a.center - b.center;
+            physical_squared += displacement[2] * displacement[2];
+            if (!write_contacts) result.displacement[2] = displacement[2];
+        }
         const auto& own_strength = [&]() -> const auto& {
             if constexpr (requires { cell.adhesion; cell.repulsion; }) return cell;
             else return view.mechanical_types[cell.type];
@@ -330,7 +343,7 @@ static void visit_pair_bin(const pair_geometry<Cell, Position, Reach>& view, cel
         }
         if (fabs(force) < real(1e-16))
             continue;
-        force /= distance;
+        force /= view.axial ? fmax(real(0.00001), sqrt(physical_squared)) : distance;
         for (int axis = 0; axis < 3; ++axis)
             result.velocity[axis] += displacement[axis] * force;
     }

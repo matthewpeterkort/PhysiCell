@@ -381,6 +381,11 @@ void checkpoint_contacts(Archive& archive, Checkpoint_Columns& stream, gpu_resid
     stream.column(p.contact_ids, count);
     if (p.contact_reach)
         stream.column(p.contact_reach, count);
+    if (p.contact_axial)
+    {
+        archive.expect<std::uint32_t>(0x41584901, "axial contact format");
+        stream.column(p.contact_axial, count);
+    }
     stream.column(p.contact_locations.data(), count);
     stream.column(p.contact_heads.data(), p.mechanics_voxels);
     stream.column(p.contact_members.data(), count);
