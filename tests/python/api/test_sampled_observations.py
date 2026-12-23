@@ -8,7 +8,7 @@ import pytest
 from physicell.assay import FieldOfView
 from physicell.lineage import Event, ObservedCohort, WellHistory
 from physicell.microscopy import Reporter, ReporterRescoring, rescore_reporter_lifetimes
-from physicell.study import WellStudy
+from physicell.study import SummaryPlan, WellStudy
 
 EXAMPLE = Path(__file__).resolve().parents[3] / "examples" / "flat_well"
 
@@ -115,6 +115,54 @@ def test_sampled_reporter_counts_masks_missing_frames_and_field_exit(tmp_path, m
     exited = next(row for row in lifetimes if row["cell_id"] == "3")
     assert exited["end_reason"] == "field_exit"
     assert exited["death_onset_min"] == exited["visible_death_min"] == ""
+
+
+def test_native_cell_summary_keeps_phases_and_thresholds_independent(tmp_path, monkeypatch):
+    study = WellStudy.from_yaml(EXAMPLE / "study.yaml")
+    settings = {"columns": ["volume"], "substrates": ["mitogen"], "phases": ["S"], "thresholds": [0.5]}
+    reporter = {"nuclear": "nuclear", "ring": "ring",
+                "calibration": {"ratio": "nuclear/ring", "nuclear_background": 0, "ring_background": 0},
+                "threshold": 1, "threshold_bins": {"below": "g1", "at_or_above": "sg2"}}
+    plan = replace(study.observation, density=None, sisters=None, daughter_followup=None, fields=(),
+                   cell_readouts=(), reporter=reporter, excluded_ids=(4,), summary=SummaryPlan.read(settings))
+    study = replace(study, observation=plan)
+    monkeypatch.setattr(observed, "BathLedger", Bath)
+    frame = FieldFrame({"ID": [1, 2, 3, 4], "dead": [0, 0, 1, 0], "current_phase": [4, 10, 4, 4],
+                        "position": [[10, 10, 0], [90, 90, 0], [90, 90, 0], [90, 90, 0]],
+                        "volume": [2, 4, 100, 100], "nuclear": [3, 1, 1, 1], "ring": [4, 0, 1, 1]},
+                       [1, 2, 3, 4])
+    frame.metadata["cells"] = {"columns": [{"name": "volume", "size": 1, "units": "um3"}]}
+    frame.voxel_volumes_um3 = lambda: np.array([2., 1., 1., 1.])
+    (tmp_path / "native").mkdir()
+    (tmp_path / "native/lineage.csv").write_text("event,time,cell_id,daughter_id,phase_index\n")
+    predictions = observed.observe_well(study, next(study.resolve()), tmp_path, {0: frame})
+    assert predictions[0]["live_cells"] == 2 and predictions[0]["unclassified"] == 1
+
+    def rows(label):
+        with (tmp_path / (label + ".csv")).open() as stream:
+            return list(csv.DictReader(stream))
+
+    all_live, s = rows("population")
+    assert (all_live["n"], all_live["median"], s["mean"]) == ("2", "3.0", "4.0")
+    exposure, = rows("exposure")
+    assert float(exposure["bulk"]) == pytest.approx(11 / 5)
+    assert exposure["n"] == "2" and float(exposure["mean"]) == 2.5
+    phases = {(r["phase"], float(r["threshold"])): r for r in rows("native_phases")}
+    assert phases["G1", 1]["below"] == "1" and phases["G1", 0.5]["below"] == "0"
+    assert phases["S", 1]["valid"] == "0" and phases["S", 1]["native_live"] == "1"
+    with pytest.raises(ValueError, match="scalar"):
+        bad = replace(study, observation=replace(plan, summary=SummaryPlan(columns=("unknown",))))
+        (tmp_path / "bad/native").mkdir(parents=True)
+        (tmp_path / "bad/native/lineage.csv").write_text("time,event,cell_id,daughter_id\n")
+        observed.observe_well(bad, next(study.resolve()), tmp_path / "bad", {0: frame})
+
+
+@pytest.mark.parametrize("setting", [{"columns": "phase"}, {"columns": ["ID"]}, {"thresholds": [float("nan")]},
+                                     {"phases": ["unknown"]}, {"substrates": ["O", "O"]}, {"thresholds": [2]}])
+def test_invalid_summaries_are_rejected(setting):
+    plan = WellStudy.from_yaml(EXAMPLE / "study.yaml").observation
+    with pytest.raises(ValueError):
+        replace(plan, reporter=None, summary=SummaryPlan.read(setting))
 
 
 def _cohort_replay():

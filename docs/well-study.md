@@ -689,3 +689,36 @@ returns to an empty plate and binds again. The direct Python and YAML
 [tests](../tests/python/integration/test_multilayer_run.py) also cover
 opposite cameras, inhibition, dose-independent pressure, division,
 death during a stroke and replay on either side of the wash.
+
+## Summarize a well without retaining each cell measurement
+
+Set `observation.summary` to request distributions from each saved frame. Omit it to keep the previous output set. The following settings assume a threshold-based reporter, declared G1 and S phases, a total volume column and an oxygen field.
+
+```yaml
+summary:
+  columns: [total_volume]
+  substrates: [oxygen]
+  phases: [G1, S]
+  thresholds: [0.8]
+```
+
+Use the same settings from Python with `dataclasses.replace`.
+
+```python
+from dataclasses import replace
+from physicell.study import SummaryPlan
+
+summary = SummaryPlan(columns=("total_volume",), substrates=("oxygen",),
+                      phases=("G1", "S"), thresholds=(0.8,))
+study = replace(study, observation=replace(study.observation, summary=summary))
+```
+
+Each well directory contains the selected tables. Their clock starts at plating. Cells are live and respect the exclusion list. Native summary rows cover saved frames even when the acquisition schedule omits an observation. Use `predictions.csv` for the requested image schedule.
+
+| File | Meaning |
+| --- | --- |
+| `native_phases.csv` | Counts by native phase in the well and each field. For a threshold reporter, valid signals are split below and at or above the primary cutoff and each additional cutoff. Each cutoff repeats the native denominator. The cutoffs operate on the same signals. |
+| `population.csv` | Distributions of scalar columns over all live cells and each selected phase. `positive` counts values strictly above zero. Empty groups have zero members and blank means and quantiles. Use `lifetimes.csv` for actual DNA synthesis onset and S exit. |
+| `exposure.csv` | Volume-weighted bulk, floor and surface concentrations, plus distributions at live cell centers. `n` counts cells with a valid sampling location. Units come from the field. The concentration at a center can differ from the integrated membrane flux. |
+
+The summary stores scalar statistics per frame. Enabling a reporter still writes raw channels. Per-cell readouts, event traces and permanent native snapshots each have their own storage cost.

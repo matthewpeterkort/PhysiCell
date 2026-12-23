@@ -14,6 +14,7 @@ from .lineage import ObservedCohort, WellHistory, read_events, sister_contrasts,
 from .microscopy import Reporter, maternal_mean, nuclear_coverage, project_nuclei
 from .well_material import BathLedger, medium_receipts
 from .well_plate import WashLog
+from .well_summary import WellSummary
 from .withdrawal import WithdrawalTracks
 
 
@@ -114,10 +115,10 @@ def projected_density(frame, field, ids, selected, *, pixel_um, radius_um, conta
                "touching_cells": int(contacts[i])}
 
 
-def local_field_readings(frame, field, selected, substrates):
-    """Read the native field voxel used at each selected cell position, in mM."""
+def field_addresses(frame, selected):
+    """Locate selected cell centers using captured columns and current layer depths."""
     if not selected.any():
-        return
+        return np.empty(0, dtype=np.int64), np.empty(0, dtype=bool)
     counts = np.asarray([len(axis) for axis in frame.mesh.coordinates], dtype=np.int64)
     bounds = np.asarray(frame.mesh.bounding_box, dtype=float)
     lower, upper = bounds[:3], bounds[3:]
@@ -154,6 +155,14 @@ def local_field_readings(frame, field, selected, substrates):
     inside &= (z >= lower[2]) & (z <= upper[2])
     layer = np.floor((z - lower[2]) / spacing[2]).astype(np.int64)
     voxels = np.clip(layer, 0, counts[2] - 1) * counts[1] * counts[0] + col
+    return voxels, inside
+
+
+def local_field_readings(frame, field, selected, substrates):
+    """Read the native field voxel used at each selected cell position, in mM."""
+    if not selected.any():
+        return
+    voxels, inside = field_addresses(frame, selected)
     units = {item.name: item.units for item in frame.substrates}
     concentration_to_mM = {"mM": 1.0, "uM": 1e-3, "µM": 1e-3, "μM": 1e-3, "nM": 1e-6}
     cells = np.flatnonzero(selected)
@@ -356,12 +365,13 @@ def _phase_bins(history, frame, ids, dead, plan, t, channels):
             for name, bounds in plan.reporter["ranges"].items():
                 low, high = bounds
                 groups[name] = readings["valid"] & (ratios >= low) & (ratios < high)
-        return groups, readings["valid"]
+        return groups, readings, codes
+    native = codes
     if plan.phase_lag_min:
         lagged = [history.current[int(i)].phase_at(t - plan.phase_lag_min) for i in ids]
         codes = np.array([plan.phase_codes[phases[i]] if i is not None else -1 for i in lagged])
     return ({label: np.isin(codes, [plan.phase_codes[name] for name in members])
-             for label, members in plan.bins.items()}, np.ones(len(ids), dtype=bool))
+             for label, members in plan.bins.items()}, None, native)
 
 
 def observe_well(study, case, directory, frames):
@@ -387,6 +397,7 @@ def observe_well(study, case, directory, frames):
     bath = BathLedger(study, case, commits=commits)
     wash = (WashLog(directory / "native", study.protocol.plate_washes, history.events, bath.weights)
             if study.protocol.plate_washes else None)
+    summary = WellSummary(plan) if plan.summary is not None else None
     baseline = {}
     predictions, reconciliation, material_rows, crossings, density, local_fields = [], [], [], [], [], []
     channels = _ChannelLog(directory / "channels.csv", include_valid=plan.mode == "sampled_fields")
@@ -421,7 +432,11 @@ def observe_well(study, case, directory, frames):
         if plan.death_lag_min:
             for i in np.flatnonzero(dead):
                 detected[i] = history.current[int(ids[i])].death + plan.death_lag_min <= t
-        groups, reporter_valid = _phase_bins(history, frame, ids, dead, plan, t, channels)
+        groups, readings, codes = _phase_bins(history, frame, ids, dead, plan, t, channels)
+        if summary:
+            live = eligible & ~dead
+            addresses = field_addresses(frame, live) if plan.summary.substrates else None
+            summary.sample(frame, t, live, codes, addresses)
         if withdrawal:
             withdrawal.observe(t, frame, history, ids, dead)
         phase_calls = {}
@@ -463,6 +478,8 @@ def observe_well(study, case, directory, frames):
                                            phase_calls=calls)
                     cohort_last[field] = t
             live = selected & eligible & ~dead
+            if summary:
+                summary.classify(t, field, live, codes, readings)
             count = int(live.sum())
             if abs(since_dose) < 1e-7:
                 baseline[field] = count
@@ -472,7 +489,7 @@ def observe_well(study, case, directory, frames):
                 classified = int((selected & eligible & ~dead & in_phase_bin).sum())
             else:
                 classified = count
-            invalid = int((selected & eligible & ~reporter_valid).sum()) if plan.reporter else 0
+            invalid = int((selected & eligible & ~readings["valid"]).sum()) if plan.reporter else 0
             count_value = count if plan.count_denominator == "live_cells" else visible_nuclei
             if sampled and abs(since_dose) < 1e-7:
                 baseline[field] = count_value
@@ -577,5 +594,9 @@ def observe_well(study, case, directory, frames):
     if plan.local_field_substrates:
         write_rows(directory / "local_fields.csv", local_fields,
                    columns=("time_min", "field", "cell_id", "substrate", "concentration_mM"))
+    if summary:
+        write_rows(directory / "native_phases.csv", summary.classification)
+        write_rows(directory / "population.csv", summary.cells)
+        write_rows(directory / "exposure.csv", summary.exposure)
     write_rows(directory / "protein_material.csv", bath.protein_ledger)
     return predictions

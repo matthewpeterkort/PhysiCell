@@ -18,15 +18,16 @@ from pathlib import Path
 from time import perf_counter
 
 from .assay import FieldOfView, _assay_frames, _enabled, _steps, _validate_seeds
+from .extracellular import ExtracellularChemistry
+from .fluid import LiquidEvent, LiquidFlow, SurfaceGas, WellFluid
 from .founders import FounderMaterialization, FounderPlan, _derived_seed, materialize_founder_csv
 from .model import Domain, InitialConditions, Model
-from .fluid import LiquidEvent, LiquidFlow, SurfaceGas, WellFluid
-from .well_geometry import WellGeometry
-from .extracellular import ExtracellularChemistry
 from .plate import PlateSurface, PlateWash
 from .runner import _read_result
-from .withdrawal import WithdrawalObservation
 from .study_profiles import Evidence, Profile, canonical, digest, fingerprint, read_input, resolve_profiles
+from .well_geometry import WellGeometry
+from .well_summary import SummaryPlan
+from .withdrawal import WithdrawalObservation
 
 _NM = {"nM": 1, "uM": 1e3, "µM": 1e3, "μM": 1e3, "mM": 1e6}
 
@@ -252,8 +253,11 @@ class ObservationPlan:
     field_weights: Mapping[str, float] = field(default_factory=dict)
     count_denominator: str = "live_cells"
     phase_denominator: str = "live_cells"
+    summary: SummaryPlan | None = None
 
     def __post_init__(self):
+        if self.summary is not None:
+            self.summary.validate(self)
         if (isinstance(self.transition_readouts, str)
                 or any(not isinstance(c, str) or not c for c in self.transition_readouts)
                 or len(set(self.transition_readouts)) != len(self.transition_readouts)):
@@ -326,6 +330,8 @@ class ObservationPlan:
 
     @classmethod
     def read(cls, data):
+        if data.get("summary") is not None:
+            data = {**data, "summary": SummaryPlan.read(data["summary"])}
         if data.get("withdrawal") is not None:
             data = {**data, "withdrawal": WithdrawalObservation(**data["withdrawal"])}
         if isinstance(data.get("transition_readouts"), str):
