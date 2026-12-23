@@ -1,0 +1,50 @@
+name: cell
+revision: "1"
+evidence:
+  status: synthetic
+  source: Two-cycle feedback example
+  condition: Single dividing cell in a closed well
+  method: Conserve each protein and the shared adenylate pool
+  uncertainty: No measured kinetics
+  conversion: Amounts in fmol, volumes in um3, lengths in microns, time in min
+exports:
+  - /cell_definitions/worker/phenotype/intracellular_chemistry/species/ATP
+  - /cell_definitions/worker/phenotype/intracellular_chemistry/species/ADP
+  - /cell_definitions/worker/phenotype/intracellular_chemistry/species/A_active
+  - /cell_definitions/worker/phenotype/intracellular_chemistry/species/B_active
+settings:
+  domain: {x_min: -60, x_max: 60, y_min: -60, y_max: 60, z_min: -10, z_max: 10, dx: 20, dy: 20, dz: 20, use_2D: true}
+  overall: {max_time: 12, time_units: min, space_units: micron, dt_diffusion: 0.25, dt_phenotype: 1, dt_mechanics: 0.5}
+  options: {random_seed: 17, disable_automated_spring_adhesions: true}
+  track_lineage: true
+  save: {full_data: {enable: true, interval: 1}}
+  microenvironment_setup:
+    substrates:
+      - name: tracer
+        units: mM
+        initial_condition: 0
+        physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+  cell_definitions:
+    - name: worker
+      ID: 0
+      phenotype:
+        cycle:
+          code: 5
+          phase_transition_rates: [{start_index: 0, end_index: 0, fixed_duration: true, value: 0.125}]
+        death:
+          - {code: 100, name: apoptosis, death_rate: 0}
+          - {code: 101, name: necrosis, death_rate: 0}
+        volume: {total: 1000, nuclear: 100, fluid_fraction: 0.5}
+        intracellular_chemistry:
+          record_fluxes: true
+          species:
+            - {name: ATP, initial_fmol: 1, inventory: {adenylate: 1}}
+            - {name: ADP, initial_fmol: 0, inventory: {adenylate: 1}}
+            - {name: A, initial_fmol: 1, inventory: {first: 1}}
+            - {name: A_active, initial_fmol: 0, inventory: {first: 1}}
+            - {name: B, initial_fmol: 1, inventory: {second: 1}}
+            - {name: B_active, initial_fmol: 0, inventory: {second: 1}}
+  initial_conditions:
+    cell_positions: {type: csv, enabled: true, folder: ".", filename: seed.csv}
+  user_parameters:
+    number_of_cells: {type: int, value: 0}

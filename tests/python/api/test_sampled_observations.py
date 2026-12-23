@@ -233,9 +233,6 @@ def test_first_image_after_division_tracks_the_actual_visible_daughter():
 
 
 def test_sampled_daughters_use_visible_reporter_calls_and_censor_later_true_events(tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(str(EXAMPLE))
-    from score_gross import compare_daughters
-
     study = WellStudy.from_yaml(EXAMPLE / "study.yaml")
     plan = replace(study.observation, mode="sampled_fields", fields=(
         FieldOfView(name="F", x=(0, 10), y=(0, 10)),), density=None, cell_readouts=(),
@@ -273,12 +270,6 @@ def test_sampled_daughters_use_visible_reporter_calls_and_censor_later_true_even
     tracks = read("observed_lifetimes_F.csv")
     assert tracks["5"]["first_s_bin_min"] == ""
     assert (tracks["1"]["last_g1_min"], tracks["1"]["first_s_bin_min"]) == ("20.0", "25.0")
-    manifest = {"observation": {"mode": "sampled_fields"}, "cases": [{"path": ".", "well": "a"}],
-                "protocol": {"wells": [{"name": "a", "doses_nM": {"drug": 0}}]}}
-    intervals = tmp_path / "intervals.csv"
-    intervals.write_text("generation\n")
-    counts = {r["outcome"]: r["simulated"] for r in compare_daughters(tmp_path, manifest, intervals)}
-    assert counts["unknown"] == counts["sg2"] == 1 and counts["g1"] == 0
 
 
 def test_post_exchange_cell_carry_requires_exact_frame_and_receipt():

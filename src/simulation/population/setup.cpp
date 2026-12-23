@@ -1,9 +1,9 @@
 #include "phases.h"
-#include "simulation/population_setup.h"
+#include "simulation/population/setup_data.h"
 #include "storage/column_setup.h"
-#include "mechanics/mechanics_setup.h"
-#include "storage/profile_setup.h"
-#include "seeding.h"
+#include "simulation/mechanics/population/mechanics_setup.h"
+#include "simulation/population/storage/profiles/setup.h"
+#include "simulation/population/lifecycle/seeding/initialize.h"
 
 #include <algorithm>
 #include <array>
@@ -73,8 +73,7 @@ static population_plan configure_population(gpu_resident_cells& p,
             return cell.attachment_limit != 0 && initial.types[cell.type].attach_rate > 0.0;
         }));
     p.generic_spring_forces = automatic_springs || (initial.springs_enabled && initial.attacks_enabled);
-    p.ordered_contacts = initial.extensions.needs.spring_degree != 0;
-    const auto spring_degree = (p.generic_spring_forces || initial.attacks_enabled || p.ordered_contacts)
+    const auto spring_degree = (p.generic_spring_forces || initial.attacks_enabled)
         ? initial.spring_degree : 0u;
     const bool linked_mechanics = initial.linked_mechanics();
     p.implicit_mechanics_bins = initial.stencil_size == 0;
@@ -99,7 +98,7 @@ static void reserve_relationships(gpu_resident_cells& p, const Population_Setup&
         p.spring_targets.reserve(edges);
         if (plan.automatic_springs)
             p.detachments.reserve(edges);
-        if (int(plan.automatic_springs) + int(initial.attacks_enabled) + int(p.ordered_contacts) > 1)
+        if (plan.automatic_springs && initial.attacks_enabled)
             p.spring_owners.reserve(edges);
     }
     if (initial.attacks_enabled)
@@ -340,7 +339,6 @@ resident_cells_handle make_resident_cells(gpu_field& field, const Population_Set
     p.columns.configure(plan.capacity, plan.count, p.refresh_work_rows, initial.observation.phase_times);
     distribute_population(p);
     reserve_relationships(p, initial, plan);
-    configure_resident_extensions(p, initial.extensions);
     initialize_membership(p, initial, plan);
 
     resident_profile_tables profiles;

@@ -1,0 +1,18 @@
+# Independent explicit reference for the synthetic feedback example. Rates per minute, half in mM.
+- name: activate_A
+  law: first_order
+  driver: A
+  rate: 0.6
+  reactants: {A: 1, ATP: 1}
+  products: {A_active: 1, ADP: 1}
+  regulators: [{source: species, name: B_active, effect: inhibit, half: 0.1, units: mM, hill: 1}]
+- {name: reset_A, law: first_order, driver: A_active, rate: 0.05, reactants: {A_active: 1}, products: {A: 1}}
+- name: activate_B
+  law: first_order
+  driver: B
+  rate: 0.5
+  reactants: {B: 1, ATP: 1}
+  products: {B_active: 1, ADP: 1}
+  regulators: [{source: species, name: A_active, effect: activate, half: 0.1, units: mM, hill: 1}]
+- {name: reset_B, law: first_order, driver: B_active, rate: 0.05, reactants: {B_active: 1}, products: {B: 1}}
+- {name: load, law: first_order, driver: ATP, rate: 0.3, reactants: {ATP: 1}, products: {ADP: 1}}

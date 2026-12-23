@@ -16,16 +16,25 @@ EXAMPLE = Path(__file__).resolve().parents[3] / "examples/glioblastoma"
 RESULTS = EXAMPLE / "results"
 
 
-def test_example_inputs_match_measured_run(tmp_path):
+def test_seed_and_dose_inputs_match_archived_run(tmp_path):
     demo = json.loads((RESULTS / "measurements.json").read_text())["demo_run"]
     hashes = demo["sha256"]
     prepare(tmp_path)
-    for path in [EXAMPLE / "model.yaml", tmp_path / "tumor.csv", tmp_path / "dose.csv"]:
+    for path in (tmp_path / "tumor.csv", tmp_path / "dose.csv"):
         assert sha256(path.read_bytes()).hexdigest() == hashes[path.name]
+
+
+def test_demo_uses_builtin_attacks_and_damage_rules():
     model = yaml.safe_load((EXAMPLE / "model.yaml").read_text())
-    contacts = model["extensions"]["glioblastoma"]
-    assert contacts["break_distance"] == demo["break_distance_um"]
-    assert all(car["max_attachment_distance"] == 18 for car in contacts["car_t_cells"])
+    assert "extensions" not in model
+    tumor, *actors = model["cell_definitions"]
+    for actor in actors:
+        interaction = actor["phenotype"]["cell_interactions"]
+        assert interaction["attack_rates"][0]["name"] == tumor["name"]
+        assert interaction["attack_damage_rate"] > 0
+    rules = (EXAMPLE / model["cell_rules"][0]["filename"]).read_text()
+    assert "cancer cell,damage,increases,apoptosis," in rules
+    assert "cancer cell,oxygen,decreases,necrosis," in rules
 
 
 def test_marker_estimates_respect_both_individual_and_joint_counts():
@@ -50,8 +59,10 @@ def test_reconstructed_schedule_preserves_the_dose_and_engine_settings(tmp_path)
     write_model(tmp_path, levels, "sequential", 108)
     model = Model.from_yaml(tmp_path / "model.yaml").settings
     original = Model.from_yaml(EXAMPLE / "model.yaml").settings
-    for section in ("domain", "overall", "cell_definitions", "extensions", "microenvironment_setup"):
+    for section in ("domain", "overall", "cell_definitions", "microenvironment_setup"):
         assert model[section] == original[section]
+    [rule] = model["cell_rules"]
+    assert Path(rule["filename"]) == EXAMPLE / "cell_rules.csv"
     assert int(model["options"]["random_seed"]) == 108
     inputs = tmp_path / "input"
     assert sha256((inputs / "dose.csv").read_bytes()).hexdigest() == json.loads(

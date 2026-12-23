@@ -5,8 +5,7 @@ existing whole-well rows. The mode reads snapshots and event logs after the
 native run. It does not alter cell rates, viability, or bath material.
 Leaving `mode` unset keeps the existing output layout.
 
-Pass a YAML file with the following observation overrides to
-`gross_study.py --observation`. Each window uses finite half-open bounds.
+Set the following fields in the study’s `observation` block. Each window uses finite half-open bounds.
 
 ```yaml
 observation:

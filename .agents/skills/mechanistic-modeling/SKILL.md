@@ -92,7 +92,7 @@ Hold unrelated inputs and the seed fixed. Check the disabled case, an
 independent limit, and the relevant balances. For engine changes follow
 [design-engine-features](../design-engine-features/SKILL.md).
 
-For example, in the [synthetic well](../../../examples/flat_well/study_controls.py),
+For example, in the [synthetic well](../../../examples/flat_well/controls.yaml),
 closing the membrane prevents drug entry. Blocking activation still lets
 parent drug enter. Both can give zero active metabolite. Inspect intracellular
 parent drug to tell them apart.

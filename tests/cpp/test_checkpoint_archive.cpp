@@ -1,5 +1,5 @@
-#include "checkpoint/archive.h"
-#include "checkpoint/input_fingerprint.h"
+#include "io/checkpoint/archive.h"
+#include "io/checkpoint/input_fingerprint.h"
 
 #include <array>
 #include <gtest/gtest.h>

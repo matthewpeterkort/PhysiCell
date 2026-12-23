@@ -2,29 +2,23 @@
 
 from __future__ import annotations
 
-import copy
 import csv
 import hashlib
-import itertools
 import math
 import re
-import shutil
-import subprocess
-import tempfile
 from collections.abc import Mapping
-from contextlib import nullcontext
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from time import perf_counter
 
-from .assay import FieldOfView, _assay_frames, _enabled, _steps, _validate_seeds
+from .assay import FieldOfView, _enabled, _steps, _validate_seeds
+from .experiments.execution import PreparedStudy as PreparedStudy
+from .experiments.execution import prepare_study
 from .extracellular import ExtracellularChemistry
 from .fluid import LiquidEvent, LiquidFlow, SurfaceGas, WellFluid
 from .founders import FounderMaterialization, FounderPlan, _derived_seed, materialize_founder_csv
 from .model import Domain, InitialConditions, Model
 from .plate import PlateSurface, PlateWash
-from .runner import _read_result
-from .study_profiles import Evidence, Profile, canonical, digest, fingerprint, read_input, resolve_profiles
+from .study_profiles import Evidence, Profile, fingerprint, read_input, resolve_profiles
 from .well_geometry import WellGeometry
 from .well_summary import SummaryPlan
 from .withdrawal import WithdrawalObservation
@@ -254,8 +248,22 @@ class ObservationPlan:
     count_denominator: str = "live_cells"
     phase_denominator: str = "live_cells"
     summary: SummaryPlan | None = None
+    flux_output: str = "all"
+
+    def requested_flux_columns(self):
+        names = {*self.cell_readouts, *self.transition_readouts}
+        if self.summary:
+            names.update(self.summary.columns)
+        if self.reporter:
+            names.update((self.reporter["nuclear"], self.reporter["ring"]))
+            names.update((self.reporter.get("volume_columns") or {}).values())
+        if rule := self.withdrawal:
+            names.update((*rule.viability_minima, *rule.energy_minima, *rule.panel, rule.progress_column))
+        return sorted(n for n in names if n.startswith(("chemical_rate_", "chemical_extent_")))
 
     def __post_init__(self):
+        if self.flux_output not in ("all", "well"):
+            raise ValueError("Choose all or well for flux_output")
         if self.summary is not None:
             self.summary.validate(self)
         if (isinstance(self.transition_readouts, str)
@@ -381,18 +389,75 @@ class WellStudy:
     files: Mapping[str, str] = field(default_factory=dict)
     additional_profiles: tuple[Profile, ...] = ()
 
+    def with_parameters(self, changes, *, reason):
+        """Apply independent numerical interventions in the parameters' declared units."""
+        if not changes:
+            return self
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("Record the reason for the intervention")
+        profiles = (self.cell, self.compound, self.condition, *self.additional_profiles)
+        records = {k: v for profile in profiles for k, v in profile.parameters.items()}
+        updated = {}
+        evidence = Evidence(status="synthetic", source=reason, condition=self.protocol.name,
+                            method="Explicit parameter intervention", uncertainty="Exploratory value",
+                            conversion="Values provided in the original units")
+        for name, setting in changes.items():
+            if name not in records:
+                raise ValueError(f"Unknown parameter {name} for {self.compound.name} and {self.condition.name}")
+            if not isinstance(setting, (list, tuple)) or len(setting) != 2:
+                raise ValueError(f"Expected [value, units] for {name}")
+            value, units = setting
+            if units != records[name].units:
+                raise ValueError(f"Unit conflict for {name}, expected {records[name].units}")
+            updated[name] = replace(records[name], values=(value,), evidence=evidence)
+        overlay = Profile(name=f"intervention-{len(self.additional_profiles)}", revision="1",
+                          evidence=evidence, settings={}, parameters=updated,
+                          replaces=tuple(f"parameters/{key}" for key in updated))
+        return replace(self, additional_profiles=(*self.additional_profiles, overlay))
+
     def with_profile(self, path):
         """Apply one more versioned settings fragment after the three base profiles."""
         source = Path(path).resolve(strict=True)
-        profile = Profile.read(read_input(source))
+        profile = Profile.from_yaml(source)
         return replace(self, files={**self.files, str(source): fingerprint(source)},
                        additional_profiles=(*self.additional_profiles, profile))
+
+    def write_yaml(self, path):
+        """Save an imported study for the standard runner. Keep the original input files pinned."""
+        import yaml
+
+        path = Path(path)
+        data = asdict(self, dict_factory=lambda items: {k: v for k, v in items if v is not None})
+        root = data.pop("input_root").resolve()
+        files = data.pop("files")
+        if root != path.parent.resolve():
+            files = {str(root / key): sha for key, sha in files.items()}
+            protocol = data["protocol"]
+            for record in (protocol, *protocol["replicate_inputs"].values()):
+                if "positions" in record:
+                    record["positions"] = str(root / record["positions"])
+            if founders := protocol.get("founders"):
+                if "table" in founders:
+                    founders["table"] = str(root / founders["table"])
+                founders["scheduled_outputs"] = {str(root / k): v for k, v in founders["scheduled_outputs"].items()}
+            for profile in (data["cell"], data["compound"], data["condition"], *data["additional_profiles"]):
+                for insertion in profile["settings"].get("cell_insertions", ()):
+                    insertion["positions"] = str(root / insertion["positions"])
+        with path.open("x", encoding="utf-8") as stream:
+            yaml.safe_dump({"schema_version": 1, **data, "input_sha256": files}, stream, sort_keys=False)
+        return path
 
     @classmethod
     def from_yaml(cls, path):
         path = Path(path).resolve(strict=True)
+        if path.is_dir():
+            files = [p for p in (path / "experiment.yaml", path / "study.yaml") if p.is_file()]
+            if len(files) != 1:
+                raise ValueError(f"Expected one experiment.yaml or study.yaml in {path}, or pass a file")
+            path, = files
         root = path.parent
-        data = read_input(path)
+        nodes = {}
+        data = read_input(path, nodes=nodes)
         if data.pop("schema_version") != 1:
             raise ValueError("Unsupported study schema")
         files = {path.name: fingerprint(path)}
@@ -402,19 +467,24 @@ class WellStudy:
         ):
             raise ValueError("input_sha256 must map input paths to fingerprints")
         files.update(declared_hashes)
-        def document(doc, parser):
+        def document(doc, parser, location):
+            source = f"{path}#{location}"
             if isinstance(doc, str):
+                source = str(root / doc)
                 files[doc] = fingerprint(root / doc)
+                if parser == Profile.read:
+                    return Profile.from_yaml(source)
                 doc = read_input(root / doc)
-            return parser(doc)
+            return Profile.read(doc, source=source, nodes=nodes) if parser == Profile.read else parser(doc)
 
         for key, parser in (("protocol", WellProtocol.read), ("cell", Profile.read), ("compound", Profile.read),
                             ("condition", Profile.read), ("observation", ObservationPlan.read)):
-            data[key] = document(data[key], parser)
+            data[key] = document(data[key], parser, key)
         extra = data.pop("additional_profiles", [])
         if not isinstance(extra, list):
             raise ValueError("additional_profiles must be a list of profile files or records")
-        data["additional_profiles"] = tuple(document(doc, Profile.read) for doc in extra)
+        data["additional_profiles"] = tuple(
+            document(doc, Profile.read, f"additional_profiles/{i}") for i, doc in enumerate(extra))
         return cls(**data, files=files, input_root=root)
 
     def __post_init__(self):
@@ -463,7 +533,7 @@ class WellStudy:
         p, plan = self.protocol, self.observation
         files = self._inputs()
         profiles = resolve_profiles(self.cell, self.compound, self.condition, *self.additional_profiles)
-        combinations = itertools.product(profiles, p.volumes_ml)
+        combinations = ((profile, volume) for profile in profiles for volume in p.volumes_ml)
         for variant, ((settings, coverage), volume) in enumerate(combinations):
             overall = settings["overall"]
             if overall.get("time_units") != "min" or overall.get("space_units") not in ("micron", "um", "µm"):
@@ -596,18 +666,19 @@ class WellStudy:
                 positions, seeds, plated_cells, plating_sha256 = replicate_inputs[well.replicate]
                 initial = InitialConditions(positions=positions) if positions else InitialConditions(cells_per_type=plated_cells)
                 for seed in seeds:
-                    model_settings = copy.deepcopy(settings)
-                    for insertion in model_settings.get("cell_insertions", ()):
+                    model = Model(settings=settings, domain=domain, initial_conditions=initial,
+                                  input_root=self.input_root,
+                                  track_lineage=True, seed=seed, plate_washes=p.plate_washes or None,
+                                  plate_surface=p.plate_surface)
+                    for insertion in model.settings.get("cell_insertions", ()):
                         source_identity = str((self.input_root / insertion["positions"]).resolve())
                         replacement_path = scheduled_paths_by_replicate.get(well.replicate, {}).get(source_identity)
                         if replacement_path is not None:
                             insertion["positions"] = replacement_path
-                    model = Model(settings=model_settings, domain=domain, initial_conditions=initial,
-                                  input_root=self.input_root,
-                                  track_lineage=True, seed=seed, plate_washes=p.plate_washes or None,
-                                  plate_surface=p.plate_surface)
                     model.duration = (duration - 0.5) * dt
                     model.settings["save"] = {"full_data": {"enable": True, "interval": plan.interval_min}}
+                    if plan.flux_output == "well":
+                        model.settings["save"]["full_data"]["flux_columns"] = plan.requested_flux_columns()
                     if not well.doses_nM.keys() <= fields.keys():
                         raise ValueError("A well dose names an unknown substrate")
                     if p.track_medium:
@@ -672,114 +743,17 @@ class WellStudy:
     def run(self, output, *, executable, backend, revision, capacity, diagnostic=False, checkpoint_interval=None,
             temporary_snapshots=None):
         """Validate all native inputs before advancing a well. Diagnostic runs retain every open assumption."""
-        from .well_observations import observe_well, write_rows
+        prepared = self.prepare(output, executable=executable, backend=backend, revision=revision,
+                                capacity=capacity, diagnostic=diagnostic, checkpoint_interval=checkpoint_interval,
+                                temporary_snapshots=temporary_snapshots)
+        return prepared.execute()
 
-        root = Path(output).resolve()
-        binary = Path(executable).resolve(strict=True)
-        if not backend or not revision or type(capacity) is not int or capacity < max(1, self.protocol.plated_cells):
-            raise ValueError("Record backend, revision and sufficient native capacity")
-        if checkpoint_interval is not None and (not math.isfinite(checkpoint_interval) or checkpoint_interval <= 0):
-            raise ValueError("Invalid checkpoint clock")
-        if temporary_snapshots is not None and not Path(temporary_snapshots).is_dir():
-            raise ValueError("Temporary snapshot storage requires an existing scratch directory")
-        cases = list(self.resolve())
-        root.mkdir(parents=True)
-        metadata = {"schema_version": 1, "protocol": asdict(self.protocol), "observation": asdict(self.observation),
-                    "seeds": self.seeds, "inventories": self.inventories, "diagnostic": diagnostic,
-                    "binary_sha256": fingerprint(binary), "backend": backend, "revision": revision,
-                    "capacity": capacity, "checkpoint_interval": checkpoint_interval, "cases": [],
-                    "retain_snapshots": temporary_snapshots is None, "replicate_inputs": {}}
-        for replicate in sorted({case.well.replicate for case in cases}):
-            entries = [case for case in cases if case.well.replicate == replicate]
-            metadata["replicate_inputs"][replicate] = {
-                "positions": entries[0].positions,
-                "positions_sha256": entries[0].plating_sha256,
-                "resolved_count": entries[0].plated_cells,
-                "seeds": sorted({case.seed for case in entries}),
-            }
-        for case in cases:
-            directory = root / case.key
-            directory.mkdir(parents=True)
-            model = case.model.to_yaml()
-            (directory / "model.yaml").write_text(model, encoding="utf-8")
-            (directory / "coverage.json").write_text(canonical(case.coverage), encoding="utf-8")
-            metadata["cases"].append({"path": case.key, "well": case.well.name, "replicate": case.well.replicate,
-                                      "variant": case.variant, "volume_ml": case.volume_ml, "seed": case.seed,
-                                      "plating_input": {"path": case.positions, "sha256": case.plating_sha256,
-                                                        "resolved_count": case.plated_cells},
-                                      "input_sha256": case.inputs,
-                                      "founder_materialization": [asdict(row) for row in case.founders],
-                                      "model_sha256": digest(model.encode()), "coverage_sha256":
-                                      fingerprint(directory / "coverage.json"), "evidence": case.coverage["status"]})
-        reused = {}
-        for identity in metadata["cases"]:
-            source = identity["plating_input"]
-            key = (source["sha256"], identity["seed"], identity["variant"])
-            group = reused.setdefault(key, {"sha256": source["sha256"], "seed": identity["seed"],
-                                            "paths": set(), "replicates": set(), "cases": []})
-            if source["path"]:
-                group["paths"].add(source["path"])
-            group["replicates"].add(identity["replicate"])
-            group["cases"].append(identity["path"])
-        metadata["starting_input_reuse"] = [
-            {"sha256": row["sha256"], "seed": row["seed"], "paths": sorted(row["paths"]),
-             "replicates": sorted(row["replicates"]), "cases": row["cases"],
-             "cross_replicate": len(row["replicates"]) > 1}
-            for row in reused.values() if len(row["cases"]) > 1
-        ]
-        manifest = canonical(metadata)
-        (root / "study.json").write_text(manifest, encoding="utf-8")
-        if not diagnostic and any(case.coverage["status"] == "open" for case in cases):
-            raise ValueError(f"Open inputs. Review coverage.json under {root} before requesting a diagnostic run")
-        for case in cases:
-            directory = root / case.key
-            with (directory / "validation.log").open("x", encoding="utf-8") as log:
-                subprocess.run([str(binary), "--validate", str(directory / "model.yaml")],
-                               check=True, stdout=log, stderr=subprocess.STDOUT)
-        observations, performance = [], []
-        for case, identity in zip(cases, metadata["cases"], strict=True):
-            directory = root / case.key
-            path = directory / "model.yaml"
-            if fingerprint(path) != identity["model_sha256"] or any(
-                fingerprint(self.input_root / k) != v for k, v in case.inputs.items()
-            ):
-                raise ValueError("Frozen study inputs changed during execution")
-            if temporary_snapshots is not None:
-                (directory / "native").mkdir()
-            storage = (tempfile.TemporaryDirectory(dir=temporary_snapshots, prefix="physicell-")
-                       if temporary_snapshots is not None else nullcontext(directory))
-            started = perf_counter()
-            with storage as work:
-                run = Path(work) / "native"
-                command = [str(binary), str(path), "--run-dir", str(run), "--snapshots", "on",
-                           "--snapshot-format", "compact", "--capacity", str(capacity)]
-                if checkpoint_interval is not None:
-                    command.extend(("--checkpoint", str(directory / "native" / "latest.pc"), "--checkpoint-interval", str(checkpoint_interval)))
-                with (directory / "native.log").open("x", encoding="utf-8") as log:
-                    subprocess.run(command, check=True, stdout=log, stderr=subprocess.STDOUT)
-                analysis_start = perf_counter()
-                result = _read_result(run, None)
-                if temporary_snapshots is not None:
-                    for event_log in run.glob("*.csv"):
-                        shutil.copyfile(event_log, directory / "native" / event_log.name)
-                dt = float(case.model.settings["overall"]["dt_diffusion"])
-                frames = _assay_frames(result.snapshots, dt, round(self.observation.interval_min / dt),
-                                       round(self.protocol.end_min / dt))
-                observations.extend(observe_well(self, case, directory, frames))
-                del frames
-            finished = perf_counter()
-            performance.append({"path": case.key, "wall_seconds": result.simulation_wall_seconds,
-                                "cli_seconds": analysis_start - started, "analysis_seconds": finished - analysis_start,
-                                "seconds_per_simulated_hour": result.simulation_wall_seconds * 60 / self.protocol.end_min,
-                                "final_cells": result.cell_count})
-        columns = None
-        if self.observation.mode == "sampled_fields":
-            columns = list(dict.fromkeys(key for row in observations for key in row))
-        write_rows(root / "predictions.csv", observations, columns=columns)
-        write_rows(root / "runtime.csv", performance)
-        receipt = {"study_sha256": digest(manifest.encode()), "predictions_sha256": fingerprint(root / "predictions.csv")}
-        (root / "complete.json").write_text(canonical(receipt), encoding="utf-8")
-        return root / "predictions.csv"
+    def prepare(self, output, *, executable, backend, revision, capacity, diagnostic=False, checkpoint_interval=None,
+                temporary_snapshots=None):
+        """Freeze and validate all variants without launching a simulation."""
+        return prepare_study(self, output, executable=executable, backend=backend, revision=revision,
+                             capacity=capacity, diagnostic=diagnostic, checkpoint_interval=checkpoint_interval,
+                             temporary_snapshots=temporary_snapshots)
 
     @staticmethod
     def _validate_founder_fields(settings, plan):
@@ -830,26 +804,9 @@ class WellStudy:
         return plan
 
 
-def main():
-    import argparse
-
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("study", type=Path)
-    parser.add_argument("output", type=Path)
-    parser.add_argument("--executable", type=Path, required=True)
-    parser.add_argument("--backend", required=True)
-    parser.add_argument("--revision", required=True)
-    parser.add_argument("--capacity", type=int, required=True)
-    parser.add_argument("--checkpoint-interval", type=float)
-    parser.add_argument("--temporary-snapshots", type=Path, metavar="DIR",
-                        help="Use scratch for frames and discard them after analysis. Keep events, tables and checkpoints.")
-    parser.add_argument("--diagnostic", action="store_true", help="Allow explicitly labeled provisional inputs")
-    args = parser.parse_args()
-    result = WellStudy.from_yaml(args.study).run(args.output, executable=args.executable, backend=args.backend,
-        revision=args.revision, capacity=args.capacity, diagnostic=args.diagnostic,
-        checkpoint_interval=args.checkpoint_interval, temporary_snapshots=args.temporary_snapshots)
-    print(result)
-
-
 if __name__ == "__main__":
-    main()
+    import sys
+
+    from .cli import main
+
+    main(["run", *sys.argv[1:]])

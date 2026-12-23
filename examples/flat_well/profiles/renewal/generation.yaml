@@ -1,0 +1,108 @@
+schema_version: 1
+cell: cell.yaml
+compound: ../gemcitabine.yaml
+condition: ../gemcitabine-numerical.yaml
+protocol:
+  name: synthetic-cell
+  revision: '1'
+  area_um2: 10000
+  volumes_ml: [1.0e-05]
+  plated_cells: 1
+  treatment_min: 60
+  end_min: 5190
+  exchanges:
+  - time_min: 60
+    fraction: 1
+    fresh_nM: {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
+      drug: dose, mitogen: 40}
+    action: replace
+  - time_min: 720
+    fraction: 1
+    fresh_nM: {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
+      drug: dose, mitogen: 40}
+    action: replace
+  wells:
+  - name: vehicle
+    replicate: numerical-1
+    doses_nM: {drug: 0}
+    control: vehicle
+  evidence: {status: synthetic, source: Numerical perturbations specified with this example, condition: Closed mixed bath
+      with synthetic epithelial cells, method: Exercise independent transport and target mechanisms, uncertainty: Unknown
+      in biological cells, conversion: Values specified directly in the stated units}
+  initial_nM: {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
+    drug: 0, mitogen: 40}
+  replicate_inputs: {}
+  mesh_xy: [1, 1]
+  mixing: vertically_mixed
+  gas_transfer: []
+  track_medium: false
+  plate_washes: []
+  liquid_events: []
+  liquid_layers: 1
+  surface_gases: []
+  circulation: []
+observation:
+  revision: '1'
+  interval_min: 30
+  phase_codes: {G1: 4, S: 10, G2: 12, M: 13}
+  bins:
+    g1: [G1]
+    sg2: [S, G2, M]
+  metrics: [relative_population, sg2_fraction, live_cells, death_onset, drug_nM]
+  holdouts: []
+  evidence: {status: synthetic, source: Numerical perturbations specified with this example, condition: Closed mixed bath
+      with synthetic epithelial cells, method: Exercise independent transport and target mechanisms, uncertainty: Unknown
+      in biological cells, conversion: Values specified directly in the stated units}
+  bands: {}
+  fields: []
+  cell_readouts: [current_phase, total_volume, chemical_pool_ATP, chemical_pool_ADP, chemical_pool_CDP, chemical_pool_dCTP,
+    chemical_pool_CDK2, chemical_pool_CDC7_immature, chemical_pool_CDC7, chemical_pool_RNR, mcm_phosphorylated_fraction, fired_origins,
+    replication_progress]
+  local_field_substrates: []
+  transition_readouts: []
+  phase_lag_min: 0
+  death_lag_min: 0
+  excluded_ids: []
+  sampling: pre_exchange
+  mode: whole_well
+  sample_times_min: []
+  exchange_sides: {}
+  carry_exchange_cells: false
+  baseline_rule: treatment_pre
+  field_weights: {}
+  count_denominator: live_cells
+  phase_denominator: live_cells
+  flux_output: all
+seeds: [17]
+inventories: {drug: drug, amino_acids: residues, cdp_precursor: cytidine, adenylate_precursor: adenosine}
+additional_profiles:
+- name: sustained
+  revision: '1'
+  evidence: {status: synthetic, source: Synthetic epithelial inputs in profiles/components/renewal.yaml, condition: Planar
+      asynchronous cells in a mixed bath, method: Finite precursors and ATP shared by translation and chemical reactions,
+    uncertainty: Biological values unknown, conversion: fmol and whole-cell mM unless an explicit compartment fraction is
+      supplied}
+  replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/species/CDC7/initial_fmol, /cell_definitions/epithelial/phenotype/metabolism/uptake/glucose/max_rate,
+    /cell_definitions/epithelial/phenotype/metabolism/uptake/oxygen/max_rate, /cell_definitions/epithelial/phenotype/metabolism/membrane/amino_acids/kin,
+    /cell_definitions/epithelial/phenotype/metabolism/membrane/cdp_precursor/kin, /cell_definitions/epithelial/phenotype/metabolism/atp/coupling/max_recharges_per_carrier_per_min,
+    /cell_definitions/epithelial/phenotype/protein_synthesis/capacity_fmol_residues_per_min, /cell_definitions/epithelial/phenotype/protein_synthesis/proteins/bulk_protein/synthesis_fmol_per_min]
+  settings:
+    cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+          - {name: CDC7, initial_fmol: 0}
+        metabolism:
+          uptake:
+          - {substrate: glucose, max_rate: 1.6}
+          - {substrate: oxygen, max_rate: 1.6}
+          membrane:
+          - {substrate: amino_acids, kin: 8}
+          - {substrate: cdp_precursor, kin: 2}
+          atp:
+            coupling: {max_recharges_per_carrier_per_min: 2}
+        protein_synthesis:
+          capacity_fmol_residues_per_min: 1
+          proteins:
+          - {name: bulk_protein, synthesis_fmol_per_min: 0.0013}

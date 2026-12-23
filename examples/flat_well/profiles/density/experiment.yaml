@@ -1,0 +1,85 @@
+study: ../../study.yaml
+arms:
+  contact:
+    profiles:
+    - name: contact-profile
+      revision: '1'
+      evidence: {status: synthetic, source: 'https://www.nature.com/articles/s42003-026-09590-2', condition: Numerical
+          contact inhibition controls, method: Test contact-dependent phosphorylation competing with YAP reactivation,
+        uncertainty: Synthetic inputs only, conversion: 'Rates in minutes, concentrations in mM and amounts
+          in fmol'}
+      replaces: [/microenvironment_setup/substrates/mitogen/initial_condition]
+      settings:
+        microenvironment_setup:
+          substrates:
+          - {name: mitogen, initial_condition: 2.0e-06}
+        cell_definitions:
+        - name: epithelial
+          phenotype:
+            mechanics: {cell_cell_repulsion_strength: 1, cell_cell_adhesion_strength: 0}
+            intracellular_chemistry:
+              species:
+              - name: active_YAP_TEAD
+                initial_fmol: 0.0002
+                inventory: {YAP: 1}
+              - {name: mitogen_receptor, initial_fmol: 3.0e-05}
+              - name: phospho_YAP
+                inventory: {YAP: 1}
+              reactions:
+              - name: D_CDK_production
+                regulators:
+                - {source: species, name: mitogen_receptor, effect: activate, half: 1.2e-05, units: mM, hill: 1}
+              - name: contact_dependent_inactivation
+                law: first_order
+                driver: active_YAP_TEAD
+                rate: 0.1
+                reactants: {active_YAP_TEAD: 1}
+                products: {phospho_YAP: 1}
+                regulators:
+                - {source: membrane_contacts, effect: activate, half: 2, units: cells, hill: 1}
+              - name: YAP_reactivation
+                law: first_order
+                driver: phospho_YAP
+                rate: 0.01
+                reactants: {phospho_YAP: 1}
+                products: {active_YAP_TEAD: 1}
+              - name: TEAD_receptor_production
+                rate: 2.0e-06
+                external: true
+                products: {mitogen_receptor: 1}
+                regulators:
+                - {source: species, name: active_YAP_TEAD, effect: activate, half: 2.0e-05, units: mM, hill: 1}
+              - name: receptor_turnover
+                law: first_order
+                driver: mitogen_receptor
+                rate: 0.01
+                external: true
+                reactants: {mitogen_receptor: 1}
+              - name: p27_removal
+                law: first_order
+                driver: p27
+                rate: 0.05
+                external: true
+                reactants: {p27: 1}
+                regulators:
+                - {source: species, name: mitogen_receptor, effect: activate, half: 1.2e-05, units: mM, hill: 1}
+                - {source: substrate, name: mitogen, effect: activate, half: 1.0e-05, units: mM, hill: 1}
+    protocol:
+      positions: profiles/density/positions.csv
+      plated_cells: 9
+      treatment_min: 0
+      end_min: 60
+      wells:
+      - name: vehicle
+        replicate: numerical-1
+        control: vehicle
+        doses_nM: {drug: 0}
+      exchanges:
+      - time_min: 0
+        fraction: 1
+        fresh_nM: {drug: dose, mitogen: 2}
+    observation:
+      holdouts: []
+      density: {radius_um: 32, pixel_um: 0.5}
+      cell_readouts: [chemical_pool_cyclin_D_CDK46, chemical_pool_p27, chemical_pool_phospho_Rb, chemical_pool_mitogen_receptor,
+        current_phase, total_volume, membrane_contacts, chemical_pool_active_YAP_TEAD, chemical_pool_phospho_YAP]

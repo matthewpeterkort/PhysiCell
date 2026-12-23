@@ -1,10 +1,10 @@
 #pragma once
 
-#include "simulation/field.h"
+#include "simulation/field/device.h"
 #include "gpu/host_device.h"
 
-#include "simulation/cell.h"
-#include "simulation/field.h"
+#include "simulation/cell/types.h"
+#include "simulation/field/device.h"
 
 namespace BioFVM
 {

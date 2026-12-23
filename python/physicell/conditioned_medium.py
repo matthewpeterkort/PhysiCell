@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .biology import _positive
+from ._settings import _positive
 from .fluid import LiquidEvent, WellFluid, liquid_receipts
 from .model import Model
 from .snapshot import Snapshot

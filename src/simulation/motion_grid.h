@@ -2,7 +2,7 @@
 
 #include "gpu/host_device.h"
 
-#include "cell.h"
+#include "simulation/cell/types.h"
 
 #include <algorithm>
 

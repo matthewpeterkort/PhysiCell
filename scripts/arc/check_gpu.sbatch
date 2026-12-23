@@ -40,7 +40,6 @@ cp -R \
     "$checkout/make" \
     "$checkout/pyproject.toml" \
     "$checkout/src" \
-    "$checkout/extensions" \
     "$checkout/tests" \
     "$checkout/python" \
     "$checkout/scripts" \
@@ -48,7 +47,7 @@ cp -R \
     "$work/"
 cd "$work"
 export PYTHONPATH="$PWD/python:${PYTHONPATH:-}"
-build_id=$(find Makefile make src extensions -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
+build_id=$(find Makefile make src -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
 
 printf 'GPU checks for Slurm job %s, source %s\n' "$SLURM_JOB_ID" "$build_id"
 

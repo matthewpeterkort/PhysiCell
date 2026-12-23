@@ -20,9 +20,9 @@ from physicell import (
     Substrate,
     TimeSettings,
 )
+from physicell.experiments import StudySet
 from physicell.study import WellStudy
 
-from examples.flat_well.study_controls import CASES, perturbation
 from examples.glioblastoma.prepare import INPUTS, prepare
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -33,7 +33,9 @@ METABOLISM = ROOT / "examples/metabolism/model.yaml"
 STUDY = ROOT / "examples/flat_well/study.yaml"
 PROFILES = STUDY.parent / "profiles"
 # The study runners compose these into native models before --validate.
-STUDY_RECIPES = {STUDY, *(STUDY.parent / name for name in (
+STUDY_RECIPES = {STUDY, *(STUDY.parent / "entry").glob("*.yaml"), *(STUDY.parent / "feedback").glob("*.yaml"), *(STUDY.parent / name for name in (
+    "entry-comparison.yaml", "entry-interaction.yaml", "controls.yaml", "reentry_study.yaml",
+    "spindle_licensing.yaml", "baseline-experiment.yaml", "plate-controls.yaml", "spreading-controls.yaml", "liquid-controls.yaml",
     "baseline.yaml", "multigeneration.yaml", "variation.yaml", "neighborhood.yaml", "g1-challenge.yaml",
     "damage-response.yaml", "stress-renewal.yaml", "rechallenge.yaml", "withdrawal.yaml"))}
 MODELS = sorted(
@@ -141,15 +143,15 @@ def test_default_model_is_the_bundled_example():
 
 
 def test_native_inputs_composed_from_assay_components(tmp_path):
-    from examples.flat_well.density_study import density_study
-    from examples.flat_well.fork_pulse import pulse_study
-    from examples.flat_well.independent_inputs import dck_model
+    from chemistry_fixtures import dck_model
+    from physicell.composition.model import assemble
 
-    density = density_study(tmp_path / "density", spacing=15, repulsion=1, mitogen=2, yap=0.0002,
-                            contact_inhibition=True)
     positions = tmp_path / "enzyme.csv"
     positions.write_text("x,y,z,type,pool_fmol.parent\n20,100,0,compartment,0.1\n")
-    for model in (dck_model(positions), next(density.resolve()).model, next(pulse_study().resolve()).model):
+    feedback, _ = assemble(STUDY.parent / "feedback/model.yaml")
+    pulse = WellStudy.from_yaml(PROFILES / "components/fork-pulse.yaml")
+    density = StudySet.from_yaml(PROFILES / "density/experiment.yaml").arm("contact")
+    for model in (feedback, dck_model(positions), next(density.resolve()).model, next(pulse.resolve()).model):
         path = tmp_path / "composed.yaml"
         path.write_text(model.to_yaml())
         result = validate("--validate", path)
@@ -159,8 +161,7 @@ def test_native_inputs_composed_from_assay_components(tmp_path):
 def test_all_study_profiles_resolve_to_valid_native_models(tmp_path):
     reference = WellStudy.from_yaml(STUDY)
     profiles = set()
-    for case in CASES:
-        study = perturbation(reference, case)
+    for case, study in StudySet.from_yaml(STUDY.parent / "controls.yaml").studies():
         profiles.update(profile.name for profile in (study.cell, study.compound, study.condition))
         for resolved in study.resolve():
             path = tmp_path / f"{case}-{resolved.well.name}.yaml"
@@ -183,6 +184,12 @@ def test_models(model, tmp_path):
     cwd = ROOT
     if model == GLIOBLASTOMA:
         prepare(tmp_path / INPUTS)
+        config = Model.from_yaml(model, input_root=ROOT)
+        generated = tmp_path / "glioblastoma.yaml"
+        config.configure_initial_conditions(InitialConditions(positions=tmp_path / INPUTS / "tumor.csv"))
+        config.settings["cell_insertions"][0]["positions"] = str(tmp_path / INPUTS / "dose.csv")
+        generated.write_text(config.to_yaml())
+        model = generated
         cwd = tmp_path
     output = tmp_path / "unused"
     result = validate("--validate", model, "--run-dir", output, "--snapshots", "on", cwd=cwd)
@@ -647,25 +654,13 @@ def test_rule_aliases_share_one_target(tmp_path):
     assert "Duplicate signal nutrient for behavior cycle entry" in result.stderr
 
 
-@pytest.mark.parametrize(
-    "key,value",
-    [
-        ("exchange_after_kill", "gradual"),
-        ("direction_distribution", "uniform"),
-        ("max_motile_occupancy", "0"),
-        ("max_motile_occupancy", "-1"),
-    ],
-)
-def test_invalid_glioblastoma_options(tmp_path, key, value):
-    prepare(tmp_path / INPUTS)
-    model = tmp_path / "invalid.yaml"
-    config = yaml.load(GLIOBLASTOMA.read_text(), Loader=yaml.BaseLoader)
-    extension = config["extensions"]["glioblastoma"]
-    section = extension["tumor"] if key == "exchange_after_kill" else extension["car_t_cells"][0]
-    section[key] = value
-    model.write_text(yaml.safe_dump(config, sort_keys=False))
-    result = validate("--validate", model, cwd=tmp_path)
-    assert result.returncode != 0 and key in result.stderr, result
+def test_retired_model_extension_is_rejected(tmp_path):
+    source = tmp_path / "legacy.yaml"
+    source.write_text("extensions: {glioblastoma: {}}\n")
+    result = validate("--validate", source)
+    assert result.returncode != 0 and "Compiled model extensions have been removed" in result.stderr
+    with pytest.raises(ValueError, match="Compiled model extensions have been removed"):
+        Model.from_yaml(source)
 
 
 def test_imported_overrides_cannot_write_a_snapshot(tmp_path):
@@ -1028,7 +1023,7 @@ def test_protein_synthesis_rejects_invalid_native_configuration(tmp_path):
 
 @pytest.mark.parametrize("compound", ["gemcitabine", "palbociclib"])
 def test_full_protein_well_uses_supported_native_inputs(tmp_path, compound):
-    from examples.flat_well.protein_study import paired_study
+    from renewal_fixtures import paired_study
 
     case = next(paired_study(compound).resolve())
     model = tmp_path / "protein-well.yaml"
@@ -1062,10 +1057,7 @@ def test_native_recovery_components_validate_species_and_rates(tmp_path):
 
 
 def test_native_origin_loading_requires_balanced_pools_and_valid_capacity(tmp_path):
-    from examples.flat_well.gross_study import gross_study
-
-    (tmp_path / "concentrations.csv").write_text("Gemcitabine,0,30\n")
-    study = gross_study(tmp_path, replication_control=True, bax_traffic=True)
+    study = WellStudy.from_yaml(PROFILES / "renewal/tile.yaml")
     data = yaml.safe_load(next(study.resolve()).model.to_yaml())
     path = tmp_path / "origins.yaml"
     path.write_text(yaml.safe_dump(data))
@@ -1148,18 +1140,6 @@ def test_native_csv_counted_pool_override_requires_integral_molecules(tmp_path):
     assert "Measured binomial pool requires an integral" in result.stderr
 
 
-def test_native_tile_plating(tmp_path):
-    from examples.flat_well.gross_tile import diagnostic_tile
-
-    (tmp_path / "concentrations.csv").write_text("Gemcitabine,0,30\n")
-    tile = diagnostic_tile(tmp_path, tmp_path / "plating.csv", cells=8, seed=17,
-                           wells=["R1-T2"], execute_sites=4)
-    path = tmp_path / "tile.yaml"
-    path.write_text(next(tile.resolve()).model.to_yaml())
-    result = validate("--validate", path)
-    assert result.returncode == 0, result.stderr
-
-
 def test_measured_volume_rejects_a_second_writer(tmp_path):
     config = yaml.load(SOURCE.read_text(), Loader=yaml.BaseLoader)
     cells = tmp_path / "cells.csv"
@@ -1174,35 +1154,17 @@ def test_measured_volume_rejects_a_second_writer(tmp_path):
     assert "Multiple writers" in result.stderr
 
 
-@pytest.mark.parametrize("challenge", ["bax", "transcript", "restored", "withdrawn", "capture", "enzyme_history", "stress_response"])
-def test_matched_heterogeneity_recipes_validate_as_native_inputs(tmp_path, challenge):
-    from examples.flat_well.variation import comparison
-
-    (tmp_path / "concentrations.csv").write_text("Gemcitabine,0,0.25,1,2.5,5,10,30,100\n")
-    studies = dict(comparison(tmp_path, STUDY.parent / "variation_plate.csv", tmp_path, challenge, seeds=(17,)))
-    vehicle, drug = studies["lognormal-empirical"].resolve()
-    assert vehicle.plating_sha256 == drug.plating_sha256
-    for case in (vehicle, drug):
-        path = tmp_path / f"{case.well.name}.yaml"
-        path.write_text(case.model.to_yaml())
-        result = validate("--validate", path)
-        assert result.returncode == 0, result.stderr
-
-
-def test_neighborhood_recipe_validates_as_native_input(tmp_path):
-    from physicell.study_profiles import read_input
-
-    from examples.flat_well.neighborhood import NeighborhoodControl, build_study, write_plating
-
-    config = STUDY.parent / "neighborhood.yaml"
-    positions = write_plating(STUDY.parent / "study_cells.csv", tmp_path / "plate.csv",
-                              cells=64, side_um=200, position_assignment="fixed")
-    control = NeighborhoodControl("resolved", 1, 100, "fixed", "enabled")
-    study = build_study(WellStudy.from_yaml(STUDY), config, read_input(config), control, positions, cells=64)
-    path = tmp_path / "neighborhood.yaml"
-    path.write_text(next(study.resolve()).model.to_yaml())
-    result = validate("--validate", path)
-    assert result.returncode == 0, result.stderr
+@pytest.mark.parametrize("recipe", ["neighborhood", "reentry_study", "spindle_licensing", "rechallenge",
+                                     "baseline-experiment", "plate-controls", "spreading-controls", "liquid-controls"])
+def test_study_sets_validate_as_native_inputs(tmp_path, recipe):
+    for name, study in StudySet.from_yaml(STUDY.parent / f"{recipe}.yaml").studies():
+        plates = {}
+        for case in study.resolve():
+            assert case.plating_sha256 == plates.setdefault(case.well.replicate, case.plating_sha256)
+            path = tmp_path / f"{name}.yaml"
+            path.write_text(case.model.to_yaml())
+            result = validate("--validate", path)
+            assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize("value, valid", [(True, False), (1.9, False), (0, False), (1025, False), (1, True), (1024, True)])
@@ -1220,13 +1182,9 @@ def test_native_chemistry_clock(tmp_path, value, valid):
                                      "handoff", "bad_km", "double_weight", "replicase_pool",
                                      "pore_fraction", "pore_sink", "pore_reverse"])
 def test_damage_response_rejects_invalid_native_input(tmp_path, defect):
-    from examples.flat_well.variation import comparison
+    from chemistry_fixtures import damage_response_model
 
-    (tmp_path / "concentrations.csv").write_text("Gemcitabine,0,0.25,1,2.5,5,10,30,100\n")
-    base = STUDY.parent
-    study = dict(comparison(tmp_path, base / "variation_plate.csv", tmp_path, "response",
-                            config=base / "damage-response.yaml", seeds=(17,)))["lognormal-empirical"]
-    model = yaml.safe_load(next(study.resolve()).model.to_yaml())
+    model = yaml.safe_load(damage_response_model().to_yaml())
     phenotype = model["cell_definitions"][0]["phenotype"]
     network = phenotype["intracellular_chemistry"]
     forks = network["replication"]["forks"]

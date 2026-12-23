@@ -1,9 +1,9 @@
 #include <gtest/gtest.h>
 
 #include "components/batches.h"
-#include "simulation/cell/phase_duration.h"
+#include "simulation/primitives/time/phase_duration.h"
 #include "simulation/rule_program.h"
-#include "numerics/vector_math.h"
+#include "simulation/numerics/vector_math.h"
 
 #include <algorithm>
 #include <array>

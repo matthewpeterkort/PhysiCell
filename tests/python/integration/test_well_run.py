@@ -317,3 +317,26 @@ def test_invalid_spreading_is_rejected(tmp_path, invalid):
     result = launch(ROOT / "project_gpu", "--validate", path, timeout=30)
     assert result.returncode != 0
     assert any(word in (result.stderr + result.stdout).lower() for word in ("plate", "spreading", "traction", "units"))
+
+
+def test_many_wash_receipts_match_one_removal_ledger(tmp_path):
+    from math import fsum
+
+    model = Model.from_yaml(EXAMPLE, input_root=ROOT)
+    plate = tmp_path / "cells.csv"
+    plate.write_text("x,y,z,type\n" + "".join(f"{10 + 20*i},{10 + 20*j},0,suspended\n"
+                                               for i in range(16) for j in range(16))
+                     + "350,350,0,bound\n")
+    model.settings["domain"].update(x_max=400, y_max=400, dx=400, dy=400)
+    model.settings["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=plate.name)
+    path = tmp_path / "large.yaml"
+    path.write_text(model.to_yaml())
+    out = tmp_path / "wash"
+    result = launch(ROOT / "project_gpu", path, "--capacity", "512", "--run-dir", out, "--snapshots", "on")
+    assert result.returncode == 0, result.stderr + result.stdout
+    records = table(out / "wash_cargo.csv")
+    state = Snapshot(out / "final.json").well_material_fmol()["removed"]
+    for name in ("chemical_pool_retained", "membrane_tracer"):
+        items = [float(row["amount_fmol"]) for row in records if row["quantity"] == name]
+        assert len(items) == 256
+        assert state[name] == pytest.approx(fsum(items), rel=1e-12)

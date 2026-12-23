@@ -7,11 +7,7 @@ from collections import Counter
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 
-from .biology import _positive
-
-
-def _number(value):
-    return float(value) if isinstance(value, str) else value
+from ._settings import _number, _positive, _record
 
 
 def _name(value):
@@ -32,11 +28,6 @@ def _rates(entry):
     _name(entry.solute)
     for key in ("association_per_mM_min", "dissociation_per_min"):
         _positive(key, getattr(entry, key), zero_ok=True)
-
-
-def _read_rates(row):
-    return {k: _number(v) if k.endswith(("_min", "_fmol", "_um2", "_occupancy")) else v
-            for k, v in row.items()}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -88,10 +79,11 @@ class SurfaceBinding:
 
     @classmethod
     def read(cls, row):
-        settings = _read_rates(row)
+        settings = dict(row)
         if "site_weights" in settings:
             settings["site_weights"] = tuple(_number(x) for x in settings["site_weights"])
-        return cls(**settings)
+        return _record(cls, settings, numbers=("initial_occupancy", "association_per_mM_min", "dissociation_per_min",
+                                               "loss_per_min", "capacity_fmol", "capacity_fmol_per_um2"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -113,9 +105,9 @@ class ExtracellularConversion:
 
     @classmethod
     def read(cls, row):
-        settings = _read_rates(row)
-        settings["products"] = {k: _number(v) for k, v in row["products"].items()}
-        return cls(**settings)
+        values = dict(row)
+        values["products"] = {k: _number(v) for k, v in row["products"].items()}
+        return _record(cls, values, numbers=("rate_per_min",))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -188,13 +180,12 @@ class ExtracellularChemistry:
     @classmethod
     def read(cls, row):
         data = dict(row)
-        if isinstance(data["substeps"], str):
-            data["substeps"] = int(data["substeps"])
         data["inventories"] = {k: {tag: _number(n) for tag, n in v.items()} for k, v in data["inventories"].items()}
-        data["binding"] = tuple(MobileBinding(**_read_rates(p)) for p in data.get("binding", ()))
+        data["binding"] = tuple(_record(MobileBinding, p, numbers=("association_per_mM_min", "dissociation_per_min"))
+                                 for p in data.get("binding", ()))
         data["adsorption"] = tuple(SurfaceBinding.read(p) for p in data.get("adsorption", ()))
         data["conversions"] = tuple(ExtracellularConversion.read(p) for p in data.get("conversions", ()))
-        return cls(**data)
+        return _record(cls, data, integers=("substeps",))
 
 
 @dataclass(frozen=True)

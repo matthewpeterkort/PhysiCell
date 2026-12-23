@@ -1,0 +1,36 @@
+schema_version: 1
+cell: ../profiles/epithelial.yaml
+compound: ../profiles/gemcitabine.yaml
+condition: calibration.yaml
+seeds: [17]
+inventories: {drug: drug}
+protocol:
+  name: entry-grid
+  revision: "1"
+  evidence: &synthetic
+    status: synthetic
+    source: Four-cell numerical example in examples/flat_well/study.yaml
+    condition: Synthetic epithelial cells in a closed mixed bath
+    method: Single exchange at minute 10 followed by two bath samples
+    uncertainty: Synthetic doses and arbitrary demonstration targets in observations.csv
+    conversion: Times in minutes and bath concentrations in nM
+  area_um2: 10000
+  volumes_ml: [0.000001]
+  plated_cells: 4
+  positions: ../study_cells.csv
+  treatment_min: 10
+  end_min: 20
+  exchanges:
+    - {time_min: 10, fraction: 1, fresh_nM: {drug: dose, mitogen: 40}}
+  wells:
+    - {name: vehicle, replicate: plate-1, control: vehicle, doses_nM: {drug: 0}}
+    - {name: exposure, replicate: plate-1, control: vehicle, doses_nM: {drug: 100}}
+    - {name: reserved, replicate: plate-1, control: vehicle, doses_nM: {drug: 50}}
+observation:
+  revision: "1"
+  evidence: *synthetic
+  interval_min: 5
+  phase_codes: {G1: 4, S: 10, G2: 12, M: 13}
+  bins: {g1: [G1], sg2: [S, G2, M]}
+  metrics: [drug_nM]
+  holdouts: [reserved]

@@ -8,7 +8,8 @@ PEERS ?= 2
 .PHONY: check check-molecular check-analysis check-models check-gpu check-gpu-memcheck check-multi-gpu check-gpu-parity check-precision check-precision-gpu tidy-unused
 
 HOST := $(BUILD)/tests/cpp/components/components_host.o
-CHECKS := test_diffusion test_diffusion_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive test_metabolism test_molecular_checkpoint
+REGULATION_TEST := primitives/regulation/test_regulation
+CHECKS := test_diffusion test_diffusion_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive test_metabolism test_molecular_checkpoint $(REGULATION_TEST)
 KOKKOS_CHECKS := test_diffusion test_diffusion_integration test_positions
 GTEST_SRC ?= build/googletest-src
 GTEST_SOURCE := $(GTEST_SRC)/googletest
@@ -43,25 +44,36 @@ $(NATIVE_TEST_OBJECTS): $(BUILD)/tests/cpp/%.o: tests/cpp/%.cpp $(ENGINE_RULES) 
 $(addprefix $(BUILD)/,$(CHECKS)) $(addprefix $(BUILD)/,$(addsuffix _gpu,$(KOKKOS_CHECKS))): $(GTEST_OBJECTS)
 $(addprefix $(BUILD)/,$(CHECKS)): LDLIBS += -pthread
 
-$(BUILD)/test_diffusion_integration $(BUILD)/test_diffusion_integration_gpu: $(BUILD)/src/numerics/vector_math.o
-$(BUILD)/test_checkpoint_archive: $(BUILD)/tests/cpp/test_checkpoint_archive.o $(BUILD)/src/checkpoint/archive.o $(HOST_LINK_STAMP)
+$(BUILD)/test_diffusion_integration $(BUILD)/test_diffusion_integration_gpu: $(BUILD)/src/simulation/numerics/vector_math.o
+$(BUILD)/test_checkpoint_archive: $(BUILD)/tests/cpp/test_checkpoint_archive.o $(BUILD)/src/io/checkpoint/archive.o $(HOST_LINK_STAMP)
 	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) -o $@
 
-$(BUILD)/test_matlab: $(BUILD)/src/field/matlab.o
-$(BUILD)/test_snapshot_ids: $(BUILD)/tests/cpp/test_snapshot_ids.o $(BUILD)/src/output/snapshot_ids.o $(HOST_LINK_STAMP)
+$(BUILD)/test_matlab: $(BUILD)/src/simulation/field/host/matlab.o
+$(BUILD)/test_snapshot_ids: $(BUILD)/tests/cpp/test_snapshot_ids.o $(BUILD)/src/io/snapshot/snapshot_ids.o $(HOST_LINK_STAMP)
 	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) -o $@
 
 $(BUILD)/%: $(BUILD)/tests/cpp/%.o $(HOST) $(HOST_LINK_STAMP)
+	@mkdir -p $(@D)
 	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) -o $@
 
-$(BUILD)/%_gpu: $(BUILD)/tests/cpp/%.o $(KOKKOS_COMPONENTS) $(KOKKOS_FIELD) $(BUILD)/src/field/liquid_delivery.o $(GPU_RUNTIME) $(DEVICE_LINK_STAMP)
+$(BUILD)/%_gpu: $(BUILD)/tests/cpp/%.o $(KOKKOS_COMPONENTS) $(KOKKOS_FIELD) $(BUILD)/src/simulation/field/host/liquid_delivery.o $(GPU_RUNTIME) $(DEVICE_LINK_STAMP)
 	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) -o $@
 
 check: $(addprefix $(BUILD)/,$(CHECKS))
 	@set -e; for test in $(addprefix $(BUILD)/,$(CHECKS)); do "$$test" --gtest_fail_if_no_test_linked; done
 
-check-molecular: $(BUILD)/test_molecular_checkpoint
-	$< --gtest_fail_if_no_test_linked
+check-molecular: $(BUILD)/test_molecular_checkpoint $(BUILD)/$(REGULATION_TEST)
+	@set -e; for test in $^; do "$$test" --gtest_fail_if_no_test_linked; done
+
+.PHONY: check-boundaries
+check-boundaries:
+	@$(PYTHON) scripts/check_boundaries.py --backend $(BACKEND) \
+		--host $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD)) src/python_module.cpp \
+		--device $(patsubst $(BUILD)/%.o,%.cpp,$(KOKKOS_ENGINE))
+	@set -e; for header in $$(find src/simulation/primitives -name '*.h'); do \
+		for fp32 in 0 1; do printf '#include "%s"\n' "$$header" | \
+			$(CXX) $(CPPFLAGS) -std=c++20 -Isrc -DPHYSICELL_FP32=$$fp32 -x c++ -fsyntax-only -; done; done
+	PYTHONPATH="python:tests/python$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTEST) tests/python/tools/test_boundaries.py tests/python/tools/test_gpu_boundaries.py tests/python/tools/test_study_config.py tests/python/api/test_well_study.py tests/python/api/test_composition.py
 
 check-analysis:
 	$(PYTEST) tests/python/api/test_snapshot.py tests/python/tools/test_lattice.py tests/python/tools/test_converter.py
@@ -93,14 +105,13 @@ check-gpu-with-bindings: check-kokkos $(BUILD)/test_repeated_runs_gpu python-ext
 		tests/python/integration/test_culture_run.py tests/python/integration/test_delivery_run.py tests/python/integration/test_well_geometry.py \
 		tests/python/integration/test_reservoir_run.py tests/python/integration/test_gene_expression_run.py tests/python/integration/test_mitosis_run.py \
 		tests/python/integration/test_intracellular_chemistry_run.py tests/python/integration/test_protein_synthesis_run.py \
-		tests/python/integration/test_glioblastoma.py -k "not peer_treatment"
+		tests/python/integration/test_well_workloads.py tests/python/integration/test_compartments.py tests/python/integration/test_feedback.py
 
 check-gpu-memcheck: project_gpu
-	$(PYTEST) --require-gpu --memcheck tests/python/integration/test_column_storage.py tests/python/integration/test_checkpoint.py::test_restart_without_snapshots \
-		tests/python/integration/test_glioblastoma.py::test_docking_before_and_after_a_kill
+	$(PYTEST) --require-gpu --memcheck tests/python/integration/test_column_storage.py tests/python/integration/test_checkpoint.py::test_restart_without_snapshots
 
 check-multi-gpu: project_gpu
-	$(PYTEST) --require-gpu --gpus $(PEERS) tests/python/integration/test_multi_gpu.py tests/python/integration/test_glioblastoma.py::test_peer_treatment
+	$(PYTEST) --require-gpu --gpus $(PEERS) tests/python/integration/test_multi_gpu.py
 
 check-gpu-parity:
 	PYTHONPATH="tests/python$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -c 'from resident_cases import linked_reference; linked_reference()'

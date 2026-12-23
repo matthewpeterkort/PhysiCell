@@ -8,7 +8,7 @@ from math import fsum, isfinite
 from sys import float_info
 from typing import Any, Literal
 
-from .biology import _read_bool
+from ._settings import _read_bool, _record, native_settings
 from .fork_response import (
     ForkCleavage,
     ForkPolymerase,
@@ -65,7 +65,7 @@ class ReactionRegulator:
 
     @classmethod
     def _read(cls, row: Mapping[str, Any]) -> ReactionRegulator:
-        return cls(**{**row, "half": float(row["half"]), "hill": float(row["hill"])})
+        return _record(cls, row, numbers=("half", "hill"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -131,11 +131,10 @@ class LesionRepair:
     @classmethod
     def _read(cls, row):
         values = dict(row)
-        for key in ("rate_per_min", "turnover_per_min", "energy_per_lesion", "phase"):
-            if isinstance(values.get(key), str):
-                values[key] = int(values[key]) if key == "phase" else float(values[key])
+        if "phase" in values:
+            values["phase"] = _read_phase(values["phase"])
         values["regulators"] = tuple(ReactionRegulator._read(r) for r in row.get("regulators", ()))
-        return cls(**values)
+        return _record(cls, values, numbers=("rate_per_min", "turnover_per_min", "energy_per_lesion"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -186,19 +185,24 @@ class MolecularCheckpoint:
         values = dict(row)
         for key in ("phase", "next_phase"):
             values[key] = _read_phase(row[key])
-        for key in ("pause_mM", "resume_mM", "commit_mM"):
-            values[key] = float(row[key])
-        return cls(**values)
+        return _record(cls, values, numbers=("pause_mM", "resume_mM", "commit_mM"))
 
 
 @dataclass(frozen=True, kw_only=True)
 class IntracellularSpecies:
-    """An internal amount or an alias of a configured membrane substrate."""
+    """An amount in fmol. The compartment selects the volume for concentration reads."""
 
     name: str
     substrate: str | None = None
     initial_fmol: float | None = None
     inventory: Mapping[str, float] = field(default_factory=dict)
+    compartment: Literal["cell", "nucleus", "cytoplasm"] | None = None
+
+    def __post_init__(self):
+        if self.compartment not in (None, "cell", "nucleus", "cytoplasm"):
+            raise ValueError(f"Unknown compartment for {self.name}")
+        if self.substrate is not None and self.compartment is not None:
+            raise ValueError("Membrane aliases cannot redefine their compartment")
 
     @classmethod
     def _read(cls, row: Mapping[str, Any]) -> IntracellularSpecies:
@@ -206,12 +210,11 @@ class IntracellularSpecies:
         if "initial_fmol" in values:
             if isinstance(values["initial_fmol"], bool):
                 raise ValueError("initial_fmol must be a numeric amount")
-            values["initial_fmol"] = float(values["initial_fmol"])
         if "inventory" in values:
             if any(isinstance(value, bool) for value in values["inventory"].values()):
                 raise ValueError("inventory weights must be numeric")
             values["inventory"] = {key: float(value) for key, value in values["inventory"].items()}
-        return cls(**values)
+        return _record(cls, values, numbers=("initial_fmol",))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -221,19 +224,21 @@ class IntracellularReaction:
     Constant and saturation rates are in fmol/min. First-order rates are in 1/min.
     Mass action rates are in 1/(mM min) for two partners, including a homodimer.
     An enzyme rate is its turnover per minute per active catalyst molecule.
+    Permeation uses a directional permeability in um/min and a fixed area_um2 per cell.
     An external reaction can add to or remove from a declared inventory.
     """
 
     name: str
     reactants: Mapping[str, float] = field(default_factory=dict)
     products: Mapping[str, float] = field(default_factory=dict)
-    law: Literal["constant", "first_order", "saturation", "mass_action", "enzyme"] = "constant"
+    law: Literal["constant", "first_order", "saturation", "mass_action", "enzyme", "permeation"] = "constant"
     rate: float
     driver: str | None = None
     half_mM: float | None = None
     inhibitor: str | None = None
     catalyst: str | None = None
     inhibition_half_mM: float | None = None
+    area_um2: float | None = None
     external: bool = False
     phase: int | None = None
     generation: int | None = None
@@ -247,8 +252,15 @@ class IntracellularReaction:
             _count(self.generation, minimum=0)
         if self.cycle_state not in (None, "quiescent", "cycling"):
             raise ValueError("Expected cycling or quiescent for cycle_state")
-        if self.law not in ("constant", "first_order", "saturation", "mass_action", "enzyme"):
+        if self.law not in ("constant", "first_order", "saturation", "mass_action", "enzyme", "permeation"):
             raise ValueError("Invalid reaction law")
+        if self.law == "permeation":
+            if (self.area_um2 is None or not isfinite(self.area_um2) or self.area_um2 <= 0
+                    or not isfinite(self.rate) or self.rate < 0 or self.external or self.half_mM is not None
+                    or not self.driver or self.reactants != {self.driver: 1} or tuple(self.products.values()) != (1,)):
+                raise ValueError("Permeation requires a permeability, positive area_um2 and a unit transfer")
+        elif self.area_um2 is not None:
+            raise ValueError("area_um2 requires permeation")
         if self.law == "enzyme":
             if (not self.catalyst or self.catalyst in self.reactants or self.catalyst in self.products
                     or self.driver not in self.reactants or self.half_mM is None or not isfinite(self.half_mM)
@@ -265,21 +277,15 @@ class IntracellularReaction:
     @classmethod
     def _read(cls, row: Mapping[str, Any]) -> IntracellularReaction:
         values = dict(row)
-        for key in ("rate", "half_mM", "inhibition_half_mM"):
-            if key in values:
-                values[key] = float(values[key])
         for key in ("reactants", "products"):
             if key in values:
                 values[key] = {name: float(value) for name, value in values[key].items()}
-        if "external" in values:
-            values["external"] = _read_bool("external", values["external"])
         if "phase" in values:
             values["phase"] = _read_phase(values["phase"])
-        if isinstance(values.get("generation"), str):
-            values["generation"] = int(values["generation"])
         if "regulators" in values:
             values["regulators"] = tuple(ReactionRegulator._read(item) for item in values["regulators"])
-        return cls(**values)
+        return _record(cls, values, numbers=("rate", "half_mM", "inhibition_half_mM", "area_um2"),
+                       integers=("generation",), booleans=("external",))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -793,11 +799,9 @@ class DivisionPartition:
     @classmethod
     def _read(cls, row):
         values = dict(row)
-        if isinstance(values.get("fraction"), str):
-            values["fraction"] = float(values["fraction"])
         if "shares" in values:
             values["shares"] = tuple(dict(share) for share in values["shares"])
-        return cls(**values)
+        return _record(cls, values, numbers=("fraction",))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -869,11 +873,9 @@ class GeneExpression:
     @classmethod
     def _read(cls, row):
         values = dict(row)
-        for key in ("on_rate_per_min", "off_rate_per_min", "daughter_fraction", "initial_molecules"):
-            if isinstance(values.get(key), str):
-                values[key] = (int if key == "initial_molecules" else float)(values[key])
         try:
-            return cls(**values)
+            return _record(cls, values, numbers=("on_rate_per_min", "off_rate_per_min", "daughter_fraction"),
+                           integers=("initial_molecules",))
         except TypeError as exc:
             raise ValueError(f"Invalid gene_expression entry: {exc}") from exc
 
@@ -934,6 +936,22 @@ class IntracellularChemistry:
     def __post_init__(self):
         object.__setattr__(self, "substeps", _substeps(self.substeps))
         names = {item.name for item in self.species}
+        if len(names) != len(self.species):
+            raise ValueError("Duplicate intracellular species")
+        measures = {item.name: item.compartment or "cell" for item in self.species}
+        aliases = [item.substrate for item in self.species if item.substrate is not None]
+        if len(set(aliases)) != len(aliases):
+            raise ValueError("Duplicate membrane alias")
+        internal = {item.name for item in self.species if item.substrate is None}
+        inventories = {s.name: s.inventory for s in self.species}
+        for reaction in self.reactions:
+            if reaction.law == "permeation":
+                source, target = reaction.driver, next(iter(reaction.products))
+                if ({measures.get(source), measures.get(target)} != {"nucleus", "cytoplasm"}
+                        or not inventories[source] or inventories[source] != inventories[target]):
+                    raise ValueError(f"Permeation needs distinct local compartments with matching inventory in {reaction.name}")
+            if reaction.law == "mass_action" and len({measures.get(k) for k in reaction.reactants}) > 1:
+                raise ValueError(f"Mass-action reactants must share one compartment in {reaction.name}")
         damage = self.dna_damage
         gate = self.molecular_checkpoint
         forks = self.replication.forks if self.replication else None
@@ -1030,7 +1048,7 @@ class IntracellularChemistry:
                             or not internal.get(analog) or internal.get(product) != internal.get(analog)):
                         raise ValueError("Excised analog requires a distinct internal pool with the analog inventory")
         for reaction in self.reactions:
-            if reaction.catalyst and reaction.catalyst not in {s.name for s in self.species if s.substrate is None}:
+            if reaction.catalyst and reaction.catalyst not in internal:
                 raise ValueError("An enzyme requires an internal catalyst pool")
             if reaction.cycle_state and (
                 not gate or (reaction.cycle_state == "quiescent" and reaction.phase not in (None, gate.phase))
@@ -1099,81 +1117,24 @@ class IntracellularChemistry:
         ))
 
     def _settings(self) -> dict[str, Any]:
-        def specified(value):
-            settings = {key: item for key, item in asdict(value).items() if item is not None}
-            for key in ("regulators", "induction_regulators", "repair_regulators", "extension_regulators", "writer", "eraser", *_FORK_REGULATORS, *_SPINDLE_REGULATORS):
-                if entries := settings.pop(key, ()):
-                    settings[key] = [{k: v for k, v in entry.items() if v is not None} for entry in entries]
-            return settings
-
-        settings = {
-            "species": [specified(row) for row in self.species],
-            "reactions": [specified(row) for row in self.reactions],
-            "substeps": self.substeps,
-            "record_fluxes": self.record_fluxes,
-        }
-        if self.mitosis:
-            settings["mitosis"] = specified(self.mitosis)
-        if self.gene_expression:
-            settings["gene_expression"] = [asdict(g) for g in self.gene_expression]
-        if self.chromatin:
-            settings["chromatin"] = [specified(locus) for locus in self.chromatin]
-        if self.division_partition:
-            settings["division_partition"] = [
-                {**{"name": rule.name, "pools": list(rule.pools), "mode": rule.mode,
-                    "orientation": rule.orientation},
-                 **({"fraction": rule.fraction} if rule.fraction is not None else {}),
-                 **({"shares": [dict(row) for row in rule.shares]} if rule.shares else {})}
-                for rule in self.division_partition
-            ]
-        if self.replication is not None:
-            settings["replication"] = specified(self.replication)
-            if self.replication.forks:
-                settings["replication"]["forks"] = specified(self.replication.forks)
-                for key in _ROUTES:
-                    if option := getattr(self.replication.forks, key):
-                        settings["replication"]["forks"][key] = specified(option)
-                if self.replication.forks.dormant_origins:
-                    settings["replication"]["forks"]["dormant_origins"] = specified(self.replication.forks.dormant_origins)
-                if self.replication.forks.recovery:
-                    settings["replication"]["forks"]["recovery"] = specified(self.replication.forks.recovery)
-        if self.intrinsic_apoptosis:
-            settings["intrinsic_apoptosis"] = specified(self.intrinsic_apoptosis)
-        if self.lesion_classes:
-            settings["lesion_classes"] = [
-                {**specified(c), "repair_routes": [specified(route) for route in c.repair_routes]}
-                for c in self.lesion_classes]
-        if self.dna_damage is not None:
-            settings["dna_damage"] = specified(self.dna_damage)
-        if self.molecular_checkpoint is not None:
-            settings["molecular_checkpoint"] = specified(self.molecular_checkpoint)
-        return settings
+        return native_settings(self, keep_empty=("reactions", "repair_routes"))
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> IntracellularChemistry:
         values = dict(settings)
-        if "mitosis" in settings:
-            values["mitosis"] = Mitosis._read(settings["mitosis"])
-        if "gene_expression" in settings:
-            values["gene_expression"] = tuple(GeneExpression._read(row) for row in settings["gene_expression"])
-        if "chromatin" in settings:
-            values["chromatin"] = tuple(ChromatinLocus._read(row) for row in settings["chromatin"])
-        if "division_partition" in settings:
-            values["division_partition"] = tuple(DivisionPartition._read(r) for r in settings["division_partition"])
+        for key, record in (("mitosis", Mitosis), ("replication", Replication),
+                            ("intrinsic_apoptosis", IntrinsicApoptosis), ("dna_damage", DNADamage),
+                            ("molecular_checkpoint", MolecularCheckpoint)):
+            if key in settings:
+                values[key] = record._read(settings[key])
+        for key, record in (("gene_expression", GeneExpression), ("chromatin", ChromatinLocus),
+                            ("division_partition", DivisionPartition), ("lesion_classes", LesionClass)):
+            if key in settings:
+                values[key] = tuple(record._read(row) for row in settings[key])
         values["species"] = [IntracellularSpecies._read(row) for row in settings.get("species", ())]
         values["reactions"] = [IntracellularReaction._read(row) for row in settings.get("reactions", ())]
         if "substeps" in settings:
             values["substeps"] = _substeps(settings["substeps"])
         if "record_fluxes" in settings:
             values["record_fluxes"] = _read_bool("record_fluxes", settings["record_fluxes"])
-        if "replication" in settings:
-            values["replication"] = Replication._read(settings["replication"])
-        if "intrinsic_apoptosis" in settings:
-            values["intrinsic_apoptosis"] = IntrinsicApoptosis._read(settings["intrinsic_apoptosis"])
-        if "lesion_classes" in settings:
-            values["lesion_classes"] = tuple(LesionClass._read(row) for row in settings["lesion_classes"])
-        if "dna_damage" in settings:
-            values["dna_damage"] = DNADamage._read(settings["dna_damage"])
-        if "molecular_checkpoint" in settings:
-            values["molecular_checkpoint"] = MolecularCheckpoint._read(settings["molecular_checkpoint"])
         return cls(**values)

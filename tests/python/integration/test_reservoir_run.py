@@ -4,16 +4,14 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+from physical_fixtures import RESERVOIR, reservoir_control, reservoir_history
 from physicell import ExtracellularConversion, Model, WellFluid, WellGeometry
-from physicell.study_profiles import read_input
 from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate
-
-from examples.flat_well.assay_case import frames, run_case
-from examples.flat_well.reservoir_study import CONFIG, control, trace
+from well_cases import frames, run_case
 
 pytestmark = pytest.mark.gpu
-SOURCE = ROOT / "examples/flat_well/reservoir.yaml"
+SOURCE = RESERVOIR
 CLI = ROOT / "project_gpu"
 
 
@@ -39,12 +37,11 @@ def reference(dt):
 
 
 def test_bath_reactions_converge_and_restart_after_wash(tmp_path):
-    data = read_input(CONFIG)
     exact = reference(0.01)
     np.testing.assert_allclose(exact, reference(0.005), atol=1e-9)
     errors = []
     for substeps in (1, 4, 16):
-        m = control(data, substeps=substeps)
+        m = reservoir_control(substeps=substeps)
         folder = tmp_path / f"refine-{substeps}"
         if substeps == 4:
             save = tmp_path / "capture.pc"
@@ -55,7 +52,7 @@ def test_bath_reactions_converge_and_restart_after_wash(tmp_path):
                 tmp_path / "restored/final_extracellular.bin").read_bytes()
         else:
             final = run_case(folder, CLI, m, 16)
-        history = list(trace(folder, data, m))
+        history = list(reservoir_history(folder, m, frames))
         assert max(abs(t["residual_fmol"]) for t in history) < 3e-5
         before, after = history[16:18]
         assert before["plate_fmol"] > after["plate_fmol"] > 0
@@ -69,13 +66,12 @@ def test_bath_reactions_converge_and_restart_after_wash(tmp_path):
 
 
 def test_only_retained_material_can_reappear_in_a_cell_free_well(tmp_path):
-    d = read_input(CONFIG)
     for label, changes in (("mobile", dict(surface=False)), ("locked", dict(irreversible=True)),
                            ("preloaded", dict(occupied=True)), ("ordinary", {})):
-        model = control(d, **changes)
+        model = reservoir_control(**changes)
         folder = tmp_path / label
         end = run_case(folder, CLI, model, 8)
-        rows = list(trace(folder, d, model))
+        rows = list(reservoir_history(folder, model, frames))
         assert rows[0]["plate_fmol"] == (3 if label == "preloaded" else 0)
         assert rows[0]["mobile_fmol"] + rows[0]["plate_fmol"] == pytest.approx(10)
         assert max(abs(t["residual_fmol"]) for t in rows) < 3e-5
@@ -150,15 +146,14 @@ def test_chemistry_validation_matches_native(tmp_path, kind):
 
 
 def test_only_activated_material_can_reach_dna(tmp_path):
-    d = read_input(CONFIG)
     histories = {}
     for name, changes in (("full", {}), ("closed", dict(uptake=False)), ("inactive", dict(activate=False)),
                           ("unbound", dict(mobile=False, surface=False, convert=False)),
                           ("no_target", dict(inhibit=False)), ("no_analog", dict(incorporate=False))):
-        m = control(d, cells=True, **changes)
+        m = reservoir_control(cells=True, **changes)
         folder = tmp_path / name
         run_case(folder, CLI, m, 8)
-        rows = list(trace(folder, d, m))
+        rows = list(reservoir_history(folder, m, frames))
         assert max(abs(r["residual_fmol"]) for r in rows) < 3e-5
         histories[name] = rows
     assert histories["closed"][16]["cells_fmol"] == 0 < histories["inactive"][16]["cells_fmol"]

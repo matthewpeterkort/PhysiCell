@@ -206,7 +206,7 @@ def test_scoring_keeps_missing_data_and_envelopes_without_modifying_predictions(
 
 
 def test_published_enzyme_inputs_are_compartment_specific_and_exclude_inactive_enzyme(tmp_path):
-    from examples.flat_well.independent_inputs import dck_model, transporter_bounds
+    from chemistry_fixtures import dck_model
 
     model = dck_model(tmp_path / "assay.csv")
     network = model.get_cell_type("compartment").phenotype.intracellular_chemistry
@@ -217,8 +217,6 @@ def test_published_enzyme_inputs_are_compartment_specific_and_exclude_inactive_e
         replace(activation, catalyst="parent")
     with pytest.raises(ValueError, match="internal catalyst"):
         replace(network, reactions=[replace(activation, catalyst="missing")])
-    bounds = list(transporter_bounds([100]))
-    assert max(r["linear_limit_excess_fraction"] for r in bounds) == pytest.approx(0.1 / 24)
 
 
 def test_gas_exchange_compiles_to_exact_relaxation_after_medium_change():
@@ -288,21 +286,17 @@ def test_first_daughters_require_mother_in_dosing_image(at):
     assert sorted(r["mother_id"] for r in rows) == sorted(present * 2)
 
 
-def test_v3_neighborhood_matrix_preserves_strata_and_crosses_depth_density(tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(str(EXAMPLE))
-    from neighborhood import NeighborhoodControl, build_study, control_matrix, write_plating
+def test_neighborhood_matrix_preserves_strata_and_crosses_depth_density(tmp_path):
+    from physicell.experiments import StudySet
 
-    config_path = EXAMPLE / "neighborhood.yaml"
-    configuration = read_input(config_path)
-    controls = control_matrix(configuration)
-    assert len(controls) == 32
+    suite = StudySet.from_yaml(EXAMPLE / "neighborhood.yaml")
+    assert sum(len(study.protocol.volumes_ml) for _, study in suite.studies()) == 32
     with pytest.raises(ValueError, match="Local-field substrates"):
         ObservationPlan.read({**read_input(EXAMPLE / "study.yaml")["observation"],
                               "local_field_substrates": "mitogen"})
-    source = EXAMPLE / "study_cells.csv"
-    fixed = write_plating(source, tmp_path / "fixed.csv", cells=64, side_um=200, position_assignment="fixed")
-    permuted = write_plating(source, tmp_path / "permuted.csv", cells=64, side_um=200,
-                             position_assignment="within_phase_stratum")
+    plates = EXAMPLE / "profiles/neighborhood"
+    fixed = plates / "fixed-1.csv"
+    permuted = plates / "within_phase_stratum-1.csv"
     with fixed.open(newline="") as stream:
         left = list(csv.DictReader(stream))
     with permuted.open(newline="") as stream:
@@ -317,10 +311,10 @@ def test_v3_neighborhood_matrix_preserves_strata_and_crosses_depth_density(tmp_p
         second_positions = {(r["x"], r["y"]) for r in right if r["phase_index"] == phase}
         assert first_positions == second_positions
 
-    base = WellStudy.from_yaml(EXAMPLE / "study.yaml")
-    resolved = NeighborhoodControl("resolved", 3, 400, "within_phase_stratum", "enabled")
-    study = build_study(base, config_path, configuration, resolved, fixed, cells=64)
-    case = next(study.resolve())
+    study = suite.arm("resolved-density-3-within_phase_stratum-enabled")
+    shallow, case = study.resolve()
+    assert shallow.volume_ml * 4 == case.volume_ml
+    assert shallow.plating_sha256 == case.plating_sha256
     assert case.plated_cells == 64
     assert float(case.model.settings["domain"]["x_max"]) == pytest.approx(math.sqrt(40000 / 3))
     assert case.volume_ml * 1e12 / study.protocol.area_um2 == pytest.approx(400)
@@ -336,20 +330,10 @@ def test_v3_neighborhood_matrix_preserves_strata_and_crosses_depth_density(tmp_p
     loaded = Model.from_yaml(native_yaml)
     assert loaded.get_cell_type("epithelial").phenotype.metabolism.uptake[0].max_rate == pytest.approx(0.00005)
 
-    disabled = build_study(base, config_path, configuration,
-                           replace(resolved, uptake="disabled"), fixed, cells=64)
+    disabled = suite.arm("resolved-density-3-within_phase_stratum-disabled")
     disabled_case = next(disabled.resolve())
     assert disabled_case.model.settings["cell_definitions"][0]["phenotype"]["metabolism"]["uptake"] == []
     assert "metabolic_uptake_mitogen" not in disabled.observation.cell_readouts
-
-    scaled_side = math.sqrt(configuration["base_area_um2"] * 25000 / configuration["reference_cells"] / 3)
-    scaled_positions = write_plating(source, tmp_path / "scaled-positions.csv", cells=25000,
-                                     side_um=scaled_side, position_assignment="fixed")
-    scaled = build_study(base, config_path, configuration,
-                         replace(resolved, position_assignment="fixed"), scaled_positions, cells=25000)
-    scaled_case = next(scaled.resolve())
-    assert scaled_case.plated_cells == 25000
-    assert scaled.protocol.mesh_xy == (math.ceil(scaled_side / 50),) * 2
 
 
 def test_founder_lognormal_is_exactly_mean_matched_and_replayable(tmp_path):
@@ -652,9 +636,9 @@ def test_withdrawal_challenge_tracks_reused_ids_competing_outcomes_and_missing_f
         replace(rule, pulse_min=10081)
 
 def test_baseline_vehicle_changes_only_the_handling_and_uses_distinct_depths():
-    from examples.flat_well.baseline import cases
+    from physicell.experiments import StudySet
 
-    plans = dict(cases(EXAMPLE / "baseline.yaml", "baseline_sparse.csv", "baseline_census.csv"))
+    plans = dict(StudySet.from_yaml(EXAMPLE / "baseline-experiment.yaml").studies())
     for density in ("sparse", "dense"):
         trios = {}
         for handling in ("fresh", "untouched", "returned"):
@@ -705,3 +689,46 @@ def test_native_receipt_requires_every_commit_even_if_the_return_has_zero_net_fl
         Exchange(time_min=2, fraction=0.5, action="return", fresh_nM={"label": 1})
     with pytest.raises(ValueError):
         MediumChange(time=2, substrate="label", fraction=0.25, action="return", concentration=1)
+
+
+def test_grid_calibration_excludes_reserved_flagged_and_missing_targets(tmp_path, capsys):
+    import json
+
+    from physicell.cli import main
+    from physicell.well_observations import read_rows, write_rows
+
+    source = EXAMPLE / "entry"
+    main(["explore", str(source)])
+    grid = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert {(r["parameters"]["influx"], r["parameters"]["activation"]) for r in grid} == {
+        (i, a) for i in (10, 20, 40) for a in (0, 0.1)}
+    # Frozen synthetic predictions deliberately favor a different variant in the reserved well.
+    wells = [{"name": name, "replicate": "r", "doses_nM": {}} for name in ("fit", "reserved")]
+    cases = []
+    for variant in (0, 1):
+        folder = tmp_path / str(variant)
+        folder.mkdir()
+        coverage = folder / "coverage.json"
+        coverage.write_text(canonical({"resolved": grid[variant]["parameters"]}))
+        cases.extend(dict(variant=variant, well=w["name"], seed=1, volume_ml=1, path=folder.name,
+                          coverage_sha256=fingerprint(coverage)) for w in wells)
+    manifest = dict(protocol=dict(wells=wells), cases=cases, diagnostic=True,
+                    observation=dict(metrics=["drug_nM"], holdouts=["reserved"], bands={}))
+    (tmp_path / "study.json").write_text(canonical(manifest))
+    write_rows(tmp_path / "predictions.csv", (
+        dict(well=c["well"], field="well", minutes_since_dosing=0, variant=c["variant"], seed=1,
+             drug_nM=(1 if c["well"] == "fit" else 100) * c["variant"]) for c in cases))
+    (tmp_path / "complete.json").write_text(canonical(dict(study_sha256=fingerprint(tmp_path / "study.json"),
+        predictions_sha256=fingerprint(tmp_path / "predictions.csv"))))
+    observations = tmp_path / "observed.csv"
+    observations.write_text("well,field,minutes_since_dosing,metric,observed,quality\n"
+                            "fit,well,0,drug_nM,1,ok\nreserved,well,0,drug_nM,0,ok\n"
+                            "fit,well,5,drug_nM,20,flagged\nfit,well,10,drug_nM,,ok\n")
+    output = tmp_path / "scores"
+    main(["calibrate", str(tmp_path), str(observations), str(output), "--metric", "drug_nM"])
+    best, other = read_rows(output / "ranking.csv")
+    assert (best["parameter.activation"], float(best["rmse"]), float(other["rmse"])) == ("0.1", 0, 1)
+    assert len(list(read_rows(output / "comparison.csv"))) == 8
+    observations.write_text(observations.read_text().replace("flagged", "ok"))
+    with pytest.raises(ValueError, match="Incomplete predictions"):
+        score_study(tmp_path, observations, tmp_path / "invalid", ranking_metric="drug_nM")

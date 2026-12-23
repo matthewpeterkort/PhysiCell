@@ -147,14 +147,14 @@ For a rate-limited `replication` without an explicit fork program, two numerical
 Each distinct soluble chemical has its own entry in
 `microenvironment_setup.substrates`. Python and direct YAML use the
 same ordered list. The field count is resolved when preparing a model.
-Name-based rules, uptake, secretion, gas boundaries, extensions and
+Name-based rules, uptake, secretion, gas boundaries and
 membrane aliases follow the order in that run. Use the unchanged input
 for checkpoint replay. Reordering is a fresh run.
 
 The engine stores a concentration for every field in every voxel. It
 stores fixed secretion, saturation, uptake and export once per type and
 field. A mutable secretion field costs one extra scalar per reserved
-cell. Rules, compiled writers, asymmetric type changes and non-default
+cell. Rules, asymmetric type changes and non-default
 initial rates can require mutable columns. Both death columns are
 independent. Weighted chemotaxis reads its configured field weights on
 demand. Tracking every internalized substrate and enabling membrane
@@ -167,9 +167,6 @@ substrate.
 
 No changes to model files are required. Older checkpoints preserve
 their eight reserved secretion positions and death columns.
-Rebuild external native modules with these headers if they use the
-former C++ record layout. Compiled phenotype code continues to call
-`set_secretion` and `set_death_rate` using its declared indices.
 
 ### Assay medium schedule
 
@@ -724,7 +721,7 @@ state or reporter signal.
 
 ## Intracellular chemistry and replication
 
-See [multigeneration controls](multigeneration-assay.md#configuring-a-different-model)
+See [multigeneration controls](../examples/flat_well/multigeneration.yaml)
 for generation-specific synthesis, grouped partition, finite origin loading,
 a checkpoint after S phase, and time-resolved transition readouts.
 
@@ -740,10 +737,12 @@ replaces all of its settings together.
 | --- | --- |
 | `species[].name` | Name used in reaction and replication references. Names must be unique within the cell type. |
 | `species[].initial_fmol` | Starting amount of an internal pool. |
+| `species[].compartment` | Optional `cell`, `nucleus` or `cytoplasm` for local concentration reads. Leave membrane aliases unqualified. |
 | `species[].substrate` | An alternative to `initial_fmol` that aliases the amount owned by an existing membrane exchange entry. Set `metabolism.membrane[].transport_only: true` for compounds without a legacy consumption law. |
 | `species[].inventory` | Map from conserved quantity to positive stoichiometric weight. |
 | `reactions[].reactants` and `products` | Maps from species name to positive coefficient per fmol of reaction extent. |
 | `reactions[].law` | `constant` and `saturation` use a maximum rate in fmol/min. `first_order` uses a rate in 1/min. `mass_action` uses a coefficient in 1/(mM min) for two partners, including two copies of one species. |
+| `reactions[].law: permeation` | Directional transfer between nucleus and cytoplasm. Set `rate` in µm/min and `area_um2` in µm². Each side must contain one unit of the same conserved inventory. The source is the driver. |
 | `reactions[].law: enzyme` | A named internal `catalyst` multiplies turnover `rate` in 1/min. A consumed `driver` supplies the concentration in `C / (half_mM + C)`. The enzyme amount is read before competing reactions commit. Declare consumed cofactors in `reactants`. |
 | `reactions[].driver` and `half_mM` | First-order and saturation laws require a driver. Saturation also requires a positive half-saturation concentration. |
 | `reactions[].inhibitor` and `inhibition_half_mM` | Divide the reaction rate by `1 + [inhibitor] / inhibition_half_mM`. Stoichiometry determines any consumption. |
@@ -753,6 +752,16 @@ replaces all of its settings together.
 | `reactions[].cycle_state` | Restrict the reaction to `quiescent` or `cycling` cells. Requires a molecular checkpoint. A quiescent reaction can only run in the checkpoint phase. |
 | `substeps` | Equal reaction and replication updates per diffusion step. |
 | `record_fluxes` | Capture the realized reaction rate across the latest diffusion step and cumulative extent. |
+
+**Compartment example.** The [synthetic two-pool input](../tests/fixtures/wells/compartments.yaml) uses 0.001 fmol in 100 µm³ of nucleus. Its concentration is 0.010 mM. With 200 µm³ it is 0.005 mM. Internal amounts remain in fmol. Set explicit total and nuclear volumes with `0 < nuclear < total`. Cytoplasmic volume is their current difference. Unqualified pools retain whole-cell concentration. Mass-action partners must use the same measure. Regulators, saturation, inhibition and the molecular entry checkpoint read the selected volume.
+
+For a directional transfer, the requested amount in a substep is `rate × area_um2 × source_fmol × dt_min / source_volume_um3`. Supply one reaction per direction, with a fixed interface area per cell. Supply limits apply before product credit. Reducing the timestep or increasing substeps improves resolution for fast transfers. A zero permeability disables that direction. This setting does not rescale the extracellular membrane solver.
+
+**Optional output selection.** With `record_fluxes: true`, omitting `save.full_data.flux_columns` preserves the original matrices. For compact snapshots, an empty list saves the resident sums alone. A list like `[chemical_rate_cancer.readout]` also saves the specified per-cell columns. Use the same key in `model.settings`. With `observation.flux_output: well`, the study derives the list from the requested cell, transition, reporter, withdrawal and summary columns and writes `resident_fluxes.csv`. The default is `all`.
+
+Snapshot schema 5 stores both sums per channel under `resident_flux_totals`. `Snapshot.flux_totals()` reads the totals or computes them from earlier complete frames. The rate is the last chemistry step in fmol/min. The extent is accumulated in fmol and partitioned on division. Removed amounts and extents stay separate. Individual values omitted at capture cannot be recovered. This setting affects output only.
+
+The removal ledger accumulates in double precision even in FP32 builds. FP32 checkpoints with removal totals now mark that column with `0x524d5601`. The new reader can widen an older FP32 ledger, preserving its original rounding. Earlier FP32 executables cannot resume a new checkpoint containing this section. FP64 layout is unchanged.
 
 `division_partition` is an optional list of named internal-pool rules. A
 `fixed_fraction` rule keeps the configured fraction for one random sister and
@@ -779,7 +788,7 @@ equal-volume division, the engine samples each molecule into one
 sister with probability 0.5. Configure measured or synthetic values in the
 model input. The count law does not add synthesis or turnover noise.
 
-The local chemistry workspace holds 256 scalar values. Each species uses
+The local chemistry workspace holds 192 scalar values. Each species uses
 three values. Each reaction, including a generated one, uses one value or two when counting is enabled.
 If any profile exceeds this budget, the engine reuses bounded storage
 across batches. The allocation and product stages share one temporary
@@ -936,7 +945,7 @@ Capacity uses residue units. The optional `pending_protein_solid` in µm³
 partitions on division and daughters inherit `maintenance_shortfall_history`.
 Both follow relocation and checkpoint restore. Models with these programs
 reject type conversion or asymmetric division into a different profile.
-See the [paired well example](protein-study.md) for full inputs and outputs.
+See the [paired well example](well-study.md) for full inputs and outputs.
 
 ### Contact-sensitive chemistry
 
@@ -1317,8 +1326,8 @@ restart. Existing inputs need no migration. Replication now credits the
 amount removed from each floating-point pool. This can move completion
 by a time step in runs near a numerical threshold.
 
-See the [reusable checkpoint example](../examples/flat_well/README.md#compare-molecular-checkpoints)
-for a complete model and a study-specific change to a rate.
+See the [reusable checkpoint example](../examples/flat_well/checkpoint.yaml)
+for a complete model.
 
 ### Chemistry output
 
@@ -1384,14 +1393,13 @@ Pressure and contacts come from the most recent mechanics pass. A contact count 
 - `options.gpu_mechanics_bin_width` accepts 10, 15 or 30 µm. The spatial traversal default is 10 µm. Ordered contacts use 30 µm.
 - `options.gpu_spring_degree` reserves a positive maximum number of links per slot. The engine rejects an explicit budget below the model requirement.
 - [Scheduled insertion](user-guide.md#schedule-cell-insertion) uses `cell_insertions[].{time,positions}`.
-- [Glioblastoma extension settings](user-guide.md#enable-the-glioblastoma-model-extension) live under `extensions.glioblastoma`.
 - [Launch settings](user-guide.md#launch-settings) cover capacity, GPU count, checkpoints, snapshot format and diagnostics.
 
 When adding support for an upstream setting, update its entry here and check the XML converter, host configuration reader and resident CUDA path. A converter accepting a setting is only the first of those checks.
 
 ## Variable protein production
 
-The [paired example](biological-variation.md) exercises two independent
+The [paired example](../examples/flat_well/profiles/components/production-variation.yaml) exercises two independent
 controls. In Python use `TranslationActivity` on a `ProteinProduction`
 and `ExpressionCapacity` groups on `ProteinSynthesis`. Native YAML uses
 the same field names in the cell's `protein_synthesis` block.

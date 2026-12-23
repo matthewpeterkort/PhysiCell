@@ -226,9 +226,9 @@ def test_induced_marker_wanes_but_committed_progeny_keep_converting(tmp_path):
 
 
 def test_inherited_pairs_and_founder_shuffle(tmp_path):
+    import inheritance_cases as study
     from physicell.study_profiles import read_input
-
-    from examples.flat_well import inheritance_study as study
+    from well_cases import run_case
 
     config = read_input(study.CONFIG)
     config["seeds"] = config["seeds"][:1]
@@ -237,7 +237,7 @@ def test_inherited_pairs_and_founder_shuffle(tmp_path):
         if arm.startswith("shuffled") or variable != ("joint" in arm):
             continue
         folder = output / arm
-        study.run_case(folder, ROOT / "project_gpu", model, config["capacity"])
+        run_case(folder, ROOT / "project_gpu", model, config["capacity"])
         rows, sisters, mothers = study.trace(folder, config, variable)
         pairs = list(study.contrasts(config, rows, sisters, mothers))
         for gen in (1, 2):

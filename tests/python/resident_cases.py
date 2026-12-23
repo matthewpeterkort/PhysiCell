@@ -244,7 +244,7 @@ def load_mat(path):
 
 def read_manifest(output, snapshot):
     manifest = json.loads((output / (snapshot + ".json")).read_text(encoding="utf-8"))
-    assert manifest["schema_version"] in (1, 2, 3, 4)
+    assert manifest["schema_version"] in (1, 2, 3, 4, 5)
     return manifest
 
 

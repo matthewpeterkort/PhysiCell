@@ -1,13 +1,14 @@
 #pragma once
 
 #include "simulation/population/state.h"
-#include "simulation/population_setup.h"
-#include "simulation/cell/chemical_allocation.h"
+#include "simulation/population/setup_data.h"
+#include "simulation/intracellular/device/allocation.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <iostream>
 #include <stdexcept>
 #include <cstddef>
 #include <cstdint>
@@ -147,18 +148,6 @@ struct column_requirements
                 can_die[profile.apoptosis.death_model] = true;
             if (profile.replication.death_rate && profile.replication.death_model < resident_death_models)
                 can_die[profile.replication.death_model] = true;
-        }
-        const auto& requested = initial.extensions.needs;
-        nuclear_target |= requested.nuclear_target;
-        for (auto s : requested.secretion)
-        {
-            if (s >= substrates) throw std::invalid_argument("Extension requested an unknown secretion field");
-            mutable_secretion[s] = true;
-        }
-        for (unsigned int d = 0; d < resident_death_models; ++d)
-        {
-            can_die[d] |= requested.can_die[d];
-            mutable_death[d] |= requested.death_rates[d];
         }
         for (const auto& type : initial.types)
         {
@@ -322,6 +311,13 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
             p.chemical_stride = stride;
             p.chemical_scratch.reserve(std::min<std::size_t>(rows, slots) * stride);
         }
+        if (p.report_phase_times)
+        {
+            const auto batch = p.chemical_stride ? p.chemical_scratch.capacity() / p.chemical_stride : slots;
+            std::clog << "Chemistry workspace scalars " << stride << " batch_rows " << batch
+                      << " scratch_bytes " << p.chemical_scratch.capacity() * sizeof(real)
+                      << " batches_at_capacity " << 1 + (slots - 1) / batch << '\n';
+        }
     }
     else if (view.plate && view.intracellular)
     {
@@ -332,7 +328,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     {
         p.removed_chemistry.reserve(count);
         view.chemistry.removed = p.removed_chemistry.data();
-        fill_bytes(view.chemistry.removed, 0, count * sizeof(real));
+        fill_bytes(view.chemistry.removed, 0, count * sizeof(double));
     }
     if (!initial.metabolism.columns.empty())
     {

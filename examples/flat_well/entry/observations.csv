@@ -1,0 +1,4 @@
+well,field,minutes_since_dosing,metric,observed,quality
+exposure,well,5,drug_nM,98,ok
+exposure,well,10,drug_nM,96,ok
+reserved,well,10,drug_nM,48,ok

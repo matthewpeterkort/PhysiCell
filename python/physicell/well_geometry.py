@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
-from .biology import _positive
+from ._settings import _number, _positive, _record, native_settings
 
 
 def grid_shape(domain, *, whole=False):
@@ -68,7 +68,7 @@ class WellGeometry:
         return area, tuple(v * dx * dy for v in self.depths_um)
 
     def _settings(self):
-        return {k: v for k, v in asdict(self).items() if v is not None}
+        return native_settings(self)
 
     @classmethod
     def read(cls, row):
@@ -77,7 +77,5 @@ class WellGeometry:
             if k in settings:
                 if not isinstance(settings[k], (tuple, list)):
                     raise ValueError(f"{k} must be a list")
-                settings[k] = tuple(float(x) if isinstance(x, str) else x for x in settings[k])
-        if isinstance(settings.get("radius_um"), str):
-            settings["radius_um"] = float(settings["radius_um"])
-        return cls(**settings)
+                settings[k] = tuple(_number(x) for x in settings[k])
+        return _record(cls, settings, numbers=("radius_um",))

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Literal
 
-from .biology import _fraction, _positive, _read_bool
+from ._settings import _fraction, _positive, _read_bool, _record, native_settings
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -24,7 +24,8 @@ class LiveExtrusion:
 
     @classmethod
     def read(cls, row):
-        return cls(**{k: float(v) if isinstance(v, str) else v for k, v in row.items()})
+        return _record(cls, row, numbers=("initiation_per_min", "pressure_half", "hill", "stroke_um",
+                                          "speed_um_per_min"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -57,18 +58,15 @@ class PlateAttachment:
     @classmethod
     def read(cls, settings):
         values = dict(settings)
-        for key in ("initial_gap_um", "settling_um_per_min", "attachment_per_min", "detachment_per_min",
-                    "vertical_mobility"):
-            if key in values and isinstance(values[key], str):
-                values[key] = float(values[key])
         if "initially_attached" in values:
             values["initially_attached"] = _read_bool("initially_attached", values["initially_attached"])
         if "extrusion" in values:
             values["extrusion"] = LiveExtrusion.read(values["extrusion"])
-        return cls(**values)
+        return _record(cls, values, numbers=("initial_gap_um", "settling_um_per_min", "attachment_per_min",
+                                             "detachment_per_min", "vertical_mobility"))
 
     def _settings(self):
-        return {k: v for k, v in asdict(self).items() if v is not None}
+        return native_settings(self)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -87,7 +85,7 @@ class PlateWash:
 
     @classmethod
     def read(cls, row):
-        return cls(**{k: float(v) if isinstance(v, str) else v for k, v in row.items()})
+        return _record(cls, row, numbers=("time", "remove_suspended", "remove_unbound", "remove_attached"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -103,7 +101,7 @@ class PlateSurface:
 
     @classmethod
     def read(cls, row):
-        return cls(**{k: float(v) if isinstance(v, str) else v for k, v in row.items()})
+        return _record(cls, row, numbers=("stiffness_kPa", "ligand_sites_per_um2"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -122,7 +120,8 @@ class BasalTraction:
 
     @classmethod
     def read(cls, row):
-        return cls(**{k: float(v) if isinstance(v, str) else v for k, v in row.items()})
+        return _record(cls, row, numbers=("cell_modulus_kPa", "contractile_strain", "ligand_half_per_um2",
+                                          "relaxation_min", "initial_pN"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -149,14 +148,14 @@ class CellSpreading:
 
     @classmethod
     def read(cls, row):
-        settings = {k: float(v) if k not in ("division", "detachment") and isinstance(v, str) else v
-                    for k, v in row.items()}
+        settings = dict(row)
         if "traction" in settings:
             settings["traction"] = BasalTraction.read(settings["traction"])
-        return cls(**settings)
+        return _record(cls, settings, numbers=("initial_area_um2", "target_area_um2", "relaxation_min",
+                                               "minimum_height_um", "maximum_height_um"))
 
     def _settings(self):
-        return {k: v for k, v in asdict(self).items() if v is not None}
+        return native_settings(self)
 
 
 def _uses_traction(node):

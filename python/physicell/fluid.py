@@ -6,15 +6,11 @@ import math
 from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 
-from .biology import _positive, _read_bool
+from ._settings import _number, _positive, _read_bool, _record
 from .extracellular import ExtracellularChemistry
 from .well_geometry import WellGeometry, grid_shape
 
 FIELD_UNITS_PER_MM = {"mM": 1, "uM": 1e3, "μM": 1e3, "µM": 1e3, "nM": 1e6}
-
-
-def _number(value):
-    return float(value) if isinstance(value, str) else value
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -104,17 +100,12 @@ class LiquidEvent:
     @classmethod
     def read(cls, row):
         settings = dict(row)
-        if "return_sample" in settings:
-            settings["return_sample"] = _read_bool("return_sample", settings["return_sample"])
-        for k in ("time", "withdraw_ml", "evaporate_ml", "add_ml"):
-            settings[k] = _number(settings[k])
         for k in ("withdrawal_mask", "addition_mask", "evaporation_mask"):
             if k in settings:
                 settings[k] = tuple(_number(v) for v in settings[k])
-        if "duration_min" in settings:
-            settings["duration_min"] = _number(settings["duration_min"])
         settings["fresh_mM"] = {k: _number(v) for k, v in settings["fresh_mM"].items()}
-        return cls(**settings)
+        return _record(cls, settings, numbers=("time", "withdraw_ml", "evaporate_ml", "add_ml", "duration_min"),
+                       booleans=("return_sample",))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -133,7 +124,7 @@ class SurfaceGas:
 
     @classmethod
     def read(cls, row):
-        return cls(**{k: v if k == "substrate" else _number(v) for k, v in row.items()})
+        return _record(cls, row, numbers=("equilibrium_mM", "velocity_um_per_min"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -154,12 +145,7 @@ class LiquidFlow:
 
     @classmethod
     def read(cls, row):
-        settings = dict(row)
-        for k in ("from_voxel", "to_voxel"):
-            if isinstance(settings[k], str):
-                settings[k] = int(settings[k])
-        settings["flux_um3_per_min"] = _number(settings["flux_um3_per_min"])
-        return cls(**settings)
+        return _record(cls, row, integers=("from_voxel", "to_voxel"), numbers=("flux_um3_per_min",))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -222,14 +208,15 @@ class WellFluid:
 
     @classmethod
     def read(cls, row):
-        layers = row.get("layers", 1)
-        return cls(**{**row, "initial_ml": _number(row["initial_ml"]),
-                      "geometry": WellGeometry.read(row["geometry"]) if "geometry" in row else None,
-                      "chemistry": ExtracellularChemistry.read(row["chemistry"]) if "chemistry" in row else None,
-                      "layers": int(layers) if isinstance(layers, str) else layers,
-                      "surface_gases": tuple(SurfaceGas.read(g) for g in row.get("surface_gases", ())),
-                      "circulation": tuple(LiquidFlow.read(g) for g in row.get("circulation", ())),
-                      "events": tuple(LiquidEvent.read(x) for x in row["events"])})
+        settings = dict(row)
+        if "geometry" in settings:
+            settings["geometry"] = WellGeometry.read(settings["geometry"])
+        if "chemistry" in settings:
+            settings["chemistry"] = ExtracellularChemistry.read(settings["chemistry"])
+        settings["surface_gases"] = tuple(SurfaceGas.read(g) for g in settings.get("surface_gases", ()))
+        settings["circulation"] = tuple(LiquidFlow.read(g) for g in settings.get("circulation", ()))
+        settings["events"] = tuple(LiquidEvent.read(x) for x in settings["events"])
+        return _record(cls, settings, numbers=("initial_ml",), integers=("layers",))
 
     @classmethod
     def compose(cls, initial_ml, events, exchanges, doses_nM, *, layers=1, surface_gases=()):

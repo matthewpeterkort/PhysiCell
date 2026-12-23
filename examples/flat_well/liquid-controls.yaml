@@ -1,0 +1,44 @@
+study: baseline.yaml
+common:
+  profiles:
+    - profiles/components/plate-attachment.yaml
+    - profiles/components/spreading.yaml
+  protocol:
+    positions: attachment_study.csv
+    plate_surface: {stiffness_kPa: 20, ligand_sites_per_um2: 100}
+  append_readouts:
+    - plate_gap_um
+    - plate_floor_contact
+    - plate_attached
+    - plate_area_um2
+    - plate_height_um
+    - mechanical_radius_um
+    - plate_traction_pN
+arms:
+  untouched:
+    protocol:
+      exchanges: []
+      wells:
+        - &vehicle {name: vehicle, replicate: numerical, control: vehicle, doses_nM: {drug: 0}}
+    observation: {holdouts: []}
+  returned:
+    protocol:
+      exchanges: [{time_min: 30, fraction: 0.5, action: return}]
+      wells: [*vehicle]
+    observation: {holdouts: []}
+  fresh: {}
+  wash:
+    protocol:
+      plate_washes:
+        - {time: 30, remove_suspended: 1, remove_unbound: 1, remove_attached: 0}
+  fill:
+    protocol:
+      liquid_events: &liquid_events
+        - {time: 10, withdraw_ml: 0.000000125, evaporate_ml: 0, add_ml: 0, fresh_mM: {}}
+        - {time: 20, withdraw_ml: 0, evaporate_ml: 0.000000125, add_ml: 0, fresh_mM: {}}
+        - {time: 40, withdraw_ml: 0, evaporate_ml: 0, add_ml: 0.00000025, fresh_mM: {drug: 0, mitogen: 0.00004}}
+  fill-wash:
+    protocol:
+      liquid_events: *liquid_events
+      plate_washes:
+        - {time: 30, remove_suspended: 1, remove_unbound: 1, remove_attached: 0}

@@ -1,35 +1,35 @@
 #pragma once
 
-#include "simulation/cell/metabolic_parameters.h"
+#include "simulation/cell/metabolism/parameters.h"
 #include "simulation/metabolic_columns.h"
 #include "simulation/production_target.h"
 #include "gpu/voxel_sort_workspace.h"
 
-#include "lineage.h"
-#include "mechanics/attack_graph.h"
-#include "mechanics/interaction_mode.h"
-#include "phenotype/atp.h"
-#include "phenotype/biosynthesis.h"
-#include "phenotype/buffer.h"
-#include "phenotype/carbon_entry.h"
+#include "simulation/population/lifecycle/lineage/events.h"
+#include "simulation/mechanics/population/attacks/graph.h"
+#include "simulation/mechanics/population/contacts/interaction_mode.h"
+#include "simulation/population/phenotype/metabolism/atp.h"
+#include "simulation/population/phenotype/metabolism/biosynthesis.h"
+#include "simulation/population/phenotype/metabolism/buffer.h"
+#include "simulation/population/phenotype/metabolism/carbon_entry.h"
 #include "transport/diagnostics.h"
-#include "phenotype/hypoxia.h"
-#include "phenotype/metabolic_fluxes.h"
-#include "phenotype/oxidation.h"
-#include "phenotype/profile_transition.h"
-#include "phenotype/rule_state.h"
-#include "simulation/population.h"
-#include "simulation/cell/forces.h"
-#include "simulation/field/storage.h"
+#include "simulation/population/phenotype/metabolism/hypoxia.h"
+#include "simulation/population/phenotype/metabolism/fluxes.h"
+#include "simulation/population/phenotype/metabolism/oxidation.h"
+#include "simulation/population/phenotype/cycle/profile_transition.h"
+#include "simulation/population/phenotype/interactions/rule_state.h"
+#include "simulation/population/api.h"
+#include "simulation/mechanics/contact/forces.h"
+#include "simulation/field/device/storage.h"
 #include "storage/column_storage.h"
 #include "storage/control.h"
-#include "storage/intracellular.h"
-#include "storage/rate_writer.h"
-#include "storage/chemistry.h"
-#include "simulation/cell/live_extrusion.h"
-#include "simulation/cell/axial_extent.h"
-#include "simulation/cell/cell_footprint.h"
-#include "storage/volume_storage.h"
+#include "simulation/intracellular/state/membrane.h"
+#include "simulation/population/storage/profiles/rate_writer.h"
+#include "simulation/intracellular/state/resident.h"
+#include "simulation/mechanics/plate/extrusion.h"
+#include "simulation/mechanics/contact/axial_extent.h"
+#include "simulation/mechanics/plate/footprint.h"
+#include "simulation/population/storage/volume.h"
 
 #include <algorithm>
 #include <array>
@@ -42,7 +42,6 @@
 
 namespace BioFVM
 {
-namespace extensions { struct Devices; }
 
 static constexpr unsigned int division_event = 1u;
 static constexpr unsigned int removal_event = 2u;
@@ -304,7 +303,7 @@ struct gpu_resident_cells
     device_buffer<chromatin_parameters> loci;
     std::vector<std::string> locus_names;
     device_buffer<real> chemical_partition_shares;
-    device_buffer<real> removed_chemistry;
+    device_buffer<double> removed_chemistry;
     device_buffer<real> chemical_scratch;
     std::size_t chemical_stride{};
     std::vector<std::string> chemical_pool_names, chemical_flux_names;
@@ -380,8 +379,6 @@ struct gpu_resident_cells
     bool report_phase_times = false;
     bool report_shared_counters = false;
     bool implicit_mechanics_bins = false;
-    std::unique_ptr<extensions::Devices> extensions;
-    bool ordered_contacts = false;
     device_buffer<unsigned int> spring_counts;
     device_buffer<cell_slot> spring_targets, detachments;
     device_buffer<unsigned char> spring_owners;

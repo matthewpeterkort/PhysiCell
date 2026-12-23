@@ -343,15 +343,10 @@ def test_configurable_fork_routes_and_chromatin_round_trip_and_reject_conflicts(
 
 
 def test_damage_response_public_inputs_and_invalid_combinations(tmp_path):
+    from chemistry_fixtures import damage_response_model
     from physicell import ForkCleavage, ForkTermination, LesionClass, LesionRepair, ReversibleCarrier
 
-    from examples.flat_well.variation import comparison
-
-    (tmp_path / "concentrations.csv").write_text("Gemcitabine,0,0.25,1,2.5,5,10,30,100\n")
-    base = ROOT / "examples/flat_well"
-    study = dict(comparison(tmp_path, base / "variation_plate.csv", tmp_path, "response",
-                            config=base / "damage-response.yaml", seeds=(17,)))["lognormal-empirical"]
-    model = next(study.resolve()).model
+    model = damage_response_model()
     cell = model.get_cell_type("epithelial")
     network = cell.phenotype.intracellular_chemistry
     forks = network.replication.forks

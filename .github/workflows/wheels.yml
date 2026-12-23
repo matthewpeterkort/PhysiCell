@@ -14,7 +14,6 @@ on:
       - pyproject.toml
       - python/**
       - src/**
-      - extensions/**
       - tests/**
       - examples/**
       - scripts/repair_wheel.sh

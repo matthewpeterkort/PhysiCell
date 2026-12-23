@@ -1,0 +1,22 @@
+id,control,observable,test,status
+well.P1,uniform or jointly varying founders,paired daughter differences,test_gene_expression_run.py::test_inherited_pairs_and_founder_shuffle,verified
+well.P2,bound or suspended during wash,live removals and cargo,test_well_run.py::test_wash_is_one_loss_and_no_lysis_even_with_two_substrates,verified
+well.P3,change area at fixed volume,contact and entry,test_well_run.py::test_spreading_occupies_space_without_dilution_and_blocks_entry_only_through_contacts,verified
+well.P4,contact or depleted cue,contact release and reception,test_culture_run.py::test_contact_release_reception_and_stock_transfer,verified
+well.B1,refresh or washout,exchange receipts,test_intracellular_chemistry_run.py::test_study_exchange_receipts_and_checkpoint_through_refresh,verified
+well.B2,withdraw or evaporate,capacity and concentration,test_liquid_run.py::test_independent_liquid_controls,verified
+well.B3,change depth and sink,bottom flux,test_column_run.py::test_distinct_top_and_bottom_fluxes,verified
+well.B4,change delivery location,local arrival,test_delivery_run.py::test_local_transport_resolves_arrival_and_preserves_uniform_control,verified
+well.B5,retained or mobile after wash,free compound,test_reservoir_run.py::test_only_retained_material_can_reappear_in_a_cell_free_well,verified
+well.B6,enable a ninth field consumer,selective uptake,test_field_capacity.py::test_ninth_renewal_field_has_no_effect_until_a_consumer_is_configured,verified
+well.B6,rare large type in a mixed plate,rare type product,test_well_workloads.py::test_workload,reduced
+well.B6,change compound and schedule,paired drug ledgers,test_culture_run.py::test_coupled_plate_uses_one_executable_and_keeps_measurements_separate,verified
+well.C1,restore oxygen supply,oxidative ATP,test_column_run.py::test_oxidative_atp_follows_available_bottom_oxygen_at_matching_exposure,verified
+well.C2,block reception or release,ligand and cell response,test_culture_run.py::test_contact_release_reception_and_stock_transfer,verified
+well.C3,block transport or activation,membrane parent and triphosphate,test_well_workloads.py::test_entry_and_activation_controls,verified
+well.C4,restore mitogen after withdrawal,daughter DNA synthesis,test_intracellular_chemistry_run.py::test_daughters_resume_dna_synthesis_after_mitogen_returns,verified
+well.C5,restrict or restore a base,replication progression,test_intracellular_chemistry_run.py::test_forks_wait_for_the_limiting_base_and_resume_from_the_well,verified
+well.C6,uninterrupted or resumed after division,daughter transcript counts,test_gene_expression_run.py::test_burst_cost_inheritance_and_replay,verified
+well.C7,failed division or arrest,death and lifetime,test_mitosis_run.py::test_division_errors_are_distinct_from_arrest_and_delayed_death,verified
+well.O1,change optical overlap,visible and live counts,test_multilayer_run.py::test_optical_overlap_and_defocus_do_not_remove_cells,verified
+well.O2,short protocol only,paired events and observation denominators,test_culture_run.py::test_coupled_plate_uses_one_executable_and_keeps_measurements_separate,reduced

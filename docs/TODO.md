@@ -13,11 +13,11 @@ Track engine changes, scientific validation and the checks each stage must pass 
 - [ ] If profiling warrants it, test sharing geometry within a warp or block and reusing unchanged voxel ranges. Include packing, invalidation and peak memory. Verify contacts, force and pressure, field mass, event order and [population observables](validation.md#reproduce-the-large-population-check).
 - [ ] Reduce GPU memory for automatic adhesion. With 32-bit slot indices and a spring budget of 12, one billion allocated cell slots reserve 52 GB for spring counts and neighbors, plus 48 GB for detachment candidates. Allocate detachment scratch only when a configured type can detach. Evaluate a more compact spring layout if the resident table limits capacity. [Current spring allocation](../src/simulation/population/setup.cpp)
 
-  Both Figure 4 models skip automatic adhesion because all attachment rates are zero. Defer this work until a representative adhesion workload shows memory pressure or a bottleneck in the serial spring commit. Compare peak GPU memory and mechanics step time. Check that spring edits preserve attachment limits, event order, and checkpoint replay. Gathering attachment proposals during mechanics could trade a second neighbor walk for more scratch storage. Evaluate that tradeoff on the same workload. [Figure 4 reproduction](../examples/tumor_immune_extended/README.md) · [Spring commit](../src/simulation/population/mechanics/springs.h)
+  Both Figure 4 models skip automatic adhesion because all attachment rates are zero. Defer this work until a representative adhesion workload shows memory pressure or a bottleneck in the serial spring commit. Compare peak GPU memory and mechanics step time. Check that spring edits preserve attachment limits, event order, and checkpoint replay. Gathering attachment proposals during mechanics could trade a second neighbor walk for more scratch storage. Evaluate that tradeoff on the same workload. [Figure 4 reproduction](../examples/tumor_immune_extended/README.md) · [Spring commit](../src/simulation/mechanics/population/springs/links.h)
 
 ## Glioblastoma validation
 
-- [x] Implement fixed field boundaries, scheduled doses, and the [compiled glioblastoma extension](engine-architecture.md#compiled-model-extensions). Check dosing, restart with attachments, and peer execution.
+- [x] Implement fixed field boundaries and scheduled doses. Check dosing, restart, and peer execution.
 - [x] [Reconstruct the PBT025 marker layout](../examples/glioblastoma/README.md#reconstruct-the-mixed-tissue). Compare simultaneous and sequential dosing and a spatial control across [ten seeds](../examples/glioblastoma/results/pbt025.csv). Check early CPU and CUDA behavior on identical inputs.
 - [ ] Obtain the original continuous marker levels, tissue coordinates, and injection positions and order for PBT025. Record input hashes. Verify the detachment cutoff used in the published run. PBT018 and PBT030 need their own inputs and schedules.
 - [ ] Before a full 21-day matched CPU and CUDA comparison, define seed counts and acceptable differences using CPU variability and the resolution needed for each endpoint. Compare marker-specific survival, viable counts, infiltration, attachment, and killing over time. Investigate the [early difference in death counts](glioblastoma-validation.md#cpu-and-cuda-checks).
@@ -29,37 +29,15 @@ Track engine changes, scientific validation and the checks each stage must pass 
 - [ ] Use a second model to evaluate which compiled behaviors should become shared rules. Compare authoring and build requirements before expanding the API.
 - [ ] Test competing claims with the same geometry and cell types while permuting IDs and slots independently. Compare event eligibility and winner distributions with upstream for each proposed extension.
 
-## Flat-well cancer assays
+## Well experiments
 
-- [ ] [Complete cellular variation, damage tolerance, fork protection, senescence and inherited expression](flat-well-stress-response-plan.md) with matched controls and a stopping rule for further engine work.
-- [x] [Resolve replicate inputs, medium recipes, protein turnover and field-specific observations for the AU565 well](au565-gemcitabine-audit.md#implementation-order-and-acceptance-checks).
-- [ ] [Separate the untreated G1 discrepancy from the response to gemcitabine](au565-daughter-state-audit.md#remaining-mechanisms-and-how-to-distinguish-them).
-- [ ] [Connect the well protocol, independently sourced cell and drug inputs, and mechanistic cell fate](well-drug-response-plan.md).
-- [ ] [Build configurable flat-well cancer assays](au565-gemcitabine.md) with
-  reusable exposure schedules, intracellular kinetics, replication, and
-  observation inputs. Use the OHSU AU565 gemcitabine experiment as the first
-  reference, then verify reuse with a different cell profile and compound.
-- [ ] [Implement well setup and experimental readouts](flat-well-assay-plan.md)
-  through the reusable assay runner and existing engine entry points.
+- [ ] Use independent measurements for input values and reserve separate
+  outcomes for evaluating new exposure schedules. The [example studies](well-study.md)
+  use synthetic coefficients for numerical checks.
 
 ## Intracellular models
 
-- [x] [Support larger chemistry profiles with bounded scratch storage](protein-synthesis-plan.md#p0-fit-the-combined-chemistry-profile).
-- [x] [Balance ATP recharge, maintenance and competing demands under multiple shortages](protein-synthesis-plan.md#p1a-let-metabolism-power-the-cell).
-- [x] [Regulate shared translation capacity, mature proteins and recycle residues](protein-synthesis-plan.md#p1b-allocate-cell-wide-translation-capacity-and-material).
-- [x] [Connect structural protein to cell growth and maintenance deficits to recovery](protein-synthesis-plan.md#p1c-connect-protein-production-to-growth-and-recovery).
-- [x] [Expose the controls and material balances in Python and study files](protein-synthesis-plan.md#p2-expose-the-same-model-through-python-and-study-files).
-- [x] [Charge regulated protein production to shared resources](protein-synthesis-plan.md#p3a-charge-regulated-protein-production-to-the-shared-budget).
-- [x] [Replenish nucleotide precursors and energy carriers](protein-synthesis-plan.md#p3b-replenish-precursors-and-energy-carriers).
-- [x] [Verify replenishment across generations](protein-study.md#follow-daughters-through-replication) with a G1 founder, matched depletion and a restart before daughter division.
-- [ ] [Generalize intracellular chemistry](intracellular-chemistry-plan.md)
-  with internal-only pools, configurable reaction kinetics, and verified
-  coupling to existing membrane exchange.
-- [ ] [Implement replication, checkpoints, and cell fate](replication-implementation-plan.md)
-  with verified coupling to intracellular pools, cell transitions, and
-  experimental observations.
-- [ ] Run one small Boolean network and one small ODE in a mixed population. Give each model type its own state layout and allocate state only for cells that use it. Measure the resulting bytes per participating cell and step time. Include [optional columns, geometry and scratch](engine-architecture.md#how-storage-is-chosen) in the total.
-- [ ] Check each solver against a reference trajectory. Exercise inheritance at division, cleanup at death, and state transfer when a cell moves between owners.
+- [ ] Check solver trajectories, inheritance, removal and state transfer on a mixed population before adding a Boolean or ODE solver to the shared engine.
 
 ## Multi-GPU
 
@@ -88,8 +66,8 @@ The planning scenario assumes 16 A100s on two hosts at 200 Gbit/s per host and 9
 
 #### Stage 1. Checkpoint and restart
 
-- [x] Expose [`Simulation::advance`, `checkpoint` and `restore`](../src/engine/run.h). Save the phase clocks, random epochs and next ID. Compare the [frames after restart](../tests/python/integration/test_checkpoint.py) byte for byte with an uninterrupted run.
-- [x] [Widen stable IDs to 64 bits](../src/simulation/cell.h) and store [exact integer IDs](../src/output/snapshot_ids.cpp) alongside snapshot matrices.
+- [x] Expose [`Simulation::advance`, `checkpoint` and `restore`](../src/simulation/run/run.h). Save the phase clocks, random epochs and next ID. Compare the [frames after restart](../tests/python/integration/test_checkpoint.py) byte for byte with an uninterrupted run.
+- [x] [Widen stable IDs to 64 bits](../src/simulation/cell/types.h) and store [exact integer IDs](../src/io/snapshot/snapshot_ids.cpp) alongside snapshot matrices.
 - [x] Allow 64-bit resident slot indexes with `SLOT_BITS=64`. Test address arithmetic and validation across the unsigned 32-bit limit, then exercise both builds on GPUs.
 - [ ] Validate a live population beyond the 32-bit slot range on hardware with enough memory. Check high-row movement, birth, removal, sort offsets and peer transfers.
 - [ ] Widen the global voxel index beyond signed 32 bits. Preserve local indices when a subdomain fits.

@@ -1,14 +1,14 @@
-#include "simulation/cell/dna_damage.h"
-#include "simulation/cell/lesion_repair.h"
-#include "simulation/cell/molecular_checkpoint.h"
-#include "simulation/cell/chemical_allocation.h"
-#include "simulation/cell/replication_forks.h"
-#include "simulation/cell/intrinsic_apoptosis.h"
-#include "simulation/cell/binomial.h"
-#include "simulation/cell/mitosis.h"
-#include "simulation/cell/live_extrusion.h"
-#include "simulation/field/extracellular_reaction.h"
-#include "simulation/cell/cell_footprint.h"
+#include "simulation/cell/replication/repair/damage.h"
+#include "simulation/cell/replication/repair/lesions.h"
+#include "simulation/cell/fate/checkpoints/entry.h"
+#include "simulation/intracellular/device/allocation.h"
+#include "simulation/cell/replication/forks/progress.h"
+#include "simulation/cell/fate/apoptosis/intrinsic.h"
+#include "simulation/primitives/stochastic/binomial.h"
+#include "simulation/cell/fate/mitosis/progression.h"
+#include "simulation/mechanics/plate/extrusion.h"
+#include "simulation/primitives/reactions/reversible_binding.h"
+#include "simulation/mechanics/plate/footprint.h"
 
 #include <gtest/gtest.h>
 
@@ -21,14 +21,14 @@ using namespace BioFVM;
 
 TEST(ExtracellularBinding, HandlesCoincidentRootsReversibilityAndFinitePartners)
 {
-    EXPECT_NEAR(binding_extent(2, 2, 0, 0.25, 0, 2), 1., 1e-12);
-    EXPECT_DOUBLE_EQ(binding_extent(0, 1, 0, 8, 1, 12), 0.);
-    EXPECT_NEAR(binding_extent(0, 0, 3, 0, std::log(2.), 1), -1.5, 1e-12);
-    EXPECT_DOUBLE_EQ(binding_extent(1, 4, 2, 0.5, 1, 4), 0.);
-    const auto half = binding_extent(1, 2, 0.5, 0.2, 0.1, 0.5);
-    const auto rest = binding_extent(1 - half, 2 - half, 0.5 + half, 0.2, 0.1, 0.5);
-    EXPECT_NEAR(half + rest, binding_extent(1, 2, 0.5, 0.2, 0.1, 1), 2e-15);
-    EXPECT_NEAR(binding_extent(10, 2, 0, 1e4, 0, 1), 2, 1e-12);
+    EXPECT_NEAR(BioFVM::primitives::binding_extent(2, 2, 0, 0.25, 0, 2), 1., 1e-12);
+    EXPECT_DOUBLE_EQ(BioFVM::primitives::binding_extent(0, 1, 0, 8, 1, 12), 0.);
+    EXPECT_NEAR(BioFVM::primitives::binding_extent(0, 0, 3, 0, std::log(2.), 1), -1.5, 1e-12);
+    EXPECT_DOUBLE_EQ(BioFVM::primitives::binding_extent(1, 4, 2, 0.5, 1, 4), 0.);
+    const auto half = BioFVM::primitives::binding_extent(1, 2, 0.5, 0.2, 0.1, 0.5);
+    const auto rest = BioFVM::primitives::binding_extent(1 - half, 2 - half, 0.5 + half, 0.2, 0.1, 0.5);
+    EXPECT_NEAR(half + rest, BioFVM::primitives::binding_extent(1, 2, 0.5, 0.2, 0.1, 1), 2e-15);
+    EXPECT_NEAR(BioFVM::primitives::binding_extent(10, 2, 0, 1e4, 0, 1), 2, 1e-12);
 }
 
 TEST(Mitosis, AttachmentTurnoverAndCorrectionHaveAnExactFiniteTimeTransition)
@@ -85,7 +85,7 @@ TEST(BinomialPartition, LargePoolModeMassMatchesIndependentLogFactorials)
             const auto log_mass = std::lgamma(trials + 1) - std::lgamma(mode + 1) -
                 std::lgamma(trials - mode + 1) + mode * std::log(probability) +
                 (trials - mode) * std::log1p(-probability);
-            EXPECT_NEAR(binomial_normalizer(mode, trials, probability) * std::exp(log_mass), 1., 1e-8);
+            EXPECT_NEAR(primitives::binomial_normalizer(mode, trials, probability) * std::exp(log_mass), 1., 1e-8);
         }
 }
 
@@ -1832,7 +1832,7 @@ TEST(CountedBinding, RoundingAnAssemblyDoesNotChargeUnrelatedDepletedPoolsAgain)
     w.requests[0] = w.requests[1] = 2 * tiny;
     w.requests[2] = 2 * one;
     w.counted_requested[2] = 2;
-    ASSERT_TRUE(batch.share(w));
+    ASSERT_TRUE(batch.requests().share(w));
     EXPECT_EQ(w.remaining[0], 0);
     synthesis_step step;
     ASSERT_TRUE(step.whole_counted_events(batch, w, program, 17, 1, 1));
@@ -1945,4 +1945,36 @@ TEST(LiveExtrusion, OneStrokeSurvivesLossOfTheTriggerAndThenSettles)
     EXPECT_LT(stroke.advance(cell, p, 0, 1, 17, 3, 1), 0);
     EXPECT_TRUE(cell.attached);
     EXPECT_EQ(cell.gap_um, 0);
+}
+
+TEST(ReactionPrimitives, ConservedProductsPreserveBothSupplyPolicies)
+{
+    static_assert(!std::is_convertible_v<primitives::FieldId, primitives::PoolColumn>);
+    static_assert(!std::is_convertible_v<primitives::SpeciesId, primitives::PoolColumn>);
+    const chemical_term terms[]{{0, 1}, {2, 1}, {0, 1}, {1, 1}, {3, 1}};
+    const chemical_reaction routes[]{{.first=0, .products=1, .end=2}, {.first=2, .products=4, .end=5}};
+    for (bool reverse : {false, true})
+        for (bool redistribute : {false, true})
+            for (real available : {real(0), real(0.1), real(1)})
+            {
+                const chemical_reaction ordered[]{routes[reverse], routes[!reverse]};
+                const reaction_batch batch{ordered, terms, 2, 4};
+                std::array<real, 14> data{1, available};
+                const auto row = chemical_workspace::row(data.data(), 4, 2);
+                row.remaining[0] = 1;
+                row.remaining[1] = available;
+                row.requests[0] = row.requests[1] = 1;
+                const auto requests = batch.requests();
+                ASSERT_TRUE(redistribute ? requests.share(row) : requests.legacy(row));
+                const real q = std::min(real(0.5), available);
+                const real p = redistribute ? 1 - q : real(0.5);
+                EXPECT_NEAR(row.requests[reverse], p, 1e-6);
+                EXPECT_NEAR(row.requests[!reverse], q, 1e-6);
+                synthesis_step step{};
+                ASSERT_TRUE(step.products(batch, row, {}));
+                EXPECT_NEAR(row.remaining[2], p, 1e-6);
+                EXPECT_NEAR(row.remaining[3], q, 1e-6);
+                EXPECT_NEAR(row.remaining[0] + row.remaining[2] + row.remaining[3], 1, 1e-6);
+                EXPECT_NEAR(row.remaining[1] + row.remaining[3], available, 1e-6);
+            }
 }

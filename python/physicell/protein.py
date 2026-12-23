@@ -3,20 +3,15 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from math import isfinite
 from numbers import Real
 from typing import TYPE_CHECKING, Any, Literal
 
+from ._settings import _positive, _record, native_settings
+
 if TYPE_CHECKING:
     from .chemistry import ReactionRegulator
-
-
-def _positive(name: str, value: float, *, zero_ok: bool = False) -> None:
-    if (not isinstance(value, Real) or isinstance(value, bool) or not isfinite(value)
-            or value < 0 or (not zero_ok and value == 0)):
-        bound = "nonnegative" if zero_ok else "positive"
-        raise ValueError(f"{name} must be finite and {bound}")
 
 
 def _name(name: str, label: str) -> None:
@@ -105,12 +100,8 @@ class ATPCoupling:
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> ATPCoupling:
-        values = dict(settings)
-        for key in ("maintenance_fmol_per_min", "reference_volume_um3", "max_recharges_per_carrier_per_min"):
-            values[key] = float(values[key])
-        if "maintenance_memory_min" in values:
-            values["maintenance_memory_min"] = float(values["maintenance_memory_min"])
-        return cls(**values)
+        return _record(cls, settings, numbers=("maintenance_fmol_per_min", "reference_volume_um3",
+                                               "max_recharges_per_carrier_per_min", "maintenance_memory_min"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -179,48 +170,17 @@ class ProteinProduction:
         if self.counting is not None and (self.immature_pool is not None or self.degradation_reactions):
             raise ValueError("counted protein pools do not support maturation or bound degradation")
 
-    def _settings(self) -> dict[str, Any]:
-        settings = asdict(self)
-        for key in ("half_life_min", "recycling_fraction", "phase", "generation", "immature_pool", "maturation_per_min"):
-            if settings[key] is None:
-                settings.pop(key)
-        if self.translation_activity is None:
-            settings.pop("translation_activity")
-        for key in ("regulators", "turnover_regulators", "degradation_reactions"):
-            if not settings[key]:
-                settings.pop(key)
-            elif key in ("regulators", "turnover_regulators"):
-                settings[key] = [
-                    {field: value for field, value in row.items() if value is not None}
-                    for row in settings[key]
-                ]
-        if self.translation_activity is not None:
-            settings["translation_activity"] = self.translation_activity._settings()
-        if self.counting is None:
-            settings.pop("counting")
-        else:
-            settings["counting"] = {"initial_molecules": self.counting.initial_molecules}
-        return settings
-
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> ProteinProduction:
         from .chemistry import ReactionRegulator
 
         values = dict(settings)
-        for key in ("synthesis_fmol_per_min", "energy_per_protein"):
-            values[key] = float(values[key])
         values["residues_per_protein"] = _read_whole("residues_per_protein", values["residues_per_protein"])
         values["priority"] = _read_whole("priority", values.get("priority", 0))
         if "generation" in values:
             values["generation"] = _read_whole("generation", values["generation"])
         if "phase" in values:
             values["phase"] = _read_whole("phase", values["phase"])
-        if "half_life_min" in values:
-            values["half_life_min"] = float(values["half_life_min"])
-        if "recycling_fraction" in values:
-            values["recycling_fraction"] = float(values["recycling_fraction"])
-        if "maturation_per_min" in values:
-            values["maturation_per_min"] = float(values["maturation_per_min"])
         if "counting" in values:
             values["counting"] = CountedProtein._read(values["counting"])
         for key in ("regulators", "turnover_regulators"):
@@ -228,7 +188,8 @@ class ProteinProduction:
         values["degradation_reactions"] = tuple(settings.get("degradation_reactions", ()))
         if "translation_activity" in values:
             values["translation_activity"] = TranslationActivity._read(values["translation_activity"])
-        return cls(**values)
+        return _record(cls, values, numbers=("synthesis_fmol_per_min", "energy_per_protein", "half_life_min",
+                                             "recycling_fraction", "maturation_per_min"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -248,15 +209,9 @@ class TranslationActivity:
         if self.daughter not in ("inherit", "stationary"):
             raise ValueError("daughter must be 'inherit' or 'stationary'")
 
-    def _settings(self) -> dict[str, Any]:
-        return asdict(self)
-
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> TranslationActivity:
-        values = dict(settings)
-        for key in ("on_rate_per_min", "off_rate_per_min"):
-            values[key] = float(values[key])
-        return cls(**values)
+        return _record(cls, settings, numbers=("on_rate_per_min", "off_rate_per_min"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -283,15 +238,9 @@ class ExpressionCapacity:
             raise ValueError("rho must be between -1 and 1")
         object.__setattr__(self, "targets", targets)
 
-    def _settings(self) -> dict[str, Any]:
-        return asdict(self)
-
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> ExpressionCapacity:
-        values = dict(settings)
-        values["log_sigma"] = float(values["log_sigma"])
-        values["rho"] = float(values["rho"])
-        return cls(**values)
+        return _record(cls, settings, numbers=("log_sigma", "rho"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -316,11 +265,8 @@ class SolidGrowth:
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> SolidGrowth:
-        return cls(
-            proteins=tuple(settings["proteins"]),
-            solid_um3_per_fmol_residue=float(settings["solid_um3_per_fmol_residue"]),
-            nuclear_fraction=float(settings["nuclear_fraction"]),
-        )
+        return _record(cls, {**settings, "proteins": tuple(settings["proteins"])},
+                       numbers=("solid_um3_per_fmol_residue", "nuclear_fraction"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -370,25 +316,7 @@ class ProteinSynthesis:
         object.__setattr__(self, "expression_capacities", capacities)
 
     def _settings(self) -> dict[str, Any]:
-        settings = {
-            "size_basis": self.size_basis,
-            "reference_volume_um3": self.reference_volume_um3,
-            "capacity_fmol_residues_per_min": self.capacity_fmol_residues_per_min,
-            "amino_acid_pool": self.amino_acid_pool,
-            "energy_pool": self.energy_pool,
-            "spent_energy_pool": self.spent_energy_pool,
-            "proteins": [item._settings() for item in self.proteins],
-        }
-        if self.capacity_regulators:
-            settings["capacity_regulators"] = [
-                {key: value for key, value in asdict(item).items() if value is not None}
-                for item in self.capacity_regulators
-            ]
-        if self.solid_growth is not None:
-            settings["solid_growth"] = asdict(self.solid_growth)
-        if self.expression_capacities:
-            settings["expression_capacities"] = [item._settings() for item in self.expression_capacities]
-        return settings
+        return native_settings(self)
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> ProteinSynthesis | None:
@@ -398,18 +326,15 @@ class ProteinSynthesis:
             return None
         if "proteins" not in settings:
             raise ValueError("protein_synthesis requires proteins; use proteins: [] to clear targets")
-        return cls(
-            size_basis=settings.get("size_basis", "total"),
-            reference_volume_um3=float(settings["reference_volume_um3"]),
-            capacity_fmol_residues_per_min=float(settings["capacity_fmol_residues_per_min"]),
-            amino_acid_pool=settings["amino_acid_pool"],
-            energy_pool=settings["energy_pool"],
-            spent_energy_pool=settings["spent_energy_pool"],
-            proteins=[ProteinProduction._read(row) for row in settings["proteins"]],
-            capacity_regulators=[ReactionRegulator._read(row) for row in settings.get("capacity_regulators", ())],
-            solid_growth=SolidGrowth._read(settings["solid_growth"]) if "solid_growth" in settings else None,
-            expression_capacities=[ExpressionCapacity._read(row) for row in settings.get("expression_capacities", ())],
-        )
+        values = dict(settings)
+        values["proteins"] = [ProteinProduction._read(row) for row in settings["proteins"]]
+        values["capacity_regulators"] = [ReactionRegulator._read(row)
+                                          for row in settings.get("capacity_regulators", ())]
+        if "solid_growth" in values:
+            values["solid_growth"] = SolidGrowth._read(values["solid_growth"])
+        values["expression_capacities"] = [ExpressionCapacity._read(row)
+                                            for row in settings.get("expression_capacities", ())]
+        return _record(cls, values, numbers=("reference_volume_um3", "capacity_fmol_residues_per_min"))
 
 
 def _merged(parent: Mapping[str, Any], child: Mapping[str, Any]) -> dict[str, Any]:
@@ -490,6 +415,24 @@ def _check_regulators(regulators, *, species, substrates, chemistry, cell_name, 
 def validate_model_settings(settings: Mapping[str, Any]) -> None:
     """Validate protein and ATP references after resolving cell-type inheritance."""
     from .biology import _read_bool
+
+    for cell in settings.get("cell_definitions", ()):
+        phenotype = cell.get("phenotype", {})
+        network = phenotype.get("intracellular_chemistry", {})
+        if "allocation_policy" in network:
+            raise ValueError("allocation_policy is derived from the enabled chemistry")
+        if (any("compartment" in row for row in network.get("species", ()))
+                or any(r.get("law") == "permeation" or "area_um2" in r for r in network.get("reactions", ()))):
+            from .chemistry import IntracellularChemistry
+
+            chemistry = IntracellularChemistry._read(network)
+            if any(s.compartment in ("nucleus", "cytoplasm") for s in chemistry.species):
+                volume = phenotype.get("volume", {})
+                if not {"total", "nuclear"} <= volume.keys():
+                    raise ValueError("Local compartments require explicit total and nuclear volumes")
+                total, nuclear = float(volume["total"]), float(volume["nuclear"])
+                if not isfinite(total) or not 0 < nuclear < total:
+                    raise ValueError("Local compartments require positive nuclear and cytoplasmic volumes")
 
     if not _read_bool("track_lineage", settings.get("track_lineage", False)):
         for cell in settings.get("cell_definitions", ()):

@@ -19,6 +19,8 @@ result = model.simulate(output_dir="output/demo", snapshots=True)
 print(result.cell_count)
 ```
 
-Use the [flat-well assay example](../examples/flat_well/README.md) to run matched drug doses and vehicle controls and export live-cell count curves.
+The [study CLI](../docs/well-study.md#run-a-parameter-grid-without-python-scripts) validates YAML, previews a parameter grid, runs matched wells and ranks frozen predictions against a CSV.
+
+Use the [flat-well assay example](../docs/well-study.md) to run matched drug doses and vehicle controls and export live-cell count curves.
 
 [User guide](https://github.com/matthewpeterkort/PhysiCell/blob/main/docs/user-guide.md) · [Supported settings](https://github.com/matthewpeterkort/PhysiCell/blob/main/docs/settings-reference.md) · [Source](https://github.com/matthewpeterkort/PhysiCell)

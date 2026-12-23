@@ -1,0 +1,6 @@
+# Paths are relative to this file. Drop drain.yaml to remove the competing load.
+profiles:
+  - cell.yaml
+  - first.yaml
+  - second.yaml
+  - drain.yaml

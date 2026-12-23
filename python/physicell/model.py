@@ -363,6 +363,24 @@ class Model:
         self.settings.setdefault("overall", {})["max_time"] = value
 
     @classmethod
+    def from_profiles(cls, *profiles, input_root=None):
+        """Assemble a single standalone model from ordered profiles or YAML paths."""
+        from .composition.model import resolve_model
+
+        root = Path(input_root or ".").resolve()
+        settings, _ = resolve_model(profiles, root)
+        model = cls(settings=settings, input_root=root)
+        model.validate()
+        return model
+
+    def inspect_chemistry(self, *, capacity: int, precision: str):
+        """Report the active allocation policy and estimates for internal pools and row scratch."""
+        from .composition.inspection import inspect_model
+
+        self.validate()
+        return inspect_model(self.settings, capacity=capacity, precision=precision)
+
+    @classmethod
     def from_yaml(
         cls, path: str | PathLike[str], *, input_root: str | PathLike[str] | None = None
     ) -> Model:
@@ -413,6 +431,8 @@ class Model:
 
     def validate(self) -> None:
         """Validate ATP coupling and protein references on effective cell definitions."""
+        if "extensions" in self.settings:
+            raise ValueError("Compiled model extensions have been removed. Remove extensions and use built-in model settings.")
         for definition in self.settings.get("cell_definitions", ()):
             chemistry = definition.get("phenotype", {}).get("intracellular_chemistry", {})
             if chemistry and "substeps" in chemistry:
@@ -420,6 +440,9 @@ class Model:
         validate_fluid(self.settings)
         validate_plate(self.settings)
         validate_model_settings(self.settings)
+        if "flux_columns" in self.settings.get("save", {}).get("full_data", {}):
+            from .composition.inspection import validate_flux_columns
+            validate_flux_columns(self.settings)
 
     def simulate(
         self,
