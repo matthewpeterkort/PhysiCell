@@ -314,9 +314,17 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     }
     for (const auto& target : snapshot.production_variation_targets)
     {
-        add("translation_active_time_" + target + "_min", "min", 1);
-        add("translation_requested_" + target + "_fmol", "fmol", 1);
-        add("expression_capacity_" + target, "none", 1);
+        if (target.transcript_column != no_chemical_index)
+        {
+            add("transcription_active_time_" + target.name + "_min", "min", 1);
+            add("transcription_requested_" + target.name + "_fmol", "fmol", 1);
+            add("promoter_on_" + target.name, "none", 1);
+            add("transcript_molecules_" + target.name, "molecules", 1);
+            continue;
+        }
+        add("translation_active_time_" + target.name + "_min", "min", 1);
+        add("translation_requested_" + target.name + "_fmol", "fmol", 1);
+        add("expression_capacity_" + target.name, "none", 1);
     }
     if (snapshot.tracks_replication)
     {

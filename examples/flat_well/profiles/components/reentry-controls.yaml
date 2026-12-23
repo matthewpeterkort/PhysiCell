@@ -1,0 +1,24 @@
+# Synthetic exposures (nM), minutes and native readouts. All arms start with the same live G1 pair.
+study: g1-challenge.yaml
+profiles: [profiles/components/g1-licensing.yaml]
+burst_profile: profiles/components/ccnd1-promoter.yaml
+burst_readouts: [promoter_on_CCND1_mRNA, transcript_molecules_CCND1_mRNA, transcription_active_time_CCND1_mRNA_min]
+positions: g1-naive.csv
+capacity: 2048
+end_min: 4320
+early_min: 240
+interval_min: 15
+background_nM: {mitogen: 0, drug: 0, p16_off: 1000}
+replacement: {fraction: 1, drug: dose}
+well: {name: vehicle, replicate: numerical, control: vehicle, doses_nM: {drug: 0}}
+# First exposure at plating. Remaining exposures follow identical physical replacements.
+exchange_min: [240, 270, 1680]
+mitogen_nM:
+  uninterrupted: [40, 40, 40, 40]
+  withdrawn: [0, 0, 0, 0]
+  restored: [0, 40, 40, 40]
+  late: [0, 0, 0, 40]
+  rechallenge: [0, 40, 0, 40]
+readouts: [chemical_pool_loaded_MCM, chemical_pool_MCM, chemical_pool_cyclin_E_CDK2, chemical_pool_cyclin_A_CDK,
+           chemical_pool_phospho_Treslin_TopBP1, chemical_pool_CCND1_mRNA, chemical_pool_p27, active_forks,
+           mcm_phosphorylated_fraction, dna_nucleotide]

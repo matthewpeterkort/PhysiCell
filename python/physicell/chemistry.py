@@ -754,6 +754,67 @@ class ChromatinLocus:
 
 
 @dataclass(frozen=True, kw_only=True)
+class GeneExpression:
+    """Switch a named transcription reaction and partition discrete transcripts at division."""
+
+    transcript: str
+    synthesis: str
+    decay: str
+    initial_molecules: int
+    on_rate_per_min: float
+    off_rate_per_min: float
+    initial: Literal["on", "off", "stationary"]
+    daughter: Literal["inherit", "stationary"]
+    daughter_fraction: float
+
+    def __post_init__(self):
+        _count(self.initial_molecules, minimum=0)
+        if self.initial_molecules > 1_000_000:
+            raise ValueError("Transcript count exceeds one million molecules")
+        for value in (self.transcript, self.synthesis, self.decay):
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError("Gene expression needs named transcript, synthesis and decay")
+        for value in (self.on_rate_per_min, self.off_rate_per_min, self.daughter_fraction):
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or value < 0:
+                raise ValueError("Promoter switching rates and daughter fraction must be finite and nonnegative")
+        if (self.daughter_fraction > 1 or not isfinite(self.on_rate_per_min + self.off_rate_per_min)
+                or self.initial not in ("on", "off", "stationary")
+                or self.daughter not in ("inherit", "stationary")
+                or (self.on_rate_per_min + self.off_rate_per_min == 0
+                    and "stationary" in (self.initial, self.daughter))):
+            raise ValueError("Invalid promoter state or inheritance")
+
+    @classmethod
+    def _read(cls, row):
+        values = dict(row)
+        for key in ("on_rate_per_min", "off_rate_per_min", "daughter_fraction", "initial_molecules"):
+            if isinstance(values.get(key), str):
+                values[key] = (int if key == "initial_molecules" else float)(values[key])
+        try:
+            return cls(**values)
+        except TypeError as exc:
+            raise ValueError(f"Invalid gene_expression entry: {exc}") from exc
+
+    def validate(self, chemistry):
+        name = self.transcript
+        species = next((s for s in chemistry.species if s.name == name), None)
+        if (not species or species.substrate is not None or species.initial_fmol not in (None, 0)
+                or name in chemistry.continuous_pools() or any(name in r.pools for r in chemistry.division_partition)):
+            raise ValueError(f"Transcript needs a dedicated internal pool initialized by gene_expression: {name}")
+        reactions = {r.name: r for r in chemistry.reactions}
+        make, lose = reactions.get(self.synthesis), reactions.get(self.decay)
+        if (not make or not lose or make.law != "constant" or make.products.get(name) != 1
+                or name in make.reactants or lose.law != "first_order" or lose.driver != name
+                or lose.reactants != {name: 1} or name in lose.products
+                or any(name in r.reactants or name in r.products for r in chemistry.reactions
+                       if r.name not in (self.synthesis, self.decay))):
+            raise ValueError(f"Invalid or competing transcript synthesis or decay reaction for {name}")
+        for rate in (make.rate, lose.rate):
+            if isinstance(rate, bool) or not isfinite(rate) or rate < 0:
+                raise ValueError("Transcription and decay need finite nonnegative rates")
+
+
+@dataclass(frozen=True, kw_only=True)
 class IntracellularChemistry:
     """Species and reactions scoped to a cell type."""
 
@@ -768,6 +829,7 @@ class IntracellularChemistry:
     record_fluxes: bool = False
     division_partition: Sequence[DivisionPartition] = ()
     chromatin: Sequence[ChromatinLocus] = ()
+    gene_expression: Sequence[GeneExpression] = ()
 
     def continuous_pools(self):
         """Pools with continuous consumption outside the ordinary reaction list."""
@@ -844,6 +906,13 @@ class IntracellularChemistry:
                 post = gate.phase == self.replication.exit_phase and gate.next_phase != self.replication.phase
                 if not post and (forks or gate.next_phase != self.replication.phase):
                     raise ValueError("Molecular checkpoint conflicts with replication entry or exit")
+        if self.gene_expression:
+            genes = self.gene_expression
+            if (len({g.transcript for g in genes}) != len(genes)
+                    or len({name for g in genes for name in (g.synthesis, g.decay)}) != 2 * len(genes)):
+                raise ValueError("A transcript or counted reaction can only belong to one gene")
+            for gene in genes:
+                gene.validate(self)
         regulators = [item for reaction in self.reactions for item in reaction.regulators]
         assigned = set()
         if len({c.name for c in self.chromatin}) != len(self.chromatin):
@@ -955,6 +1024,8 @@ class IntracellularChemistry:
             "substeps": self.substeps,
             "record_fluxes": self.record_fluxes,
         }
+        if self.gene_expression:
+            settings["gene_expression"] = [asdict(g) for g in self.gene_expression]
         if self.chromatin:
             settings["chromatin"] = [specified(locus) for locus in self.chromatin]
         if self.division_partition:
@@ -991,6 +1062,8 @@ class IntracellularChemistry:
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> IntracellularChemistry:
         values = dict(settings)
+        if "gene_expression" in settings:
+            values["gene_expression"] = tuple(GeneExpression._read(row) for row in settings["gene_expression"])
         if "chromatin" in settings:
             values["chromatin"] = tuple(ChromatinLocus._read(row) for row in settings["chromatin"])
         if "division_partition" in settings:

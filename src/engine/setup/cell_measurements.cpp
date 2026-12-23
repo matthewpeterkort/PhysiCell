@@ -75,6 +75,13 @@ void append_measurement(std::vector<initial_measurement>& values, Cell_Definitio
                                         [&](const auto& s) { return s.name == name; });
         if (found == c->species.end())
             throw std::invalid_argument("Unknown measured chemical pool " + std::string(name));
+        for (const auto& gene : c->gene_expression)
+            if (gene.transcript == name)
+            {
+                const double molecules = value * molecules_per_fmol;
+                if (molecules > maximum_counted_molecules || std::abs(molecules - std::nearbyint(molecules)) > 1e-8)
+                    throw std::invalid_argument("Transcripts require whole, representable initial molecules");
+            }
         const auto partition = std::find_if(c->division_partition.begin(), c->division_partition.end(),
             [&](const auto& rule) {
                 return rule.mode == "binomial" && rule.pools.size() == 1 && rule.pools.front() == name;
@@ -82,7 +89,7 @@ void append_measurement(std::vector<initial_measurement>& values, Cell_Definitio
         if (c->apoptosis && c->apoptosis->pore_counting == Pore_Counting::stochastic && c->apoptosis->pore == name)
         {
             const double molecules = value * molecules_per_fmol;
-            if (molecules > counted_protein_maximum_molecules || std::abs(molecules - std::nearbyint(molecules)) > 1e-8)
+            if (molecules > maximum_counted_molecules || std::abs(molecules - std::nearbyint(molecules)) > 1e-8)
                 throw std::invalid_argument("Stochastic pores require whole, representable initial molecules");
         }
         if (partition != c->division_partition.end())

@@ -10,7 +10,7 @@
 namespace BioFVM
 {
 inline constexpr unsigned int no_chemical_index = std::numeric_limits<unsigned int>::max();
-inline constexpr unsigned int counted_protein_maximum_molecules = 1'000'000;
+inline constexpr unsigned int maximum_counted_molecules = 1'000'000;
 inline constexpr double molecules_per_fmol = 602214076.0;
 
 enum class chemical_rate : unsigned char { constant, first_order, saturation, mass_action, enzyme };
@@ -31,7 +31,7 @@ struct regulator_range
     unsigned int first{}, end{};
 };
 
-enum class chemical_partition_mode : unsigned char { fixed_fraction, empirical, binomial };
+enum class chemical_partition_mode : unsigned char { fixed_fraction, empirical, binomial, transcript };
 inline constexpr unsigned int empirical_partition_row_purpose = 45;
 inline constexpr unsigned int empirical_partition_orientation_purpose = 46;
 inline constexpr unsigned int binomial_partition_purpose = 47;
@@ -68,7 +68,7 @@ struct chemical_term
     real coefficient;
 };
 
-enum class protein_action : unsigned char { none, synthesis, turnover, maturation, bound_turnover };
+enum class production_action : unsigned char { none, synthesis, turnover, maturation, bound_turnover, transcription, transcript_decay };
 
 struct protein_synthesis_program
 {
@@ -85,16 +85,16 @@ struct protein_synthesis_program
     PC_HOST_DEVICE bool translates() const { return amino != no_chemical_index; }
 };
 
-enum class translation_initial_state : unsigned char { on, off, stationary };
-enum class translation_daughter_state : unsigned char { inherit, stationary };
+enum class production_initial_state : unsigned char { on, off, stationary };
+enum class production_daughter_state : unsigned char { inherit, stationary };
 
 struct production_variation_parameters
 {
     std::uint64_t target_key{}, capacity_key{};
     real on_rate{}, off_rate{}, log_sigma{}, rho{};
     unsigned int column = no_chemical_index;
-    translation_initial_state initial = translation_initial_state::off;
-    translation_daughter_state daughter = translation_daughter_state::inherit;
+    production_initial_state initial = production_initial_state::off;
+    production_daughter_state daughter = production_daughter_state::inherit;
     bool activity{}, capacity{};
 };
 
@@ -116,7 +116,7 @@ struct chemical_reaction
     unsigned int phase = no_chemical_index;
     regulator_range regulators;
     unsigned int catalyst = no_chemical_index;
-    protein_action action{};
+    production_action action{};
     unsigned int priority{};
     real residues{};
     bool structural{};

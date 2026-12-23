@@ -1,6 +1,7 @@
 #pragma once
 
 #include "population_records.h"
+#include "production_target.h"
 #include "metabolic_columns.h"
 #include "rule_program.h"
 #include "cell/chromatin.h"
@@ -65,7 +66,7 @@ struct resident_snapshot
     std::vector<lesion_value> lesion_counts;
     std::vector<chromatin_state> chromatin;
     std::vector<std::string> locus_names;
-    std::vector<std::string> production_variation_targets;
+    std::vector<production_target> production_variation_targets;
     std::vector<production_variation_state> production_variation;
     std::vector<real> chemical_amounts, chemical_removed;
     std::vector<replication_state> replication;

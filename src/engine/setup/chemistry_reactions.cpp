@@ -19,7 +19,7 @@ namespace
 {
 using namespace BioFVM;
 
-unsigned int counted_protein_key(std::string_view name)
+unsigned int molecule_key(std::string_view name)
 {
     unsigned int value = 2166136261u;
     for (const auto character : name)
@@ -108,7 +108,19 @@ std::uint64_t stable_name_key(const std::string& name)
     return hash;
 }
 
-unsigned int variation_column(chemistry_program& program, const std::string& target)
+template<class Activity>
+void configure_switch(production_variation_parameters& variation, const Activity& activity)
+{
+    variation.activity = true;
+    variation.on_rate = real(activity.on_rate_per_min);
+    variation.off_rate = real(activity.off_rate_per_min);
+    variation.initial = activity.initial == "on" ? production_initial_state::on :
+        activity.initial == "stationary" ? production_initial_state::stationary : production_initial_state::off;
+    variation.daughter = activity.daughter == "stationary" ?
+        production_daughter_state::stationary : production_daughter_state::inherit;
+}
+
+unsigned int variation_column(chemistry_program& program, const production_target& target)
 {
     const auto found = std::find(program.variation_targets.begin(), program.variation_targets.end(), target);
     if (found != program.variation_targets.end())
@@ -253,16 +265,7 @@ Protein_Packing prepare_protein_synthesis(chemistry_program& program, const Chem
             production_variation_parameters variation;
             variation.target_key = stable_name_key("translation:" + protein.name);
             if (protein.translation_activity)
-            {
-                const auto& activity = *protein.translation_activity;
-                variation.activity = true;
-                variation.on_rate = real(activity.on_rate_per_min);
-                variation.off_rate = real(activity.off_rate_per_min);
-                variation.initial = activity.initial == "on" ? translation_initial_state::on :
-                    activity.initial == "stationary" ? translation_initial_state::stationary : translation_initial_state::off;
-                variation.daughter = activity.daughter == "stationary" ?
-                    translation_daughter_state::stationary : translation_daughter_state::inherit;
-            }
+                configure_switch(variation, *protein.translation_activity);
             for (const auto& capacity : source->expression_capacities)
                 if (std::find(capacity.targets.begin(), capacity.targets.end(), protein.name) != capacity.targets.end())
                 {
@@ -274,7 +277,7 @@ Protein_Packing prepare_protein_synthesis(chemistry_program& program, const Chem
                     variation.rho = real(capacity.rho);
                 }
             if (variation.activity || variation.capacity)
-                variation.column = variation_column(program, protein.name);
+                variation.column = variation_column(program, {protein.name});
             packed.proteins.push_back({&protein, mature, product, immature, structural,
                 inputs.pack(program, protein.regulators), inputs.pack(program, protein.turnover_regulators), variation});
         }
@@ -309,7 +312,7 @@ Protein_Packing prepare_protein_synthesis(chemistry_program& program, const Chem
                 chemistry.species[protein.mature].initial_amount != 0)
                 throw std::invalid_argument("Counted protein requires an unused free pool, no maturation or solid growth, and one chemistry step in " +
                                             definition.name + "." + p.name);
-            const auto key = counted_protein_key(p.name);
+            const auto key = molecule_key(p.name);
             if (!counted_keys.insert(key).second)
                 throw std::invalid_argument("Counted protein names collide in the stable molecule stream: " + p.name);
             auto& pool = program.species[profile.species_first + protein.mature];
@@ -510,7 +513,7 @@ void pack_reactions(chemistry_program& program, const Chemistry_Inputs& inputs,
                 checked_index(program.terms.size(), "Chemical turnover term offset");
                 program.terms.push_back({turnover.amino, real(turnover.recovered)});
             }
-            reaction.action = protein_action::bound_turnover;
+            reaction.action = production_action::bound_turnover;
             reaction.residues = real(turnover.residues);
             reaction.structural = turnover.structural;
         }
@@ -524,6 +527,63 @@ void pack_reactions(chemistry_program& program, const Chemistry_Inputs& inputs,
                     throw std::invalid_argument("Reaction " + source.name + " does not conserve " + inventory);
         checked_index(program.reactions.size(), "Chemical reaction count");
         program.reactions.push_back(reaction);
+    }
+}
+
+void pack_gene_expression(chemistry_program& program, const Chemistry_Inputs& inputs,
+                          chemical_profile& profile)
+{
+    const auto& reactions = inputs.chemistry.reactions;
+    for (const auto& gene : inputs.chemistry.gene_expression)
+    {
+        const auto index = inputs.internal(gene.transcript);
+        auto& pool = program.species[profile.species_first + index];
+        const auto& plan = profile.synthesis;
+        if (inputs.chemistry.species[index].initial_amount != 0 || pool.partition.group ||
+            index == plan.energy || index == plan.spent || index == plan.amino)
+            throw std::invalid_argument("Transcript needs a dedicated pool initialized by gene_expression: " + gene.transcript);
+
+        const auto key = "transcription:" + gene.transcript;
+        const auto stream = molecule_key(key);
+        chemical_reaction* production = nullptr;
+        chemical_reaction* decay = nullptr;
+        for (std::size_t i = profile.reaction_first; i < program.reactions.size(); ++i)
+        {
+            auto& r = program.reactions[i];
+            const auto offset = i - profile.reaction_first;
+            if (r.counted && r.count_key == stream)
+                throw std::invalid_argument("Counted molecule stream collision for " + gene.transcript);
+            const bool ordinary = offset < reactions.size() && r.action == production_action::none;
+            const bool makes = ordinary && reactions[offset].name == gene.synthesis;
+            const bool loses = ordinary && reactions[offset].name == gene.decay;
+            for (auto j = r.first; j < r.end; ++j)
+            {
+                const auto& term = program.terms[j];
+                if (term.species != index) continue;
+                if (makes && j >= r.products && term.coefficient == 1 && r.law == chemical_rate::constant)
+                    production = &r;
+                else if (loses && j < r.products && r.products == r.first + 1 &&
+                         term.coefficient == 1 && r.law == chemical_rate::first_order && r.driver == index)
+                    decay = &r;
+                else
+                    throw std::invalid_argument("Invalid or competing transcript reaction for " + gene.transcript);
+            }
+        }
+        if (!production || !decay)
+            throw std::invalid_argument("Missing transcript synthesis or decay reaction for " + gene.transcript);
+        production->action = production_action::transcription;
+        decay->action = production_action::transcript_decay;
+        production->counted = decay->counted = true;
+        production->count_key = decay->count_key = stream;
+        auto& variation = production->variation;
+        configure_switch(variation, gene);
+        variation.target_key = stable_name_key(key);
+        variation.column = variation_column(program, {gene.transcript, pool.column});
+        pool.counted = true;
+        pool.initial = real(gene.initial_molecules / molecules_per_fmol);
+        pool.partition = {.group = 1, .fraction = real(1 - gene.daughter_fraction),
+                          .mode = chemical_partition_mode::transcript, .draw_key = stream};
+        profile.partitions = profile.synthesis.counted = true;
     }
 }
 
@@ -566,13 +626,13 @@ std::vector<std::string> append_protein_reactions(chemistry_program& program, co
         reaction.generation = source.generation.value_or(no_chemical_index);
         reaction.phase = source.phase ? inputs.phase(*source.phase) : no_chemical_index;
         reaction.regulators = protein.regulators;
-        reaction.action = protein_action::synthesis;
+        reaction.action = production_action::synthesis;
         reaction.priority = source.priority;
         reaction.residues = real(source.residues_per_protein);
         reaction.structural = protein.structural;
         reaction.variation = protein.variation;
         reaction.counted = source.initial_molecules.has_value();
-        reaction.count_key = reaction.counted ? counted_protein_key(source.name) : 0;
+        reaction.count_key = reaction.counted ? molecule_key(source.name) : 0;
         const auto energy = real(source.energy_per_protein);
         append_generated_reaction(program, reaction,
             {{profile.synthesis.amino, real(source.residues_per_protein)},
@@ -590,7 +650,7 @@ std::vector<std::string> append_protein_reactions(chemistry_program& program, co
         reaction.driver = protein.immature;
         reaction.inhibitor = no_chemical_index;
         reaction.rate = real(*source.maturation_per_min);
-        reaction.action = protein_action::maturation;
+        reaction.action = production_action::maturation;
         append_generated_reaction(program, reaction, {{protein.immature, real(1)}}, {{protein.mature, real(1)}});
         names.push_back("mature_" + source.name);
     }
@@ -608,11 +668,11 @@ std::vector<std::string> append_protein_reactions(chemistry_program& program, co
         reaction.inhibitor = no_chemical_index;
         reaction.rate = real(rate);
         reaction.regulators = protein.turnover_regulators;
-        reaction.action = protein_action::turnover;
+        reaction.action = production_action::turnover;
         reaction.residues = real(source.residues_per_protein);
         reaction.structural = protein.structural;
         reaction.counted = source.initial_molecules.has_value();
-        reaction.count_key = reaction.counted ? counted_protein_key(source.name) : 0;
+        reaction.count_key = reaction.counted ? molecule_key(source.name) : 0;
         std::vector<std::pair<unsigned int, real>> products;
         const double recovered = source.residues_per_protein * source.recycling_fraction.value_or(0);
         if (recovered > 0)
@@ -629,6 +689,8 @@ std::vector<std::string> pack_cell_reactions(BioFVM::chemistry_program& program,
 {
     auto proteins = prepare_protein_synthesis(program, inputs, definition, profile);
     pack_reactions(program, inputs, proteins);
-    return append_protein_reactions(program, inputs, proteins, profile);
+    auto names = append_protein_reactions(program, inputs, proteins, profile);
+    pack_gene_expression(program, inputs, profile);
+    return names;
 }
 }

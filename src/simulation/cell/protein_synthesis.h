@@ -2,7 +2,7 @@
 
 #include "reaction_kinetics.h"
 #include "synthesis_state.h"
-#include "counted_protein.h"
+#include "molecule_events.h"
 
 namespace BioFVM
 {
@@ -14,14 +14,14 @@ PC_HOST_DEVICE inline bool reserve_translation(const chemical_reaction* reaction
         return false;
     for (unsigned int first = 0; first < count;)
     {
-        if (reactions[first].action != protein_action::synthesis)
+        if (reactions[first].action != production_action::synthesis)
         {
             ++first;
             continue;
         }
         unsigned int end = first;
         real demand = 0;
-        while (end < count && reactions[end].action == protein_action::synthesis &&
+        while (end < count && reactions[end].action == production_action::synthesis &&
                reactions[end].priority == reactions[first].priority)
         {
             demand += requests[end] * reactions[end].residues;
@@ -45,12 +45,12 @@ PC_HOST_DEVICE inline real production_request(const chemical_reaction& reaction,
                                               const chemical_term* terms, const chemical_regulator* regulators, real dt,
                                               real size)
 {
-    if (reaction.action == protein_action::maturation || reaction.action == protein_action::turnover)
+    if (reaction.action == production_action::maturation || reaction.action == production_action::turnover)
     {
         const auto rate = reaction.rate * inputs.modulation(regulators, reaction.regulators);
         return inputs.pools[reaction.driver] * -expm1(-rate * dt);
     }
     const auto amount = inputs.request(reaction, terms, regulators, dt);
-    return reaction.action == protein_action::synthesis ? amount * size : amount;
+    return reaction.action == production_action::synthesis ? amount * size : amount;
 }
 } // namespace BioFVM

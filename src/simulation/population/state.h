@@ -2,6 +2,7 @@
 
 #include "simulation/cell/metabolic_parameters.h"
 #include "simulation/metabolic_columns.h"
+#include "simulation/production_target.h"
 #include "gpu/voxel_sort_workspace.h"
 
 #include "lineage.h"
@@ -296,7 +297,8 @@ struct gpu_resident_cells
     device_buffer<real> removed_chemistry;
     device_buffer<real> chemical_scratch;
     std::size_t chemical_stride{};
-    std::vector<std::string> chemical_pool_names, chemical_flux_names, production_variation_targets;
+    std::vector<std::string> chemical_pool_names, chemical_flux_names;
+    std::vector<production_target> production_variation_targets;
     device_buffer<resident_atp> atp_parameters;
     device_buffer<resident_biosynthesis_type> biosynthesis_types;
     device_buffer<resident_biosynthesis_term> biosynthesis_terms;

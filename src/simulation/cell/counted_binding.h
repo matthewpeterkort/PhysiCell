@@ -1,6 +1,6 @@
 #pragma once
 
-#include "counted_protein.h"
+#include "molecule_events.h"
 
 namespace BioFVM
 {
@@ -16,8 +16,7 @@ struct counted_binding
         {
             const auto pool = opening[reaction.driver];
             const auto exposure = pool > 0 ? request / pool : real(0);
-            return counted_protein_transition::degradation(pool, exposure, 1, seed, event, cell,
-                                                           reaction.count_key, count, request);
+            return molecule_events::degradation(pool, exposure, seed, event, cell, reaction.count_key, count, request);
         }
         const auto a = terms[reaction.first].species;
         const auto b = terms[reaction.first + 1].species;
@@ -28,7 +27,7 @@ struct counted_binding
             const double n = double(opening[a]) * molecules_per_fmol;
             request = n > 1 ? real(request * ((n - 1) / n)) : real(0);
         }
-        return counted_protein_transition::production(request, seed, event, cell, reaction.count_key, count, request);
+        return molecule_events::production(request, seed, event, cell, reaction.count_key, count, request);
     }
 };
 }

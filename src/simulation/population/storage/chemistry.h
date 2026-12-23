@@ -300,12 +300,13 @@ struct resident_chemistry
                 {
                     auto& retained = internal(from, pool.column);
                     auto& daughter = internal(to, pool.column);
-                    if (rule.mode == chemical_partition_mode::binomial)
+                    if (rule.mode == chemical_partition_mode::binomial || rule.mode == chemical_partition_mode::transcript)
                     {
                         const auto total = retained + daughter;
                         const auto molecules = static_cast<std::uint64_t>(
                             static_cast<double>(total) * molecules_per_fmol + 0.5);
-                        const auto retained_molecules = cell_binomial(molecules, real(0.5), seed, 0, birth,
+                        const real share = rule.mode == chemical_partition_mode::transcript ? rule.fraction : real(0.5);
+                        const auto retained_molecules = cell_binomial(molecules, share, seed, 0, birth,
                                                                      binomial_partition_purpose, rule.draw_key);
                         retained = real(static_cast<double>(retained_molecules) / molecules_per_fmol);
                         daughter = real(static_cast<double>(molecules - retained_molecules) / molecules_per_fmol);

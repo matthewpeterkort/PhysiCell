@@ -257,8 +257,16 @@ struct Chromatin_Locus
     Reaction_Regulators writer, eraser;
 };
 
+struct Gene_Expression_Config
+{
+    std::string transcript, synthesis, decay, initial, daughter;
+    unsigned int initial_molecules{};
+    double on_rate_per_min{}, off_rate_per_min{}, daughter_fraction{};
+};
+
 struct Intracellular_Chemistry
 {
+    std::vector<Gene_Expression_Config> gene_expression;
     std::vector<Division_Partition_Config> division_partition;
     std::vector<Intracellular_Species> species;
     std::vector<Chromatin_Locus> chromatin;

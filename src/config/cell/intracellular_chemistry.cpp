@@ -501,7 +501,7 @@ Protein_Synthesis_Config read_protein_synthesis(Config_Node node)
         {
             keys(counting, {"initial_molecules"});
             counting.require("initial_molecules");
-            protein.initial_molecules = integer(counting, "initial_molecules", 0, BioFVM::counted_protein_maximum_molecules);
+            protein.initial_molecules = integer(counting, "initial_molecules", 0, BioFVM::maximum_counted_molecules);
         }
         if (!protein.residues_per_protein || !(protein.energy_per_protein > 0) ||
             protein.half_life_min == 0 ||
@@ -587,7 +587,7 @@ void configure_intracellular_chemistry(Cell_Definition& cell, Config_Node node)
     if (!node)
         return;
     keys(node, {"species", "reactions", "substeps", "replication", "record_fluxes",
-                "dna_damage", "molecular_checkpoint", "intrinsic_apoptosis", "division_partition", "chromatin", "lesion_classes"});
+                "dna_damage", "molecular_checkpoint", "intrinsic_apoptosis", "division_partition", "chromatin", "gene_expression", "lesion_classes"});
     auto model = std::make_shared<Intracellular_Chemistry>();
     model->record_fluxes = node.get("record_fluxes").as_bool();
     model->substeps = integer(node, "substeps", 1, 1024);
@@ -666,12 +666,38 @@ void configure_intracellular_chemistry(Cell_Definition& cell, Config_Node node)
             throw std::invalid_argument("Unknown division_partition mode " + rule.mode);
         model->division_partition.push_back(std::move(rule));
     }
+    std::set<std::string> counted_reactions;
+    for (const auto item : node.get("gene_expression").items())
+    {
+        keys(item, {"transcript", "synthesis", "decay", "initial_molecules", "on_rate_per_min",
+                    "off_rate_per_min", "initial", "daughter", "daughter_fraction"});
+        auto& gene = model->gene_expression.emplace_back();
+        gene.transcript = name(item, "transcript");
+        gene.synthesis = name(item, "synthesis");
+        gene.decay = name(item, "decay");
+        gene.initial = name(item, "initial");
+        gene.daughter = name(item, "daughter");
+        item.require("initial_molecules");
+        gene.initial_molecules = integer(item, "initial_molecules", 0, BioFVM::maximum_counted_molecules);
+        gene.on_rate_per_min = required_rate(item, "on_rate_per_min");
+        gene.off_rate_per_min = required_rate(item, "off_rate_per_min");
+        gene.daughter_fraction = required_rate(item, "daughter_fraction");
+        if (gene.on_rate_per_min + gene.off_rate_per_min > BioFVM::largest_real ||
+            !assigned.insert(gene.transcript).second || !counted_reactions.insert(gene.synthesis).second ||
+            !counted_reactions.insert(gene.decay).second || gene.daughter_fraction > 1 ||
+            (gene.initial != "on" && gene.initial != "off" && gene.initial != "stationary") ||
+            (gene.daughter != "inherit" && gene.daughter != "stationary") ||
+            ((gene.initial == "stationary" || gene.daughter == "stationary") &&
+             gene.on_rate_per_min + gene.off_rate_per_min == 0))
+            throw std::invalid_argument("Invalid gene_expression promoter, inheritance or repeated pool or reaction");
+    }
     for (const auto item : node.get("reactions").items())
     {
         keys(item, {"name", "law", "driver", "rate", "half_mM", "inhibitor", "inhibition_half_mM",
                     "reactants", "products", "external", "phase", "generation", "cycle_state", "regulators", "catalyst"});
         Intracellular_Reaction reaction;
         reaction.name = name(item, "name");
+        if (counted_reactions.contains(reaction.name)) item.require("rate");
         reaction.law = item.get("law").as_string("constant");
         reaction.driver = item.get("driver").as_string();
         reaction.inhibitor = item.get("inhibitor").as_string();

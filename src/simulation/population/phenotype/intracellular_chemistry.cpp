@@ -32,8 +32,8 @@ KOKKOS_FUNCTION bool react(const resident_chemistry& chemistry, const chemical_p
         if (chemistry.species[profile.species_first + i].counted)
         {
             std::uint64_t count{};
-            if (!counted_protein_transition::molecules(w.remaining[i], count) ||
-                !counted_protein_transition::amount(count, w.remaining[i]))
+            if (!molecule_events::molecules(w.remaining[i], count) ||
+                !molecule_events::amount(count, w.remaining[i]))
                 return false;
         }
     if (profile.flux_first != no_chemical_index)

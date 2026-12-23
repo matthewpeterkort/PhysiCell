@@ -496,6 +496,7 @@ def validate_model_settings(settings: Mapping[str, Any]) -> None:
                 if any("generation" in row for row in phenotype.get(section, {}).get(items, ())):
                     raise ValueError("Generation selectors require track_lineage")
     if not any("protein_synthesis" in p or "coupling" in p.get("metabolism", {}).get("atp", {})
+               or "gene_expression" in p.get("intracellular_chemistry", {})
                for cell in settings.get("cell_definitions", ()) if (p := cell.get("phenotype"))):
         return
     substrates = {
@@ -510,7 +511,7 @@ def validate_model_settings(settings: Mapping[str, Any]) -> None:
             raw_synthesis = None
         raw_metabolism = phenotype.get("metabolism")
         raw_chemistry = phenotype.get("intracellular_chemistry")
-        if raw_synthesis is None and not (
+        if raw_synthesis is None and not (raw_chemistry and "gene_expression" in raw_chemistry) and not (
             isinstance(raw_metabolism, Mapping)
             and isinstance(raw_metabolism.get("atp"), Mapping)
             and "coupling" in raw_metabolism["atp"]
@@ -553,6 +554,10 @@ def validate_model_settings(settings: Mapping[str, Any]) -> None:
             reserved.update((synthesis.amino_acid_pool, synthesis.energy_pool, synthesis.spent_energy_pool))
             if synthesis.solid_growth:
                 reserved.update(synthesis.solid_growth.proteins)
+        if chemistry.gene_expression:
+            proteins = {pool for p in synthesis.proteins for pool in (p.name, p.immature_pool)} if synthesis else set()
+            if any(g.transcript in reserved | proteins for g in chemistry.gene_expression):
+                raise ValueError(f"{name} needs distinct transcript, protein and resource pools")
         if assigned & reserved:
             raise ValueError("Cannot override division_partition of shared resources or structural proteins")
         if coupling is not None:

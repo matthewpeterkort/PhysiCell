@@ -1,0 +1,76 @@
+# Synthetic one-cell reporter with a compressed cycle. No rates or copy numbers are measured.
+# Independent promoter and translation interventions converge on cyclin-CDK2 and S entry.
+domain: {x_min: -20, x_max: 20, y_min: -20, y_max: 20, z_min: -20, z_max: 20, dx: 40, dy: 40, dz: 40, use_2D: true}
+overall: {max_time: 23.5, time_units: min, space_units: micron, dt_diffusion: 1, dt_mechanics: 1, dt_phenotype: 1}
+options: {disable_automated_spring_adhesions: true, random_seed: 17}
+track_lineage: true
+save: {full_data: {enable: true, interval: 1}}
+microenvironment_setup:
+  substrates:
+    - name: cue
+      units: mM
+      initial_condition: 0.01
+      physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+cell_definitions:
+  - name: cancer
+    ID: 0
+    phenotype:
+      cycle:
+        code: 6
+        initial_phase: 0
+        phase_durations:
+          - {index: 0, value: 100, fixed_duration: true}
+          - {index: 1, value: 5, fixed_duration: true}
+          - {index: 2, value: 3, fixed_duration: true}
+          - {index: 3, value: 3, fixed_duration: true}
+      death:
+        - {code: 100, name: apoptosis, death_rate: 0}
+        - {code: 101, name: necrosis, death_rate: 0}
+      volume: {total: 1000, nuclear: 200, fluid_fraction: 0.5, fluid_change_rate: 0,
+               nuclear_biomass_change_rate: 0, cytoplasmic_biomass_change_rate: 0}
+      intracellular_chemistry:
+        record_fluxes: true
+        substeps: 4
+        species:
+          - {name: NTP, initial_fmol: 0.01, inventory: {base: 1}}
+          - {name: NMP, inventory: {base: 1}}
+          - {name: cyclin_RNA, inventory: {base: 1000}}
+          - {name: aa, initial_fmol: 40}
+          - {name: ATP, initial_fmol: 80, inventory: {adenosine: 1}}
+          - {name: ADP, inventory: {adenosine: 1}}
+          - {name: cyclin, inventory: {cyclin: 1}}
+          - {name: CDK2, initial_fmol: 0.01, inventory: {kinase: 1}}
+          - {name: active, inventory: {kinase: 1, cyclin: 1}}
+          - {name: dNTP, initial_fmol: 1}
+        reactions:
+          - name: transcribe
+            law: constant
+            rate: 1.0e-7  # fmol per active minute before modulation
+            reactants: {NTP: 1000, ATP: 100}
+            products: {cyclin_RNA: 1, ADP: 100}
+            regulators: [{source: substrate, name: cue, half: 0.01, units: mM, effect: activate, hill: 1}]
+          - {name: decay, law: first_order, driver: cyclin_RNA, rate: 0.2, reactants: {cyclin_RNA: 1}, products: {NMP: 1000}}
+          - {name: bind, law: mass_action, rate: 200, reactants: {cyclin: 1, CDK2: 1}, products: {active: 1}}
+        gene_expression:
+          - {transcript: cyclin_RNA, synthesis: transcribe, decay: decay, initial_molecules: 0,
+             on_rate_per_min: 0.3, off_rate_per_min: 0.15, initial: "on", daughter: inherit, daughter_fraction: 0.5}
+        molecular_checkpoint: {phase: 0, next_phase: 1, mode: molecular, activity: active,
+                               pause_mM: 0.0001, resume_mM: 0.0002, commit_mM: 0.004}
+        replication: {phase: 1, exit_phase: 2, nucleotide: dNTP, target_fmol: 0.01, rate_fmol_per_min: 0.002}
+      protein_synthesis:
+        reference_volume_um3: 1000
+        size_basis: total
+        capacity_fmol_residues_per_min: 4
+        amino_acid_pool: aa
+        energy_pool: ATP
+        spent_energy_pool: ADP
+        proteins:
+          - name: cyclin
+            synthesis_fmol_per_min: 0.005
+            residues_per_protein: 200
+            energy_per_protein: 800
+            regulators: [{source: species, name: cyclin_RNA, half: 1.0e-7, units: mM, effect: activate, hill: 1}]
+initial_conditions:
+  cell_positions: {type: csv, enabled: true, folder: examples/flat_well, filename: mechanistic_cells.csv}
+user_parameters:
+  number_of_cells: {type: int, value: 0}

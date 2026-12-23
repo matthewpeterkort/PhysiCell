@@ -48,7 +48,7 @@ void canonicalize(std::span<std::byte> bytes, std::size_t offset)
                 tail(offsetof(T, arrested) + sizeof(T::arrested), sizeof(T));
             else
             {
-                using Activity = translation_activity_state;
+                using Activity = production_activity_state;
                 using Capacity = expression_capacity_state;
                 tail(offsetof(T, activity) + offsetof(Activity, initialized) + sizeof(Activity::initialized),
                      offsetof(T, capacity));

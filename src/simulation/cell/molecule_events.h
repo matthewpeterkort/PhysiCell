@@ -9,9 +9,9 @@
 
 namespace BioFVM
 {
-struct counted_protein_transition
+struct molecule_events
 {
-    static constexpr std::uint64_t maximum_molecules = counted_protein_maximum_molecules;
+    static constexpr std::uint64_t maximum_molecules = maximum_counted_molecules;
     static constexpr std::uint64_t maximum_request = 1u << 24;
     static constexpr unsigned int production_purpose = 61;
     static constexpr unsigned int degradation_purpose = 62;
@@ -134,15 +134,14 @@ struct counted_protein_transition
         return true;
     }
 
-    PC_HOST_DEVICE static bool degradation(real opening_fmol, real rate_per_min, real dt, unsigned int seed,
-                                           std::uint64_t event, gpu_cell_id cell, unsigned int key,
-                                           std::uint64_t& requested, real& amount_fmol)
+    PC_HOST_DEVICE static bool degradation(real opening_fmol, real integrated_hazard, unsigned int seed,
+                                            std::uint64_t event, gpu_cell_id cell, unsigned int key,
+                                            std::uint64_t& requested, real& amount_fmol)
     {
         std::uint64_t opening{};
-        if (!molecules(opening_fmol, opening) || !std::isfinite(rate_per_min) || rate_per_min < 0 ||
-            !std::isfinite(dt) || dt < 0)
+        if (!molecules(opening_fmol, opening) || !std::isfinite(integrated_hazard) || integrated_hazard < 0)
             return false;
-        const auto probability = -expm1(-rate_per_min * dt);
+        const auto probability = -expm1(-integrated_hazard);
         if (!std::isfinite(probability) || probability < 0 || probability > 1)
             return false;
         requested = cell_binomial(opening, probability, seed, event, cell, degradation_purpose, key);

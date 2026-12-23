@@ -1,6 +1,7 @@
 #pragma once
 
 #include "population_records.h"
+#include "production_target.h"
 #include "rule_program.h"
 #include "metabolic_columns.h"
 #include "cell/metabolic_parameters.h"
@@ -51,7 +52,7 @@ struct chemistry_program
     std::vector<chromatin_parameters> loci;
     std::vector<std::string> locus_names;
     std::vector<std::string> pool_names, flux_names;
-    std::vector<std::string> variation_targets;
+    std::vector<production_target> variation_targets;
     bool replicates = false, tracks_damage = false, gates_entry = false;
     bool tracks_forks = false, tracks_apoptosis = false, tracks_contacts = false;
     bool tracks_labels = false;

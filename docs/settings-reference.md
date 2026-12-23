@@ -1349,3 +1349,84 @@ additional workspace scalar per reaction. The supported pool size and
 Poisson mean per step are each at most one million molecules. An update
 that exceeds the pool limit fails. Reduce the physical timestep to test
 sensitivity to event grouping. Use the continuous model for abundant targets.
+
+### Counted transcripts and promoter switching
+
+[The runnable reporter](../examples/flat_well/gene_expression.yaml) separates
+a promoter, RNA, free cyclin, active cyclin–CDK2, and DNA incorporation. Its
+short times and all numerical inputs are synthetic. [Raj and colleagues](https://doi.org/10.1371/journal.pbio.0040309)
+counted transcripts from a mammalian reporter. Their burst observations
+motivate the two-state mechanism. An individual gene in a particular line
+needs its own measurements.
+
+Under `intracellular_chemistry`, link a free internal RNA species to two
+named reactions. The synthesis reaction has law `constant` in fmol per
+active minute and produces one transcript. Use its regulators for the effect
+of the environment or a transcription factor. A chromatin locus can modulate
+the same reaction. A first-order decay consumes only one transcript with
+the transcript as driver and a rate in 1/min. Both reactions need an
+explicit rate, including an intentional zero. Other reactions and
+translation can read this species as a regulator. They cannot also change
+its amount. Here is the additional entry for the reporter.
+
+```yaml
+gene_expression:
+  - transcript: cyclin_RNA
+    synthesis: transcribe
+    decay: decay
+    initial_molecules: 0
+    on_rate_per_min: 0.3
+    off_rate_per_min: 0.15
+    initial: "on"
+    daughter: inherit
+    daughter_fraction: 0.5
+```
+
+```python
+from dataclasses import replace
+from physicell import Model
+
+model = Model.from_yaml("examples/flat_well/gene_expression.yaml", input_root=".")
+cell = model.get_cell_type("cancer")
+network = cell.phenotype.intracellular_chemistry
+gene, = network.gene_expression
+# A silent promoter and 120 remaining messages. Decay and translation still operate.
+silent = replace(gene, initial="off", initial_molecules=120, on_rate_per_min=0)
+cell.configure(intracellular_chemistry=replace(network, gene_expression=[silent]))
+model.validate()
+```
+
+`GeneExpression` takes the same arguments. Use `stationary` to sample a
+starting or daughter state with probability ON equal to
+`k_on / (k_on + k_off)`. Both zero is allowed only with an explicit start
+and `inherit`. Sojourns are exponential, with an absorbing state at zero
+exit rate. Each daughter starts an independent sequence of waits. Inherit
+copies the state immediately before division. The new daughter's binomial
+probability for each molecule is `daughter_fraction`, and the other cell
+keeps exactly the remainder. Initial and inserted CSV rows can override
+`pool_fmol.cyclin_RNA` in whole molecules divided by 602214076. A manual
+division partition of that pool is invalid.
+
+At each chemistry substep the simulation integrates the active duration,
+makes a Poisson request and samples binomial loss from the opening count
+with probability `1 - exp(-effective_decay_rate * dt)`. Translation sees
+the opening concentration. Newly made RNA becomes available at the next
+substep. Refine substeps to check this splitting error. Synthesis pays
+the user-declared NTP, ATP and other costs per whole granted event from
+the same budget as other reactions. An explicitly external reaction
+represents a source or sink outside the inventory. The reporter instead
+returns spent carriers and nucleotide residues. A counted pool or Poisson
+mean over one million molecules fails, as does an interval exceeding a
+million switches. The model omits individual alleles, elongation times
+and ribosome positions. Omit the list to keep continuous reactions.
+
+Observe `promoter_on_cyclin_RNA`, the active minutes since birth
+(`transcription_active_time_cyclin_RNA_min`), the cumulative pre-sampling
+mean (`transcription_requested_cyclin_RNA_fmol`) and
+`transcript_molecules_cyclin_RNA`. The ordinary pool is still in fmol.
+Use `record_fluxes` to distinguish the demand from fulfilled synthesis
+and loss. Extents split equally at division, so use both sisters for
+balances across a split. Promoter clocks and counters follow a moved
+cell, stop at death and restart from saved state. Removal uses the
+ordinary chemical cargo ledger. The existing restrictions on counted
+pool transfers across cell types, phagocytosis and fusion apply.

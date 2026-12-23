@@ -514,3 +514,44 @@ while preserving marginal amounts in the sampled phase groups. Use
 Each input field has one writer. A nonempty position value, another
 distribution or a counted initial state can conflict with sampling.
 See the [matched experiment](biological-variation.md) for rerun commands.
+
+### Regulatory history
+
+The [G1 schedule](../examples/flat_well/profiles/components/reentry-controls.yaml)
+lists the starting and replacement concentrations in nM. Use the same physical
+exchange times for all five arms. Hold the p16 production switch off. The
+`--burst` run adds the [two-state promoter](../examples/flat_well/profiles/components/ccnd1-promoter.yaml).
+Here CCND1 transcription and ATP recharge are explicitly external sources.
+Use the [finite reporter](../examples/flat_well/gene_expression.yaml) for an
+NTP and ATP balance across a division.
+
+```sh
+export PYTHONPATH=python
+for arm in continuous burst
+do
+  flag=""
+  if [ "$arm" = burst ]
+  then
+    flag="--burst"
+  fi
+  python3 examples/flat_well/reentry_study.py "$OUT/$arm" $flag \
+    --executable ./project_gpu --backend "$BACKEND"
+done
+for target in chromatin p16
+do
+  for minute in 240 1680
+  do
+    python3 examples/flat_well/rechallenge.py "$OUT/$target-$minute" \
+      --arm "$target" --time "$minute" --executable ./project_gpu --backend "$BACKEND"
+  done
+done
+```
+
+Read `founders.csv` for native phase and division times with right censoring.
+Use the per-well `lifetimes.csv` for daughters and `cell_readouts.csv` for
+loaded and free helicase, kinase complexes and incorporation. The
+`rechallenge.py` series changes p16 transcription or chromatin reopening.
+There the pulse and follow-up definitions in `withdrawal.csv` are
+observation choices. A live cell at the endpoint that never divided can
+still re-enter later. The controls establish which modeled block is
+reversible. They leave senescence classification open.

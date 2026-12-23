@@ -149,8 +149,8 @@ struct synthesis_step
                 continue;
             const auto requested = static_cast<std::uint64_t>(w.counted_requested[r]);
             auto granted = requested;
-            if (reaction.action != protein_action::turnover &&
-                !counted_protein_transition::floor_grant(w.requests[r], requested, granted))
+            if (reaction.action != production_action::turnover && reaction.action != production_action::transcript_decay &&
+                !molecule_events::floor_grant(w.requests[r], requested, granted))
                 return false;
             w.counted_requested[r] = real(requested - granted);
             const real used = real(double(granted) / molecules_per_fmol);
@@ -174,7 +174,7 @@ struct synthesis_step
         if (program.translates())
         {
             for (unsigned int r = 0; r < batch.count; ++r)
-                if (batch.reactions[r].action == protein_action::synthesis)
+                if (batch.reactions[r].action == production_action::synthesis)
                     remaining_capacity -= w.requests[r] * batch.reactions[r].residues;
             if (remaining_capacity < 0 && remaining_capacity > -8 * std::numeric_limits<real>::epsilon() * capacity)
                 remaining_capacity = 0;
@@ -193,7 +193,7 @@ struct synthesis_step
                     continue;
                 const auto& reaction = batch.reactions[r];
                 const auto key = cell_random_bits(seed, event, cell,
-                    counted_protein_transition::competition_purpose, reaction.count_key);
+                    molecule_events::competition_purpose, reaction.count_key);
                 if (selected == batch.count || reaction.priority < batch.reactions[selected].priority ||
                     (reaction.priority == batch.reactions[selected].priority && key < selected_key))
                 {
@@ -211,7 +211,7 @@ struct synthesis_step
                 if (events < quantity)
                     quantity = static_cast<std::uint64_t>(events * (1 + 4 * std::numeric_limits<real>::epsilon()));
             };
-            if (reaction.action == protein_action::synthesis)
+            if (reaction.action == production_action::synthesis)
                 bound(remaining_capacity, reaction.residues);
             for (auto i = reaction.first; i < reaction.products; ++i)
             {
@@ -266,25 +266,30 @@ struct synthesis_step
                 if (!std::isfinite(state.requested_fmol) || state.requested_fmol > largest_real)
                     return false;
             }
-            if (program.counted && reaction.counted && reaction.action == protein_action::synthesis)
+            if (program.counted && reaction.counted &&
+                (reaction.action == production_action::synthesis || reaction.action == production_action::transcription))
             {
                 const auto expected = w.requests[r];
                 std::uint64_t requested{};
-                if (!counted_protein_transition::production(expected, seed, event, cell, reaction.count_key,
-                                                             requested, w.requests[r]))
+                if (!molecule_events::production(expected, seed, event, cell, reaction.count_key,
+                                                 requested, w.requests[r]))
                     return false;
                 w.counted_requested[r] = real(requested);
             }
-            else if (program.counted && reaction.counted && reaction.action == protein_action::turnover)
+            else if (program.counted && reaction.counted &&
+                     (reaction.action == production_action::turnover || reaction.action == production_action::transcript_decay))
             {
-                const auto rate = reaction.rate * inputs.modulation(regulators, reaction.regulators);
+                const auto opening = inputs.pools[reaction.driver];
+                const auto hazard = reaction.action == production_action::turnover ?
+                    reaction.rate * inputs.modulation(regulators, reaction.regulators) * dt :
+                    (opening > 0 ? w.requests[r] / opening : real(0));
                 std::uint64_t requested{};
-                if (!counted_protein_transition::degradation(inputs.pools[reaction.driver], rate, dt, seed, event,
-                                                             cell, reaction.count_key, requested, w.requests[r]))
+                if (!molecule_events::degradation(opening, hazard, seed, event, cell,
+                                                  reaction.count_key, requested, w.requests[r]))
                     return false;
                 w.counted_requested[r] = real(requested);
             }
-            else if (reaction.counted && reaction.action == protein_action::none)
+            else if (reaction.counted && reaction.action == production_action::none)
             {
                 std::uint64_t requested{};
                 if (!counted_binding::sample(reaction, batch.terms, w.opening, w.requests[r],
@@ -332,7 +337,7 @@ struct synthesis_step
             const real amount = w.requests[r];
             if (reaction.structural)
                 structural_residues +=
-                    amount * (reaction.action == protein_action::synthesis ? reaction.residues : -reaction.residues);
+                    amount * (reaction.action == production_action::synthesis ? reaction.residues : -reaction.residues);
             real cost = 0;
             if (program.coupled())
                 for (auto i = reaction.first; i < reaction.products; ++i)

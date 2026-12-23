@@ -813,7 +813,7 @@ TEST(ProteinSynthesis, ShortageFreesEnergyForOtherConsumersInEitherOrder)
                                     .end = 4,
                                     .law = chemical_rate::constant,
                                     .rate = 2,
-                                    .action = protein_action::synthesis,
+                                    .action = production_action::synthesis,
                                     .residues = 2};
     const chemical_reaction other{.first = 4, .products = 5, .end = 7, .law = chemical_rate::constant, .rate = 4};
     const protein_synthesis_program program{
@@ -873,7 +873,7 @@ TEST(ProteinSynthesis, TiesShareCapacityBeforeLowerPriorities)
 {
     chemical_reaction reactions[3]{};
     for (auto& r : reactions)
-        r.action = protein_action::synthesis;
+        r.action = production_action::synthesis;
     reactions[0].residues = 2;
     reactions[1].residues = 4;
     reactions[2].residues = 1;
@@ -892,7 +892,7 @@ TEST(ProteinSynthesis, RegulatedTurnoverAndDelayedRecovery)
     const real amounts[]{2};
     reaction_inputs inputs{.pools = amounts};
     chemical_reaction reaction{
-        .driver = 0, .rate = real(std::log(2.)), .regulators = {0, 1}, .action = protein_action::turnover};
+        .driver = 0, .rate = real(std::log(2.)), .regulators = {0, 1}, .action = production_action::turnover};
     EXPECT_NEAR(production_request(reaction, inputs, nullptr, regulators, 1, 1), 1, 1e-6);
     inputs.stalled = 5000;
     EXPECT_NEAR(production_request(reaction, inputs, nullptr, regulators, 1, 1), 2 - std::sqrt(2.), 1e-6);
@@ -929,7 +929,7 @@ TEST(ProteinSynthesis, EmptyCarrierPoolAndCompetingTranslation)
     chemical_reaction reactions[]{
         {.first = 0, .products = 2, .end = 4, .law = chemical_rate::mass_action, .rate = 1},
         {.first = 4, .products = 5, .end = 7, .law = chemical_rate::constant, .rate = 1,
-         .action = protein_action::synthesis, .residues = 1}};
+         .action = production_action::synthesis, .residues = 1}};
     const reaction_batch batch{reactions, terms, 2, 5};
     const protein_synthesis_program program{.energy = 0, .spent = 1, .amino = 2, .reference_volume = 1,
                                             .capacity = 1, .max_recharges = 1};
@@ -968,7 +968,7 @@ TEST(ProteinSynthesis, AtpResponsiveTranslationAllowsNucleotideProductionAtFixed
         const chemical_reaction kinase{.first = 0, .products = 2, .end = 4, .law = chemical_rate::mass_action, .rate = 1};
         const chemical_reaction bulk{.first = 4, .products = 5, .end = 7, .law = chemical_rate::constant,
                                      .rate = 2, .regulators = {0, regulated ? 1u : 0u},
-                                     .action = protein_action::synthesis, .residues = 1};
+                                     .action = production_action::synthesis, .residues = 1};
         const std::array reactions{reverse ? bulk : kinase, reverse ? kinase : bulk};
         const reaction_batch batch{reactions.data(), terms, 2, 5};
         const protein_synthesis_program program{.energy = 0, .spent = 1, .amino = 2, .reference_volume = 1,
@@ -1004,7 +1004,7 @@ TEST(ProteinProductionVariation, ActivityUsesStableLifetimeDrawsAndStationaryOcc
     const production_variation_parameters p{
         .target_key = 0x6b2d91a23f0475c1ULL,
         .on_rate = real(1.5), .off_rate = real(2.5),
-        .initial = translation_initial_state::stationary,
+        .initial = production_initial_state::stationary,
         .activity = true};
     production_variation_state first, replay;
     ASSERT_TRUE(first.start(p, 91, 37, 0, false, false, false, 0));
@@ -1034,7 +1034,7 @@ TEST(ProteinProductionVariation, ActivityUsesStableLifetimeDrawsAndStationaryOcc
     EXPECT_EQ(inherited.requested_fmol, 0);
 
     auto stationary = p;
-    stationary.daughter = translation_daughter_state::stationary;
+    stationary.daughter = production_daughter_state::stationary;
     unsigned int active_daughters = 0;
     constexpr unsigned int daughter_samples = 2048;
     for (unsigned int i = 0; i < daughter_samples; ++i)
@@ -1065,7 +1065,7 @@ TEST(ProteinProductionVariation, SavesPreReservationRequestAndCommitsOnlyAvailab
     production_variation_parameters variation{
         .target_key = 0x347a0d59cb621e83ULL,
         .on_rate = real(1), .off_rate = real(1), .column = 0,
-        .initial = translation_initial_state::on, .activity = true};
+        .initial = production_initial_state::on, .activity = true};
     production_variation_state state;
     ASSERT_TRUE(state.start(variation, 11, 5, 0, false, false, false, 0));
     state.activity.active = true;
@@ -1075,7 +1075,7 @@ TEST(ProteinProductionVariation, SavesPreReservationRequestAndCommitsOnlyAvailab
     const chemical_reaction reaction{
         .first = 0, .products = 2, .end = 4,
         .law = chemical_rate::constant, .rate = 2,
-        .action = protein_action::synthesis, .residues = 1,
+        .action = production_action::synthesis, .residues = 1,
         .variation = variation};
     const reaction_batch batch{&reaction, terms, 1, 4};
     const protein_synthesis_program program{
@@ -1157,16 +1157,16 @@ TEST(CountedProtein, PoissonProductionAndOpeningPoolBinomialLossMatchTheirLaws)
     for (unsigned int event = 0; event < samples; ++event)
     {
         std::uint64_t produced{};
-        ASSERT_TRUE(counted_protein_transition::poisson(5, 17, event, 123, 61, 991, produced));
+        ASSERT_TRUE(molecule_events::poisson(5, 17, event, 123, 61, 991, produced));
         production_sum += produced;
         production_square_sum += double(produced) * produced;
 
         real loss_fmol{};
         std::uint64_t lost{};
-        ASSERT_TRUE(counted_protein_transition::degradation(real(120000 / molecules_per_fmol), real(0.2), 1,
-                                                             17, event, 123, 992, lost, loss_fmol));
+        ASSERT_TRUE(molecule_events::degradation(real(120000 / molecules_per_fmol), real(0.2),
+                                                 17, event, 123, 992, lost, loss_fmol));
         std::uint64_t recovered{};
-        ASSERT_TRUE(counted_protein_transition::molecules(loss_fmol, recovered));
+        ASSERT_TRUE(molecule_events::molecules(loss_fmol, recovered));
         EXPECT_EQ(recovered, lost);
         loss_sum += lost;
         loss_square_sum += double(lost) * lost;
@@ -1194,10 +1194,10 @@ TEST(CountedProtein, JointWholeEventAllocationUsesOneAvailableMoleculeAndStableN
         std::array<chemical_term, 8> terms{{{0, 1}, {1, 1}, {first_target, 1}, {2, 1},
                                             {0, 1}, {1, 1}, {second_target, 1}, {2, 1}}};
         reactions[0] = {.first = 0, .products = 2, .end = 4, .law = chemical_rate::constant,
-                        .rate = real(100 / molecules_per_fmol), .action = protein_action::synthesis,
+                        .rate = real(100 / molecules_per_fmol), .action = production_action::synthesis,
                         .residues = 1, .counted = true, .count_key = first_key};
         reactions[1] = {.first = 4, .products = 6, .end = 8, .law = chemical_rate::constant,
-                        .rate = real(100 / molecules_per_fmol), .action = protein_action::synthesis,
+                        .rate = real(100 / molecules_per_fmol), .action = production_action::synthesis,
                         .residues = 1, .counted = true, .count_key = second_key};
         std::array<real, 5> opening{real(10 / molecules_per_fmol), real(10 / molecules_per_fmol), 0, 0, 0};
         std::array<real, 5> remaining{}, demand{};
@@ -1230,7 +1230,7 @@ TEST(CountedProtein, ReassignsTheRemainingBudgetWhenTwoExpensiveProductsCannotFi
     std::array<chemical_term, 3> terms{{{0, 10}, {0, 10}, {0, 1}}};
     for (unsigned int i = 0; i < reactions.size(); ++i)
         reactions[i] = {.first = i, .products = i + 1, .end = i + 1, .law = chemical_rate::constant,
-                        .action = protein_action::synthesis, .residues = 1, .counted = true, .count_key = i};
+                        .action = production_action::synthesis, .residues = 1, .counted = true, .count_key = i};
     const reaction_batch batch{reactions.data(), terms.data(), 3, 1};
     const protein_synthesis_program program{.energy = 0, .amino = 0, .counted = true};
     std::array<real, 9> data{real(8 / molecules_per_fmol)};

@@ -299,7 +299,14 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		const auto& state = snapshot.production_variation[slot * snapshot.production_variation_targets.size() + i];
 		value(state.initialized ? real(state.activity.total_active_min) : real(0));
 		value(state.initialized ? real(state.requested_fmol) : real(0));
-		value(state.initialized ? state.capacity.multiplier : real(1));
+		const auto column = snapshot.production_variation_targets[i].transcript_column;
+		if (column == no_chemical_index)
+			value(state.initialized ? state.capacity.multiplier : real(1));
+		else
+		{
+			value(state.initialized && state.activity.active);
+			value(state.initialized ? std::round(snapshot.chemical_amounts[slot * pool_width + column] * molecules_per_fmol) : 0);
+		}
 	}
 	if (snapshot.tracks_replication)
 	{

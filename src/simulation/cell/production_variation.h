@@ -28,7 +28,7 @@ PC_HOST_DEVICE inline double variation_normal(unsigned int seed, std::uint64_t b
     return sqrt(-2.0 * log(u1)) * cos(two_pi * u2);
 }
 
-struct translation_activity_state
+struct production_activity_state
 {
     double remaining_min{};
     double total_active_min{};
@@ -42,7 +42,7 @@ struct translation_activity_state
     {
         const auto index = switch_index++;
         const auto rate = active ? p.off_rate : p.on_rate;
-        return -log(variation_uniform(seed, birth, sister, p.target_key, index)) / rate;
+        return rate > 0 ? -log(variation_uniform(seed, birth, sister, p.target_key, index)) / rate : 0;
     }
 
     PC_HOST_DEVICE void start(const production_variation_parameters& p, unsigned int seed,
@@ -62,13 +62,13 @@ struct translation_activity_state
             remaining_min = 0;
             return;
         }
-        if (daughter && p.daughter == translation_daughter_state::inherit)
+        if (daughter && p.daughter == production_daughter_state::inherit)
             active = inherited_active;
-        else if (daughter || p.initial == translation_initial_state::stationary)
+        else if (daughter || p.initial == production_initial_state::stationary)
             active = variation_uniform(seed, birth, sister, p.target_key ^ 0x9e3779b97f4a7c15ULL, 0) <
                      p.on_rate / (p.on_rate + p.off_rate);
         else
-            active = p.initial == translation_initial_state::on;
+            active = p.initial == production_initial_state::on;
         remaining_min = wait(seed, p);
     }
 
@@ -76,8 +76,14 @@ struct translation_activity_state
     {
         double left = dt;
         double active_time = 0;
+        const auto first_switch = switch_index;
         while (left > 0)
         {
+            if ((active ? p.off_rate : p.on_rate) == 0)
+            {
+                if (active) active_time += left;
+                break;
+            }
             if (!(remaining_min > 0) || !std::isfinite(remaining_min))
                 return real(-1);
             if (remaining_min > left)
@@ -87,7 +93,8 @@ struct translation_activity_state
                 break;
             }
             if (active) active_time += remaining_min;
-            if (left - remaining_min == left)
+            // Refuse unresolved switching rather than silently truncating the dwell history.
+            if (left - remaining_min == left || switch_index - first_switch >= 1'000'000)
                 return real(-1);
             left -= remaining_min;
             active = !active;
@@ -137,7 +144,7 @@ struct expression_capacity_state
 
 struct production_variation_state
 {
-    translation_activity_state activity;
+    production_activity_state activity;
     expression_capacity_state capacity;
     double requested_fmol{};
     bool initialized{};

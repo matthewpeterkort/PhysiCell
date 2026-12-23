@@ -278,7 +278,7 @@ void pack_pore_assembly(chemistry_program& program, const Chemistry_Inputs& inpu
     const auto index = inputs.internal(name);
     auto& pore = program.species[profile.species_first + index];
     const double initial = inputs.chemistry.species[index].initial_amount * molecules_per_fmol;
-    if (initial > counted_protein_maximum_molecules || std::abs(initial - std::nearbyint(initial)) > 1e-8 ||
+    if (initial > maximum_counted_molecules || std::abs(initial - std::nearbyint(initial)) > 1e-8 ||
         pore.partition.group || pore.counted)
         throw std::invalid_argument("Stochastic pores require whole initial molecules and automatic binomial partition");
     const auto key = stable_partition_key("pore:" + name);
@@ -296,7 +296,7 @@ void pack_pore_assembly(chemistry_program& program, const Chemistry_Inputs& inpu
             auto& channel = binds ? assembly : loss;
             const bool valid = binds ? r.law == chemical_rate::mass_action && r.end == r.products + 1 :
                 r.law == chemical_rate::first_order && r.driver == index && r.products == r.first + 1;
-            if (channel || !valid || r.action != protein_action::none || program.terms[j].coefficient != 1)
+            if (channel || !valid || r.action != production_action::none || program.terms[j].coefficient != 1)
                 throw std::invalid_argument("Stochastic pores need one binary association and its first-order reverse");
             channel = &r;
         }
@@ -809,7 +809,9 @@ void pack_intracellular_chemistry(const Cell_Definitions& definitions, const Bio
                     throw std::invalid_argument("Counted pool cannot supply helicase loading: " + name);
             }
         };
-        if (profile.synthesis.counted)
+        for (const auto& gene : chemistry->gene_expression)
+            require_free_count_pool(gene.transcript);
+        if (profile.synthesis.counted && definition.phenotype.protein_synthesis)
             for (const auto& protein : definition.phenotype.protein_synthesis->proteins)
                 if (protein.initial_molecules)
                     require_free_count_pool(protein.name);
@@ -842,7 +844,7 @@ void pack_intracellular_chemistry(const Cell_Definitions& definitions, const Bio
                 if (local == s.energy || local == s.spent || local == s.amino)
                     throw std::invalid_argument("Cannot repartition shared synthesis resources");
                 if (pool.counted)
-                    throw std::invalid_argument("Counted protein pools use binomial division and cannot have division_partition");
+                    throw std::invalid_argument("Counted pools use binomial division and cannot have division_partition");
                 if (const auto& protein = definition.phenotype.protein_synthesis; protein && protein->solid_growth)
                 {
                     const auto& structural = protein->solid_growth->proteins;
