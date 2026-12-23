@@ -3,11 +3,10 @@
 import numpy as np
 import pytest
 from physicell import Snapshot
-from physicell.study import WellStudy
+from physicell.experiments import StudySet, readouts
+from physicell.well_observations import read_rows
 from resident_cases import ROOT, launch
 from well_workloads import RECIPE, generate
-
-from examples.flat_well.study_controls import perturbation, summarize
 
 pytestmark = pytest.mark.gpu
 
@@ -58,16 +57,22 @@ def test_workload(tmp_path, case):
 
 
 def test_entry_and_activation_controls(tmp_path):
-    baseline = WellStudy.from_yaml(ROOT / "examples/flat_well/study.yaml")
-    for name in ("closed", "no_activation", "full"):
-        study = perturbation(baseline, name)
-        destination = tmp_path / name
-        study.run(destination, executable=ROOT / "project_gpu", backend="test", revision="test",
-                  capacity=64, diagnostic=True)
-        rows = {row["well"]: row for row in summarize(destination, name, study)}
-        assert rows["vehicle"]["peak_cellular_fmol"] == 0
+    from dataclasses import replace
+
+    suite = StudySet.from_yaml(ROOT / "examples/flat_well/controls.yaml")
+    subset = replace(suite, arms={k: suite.arms[k] for k in ("closed", "no_activation", "full")})
+    subset.run(tmp_path / "controls", executable=ROOT / "project_gpu", backend="test", revision="test",
+               capacity=64, diagnostic=True)
+    folder = tmp_path / "controls"
+    results = list(readouts(folder / "comparison.json", time_min=120,
+                            quantities=["membrane_drug", "chemical_pool_dFdCTP"]))
+    for name in subset.arms:
+        rows = {r["well"]: r for r in results if r["case"] == name}
         treated = rows["exposure"]
-        assert treated["peak_residual_fmol"] < 1e-5
+        vehicle = read_rows(folder / name / rows["vehicle"]["path"] / "bath.csv")
+        assert max(float(r["cellular_fmol"]) for r in vehicle) == 0
+        ledger = read_rows(folder / name / treated["path"] / "bath.csv")
+        assert max(abs(float(r["residual_fmol"])) for r in ledger) < 1e-5
         assert (treated["membrane_drug_fmol"] > 0) == (name != "closed")
         assert (treated["chemical_pool_dFdCTP_fmol"] > 0) == (name == "full")
 
@@ -86,7 +91,7 @@ def test_two_input_rescue_and_second_compound(tmp_path):
     assert {row["well"]: row["interaction"] > 0 for row in effects} == {"vehicle": False, "exposure": True}
     assert all(not row["available"] for row in readouts(result, time_min=121))
     source = Comparison.from_yaml(ROOT / "examples/flat_well/entry-comparison.yaml")
-    second = perturbation(source.study, "palbociclib")
+    second = StudySet.from_yaml(ROOT / "examples/flat_well/controls.yaml").arm("palbociclib")
     comparison = Comparison(second, {"reference": {}, "closed": source.cases["closed"]})
     result = comparison.run(tmp_path / "second", **options)
     bound = "chemical_pool_inhibited_D_CDK"

@@ -1,22 +1,24 @@
 """Close pulse, reaction and cell balances on the same measured footprint."""
 
+import csv
 import math
 from dataclasses import replace
 
 import numpy as np
 import pytest
-from physicell import LiquidEvent, Model, Snapshot, SurfaceGas, WellFluid
+from physical_fixtures import geometry_model
+from physicell import LiquidEvent, Model, PlateSurface, Snapshot, SurfaceGas, WellFluid, WellGeometry
 from physicell.fluid import liquid_receipts
 from physicell.study_profiles import read_input
 from physicell.well_observations import local_field_readings
+from renewal_fixtures import paired_study, renewal_with_tracer
 from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate
-
-from examples.flat_well.assay_case import frames, run_case
-from examples.flat_well.geometry_study import CONFIG, configuration
+from well_cases import frames, run_case
 
 pytestmark = pytest.mark.gpu
 HERE = ROOT / "examples/flat_well"
+GEOMETRY_CONFIG = HERE / "profiles/components/geometry-controls.yaml"
 MEASURED = HERE / "meniscus.yaml"
 CLI = ROOT / "project_gpu"
 
@@ -120,8 +122,8 @@ def test_gas_and_evaporation_use_wet_area_and_preserve_restart(tmp_path):
 
 
 def test_disk_generated_cells_motion_and_no_leakage(tmp_path):
-    d = read_input(CONFIG)
-    model = configuration(d, "disk", 17, 1, 0)
+    read_input(GEOMETRY_CONFIG)
+    model = geometry_model(GEOMETRY_CONFIG, "disk", 17, 1, 0)
     model.settings["user_parameters"]["number_of_cells"]["value"] = 64
     p = model.settings["cell_definitions"][0]["phenotype"]
     p["motility"] = dict(speed=100, persistence_time=2, migration_bias=0, options=dict(enabled=True, use_2D=True))
@@ -183,9 +185,25 @@ def test_dry_strip_cannot_be_crossed_in_one_movement(tmp_path):
 
 
 def test_disk_in_renewal_study_preserves_requested_grid_and_footprint(tmp_path):
-    from examples.flat_well.oxygen_study import studies
-
-    study = next(studies(HERE / "profiles/components/disk-controls.yaml"))[1]
+    d = read_input(HERE / "profiles/components/disk-controls.yaml")
+    study = paired_study(d["compound"])
+    for profile in d["profiles"]:
+        study = study.with_profile(HERE / profile)
+    study = renewal_with_tracer(profile=HERE / d["tracer_profile"], study=study)
+    protocol = study.protocol
+    positions = d["positions"][0]
+    with (HERE / positions).open() as source:
+        cell_count = sum(1 for _ in csv.DictReader(source))
+    gas = SurfaceGas.read(d["surface_gases"][0])
+    from physicell import LiquidEvent
+    protocol = replace(protocol, positions=str(HERE / positions), plated_cells=cell_count,
+                       end_min=d["end_min"], exchanges=tuple(e for e in protocol.exchanges if e.time_min < d["end_min"]),
+                       liquid_events=tuple(LiquidEvent.read(op) for op in d["liquid_events"]),
+                       wells=tuple(w for w in protocol.wells if w.name == w.control),
+                       geometry=WellGeometry.read(d["geometry"]), plate_surface=PlateSurface.read(d["plate_surface"]),
+                       mesh_xy=tuple(d["mesh_xy"]), volumes_ml=(d["volumes_ml"][0],),
+                       liquid_layers=d["layers"][0], surface_gases=(gas,))
+    study = replace(study, protocol=protocol, observation=replace(study.observation, holdouts=(), interval_min=d["interval_min"]))
     case = next(study.resolve())
     f = run_case(tmp_path / "round", CLI, case.model, 16)
     assert tuple(map(len, f.mesh.coordinates)) == (9, 9, 1)

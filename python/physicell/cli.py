@@ -2,13 +2,13 @@
 
 import argparse
 import json
+from dataclasses import replace
 from pathlib import Path
 
 from .analysis.audit import audit
 from .analysis.contrasts import interaction, readouts, seed_summary
 from .composition.package import split_study
-from .experiments.arguments import study_parser
-from .experiments.comparison import Comparison
+from .experiments import Comparison, StudySet
 from .study import WellStudy
 from .study_profiles import read_input
 from .study_scoring import score_study
@@ -17,9 +17,14 @@ from .study_scoring import score_study
 def _arguments(argv):
     parser = argparse.ArgumentParser(prog="physicell", description=__doc__)
     actions = parser.add_subparsers(dest="action", required=True)
-    for name in ("validate", "explore"):
-        command = actions.add_parser(name, help="Check study inputs" if name == "validate" else "List resolved variants")
+    run = actions.add_parser("run", help="Run a study, study set or matched comparison")
+    validate = actions.add_parser("validate", help="Check study inputs")
+    explore = actions.add_parser("explore", help="List resolved variants")
+    for command in (validate, explore, run):
         command.add_argument("spec", type=Path)
+        command.add_argument("--arm", action="append", help="Select a named study arm. Repeat to select several.")
+        command.add_argument("--profile", type=Path, action="append", default=[], help="Append a profile to each arm")
+        command.add_argument("--readout", action="append", default=[], help="Append a cell readout to each arm")
     calibrate = actions.add_parser("calibrate", help="Rank a completed study grid on one observed metric")
     calibrate.add_argument("run", type=Path)
     calibrate.add_argument("observations", type=Path)
@@ -29,13 +34,15 @@ def _arguments(argv):
     split.add_argument("study", type=Path)
     split.add_argument("--name", default="split")
     preview = actions.add_parser("preview", help="Inspect a matched comparison and memory estimates")
-    run = actions.add_parser("run", help="Run a study directory, study file or comparison")
+    preview.add_argument("spec", type=Path)
     for command in (preview, run):
-        command.add_argument("spec", type=Path)
         command.add_argument("--capacity", type=int, required=True)
     preview.add_argument("--precision", choices=("fp32", "fp64"), required=True)
     preview.add_argument("--details", action="store_true", help="Include the full chemistry and evidence report")
-    study_parser(__doc__, parser=run)
+    run.add_argument("output", type=Path)
+    run.add_argument("--executable", type=Path, required=True)
+    run.add_argument("--backend", required=True)
+    run.add_argument("--revision", required=True)
     run.add_argument("--temporary-snapshots", type=Path)
     run.add_argument("--checkpoint-interval", type=float)
     run.add_argument("--diagnostic", action="store_true")
@@ -53,30 +60,54 @@ def _arguments(argv):
     return parser.parse_args(argv)
 
 
+def _experiment(spec, arm, profile, readout, action, **options):
+    doc = read_input(spec) if spec.is_file() else {}
+    if "arms" in doc:
+        group = StudySet.from_yaml(spec)
+        names = arm or group.arms
+        if len(set(names)) != len(names) or set(names) - group.arms.keys():
+            raise ValueError(f"Select distinct arms from {list(group.arms)}")
+        target = replace(group, arms={name: group.arms[name] for name in names})
+    else:
+        if arm or profile or readout:
+            raise ValueError("--arm, --profile and --readout require a study set")
+        target = (Comparison if "study" in doc else WellStudy).from_yaml(spec)
+    if action == "run":
+        if isinstance(target, StudySet):
+            options.update(profiles=profile, readouts=readout)
+        print(target.run(**options))
+        return
+    if isinstance(target, StudySet):
+        studies = target.studies(profiles=profile, readouts=readout)
+    elif isinstance(target, Comparison):
+        studies = target.studies()
+    else:
+        studies = [(None, target)]
+    count, variants = 0, set()
+    for name, study in studies:
+        for case in study.resolve():
+            case.model.validate()
+            count += 1
+            key = (name, case.variant)
+            if action == "explore" and key not in variants:
+                row = dict(variant=case.variant, volume_ml=case.volume_ml,
+                           parameters=case.coverage["resolved"], evidence=case.coverage["status"])
+                if name is not None:
+                    row["arm"] = name
+                print(json.dumps(row))
+            variants.add(key)
+    if action == "validate":
+        print(f"Validated {count} model inputs across {len(variants)} variants in Python")
+
+
 def main(argv=None):
     args = _arguments(argv)
     if args.action == "calibrate":
         result = score_study(args.run, args.observations, args.output, ranking_metric=args.metric)
         print(result.parent / "ranking.csv")
         return
-    if args.action == "run":
-        path = args.spec
-        target = Comparison if path.is_file() and "study" in read_input(path) else WellStudy
-        options = {k: v for k, v in vars(args).items() if k not in ("action", "spec")}
-        print(target.from_yaml(path).run(**options))
-        return
-    if args.action in ("validate", "explore"):
-        count, variants = 0, set()
-        for case in WellStudy.from_yaml(args.spec).resolve():
-            case.model.validate()
-            count += 1
-            if args.action == "explore" and case.variant not in variants:
-                print(json.dumps(dict(variant=case.variant, volume_ml=case.volume_ml,
-                                      parameters=case.coverage["resolved"], evidence=case.coverage["status"])))
-            variants.add(case.variant)
-        if args.action == "validate":
-            print(f"Validated {count} model inputs across {len(variants)} variants in Python")
-        return
+    if args.action in ("run", "validate", "explore"):
+        return _experiment(**vars(args))
     if args.action == "split":
         print(split_study(args.study, name=args.name))
         return

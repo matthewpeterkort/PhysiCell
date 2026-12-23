@@ -8,7 +8,7 @@ from math import fsum, isfinite
 from sys import float_info
 from typing import Any, Literal
 
-from ._settings import _read_bool, native_settings
+from ._settings import _read_bool, _record, native_settings
 from .fork_response import (
     ForkCleavage,
     ForkPolymerase,
@@ -65,7 +65,7 @@ class ReactionRegulator:
 
     @classmethod
     def _read(cls, row: Mapping[str, Any]) -> ReactionRegulator:
-        return cls(**{**row, "half": float(row["half"]), "hill": float(row["hill"])})
+        return _record(cls, row, numbers=("half", "hill"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -131,11 +131,10 @@ class LesionRepair:
     @classmethod
     def _read(cls, row):
         values = dict(row)
-        for key in ("rate_per_min", "turnover_per_min", "energy_per_lesion", "phase"):
-            if isinstance(values.get(key), str):
-                values[key] = int(values[key]) if key == "phase" else float(values[key])
+        if "phase" in values:
+            values["phase"] = _read_phase(values["phase"])
         values["regulators"] = tuple(ReactionRegulator._read(r) for r in row.get("regulators", ()))
-        return cls(**values)
+        return _record(cls, values, numbers=("rate_per_min", "turnover_per_min", "energy_per_lesion"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -186,9 +185,7 @@ class MolecularCheckpoint:
         values = dict(row)
         for key in ("phase", "next_phase"):
             values[key] = _read_phase(row[key])
-        for key in ("pause_mM", "resume_mM", "commit_mM"):
-            values[key] = float(row[key])
-        return cls(**values)
+        return _record(cls, values, numbers=("pause_mM", "resume_mM", "commit_mM"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -213,12 +210,11 @@ class IntracellularSpecies:
         if "initial_fmol" in values:
             if isinstance(values["initial_fmol"], bool):
                 raise ValueError("initial_fmol must be a numeric amount")
-            values["initial_fmol"] = float(values["initial_fmol"])
         if "inventory" in values:
             if any(isinstance(value, bool) for value in values["inventory"].values()):
                 raise ValueError("inventory weights must be numeric")
             values["inventory"] = {key: float(value) for key, value in values["inventory"].items()}
-        return cls(**values)
+        return _record(cls, values, numbers=("initial_fmol",))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -281,21 +277,15 @@ class IntracellularReaction:
     @classmethod
     def _read(cls, row: Mapping[str, Any]) -> IntracellularReaction:
         values = dict(row)
-        for key in ("rate", "half_mM", "inhibition_half_mM", "area_um2"):
-            if key in values:
-                values[key] = float(values[key])
         for key in ("reactants", "products"):
             if key in values:
                 values[key] = {name: float(value) for name, value in values[key].items()}
-        if "external" in values:
-            values["external"] = _read_bool("external", values["external"])
         if "phase" in values:
             values["phase"] = _read_phase(values["phase"])
-        if isinstance(values.get("generation"), str):
-            values["generation"] = int(values["generation"])
         if "regulators" in values:
             values["regulators"] = tuple(ReactionRegulator._read(item) for item in values["regulators"])
-        return cls(**values)
+        return _record(cls, values, numbers=("rate", "half_mM", "inhibition_half_mM", "area_um2"),
+                       integers=("generation",), booleans=("external",))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -809,11 +799,9 @@ class DivisionPartition:
     @classmethod
     def _read(cls, row):
         values = dict(row)
-        if isinstance(values.get("fraction"), str):
-            values["fraction"] = float(values["fraction"])
         if "shares" in values:
             values["shares"] = tuple(dict(share) for share in values["shares"])
-        return cls(**values)
+        return _record(cls, values, numbers=("fraction",))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -885,11 +873,9 @@ class GeneExpression:
     @classmethod
     def _read(cls, row):
         values = dict(row)
-        for key in ("on_rate_per_min", "off_rate_per_min", "daughter_fraction", "initial_molecules"):
-            if isinstance(values.get(key), str):
-                values[key] = (int if key == "initial_molecules" else float)(values[key])
         try:
-            return cls(**values)
+            return _record(cls, values, numbers=("on_rate_per_min", "off_rate_per_min", "daughter_fraction"),
+                           integers=("initial_molecules",))
         except TypeError as exc:
             raise ValueError(f"Invalid gene_expression entry: {exc}") from exc
 

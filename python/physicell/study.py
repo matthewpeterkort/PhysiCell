@@ -7,7 +7,7 @@ import hashlib
 import math
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 from .assay import FieldOfView, _enabled, _steps, _validate_seeds
@@ -421,6 +421,31 @@ class WellStudy:
         profile = Profile.from_yaml(source)
         return replace(self, files={**self.files, str(source): fingerprint(source)},
                        additional_profiles=(*self.additional_profiles, profile))
+
+    def write_yaml(self, path):
+        """Save an imported study for the standard runner. Keep the original input files pinned."""
+        import yaml
+
+        path = Path(path)
+        data = asdict(self, dict_factory=lambda items: {k: v for k, v in items if v is not None})
+        root = data.pop("input_root").resolve()
+        files = data.pop("files")
+        if root != path.parent.resolve():
+            files = {str(root / key): sha for key, sha in files.items()}
+            protocol = data["protocol"]
+            for record in (protocol, *protocol["replicate_inputs"].values()):
+                if "positions" in record:
+                    record["positions"] = str(root / record["positions"])
+            if founders := protocol.get("founders"):
+                if "table" in founders:
+                    founders["table"] = str(root / founders["table"])
+                founders["scheduled_outputs"] = {str(root / k): v for k, v in founders["scheduled_outputs"].items()}
+            for profile in (data["cell"], data["compound"], data["condition"], *data["additional_profiles"]):
+                for insertion in profile["settings"].get("cell_insertions", ()):
+                    insertion["positions"] = str(root / insertion["positions"])
+        with path.open("x", encoding="utf-8") as stream:
+            yaml.safe_dump({"schema_version": 1, **data, "input_sha256": files}, stream, sort_keys=False)
+        return path
 
     @classmethod
     def from_yaml(cls, path):

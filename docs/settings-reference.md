@@ -724,7 +724,7 @@ state or reporter signal.
 
 ## Intracellular chemistry and replication
 
-See [multigeneration controls](multigeneration-assay.md#configuring-a-different-model)
+See [multigeneration controls](../examples/flat_well/multigeneration.yaml)
 for generation-specific synthesis, grouped partition, finite origin loading,
 a checkpoint after S phase, and time-resolved transition readouts.
 
@@ -948,7 +948,7 @@ Capacity uses residue units. The optional `pending_protein_solid` in µm³
 partitions on division and daughters inherit `maintenance_shortfall_history`.
 Both follow relocation and checkpoint restore. Models with these programs
 reject type conversion or asymmetric division into a different profile.
-See the [paired well example](protein-study.md) for full inputs and outputs.
+See the [paired well example](well-study.md) for full inputs and outputs.
 
 ### Contact-sensitive chemistry
 
@@ -1329,8 +1329,8 @@ restart. Existing inputs need no migration. Replication now credits the
 amount removed from each floating-point pool. This can move completion
 by a time step in runs near a numerical threshold.
 
-See the [reusable checkpoint example](../examples/flat_well/README.md#compare-molecular-checkpoints)
-for a complete model and a study-specific change to a rate.
+See the [reusable checkpoint example](../examples/flat_well/checkpoint.yaml)
+for a complete model.
 
 ### Chemistry output
 
@@ -1403,7 +1403,7 @@ When adding support for an upstream setting, update its entry here and check the
 
 ## Variable protein production
 
-The [paired example](biological-variation.md) exercises two independent
+The [paired example](../examples/flat_well/profiles/components/production-variation.yaml) exercises two independent
 controls. In Python use `TranslationActivity` on a `ProteinProduction`
 and `ExpressionCapacity` groups on `ProteinSynthesis`. Native YAML uses
 the same field names in the cell's `protein_synthesis` block.

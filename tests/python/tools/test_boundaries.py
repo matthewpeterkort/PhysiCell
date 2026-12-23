@@ -13,7 +13,6 @@ from physicell.study import WellStudy
 from physicell.study_profiles import read_input
 from well_workloads import CASES, generate
 
-from examples.flat_well.culture_study import build
 from scripts.check_boundaries import includes, source_errors, violations
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -113,10 +112,10 @@ def oxygen_row(model):
 
 
 def test_split_pilot_replacements_and_disabling(tmp_path, monkeypatch):
-    (tmp_path / "concentrations.csv").write_text("Gemcitabine,0,10\n")
     root = tmp_path / "pilot"
-    baseline, _ = build(tmp_path, root, size="pilot", replicate="1", wells=["R1-T2"],
-                        drug="Gemcitabine", program="response", condition="medium")
+    root.mkdir()
+    study = WellStudy.from_yaml(ROOT / "examples/flat_well/profiles/pilot/gemcitabine.yaml")
+    baseline = WellStudy.from_yaml(study.write_yaml(root / "study.yaml"))
     reference = render(baseline)
     assert len(reference) == 2
     entry = split_study(root / "study.yaml")

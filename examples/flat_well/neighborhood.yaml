@@ -1,38 +1,179 @@
-# Synthetic V3 neighborhood controls. These settings exercise existing field,
-# uptake, position and observation paths; they are not AU565 measurements.
-schema_version: 1
+# Synthetic control matrix. Each arm runs two fill depths (100 and 400 microns).
 study: study.yaml
-evidence:
-  status: synthetic
-  source: Explicit numerical challenge inputs in this file
-  condition: Closed planar well with a synthetic mitogen pulse
-  method: Exercise field resolution, local uptake, position reassignment, density and fill depth
-  uncertainty: Uptake and diffusion values do not estimate a biological cell line
-  conversion: Concentrations are nM at the bath boundary and mM in cell response laws
-seed: 17
-cells: 64
-capacity: 8192
-reference_cells: 64
-base_area_um2: 40000
-depth_um: [100, 400]
-density_factor: [1, 3]
-field_layout: [mixed, resolved]
-position_assignment: [fixed, within_phase_stratum]
-uptake: [enabled, disabled]
-end_min: 180
-sample_interval_min: 5
-treatment_min: 10
-mitogen:
-  initial_nM: 40
-  pulse_nM: 80
-  pulse_min: 30
-  washout_min: 60
-  washout_nM: 0
-  diffusion_um2_per_min: 100
-  uptake_max_fmol_cell_min: 0.00005
-  uptake_half_saturation_mM: 0.00001
-fields:
-  resolved_spacing_um: 50
-  coverage_radius_um: 12
-  pixel_um: 0.5
-  local_substrates: [mitogen]
+common:
+  protocol:
+    name: v3-neighborhood-controls
+    plated_cells: 64
+    end_min: 180
+    wells: [{name: pulse, replicate: synthetic, doses_nM: {drug: 0}, control: pulse}]
+    exchanges: [{time_min: 10, fraction: 1, fresh_nM: {drug: dose, mitogen: 40}}, {time_min: 30, fraction: 1, fresh_nM: {drug: 0, mitogen: 80}}, {time_min: 60, fraction: 1, fresh_nM: {drug: 0, mitogen: 0}}]
+    initial_nM: {drug: 0, mitogen: 40}
+  observation:
+    holdouts: []
+    local_field_substrates: [mitogen]
+    density: {radius_um: 12, pixel_um: 0.5}
+    cell_readouts: [current_phase, total_volume, chemical_pool_CCND1_mRNA, chemical_pool_cyclin_D_CDK46, chemical_pool_p27, chemical_pool_phospho_Rb, chemical_pool_E2F, chemical_pool_cyclin_E_CDK2, chemical_pool_cyclin_A_CDK, chemical_pool_phospho_Treslin_TopBP1, replication_progress]
+  profiles:
+    - name: diffusion
+      revision: "1"
+      evidence: &synthetic
+        status: synthetic
+        source: Explicit numerical challenge inputs in this file
+        condition: Closed planar well with a synthetic mitogen pulse
+        method: Exercise field resolution, local uptake, position reassignment, density and fill depth
+        uncertainty: Uptake and diffusion values do not estimate a biological cell line
+        conversion: Concentrations are nM at the bath boundary and mM in cell response laws
+      replaces: [/microenvironment_setup/substrates/mitogen/physical_parameter_set/diffusion_coefficient]
+      settings:
+        microenvironment_setup:
+          substrates:
+            - name: mitogen
+              physical_parameter_set: {diffusion_coefficient: 100}
+arms:
+  mixed-density-1-fixed-enabled:
+    protocol:
+      area_um2: 40000.0
+      volumes_ml: [4.0e-06, 1.6e-05]
+      mesh_xy: [1, 1]
+      positions: profiles/neighborhood/fixed-1.csv
+    observation: &views1
+      fields:
+        - {name: southwest, x: [0, 100.0], y: [0, 100.0]}
+        - {name: southeast, x: [100.0, 200.0], y: [0, 100.0]}
+        - {name: northwest, x: [0, 100.0], y: [100.0, 200.0]}
+        - {name: northeast, x: [100.0, 200.0], y: [100.0, 200.0]}
+    append_readouts: [metabolic_uptake_mitogen]
+    profiles: &uptake
+      - name: mitogen-uptake
+        revision: "1"
+        evidence: *synthetic
+        settings:
+          cell_definitions:
+            - name: epithelial
+              phenotype:
+                metabolism:
+                  uptake: [{substrate: mitogen, max_rate: 0.00005, half_saturation: 0.00001}]
+  mixed-density-1-fixed-disabled:
+    protocol:
+      area_um2: 40000.0
+      volumes_ml: [4.0e-06, 1.6e-05]
+      mesh_xy: [1, 1]
+      positions: profiles/neighborhood/fixed-1.csv
+    observation: *views1
+  mixed-density-1-within_phase_stratum-enabled:
+    protocol:
+      area_um2: 40000.0
+      volumes_ml: [4.0e-06, 1.6e-05]
+      mesh_xy: [1, 1]
+      positions: profiles/neighborhood/within_phase_stratum-1.csv
+    observation: *views1
+    append_readouts: [metabolic_uptake_mitogen]
+    profiles: *uptake
+  mixed-density-1-within_phase_stratum-disabled:
+    protocol:
+      area_um2: 40000.0
+      volumes_ml: [4.0e-06, 1.6e-05]
+      mesh_xy: [1, 1]
+      positions: profiles/neighborhood/within_phase_stratum-1.csv
+    observation: *views1
+  mixed-density-3-fixed-enabled:
+    protocol:
+      area_um2: 13333.333333333334
+      volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
+      mesh_xy: [1, 1]
+      positions: profiles/neighborhood/fixed-3.csv
+    observation: &views3
+      fields:
+        - {name: southwest, x: [0, 57.735026918962575], y: [0, 57.735026918962575]}
+        - {name: southeast, x: [57.735026918962575, 115.47005383792515], y: [0, 57.735026918962575]}
+        - {name: northwest, x: [0, 57.735026918962575], y: [57.735026918962575, 115.47005383792515]}
+        - {name: northeast, x: [57.735026918962575, 115.47005383792515], y: [57.735026918962575, 115.47005383792515]}
+    append_readouts: [metabolic_uptake_mitogen]
+    profiles: *uptake
+  mixed-density-3-fixed-disabled:
+    protocol:
+      area_um2: 13333.333333333334
+      volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
+      mesh_xy: [1, 1]
+      positions: profiles/neighborhood/fixed-3.csv
+    observation: *views3
+  mixed-density-3-within_phase_stratum-enabled:
+    protocol:
+      area_um2: 13333.333333333334
+      volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
+      mesh_xy: [1, 1]
+      positions: profiles/neighborhood/within_phase_stratum-3.csv
+    observation: *views3
+    append_readouts: [metabolic_uptake_mitogen]
+    profiles: *uptake
+  mixed-density-3-within_phase_stratum-disabled:
+    protocol:
+      area_um2: 13333.333333333334
+      volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
+      mesh_xy: [1, 1]
+      positions: profiles/neighborhood/within_phase_stratum-3.csv
+    observation: *views3
+  resolved-density-1-fixed-enabled:
+    protocol:
+      area_um2: 40000.0
+      volumes_ml: [4.0e-06, 1.6e-05]
+      mesh_xy: [4, 4]
+      positions: profiles/neighborhood/fixed-1.csv
+    observation: *views1
+    append_readouts: [metabolic_uptake_mitogen]
+    profiles: *uptake
+  resolved-density-1-fixed-disabled:
+    protocol:
+      area_um2: 40000.0
+      volumes_ml: [4.0e-06, 1.6e-05]
+      mesh_xy: [4, 4]
+      positions: profiles/neighborhood/fixed-1.csv
+    observation: *views1
+  resolved-density-1-within_phase_stratum-enabled:
+    protocol:
+      area_um2: 40000.0
+      volumes_ml: [4.0e-06, 1.6e-05]
+      mesh_xy: [4, 4]
+      positions: profiles/neighborhood/within_phase_stratum-1.csv
+    observation: *views1
+    append_readouts: [metabolic_uptake_mitogen]
+    profiles: *uptake
+  resolved-density-1-within_phase_stratum-disabled:
+    protocol:
+      area_um2: 40000.0
+      volumes_ml: [4.0e-06, 1.6e-05]
+      mesh_xy: [4, 4]
+      positions: profiles/neighborhood/within_phase_stratum-1.csv
+    observation: *views1
+  resolved-density-3-fixed-enabled:
+    protocol:
+      area_um2: 13333.333333333334
+      volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
+      mesh_xy: [3, 3]
+      positions: profiles/neighborhood/fixed-3.csv
+    observation: *views3
+    append_readouts: [metabolic_uptake_mitogen]
+    profiles: *uptake
+  resolved-density-3-fixed-disabled:
+    protocol:
+      area_um2: 13333.333333333334
+      volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
+      mesh_xy: [3, 3]
+      positions: profiles/neighborhood/fixed-3.csv
+    observation: *views3
+  resolved-density-3-within_phase_stratum-enabled:
+    protocol:
+      area_um2: 13333.333333333334
+      volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
+      mesh_xy: [3, 3]
+      positions: profiles/neighborhood/within_phase_stratum-3.csv
+    observation: *views3
+    append_readouts: [metabolic_uptake_mitogen]
+    profiles: *uptake
+  resolved-density-3-within_phase_stratum-disabled:
+    protocol:
+      area_um2: 13333.333333333334
+      volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
+      mesh_xy: [3, 3]
+      positions: profiles/neighborhood/within_phase_stratum-3.csv
+    observation: *views3

@@ -1,0 +1,50 @@
+# Synthetic mitotic attachment and segregation controls over the same licensed G1 schedule.
+# Run with `physicell run spindle_licensing.yaml <output> --capacity 2048`.
+study: g1-challenge.yaml
+common:
+  profiles:
+    - profiles/components/g1-licensing.yaml
+    - profiles/components/mitotic-licensing.yaml
+  protocol:
+    positions: g1-naive.csv
+    initial_nM: {mitogen: 40, drug: 0, p16_off: 1000}
+    treatment_min: 240
+    end_min: 4320
+    exchanges:
+      - {time_min: 240, fraction: 1, fresh_nM: {mitogen: 40, drug: dose, p16_off: 1000}}
+      - {time_min: 270, fraction: 1, fresh_nM: {mitogen: 40, drug: dose, p16_off: 1000}}
+      - {time_min: 1680, fraction: 1, fresh_nM: {mitogen: 40, drug: dose, p16_off: 1000}}
+    wells:
+      - {name: vehicle, replicate: numerical, control: vehicle, doses_nM: {drug: 0}}
+  observation:
+    interval_min: 15
+    holdouts: []
+    withdrawal: null
+  append_readouts:
+    - chemical_pool_loaded_MCM
+    - chemical_pool_MCM
+    - chemical_pool_cyclin_E_CDK2
+    - chemical_pool_cyclin_A_CDK
+    - chemical_pool_phospho_Treslin_TopBP1
+    - chemical_pool_CCND1_mRNA
+    - chemical_pool_p27
+    - active_forks
+    - mcm_phosphorylated_fraction
+    - dna_nucleotide
+    - chromosome_units
+    - unattached_units
+    - merotelic_units
+    - missegregated_units
+    - mitotic_outcome
+    - replication_target
+arms:
+  ordinary: {}
+  uncorrected:
+    parameters:
+      mitotic_merotelic_probability: [1, probability]
+  cleavage:
+    parameters:
+      mitotic_cytokinesis_failure_probability: [1, probability]
+  held:
+    parameters:
+      mitotic_attachment_per_min: [0, 1/min]

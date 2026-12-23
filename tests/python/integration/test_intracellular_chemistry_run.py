@@ -2,6 +2,8 @@
 
 import csv
 import math
+import struct
+from itertools import zip_longest
 from pathlib import Path
 
 import numpy as np
@@ -19,6 +21,7 @@ from physicell import (
     Replication,
     Snapshot,
 )
+from physicell.lineage import read_events
 from physicell.study import WellStudy
 from resident_cases import ROOT, launch, named, read_model, write_model
 
@@ -1132,17 +1135,54 @@ def test_membrane_contacts_use_intersection_before_mechanics_and_resume_on_the_n
 
 @pytest.mark.gpu
 def test_purified_enzyme_concentration_series_on_native_backend(tmp_path):
-    from examples.flat_well.independent_inputs import enzyme_check
+    from chemistry_fixtures import dck_model
 
-    rows = list(enzyme_check(tmp_path, ROOT / "project_gpu"))
-    assert len(rows) == 7
-    assert rows[0]["native_uM_per_s"] == 0
-    assert rows[2]["native_uM_per_s"] == pytest.approx(0.3 * 0.57 / 2, rel=2e-6)
+    concentrations = (0, 20, 46.7, 100, 250, 500, 1000)
+    positions = tmp_path / "concentrations.csv"
+    positions.write_text("x,y,z,type,pool_fmol.parent\n" + "".join(
+        f"{20 + i * 25},100,0,compartment,{concentration / 1000}\n"
+        for i, concentration in enumerate(concentrations)))
+    model = dck_model(positions)
+    path = tmp_path / "model.yaml"
+    path.write_text(model.to_yaml())
+    result = launch(ROOT / "project_gpu", path, "--run-dir", tmp_path / "native", "--snapshots", "on",
+                    "--snapshot-format", "compact", "--capacity", "16", timeout=120)
+    assert result.returncode == 0, result.stderr
+    rates = Snapshot(tmp_path / "native/final.json").cell_column("chemical_rate_compartment.activation")
+    measured = rates * 1000 / 60
+    expected = [0.3 * 0.57 * dose / (46.7 + dose) if dose else 0 for dose in concentrations]
+    np.testing.assert_allclose(measured, expected, rtol=2e-6, atol=1e-10)
+
+
+def require_common_history(left, right, *, at_min, checkpoints):
+    """Compare native events and checkpoint state while ignoring schedule fingerprints."""
+    def events(folder):
+        return sorted((e.time, e.kind, e.cell, e.detail)
+                                       for e in read_events(Path(folder)) if e.time <= at_min)
+    if events(left) != events(right):
+        raise AssertionError("Pre-intervention lineage or fate events differ")
+
+    def blocks(path):
+        with Path(path).open("rb") as stream:
+            header = stream.read(36)
+            if len(header) != 36 or header[:8] != b"PCCUDA01" or struct.unpack_from("<d", header, 28)[0] != at_min:
+                raise AssertionError("Expected checkpoint at intervention time")
+            yield header[:16] + header[24:]
+            remaining = Path(path).stat().st_size - 44
+            while remaining:
+                chunk = stream.read(min(remaining, 1 << 20))
+                if not chunk:
+                    raise AssertionError("Truncated checkpoint")
+                yield chunk
+                remaining -= len(chunk)
+
+    for a, b in zip_longest(*(blocks(path) for path in checkpoints)):
+        if a != b:
+            raise AssertionError("Pre-intervention checkpoint state differs")
 
 
 @pytest.mark.gpu
 def test_timed_dormant_firing_matches_the_same_preintervention_state(tmp_path):
-    from examples.flat_well.matched_history import require_common_history
 
     cfg = _finite_fork_settings()
     network = cfg["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
@@ -1444,21 +1484,17 @@ def test_delayed_termination_requires_an_extra_base_and_preserves_tracer(tmp_pat
 
 @pytest.mark.gpu
 def test_damage_response_pulse_preserves_common_history_and_replays(tmp_path):
-    from examples.flat_well.matched_history import require_common_history
-    from examples.flat_well.variation import comparison
+    from chemistry_fixtures import damage_response_model
 
-    base = ROOT / "examples/flat_well"
-    (tmp_path / "concentrations.csv").write_text("Gemcitabine,0,0.25,1,2.5,5,10,30,100\n")
-    study = dict(comparison(tmp_path, base / "variation_plate.csv", tmp_path, "response",
-                            config=base / "damage-response.yaml", seeds=(17,), reserve_min=30))["lognormal-empirical"]
-    _, case = study.resolve()
+    model = damage_response_model()
     plate = tmp_path / "single.csv"
-    with Path(case.positions).open() as src, plate.open("w") as dst:
+    positions = model.input_root / model.settings["initial_conditions"]["cell_positions"]["filename"]
+    with positions.open() as src, plate.open("w") as dst:
         rows = csv.DictReader(src)
         writer = csv.DictWriter(dst, rows.fieldnames)
         writer.writeheader()
         writer.writerow(next(row for row in rows if row["phase_index"] == "1"))
-    settings = case.model.settings
+    settings = model.settings
     settings["initial_conditions"]["cell_positions"]["filename"] = str(plate)
     settings["overall"]["max_time"] = 38.5
     settings["save"]["full_data"]["interval"] = 1
@@ -1470,7 +1506,7 @@ def test_damage_response_pulse_preserves_common_history_and_replays(tmp_path):
             dict(time=4, substrate="drug", fraction=1, concentration=1e-5),
             dict(time=20, substrate="drug", fraction=1, concentration=concentration)]
         path, cp = tmp_path / (label + ".yaml"), tmp_path / (label + ".pc")
-        path.write_text(case.model.to_yaml())
+        path.write_text(model.to_yaml())
         frames = _run(path, tmp_path / label, "--checkpoint", cp, "--checkpoint-interval", "20")
         if label != "continuous":
             require_common_history(tmp_path / "continuous", tmp_path / label, at_min=20,

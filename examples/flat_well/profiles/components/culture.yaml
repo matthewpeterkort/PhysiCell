@@ -9,7 +9,7 @@ evidence:
   uncertainty: No measured fill, initial state, contact or transport rates, optical bounds or compound affinities
   conversion: Time in min from plating, volume in mL, length in µm, stock concentrations in nM
 # Use gross.yaml for the reference 25000 cells and the 1440/4320/7200 min protocol.
-# Dose assignments use the concentration table and the documented Palbociclib fallback in au565_observations.py.
+# The runnable pilot studies specify their paired doses in profiles/pilot.
 cell_type: epithelial
 volumes_ml: [0.8]
 clocks_min: {dt_diffusion: 1, dt_phenotype: 1, dt_mechanics: 1}

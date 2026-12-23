@@ -51,7 +51,7 @@ def test_feedback_and_energy_competition(tmp_path):
 
 @pytest.mark.gpu
 def test_bidirectional_shuttle_through_division(tmp_path):
-    from examples.flat_well.assay_case import run_case
+    from well_cases import run_case
 
     model = Model.from_profiles("cell.yaml", "first.yaml", "second.yaml", "drain.yaml", "shuttle.yaml", input_root=BASE)
     full = run_case(tmp_path / "shuttle", ROOT / "project_gpu", model, 8, checkpoint=7)

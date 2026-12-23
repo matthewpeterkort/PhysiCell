@@ -51,3 +51,22 @@ def _read_bool(name: str, value: Any) -> bool:
 
 def _number(value):
     return float(value) if isinstance(value, str) else value
+
+
+def _integer(value):
+    return int(value) if isinstance(value, str) else value
+
+
+def _record(record_type, row, *, numbers=(), integers=(), booleans=()):
+    """Convert named scalar fields at a settings boundary and build a typed record."""
+    values = dict(row)
+    for key in numbers:
+        if key in values:
+            values[key] = _number(values[key])
+    for key in integers:
+        if key in values:
+            values[key] = _integer(values[key])
+    for key in booleans:
+        if key in values:
+            values[key] = _read_bool(key, values[key])
+    return record_type(**values)

@@ -1,0 +1,39 @@
+study: baseline.yaml
+arms:
+  sparse-fresh:
+    protocol: {positions: baseline_sparse.csv, plated_cells: 2}
+  sparse-untouched:
+    protocol:
+      positions: baseline_sparse.csv
+      plated_cells: 2
+      wells:
+        - &vehicle {name: vehicle, replicate: numerical, control: vehicle, doses_nM: {drug: 0}}
+      exchanges: []
+    observation: {holdouts: []}
+  sparse-returned:
+    protocol:
+      positions: baseline_sparse.csv
+      plated_cells: 2
+      wells: [*vehicle]
+      exchanges: [{time_min: 30, fraction: 0.5, action: return}]
+    observation: {holdouts: []}
+  dense-fresh: {}
+  dense-untouched:
+    protocol:
+      wells: [*vehicle]
+      exchanges: []
+    observation: {holdouts: []}
+  dense-returned:
+    protocol:
+      wells: [*vehicle]
+      exchanges: [{time_min: 30, fraction: 0.5, action: return}]
+    observation: {holdouts: []}
+  census:
+    protocol:
+      positions: baseline_census.csv
+      plated_cells: 4
+      volumes_ml: [0.000001]
+      wells: [*vehicle]
+    observation: {holdouts: []}
+  empty:
+    protocol: {positions: null, plated_cells: 0}

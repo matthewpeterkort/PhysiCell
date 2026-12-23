@@ -69,9 +69,8 @@ def test_study_builders_take_kinetics_from_configuration():
 
 
 def test_perturbation_keeps_the_supplied_cell_and_compound_inputs():
+    from physicell.experiments import StudySet
     from physicell.study import WellStudy
-
-    from examples.flat_well.study_controls import perturbation
 
     study = WellStudy.from_yaml(ROOT / "examples/flat_well/study.yaml")
     chemistry = study.cell.settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
@@ -79,7 +78,8 @@ def test_perturbation_keeps_the_supplied_cell_and_compound_inputs():
     drug = study.compound.settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
     next(r for r in drug["reactions"] if r["name"] == "deamination")["rate"] = 0.043
 
-    other = perturbation(study, "no_incorporation")
+    controls = StudySet.from_yaml(ROOT / "examples/flat_well/controls.yaml")
+    other = controls.arm("no_incorporation", base=study)
     case = next(other.resolve())
     result = case.model.settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
     assert result["replication"]["forks"]["speed_bp_per_min"] == 725
@@ -88,7 +88,7 @@ def test_perturbation_keeps_the_supplied_cell_and_compound_inputs():
     assert drug["replication"]["analog_weight"] == 1
 
     kinetic = study.with_profile(ROOT / "examples/flat_well/profiles/components/replicase-competition.yaml")
-    control = perturbation(kinetic, "no_incorporation")
+    control = kinetic.with_profile(ROOT / "examples/flat_well/profiles/components/replicase-incorporation-off.yaml")
     cell = next(control.resolve()).model.get_cell_type("epithelial")
     polymerase = cell.phenotype.intracellular_chemistry.replication.forks.polymerase
     assert polymerase.analog_kcat_per_min == 0

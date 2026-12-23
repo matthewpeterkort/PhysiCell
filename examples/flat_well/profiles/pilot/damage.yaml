@@ -1,0 +1,187 @@
+schema_version: 1
+protocol:
+  name: synthetic-damage
+  revision: '1'
+  area_um2: 486400.00000000006
+  volumes_ml: [0.0020480000000000003]
+  plated_cells: 64
+  treatment_min: 1440
+  end_min: 7200
+  exchanges:
+  - time_min: 1440
+    fraction: 1
+    fresh_nM: {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
+      drug: dose, mitogen: 40}
+    action: replace
+  - time_min: 4320
+    fraction: 1
+    fresh_nM: {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
+      drug: dose, mitogen: 40}
+    action: replace
+  wells:
+  - name: R1-T1
+    replicate: '1'
+    doses_nM: {drug: 0.0}
+    control: R1-T1
+  - name: R1-T6
+    replicate: '1'
+    doses_nM: {drug: 10.0}
+    control: R1-T1
+  evidence: {status: synthetic, source: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10257663/', condition: 'AU565 reporter
+      derivative, Gemcitabine', method: 'Add 30 min of initial S-fork demand as free dNTPs, capped at remaining DNA', uncertainty: 'Unmeasured
+      plating state, medium composition and edge effects', conversion: 'nM to mM at model resolution, minutes from plating'}
+  initial_nM: {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
+    drug: 0, mitogen: 40}
+  replicate_inputs: {}
+  positions: damage-plate.csv
+  mesh_xy: [4, 4]
+  mixing: vertically_mixed
+  gas_transfer: []
+  track_medium: false
+  plate_washes: []
+  liquid_events: []
+  liquid_layers: 1
+  surface_gases: []
+  circulation: []
+cell: cell.yaml
+compound: ../gemcitabine.yaml
+condition: ../gemcitabine-numerical.yaml
+observation:
+  revision: '1'
+  interval_min: 30
+  phase_codes: {G1: 4, S: 10, G2: 12, M: 13}
+  bins:
+    g1: [G1]
+    sg2: [S, G2, M]
+  metrics: [relative_population, sg2_fraction]
+  holdouts: []
+  evidence: {status: transferred, source: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10257663/', condition: 'AU565 reporter
+      derivative, Gemcitabine', method: 'Whole-well phase proxy at source times, initial cell count immediately before dose',
+    uncertainty: 'Images start after addition. Optical calibration and field locations unresolved. HCC1143 methods say 120
+      minutes, released tables have 30-minute timestamps.', conversion: 'nM to mM at model resolution, minutes from plating'}
+  bands: {}
+  fields: []
+  cell_readouts: [current_phase, total_volume, nuclear_volume, cytoplasmic_volume, chemical_pool_ATP, chemical_pool_ADP,
+    chemical_rate_epithelial.atp_recharged, chemical_rate_epithelial.atp_unused, chemical_rate_epithelial.synthesize_bulk_protein,
+    chemical_pool_dCDP, chemical_pool_dCTP, chemical_rate_epithelial.dCTP_production, chemical_pool_loaded_MCM, chemical_pool_E2F,
+    chemical_pool_cyclin_A_CDK, chemical_pool_phospho_Treslin_TopBP1, chemical_pool_dFdCTP, fired_origins, active_forks,
+    nucleotide_starved_forks, analog_blocked_forks, replication_progress, chemical_pool_loaded_Apaf, chemical_pool_active9,
+    chemical_pool_released9, chemical_pool_active3, chemical_pool_XIAP_C3, chemical_pool_inactive3, cleaved_target_fraction,
+    fired_dormant_origins, restarted_forks, stalled_forks, chemical_pool_excised_gemcitabine, chemical_pool_active_dCK,
+    chemical_pool_active_MRE11, chemical_pool_CCND1_mRNA, chemical_pool_POLH, chemical_pool_protector, chemical_pool_cyclin_D_CDK46,
+    chemical_pool_engaged_POLH, chemical_pool_bound_protector, chemical_pool_repair_mRNA, chemical_pool_active_ATR, chemical_pool_active_ATM,
+    chemical_pool_active_CHK1, chemical_pool_active_CHK2, chemical_pool_active_B_CDK1, chemical_pool_p21, chemical_pool_p53,
+    chemical_pool_BH3, chemical_pool_BAX_pore, chemical_pool_cytosolic_c, chemical_pool_oxidant, chemical_pool_dFdCMP, chemical_pool_dFdCDP,
+    chemical_pool_RNR, chemical_pool_RNR_adduct, chemical_pool_deaminated, chemical_pool_lost_analog, chemical_rate_epithelial.first_phosphate,
+    expression_capacity_active_dCK, chemical_pool_cyclin_E_CDK2, chemical_pool_MCM, chemical_pool_p27, chemical_pool_Rb,
+    chemical_pool_dATP, chemical_pool_dTTP, chemical_pool_dGTP, chemical_rate_epithelial.load_MCM, inherited_bp, gap_filled_bp,
+    unresolved_bp, fork_inherited, translation_active_time_active_MRE11_min, fork_recruited, fork_bypasses, fork_gaps, fork_filled,
+    fork_reversed, fork_protected_count, fork_degraded, fork_resynthesized, chromatin_accessible_D1, chromatin_persistent_repair,
+    chemical_rate_epithelial.repair_transcription, chemical_rate_epithelial.synthesize_POLH, dna_lesions_epithelial.breaks,
+    dna_formed_epithelial.breaks, dna_repaired_epithelial.breaks, dna_repair_epithelial.breaks_homologous, dna_repair_epithelial.breaks_joining,
+    dna_lesions_epithelial.oxidative, fork_terminal_repairs, fork_pending_extension, fork_masked_total, fork_cleaved, collapsed_forks,
+    dna_analog, intracellular_drug]
+  local_field_substrates: []
+  transition_readouts: [total_volume, chemical_pool_CCND1_mRNA, chemical_pool_E2F, chemical_pool_Rb, chemical_pool_p21,
+    chemical_pool_loaded_MCM, chemical_pool_cyclin_A_CDK, chemical_pool_phospho_Treslin_TopBP1, chemical_pool_ATP, chemical_pool_dCTP,
+    replication_progress, fired_origins, active_forks, chemical_pool_active_dCK, chemical_pool_active_MRE11, chemical_pool_POLH,
+    chemical_pool_protector, chemical_pool_dFdCTP, chemical_pool_excised_gemcitabine, chemical_pool_cyclin_D_CDK46, chemical_pool_engaged_POLH,
+    chemical_pool_bound_protector, chemical_pool_repair_mRNA, chemical_pool_active_ATR, chemical_pool_active_ATM, chemical_pool_active_CHK1,
+    chemical_pool_active_CHK2, chemical_pool_active_B_CDK1, chemical_pool_p53, chemical_pool_BH3, chemical_pool_BAX_pore,
+    chemical_pool_cytosolic_c, chemical_pool_oxidant, chemical_pool_dFdCMP, chemical_pool_dFdCDP, chemical_pool_RNR, chemical_pool_RNR_adduct,
+    chemical_pool_deaminated, chemical_pool_lost_analog, chemical_rate_epithelial.first_phosphate, expression_capacity_active_dCK,
+    chemical_pool_cyclin_E_CDK2, chemical_pool_MCM, chemical_pool_p27, chemical_pool_dATP, chemical_pool_dTTP, chemical_pool_dGTP,
+    chemical_rate_epithelial.load_MCM, inherited_bp, gap_filled_bp, unresolved_bp, fork_inherited, translation_active_time_active_MRE11_min,
+    fork_recruited, fork_bypasses, fork_gaps, fork_filled, fork_reversed, fork_protected_count, fork_degraded, fork_resynthesized,
+    chromatin_accessible_D1, chromatin_persistent_repair, chemical_rate_epithelial.repair_transcription, chemical_rate_epithelial.synthesize_POLH,
+    dna_lesions_epithelial.breaks, dna_formed_epithelial.breaks, dna_repaired_epithelial.breaks, dna_repair_epithelial.breaks_homologous,
+    dna_repair_epithelial.breaks_joining, dna_lesions_epithelial.oxidative, fork_terminal_repairs, fork_pending_extension,
+    fork_masked_total, fork_cleaved, collapsed_forks, dna_analog, intracellular_drug]
+  phase_lag_min: 0
+  death_lag_min: 0
+  excluded_ids: []
+  sampling: pre_exchange
+  reporter:
+    nuclear: chemical_pool_HDHB_nuclear
+    ring: chemical_pool_HDHB_cytoplasmic
+    volume_columns: {nuclear: nuclear_volume, ring: cytoplasmic_volume}
+    calibration: {ratio: nuclear/ring, nuclear_background: 0, ring_background: 0}
+    threshold: 1
+    threshold_bins: {below: sg2, at_or_above: g1}
+  daughter_followup: {latest_birth_min: 2820, age_min: 2880}
+  mode: whole_well
+  sample_times_min: []
+  exchange_sides: {}
+  carry_exchange_cells: false
+  baseline_rule: treatment_pre
+  field_weights: {}
+  count_denominator: live_cells
+  phase_denominator: live_cells
+  flux_output: all
+seeds: [17]
+inventories: {drug: drug, amino_acids: residues, cdp_precursor: cytidine, adenylate_precursor: adenosine}
+additional_profiles:
+- ../components/fork-recovery.yaml
+- ../components/hdhb-reporter.yaml
+- ../components/rb-renewal.yaml
+- ../components/s-kinase-release.yaml
+- ../components/s-e2f.yaml
+- ../components/cycle-diagnostic.yaml
+- ../components/energy-responsive-translation.yaml
+- ../components/four-base-supply.yaml
+- ../components/shared-rnr-feedback.yaml
+- ../components/caspase-turnover.yaml
+- ../components/dormant-origins.yaml
+- ../components/drug-recovery-enzymes.yaml
+- ../components/repair-production.yaml
+- ../components/terminal-extension.yaml
+- ../components/repriming.yaml
+- ../components/fork-protection.yaml
+- ../components/expression-memory.yaml
+- ../components/fork-renewal.yaml
+- ../components/p16-inhibition.yaml
+- ../components/carrier-transport.yaml
+- ../components/dctp-feedback.yaml
+- ../components/drug-triphosphate-hydrolysis.yaml
+- ../components/masked-termination.yaml
+- ../components/fork-breaks.yaml
+- ../components/checkpoint-sensors.yaml
+- ../components/g2-recovery.yaml
+- name: lognormal-empirical
+  revision: '1'
+  evidence: {status: synthetic, source: Numerical comparison in damage-response.yaml, condition: 'AU565 reporter derivative,
+      Gemcitabine', method: response lognormal-empirical. Paired sensitivity control with a fixed inventory., uncertainty: 'Unmeasured
+      plating state, medium composition and edge effects', conversion: 'nM to mM at model resolution, minutes from plating'}
+  settings:
+    cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          division_partition:
+          - name: activation_repair
+            mode: empirical
+            orientation: random_sister
+            pools: [active_dCK, active_MRE11]
+            shares:
+            - {active_dCK: 0.55, active_MRE11: 0.45}
+            - {active_dCK: 0.6, active_MRE11: 0.4}
+          - name: tolerance_protection
+            mode: empirical
+            orientation: random_sister
+            pools: [POLH, protector]
+            shares:
+            - {POLH: 0.55, protector: 0.55}
+            - {POLH: 0.6, protector: 0.6}
+          - name: message
+            mode: empirical
+            orientation: random_sister
+            pools: [CCND1_mRNA]
+            shares:
+            - {CCND1_mRNA: 0.55}
+            - {CCND1_mRNA: 0.6}
+  parameters: {}
+  replaces: []
+  scope: ''
+  requires: []
+  exports: []
+  imports: {}

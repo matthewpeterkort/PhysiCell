@@ -8,7 +8,7 @@ from math import isfinite
 from numbers import Real
 from typing import TYPE_CHECKING, Any, Literal
 
-from ._settings import _positive, native_settings
+from ._settings import _positive, _record, native_settings
 
 if TYPE_CHECKING:
     from .chemistry import ReactionRegulator
@@ -100,12 +100,8 @@ class ATPCoupling:
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> ATPCoupling:
-        values = dict(settings)
-        for key in ("maintenance_fmol_per_min", "reference_volume_um3", "max_recharges_per_carrier_per_min"):
-            values[key] = float(values[key])
-        if "maintenance_memory_min" in values:
-            values["maintenance_memory_min"] = float(values["maintenance_memory_min"])
-        return cls(**values)
+        return _record(cls, settings, numbers=("maintenance_fmol_per_min", "reference_volume_um3",
+                                               "max_recharges_per_carrier_per_min", "maintenance_memory_min"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -179,20 +175,12 @@ class ProteinProduction:
         from .chemistry import ReactionRegulator
 
         values = dict(settings)
-        for key in ("synthesis_fmol_per_min", "energy_per_protein"):
-            values[key] = float(values[key])
         values["residues_per_protein"] = _read_whole("residues_per_protein", values["residues_per_protein"])
         values["priority"] = _read_whole("priority", values.get("priority", 0))
         if "generation" in values:
             values["generation"] = _read_whole("generation", values["generation"])
         if "phase" in values:
             values["phase"] = _read_whole("phase", values["phase"])
-        if "half_life_min" in values:
-            values["half_life_min"] = float(values["half_life_min"])
-        if "recycling_fraction" in values:
-            values["recycling_fraction"] = float(values["recycling_fraction"])
-        if "maturation_per_min" in values:
-            values["maturation_per_min"] = float(values["maturation_per_min"])
         if "counting" in values:
             values["counting"] = CountedProtein._read(values["counting"])
         for key in ("regulators", "turnover_regulators"):
@@ -200,7 +188,8 @@ class ProteinProduction:
         values["degradation_reactions"] = tuple(settings.get("degradation_reactions", ()))
         if "translation_activity" in values:
             values["translation_activity"] = TranslationActivity._read(values["translation_activity"])
-        return cls(**values)
+        return _record(cls, values, numbers=("synthesis_fmol_per_min", "energy_per_protein", "half_life_min",
+                                             "recycling_fraction", "maturation_per_min"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -222,10 +211,7 @@ class TranslationActivity:
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> TranslationActivity:
-        values = dict(settings)
-        for key in ("on_rate_per_min", "off_rate_per_min"):
-            values[key] = float(values[key])
-        return cls(**values)
+        return _record(cls, settings, numbers=("on_rate_per_min", "off_rate_per_min"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -254,10 +240,7 @@ class ExpressionCapacity:
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> ExpressionCapacity:
-        values = dict(settings)
-        values["log_sigma"] = float(values["log_sigma"])
-        values["rho"] = float(values["rho"])
-        return cls(**values)
+        return _record(cls, settings, numbers=("log_sigma", "rho"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -282,11 +265,8 @@ class SolidGrowth:
 
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> SolidGrowth:
-        return cls(
-            proteins=tuple(settings["proteins"]),
-            solid_um3_per_fmol_residue=float(settings["solid_um3_per_fmol_residue"]),
-            nuclear_fraction=float(settings["nuclear_fraction"]),
-        )
+        return _record(cls, {**settings, "proteins": tuple(settings["proteins"])},
+                       numbers=("solid_um3_per_fmol_residue", "nuclear_fraction"))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -346,18 +326,15 @@ class ProteinSynthesis:
             return None
         if "proteins" not in settings:
             raise ValueError("protein_synthesis requires proteins; use proteins: [] to clear targets")
-        return cls(
-            size_basis=settings.get("size_basis", "total"),
-            reference_volume_um3=float(settings["reference_volume_um3"]),
-            capacity_fmol_residues_per_min=float(settings["capacity_fmol_residues_per_min"]),
-            amino_acid_pool=settings["amino_acid_pool"],
-            energy_pool=settings["energy_pool"],
-            spent_energy_pool=settings["spent_energy_pool"],
-            proteins=[ProteinProduction._read(row) for row in settings["proteins"]],
-            capacity_regulators=[ReactionRegulator._read(row) for row in settings.get("capacity_regulators", ())],
-            solid_growth=SolidGrowth._read(settings["solid_growth"]) if "solid_growth" in settings else None,
-            expression_capacities=[ExpressionCapacity._read(row) for row in settings.get("expression_capacities", ())],
-        )
+        values = dict(settings)
+        values["proteins"] = [ProteinProduction._read(row) for row in settings["proteins"]]
+        values["capacity_regulators"] = [ReactionRegulator._read(row)
+                                          for row in settings.get("capacity_regulators", ())]
+        if "solid_growth" in values:
+            values["solid_growth"] = SolidGrowth._read(values["solid_growth"])
+        values["expression_capacities"] = [ExpressionCapacity._read(row)
+                                            for row in settings.get("expression_capacities", ())]
+        return _record(cls, values, numbers=("reference_volume_um3", "capacity_fmol_residues_per_min"))
 
 
 def _merged(parent: Mapping[str, Any], child: Mapping[str, Any]) -> dict[str, Any]:

@@ -33,7 +33,7 @@ Two profiles cannot both initialize the same pool, even to the same amount. For 
 
 ## Separate a large inline study
 
-Run `python -m physicell.experiments split frozen/study.yaml --name modular` on an [integrated well study](../../examples/flat_well/README.md#reproduce-the-integrated-well-test). It writes `frozen/modular.yaml` and `frozen/modular.profiles/`. The original files stay in place. The new manifest keeps the same data root and preserves existing references. Inline protocol, observations, cell, compound and condition each get their own base file. Ordered additions receive numbered filenames under `modules/`. Only the list in the manifest activates modules. The [CI check](../../tests/python/tools/test_boundaries.py) compares the resolved native YAML for both wells before and after this split.
+Run `python -m physicell.experiments split frozen/study.yaml --name modular` on an [integrated well study](../well-study.md). It writes `frozen/modular.yaml` and `frozen/modular.profiles/`. The original files stay in place. The new manifest keeps the same data root and preserves existing references. Inline protocol, observations, cell, compound and condition each get their own base file. Ordered additions receive numbered filenames under `modules/`. Only the list in the manifest activates modules. The [CI check](../../tests/python/tools/test_boundaries.py) compares the resolved native YAML for both wells before and after this split.
 
 ## Run matched wells
 

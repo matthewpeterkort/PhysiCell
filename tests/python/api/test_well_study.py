@@ -206,7 +206,7 @@ def test_scoring_keeps_missing_data_and_envelopes_without_modifying_predictions(
 
 
 def test_published_enzyme_inputs_are_compartment_specific_and_exclude_inactive_enzyme(tmp_path):
-    from examples.flat_well.independent_inputs import dck_model, transporter_bounds
+    from chemistry_fixtures import dck_model
 
     model = dck_model(tmp_path / "assay.csv")
     network = model.get_cell_type("compartment").phenotype.intracellular_chemistry
@@ -217,8 +217,6 @@ def test_published_enzyme_inputs_are_compartment_specific_and_exclude_inactive_e
         replace(activation, catalyst="parent")
     with pytest.raises(ValueError, match="internal catalyst"):
         replace(network, reactions=[replace(activation, catalyst="missing")])
-    bounds = list(transporter_bounds([100]))
-    assert max(r["linear_limit_excess_fraction"] for r in bounds) == pytest.approx(0.1 / 24)
 
 
 def test_gas_exchange_compiles_to_exact_relaxation_after_medium_change():
@@ -288,21 +286,17 @@ def test_first_daughters_require_mother_in_dosing_image(at):
     assert sorted(r["mother_id"] for r in rows) == sorted(present * 2)
 
 
-def test_v3_neighborhood_matrix_preserves_strata_and_crosses_depth_density(tmp_path, monkeypatch):
-    monkeypatch.syspath_prepend(str(EXAMPLE))
-    from neighborhood import NeighborhoodControl, build_study, control_matrix, write_plating
+def test_neighborhood_matrix_preserves_strata_and_crosses_depth_density(tmp_path):
+    from physicell.experiments import StudySet
 
-    config_path = EXAMPLE / "neighborhood.yaml"
-    configuration = read_input(config_path)
-    controls = control_matrix(configuration)
-    assert len(controls) == 32
+    suite = StudySet.from_yaml(EXAMPLE / "neighborhood.yaml")
+    assert sum(len(study.protocol.volumes_ml) for _, study in suite.studies()) == 32
     with pytest.raises(ValueError, match="Local-field substrates"):
         ObservationPlan.read({**read_input(EXAMPLE / "study.yaml")["observation"],
                               "local_field_substrates": "mitogen"})
-    source = EXAMPLE / "study_cells.csv"
-    fixed = write_plating(source, tmp_path / "fixed.csv", cells=64, side_um=200, position_assignment="fixed")
-    permuted = write_plating(source, tmp_path / "permuted.csv", cells=64, side_um=200,
-                             position_assignment="within_phase_stratum")
+    plates = EXAMPLE / "profiles/neighborhood"
+    fixed = plates / "fixed-1.csv"
+    permuted = plates / "within_phase_stratum-1.csv"
     with fixed.open(newline="") as stream:
         left = list(csv.DictReader(stream))
     with permuted.open(newline="") as stream:
@@ -317,10 +311,10 @@ def test_v3_neighborhood_matrix_preserves_strata_and_crosses_depth_density(tmp_p
         second_positions = {(r["x"], r["y"]) for r in right if r["phase_index"] == phase}
         assert first_positions == second_positions
 
-    base = WellStudy.from_yaml(EXAMPLE / "study.yaml")
-    resolved = NeighborhoodControl("resolved", 3, 400, "within_phase_stratum", "enabled")
-    study = build_study(base, config_path, configuration, resolved, fixed, cells=64)
-    case = next(study.resolve())
+    study = suite.arm("resolved-density-3-within_phase_stratum-enabled")
+    shallow, case = study.resolve()
+    assert shallow.volume_ml * 4 == case.volume_ml
+    assert shallow.plating_sha256 == case.plating_sha256
     assert case.plated_cells == 64
     assert float(case.model.settings["domain"]["x_max"]) == pytest.approx(math.sqrt(40000 / 3))
     assert case.volume_ml * 1e12 / study.protocol.area_um2 == pytest.approx(400)
@@ -336,20 +330,10 @@ def test_v3_neighborhood_matrix_preserves_strata_and_crosses_depth_density(tmp_p
     loaded = Model.from_yaml(native_yaml)
     assert loaded.get_cell_type("epithelial").phenotype.metabolism.uptake[0].max_rate == pytest.approx(0.00005)
 
-    disabled = build_study(base, config_path, configuration,
-                           replace(resolved, uptake="disabled"), fixed, cells=64)
+    disabled = suite.arm("resolved-density-3-within_phase_stratum-disabled")
     disabled_case = next(disabled.resolve())
     assert disabled_case.model.settings["cell_definitions"][0]["phenotype"]["metabolism"]["uptake"] == []
     assert "metabolic_uptake_mitogen" not in disabled.observation.cell_readouts
-
-    scaled_side = math.sqrt(configuration["base_area_um2"] * 25000 / configuration["reference_cells"] / 3)
-    scaled_positions = write_plating(source, tmp_path / "scaled-positions.csv", cells=25000,
-                                     side_um=scaled_side, position_assignment="fixed")
-    scaled = build_study(base, config_path, configuration,
-                         replace(resolved, position_assignment="fixed"), scaled_positions, cells=25000)
-    scaled_case = next(scaled.resolve())
-    assert scaled_case.plated_cells == 25000
-    assert scaled.protocol.mesh_xy == (math.ceil(scaled_side / 50),) * 2
 
 
 def test_founder_lognormal_is_exactly_mean_matched_and_replayable(tmp_path):
@@ -652,9 +636,9 @@ def test_withdrawal_challenge_tracks_reused_ids_competing_outcomes_and_missing_f
         replace(rule, pulse_min=10081)
 
 def test_baseline_vehicle_changes_only_the_handling_and_uses_distinct_depths():
-    from examples.flat_well.baseline import cases
+    from physicell.experiments import StudySet
 
-    plans = dict(cases(EXAMPLE / "baseline.yaml", "baseline_sparse.csv", "baseline_census.csv"))
+    plans = dict(StudySet.from_yaml(EXAMPLE / "baseline-experiment.yaml").studies())
     for density in ("sparse", "dense"):
         trios = {}
         for handling in ("fresh", "untouched", "returned"):

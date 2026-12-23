@@ -2,16 +2,15 @@
 
 from dataclasses import replace
 
+import contact_cases as signaling
 import numpy as np
 import pytest
+import resource_cases as resources
 from physicell import ConditionedMedium, MediumTransfer, Model, Snapshot, WellFluid
 from physicell.study_profiles import read_input
 from resident_cases import ROOT
 from resident_well import simulate
-
-from examples.flat_well import communication_study as signaling
-from examples.flat_well import resource_study as resources
-from examples.flat_well.assay_case import events, frames, records, run_case
+from well_cases import events, frames, records, run_case
 
 pytestmark = pytest.mark.gpu
 CLI = ROOT / "project_gpu"
@@ -130,20 +129,18 @@ def test_closed_buffer_acid_balance_and_migration(tmp_path):
                 assert np.array_equal(f.cell_column("position"), lower.cell_column("position")) != enabled
 
 
-@pytest.mark.parametrize("drug,program,condition", [
-    ("Gemcitabine", "response", "medium"),
-    ("Palbociclib", "alternate", "pulse"),
+@pytest.mark.parametrize("drug,condition", [
+    ("Gemcitabine", "medium"),
+    ("Palbociclib", "pulse"),
 ])
-def test_coupled_plate_uses_one_executable_and_keeps_measurements_separate(tmp_path, drug, program, condition):
+def test_coupled_plate_uses_one_executable_and_keeps_measurements_separate(tmp_path, drug, condition):
     import subprocess
 
-    from examples.flat_well.culture_study import CONFIG, build, write_native
+    from physicell.study import WellStudy
 
-    # Compress the clock for a software test. Keep both physical replacements.
-    (tmp_path / "concentrations.csv").write_text(f"{drug},0,10\n")
-    source = tmp_path / "frozen"
-    study, _ = build(tmp_path, source, size="pilot", replicate="1", wells=["R1-T2"],
-                     drug=drug, program=program, condition=condition)
+    source = ROOT / "examples/flat_well/profiles/pilot"
+    study = WellStudy.from_yaml(source / (drug.lower() + ".yaml"))
+    config = ROOT / "examples/flat_well/profiles/components/culture.yaml"
     protocol = study.protocol
     times = (30, 45)
     study = replace(study, protocol=replace(
@@ -157,7 +154,7 @@ def test_coupled_plate_uses_one_executable_and_keeps_measurements_separate(tmp_p
     vehicle, exposure = study.resolve()
     wells = [output / case.key for case in (vehicle, exposure)]
     precision = Snapshot(wells[0] / "native/initial.json").cell_column("position").dtype.itemsize * 8
-    tolerance = read_input(CONFIG)["tolerances"][f"fp{precision}"]
+    tolerance = read_input(config)["tolerances"][f"fp{precision}"]
     for path in wells:
         rows = records(path / "reconciliation.csv")
         phases = records(path / "native_phases.csv")
@@ -187,9 +184,9 @@ def test_coupled_plate_uses_one_executable_and_keeps_measurements_separate(tmp_p
         assert dose[4] > dose[3] * 0.9
     assert any(float(x["mean"]) > 0 for x in records(b / "population.csv")
                if x["column"] == "intracellular_drug" and x["phase"] == "all")
-    direct = source / "direct.yaml"
-    write_native(exposure, direct)
-    for name, path, flags in (("portable", direct.name, []), ("resumed", b / "model.yaml",
+    direct = tmp_path / "direct.yaml"
+    direct.write_text(exposure.model.to_yaml())
+    for name, path, flags in (("portable", direct, []), ("resumed", b / "model.yaml",
                                                                ["--resume", b / "native/latest.pc"])):
         folder = tmp_path / name
         result = subprocess.run([CLI, path, "--run-dir", folder, "--capacity", "128", "--snapshots", "on",

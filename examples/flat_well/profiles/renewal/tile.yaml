@@ -1,0 +1,99 @@
+schema_version: 1
+cell: ../pilot/cell.yaml
+compound: ../gemcitabine.yaml
+condition: ../gemcitabine-numerical.yaml
+protocol:
+  name: synthetic-cell
+  revision: '1'
+  area_um2: 7600.000000000001
+  volumes_ml: [3.2000000000000005e-05]
+  plated_cells: 1
+  treatment_min: 1440
+  end_min: 7200
+  exchanges:
+  - time_min: 1440
+    fraction: 1
+    fresh_nM: {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
+      drug: dose, mitogen: 40}
+    action: replace
+  - time_min: 4320
+    fraction: 1
+    fresh_nM: {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
+      drug: dose, mitogen: 40}
+    action: replace
+  wells:
+  - name: R1-T1
+    replicate: '1'
+    doses_nM: {drug: 0.0}
+    control: R1-T1
+  evidence: {status: synthetic, source: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10257663/', condition: 'AU565 reporter derivative,
+      Gemcitabine', method: 'Scaled area and fill at 1 times protocol density, G1 with uniform starting MCM loading', uncertainty: 'Unmeasured
+      plating state, medium composition and edge effects', conversion: 'nM to mM at model resolution, minutes from plating'}
+  initial_nM: {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
+    drug: 0, mitogen: 40}
+  replicate_inputs: {}
+  positions: mother.csv
+  mesh_xy: [1, 1]
+  mixing: vertically_mixed
+  gas_transfer: []
+  track_medium: false
+  plate_washes: []
+  liquid_events: []
+  liquid_layers: 1
+  surface_gases: []
+  circulation: []
+observation:
+  revision: '1'
+  interval_min: 30
+  phase_codes: {G1: 4, S: 10, G2: 12, M: 13}
+  bins:
+    g1: [G1]
+    sg2: [S, G2, M]
+  metrics: [relative_population, sg2_fraction]
+  holdouts: []
+  evidence: {status: transferred, source: 'https://pmc.ncbi.nlm.nih.gov/articles/PMC10257663/', condition: 'AU565 reporter
+      derivative, Gemcitabine', method: 'Whole-well phase proxy at source times, initial cell count immediately before dose',
+    uncertainty: 'Images start after addition. Optical calibration and field locations unresolved. HCC1143 methods say 120
+      minutes, released tables have 30-minute timestamps.', conversion: 'nM to mM at model resolution, minutes from plating'}
+  bands: {}
+  fields: []
+  cell_readouts: []
+  local_field_substrates: []
+  transition_readouts: []
+  phase_lag_min: 0
+  death_lag_min: 0
+  excluded_ids: []
+  sampling: pre_exchange
+  daughter_followup: {latest_birth_min: 2820, age_min: 2880}
+  mode: whole_well
+  sample_times_min: []
+  exchange_sides: {}
+  carry_exchange_cells: false
+  baseline_rule: treatment_pre
+  field_weights: {}
+  count_denominator: live_cells
+  phase_denominator: live_cells
+  flux_output: all
+seeds: [17]
+inventories: {drug: drug, amino_acids: residues, cdp_precursor: cytidine, adenylate_precursor: adenosine}
+additional_profiles:
+- name: g1-start
+  revision: '1'
+  evidence: {status: synthetic, source: Synthetic epithelial inputs in profiles/components/renewal.yaml, condition: Planar
+      asynchronous cells in a mixed bath, method: Finite precursors and ATP shared by translation and chemical reactions,
+    uncertainty: Biological values unknown, conversion: fmol and whole-cell mM unless an explicit compartment fraction is
+      supplied}
+  replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/species/MCM/initial_fmol, /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/loaded_MCM/initial_fmol,
+    /cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/initial_fired_origins, /cell_definitions/epithelial/phenotype/intracellular_chemistry/intrinsic_apoptosis/mode,
+    /cell_definitions/epithelial/phenotype/intracellular_chemistry/intrinsic_apoptosis/target_sites]
+  settings:
+    cell_definitions:
+    - name: epithelial
+      phenotype:
+        intracellular_chemistry:
+          species:
+          - {name: MCM, initial_fmol: 0.0002}
+          - {name: loaded_MCM, initial_fmol: 0}
+          replication:
+            forks: {initial_fired_origins: 0}
+          intrinsic_apoptosis: {mode: observe, target_sites: null}

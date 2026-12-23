@@ -138,7 +138,7 @@ The [runtime](../src/gpu/context.cpp) initializes Kokkos on the first simulation
 
 ## Where to change the code
 
-The [mechanism map](biological-systems/native.md#production-paths) connects each configuration reader and packing step to its cell-level behavior, shared operations and population pass.
+The table below connects each configuration reader and packing step to its cell-level behavior, shared operations and population pass.
 
 | Task | Start here |
 | --- | --- |

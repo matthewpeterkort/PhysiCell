@@ -80,7 +80,10 @@ class Merge:
         if isinstance(left, dict) and isinstance(right, Mapping) and "parameter" not in left and "parameter" not in right:
             for key, value in right.items():
                 child = f"{path}/{key}"
-                if key in left:
+                if key in left and value is None and child in self.replaces:
+                    self.replaces.remove(child)
+                    self.replace(child, left.pop(key), None)
+                elif key in left:
                     left[key] = self.merge(left[key], value, child)
                 else:
                     left[key] = deepcopy(value)

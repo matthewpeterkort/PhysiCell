@@ -16,6 +16,14 @@ if TYPE_CHECKING:
     from ..study import WellStudy
 
 
+def check_labels(cases):
+    if not cases or not isinstance(cases, Mapping):
+        raise ValueError("Supply named study arms")
+    for name, edits in cases.items():
+        if not isinstance(name, str) or not re.fullmatch("[A-Za-z0-9_-]+", name) or not isinstance(edits, Mapping):
+            raise ValueError(f"Invalid comparison case {name!r}")
+
+
 @dataclass(frozen=True)
 class Comparison:
     study: WellStudy
@@ -24,9 +32,7 @@ class Comparison:
     def __post_init__(self):
         if not isinstance(self.cases, Mapping) or self.cases.get("reference") != {}:
             raise ValueError("Supply an unchanged reference case")
-        for label, edits in self.cases.items():
-            if not isinstance(label, str) or not re.fullmatch("[A-Za-z0-9_-]+", label) or not isinstance(edits, Mapping):
-                raise ValueError(f"Invalid comparison case {label!r}")
+        check_labels(self.cases)
 
     @classmethod
     def from_yaml(cls, path):
@@ -80,19 +86,25 @@ class Comparison:
 
     def run(self, output, **options):
         """Require every native input to pass validation before launching the first well."""
-        root = Path(output).resolve()
-        root.mkdir(parents=True)
-        plans = {name: study.prepare(root / name, **options) for name, study in self.studies()}
+        return run_studies(self.studies(), output, self.cases, matched=True, **options)
+
+
+def run_studies(studies, output, cases, *, matched, **options):
+    root = Path(output).resolve()
+    root.mkdir(parents=True)
+    plans = {name: study.prepare(root / name, **options) for name, study in studies}
+    if matched:
         reference = None
         for name, prepared in plans.items():
-            cases = json.loads((prepared.root / "study.json").read_text())["cases"]
-            pairing = [(c["path"], c["replicate"], c["plating_input"], c["volume_ml"]) for c in cases]
+            rows = json.loads((prepared.root / "study.json").read_text())["cases"]
+            pairing = [(c["path"], c["replicate"], c["plating_input"], c["volume_ml"]) for c in rows]
             if reference is None:
                 reference = pairing
             if pairing != reference:
                 raise ValueError(f"Unmatched wells, plates, seeds or variants in {name}")
-        for plan in plans.values():
-            plan.execute()
-        result = root / "comparison.json"
-        result.write_text(canonical({"case_receipts": True, "cases": self.cases, "studies": {k: v.manifest_hash for k, v in plans.items()}}))
-        return result
+    for plan in plans.values():
+        plan.execute()
+    result = root / "comparison.json"
+    result.write_text(canonical({"case_receipts": True, "cases": cases, "matched": matched,
+                                 "studies": {k: v.manifest_hash for k, v in plans.items()}}))
+    return result

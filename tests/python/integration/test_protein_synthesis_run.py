@@ -283,7 +283,7 @@ def test_two_cells_cannot_translate_more_than_the_field_supplies(tmp_path):
 def test_full_well_keeps_both_precursor_routes_and_protein_costs_visible(tmp_path, compound):
     from dataclasses import replace
 
-    from examples.flat_well.protein_study import paired_study
+    from renewal_fixtures import paired_study
 
     study = paired_study(compound)
     observation = replace(study.observation, mode="sampled_fields", sample_times_min=(0, 5, 12, 50, 110, 230))
@@ -314,7 +314,7 @@ def test_full_well_keeps_both_precursor_routes_and_protein_costs_visible(tmp_pat
 
 
 def test_renewal_supports_daughter_replication_and_restart(tmp_path):
-    from examples.flat_well.protein_study import Renewal, generation_study
+    from physicell.study import WellStudy
 
     def read(path):
         with path.open() as stream:
@@ -322,7 +322,10 @@ def test_renewal_supports_daughter_replication_and_restart(tmp_path):
 
     checkpoint_min = 2750
     for supplied in (False, True):
-        study = generation_study(renewal=Renewal(True, supplied, True))
+        study = WellStudy.from_yaml(ROOT / "examples/flat_well/profiles/renewal/generation.yaml")
+        if not supplied:
+            phenotype = study.additional_profiles[-1].settings["cell_definitions"][0]["phenotype"]
+            next(r for r in phenotype["metabolism"]["membrane"] if r["substrate"] == "cdp_precursor")["kin"] = 0
         root = tmp_path / ("fed" if supplied else "depleted")
         study.run(root, executable=CLI, backend="integration", revision="synthetic", diagnostic=True,
                   capacity=64, checkpoint_interval=checkpoint_min if supplied else None)
@@ -363,15 +366,25 @@ def test_renewal_supports_daughter_replication_and_restart(tmp_path):
 
 
 def test_regulated_synthesis_requires_residues_and_mature_cdc7(tmp_path):
-    from examples.flat_well.protein_study import generation_study
+    from physicell.study import WellStudy
 
     for label in ("fed", "depleted", "trapped", "off"):
-        study = generation_study(early_only=True, turnover=False, maturation_rate=0 if label == "trapped" else 0.2)
+        study = WellStudy.from_yaml(ROOT / "examples/flat_well/profiles/renewal/generation.yaml")
         data = yaml.safe_load(next(study.resolve()).model.to_yaml())
         data["overall"]["max_time"] = 59.5
         data["save"]["full_data"]["interval"] = 5
         del data["medium_schedule"]
         program = data["cell_definitions"][0]["phenotype"]["protein_synthesis"]
+        chemistry = data["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+        forks = chemistry["replication"]["forks"]
+        del forks["late_kinase"], forks["late_firing_per_mM_min"]
+        losses = {r for t in program["proteins"] for r in t.get("degradation_reactions", ())}
+        chemistry["reactions"] = [r for r in chemistry["reactions"] if r["name"] not in losses]
+        for target in program["proteins"]:
+            for key in ("half_life_min", "turnover_regulators", "degradation_reactions", "recycling_fraction"):
+                target.pop(key, None)
+            if "immature_pool" in target:
+                target["maturation_per_min"] = 0 if label == "trapped" else 0.2
         if label == "depleted":
             fields = data["microenvironment_setup"]["substrates"]
             next(f for f in fields if f["name"] == "amino_acids")["initial_condition"] = 0
@@ -614,11 +627,10 @@ def test_homodimer_mass_action_charges_both_monomers(tmp_path):
 
 
 def test_s_phase_supply_rescues_copying_without_advancing_entry(tmp_path):
-    from examples.flat_well.gross_tile import diagnostic_tile
+    from physicell.study import WellStudy
 
     components = ROOT / "examples/flat_well/profiles/components"
-    (tmp_path / "concentrations.csv").write_text("Gemcitabine,0,10\n")
-    study = diagnostic_tile(tmp_path, tmp_path / "positions.csv", cells=1, seed=17, wells=["R1-T1"])
+    study = WellStudy.from_yaml(components.parent / "renewal/tile.yaml")
     for profile in ("fork-recovery", "hdhb-reporter", "rb-renewal", "s-kinase-release"):
         study = study.with_profile(components / f"{profile}.yaml")
     # A centered mitotic founder gives both daughters a high Rb birth load.

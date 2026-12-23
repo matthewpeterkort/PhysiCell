@@ -87,3 +87,19 @@ def test_interaction_preserves_pairing_and_missing_values():
     assert (result["median"], result["n"], result["total"], result["missing_seeds"]) == (3, 2, 3, [9])
     with pytest.raises(ValueError, match="Missing matched"):
         list(interaction(rows[:-1], **options))
+
+
+@pytest.mark.parametrize("arm", ["p16", "oxidative", "chromatin", "combined"])
+def test_rechallenge_switches_only_at_selected_exchange(arm):
+    from physicell.experiments import StudySet
+
+    config = EXAMPLE / "rechallenge.yaml"
+    suffix = "-isolated" if arm in {"oxidative", "combined"} else ""
+    study = StudySet.from_yaml(config).arm(f"{arm}-1680{suffix}")
+    maintained, released = study.resolve()
+    assert maintained.plating_sha256 == released.plating_sha256
+    first, second = study.protocol.exchanges
+    assert first.time_min == 240 and second.time_min == 1680
+    for key, dose in released.well.doses_nM.items():
+        assert dose > 0 and maintained.well.doses_nM[key] == 0
+        assert first.fresh_nM[key] == 0 and second.fresh_nM[key] == "dose"
