@@ -19,6 +19,26 @@ static double binomial_right_ratio(std::uint64_t k, double n, double p, double q
     return (n - static_cast<double>(k)) * p / ((static_cast<double>(k) + 1.0) * q);
 }
 
+// Stirling's log-factorial remainder. At k >= 32 the omitted term is below 3e-17.
+PC_HOST_DEVICE static double binomial_log_correction(double k)
+{
+    const double inverse = 1.0 / k;
+    const double z = inverse * inverse;
+    return inverse * (1.0 / 12.0 - z * (1.0 / 360.0 - z * (1.0 / 1260.0 - z / 1680.0)));
+}
+
+// Sum of mode-relative weights = 1 / Pr(X = mode). The two log arguments
+// use equal and opposite residuals to avoid cancellation for large n.
+PC_HOST_DEVICE static double binomial_normalizer(double k, double n, double p)
+{
+    constexpr double two_pi = 6.283185307179586476925286766559;
+    const double other = n - k;
+    const double delta = n * p - k;
+    const double tilt = k * ::log1p(delta / k) + other * ::log1p(-delta / other);
+    return ::sqrt(two_pi * k * (other / n)) *
+        ::exp(binomial_log_correction(k) + binomial_log_correction(other) - binomial_log_correction(n) - tilt);
+}
+
 PC_HOST_DEVICE
 static std::uint64_t cell_binomial(std::uint64_t trials, real probability, unsigned int seed,
                                    std::uint64_t step, gpu_cell_id cell, unsigned int purpose,
@@ -36,6 +56,27 @@ static std::uint64_t cell_binomial(std::uint64_t trials, real probability, unsig
     const auto mode = static_cast<std::uint64_t>(::floor((n + 1.0) * p));
     const auto bits = cell_random_bits(seed, step, cell, purpose, draw_key);
     const double draw = static_cast<double>(bits >> 11) * 0x1.0p-53;
+
+    if (mode >= 32 && trials - mode >= 32 && trials <= 1'000'000)
+    {
+        const double sum = binomial_normalizer(static_cast<double>(mode), n, p);
+        const double target = draw * sum;
+        // Use the original summation at a probability boundary. Preserve
+        // its mode, left, right draw order and its seeded trajectories.
+        const double guard = 1e-10 * sum;
+        double left = 1.0, right = 1.0, cumulative = 1.0;
+        if (target + guard < cumulative) return complement ? trials - mode : mode;
+        for (std::uint64_t i = 1; i <= mode && i <= trials - mode && target > cumulative + guard; ++i)
+        {
+            left *= binomial_left_ratio(mode - i + 1, n, p, q);
+            cumulative += left;
+            if (target + guard < cumulative) return complement ? trials - (mode - i) : mode - i;
+            if (target <= cumulative + guard) break;
+            right *= binomial_right_ratio(mode + i - 1, n, p, q);
+            cumulative += right;
+            if (target + guard < cumulative) return complement ? trials - (mode + i) : mode + i;
+        }
+    }
 
     constexpr double tail_tolerance = 1e-18;
     double total = 1.0;

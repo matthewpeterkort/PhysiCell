@@ -30,6 +30,20 @@ TEST(ExtracellularBinding, HandlesCoincidentRootsReversibilityAndFinitePartners)
     EXPECT_NEAR(binding_extent(10, 2, 0, 1e4, 0, 1), 2, 1e-12);
 }
 
+TEST(BinomialPartition, LargePoolModeMassMatchesIndependentLogFactorials)
+{
+    for (const double trials : {64., 101., 70000., 1000000.})
+        for (const double probability : {0.0001, 0.005, 0.25, 0.5})
+        {
+            const double mode = std::floor((trials + 1) * probability);
+            if (mode < 32 || trials - mode < 32) continue;
+            const auto log_mass = std::lgamma(trials + 1) - std::lgamma(mode + 1) -
+                std::lgamma(trials - mode + 1) + mode * std::log(probability) +
+                (trials - mode) * std::log1p(-probability);
+            EXPECT_NEAR(binomial_normalizer(mode, trials, probability) * std::exp(log_mass), 1., 1e-8);
+        }
+}
+
 TEST(BinomialPartition, SamplesRareCountsAndComplementaryProbabilities)
 {
     constexpr std::uint64_t samples = 30000;
