@@ -1,0 +1,16 @@
+name: axial-movement
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://www.nature.com/articles/nature10999
+  condition: Response to local compression in a layered plate
+  method: Combine normal mobility with a pressure-dependent apical stroke
+  uncertainty: No measured rate, stroke, direction or pressure dependence for this culture
+  conversion: Relative pressure, initiation per minute, stroke in µm, velocity in µm/min
+settings:
+  cell_definitions:
+    - name: epithelial
+      phenotype:
+        plate_attachment:
+          vertical_mobility: 1
+          extrusion: {initiation_per_min: 0.001, pressure_half: 2, hill: 2, stroke_um: 20, speed_um_per_min: 1}

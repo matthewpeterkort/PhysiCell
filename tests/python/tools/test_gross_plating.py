@@ -441,3 +441,52 @@ def test_reporter_can_turn_positive_before_first_incorporation(tmp_path):
     result = compare_lifetimes(tmp_path, early_age_min=10, reporter=reporter, interval_min=10)
     assert result["reporter_sg2_at_age"] == result["synthesis_by_age"] == 2
     assert result["reporter_sg2_before_synthesis"] == 1
+
+
+@pytest.mark.parametrize("drug,program,condition", [
+    ("Gemcitabine", "response", "medium"),
+    ("Gemcitabine", "transfer", "pulse"),
+    ("Palbociclib", "alternate", "medium"),
+])
+def test_culture_input_survives_relocation_with_identical_dosing_and_founders(tmp_path, drug, program, condition):
+    from examples.flat_well.culture_study import build, write_native
+
+    (tmp_path / "concentrations.csv").write_text(f"{drug},0,10\n")
+    root = tmp_path / "frozen"
+    study, capacity = build(tmp_path, root, size="pilot", replicate="1", wells=["R1-T2"], drug=drug,
+                            program=program, condition=condition)
+    control, exposed = study.resolve()
+    assert control.plated_cells == exposed.plated_cells == 64 < capacity
+    assert control.plating_sha256 == exposed.plating_sha256 == fingerprint(root / "plate.csv")
+    assert control.seed == exposed.seed
+    assert len(study.observation.fields) == 4
+    assert study.observation.summary.thresholds == (0.8,)
+    write_native(exposed, root / "direct.yaml")
+    moved = root.rename(tmp_path / "moved")
+    replay = WellStudy.from_yaml(moved / "study.yaml")
+    _, replayed = replay.resolve()
+    emitted = yaml.safe_load((moved / "direct.yaml").read_text())
+    absolute = yaml.safe_load(replayed.model.to_yaml())
+    positions = emitted["initial_conditions"]["cell_positions"]
+    positions["filename"] = str(moved / positions["filename"])
+    assert emitted == absolute
+    fluid = emitted["well_fluid"]
+    assert int(fluid["layers"]) == 8 and "chemistry" not in fluid
+    assert [float(x["fresh_mM"]["drug"]) for x in fluid["events"]] == [1e-5, 0 if condition == "pulse" else 1e-5]
+    stocks = {s["name"]: s for s in emitted["microenvironment_setup"]["substrates"]}
+    assert float(stocks["oxygen"]["initial_condition"]) == 0.2
+    assert float(stocks["glucose"]["physical_parameter_set"]["diffusion_coefficient"]) == 36960
+    (moved / "plate.csv").write_text("changed")
+    with pytest.raises(ValueError, match="fingerprint|hash|input|changed"):
+        list(replay.resolve())
+
+
+def test_culture_rejects_unmatched_condition_and_mesh(tmp_path):
+    from examples.flat_well.culture_study import build
+
+    (tmp_path / "concentrations.csv").write_text("Gemcitabine,0,10\n")
+    options = dict(size="pilot", replicate="1", wells=["R1-T2"], drug="Gemcitabine", program="response")
+    for changes, error in (({"typo": 1}, "Unknown"), ({"omit": ["absent"]}, "inactive"),
+                           ({"mesh_multiplier": 3}, "mesh multiplier")):
+        with pytest.raises(ValueError, match=error):
+            build(tmp_path, tmp_path / "invalid", override=changes, **options)

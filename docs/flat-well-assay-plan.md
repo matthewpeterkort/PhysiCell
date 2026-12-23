@@ -1,6 +1,6 @@
 # Flat-well assay implementation plan
 
-**Execution record.** W0 through W11 passed their software checks. W12 passed the coupled pilot after correcting a wet boundary. Transport, scale and transfer checks are active. Senescence attribution is open. Follow the [current evidence and remaining work](well-progress.md).
+**Execution record.** W0 through W11 passed their software checks. W12 has a [runnable paired experiment](../examples/flat_well/README.md#reproduce-the-integrated-well-test), two compound controls and a short 25,000-cell capacity test. The full-scale time course, dose series and biological validation remain open. See the [results and handoff](well-progress.md).
 
 The [drug-response integration plan](well-drug-response-plan.md) defines
 the next implementation work and its evidence requirements. This document

@@ -1,12 +1,12 @@
 # Culture well implementation record
 
-The [execution plan](flat-well-assay-plan.md#execution-order) owns the dependencies and acceptance checks. Record a check here only after collecting its result. Results from synthetic fixtures describe the model under those inputs. They do not establish cell-line parameters.
+The [execution plan](flat-well-assay-plan.md) owns the dependencies and acceptance checks. Record a check here only after collecting its result. Results from synthetic fixtures describe the model under those inputs. They do not establish cell-line parameters.
 
 ## Current state
 
-W0 through W11 passed their software checks. W12 is active. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
+W0 through W11 passed their software checks. W12 is paused after the integrated testing environment and scale probe. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
 
-W12 is testing the size decrease and weak exposure response in a 64-cell transfer. Recheck transport and reservoir assumptions independently before the reference-size vehicle, isolated controls, released design and second profile and compound. The separate [Python inventory](experiment-capabilities.md) defines workflow opportunities outside these work packages.
+Start with [the paired pilot](../examples/flat_well/README.md#reproduce-the-integrated-well-test). The goal of this checkpoint is to distinguish plate handling, free exposure, intracellular processing, biological events and measurement. The combined prediction fails the experimental benchmark. No fitted inputs were used for these runs.
 
 ## W0 · Untreated controls and balances
 
@@ -19,7 +19,7 @@ W12 is testing the size decrease and weak exposure response in a 64-cell transfe
 
 The scheduled exchange now has an optional field reduction before and after commit. Record the actual concentrations before subsequent uptake or diffusion. The first sham returns a sample to its source voxels without stirring. This isolates the soluble effect. W1 adds state-dependent cell loss. W3 adds unequal changes to fill. Until then a returned sample carries no net fluid or material across the boundary.
 
-### Results
+### Baseline results
 
 Run [the baseline driver](well-study.md#check-vehicle-handling-and-actual-delivery) with the same executable for all arms. Each run retains exact model inputs and plate hashes. The case list includes 24 vehicle controls, eight paired exposures, eight empty wells and two event checks. The study uses seeds 17 and 29, two or four cells, heights 100 and 200 µm, one-minute images through minute 60 and an exchange at minute 30. The balance tolerance was 10⁻⁵ relative in FP32 and 10⁻¹¹ in FP64 plus a 10⁻¹² fmol floor. The independent cell-free check uses exact values.
 
@@ -38,7 +38,7 @@ The baseline always retains a viable resident through medium replacement. With a
 
 A [settling column study](https://aiche.onlinelibrary.wiley.com/doi/10.1002/btpr.432) measured different velocities across cell lines. [Suspension depletion](https://pubmed.ncbi.nlm.nih.gov/23099065/) followed adhesion separately from rinsing. These support distinguishing arrival, attachment and losses at washing. The example rates remain synthetic.
 
-### Results
+### Plate retention results
 
 | Check | Evidence |
 | --- | --- |
@@ -56,7 +56,7 @@ Compare two physically identical cells just beyond their spherical contact dista
 
 The [adhesive area experiment](https://pubmed.ncbi.nlm.nih.gov/9162012/) separated spreading from ligand density. [Klein et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC2755619/) altered matrix rigidity and measured cyclin D1 and cell-cycle entry. They motivate independent interventions. The elastic model and reduced kinase are explicit synthetic hypotheses. Measuring area and traction at equal contact count would test the transfer.
 
-### Results
+### Footprint results
 
 | Check | Evidence |
 | --- | --- |
@@ -71,7 +71,7 @@ The [adhesive area experiment](https://pubmed.ncbi.nlm.nih.gov/9162012/) separat
 
 The old SYCL engine left both amounts and volume unchanged at the two requested operations in `build/wells/w3before`. Move ownership of volume and the physical event cursor into the resident field. Verify the four independent tracer controls in the plan, then test cellular competition, exchange replay and the plate study. Neither medium concentration scaling nor a cell count can identify a volume transfer alone.
 
-### Results
+### Volume and exchange results
 
 [An evaporation and compensation experiment](https://pmc.ncbi.nlm.nih.gov/articles/PMC5990580/) followed liquid losses and osmolality in small-scale culture. This motivates the independent sample and solvent-loss controls. No evaporation rate is inferred from that system.
 
@@ -90,7 +90,7 @@ ARC 11812902 (`build/wells/11812902/data/column-*`) reproduced the old mixed res
 
 [Oxygen microsensor measurements](https://pmc.ncbi.nlm.nih.gov/articles/PMC6495700/) distinguish concentrations through the medium from exposure at a monolayer. The [column](well-study.md#compare-bottom-and-bulk-exposure) and [renewal study](../examples/flat_well/oxygen_study.py) use synthetic inputs. A direct oxygen profile and per-cell uptake at the same density and time are needed to quantify a specific line.
 
-### Results
+### Vertical transport results
 
 | Check | Evidence |
 | --- | --- |
@@ -106,7 +106,7 @@ ARC 11812902 (`build/wells/11812902/data/column-*`) reproduced the old mixed res
 
 ARC 11812986 ran the eight-field renewal pair input and rejected the same model with one inert field. ARC 11812992 built an isolated 32-field fixed-array alternative from the W4 sources. Compare it with field-sized secretion storage, keeping death columns independent. Run 1, 8, 9 and 32 fields, inert and active ninth fields, explicit death, reordered fields, replay and the compiled extension.
 
-### Results
+### Capacity results
 
 | Check | Evidence |
 | --- | --- |
@@ -159,7 +159,7 @@ The original W4 transfer applies one scalar to every voxel. In `build/wells/w5be
 
 Trace a reversible mobile pair, a stationary plate store and product or sink through a wash. Compare the same nominal exposure with loss, saturation and cellular uptake independently disabled. Test release without a fresh dose and the downstream metabolism and replication readouts. The [polystyrene measurements](https://pmc.ncbi.nlm.nih.gov/articles/PMC3378211/) show why adsorption depends on compound and culture conditions. All numerical rates for this control must remain labeled synthetic.
 
-### Results
+### Reservoir results
 
 Run the [reservoir study](well-study.md#separate-free-compound-protein-binding-and-sorption). The previous executable rejected chemistry and a full exchange removed the entire 10 fmol pulse in `build/wells/w7before`. The new [program](settings-reference.md#extracellular-chemistry) uses ordinary fields for mobile species, stationary site occupancy for adsorbate and explicit losses.
 
@@ -235,8 +235,34 @@ In ARC 11819367, two cells at 8 µm lateral separation had one contact each and 
 - **W12d · First coupled pair.** In `build/wells/11821053/data`, 64 starting cells, identical plate hash `8f64bc7bdf56b8c7ab7a4884297587ae55333857149aff5d24af7b51d9b47a94`, seed 17, 2.048 µL disk, 4 × 4 × 8, 1 min steps, every 30 min for 120 h. Both arms had 125 live cells at dosing and retained 112 attached ones. Vehicle finished with 64 + 1,167 divisions − 61 live removals = 1,170. Nominal 10 nM finished with 64 + 1,170 − 60 = 1,174. No deaths. Of 224 first daughters per arm, 218 and 217 divided by age 48 h. Wash loss accounted for all other daughters. Runtime 62.16 and 68.19 s on A40 plus 5.30 and 5.52 s for analysis. The six inventories closed to within 3.48 × 10⁻⁶ of initial plus delivered material. This verifies budgets with these inputs. It does not establish a drug response.
 - **W12e · Unresolved biology.** At 30 min after the first 20.48 fmol addition, the 10 nM control had only 1.913 nM free at the bottom. The synthetic carrier held most of the dose. The synthetic HDHB threshold classified all live cells as S/G2 at dosing and at the end of both runs. Native lifetimes independently record repeated divisions. In FP64 vehicle 11820698, 1,171 live cells at the end, median volume fell from about 3,171 µm³ at dosing to 796 µm³. Follow the field gradient, ATP and biomass before interpreting any treatment effect. Test free delivery separately. Keep the synthetic carrier as an independent intervention.
 - **W12f · Capacity probe.** ARC 11821062 ran only the first 180 min from 25,000 plated cells, 28 × 28 × 8 mesh, capacity 600,000. It took 5.247 s, ended with 26,685 live residents and 88.98% attached. Six frames ranged from 61.5 to 64.9 MB. Peak sampled GPU use 879 MiB and host RSS 318,644 KiB. This probe excludes later growth, exchanges and image analysis.
-- **Next.** Rerun selective transport controls, test snapshots across an intervention, quantify biomass and ligand response, and verify full-scale resource use before the dose series. Retain released measurements separately.
+- **W12g · Transport and exposure.** ARC array 11821081 held the plate and seed fixed. At the original oxygen stock, changing oxygen diffusivity alone raised final median vehicle volume from about 800 to 2,162 µm³. Glucose alone gave 1,270 µm³. Both gave 2,326 µm³. See jobs 11821110, 11821086, 11821087 and 11821093. The `medium` condition uses the [oxygen estimate](https://pmc.ncbi.nlm.nih.gov/articles/PMC5699948/), a [transferred glucose measurement](https://www.sciencedirect.com/science/article/abs/pii/S1385894715001679), synthetic 0.2 mM oxygen stock and free delivery. Keep `medium_bound` as a separate challenge. [Plasma binding](https://pubmed.ncbi.nlm.nih.gov/7900411/) cannot establish the unbound fraction in the actual well.
+- **W12h · Mechanism distinction.** With the original slow transport and free delivery, 205/220 treated daughters divided by age 48 h (11821085). Omitting only dCTP inhibition of drug activation raised median S-cell dFdCTP at 30 min from 1.14 × 10⁻⁷ to 7.20 × 10⁻⁷ fmol. Median analog-blocked forks rose from 6.35 to 51.3. Then 7/108 daughters divided, 88 entered S and remained alive without dividing and 13 washed out (11821108). The different number of eligible mothers prevents a paired-daughter interpretation. Removing feedback is a diagnostic intervention. [Purified enzyme data](https://pubmed.ncbi.nlm.nih.gov/8494545/) support the feedback. [Alternative phosphate donors](https://pubmed.ncbi.nlm.nih.gov/1406603/) motivate a possible control, with no AU565 flux measurement. The current example uses ATP. No UTP route was added.
+- **W12i · Failed alternatives.** In the free-delivery comparison, removing bypass, repriming, both, triphosphate hydrolysis or repair gave 212, 206, 209, 206 and 206 divisions out of 220. Removing dormant origins gave 211/222. Jobs 11821109, 11821115, 11821138, 11821116, 11821145 and 11821163. The first repair and dormant-origin inputs were rejected because they kept a product or an enabled route with a zero rate. Removing the dependent settings resolved those configuration errors. Adding the synthetic finite DCTPP1 pool caused 19 deaths before treatment in both arms (11821128 and 11821135). That profile failed the untreated control. Per-job model inputs, field samples, lineage and events are under `build/wells/<job>/data` locally.
+- **W12j · Completed pilot.** ARC 11821196, CUDA FP32 executable 11821056 from the native source in `608ed2d`, 64 cells, replicate 1, seed 17, `response` program and `medium` condition. See `build/wells/11821196/data/input/study.yaml` and `data/culture`. Each well produced 241 frames, four fields, two independent readout thresholds and six inventories. Largest relative residual was 3.02 × 10⁻⁶ or less. At dosing, 66/125 live cells were in native G1, 54 in S, two in G2 and three in M. HDHB classified all 125 in the S/G2 bin. This mismatch precedes any drug effect.
+
+| Metric | Vehicle | 10 nM |
+| --- | ---: | ---: |
+| Native wall time on A40 | 60.96 s | 64.91 s |
+| Analysis time | 9.20 s | 9.16 s |
+| Live count at end | 1,078 | 980 |
+| Divisions across all lifetimes | 1,070 | 970 |
+| Live removals | 56 | 52 |
+| Deaths across all lifetimes | 0 | 2 |
+| Daughters eligible through exposure hour 47 | 224 | 220 |
+| Divided by age 48 h | 218 | 206 |
+| Washed out by age 48 h | 6 | 14 |
+| Median final volume | 2,312 µm³ | 2,415 µm³ |
+
+Both cells that died were born before dosing. Neither was in the post-dose daughter cohort. The [released tracked cohort](variation-results.md#damage-response) has 23 divisions and 18 deaths among 356 treated daughters. The native cohort is a whole-well diagnostic. It differs from what could be tracked in the sampled fields. Agreement with the study has not been demonstrated.
+
+### Testing environment and handoff
+
+The [native integration test](../tests/python/integration/test_culture_run.py) compresses the dosing and refresh clocks for regression testing. It uses the same executable for gemcitabine with a second dose and palbociclib with a washout. It checks live and optical denominators, residuals, intracellular delivery, relative input paths and exact restart across the second replacement. All seven selected cases passed on CUDA FP32 (11821226), CUDA FP64 (11821234) and SYCL CPU (`build/wells/ship12sycl.log`). All 29 input combinations in the configuration sweep validated in FP64. The two paired cases repeated with the recipe's separate precision tolerances on both CUDA builds (11821253). Local host tests passed in both precisions, the precision comparison passed and 299 non-GPU Python tests passed.
+
+The [Reactome](https://reactome.org/documentation/dev/content-service) release 99 inventory of nucleotide metabolism, cell cycle, replication, ATR, repair and apoptosis had 1,144 distinct non-pathway events after deduplicating stable IDs. These broad systems overlap. [ATR signaling](https://reactome.org/content/detail/R-HSA-176187) alone has nine events. The model reduces multiple steps to one activity. The [DepMap 24Q4](https://doi.org/10.25452/figshare.plus.27993248.v1) expression matrix for [AU565](https://www.cellosaurus.org/CVCL_1074) identifies transcripts for DCK, DCTD, NT5C3A and DCTPP1. These are baseline transcripts, with no information about flux in this reporter experiment. Use the [gemcitabine pathway](https://pmc.ncbi.nlm.nih.gov/articles/PMC4189987/) to identify candidate fates of the drug monophosphate. Catalog entries alone do not establish which branches were active. The query results stay local in `build/wells/pathways`.
+
+Keep the frozen plate, physical ledgers, event times and reporter channels as independent checks in any redesign. The next discriminating data would be free drug at the cell layer, paired intracellular dCTP and drug phosphates, a direct DNA synthesis readout and regional fluorescence from the same time windows. Compare the untreated cell size and reporter distributions first. Full 25,000-cell histories, the 24-arm design with its original acquisition mask, and biological calibration are outside this checkpoint. The current full-size evidence ends at 180 min.
 
 ## Scientific scope and sources
 
-[Gross et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC10257663/) give a reference protocol with 25,000 plated cells, 24 h before treatment, replacement after 48 h of exposure, four fields and 30 min imaging through 96 h. These are W12 checks. The protocol does not specify all initial conditions, uptake rates or cell losses. No fitting is part of this work. Related experiments and the current evidence for each mechanism are listed in the [mechanism inventory](well-mechanisms.md#mechanism-inventory).
+[Gross et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC10257663/) give a reference protocol with 25,000 plated cells, 24 h before treatment, replacement after 48 h of exposure, four fields and 30 min imaging through 96 h. These are W12 checks. The protocol does not specify all initial conditions, uptake rates or cell losses. No fitting is part of this work. See the [assay guide](well-study.md) for the mechanisms and their controls.

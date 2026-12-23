@@ -1,0 +1,20 @@
+name: dissolved-carrier
+revision: "1"
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC3378211/
+  condition: Finite mobile binding partner in a replenished medium
+  method: Resolve free ligand sites and transported complex as separate fields
+  uncertainty: No quantitative affinity or diffusivity is assigned to a biological compound.
+  conversion: Concentrations in mM, diffusion in µm²/min
+settings:
+  microenvironment_setup:
+    substrates:
+      - name: carrier
+        units: mM
+        initial_condition: 0.02
+        physical_parameter_set: {diffusion_coefficient: 50, decay_rate: 0}
+      - name: complex
+        units: mM
+        initial_condition: 0
+        physical_parameter_set: {diffusion_coefficient: 25, decay_rate: 0}

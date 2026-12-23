@@ -405,3 +405,39 @@ The [variation guide](../../docs/biological-variation.md) uses the
 [frozen plate](variation_plate.csv) to cross founder distributions with
 division rules. The [results](../../docs/variation-results.md) report DNA
 synthesis, HDHB observations, and paired outcomes separately.
+
+## Reproduce the integrated well test
+
+[The culture recipe](profiles/components/culture.yaml) freezes a plate once for a vehicle and a treated well. The pilot uses 64 synthetic founders. It scales floor area and liquid volume by 64/25,000 so nominal density and depth match the reference design. It preserves the 24 h pretreatment, replacement 48 h after dosing, 96 h exposure, four synthetic fields and 30 min output cadence. Pressure, attachment, reporter and kinetic assumptions are experimental inputs. This exercise tests software behavior.
+
+With a built CLI, run from the repository root. The two-dose table below is a synthetic input. It does not require study outcomes or a download.
+
+```sh
+export PYTHONPATH=python
+WORK=$(mktemp -d)
+printf 'Gemcitabine,0,10\n' > "$WORK/concentrations.csv"
+python examples/flat_well/culture_study.py "$WORK" "$WORK/frozen" \
+  --size pilot --replicate 1 --well R1-T2 --drug Gemcitabine \
+  --program response --condition medium
+
+python -m physicell.study "$WORK/frozen/study.yaml" "$WORK/pair" \
+  --executable ./project_gpu --backend cuda --revision "$(git rev-parse HEAD)" \
+  --capacity 4096 --diagnostic --checkpoint-interval 4320 --temporary-snapshots "$WORK"
+```
+
+Use the appropriate backend name for the installed executable. Drop `--temporary-snapshots` to retain every native frame. To replay only the exposed well from its standalone YAML, keep the CSV next to it and run from that directory.
+
+```sh
+ENGINE="$PWD/project_gpu"
+(cd "$WORK/frozen" && "$ENGINE" R1-T2.yaml --run-dir "$WORK/replay" \
+  --capacity 4096 --snapshots on --snapshot-format compact)
+```
+
+For the [original assignment table](https://github.com/meyer-lab/DrugResponseModel.jl/blob/377638d2adde53065f995255a8636bd17b1a6cf4/data/AU565_round1/concentrations.csv), point the builder at the directory containing the table. There 10 nM gemcitabine is `R1-T6`. Use a new output directory for each preparation. The program adds the matching vehicle automatically. The three seed pairs represent numerical repeats. The study's measured initial distributions, optical calibration and treatment-specific rates remain unknown.
+
+- `--condition medium` uses transferred glucose diffusivity, estimated oxygen diffusivity and free delivery. `medium_bound` enables a deliberately strong binding and adsorption challenge. `pilot` reproduces the original slow-transport challenge.
+- `--condition pulse` replaces the second dose with fresh drug-free medium. `fine_depth`, `fine_floor` and `fine_time` change one numerical resolution. The frozen plate must be valid on each requested floor grid.
+- Use `--program transfer` with each compound for a common cell background. Choose `--program alternate` to change the p27 coupling independently. Supply a Palbociclib dose row for a separate test. The response program has gemcitabine-specific components.
+- `--size reference` prepares 25,000 cells. The measured scale test covers only the first 180 simulated minutes. Verify scratch space and capacity before using that setting for long runs.
+
+The [summary tables](../../docs/well-study.md#summarize-a-well-without-retaining-each-cell-measurement) distinguish exposure, live cell state and optical classification. Check `bath.csv`, `exchanges.csv`, `wash_census.csv` and `reconciliation.csv` in each well before interpreting counts. Use `first_daughters.csv` and `lifetimes.csv` to separate native fates, wash loss and DNA synthesis. The field-restricted cohorts in `observed_first_daughters.csv` can be much smaller. See the [integration record](../../docs/well-progress.md#w12--integrated-release-checks).

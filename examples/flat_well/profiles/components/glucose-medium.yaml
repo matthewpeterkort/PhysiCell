@@ -1,0 +1,15 @@
+name: glucose-in-medium
+revision: "1"
+evidence:
+  status: transferred
+  source: https://www.sciencedirect.com/science/article/abs/pii/S1385894715001679
+  condition: Glucose in cell culture medium at 37 ± 1 °C
+  method: Use the measured medium self-diffusion value in Suhaimi et al., Table 1
+  uncertainty: Reported 6.16 ± 1.25 × 10⁻¹⁰ m²/s. The exact supplements and well are different.
+  conversion: Multiply m²/s by 10¹² µm²/m² and 60 s/min to obtain 36960 µm²/min
+replaces: [/microenvironment_setup/substrates/glucose/physical_parameter_set/diffusion_coefficient]
+settings:
+  microenvironment_setup:
+    substrates:
+      - name: glucose
+        physical_parameter_set: {diffusion_coefficient: 36960}

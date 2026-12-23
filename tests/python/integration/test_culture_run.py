@@ -4,13 +4,14 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from examples.flat_well import communication_study as signaling
-from examples.flat_well import resource_study as resources
-from examples.flat_well.assay_case import events, frames, records, run_case
 from physicell import ConditionedMedium, MediumTransfer, Model, Snapshot, WellFluid
 from physicell.study_profiles import read_input
 from resident_cases import ROOT
 from resident_well import simulate
+
+from examples.flat_well import communication_study as signaling
+from examples.flat_well import resource_study as resources
+from examples.flat_well.assay_case import events, frames, records, run_case
 
 pytestmark = pytest.mark.gpu
 CLI = ROOT / "project_gpu"
@@ -127,3 +128,75 @@ def test_closed_buffer_acid_balance_and_migration(tmp_path):
                 assert ph > lower.cell_column("extracellular_ph")[0]
                 assert (f.cell_column("migration_speed")[0] > lower.cell_column("migration_speed")[0]) == enabled
                 assert np.array_equal(f.cell_column("position"), lower.cell_column("position")) != enabled
+
+
+@pytest.mark.parametrize("drug,program,condition", [
+    ("Gemcitabine", "response", "medium"),
+    ("Palbociclib", "alternate", "pulse"),
+])
+def test_coupled_plate_uses_one_executable_and_keeps_measurements_separate(tmp_path, drug, program, condition):
+    import subprocess
+
+    from examples.flat_well.culture_study import CONFIG, build, write_native
+
+    # Compress the clock for a software test. Keep both physical replacements.
+    (tmp_path / "concentrations.csv").write_text(f"{drug},0,10\n")
+    source = tmp_path / "frozen"
+    study, _ = build(tmp_path, source, size="pilot", replicate="1", wells=["R1-T2"],
+                     drug=drug, program=program, condition=condition)
+    protocol = study.protocol
+    times = (30, 45)
+    study = replace(study, protocol=replace(
+        protocol, treatment_min=times[0], end_min=60,
+        exchanges=tuple(replace(e, time_min=t) for t, e in zip(times, protocol.exchanges, strict=True)),
+        plate_washes=tuple(replace(w, time=t) for t, w in zip(times, protocol.plate_washes, strict=True))),
+        observation=replace(study.observation, interval_min=15, daughter_followup=None))
+    output = tmp_path / "results"
+    study.run(output, executable=CLI, backend="test", revision="test", capacity=128, diagnostic=True,
+              checkpoint_interval=45)
+    vehicle, exposure = study.resolve()
+    wells = [output / case.key for case in (vehicle, exposure)]
+    precision = Snapshot(wells[0] / "native/initial.json").cell_column("position").dtype.itemsize * 8
+    tolerance = read_input(CONFIG)["tolerances"][f"fp{precision}"]
+    for path in wells:
+        rows = records(path / "reconciliation.csv")
+        phases = records(path / "native_phases.csv")
+        assert {row["field"] for row in phases} == {"well", "nw", "ne", "sw", "se"}
+        for row in rows:
+            for cutoff in (0.8, 1):
+                counts = [r for r in phases if r["time_min"] == row["time_min"]
+                          and r["field"] == "well" and float(r["threshold"]) == cutoff]
+                assert sum(int(r["native_live"]) for r in counts) == int(row["live"])
+                assert all(int(r["below"]) + int(r["at_or_above"]) == int(r["valid"]) for r in counts)
+        for row in records(path / "bath.csv"):
+            supplied = sum(float(row[k]) for k in ("initial_fmol", "added_fmol", "inserted_fmol"))
+            assert abs(float(row["residual_fmol"])) <= tolerance["absolute_fmol"] + tolerance["relative"] * supplied
+    a, b = wells
+    np.testing.assert_array_equal(Snapshot(a / "native/output00000002.json").cells(),
+                                  Snapshot(b / "native/output00000002.json").cells())
+
+    def drug_samples(path):
+        return [float(x["bottom"]) for x in records(path / "exposure.csv") if x["substrate"] == "drug"]
+
+    assert drug_samples(a) == [0] * 5
+    dose = drug_samples(b)
+    assert dose[:3] == [0] * 3 and dose[3] > 0
+    if condition == "pulse":
+        assert dose[4] < dose[3] * 0.1
+    else:
+        assert dose[4] > dose[3] * 0.9
+    assert any(float(x["mean"]) > 0 for x in records(b / "population.csv")
+               if x["column"] == "intracellular_drug" and x["phase"] == "all")
+    direct = source / "direct.yaml"
+    write_native(exposure, direct)
+    for name, path, flags in (("portable", direct.name, []), ("resumed", b / "model.yaml",
+                                                               ["--resume", b / "native/latest.pc"])):
+        folder = tmp_path / name
+        result = subprocess.run([CLI, path, "--run-dir", folder, "--capacity", "128", "--snapshots", "on",
+                                 "--snapshot-format", "compact", *flags], cwd=source, capture_output=True,
+                                text=True, timeout=120)
+        assert result.returncode == 0, result.stdout + result.stderr
+        final, replay = Snapshot(b / "native/final.json"), Snapshot(folder / "final.json")
+        np.testing.assert_array_equal(final.cells(), replay.cells())
+        np.testing.assert_array_equal(final.fields(), replay.fields())
+        np.testing.assert_array_equal(final.cell_liquid_columns(), replay.cell_liquid_columns())
