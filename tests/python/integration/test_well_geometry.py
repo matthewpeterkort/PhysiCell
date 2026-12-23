@@ -19,7 +19,7 @@ from well_cases import frames, run_case
 pytestmark = pytest.mark.gpu
 HERE = ROOT / "examples/flat_well"
 GEOMETRY_CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#geometry-controls"
-MEASURED = HERE / "meniscus.yaml"
+MEASURED = ROOT / "tests/fixtures/wells/native/meniscus.yaml"
 CLI = ROOT / "project_gpu"
 
 

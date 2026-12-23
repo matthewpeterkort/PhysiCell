@@ -10,7 +10,7 @@ from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate, table, values
 
 pytestmark = pytest.mark.gpu
-MODEL = ROOT / "examples/flat_well/gene_expression.yaml"
+MODEL = ROOT / "tests/fixtures/wells/native/gene_expression.yaml"
 RNA = "transcript_molecules_cyclin_RNA"
 ACTIVE = "promoter_on_cyclin_RNA"
 TIME = "transcription_active_time_cyclin_RNA_min"
@@ -166,7 +166,7 @@ def test_stationary_promoters_and_substep_refinement(tmp_path):
     assert errors[-1] < errors[0]
 
 def test_promoter_history_follows_a_wash_survivor_and_stops_on_death(tmp_path):
-    model = Model.from_yaml(ROOT / "examples/flat_well/attachment.yaml", input_root=ROOT)
+    model = Model.from_yaml(ROOT / "tests/fixtures/wells/native/attachment.yaml", input_root=ROOT)
     ch = expression(model)
     ch["species"].append(dict(name="RNA"))
     ch["reactions"] = [dict(name="write", rate=1e-7, products={"RNA": 1}, external=True),
@@ -191,7 +191,7 @@ def test_promoter_history_follows_a_wash_survivor_and_stops_on_death(tmp_path):
 
 
 def test_induced_marker_wanes_but_committed_progeny_keep_converting(tmp_path):
-    source = ROOT / "examples/flat_well/commitment.yaml"
+    source = ROOT / "tests/fixtures/wells/native/commitment.yaml"
     state = tmp_path / "identity.pc"
     first = {}
     for arm in ("committed", "transient", "no-cue"):

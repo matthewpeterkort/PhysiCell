@@ -8,13 +8,12 @@ from physicell.study_profiles import read_input
 from resident_cases import ROOT
 from well_cases import frames, run_case
 
-HERE = ROOT / "examples/flat_well"
 CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#spindle-controls"
 
 
 def challenge(config, label):
     arm = config["arms"][label]
-    data = read_input(HERE / config["model"])
+    data = read_input(ROOT / config["model"])
     cell = data["cell_definitions"][0]["phenotype"]
     chemistry = cell["intracellular_chemistry"]
     gate = chemistry["mitosis"]
@@ -45,7 +44,7 @@ def challenge(config, label):
         chemistry["species"].extend(death["species"])
         chemistry["reactions"].extend([trigger, death["pores"]])
         chemistry["intrinsic_apoptosis"] = death["execution"]
-    result = Model(settings=data, input_root=HERE.parents[1])
+    result = Model(settings=data, input_root=ROOT)
     result.validate()
     return result
 

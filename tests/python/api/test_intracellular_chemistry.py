@@ -75,7 +75,7 @@ def test_fork_recovery_profile_round_trips_and_preserves_analog_material(tmp_pat
 
 
 def test_fork_composition_keeps_analog_sites_in_the_other_bases_inventory(tmp_path):
-    model = Model.from_yaml(ROOT / "examples/flat_well/mechanistic.yaml", input_root=ROOT)
+    model = Model.from_yaml(ROOT / "tests/fixtures/wells/native/mechanistic.yaml", input_root=ROOT)
     cell = model.get_cell_type("cancer")
     network = cell.phenotype.intracellular_chemistry
     forks = ReplicationForks(
@@ -107,7 +107,7 @@ def test_fork_composition_keeps_analog_sites_in_the_other_bases_inventory(tmp_pa
 
 
 def test_typed_chemistry_round_trips_without_initializing_a_membrane_alias(tmp_path):
-    model = Model.from_yaml(ROOT / "examples/flat_well/mechanistic.yaml", input_root=ROOT)
+    model = Model.from_yaml(ROOT / "tests/fixtures/wells/native/mechanistic.yaml", input_root=ROOT)
     cell = model.get_cell_type("cancer")
     initial = cell.phenotype.intracellular_chemistry
     assert initial.replication.phase == cell.phenotype.cycle.initial_phase
@@ -137,7 +137,7 @@ def test_typed_chemistry_round_trips_without_initializing_a_membrane_alias(tmp_p
 
 
 def test_checkpoint_inputs_round_trip_with_typed_regulators_and_phase_zero(tmp_path):
-    model = Model.from_yaml(ROOT / "examples/flat_well/checkpoint.yaml", input_root=ROOT)
+    model = Model.from_yaml(ROOT / "tests/fixtures/wells/native/checkpoint.yaml", input_root=ROOT)
     cell = model.get_cell_type("cancer")
     network = cell.phenotype.intracellular_chemistry
     assert network.molecular_checkpoint == MolecularCheckpoint(
@@ -189,7 +189,7 @@ def test_checkpoint_rejects_invalid_units_phases_binding_and_undeclared_species(
 
 
 def test_study_can_change_rates_without_mutating_the_reference_network():
-    model = Model.from_yaml(ROOT / "examples/flat_well/checkpoint.yaml", input_root=ROOT)
+    model = Model.from_yaml(ROOT / "tests/fixtures/wells/native/checkpoint.yaml", input_root=ROOT)
     base = model.get_cell_type("cancer").phenotype.intracellular_chemistry
     altered = base.with_reaction_rates({"p21_synthesis": 0, "bind_p27": 100})
     rates = {r.name: r.rate for r in altered.reactions}
@@ -285,7 +285,7 @@ def test_empirical_joint_and_binomial_division_partitions_are_typed_and_validate
 def test_clock_rejects_invalid_substeps_before_conversion(steps):
     with pytest.raises(ValueError, match="substeps"):
         IntracellularChemistry(species=(), substeps=steps)
-    model = Model.from_yaml(ROOT / "examples/flat_well/mechanistic.yaml", input_root=ROOT)
+    model = Model.from_yaml(ROOT / "tests/fixtures/wells/native/mechanistic.yaml", input_root=ROOT)
     model.settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]["substeps"] = steps
     with pytest.raises(ValueError, match="substeps"):
         model.get_cell_type("cancer").phenotype
@@ -295,7 +295,7 @@ def test_clock_rejects_invalid_substeps_before_conversion(steps):
 
 @pytest.mark.parametrize("steps", [1, 4, 1024])
 def test_clock_keeps_integer_substeps(steps):
-    model = Model.from_yaml(ROOT / "examples/flat_well/mechanistic.yaml", input_root=ROOT)
+    model = Model.from_yaml(ROOT / "tests/fixtures/wells/native/mechanistic.yaml", input_root=ROOT)
     model.settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]["substeps"] = str(steps)
     assert model.get_cell_type("cancer").phenotype.intracellular_chemistry.substeps == steps
 

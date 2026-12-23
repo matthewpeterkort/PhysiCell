@@ -12,11 +12,10 @@ from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate, table, values
 
 pytestmark = pytest.mark.gpu
-HERE = ROOT / "examples/flat_well"
 
 
 def pair(folder, gap, *, mobility=None, repel=0, dx=8, step=1):
-    settings = read_model(HERE / "spreading.yaml")
+    settings = read_model(ROOT / "tests/fixtures/wells/native/spreading.yaml")
     settings["overall"].update(max_time=3 - step / 2, dt_mechanics=step, dt_diffusion=step)
     settings["well_fluid"] = dict(initial_ml=1e-6, layers=10, events=[])
     settings["initial_conditions"]["cell_positions"].update(folder=str(folder), filename="pair.csv")
@@ -103,7 +102,7 @@ def test_optical_overlap_and_defocus_do_not_remove_cells(tmp_path):
 
 
 def test_membrane_exchanges_at_center_and_clips_to_liquid(tmp_path):
-    settings = read_model(HERE / "column.yaml")
+    settings = read_model(ROOT / "tests/fixtures/wells/native/column.yaml")
     settings["overall"].update(max_time=0.5, dt_diffusion=1)
     settings["well_fluid"].update(layers=4)
     settings["microenvironment_setup"]["substrates"][0]["physical_parameter_set"]["diffusion_coefficient"] = 0
@@ -127,7 +126,7 @@ def test_membrane_exchanges_at_center_and_clips_to_liquid(tmp_path):
 
 @pytest.mark.parametrize("bad", ("negative", "partial"))
 def test_vertical_mode_validation(tmp_path, bad):
-    settings = read_model(HERE / "attachment.yaml")
+    settings = read_model(ROOT / "tests/fixtures/wells/native/attachment.yaml")
     settings["cell_definitions"][0]["phenotype"]["plate_attachment"]["vertical_mobility"] = -1 if bad == "negative" else 0
     with pytest.raises(ValueError, match="vertical_mobility"):
         Model(settings=settings, input_root=ROOT).validate()
@@ -137,7 +136,7 @@ def test_vertical_mode_validation(tmp_path, bad):
     assert result.returncode and "vertical_mobility" in (result.stderr + result.stdout)
 
 
-EXTRUSION = HERE / "extrusion.yaml"
+EXTRUSION = ROOT / "tests/fixtures/wells/native/extrusion.yaml"
 
 
 def sample(out, time):

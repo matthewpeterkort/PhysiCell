@@ -2,7 +2,7 @@
 records:
   geometry-controls:
     # Synthetic spatial resolution and mixing control. Readouts use fixed detector areas.
-    model: delivery.yaml
+    model: tests/fixtures/wells/native/delivery.yaml
     diameter_um: 800
     sizes: [9, 17, 33, 65]
     steps_min: [1, 0.5, 0.25]
@@ -17,8 +17,8 @@ records:
     tracer: tracer
   reservoir-controls:
     # All rates and pulse settings are synthetic, including those in the referenced fixtures.
-    bath: reservoir.yaml
-    cell: mechanistic.yaml
+    bath: tests/fixtures/wells/native/reservoir.yaml
+    cell: tests/fixtures/wells/native/mechanistic.yaml
     surface_controls: tests/fixtures/wells/recipes.yaml#disk-controls
     free: compound
     carrier: carrier
@@ -62,7 +62,7 @@ records:
     readouts: [metabolic_uptake_oxygen, atp_total, atp_oxidative, atp_glycolytic, plate_attached, plate_area_um2]
   communication-controls:
     # Numerical perturbations, not cell line parameters.
-    model: communication.yaml
+    model: tests/fixtures/wells/native/communication.yaml
     sender: sender
     receiver: receiver
     ligand: ligand
@@ -203,7 +203,7 @@ records:
   inheritance-controls:
     # Synthetic G1 culture. The table and paired daughter shares exercise the empirical input format.
     # No values are measured. Concentrations in mM, amounts in fmol and time in minutes.
-    model: gene_expression.yaml
+    model: tests/fixtures/wells/native/gene_expression.yaml
     capacity: 512
     seeds: [17, 29]
     end_min: 68
@@ -255,7 +255,7 @@ records:
   spindle-controls:
     # Synthetic mechanism challenges. All numerical inputs are illustrative. Times in min. Pools in fmol.
     # The MCL1 intervention follows PMC6120658. Error-dependent priming is a hypothesis, not a measured pathway.
-    model: mitotic_fidelity.yaml
+    model: tests/fixtures/wells/native/mitotic_fidelity.yaml
     capacity: 32
     end_min: 26
     support: spindle_support
@@ -333,7 +333,7 @@ records:
         target_sites: 4
   resource-controls:
     # Synthetic paired interventions. pH coupling and energy costs live in the source model.
-    model: resource_control.yaml
+    model: tests/fixtures/wells/native/resource_control.yaml
     single: resource_single.csv
     strong_buffer_mM: 20
     refine_dt_min: [0.5, 0.25, 0.125]

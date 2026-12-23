@@ -7,12 +7,11 @@ from physicell.study_profiles import read_input
 from resident_cases import ROOT
 from well_cases import frames
 
-HERE = ROOT / "examples/flat_well"
 CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#resource-controls"
 
 
 def consumers(data, *, feed=True, stronger=False, rule=True, make_protein=True):
-    model = Model(settings=read_input(HERE / data["model"]), input_root=ROOT)
+    model = Model(settings=read_input(ROOT / data["model"]), input_root=ROOT)
     s = model.settings
     if not feed:
         s["well_fluid"]["events"] = []

@@ -11,12 +11,11 @@ from physicell.well_observations import write_rows
 from resident_cases import ROOT
 from well_cases import events, frames, records, run_case
 
-HERE = ROOT / "examples/flat_well"
 CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#communication-controls"
 
 
 def culture(data, folder, *, release=True, sense=True, touching=False, contact=True, fed=True, only=None):
-    model = Model.from_yaml(HERE / data["model"], input_root=HERE.parents[1])
+    model = Model.from_yaml(ROOT / data["model"], input_root=ROOT)
     definitions = {d["name"]: d["phenotype"] for d in model.settings["cell_definitions"]}
     sender = definitions[data["sender"]]
     receiver = definitions[data["receiver"]]

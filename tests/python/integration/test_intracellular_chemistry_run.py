@@ -25,8 +25,8 @@ from physicell.lineage import read_events
 from physicell.study import WellStudy
 from resident_cases import ROOT, launch, named, read_model, write_model
 
-EXAMPLE = ROOT / "examples/flat_well/mechanistic.yaml"
-CHECKPOINT = ROOT / "examples/flat_well/checkpoint.yaml"
+EXAMPLE = ROOT / "tests/fixtures/wells/native/mechanistic.yaml"
+CHECKPOINT = ROOT / "tests/fixtures/wells/native/checkpoint.yaml"
 DT = 0.25
 
 
@@ -1329,7 +1329,7 @@ def test_chromatin_controls_paid_transcription_and_erasure_after_switch(tmp_path
 @pytest.mark.gpu
 def test_synthetic_mediator_from_finite_precursor_to_receiver(tmp_path):
     def run(name, secretion=2, sensing=0.5):
-        model = read_model(ROOT / "examples/flat_well/withdrawal-mediator.yaml")
+        model = read_model(ROOT / "tests/fixtures/wells/native/withdrawal-mediator.yaml")
         sender, receiver = model["cell_definitions"]
         sender["phenotype"]["metabolism"]["membrane"][0]["kout"] = secretion
         receiver["phenotype"]["intracellular_chemistry"]["reactions"][0]["rate"] = sensing

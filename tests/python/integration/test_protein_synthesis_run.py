@@ -26,7 +26,7 @@ LONG_RUN_TIMEOUT = 900 if os.environ.get("PHYSICELL_SYCL_DEVICE") == "cpu" else 
 
 
 def _model():
-    data = yaml.safe_load((ROOT / "examples/flat_well/mechanistic.yaml").read_text())
+    data = yaml.safe_load((ROOT / "tests/fixtures/wells/native/mechanistic.yaml").read_text())
     data["overall"].update(dt_diffusion=1, dt_mechanics=1, dt_phenotype=1, max_time=0.5)
     data["save"]["full_data"]["interval"] = 1
     del data["medium_schedule"]

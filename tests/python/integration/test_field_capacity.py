@@ -43,7 +43,7 @@ def test_ninth_renewal_field_has_no_effect_until_a_consumer_is_configured(tmp_pa
 
 
 def two_types(tmp_path):
-    settings = read_model(ROOT / "examples/flat_well/attachment.yaml")
+    settings = read_model(ROOT / "tests/fixtures/wells/native/attachment.yaml")
     del settings["plate_washes"], settings["medium_schedule"]
     settings["overall"].update(max_time=2.5)
     fields = settings["microenvironment_setup"]["substrates"]
@@ -100,7 +100,7 @@ def test_order_independent_selective_uptake_and_two_death_rates_across_replay(tm
 
 
 def test_many_fields_leave_the_buffer_component_limit_independent(tmp_path):
-    model = read_model(ROOT / "examples/flat_well/liquid.yaml")
+    model = read_model(ROOT / "tests/fixtures/wells/native/liquid.yaml")
     del model["well_fluid"]
     fields = model["microenvironment_setup"]["substrates"]
     fields.extend({**deepcopy(fields[0]), "name": f"solute{i}"} for i in range(34))

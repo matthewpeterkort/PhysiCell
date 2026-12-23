@@ -8,7 +8,7 @@ from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate, table, values
 
 pytestmark = pytest.mark.gpu
-EXAMPLE = ROOT / "examples/flat_well/attachment.yaml"
+EXAMPLE = ROOT / "tests/fixtures/wells/native/attachment.yaml"
 
 
 def test_wash_is_one_loss_and_no_lysis_even_with_two_substrates(tmp_path):
@@ -150,7 +150,7 @@ def test_division_release_can_be_followed_by_reattachment(tmp_path):
     assert values(restored, "plate_attached") == [0, 1, 1]
 
 
-SPREADING = ROOT / "examples/flat_well/spreading.yaml"
+SPREADING = ROOT / "tests/fixtures/wells/native/spreading.yaml"
 
 
 def run_spreading(directory, settings, *flags):

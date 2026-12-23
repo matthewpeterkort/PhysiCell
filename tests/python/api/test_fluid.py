@@ -5,11 +5,12 @@ import pytest
 from physicell import LiquidEvent, MediumTransfer, Model, WellFluid
 from physicell.study import WellStudy
 
-ROOT = Path(__file__).resolve().parents[3] / "examples" / "flat_well"
+ROOT = Path(__file__).resolve().parents[3]
+WELLS = ROOT / "examples/flat_well"
 
 
 def test_physical_exchange_resolves_dose_against_remaining_fill_by_name():
-    baseline = WellStudy.from_yaml(ROOT / "study.yaml#baseline")
+    baseline = WellStudy.from_yaml(WELLS / "study.yaml#baseline")
     sample = LiquidEvent(time=15, withdraw_ml=2e-7, evaporate_ml=1e-7, add_ml=0, fresh_mM={})
     study = replace(baseline, protocol=replace(baseline.protocol, liquid_events=(sample,)))
     for case in study.resolve():
@@ -27,7 +28,7 @@ def test_physical_exchange_resolves_dose_against_remaining_fill_by_name():
 
 
 def test_closed_volume_round_trip_and_zero_time_sample():
-    model = Model.from_yaml(ROOT / "liquid.yaml")
+    model = Model.from_yaml(ROOT / "tests/fixtures/wells/native/liquid.yaml")
     plan = WellFluid.read(model.settings["well_fluid"])
     sample, refill = plan.events
     returned = replace(sample, time=0, return_sample=True)
@@ -49,7 +50,7 @@ def test_closed_volume_round_trip_and_zero_time_sample():
 def test_study_resolves_a_layered_well_and_rejects_duplicate_gas_sources():
     from physicell import SurfaceGas
     from physicell.study import GasTransfer
-    base = WellStudy.from_yaml(ROOT / "study.yaml#baseline")
+    base = WellStudy.from_yaml(WELLS / "study.yaml#baseline")
     gas = SurfaceGas(substrate="mitogen", velocity_um_per_min=0, equilibrium_mM=0)
     protocol = replace(base.protocol, mixing="depth_resolved", liquid_layers=4, surface_gases=(gas,))
     for case in replace(base, protocol=protocol).resolve():
@@ -74,7 +75,7 @@ def test_conditioned_sample_is_finite_and_has_two_independent_clocks():
 
 
 def test_timed_and_local_exchange_round_trip_and_overlap():
-    model = Model.from_yaml(ROOT / "circulation.yaml")
+    model = Model.from_yaml(ROOT / "tests/fixtures/wells/native/circulation.yaml")
     program = WellFluid.read(model.settings["well_fluid"])
     assert len(program.circulation) == 3
     part = replace(program.events[0], duration_min=2)
@@ -97,7 +98,7 @@ def test_measured_geometry_and_optical_mask_exclude_dry_sites():
     from physicell import WellGeometry
     from physicell.microscopy import nuclear_coverage, project_nuclei
 
-    data = Model.from_yaml(ROOT / "meniscus.yaml").settings
+    data = Model.from_yaml(ROOT / "tests/fixtures/wells/native/meniscus.yaml").settings
     floor = WellFluid.read(data["well_fluid"]).geometry
     assert floor.capacity(data["domain"]) == (20000, (500000, 1500000, 0))
     with pytest.raises(ValueError):

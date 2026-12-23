@@ -9,7 +9,7 @@ from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate, values
 
 pytestmark = pytest.mark.gpu
-SOURCE = ROOT / "examples/flat_well/column.yaml"
+SOURCE = ROOT / "tests/fixtures/wells/native/column.yaml"
 
 
 def configured(folder, *, sink=20, layers=8, dt=0.1, transfer=0, diffusivity=30000, end=4, events=()):

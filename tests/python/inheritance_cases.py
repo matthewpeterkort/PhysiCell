@@ -21,7 +21,7 @@ CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#inheritance-controls"
 def models(c, output):
     """Materialize once per covariance arm. Keep the plate seed independent of simulation seeds."""
     output.mkdir(parents=True)
-    settings = read_input(HERE / c["model"])
+    settings = read_input(ROOT / c["model"])
     settings["domain"].update(c["domain"])
     clock = settings["overall"]
     clock["max_time"] = c["end_min"] - clock["dt_diffusion"] / 2
@@ -52,7 +52,7 @@ def models(c, output):
                 p["intracellular_chemistry"]["division_partition"] = [c["partition"]]
             if variable:
                 p["protein_synthesis"]["expression_capacities"] = c["capacity_variation"]
-            yield arm, Model(settings=case, input_root=HERE.parents[1]), variable
+            yield arm, Model(settings=case, input_root=ROOT), variable
 
 
 def trace(folder, c, variable):

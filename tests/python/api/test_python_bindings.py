@@ -54,7 +54,7 @@ def test_checkpoint_paths_before_launch(tmp_path):
 @pytest.mark.usefixtures("native_extension")
 class TestPythonBindings:
     def test_checkpoint_assay_records_both_daughters_after_division(self, tmp_path):
-        model = load_model(ROOT / "examples/flat_well/checkpoint.yaml")
+        model = load_model(ROOT / "tests/fixtures/wells/native/checkpoint.yaml")
         model.settings["medium_schedule"] = model.settings["medium_schedule"][:1]
         run = tmp_path / "assay"
         assay = FlatWellAssay(

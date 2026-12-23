@@ -8,7 +8,7 @@ from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate, table, values
 
 pytestmark = pytest.mark.gpu
-WELL = ROOT / "examples/flat_well/liquid.yaml"
+WELL = ROOT / "tests/fixtures/wells/native/liquid.yaml"
 
 
 @pytest.mark.parametrize("withdraw,evaporation,addition,incoming,volume,concentration,pmol", (

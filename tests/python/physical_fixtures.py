@@ -11,14 +11,14 @@ from physicell.well_material import inventory_weights
 
 ROOT = Path(__file__).resolve().parents[2]
 RESERVOIR_CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#reservoir-controls"
-RESERVOIR = ROOT / "examples/flat_well/reservoir.yaml"
+RESERVOIR = ROOT / "tests/fixtures/wells/native/reservoir.yaml"
 
 
 def reservoir_control(*, mobile=True, surface=True, convert=True, irreversible=False, occupied=False,
                       substeps=None, dt=None, cells=False, uptake=True, activate=True,
                       incorporate=True, inhibit=True):
     config = read_input(RESERVOIR_CONFIG)
-    settings = read_input(ROOT / "examples/flat_well" / config["bath"])
+    settings = read_input(ROOT / config["bath"])
     liquid = WellFluid.read(settings["well_fluid"])
     original = liquid.chemistry
     sites = original.adsorption if surface else ()
@@ -38,7 +38,7 @@ def reservoir_control(*, mobile=True, surface=True, convert=True, irreversible=F
         settings["overall"]["max_time"] += (settings["overall"]["dt_diffusion"] - dt) / 2
         settings["overall"]["dt_diffusion"] = dt
     if cells:
-        cell = read_input(ROOT / "examples/flat_well" / config["cell"])
+        cell = read_input(ROOT / config["cell"])
         for key in ("cell_definitions", "initial_conditions"):
             settings[key] = cell[key]
         phenotype = settings["cell_definitions"][0]["phenotype"]
@@ -60,7 +60,7 @@ def reservoir_control(*, mobile=True, surface=True, convert=True, irreversible=F
 def reservoir_history(folder, model, frames):
     config = read_input(RESERVOIR_CONFIG)
     liquid = WellFluid.read(model.settings["well_fluid"])
-    template = WellFluid.read(read_input(ROOT / "examples/flat_well" / config["bath"])["well_fluid"]).chemistry
+    template = WellFluid.read(read_input(ROOT / config["bath"])["well_fluid"]).chemistry
     external = ExtracellularInventory.resolve(liquid.chemistry or template, config["free"], config["inventory"])
     weights, sinks = inventory_weights(model, {config["free"]: config["inventory"]})[config["free"]]
     first = next(frames(folder))
@@ -103,7 +103,7 @@ def geometry_model(config, shape, n, dt, offset):
     from physicell import WellGeometry
 
     d = read_input(config)
-    settings = read_input(ROOT / "examples/flat_well" / d["model"])
+    settings = read_input(ROOT / d["model"])
     radius = d["diameter_um"] / 2
     side = d["diameter_um"] if shape == "disk" else math.sqrt(math.pi) * radius
     width = side / n

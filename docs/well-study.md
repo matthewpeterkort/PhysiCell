@@ -23,8 +23,7 @@ The [input reference](settings-reference.md) covers individual mechanisms.
 | [Spindle licensing](../examples/flat_well/study.yaml#spindle_licensing) | Attachment, chromosome errors and cytokinesis |
 
 A file that starts with `domain` or contains `cell_definitions` at the root
-is a native model. Pass it directly to the executable. The regression
-recipes and optional test overlays live in
+is a native model. Pass it directly to the executable. The native regression models, recipes and test overlays live in
 [`tests/fixtures/wells`](../tests/fixtures/wells). Each runnable experiment
 supplies its own model and protocol settings.
 
@@ -42,7 +41,7 @@ when you pass the filename alone.
 
 | File | What to edit |
 | --- | --- |
-| [experiment.yaml](../examples/flat_well/study.yaml#entry) | Model inputs, plating, schedule, readouts and the grid under `condition.parameters` |
+| [study.yaml#entry](../examples/flat_well/study.yaml#entry) | Model inputs, plating, schedule, readouts and the grid under `condition.parameters` |
 | [observations.csv](../examples/flat_well/entry/observations.csv) | Measurements keyed by well, field, minutes since dosing and metric |
 
 Use the installed `physicell` command, or set `PYTHONPATH=python` and run
@@ -216,7 +215,7 @@ lists the starting and replacement concentrations in nM. Use the same physical
 exchange times for all five arms. Hold the p16 production switch off. The
 burst run adds the [two-state promoter](../examples/flat_well/profiles/pilot/experiment.yaml#ccnd1-promoter).
 Here CCND1 transcription and ATP recharge are explicitly external sources.
-Use the [finite reporter](../examples/flat_well/gene_expression.yaml) for an
+Use the [finite reporter](../tests/fixtures/wells/native/gene_expression.yaml) for an
 NTP and ATP balance across a division.
 
 ```sh
@@ -226,12 +225,12 @@ run_set() {
   python -m physicell run "$@" --diagnostic --capacity 2048 \
     --executable ./project_gpu --backend "$BACKEND" --revision "$(git rev-parse HEAD)"
 }
-run_set "$EX/reentry_study.yaml" "$OUT/continuous"
-run_set "$EX/reentry_study.yaml" "$OUT/burst" --profile "$EX/profiles/pilot/experiment.yaml#ccnd1-promoter" \
+run_set "$EX/study.yaml#reentry_study" "$OUT/continuous"
+run_set "$EX/study.yaml#reentry_study" "$OUT/burst" --profile "$EX/profiles/pilot/experiment.yaml#ccnd1-promoter" \
   --readout promoter_on_CCND1_mRNA --readout transcript_molecules_CCND1_mRNA \
   --readout transcription_active_time_CCND1_mRNA_min
-run_set "$EX/rechallenge.yaml" "$OUT/interruptions" --arm chromatin-240 --arm chromatin-1680
-run_set "$EX/spindle_licensing.yaml" "$OUT/licensed"
+run_set "$EX/study.yaml#rechallenge" "$OUT/interruptions" --arm chromatin-240 --arm chromatin-1680
+run_set "$EX/study.yaml#spindle_licensing" "$OUT/licensed"
 ```
 
 Read each arm's `lifetimes.csv` and `cell_readouts.csv` for the native

@@ -12,7 +12,7 @@ from resident_cases import ROOT, launch, write_model
 from resident_well import simulate, values
 
 pytestmark = pytest.mark.gpu
-SOURCE = ROOT / "examples/flat_well/mitotic_fidelity.yaml"
+SOURCE = ROOT / "tests/fixtures/wells/native/mitotic_fidelity.yaml"
 
 
 def _arm(name):

@@ -12,7 +12,7 @@ from resident_well import simulate
 from well_cases import run_case
 
 pytestmark = pytest.mark.gpu
-MODEL = ROOT / "examples/flat_well/delivery.yaml"
+MODEL = ROOT / "tests/fixtures/wells/native/delivery.yaml"
 CLI = ROOT / "project_gpu"
 
 
