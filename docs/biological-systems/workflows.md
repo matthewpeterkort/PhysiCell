@@ -4,7 +4,7 @@ Use the repository root and an environment with the Python dependencies installe
 
 ## Assemble feedback without a study
 
-The [feedback manifest](../../examples/flat_well/feedback/model.yaml) lists the files in order. The cell owns the pools. Two modification cycles read each other's active forms and compete with a third ATP consumer. Dropping `drain.yaml` removes that competitor. The other modules need no edits.
+The [feedback manifest](../../examples/flat_well/feedback/model.yaml) defines the starting plate and profiles in one file. The cell owns the pools. Two modification cycles read each other's active forms and compete with a third ATP consumer. Omit the last profile to remove the third ATP consumer.
 
 ```sh
 export PYTHONPATH=python
@@ -19,11 +19,12 @@ Choose a fresh output directory. The first command writes ordinary native YAML a
 ```python
 from physicell import Model
 from physicell.composition.model import assemble
+from physicell.study_profiles import read_input
 
-model, report = assemble("examples/flat_well/feedback/model.yaml")
+path = "examples/flat_well/feedback/model.yaml"
+model, report = assemble(path)
 print(report["locations"]["activate_A_rate"])
-without_load = Model.from_profiles("cell.yaml", "first.yaml", "second.yaml",
-                                   input_root="examples/flat_well/feedback")
+without_load = Model.from_profiles(*read_input(path)["profiles"][:-1])
 print(without_load.inspect_chemistry(capacity=1024, precision="fp32"))
 ```
 

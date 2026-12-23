@@ -49,7 +49,11 @@ records:
     geometry: {shape: disk, center_um: [50, 50], radius_um: 56.41895835477563}
     mesh_xy: [9, 9]
     plate_surface: {stiffness_kPa: 20, ligand_sites_per_um2: 100}
-    positions: [study_pair.csv, study_cells.csv]
+    positions:
+      csv_data: |
+        x,y,z,type,phase_index,phase_elapsed,pool_fmol.dCTP,replication_fraction,dna_nucleotide_fmol
+        30,30,0,epithelial,0,0,0.08,0,0
+        70,30,0,epithelial,1,60,0.10,0.10,0.41
     volumes_ml: [0.000001, 0.000002]
     layers: [1, 8]
     liquid_events:
@@ -210,10 +214,37 @@ records:
     synthesis_phase: 1
     birth_bin_min: 10
     followup_min: 6
-    positions: inheritance_positions.csv
+    positions:
+      csv_data: |
+        x,y,z,type
+        50,50,0,cancer
+        150,50,0,cancer
+        250,50,0,cancer
+        350,50,0,cancer
+        50,150,0,cancer
+        150,150,0,cancer
+        250,150,0,cancer
+        350,150,0,cancer
+        50,250,0,cancer
+        150,250,0,cancer
+        250,250,0,cancer
+        350,250,0,cancer
+        50,350,0,cancer
+        150,350,0,cancer
+        250,350,0,cancer
+        350,350,0,cancer
     founders:
       source: empirical
-      table: inheritance_inputs.csv
+      table_csv: |
+          condition,starting_phase,phase_index,phase_elapsed,pool_fmol.inducer,pool_fmol.repressor
+          synthetic-G1,G1,0,0,0.00006,0.00009
+          synthetic-G1,G1,0,2,0.00008,0.00008
+          synthetic-G1,G1,0,4,0.00012,0.00013
+          synthetic-G1,G1,0,6,0.00015,0.00018
+          synthetic-G1,G1,0,8,0.00023,0.00022
+          synthetic-G1,G1,0,10,0.00027,0.00028
+          synthetic-G1,G1,0,12,0.00031,0.00035
+          synthetic-G1,G1,0,14,0.00039,0.00036
       condition: synthetic-G1
       cell_type: cancer
       seed: 41
@@ -334,7 +365,6 @@ records:
   resource-controls:
     # Synthetic paired interventions. pH coupling and energy costs live in the source model.
     model: tests/fixtures/wells/native/resource_control.yaml
-    single: resource_single.csv
     strong_buffer_mM: 20
     refine_dt_min: [0.5, 0.25, 0.125]
     chemistry_substeps: [8, 16]

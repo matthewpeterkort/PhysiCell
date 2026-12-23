@@ -63,7 +63,7 @@ def two_types(tmp_path):
     positions = tmp_path / "cells.csv"
     positions.write_text("x,y,z,type,signal6 secretion,signal2 uptake,apoptosis,necrosis\n"
                          "25,50,0,suspended,1.2,0.5,0.00001,0.00002\n75,50,0,bound,0.2,0,0.00003,0.00004\n")
-    settings["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=positions.name)
+    settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, folder=str(tmp_path), filename=positions.name)
     return settings
 
 

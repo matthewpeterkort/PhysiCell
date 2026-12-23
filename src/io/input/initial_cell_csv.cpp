@@ -306,6 +306,12 @@ void load_initial_cells_csv(const std::string& filename, const Signal_Behavior& 
                             const Cell_Definitions& definitions, const Initial_Cell_Loader& loader)
 {
     auto file = open_cell_csv(filename);
+    load_initial_cells_csv(file, filename, signals, definitions, loader);
+}
+
+void load_initial_cells_csv(std::istream& file, const std::string& filename, const Signal_Behavior& signals,
+                            const Cell_Definitions& definitions, const Initial_Cell_Loader& loader)
+{
     std::string header;
     if (!std::getline(file, header))
         return;

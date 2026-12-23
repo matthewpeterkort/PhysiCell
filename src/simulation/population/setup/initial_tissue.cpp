@@ -273,7 +273,12 @@ void load_initial_tissue(const Initial_Tissue& tissue, const Cell_Definitions& d
 		}
 	}
 
-	if (tissue.positions)
+	if (tissue.positions_csv)
+	{
+		std::istringstream csv(*tissue.positions_csv);
+		load_initial_cells_csv(csv, "initial_conditions.cell_positions.csv_data", signals, definitions, loader);
+	}
+	else if (tissue.positions)
 		load_initial_cells_csv(*tissue.positions, signals, definitions, loader);
 	for (const auto& distribution : tissue.distributions)
 		set_distributed_parameter(definitions.find_loaded(distribution.cell_type), distribution, random, signals, loader);

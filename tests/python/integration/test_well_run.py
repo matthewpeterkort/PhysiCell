@@ -77,7 +77,7 @@ def test_bound_daughter_and_dead_wash_are_independent_fates(tmp_path):
     positions = tmp_path / "plate.csv"
     positions.write_text("x,y,z,type,apoptosis,plate_gap_um,plate_attached\n"
                          "25,25,0,suspended,1,40,0\n70,70,0,bound,0,0,1\n")
-    settings["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=positions.name)
+    settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, folder=str(tmp_path), filename=positions.name)
     settings["cell_definitions"][1]["phenotype"]["cycle"] = {
         "code": 5, "phase_durations": [{"index": 0, "value": 2, "fixed_duration": True}]}
     path = tmp_path / "model.yaml"
@@ -257,7 +257,7 @@ def test_spreading_beyond_neighbor_bins_moves_cells_and_detachment_rounds_them(t
     settings = read_model(SPREADING)
     positions = tmp_path / "bins.csv"
     positions.write_text("x,y,z,type,plate_area_um2\n29,50,0,epithelial,120\n61,50,0,epithelial,120\n")
-    settings["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=positions.name)
+    settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, folder=str(tmp_path), filename=positions.name)
     settings["overall"]["max_time"] = 4.5
     cell = settings["cell_definitions"][0]["phenotype"]
     cell["spreading"].update(target_area_um2=1024, minimum_height_um=0.5)
@@ -282,7 +282,7 @@ def test_measured_footprints_follow_id_through_wash_compaction_and_insertion(tmp
     initial.write_text("x,y,z,type,plate_attached\n20,50,0,epithelial,0\n50,50,0,epithelial,1\n")
     extra = tmp_path / "extra.csv"
     extra.write_text("x,y,z,type,plate_area_um2\n80,50,0,epithelial,350\n")
-    settings["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=initial.name)
+    settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, folder=str(tmp_path), filename=initial.name)
     settings["medium_schedule"] = [dict(time=2, substrate="tracer", fraction=0.5, concentration=0.01)]
     settings["plate_washes"] = [dict(time=2, remove_attached=0, remove_unbound=1, remove_suspended=1)]
     settings["cell_insertions"] = [dict(time=2, positions=str(extra))]
@@ -328,7 +328,7 @@ def test_many_wash_receipts_match_one_removal_ledger(tmp_path):
                                                for i in range(16) for j in range(16))
                      + "350,350,0,bound\n")
     model.settings["domain"].update(x_max=400, y_max=400, dx=400, dy=400)
-    model.settings["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=plate.name)
+    model.settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, folder=str(tmp_path), filename=plate.name)
     path = tmp_path / "large.yaml"
     path.write_text(model.to_yaml())
     out = tmp_path / "wash"

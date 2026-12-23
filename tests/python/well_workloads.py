@@ -63,7 +63,7 @@ def generate(directory, case, count, *, large_cells=1, seed_last=False, recipe=R
         raise ValueError("Choose active or mechanics for multiple profiles with at least one cell each")
     directory.mkdir(parents=True, exist_ok=True)
     positions = directory.resolve() / "cells.csv"
-    settings["initial_conditions"]["cell_positions"].update(folder=str(positions.parent))
+    settings["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(positions))
     settings["overall"]["max_time"] = cfg["duration_min"]
     settings["save"]["full_data"]["interval"] = cfg["sample_min"]
     extent = side * cfg["spacing_um"]

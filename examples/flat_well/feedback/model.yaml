@@ -47,7 +47,12 @@ profiles:
                 - {name: B, initial_fmol: 1, inventory: {second: 1}}
                 - {name: B_active, initial_fmol: 0, inventory: {second: 1}}
       initial_conditions:
-        cell_positions: {type: csv, enabled: true, folder: ".", filename: seed.csv}
+        cell_positions:
+          type: csv
+          enabled: true
+          csv_data: |
+            x,y,z,type
+            0,0,0,worker
       user_parameters:
         number_of_cells: {type: int, value: 0}
   - name: first

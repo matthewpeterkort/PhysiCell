@@ -86,10 +86,20 @@ Initial_Tissue configure_initial_tissue(Config_Node root, std::size_t cells_per_
 		if (type != "csv" && type != "CSV")
 			throw std::invalid_argument("Cell positions require CSV");
 		const std::filesystem::path filename = positions.get("filename").as_string();
-		if (filename.empty())
-			throw std::invalid_argument("Enabled cell_positions requires a filename");
-		const std::filesystem::path folder = positions.get("folder").as_string();
-		tissue.positions = (folder / filename).string();
+		if (const auto csv = positions.get("csv_data"))
+		{
+			const std::string data = csv.as_string();
+			if (data.find_first_not_of(" \r\n\t") == std::string::npos || !filename.empty() || positions.get("folder"))
+				throw std::invalid_argument("Provide nonempty cell_positions.csv_data without a filename or folder");
+			tissue.positions_csv = data;
+		}
+		else
+		{
+			if (filename.empty())
+				throw std::invalid_argument("Enabled cell_positions requires a filename or csv_data");
+			const std::filesystem::path folder = positions.get("folder").as_string();
+			tissue.positions = (folder / filename).string();
+		}
 	}
 	for (const auto type : root.get("cell_definitions").items())
 	{

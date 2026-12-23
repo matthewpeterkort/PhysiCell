@@ -299,12 +299,23 @@ class Phenotype:
         return settings
 
 
+@dataclass(frozen=True)
+class InlinePositions:
+    """Starting cell positions and per-cell state in native CSV column order."""
+
+    csv_data: str
+
+    def __post_init__(self):
+        if not isinstance(self.csv_data, str) or not self.csv_data.strip() or "\0" in self.csv_data:
+            raise ValueError("Inline positions require nonempty CSV text")
+
+
 @dataclass(kw_only=True)
 class InitialConditions:
     """Set the generated cell count per type and optionally load a positions CSV."""
 
     cells_per_type: int | None = None
-    positions: str | PathLike[str] | None = None
+    positions: str | PathLike[str] | InlinePositions | None = None
     load_positions: bool | None = None
 
 

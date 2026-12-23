@@ -175,13 +175,11 @@ void parse_csv_rule_v3(const Signal_Behavior& signals, Cell_Definitions& definit
     rule.add_signal(signal, *source, response, max_response, half_max, hill_power, use_for_dead);
 }
 
-void parse_csv_rules_v3(const Signal_Behavior& signals, Cell_Definitions& definitions, const std::string& filename)
+void parse_csv_rules_v3(std::istream& file, const std::string& source,
+                        const Signal_Behavior& signals, Cell_Definitions& definitions)
 {
-    std::ifstream file(filename);
-    if (!file)
-        throw std::runtime_error("Cannot open cell rules file " + filename);
 
-    std::cout << "Processing rules in file " << filename << " ... " << std::endl;
+    std::cout << "Processing rules from " << source << " ... " << std::endl;
     std::size_t line_number = 0;
     std::string line;
     while (std::getline(file, line))
@@ -196,11 +194,11 @@ void parse_csv_rules_v3(const Signal_Behavior& signals, Cell_Definitions& defini
         }
         catch (const std::exception& error)
         {
-            throw std::invalid_argument(filename + ":" + std::to_string(line_number) + ": " + error.what());
+            throw std::invalid_argument(source + ":" + std::to_string(line_number) + ": " + error.what());
         }
     }
     if (!file.eof())
-        throw std::runtime_error("Error reading cell rules file " + filename);
+        throw std::runtime_error("Error reading cell rules from " + source);
     std::cout << "Done!" << std::endl << std::endl;
 }
 
@@ -220,12 +218,24 @@ void setup_cell_rules(
 		if ((format != "csv" && format != "CSV") || protocol != "CBHG" || version < 3.0 - 1e-10)
 			throw std::invalid_argument("Cell rules require CBHG v3 CSV");
 		const std::filesystem::path filename = rule.get("filename").as_string();
+		if (const auto csv = rule.get("csv_data"))
+		{
+			const std::string data = csv.as_string();
+			if (data.find_first_not_of(" \r\n\t") == std::string::npos || !filename.empty() || rule.get("folder"))
+				throw std::invalid_argument("Provide nonempty cell_rules.csv_data without a filename or folder");
+			std::istringstream stream(data);
+			parse_csv_rules_v3(stream, "cell_rules.csv_data", signals, definitions);
+			continue;
+		}
 		if (filename.empty())
-			throw std::invalid_argument("An enabled cell ruleset requires a filename");
+			throw std::invalid_argument("An enabled cell ruleset requires a filename or csv_data");
 		const std::filesystem::path folder = rule.get("folder").as_string();
 		const auto path = folder / filename;
 		before_read(path);
-		parse_csv_rules_v3(signals, definitions, path.string());
+		std::ifstream file(path);
+		if (!file)
+			throw std::runtime_error("Cannot open cell rules file " + path.string());
+		parse_csv_rules_v3(file, path.string(), signals, definitions);
 	}
 }
 

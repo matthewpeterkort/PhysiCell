@@ -55,6 +55,11 @@ cell_definitions:
           cytokinesis_failure_probability: 0
           slippage: {cyclin: cyclin_B, below_mM: 0.001}
 initial_conditions:
-  cell_positions: {type: csv, enabled: true, folder: examples/flat_well, filename: mitotic_cells.csv}
+  cell_positions:
+    type: csv
+    enabled: true
+    csv_data: |
+      x,y,z,type,dna_nucleotide_fmol
+      0,0,0,cancer,0.008
 user_parameters:
   number_of_cells: {type: int, value: 0}

@@ -7,7 +7,16 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from physical_fixtures import geometry_model
-from physicell import LiquidEvent, Model, PlateSurface, Snapshot, SurfaceGas, WellFluid, WellGeometry
+from physicell import (
+    InlinePositions,
+    LiquidEvent,
+    Model,
+    PlateSurface,
+    Snapshot,
+    SurfaceGas,
+    WellFluid,
+    WellGeometry,
+)
 from physicell.fluid import liquid_receipts
 from physicell.study_profiles import read_input
 from physicell.well_observations import local_field_readings
@@ -17,7 +26,6 @@ from resident_well import simulate
 from well_cases import frames, run_case
 
 pytestmark = pytest.mark.gpu
-HERE = ROOT / "examples/flat_well"
 GEOMETRY_CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#geometry-controls"
 MEASURED = ROOT / "tests/fixtures/wells/native/meniscus.yaml"
 CLI = ROOT / "project_gpu"
@@ -57,7 +65,7 @@ def test_narrow_wet_edge_has_a_single_transport_address(tmp_path, scheduled):
         write_model(data, path)
         simulate(path, tmp_path / "native")
     else:
-        data["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=cells.name)
+        data["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, folder=str(tmp_path), filename=cells.name)
         run_case(tmp_path / "case", CLI, Model(settings=data), 8)
     native = tmp_path / "native" if scheduled else tmp_path / "case/native"
     first = Snapshot(native / "output00000001.json")
@@ -148,7 +156,7 @@ def test_rejects_bad_geometry_and_outside_placements(tmp_path, how):
     cells = tmp_path / "dry.csv"
     cells.write_text("x,y,z,type\n250,50,0,probe\n")
     if how == "initial":
-        model["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=cells.name)
+        model["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, folder=str(tmp_path), filename=cells.name)
     elif how == "scheduled":
         model["cell_insertions"] = [dict(time=1, positions=str(cells))]
     elif how == "negative":
@@ -191,12 +199,10 @@ def test_disk_in_renewal_study_preserves_requested_grid_and_footprint(tmp_path):
         study = study.with_profile(ROOT / profile)
     study = renewal_with_tracer(profile=ROOT / d["tracer_profile"], study=study)
     protocol = study.protocol
-    positions = d["positions"][0]
-    with (HERE / positions).open() as source:
-        cell_count = sum(1 for _ in csv.DictReader(source))
+    positions = InlinePositions(**d["positions"])
+    cell_count = sum(1 for _ in csv.DictReader(positions.csv_data.splitlines()))
     gas = SurfaceGas.read(d["surface_gases"][0])
-    from physicell import LiquidEvent
-    protocol = replace(protocol, positions=str(HERE / positions), plated_cells=cell_count,
+    protocol = replace(protocol, positions=positions, plated_cells=cell_count,
                        end_min=d["end_min"], exchanges=tuple(e for e in protocol.exchanges if e.time_min < d["end_min"]),
                        liquid_events=tuple(LiquidEvent.read(op) for op in d["liquid_events"]),
                        wells=tuple(w for w in protocol.wells if w.name == w.control),

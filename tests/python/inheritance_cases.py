@@ -7,14 +7,13 @@ from itertools import chain, product
 from statistics import mean
 
 import numpy as np
-from physicell import Model
+from physicell import InlinePositions, Model
 from physicell.founders import FounderPlan, materialize_founder_csv
 from physicell.lineage import WellHistory, read_events
 from physicell.study_profiles import canonical, read_input
 from resident_cases import ROOT
 from well_cases import frames
 
-HERE = ROOT / "examples/flat_well"
 CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#inheritance-controls"
 
 
@@ -38,9 +37,9 @@ def models(c, output):
     for label, mode in (("frozen", "whole_rows"), ("shuffled", "within_stratum_shuffle")):
         plate = (output / f"{label}.csv").resolve()
         plan = FounderPlan.read(dict(c["founders"], mode=mode, output=str(plate)))
-        receipt = materialize_founder_csv(plan, c["positions"], plate, root=HERE)
+        receipt = materialize_founder_csv(plan, InlinePositions(**c["positions"]), plate, root=ROOT)
         plate.with_suffix(".json").write_text(canonical(asdict(receipt)))
-        settings["initial_conditions"]["cell_positions"].update(folder=str(plate.parent), filename=plate.name)
+        settings["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(plate))
         for joint, variable, seed in product((False, True), (False, True), c["seeds"]):
             if joint != variable or label == "shuffled":
                 continue

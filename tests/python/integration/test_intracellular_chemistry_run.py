@@ -1,6 +1,7 @@
 """Exercise the complete chemistry path through the native CLI."""
 
 import csv
+import io
 import math
 import struct
 from itertools import zip_longest
@@ -242,7 +243,7 @@ def test_python_authored_branches_share_supply_and_seed_imported_phase(tmp_path)
     model.settings.pop("medium_schedule")
     positions = tmp_path / "cells.csv"
     positions.write_text("x,y,z,type,phase_elapsed,phase_index\n0,0,0,cancer,0.75,2\n")
-    model.settings["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=positions.name)
+    model.settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, folder=str(tmp_path), filename=positions.name)
     # Both reactions request 1 fmol. Only the combined reaction also needs B.
     weights = {"A": 1}
     network = IntracellularChemistry(
@@ -603,7 +604,7 @@ def test_resting_cell_death_relocation_and_scheduled_inheritance(tmp_path):
     initial, insertion = tmp_path / "initial.csv", tmp_path / "insert.csv"
     initial.write_text("x,y,z,type\n-60,0,0,dying\n60,0,0,cancer\n")
     insertion.write_text("x,y,z,type\n-60,0,0,cancer\n0,0,0,unregulated\n")
-    settings["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=initial.name)
+    settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, folder=str(tmp_path), filename=initial.name)
     settings["cell_insertions"] = [{"time": 1.5, "positions": str(insertion)}]
     model = tmp_path / "relocation.yaml"
     write_model(settings, model)
@@ -738,7 +739,7 @@ def test_recovery_enzymes_separate_activation_and_excision_in_the_same_well(tmp_
         "70,30,0,epithelial,1,0,0.0003,0\n"
         "30,70,0,epithelial,1,0,0.0003,0.0001\n"
     )
-    model.settings["initial_conditions"]["cell_positions"]["filename"] = str(plate)
+    model.settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, filename=str(plate))
     path = tmp_path / "enzymes.yaml"
     path.write_text(model.to_yaml())
     frames = _run(path, tmp_path / "enzymes")
@@ -978,7 +979,7 @@ def test_measured_fork_carryover_and_scheduled_cells_share_one_budget(tmp_path):
     plated.write_text(header + "20,20,0,epithelial,0.01,4,0.001,0.5,10,1\n")
     inserted = tmp_path / "added.csv"
     inserted.write_text(header + "70,70,0,epithelial,0.03,6,0,0,0,1\n")
-    settings["initial_conditions"]["cell_positions"].update(filename=str(plated))
+    settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, filename=str(plated))
     settings["cell_insertions"] = [{"time": 0.5, "positions": str(inserted)}]
     path = tmp_path / "carryover.yaml"
     path.write_text(model.to_yaml())
@@ -1022,7 +1023,7 @@ def test_pending_execution_restarts_once_in_a_mixed_well_and_interrupting_releas
         plated.write_text("x,y,z,type\n20,20,0,bystander\n")
         inserted.write_text("x,y,z,type,pool_fmol.BAX_pore,pool_fmol.BAX,pool_fmol.parent,phase_index,phase_elapsed\n"
                             "70,70,0,epithelial,0.00005,0,0.001,3,44\n")
-        cfg["initial_conditions"]["cell_positions"].update(filename=str(plated))
+        cfg["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, filename=str(plated))
         cfg["cell_insertions"] = [{"time": 1.25, "positions": str(inserted)}]
         path, run = tmp_path / f"mode-{blocked}.yaml", tmp_path / f"run-{blocked}"
         path.write_text(model.to_yaml())
@@ -1058,7 +1059,7 @@ def test_native_validation_rejects_fabricated_progress_ambiguous_kinases_and_mis
     path = tmp_path / "invalid.yaml"
     seed = tmp_path / "measurements.csv"
     settings = model.settings
-    settings["initial_conditions"]["cell_positions"].update(filename=str(seed))
+    settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, filename=str(seed))
 
     def reject(reason):
         path.write_text(model.to_yaml())
@@ -1121,7 +1122,7 @@ def test_membrane_contacts_use_intersection_before_mechanics_and_resume_on_the_n
     # Radius is about 8.4 microns. The third cell is inside the adhesion range only.
     seed = tmp_path / "touch.csv"
     seed.write_text("x,y,z,type\n20,50,0,epithelial\n35,50,0,epithelial\n54,50,0,epithelial\n")
-    settings["initial_conditions"]["cell_positions"].update(filename=str(seed))
+    settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, filename=str(seed))
     settings["overall"]["max_time"] = 0.625
     path, checkpoint = tmp_path / "touch.yaml", tmp_path / "touch.pc"
     path.write_text(model.to_yaml())
@@ -1364,7 +1365,7 @@ def test_reversible_carrier_shares_one_voxel_and_washes_out(tmp_path):
             dict(time=4, substrate="competitor", fraction=1, concentration=0)]
         plate = tmp_path / "plate.csv"
         plate.write_text("x,y,z,type\n-10,0,0,cancer\n10,0,0,cancer\n")
-        settings["initial_conditions"]["cell_positions"]["filename"] = str(plate)
+        settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, filename=str(plate))
         phenotype = settings["cell_definitions"][0]["phenotype"]
         phenotype["metabolism"] = Metabolism(uptake=(), membrane=[MembraneExchange(
             substrate="compound", transport_only=True, kin=0, kout=0,
@@ -1404,7 +1405,7 @@ def test_named_break_repair_controls_checkpoint_and_replay(tmp_path):
             regulators=[dict(source="lesion", name="breaks", units="lesions", half=2, effect="activate", hill=1)])]
         plate = tmp_path / "damage.csv"
         plate.write_text("x,y,z,type,dna_lesions.breaks\n0,0,0,cancer,8\n")
-        settings["initial_conditions"]["cell_positions"]["filename"] = str(plate)
+        settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, filename=str(plate))
         path, cp = tmp_path / (label + ".yaml"), tmp_path / (label + ".pc")
         write_model(settings, path)
         frames = _run(path, tmp_path / label, "--checkpoint", cp, "--checkpoint-interval", "5")
@@ -1489,14 +1490,14 @@ def test_damage_response_pulse_preserves_common_history_and_replays(tmp_path):
 
     model = damage_response_model()
     plate = tmp_path / "single.csv"
-    positions = model.input_root / model.settings["initial_conditions"]["cell_positions"]["filename"]
-    with positions.open() as src, plate.open("w") as dst:
+    positions = model.settings["initial_conditions"]["cell_positions"]["csv_data"]
+    with io.StringIO(positions) as src, plate.open("w") as dst:
         rows = csv.DictReader(src)
         writer = csv.DictWriter(dst, rows.fieldnames)
         writer.writeheader()
         writer.writerow(next(row for row in rows if row["phase_index"] == "1"))
     settings = model.settings
-    settings["initial_conditions"]["cell_positions"]["filename"] = str(plate)
+    settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, filename=str(plate))
     settings["overall"]["max_time"] = 38.5
     settings["save"]["full_data"]["interval"] = 1
     network = settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]

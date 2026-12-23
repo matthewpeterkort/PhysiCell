@@ -73,6 +73,12 @@ cell_definitions:
           commit_mM: 0.0004
         replication: {phase: 1, exit_phase: 2, nucleotide: dNTP, target_fmol: 0.01, rate_fmol_per_min: 0.002}
 initial_conditions:
-  cell_positions: {type: csv, enabled: true, folder: examples/flat_well, filename: spreading.csv}
+  cell_positions:
+    type: csv
+    enabled: true
+    csv_data: |
+      x,y,z,type
+      40,50,0,epithelial
+      60,50,0,epithelial
 user_parameters:
   number_of_cells: {type: int, value: 0}

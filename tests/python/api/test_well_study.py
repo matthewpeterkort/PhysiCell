@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
-from physicell import MembraneExchange, Model, ReactionRegulator
+from physicell import InlinePositions, MembraneExchange, Model, ReactionRegulator
 from physicell.lineage import Event, WellHistory, sister_contrasts
 from physicell.microscopy import (
     Reporter,
@@ -26,12 +26,16 @@ EXAMPLE = Path(__file__).resolve().parents[3] / "examples" / "flat_well"
 
 
 def test_paired_experiment_needs_only_one_yaml(tmp_path):
-    for name in ("study.yaml", "study_cells.csv"):
-        (tmp_path / name).write_bytes((EXAMPLE / name).read_bytes())
+    (tmp_path / "study.yaml").write_bytes((EXAMPLE / "study.yaml").read_bytes())
     study = WellStudy.from_yaml(tmp_path / "study.yaml")
     cases = list(study.resolve())
     assert [case.well.name for case in cases] == ["vehicle", "exposure"]
-    assert set(cases[0].inputs) == {"study.yaml", "study_cells.csv"}
+    assert set(cases[0].inputs) == {"study.yaml"}
+    assert cases[0].positions == "inline"
+    assert cases[0].plating_sha256 == cases[1].plating_sha256
+    plate = cases[0].model.settings["initial_conditions"]["cell_positions"]
+    assert plate["csv_data"] == study.protocol.positions.csv_data
+    assert "filename" not in plate
     chemistry = cases[0].model.get_cell_type("epithelial").phenotype.intracellular_chemistry
     assert "first_phosphate" in {reaction.name for reaction in chemistry.reactions}
 
@@ -318,13 +322,10 @@ def test_neighborhood_matrix_preserves_strata_and_crosses_depth_density(tmp_path
     with pytest.raises(ValueError, match="Local-field substrates"):
         ObservationPlan.read({**read_input(EXAMPLE / "study.yaml")["observation"],
                               "local_field_substrates": "mitogen"})
-    plates = EXAMPLE / "profiles/neighborhood"
-    fixed = plates / "fixed-1.csv"
-    permuted = plates / "within_phase_stratum-1.csv"
-    with fixed.open(newline="") as stream:
-        left = list(csv.DictReader(stream))
-    with permuted.open(newline="") as stream:
-        right = list(csv.DictReader(stream))
+    fixed = suite.arm("mixed-density-1-fixed-enabled").protocol.positions
+    permuted = suite.arm("mixed-density-1-within_phase_stratum-enabled").protocol.positions
+    left = list(csv.DictReader(fixed.csv_data.splitlines()))
+    right = list(csv.DictReader(permuted.csv_data.splitlines()))
     assert len(left) == len(right) == 64
     assert any((a["x"], a["y"]) != (b["x"], b["y"]) for a, b in zip(left, right, strict=True))
     for a, b in zip(left, right, strict=True):
@@ -458,6 +459,11 @@ def test_empirical_founders_keep_joint_rows_or_shuffle_only_within_strata(tmp_pa
                                       shuffle_receipt.field_source_rows["pool_fmol.B"], strict=True))
     assert joint_receipt.input_sha256[str(positions)] == fingerprint(positions)
     assert joint_receipt.input_sha256[str(table)] == fingerprint(table)
+    inline = replace(joint, table=None, table_csv=table.read_text(), output="inline.csv")
+    inline_receipt = materialize_founder_csv(
+        inline, InlinePositions(positions.read_text()), inline.output, root=tmp_path)
+    assert inline_receipt.output_sha256 == joint_receipt.output_sha256
+    assert inline_receipt.input_sha256 == {"inline": fingerprint(positions), "table_csv": fingerprint(table)}
 
 
 def test_founder_rejects_unknown_fields_invalid_units_and_existing_writers(tmp_path):
@@ -512,7 +518,6 @@ def test_founder_plan_materializes_initial_and_scheduled_native_csvs(tmp_path):
 
 def test_founder_plan_is_read_from_study_yaml_and_handed_to_native_csv_loader(tmp_path):
     raw = yaml.safe_load((EXAMPLE / "study.yaml").read_text())
-    raw["protocol"]["positions"] = str((EXAMPLE / raw["protocol"]["positions"]).resolve())
     raw["protocol"]["founders"] = {
         "source": "synthetic", "mode": "lognormal", "cell_type": "epithelial", "seed": 109,
         "output": str(tmp_path / "founder-plate.csv"),

@@ -167,11 +167,24 @@ validates all resolved YAML with the same executable before starting any well.
 
 ## Specify the cells at plating
 
-Set `protocol.positions` to the CSV path relative to the study. Its first
-four columns must be `x,y,z,type`. Set `plated_cells` to the number of rows
-excluding the header. The [starting plate](../examples/flat_well/study_cells.csv)
-also sets phase, elapsed time, molecular pools and replication state.
-Use `protocol.replicate_inputs` for separate plating files or seed lists.
+Put the starting plate in `protocol.positions.csv_data`. An external CSV
+path relative to the study also works. The first four columns must be
+`x,y,z,type`. Set `plated_cells` to the number of rows excluding the header.
+The [paired study](../examples/flat_well/study.yaml) also sets phase, elapsed
+time, molecular pools and replication state in its starting plate. Use
+`protocol.replicate_inputs` for separate plates or seed lists. For empirical founder sampling,
+`protocol.founders.table_csv` embeds the input table using the same columns
+as the external `table` option.
+
+```yaml
+protocol:
+  plated_cells: 2
+  positions:
+    csv_data: |
+      x,y,z,type
+      20,20,0,epithelial
+      80,80,0,epithelial
+```
 
 ## Interpret the readouts
 

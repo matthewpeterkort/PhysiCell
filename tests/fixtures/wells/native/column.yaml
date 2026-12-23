@@ -44,6 +44,11 @@ cell_definitions:
         membrane:
           - {substrate: oxygen, kin: 200, kout: 0, initial_concentration: 0, transport_only: true, lysis_release_fraction: 1}
 initial_conditions:
-  cell_positions: {type: csv, enabled: true, folder: examples/flat_well, filename: column.csv}
+  cell_positions:
+    type: csv
+    enabled: true
+    csv_data: |
+      x,y,z,type
+      50,50,0,sensor
 user_parameters:
   number_of_cells: {type: int, value: 0}

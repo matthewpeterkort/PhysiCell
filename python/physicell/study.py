@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import math
 import re
 from collections.abc import Mapping
@@ -12,6 +13,7 @@ from pathlib import Path
 
 from .assay import FieldOfView, _enabled, _steps, _validate_seeds
 from .composition.sources import resolve_input
+from .config import InlinePositions
 from .experiments.execution import PreparedStudy as PreparedStudy
 from .experiments.execution import prepare_study
 from .extracellular import ExtracellularChemistry
@@ -60,22 +62,35 @@ class Exchange:
             raise ValueError("Invalid time, replacement fraction or medium concentration")
 
 
+def _read_positions(value):
+    if isinstance(value, Mapping):
+        return InlinePositions(**value)
+    return value
+
+
+def _validate_positions(value):
+    if value is not None and not isinstance(value, InlinePositions) and (
+        not isinstance(value, str) or not value.strip()
+    ):
+        raise ValueError("Positions require a nonempty path or inline CSV")
+
+
 @dataclass(frozen=True, kw_only=True)
 class ReplicateInput:
     """Optional starting positions and simulation seeds for one biological replicate."""
 
-    positions: str | None = None
+    positions: str | InlinePositions | None = None
     seeds: tuple[int, ...] | None = None
 
     def __post_init__(self):
-        if self.positions is not None and (not isinstance(self.positions, str) or not self.positions.strip()):
-            raise ValueError("A replicate positions input must be a nonempty path")
+        _validate_positions(self.positions)
         if self.seeds is not None:
             _validate_seeds(self.seeds)
 
     @classmethod
     def read(cls, data):
-        return cls(**{**data, "seeds": tuple(data["seeds"]) if data.get("seeds") is not None else None})
+        return cls(**{**data, "positions": _read_positions(data.get("positions")),
+                      "seeds": tuple(data["seeds"]) if data.get("seeds") is not None else None})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -111,7 +126,7 @@ class WellProtocol:
     evidence: Evidence
     initial_nM: Mapping[str, float] | None = None
     replicate_inputs: Mapping[str, ReplicateInput] = field(default_factory=dict)
-    positions: str | None = None
+    positions: str | InlinePositions | None = None
     mesh_xy: tuple[int, int] = (1, 1)
     mixing: str = "vertically_mixed"
     gas_transfer: tuple[GasTransfer, ...] = ()
@@ -127,6 +142,7 @@ class WellProtocol:
     extracellular_chemistry: ExtracellularChemistry | None = None
 
     def __post_init__(self):
+        _validate_positions(self.positions)
         if (not self.name or not self.revision or type(self.liquid_layers) is not int or self.liquid_layers < 1
                 or self.mixing != ("vertically_mixed" if self.liquid_layers == 1 else "depth_resolved")):
             raise ValueError("Declare a versioned well with matching mixing and liquid_layers")
@@ -198,7 +214,8 @@ class WellProtocol:
 
     @classmethod
     def read(cls, data):
-        return cls(**{**data, "volumes_ml": tuple(data["volumes_ml"]),
+        return cls(**{**data, "positions": _read_positions(data.get("positions")),
+                      "volumes_ml": tuple(data["volumes_ml"]),
                       "mesh_xy": tuple(data.get("mesh_xy", (1, 1))),
                       "gas_transfer": tuple(GasTransfer(**x) for x in data.get("gas_transfer", ())),
                       "surface_gases": tuple(SurfaceGas.read(g) for g in data.get("surface_gases", ())),
@@ -438,7 +455,7 @@ class WellStudy:
             files = {str(root / key): sha for key, sha in files.items()}
             protocol = data["protocol"]
             for record in (protocol, *protocol["replicate_inputs"].values()):
-                if "positions" in record:
+                if isinstance(record.get("positions"), str):
                     record["positions"] = str(root / record["positions"])
             if founders := protocol.get("founders"):
                 if "table" in founders:
@@ -514,8 +531,13 @@ class WellStudy:
         for name, checksum in files.items():
             if fingerprint(self.input_root / name) != checksum:
                 raise ValueError(f"Study input changed after loading: {name}")
-        positions_names = {self.protocol.positions} if self.protocol.positions else set()
-        positions_names.update(record.positions for record in self.protocol.replicate_inputs.values() if record.positions)
+        sources = {self.protocol.positions}
+        sources.update(record.positions for record in self.protocol.replicate_inputs.values())
+        positions_names = {source for source in sources if isinstance(source, str)}
+        for source in sources:
+            if isinstance(source, InlinePositions):
+                with io.StringIO(source.csv_data) as stream:
+                    self._validate_plate_rows(stream)
         names = set(positions_names)
         scheduled_names = set()
         if self.protocol.founders is not None:
@@ -530,12 +552,15 @@ class WellStudy:
             files[name] = fingerprint(path)
             if name in positions_names:
                 with path.open(newline="", encoding="utf-8-sig") as stream:
-                    rows = csv.reader(stream)
-                    if next(rows, [])[:4] != ["x", "y", "z", "type"]:
-                        raise ValueError("Plating CSV must begin with x,y,z,type")
-                    if sum(bool(row) for row in rows) != self.protocol.plated_cells:
-                        raise ValueError("Plated count or positions rows do not match the protocol")
+                    self._validate_plate_rows(stream)
         return files
+
+    def _validate_plate_rows(self, stream):
+        rows = csv.reader(stream)
+        if next(rows, [])[:4] != ["x", "y", "z", "type"]:
+            raise ValueError("Plating CSV must begin with x,y,z,type")
+        if sum(bool(row) for row in rows) != self.protocol.plated_cells:
+            raise ValueError("Plated count or positions rows do not match the protocol")
 
     def resolve(self):
         p, plan = self.protocol, self.observation
@@ -611,7 +636,8 @@ class WellStudy:
                 override = p.replicate_inputs.get(replicate)
                 positions = override.positions if override and override.positions is not None else p.positions
                 seeds = override.seeds if override and override.seeds is not None else self.seeds
-                plating_sha256 = files.get(positions) if positions else None
+                plating_sha256 = (hashlib.sha256(positions.csv_data.encode("utf-8")).hexdigest()
+                                  if isinstance(positions, InlinePositions) else files.get(positions))
                 founder_receipt = None
                 if p.founders is not None and positions is not None:
                     output = p.founders.output
@@ -745,7 +771,8 @@ class WellStudy:
                     evidence = dict(coverage)
                     if any(x.evidence.status not in {"measured", "derived"} for x in (p, plan)):
                         evidence["status"] = "open"
-                    yield ResolvedWell(model, well, volume, variant, seed, positions, plated_cells, plating_sha256,
+                    source = "inline" if isinstance(positions, InlinePositions) else positions
+                    yield ResolvedWell(model, well, volume, variant, seed, source, plated_cells, plating_sha256,
                                        evidence, dict(files), tuple(founder_receipts[well.replicate]))
 
     def run(self, output, *, executable, backend, revision, capacity, diagnostic=False, checkpoint_interval=None,

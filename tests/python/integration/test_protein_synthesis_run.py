@@ -260,7 +260,7 @@ def test_two_cells_cannot_translate_more_than_the_field_supplies(tmp_path):
     data, p, ch, production = _model()
     positions = tmp_path / "two.csv"
     positions.write_text("x,y,z,type\n-8,0,0,cancer\n8,0,0,cancer\n")
-    data["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=positions.name)
+    data["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, folder=str(tmp_path), filename=positions.name)
     data["microenvironment_setup"]["substrates"][0]["initial_condition"] = 0.01
     ch["species"][0] = dict(name="aa", substrate="compound")
     ch["reactions"] = []
@@ -644,7 +644,7 @@ def test_s_phase_supply_rescues_copying_without_advancing_entry(tmp_path):
         data["overall"]["max_time"] = 2399.5
         data["medium_schedule"] = [r for r in data["medium_schedule"] if r["time"] < 2400]
         data["save"]["full_data"]["interval"] = 120
-        data["initial_conditions"]["cell_positions"]["filename"] = str(seed)
+        data["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, filename=str(seed))
         chemistry = data["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
         reactions = {r["name"]: r for r in chemistry["reactions"]}
         reactions["reduction"]["phase"] = 1

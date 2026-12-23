@@ -144,7 +144,7 @@ def test_attachment_distributions_match_three_state_master_equation(tmp_path):
     model = _arm("ordinary")
     plate = tmp_path / "m.csv"
     plate.write_text("x,y,z,type,phase_index,dna_nucleotide_fmol\n" + "0,0,0,cancer,3,0.016\n" * size)
-    model.settings["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=plate.name)
+    model.settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, folder=str(tmp_path), filename=plate.name)
     model.settings["overall"]["max_time"] = 1.5
     c = _chemistry(model)
     c["mitosis"].update(attachment_per_min=1.5, detachment_per_min=0.2, reference_units=groups,

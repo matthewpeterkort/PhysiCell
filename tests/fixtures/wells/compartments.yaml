@@ -41,6 +41,11 @@ cell_definitions:
             regulators: [{source: species, name: N, effect: activate, half: 0.01, units: mM, hill: 1}]
         molecular_checkpoint: {phase: 0, next_phase: 1, mode: molecular, activity: N, pause_mM: 0.001, resume_mM: 0.002, commit_mM: 0.0075}
 initial_conditions:
-  cell_positions: {type: csv, enabled: true, folder: examples/flat_well, filename: mechanistic_cells.csv}
+  cell_positions:
+    type: csv
+    enabled: true
+    csv_data: |
+      x,y,z,type
+      0,0,0,cancer
 user_parameters:
   number_of_cells: {type: int, value: 0}

@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from physicell import Model
+from physicell import InitialConditions, Model
 from physicell.study import WellStudy
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -19,5 +19,5 @@ def dck_model(positions=None):
     """Load the synthetic purified-dCK model, optionally overriding its plating CSV."""
     model = Model.from_yaml(FIXTURES / "dck_assay.yaml", input_root=ROOT)
     if positions is not None:
-        model.settings["initial_conditions"]["cell_positions"]["filename"] = str(positions)
+        model.configure_initial_conditions(InitialConditions(positions=positions))
     return model

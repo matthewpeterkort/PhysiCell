@@ -1,5 +1,0 @@
-x,y,z,type,phase_index,phase_elapsed,pool_fmol.dCTP,replication_fraction,dna_nucleotide_fmol
-30,30,0,epithelial,0,0,0.08,0,0
-70,30,0,epithelial,1,60,0.10,0.10,0.41
-30,70,0,epithelial,1,20,0.06,0.02,0.09
-70,70,0,epithelial,3,35,0.08,0,4.085

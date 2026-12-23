@@ -1352,7 +1352,7 @@ uses synthetic coefficients and exercises dosing and washout.
 | YAML path | Support and effect |
 | --- | --- |
 | `user_parameters.number_of_cells.{type,value}` | Required. Use `type: int` and the number of randomly generated cells **per cell type**. Use zero for CSV-only initialization. |
-| `initial_conditions.cell_positions.{enabled,type,folder,filename}` | Supported for `csv`. Use the bundled [cell CSV](../examples/tumor_immune/cells.csv) as a format example. Detailed CSVs can set per-cell uptake, secretion targets, net export, adhesion affinities, attachment limits, and other supported behavior and custom values. |
+| `initial_conditions.cell_positions.{enabled,type,folder,filename,csv_data}` | Supported for `csv`. Set `csv_data` to inline CSV text or specify a `filename` with an optional `folder`. In Python, pass `InitialConditions(positions=InlinePositions(csv_text))` for inline rows. Use the bundled [cell CSV](../examples/tumor_immune/cells.csv) as a format example. Detailed CSVs can set per-cell uptake, secretion targets, net export, adhesion affinities, attachment limits, and other supported behavior and custom values. |
 | `cell_definitions[].initial_parameter_distributions.enabled` and `distributions[].{enabled,behavior,type,check_base}` | Limited to supported initial overrides. Both `enabled` fields and `check_base` default to true when absent. `check_base` enables checking the configured base behavior against the sampling range. |
 | `distributions[].{min,max,mu,sigma,lower_bound,upper_bound}` | Use `min` and `max` for `Uniform` or `LogUniform`. Use `mu` and `sigma` for `Normal`, `LogNormal` or `Log10Normal`, with optional truncation bounds. Normal distributions require positive `sigma` and an open sampling interval. |
 
@@ -1375,7 +1375,7 @@ The [six-pair example](../examples/immune_heterogeneity/README.md) shows how to 
 
 ## Cell behavior rules
 
-`cell_rules[].{enabled,protocol,version,format,folder,filename}` loads a CSV ruleset. Enable it and provide a filename. The defaults for enabled sets are `CBHG`, `3.0` and `csv`. Each row gives cell type, signal, direction, behavior, response endpoint, half-max, Hill power and the numeric apply-to-dead flag. For example: `tumor,pressure,decreases,cycle entry,0,0.25,3,0`.
+`cell_rules[].{enabled,protocol,version,format,folder,filename,csv_data}` loads a CSV ruleset. Enable it and provide inline CSV text in `csv_data` or set `filename` with an optional `folder`. The defaults for enabled sets are `CBHG`, `3.0` and `csv`. Each row gives cell type, signal, direction, behavior, response endpoint, half-max, Hill power and the numeric apply-to-dead flag. For example: `tumor,pressure,decreases,cycle entry,0,0.25,3,0`.
 
 | Kind | Supported names |
 | --- | --- |

@@ -115,7 +115,10 @@ struct Initial_Tissue
 {
 	std::size_t cells_per_type{};
 	std::optional<std::string> positions;
+	std::optional<std::string> positions_csv;
 	std::vector<Initial_Distribution> distributions;
+
+	bool has_positions() const { return positions.has_value() || positions_csv.has_value(); }
 };
 
 std::pair<double, double> normal_sampling_interval(const Initial_Distribution& distribution);

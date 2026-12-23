@@ -218,7 +218,6 @@ class TestPythonBindings:
         directory = tmp_path
         fixture = ROOT / "tests/fixtures/growing"
         config = yaml.safe_load((fixture / "model.yaml").read_text())
-        config["initial_conditions"]["cell_positions"]["folder"] = str(fixture)
         phenotype = config["cell_definitions"][0]["phenotype"]
         phenotype["cycle"]["phase_transition_rates"][0]["value"] = 1.0
         phenotype["motility"]["options"]["enabled"] = True
@@ -330,7 +329,7 @@ class TestPythonBindings:
         config["save"]["full_data"]["interval"] = 360
         for axis in "xyz":
             config["domain"].update({f"{axis}_min": -500, f"{axis}_max": 500})
-        config["initial_conditions"]["cell_positions"]["folder"] = str(directory)
+        config["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(directory / "cells.csv"))
         phenotype = config["cell_definitions"][0]["phenotype"]
         phenotype["cycle"]["phase_transition_rates"][0]["value"] = 0.003
         phenotype["death"][0]["death_rate"] = 0.003
@@ -359,7 +358,7 @@ class TestPythonBindings:
         config["overall"]["max_time"] = 0.5
         for axis in "xyz":
             config["domain"].update({f"{axis}_min": -500, f"{axis}_max": 500})
-        config["initial_conditions"]["cell_positions"]["folder"] = str(directory)
+        config["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(directory / "cells.csv"))
         cell = config["cell_definitions"][0]
         cell["phenotype"]["cycle"]["phase_transition_rates"][0]["value"] = 0.01
         cell["phenotype"]["death"][0]["death_rate"] = 0.01

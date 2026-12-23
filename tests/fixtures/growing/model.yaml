@@ -63,6 +63,43 @@ cell_definitions:
           uptake_rate: 0.2
           net_export_rate: 0
 initial_conditions:
-  cell_positions: {type: csv, enabled: true, folder: ".", filename: cells.csv}
+  cell_positions:
+    type: csv
+    enabled: true
+    csv_data: |
+      x,y,z,type
+      -32,0,0,spheroid
+      -16,-16,-16,spheroid
+      -16,-16,0,spheroid
+      -16,-16,16,spheroid
+      -16,0,-16,spheroid
+      -16,0,0,spheroid
+      -16,0,16,spheroid
+      -16,16,-16,spheroid
+      -16,16,0,spheroid
+      -16,16,16,spheroid
+      0,-32,0,spheroid
+      0,-16,-16,spheroid
+      0,-16,0,spheroid
+      0,-16,16,spheroid
+      0,0,-32,spheroid
+      0,0,-16,spheroid
+      0,0,0,spheroid
+      0,0,16,spheroid
+      0,0,32,spheroid
+      0,16,-16,spheroid
+      0,16,0,spheroid
+      0,16,16,spheroid
+      0,32,0,spheroid
+      16,-16,-16,spheroid
+      16,-16,0,spheroid
+      16,-16,16,spheroid
+      16,0,-16,spheroid
+      16,0,0,spheroid
+      16,0,16,spheroid
+      16,16,-16,spheroid
+      16,16,0,spheroid
+      16,16,16,spheroid
+      32,0,0,spheroid
 user_parameters:
   number_of_cells: {type: int, value: 0}

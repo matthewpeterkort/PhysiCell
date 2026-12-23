@@ -21,8 +21,66 @@ cell_definitions:
         - {code: 101, name: necrosis, death_rate: 0}
       volume: {total: 2494, nuclear: 540, fluid_fraction: 0.75}
 initial_conditions:
-  cell_positions: {type: csv, enabled: true, folder: examples/flat_well, filename: cells.csv}
+  cell_positions:
+    type: csv
+    enabled: true
+    csv_data: |
+      x,y,z,type
+      -120,-120,0,cancer
+      -80,-120,0,cancer
+      -40,-120,0,cancer
+      0,-120,0,cancer
+      40,-120,0,cancer
+      80,-120,0,cancer
+      120,-120,0,cancer
+      -120,-80,0,cancer
+      -80,-80,0,cancer
+      -40,-80,0,cancer
+      0,-80,0,cancer
+      40,-80,0,cancer
+      80,-80,0,cancer
+      120,-80,0,cancer
+      -120,-40,0,cancer
+      -80,-40,0,cancer
+      -40,-40,0,cancer
+      0,-40,0,cancer
+      40,-40,0,cancer
+      80,-40,0,cancer
+      120,-40,0,cancer
+      -120,0,0,cancer
+      -80,0,0,cancer
+      -40,0,0,cancer
+      0,0,0,cancer
+      40,0,0,cancer
+      80,0,0,cancer
+      120,0,0,cancer
+      -120,40,0,cancer
+      -80,40,0,cancer
+      -40,40,0,cancer
+      0,40,0,cancer
+      40,40,0,cancer
+      80,40,0,cancer
+      120,40,0,cancer
+      -120,80,0,cancer
+      -80,80,0,cancer
+      -40,80,0,cancer
+      0,80,0,cancer
+      40,80,0,cancer
+      80,80,0,cancer
+      120,80,0,cancer
+      -120,120,0,cancer
+      -80,120,0,cancer
+      -40,120,0,cancer
+      0,120,0,cancer
+      40,120,0,cancer
+      80,120,0,cancer
+      120,120,0,cancer
 user_parameters:
   number_of_cells: {type: int, value: 0}
 cell_rules:
-  - {enabled: true, protocol: CBHG, version: "3.0", format: csv, folder: examples/flat_well, filename: rules.csv}
+  - enabled: true
+    protocol: CBHG
+    version: "3.0"
+    format: csv
+    csv_data: |
+      cancer,demo_compound,increases,apoptosis,0.03,1,2,0

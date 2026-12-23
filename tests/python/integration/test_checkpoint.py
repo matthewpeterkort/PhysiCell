@@ -138,7 +138,7 @@ def test_seeded_phase_has_the_same_volume_targets_as_normal_entry(tmp_path, code
         "code": code, "initial_phase": 1,
         "phase_durations": [{"index": i, "value": 0.125, "fixed_duration": True} for i in range(phase_count)],
     }
-    model["initial_conditions"]["cell_positions"]["folder"] = str(tmp_path)
+    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
     positions = ["x,y,z,type,phase_index", "-80,0,0,spheroid"]
     positions += [f"{40 * i - 40},0,0,spheroid,{i}" for i in range(phase_count)]
     (tmp_path / "cells.csv").write_text("\n".join(positions) + "\n")
@@ -173,7 +173,7 @@ def test_phase_age_controls_exit_and_lineage_without_chemistry(tmp_path):
             {"index": 2, "value": 0.125, "fixed_duration": True},
         ],
     }
-    model["initial_conditions"]["cell_positions"]["folder"] = str(tmp_path)
+    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
     (tmp_path / "cells.csv").write_text("x,y,z,type,phase_elapsed\n-40,0,0,spheroid,0\n40,0,0,spheroid,5\n")
     path, output, state = tmp_path / "model.yaml", tmp_path / "out", tmp_path / "state.pc"
     write_model(model, path)
@@ -259,7 +259,7 @@ def attack_model(directory):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
     model["overall"].update(max_time="0.125", dt_phenotype="0.125", dt_mechanics="0.125")
     model["save"]["full_data"]["interval"] = "0.125"
-    model["initial_conditions"]["cell_positions"]["folder"] = str(directory)
+    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(directory / "cells.csv"))
     actor = deepcopy(model["cell_definitions"][0])
     actor.update(name="actor", ID="1")
     actor["phenotype"]["cell_interactions"] = {
@@ -365,7 +365,7 @@ def test_mechanics_uses_actual_interval_after_restart(tmp_path):
     model = read_model(ROOT / "tests/fixtures/growing/model.yaml")
     model["overall"].update(max_time="0.25", dt_mechanics="0.2")
     model["save"]["full_data"]["interval"] = "0.125"
-    model["initial_conditions"]["cell_positions"]["folder"] = str(tmp_path)
+    model["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(tmp_path / "cells.csv"))
     start_x = 113.0
     (tmp_path / "cells.csv").write_text(f"x,y,z,type\n{start_x},0,0,spheroid\n")
     filename = tmp_path / "model.yaml"

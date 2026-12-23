@@ -61,6 +61,12 @@ cell_definitions:
         division: inherit
         death: retain
 initial_conditions:
-  cell_positions: {type: csv, enabled: true, folder: examples/flat_well, filename: attachment.csv}
+  cell_positions:
+    type: csv
+    enabled: true
+    csv_data: |
+      x,y,z,type
+      25,50,0,suspended
+      75,50,0,bound
 user_parameters:
   number_of_cells: {type: int, value: 0}

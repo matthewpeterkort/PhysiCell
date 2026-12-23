@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import math
 import random
 import tempfile
 from collections import defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
+from .config import InlinePositions
 from .study_profiles import fingerprint
 
 _KNOWN_UNITS = {
@@ -70,6 +72,7 @@ class FounderPlan:
     cell_type: str
     fields: Mapping[str, FounderField]
     table: str | None = None
+    table_csv: str | None = None
     condition: str | None = None
     strata: tuple[str, ...] = ()
     scheduled_outputs: Mapping[str, str] = field(default_factory=dict)
@@ -146,7 +149,7 @@ class FounderPlan:
             if expected is not None and value.unit not in expected:
                 raise ValueError(f"Founder field {name!r} requires units {sorted(expected)}")
         if self.source == "synthetic":
-            if self.table is not None or self.condition is not None or self.strata:
+            if self.table is not None or self.table_csv is not None or self.condition is not None or self.strata:
                 raise ValueError("Synthetic founder inputs do not use empirical table metadata")
             for name, value in self.fields.items():
                 if value.mean is None:
@@ -158,7 +161,11 @@ class FounderPlan:
                 if self.mode == "constant_mean" and (value.cv is not None or value.zero_fraction is not None):
                     raise ValueError("A constant mean plate takes only explicit means, not spread parameters")
         else:
-            if not isinstance(self.table, str) or not self.table.strip() or not isinstance(self.condition, str) or not self.condition.strip():
+            if (self.table is None) == (self.table_csv is None):
+                raise ValueError("Supply exactly one empirical founder table path or table_csv")
+            table = self.table if self.table is not None else self.table_csv
+            if (not isinstance(table, str) or not table.strip()
+                    or not isinstance(self.condition, str) or not self.condition.strip()):
                 raise ValueError("Empirical founder inputs require a table and source condition")
             if any(value.cv is not None or value.zero_fraction is not None for value in self.fields.values()):
                 raise ValueError("Empirical founder fields do not take synthetic distribution parameters")
@@ -202,8 +209,10 @@ def _derived_seed(seed: int, key: str) -> int:
     return int.from_bytes(hashlib.sha256(payload).digest()[:8], "big")
 
 
-def _read_csv(path: Path, label: str):
-    with path.open(newline="", encoding="utf-8-sig") as stream:
+def _read_csv(source: Path | str, label: str):
+    stream = (source.open(newline="", encoding="utf-8-sig") if isinstance(source, Path)
+              else io.StringIO(source))
+    with stream:
         reader = csv.DictReader(stream)
         if not reader.fieldnames or len(reader.fieldnames) != len(set(reader.fieldnames)):
             raise ValueError(f"{label} CSV needs unique column names")
@@ -296,7 +305,7 @@ def _draw(plan: FounderPlan, n: int, table_rows):
 
 def materialize_founder_csv(
     plan: FounderPlan,
-    positions_path: str | Path,
+    positions_path: str | Path | InlinePositions,
     output_path: str | Path,
     *,
     root: str | Path,
@@ -304,21 +313,25 @@ def materialize_founder_csv(
 ) -> FounderMaterialization:
     """Overlay sampled founder state on real native positions and return replay provenance."""
     root = Path(root).resolve()
-    positions = Path(positions_path)
-    positions = positions if positions.is_absolute() else root / positions
+    if isinstance(positions_path, InlinePositions):
+        positions = positions_path
+        inputs = {"inline": hashlib.sha256(positions.csv_data.encode("utf-8")).hexdigest()}
+    else:
+        positions = (root / positions_path).resolve(strict=True)
+        inputs = {str(positions): fingerprint(positions)}
     output = Path(output_path)
     output = output if output.is_absolute() else root / output
     table_path = None
     if plan.table:
         table_path = Path(plan.table)
         table_path = table_path if table_path.is_absolute() else root / table_path
-    positions = positions.resolve(strict=True)
     if table_path is not None:
         table_path = table_path.resolve(strict=True)
     output = output.resolve()
     if output in {positions, table_path}:
         raise ValueError("Founder output must not overwrite positions or the empirical source table")
-    columns, position_rows = _read_csv(positions, "Native positions")
+    columns, position_rows = _read_csv(
+        positions.csv_data if isinstance(positions, InlinePositions) else positions, "Native positions")
     if columns[:4] != ["x", "y", "z", "type"] or not position_rows:
         raise ValueError("Founder positions CSV must begin x,y,z,type and contain at least one cell")
     if any(row.get("type") != plan.cell_type for row in position_rows):
@@ -334,9 +347,9 @@ def materialize_founder_csv(
     if plan.mode == "within_stratum_shuffle" and len(plan.permutation_groups()) < 2:
         raise ValueError("Founder shuffle requires an independent contrast group")
     table_rows = []
-    inputs = {str(positions): fingerprint(positions)}
-    if table_path is not None:
-        table_columns, table_rows = _read_csv(table_path, "Empirical founder")
+    table = table_path if table_path is not None else plan.table_csv
+    if table is not None:
+        table_columns, table_rows = _read_csv(table, "Empirical founder")
         required = set(plan.fields) | set(plan.strata)
         if not required <= set(table_columns):
             raise ValueError(f"Empirical founder table is missing columns: {sorted(required - set(table_columns))}")
@@ -369,17 +382,15 @@ def materialize_founder_csv(
                     if volume <= 0:
                         raise ValueError(f"Expected a positive compartment volume at source row {index}")
                     row[name] = format(value * volume * 1e-3, ".17g")
-        inputs[str(table_path)] = fingerprint(table_path)
+        if table_path is not None:
+            inputs[str(table_path)] = fingerprint(table_path)
+        else:
+            inputs["table_csv"] = hashlib.sha256(plan.table_csv.encode("utf-8")).hexdigest()
 
     actual_seed = plan.seed if seed is None else seed
     if type(actual_seed) is not int or not 0 <= actual_seed < 2**64:
         raise ValueError("Founder materialization seed must be an unsigned 64-bit integer")
-    local_plan = plan if actual_seed == plan.seed else FounderPlan(
-        source=plan.source, mode=plan.mode, output=plan.output, seed=actual_seed, cell_type=plan.cell_type,
-        fields=plan.fields, table=plan.table, condition=plan.condition, strata=plan.strata,
-        scheduled_outputs=plan.scheduled_outputs, shuffle_groups=plan.shuffle_groups,
-        replication_target_fmol=plan.replication_target_fmol, chromosome_reference_units=plan.chromosome_reference_units,
-        linked_fields=plan.linked_fields)
+    local_plan = plan if actual_seed == plan.seed else replace(plan, seed=actual_seed)
     values, source_rows, field_source_rows = _draw(local_plan, n, table_rows)
     for name in plan.fields:
         if name not in columns:

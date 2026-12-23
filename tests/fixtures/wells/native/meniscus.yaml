@@ -42,6 +42,12 @@ cell_definitions:
         atp: {oxygen: oxygen, lactate: lactate, p_to_o2: 5, leak_weight: 0,
               atp_linked_fraction: 1, leak_fraction: 0, glycolytic_atp_per_lactate: 1}
 initial_conditions:
-  cell_positions: {type: csv, enabled: true, folder: examples/flat_well, filename: meniscus.csv}
+  cell_positions:
+    type: csv
+    enabled: true
+    csv_data: |
+      x,y,z,type
+      50,50,0,probe
+      150,50,0,probe
 user_parameters:
   number_of_cells: {type: int, value: 0}

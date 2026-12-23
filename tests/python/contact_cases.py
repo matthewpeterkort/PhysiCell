@@ -1,15 +1,16 @@
 """Cross physical contact, secretion and reception, then transfer a measured cell-free aliquot."""
 
 import csv
+import io
 import math
 from dataclasses import replace
 
-from physicell import ConditionedMedium, LiquidEvent, MediumTransfer, Model, WellFluid
+from physicell import ConditionedMedium, InitialConditions, LiquidEvent, MediumTransfer, Model, WellFluid
 from physicell.fluid import liquid_receipts
 from physicell.study_profiles import read_input
 from physicell.well_observations import write_rows
 from resident_cases import ROOT
-from well_cases import events, frames, records, run_case
+from well_cases import events, frames, run_case
 
 CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#communication-controls"
 
@@ -32,7 +33,7 @@ def culture(data, folder, *, release=True, sense=True, touching=False, contact=T
         reaction = next(r for r in chemistry["reactions"] if r["name"] == "activate_kinase")
         reaction["regulators"] = [r for r in reaction["regulators"] if r["source"] != "membrane_contacts"]
     positions = model.settings["initial_conditions"]["cell_positions"]
-    rows = records(model.input_root / positions["folder"] / positions["filename"])
+    rows = list(csv.DictReader(io.StringIO(positions["csv_data"])))
     if touching:
         rows[0]["x"] = float(rows[1]["x"]) - data["contact_separation_um"]
     if only:
@@ -42,7 +43,7 @@ def culture(data, folder, *, release=True, sense=True, touching=False, contact=T
         writer = csv.DictWriter(stream, rows[0])
         writer.writeheader()
         writer.writerows(rows)
-    positions.update(filename=path.name, folder=str(path.parent.resolve()))
+    model.configure_initial_conditions(InitialConditions(positions=path.resolve()))
     return model
 
 

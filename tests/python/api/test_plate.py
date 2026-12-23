@@ -3,8 +3,8 @@ from pathlib import Path
 
 import pytest
 from physicell import Model, PlateAttachment, PlateWash
+from physicell.experiments import StudySet
 from physicell.lineage import Event, WellHistory
-from physicell.study import WellStudy
 
 ROOT = Path(__file__).resolve().parents[3]
 WELLS = ROOT / "examples/flat_well"
@@ -34,10 +34,9 @@ def test_plate_inputs_roundtrip_and_validate_names_time_and_state(tmp_path):
 
 
 def test_plate_study_assigns_one_wash_for_all_fields():
-    study = WellStudy.from_yaml(WELLS / "study.yaml#baseline").with_profile(
-        WELLS / "study.yaml#plate-attachment")
+    study = StudySet.from_yaml(WELLS / "study.yaml#plate-controls").arm("fresh")
     wash = PlateWash(time=30, remove_suspended=1, remove_unbound=0.5, remove_attached=0)
-    study = replace(study, protocol=replace(study.protocol, positions="attachment_study.csv", plate_washes=(wash,)))
+    study = replace(study, protocol=replace(study.protocol, plate_washes=(wash,)))
     case = next(study.resolve())
     case.model.validate()
     assert len(case.model.settings["medium_schedule"]) == 2

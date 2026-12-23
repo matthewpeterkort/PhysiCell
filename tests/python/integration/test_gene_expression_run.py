@@ -140,7 +140,7 @@ def test_stationary_promoters_and_substep_refinement(tmp_path):
     path = tmp_path / "plate.csv"
     path.write_text("x,y,z,type\n" + "0,0,0,cancer\n" * size)
     model = Model.from_yaml(MODEL, input_root=ROOT)
-    model.settings["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=path.name)
+    model.settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, folder=str(tmp_path), filename=path.name)
     model.settings["overall"]["max_time"] = duration - 0.5
     chemistry = expression(model)
     chemistry["gene_expression"][0]["initial"] = "stationary"

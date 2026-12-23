@@ -106,8 +106,9 @@ def test_repeated_runs(tmp_path, pytestconfig):
 
     second = read_model(ROOT / "tests/fixtures/growing/model.yaml")
     second["options"]["random_seed"] = "41"
-    second["initial_conditions"]["cell_positions"]["folder"] = str(root)
-    second["initial_conditions"]["cell_positions"]["filename"] = "spheroid.csv"
+    second["initial_conditions"]["cell_positions"] = dict(
+        enabled=True, folder=str(root), filename="spheroid.csv"
+    )
     (root / "spheroid.csv").write_text(
         "x,y,z,type,nutrient secretion,migration speed\n16,0,0,spheroid,0.52,0.25\n"
     )

@@ -102,8 +102,19 @@ cell_definitions:
         capacity_regulators: [{source: maintenance_shortfall, units: none, half: 0.25, hill: 1, effect: inhibit}]
         solid_growth: {proteins: [bulk], solid_um3_per_fmol_residue: 0.1, nuclear_fraction: 0.25}
 cell_rules:
-  - {enabled: true, protocol: CBHG, version: '3.0', format: csv, folder: examples/flat_well, filename: acid-response.csv}
+  - enabled: true
+    protocol: CBHG
+    version: '3.0'
+    format: csv
+    csv_data: |
+      consumer,extracellular pH,increases,migration speed,0.5,6.9,32,0
 initial_conditions:
-  cell_positions: {type: csv, enabled: true, folder: examples/flat_well, filename: resource_control.csv}
+  cell_positions:
+    type: csv
+    enabled: true
+    csv_data: |
+      x,y,z,type
+      30,50,0,consumer
+      60,50,0,consumer
 user_parameters:
   number_of_cells: {type: int, value: 0}

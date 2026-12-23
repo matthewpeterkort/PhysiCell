@@ -29,6 +29,7 @@ from .config import (
     Cycle,
     DeathModel,
     InitialConditions,
+    InlinePositions,
     Mechanics,
     Motility,
     Phenotype,
@@ -227,6 +228,14 @@ def _resolve_filename(section: Any, root: Path, *, key: str = "filename", use_fo
                 section.pop("folder", None)
 
 
+def _validate_inline_csv(section, label):
+    if not isinstance(section, dict) or "csv_data" not in section or str(section.get("enabled", False)).lower() != "true":
+        return
+    data = section["csv_data"]
+    if not isinstance(data, str) or not data.strip() or "\0" in data or section.get("filename") or "folder" in section:
+        raise ValueError(f"Provide nonempty {label}.csv_data without a filename or folder")
+
+
 class Model:
     """An editable model that can be built in Python or loaded from a settings file.
 
@@ -347,8 +356,13 @@ class Model:
             )
         if conditions.positions is not None or conditions.load_positions is not None:
             positions = self.settings.setdefault("initial_conditions", {}).setdefault("cell_positions", {})
-            if conditions.positions is not None:
+            if isinstance(conditions.positions, InlinePositions):
+                positions.update(type="csv", csv_data=conditions.positions.csv_data, enabled=True)
+                positions.pop("filename", None)
+                positions.pop("folder", None)
+            elif conditions.positions is not None:
                 positions.update(type="csv", filename=Path(conditions.positions), enabled=True)
+                positions.pop("csv_data", None)
                 positions.pop("folder", None)
             if conditions.load_positions is not None:
                 positions["enabled"] = conditions.load_positions
@@ -437,6 +451,13 @@ class Model:
             chemistry = definition.get("phenotype", {}).get("intracellular_chemistry", {})
             if chemistry and "substeps" in chemistry:
                 _substeps(chemistry["substeps"])
+        initial = self.settings.get("initial_conditions")
+        if isinstance(initial, dict):
+            _validate_inline_csv(initial.get("cell_positions"), "cell_positions")
+        rules = self.settings.get("cell_rules")
+        if isinstance(rules, (list, tuple)):
+            for rule in rules:
+                _validate_inline_csv(rule, "cell_rules")
         validate_fluid(self.settings)
         validate_plate(self.settings)
         validate_model_settings(self.settings)

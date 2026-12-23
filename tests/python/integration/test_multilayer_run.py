@@ -18,7 +18,7 @@ def pair(folder, gap, *, mobility=None, repel=0, dx=8, step=1):
     settings = read_model(ROOT / "tests/fixtures/wells/native/spreading.yaml")
     settings["overall"].update(max_time=3 - step / 2, dt_mechanics=step, dt_diffusion=step)
     settings["well_fluid"] = dict(initial_ml=1e-6, layers=10, events=[])
-    settings["initial_conditions"]["cell_positions"].update(folder=str(folder), filename="pair.csv")
+    settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, folder=str(folder), filename="pair.csv")
     (folder / "pair.csv").write_text("x,y,z,type,plate_gap_um,plate_attached\n40,50,0,epithelial,0,1\n"
                                      f"{40+dx},50,0,epithelial,{gap},{int(gap == 0)}\n")
     p = settings["cell_definitions"][0]["phenotype"]
@@ -289,7 +289,7 @@ def test_contact_binding_and_extrusion_follow_competing_rates_under_refinement(t
     sites = tmp_path / "doublets.csv"
     sites.write_text("x,y,z,type\n" + "".join(f"{25 + 50*(i//2) + 8*(i%2)},{25+50*j},0,responsive\n"
                                                 for j in range(32) for i in range(64)))
-    settings["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=sites.name)
+    settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, folder=str(tmp_path), filename=sites.name)
     for step in (1, 0.25):
         settings["overall"].update(dt_diffusion=step, max_time=5 - step / 2)
         p["plate_attachment"].update(detachment_per_min=0.4)
@@ -362,7 +362,7 @@ def test_lateral_constraint_preserves_crowding_measurement_and_vertical_response
     settings.pop("plate_washes")
     settings["well_fluid"]["events"] = []
     positions = tmp_path / "pinned.csv"
-    settings["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=positions.name)
+    settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, folder=str(tmp_path), filename=positions.name)
     gaps = []
     for flag in (0, 1):
         positions.write_text("x,y,z,type,is_movable\n"

@@ -685,7 +685,7 @@ def test_imported_overrides_cannot_write_a_snapshot(tmp_path):
     )
 
 
-@pytest.mark.parametrize("source", ["initial", "scheduled"])
+@pytest.mark.parametrize("source", ["initial", "inline", "scheduled"])
 @pytest.mark.parametrize("volume", ["0", "-1", "nan"])
 def test_cell_csv_volume_must_be_positive_and_finite(tmp_path, source, volume):
     config = yaml.load(SOURCE.read_text(), Loader=yaml.BaseLoader)
@@ -695,6 +695,8 @@ def test_cell_csv_volume_must_be_positive_and_finite(tmp_path, source, volume):
         config["initial_conditions"]["cell_positions"].update(
             enabled="true", folder=str(tmp_path), filename=cells.name
         )
+    elif source == "inline":
+        config["initial_conditions"]["cell_positions"] = {"enabled": True, "csv_data": cells.read_text()}
     else:
         config["cell_insertions"] = [{"time": "0", "positions": str(cells)}]
     model = tmp_path / f"invalid-{source}-{volume}.yaml"
@@ -1057,7 +1059,7 @@ def test_native_recovery_components_validate_species_and_rates(tmp_path):
 
 
 def test_native_origin_loading_requires_balanced_pools_and_valid_capacity(tmp_path):
-    study = WellStudy.from_yaml(PROFILES / "renewal/tile.yaml")
+    study = WellStudy.from_yaml(PROFILES / "renewal/experiment.yaml#tile")
     data = yaml.safe_load(next(study.resolve()).model.to_yaml())
     path = tmp_path / "origins.yaml"
     path.write_text(yaml.safe_dump(data))

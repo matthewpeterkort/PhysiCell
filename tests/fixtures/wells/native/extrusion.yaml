@@ -67,6 +67,13 @@ cell_definitions:
         death: release
         vertical_mobility: 1
 initial_conditions:
-  cell_positions: {type: csv, enabled: true, folder: examples/flat_well, filename: extrusion.csv}
+  cell_positions:
+    type: csv
+    enabled: true
+    csv_data: |
+      x,y,z,type
+      48,50,0,responsive
+      40,50,0,neighbor
+      80,80,0,responsive
 user_parameters:
   number_of_cells: {type: int, value: 0}

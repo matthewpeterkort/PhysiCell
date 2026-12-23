@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import yaml
 from physicell.study import WellStudy
-from physicell.study_profiles import fingerprint
+from physicell.study_profiles import digest
 
 PILOT = Path(__file__).resolve().parents[3] / "examples/flat_well/profiles/pilot"
 
@@ -15,7 +15,7 @@ def test_relocating_input_preserves_plating_and_exposure(tmp_path, drug, second_
     study = WellStudy.from_yaml(PILOT / f"experiment.yaml#{drug}")
     control, exposed = study.resolve()
     assert control.plated_cells == exposed.plated_cells == 64
-    assert control.plating_sha256 == exposed.plating_sha256 == fingerprint(PILOT / "plate.csv")
+    assert control.plating_sha256 == exposed.plating_sha256 == digest(study.protocol.positions.csv_data.encode())
     assert control.seed == exposed.seed
     assert len(study.observation.fields) == 4
     assert study.observation.summary.thresholds == (0.8,)

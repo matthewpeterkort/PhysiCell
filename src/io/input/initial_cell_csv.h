@@ -2,6 +2,7 @@
 
 #include <array>
 #include <functional>
+#include <iosfwd>
 #include <string>
 #include <string_view>
 
@@ -13,6 +14,9 @@ class Signal_Behavior;
 struct Initial_Cell_Loader;
 
 void load_initial_cells_csv(const std::string& filename, const Signal_Behavior& signals,
+                            const Cell_Definitions& definitions, const Initial_Cell_Loader& loader);
+
+void load_initial_cells_csv(std::istream& file, const std::string& source, const Signal_Behavior& signals,
                             const Cell_Definitions& definitions, const Initial_Cell_Loader& loader);
 
 void load_scheduled_positions_csv(const std::string& filename,

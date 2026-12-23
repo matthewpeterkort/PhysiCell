@@ -403,7 +403,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	initial.inserted_volume = insertions.measured_volume;
 	if (insertions.count)
 		initial.insertion_types = initial.seed_types;
-	if (generated && !tissue.positions && tissue.distributions.empty())
+	if (generated && !tissue.has_positions() && tissue.distributions.empty())
 	{
 		initial.generated_per_type = static_cast<cell_slot>(per_type);
 		if (!store_custom)
@@ -757,7 +757,7 @@ Resident_Population::Resident_Population(Microenvironment& field, const Cell_Def
 	// Parsing imports and allocating the device field only read the initial field.
 	// Keep that field available until any inline initial snapshot has finished.
 	double host_seconds = 0.0;
-	auto population = std::async(tissue.positions ? std::launch::async : std::launch::deferred, [&] {
+	auto population = std::async(tissue.has_positions() ? std::launch::async : std::launch::deferred, [&] {
 		const auto begin = std::chrono::steady_clock::now();
 		auto model = prepare_population(field, definitions, tissue, random, signals, settings, runtime_options,
 		                                initial_path, resident_snapshot_mesh, time, format, insertions);

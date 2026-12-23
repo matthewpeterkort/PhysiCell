@@ -67,8 +67,18 @@ cell_definitions:
           - {name: dark, law: first_order, driver: induced, rate: 1, reactants: {induced: 1}, products: {basal: 1}}
           - {name: conversion, law: first_order, driver: reserve, rate: 0.04, reactants: {reserve: 1}, products: {product: 1}}
 cell_rules:
-  - {enabled: true, protocol: CBHG, version: '3.0', format: csv, folder: examples/flat_well, filename: commitment.csv}
+  - enabled: true
+    protocol: CBHG
+    version: '3.0'
+    format: csv
+    csv_data: |
+      precursor,inducer,increases,transform to committed,100,0.01,1,0
 initial_conditions:
-  cell_positions: {type: csv, enabled: true, folder: examples/flat_well, filename: precursor.csv}
+  cell_positions:
+    type: csv
+    enabled: true
+    csv_data: |
+      x,y,z,type
+      0,0,0,precursor
 user_parameters:
   number_of_cells: {type: int, value: 0}
