@@ -15,9 +15,11 @@ EXAMPLE = Path(__file__).resolve().parents[3] / "examples/flat_well"
 MODULES = EXAMPLE / "feedback"
 
 
-def test_inline_and_split_owners_and_conflicts():
-    files = read_input(MODULES / "model.yaml")["profiles"]
-    parts = [read_input(MODULES / f) for f in files]
+def test_inline_and_split_owners_and_conflicts(tmp_path):
+    parts = read_input(MODULES / "model.yaml")["profiles"]
+    files = [f"{part['name']}.yaml" for part in parts]
+    for filename, part in zip(files, parts, strict=True):
+        (tmp_path / filename).write_text(yaml.safe_dump(part, sort_keys=False))
     model, report = assemble(MODULES / "model.yaml")
     assert model.to_yaml() == Model.from_profiles(*parts, input_root=MODULES).to_yaml()
     explicit = Model.from_profiles(parts[0], input_root=MODULES)
@@ -32,7 +34,7 @@ def test_inline_and_split_owners_and_conflicts():
     assert info["estimated_pool_bytes"] == 32 * 6 * 4
     assert info["estimated_flux_bytes"] == 32 * 5 * 8
     with pytest.raises(ValueError, match=r"Duplicate profile first.*first.yaml.*profile 1.*profile 4"):
-        Model.from_profiles(*files, "first.yaml", input_root=MODULES)
+        Model.from_profiles(*files, "first.yaml", input_root=tmp_path)
     with pytest.raises(ValueError, match="cycle"):
         Model.from_profiles(dict(parts[0], requires=["first"]), *parts[1:])
     with pytest.raises(ValueError, match="does not export"):
@@ -53,7 +55,7 @@ def test_inline_and_split_owners_and_conflicts():
 
 
 def test_named_perturbations_match_and_report_storage():
-    source = Comparison.from_yaml(EXAMPLE / "entry-comparison.yaml")
+    source = Comparison.from_yaml(EXAMPLE / "study.yaml#entry-comparison")
     study = source.study
     requested = "chemical_rate_epithelial.first_phosphate"
     plan = replace(study.observation, flux_output="well", summary=SummaryPlan(columns=(requested,)))
@@ -67,8 +69,8 @@ def test_named_perturbations_match_and_report_storage():
     assert {v["path"] for v in rows[-1]["changes"]} == {"parameters/influx", "parameters/efflux", "parameters/activation"}
     with pytest.raises(ValueError, match="Unit conflict"):
         study.with_parameters({"influx": [1, "min"]}, reason="mismatched units")
-    other = replace(study, compound=Profile.read(read_input(EXAMPLE / "profiles/palbociclib.yaml")),
-                    condition=Profile.read(read_input(EXAMPLE / "profiles/palbociclib-numerical.yaml")))
+    other = replace(study, compound=Profile.from_yaml(EXAMPLE / "study.yaml#palbociclib-compound"),
+                    condition=Profile.from_yaml(EXAMPLE / "study.yaml#palbociclib-condition"))
     with pytest.raises(ValueError, match="activation.*palbociclib"):
         other.with_parameters(source.cases["no_activation"], reason="wrong compound")
     with pytest.raises(ValueError, match="both change"):
@@ -93,7 +95,7 @@ def test_interaction_preserves_pairing_and_missing_values():
 def test_rechallenge_switches_only_at_selected_exchange(arm):
     from physicell.experiments import StudySet
 
-    config = EXAMPLE / "rechallenge.yaml"
+    config = EXAMPLE / "study.yaml#rechallenge"
     suffix = "-isolated" if arm in {"oxidative", "combined"} else ""
     study = StudySet.from_yaml(config).arm(f"{arm}-1680{suffix}")
     maintained, released = study.resolve()

@@ -25,8 +25,8 @@ ROOT = Path(__file__).resolve().parents[3]
 def test_recovery_components_round_trip_and_enforce_binding_inventories(tmp_path):
     example = ROOT / "examples/flat_well"
     study = WellStudy.from_yaml(example / "study.yaml")
-    for component in ("caspase-turnover", "dormant-origins"):
-        study = study.with_profile(example / "profiles/components" / (component + ".yaml"))
+    study = study.with_profile(example / "study.yaml#caspase-turnover")
+    study = study.with_profile(example / "profiles/pilot/experiment.yaml#dormant-origins")
     model = next(study.resolve()).model
     cell = model.get_cell_type("epithelial")
     network = cell.phenotype.intracellular_chemistry
@@ -58,7 +58,7 @@ def test_recovery_components_round_trip_and_enforce_binding_inventories(tmp_path
 def test_fork_recovery_profile_round_trips_and_preserves_analog_material(tmp_path):
     example = ROOT / "examples/flat_well"
     study = WellStudy.from_yaml(example / "study.yaml").with_profile(
-        example / "profiles/components/fork-recovery.yaml")
+        example / "profiles/pilot/experiment.yaml#fork-recovery")
     case = next(study.resolve())
     path = tmp_path / "recovery.yaml"
     path.write_text(case.model.to_yaml())
@@ -307,7 +307,7 @@ def test_configurable_fork_routes_and_chromatin_round_trip_and_reject_conflicts(
     study = WellStudy.from_yaml(example / "study.yaml")
     for component in ("four-base-supply", "fork-recovery", "drug-recovery-enzymes", "terminal-extension",
                       "repriming", "fork-protection", "expression-memory"):
-        study = study.with_profile(example / "profiles/components" / (component + ".yaml"))
+        study = study.with_profile(example / f"profiles/pilot/experiment.yaml#{component}")
     model = next(study.resolve()).model
     cell = model.get_cell_type("epithelial")
     chemistry = cell.phenotype.intracellular_chemistry
@@ -384,9 +384,10 @@ def test_polymerase_kinetics_are_explicit_and_distinct_from_the_bypass_pool(tmp_
 
     base = ROOT / "examples/flat_well"
     study = WellStudy.from_yaml(base / "study.yaml")
-    for component in ("fork-recovery", "drug-recovery-enzymes", "terminal-extension",
-                      "replicase-competition", "polymerase-handoff"):
-        study = study.with_profile(base / "profiles/components" / (component + ".yaml"))
+    for component in ("fork-recovery", "drug-recovery-enzymes", "terminal-extension"):
+        study = study.with_profile(base / f"profiles/pilot/experiment.yaml#{component}")
+    for component in ("replicase-competition", "polymerase-handoff"):
+        study = study.with_profile(ROOT / f"tests/fixtures/wells/mechanisms.yaml#{component}")
     model = next(study.resolve()).model
     cell = model.get_cell_type("epithelial")
     network = cell.phenotype.intracellular_chemistry

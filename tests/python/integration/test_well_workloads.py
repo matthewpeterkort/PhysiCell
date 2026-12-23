@@ -59,7 +59,7 @@ def test_workload(tmp_path, case):
 def test_entry_and_activation_controls(tmp_path):
     from dataclasses import replace
 
-    suite = StudySet.from_yaml(ROOT / "examples/flat_well/controls.yaml")
+    suite = StudySet.from_yaml(ROOT / "examples/flat_well/study.yaml#controls")
     subset = replace(suite, arms={k: suite.arms[k] for k in ("closed", "no_activation", "full")})
     subset.run(tmp_path / "controls", executable=ROOT / "project_gpu", backend="test", revision="test",
                capacity=64, diagnostic=True)
@@ -80,7 +80,7 @@ def test_entry_and_activation_controls(tmp_path):
 def test_two_input_rescue_and_second_compound(tmp_path):
     from physicell.experiments import Comparison, interaction, readouts
 
-    suite = Comparison.from_yaml(ROOT / "examples/flat_well/entry-interaction.yaml")
+    suite = Comparison.from_yaml(ROOT / "examples/flat_well/study.yaml#entry-interaction")
     options = dict(executable=ROOT / "project_gpu", backend="test", revision="test", capacity=64, diagnostic=True)
     result = suite.run(tmp_path / "rescue", **options)
     active = "chemical_pool_dFdCTP"
@@ -90,8 +90,8 @@ def test_two_input_rescue_and_second_compound(tmp_path):
     assert all(row[active + "_fmol"] == 0 for row in rows if row["case"] != "entry__activation")
     assert {row["well"]: row["interaction"] > 0 for row in effects} == {"vehicle": False, "exposure": True}
     assert all(not row["available"] for row in readouts(result, time_min=121))
-    source = Comparison.from_yaml(ROOT / "examples/flat_well/entry-comparison.yaml")
-    second = StudySet.from_yaml(ROOT / "examples/flat_well/controls.yaml").arm("palbociclib")
+    source = Comparison.from_yaml(ROOT / "examples/flat_well/study.yaml#entry-comparison")
+    second = StudySet.from_yaml(ROOT / "examples/flat_well/study.yaml#controls").arm("palbociclib")
     comparison = Comparison(second, {"reference": {}, "closed": source.cases["closed"]})
     result = comparison.run(tmp_path / "second", **options)
     bound = "chemical_pool_inhibited_D_CDK"

@@ -1,9 +1,0 @@
-# Synthetic interventions on the same plate. All values use the profile's units.
-study: study.yaml
-cases:
-  reference: {}
-  closed:
-    influx: [0, um/min]
-    efflux: [0, um/min]
-  no_activation:
-    activation: [0, 1/(mM min)]

@@ -8,6 +8,7 @@ from pathlib import Path
 from .analysis.audit import audit
 from .analysis.contrasts import interaction, readouts, seed_summary
 from .composition.package import split_study
+from .composition.sources import input_location
 from .experiments import Comparison, StudySet
 from .study import WellStudy
 from .study_profiles import read_input
@@ -61,7 +62,11 @@ def _arguments(argv):
 
 
 def _experiment(spec, arm, profile, readout, action, **options):
-    doc = read_input(spec) if spec.is_file() else {}
+    if spec.is_dir():
+        entries = [p for p in (spec / "experiment.yaml", spec / "study.yaml") if p.is_file()]
+        if len(entries) == 1:
+            spec, = entries
+    doc = read_input(spec) if input_location(spec)[0].is_file() else {}
     if "arms" in doc:
         group = StudySet.from_yaml(spec)
         names = arm or group.arms

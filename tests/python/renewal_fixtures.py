@@ -10,18 +10,18 @@ PROFILES = ROOT / "examples/flat_well/profiles"
 
 
 def paired_study(compound="gemcitabine"):
-    study = WellStudy.from_yaml(PROFILES / "renewal/paired.yaml")
+    study = WellStudy.from_yaml(PROFILES / "renewal/experiment.yaml#paired")
     if compound == "gemcitabine":
         return study
     obs = study.observation
-    return replace(study, compound=Profile.from_yaml(PROFILES / f"{compound}.yaml"),
-                   condition=Profile.from_yaml(PROFILES / f"{compound}-numerical.yaml"),
+    return replace(study, compound=Profile.from_yaml(PROFILES.parent / f"study.yaml#{compound}-compound"),
+                   condition=Profile.from_yaml(PROFILES.parent / f"study.yaml#{compound}-condition"),
                    observation=replace(obs, cell_readouts=tuple(k for k in obs.cell_readouts
                                                                if not k.startswith("chemical_pool_dFd"))))
 
 
 def renewal_with_tracer(*, active=True, profile=None, study=None):
-    study = (study or paired_study()).with_profile(profile or PROFILES / "components/ninth-field.yaml")
+    study = (study or paired_study()).with_profile(profile or ROOT / "tests/fixtures/wells/mechanisms.yaml#ninth-field")
     tracer = study.additional_profiles[-1]
     field, = tracer.settings["microenvironment_setup"]["substrates"]
     name = field["name"]

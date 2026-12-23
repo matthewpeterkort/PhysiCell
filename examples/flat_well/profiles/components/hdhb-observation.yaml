@@ -1,9 +1,0 @@
-# Synthetic optical settings. Use measured image fields and a measured cutoff
-# for biological comparisons. Signals are mM proxies for mean fluorescence.
-reporter:
-  nuclear: chemical_pool_HDHB_nuclear
-  ring: chemical_pool_HDHB_cytoplasmic
-  volume_columns: {nuclear: nuclear_volume, ring: cytoplasmic_volume}
-  calibration: {ratio: nuclear/ring, nuclear_background: 0, ring_background: 0}
-  threshold: 1
-  threshold_bins: {below: sg2, at_or_above: g1}

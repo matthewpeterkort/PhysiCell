@@ -1,0 +1,340 @@
+# Flat-well regression fixtures.
+records:
+  geometry-controls:
+    # Synthetic spatial resolution and mixing control. Readouts use fixed detector areas.
+    model: delivery.yaml
+    diameter_um: 800
+    sizes: [9, 17, 33, 65]
+    steps_min: [1, 0.5, 0.25]
+    end_min: 40
+    sample_min: 1
+    pulse_radius_um: 110
+    pulse_offsets_um: [0, -225]
+    detectors_um: [-225, 0, 225]
+    detector_radius_um: 64
+    arrival_mM: 0.0005
+    marker: marker
+    tracer: tracer
+  reservoir-controls:
+    # All rates and pulse settings are synthetic, including those in the referenced fixtures.
+    bath: reservoir.yaml
+    cell: mechanistic.yaml
+    surface_controls: tests/fixtures/wells/recipes.yaml#disk-controls
+    free: compound
+    carrier: carrier
+    complex: complex
+    product: inactive
+    inventory: drug
+    plate: plate
+    wash_min: 4
+    substeps: [1, 2, 4, 8, 16]
+    transport_min: [0.25, 0.125, 0.0625]
+    readouts: [chemical_pool_active, chemical_pool_natural, replication_progress, dna_analog, replication_stress]
+    renewal:
+      substrate: drug
+      name: mobile-carrier
+      revision: "1"
+      evidence:
+        status: synthetic
+        source: https://pmc.ncbi.nlm.nih.gov/articles/PMC3378211/
+        condition: Apply the numerical bath independently of the compound and cell identities
+        method: Keep carrier concentration fixed at each full medium renewal
+        conversion: Concentrations in mM, amounts in fmol, association in 1/(mM min) and release in 1/min
+        uncertainty: No compound-specific affinities, yields or plate measurements
+  disk-controls:
+    # Synthetic. Radius derived from the prescribed 10,000 µm² culture area.
+    compound: gemcitabine
+    profiles: [tests/fixtures/wells/mechanisms.yaml#attached, examples/flat_well/study.yaml#spreading]
+    tracer_profile: tests/fixtures/wells/mechanisms.yaml#ninth-field
+    geometry: {shape: disk, center_um: [50, 50], radius_um: 56.41895835477563}
+    mesh_xy: [9, 9]
+    plate_surface: {stiffness_kPa: 20, ligand_sites_per_um2: 100}
+    positions: [study_pair.csv, study_cells.csv]
+    volumes_ml: [0.000001, 0.000002]
+    layers: [1, 8]
+    liquid_events:
+      - {time: 20, duration_min: 4, withdraw_ml: 0, add_ml: 0, evaporate_ml: 0.00000004, fresh_mM: {}}
+    surface_gases:
+      - {substrate: oxygen, equilibrium_mM: 0.2, velocity_um_per_min: 0}
+      - {substrate: oxygen, equilibrium_mM: 0.2, velocity_um_per_min: 8}
+    end_min: 60
+    interval_min: 1
+    readouts: [metabolic_uptake_oxygen, atp_total, atp_oxidative, atp_glycolytic, plate_attached, plate_area_um2]
+  communication-controls:
+    # Numerical perturbations, not cell line parameters.
+    model: communication.yaml
+    sender: sender
+    receiver: receiver
+    ligand: ligand
+    nutrient: nutrient
+    contact_separation_um: 10
+    sample: {time: 8, withdraw_ml: 0.0000005, evaporate_ml: 0, add_ml: 0, fresh_mM: {}}
+    transfer: {donor_time: 8, time: 8, volume_ml: 0.0000005, replace_ml: 0.0000005}
+    readouts: [plate_area_um2, pressure, membrane_contacts, chemical_pool_precursor, intracellular_ligand, intracellular_nutrient,
+               chemical_pool_ATP, metabolic_uptake_nutrient, chemical_pool_active_receptor, chemical_pool_active_kinase, current_phase, replication_progress]
+  culture:
+    # Culture and analysis knobs for a numerical exercise. Every rate, dose response,
+    # cell state, field location and surface property is synthetic unless listed below.
+    schema_version: 1
+    evidence:
+      status: synthetic
+      source: https://pmc.ncbi.nlm.nih.gov/articles/PMC10257663/
+      condition: Reference dimensions and clocks for a single-agent adherent-well assay
+      method: Scale area and liquid by plated count, keep published timing and pair inputs within each simulated replicate
+      uncertainty: No measured fill, initial state, contact or transport rates, optical bounds or compound affinities
+      conversion: Time in min from plating, volume in mL, length in µm, stock concentrations in nM
+    # Use gross.yaml for the reference 25000 cells and the 1440/4320/7200 min protocol.
+    # The runnable pilot studies specify their paired doses in profiles/pilot.
+    cell_type: epithelial
+    volumes_ml: [0.8]
+    clocks_min: {dt_diffusion: 1, dt_phenotype: 1, dt_mechanics: 1}
+    apoptosis_target_sites: 4
+    geometry: disk
+    layers: 8
+    surface_gases: [{substrate: oxygen, equilibrium_mM: 0.2, velocity_um_per_min: 8}]
+    surface: {stiffness_kPa: 20, ligand_sites_per_um2: 100}
+    wash: {remove_suspended: 1, remove_unbound: 1, remove_attached: 0}
+    # Each size keeps the same nominal plated density and depth.
+    sizes:
+      pilot: {cells: 64, mesh_xy: [4, 4], capacity: 4096}
+      reference: {cells: 25000, mesh_xy: [28, 28], capacity: 600000}
+    replicates:
+      "1": {plate_seed: 53, event_seed: 17}
+      "2": {plate_seed: 59, event_seed: 29}
+      "3": {plate_seed: 67, event_seed: 41}
+    plating:
+      # Independent illustrative durations set only initial ages. The model drives subsequent transitions.
+      g1_min: 900
+      s_min: 900
+      origin_config: replication-control
+      reserve_min: 30
+      edge_margin_um: 10
+      mesh_multipliers: [1, 2]
+      fields:
+        pool_fmol.p27: {unit: fmol, mean: 0.00004, cv: 0.35, zero_fraction: 0, evidence: Synthetic variation around the epithelial input}
+    # Binding partners and a finite shared signal are separate from the base renewal stocks.
+    stocks_nM: {carrier: 20000, complex: 0, ligand: 0}
+    inventories: {carrier: site, ligand: ligand}
+    extracellular:
+      substeps: 4
+      inventories:
+        drug: {drug: 1}
+        carrier: {site: 1}
+        complex: {drug: 1, site: 1}
+      binding:
+        - {name: protein_binding, solute: drug, partner: carrier, complex: complex,
+           association_per_mM_min: 50, dissociation_per_min: 0.25}
+      adsorption:
+        - {name: coating, solute: drug, capacity_fmol_per_um2: 0.0003, initial_occupancy: 0,
+           association_per_mM_min: 100, dissociation_per_min: 0.2, loss_per_min: 0}
+    # An ordinary mitosis control. The error and failed-division challenges are separate.
+    spindle: mitotic-licensing
+    components: [hdhb-reporter, rb-renewal, s-kinase-release, s-e2f, cycle-diagnostic,
+                 energy-responsive-translation, four-base-supply, shared-rnr-feedback, caspase-turnover,
+                 ccnd1-promoter, plate-attachment, spreading, well-binding, well-cue, well-contact, well-vertical]
+    # The common transfer design holds the cell programs fixed across a compound swap.
+    programs:
+      response: [fork-recovery, dormant-origins, drug-recovery-enzymes, repair-production,
+                 terminal-extension, repriming, fork-protection, expression-memory, fork-renewal,
+                 p16-inhibition, carrier-transport, dctp-feedback, drug-triphosphate-hydrolysis,
+                 masked-termination, fork-breaks, checkpoint-sensors, g2-recovery]
+      transfer: [g2-recovery]
+      alternate: [g2-recovery, p27-cyclin-a]
+    reporter: hdhb-observation
+    # Fractions of the bounding box. Real stage coordinates and calibrated cutoff are unknown.
+    fields:
+      - {name: nw, x: [0.25, 0.35], y: [0.65, 0.75]}
+      - {name: ne, x: [0.65, 0.75], y: [0.65, 0.75]}
+      - {name: sw, x: [0.25, 0.35], y: [0.25, 0.35]}
+      - {name: se, x: [0.65, 0.75], y: [0.25, 0.35]}
+    alternate_threshold: 0.8
+    # Numerical tolerances against delivered + starting amounts, plus the absolute floor.
+    tolerances:
+      fp32: {relative: 0.0001, absolute_fmol: 1.0e-8}
+      fp64: {relative: 1.0e-10, absolute_fmol: 1.0e-12}
+    # Independent changes to the numerical pilot. Select one case with --condition.
+    # "medium" uses an illustrative 0.2 mM starting O2 in equilibrium with the
+    # configured headspace. Oxygen solubility and diffusivity are distinct.
+    # The carrier and coating challenge deliberately mimics a strongly bound
+    # compound. Human plasma measurements (PMID 7900411) cannot supply the
+    # affinities in this well. Free delivery is a limiting case.
+    conditions:
+      pilot: {}
+      free: {extracellular: null}
+      mobile_oxygen: {add: [oxygen-medium]}
+      mobile_glucose: {add: [glucose-medium]}
+      mobile: {add: [oxygen-medium, glucose-medium]}
+      oxygen_stock: {stocks_nM: {oxygen: 200000}}
+      medium_bound: {add: [oxygen-medium, glucose-medium], stocks_nM: {oxygen: 200000}}
+      medium: &culture_medium
+        add: [oxygen-medium, glucose-medium]
+        stocks_nM: {oxygen: 200000}
+        extracellular: null
+      mixed: {<<: *culture_medium, layers: 1}
+      fine_depth: {<<: *culture_medium, layers: 16}
+      fine_floor: {<<: *culture_medium, mesh_multiplier: 2}
+      fine_time: {<<: *culture_medium, clocks_min: {dt_diffusion: 0.5, dt_mechanics: 0.5, dt_phenotype: 0.5}}
+      no_gas: {<<: *culture_medium, surface_gases: []}
+      no_wash_loss: {<<: *culture_medium, wash: null}
+      no_spindle: {<<: *culture_medium, spindle: null}
+      no_height: {<<: *culture_medium, omit: [well-vertical]}
+      no_contact_coupling: {<<: *culture_medium, omit: [well-contact]}
+      no_spreading: {<<: *culture_medium, omit: [well-contact, spreading], surface: null}
+      no_attachment: {<<: *culture_medium, omit: [well-vertical, well-contact, spreading, plate-attachment], surface: null, wash: null}
+      no_cue: {<<: *culture_medium, omit: [well-cue], drop_fields: [ligand]}
+      no_bursting: {<<: *culture_medium, omit: [ccnd1-promoter]}
+      square: {<<: *culture_medium, geometry: square}
+      pulse: {<<: *culture_medium, stop_at_refresh: true}
+      no_activation_feedback: {extracellular: null, omit: [dctp-feedback]}
+      medium_no_feedback: {<<: *culture_medium, omit: [dctp-feedback]}
+    # These are raw simulation statistics at each native output time. The
+    # released observations and their missing-value masks stay separate.
+    summary:
+      columns: [total_volume, chemical_pool_ATP, atp_total, chemical_pool_dCTP,
+                chemical_rate_epithelial.synthesize_bulk_protein, chemical_pool_cyclin_E_CDK2,
+                chemical_pool_cyclin_A_CDK, chemical_pool_active_CHK1, active_forks, replication_progress,
+                replication_arrested, intracellular_drug]
+      substrates: [oxygen, glucose, amino_acids, drug]
+      phases: [G1, S]
+    plate_columns: [plate_attached, plate_gap_um]
+    compound_columns:
+      Gemcitabine: [chemical_pool_dFdCMP, chemical_pool_dFdCDP, chemical_pool_dFdCTP, dna_analog, analog_blocked_forks]
+      Palbociclib: [chemical_pool_inhibited_D_CDK]
+  inheritance-controls:
+    # Synthetic G1 culture. The table and paired daughter shares exercise the empirical input format.
+    # No values are measured. Concentrations in mM, amounts in fmol and time in minutes.
+    model: gene_expression.yaml
+    capacity: 512
+    seeds: [17, 29]
+    end_min: 68
+    synthesis_phase: 1
+    birth_bin_min: 10
+    followup_min: 6
+    positions: inheritance_positions.csv
+    founders:
+      source: empirical
+      table: inheritance_inputs.csv
+      condition: synthetic-G1
+      cell_type: cancer
+      seed: 41
+      strata: [starting_phase]
+      fields:
+        phase_index: {unit: "1", evidence: "Synthetic G1"}
+        phase_elapsed: {unit: min, evidence: "Synthetic G1 age"}
+        pool_fmol.inducer: {unit: fmol, evidence: "Synthetic activator"}
+        pool_fmol.repressor: {unit: fmol, evidence: "Synthetic inhibitor"}
+    domain: {x_min: 0, y_min: 0, x_max: 400, y_max: 400, dx: 100, dy: 100}
+    mechanics: {cell_cell_repulsion_strength: 0, cell_cell_adhesion_strength: 0, relative_maximum_adhesion_distance: 1}
+    species: [{name: inducer}, {name: repressor}]
+    partition:
+      name: polar
+      mode: empirical
+      orientation: random_sister
+      pools: [inducer, repressor]
+      shares:
+        - {inducer: 0.60, repressor: 0.40}
+        - {inducer: 0.55, repressor: 0.48}
+    regulators:
+      - {source: species, name: inducer, effect: activate, half: 0.0001, units: mM, hill: 1}
+      - {source: species, name: repressor, effect: inhibit, half: 0.0004, units: mM, hill: 1}
+    protein:
+      phase: 0
+      half_life_min: 2
+      recycling_fraction: 0.5
+      degradation_reactions: [inactivate]
+    turnover:
+      name: inactivate
+      phase: 3
+      law: first_order
+      driver: active
+      rate: 2
+      reactants: {active: 1}
+      products: {CDK2: 1}
+    capacity_variation:
+      - {name: family_output, targets: [cyclin], log_sigma: 0.3, rho: 0.6}
+  spindle-controls:
+    # Synthetic mechanism challenges. All numerical inputs are illustrative. Times in min. Pools in fmol.
+    # The MCL1 intervention follows PMC6120658. Error-dependent priming is a hypothesis, not a measured pathway.
+    model: mitotic_fidelity.yaml
+    capacity: 32
+    end_min: 26
+    support: spindle_support
+    checkpoint_min: 14
+    arms:
+      ordinary: {}
+      delayed: {duration_min: 8}
+      held: {support_mM: 0, no_slip: true}
+      rescue: {support_mM: 0, restore_min: 12, no_slip: true}
+      slippage: {support_mM: 0, mitosis: {slippage: {cyclin: cyclin_B, below_mM: 0.006}}}
+      failure: {mitosis: {cytokinesis_failure_probability: 1}}
+      errors: {mitosis: {merotelic_probability: 1}}
+      correction: {mitosis: {merotelic_probability: 1, correction_per_min: 100}}
+      mitotic_death: {support_mM: 0, no_slip: true, trigger: mitotic}
+      protected: {support_mM: 0, no_slip: true, trigger: mitotic, block: true}
+      delayed_death: {mitosis: {merotelic_probability: 1}, trigger: daughter}
+      blocked_death: {mitosis: {merotelic_probability: 1}, trigger: daughter, block: true}
+      control_death: {trigger: daughter}
+      no_execution: {mitosis: {merotelic_probability: 1}, trigger: daughter, observe: true}
+      disabled: {disable: true}
+    triggers:
+      mitotic:
+        name: loss_of_protection
+        phase: 3
+        law: first_order
+        rate: 1
+        driver: MCL1_BAK
+        reactants: {MCL1_BAK: 1}
+        products: {cleared_MCL1: 1, BAK: 1}
+        regulators: [{source: unattached_units, effect: activate, half: 1, units: groups, hill: 1}]
+      daughter:
+        name: loss_of_protection
+        law: first_order
+        rate: 1
+        driver: MCL1_BAK
+        reactants: {MCL1_BAK: 1}
+        products: {cleared_MCL1: 1, BAK: 1}
+        regulators: [{source: missegregated_units, effect: activate, half: 1, units: groups, hill: 1}]
+    death:
+      species:
+        - {name: MCL1_BAK, initial_fmol: 0.001, inventory: {MCL1: 1, BAK: 1}}
+        - {name: cleared_MCL1, inventory: {MCL1: 1}}
+        - {name: BAK, inventory: {BAK: 1}}
+        - {name: BAK_pore, inventory: {BAK: 2}}
+        - {name: mitochondrial_c, initial_fmol: 0.002, inventory: {cytochrome_c: 1}}
+        - {name: cytosolic_c, inventory: {cytochrome_c: 1}}
+        - {name: Apaf, initial_fmol: 0.001, inventory: {Apaf: 1}}
+        - {name: loaded_Apaf, inventory: {cytochrome_c: 1, Apaf: 1}}
+        - {name: pro9, initial_fmol: 0.001, inventory: {caspase9: 1}}
+        - {name: active9, inventory: {caspase9: 1}}
+        - {name: pro3, initial_fmol: 0.001, inventory: {caspase3: 1}}
+        - {name: active3, inventory: {caspase3: 1}}
+      pores: {name: pore, law: mass_action, rate: 1000, reactants: {BAK: 2}, products: {BAK_pore: 1}}
+      execution:
+        pore: BAK_pore
+        pore_counting: whole
+        mitochondrial_c: mitochondrial_c
+        cytosolic_c: cytosolic_c
+        apaf: Apaf
+        loaded_apaf: loaded_Apaf
+        pro9: pro9
+        active9: active9
+        pro3: pro3
+        active3: active3
+        mitochondrial_fraction: 0.08
+        cytosolic_fraction: 0.65
+        conductance_um3_per_pore_min: 0.002
+        assembly_per_mM_min: 250
+        apaf_subunits: 7
+        activation9_per_mM_min: 2000
+        activation3_per_mM_min: 1200
+        cleavage_target: synthetic structural substrate
+        cleavage_per_mM_min: 2000
+        mode: last_site_cleavage
+        target_sites: 4
+  resource-controls:
+    # Synthetic paired interventions. pH coupling and energy costs live in the source model.
+    model: resource_control.yaml
+    single: resource_single.csv
+    strong_buffer_mM: 20
+    refine_dt_min: [0.5, 0.25, 0.125]
+    chemistry_substeps: [8, 16]

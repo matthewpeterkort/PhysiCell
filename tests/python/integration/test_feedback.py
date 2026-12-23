@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 from physicell import Model, Snapshot
+from physicell.study_profiles import read_input
 from resident_cases import ROOT, launch
 
 BASE = ROOT / "examples/flat_well/feedback"
@@ -53,7 +54,8 @@ def test_feedback_and_energy_competition(tmp_path):
 def test_bidirectional_shuttle_through_division(tmp_path):
     from well_cases import run_case
 
-    model = Model.from_profiles("cell.yaml", "first.yaml", "second.yaml", "drain.yaml", "shuttle.yaml", input_root=BASE)
+    profiles = read_input(BASE / "model.yaml")["profiles"]
+    model = Model.from_profiles(*profiles, "model.yaml#shuttle", input_root=BASE)
     full = run_case(tmp_path / "shuttle", ROOT / "project_gpu", model, 8, checkpoint=7)
     replay = run_case(tmp_path / "again", ROOT / "project_gpu", model, 8, resume=tmp_path / "shuttle/state.pc")
     assert full.cell_count == 2

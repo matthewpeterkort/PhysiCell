@@ -10,6 +10,7 @@ from itertools import combinations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..composition.sources import resolve_input
 from ..study_profiles import canonical, read_input
 
 if TYPE_CHECKING:
@@ -38,8 +39,8 @@ class Comparison:
     def from_yaml(cls, path):
         from ..study import WellStudy
 
-        source = Path(path).resolve(strict=True)
-        spec = read_input(source)
+        source, record = resolve_input(path)
+        spec = read_input(record)
         baseline = spec.pop("baseline", {})
         if set(spec) not in ({"study", "factors"}, {"study", "cases"}) or not isinstance(baseline, Mapping):
             raise ValueError("A comparison needs a study and either cases or factors")

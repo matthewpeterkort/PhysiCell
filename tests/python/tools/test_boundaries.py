@@ -137,7 +137,7 @@ def oxygen_row(model):
 def test_split_pilot_replacements_and_disabling(tmp_path, monkeypatch):
     root = tmp_path / "pilot"
     root.mkdir()
-    study = WellStudy.from_yaml(ROOT / "examples/flat_well/profiles/pilot/gemcitabine.yaml")
+    study = WellStudy.from_yaml(ROOT / "examples/flat_well/profiles/pilot/experiment.yaml#gemcitabine")
     baseline = WellStudy.from_yaml(study.write_yaml(root / "study.yaml"))
     reference = render(baseline)
     assert len(reference) == 2
@@ -181,7 +181,7 @@ def test_split_pilot_replacements_and_disabling(tmp_path, monkeypatch):
 def test_explicit_replacement_cannot_change_parameter_units(tmp_path):
     example = ROOT / "examples/flat_well"
     study = WellStudy.from_yaml(example / "study.yaml")
-    profile = read_input(example / "profiles/gemcitabine-numerical.yaml")
+    profile = read_input(example / "study.yaml")["condition"]
     influx = profile["parameters"]["influx"]
     profile.update(name="override", parameters={"influx": influx}, replaces=["parameters/influx"])
     path = tmp_path / "override.yaml"

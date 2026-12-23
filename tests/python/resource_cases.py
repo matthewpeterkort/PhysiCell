@@ -8,7 +8,7 @@ from resident_cases import ROOT
 from well_cases import frames
 
 HERE = ROOT / "examples/flat_well"
-CONFIG = HERE / "profiles/components/resource-controls.yaml"
+CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#resource-controls"
 
 
 def consumers(data, *, feed=True, stronger=False, rule=True, make_protein=True):

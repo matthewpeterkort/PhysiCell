@@ -721,7 +721,7 @@ state or reporter signal.
 
 ## Intracellular chemistry and replication
 
-See [multigeneration controls](../examples/flat_well/multigeneration.yaml)
+See [multigeneration controls](https://github.com/matthewpeterkort/PhysiCell/blob/6ca0c00283f21e5cfae37bb5a86da31f2736dca3/examples/flat_well/multigeneration.yaml)
 for generation-specific synthesis, grouped partition, finite origin loading,
 a checkpoint after S phase, and time-resolved transition readouts.
 
@@ -962,7 +962,7 @@ Use `replication.forks` or `ReplicationForks` in place of the legacy
 capacity and rate. Supply `entry_phase` with one non-dividing transition
 into `phase`. This mechanism owns both entry and completion. It cannot
 share entry with the legacy molecular switch. See the [cell
-profile](../examples/flat_well/profiles/epithelial.yaml) for the full schema.
+profile under `cell`](../examples/flat_well/study.yaml) for the full schema.
 
 - `template_bp` counts parental base pairs. `nucleotides_per_bp` is 2 for
   the full nucleotide budget or the GC fraction for dCTP alone. Divide the
@@ -1001,7 +1001,7 @@ profile](../examples/flat_well/profiles/epithelial.yaml) for the full schema.
   `initial_fired_origins`. Division returns loaded material to the free
   pool before partition. Omit the block for fixed licensing.
 - Optional `firing_regulators` multiply the combined initiation rate for
-  both kinase routes. The [example](../examples/flat_well/profiles/components/replication-control.yaml)
+  both kinase routes. The [example](https://github.com/matthewpeterkort/PhysiCell/blob/6ca0c00283f21e5cfae37bb5a86da31f2736dca3/examples/flat_well/profiles/components/replication-control.yaml)
   uses active CHK1. This does not change the speed of a moving fork.
   An optional `max_concurrent_forks` limits active plus stalled forks.
   Supply an integer at least two and large enough for the initial cohort.
@@ -1048,7 +1048,7 @@ genome coordinates or explicit collisions.
 
 Add `replication.forks.recovery` or set `ReplicationForks(recovery=ForkRecovery(...))`
 to classify a stall by its cause. The
-[gemcitabine example](../examples/flat_well/profiles/components/fork-recovery.yaml)
+[gemcitabine example](../examples/flat_well/profiles/pilot/experiment.yaml#fork-recovery)
 uses a study overlay with synthetic values. Load it with
 `WellStudy.with_profile(path)` or pass `--add-profile path` to either Gross
 runner. Both pool names and rates can be changed in the file.
@@ -1080,13 +1080,13 @@ inherit only the configured unresolved tract burden and DNA material.
 
 ### Competitive nucleotide incorporation and polymerase exchange
 
-Use [replicase-competition.yaml](../examples/flat_well/profiles/components/replicase-competition.yaml)
+Use [replicase-competition fixture](../tests/fixtures/wells/mechanisms.yaml#replicase-competition)
 with a named analog to limit synthesis by a catalytic pool. In Python the
 same block is `ReplicationForks(polymerase=ForkPolymerase(...), ...)`.
 The pool named by `enzyme` is the amount of accessible active replicase in
 fmol. It must be an internal species distinct from the substrates and the
 enzymes in the fork response. One effective enzyme represents the selected
-template sites on both strands. The [renewal example](../examples/flat_well/profiles/components/replicase-renewal.yaml)
+template sites on both strands. The [renewal example](https://github.com/matthewpeterkort/PhysiCell/blob/6ca0c00283f21e5cfae37bb5a86da31f2736dca3/examples/flat_well/profiles/components/replicase-renewal.yaml)
 adds synthesis, turnover, finite protein costs and inherited expression variation.
 
 Set `nucleotide_km_mM` and `analog_km_mM` to positive Michaelis constants.
@@ -1106,7 +1106,7 @@ including the additional nucleotides, still limit the actual copying.
 Inspect the free pools, `dna_analog`, `replication_progress` and
 `analog_blocked_forks` together.
 
-Add [polymerase-handoff.yaml](../examples/flat_well/profiles/components/polymerase-handoff.yaml)
+Add [polymerase-handoff fixture](../tests/fixtures/wells/mechanisms.yaml#polymerase-handoff)
 after the competition and tolerance profiles. Set
 `ForkTolerance(handoff_per_mM_min=..., ...)` in Python. Each paid bypass
 tract increments `fork_bypasses` and moves one front from `fork_engaged`
@@ -1131,7 +1131,7 @@ resolve PCNA binding states or individual primer sequences.
 
 Add `replication.forks.dormant_origins` in YAML or pass a
 `DormantOrigins` instance to `ReplicationForks`. The
-[example](../examples/flat_well/profiles/components/dormant-origins.yaml)
+[example](../examples/flat_well/profiles/pilot/experiment.yaml#dormant-origins)
 models extra initiation near stalled forks using population averages.
 [Ge and colleagues](https://pubmed.ncbi.nlm.nih.gov/18079179/) found that
 reducing the excess licensed MCM supply suppressed dormant origin use
@@ -1164,12 +1164,12 @@ The two `*_fraction` volumes are fractions of total cell volume. The
 concentration difference relaxes with rate `conductance × pores × (1/Vm + 1/Vc)`.
 With `pore_counting: continuous` (the default), the mean pore count
 conducts. With `whole`, only its integer part conducts. Both modes keep
-the full amount in the chemical inventory. The [BAX example](../examples/flat_well/profiles/components/bax-traffic.yaml)
+the full amount in the chemical inventory. The [BAX example](https://github.com/matthewpeterkort/PhysiCell/blob/6ca0c00283f21e5cfae37bb5a86da31f2736dca3/examples/flat_well/profiles/components/bax-traffic.yaml)
 adds reversible recruitment, pairing and assembly.
 
 For rare openings choose `pore_counting: stochastic` in YAML or
 `IntrinsicApoptosis(pore_counting="stochastic", ...)` in Python. The
-[stochastic profile](../examples/flat_well/profiles/components/stochastic-pores.yaml)
+[stochastic profile](https://github.com/matthewpeterkort/PhysiCell/blob/6ca0c00283f21e5cfae37bb5a86da31f2736dca3/examples/flat_well/profiles/components/stochastic-pores.yaml)
 changes only that setting. Supply a single mass-action reaction forming one
 pore from two binding partners, and a first-order reaction returning those
 partners. Use the existing rates and regulators. Either rate may be zero.
@@ -1198,7 +1198,7 @@ Assembly, activation and cleavage coefficients use 1/(mM min) in cytosol.
 
 #### Finite caspase-9 activity
 
-The optional [caspase turnover profile](../examples/flat_well/profiles/components/caspase-turnover.yaml)
+The optional [caspase turnover profile](../examples/flat_well/study.yaml#caspase-turnover)
 adds `caspase9_timer` to `intrinsic_apoptosis`. The Python equivalent is
 `Caspase9Timer(released9="released9", release_per_min=0.05)`. The example
 rate is synthetic. The [apoptosome timer experiments](https://pubmed.ncbi.nlm.nih.gov/19494828/)
@@ -1399,7 +1399,7 @@ When adding support for an upstream setting, update its entry here and check the
 
 ## Variable protein production
 
-The [paired example](../examples/flat_well/profiles/components/production-variation.yaml) exercises two independent
+The [paired example](https://github.com/matthewpeterkort/PhysiCell/blob/6ca0c00283f21e5cfae37bb5a86da31f2736dca3/examples/flat_well/profiles/components/production-variation.yaml) exercises two independent
 controls. In Python use `TranslationActivity` on a `ProteinProduction`
 and `ExpressionCapacity` groups on `ProteinSynthesis`. Native YAML uses
 the same field names in the cell's `protein_synthesis` block.

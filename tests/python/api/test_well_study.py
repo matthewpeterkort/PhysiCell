@@ -25,15 +25,39 @@ from physicell.study_scoring import score_study
 EXAMPLE = Path(__file__).resolve().parents[3] / "examples" / "flat_well"
 
 
+def test_paired_experiment_needs_only_one_yaml(tmp_path):
+    for name in ("study.yaml", "study_cells.csv"):
+        (tmp_path / name).write_bytes((EXAMPLE / name).read_bytes())
+    study = WellStudy.from_yaml(tmp_path / "study.yaml")
+    cases = list(study.resolve())
+    assert [case.well.name for case in cases] == ["vehicle", "exposure"]
+    assert set(cases[0].inputs) == {"study.yaml", "study_cells.csv"}
+    chemistry = cases[0].model.get_cell_type("epithelial").phenotype.intracellular_chemistry
+    assert "first_phosphate" in {reaction.name for reaction in chemistry.reactions}
+
+
+def test_shared_inline_profile_pins_its_experiment(tmp_path):
+    source = tmp_path / "study.yaml"
+    source.write_bytes((EXAMPLE / "study.yaml").read_bytes())
+    user = tmp_path / "consumer.yaml"
+    user.write_text(source.read_text().replace("cell:\n", "cell: study.yaml#unknown\ndiscarded_cell:\n", 1))
+    with pytest.raises(ValueError, match="Unknown YAML record"):
+        WellStudy.from_yaml(user)
+    name, checksum, profile = Profile.read_reference(tmp_path, "study.yaml#cell")
+    assert name == source.name
+    assert checksum == fingerprint(source)
+    assert "study.yaml#cell:" in profile.location(0, "/cell_definitions/epithelial")
+
+
 def test_additional_profile_keeps_base_inputs_and_records_both_enzyme_controls():
-    source = EXAMPLE / "profiles" / "dctp-turnover.yaml"
+    source = EXAMPLE / "study.yaml#dctp-turnover"
     baseline = WellStudy.from_yaml(EXAMPLE / "study.yaml")
     study = baseline.with_profile(source)
     cases = list(study.resolve())
     assert len(cases) == 4
     assert {case.coverage["resolved"]["active_DCTPP1"] for case in cases} == {0, 0.0001}
     for case in cases:
-        assert case.inputs[str(source)] == fingerprint(source)
+        assert case.inputs[str(EXAMPLE / "study.yaml")] == fingerprint(source)
         network = case.model.get_cell_type("epithelial").phenotype.intracellular_chemistry
         reaction = next(r for r in network.reactions if r.name == "dCTP_hydrolysis")
         assert reaction.reactants == {"dCTP": 1}
@@ -66,8 +90,8 @@ def test_profile_roundtrip_transport_units_and_alternative_compound(tmp_path):
     for kin, kout in ((0, 0), (0, 1), (1, 0)):
         assert MembraneExchange(substrate="drug", kin=kin, kout=kout, transport_only=True).kin == kin
     profiles = EXAMPLE / "profiles"
-    other = replace(study, compound=Profile.read(read_input(profiles / "palbociclib.yaml")),
-                    condition=Profile.read(read_input(profiles / "palbociclib-numerical.yaml")))
+    other = replace(study, compound=Profile.read(read_input(profiles.parent / "study.yaml#palbociclib-compound")),
+                    condition=Profile.read(read_input(profiles.parent / "study.yaml#palbociclib-condition")))
     model = next(other.resolve()).model
     network = model.get_cell_type("epithelial").phenotype.intracellular_chemistry
     assert network.replication.analog is None
@@ -289,7 +313,7 @@ def test_first_daughters_require_mother_in_dosing_image(at):
 def test_neighborhood_matrix_preserves_strata_and_crosses_depth_density(tmp_path):
     from physicell.experiments import StudySet
 
-    suite = StudySet.from_yaml(EXAMPLE / "neighborhood.yaml")
+    suite = StudySet.from_yaml(EXAMPLE / "study.yaml#neighborhood")
     assert sum(len(study.protocol.volumes_ml) for _, study in suite.studies()) == 32
     with pytest.raises(ValueError, match="Local-field substrates"):
         ObservationPlan.read({**read_input(EXAMPLE / "study.yaml")["observation"],
@@ -488,9 +512,6 @@ def test_founder_plan_materializes_initial_and_scheduled_native_csvs(tmp_path):
 
 def test_founder_plan_is_read_from_study_yaml_and_handed_to_native_csv_loader(tmp_path):
     raw = yaml.safe_load((EXAMPLE / "study.yaml").read_text())
-    raw["cell"] = str((EXAMPLE / raw["cell"]).resolve())
-    raw["compound"] = str((EXAMPLE / raw["compound"]).resolve())
-    raw["condition"] = str((EXAMPLE / raw["condition"]).resolve())
     raw["protocol"]["positions"] = str((EXAMPLE / raw["protocol"]["positions"]).resolve())
     raw["protocol"]["founders"] = {
         "source": "synthetic", "mode": "lognormal", "cell_type": "epithelial", "seed": 109,
@@ -638,7 +659,7 @@ def test_withdrawal_challenge_tracks_reused_ids_competing_outcomes_and_missing_f
 def test_baseline_vehicle_changes_only_the_handling_and_uses_distinct_depths():
     from physicell.experiments import StudySet
 
-    plans = dict(StudySet.from_yaml(EXAMPLE / "baseline-experiment.yaml").studies())
+    plans = dict(StudySet.from_yaml(EXAMPLE / "study.yaml#baseline-experiment").studies())
     for density in ("sparse", "dense"):
         trios = {}
         for handling in ("fresh", "untouched", "returned"):
@@ -697,7 +718,7 @@ def test_grid_calibration_excludes_reserved_flagged_and_missing_targets(tmp_path
     from physicell.cli import main
     from physicell.well_observations import read_rows, write_rows
 
-    source = EXAMPLE / "entry"
+    source = EXAMPLE / "study.yaml#entry"
     main(["explore", str(source)])
     grid = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert {(r["parameters"]["influx"], r["parameters"]["activation"]) for r in grid} == {

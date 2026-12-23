@@ -12,7 +12,7 @@ from resident_cases import ROOT
 from well_cases import events, frames, records, run_case
 
 HERE = ROOT / "examples/flat_well"
-CONFIG = HERE / "profiles/components/communication-controls.yaml"
+CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#communication-controls"
 
 
 def culture(data, folder, *, release=True, sense=True, touching=False, contact=True, fed=True, only=None):

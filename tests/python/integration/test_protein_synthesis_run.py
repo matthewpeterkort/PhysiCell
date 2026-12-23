@@ -16,6 +16,7 @@ from physicell import (
     Snapshot,
     TranslationActivity,
 )
+from physicell.study_profiles import read_input
 from resident_cases import ROOT, launch, write_model
 
 pytestmark = pytest.mark.gpu
@@ -147,8 +148,8 @@ def test_maturation_partial_recovery_and_selective_bound_turnover(tmp_path):
 
 
 def test_rb_replenishment_uses_translation_budget_during_s(tmp_path):
-    profile = ROOT / "examples/flat_well/profiles/components/rb-renewal.yaml"
-    overlay = yaml.safe_load(profile.read_text())["settings"]["cell_definitions"][0]["phenotype"]
+    profile = ROOT / "examples/flat_well/profiles/pilot/experiment.yaml#rb-renewal"
+    overlay = read_input(profile)["settings"]["cell_definitions"][0]["phenotype"]
     data, phenotype, chemistry, program = _model()
     chemistry["species"].extend([
         {"name": "Rb", "inventory": {"Rb": 1}},
@@ -174,8 +175,8 @@ def test_rb_replenishment_uses_translation_budget_during_s(tmp_path):
 
 
 def test_cdk_maintains_rb_phosphorylation_during_s(tmp_path):
-    profile = ROOT / "examples/flat_well/profiles/components/rb-s-phase-feedback.yaml"
-    overlay = yaml.safe_load(profile.read_text())["settings"]["cell_definitions"][0]["phenotype"]
+    profile = ROOT / "tests/fixtures/wells/mechanisms.yaml#rb-s-phase-feedback"
+    overlay = read_input(profile)["settings"]["cell_definitions"][0]["phenotype"]
     data, phenotype, chemistry, _ = _model()
     del phenotype["protein_synthesis"]
     chemistry["species"] = [
@@ -322,7 +323,7 @@ def test_renewal_supports_daughter_replication_and_restart(tmp_path):
 
     checkpoint_min = 2750
     for supplied in (False, True):
-        study = WellStudy.from_yaml(ROOT / "examples/flat_well/profiles/renewal/generation.yaml")
+        study = WellStudy.from_yaml(ROOT / "examples/flat_well/profiles/renewal/experiment.yaml#generation")
         if not supplied:
             phenotype = study.additional_profiles[-1].settings["cell_definitions"][0]["phenotype"]
             next(r for r in phenotype["metabolism"]["membrane"] if r["substrate"] == "cdp_precursor")["kin"] = 0
@@ -369,7 +370,7 @@ def test_regulated_synthesis_requires_residues_and_mature_cdc7(tmp_path):
     from physicell.study import WellStudy
 
     for label in ("fed", "depleted", "trapped", "off"):
-        study = WellStudy.from_yaml(ROOT / "examples/flat_well/profiles/renewal/generation.yaml")
+        study = WellStudy.from_yaml(ROOT / "examples/flat_well/profiles/renewal/experiment.yaml#generation")
         data = yaml.safe_load(next(study.resolve()).model.to_yaml())
         data["overall"]["max_time"] = 59.5
         data["save"]["full_data"]["interval"] = 5
@@ -629,16 +630,16 @@ def test_homodimer_mass_action_charges_both_monomers(tmp_path):
 def test_s_phase_supply_rescues_copying_without_advancing_entry(tmp_path):
     from physicell.study import WellStudy
 
-    components = ROOT / "examples/flat_well/profiles/components"
-    study = WellStudy.from_yaml(components.parent / "renewal/tile.yaml")
+    profiles = ROOT / "examples/flat_well/profiles"
+    study = WellStudy.from_yaml(profiles / "renewal/experiment.yaml#tile")
     for profile in ("fork-recovery", "hdhb-reporter", "rb-renewal", "s-kinase-release"):
-        study = study.with_profile(components / f"{profile}.yaml")
+        study = study.with_profile(profiles / f"pilot/experiment.yaml#{profile}")
     # A centered mitotic founder gives both daughters a high Rb birth load.
     seed = tmp_path / "mother.csv"
     seed.write_text("x,y,z,type,phase_index,pool_fmol.Rb\n43.5,43.5,0,epithelial,3,0.0014\n")
 
     for arm in ("control", "kinase", "e2f"):
-        case = study.with_profile(components / "s-e2f.yaml") if arm == "e2f" else study
+        case = study.with_profile(profiles / "pilot/experiment.yaml#s-e2f") if arm == "e2f" else study
         data = next(case.resolve()).model.settings
         data["overall"]["max_time"] = 2399.5
         data["medium_schedule"] = [r for r in data["medium_schedule"] if r["time"] < 2400]

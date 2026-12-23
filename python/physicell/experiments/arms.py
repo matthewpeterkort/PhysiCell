@@ -5,6 +5,7 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ..composition.sources import resolve_input
 from ..study_profiles import Profile, fingerprint, read_input
 from .comparison import check_labels, run_studies
 
@@ -29,11 +30,12 @@ def _apply(study, label, *, protocol=None, observation=None, profiles=(), parame
             raise ValueError(f"Unknown removal or duplicate cell readout in {label}")
         changes["observation"] = replace(observation, cell_readouts=tuple(columns))
     files = dict(study.files)
-    for key, name in (("compound", compound), ("condition", condition)):
-        if name is not None:
-            source = study.input_root / name
-            files[name] = fingerprint(source)
-            changes[key] = Profile.from_yaml(source)
+    for key, reference in (("compound", compound), ("condition", condition)):
+        if reference is not None:
+            name, checksum, profile = Profile.read_reference(study.input_root, reference)
+            if files.setdefault(name, checksum) != checksum:
+                raise ValueError(f"Study input changed after loading: {name}")
+            changes[key] = profile
     study = replace(study, **changes, files=files)
     for profile in profiles:
         if isinstance(profile, str):
@@ -56,8 +58,8 @@ class StudySet:
     def from_yaml(cls, path):
         from ..study import WellStudy
 
-        source = Path(path).resolve(strict=True)
-        spec = read_input(source)
+        source, record = resolve_input(path)
+        spec = read_input(record)
         common = spec.pop("common", {})
         if set(spec) != {"study", "arms"} or not isinstance(common, Mapping):
             raise ValueError("Expected study, optional common settings and named arms")

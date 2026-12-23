@@ -1,0 +1,1045 @@
+# Renewal experiments. Select a named case with experiment.yaml#name.
+# YAML anchors keep identical lists, profiles, and schedules in one place.
+default_record: paired
+records:
+  paired:
+    schema_version: 1
+    cell: &synthetic-epithelial-renewal-P1C1A1
+      name: synthetic-epithelial-renewal-P1C1A1
+      revision: '2'
+      evidence: &id008
+        status: synthetic
+        source: Synthetic epithelial inputs in https://github.com/matthewpeterkort/PhysiCell/blob/6ca0c00283f21e5cfae37bb5a86da31f2736dca3/examples/flat_well/profiles/components/renewal.yaml
+        condition: Planar asynchronous cells in a mixed bath
+        method: Finite precursors and ATP shared by translation and chemical reactions
+        uncertainty: Biological values unknown
+        conversion: fmol and whole-cell mM unless an explicit compartment fraction is supplied
+      settings:
+        overall: &id009 {time_units: min, space_units: micron, dt_diffusion: 1, dt_phenotype: 1, dt_mechanics: 1}
+        options: {virtual_wall_at_domain_edge: true, disable_automated_spring_adhesions: true}
+        microenvironment_setup:
+          substrates: &id010
+            - {name: mitogen, units: mM, initial_condition: 4.0e-05, physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}}
+            - {name: glucose, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 600.0, decay_rate: 0}}
+            - {name: oxygen, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 600.0, decay_rate: 0}}
+            - {name: lactate, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 600.0, decay_rate: 0}}
+            - {name: amino_acids, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 250.0, decay_rate: 0}}
+            - {name: cdp_precursor, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 250.0, decay_rate: 0}}
+            - {name: adenylate_precursor, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 250.0, decay_rate: 0}}
+        cell_definitions:
+          - name: epithelial
+            ID: 0
+            phenotype:
+              cycle: &id011
+                code: 6
+                initial_phase: 0
+                phase_durations:
+                  - {index: 2, value: 180, fixed_duration: true}
+                  - {index: 3, value: 45, fixed_duration: true}
+              death:
+                - &apoptosis
+                  code: 100
+                  name: apoptosis
+                  death_rate: 0
+                  phase_durations:
+                    - {index: 0, value: 120, fixed_duration: true}
+                - &necrosis {code: 101, name: necrosis, death_rate: 0}
+              volume: &id012 {total: 2000, nuclear: 400, fluid_fraction: 0.5}
+              intracellular_chemistry:
+                substeps: 4
+                record_fluxes: true
+                species:
+                  - &CDP {name: CDP, initial_fmol: 0.1, inventory: {cytidine: 1}}
+                  - {name: dCDP, inventory: {cytidine: 1}}
+                  - &dCTP {name: dCTP, initial_fmol: 0, inventory: {cytidine: 1}}
+                  - &ATP {name: ATP, initial_fmol: 0.01, inventory: {adenosine: 1}}
+                  - &ADP {name: ADP, inventory: {adenosine: 1}, initial_fmol: 9.99}
+                  - &RNR {name: RNR, initial_fmol: 0.0004, inventory: {RNR: 1}}
+                  - &cyclin_D_CDK46 {name: cyclin_D_CDK46, initial_fmol: 4.0e-05, inventory: {cyclin_D_CDK46: 1}}
+                  - {name: CCND1_mRNA}
+                  - &p27 {name: p27, initial_fmol: 4.0e-05, inventory: {p27: 1}}
+                  - &Rb_E2F {name: Rb_E2F, initial_fmol: 0.0002, inventory: {Rb: 1, E2F: 1}}
+                  - {name: phospho_Rb, inventory: {Rb: 1}}
+                  - {name: Rb, inventory: {Rb: 1}}
+                  - {name: E2F, inventory: {E2F: 1}}
+                  - {name: cyclin_E, inventory: {cyclin_E: 1}}
+                  - &CDK2 {name: CDK2, initial_fmol: 0.0003, inventory: {CDK2: 1}}
+                  - {name: cyclin_E_CDK2, inventory: {CDK2: 1, cyclin_E: 1}}
+                  - {name: p21_bound, inventory: &id013 {CDK2: 1, p21: 1, cyclin_E: 1}}
+                  - {name: p27_bound, inventory: &id014 {CDK2: 1, p27: 1, cyclin_E: 1}}
+                  - &CDC7 {name: CDC7, initial_fmol: 0.0001, inventory: {CDC7: 1}}
+                  - {name: EMI1, inventory: {EMI1: 1}}
+                  - &id015 {name: APC_Cdh1, initial_fmol: 0.00012, inventory: {APC: 1}}
+                  - {name: APC_phospho_Cdh1, inventory: {APC: 1}}
+                  - {name: APC_EMI1, inventory: {APC: 1, EMI1: 1}}
+                  - {name: cyclin_A_CDK, inventory: {CDK2: 1, cyclin_A: 1}}
+                  - {name: p21_A_CDK, inventory: &id016 {CDK2: 1, p21: 1, cyclin_A: 1}}
+                  - &Treslin {name: Treslin, initial_fmol: 0.0001, inventory: {Treslin: 1}}
+                  - {name: phospho_Treslin, inventory: {Treslin: 1}}
+                  - {name: phospho_Treslin_TopBP1, inventory: {Treslin: 1, TopBP1: 1}}
+                  - &TopBP1 {name: TopBP1, initial_fmol: 0.0001, inventory: {TopBP1: 1}}
+                  - &p53 {name: p53, initial_fmol: 8.0e-06, inventory: {p53: 1}}
+                  - {name: p21, inventory: {p21: 1}}
+                  - {name: BH3, inventory: {BH3: 1}}
+                  - &BCL2 {name: BCL2, initial_fmol: 0.00015, inventory: {BCL2: 1}}
+                  - {name: BCL2_BH3, inventory: {BCL2: 1, BH3: 1}}
+                  - &BAX {name: BAX, initial_fmol: 0.0002, inventory: {BAX: 1}}
+                  - {name: BAX_pore, inventory: {BAX: 4}}
+                  - &mitochondrial_c {name: mitochondrial_c, initial_fmol: 0.001, inventory: {cytochrome_c: 1}}
+                  - {name: cytosolic_c, inventory: {cytochrome_c: 1}}
+                  - &Apaf {name: Apaf, initial_fmol: 0.0005, inventory: {Apaf: 1}}
+                  - {name: loaded_Apaf, inventory: {cytochrome_c: 1, Apaf: 1}}
+                  - &pro9 {name: pro9, initial_fmol: 0.0003, inventory: {caspase9: 1}}
+                  - {name: active9, inventory: {caspase9: 1}}
+                  - &pro3 {name: pro3, initial_fmol: 0.0006, inventory: {caspase3: 1}}
+                  - {name: active3, inventory: {caspase3: 1}}
+                  - &XIAP {name: XIAP, initial_fmol: 0.0002, inventory: {XIAP: 1}}
+                  - {name: XIAP_C3, inventory: {XIAP: 1, caspase3: 1}}
+                  - {name: cyclin_A, inventory: {cyclin_A: 1}}
+                  - {name: amino_acids, substrate: amino_acids}
+                  - &CDP_source {name: CDP_source, substrate: cdp_precursor, inventory: {cytidine: 1}}
+                  - &adenylate_source {name: adenylate_source, substrate: adenylate_precursor, inventory: {adenosine: 1}}
+                  - {name: CDC7_immature, inventory: {CDC7: 1}}
+                  - {name: activated_adenylate, inventory: {adenosine: 1}}
+                  - &bulk_protein {name: bulk_protein, inventory: {bulk_protein: 1}, initial_fmol: 0.01}
+                replication:
+                  phase: 1
+                  exit_phase: 2
+                  nucleotide: dCTP
+                  forks:
+                    entry_phase: 0
+                    licensed_origins: 50000
+                    initial_fired_origins: 5000
+                    template_bp: 6000000000
+                    nucleotides_per_bp: 0.41
+                    speed_bp_per_min: 1200
+                    licensing_kinase: CDC7
+                    phosphorylation_per_mM_min: 250
+                    dephosphorylation_per_min: 0.003
+                    initial_phosphorylated: 0
+                    early_kinase: cyclin_E_CDK2
+                    early_firing_per_mM_min: 160
+                    late_kinase: cyclin_A_CDK
+                    late_firing_per_mM_min: 140
+                    firing_regulators:
+                      - &phospho_Treslin_TopBP1 {source: species, name: phospho_Treslin_TopBP1, effect: activate, half: 2.0e-05, units: mM,
+                        hill: 1}
+                    stall_per_min: 0.0002
+                    restart_per_min: 0.008
+                intrinsic_apoptosis:
+                  pore: BAX_pore
+                  mitochondrial_c: mitochondrial_c
+                  cytosolic_c: cytosolic_c
+                  apaf: Apaf
+                  loaded_apaf: loaded_Apaf
+                  pro9: pro9
+                  active9: active9
+                  pro3: pro3
+                  active3: active3
+                  mitochondrial_fraction: 0.08
+                  cytosolic_fraction: 0.65
+                  conductance_um3_per_pore_min: 0.002
+                  assembly_per_mM_min: 250
+                  apaf_subunits: 7
+                  activation9_per_mM_min: 2000
+                  activation3_per_mM_min: 1200
+                  cleavage_target: synthetic structural substrate
+                  cleavage_per_mM_min: 400
+                  mode: observe
+                reactions:
+                  - &reduction
+                    name: reduction
+                    law: saturation
+                    driver: CDP
+                    half_mM: 0.1
+                    rate: 0.015
+                    reactants: {CDP: 1}
+                    products: {dCDP: 1}
+                    regulators:
+                      - {source: species, name: RNR, half: 8.0e-05, units: mM, effect: activate, hill: 1}
+                  - &dCTP_production {name: dCTP_production, law: mass_action, rate: 0.05, reactants: {dCDP: 1, ATP: 1}, products: {dCTP: 1,
+                      ADP: 1}}
+                  - &CCND1_transcription
+                    name: CCND1_transcription
+                    rate: 3.0e-06
+                    products: {CCND1_mRNA: 1}
+                    external: true
+                    regulators:
+                      - {source: substrate, name: mitogen, half: 1.0e-05, units: mM, effect: activate, hill: 1}
+                  - &CCND1_mRNA_decay {name: CCND1_mRNA_decay, law: first_order, rate: 0.02, driver: CCND1_mRNA, reactants: {CCND1_mRNA: 1},
+                    external: true}
+                  - &Rb_phosphorylation
+                    name: Rb_phosphorylation
+                    law: first_order
+                    driver: Rb_E2F
+                    rate: 0.05
+                    reactants: {Rb_E2F: 1}
+                    products: {phospho_Rb: 1, E2F: 1}
+                    regulators:
+                      - {source: species, name: cyclin_D_CDK46, effect: activate, half: 2.0e-05, units: mM, hill: 2}
+                      - {source: species, name: p27, effect: inhibit, half: 2.0e-05, units: mM, hill: 2}
+                  - &Rb_reset {name: Rb_reset, law: first_order, driver: phospho_Rb, rate: 0.02, reactants: {phospho_Rb: 1}, products: {
+                      Rb: 1}}
+                  - &E2F_repression {name: E2F_repression, law: mass_action, rate: 2000, reactants: {Rb: 1, E2F: 1}, products: {Rb_E2F: 1}}
+                  - &activate_E_CDK {name: activate_E_CDK, law: mass_action, rate: 2000, reactants: {cyclin_E: 1, CDK2: 1}, products: {
+                      cyclin_E_CDK2: 1}}
+                  - &E_CDK_decay {name: E_CDK_decay, law: first_order, driver: cyclin_E_CDK2, rate: 0.02, reactants: {cyclin_E_CDK2: 1},
+                    products: {CDK2: 1}}
+                  - &bind_p21 {name: bind_p21, law: mass_action, rate: 4000, reactants: {p21: 1, cyclin_E_CDK2: 1}, products: {p21_bound: 1}}
+                  - &release_p21 {name: release_p21, law: first_order, driver: p21_bound, rate: 0.005, reactants: {p21_bound: 1}, products: {
+                      p21: 1, cyclin_E_CDK2: 1}}
+                  - &degrade_bound_p21 {name: degrade_bound_p21, law: first_order, driver: p21_bound, rate: 0.012, reactants: {p21_bound: 1},
+                    products: {cyclin_E_CDK2: 1}}
+                  - &bind_p21_to_A_CDK {name: bind_p21_to_A_CDK, law: mass_action, rate: 4000, reactants: {p21: 1, cyclin_A_CDK: 1}, products: {
+                      p21_A_CDK: 1}}
+                  - &release_p21_from_A_CDK {name: release_p21_from_A_CDK, law: first_order, driver: p21_A_CDK, rate: 0.005, reactants: {
+                      p21_A_CDK: 1}, products: {p21: 1, cyclin_A_CDK: 1}}
+                  - &degrade_A_CDK_bound_p21 {name: degrade_A_CDK_bound_p21, law: first_order, driver: p21_A_CDK, rate: 0.012, reactants: {
+                      p21_A_CDK: 1}, products: {cyclin_A_CDK: 1}}
+                  - &E_CDK_phosphorylates_Treslin
+                    name: E_CDK_phosphorylates_Treslin
+                    law: first_order
+                    driver: Treslin
+                    rate: 0.12
+                    reactants: {Treslin: 1}
+                    products: {phospho_Treslin: 1}
+                    regulators:
+                      - {source: species, name: cyclin_E_CDK2, effect: activate, half: 1.0e-05, units: mM, hill: 2}
+                  - &A_CDK_phosphorylates_Treslin
+                    name: A_CDK_phosphorylates_Treslin
+                    law: first_order
+                    driver: Treslin
+                    rate: 0.12
+                    reactants: {Treslin: 1}
+                    products: {phospho_Treslin: 1}
+                    regulators:
+                      - {source: species, name: cyclin_A_CDK, effect: activate, half: 1.0e-05, units: mM, hill: 2}
+                  - &dephosphorylate_Treslin {name: dephosphorylate_Treslin, law: first_order, driver: phospho_Treslin, rate: 0.05, reactants: {
+                      phospho_Treslin: 1}, products: {Treslin: 1}}
+                  - &recruit_TopBP1 {name: recruit_TopBP1, law: mass_action, rate: 2000, reactants: {phospho_Treslin: 1, TopBP1: 1}, products: {
+                      phospho_Treslin_TopBP1: 1}}
+                  - &release_TopBP1 {name: release_TopBP1, law: first_order, driver: phospho_Treslin_TopBP1, rate: 0.05, reactants: {
+                      phospho_Treslin_TopBP1: 1}, products: {Treslin: 1, TopBP1: 1}}
+                  - &bind_p27 {name: bind_p27, law: mass_action, rate: 4000, reactants: {p27: 1, cyclin_E_CDK2: 1}, products: {p27_bound: 1}}
+                  - &release_p27 {name: release_p27, law: first_order, driver: p27_bound, rate: 0.005, reactants: {p27_bound: 1}, products: {
+                      p27: 1, cyclin_E_CDK2: 1}}
+                  - &phosphorylate_Cdh1
+                    name: phosphorylate_Cdh1
+                    law: first_order
+                    driver: APC_Cdh1
+                    rate: 0.08
+                    reactants: {APC_Cdh1: 1}
+                    products: {APC_phospho_Cdh1: 1}
+                    regulators:
+                      - {source: species, name: cyclin_E_CDK2, effect: activate, half: 2.0e-05, units: mM, hill: 2}
+                  - &dephosphorylate_Cdh1 {name: dephosphorylate_Cdh1, law: first_order, driver: APC_phospho_Cdh1, rate: 0.02, reactants: {
+                      APC_phospho_Cdh1: 1}, products: {APC_Cdh1: 1}}
+                  - &inhibit_APC {name: inhibit_APC, law: mass_action, rate: 4000, reactants: {APC_phospho_Cdh1: 1, EMI1: 1}, products: {
+                      APC_EMI1: 1}}
+                  - &restore_APC {name: restore_APC, law: first_order, driver: APC_EMI1, rate: 0.004, reactants: {APC_EMI1: 1}, products: {
+                      APC_Cdh1: 1}}
+                  - &A_CDK_assembly {name: A_CDK_assembly, law: mass_action, rate: 2000, reactants: {cyclin_A: 1, CDK2: 1}, products: {
+                      cyclin_A_CDK: 1}}
+                  - &A_CDK_turnover
+                    name: A_CDK_turnover
+                    law: first_order
+                    driver: cyclin_A_CDK
+                    rate: 0.1
+                    reactants: {cyclin_A_CDK: 1}
+                    products: {CDK2: 1}
+                    regulators:
+                      - &APC_Cdh1 {source: species, name: APC_Cdh1, effect: activate, half: 2.0e-05, units: mM, hill: 1}
+                  - &bound_A_CDK_turnover
+                    name: bound_A_CDK_turnover
+                    law: first_order
+                    driver: p21_A_CDK
+                    rate: 0.1
+                    reactants: {p21_A_CDK: 1}
+                    products: {p21: 1, CDK2: 1}
+                    regulators:
+                      - *APC_Cdh1
+                  - &mitotic_A_turnover {name: mitotic_A_turnover, phase: 3, law: first_order, driver: cyclin_A_CDK, rate: 0.1, reactants: {
+                      cyclin_A_CDK: 1}, products: {CDK2: 1}}
+                  - &mitotic_bound_A_turnover {name: mitotic_bound_A_turnover, phase: 3, law: first_order, driver: p21_A_CDK, rate: 0.1,
+                    reactants: {p21_A_CDK: 1}, products: {p21: 1, CDK2: 1}}
+                  - &sequester_BH3 {name: sequester_BH3, law: mass_action, rate: 4000, reactants: {BH3: 1, BCL2: 1}, products: {BCL2_BH3: 1}}
+                  - &release_BH3 {name: release_BH3, law: first_order, driver: BCL2_BH3, rate: 0.002, reactants: {BCL2_BH3: 1}, products: {
+                      BCL2: 1, BH3: 1}}
+                  - name: assemble_pore
+                    law: first_order
+                    driver: BAX
+                    rate: 0.005
+                    reactants: {BAX: 4}
+                    products: {BAX_pore: 1}
+                    regulators:
+                      - &BH3 {source: species, name: BH3, effect: activate, half: 1.0e-05, units: mM, hill: 2}
+                  - &inhibit_C3 {name: inhibit_C3, law: mass_action, rate: 4000, reactants: {active3: 1, XIAP: 1}, products: {XIAP_C3: 1}}
+                  - &release_C3 {name: release_C3, law: first_order, driver: XIAP_C3, rate: 0.002, reactants: {XIAP_C3: 1}, products: {
+                      active3: 1, XIAP: 1}}
+                  - &CDP_precursor_conversion {name: CDP_precursor_conversion, law: mass_action, rate: 10, reactants: {CDP_source: 1,
+                      ATP: 1}, products: {CDP: 1, ADP: 1}}
+                  - &adenylate_activation {name: adenylate_activation, law: mass_action, rate: 10, reactants: {adenylate_source: 1, ATP: 1},
+                    products: {activated_adenylate: 1, ADP: 1}}
+                  - &adenylate_release {name: adenylate_release, law: first_order, driver: activated_adenylate, rate: 10, reactants: {
+                      activated_adenylate: 1}, products: {ADP: 1}}
+              metabolism:
+                uptake:
+                  - {substrate: glucose, max_rate: 0.2, half_saturation: 0.05}
+                  - {substrate: oxygen, max_rate: 0.2, half_saturation: 0.001}
+                membrane:
+                  - {substrate: amino_acids, kin: 0.2, kout: 0.01, transport_only: true}
+                  - {substrate: cdp_precursor, kin: 0.2, kout: 0.01, transport_only: true}
+                  - &id017 {substrate: adenylate_precursor, kin: 0.2, kout: 0.01, transport_only: true}
+                glycolysis: &id018 {glucose: glucose, lactate: lactate, lactate_per_glucose: 1.5}
+                atp:
+                  oxygen: oxygen
+                  lactate: lactate
+                  p_to_o2: 5.45
+                  leak_weight: 0.1
+                  atp_linked_fraction: 0.7
+                  leak_fraction: 0.2
+                  glycolytic_atp_per_lactate: 1
+                  coupling: {energy_pool: ATP, spent_energy_pool: ADP, maintenance_fmol_per_min: 0.005, max_recharges_per_carrier_per_min: 0.2,
+                    maintenance_memory_min: 30, size_basis: solid, reference_volume_um3: 1000}
+              protein_synthesis:
+                capacity_fmol_residues_per_min: 20
+                amino_acid_pool: amino_acids
+                energy_pool: ATP
+                spent_energy_pool: ADP
+                capacity_regulators:
+                  - &id019 {source: maintenance_shortfall, half: 0.5, units: none, effect: inhibit, hill: 2}
+                proteins:
+                  - &id020
+                    name: cyclin_D_CDK46
+                    synthesis_fmol_per_min: 3.0e-06
+                    priority: 0
+                    half_life_min: 34.657359027997266
+                    regulators:
+                      - {source: species, name: CCND1_mRNA, half: 1.0e-05, units: mM, effect: activate, hill: 1}
+                    residues_per_protein: 600
+                    energy_per_protein: 2400
+                    recycling_fraction: 0.75
+                  - &cyclin_E
+                    name: cyclin_E
+                    synthesis_fmol_per_min: 1.0e-06
+                    priority: 0
+                    half_life_min: 34.657359027997266
+                    regulators:
+                      - {source: species, name: E2F, effect: activate, half: 1.5e-05, units: mM, hill: 2}
+                    phase: 0
+                    residues_per_protein: 164
+                    energy_per_protein: 656
+                    recycling_fraction: 0.75
+                    degradation_reactions: [E_CDK_decay]
+                  - &id021
+                    name: p27
+                    synthesis_fmol_per_min: 4.0e-06
+                    priority: 0
+                    half_life_min: 34.657359027997266
+                    regulators:
+                      - {source: substrate, name: mitogen, half: 1.0e-05, units: mM, effect: inhibit, hill: 2}
+                    residues_per_protein: 198
+                    energy_per_protein: 792
+                    recycling_fraction: 0.75
+                  - &EMI1
+                    name: EMI1
+                    synthesis_fmol_per_min: 1.0e-06
+                    priority: 0
+                    half_life_min: 13.862943611198904
+                    regulators:
+                      - {source: species, name: E2F, effect: activate, half: 3.0e-05, units: mM, hill: 2}
+                    turnover_regulators:
+                      - *APC_Cdh1
+                    residues_per_protein: 450
+                    energy_per_protein: 1800
+                    recycling_fraction: 0.75
+                    degradation_reactions: [restore_APC]
+                  - &id022
+                    name: p53
+                    synthesis_fmol_per_min: 8.0e-07
+                    priority: 0
+                    half_life_min: 6.931471805599452
+                    turnover_regulators:
+                      - {source: stalled_forks, effect: inhibit, half: 5000, units: forks, hill: 2}
+                    residues_per_protein: 393
+                    energy_per_protein: 1572
+                    recycling_fraction: 0.75
+                  - &p21
+                    name: p21
+                    synthesis_fmol_per_min: 2.0e-06
+                    priority: 0
+                    half_life_min: 57.76226504666211
+                    regulators:
+                      - {source: species, name: p53, effect: activate, half: 1.2e-05, units: mM, hill: 4}
+                    residues_per_protein: 164
+                    energy_per_protein: 656
+                    recycling_fraction: 0.75
+                    degradation_reactions: [degrade_bound_p21, degrade_A_CDK_bound_p21]
+                  - &id023
+                    name: BH3
+                    synthesis_fmol_per_min: 5.0e-06
+                    priority: 0
+                    half_life_min: 34.657359027997266
+                    regulators:
+                      - {source: species, name: p53, effect: activate, half: 2.0e-05, units: mM, hill: 4}
+                    residues_per_protein: 180
+                    energy_per_protein: 720
+                    recycling_fraction: 0.75
+                  - &cyclin_A
+                    name: cyclin_A
+                    synthesis_fmol_per_min: 1.0e-06
+                    residues_per_protein: 430
+                    energy_per_protein: 1720
+                    half_life_min: 60
+                    recycling_fraction: 0.75
+                    priority: 0
+                    degradation_reactions: [A_CDK_turnover, bound_A_CDK_turnover, mitotic_A_turnover, mitotic_bound_A_turnover]
+                    regulators:
+                      - &E2F {source: species, name: E2F, effect: activate, half: 2.5e-05, units: mM, hill: 2}
+                  - &id024
+                    name: CDK2
+                    synthesis_fmol_per_min: 5.0e-05
+                    residues_per_protein: 298
+                    energy_per_protein: 1192
+                    half_life_min: 240
+                    recycling_fraction: 0.75
+                    priority: 0
+                    regulators:
+                      - *E2F
+                    phase: 0
+                  - &id025
+                    name: CDC7
+                    synthesis_fmol_per_min: 5.0e-05
+                    residues_per_protein: 574
+                    energy_per_protein: 2296
+                    half_life_min: 180
+                    recycling_fraction: 0.75
+                    priority: 0
+                    regulators:
+                      - *E2F
+                    phase: 0
+                    immature_pool: CDC7_immature
+                    maturation_per_min: 0.2
+                  - &id026 {name: RNR, synthesis_fmol_per_min: 5.0e-05, residues_per_protein: 793, energy_per_protein: 3172, half_life_min: 240,
+                    recycling_fraction: 0.75, priority: 0, phase: 1}
+                  - {name: bulk_protein, synthesis_fmol_per_min: 0.03, residues_per_protein: 500, energy_per_protein: 2000, half_life_min: 720,
+                    recycling_fraction: 0.75, priority: 0}
+                solid_growth: &id027 {proteins: [bulk_protein], solid_um3_per_fmol_residue: 2, nuclear_fraction: 0.25}
+                size_basis: solid
+                reference_volume_um3: 1000
+    compound: &gemcitabine-chemistry
+      name: gemcitabine-chemistry
+      revision: '1'
+      evidence:
+        status: synthetic
+        source: https://pmc.ncbi.nlm.nih.gov/articles/PMC1964847/
+        condition: Synthetic finite-supply assay
+        method: Trace the drug moiety through phosphorylation, clearance, RNR sequestration and DNA binding
+        uncertainty: Route motivated by the literature, all coefficients and effective stoichiometries unmeasured
+        conversion: Whole-cell amounts in fmol, concentrations in mM, time in minutes
+      settings:
+        microenvironment_setup:
+          substrates:
+            - {name: drug, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 12000, decay_rate: 0}}
+        cell_definitions:
+          - name: epithelial
+            phenotype:
+              metabolism:
+                uptake: []
+                membrane:
+                  - {substrate: drug, kin: {parameter: influx, units: um/min}, kout: {parameter: efflux, units: um/min}, transport_only: true,
+                    lysis_release_fraction: 0.4}
+              intracellular_chemistry:
+                species:
+                  - {name: parent, substrate: drug, inventory: {drug: 1}}
+                  - {name: dFdCMP, inventory: {drug: 1}}
+                  - {name: dFdCDP, inventory: {drug: 1}}
+                  - {name: dFdCTP, inventory: {drug: 1}}
+                  - {name: deaminated, inventory: {drug: 1}}
+                  - {name: RNR_adduct, inventory: {drug: 1, RNR: 1}}
+                replication:
+                  analog: dFdCTP
+                  analog_weight: 1
+                  forks: {stall_per_analog: {parameter: stop_probability, units: probability}}
+                reactions:
+                  - {name: first_phosphate, law: mass_action, rate: {parameter: activation, units: 1/(mM min)}, reactants: {parent: 1,
+                      ATP: 1}, products: {dFdCMP: 1, ADP: 1}}
+                  - {name: second_phosphate, law: mass_action, rate: 0.1, reactants: {dFdCMP: 1, ATP: 1}, products: {dFdCDP: 1, ADP: 1}}
+                  - {name: third_phosphate, law: mass_action, rate: 0.02, reactants: {dFdCDP: 1, ATP: 1}, products: {dFdCTP: 1, ADP: 1}}
+                  - {name: deamination, law: first_order, driver: parent, rate: 0.02, reactants: {parent: 1}, products: {deaminated: 1}}
+                  - {name: clearance, law: first_order, driver: deaminated, rate: 0.005, reactants: {deaminated: 1}, external: true}
+                  - {name: inhibit_RNR, law: mass_action, rate: 500, reactants: {RNR: 1, dFdCDP: 1}, products: {RNR_adduct: 1}}
+    condition: &numerical-gemcitabine-inputs
+      name: numerical-gemcitabine-inputs
+      revision: '1'
+      evidence: &id001
+        status: synthetic
+        source: Numerical perturbations specified with this example
+        condition: Closed mixed bath with synthetic epithelial cells
+        method: Exercise independent transport and target mechanisms
+        uncertainty: Unknown in biological cells
+        conversion: Values specified directly in the stated units
+      settings: {}
+      parameters:
+        influx:
+          quantity: Inward permeability
+          compartment: plasma membrane
+          units: um/min
+          values: [20]
+          evidence: *id001
+        efflux:
+          quantity: Outward permeability
+          compartment: plasma membrane
+          units: um/min
+          values: [10]
+          evidence: *id001
+        activation:
+          quantity: Effective dCK phosphorylation
+          compartment: cytoplasm
+          units: 1/(mM min)
+          values: [0.1]
+          evidence: *id001
+        stop_probability:
+          quantity: Stop probability per incorporated analog
+          compartment: DNA
+          units: probability
+          values: [0.2]
+          evidence: *id001
+    protocol:
+      name: synthetic-cell
+      revision: '1'
+      area_um2: 10000
+      volumes_ml: [1.0e-06]
+      plated_cells: 4
+      treatment_min: 10
+      end_min: 240
+      exchanges:
+        - time_min: 10
+          fraction: 1
+          fresh_nM: &id002 {glucose: 500000.0, oxygen: 200000.0, lactate: 0.0, amino_acids: 2000.0, cdp_precursor: 100.0, adenylate_precursor: 100.0,
+            drug: dose, mitogen: 40}
+          action: replace
+        - time_min: 60
+          fraction: 1
+          fresh_nM: *id002
+          action: replace
+        - time_min: 120
+          fraction: 1
+          fresh_nM: {glucose: 500000.0, oxygen: 200000.0, lactate: 0.0, amino_acids: 2000.0, cdp_precursor: 100.0, adenylate_precursor: 100.0,
+            drug: 0, mitogen: 40}
+          action: replace
+      wells:
+        - &vehicle {name: vehicle, replicate: numerical-1, doses_nM: {drug: 0}, control: vehicle}
+        - {name: exposure, replicate: numerical-1, doses_nM: {drug: 100}, control: vehicle}
+      evidence: *id001
+      replicate_inputs: {}
+      positions: ../../study_cells.csv
+      mesh_xy: [1, 1]
+      mixing: vertically_mixed
+      gas_transfer: []
+      track_medium: false
+      plate_washes: []
+      liquid_events: []
+      liquid_layers: 1
+      surface_gases: []
+      circulation: []
+    observation:
+      revision: '1'
+      interval_min: 5
+      phase_codes: &id004 {G1: 4, S: 10, G2: 12, M: 13}
+      bins: {g1: [G1], sg2: &id005 [S, G2, M]}
+      metrics: &id006 [relative_population, sg2_fraction, live_cells, death_onset, drug_nM]
+      holdouts: [exposure]
+      evidence: *id001
+      bands: {}
+      fields:
+        - {name: central, x: [0, 100], y: [0, 100]}
+      cell_readouts:
+        - current_phase
+        - intracellular_drug
+        - chemical_pool_dFdCDP
+        - chemical_pool_dFdCTP
+        - chemical_pool_RNR
+        - chemical_pool_dCTP
+        - dna_analog
+        - dna_nucleotide
+        - replication_progress
+        - remaining_template_bp
+        - active_forks
+        - stalled_forks
+        - restarted_forks
+        - fired_origins
+        - mcm_phosphorylated_fraction
+        - chemical_pool_CCND1_mRNA
+        - chemical_pool_cyclin_D_CDK46
+        - chemical_pool_p21
+        - chemical_pool_cyclin_E_CDK2
+        - chemical_pool_cyclin_A_CDK
+        - chemical_pool_APC_Cdh1
+        - chemical_pool_phospho_Treslin_TopBP1
+        - chemical_pool_BAX_pore
+        - chemical_pool_cytosolic_c
+        - chemical_pool_active3
+        - cleaved_target_fraction
+        - apoptosis_commitment_time
+      local_field_substrates: []
+      transition_readouts: []
+      phase_lag_min: 0
+      death_lag_min: 0
+      excluded_ids: []
+      sampling: pre_exchange
+      density: {radius_um: 20, pixel_um: 0.5}
+      mode: whole_well
+      sample_times_min: []
+      exchange_sides: {}
+      carry_exchange_cells: false
+      baseline_rule: treatment_pre
+      field_weights: {}
+      count_denominator: live_cells
+      phase_denominator: live_cells
+      flux_output: all
+    seeds: [17]
+    inventories: &id007 {drug: drug, amino_acids: residues, cdp_precursor: cytidine, adenylate_precursor: adenosine}
+  generation:
+    schema_version: 1
+    cell: *synthetic-epithelial-renewal-P1C1A1
+    compound: *gemcitabine-chemistry
+    condition: *numerical-gemcitabine-inputs
+    protocol:
+      name: synthetic-cell
+      revision: '1'
+      area_um2: 10000
+      volumes_ml: [1.0e-05]
+      plated_cells: 1
+      treatment_min: 60
+      end_min: 5190
+      exchanges:
+        - time_min: 60
+          fraction: 1
+          fresh_nM: &id003 {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
+            drug: dose, mitogen: 40}
+          action: replace
+        - time_min: 720
+          fraction: 1
+          fresh_nM: *id003
+          action: replace
+      wells:
+        - *vehicle
+      evidence: *id001
+      initial_nM: &id028 {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
+        drug: 0, mitogen: 40}
+      replicate_inputs: {}
+      mesh_xy: [1, 1]
+      mixing: vertically_mixed
+      gas_transfer: []
+      track_medium: false
+      plate_washes: []
+      liquid_events: []
+      liquid_layers: 1
+      surface_gases: []
+      circulation: []
+    observation:
+      revision: '1'
+      interval_min: 30
+      phase_codes: *id004
+      bins: {g1: [G1], sg2: *id005}
+      metrics: *id006
+      holdouts: []
+      evidence: *id001
+      bands: {}
+      fields: []
+      cell_readouts: [current_phase, total_volume, chemical_pool_ATP, chemical_pool_ADP, chemical_pool_CDP, chemical_pool_dCTP, chemical_pool_CDK2,
+        chemical_pool_CDC7_immature, chemical_pool_CDC7, chemical_pool_RNR, mcm_phosphorylated_fraction, fired_origins, replication_progress]
+      local_field_substrates: []
+      transition_readouts: []
+      phase_lag_min: 0
+      death_lag_min: 0
+      excluded_ids: []
+      sampling: pre_exchange
+      mode: whole_well
+      sample_times_min: []
+      exchange_sides: {}
+      carry_exchange_cells: false
+      baseline_rule: treatment_pre
+      field_weights: {}
+      count_denominator: live_cells
+      phase_denominator: live_cells
+      flux_output: all
+    seeds: [17]
+    inventories: *id007
+    additional_profiles:
+      - name: sustained
+        revision: '1'
+        evidence: *id008
+        replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/species/CDC7/initial_fmol, /cell_definitions/epithelial/phenotype/metabolism/uptake/glucose/max_rate,
+          /cell_definitions/epithelial/phenotype/metabolism/uptake/oxygen/max_rate, /cell_definitions/epithelial/phenotype/metabolism/membrane/amino_acids/kin,
+          /cell_definitions/epithelial/phenotype/metabolism/membrane/cdp_precursor/kin, /cell_definitions/epithelial/phenotype/metabolism/atp/coupling/max_recharges_per_carrier_per_min,
+          /cell_definitions/epithelial/phenotype/protein_synthesis/capacity_fmol_residues_per_min, /cell_definitions/epithelial/phenotype/protein_synthesis/proteins/bulk_protein/synthesis_fmol_per_min]
+        settings:
+          cell_definitions:
+            - name: epithelial
+              phenotype:
+                intracellular_chemistry:
+                  species:
+                    - {name: CDC7, initial_fmol: 0}
+                metabolism:
+                  uptake:
+                    - {substrate: glucose, max_rate: 1.6}
+                    - {substrate: oxygen, max_rate: 1.6}
+                  membrane:
+                    - {substrate: amino_acids, kin: 8}
+                    - {substrate: cdp_precursor, kin: 2}
+                  atp: {coupling: {max_recharges_per_carrier_per_min: 2}}
+                protein_synthesis:
+                  capacity_fmol_residues_per_min: 1
+                  proteins:
+                    - {name: bulk_protein, synthesis_fmol_per_min: 0.0013}
+  tile:
+    schema_version: 1
+    cell:
+      name: synthetic-epithelial-renewal-P1C1A1-licensed-bax-traffic
+      revision: '2'
+      evidence: *id008
+      settings:
+        overall: *id009
+        options: {virtual_wall_at_domain_edge: true, disable_automated_spring_adhesions: true}
+        microenvironment_setup:
+          substrates: *id010
+        cell_definitions:
+          - name: epithelial
+            ID: 0
+            phenotype:
+              cycle: *id011
+              death:
+                - *apoptosis
+                - *necrosis
+              volume: *id012
+              intracellular_chemistry:
+                substeps: 4
+                record_fluxes: true
+                species:
+                  - *CDP
+                  - {name: dCDP, inventory: {cytidine: 1}}
+                  - *dCTP
+                  - *ATP
+                  - *ADP
+                  - *RNR
+                  - *cyclin_D_CDK46
+                  - {name: CCND1_mRNA}
+                  - *p27
+                  - *Rb_E2F
+                  - {name: phospho_Rb, inventory: {Rb: 1}}
+                  - {name: Rb, inventory: {Rb: 1}}
+                  - {name: E2F, inventory: {E2F: 1}}
+                  - {name: cyclin_E, inventory: {cyclin_E: 1}}
+                  - *CDK2
+                  - {name: cyclin_E_CDK2, inventory: {CDK2: 1, cyclin_E: 1}}
+                  - {name: p21_bound, inventory: *id013}
+                  - {name: p27_bound, inventory: *id014}
+                  - *CDC7
+                  - {name: EMI1, inventory: {EMI1: 1}}
+                  - *id015
+                  - {name: APC_phospho_Cdh1, inventory: {APC: 1}}
+                  - {name: APC_EMI1, inventory: {APC: 1, EMI1: 1}}
+                  - {name: cyclin_A_CDK, inventory: {CDK2: 1, cyclin_A: 1}}
+                  - {name: p21_A_CDK, inventory: *id016}
+                  - *Treslin
+                  - {name: phospho_Treslin, inventory: {Treslin: 1}}
+                  - {name: phospho_Treslin_TopBP1, inventory: {Treslin: 1, TopBP1: 1}}
+                  - *TopBP1
+                  - *p53
+                  - {name: p21, inventory: {p21: 1}}
+                  - {name: BH3, inventory: {BH3: 1}}
+                  - *BCL2
+                  - {name: BCL2_BH3, inventory: {BCL2: 1, BH3: 1}}
+                  - *BAX
+                  - {name: BAX_pore, inventory: {BAX: 4}}
+                  - *mitochondrial_c
+                  - {name: cytosolic_c, inventory: {cytochrome_c: 1}}
+                  - *Apaf
+                  - {name: loaded_Apaf, inventory: {cytochrome_c: 1, Apaf: 1}}
+                  - *pro9
+                  - {name: active9, inventory: {caspase9: 1}}
+                  - *pro3
+                  - {name: active3, inventory: {caspase3: 1}}
+                  - *XIAP
+                  - {name: XIAP_C3, inventory: {XIAP: 1, caspase3: 1}}
+                  - {name: MCM, inventory: {MCM: 1}, initial_fmol: 0.00011697304664130767}
+                  - {name: loaded_MCM, inventory: {MCM: 1}, initial_fmol: 8.302695335869234e-05}
+                  - {name: CHK1, inventory: {CHK1: 1}, initial_fmol: 0.0002}
+                  - {name: active_CHK1, inventory: {CHK1: 1}, initial_fmol: 0}
+                  - {name: cyclin_A, inventory: {cyclin_A: 1}}
+                  - {name: amino_acids, substrate: amino_acids}
+                  - *CDP_source
+                  - *adenylate_source
+                  - {name: CDC7_immature, inventory: {CDC7: 1}}
+                  - {name: activated_adenylate, inventory: {adenosine: 1}}
+                  - *bulk_protein
+                  - {name: mitochondrial_BAX, inventory: {BAX: 1}}
+                  - {name: BAX_dimer, inventory: {BAX: 2}}
+                replication:
+                  phase: 1
+                  exit_phase: 2
+                  nucleotide: dCTP
+                  forks:
+                    entry_phase: 0
+                    licensed_origins: 50000
+                    initial_fired_origins: 5000
+                    template_bp: 6000000000
+                    nucleotides_per_bp: 0.41
+                    speed_bp_per_min: 1200
+                    licensing_kinase: CDC7
+                    phosphorylation_per_mM_min: 250
+                    dephosphorylation_per_min: 0.003
+                    initial_phosphorylated: 0
+                    early_kinase: cyclin_E_CDK2
+                    early_firing_per_mM_min: 160
+                    late_kinase: cyclin_A_CDK
+                    late_firing_per_mM_min: 140
+                    firing_regulators:
+                      - *phospho_Treslin_TopBP1
+                      - {source: species, name: active_CHK1, effect: inhibit, half: 2.0e-05, units: mM, hill: 2}
+                    stall_per_min: 0.0002
+                    restart_per_min: 0.008
+                    max_concurrent_forks: 12000
+                    origin_licensing: {free_helicase: MCM, loaded_helicase: loaded_MCM, helicases_per_origin: 2, minimum_loaded_origins: 25000}
+                intrinsic_apoptosis:
+                  pore: BAX_pore
+                  mitochondrial_c: mitochondrial_c
+                  cytosolic_c: cytosolic_c
+                  apaf: Apaf
+                  loaded_apaf: loaded_Apaf
+                  pro9: pro9
+                  active9: active9
+                  pro3: pro3
+                  active3: active3
+                  mitochondrial_fraction: 0.08
+                  cytosolic_fraction: 0.65
+                  conductance_um3_per_pore_min: 0.002
+                  assembly_per_mM_min: 250
+                  apaf_subunits: 7
+                  activation9_per_mM_min: 2000
+                  activation3_per_mM_min: 1200
+                  cleavage_target: synthetic structural substrate
+                  cleavage_per_mM_min: 400
+                  mode: last_site_cleavage
+                  pore_counting: whole
+                  target_sites: 4
+                reactions:
+                  - *reduction
+                  - *dCTP_production
+                  - *CCND1_transcription
+                  - *CCND1_mRNA_decay
+                  - *Rb_phosphorylation
+                  - *Rb_reset
+                  - *E2F_repression
+                  - *activate_E_CDK
+                  - *E_CDK_decay
+                  - *bind_p21
+                  - *release_p21
+                  - *degrade_bound_p21
+                  - *bind_p21_to_A_CDK
+                  - *release_p21_from_A_CDK
+                  - *degrade_A_CDK_bound_p21
+                  - *E_CDK_phosphorylates_Treslin
+                  - *A_CDK_phosphorylates_Treslin
+                  - *dephosphorylate_Treslin
+                  - *recruit_TopBP1
+                  - *release_TopBP1
+                  - *bind_p27
+                  - *release_p27
+                  - *phosphorylate_Cdh1
+                  - *dephosphorylate_Cdh1
+                  - *inhibit_APC
+                  - *restore_APC
+                  - *A_CDK_assembly
+                  - *A_CDK_turnover
+                  - *bound_A_CDK_turnover
+                  - *mitotic_A_turnover
+                  - *mitotic_bound_A_turnover
+                  - *sequester_BH3
+                  - *release_BH3
+                  - *inhibit_C3
+                  - *release_C3
+                  - {name: load_MCM, phase: 0, law: saturation, driver: MCM, rate: 2.0e-07, half_mM: 5.0e-05, reactants: {MCM: 1, ATP: 1},
+                    products: {loaded_MCM: 1, ADP: 1}}
+                  - name: activate_CHK1
+                    law: first_order
+                    driver: CHK1
+                    rate: 0.1
+                    reactants: {CHK1: 1, ATP: 1}
+                    products: {active_CHK1: 1, ADP: 1}
+                    regulators:
+                      - {source: stalled_forks, half: 5000, units: forks, effect: activate, hill: 2}
+                  - {name: deactivate_CHK1, law: first_order, driver: active_CHK1, rate: 0.02, reactants: {active_CHK1: 1}, products: {
+                      CHK1: 1}}
+                  - *CDP_precursor_conversion
+                  - *adenylate_activation
+                  - *adenylate_release
+                  - name: recruit_BAX
+                    law: first_order
+                    driver: BAX
+                    reactants: {BAX: 1}
+                    products: {mitochondrial_BAX: 1}
+                    rate: 0.005
+                    regulators:
+                      - *BH3
+                  - {name: return_BAX, law: first_order, driver: mitochondrial_BAX, rate: {parameter: bax_return, units: 1/min}, reactants: {
+                      mitochondrial_BAX: 1}, products: {BAX: 1}}
+                  - {name: pair_BAX, law: mass_action, reactants: {mitochondrial_BAX: 2}, products: {BAX_dimer: 1}, rate: 516183.4937142856}
+                  - {name: unpair_BAX, law: first_order, driver: BAX_dimer, rate: 0.06, reactants: {BAX_dimer: 1}, products: {mitochondrial_BAX: 2}}
+                  - {name: assemble_pore, law: mass_action, reactants: {BAX_dimer: 2}, products: {BAX_pore: 1}, rate: 1032366.9874285712}
+                  - {name: disassemble_pore, law: first_order, driver: BAX_pore, rate: 0.06, reactants: {BAX_pore: 1}, products: {BAX_dimer: 2}}
+              metabolism:
+                uptake:
+                  - {substrate: glucose, max_rate: 1.6, half_saturation: 0.05}
+                  - {substrate: oxygen, max_rate: 1.6, half_saturation: 0.001}
+                membrane:
+                  - {substrate: amino_acids, kin: 8, kout: 0.01, transport_only: true}
+                  - {substrate: cdp_precursor, kin: 2, kout: 0.01, transport_only: true}
+                  - *id017
+                glycolysis: *id018
+                atp:
+                  oxygen: oxygen
+                  lactate: lactate
+                  p_to_o2: 5.45
+                  leak_weight: 0.1
+                  atp_linked_fraction: 0.7
+                  leak_fraction: 0.2
+                  glycolytic_atp_per_lactate: 1
+                  coupling: {energy_pool: ATP, spent_energy_pool: ADP, maintenance_fmol_per_min: 0.005, max_recharges_per_carrier_per_min: 2,
+                    maintenance_memory_min: 30, size_basis: solid, reference_volume_um3: 1000}
+              protein_synthesis:
+                capacity_fmol_residues_per_min: 1
+                amino_acid_pool: amino_acids
+                energy_pool: ATP
+                spent_energy_pool: ADP
+                capacity_regulators:
+                  - *id019
+                proteins:
+                  - *id020
+                  - *cyclin_E
+                  - *id021
+                  - *EMI1
+                  - *id022
+                  - *p21
+                  - *id023
+                  - *cyclin_A
+                  - *id024
+                  - *id025
+                  - *id026
+                  - {name: bulk_protein, synthesis_fmol_per_min: 0.0013, residues_per_protein: 500, energy_per_protein: 2000, half_life_min: 720,
+                    recycling_fraction: 0.75, priority: 0}
+                  - {name: MCM, synthesis_fmol_per_min: 2.0e-07, residues_per_protein: 4500, energy_per_protein: 18000, half_life_min: 1440,
+                    recycling_fraction: 0.75, priority: 0}
+                  - {name: CHK1, synthesis_fmol_per_min: 2.0e-07, residues_per_protein: 480, energy_per_protein: 1920, half_life_min: 1440,
+                    recycling_fraction: 0.75, priority: 0}
+                solid_growth: *id027
+                size_basis: solid
+                reference_volume_um3: 1000
+      parameters:
+        bax_return:
+          quantity: BAX retrotranslocation
+          compartment: mitochondrial outer membrane
+          units: 1/min
+          evidence:
+            status: transferred
+            source: https://pmc.ncbi.nlm.nih.gov/articles/PMC4291481/
+            condition: GFP-Bax without added Bcl-xL, HCT116-derived system
+            method: FLIP, Table 1
+            uncertainty: SD 0.11e-3/s. Transfer to AU565 unverified.
+            conversion: 4.68e-3/s multiplied by 60 s/min
+          values: [0.2808]
+    compound: *gemcitabine-chemistry
+    condition: *numerical-gemcitabine-inputs
+    protocol:
+      name: synthetic-cell
+      revision: '1'
+      area_um2: 7600.000000000001
+      volumes_ml: [3.2000000000000005e-05]
+      plated_cells: 1
+      treatment_min: 1440
+      end_min: 7200
+      exchanges:
+        - time_min: 1440
+          fraction: 1
+          fresh_nM: *id003
+          action: replace
+        - time_min: 4320
+          fraction: 1
+          fresh_nM: *id003
+          action: replace
+      wells:
+        - {name: R1-T1, replicate: '1', doses_nM: {drug: 0.0}, control: R1-T1}
+      evidence:
+        status: synthetic
+        source: https://pmc.ncbi.nlm.nih.gov/articles/PMC10257663/
+        condition: AU565 reporter derivative, Gemcitabine
+        method: Scaled area and fill at 1 times protocol density, G1 with uniform starting MCM loading
+        uncertainty: Unmeasured plating state, medium composition and edge effects
+        conversion: nM to mM at model resolution, minutes from plating
+      initial_nM: *id028
+      replicate_inputs: {}
+      positions: mother.csv
+      mesh_xy: [1, 1]
+      mixing: vertically_mixed
+      gas_transfer: []
+      track_medium: false
+      plate_washes: []
+      liquid_events: []
+      liquid_layers: 1
+      surface_gases: []
+      circulation: []
+    observation:
+      revision: '1'
+      interval_min: 30
+      phase_codes: *id004
+      bins: {g1: [G1], sg2: *id005}
+      metrics: [relative_population, sg2_fraction]
+      holdouts: []
+      evidence:
+        status: transferred
+        source: https://pmc.ncbi.nlm.nih.gov/articles/PMC10257663/
+        condition: AU565 reporter derivative, Gemcitabine
+        method: Whole-well phase proxy at source times, initial cell count immediately before dose
+        uncertainty: Images start after addition. Optical calibration and field locations unresolved. HCC1143 methods say 120 minutes,
+          released tables have 30-minute timestamps.
+        conversion: nM to mM at model resolution, minutes from plating
+      bands: {}
+      fields: []
+      cell_readouts: []
+      local_field_substrates: []
+      transition_readouts: []
+      phase_lag_min: 0
+      death_lag_min: 0
+      excluded_ids: []
+      sampling: pre_exchange
+      daughter_followup: {latest_birth_min: 2820, age_min: 2880}
+      mode: whole_well
+      sample_times_min: []
+      exchange_sides: {}
+      carry_exchange_cells: false
+      baseline_rule: treatment_pre
+      field_weights: {}
+      count_denominator: live_cells
+      phase_denominator: live_cells
+      flux_output: all
+    seeds: [17]
+    inventories: *id007
+    additional_profiles:
+      - name: g1-start
+        revision: '1'
+        evidence: *id008
+        replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/species/MCM/initial_fmol, /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/loaded_MCM/initial_fmol,
+          /cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/initial_fired_origins, /cell_definitions/epithelial/phenotype/intracellular_chemistry/intrinsic_apoptosis/mode,
+          /cell_definitions/epithelial/phenotype/intracellular_chemistry/intrinsic_apoptosis/target_sites]
+        settings:
+          cell_definitions:
+            - name: epithelial
+              phenotype:
+                intracellular_chemistry:
+                  species:
+                    - {name: MCM, initial_fmol: 0.0002}
+                    - {name: loaded_MCM, initial_fmol: 0}
+                  replication: {forks: {initial_fired_origins: 0}}
+                  intrinsic_apoptosis: {mode: observe, target_sites: null}

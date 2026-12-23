@@ -12,7 +12,7 @@ PILOT = Path(__file__).resolve().parents[3] / "examples/flat_well/profiles/pilot
 
 @pytest.mark.parametrize("drug,second_dose", [("gemcitabine", 1e-5), ("palbociclib", 0)])
 def test_relocating_input_preserves_plating_and_exposure(tmp_path, drug, second_dose):
-    study = WellStudy.from_yaml(PILOT / f"{drug}.yaml")
+    study = WellStudy.from_yaml(PILOT / f"experiment.yaml#{drug}")
     control, exposed = study.resolve()
     assert control.plated_cells == exposed.plated_cells == 64
     assert control.plating_sha256 == exposed.plating_sha256 == fingerprint(PILOT / "plate.csv")

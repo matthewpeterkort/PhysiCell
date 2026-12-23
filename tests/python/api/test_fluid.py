@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[3] / "examples" / "flat_well"
 
 
 def test_physical_exchange_resolves_dose_against_remaining_fill_by_name():
-    baseline = WellStudy.from_yaml(ROOT / "baseline.yaml")
+    baseline = WellStudy.from_yaml(ROOT / "study.yaml#baseline")
     sample = LiquidEvent(time=15, withdraw_ml=2e-7, evaporate_ml=1e-7, add_ml=0, fresh_mM={})
     study = replace(baseline, protocol=replace(baseline.protocol, liquid_events=(sample,)))
     for case in study.resolve():
@@ -49,7 +49,7 @@ def test_closed_volume_round_trip_and_zero_time_sample():
 def test_study_resolves_a_layered_well_and_rejects_duplicate_gas_sources():
     from physicell import SurfaceGas
     from physicell.study import GasTransfer
-    base = WellStudy.from_yaml(ROOT / "baseline.yaml")
+    base = WellStudy.from_yaml(ROOT / "study.yaml#baseline")
     gas = SurfaceGas(substrate="mitogen", velocity_um_per_min=0, equilibrium_mM=0)
     protocol = replace(base.protocol, mixing="depth_resolved", liquid_layers=4, surface_gases=(gas,))
     for case in replace(base, protocol=protocol).resolve():

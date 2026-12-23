@@ -11,7 +11,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 def damage_response_model():
     """Load the exported synthetic damage-response model used by regression checks."""
-    _, exposed = WellStudy.from_yaml(ROOT / "examples/flat_well/profiles/pilot/damage.yaml").resolve()
+    _, exposed = WellStudy.from_yaml(ROOT / "examples/flat_well/profiles/pilot/experiment.yaml#damage").resolve()
     return exposed.model
 
 

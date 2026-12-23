@@ -7,11 +7,10 @@ import json
 import math
 from collections.abc import Mapping
 from dataclasses import InitVar, asdict, dataclass, field
-from pathlib import Path
 from typing import Any
 
 from .composition.resolution import compose as compose
-from .composition.sources import profile_lines
+from .composition.sources import input_location, profile_lines
 from .composition.sources import read_input as read_input
 
 
@@ -20,7 +19,8 @@ def digest(data):
 
 
 def fingerprint(path):
-    with Path(path).open("rb") as stream:
+    filename, _ = input_location(path)
+    with filename.open("rb") as stream:
         sha = hashlib.sha256()
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             sha.update(block)
@@ -101,6 +101,15 @@ class Profile:
         nodes = {}
         data = read_input(path, nodes=nodes)
         return cls.read(data, source=str(path), nodes=nodes)
+
+    @classmethod
+    def read_reference(cls, root, reference):
+        """Resolve a profile file or an inline profile in another experiment."""
+        source = root / reference
+        _, record = input_location(source)
+        name = reference.rpartition("#")[0] if record is not None else reference
+        checksum = fingerprint(source)
+        return name, checksum, cls.from_yaml(source)
 
     @classmethod
     def read(cls, data, *, source=None, nodes=None):

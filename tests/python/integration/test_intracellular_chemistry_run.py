@@ -41,7 +41,7 @@ def _run(model, destination, *flags):
 def test_hdhb_export_depends_on_cdk_activity(tmp_path):
     example = ROOT / "examples/flat_well"
     study = WellStudy.from_yaml(example / "study.yaml").with_profile(
-        example / "profiles/components/hdhb-reporter.yaml")
+        example / "profiles/pilot/experiment.yaml#hdhb-reporter")
     data = next(study.resolve()).model.settings
     data["overall"]["max_time"] = 5
     data["save"]["full_data"]["interval"] = 5
@@ -69,12 +69,12 @@ def test_hdhb_export_depends_on_cdk_activity(tmp_path):
 
 @pytest.mark.gpu
 def test_daughters_resume_dna_synthesis_after_mitogen_returns(tmp_path):
-    profile = ROOT / "examples/flat_well/profiles/epithelial.yaml"
+    study = ROOT / "examples/flat_well/study.yaml"
     restore_min = 140
     traces = {}
     for p21 in (0, 0.004):
         for restored in (False, True):
-            data = yaml.safe_load(profile.read_text())["settings"]
+            data = yaml.safe_load(study.read_text())["cell"]["settings"]
             data.update(
                 domain=dict(x_min=-80, x_max=80, y_min=-80, y_max=80, z_min=-80, z_max=80,
                             dx=160, dy=160, dz=160, use_2D=True),
@@ -726,8 +726,9 @@ def _finite_fork_settings():
 def test_recovery_enzymes_separate_activation_and_excision_in_the_same_well(tmp_path):
     example = ROOT / "examples/flat_well"
     study = WellStudy.from_yaml(example / "study.yaml")
-    for component in ("fork-recovery", "drug-recovery-enzymes", "dormant-origins", "caspase-turnover"):
-        study = study.with_profile(example / "profiles/components" / (component + ".yaml"))
+    for component in ("fork-recovery", "drug-recovery-enzymes", "dormant-origins"):
+        study = study.with_profile(example / f"profiles/pilot/experiment.yaml#{component}")
+    study = study.with_profile(example / "study.yaml#caspase-turnover")
     _, treated = study.resolve()
     model = treated.model
     plate = tmp_path / "enzymes.csv"
@@ -1423,7 +1424,7 @@ def test_named_break_repair_controls_checkpoint_and_replay(tmp_path):
 
 @pytest.mark.gpu
 def test_dctp_feedback_acts_before_incorporation(tmp_path):
-    profile = ROOT / "examples/flat_well/profiles/components/dctp-feedback.yaml"
+    profile = ROOT / "examples/flat_well/profiles/pilot/experiment.yaml#dctp-feedback"
     feedback = read_model(profile)["settings"]["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
     def run(label, dctp, enabled):
         settings = _finite_fork_settings()
@@ -1527,7 +1528,7 @@ def test_damage_response_pulse_preserves_common_history_and_replays(tmp_path):
 def test_g1_challenge_restores_mitogen_to_matched_live_cells(tmp_path):
     from dataclasses import replace
 
-    study = WellStudy.from_yaml(ROOT / "examples/flat_well/g1-challenge.yaml")
+    study = WellStudy.from_yaml(ROOT / "examples/flat_well/study.yaml#g1-challenge")
     plan = study.observation
     rule = replace(plan.withdrawal, followup_min=360)
     study = replace(study, observation=replace(plan, withdrawal=rule),

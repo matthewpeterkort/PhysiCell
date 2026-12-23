@@ -37,13 +37,13 @@ Run `python -m physicell.experiments split frozen/study.yaml --name modular` on 
 
 ## Run matched wells
 
-The [comparison](../../examples/flat_well/entry-comparison.yaml) changes entry and activation independently. The [paired restoration](../../examples/flat_well/entry-interaction.yaml) starts with both blocked, then restores each alone and together. Both use the same study, plate and seed.
+The [comparison](../../examples/flat_well/study.yaml#entry-comparison) changes entry and activation independently. The [paired restoration](../../examples/flat_well/study.yaml#entry-interaction) starts with both blocked, then restores each alone and together. Both use the same study, plate and seed.
 
 ```sh
 export PYTHONPATH=python
-python -m physicell.experiments preview examples/flat_well/entry-comparison.yaml \
+python -m physicell.experiments preview examples/flat_well/study.yaml#entry-comparison \
   --capacity 256 --precision fp32
-python -m physicell.experiments run examples/flat_well/entry-interaction.yaml build/rescue \
+python -m physicell.experiments run examples/flat_well/study.yaml#entry-interaction build/rescue \
   --executable ./project_gpu --capacity 256 --backend cuda --revision "$(git rev-parse HEAD)" --diagnostic
 python -m physicell.experiments read build/rescue/comparison.json --time-min 120 \
   --quantity chemical_pool_dFdCTP --metric chemical_pool_dFdCTP_fmol \

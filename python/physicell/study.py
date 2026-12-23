@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 
 from .assay import FieldOfView, _enabled, _steps, _validate_seeds
+from .composition.sources import resolve_input
 from .experiments.execution import PreparedStudy as PreparedStudy
 from .experiments.execution import prepare_study
 from .extracellular import ExtracellularChemistry
@@ -417,10 +418,13 @@ class WellStudy:
 
     def with_profile(self, path):
         """Apply one more versioned settings fragment after the three base profiles."""
-        source = Path(path).resolve(strict=True)
-        profile = Profile.from_yaml(source)
-        return replace(self, files={**self.files, str(source): fingerprint(source)},
-                       additional_profiles=(*self.additional_profiles, profile))
+        source, record = resolve_input(path)
+        profile = Profile.from_yaml(record)
+        files = dict(self.files)
+        checksum = fingerprint(source)
+        if files.setdefault(str(source), checksum) != checksum:
+            raise ValueError(f"Study input changed after loading: {source}")
+        return replace(self, files=files, additional_profiles=(*self.additional_profiles, profile))
 
     def write_yaml(self, path):
         """Save an imported study for the standard runner. Keep the original input files pinned."""
@@ -449,15 +453,17 @@ class WellStudy:
 
     @classmethod
     def from_yaml(cls, path):
-        path = Path(path).resolve(strict=True)
+        path, source_file = resolve_input(path)
         if path.is_dir():
             files = [p for p in (path / "experiment.yaml", path / "study.yaml") if p.is_file()]
             if len(files) != 1:
                 raise ValueError(f"Expected one experiment.yaml or study.yaml in {path}, or pass a file")
             path, = files
+            source_file = path
         root = path.parent
         nodes = {}
-        data = read_input(path, nodes=nodes)
+        data = read_input(source_file, nodes=nodes)
+        data.pop("records", None)
         if data.pop("schema_version") != 1:
             raise ValueError("Unsupported study schema")
         files = {path.name: fingerprint(path)}
@@ -468,12 +474,14 @@ class WellStudy:
             raise ValueError("input_sha256 must map input paths to fingerprints")
         files.update(declared_hashes)
         def document(doc, parser, location):
-            source = f"{path}#{location}"
+            source = f"{source_file}#{location}"
             if isinstance(doc, str):
-                source = str(root / doc)
-                files[doc] = fingerprint(root / doc)
                 if parser == Profile.read:
-                    return Profile.from_yaml(source)
+                    name, checksum, profile = Profile.read_reference(root, doc)
+                    if files.setdefault(name, checksum) != checksum:
+                        raise ValueError(f"Study input changed after loading: {name}")
+                    return profile
+                files[doc] = fingerprint(root / doc)
                 doc = read_input(root / doc)
             return Profile.read(doc, source=source, nodes=nodes) if parser == Profile.read else parser(doc)
 

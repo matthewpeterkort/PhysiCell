@@ -7,7 +7,7 @@ import yaml
 from .profiles import name
 
 
-class _Loader(yaml.SafeLoader):
+class _Loader(getattr(yaml, "CSafeLoader", yaml.SafeLoader)):
     def construct_mapping(self, node, deep=False):
         result = super().construct_mapping(node, deep)
         if len(result) != len(node.value):
@@ -15,14 +15,50 @@ class _Loader(yaml.SafeLoader):
         return result
 
 
+def input_location(path):
+    filename, marker, record = str(path).rpartition("#")
+    if marker and Path(filename).suffix in (".yaml", ".yml") and not Path(path).is_file():
+        if not record:
+            raise ValueError(f"Missing YAML record in {path}")
+        return Path(filename), record
+    return Path(path), None
+
+
+def resolve_input(path):
+    filename, record = input_location(path)
+    filename = filename.resolve(strict=True)
+    return filename, f"{filename}#{record}" if record is not None else filename
+
+
+def _entry(mapping, node, key):
+    for (label, value), (_, child) in zip(mapping.items(), node.value, strict=True):
+        if label == key:
+            return value, child
+    raise KeyError(key)
+
+
 def read_input(path, *, nodes=None):
-    with Path(path).open(encoding="utf-8") as stream:
+    filename, record = input_location(path)
+    with filename.open(encoding="utf-8") as stream:
         loader = _Loader(stream)
         try:
             root = loader.get_single_node()
             data = loader.construct_document(root) if root else None
             if not isinstance(data, dict):
                 raise ValueError(f"Expected a mapping in {path}")
+            if record is None:
+                record = data.get("default_record")
+            if record is not None:
+                try:
+                    if record not in data and "records" in data:
+                        data, root = _entry(data, root, "records")
+                        if not isinstance(data, dict):
+                            raise ValueError(f"Expected named records in {filename}")
+                    data, root = _entry(data, root, record)
+                except KeyError as error:
+                    raise ValueError(f"Unknown YAML record {record!r} in {filename}") from error
+                if not isinstance(data, dict):
+                    raise ValueError(f"Expected a mapping at {path}")
             if nodes is not None:
                 # A profile may be inline in a study or stand alone in a file.
                 nodes[id(data)] = root

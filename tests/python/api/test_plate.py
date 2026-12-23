@@ -34,8 +34,8 @@ def test_plate_inputs_roundtrip_and_validate_names_time_and_state(tmp_path):
 
 
 def test_plate_study_assigns_one_wash_for_all_fields():
-    study = WellStudy.from_yaml(WELLS / "baseline.yaml").with_profile(
-        WELLS / "profiles/components/plate-attachment.yaml")
+    study = WellStudy.from_yaml(WELLS / "study.yaml#baseline").with_profile(
+        WELLS / "study.yaml#plate-attachment")
     wash = PlateWash(time=30, remove_suspended=1, remove_unbound=0.5, remove_attached=0)
     study = replace(study, protocol=replace(study.protocol, positions="attachment_study.csv", plate_washes=(wash,)))
     case = next(study.resolve())

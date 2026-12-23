@@ -9,7 +9,7 @@ from resident_cases import ROOT
 from well_cases import frames, run_case
 
 HERE = ROOT / "examples/flat_well"
-CONFIG = HERE / "profiles/components/spindle-controls.yaml"
+CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#spindle-controls"
 
 
 def challenge(config, label):

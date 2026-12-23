@@ -1,9 +1,9 @@
 """Resolve standalone, ordered model profiles using the study resolver."""
 
 from collections.abc import Mapping
-from pathlib import Path
 
 from ..study_profiles import Profile, compose, read_input
+from .sources import resolve_input
 
 
 def resolve_model(profiles, root):
@@ -28,9 +28,10 @@ def assemble(path):
     """Return a validated standalone model and its settings, evidence and changes."""
     from ..model import Model
 
-    path = Path(path).resolve(strict=True)
+    path, record = resolve_input(path)
     nodes = {}
-    spec = read_input(path, nodes=nodes)
+    spec = read_input(record, nodes=nodes)
+    spec.pop("records", None)
     if set(spec) != {"profiles"} or not isinstance(spec["profiles"], list):
         raise ValueError("Expected an ordered profiles list")
     inputs = [Profile.read(item, source=str(path), nodes=nodes) if isinstance(item, Mapping) else item

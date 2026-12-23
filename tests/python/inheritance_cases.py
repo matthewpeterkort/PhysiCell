@@ -15,7 +15,7 @@ from resident_cases import ROOT
 from well_cases import frames
 
 HERE = ROOT / "examples/flat_well"
-CONFIG = HERE / "profiles/components/inheritance-controls.yaml"
+CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#inheritance-controls"
 
 
 def models(c, output):

@@ -1,9 +1,11 @@
 # Explore mechanisms in a flat well
 
-A [study](../examples/flat_well/study.yaml) combines a physical protocol, a
-cell model, a compound, condition-specific inputs and an observation plan.
-The examples use synthetic coefficients. You can change the mechanisms
-without fitting a study or rebuilding the engine.
+The [paired well study](../examples/flat_well/study.yaml) defines the whole
+experiment in one YAML file. It lists the wells and schedule under
+`protocol`, readouts under `observation`, and sweep values under
+`condition.parameters`. The `cell` and `compound` sections contain
+named species, reactions and transport entries. The CSV supplies starting
+positions. The coefficients are synthetic.
 
 Use the [paired study](../examples/flat_well/study.yaml) for a single
 protocol, or select a study set below. The shared CLI accepts YAML files.
@@ -11,40 +13,45 @@ The [input reference](settings-reference.md) covers individual mechanisms.
 
 | File | What varies |
 | --- | --- |
-| [Drug pilot](../examples/flat_well/profiles/pilot/gemcitabine.yaml), [second compound](../examples/flat_well/profiles/pilot/palbociclib.yaml), [damage](../examples/flat_well/profiles/pilot/damage.yaml) | Single studies with fixed 64-cell plates |
-| [Renewal](../examples/flat_well/profiles/renewal/paired.yaml), [generations](../examples/flat_well/profiles/renewal/generation.yaml) | Protein and precursor supply |
-| [Controls](../examples/flat_well/controls.yaml) | Drug transport, activation, replication and death |
-| [Baseline](../examples/flat_well/baseline-experiment.yaml) | Vehicle handling, density, depth and seeds |
-| [Attachment](../examples/flat_well/plate-controls.yaml), [spreading](../examples/flat_well/spreading-controls.yaml), [liquid](../examples/flat_well/liquid-controls.yaml) | Surface state, medium exchange and wash losses |
-| [Neighborhood](../examples/flat_well/neighborhood.yaml) | Uptake, mesh, density, depth and cell positions |
-| [G1 reentry](../examples/flat_well/reentry_study.yaml), [rechallenge](../examples/flat_well/rechallenge.yaml) | Timing and duration of exposure |
-| [Spindle licensing](../examples/flat_well/spindle_licensing.yaml) | Attachment, chromosome errors and cytokinesis |
+| [Drug pilot](../examples/flat_well/profiles/pilot/experiment.yaml#gemcitabine), [second compound](../examples/flat_well/profiles/pilot/experiment.yaml#palbociclib), [damage](../examples/flat_well/profiles/pilot/experiment.yaml#damage) | Single studies with fixed 64-cell plates |
+| [Renewal](../examples/flat_well/profiles/renewal/experiment.yaml#paired), [generations](../examples/flat_well/profiles/renewal/experiment.yaml#generation) | Protein and precursor supply |
+| [Controls](../examples/flat_well/study.yaml#controls) | Drug transport, activation, replication and death |
+| [Baseline](../examples/flat_well/study.yaml#baseline-experiment) | Vehicle handling, density, depth and seeds |
+| [Attachment](../examples/flat_well/study.yaml#plate-controls), [spreading](../examples/flat_well/study.yaml#spreading-controls), [liquid](../examples/flat_well/study.yaml#liquid-controls) | Surface state, medium exchange and wash losses |
+| [Neighborhood](../examples/flat_well/study.yaml#neighborhood) | Uptake, mesh, density, depth and cell positions |
+| [G1 reentry](../examples/flat_well/study.yaml#reentry_study), [rechallenge](../examples/flat_well/study.yaml#rechallenge) | Timing and duration of exposure |
+| [Spindle licensing](../examples/flat_well/study.yaml#spindle_licensing) | Attachment, chromosome errors and cytokinesis |
 
 A file that starts with `domain` or contains `cell_definitions` at the root
-is a native model. Pass it directly to the executable. Files in
-`profiles/components` also include input tables and individual settings
-fragments. Only versioned profiles can be appended to a study.
+is a native model. Pass it directly to the executable. The regression
+recipes and optional test overlays live in
+[`tests/fixtures/wells`](../tests/fixtures/wells). Each runnable experiment
+supplies its own model and protocol settings.
 
 ## Run a parameter grid without Python scripts
 
-Start with [examples/flat_well/entry](../examples/flat_well/entry/experiment.yaml). Copy the folder
-beside it to keep the relative paths to the shared profiles. For a new model
-using supported mechanisms, point `cell` and `compound` at your own YAML files.
-The example uses four synthetic cells and invented observations.
+Start with the [entry experiment](../examples/flat_well/study.yaml#entry).
+It defines the schedule and parameter grid inline. It reuses the cell and
+compound sections of the paired well study from the same YAML file. The example uses four synthetic cells and
+invented observations.
+
+Select an experiment or profile inside `records` with `path.yaml#name`.
+The manifest records the fingerprint of the whole YAML file. The paired
+study and the pilot and renewal files each provide a default experiment
+when you pass the filename alone.
 
 | File | What to edit |
 | --- | --- |
-| [experiment.yaml](../examples/flat_well/entry/experiment.yaml) | Profiles, plating, doses, schedule, seeds, readouts and reserved wells |
-| [calibration.yaml](../examples/flat_well/entry/calibration.yaml) | Candidate `values`, units and evidence for each parameter |
+| [experiment.yaml](../examples/flat_well/study.yaml#entry) | Model inputs, plating, schedule, readouts and the grid under `condition.parameters` |
 | [observations.csv](../examples/flat_well/entry/observations.csv) | Measurements keyed by well, field, minutes since dosing and metric |
 
 Use the installed `physicell` command, or set `PYTHONPATH=python` and run
 `python -m physicell` from the checkout. Give each run and score a fresh output directory.
 
 ```sh
-physicell validate examples/flat_well/entry
-physicell explore examples/flat_well/entry
-physicell run examples/flat_well/entry build/entry-run --diagnostic \
+physicell validate 'examples/flat_well/study.yaml#entry'
+physicell explore 'examples/flat_well/study.yaml#entry'
+physicell run 'examples/flat_well/study.yaml#entry' build/entry-run --diagnostic \
   --executable ./project_gpu --backend cuda --capacity 64 --revision "$(git rev-parse HEAD)"
 physicell calibrate build/entry-run examples/flat_well/entry/observations.csv build/entry-score --metric drug_nM
 ```
@@ -90,7 +97,7 @@ study directory. Each arm starts from the base plus `common`. Protocol and
 observation fields replace whole values, including lists. Use `append_readouts`
 and `remove_readouts` for individual columns. `profiles` appends ordinary
 profile files or inline records. Within a profile, an explicit `replaces`
-path with a null field removes that field. The [controls](../examples/flat_well/controls.yaml)
+path with a null field removes that field. The [controls](../examples/flat_well/study.yaml#controls)
 show both fork routes and a compound change.
 
 Use `validate`, `explore` or `run` on the set file. Repeat `--arm` to select a
@@ -107,7 +114,7 @@ with a built CUDA executable and a new output directory.
 
 ```sh
 export PYTHONPATH=python
-python -m physicell run examples/flat_well/controls.yaml build/entry-check --capacity 64 --diagnostic \
+python -m physicell run examples/flat_well/study.yaml#controls build/entry-check --capacity 64 --diagnostic \
   --executable ./project_gpu --backend cuda --revision "$(git rev-parse HEAD)" \
   --arm closed --arm no_activation --arm full
 python -m physicell read build/entry-check/comparison.json --time-min 120 \
@@ -130,12 +137,10 @@ and `chemical_pool_dFdCTP` is an amount in fmol. To recover parent drug
 in fmol for a single cell, include `total_volume` in the readouts and
 multiply its concentration by the cell volume in µm³ and divide by 1000.
 
-To vary one rate, change `influx.values` under `parameters` in the
-[numerical profile](../examples/flat_well/profiles/gemcitabine-numerical.yaml)
-from `[20]` to `[0, 10, 20]` in µm/min. Run the matched pair below.
-Each value produces a separate vehicle and exposure. The
-[compound profile](../examples/flat_well/profiles/gemcitabine.yaml) connects
-that input to `kin`. The outward permeability and activation rate stay fixed.
+To vary one rate, change `condition.parameters.influx.values` in the
+[study](../examples/flat_well/study.yaml) from `[20]` to `[0, 10, 20]` in
+µm/min. Each value produces a separate vehicle and exposure. The
+`compound` section connects that input to `kin`.
 Use the resolved `model.yaml` to check the applied rates for each variant.
 
 ## Run a matched pair
@@ -206,10 +211,10 @@ specified before any claim of predictive agreement.
 
 ## Regulatory history
 
-The [G1 schedule](../examples/flat_well/reentry_study.yaml)
+The [G1 schedule](../examples/flat_well/study.yaml#reentry_study)
 lists the starting and replacement concentrations in nM. Use the same physical
 exchange times for all five arms. Hold the p16 production switch off. The
-burst run adds the [two-state promoter](../examples/flat_well/profiles/components/ccnd1-promoter.yaml).
+burst run adds the [two-state promoter](../examples/flat_well/profiles/pilot/experiment.yaml#ccnd1-promoter).
 Here CCND1 transcription and ATP recharge are explicitly external sources.
 Use the [finite reporter](../examples/flat_well/gene_expression.yaml) for an
 NTP and ATP balance across a division.
@@ -222,7 +227,7 @@ run_set() {
     --executable ./project_gpu --backend "$BACKEND" --revision "$(git rev-parse HEAD)"
 }
 run_set "$EX/reentry_study.yaml" "$OUT/continuous"
-run_set "$EX/reentry_study.yaml" "$OUT/burst" --profile "$EX/profiles/components/ccnd1-promoter.yaml" \
+run_set "$EX/reentry_study.yaml" "$OUT/burst" --profile "$EX/profiles/pilot/experiment.yaml#ccnd1-promoter" \
   --readout promoter_on_CCND1_mRNA --readout transcript_molecules_CCND1_mRNA \
   --readout transcription_active_time_CCND1_mRNA_min
 run_set "$EX/rechallenge.yaml" "$OUT/interruptions" --arm chromatin-240 --arm chromatin-1680

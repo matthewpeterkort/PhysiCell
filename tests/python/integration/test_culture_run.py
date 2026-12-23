@@ -139,8 +139,8 @@ def test_coupled_plate_uses_one_executable_and_keeps_measurements_separate(tmp_p
     from physicell.study import WellStudy
 
     source = ROOT / "examples/flat_well/profiles/pilot"
-    study = WellStudy.from_yaml(source / (drug.lower() + ".yaml"))
-    config = ROOT / "examples/flat_well/profiles/components/culture.yaml"
+    study = WellStudy.from_yaml(source / f"experiment.yaml#{drug.lower()}")
+    config = ROOT / "tests/fixtures/wells/recipes.yaml#culture"
     protocol = study.protocol
     times = (30, 45)
     study = replace(study, protocol=replace(

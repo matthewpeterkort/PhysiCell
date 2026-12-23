@@ -1,9 +1,7 @@
+# Synthetic paired well experiment. This file defines the model and experiment.
 schema_version: 1
 seeds: [17]
 inventories: {drug: drug}
-cell: profiles/epithelial.yaml
-compound: profiles/gemcitabine.yaml
-condition: profiles/gemcitabine-numerical.yaml
 protocol:
   name: populated-pulse-refresh-washout
   revision: "1"
@@ -65,3 +63,1877 @@ observation:
     - chemical_pool_active3
     - cleaved_target_fraction
     - apoptosis_commitment_time
+
+# Parameters and candidate values. Edit these to change rates or run a sweep.
+condition:
+  name: numerical-gemcitabine-inputs
+  revision: "1"
+  evidence: &numeric
+    status: synthetic
+    source: Numerical perturbations specified with this example
+    condition: Closed mixed bath with synthetic epithelial cells
+    method: Exercise independent transport and target mechanisms
+    uncertainty: Unknown in biological cells
+    conversion: Values specified directly in the stated units
+  settings: {}
+  parameters:
+    influx: {quantity: Inward permeability, compartment: plasma membrane, units: um/min, values: [20], evidence: *numeric}
+    efflux: {quantity: Outward permeability, compartment: plasma membrane, units: um/min, values: [10], evidence: *numeric}
+    activation: {quantity: Effective dCK phosphorylation, compartment: cytoplasm, units: 1/(mM min), values: [0.1], evidence: *numeric}
+    stop_probability: {quantity: Stop probability per incorporated analog, compartment: DNA, units: probability, values: [0.2], evidence: *numeric}
+
+# Cell model. Species and reactions are named lists inside intracellular_chemistry.
+cell:
+  # All kinetics and starting amounts here are numerical test inputs.
+  # No AU565, HCC1143 or patient measurements are implied.
+  name: synthetic-epithelial
+  revision: "2"
+  evidence:
+    status: synthetic
+    source: Numerical checks in tests/python/integration/test_intracellular_chemistry_run.py
+    condition: Planar asynchronous cells in a mixed bath
+    method: Exercise both replication routes, arrest, recovery and caspase ordering
+    uncertainty: Biological values unknown
+    conversion: fmol and whole-cell mM unless an explicit compartment fraction is supplied
+  settings:
+    overall: {time_units: min, space_units: micron, dt_diffusion: 1, dt_phenotype: 1, dt_mechanics: 1}
+    options: {virtual_wall_at_domain_edge: true, disable_automated_spring_adhesions: true}
+    microenvironment_setup:
+      substrates:
+        - name: mitogen
+          units: mM
+          initial_condition: 0.00004
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    cell_definitions:
+      - name: epithelial
+        ID: 0
+        phenotype:
+          cycle:
+            code: 6
+            initial_phase: 0
+            phase_durations:
+              - {index: 2, value: 180, fixed_duration: true}
+              - {index: 3, value: 45, fixed_duration: true}
+          death:
+            - code: 100
+              name: apoptosis
+              death_rate: 0
+              phase_durations: [{index: 0, value: 120, fixed_duration: true}]
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 2494, nuclear: 540, fluid_fraction: 0.75}
+          intracellular_chemistry:
+            substeps: 4
+            record_fluxes: true
+            species:
+              - {name: CDP, initial_fmol: 80, inventory: {cytidine: 1}}
+              - {name: dCDP, inventory: {cytidine: 1}}
+              - {name: dCTP, initial_fmol: 0.08, inventory: {cytidine: 1}}
+              - {name: ATP, initial_fmol: 10, inventory: {adenosine: 1}}
+              - {name: ADP, inventory: {adenosine: 1}}
+              - {name: RNR, initial_fmol: 0.0004, inventory: {RNR: 1}}
+              - {name: cyclin_D_CDK46, initial_fmol: 0.00004, inventory: {cyclin_D_CDK46: 1}}
+              - {name: CCND1_mRNA}
+              - {name: p27, initial_fmol: 0.00004}
+              - {name: Rb_E2F, initial_fmol: 0.0002, inventory: {Rb: 1, E2F: 1}}
+              - {name: phospho_Rb, inventory: {Rb: 1}}
+              - {name: Rb, inventory: {Rb: 1}}
+              - {name: E2F, inventory: {E2F: 1}}
+              - {name: cyclin_E}
+              - {name: CDK2, initial_fmol: 0.0003, inventory: {CDK2: 1}}
+              - {name: cyclin_E_CDK2, inventory: {CDK2: 1}}
+              - {name: p21_bound, inventory: {CDK2: 1}}
+              - {name: p27_bound, inventory: {CDK2: 1}}
+              - {name: CDC7, initial_fmol: 0.0001}
+              - {name: EMI1}
+              - {name: APC_Cdh1, initial_fmol: 0.00012, inventory: {APC: 1}}
+              - {name: APC_phospho_Cdh1, inventory: {APC: 1}}
+              - {name: APC_EMI1, inventory: {APC: 1}}
+              - {name: cyclin_A_CDK, inventory: {CDK2: 1}}
+              - {name: p21_A_CDK, inventory: {CDK2: 1}}
+              - {name: Treslin, initial_fmol: 0.0001, inventory: {Treslin: 1}}
+              - {name: phospho_Treslin, inventory: {Treslin: 1}}
+              - {name: phospho_Treslin_TopBP1, inventory: {Treslin: 1, TopBP1: 1}}
+              - {name: TopBP1, initial_fmol: 0.0001, inventory: {TopBP1: 1}}
+              - {name: p53, initial_fmol: 0.000008}
+              - {name: p21}
+              - {name: BH3}
+              - {name: BCL2, initial_fmol: 0.00015, inventory: {BCL2: 1}}
+              - {name: BCL2_BH3, inventory: {BCL2: 1}}
+              - {name: BAX, initial_fmol: 0.0002, inventory: {BAX: 1}}
+              - {name: BAX_pore, inventory: {BAX: 4}}
+              - {name: mitochondrial_c, initial_fmol: 0.001, inventory: {cytochrome_c: 1}}
+              - {name: cytosolic_c, inventory: {cytochrome_c: 1}}
+              - {name: Apaf, initial_fmol: 0.0005, inventory: {Apaf: 1}}
+              - {name: loaded_Apaf, inventory: {cytochrome_c: 1, Apaf: 1}}
+              - {name: pro9, initial_fmol: 0.0003, inventory: {caspase9: 1}}
+              - {name: active9, inventory: {caspase9: 1}}
+              - {name: pro3, initial_fmol: 0.0006, inventory: {caspase3: 1}}
+              - {name: active3, inventory: {caspase3: 1}}
+              - {name: XIAP, initial_fmol: 0.0002, inventory: {XIAP: 1}}
+              - {name: XIAP_C3, inventory: {XIAP: 1, caspase3: 1}}
+            replication:
+              phase: 1
+              exit_phase: 2
+              nucleotide: dCTP
+              forks:
+                entry_phase: 0
+                licensed_origins: 50000
+                initial_fired_origins: 5000
+                template_bp: 6000000000
+                nucleotides_per_bp: 0.41
+                speed_bp_per_min: 1200
+                licensing_kinase: CDC7
+                phosphorylation_per_mM_min: 250
+                dephosphorylation_per_min: 0.003
+                initial_phosphorylated: 0
+                early_kinase: cyclin_E_CDK2
+                early_firing_per_mM_min: 160
+                late_kinase: cyclin_A_CDK
+                late_firing_per_mM_min: 140
+                firing_regulators:
+                  - {source: species, name: phospho_Treslin_TopBP1, effect: activate, half: 0.00002, units: mM, hill: 1}
+                stall_per_min: 0.0002
+                restart_per_min: 0.008
+            intrinsic_apoptosis:
+              pore: BAX_pore
+              mitochondrial_c: mitochondrial_c
+              cytosolic_c: cytosolic_c
+              apaf: Apaf
+              loaded_apaf: loaded_Apaf
+              pro9: pro9
+              active9: active9
+              pro3: pro3
+              active3: active3
+              mitochondrial_fraction: 0.08
+              cytosolic_fraction: 0.65
+              conductance_um3_per_pore_min: 0.002
+              assembly_per_mM_min: 250
+              apaf_subunits: 7
+              activation9_per_mM_min: 2000
+              activation3_per_mM_min: 1200
+              cleavage_target: synthetic structural substrate
+              cleavage_per_mM_min: 400
+              mode: observe
+            reactions:
+              # A finite cytidine precursor and ATP compete for nucleotide production.
+              - name: reduction
+                law: saturation
+                driver: CDP
+                half_mM: 0.1
+                rate: 0.015
+                reactants: {CDP: 1}
+                products: {dCDP: 1}
+                regulators: [{source: species, name: RNR, half: 0.00008, units: mM, effect: activate, hill: 1}]
+              - {name: dCTP_production, law: mass_action, rate: 0.05, reactants: {dCDP: 1, ATP: 1}, products: {dCTP: 1, ADP: 1}}
+              - {name: ATP_regeneration, law: first_order, rate: 0.04, driver: ADP, reactants: {ADP: 1}, products: {ATP: 1}, external: true}
+              # Mitogen drives CCND1 transcription. The transcript pool partitions at
+              # division and continues to support cyclin D production in daughters.
+              - name: CCND1_transcription
+                rate: 0.000003
+                products: {CCND1_mRNA: 1}
+                external: true
+                regulators: [{source: substrate, name: mitogen, half: 0.00001, units: mM, effect: activate, hill: 1}]
+              - {name: CCND1_mRNA_decay, law: first_order, rate: 0.02, driver: CCND1_mRNA, reactants: {CCND1_mRNA: 1}, external: true}
+              - name: D_CDK_production
+                rate: 0.000003
+                products: {cyclin_D_CDK46: 1}
+                external: true
+                regulators: [{source: species, name: CCND1_mRNA, half: 0.00001, units: mM, effect: activate, hill: 1}]
+              - {name: D_CDK_decay, law: first_order, rate: 0.02, driver: cyclin_D_CDK46, reactants: {cyclin_D_CDK46: 1}, external: true}
+              - name: p27_production
+                rate: 0.000004
+                products: {p27: 1}
+                external: true
+                regulators: [{source: substrate, name: mitogen, half: 0.00001, units: mM, effect: inhibit, hill: 2}]
+              - {name: p27_turnover, law: first_order, driver: p27, rate: 0.02, reactants: {p27: 1}, external: true}
+              - name: Rb_phosphorylation
+                law: first_order
+                driver: Rb_E2F
+                rate: 0.05
+                reactants: {Rb_E2F: 1}
+                products: {phospho_Rb: 1, E2F: 1}
+                regulators:
+                  - {source: species, name: cyclin_D_CDK46, effect: activate, half: 0.00002, units: mM, hill: 2}
+                  - {source: species, name: p27, effect: inhibit, half: 0.00002, units: mM, hill: 2}
+              - {name: Rb_reset, law: first_order, driver: phospho_Rb, rate: 0.02, reactants: {phospho_Rb: 1}, products: {Rb: 1}}
+              - {name: E2F_repression, law: mass_action, rate: 2000, reactants: {Rb: 1, E2F: 1}, products: {Rb_E2F: 1}}
+              - name: E_production
+                phase: 0
+                rate: 0.000001
+                products: {cyclin_E: 1}
+                external: true
+                regulators: [{source: species, name: E2F, effect: activate, half: 0.000015, units: mM, hill: 2}]
+              - {name: E_turnover, law: first_order, driver: cyclin_E, rate: 0.02, reactants: {cyclin_E: 1}, external: true}
+              - {name: activate_E_CDK, law: mass_action, rate: 2000, reactants: {cyclin_E: 1, CDK2: 1}, products: {cyclin_E_CDK2: 1}}
+              - {name: E_CDK_decay, law: first_order, driver: cyclin_E_CDK2, rate: 0.02, reactants: {cyclin_E_CDK2: 1}, products: {CDK2: 1}}
+              - {name: bind_p21, law: mass_action, rate: 4000, reactants: {p21: 1, cyclin_E_CDK2: 1}, products: {p21_bound: 1}}
+              - {name: release_p21, law: first_order, driver: p21_bound, rate: 0.005, reactants: {p21_bound: 1}, products: {p21: 1, cyclin_E_CDK2: 1}}
+              - {name: degrade_bound_p21, law: first_order, driver: p21_bound, rate: 0.012, reactants: {p21_bound: 1}, products: {cyclin_E_CDK2: 1}}
+              # This cyclin A complex uses CDK2, so it also binds p21.
+              - {name: bind_p21_to_A_CDK, law: mass_action, rate: 4000, reactants: {p21: 1, cyclin_A_CDK: 1}, products: {p21_A_CDK: 1}}
+              - {name: release_p21_from_A_CDK, law: first_order, driver: p21_A_CDK, rate: 0.005, reactants: {p21_A_CDK: 1}, products: {p21: 1, cyclin_A_CDK: 1}}
+              - {name: degrade_A_CDK_bound_p21, law: first_order, driver: p21_A_CDK, rate: 0.012, reactants: {p21_A_CDK: 1}, products: {cyclin_A_CDK: 1}}
+              # Both free kinases can produce phosphorylated Treslin, which
+              # recruits TopBP1. These reactions lump the phosphorylation sites.
+              - name: E_CDK_phosphorylates_Treslin
+                law: first_order
+                driver: Treslin
+                rate: 0.12
+                reactants: {Treslin: 1}
+                products: {phospho_Treslin: 1}
+                regulators: [{source: species, name: cyclin_E_CDK2, effect: activate, half: 0.00001, units: mM, hill: 2}]
+              - name: A_CDK_phosphorylates_Treslin
+                law: first_order
+                driver: Treslin
+                rate: 0.12
+                reactants: {Treslin: 1}
+                products: {phospho_Treslin: 1}
+                regulators: [{source: species, name: cyclin_A_CDK, effect: activate, half: 0.00001, units: mM, hill: 2}]
+              - {name: dephosphorylate_Treslin, law: first_order, driver: phospho_Treslin, rate: 0.05, reactants: {phospho_Treslin: 1}, products: {Treslin: 1}}
+              - {name: recruit_TopBP1, law: mass_action, rate: 2000, reactants: {phospho_Treslin: 1, TopBP1: 1}, products: {phospho_Treslin_TopBP1: 1}}
+              - {name: release_TopBP1, law: first_order, driver: phospho_Treslin_TopBP1, rate: 0.05, reactants: {phospho_Treslin_TopBP1: 1}, products: {Treslin: 1, TopBP1: 1}}
+              - {name: bind_p27, law: mass_action, rate: 4000, reactants: {p27: 1, cyclin_E_CDK2: 1}, products: {p27_bound: 1}}
+              - {name: release_p27, law: first_order, driver: p27_bound, rate: 0.005, reactants: {p27_bound: 1}, products: {p27: 1, cyclin_E_CDK2: 1}}
+              - name: EMI1_synthesis
+                rate: 0.000001
+                external: true
+                products: {EMI1: 1}
+                regulators: [{source: species, name: E2F, effect: activate, half: 0.00003, units: mM, hill: 2}]
+              # CDK activity inactivates Cdh1. Emi1 stabilizes the inactive APC state.
+              - name: phosphorylate_Cdh1
+                law: first_order
+                driver: APC_Cdh1
+                rate: 0.08
+                reactants: {APC_Cdh1: 1}
+                products: {APC_phospho_Cdh1: 1}
+                regulators: [{source: species, name: cyclin_E_CDK2, effect: activate, half: 0.00002, units: mM, hill: 2}]
+              - {name: dephosphorylate_Cdh1, law: first_order, driver: APC_phospho_Cdh1, rate: 0.02, reactants: {APC_phospho_Cdh1: 1}, products: {APC_Cdh1: 1}}
+              - {name: inhibit_APC, law: mass_action, rate: 4000, reactants: {APC_phospho_Cdh1: 1, EMI1: 1}, products: {APC_EMI1: 1}}
+              - {name: restore_APC, law: first_order, driver: APC_EMI1, rate: 0.004, reactants: {APC_EMI1: 1}, products: {APC_Cdh1: 1}}
+              - name: APC_degrades_EMI1
+                law: first_order
+                driver: EMI1
+                rate: 0.05
+                reactants: {EMI1: 1}
+                external: true
+                regulators: [{source: species, name: APC_Cdh1, effect: activate, half: 0.00002, units: mM, hill: 1}]
+              - name: A_CDK_assembly
+                law: first_order
+                driver: CDK2
+                rate: 0.002
+                reactants: {CDK2: 1}
+                products: {cyclin_A_CDK: 1}
+                regulators: [{source: species, name: E2F, effect: activate, half: 0.000025, units: mM, hill: 2}]
+              - name: A_CDK_turnover
+                law: first_order
+                driver: cyclin_A_CDK
+                rate: 0.1
+                reactants: {cyclin_A_CDK: 1}
+                products: {CDK2: 1}
+                regulators: [{source: species, name: APC_Cdh1, effect: activate, half: 0.00002, units: mM, hill: 1}]
+              - name: bound_A_CDK_turnover
+                law: first_order
+                driver: p21_A_CDK
+                rate: 0.1
+                reactants: {p21_A_CDK: 1}
+                products: {p21: 1, CDK2: 1}
+                regulators: [{source: species, name: APC_Cdh1, effect: activate, half: 0.00002, units: mM, hill: 1}]
+              # Mitotic APC/C–Cdc20 removes cyclin A independently of Cdh1.
+              - {name: mitotic_A_turnover, phase: 3, law: first_order, driver: cyclin_A_CDK, rate: 0.1, reactants: {cyclin_A_CDK: 1}, products: {CDK2: 1}}
+              - {name: mitotic_bound_A_turnover, phase: 3, law: first_order, driver: p21_A_CDK, rate: 0.1, reactants: {p21_A_CDK: 1}, products: {p21: 1, CDK2: 1}}
+              # This response to stalled forks is a reduced hypothesis. The molecular
+              # cause of p53 stabilization in a given cell line remains an input gap.
+              - {name: p53_synthesis, rate: 0.0000008, products: {p53: 1}, external: true}
+              - name: p53_turnover
+                law: first_order
+                driver: p53
+                rate: 0.1
+                reactants: {p53: 1}
+                external: true
+                regulators: [{source: stalled_forks, effect: inhibit, half: 5000, units: forks, hill: 2}]
+              - name: p21_synthesis
+                rate: 0.000002
+                products: {p21: 1}
+                external: true
+                regulators: [{source: species, name: p53, effect: activate, half: 0.000012, units: mM, hill: 4}]
+              - {name: p21_turnover, law: first_order, driver: p21, rate: 0.012, reactants: {p21: 1}, external: true}
+              - name: BH3_induction
+                rate: 0.000005
+                products: {BH3: 1}
+                external: true
+                regulators: [{source: species, name: p53, effect: activate, half: 0.00002, units: mM, hill: 4}]
+              - {name: BH3_turnover, law: first_order, driver: BH3, rate: 0.02, reactants: {BH3: 1}, external: true}
+              - {name: sequester_BH3, law: mass_action, rate: 4000, reactants: {BH3: 1, BCL2: 1}, products: {BCL2_BH3: 1}}
+              - {name: release_BH3, law: first_order, driver: BCL2_BH3, rate: 0.002, reactants: {BCL2_BH3: 1}, products: {BCL2: 1, BH3: 1}}
+              - name: assemble_pore
+                law: first_order
+                driver: BAX
+                rate: 0.005
+                reactants: {BAX: 4}
+                products: {BAX_pore: 1}
+                regulators: [{source: species, name: BH3, effect: activate, half: 0.00001, units: mM, hill: 2}]
+              - {name: inhibit_C3, law: mass_action, rate: 4000, reactants: {active3: 1, XIAP: 1}, products: {XIAP_C3: 1}}
+              - {name: release_C3, law: first_order, driver: XIAP_C3, rate: 0.002, reactants: {XIAP_C3: 1}, products: {active3: 1, XIAP: 1}}
+
+# Compound model. Named transport, species, and reaction entries extend the cell.
+compound:
+  name: gemcitabine-chemistry
+  revision: "1"
+  evidence:
+    status: synthetic
+    source: https://pmc.ncbi.nlm.nih.gov/articles/PMC1964847/
+    condition: Synthetic finite-supply assay
+    method: Trace the drug moiety through phosphorylation, clearance, RNR sequestration and DNA binding
+    uncertainty: Route motivated by the literature, all coefficients and effective stoichiometries unmeasured
+    conversion: Whole-cell amounts in fmol, concentrations in mM, time in minutes
+  settings:
+    microenvironment_setup:
+      substrates:
+        - name: drug
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 12000, decay_rate: 0}
+    cell_definitions:
+      - name: epithelial
+        phenotype:
+          metabolism:
+            uptake: []
+            membrane:
+              - substrate: drug
+                kin: {parameter: influx, units: um/min}
+                kout: {parameter: efflux, units: um/min}
+                transport_only: true
+                lysis_release_fraction: 0.4
+          intracellular_chemistry:
+            species:
+              - {name: parent, substrate: drug, inventory: {drug: 1}}
+              - {name: dFdCMP, inventory: {drug: 1}}
+              - {name: dFdCDP, inventory: {drug: 1}}
+              - {name: dFdCTP, inventory: {drug: 1}}
+              - {name: deaminated, inventory: {drug: 1}}
+              - {name: RNR_adduct, inventory: {drug: 1, RNR: 1}}
+            replication:
+              analog: dFdCTP
+              analog_weight: 1
+              forks:
+                stall_per_analog: {parameter: stop_probability, units: probability}
+            reactions:
+              - name: first_phosphate
+                law: mass_action
+                rate: {parameter: activation, units: 1/(mM min)}
+                reactants: {parent: 1, ATP: 1}
+                products: {dFdCMP: 1, ADP: 1}
+              - {name: second_phosphate, law: mass_action, rate: 0.1, reactants: {dFdCMP: 1, ATP: 1}, products: {dFdCDP: 1, ADP: 1}}
+              - {name: third_phosphate, law: mass_action, rate: 0.02, reactants: {dFdCDP: 1, ATP: 1}, products: {dFdCTP: 1, ADP: 1}}
+              - {name: deamination, law: first_order, driver: parent, rate: 0.02, reactants: {parent: 1}, products: {deaminated: 1}}
+              - {name: clearance, law: first_order, driver: deaminated, rate: 0.005, reactants: {deaminated: 1}, external: true}
+              - {name: inhibit_RNR, law: mass_action, rate: 500, reactants: {RNR: 1, dFdCDP: 1}, products: {RNR_adduct: 1}}
+
+# Other experiments using this setup, selected with study.yaml#name.
+records:
+  baseline:
+    schema_version: 1
+    seeds: [17, 29]
+    inventories: {drug: drug, mitogen: signal}
+    cell: study.yaml#cell
+    compound: study.yaml#compound
+    condition: study.yaml#condition
+    additional_profiles:
+      - name: finite-signal
+        revision: "1"
+        evidence: &baseline_fixture
+          status: synthetic
+          source: Closed-well conservation challenge
+          condition: A soluble growth signal moves into a finite pool during vehicle culture
+          method: Preserve the signal on entry and measure its amount in both compartments
+          uncertainty: The kinetic coefficients and opening cell states are illustrative
+          conversion: Membrane coefficients in um/min, bath concentrations in nM and cellular amounts in fmol
+        settings:
+          cell_definitions:
+            - name: epithelial
+              phenotype:
+                metabolism:
+                  membrane:
+                    - {substrate: mitogen, kin: 4, kout: 0, transport_only: true}
+                intracellular_chemistry:
+                  species:
+                    - {name: stored_signal, substrate: mitogen, inventory: {signal: 1}}
+    protocol:
+      name: finite-supply
+      revision: "1"
+      evidence: *baseline_fixture
+      track_medium: true
+      area_um2: 10000
+      volumes_ml: [0.000001, 0.000002]
+      plated_cells: 4
+      positions: study_cells.csv
+      treatment_min: 30
+      end_min: 60
+      exchanges:
+        - {time_min: 30, fraction: 0.5, fresh_nM: {drug: dose, mitogen: 40}}
+      wells:
+        - {name: vehicle, replicate: numerical, control: vehicle, doses_nM: {drug: 0}}
+        - {name: exposure, replicate: numerical, control: vehicle, doses_nM: {drug: 100}}
+    observation:
+      revision: "1"
+      evidence: *baseline_fixture
+      interval_min: 1
+      phase_codes: {G1: 4, S: 10, G2: 12, M: 13}
+      bins: {g1: [G1], sg2: [S, G2, M]}
+      metrics: [live_cells, death_onset, drug_nM, mitogen_nM]
+      holdouts: [exposure]
+      fields:
+        - {name: left, x: [0, 50], y: [0, 100]}
+        - {name: window, x: [29.9, 30.1], y: [29.9, 30.1]}
+      cell_readouts: [current_phase, total_volume, intracellular_drug, intracellular_mitogen,
+                      chemical_pool_dFdCTP, chemical_pool_CCND1_mRNA]
+  g1-challenge:
+    # A synthetic p16 withdrawal challenge. The switch represents inducible
+    # suppression of transcription. All coefficients are numerical test inputs.
+    schema_version: 1
+    seeds: [17]
+    inventories: {drug: drug}
+    cell: study.yaml#cell
+    compound: study.yaml#compound
+    condition: study.yaml#condition
+    additional_profiles:
+      - study.yaml#p16-inhibition
+      - study.yaml#caspase-turnover
+      - name: p16-challenge
+        revision: "1"
+        evidence: &g1_challenge_fixture
+          status: synthetic
+          source: Numerical challenge independent of the Gross data
+          condition: Two live G1 cells in a nutrient-replete bath
+          method: Remove a transcriptional input at mitogen restoration and follow viable descendants
+          uncertainty: The external switch is a hypothetical perturbation. No cell-line kinetics are implied.
+          conversion: Field concentrations in mM, initial pools in fmol and rates in minutes
+        replaces:
+          - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/p16_production/rate
+          - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/p16_loss/rate
+          - /cell_definitions/epithelial/phenotype/intracellular_chemistry/intrinsic_apoptosis/mode
+        settings:
+          microenvironment_setup:
+            substrates:
+              - name: p16_off
+                units: mM
+                initial_condition: 0
+                physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+          cell_definitions:
+            - name: epithelial
+              phenotype:
+                intracellular_chemistry:
+                  intrinsic_apoptosis: {mode: last_site_cleavage, target_sites: 4, pore_counting: whole}
+                  species:
+                    - {name: Rb, initial_fmol: 0.0001}
+                    # S-only supply control from s-kinase-release.yaml. This profile
+                    # tracks the CDK2 moiety only. Both arms inherit the same reserve.
+                    - {name: inactive_A_CDK2, initial_fmol: 0.02, inventory: {CDK2: 1}}
+                  reactions:
+                    - {name: release_A_CDK2, phase: 1, law: first_order, driver: inactive_A_CDK2,
+                       rate: 0.001, reactants: {inactive_A_CDK2: 1}, products: {cyclin_A_CDK: 1}}
+                    - name: bound_cyclin_turnover
+                      law: first_order
+                      driver: inhibited_D
+                      rate: 0.02
+                      reactants: {inhibited_D: 1}
+                      products: {p16: 1}
+                      external: true
+                    - name: p16_production
+                      rate: 0.00004
+                      regulators: [{source: substrate, name: p16_off, effect: inhibit, half: 0.00001, units: mM, hill: 4}]
+                    - {name: p16_loss, rate: 0.02}
+    protocol:
+      name: synthetic-g1-release
+      revision: "1"
+      evidence: *g1_challenge_fixture
+      area_um2: 40000
+      volumes_ml: [0.000004]
+      plated_cells: 2
+      positions: g1-challenge.csv
+      initial_nM: {mitogen: 0, drug: 0, p16_off: 0}
+      treatment_min: 240
+      end_min: 10320
+      exchanges:
+        - {time_min: 240, fraction: 1, fresh_nM: {mitogen: 40, drug: 0, p16_off: dose}}
+      wells:
+        - {name: maintained, replicate: numerical, control: maintained, doses_nM: {p16_off: 0}}
+        - {name: released, replicate: numerical, control: maintained, doses_nM: {p16_off: 1000}}
+    observation:
+      revision: "1"
+      evidence: *g1_challenge_fixture
+      interval_min: 30
+      phase_codes: {G1: 4, S: 10, G2: 12, M: 13}
+      bins: {g1: [G1], sg2: [S, G2, M]}
+      metrics: [relative_population, sg2_fraction, live_cells]
+      holdouts: [released]
+      cell_readouts: [current_phase, chemical_pool_ATP, chemical_pool_CDP, chemical_pool_p16,
+                      chemical_pool_cyclin_D_CDK46, chemical_pool_phospho_Rb, chemical_pool_E2F,
+                      chemical_pool_p21, fired_origins, replication_progress]
+      withdrawal:
+        challenge_min: 240
+        followup_min: 10080
+        pulse_min: 120
+        min_gain_fmol: 0.001
+        viable_generations: 2
+        energy_minima: {chemical_pool_ATP: 0.000001}
+        panel: [chemical_pool_ATP, chemical_pool_p16, chemical_pool_p21, chemical_pool_E2F]
+  entry:
+    schema_version: 1
+    cell: study.yaml#cell
+    compound: study.yaml#compound
+    seeds: [17]
+    inventories: {drug: drug}
+    protocol:
+      name: entry-grid
+      revision: "1"
+      evidence: &entry_synthetic
+        status: synthetic
+        source: Four-cell numerical example in examples/flat_well/study.yaml
+        condition: Synthetic epithelial cells in a closed mixed bath
+        method: Single exchange at minute 10 followed by two bath samples
+        uncertainty: Synthetic doses and arbitrary demonstration targets in observations.csv
+        conversion: Times in minutes and bath concentrations in nM
+      area_um2: 10000
+      volumes_ml: [0.000001]
+      plated_cells: 4
+      positions: study_cells.csv
+      treatment_min: 10
+      end_min: 20
+      exchanges:
+        - {time_min: 10, fraction: 1, fresh_nM: {drug: dose, mitogen: 40}}
+      wells:
+        - {name: vehicle, replicate: plate-1, control: vehicle, doses_nM: {drug: 0}}
+        - {name: exposure, replicate: plate-1, control: vehicle, doses_nM: {drug: 100}}
+        - {name: reserved, replicate: plate-1, control: vehicle, doses_nM: {drug: 50}}
+    observation:
+      revision: "1"
+      evidence: *entry_synthetic
+      interval_min: 5
+      phase_codes: {G1: 4, S: 10, G2: 12, M: 13}
+      bins: {g1: [G1], sg2: [S, G2, M]}
+      metrics: [drug_nM]
+      holdouts: [reserved]
+
+    # Edit the candidate values for this experiment here.
+    condition:
+      name: entry-grid
+      revision: "1"
+      evidence: &entry_numeric
+        status: synthetic
+        source: Numerical example based on the condition in examples/flat_well/study.yaml
+        condition: Closed mixed bath with synthetic epithelial cells
+        method: Vary entry at fixed efflux with and without activation
+        uncertainty: Arbitrary grid for a software demonstration
+        conversion: Values specified directly in the stated units
+      settings: {}
+      parameters:
+        influx: {quantity: Inward permeability, compartment: plasma membrane, units: um/min, values: [10, 20, 40], evidence: *entry_numeric}
+        efflux: {quantity: Outward permeability, compartment: plasma membrane, units: um/min, values: [10], evidence: *entry_numeric}
+        activation: {quantity: Effective dCK phosphorylation, compartment: cytoplasm, units: 1/(mM min), values: [0, 0.1], evidence: *entry_numeric}
+        stop_probability: {quantity: Stop probability per incorporated analog, compartment: DNA, units: probability, values: [0.2], evidence: *entry_numeric}
+  density:
+    study: study.yaml
+    arms:
+      contact:
+        profiles:
+        - name: contact-profile
+          revision: '1'
+          evidence: {status: synthetic, source: 'https://www.nature.com/articles/s42003-026-09590-2', condition: Numerical
+              contact inhibition controls, method: Test contact-dependent phosphorylation competing with YAP reactivation,
+            uncertainty: Synthetic inputs only, conversion: 'Rates in minutes, concentrations in mM and amounts
+              in fmol'}
+          replaces: [/microenvironment_setup/substrates/mitogen/initial_condition]
+          settings:
+            microenvironment_setup:
+              substrates:
+              - {name: mitogen, initial_condition: 2.0e-06}
+            cell_definitions:
+            - name: epithelial
+              phenotype:
+                mechanics: {cell_cell_repulsion_strength: 1, cell_cell_adhesion_strength: 0}
+                intracellular_chemistry:
+                  species:
+                  - name: active_YAP_TEAD
+                    initial_fmol: 0.0002
+                    inventory: {YAP: 1}
+                  - {name: mitogen_receptor, initial_fmol: 3.0e-05}
+                  - name: phospho_YAP
+                    inventory: {YAP: 1}
+                  reactions:
+                  - name: D_CDK_production
+                    regulators:
+                    - {source: species, name: mitogen_receptor, effect: activate, half: 1.2e-05, units: mM, hill: 1}
+                  - name: contact_dependent_inactivation
+                    law: first_order
+                    driver: active_YAP_TEAD
+                    rate: 0.1
+                    reactants: {active_YAP_TEAD: 1}
+                    products: {phospho_YAP: 1}
+                    regulators:
+                    - {source: membrane_contacts, effect: activate, half: 2, units: cells, hill: 1}
+                  - name: YAP_reactivation
+                    law: first_order
+                    driver: phospho_YAP
+                    rate: 0.01
+                    reactants: {phospho_YAP: 1}
+                    products: {active_YAP_TEAD: 1}
+                  - name: TEAD_receptor_production
+                    rate: 2.0e-06
+                    external: true
+                    products: {mitogen_receptor: 1}
+                    regulators:
+                    - {source: species, name: active_YAP_TEAD, effect: activate, half: 2.0e-05, units: mM, hill: 1}
+                  - name: receptor_turnover
+                    law: first_order
+                    driver: mitogen_receptor
+                    rate: 0.01
+                    external: true
+                    reactants: {mitogen_receptor: 1}
+                  - name: p27_removal
+                    law: first_order
+                    driver: p27
+                    rate: 0.05
+                    external: true
+                    reactants: {p27: 1}
+                    regulators:
+                    - {source: species, name: mitogen_receptor, effect: activate, half: 1.2e-05, units: mM, hill: 1}
+                    - {source: substrate, name: mitogen, effect: activate, half: 1.0e-05, units: mM, hill: 1}
+        protocol:
+          positions: profiles/density/positions.csv
+          plated_cells: 9
+          treatment_min: 0
+          end_min: 60
+          wells:
+          - name: vehicle
+            replicate: numerical-1
+            control: vehicle
+            doses_nM: {drug: 0}
+          exchanges:
+          - time_min: 0
+            fraction: 1
+            fresh_nM: {drug: dose, mitogen: 2}
+        observation:
+          holdouts: []
+          density: {radius_um: 32, pixel_um: 0.5}
+          cell_readouts: [chemical_pool_cyclin_D_CDK46, chemical_pool_p27, chemical_pool_phospho_Rb, chemical_pool_mitogen_receptor,
+            current_phase, total_volume, membrane_contacts, chemical_pool_active_YAP_TEAD, chemical_pool_phospho_YAP]
+  palbociclib-compound:
+    name: palbociclib-chemistry
+    revision: "1"
+    evidence:
+      status: synthetic
+      source: https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=89a142d5-7e61-48bf-9e77-e2cd124c4792
+      condition: Synthetic finite-supply assay
+      method: Reversible sequestration of a cyclin D kinase pool, no nucleotide analog
+      uncertainty: The effective complex, binding rates and cellular exposure remain unverified
+      conversion: Whole-cell amounts in fmol, concentrations in mM, time in minutes
+    settings:
+      microenvironment_setup:
+        substrates:
+          - name: drug
+            units: mM
+            initial_condition: 0
+            physical_parameter_set: {diffusion_coefficient: 12000, decay_rate: 0}
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            metabolism:
+              uptake: []
+              membrane:
+                - substrate: drug
+                  kin: {parameter: influx, units: um/min}
+                  kout: {parameter: efflux, units: um/min}
+                  transport_only: true
+            intracellular_chemistry:
+              species:
+                - {name: parent, substrate: drug, inventory: {drug: 1}}
+                - {name: inhibited_D_CDK, inventory: {drug: 1, cyclin_D_CDK46: 1}}
+              reactions:
+                - name: drug_binding
+                  law: mass_action
+                  rate: {parameter: binding, units: 1/(mM min)}
+                  reactants: {parent: 1, cyclin_D_CDK46: 1}
+                  products: {inhibited_D_CDK: 1}
+                - {name: drug_unbinding, law: first_order, driver: inhibited_D_CDK, rate: 0.005, reactants: {inhibited_D_CDK: 1}, products: {parent: 1, cyclin_D_CDK46: 1}}
+  palbociclib-condition:
+    name: numerical-palbociclib-inputs
+    revision: "1"
+    evidence: &palbociclib_condition_numeric
+      status: synthetic
+      source: Numerical perturbations specified with this example
+      condition: Closed mixed bath with synthetic epithelial cells
+      method: Exercise independent transport and target mechanisms
+      uncertainty: Unknown in biological cells
+      conversion: Values specified directly in the stated units
+    settings: {}
+    parameters:
+      influx: {quantity: Inward permeability, compartment: plasma membrane, units: um/min, values: [20], evidence: *palbociclib_condition_numeric}
+      efflux: {quantity: Outward permeability, compartment: plasma membrane, units: um/min, values: [10], evidence: *palbociclib_condition_numeric}
+      binding: {quantity: Effective binding to cyclin D kinase, compartment: cell, units: 1/(mM min), values: [4000], evidence: *palbociclib_condition_numeric}
+  dctp-turnover:
+    name: dctp-turnover
+    revision: "1"
+    evidence: &dctp_turnover_abundance
+      status: synthetic
+      source: Paired numerical control for the epithelial profile
+      condition: One initial cytosolic enzyme pool partitioned at division
+      method: Compare absent enzyme with a finite starting amount, without renewal
+      uncertainty: Active DCTPP1 abundance and turnover in AU565 are unknown
+      conversion: Whole-cell fmol per plated cell
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              species:
+                - {name: DCTPP1, initial_fmol: {parameter: active_DCTPP1, units: fmol}}
+                - {name: dCMP, inventory: {cytidine: 1}}
+                - {name: pyrophosphate}
+              reactions:
+                - name: dCTP_hydrolysis
+                  law: enzyme
+                  catalyst: DCTPP1
+                  driver: dCTP
+                  rate: {parameter: DCTPP1_turnover, units: 1/min}
+                  half_mM: {parameter: DCTPP1_Km, units: mM}
+                  reactants: {dCTP: 1}
+                  products: {dCMP: 1, pyrophosphate: 1}
+    parameters:
+      active_DCTPP1:
+        quantity: Starting active DCTPP1
+        compartment: cell
+        units: fmol
+        values: [0, 0.0001]
+        evidence: *dctp_turnover_abundance
+      DCTPP1_turnover:
+        quantity: Hydrolysis turnover number for dCTP
+        compartment: purified enzyme assay
+        units: 1/min
+        values: [22.02]
+        evidence: &dctp_turnover_kinetics
+          status: transferred
+          source: https://www.nature.com/articles/oncsis201510#Tab1
+          condition: Recombinant human DCTPP1 with dCTP as substrate
+          method: Single-substrate Michaelis-Menten kinetics from Table 1
+          uncertainty: SD 0.43 per min for turnover and 10.91 µM for Km, cellular transfer unknown
+          conversion: Turnover per minute, Km of 152.3 µM divided by 1000 for mM
+      DCTPP1_Km:
+        quantity: Michaelis constant for dCTP
+        compartment: purified enzyme assay
+        units: mM
+        values: [0.1523]
+        evidence: *dctp_turnover_kinetics
+  baseline-experiment:
+    study: study.yaml#baseline
+    arms:
+      sparse-fresh:
+        protocol: {positions: baseline_sparse.csv, plated_cells: 2}
+      sparse-untouched:
+        protocol:
+          positions: baseline_sparse.csv
+          plated_cells: 2
+          wells:
+            - &baseline_experiment_vehicle {name: vehicle, replicate: numerical, control: vehicle, doses_nM: {drug: 0}}
+          exchanges: []
+        observation: {holdouts: []}
+      sparse-returned:
+        protocol:
+          positions: baseline_sparse.csv
+          plated_cells: 2
+          wells: [*baseline_experiment_vehicle]
+          exchanges: [{time_min: 30, fraction: 0.5, action: return}]
+        observation: {holdouts: []}
+      dense-fresh: {}
+      dense-untouched:
+        protocol:
+          wells: [*baseline_experiment_vehicle]
+          exchanges: []
+        observation: {holdouts: []}
+      dense-returned:
+        protocol:
+          wells: [*baseline_experiment_vehicle]
+          exchanges: [{time_min: 30, fraction: 0.5, action: return}]
+        observation: {holdouts: []}
+      census:
+        protocol:
+          positions: baseline_census.csv
+          plated_cells: 4
+          volumes_ml: [0.000001]
+          wells: [*baseline_experiment_vehicle]
+        observation: {holdouts: []}
+      empty:
+        protocol: {positions: null, plated_cells: 0}
+  controls:
+    # Independent changes to the same synthetic study. Clock values use minutes.
+    study: study.yaml
+    arms:
+      empty:
+        protocol: {plated_cells: 0, positions: null}
+      closed:
+        parameters: {influx: [0, um/min], efflux: [0, um/min]}
+      transport:
+        parameters: &controls_inactive {activation: [0, 1/(mM min)]}
+        profiles:
+          - &controls_no_deamination
+            name: no-deamination
+            revision: "1"
+            evidence: &controls_synthetic
+              status: synthetic
+              source: Numerical controls for study.yaml
+              condition: Identical vehicle and exposure wells
+              method: Change only the specified model inputs
+              uncertainty: Unmeasured numerical examples
+              conversion: Native units from the epithelial and compound profiles
+            replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/deamination/rate]
+            settings:
+              cell_definitions:
+                - name: epithelial
+                  phenotype:
+                    intracellular_chemistry:
+                      reactions: [{name: deamination, rate: 0}]
+      influx_only:
+        parameters: {activation: [0, 1/(mM min)], efflux: [0, um/min]}
+        profiles: [*controls_no_deamination]
+      efflux_only:
+        parameters: {activation: [0, 1/(mM min)], influx: [0, um/min]}
+        profiles:
+          - *controls_no_deamination
+          - name: preload-drug
+            revision: "1"
+            evidence: *controls_synthetic
+            settings:
+              cell_definitions:
+                - name: epithelial
+                  phenotype:
+                    metabolism:
+                      membrane: [{substrate: drug, initial_concentration: 0.0001}]  # mM
+      no_activation: {parameters: *controls_inactive}
+      full: {}
+      no_RNR_binding:
+        profiles:
+          - name: no-binding
+            revision: "1"
+            evidence: *controls_synthetic
+            replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/inhibit_RNR/rate]
+            settings:
+              cell_definitions:
+                - name: epithelial
+                  phenotype:
+                    intracellular_chemistry:
+                      reactions: [{name: inhibit_RNR, rate: 0}]
+      no_incorporation:
+        profiles:
+          - name: no-incorporation
+            revision: "1"
+            evidence: *controls_synthetic
+            replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/analog_weight]
+            settings:
+              cell_definitions:
+                - name: epithelial
+                  phenotype:
+                    intracellular_chemistry:
+                      replication: {analog_weight: 0}
+      early_route:
+        profiles:
+          - name: early-only
+            revision: "1"
+            evidence: *controls_synthetic
+            replaces:
+              - /cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/late_kinase
+              - /cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/late_firing_per_mM_min
+            settings:
+              cell_definitions:
+                - name: epithelial
+                  phenotype:
+                    intracellular_chemistry:
+                      replication:
+                        forks: {late_kinase: null, late_firing_per_mM_min: null}
+      late_route:
+        profiles:
+          - name: late-only
+            revision: "1"
+            evidence: *controls_synthetic
+            replaces:
+              - /cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/licensing_kinase
+              - /cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/early_kinase
+              - /cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/early_firing_per_mM_min
+              - /cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/initial_phosphorylated
+              - /cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/phosphorylation_per_mM_min
+              - /cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/dephosphorylation_per_min
+            settings:
+              cell_definitions:
+                - name: epithelial
+                  phenotype:
+                    intracellular_chemistry:
+                      replication:
+                        forks:
+                          licensing_kinase: null
+                          early_kinase: null
+                          early_firing_per_mM_min: null
+                          initial_phosphorylated: null
+                          phosphorylation_per_mM_min: null
+                          dephosphorylation_per_min: null
+      no_p53_response:
+        profiles:
+          - name: no-p53-response
+            revision: "1"
+            evidence: *controls_synthetic
+            replaces:
+              - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/p21_synthesis/rate
+              - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/BH3_induction/rate
+            settings:
+              cell_definitions:
+                - name: epithelial
+                  phenotype:
+                    intracellular_chemistry:
+                      reactions: [{name: p21_synthesis, rate: 0}, {name: BH3_induction, rate: 0}]
+      palbociclib:
+        compound: study.yaml#palbociclib-compound
+        condition: study.yaml#palbociclib-condition
+        remove_readouts: [chemical_pool_dFdCDP, chemical_pool_dFdCTP]
+        append_readouts: [chemical_pool_inhibited_D_CDK]
+      execution:
+        profiles:
+          - &controls_execution
+            name: last-site-cleavage
+            revision: "1"
+            evidence: *controls_synthetic
+            replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/intrinsic_apoptosis/mode]
+            settings:
+              cell_definitions:
+                - name: epithelial
+                  phenotype:
+                    intracellular_chemistry:
+                      intrinsic_apoptosis: {mode: last_site_cleavage, target_sites: 4}
+      execution_fine:
+        profiles:
+          - *controls_execution
+          - &controls_substeps
+            name: fine-chemistry
+            revision: "1"
+            evidence: *controls_synthetic
+            replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/substeps]
+            settings:
+              cell_definitions:
+                - name: epithelial
+                  phenotype:
+                    intracellular_chemistry: {substeps: 8}
+      no_pore:
+        profiles:
+          - *controls_execution
+          - name: pore-off
+            revision: "1"
+            evidence: *controls_synthetic
+            replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/assemble_pore/rate]
+            settings:
+              cell_definitions:
+                - name: epithelial
+                  phenotype:
+                    intracellular_chemistry:
+                      reactions: [{name: assemble_pore, rate: 0}]
+      finer_chemistry:
+        profiles: [*controls_substeps]
+      finer_diffusion:
+        profiles:
+          - &controls_diffusion
+            name: fine-diffusion
+            revision: "1"
+            evidence: *controls_synthetic
+            replaces: [/overall/dt_diffusion]
+            settings: {overall: {dt_diffusion: 0.5}}
+      finer_phenotype:
+        profiles:
+          - *controls_diffusion
+          - name: fine-phenotype
+            revision: "1"
+            evidence: *controls_synthetic
+            replaces: [/overall/dt_phenotype]
+            settings: {overall: {dt_phenotype: 0.5}}
+      finer_images: {observation: {interval_min: 1}}
+      mesh: {protocol: {mesh_xy: [2, 2]}}
+  entry-comparison:
+    # Synthetic interventions on the same plate. All values use the profile's units.
+    study: study.yaml
+    cases:
+      reference: {}
+      closed:
+        influx: [0, um/min]
+        efflux: [0, um/min]
+      no_activation:
+        activation: [0, 1/(mM min)]
+  entry-interaction:
+    # Synthetic paired rescue. Restore entry and activation alone or together.
+    study: study.yaml
+    baseline:
+      influx: [0, um/min]
+      activation: [0, 1/(mM min)]
+    factors:
+      entry:
+        influx: [20, um/min]
+      activation:
+        activation: [0.1, 1/(mM min)]
+  liquid-controls:
+    study: study.yaml#baseline
+    common:
+      profiles:
+        - study.yaml#plate-attachment
+        - study.yaml#spreading
+      protocol:
+        positions: attachment_study.csv
+        plate_surface: {stiffness_kPa: 20, ligand_sites_per_um2: 100}
+      append_readouts:
+        - plate_gap_um
+        - plate_floor_contact
+        - plate_attached
+        - plate_area_um2
+        - plate_height_um
+        - mechanical_radius_um
+        - plate_traction_pN
+    arms:
+      untouched:
+        protocol:
+          exchanges: []
+          wells:
+            - &liquid_controls_vehicle {name: vehicle, replicate: numerical, control: vehicle, doses_nM: {drug: 0}}
+        observation: {holdouts: []}
+      returned:
+        protocol:
+          exchanges: [{time_min: 30, fraction: 0.5, action: return}]
+          wells: [*liquid_controls_vehicle]
+        observation: {holdouts: []}
+      fresh: {}
+      wash:
+        protocol:
+          plate_washes:
+            - {time: 30, remove_suspended: 1, remove_unbound: 1, remove_attached: 0}
+      fill:
+        protocol:
+          liquid_events: &liquid_controls_liquid_events
+            - {time: 10, withdraw_ml: 0.000000125, evaporate_ml: 0, add_ml: 0, fresh_mM: {}}
+            - {time: 20, withdraw_ml: 0, evaporate_ml: 0.000000125, add_ml: 0, fresh_mM: {}}
+            - {time: 40, withdraw_ml: 0, evaporate_ml: 0, add_ml: 0.00000025, fresh_mM: {drug: 0, mitogen: 0.00004}}
+      fill-wash:
+        protocol:
+          liquid_events: *liquid_controls_liquid_events
+          plate_washes:
+            - {time: 30, remove_suspended: 1, remove_unbound: 1, remove_attached: 0}
+  neighborhood:
+    # Synthetic control matrix. Each arm runs two fill depths (100 and 400 microns).
+    study: study.yaml
+    common:
+      protocol:
+        name: v3-neighborhood-controls
+        plated_cells: 64
+        end_min: 180
+        wells: [{name: pulse, replicate: synthetic, doses_nM: {drug: 0}, control: pulse}]
+        exchanges: [{time_min: 10, fraction: 1, fresh_nM: {drug: dose, mitogen: 40}}, {time_min: 30, fraction: 1, fresh_nM: {drug: 0, mitogen: 80}}, {time_min: 60, fraction: 1, fresh_nM: {drug: 0, mitogen: 0}}]
+        initial_nM: {drug: 0, mitogen: 40}
+      observation:
+        holdouts: []
+        local_field_substrates: [mitogen]
+        density: {radius_um: 12, pixel_um: 0.5}
+        cell_readouts: [current_phase, total_volume, chemical_pool_CCND1_mRNA, chemical_pool_cyclin_D_CDK46, chemical_pool_p27, chemical_pool_phospho_Rb, chemical_pool_E2F, chemical_pool_cyclin_E_CDK2, chemical_pool_cyclin_A_CDK, chemical_pool_phospho_Treslin_TopBP1, replication_progress]
+      profiles:
+        - name: diffusion
+          revision: "1"
+          evidence: &neighborhood_synthetic
+            status: synthetic
+            source: Explicit numerical challenge inputs in this file
+            condition: Closed planar well with a synthetic mitogen pulse
+            method: Exercise field resolution, local uptake, position reassignment, density and fill depth
+            uncertainty: Uptake and diffusion values do not estimate a biological cell line
+            conversion: Concentrations are nM at the bath boundary and mM in cell response laws
+          replaces: [/microenvironment_setup/substrates/mitogen/physical_parameter_set/diffusion_coefficient]
+          settings:
+            microenvironment_setup:
+              substrates:
+                - name: mitogen
+                  physical_parameter_set: {diffusion_coefficient: 100}
+    arms:
+      mixed-density-1-fixed-enabled:
+        protocol:
+          area_um2: 40000.0
+          volumes_ml: [4.0e-06, 1.6e-05]
+          mesh_xy: [1, 1]
+          positions: profiles/neighborhood/fixed-1.csv
+        observation: &neighborhood_views1
+          fields:
+            - {name: southwest, x: [0, 100.0], y: [0, 100.0]}
+            - {name: southeast, x: [100.0, 200.0], y: [0, 100.0]}
+            - {name: northwest, x: [0, 100.0], y: [100.0, 200.0]}
+            - {name: northeast, x: [100.0, 200.0], y: [100.0, 200.0]}
+        append_readouts: [metabolic_uptake_mitogen]
+        profiles: &neighborhood_uptake
+          - name: mitogen-uptake
+            revision: "1"
+            evidence: *neighborhood_synthetic
+            settings:
+              cell_definitions:
+                - name: epithelial
+                  phenotype:
+                    metabolism:
+                      uptake: [{substrate: mitogen, max_rate: 0.00005, half_saturation: 0.00001}]
+      mixed-density-1-fixed-disabled:
+        protocol:
+          area_um2: 40000.0
+          volumes_ml: [4.0e-06, 1.6e-05]
+          mesh_xy: [1, 1]
+          positions: profiles/neighborhood/fixed-1.csv
+        observation: *neighborhood_views1
+      mixed-density-1-within_phase_stratum-enabled:
+        protocol:
+          area_um2: 40000.0
+          volumes_ml: [4.0e-06, 1.6e-05]
+          mesh_xy: [1, 1]
+          positions: profiles/neighborhood/within_phase_stratum-1.csv
+        observation: *neighborhood_views1
+        append_readouts: [metabolic_uptake_mitogen]
+        profiles: *neighborhood_uptake
+      mixed-density-1-within_phase_stratum-disabled:
+        protocol:
+          area_um2: 40000.0
+          volumes_ml: [4.0e-06, 1.6e-05]
+          mesh_xy: [1, 1]
+          positions: profiles/neighborhood/within_phase_stratum-1.csv
+        observation: *neighborhood_views1
+      mixed-density-3-fixed-enabled:
+        protocol:
+          area_um2: 13333.333333333334
+          volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
+          mesh_xy: [1, 1]
+          positions: profiles/neighborhood/fixed-3.csv
+        observation: &neighborhood_views3
+          fields:
+            - {name: southwest, x: [0, 57.735026918962575], y: [0, 57.735026918962575]}
+            - {name: southeast, x: [57.735026918962575, 115.47005383792515], y: [0, 57.735026918962575]}
+            - {name: northwest, x: [0, 57.735026918962575], y: [57.735026918962575, 115.47005383792515]}
+            - {name: northeast, x: [57.735026918962575, 115.47005383792515], y: [57.735026918962575, 115.47005383792515]}
+        append_readouts: [metabolic_uptake_mitogen]
+        profiles: *neighborhood_uptake
+      mixed-density-3-fixed-disabled:
+        protocol:
+          area_um2: 13333.333333333334
+          volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
+          mesh_xy: [1, 1]
+          positions: profiles/neighborhood/fixed-3.csv
+        observation: *neighborhood_views3
+      mixed-density-3-within_phase_stratum-enabled:
+        protocol:
+          area_um2: 13333.333333333334
+          volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
+          mesh_xy: [1, 1]
+          positions: profiles/neighborhood/within_phase_stratum-3.csv
+        observation: *neighborhood_views3
+        append_readouts: [metabolic_uptake_mitogen]
+        profiles: *neighborhood_uptake
+      mixed-density-3-within_phase_stratum-disabled:
+        protocol:
+          area_um2: 13333.333333333334
+          volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
+          mesh_xy: [1, 1]
+          positions: profiles/neighborhood/within_phase_stratum-3.csv
+        observation: *neighborhood_views3
+      resolved-density-1-fixed-enabled:
+        protocol:
+          area_um2: 40000.0
+          volumes_ml: [4.0e-06, 1.6e-05]
+          mesh_xy: [4, 4]
+          positions: profiles/neighborhood/fixed-1.csv
+        observation: *neighborhood_views1
+        append_readouts: [metabolic_uptake_mitogen]
+        profiles: *neighborhood_uptake
+      resolved-density-1-fixed-disabled:
+        protocol:
+          area_um2: 40000.0
+          volumes_ml: [4.0e-06, 1.6e-05]
+          mesh_xy: [4, 4]
+          positions: profiles/neighborhood/fixed-1.csv
+        observation: *neighborhood_views1
+      resolved-density-1-within_phase_stratum-enabled:
+        protocol:
+          area_um2: 40000.0
+          volumes_ml: [4.0e-06, 1.6e-05]
+          mesh_xy: [4, 4]
+          positions: profiles/neighborhood/within_phase_stratum-1.csv
+        observation: *neighborhood_views1
+        append_readouts: [metabolic_uptake_mitogen]
+        profiles: *neighborhood_uptake
+      resolved-density-1-within_phase_stratum-disabled:
+        protocol:
+          area_um2: 40000.0
+          volumes_ml: [4.0e-06, 1.6e-05]
+          mesh_xy: [4, 4]
+          positions: profiles/neighborhood/within_phase_stratum-1.csv
+        observation: *neighborhood_views1
+      resolved-density-3-fixed-enabled:
+        protocol:
+          area_um2: 13333.333333333334
+          volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
+          mesh_xy: [3, 3]
+          positions: profiles/neighborhood/fixed-3.csv
+        observation: *neighborhood_views3
+        append_readouts: [metabolic_uptake_mitogen]
+        profiles: *neighborhood_uptake
+      resolved-density-3-fixed-disabled:
+        protocol:
+          area_um2: 13333.333333333334
+          volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
+          mesh_xy: [3, 3]
+          positions: profiles/neighborhood/fixed-3.csv
+        observation: *neighborhood_views3
+      resolved-density-3-within_phase_stratum-enabled:
+        protocol:
+          area_um2: 13333.333333333334
+          volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
+          mesh_xy: [3, 3]
+          positions: profiles/neighborhood/within_phase_stratum-3.csv
+        observation: *neighborhood_views3
+        append_readouts: [metabolic_uptake_mitogen]
+        profiles: *neighborhood_uptake
+      resolved-density-3-within_phase_stratum-disabled:
+        protocol:
+          area_um2: 13333.333333333334
+          volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
+          mesh_xy: [3, 3]
+          positions: profiles/neighborhood/within_phase_stratum-3.csv
+        observation: *neighborhood_views3
+  plate-controls:
+    study: study.yaml#baseline
+    common:
+      profiles: [study.yaml#plate-attachment]
+      protocol:
+        positions: attachment_study.csv
+      append_readouts: [plate_gap_um, plate_floor_contact, plate_attached]
+    arms:
+      untouched:
+        protocol:
+          exchanges: []
+          wells:
+            - &plate_controls_vehicle {name: vehicle, replicate: numerical, control: vehicle, doses_nM: {drug: 0}}
+        observation: {holdouts: []}
+      returned:
+        protocol:
+          exchanges: [{time_min: 30, fraction: 0.5, action: return}]
+          wells: [*plate_controls_vehicle]
+        observation: {holdouts: []}
+      fresh: {}
+      wash:
+        protocol:
+          plate_washes:
+            - {time: 30, remove_suspended: 1, remove_unbound: 1, remove_attached: 0}
+  rechallenge:
+    # Synthetic concentrations in nM and times in minutes from plating.
+    # The maintained and released wells differ only at the indicated exchange.
+    study: study.yaml#g1-challenge
+    arms:
+      p16-240:
+        protocol:
+          initial_nM: &rechallenge_p16_initial {mitogen: 0, p16_off: 0, drug: 0}
+          wells: &rechallenge_p16_wells
+            - {name: maintained, replicate: numerical, doses_nM: {p16_off: 0}, control: maintained}
+            - {name: released, replicate: numerical, doses_nM: {p16_off: 1000}, control: maintained}
+          exchanges:
+            - {time_min: 240, fraction: 1, fresh_nM: {mitogen: 40, p16_off: dose, drug: 0}}
+      p16-1680:
+        protocol:
+          initial_nM: *rechallenge_p16_initial
+          wells: *rechallenge_p16_wells
+          exchanges:
+            - {time_min: 240, fraction: 1, fresh_nM: {mitogen: 40, p16_off: 0, drug: 0}}
+            - {time_min: 1680, fraction: 1, fresh_nM: {mitogen: 40, p16_off: dose, drug: 0}}
+      oxidative-240:
+        profiles: [study.yaml#withdrawal-feedback]
+        append_readouts: [chemical_pool_oxidant, dna_lesions_epithelial.oxidative]
+        protocol: &rechallenge_oxidative_240
+          initial_nM: &rechallenge_oxidative_initial {mitogen: 0, p16_off: 0, oxidant_off: 0, drug: 0}
+          wells: &rechallenge_oxidative_wells
+            - {name: maintained, replicate: numerical, doses_nM: {oxidant_off: 0}, control: maintained}
+            - {name: released, replicate: numerical, doses_nM: {oxidant_off: 1000}, control: maintained}
+          exchanges:
+            - {time_min: 240, fraction: 1, fresh_nM: {mitogen: 40, p16_off: 1000, oxidant_off: dose, drug: 0}}
+      oxidative-240-isolated:
+        profiles: [study.yaml#withdrawal-feedback, study.yaml#withdrawal-bh3-block]
+        append_readouts: [chemical_pool_oxidant, dna_lesions_epithelial.oxidative]
+        protocol: *rechallenge_oxidative_240
+      oxidative-1680:
+        profiles: [study.yaml#withdrawal-feedback]
+        append_readouts: [chemical_pool_oxidant, dna_lesions_epithelial.oxidative]
+        protocol: &rechallenge_oxidative_1680
+          initial_nM: *rechallenge_oxidative_initial
+          wells: *rechallenge_oxidative_wells
+          exchanges:
+            - {time_min: 240, fraction: 1, fresh_nM: {mitogen: 40, p16_off: 1000, oxidant_off: 0, drug: 0}}
+            - {time_min: 1680, fraction: 1, fresh_nM: {mitogen: 40, p16_off: 1000, oxidant_off: dose, drug: 0}}
+      oxidative-1680-isolated:
+        profiles: [study.yaml#withdrawal-feedback, study.yaml#withdrawal-bh3-block]
+        append_readouts: [chemical_pool_oxidant, dna_lesions_epithelial.oxidative]
+        protocol: *rechallenge_oxidative_1680
+      chromatin-240:
+        profiles: [study.yaml#withdrawal-memory]
+        append_readouts: [chromatin_persistent_D1, chemical_pool_CCND1_mRNA]
+        protocol:
+          initial_nM: &rechallenge_chromatin_initial {mitogen: 0, p16_off: 0, eraser_on: 0, drug: 0}
+          wells: &rechallenge_chromatin_wells
+            - {name: maintained, replicate: numerical, doses_nM: {eraser_on: 0}, control: maintained}
+            - {name: released, replicate: numerical, doses_nM: {eraser_on: 1000}, control: maintained}
+          exchanges:
+            - {time_min: 240, fraction: 1, fresh_nM: {mitogen: 40, p16_off: 1000, eraser_on: dose, drug: 0}}
+      chromatin-1680:
+        profiles: [study.yaml#withdrawal-memory]
+        append_readouts: [chromatin_persistent_D1, chemical_pool_CCND1_mRNA]
+        protocol:
+          initial_nM: *rechallenge_chromatin_initial
+          wells: *rechallenge_chromatin_wells
+          exchanges:
+            - {time_min: 240, fraction: 1, fresh_nM: {mitogen: 40, p16_off: 1000, eraser_on: 0, drug: 0}}
+            - {time_min: 1680, fraction: 1, fresh_nM: {mitogen: 40, p16_off: 1000, eraser_on: dose, drug: 0}}
+      combined-240:
+        profiles: [study.yaml#withdrawal-feedback, study.yaml#withdrawal-memory]
+        append_readouts: [chemical_pool_oxidant, dna_lesions_epithelial.oxidative, chromatin_persistent_D1, chemical_pool_CCND1_mRNA]
+        protocol: &rechallenge_combined_240
+          initial_nM: &rechallenge_combined_initial {mitogen: 0, p16_off: 0, oxidant_off: 0, eraser_on: 0, drug: 0}
+          wells: &rechallenge_combined_wells
+            - {name: maintained, replicate: numerical, doses_nM: {oxidant_off: 0, eraser_on: 0}, control: maintained}
+            - {name: released, replicate: numerical, doses_nM: {oxidant_off: 1000, eraser_on: 1000}, control: maintained}
+          exchanges:
+            - {time_min: 240, fraction: 1, fresh_nM: {mitogen: 40, p16_off: 1000, oxidant_off: dose, eraser_on: dose, drug: 0}}
+      combined-240-isolated:
+        profiles: [study.yaml#withdrawal-feedback, study.yaml#withdrawal-memory, study.yaml#withdrawal-bh3-block]
+        append_readouts: [chemical_pool_oxidant, dna_lesions_epithelial.oxidative, chromatin_persistent_D1, chemical_pool_CCND1_mRNA]
+        protocol: *rechallenge_combined_240
+      combined-1680:
+        profiles: [study.yaml#withdrawal-feedback, study.yaml#withdrawal-memory]
+        append_readouts: [chemical_pool_oxidant, dna_lesions_epithelial.oxidative, chromatin_persistent_D1, chemical_pool_CCND1_mRNA]
+        protocol: &rechallenge_combined_1680
+          initial_nM: *rechallenge_combined_initial
+          wells: *rechallenge_combined_wells
+          exchanges:
+            - {time_min: 240, fraction: 1, fresh_nM: {mitogen: 40, p16_off: 1000, oxidant_off: 0, eraser_on: 0, drug: 0}}
+            - {time_min: 1680, fraction: 1, fresh_nM: {mitogen: 40, p16_off: 1000, oxidant_off: dose, eraser_on: dose, drug: 0}}
+      combined-1680-isolated:
+        profiles: [study.yaml#withdrawal-feedback, study.yaml#withdrawal-memory, study.yaml#withdrawal-bh3-block]
+        append_readouts: [chemical_pool_oxidant, dna_lesions_epithelial.oxidative, chromatin_persistent_D1, chemical_pool_CCND1_mRNA]
+        protocol: *rechallenge_combined_1680
+  reentry_study:
+    # Synthetic G1 withdrawal and restoration schedules, in nM and minutes.
+    # Run with `physicell run reentry_study.yaml <output> --capacity 2048`.
+    study: study.yaml#g1-challenge
+    common:
+      profiles: [study.yaml#g1-licensing]
+      protocol:
+        positions: g1-naive.csv
+        treatment_min: 240
+        end_min: 4320
+      observation:
+        interval_min: 15
+        holdouts: []
+        withdrawal: null
+      append_readouts: [chemical_pool_loaded_MCM, chemical_pool_MCM, chemical_pool_cyclin_E_CDK2,
+                        chemical_pool_cyclin_A_CDK, chemical_pool_phospho_Treslin_TopBP1,
+                        chemical_pool_CCND1_mRNA, chemical_pool_p27, active_forks,
+                        mcm_phosphorylated_fraction, dna_nucleotide]
+    arms:
+      uninterrupted:
+        protocol:
+          initial_nM: {mitogen: 40, drug: 0, p16_off: 1000}
+          exchanges: &reentry_study_uninterrupted_exchanges
+            - {time_min: 240, fraction: 1, fresh_nM: {mitogen: 40, drug: dose, p16_off: 1000}}
+            - {time_min: 270, fraction: 1, fresh_nM: {mitogen: 40, drug: dose, p16_off: 1000}}
+            - {time_min: 1680, fraction: 1, fresh_nM: {mitogen: 40, drug: dose, p16_off: 1000}}
+          wells:
+            - {name: vehicle, replicate: numerical, control: vehicle, doses_nM: {drug: 0}}
+      withdrawn:
+        protocol:
+          initial_nM: {mitogen: 0, drug: 0, p16_off: 1000}
+          exchanges:
+            - {time_min: 240, fraction: 1, fresh_nM: {mitogen: 0, drug: dose, p16_off: 1000}}
+            - {time_min: 270, fraction: 1, fresh_nM: {mitogen: 0, drug: dose, p16_off: 1000}}
+            - {time_min: 1680, fraction: 1, fresh_nM: {mitogen: 0, drug: dose, p16_off: 1000}}
+          wells:
+            - {name: vehicle, replicate: numerical, control: vehicle, doses_nM: {drug: 0}}
+      restored:
+        protocol:
+          initial_nM: {mitogen: 0, drug: 0, p16_off: 1000}
+          exchanges: *reentry_study_uninterrupted_exchanges
+          wells:
+            - {name: vehicle, replicate: numerical, control: vehicle, doses_nM: {drug: 0}}
+      late:
+        protocol:
+          initial_nM: {mitogen: 0, drug: 0, p16_off: 1000}
+          exchanges:
+            - {time_min: 240, fraction: 1, fresh_nM: {mitogen: 0, drug: dose, p16_off: 1000}}
+            - {time_min: 270, fraction: 1, fresh_nM: {mitogen: 0, drug: dose, p16_off: 1000}}
+            - {time_min: 1680, fraction: 1, fresh_nM: {mitogen: 40, drug: dose, p16_off: 1000}}
+          wells:
+            - {name: vehicle, replicate: numerical, control: vehicle, doses_nM: {drug: 0}}
+      rechallenge:
+        protocol:
+          initial_nM: {mitogen: 0, drug: 0, p16_off: 1000}
+          exchanges:
+            - {time_min: 240, fraction: 1, fresh_nM: {mitogen: 40, drug: dose, p16_off: 1000}}
+            - {time_min: 270, fraction: 1, fresh_nM: {mitogen: 0, drug: dose, p16_off: 1000}}
+            - {time_min: 1680, fraction: 1, fresh_nM: {mitogen: 40, drug: dose, p16_off: 1000}}
+          wells:
+            - {name: vehicle, replicate: numerical, control: vehicle, doses_nM: {drug: 0}}
+  spindle_licensing:
+    # Synthetic mitotic attachment and segregation controls over the same licensed G1 schedule.
+    # Run with `physicell run spindle_licensing.yaml <output> --capacity 2048`.
+    study: study.yaml#g1-challenge
+    common:
+      profiles:
+        - study.yaml#g1-licensing
+        - study.yaml#mitotic-licensing
+      protocol:
+        positions: g1-naive.csv
+        initial_nM: {mitogen: 40, drug: 0, p16_off: 1000}
+        treatment_min: 240
+        end_min: 4320
+        exchanges:
+          - {time_min: 240, fraction: 1, fresh_nM: {mitogen: 40, drug: dose, p16_off: 1000}}
+          - {time_min: 270, fraction: 1, fresh_nM: {mitogen: 40, drug: dose, p16_off: 1000}}
+          - {time_min: 1680, fraction: 1, fresh_nM: {mitogen: 40, drug: dose, p16_off: 1000}}
+        wells:
+          - {name: vehicle, replicate: numerical, control: vehicle, doses_nM: {drug: 0}}
+      observation:
+        interval_min: 15
+        holdouts: []
+        withdrawal: null
+      append_readouts:
+        - chemical_pool_loaded_MCM
+        - chemical_pool_MCM
+        - chemical_pool_cyclin_E_CDK2
+        - chemical_pool_cyclin_A_CDK
+        - chemical_pool_phospho_Treslin_TopBP1
+        - chemical_pool_CCND1_mRNA
+        - chemical_pool_p27
+        - active_forks
+        - mcm_phosphorylated_fraction
+        - dna_nucleotide
+        - chromosome_units
+        - unattached_units
+        - merotelic_units
+        - missegregated_units
+        - mitotic_outcome
+        - replication_target
+    arms:
+      ordinary: {}
+      uncorrected:
+        parameters:
+          mitotic_merotelic_probability: [1, probability]
+      cleavage:
+        parameters:
+          mitotic_cytokinesis_failure_probability: [1, probability]
+      held:
+        parameters:
+          mitotic_attachment_per_min: [0, 1/min]
+  spreading-controls:
+    study: study.yaml#baseline
+    common:
+      profiles:
+        - study.yaml#plate-attachment
+        - study.yaml#spreading
+      protocol:
+        positions: attachment_study.csv
+        plate_surface: {stiffness_kPa: 20, ligand_sites_per_um2: 100}
+      append_readouts:
+        - plate_gap_um
+        - plate_floor_contact
+        - plate_attached
+        - plate_area_um2
+        - plate_height_um
+        - mechanical_radius_um
+        - plate_traction_pN
+    arms:
+      untouched:
+        protocol:
+          exchanges: []
+          wells:
+            - &spreading_controls_vehicle {name: vehicle, replicate: numerical, control: vehicle, doses_nM: {drug: 0}}
+        observation: {holdouts: []}
+      returned:
+        protocol:
+          exchanges: [{time_min: 30, fraction: 0.5, action: return}]
+          wells: [*spreading_controls_vehicle]
+        observation: {holdouts: []}
+      fresh: {}
+      wash:
+        protocol:
+          plate_washes:
+            - {time: 30, remove_suspended: 1, remove_unbound: 1, remove_attached: 0}
+
+# Mechanism profiles used by these cases.
+  caspase-turnover:
+    name: finite-caspase-activity
+    revision: "1"
+    evidence:
+      status: synthetic
+      source: https://pubmed.ncbi.nlm.nih.gov/19494828/
+      condition: A single catalytic caspase-9 occupancy per assembled scaffold
+      method: Release processed caspase-9 and inactivate XIAP-bound caspase-3
+      uncertainty: Both rates and the effective occupancy are illustrative. The inactive pools retain material.
+      conversion: First-order rates per minute. Each bound complex contains seven loaded Apaf monomers.
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              species:
+                - {name: active9, inventory: {Apaf: 7, cytochrome_c: 7}}
+                - {name: released9, inventory: {caspase9: 1}}
+                - {name: inactive3, inventory: {caspase3: 1}}
+              intrinsic_apoptosis:
+                caspase9_timer: {released9: released9, release_per_min: 0.05}
+              reactions:
+                - name: inactivate_XIAP_bound_C3
+                  law: first_order
+                  driver: XIAP_C3
+                  rate: 0.01
+                  reactants: {XIAP_C3: 1}
+                  products: {XIAP: 1, inactive3: 1}
+  g1-licensing:
+    name: g1-licensing
+    revision: "1"
+    evidence:
+      status: synthetic
+      source: https://pubmed.ncbi.nlm.nih.gov/19440053/
+      condition: Mitogen response of G1 founders with a finite inherited helicase supply
+      method: Load MCM during G1 and require a minimum loaded origin count before firing
+      uncertainty: Model control only. No helicase synthesis is assumed here. Late descendants can exhaust the inherited supply.
+      conversion: Molecular pools in fmol, concentration in mM, rate in fmol per minute
+    replaces:
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/initial_fired_origins
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              species:
+                - {name: MCM, initial_fmol: 0.002, inventory: {MCM: 1}}
+                - {name: loaded_MCM, inventory: {MCM: 1}}
+              reactions:
+                - {name: load_MCM, phase: 0, law: saturation, driver: MCM, rate: 0.000002, half_mM: 0.00005,
+                   reactants: {MCM: 1, ATP: 1}, products: {loaded_MCM: 1, ADP: 1}}
+              replication:
+                forks:
+                  initial_fired_origins: 0
+                  origin_licensing: {free_helicase: MCM, loaded_helicase: loaded_MCM, helicases_per_origin: 2,
+                                     minimum_loaded_origins: 25000, limit_loading: true}
+  mitotic-licensing:
+    # Synthetic mitotic inputs at fixed licensing and media. Reference group count defines the input template.
+    name: mitotic-licensing
+    revision: "1"
+    evidence: &mitotic_licensing_fixture
+      status: synthetic
+      source: https://pmc.ncbi.nlm.nih.gov/articles/PMC3207692/
+      condition: Two initially G1 founders with independent helicase and spindle controls
+      method: Perturb mitotic attachment and cytokinesis, preserving the fork and nucleotide inputs
+      uncertainty: Equal DNA groups, equal probability for each sister. Consequences of missegregation are unknown in AU565.
+      conversion: Time in minutes. Each group carries an equal share of the template.
+    parameters:
+      mitotic_attachment_per_min:
+        quantity: Spindle attachment rate
+        compartment: mitotic spindle
+        units: 1/min
+        evidence: *mitotic_licensing_fixture
+        values: [100]
+      mitotic_detachment_per_min:
+        quantity: Spindle detachment rate
+        compartment: mitotic spindle
+        units: 1/min
+        evidence: *mitotic_licensing_fixture
+        values: [0]
+      mitotic_merotelic_probability:
+        quantity: Merotelic attachment probability
+        compartment: mitotic spindle
+        units: probability
+        evidence: *mitotic_licensing_fixture
+        values: [0]
+      mitotic_correction_per_min:
+        quantity: Merotelic correction rate
+        compartment: mitotic spindle
+        units: 1/min
+        evidence: *mitotic_licensing_fixture
+        values: [0]
+      mitotic_nondisjunction_probability:
+        quantity: Nondisjunction probability
+        compartment: mitotic spindle
+        units: probability
+        evidence: *mitotic_licensing_fixture
+        values: [1]
+      mitotic_daughter_gain_probability:
+        quantity: Daughter chromosome gain probability
+        compartment: daughter cells
+        units: probability
+        evidence: *mitotic_licensing_fixture
+        values: [0.5]
+      mitotic_cytokinesis_failure_probability:
+        quantity: Cytokinesis failure probability
+        compartment: mitotic spindle
+        units: probability
+        evidence: *mitotic_licensing_fixture
+        values: [0]
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              mitosis:
+                phase: 3
+                reference_units: 8
+                attachment_per_min: {parameter: mitotic_attachment_per_min, units: 1/min}
+                detachment_per_min: {parameter: mitotic_detachment_per_min, units: 1/min}
+                merotelic_probability: {parameter: mitotic_merotelic_probability, units: probability}
+                correction_per_min: {parameter: mitotic_correction_per_min, units: 1/min}
+                nondisjunction_probability: {parameter: mitotic_nondisjunction_probability, units: probability}
+                daughter_gain_probability: {parameter: mitotic_daughter_gain_probability, units: probability}
+                cytokinesis_failure_probability: {parameter: mitotic_cytokinesis_failure_probability, units: probability}
+  p16-inhibition:
+    name: p16-inhibition
+    revision: "1"
+    evidence:
+      status: synthetic
+      source: https://pmc.ncbi.nlm.nih.gov/articles/PMC175806/
+      condition: Synthetic epithelial mechanism challenge
+      method: Sequester cyclin D-CDK4/6 before Rb phosphorylation
+      uncertainty: Transferred mechanism only. All rates, abundances and couplings are illustrative, not AU565 estimates.
+      conversion: Pools in fmol, time in min, rates with concentration in mM, length in bp
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              species:
+                - {name: p16, inventory: {p16: 1}}
+                - {name: inhibited_D, inventory: {p16: 1, cyclin_D_CDK46: 1}}
+              reactions:
+                - {name: p16_production, rate: 0.0000001, products: {p16: 1}, external: true}
+                - {name: p16_loss, law: first_order, driver: p16, rate: 0.005, reactants: {p16: 1}, external: true}
+                - {name: p16_capture, law: mass_action, rate: 1000, reactants: {p16: 1, cyclin_D_CDK46: 1}, products: {inhibited_D: 1}}
+                - {name: p16_release, law: first_order, driver: inhibited_D, rate: 0.01, reactants: {inhibited_D: 1}, products: {p16: 1, cyclin_D_CDK46: 1}}
+  plate-attachment:
+    name: plate-attachment
+    revision: "1"
+    evidence:
+      status: synthetic
+      source: https://pubmed.ncbi.nlm.nih.gov/23099065/
+      condition: Thin synthetic well with explicit cell clearance
+      method: Distinguish arrival, reversible binding and loss during a rinse
+      conversion: Clearance in microns, velocity in microns per minute, binding and release in inverse minutes
+      uncertainty: Rates and seed positions are numerical examples without line-specific adhesion measurements
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            plate_attachment:
+              initial_gap_um: 40
+              initially_attached: false
+              settling_um_per_min: 2
+              attachment_per_min: 0.08
+              detachment_per_min: 0.01
+              division: inherit
+              death: release
+  spreading:
+    name: spreading
+    revision: "1"
+    evidence:
+      status: synthetic
+      source: https://pmc.ncbi.nlm.nih.gov/articles/PMC2755619/
+      condition: Attached cells on a deformable support
+      method: Follow the circular projection and a constitutive estimate of scalar traction
+      conversion: Height in microns, area in square microns, stress in kPa, force in pN and time in minutes
+      uncertainty: No measured shape, modulus or force kinetics for this cell line
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            spreading:
+              initial_area_um2: 240
+              target_area_um2: 640
+              relaxation_min: 8
+              minimum_height_um: 2
+              maximum_height_um: 24
+              division: split
+              detachment: round
+              traction: {initial_pN: 0, cell_modulus_kPa: 5, contractile_strain: 0.05, ligand_half_per_um2: 100, relaxation_min: 2}
+  withdrawal-bh3-block:
+    name: isolate-oxidative-withdrawal
+    revision: "1"
+    evidence:
+      status: synthetic
+      source: Control for the synthetic oxidative challenge
+      condition: Both arms lack inducible BH3 from plating
+      method: Suppress p53-dependent BH3 synthesis while retaining p21 production and native death
+      uncertainty: A pathway isolation control cannot establish survival with intact BH3
+      conversion: Inducible synthesis in fmol per minute
+    replaces:
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/BH3_induction/rate
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              reactions:
+                - {name: BH3_induction, rate: 0}
+
+  withdrawal-feedback:
+    name: oxidative-challenge
+    revision: "1"
+    evidence:
+      status: synthetic
+      source: https://pmc.ncbi.nlm.nih.gov/articles/PMC2835567/
+      condition: Early or late interruption of an effective p21 and oxidative damage loop
+      method: Independent switch reduces oxidant production after a common initial lesion load
+      uncertainty: Illustrative effective kinetics and lesion counts. The switch represents inducible suppression.
+      conversion: Time in min, initial amount in fmol, damage per cell and signal in mM
+    replaces:
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/p53_turnover/regulators
+    settings:
+      microenvironment_setup:
+        substrates:
+          - name: oxidant_off
+            units: mM
+            initial_condition: 0
+            physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              species:
+                - {name: oxidant}
+              lesion_classes:
+                - lesion_class: oxidative
+                  initial_lesions: 4
+                  lesions_per_min: 0.01
+                  repair_per_min: 0.002
+                  daughter_fraction: 0.5
+                  induction_regulators: [{source: species, name: oxidant, effect: activate, half: 0.0001, units: mM, hill: 2}]
+              reactions:
+                - name: oxidant_production
+                  rate: 0.000002
+                  products: {oxidant: 1}
+                  external: true
+                  regulators:
+                    - {source: species, name: p21, effect: activate, half: 0.00005, units: mM, hill: 2}
+                    - {source: substrate, name: oxidant_off, effect: inhibit, half: 0.00001, units: mM, hill: 4}
+                - {name: detoxification, law: first_order, driver: oxidant, rate: 0.02, reactants: {oxidant: 1}, external: true}
+                - name: p53_turnover
+                  regulators:
+                    - {source: stalled_forks, effect: inhibit, half: 5000, units: forks, hill: 2}
+                    - {source: lesion, name: oxidative, effect: inhibit, half: 2, units: lesions, hill: 2}
+  withdrawal-memory:
+    name: chromatin-challenge
+    revision: "1"
+    evidence:
+      status: synthetic
+      source: Numerical reporter occupancy challenge
+      condition: Compare continued CCND1 silencing with a timed eraser
+      method: Use an independent field to activate reopening of a persistent locus
+      uncertainty: The locus and its initial occupancy are hypotheses
+      conversion: Response time in min and signal in mM
+    settings:
+      microenvironment_setup:
+        substrates:
+          - name: eraser_on
+            units: mM
+            initial_condition: 0
+            physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              chromatin:
+                - name: D1
+                  transcription: [CCND1_transcription]
+                  initial_accessible: 0
+                  initial_reversible: 0
+                  initial_persistent: 1
+                  write_per_min: 0
+                  lock_per_min: 0
+                  reopen_per_min: 0
+                  erase_per_min: 0.02
+                  accessible_output: 1
+                  reversible_output: 0.2
+                  persistent_output: 0
+                  maintenance: 1
+                  eraser: [{source: substrate, name: eraser_on, effect: activate, half: 0.00001, units: mM, hill: 1}]
+
+# Fork pulse and recovery experiment.
+  fork-pulse:
+    schema_version: 1
+    seeds: [17]
+    inventories: {drug: drug}
+    cell: study.yaml#cell
+    compound: study.yaml#compound
+    condition: study.yaml#condition
+    additional_profiles:
+      - name: active-fork
+        revision: "1"
+        evidence: &fork_pulse_pulse
+          status: synthetic
+          source: https://pmc.ncbi.nlm.nih.gov/articles/PMC4185294/
+          condition: Closed mixed bath with synthetic epithelial cells
+          method: Figure 1D exposure and 24 h recovery. Synthetic geometry and an initially active S cell.
+          uncertainty: No matched line kinetics, fork-to-fiber detection model or measured medium volume
+          conversion: Values specified directly in the stated units
+        replaces:
+          - /cell_definitions/epithelial/phenotype/cycle/initial_phase
+          - /cell_definitions/epithelial/phenotype/intracellular_chemistry/substeps
+        settings:
+          cell_definitions:
+            - name: epithelial
+              phenotype:
+                cycle: {initial_phase: 1}
+                intracellular_chemistry: {substeps: 1}
+    protocol:
+      name: Jones-2h-recovery
+      revision: "1"
+      evidence: *fork_pulse_pulse
+      area_um2: 10000
+      volumes_ml: [0.000001]
+      plated_cells: 1
+      treatment_min: 0
+      end_min: 1560
+      exchanges:
+        - {time_min: 0, fraction: 1, fresh_nM: {mitogen: 40, drug: dose}}
+        - {time_min: 120, fraction: 1, fresh_nM: {mitogen: 40, drug: 0}}
+      wells:
+        - {name: vehicle, replicate: numerical-1, control: vehicle, doses_nM: {drug: 0}}
+        - {name: exposure, replicate: numerical-1, control: vehicle, doses_nM: {drug: 2000}}
+    observation:
+      revision: "1"
+      evidence: *fork_pulse_pulse
+      interval_min: 1
+      phase_codes: {G1: 4, S: 10, G2: 12, M: 13}
+      bins: {g1: [G1], sg2: [S, G2, M]}
+      metrics: [relative_population, sg2_fraction, live_cells, death_onset, drug_nM]
+      cell_readouts:
+        - current_phase
+        - intracellular_drug
+        - chemical_pool_dFdCDP
+        - chemical_pool_dFdCTP
+        - chemical_pool_RNR
+        - chemical_pool_dCTP
+        - dna_analog
+        - dna_nucleotide
+        - replication_progress
+        - remaining_template_bp
+        - active_forks
+        - stalled_forks
+        - restarted_forks
+        - fired_origins
+        - mcm_phosphorylated_fraction
+        - chemical_pool_CCND1_mRNA
+        - chemical_pool_cyclin_D_CDK46
+        - chemical_pool_p21
+        - chemical_pool_cyclin_E_CDK2
+        - chemical_pool_cyclin_A_CDK
+        - chemical_pool_APC_Cdh1
+        - chemical_pool_phospho_Treslin_TopBP1
+        - chemical_pool_BAX_pore
+        - chemical_pool_cytosolic_c
+        - chemical_pool_active3
+        - cleaved_target_fraction
+        - apoptosis_commitment_time
+        - collapsed_forks
+        - completed_forks

@@ -10,7 +10,7 @@ from physicell.study_profiles import read_input
 from physicell.well_material import inventory_weights
 
 ROOT = Path(__file__).resolve().parents[2]
-RESERVOIR_CONFIG = ROOT / "examples/flat_well/profiles/components/reservoir-controls.yaml"
+RESERVOIR_CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#reservoir-controls"
 RESERVOIR = ROOT / "examples/flat_well/reservoir.yaml"
 
 

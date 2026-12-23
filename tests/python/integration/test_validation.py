@@ -22,6 +22,7 @@ from physicell import (
 )
 from physicell.experiments import StudySet
 from physicell.study import WellStudy
+from physicell.study_profiles import Profile
 
 from examples.glioblastoma.prepare import INPUTS, prepare
 
@@ -33,11 +34,7 @@ METABOLISM = ROOT / "examples/metabolism/model.yaml"
 STUDY = ROOT / "examples/flat_well/study.yaml"
 PROFILES = STUDY.parent / "profiles"
 # The study runners compose these into native models before --validate.
-STUDY_RECIPES = {STUDY, *(STUDY.parent / "entry").glob("*.yaml"), *(STUDY.parent / "feedback").glob("*.yaml"), *(STUDY.parent / name for name in (
-    "entry-comparison.yaml", "entry-interaction.yaml", "controls.yaml", "reentry_study.yaml",
-    "spindle_licensing.yaml", "baseline-experiment.yaml", "plate-controls.yaml", "spreading-controls.yaml", "liquid-controls.yaml",
-    "baseline.yaml", "multigeneration.yaml", "variation.yaml", "neighborhood.yaml", "g1-challenge.yaml",
-    "damage-response.yaml", "stress-renewal.yaml", "rechallenge.yaml", "withdrawal.yaml"))}
+STUDY_RECIPES = {STUDY, STUDY.parent / "feedback/model.yaml"}
 MODELS = sorted(
     path
     for path in (ROOT / "examples").rglob("*")
@@ -149,8 +146,8 @@ def test_native_inputs_composed_from_assay_components(tmp_path):
     positions = tmp_path / "enzyme.csv"
     positions.write_text("x,y,z,type,pool_fmol.parent\n20,100,0,compartment,0.1\n")
     feedback, _ = assemble(STUDY.parent / "feedback/model.yaml")
-    pulse = WellStudy.from_yaml(PROFILES / "components/fork-pulse.yaml")
-    density = StudySet.from_yaml(PROFILES / "density/experiment.yaml").arm("contact")
+    pulse = WellStudy.from_yaml(STUDY.parent / "study.yaml#fork-pulse")
+    density = StudySet.from_yaml(PROFILES.parent / "study.yaml#density").arm("contact")
     for model in (feedback, dck_model(positions), next(density.resolve()).model, next(pulse.resolve()).model):
         path = tmp_path / "composed.yaml"
         path.write_text(model.to_yaml())
@@ -161,22 +158,24 @@ def test_native_inputs_composed_from_assay_components(tmp_path):
 def test_all_study_profiles_resolve_to_valid_native_models(tmp_path):
     reference = WellStudy.from_yaml(STUDY)
     profiles = set()
-    for case, study in StudySet.from_yaml(STUDY.parent / "controls.yaml").studies():
+    for case, study in StudySet.from_yaml(STUDY.parent / "study.yaml#controls").studies():
         profiles.update(profile.name for profile in (study.cell, study.compound, study.condition))
         for resolved in study.resolve():
             path = tmp_path / f"{case}-{resolved.well.name}.yaml"
             path.write_text(resolved.model.to_yaml())
             result = validate("--validate", path)
             assert result.returncode == 0, (path, result.stderr)
-    turnover = reference.with_profile(PROFILES / "dctp-turnover.yaml")
+    turnover = reference.with_profile(PROFILES.parent / "study.yaml#dctp-turnover")
     profiles.update(profile.name for profile in turnover.additional_profiles)
     for resolved in turnover.resolve():
         path = tmp_path / f"turnover-{resolved.variant}-{resolved.well.name}.yaml"
         path.write_text(resolved.model.to_yaml())
         result = validate("--validate", path)
         assert result.returncode == 0, (path, result.stderr)
-    supplied = [yaml.safe_load(p.read_text())["name"] for p in PROFILES.glob("*.y*ml")]
-    assert sorted(profiles) == sorted(supplied)
+    supplied = {Profile.from_yaml(f"{STUDY}#{name}").name
+                for name in ("palbociclib-compound", "palbociclib-condition", "dctp-turnover")}
+    supplied.update(profile.name for profile in (reference.cell, reference.compound, reference.condition))
+    assert profiles == supplied
 
 
 @pytest.mark.parametrize("model", MODELS, ids=lambda path: str(path.relative_to(ROOT)))
@@ -1034,8 +1033,8 @@ def test_full_protein_well_uses_supported_native_inputs(tmp_path, compound):
 
 def test_native_recovery_components_validate_species_and_rates(tmp_path):
     study = WellStudy.from_yaml(STUDY)
-    for component in ("caspase-turnover", "dormant-origins"):
-        study = study.with_profile(PROFILES / "components" / (component + ".yaml"))
+    study = study.with_profile(f"{STUDY}#caspase-turnover")
+    study = study.with_profile(PROFILES / "pilot/experiment.yaml#dormant-origins")
     data = yaml.safe_load(next(study.resolve()).model.to_yaml())
     path = tmp_path / "recovery.yaml"
     path.write_text(yaml.safe_dump(data))
