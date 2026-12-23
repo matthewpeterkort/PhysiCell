@@ -20,11 +20,14 @@ _KNOWN_UNITS = {
     "phase_elapsed": {"min"},
     "replication_fraction": {"1", "dimensionless"},
     "dna_lesions": {"count"},
+    "chromosome_units": {"groups"},
+    "unattached_units": {"groups"},
+    "merotelic_units": {"groups"},
     "dna_nucleotide_fmol": {"fmol"},
     "dna_analog_fmol": {"fmol"},
 }
 _INITIAL_FIELDS = {"volume", "phase_index", "phase_elapsed", "replication_fraction", "dna_lesions",
-                   "dna_nucleotide_fmol", "dna_analog_fmol"}
+                   "dna_nucleotide_fmol", "dna_analog_fmol", "chromosome_units", "unattached_units", "merotelic_units"}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -72,6 +75,7 @@ class FounderPlan:
     scheduled_outputs: Mapping[str, str] = field(default_factory=dict)
     shuffle_groups: tuple[tuple[str, ...], ...] = ()
     replication_target_fmol: float | None = None
+    chromosome_reference_units: int | None = None
     linked_fields: tuple[str, ...] = ()
 
     def permutation_groups(self):
@@ -96,6 +100,11 @@ class FounderPlan:
         return [tuple(sorted(g)) for g in groups]
 
     def __post_init__(self):
+        if self.chromosome_reference_units is not None and (
+                type(self.chromosome_reference_units) is not int or not 1 <= self.chromosome_reference_units <= 2**23):
+            raise ValueError("Expected a positive integer chromosome_reference_units")
+        if ("unattached_units" in self.fields) != ("merotelic_units" in self.fields):
+            raise ValueError("Measure both spindle counts in a founder")
         if self.replication_target_fmol is not None and (
                 isinstance(self.replication_target_fmol, bool) or not math.isfinite(self.replication_target_fmol)
                 or self.replication_target_fmol <= 0):
@@ -144,7 +153,7 @@ class FounderPlan:
                     raise ValueError(f"Synthetic founder field {name!r} needs an explicit arithmetic mean")
                 if self.mode == "lognormal" and (value.cv is None or value.zero_fraction is None):
                     raise ValueError(f"Lognormal founder field {name!r} needs explicit cv and zero_fraction")
-                if self.mode == "lognormal" and name in {"phase_index", "dna_lesions", "replication_fraction"}:
+                if self.mode == "lognormal" and name in {"phase_index", "dna_lesions", "replication_fraction", "chromosome_units", "unattached_units", "merotelic_units"}:
                     raise ValueError(f"Lognormal sampling is unsupported for discrete or bounded field {name!r}")
                 if self.mode == "constant_mean" and (value.cv is not None or value.zero_fraction is not None):
                     raise ValueError("A constant mean plate takes only explicit means, not spread parameters")
@@ -346,7 +355,12 @@ def materialize_founder_csv(
                 if fraction and plan.replication_target_fmol is not None:
                     bound = sum(_number(row.get(k, "0"), k, index)
                                 for k in ("dna_nucleotide_fmol", "dna_analog_fmol") if k in plan.fields)
-                    if fraction * plan.replication_target_fmol > bound * (1 + 4 * 2**-23):
+                    target = plan.replication_target_fmol
+                    if "chromosome_units" in plan.fields:
+                        if not plan.chromosome_reference_units:
+                            raise ValueError("Specify chromosome_reference_units when scaling template size")
+                        target *= _number(row["chromosome_units"], "chromosome_units", index) / plan.chromosome_reference_units
+                    if fraction * target > bound * (1 + 4 * 2**-23):
                         raise ValueError(f"Insufficient DNA-bound inventory at source row {index}")
             for name, spec in plan.fields.items():
                 value = _number(measured[name], name, index)
@@ -364,7 +378,8 @@ def materialize_founder_csv(
         source=plan.source, mode=plan.mode, output=plan.output, seed=actual_seed, cell_type=plan.cell_type,
         fields=plan.fields, table=plan.table, condition=plan.condition, strata=plan.strata,
         scheduled_outputs=plan.scheduled_outputs, shuffle_groups=plan.shuffle_groups,
-        replication_target_fmol=plan.replication_target_fmol, linked_fields=plan.linked_fields)
+        replication_target_fmol=plan.replication_target_fmol, chromosome_reference_units=plan.chromosome_reference_units,
+        linked_fields=plan.linked_fields)
     values, source_rows, field_source_rows = _draw(local_plan, n, table_rows)
     for name in plan.fields:
         if name not in columns:
@@ -374,6 +389,9 @@ def materialize_founder_csv(
             number = _number(row[name], name, index + 2)
             if name == "volume" and number <= 0:
                 raise ValueError("Founder cell volumes must be positive")
+            if name in {"chromosome_units", "unattached_units", "merotelic_units"} and (
+                    not number.is_integer() or number > 2**23 or (name == "chromosome_units" and not number)):
+                raise ValueError(f"Expected representable chromosome group count for {name}")
             if name in {"phase_index", "dna_lesions"} and not number.is_integer():
                 raise ValueError(f"Founder field {name!r} must contain integer values")
             if name == "replication_fraction" and number > 1:

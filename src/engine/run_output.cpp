@@ -189,6 +189,14 @@ void Run_Output::write_lineage(double time, std::span<const BioFVM::lineage_even
                 fate << event.physical_time << ',' << name << ',' << event.cell << ",,\n";
                 continue;
             }
+            if (event.kind == lineage_event_kind::cytokinesis_failure ||
+                event.kind == lineage_event_kind::mitotic_slippage || event.kind == lineage_event_kind::missegregation)
+            {
+                const char* name = event.kind == lineage_event_kind::cytokinesis_failure ? "cytokinesis_failure" :
+                    event.kind == lineage_event_kind::mitotic_slippage ? "mitotic_slippage" : "missegregation";
+                fate << time << ',' << name << ',' << event.cell << ",,\n";
+                continue;
+            }
             const bool phase = event.kind == lineage_event_kind::phase_change;
             fate << time << ',' << (phase ? "phase_change" : "death_onset") << ',' << event.cell << ',';
             if (phase)

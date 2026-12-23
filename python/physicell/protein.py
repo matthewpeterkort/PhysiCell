@@ -471,6 +471,8 @@ def _check_regulators(regulators, *, species, substrates, chemistry, cell_name, 
             raise ValueError(f"{cell_name} {context} refers to unknown species {regulator.name!r}")
         if source == "substrate" and regulator.name not in substrates:
             raise ValueError(f"{cell_name} {context} refers to unknown substrate {regulator.name!r}")
+        if source in {"unattached_units", "chromosome_imbalance", "missegregated_units"} and not chemistry.mitosis:
+            raise ValueError(f"{cell_name} {context} requires mitosis")
         if source == "replication_stress" and chemistry.replication is None:
             raise ValueError(f"{cell_name} {context} requires replication")
         if source == "lesion" and regulator.name not in {c.lesion_class for c in chemistry.lesion_classes}:
@@ -496,7 +498,7 @@ def validate_model_settings(settings: Mapping[str, Any]) -> None:
                 if any("generation" in row for row in phenotype.get(section, {}).get(items, ())):
                     raise ValueError("Generation selectors require track_lineage")
     if not any("protein_synthesis" in p or "coupling" in p.get("metabolism", {}).get("atp", {})
-               or "gene_expression" in p.get("intracellular_chemistry", {})
+               or {"gene_expression", "mitosis"}.intersection(p.get("intracellular_chemistry", {}))
                for cell in settings.get("cell_definitions", ()) if (p := cell.get("phenotype"))):
         return
     substrates = {
@@ -511,7 +513,7 @@ def validate_model_settings(settings: Mapping[str, Any]) -> None:
             raw_synthesis = None
         raw_metabolism = phenotype.get("metabolism")
         raw_chemistry = phenotype.get("intracellular_chemistry")
-        if raw_synthesis is None and not (raw_chemistry and "gene_expression" in raw_chemistry) and not (
+        if raw_synthesis is None and not (raw_chemistry and {"gene_expression", "mitosis"}.intersection(raw_chemistry)) and not (
             isinstance(raw_metabolism, Mapping)
             and isinstance(raw_metabolism.get("atp"), Mapping)
             and "coupling" in raw_metabolism["atp"]
@@ -546,6 +548,12 @@ def validate_model_settings(settings: Mapping[str, Any]) -> None:
             missing = referenced.difference(species)
             if missing:
                 raise ValueError(f"{name} reaction {reaction.name!r} refers to unknown pools {sorted(missing)}")
+        if mitosis := chemistry.mitosis:
+            cycle = phenotype.get("cycle", {})
+            if "code" in cycle and mitosis.phase != {2: 2, 6: 3}.get(int(cycle["code"])):
+                raise ValueError("Mitosis must use the final cycle phase")
+            _check_regulators(mitosis.regulators(), species=species, substrates=substrates, chemistry=chemistry,
+                              cell_name=name, context="mitosis")
         coupling = metabolism.atp.coupling if metabolism and metabolism.atp else None
 
         assigned = {pool for row in chemistry.division_partition for pool in row.pools}

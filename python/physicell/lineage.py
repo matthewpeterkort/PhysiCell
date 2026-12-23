@@ -12,7 +12,8 @@ import numpy as np
 
 # An insertion occurs after the image at that time. Phase changes belong to
 # the mother when a live division and a phase change have the same timestamp.
-_ORDER = {"origin_firing": 0, "synthesis_onset": 1, "apoptosis_commitment": 1, "phase_change": 2, "death_onset": 3,
+_MITOTIC = ("mitotic_slippage", "cytokinesis_failure", "missegregation")
+_ORDER = {**dict.fromkeys(_MITOTIC, 1), "origin_firing": 0, "synthesis_onset": 1, "apoptosis_commitment": 1, "phase_change": 2, "death_onset": 3,
           "division": 4, "loss": 5, "insertion": 6, "wash_loss": 7}
 _DETAIL = {"division": "daughter_id", "phase_change": "phase_index", "death_onset": "death_model_index"}
 _MOLECULAR = {"origin_firing": "origin", "synthesis_onset": "synthesis", "apoptosis_commitment": "commitment"}
@@ -66,6 +67,7 @@ class Lifetime:
     commitment: float | None = None
     death: float | None = None
     death_model: int | None = None
+    cycle_events: list[Event] | None = None
     removal: float | None = None
     washed: bool = False
     division: float | None = None
@@ -452,6 +454,10 @@ class WellHistory:
                 raise ValueError(f"Event on a missing or dead cell {event}")
             if kind == "phase_change":
                 life.phases.append((t, event.detail))
+            elif kind in _MITOTIC:
+                if life.cycle_events is None:
+                    life.cycle_events = []
+                life.cycle_events.append(event)
             elif kind == "death_onset":
                 life.death, life.death_model = t, event.detail
             elif kind == "division":
@@ -469,9 +475,20 @@ class WellHistory:
                 kind = "live_removal" if life.death is None else "corpse_removal"
             else:
                 attr = _MOLECULAR[kind]
-                if getattr(life, attr) is not None:
+                if getattr(life, attr) is None:
+                    setattr(life, attr, t)
+                elif attr != "commitment" and life.cycle_events:
+                    # A failed mitosis permits a new round within the same biological lifetime.
+                    for previous in reversed(life.cycle_events):
+                        if previous.kind in ("mitotic_slippage", "cytokinesis_failure") and previous.time < t:
+                            life.cycle_events.append(event)
+                            break
+                        if previous.kind == kind:
+                            raise ValueError(f"Repeated {kind} in one replication round of {life.key}")
+                    else:
+                        raise ValueError(f"Repeated {kind} in {life.key}")
+                else:
                     raise ValueError(f"Repeated {kind} in {life.key}")
-                setattr(life, attr, t)
         self.total[kind] += 1
 
     def reconcile(self, time, ids, dead):

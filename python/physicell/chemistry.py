@@ -37,7 +37,7 @@ def _read_phase(value: str | int) -> int:
 class ReactionRegulator:
     """One activating or inhibiting Hill response. Half is in the source's stated units."""
 
-    source: Literal["species", "substrate", "pressure", "replication_stress", "dna_damage", "lesion", "stalled_forks", "inherited_loci", "membrane_contacts", "maintenance_shortfall", "basal_traction"]
+    source: Literal["species", "substrate", "pressure", "replication_stress", "dna_damage", "lesion", "stalled_forks", "inherited_loci", "membrane_contacts", "maintenance_shortfall", "basal_traction", "unattached_units", "chromosome_imbalance", "missegregated_units"]
     name: str | None = None
     effect: Literal["activate", "inhibit"]
     half: float
@@ -47,7 +47,8 @@ class ReactionRegulator:
     def __post_init__(self):
         units = {"species": "mM", "substrate": self.units, "pressure": "none",
                  "replication_stress": "none", "dna_damage": "lesions", "lesion": "lesions", "stalled_forks": "forks",
-                 "inherited_loci": "loci", "membrane_contacts": "cells", "basal_traction": "pN", "maintenance_shortfall": "none"}
+                 "inherited_loci": "loci", "membrane_contacts": "cells", "basal_traction": "pN", "maintenance_shortfall": "none",
+                 "unattached_units": "groups", "chromosome_imbalance": "groups", "missegregated_units": "groups"}
         if not self.units or units.get(self.source) != self.units:
             raise ValueError(f"Invalid regulator source or units for {self.source}")
         if (self.source in {"species", "substrate", "lesion"}) != (self.name is not None) or self.name == "":
@@ -669,6 +670,80 @@ class Replication:
         return cls(**values)
 
 
+_SPINDLE_REGULATORS = ("attachment_regulators", "merotely_regulators", "correction_regulators", "failure_regulators")
+
+
+@dataclass(frozen=True, kw_only=True)
+class MitoticSlippage:
+    """Exit an unsatisfied checkpoint if the specified cyclin falls below this whole-cell concentration."""
+
+    cyclin: str
+    below_mM: float
+
+    def __post_init__(self):
+        _rates(self, ("cyclin",))
+        if not isinstance(self.cyclin, str) or not self.cyclin.strip() or not self.below_mM:
+            raise ValueError("Slippage needs a named cyclin and positive threshold in mM")
+
+
+@dataclass(frozen=True, kw_only=True)
+class Mitosis:
+    """One kinetochore attachment and segregation decision per equal-sized template group."""
+
+    phase: int
+    reference_units: int
+    attachment_per_min: float
+    detachment_per_min: float
+    merotelic_probability: float
+    correction_per_min: float
+    nondisjunction_probability: float
+    daughter_gain_probability: float
+    cytokinesis_failure_probability: float
+    attachment_regulators: Sequence[ReactionRegulator] = ()
+    merotely_regulators: Sequence[ReactionRegulator] = ()
+    correction_regulators: Sequence[ReactionRegulator] = ()
+    failure_regulators: Sequence[ReactionRegulator] = ()
+    slippage: MitoticSlippage | None = None
+
+    def __post_init__(self):
+        _phase(self.phase)
+        _count(self.reference_units)
+        _rates(self, (*_SPINDLE_REGULATORS, "slippage"))
+        if self.reference_units > 2**23 or self.phase == 0:
+            raise ValueError("Mitosis needs a positive exit phase and representable chromosome group count")
+        if any(value > 1 for value in (self.merotelic_probability, self.nondisjunction_probability,
+                                      self.daughter_gain_probability, self.cytokinesis_failure_probability)):
+            raise ValueError("Mitotic probabilities must be in [0, 1]")
+        if self.slippage is not None and not isinstance(self.slippage, MitoticSlippage):
+            raise ValueError("Expected MitoticSlippage")
+
+    def validate(self, chemistry):
+        s = chemistry.replication
+        gate = chemistry.molecular_checkpoint
+        if (not s or not s.phase or s.exit_phase != s.phase + 1 or self.phase < s.exit_phase
+                or (gate and gate.phase == self.phase)):
+            raise ValueError("Mitosis requires replication and a final division phase with an independent gate")
+        if self.slippage and self.slippage.cyclin not in {s.name for s in chemistry.species if s.substrate is None}:
+            raise ValueError("Slippage requires an internal cyclin pool")
+
+    def regulators(self):
+        return tuple(item for group in _SPINDLE_REGULATORS for item in getattr(self, group))
+
+    @classmethod
+    def _read(cls, row):
+        try:
+            if any(isinstance(value, bool) for value in row.values()):
+                raise ValueError("Mitotic controls require numeric values")
+            values = _kinetic_values(row, (*_SPINDLE_REGULATORS, "slippage"), {"phase", "reference_units"})
+            if "slippage" in values:
+                values["slippage"] = MitoticSlippage(**_kinetic_values(values["slippage"], ("cyclin",), set()))
+            for group in _SPINDLE_REGULATORS:
+                values[group] = tuple(ReactionRegulator._read(item) for item in row.get(group, ()))
+            return cls(**values)
+        except (TypeError, AttributeError) as exc:
+            raise ValueError(f"Invalid mitosis configuration: {exc}") from exc
+
+
 @dataclass(frozen=True, kw_only=True)
 class DivisionPartition:
     """Partition named pools together at division under one inheritance law."""
@@ -830,6 +905,7 @@ class IntracellularChemistry:
     division_partition: Sequence[DivisionPartition] = ()
     chromatin: Sequence[ChromatinLocus] = ()
     gene_expression: Sequence[GeneExpression] = ()
+    mitosis: Mitosis | None = None
 
     def continuous_pools(self):
         """Pools with continuous consumption outside the ordinary reaction list."""
@@ -914,6 +990,9 @@ class IntracellularChemistry:
             for gene in genes:
                 gene.validate(self)
         regulators = [item for reaction in self.reactions for item in reaction.regulators]
+        if self.mitosis:
+            self.mitosis.validate(self)
+            regulators.extend(self.mitosis.regulators())
         assigned = set()
         if len({c.name for c in self.chromatin}) != len(self.chromatin):
             raise ValueError("Duplicate chromatin locus")
@@ -986,6 +1065,8 @@ class IntracellularChemistry:
             regulators.extend(source.induction_regulators)
             regulators.extend(source.repair_regulators)
         for item in regulators:
+            if item.source in {"unattached_units", "chromosome_imbalance", "missegregated_units"} and not self.mitosis:
+                raise ValueError(f"{item.source} requires mitosis")
             if ((item.source == "stalled_forks" and not forks)
                     or (item.source == "inherited_loci" and not (forks and forks.can_collapse))):
                 raise ValueError("Missing replication forks or tract carryover")
@@ -1013,7 +1094,7 @@ class IntracellularChemistry:
     def _settings(self) -> dict[str, Any]:
         def specified(value):
             settings = {key: item for key, item in asdict(value).items() if item is not None}
-            for key in ("regulators", "induction_regulators", "repair_regulators", "extension_regulators", "writer", "eraser", *_FORK_REGULATORS):
+            for key in ("regulators", "induction_regulators", "repair_regulators", "extension_regulators", "writer", "eraser", *_FORK_REGULATORS, *_SPINDLE_REGULATORS):
                 if entries := settings.pop(key, ()):
                     settings[key] = [{k: v for k, v in entry.items() if v is not None} for entry in entries]
             return settings
@@ -1024,6 +1105,8 @@ class IntracellularChemistry:
             "substeps": self.substeps,
             "record_fluxes": self.record_fluxes,
         }
+        if self.mitosis:
+            settings["mitosis"] = specified(self.mitosis)
         if self.gene_expression:
             settings["gene_expression"] = [asdict(g) for g in self.gene_expression]
         if self.chromatin:
@@ -1062,6 +1145,8 @@ class IntracellularChemistry:
     @classmethod
     def _read(cls, settings: Mapping[str, Any]) -> IntracellularChemistry:
         values = dict(settings)
+        if "mitosis" in settings:
+            values["mitosis"] = Mitosis._read(settings["mitosis"])
         if "gene_expression" in settings:
             values["gene_expression"] = tuple(GeneExpression._read(row) for row in settings["gene_expression"])
         if "chromatin" in settings:

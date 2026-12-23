@@ -140,6 +140,7 @@ class Checkpoint_Columns
             archive.expect<std::uint32_t>((state.growth ? 1u : 0u) | (state.maintenance ? 2u : 0u),
                                           "protein synthesis columns");
         }
+        if (state.mitosis) archive.expect<std::uint32_t>(0x4d495401, "mitotic progression format");
         if (state.labels) archive.expect<std::uint32_t>(0x4c424c31, "labels format");
         if (state.response) archive.expect<std::uint32_t>(0x46525303, "response format");
         if (state.handoff) archive.expect<std::uint32_t>(0x484f4601, "fork handoff format");

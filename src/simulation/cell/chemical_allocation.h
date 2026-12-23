@@ -14,7 +14,9 @@ struct chemical_workspace
     // Allocation finishes reading demand before products are accumulated.
     real *opening, *remaining, *demand, *requests, *counted_requested, *additional;
 
-    static constexpr std::size_t local_values = 256;
+    // Keep the common row's CUDA stack bounded. Larger profiles use the
+    // existing reusable, per-batch buffer in column_setup.
+    static constexpr std::size_t local_values = 192;
 
     static constexpr std::size_t width(const chemical_profile& p)
     {

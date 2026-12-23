@@ -546,6 +546,10 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
     snapshot.chemical_removed.resize(chemistry.removed_width());
     if (!snapshot.chemical_removed.empty())
         download_bytes(snapshot.chemical_removed.data(), chemistry.removed, snapshot.chemical_removed.size() * sizeof(real));
+    snapshot.tracks_mitosis = chemistry.mitosis != nullptr;
+    snapshot.mitosis.resize(snapshot.tracks_mitosis ? count : 0);
+    if (!snapshot.mitosis.empty())
+        download_bytes(snapshot.mitosis.data(), chemistry.mitosis, snapshot.mitosis.size() * sizeof(mitotic_progression));
     snapshot.tracks_replication = chemistry.replication != nullptr;
     snapshot.replication.resize(snapshot.tracks_replication ? count : 0);
     if (!snapshot.replication.empty())

@@ -5,7 +5,8 @@
 namespace BioFVM
 {
 // Sparse, row-ordered inputs. Indices are local to the declared cell type.
-enum class measured_quantity : unsigned char { pool, progress, lesions, named_lesions, nucleotide, analog, phase, elapsed, plate_gap, plate_attached, plate_area, secretion };
+enum class measured_quantity : unsigned char { pool, progress, lesions, named_lesions, nucleotide, analog, phase, elapsed, plate_gap, plate_attached, plate_area, secretion,
+                                               chromosomes, unattached, merotelic };
 
 struct initial_measurement
 {

@@ -5,6 +5,7 @@
 #include "metabolic_columns.h"
 #include "rule_program.h"
 #include "cell/chromatin.h"
+#include "cell/mitosis.h"
 #include "cell/plate_attachment.h"
 #include "cell/cell_footprint.h"
 #include "field/well_fluid.h"
@@ -69,6 +70,8 @@ struct resident_snapshot
     std::vector<production_target> production_variation_targets;
     std::vector<production_variation_state> production_variation;
     std::vector<real> chemical_amounts, chemical_removed;
+    bool tracks_mitosis{};
+    std::vector<mitotic_progression> mitosis;
     std::vector<replication_state> replication;
     bool tracks_replication = false;
     std::vector<dna_damage_state> dna_damage;

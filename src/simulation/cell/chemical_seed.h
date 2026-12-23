@@ -3,6 +3,7 @@
 #include "dna_damage.h"
 #include "initial_measurement.h"
 #include "replication_state.h"
+#include "mitosis.h"
 
 namespace BioFVM
 {
@@ -16,8 +17,19 @@ struct chemical_seed
     dna_damage_state* damage;
     const lesion_parameters* classes{};
     lesion_value* counts{};
+    mitotic_progression* mitosis{};
+    unsigned int measured_free = no_chemical_index;
 
-    PC_HOST_DEVICE void assign(const initial_measurement& item) const
+    PC_HOST_DEVICE void finish(unsigned int phase) const
+    {
+        const auto& p = profile.mitosis;
+        if (!p.enabled()) return;
+        if (phase == p.phase)
+            mitosis->unattached = measured_free == no_chemical_index ? mitosis->units : measured_free;
+        replication->progress = mitosis->target(p, replication->progress);
+    }
+
+    PC_HOST_DEVICE void assign(const initial_measurement& item)
     {
         switch (item.quantity)
         {
@@ -27,6 +39,9 @@ struct chemical_seed
             (pool.membrane ? membrane : internal)[pool.column] = item.value;
             break;
         }
+        case measured_quantity::chromosomes: mitosis->units = static_cast<unsigned int>(item.value); break;
+        case measured_quantity::unattached: measured_free = static_cast<unsigned int>(item.value); break;
+        case measured_quantity::merotelic: mitosis->merotelic = static_cast<unsigned int>(item.value); break;
         case measured_quantity::progress: replication->progress = item.value * profile.replication.target; break;
         case measured_quantity::analog: replication->analog_incorporated = item.value; break;
         case measured_quantity::nucleotide: replication->incorporated = item.value; break;

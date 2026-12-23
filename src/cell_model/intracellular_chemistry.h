@@ -257,6 +257,16 @@ struct Chromatin_Locus
     Reaction_Regulators writer, eraser;
 };
 
+struct Mitotic_Progression_Config
+{
+    unsigned int phase{}, reference_units{};
+    double attachment_per_min{}, detachment_per_min{}, merotelic_probability{}, correction_per_min{};
+    double nondisjunction_probability{}, daughter_gain_probability{}, cytokinesis_failure_probability{};
+    Reaction_Regulators attachment_regulators, merotely_regulators, correction_regulators, failure_regulators;
+    std::string cyclin;
+    double slip_below_mM{};
+};
+
 struct Gene_Expression_Config
 {
     std::string transcript, synthesis, decay, initial, daughter;
@@ -272,6 +282,7 @@ struct Intracellular_Chemistry
     std::vector<Chromatin_Locus> chromatin;
     std::vector<Intracellular_Reaction> reactions;
     std::optional<Replication_Config> replication;
+    std::optional<Mitotic_Progression_Config> mitosis;
     std::optional<DNA_Damage_Config> dna_damage;
     std::vector<DNA_Damage_Config> lesion_classes;
     std::optional<Molecular_Checkpoint_Config> molecular_checkpoint;

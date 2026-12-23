@@ -78,7 +78,8 @@ Reaction_Regulators read_regulators(Config_Node node, bool capacity = false)
         const auto hill = number(item, "hill");
         if ((!named && source != "dna_damage" && source != "replication_stress" && source != "pressure" &&
              source != "stalled_forks" && source != "inherited_loci" && source != "membrane_contacts" &&
-             source != "basal_traction" &&
+             source != "basal_traction" && source != "unattached_units" &&
+             source != "chromosome_imbalance" && source != "missegregated_units" &&
              source != "maintenance_shortfall") ||
             (source == "maintenance_shortfall" && (!capacity || effect != "inhibit")) ||
             named != bool(item.get("name")) || (effect != "activate" && effect != "inhibit") ||
@@ -163,6 +164,45 @@ double required_rate(Config_Node node, const char* key)
 {
     node.require(key);
     return number(node, key);
+}
+
+Mitotic_Progression_Config read_mitosis(Config_Node item)
+{
+    keys(item, {"phase", "reference_units", "attachment_per_min", "detachment_per_min",
+                "merotelic_probability", "correction_per_min", "nondisjunction_probability",
+                "daughter_gain_probability", "cytokinesis_failure_probability", "slippage",
+                "attachment_regulators", "merotely_regulators", "correction_regulators", "failure_regulators"});
+    Mitotic_Progression_Config result;
+    item.require("phase");
+    result.phase = integer(item, "phase", 0, 255);
+    result.reference_units = integer(item, "reference_units", 0, 1U << 23);
+    if (!result.reference_units)
+        throw std::invalid_argument("Mitosis requires a positive reference_units count");
+    const auto probability = [&](const char* key) {
+        const auto value = required_rate(item, key);
+        if (value > 1) throw std::invalid_argument(std::string("Invalid mitotic probability ") + key);
+        return value;
+    };
+    result.attachment_per_min = required_rate(item, "attachment_per_min");
+    result.detachment_per_min = required_rate(item, "detachment_per_min");
+    result.merotelic_probability = probability("merotelic_probability");
+    result.correction_per_min = required_rate(item, "correction_per_min");
+    result.nondisjunction_probability = probability("nondisjunction_probability");
+    result.daughter_gain_probability = probability("daughter_gain_probability");
+    result.cytokinesis_failure_probability = probability("cytokinesis_failure_probability");
+    result.attachment_regulators = read_regulators(item.get("attachment_regulators"));
+    result.merotely_regulators = read_regulators(item.get("merotely_regulators"));
+    result.correction_regulators = read_regulators(item.get("correction_regulators"));
+    result.failure_regulators = read_regulators(item.get("failure_regulators"));
+    if (const auto slip = item.get("slippage"))
+    {
+        keys(slip, {"cyclin", "below_mM"});
+        result.cyclin = name(slip, "cyclin");
+        result.slip_below_mM = required_rate(slip, "below_mM");
+        if (result.slip_below_mM == 0)
+            throw std::invalid_argument("Slippage needs a positive cyclin threshold");
+    }
+    return result;
 }
 
 void read_response(Config_Node node, Replication_Forks_Config& result)
@@ -587,7 +627,7 @@ void configure_intracellular_chemistry(Cell_Definition& cell, Config_Node node)
     if (!node)
         return;
     keys(node, {"species", "reactions", "substeps", "replication", "record_fluxes",
-                "dna_damage", "molecular_checkpoint", "intrinsic_apoptosis", "division_partition", "chromatin", "gene_expression", "lesion_classes"});
+                "dna_damage", "molecular_checkpoint", "intrinsic_apoptosis", "division_partition", "chromatin", "gene_expression", "mitosis", "lesion_classes"});
     auto model = std::make_shared<Intracellular_Chemistry>();
     model->record_fluxes = node.get("record_fluxes").as_bool();
     model->substeps = integer(node, "substeps", 1, 1024);
@@ -666,6 +706,8 @@ void configure_intracellular_chemistry(Cell_Definition& cell, Config_Node node)
             throw std::invalid_argument("Unknown division_partition mode " + rule.mode);
         model->division_partition.push_back(std::move(rule));
     }
+    if (const auto mitosis = node.get("mitosis"))
+        model->mitosis = read_mitosis(mitosis);
     std::set<std::string> counted_reactions;
     for (const auto item : node.get("gene_expression").items())
     {
@@ -824,7 +866,8 @@ void configure_intracellular_chemistry(Cell_Definition& cell, Config_Node node)
         model->apoptosis = read_apoptosis(apoptosis);
     if (model->species.empty())
     {
-        if (!model->reactions.empty() || !model->lesion_classes.empty() || model->replication || model->dna_damage || model->molecular_checkpoint || model->apoptosis)
+        if (model->mitosis || !model->gene_expression.empty() || !model->reactions.empty() ||
+            !model->lesion_classes.empty() || model->replication || model->dna_damage || model->molecular_checkpoint || model->apoptosis)
             throw std::invalid_argument("Intracellular chemistry requires species");
         cell.phenotype.intracellular_chemistry.reset();
     }

@@ -1430,3 +1430,102 @@ balances across a split. Promoter clocks and counters follow a moved
 cell, stop at death and restart from saved state. Removal uses the
 ordinary chemical cargo ledger. The existing restrictions on counted
 pool transfers across cell types, phagocytosis and fusion apply.
+
+### Spindle checkpoint, segregation and cleavage
+
+Use [mitotic_fidelity.yaml](../examples/flat_well/mitotic_fidelity.yaml)
+for a complete numerical example. In `intracellular_chemistry.mitosis`
+(or Python `Mitosis`) choose the final dividing phase of an ordered
+G1 → S → … → M → G1 cycle with a replication model. Keep the G1 and
+replication gates. The spindle owns the final gate. Omit `mitosis` to
+retain the original clock and partition. A merged G2/M phase gives only
+an effective spindle interval.
+
+| Input | Meaning |
+| --- | --- |
+| `phase`, `reference_units` | Division phase index and positive integer number of equal DNA groups in the unreplicated reference template. The latter defines the reference for the replication target. |
+| `attachment_per_min`, `detachment_per_min` | Capture of each unattached group and release of each attached group, in 1/min. |
+| `merotelic_probability`, `correction_per_min` | Probability that a new attachment connects to both poles and rate of its conversion to a correct attachment. Both kinds satisfy the attachment checkpoint. |
+| `nondisjunction_probability` | Probability that an uncorrected merotelic group delivers both copies to the same pole at separation. |
+| `daughter_gain_probability` | Conditional probability that the new ID receives both copies of that group. Use 0.5 for unbiased orientation. |
+| `cytokinesis_failure_probability` | Probability of failing to separate into two cells, given an aligned, live exit. |
+| `slippage` | Optional `MitoticSlippage(cyclin="cyclin_B", below_mM=0.001)` in this synthetic example. While the checkpoint remains unsatisfied, a fall below the chosen concentration permits exit without division. Configure production and turnover of the internal cyclin separately. |
+
+Set probabilities in [0, 1]. Multiply the relevant rate or conditional
+probability by existing Hill controls in `attachment_regulators`,
+`merotely_regulators`, `correction_regulators` or `failure_regulators`.
+The latter is sampled on the last chemistry update before the attempted
+exit. The hazards describe effective motion. There is no implicit motor,
+fuel cost or checkpoint protein threshold. To require finite energy,
+charge ATP and return ADP when activating a motor and use its concentration
+to control attachment, as in [the shared-carrier check](../tests/python/integration/test_mitosis_run.py).
+The model resolves no individual microtubules or chromosome identities.
+
+For unbound fraction U and merotelic fraction M, integrate
+`dU/dt = k_off (1-U) − k_on U` and
+`dM/dt = k_on p_wrong U − (k_off + k_correct) M` analytically at
+each chemistry substep. Draw the three destinations for each starting
+group class with conditional binomials. Chemistry reads opening spindle
+counts, as it does the other molecular pools. The phenotype clock reads
+the updated spindle and cyclin. Death competes before any live exit.
+A held cell keeps its elapsed time. Restoring capture can release a
+previously completed clock at the next phenotype update.
+
+An ordinary exit creates two lifetimes. A missegregation redistributes
+integer copies and partitions the tracked DNA-bound nucleotide and analog
+in the same proportions. Total groups across a split equal twice the
+unreplicated group count. Cells with zero groups cannot start another
+round or transcribe from a configured promoter or chromatin locus.
+They can still translate previously synthesized RNA. An ordinary external
+source remains independent of DNA content. Protein, residual lesions and other stores follow their own declared
+partition rules. Corrected attachment can prevent a missegregation without
+changing M duration. The binary model cannot resolve three or more
+daughter poles or distinguish losses and gains of specific chromosomes.
+
+Cleavage failure retains two nuclei. Slippage here retains one nuclear
+compartment. Both double the next template in the same cell and return
+to G1 without a new lifetime. They retain protein, damage and checkpoint
+history, unload helicase and carry forward missing tracts. The next S
+target scales with template count. Fork speed, enzyme capacities and
+the available origin budget remain independent inputs. To block re-entry,
+couple a declared inhibitor to a G1 gate. An altered copy count alone
+never forces death. This choice allows testing both re-entry and arrest.
+
+Provide `chromosome_units` on a plating or insertion CSV to override
+the reference count. The reference and imported counts must lie in
+1…8,388,608. Larger rounds fail before integer group accounting loses
+FP32 precision. For an M founder, optionally supply both
+`unattached_units` and `merotelic_units` with sum at most the template
+count. Otherwise M starts unattached. Use `dna_nucleotide_fmol` and
+`dna_analog_fmol` to label any already bound material. The grouped
+template changes demand and never creates free or labeled nucleotide.
+Founder shuffling keeps these inputs linked to phase and replication.
+
+```python
+from dataclasses import replace
+from physicell import Model
+
+model = Model.from_yaml("examples/flat_well/mitotic_fidelity.yaml", input_root=".")
+cell = model.get_cell_type("cancer")
+network = cell.phenotype.intracellular_chemistry
+errors = replace(network.mitosis, merotelic_probability=1)
+cell.configure(intracellular_chemistry=replace(network, mitosis=errors))
+model.validate()
+```
+
+Read `chromosome_units` (the unreplicated template count),
+`replication_target` (fmol), `unattached_units`, `merotelic_units`,
+`missegregated_units` and `chromosome_imbalance` (absolute difference
+from reference). The latter two and `unattached_units` can regulate
+reactions in units of `groups`. The error count describes the last
+separation and is shared by sisters. Count it once per maternal event.
+`mitotic_outcome` codes are 0 before first exit, 1 for ordinary division,
+2 for missegregation even if net counts balance, 3 for failed cleavage
+and 4 for slippage. `cell_fate.csv` records exceptional outcomes with
+stable IDs. The first synthesis remains the lifetime onset. Use
+`read_events` or `Lifetime.cycle_events` for repeated rounds after an
+exit without division. Keep `track_lineage` enabled for event output.
+Restart with the same model. Old inputs have no extra checkpoint columns.
+Existing replication restrictions on type change, ingestion and fusion
+apply. Death freezes spindle progression. Removal exports the bound
+amounts through the chemical loss ledger.

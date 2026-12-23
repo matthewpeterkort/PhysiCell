@@ -334,6 +334,14 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         add("replication_stress", "none", 1);
         add("replication_arrested", "none", 1);
     }
+    if (snapshot.tracks_mitosis)
+    {
+        for (const auto* label : {"chromosome_units", "unattached_units", "merotelic_units",
+                                  "missegregated_units", "chromosome_imbalance"})
+            add(label, "groups", 1);
+        add("mitotic_outcome", "none", 1);
+        add("replication_target", "fmol", 1);
+    }
     if (snapshot.tracks_damage)
         add("dna_lesions", "lesions", 1);
     if (snapshot.gates_entry)

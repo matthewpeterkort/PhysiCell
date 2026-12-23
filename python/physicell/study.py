@@ -804,6 +804,13 @@ class WellStudy:
                           if _enabled(row.get("enabled", True))} & set(plan.fields)
             if collisions:
                 raise ValueError(f"Founder fields collide with initial parameter distributions: {sorted(collisions)}")
+        if {"chromosome_units", "unattached_units", "merotelic_units"}.intersection(plan.fields):
+            if not (mitosis := chemistry.get("mitosis")):
+                raise ValueError("Spindle and chromosome founder inputs require mitosis")
+            reference = int(mitosis["reference_units"])
+            if plan.chromosome_reference_units not in (None, reference):
+                raise ValueError("Founder reference count conflicts with the resolved cell type")
+            plan = replace(plan, chromosome_reference_units=reference)
         if "replication_fraction" in plan.fields:
             from .chemistry import Replication
             rep = Replication._read(chemistry["replication"])

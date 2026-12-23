@@ -79,11 +79,12 @@ KOKKOS_FUNCTION bool advance_replication(const resident_chemistry& chemistry, co
                                          const reaction_inputs& inputs, real dt, replication_withdrawals& withdrawals,
                                          const chemistry_clock& clock, replication_increment& dna)
 {
-    const auto& p = profile.replication;
+    const auto p = chemistry.round_parameters(slot, profile);
     auto& state = chemistry.replication[slot];
     auto& nucleotide = chemistry.pool(slot, profile.species_first + p.nucleotide, membrane);
     real* analog = p.analog == no_chemical_index ? nullptr :
                    &chemistry.pool(slot, profile.species_first + p.analog, membrane);
+    if (!(p.target > 0)) return state.advance_stress(p, {}, dt);
     const auto& f = profile.forks;
     if (f.enabled())
     {
@@ -206,6 +207,23 @@ KOKKOS_FUNCTION bool advance_substep(const resident_chemistry& chemistry, const 
         inputs.stalled = chemistry.forks[slot].stalled;
         inputs.inherited = chemistry.forks[slot].inherited_loci(profile.forks);
     }
+    if (profile.mitosis.enabled())
+    {
+        const auto& p = profile.mitosis;
+        auto& spindle = chemistry.mitosis[slot];
+        inputs.lacks_template = spindle.units == 0;
+        inputs.unattached_units = real(spindle.unattached);
+        inputs.chromosome_imbalance = spindle.imbalance(p);
+        inputs.missegregated_units = real(spindle.errors);
+        if (inputs.phase == p.phase)
+        {
+            const auto factor = [&](regulator_range r) { return inputs.modulation(chemistry.regulators, r); };
+            const auto interval = spindle_interval::integrate(p.attachment * factor(p.attachment_regulators),
+                p.detachment, p.merotely * factor(p.merotely_regulators), p.correction * factor(p.correction_regulators), dt);
+            if (!spindle.advance(interval, p.failure * factor(p.failure_regulators), clock.seed, clock.event, clock.id))
+                return false;
+        }
+    }
     if ((profile.reaction_count || profile.synthesis.enabled()) &&
         !react(chemistry, profile, slot, membrane, inputs, dt, inverse_step, w, environment,
                clock.seed, clock.event, clock.id))
@@ -220,13 +238,14 @@ KOKKOS_FUNCTION bool advance_substep(const resident_chemistry& chemistry, const 
         const auto& locus = chemistry.loci[i];
         auto& occupancy = chemistry.occupancy(slot)[locus.column];
         real coverage{};
-        if (profile.replication.target > 0)
+        const auto target = chemistry.round_parameters(slot, profile).target;
+        if (target > 0)
         {
             const auto resected = profile.forks.responds() ?
                 chemistry.response[slot].resected * profile.forks.fmol_per_bp : real(0);
             const auto first_pass = chemistry.replication[slot].progress + resected;
-            coverage = fmin(real(1), first_pass / profile.replication.target);
-            const real prior = fmax(real(0), (first_pass - dna.synthesized - dna.analog) / profile.replication.target);
+            coverage = fmin(real(1), first_pass / target);
+            const real prior = fmax(real(0), (first_pass - dna.synthesized - dna.analog) / target);
             occupancy.covered = fmax(occupancy.covered, fmin(real(1), prior));
         }
         occupancy.advance(locus, inputs.modulation(chemistry.regulators, locus.writer),

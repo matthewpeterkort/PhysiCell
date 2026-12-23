@@ -85,6 +85,8 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
         const auto width = chemistry.pool_names.size();
         snapshot.chemical_amounts.resize(snapshot.size() * width);
         snapshot.tracks_replication = chemistry.replicates;
+        snapshot.tracks_mitosis = chemistry.tracks_mitosis;
+        if (snapshot.tracks_mitosis) snapshot.mitosis.resize(snapshot.size());
         const auto membrane_width = initial.metabolism.membrane.size() / initial.types.size();
         snapshot.chemical_removed.resize(width + membrane_width + (chemistry.replicates ? 2 : 0) + chemistry.flux_names.size());
         if (snapshot.tracks_replication)
@@ -117,11 +119,8 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
             snapshot.maintenance_history.resize(snapshot.size());
         if (snapshot.tracks_contacts)
             snapshot.membrane_contacts.resize(snapshot.size());
-        if (snapshot.tracks_forks)
-        {
-            snapshot.forks.resize(snapshot.size());
-            snapshot.fork_profiles = chemistry.profiles;
-        }
+        if (snapshot.tracks_forks) snapshot.forks.resize(snapshot.size());
+        if (snapshot.tracks_forks || snapshot.tracks_mitosis) snapshot.fork_profiles = chemistry.profiles;
         if (snapshot.tracks_apoptosis)
             snapshot.apoptosis.resize(snapshot.size());
         if (snapshot.tracks_damage)
@@ -157,20 +156,24 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
                 if (!species.membrane)
                     snapshot.chemical_amounts[row * width + species.column] = species.initial;
             }
+            if (snapshot.tracks_mitosis)
+                snapshot.mitosis[row] = mitotic_progression::seed(profile.mitosis, cell.phase);
             if (snapshot.tracks_replication)
                 snapshot.replication[row] = replication_state::seed(profile.replication, cell.phase);
             if (snapshot.tracks_damage)
                 snapshot.dna_damage[row] = {profile.damage.initial};
             if (snapshot.tracks_forks)
                 snapshot.forks[row] = replication_forks::seed(profile.forks, profile.replication.phase == cell.phase);
-            const chemical_seed seed{profile, chemistry.species.data(),
+            chemical_seed seed{profile, chemistry.species.data(),
                 width ? snapshot.chemical_amounts.data() + row * width : nullptr,
                 membrane_width ? snapshot.intracellular_substrates.data() + row * membrane_width : nullptr,
                 snapshot.tracks_replication ? snapshot.replication.data() + row : nullptr,
                 snapshot.tracks_damage ? snapshot.dna_damage.data() + row : nullptr, chemistry.lesion_classes.data(),
-                snapshot.lesion_counts.empty() ? nullptr : snapshot.lesion_counts.data() + row * snapshot.lesion_columns.size()};
+                snapshot.lesion_counts.empty() ? nullptr : snapshot.lesion_counts.data() + row * snapshot.lesion_columns.size(),
+                snapshot.tracks_mitosis ? snapshot.mitosis.data() + row : nullptr};
             while (measured != initial.measurements.end() && measured->row == row)
                 seed.assign(*measured++);
+            seed.finish(cell.phase);
             const auto& gate = profile.checkpoint;
             if (snapshot.gates_entry && gate.phase == cell.phase)
                 snapshot.checkpoints[row] = molecular_checkpoint::seed(

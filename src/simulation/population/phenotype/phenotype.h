@@ -266,13 +266,19 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
             0, cell.death < 0 ? resident_death_models : 0};
         const auto control = cell.death < 0 ?
             molecular_cycle_control(view.chemistry, slot, cell.type, cell.phase, cell.total_volume) : live_cycle_control{};
-        const auto result = evaluate_lifecycle<custom>(input, view.links, choices, dt, view.seed, epoch,
+        auto result = evaluate_lifecycle<custom>(input, view.links, choices, dt, view.seed, epoch,
             cycle_multiplier, cycle_entry_rate == no_rule_result ? nullptr : &cycle_entry_rate, control);
         if (result.death_model >= 0)
         {
             resident_start_death(view, slot, type, result.death_model, cytoplasmic_target);
             if (view.attacks)
                 stop_attack = view.attacks[slot].target != gpu_no_contact;
+        }
+        if (result.divide && view.chemistry.mitosis &&
+            !resolve_mitotic_exit(view.chemistry, view.lineage, view.nuclei, slot, cell.type, cell.id, view.seed, epoch, result))
+        {
+            resident_set_bits(&view.control->exhausted, invalid_chemistry_amount, view.distributed);
+            return;
         }
         cell.elapsed = result.elapsed;
         if (result.destination >= 0)

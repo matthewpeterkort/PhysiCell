@@ -1,0 +1,78 @@
+# Synthetic mechanism challenges. All numerical inputs are illustrative. Times in min. Pools in fmol.
+# The MCL1 intervention follows PMC6120658. Error-dependent priming is a hypothesis, not a measured pathway.
+model: mitotic_fidelity.yaml
+capacity: 32
+end_min: 26
+support: spindle_support
+checkpoint_min: 14
+arms:
+  ordinary: {}
+  delayed: {duration_min: 8}
+  held: {support_mM: 0, no_slip: true}
+  rescue: {support_mM: 0, restore_min: 12, no_slip: true}
+  slippage: {support_mM: 0, mitosis: {slippage: {cyclin: cyclin_B, below_mM: 0.006}}}
+  failure: {mitosis: {cytokinesis_failure_probability: 1}}
+  errors: {mitosis: {merotelic_probability: 1}}
+  correction: {mitosis: {merotelic_probability: 1, correction_per_min: 100}}
+  mitotic_death: {support_mM: 0, no_slip: true, trigger: mitotic}
+  protected: {support_mM: 0, no_slip: true, trigger: mitotic, block: true}
+  delayed_death: {mitosis: {merotelic_probability: 1}, trigger: daughter}
+  blocked_death: {mitosis: {merotelic_probability: 1}, trigger: daughter, block: true}
+  control_death: {trigger: daughter}
+  no_execution: {mitosis: {merotelic_probability: 1}, trigger: daughter, observe: true}
+  disabled: {disable: true}
+triggers:
+  mitotic:
+    name: loss_of_protection
+    phase: 3
+    law: first_order
+    rate: 1
+    driver: MCL1_BAK
+    reactants: {MCL1_BAK: 1}
+    products: {cleared_MCL1: 1, BAK: 1}
+    regulators: [{source: unattached_units, effect: activate, half: 1, units: groups, hill: 1}]
+  daughter:
+    name: loss_of_protection
+    law: first_order
+    rate: 1
+    driver: MCL1_BAK
+    reactants: {MCL1_BAK: 1}
+    products: {cleared_MCL1: 1, BAK: 1}
+    regulators: [{source: missegregated_units, effect: activate, half: 1, units: groups, hill: 1}]
+death:
+  species:
+    - {name: MCL1_BAK, initial_fmol: 0.001, inventory: {MCL1: 1, BAK: 1}}
+    - {name: cleared_MCL1, inventory: {MCL1: 1}}
+    - {name: BAK, inventory: {BAK: 1}}
+    - {name: BAK_pore, inventory: {BAK: 2}}
+    - {name: mitochondrial_c, initial_fmol: 0.002, inventory: {cytochrome_c: 1}}
+    - {name: cytosolic_c, inventory: {cytochrome_c: 1}}
+    - {name: Apaf, initial_fmol: 0.001, inventory: {Apaf: 1}}
+    - {name: loaded_Apaf, inventory: {cytochrome_c: 1, Apaf: 1}}
+    - {name: pro9, initial_fmol: 0.001, inventory: {caspase9: 1}}
+    - {name: active9, inventory: {caspase9: 1}}
+    - {name: pro3, initial_fmol: 0.001, inventory: {caspase3: 1}}
+    - {name: active3, inventory: {caspase3: 1}}
+  pores: {name: pore, law: mass_action, rate: 1000, reactants: {BAK: 2}, products: {BAK_pore: 1}}
+  execution:
+    pore: BAK_pore
+    pore_counting: whole
+    mitochondrial_c: mitochondrial_c
+    cytosolic_c: cytosolic_c
+    apaf: Apaf
+    loaded_apaf: loaded_Apaf
+    pro9: pro9
+    active9: active9
+    pro3: pro3
+    active3: active3
+    mitochondrial_fraction: 0.08
+    cytosolic_fraction: 0.65
+    conductance_um3_per_pore_min: 0.002
+    assembly_per_mM_min: 250
+    apaf_subunits: 7
+    activation9_per_mM_min: 2000
+    activation3_per_mM_min: 1200
+    cleavage_target: synthetic structural substrate
+    cleavage_per_mM_min: 2000
+    mode: last_site_cleavage
+    target_sites: 4

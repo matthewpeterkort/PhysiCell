@@ -205,6 +205,17 @@ struct replication_state
         return progress < parameters.target || arrested;
     }
 
+    PC_HOST_DEVICE void segregate(replication_state& daughter, real daughter_share)
+    {
+        daughter = *this;
+        daughter.incorporated *= daughter_share;
+        daughter.analog_incorporated *= daughter_share;
+        incorporated -= daughter.incorporated;
+        analog_incorporated -= daughter.analog_incorporated;
+        progress = daughter.progress = 0;
+        death_hazard = daughter.death_hazard = 0;
+    }
+
     PC_HOST_DEVICE void split()
     {
         incorporated *= real(0.5);

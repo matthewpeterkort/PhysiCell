@@ -114,6 +114,13 @@ void append_measurement(std::vector<initial_measurement>& values, Cell_Definitio
     }
     else if (label == "dna_lesions" && c->dna_damage)
         item.quantity = measured_quantity::lesions;
+    else if (c->mitosis && (label == "chromosome_units" || label == "unattached_units" || label == "merotelic_units"))
+    {
+        if (value > (1U << 23) || std::floor(value) != value || (!value && label == "chromosome_units"))
+            throw std::invalid_argument("Expected whole chromosome groups for " + std::string(label));
+        item.quantity = label == "chromosome_units" ? measured_quantity::chromosomes :
+            label == "unattached_units" ? measured_quantity::unattached : measured_quantity::merotelic;
+    }
     else if (label == "replication_fraction" && c->replication && value <= 1)
         item.quantity = measured_quantity::progress;
     else if (label == "dna_nucleotide_fmol" && c->replication)
@@ -154,16 +161,24 @@ void validate_measurements(std::span<const initial_measurement> row, Cell_Defini
         return;
     const auto& replication = *c->replication;
     double fraction = 0, bound = 0;
+    const auto reference = c->mitosis ? c->mitosis->reference_units : 1u;
+    double units = reference, free = -1, wrong = -1;
     for (const auto& item : row)
     {
         if (item.quantity == measured_quantity::phase)
             phase = item.index;
         if (item.quantity == measured_quantity::progress)
             fraction = item.value;
+        if (item.quantity == measured_quantity::chromosomes) units = item.value;
+        if (item.quantity == measured_quantity::unattached) free = item.value;
+        if (item.quantity == measured_quantity::merotelic) wrong = item.value;
         if (item.quantity == measured_quantity::nucleotide ||
             (item.quantity == measured_quantity::analog && replication.forks))
             bound += item.value;
     }
+    if ((free >= 0 || wrong >= 0) && (!c->mitosis || phase != c->mitosis->phase ||
+                                       free < 0 || wrong < 0 || free + wrong > units))
+        throw std::invalid_argument("Measure both spindle counts in M and keep their sum within chromosome_units");
     if (fraction > 0 && phase != replication.phase)
         throw std::invalid_argument("Positive replication_fraction requires the replication phase");
     if (fraction > 0 && replication.forks && !replication.forks->initial_fired)
@@ -182,7 +197,7 @@ void validate_measurements(std::span<const initial_measurement> row, Cell_Defini
                     throw std::invalid_argument("Measured helicase exceeds physical origin capacity");
             }
     }
-    if (fraction * replication.target > bound * (1 + 4 * std::numeric_limits<real>::epsilon()))
+    if (fraction * replication.target * (units / reference) > bound * (1 + 4 * std::numeric_limits<real>::epsilon()))
         throw std::invalid_argument("Measured DNA-bound inventory cannot account for replication_fraction");
 }
 }

@@ -1,0 +1,26 @@
+# Synthetic treatments at fixed licensing and media. Reference group count defines the input template.
+evidence:
+  status: synthetic
+  source: https://pmc.ncbi.nlm.nih.gov/articles/PMC3207692/
+  condition: Two initially G1 founders with independent helicase and spindle controls
+  method: Perturb mitotic attachment and cytokinesis, preserving the fork and nucleotide inputs
+  uncertainty: Equal DNA groups, equal probability for each sister. Consequences of missegregation are unknown in AU565.
+  conversion: Time in minutes. Each group carries an equal share of the template.
+schedule: uninterrupted
+cell_type: epithelial
+mitosis:
+  phase: 3
+  reference_units: 8
+  attachment_per_min: 100
+  detachment_per_min: 0
+  merotelic_probability: 0
+  correction_per_min: 0
+  nondisjunction_probability: 1
+  daughter_gain_probability: 0.5
+  cytokinesis_failure_probability: 0
+arms:
+  ordinary: {}
+  uncorrected: {merotelic_probability: 1}
+  cleavage: {cytokinesis_failure_probability: 1}
+  held: {attachment_per_min: 0}
+readouts: [chromosome_units, unattached_units, merotelic_units, missegregated_units, mitotic_outcome, replication_target]

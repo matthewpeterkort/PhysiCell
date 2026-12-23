@@ -53,7 +53,7 @@ struct chemistry_program
     std::vector<std::string> locus_names;
     std::vector<std::string> pool_names, flux_names;
     std::vector<production_target> variation_targets;
-    bool replicates = false, tracks_damage = false, gates_entry = false;
+    bool replicates = false, tracks_damage = false, gates_entry = false, tracks_mitosis = false;
     bool tracks_forks = false, tracks_apoptosis = false, tracks_contacts = false;
     bool tracks_labels = false;
     bool tracks_response = false;

@@ -234,7 +234,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         p.chemical_flux_names = chemistry.flux_names;
         p.production_variation_targets = chemistry.variation_targets;
         p.chemical_profiles.upload(chemistry.profiles);
-        if (chemistry.tracks_forks)
+        if (chemistry.tracks_forks || chemistry.tracks_mitosis)
             p.fork_profiles = chemistry.profiles;
         p.chemical_species_records.upload(chemistry.species);
         p.chemical_reactions.upload(chemistry.reactions);
@@ -257,6 +257,8 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
                 return profile.replication.target > 0 && !profile.forks.enabled();
             }))
             view.chemistry.roundoff = columns.allocate<replication_roundoff>(slots);
+        if (chemistry.tracks_mitosis)
+            view.chemistry.mitosis = columns.allocate<mitotic_progression>(slots);
         p.lesion_columns = chemistry.lesion_columns;
         if (!p.lesion_columns.empty())
         {
@@ -413,7 +415,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         view.orientation = columns.allocate<resident_direction>(slots, initial.host_columns && !initial.polarized());
     if (needs.geometry && (initial.observation.snapshots || p.can_divide))
         view.geometry_type = columns.allocate<unsigned int>(slots);
-    if (needs.nuclei && initial.observation.snapshots)
+    if ((needs.nuclei || initial.chemistry.tracks_mitosis) && initial.observation.snapshots)
         view.nuclei = columns.allocate<unsigned int>(slots);
     if (needs.bias)
         view.bias_direction = columns.allocate<resident_direction>(slots);

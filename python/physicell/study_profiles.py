@@ -165,6 +165,11 @@ def _native_unit(key, row):
         "log_sigma": "none",
         "rho": "none",
         "priority": "none",
+        "reference_units": "groups",
+        "merotelic_probability": "probability",
+        "nondisjunction_probability": "probability",
+        "daughter_gain_probability": "probability",
+        "cytokinesis_failure_probability": "probability",
         "phase": "none",
     }
     if key in native_units:

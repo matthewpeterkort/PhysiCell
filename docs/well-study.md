@@ -584,3 +584,40 @@ affect protein synthesis and are conserved over a lifetime. Inspect
 A missing unrelated match or a censored S-entry time stays empty.
 `marked` selects cells still in the same lifetime at the follow-up age.
 The primary birth count includes all daughters.
+
+### Mitotic fidelity
+
+```sh
+PYTHONPATH=python python3 examples/flat_well/spindle_study.py "$OUT/mitosis" \
+  --executable ./project_gpu
+PYTHONPATH=python python3 examples/flat_well/spindle_licensing.py "$OUT/licensed" \
+  --executable ./project_gpu --backend "$BACKEND"
+```
+
+The [15-arm case](../examples/flat_well/profiles/components/spindle-controls.yaml)
+uses an accelerated flow-cytometry cycle with eight equal DNA groups.
+Change the amount of spindle support, the M clock, error correction or
+the probability of cleavage failure independently. `summary.csv`
+distinguishes the first event of each kind from the count of all events.
+Each arm includes exact inputs, lineage and native intermediates.
+Compare free and bound nucleotide, cyclin and degradation product, the
+protein tracer and lesion count across all live cells and present corpses.
+
+[Removing MCL1 protection during a prolonged mitosis](https://pmc.ncbi.nlm.nih.gov/articles/PMC6120658/)
+motivates one death control. Here an effective process releases BAK from
+its complex. Dimeric pores, cytochrome c transfer, Apaf loading, caspase
+activation and structural cleavage exercise the existing execution model.
+The other trigger uses a sister's inherited error count to test a
+hypothetical loss of protection after mitosis. [Breast cancer imaging](https://pmc.ncbi.nlm.nih.gov/articles/PMC4176609/)
+motivates following later death separately. The mechanism connecting an
+error to mitochondrial priming and its rates are unknown here. Observe-only,
+release blocked and error-free conditions test different links in that chain.
+
+The [licensed case](../examples/flat_well/profiles/components/mitotic-licensing.yaml)
+applies the same controls to the 72-hour mitogen-supplied two-cell well.
+Keep `native/cell_fate.csv` for later cycles when a failed cleavage
+left a single lineage. See [the input contract](settings-reference.md#spindle-checkpoint-segregation-and-cleavage)
+for inherited amounts and replication targets. Do not infer a doubling of
+cell number from a doubling in DNA. A binucleate cell here has one tracked
+position. Nuclear segmentation into two separate objects requires an
+additional observation assumption.

@@ -18,7 +18,7 @@ struct reaction_inputs
     unsigned int voxels;
     real pressure, lesions, stress;
     unsigned int phase;
-    bool quiescent{};
+    bool quiescent{}, lacks_template{};
     real stalled{}, inherited{}, membrane_contacts{}, maintenance_shortfall{};
 
     unsigned long long generation{};
@@ -27,6 +27,7 @@ struct reaction_inputs
     const lesion_parameters* classes{};
     const lesion_value* damage_by_class{};
     real traction{};
+    real unattached_units{}, chromosome_imbalance{}, missegregated_units{};
 
     PC_HOST_DEVICE real signal(const chemical_regulator& input) const
     {
@@ -37,6 +38,9 @@ struct reaction_inputs
         case regulator_source::pressure: return pressure;
         case regulator_source::membrane_contacts: return membrane_contacts;
         case regulator_source::basal_traction: return traction;
+        case regulator_source::unattached_units: return unattached_units;
+        case regulator_source::chromosome_imbalance: return chromosome_imbalance;
+        case regulator_source::missegregated_units: return missegregated_units;
         case regulator_source::maintenance_shortfall: return maintenance_shortfall;
         case regulator_source::dna_damage: return lesions;
         case regulator_source::lesion: return real(damage_by_class[classes[input.index].column].count);
@@ -69,6 +73,8 @@ struct reaction_inputs
     PC_HOST_DEVICE real request(const chemical_reaction& reaction, const chemical_term* terms,
                                 const chemical_regulator* inputs, real dt) const
     {
+        if (lacks_template && (reaction.action == production_action::transcription || reaction.locus != no_chemical_index))
+            return 0;
         if (reaction.generation != no_chemical_index && reaction.generation != generation)
             return 0;
         if (reaction.phase != no_chemical_index && reaction.phase != phase)

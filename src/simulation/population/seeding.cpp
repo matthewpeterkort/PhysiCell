@@ -251,14 +251,16 @@ static void apply_measurements(resident_view view, cell_slot first, std::span<co
                                                              cell.radius, view.plate[slot].attached, area);
             if (!chemistry.profiles)
                 return;
-            const chemical_seed seed{chemistry.profiles[cell.type], chemistry.species,
+            chemical_seed seed{chemistry.profiles[cell.type], chemistry.species,
                 chemistry.width ? &chemistry.internal(slot, 0) : nullptr,
                 view.intracellular.width ? view.intracellular.row(slot).data() : nullptr,
                 chemistry.replication ? chemistry.replication + slot : nullptr,
                 chemistry.damage ? chemistry.damage + slot : nullptr,
-                chemistry.classes, chemistry.lesions ? chemistry.counts(slot) : nullptr};
+                chemistry.classes, chemistry.lesions ? chemistry.counts(slot) : nullptr,
+                chemistry.mitosis ? chemistry.mitosis + slot : nullptr};
             for (auto j = i; j < end; ++j)
                 seed.assign(values[j]);
+            seed.finish(cell.phase);
             chemistry.reset_checkpoint(slot, cell.type, cell.phase, cell.total_volume);
         });
         input = input.subspan(count);

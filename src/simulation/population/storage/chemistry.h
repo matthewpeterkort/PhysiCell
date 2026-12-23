@@ -8,6 +8,7 @@
 #include "gpu/execution.h"
 #include "simulation/cell/dna_damage.h"
 #include "simulation/cell/binomial.h"
+#include "simulation/cell/mitosis.h"
 #include "simulation/cell/random.h"
 #include "simulation/cell/synthesis_state.h"
 #include "simulation/cell/molecular_checkpoint.h"
@@ -69,6 +70,15 @@ struct resident_chemistry
     fork_handoff_state* handoff{};
     real* dormant_origins{};
     replication_roundoff* roundoff{};
+    mitotic_progression* mitosis{};
+
+    PC_HOST_DEVICE replication_parameters round_parameters(cell_slot slot, const chemical_profile& profile) const
+    {
+        auto p = profile.replication;
+        if (mitosis)
+            p.target = mitosis[slot].target(profile.mitosis, p.target);
+        return p;
+    }
 
     PC_HOST_DEVICE bool record_extent(cell_slot slot, unsigned int column, real amount, real inverse_step) const
     {
@@ -180,6 +190,8 @@ struct resident_chemistry
     PC_HOST_DEVICE void enter_phase(cell_slot slot, unsigned int type, unsigned int phase, real volume) const
     {
         reset_checkpoint(slot, type, phase, volume);
+        if (mitosis && phase == profiles[type].mitosis.phase)
+            mitosis[slot].enter(profiles[type].mitosis);
         if (replication && phase == profiles[type].replication.phase)
         {
             replication[slot].start_round();
@@ -235,6 +247,8 @@ struct resident_chemistry
             if (!item.membrane)
                 internal(slot, item.column) = item.initial;
         }
+        if (mitosis)
+            mitosis[slot] = mitotic_progression::seed(profile.mitosis, phase);
         if (replication)
         {
             const auto& parameters = profile.replication;
@@ -272,6 +286,32 @@ struct resident_chemistry
         if (damage)
             damage[slot] = {profile.damage.initial};
         reset_checkpoint(slot, type, phase, volume);
+    }
+
+    // No new lifetime, volume split, protein draw or apoptosis reset on a failed division.
+    PC_HOST_DEVICE void retain_genome(cell_slot slot, unsigned int type, unsigned int seed,
+                                     gpu_cell_id id, std::uint64_t event) const
+    {
+        const auto& profile = profiles[type];
+        replication[slot].start_round();
+        if (roundoff) roundoff[slot] = {};
+        for (auto i = profile.locus_first; i < profile.locus_end; ++i)
+            occupancy(slot)[loci[i].column].covered = 0;
+        const auto& f = profile.forks;
+        if (!f.enabled()) return;
+        if (f.loading.enabled())
+            f.loading.unload(internal(slot, f.loading.free_column), internal(slot, f.loading.loaded_column));
+        auto& sites = forks[slot];
+        const auto missing = sites.inherited_bp + sites.unresolved_bp;
+        sites = replication_forks::seed(f, false);
+        sites.inherited_bp = missing;
+        const auto bits = cell_random_bits(seed, event, id, 176, 0);
+        sites.arm((double(bits >> 32) + 0.5) * 0x1.0p-32);
+        if (labels) labels[slot] = {};
+        if (dormant_origins) dormant_origins[slot] = 0;
+        if (response) response[slot].retain_gaps();
+        if (handoff) handoff[slot] = {};
+        if (fork_recovery) fork_recovery[slot].finish();
     }
 
     PC_HOST_DEVICE void divide(cell_slot from, cell_slot to, unsigned int type,
@@ -353,9 +393,18 @@ struct resident_chemistry
         }
         if (replication)
         {
-            replication[from].split();
+            if (mitosis && profiles[type].mitosis.enabled())
+            {
+                const auto share = mitosis[from].split(mitosis[to]);
+                replication[from].segregate(replication[to], share);
+            }
+            else
+            {
+                replication[from].split();
+                replication[to] = replication[from];
+                if (mitosis) mitosis[to] = {};
+            }
             if (roundoff) roundoff[to] = roundoff[from] = {};
-            replication[to] = replication[from];
         }
         if (growth)
             growth[to] = growth[from].split();
@@ -427,6 +476,7 @@ struct resident_chemistry
         if (replication)
             replication[to] = replication[from];
         if (roundoff) roundoff[to] = roundoff[from];
+        if (mitosis) mitosis[to] = mitosis[from];
         if (damage)
             damage[to] = damage[from];
         if (forks)
@@ -490,6 +540,7 @@ struct resident_chemistry
             stream.column(dormant_origins, count);
         if (fork_recovery)
             stream.column(fork_recovery, count);
+        if (mitosis) stream.column(mitosis, count);
         if (variation)
             stream.column(variation, static_cast<std::size_t>(count) * variation_width);
     }

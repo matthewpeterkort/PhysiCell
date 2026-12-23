@@ -5,6 +5,7 @@
 #include "simulation/cell/replication_forks.h"
 #include "simulation/cell/intrinsic_apoptosis.h"
 #include "simulation/cell/binomial.h"
+#include "simulation/cell/mitosis.h"
 #include "simulation/cell/plate_attachment.h"
 #include "simulation/field/extracellular_reaction.h"
 #include "simulation/cell/cell_footprint.h"
@@ -28,6 +29,50 @@ TEST(ExtracellularBinding, HandlesCoincidentRootsReversibilityAndFinitePartners)
     const auto rest = binding_extent(1 - half, 2 - half, 0.5 + half, 0.2, 0.1, 0.5);
     EXPECT_NEAR(half + rest, binding_extent(1, 2, 0.5, 0.2, 0.1, 1), 2e-15);
     EXPECT_NEAR(binding_extent(10, 2, 0, 1e4, 0, 1), 2, 1e-12);
+}
+
+TEST(Mitosis, AttachmentTurnoverAndCorrectionHaveAnExactFiniteTimeTransition)
+{
+    const auto empty = spindle_interval::integrate(0, 0, 0.5, 1, 1);
+    EXPECT_EQ(empty.still_free, 1);
+    EXPECT_NEAR(empty.still_wrong, std::exp(-1.), 1e-12);
+    const auto capture = spindle_interval::integrate(2, 0, 0.25, 2, 0.5);
+    EXPECT_NEAR(capture.still_free, std::exp(-1.), 1e-12);
+    EXPECT_NEAR(capture.wrong_from_free, 0.25 * std::exp(-1.), 1e-12);
+    const auto cycle = spindle_interval::integrate(1.5, 0.5, 0.75, 0, 2);
+    EXPECT_NEAR(cycle.released, 0.25 * (1 - std::exp(-4.)), 1e-12);
+    EXPECT_NEAR(cycle.wrong_from_free, (1 - cycle.still_free) * 0.75, 1e-12);
+    EXPECT_NEAR(cycle.wrong_from_bound, (1 - cycle.released - std::exp(-1.)) * 0.75, 1e-12);
+}
+
+TEST(Mitosis, AFailedCleavageRetainsTheTemplateAndNondisjunctionPartitionsItOnce)
+{
+    mitosis_parameters p;
+    p.phase = 3;
+    p.reference_units = 8;
+    p.nondisjunction = 1;
+    p.daughter_gain = 1;
+    auto m = mitotic_progression::seed(p, p.phase);
+    ASSERT_TRUE(m.advance(spindle_interval::integrate(1000, 0, 0, 0, 1), 1, 1, 2, 3));
+    ASSERT_TRUE(m.resolve(p, 1, 3, 3));
+    EXPECT_EQ(m.outcome, mitotic_outcome::failed_cleavage);
+    EXPECT_EQ(m.units, 16);
+    EXPECT_FALSE(m.divides());
+    m.enter(p);
+    m.unattached = 0;
+    m.merotelic = 1;
+    ASSERT_TRUE(m.resolve(p, 1, 7, 3));
+    ASSERT_TRUE(m.divides());
+    mitotic_progression sister;
+    const auto share = m.split(sister);
+    EXPECT_EQ(m.units, 15);
+    EXPECT_EQ(sister.units, 17);
+    EXPECT_EQ(sister.target(p, 8), 17);
+    replication_state dna{32, 16}, other;
+    dna.segregate(other, share);
+    EXPECT_EQ(other.incorporated, 17);
+    EXPECT_EQ(dna.incorporated, 15);
+    EXPECT_EQ(dna.analog_incorporated + other.analog_incorporated, 16);
 }
 
 TEST(BinomialPartition, LargePoolModeMassMatchesIndependentLogFactorials)

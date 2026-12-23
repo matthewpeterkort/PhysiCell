@@ -18,6 +18,15 @@ struct fork_response_state
     real nascent{}, nascent_analog{}, released_analog{}, ordinary_bp{};
     fork_label::population polymerase_label{}, reverse_label{};
 
+    PC_HOST_DEVICE void retain_gaps()
+    {
+        fork_response_state next{};
+        next.inherited = inherited + gaps;
+        for (unsigned int i = 0; i < fork_parameters::auxiliary_count; ++i)
+            next.residual[i] = residual[i];
+        *this = next;
+    }
+
     PC_HOST_DEVICE real debt() const { return gaps + resected; }
     PC_HOST_DEVICE real waiting() const { return engaged + reversed + pending; }
 

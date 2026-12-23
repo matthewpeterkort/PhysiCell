@@ -16,7 +16,8 @@ inline constexpr double molecules_per_fmol = 602214076.0;
 enum class chemical_rate : unsigned char { constant, first_order, saturation, mass_action, enzyme };
 enum class reaction_cycle_state : unsigned char { any, cycling, quiescent };
 enum class regulator_source : unsigned char { species, substrate, pressure, dna_damage, replication_stress,
-                                               stalled_forks, inherited_loci, membrane_contacts, maintenance_shortfall, lesion, basal_traction };
+                                               stalled_forks, inherited_loci, membrane_contacts, maintenance_shortfall, lesion, basal_traction,
+                                               unattached_units, chromosome_imbalance, missegregated_units };
 
 struct chemical_regulator
 {
@@ -317,11 +318,22 @@ struct apoptosis_parameters
     PC_HOST_DEVICE bool enabled() const { return pore != no_chemical_index; }
 };
 
+struct mitosis_parameters
+{
+    unsigned int phase = no_chemical_index, link{}, g1{}, g1_link{}, reference_units{};
+    unsigned int cyclin_column = no_chemical_index;
+    real attachment{}, detachment{}, merotely{}, correction{}, nondisjunction{}, daughter_gain{}, failure{}, slip_below{};
+    regulator_range attachment_regulators{}, merotely_regulators{}, correction_regulators{}, failure_regulators{};
+
+    PC_HOST_DEVICE bool enabled() const { return reference_units != 0; }
+};
+
 struct chemical_profile
 {
     unsigned int species_first{}, species_count{}, reaction_first{}, reaction_count{}, substeps{1};
     unsigned int flux_first = no_chemical_index;
     replication_parameters replication;
+    mitosis_parameters mitosis;
     dna_damage_parameters damage;
     checkpoint_parameters checkpoint;
     fork_parameters forks;

@@ -317,6 +317,18 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(state.stress);
 		value(state.arrested);
 	}
+	if (snapshot.tracks_mitosis)
+	{
+		const auto& m = snapshot.mitosis[slot];
+		const auto& profile = snapshot.fork_profiles[snapshot.cell(slot).type];
+		value(m.units);
+		value(m.unattached);
+		value(m.merotelic);
+		value(m.errors);
+		value(m.imbalance(profile.mitosis));
+		value(static_cast<unsigned int>(m.outcome));
+		value(m.target(profile.mitosis, profile.replication.target));
+	}
 	if (snapshot.tracks_damage)
 		value(snapshot.dna_damage[slot].lesions);
 	if (snapshot.gates_entry)
@@ -333,7 +345,9 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(sites.restarted);
 		value(sites.collapsed);
 		value(sites.completed);
-		value(p.enabled() ? (profile.replication.target - snapshot.replication[slot].progress) / p.fmol_per_bp : 0);
+		const auto target = snapshot.tracks_mitosis ?
+			snapshot.mitosis[slot].target(profile.mitosis, profile.replication.target) : profile.replication.target;
+		value(p.enabled() ? (target - snapshot.replication[slot].progress) / p.fmol_per_bp : 0);
 		value(sites.unresolved_bp);
 		value(sites.inherited_bp);
 		value(sites.repaired_bp);

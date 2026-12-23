@@ -77,7 +77,14 @@ static KOKKOS_FUNCTION void resident_divide_cell(const resident_view& view, gpu_
     if (view.pressure)
         view.pressure[daughter_slot] = 0.0;
     if (view.nuclei)
+    {
         view.nuclei[daughter_slot] = 1;
+        if (view.chemistry.mitosis && view.chemistry.profiles[parent.type].mitosis.enabled())
+        {
+            view.nuclei[slot] = view.chemistry.mitosis[slot].units != 0;
+            view.nuclei[daughter_slot] = view.chemistry.mitosis[daughter_slot].units != 0;
+        }
+    }
     daughter.remove = false;
     if (view.types[parent.type].asymmetric)
     {
