@@ -16,11 +16,10 @@ struct live_cycle_control
     unsigned int forced_death = ~0u;
 };
 
-template<bool modulated = false>
 PC_HOST_DEVICE
 static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, const gpu_cycle_link* links,
                                                const gpu_death_choice* deaths, real dt, unsigned int seed,
-                                               std::uint64_t step, real cycle_multiplier = 1,
+                                               std::uint64_t step,
                                                const real* cycle_entry_rate = nullptr,
                                                live_cycle_control control = {})
 {
@@ -53,9 +52,6 @@ static gpu_lifecycle_result evaluate_lifecycle(const gpu_lifecycle_cell& cell, c
         auto rate = link.rate;
         if (cycle_entry_rate && result.death_model < 0 && i == phase.first_link)
             rate = *cycle_entry_rate;
-        if constexpr (modulated)
-            if (cell.first_death != cell.end_death && result.death_model < 0)
-                rate *= cycle_multiplier;
         const bool committed = result.death_model < 0 && i == control.committed_link;
         const auto transition = committed || (link.fixed_duration
             ? result.elapsed > (real(1) / rate) - real(0.5) * dt

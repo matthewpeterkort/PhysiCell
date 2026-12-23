@@ -17,7 +17,7 @@ bool advance_resident_cells(gpu_resident_cells& p, double diffusion_dt, double p
     if (phenotype_dt > 0.0)
         advance_phenotype(p, phenotype_dt, time);
     if (mechanics_dt > 0.0)
-        advance_mechanics(p, mechanics_dt, phenotype_dt > 0.0);
+        advance_mechanics(p, mechanics_dt);
     return phenotype_dt > 0 || mechanics_dt > 0 || p.view.extrusion || p.view.chemistry.forks || p.view.chemistry.apoptosis;
 }
 

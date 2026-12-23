@@ -22,7 +22,7 @@ HOST_INPUT = ("io/input/", "simulation/cell/input/", "simulation/field/input/", 
 HOST_SETUP = ("simulation/run/", "simulation/population/setup/", "simulation/intracellular/setup/", "simulation/field/setup/",
               "simulation/cell/metabolism/setup/", "simulation/cell/rules/setup/")
 MODEL = ("simulation/cell/model/", "simulation/intracellular/model/")
-DEVICE_SOURCES = ("gpu/", "extensions/device/", "simulation/field/device/", "simulation/spatial/",
+DEVICE_SOURCES = ("gpu/", "simulation/field/device/", "simulation/spatial/",
                   "simulation/population/", "simulation/intracellular/population/", "simulation/mechanics/population/")
 
 

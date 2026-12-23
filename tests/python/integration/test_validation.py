@@ -184,6 +184,12 @@ def test_models(model, tmp_path):
     cwd = ROOT
     if model == GLIOBLASTOMA:
         prepare(tmp_path / INPUTS)
+        config = Model.from_yaml(model, input_root=ROOT)
+        generated = tmp_path / "glioblastoma.yaml"
+        config.configure_initial_conditions(InitialConditions(positions=tmp_path / INPUTS / "tumor.csv"))
+        config.settings["cell_insertions"][0]["positions"] = str(tmp_path / INPUTS / "dose.csv")
+        generated.write_text(config.to_yaml())
+        model = generated
         cwd = tmp_path
     output = tmp_path / "unused"
     result = validate("--validate", model, "--run-dir", output, "--snapshots", "on", cwd=cwd)
@@ -648,25 +654,13 @@ def test_rule_aliases_share_one_target(tmp_path):
     assert "Duplicate signal nutrient for behavior cycle entry" in result.stderr
 
 
-@pytest.mark.parametrize(
-    "key,value",
-    [
-        ("exchange_after_kill", "gradual"),
-        ("direction_distribution", "uniform"),
-        ("max_motile_occupancy", "0"),
-        ("max_motile_occupancy", "-1"),
-    ],
-)
-def test_invalid_glioblastoma_options(tmp_path, key, value):
-    prepare(tmp_path / INPUTS)
-    model = tmp_path / "invalid.yaml"
-    config = yaml.load(GLIOBLASTOMA.read_text(), Loader=yaml.BaseLoader)
-    extension = config["extensions"]["glioblastoma"]
-    section = extension["tumor"] if key == "exchange_after_kill" else extension["car_t_cells"][0]
-    section[key] = value
-    model.write_text(yaml.safe_dump(config, sort_keys=False))
-    result = validate("--validate", model, cwd=tmp_path)
-    assert result.returncode != 0 and key in result.stderr, result
+def test_retired_model_extension_is_rejected(tmp_path):
+    source = tmp_path / "legacy.yaml"
+    source.write_text("extensions: {glioblastoma: {}}\n")
+    result = validate("--validate", source)
+    assert result.returncode != 0 and "Compiled model extensions have been removed" in result.stderr
+    with pytest.raises(ValueError, match="Compiled model extensions have been removed"):
+        Model.from_yaml(source)
 
 
 def test_imported_overrides_cannot_write_a_snapshot(tmp_path):

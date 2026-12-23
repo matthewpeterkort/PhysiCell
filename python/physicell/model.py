@@ -431,6 +431,8 @@ class Model:
 
     def validate(self) -> None:
         """Validate ATP coupling and protein references on effective cell definitions."""
+        if "extensions" in self.settings:
+            raise ValueError("Compiled model extensions have been removed. Remove extensions and use built-in model settings.")
         for definition in self.settings.get("cell_definitions", ()):
             chemistry = definition.get("phenotype", {}).get("intracellular_chemistry", {})
             if chemistry and "substeps" in chemistry:

@@ -25,8 +25,6 @@ static KOKKOS_FUNCTION real* resident_custom(const resident_view& view, cell_slo
 
 static KOKKOS_FUNCTION real resident_secretion_rate(const resident_view& view, cell_slot slot, unsigned int substrate)
 {
-    if (view.cells[slot].exchange_pending)
-        return 0;
     if (const auto* column = view.rates.column(substrate))
         return column[slot];
     const auto& cell = view.cells[slot];

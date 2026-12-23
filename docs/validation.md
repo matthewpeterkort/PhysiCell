@@ -18,10 +18,10 @@ The [notebook](../examples/glioblastoma/glioblastoma.ipynb) uses different input
 | `make check-analysis` | Host Python | Snapshot decoding, fixture generation and XML migration |
 | `python -m pytest -m 'not gpu' --ignore=tests/python/integration/test_validation.py` | Host Python | Analysis, input generation, comparison, and launch checks without a built simulator |
 | `make check-models` | Linux with the executable | Model parsing and capacity validation without a visible GPU |
-| `make check-gpu` | One NVIDIA GPU | Real kernels, coupled metabolism budgets, repeated runs, cell events, glioblastoma contacts, checkpoints, snapshots, host columns, and Python integration |
+| `make check-gpu` | One NVIDIA GPU | Real kernels, coupled metabolism budgets, repeated runs, cell events, checkpoints, snapshots, host columns, and Python integration |
 | `make BACKEND=sycl check-gpu` | One Intel GPU | The same integration suite using the [SYCL build](user-guide.md#intel-gpus-with-sycl). |
-| `make check-gpu-memcheck` | One NVIDIA GPU | Compute Sanitizer checks population storage, restart without snapshots, and docking before and after a kill |
-| `make check-multi-gpu` | Peer-connected GPUs | [Selected models](../tests/python/integration/test_multi_gpu.py) and the [glioblastoma treatment case](../tests/python/integration/test_glioblastoma.py) agree across device counts |
+| `make check-gpu-memcheck` | One NVIDIA GPU | Compute Sanitizer checks population storage and restart without snapshots |
+| `make check-multi-gpu` | Peer-connected GPUs | [Selected models](../tests/python/integration/test_multi_gpu.py) agree across device counts |
 | `make check-precision-gpu` | NVIDIA GPU | Actual CUDA results in both precisions against the same numerical bounds |
 
 `make check-kokkos` runs the shared component tests with CUDA by default or SYCL with `BACKEND=sycl`. The host reference tests run separately with `make check`. The CLI and Python extension share one position-independent engine build within `make check-gpu`. [CI](../.github/workflows/ci.yml) runs CUDA model validation with no visible GPU, checks host code with sanitizers and clang-tidy, and verifies Markdown links. The [ARC suite](../scripts/arc/check_gpu.sbatch) runs on hardware. The optional replay in `make check-gpu-parity` runs separately and requires a hash-pinned reference binary.

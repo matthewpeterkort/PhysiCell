@@ -21,7 +21,7 @@ void advance_spatial_mechanics(gpu_resident_cells& p, unsigned int blocks,
         const auto geometry = resident_fine_pairs(p, p.sorted_positions, cells);
         with_pair_parameters(p.view, [&](auto parameters) {
             if (!p.velocities.data())
-                return launch_mechanics<true, false, decltype(parameters)::value>(p, blocks, geometry, motion, mechanics_dt);
+                return launch_mechanics<true, decltype(parameters)::value>(p, blocks, geometry, motion, mechanics_dt);
             with_contact_observation(p.view,
                 [&](auto observe)
                 {

@@ -4,7 +4,6 @@
 #include "simulation/mechanics/population/force_dispatch.h"
 #include "simulation/mechanics/population/springs/links.h"
 #include "gpu/sort.h"
-#include "extensions/device/dispatch.h"
 #include "simulation/spatial/spatial_index.h"
 
 namespace BioFVM
@@ -18,7 +17,7 @@ void order_events(const std::uint64_t* input, std::uint64_t* keys,
     gpu::stable_sort_by_key(ExecutionSpace{}, keys, ordered, count);
 }
 
-void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phenotype_due)
+void advance_mechanics(gpu_resident_cells& p, real mechanics_dt)
 {
     const auto blocks = resident_blocks(p.work_rows);
     auto& field = p.field;
@@ -65,8 +64,6 @@ void advance_mechanics(gpu_resident_cells& p, real mechanics_dt, bool phenotype_
         advance_spatial_mechanics(p, blocks, motion, mechanics_dt);
     else
         advance_linked_mechanics(p, blocks, view, motion, mechanics_dt);
-    if (p.ordered_contacts)
-        p.extensions->contacts(extensions::ContactPhase(p, mechanics_dt, phenotype_due));
     if (p.detachments.data())
     {
         resident_propose_detachment(static_cast<std::size_t>(blocks) * resident_block, p.view, p.detachments.data(), mechanics_dt, p.mechanics_epoch);

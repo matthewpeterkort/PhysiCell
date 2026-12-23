@@ -29,7 +29,7 @@ void with_pair_parameters(const resident_view& view, Launch launch)
         launch(std::false_type{});
 }
 
-template<bool implicit, bool custom_motion, bool dynamic_parameters, class Geometry>
+template<bool implicit, bool dynamic_parameters, class Geometry>
 void launch_mechanics(gpu_resident_cells& p, unsigned int blocks, const Geometry& geometry,
                       const gpu_motion_step& motion, real mechanics_dt)
 {
@@ -43,7 +43,7 @@ void launch_mechanics(gpu_resident_cells& p, unsigned int blocks, const Geometry
                     p.cell_scope, blocks,
                     [&](const ExecutionSpace& space, auto first, auto count)
                     {
-                        resident_mechanics<implicit, custom_motion,
+                        resident_mechanics<implicit,
                                            decltype(observe)::value, decltype(attack)::value, dynamic_parameters>(
                             space, static_cast<std::size_t>(count) * resident_block, first, p.view, geometry,
                             p.velocities.data(), p.contact_counts, field.concentrations.data(), field.p.nx,
@@ -52,7 +52,7 @@ void launch_mechanics(gpu_resident_cells& p, unsigned int blocks, const Geometry
                             p.moved_slots, motion);
                     });
             };
-            if constexpr (!implicit && !custom_motion)
+            if constexpr (!implicit)
                 if (p.rule_driven_attacks)
                     return launch(std::true_type{});
             launch(std::false_type{});

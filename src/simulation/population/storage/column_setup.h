@@ -149,18 +149,6 @@ struct column_requirements
             if (profile.replication.death_rate && profile.replication.death_model < resident_death_models)
                 can_die[profile.replication.death_model] = true;
         }
-        const auto& requested = initial.extensions.needs;
-        nuclear_target |= requested.nuclear_target;
-        for (auto s : requested.secretion)
-        {
-            if (s >= substrates) throw std::invalid_argument("Extension requested an unknown secretion field");
-            mutable_secretion[s] = true;
-        }
-        for (unsigned int d = 0; d < resident_death_models; ++d)
-        {
-            can_die[d] |= requested.can_die[d];
-            mutable_death[d] |= requested.death_rates[d];
-        }
         for (const auto& type : initial.types)
         {
             bias |= initial.observation.snapshots && type.motile && type.motility.mode != gpu_motility_bias::none;

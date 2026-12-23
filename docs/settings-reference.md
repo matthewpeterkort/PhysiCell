@@ -147,14 +147,14 @@ For a rate-limited `replication` without an explicit fork program, two numerical
 Each distinct soluble chemical has its own entry in
 `microenvironment_setup.substrates`. Python and direct YAML use the
 same ordered list. The field count is resolved when preparing a model.
-Name-based rules, uptake, secretion, gas boundaries, extensions and
+Name-based rules, uptake, secretion, gas boundaries and
 membrane aliases follow the order in that run. Use the unchanged input
 for checkpoint replay. Reordering is a fresh run.
 
 The engine stores a concentration for every field in every voxel. It
 stores fixed secretion, saturation, uptake and export once per type and
 field. A mutable secretion field costs one extra scalar per reserved
-cell. Rules, compiled writers, asymmetric type changes and non-default
+cell. Rules, asymmetric type changes and non-default
 initial rates can require mutable columns. Both death columns are
 independent. Weighted chemotaxis reads its configured field weights on
 demand. Tracking every internalized substrate and enabling membrane
@@ -167,9 +167,6 @@ substrate.
 
 No changes to model files are required. Older checkpoints preserve
 their eight reserved secretion positions and death columns.
-Rebuild external native modules with these headers if they use the
-former C++ record layout. Compiled phenotype code continues to call
-`set_secretion` and `set_death_rate` using its declared indices.
 
 ### Assay medium schedule
 
@@ -1396,7 +1393,6 @@ Pressure and contacts come from the most recent mechanics pass. A contact count 
 - `options.gpu_mechanics_bin_width` accepts 10, 15 or 30 µm. The spatial traversal default is 10 µm. Ordered contacts use 30 µm.
 - `options.gpu_spring_degree` reserves a positive maximum number of links per slot. The engine rejects an explicit budget below the model requirement.
 - [Scheduled insertion](user-guide.md#schedule-cell-insertion) uses `cell_insertions[].{time,positions}`.
-- [Glioblastoma extension settings](user-guide.md#enable-the-glioblastoma-model-extension) live under `extensions.glioblastoma`.
 - [Launch settings](user-guide.md#launch-settings) cover capacity, GPU count, checkpoints, snapshot format and diagnostics.
 
 When adding support for an upstream setting, update its entry here and check the XML converter, host configuration reader and resident CUDA path. A converter accepting a setting is only the first of those checks.

@@ -45,7 +45,7 @@ struct resident_type
     hypoxia_response hypoxia;
     real matrix_guidance;
     bool motile, wall, asymmetric;
-    bool deferred_motility : 1;
+    bool : 1;
     bool observes_contacts : 1;
     bool apoptosis_first : 1;
     bool share_voxel_response : 1;
@@ -83,8 +83,9 @@ struct resident_cell_attributes
     bool outside : 1;
     bool divide : 1;
     bool remove : 1;
-    bool motility_suppressed : 1;
-    bool exchange_pending : 1;
+    // Keep the checkpoint bit position of attack_stop_pending.
+    bool : 1;
+    bool : 1;
     bool attack_stop_pending : 1;
 };
 

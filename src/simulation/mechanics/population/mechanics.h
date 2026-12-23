@@ -262,7 +262,7 @@ struct resident_mechanics_contact
     }
 };
 
-template <bool implicit_bins, bool custom_motion, bool observe_contacts, bool rule_driven_attack, bool dynamic_parameters, class Cell,
+template <bool implicit_bins, bool observe_contacts, bool rule_driven_attack, bool dynamic_parameters, class Cell,
           class Position, class Reach>
 static void resident_mechanics(const ExecutionSpace& space, std::size_t work_items, unsigned int first,
                                resident_view view, pair_geometry<Cell, Position, Reach> pairs,
@@ -303,8 +303,7 @@ static void resident_mechanics(const ExecutionSpace& space, std::size_t work_ite
             return;
         }
         auto& cell = view.cells[row];
-        if (!custom_motion || !view.types[cell.type].deferred_motility)
-            resident_update_motility(view, row, density, nx, ny, nz, voxels, spacing, dt, epoch);
+        resident_update_motility(view, row, density, nx, ny, nz, voxels, spacing, dt, epoch);
         gpu_pair_result result{};
         if (!implicit_bins && events && cell.death < 0)
         {

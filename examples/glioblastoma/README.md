@@ -1,12 +1,22 @@
 # Glioblastoma and CAR T cells in 3D
 
+[The runnable YAML demo](model.yaml) uses built-in, cell-type-based attacks.
+The [CSV rules](cell_rules.csv) control apoptosis as damage accumulates
+and necrosis as oxygen falls. The attack and response coefficients are
+illustrative. Antigen and oncoprotein values are retained for analysis.
+The demo omits antigen-gated docking, the custom kill event, and the
+compiled oxygen callback.
+
+The plots, measurements, and paper comparison below are **archived**
+results from the retired compiled model. Use [the archived revision](https://github.com/matthewpeterkort/PhysiCell/tree/7cffbe190729821be9cd7bc2e7affdc9510ece44) to reproduce them.
+
 [Open the executed notebook](glioblastoma.ipynb) to compare two CAR T-cell schedules over 21 simulated days. You can [rerun the analysis](#rerun-the-analysis) on a laptop using the saved trials.
 
 [![PyVista rendering of the reconstructed tissue on day 21 and a magnified 40 µm central slab](results/pbt025-day21.png)](glioblastoma.ipynb)
 
 **Day 21, simultaneous dosing, seed 17, 21.5 µm spring break distance.** The left panel shows all 66,421 cell centers in the reconstructed PBT025 tissue. The right panel looks down through the central 40 µm. Teal marks live marker-positive tissue, gray marker-negative tissue, gold dying tissue and red CAR T cells. [Explore the 3D data](#inspect-the-tissue-in-3d).
 
-## What this reproduces
+## Archived comparison
 
 The [PBT025 reconstruction](#reconstruct-the-mixed-tissue) uses the marker layout in [Li et al., Figure 2](https://pmc.ncbi.nlm.nih.gov/articles/PMC12873299/#Fig2). It starts with 80,000 tissue cells, **37,110 of which are positive for at least one marker**. Both schedules introduce 100 CAR T cells for each of three antigens. The [model](model.yaml) disables tumor division, as in the [released treatment configuration](https://github.com/tony1747/Physicell_Project/blob/ad79b80264541862905fd8916fea85349151ecdf/config/PhysiCell_settings_025default1.xml#L159-L169).
 
@@ -22,7 +32,11 @@ Shuffling the same marker profiles across sites lowered removal in every pair, b
 
 ### Default synthetic benchmark
 
-The [default input generator](prepare.py) assigns random marker profiles to 8,000 sites and repeats the layer ten times. The current [demo model](model.yaml) breaks existing springs at 21.5 µm and allows new attachments within 18 µm. The 21.5 µm default rounds the cutoff measured in a CPU reconstruction. The paper's original run cutoff is unknown. The projections below use the current default. The recorded performance measurements used the same inputs with the earlier 18 µm spring break distance. [Cutoff comparison](../../docs/glioblastoma-validation.md#cpu-and-cuda-checks)
+The [input generator](prepare.py) assigns random marker profiles to 8,000
+sites and repeats the layer ten times. The archived projections use a
+21.5 µm spring break distance, rounded from a CPU reconstruction. The
+archived performance measurements use 18 µm.
+[Cutoff comparison](../../docs/glioblastoma-validation.md#cpu-and-cuda-checks)
 
 ![Tumor density and CAR T-cell positions in the synthetic tissue on days 1, 7 and 21](results/tissue.png)
 
@@ -124,7 +138,7 @@ cells.save("day21.vtp")
 
 ## Rerun the simulation
 
-These commands run the synthetic benchmark. To compare schedules, build the executable and follow [Reconstruct the mixed tissue](#reconstruct-the-mixed-tissue).
+These commands run the YAML demo. To construct the same input schedules, follow [Reconstruct the mixed tissue](#reconstruct-the-mixed-tissue).
 
 From the repository root on a Linux CUDA host, use a fresh run directory and leave at least 1 GiB free. Install the Python package for the [snapshot reader](../../docs/user-guide.md#read-saved-cells-and-fields). For the A40 build, use `sm_86` in place of `sm_80`.
 
@@ -149,13 +163,13 @@ sbatch --partition=a100 --gpus=a100:1 --time=00:20:00 --cpus-per-task=8 \
     --capacity 100000 --snapshots on --snapshot-format legacy
 ```
 
-For the three-seed CPU and A100 comparison, use a copy of the synthetic model with `max_time: 59.995`, `--snapshots off` and a fresh run directory per seed. The half-step offset gives exactly 6,000 updates under the inclusive loop. The three seeds change simulation draws while keeping the input files fixed. The two engines use different random streams. In three trials at one hour the CPU marked 214–223 tumor cells dead and CUDA marked 191–209. These checks do not establish statistical equivalence.
+For the historical three-seed CPU and A100 comparison, use a copy of the archived model with `max_time: 59.995`, `--snapshots off` and a fresh run directory per seed. The half-step offset gives exactly 6,000 updates under the inclusive loop. The three seeds change simulation draws while keeping the input files fixed. The two engines use different random streams. In three trials at one hour the CPU marked 214–223 tumor cells dead and CUDA marked 191–209. These checks do not establish statistical equivalence.
 
 For the separate fixed-seed output comparison, use seed 17, the same one-hour horizon and a full-data interval of 30 minutes. Run once to warm up, then measure five fresh processes for each output mode. The enabled cases write the initial, 30-minute, 60-minute and final states. The 60-minute and final outputs cover the same step.
 
 ## Reconstruct the mixed tissue
 
-Build `project_gpu` as described [above](#rerun-the-simulation). The optional [PBT025 generator](pbt025.py) reads the upper-left panel of [Figure 2](https://pmc.ncbi.nlm.nih.gov/articles/PMC12873299/#Fig2) from a local copy of the [version 1 article PDF](https://pmc-oa-opendata.s3.amazonaws.com/PMC12873299.1/PMC12873299.1.pdf). From the repository root, use Poppler's `pdfimages` to extract the original JPEG. The generator verifies the marker layout and writes a separate model under `output/glioblastoma/pbt025`.
+The generator uses the current YAML behavior. To reproduce the archived simulation results, run the generator from the archived revision. Build `project_gpu` as described [above](#rerun-the-simulation). The optional [PBT025 generator](pbt025.py) reads the upper-left panel of [Figure 2](https://pmc.ncbi.nlm.nih.gov/articles/PMC12873299/#Fig2) from a local copy of the [version 1 article PDF](https://pmc-oa-opendata.s3.amazonaws.com/PMC12873299.1/PMC12873299.1.pdf). From the repository root, use Poppler's `pdfimages` to extract the original JPEG. The generator verifies the marker layout and writes a separate model under `output/glioblastoma/pbt025`.
 
 ```sh
 python3 -m venv .venv
@@ -174,14 +188,10 @@ case_dir="output/glioblastoma/pbt025/$schedule-$seed"
 
 Set `schedule=sequential` for groups on days 0, 7, and 14. Use `schedule=shuffled` to keep simultaneous dosing and permute complete marker profiles. Repeat with the seeds in [pbt025.csv](results/pbt025.csv) to compare means. Use a fresh output directory for each repeat. To submit the generated model on ARC, follow the [Slurm instructions](../../docs/arc.md#run-the-21-day-glioblastoma-example).
 
-The generator copies the current 21.5 µm spring break distance from the [demo model](model.yaml). The trials in [pbt025.csv](results/pbt025.csv) and the reduction table above used 18 µm. To reproduce them, set the earlier value in the generated model after running the generator and before validating it. See the [cutoff comparison](../../docs/glioblastoma-validation.md#cpu-and-cuda-checks) for why the default changed.
-
-```sh
-sed -i.bak 's/^\( *break_distance:\) 21\.5$/\1 18.0/' "$case_dir/model.yaml"
-grep -n 'break_distance' "$case_dir/model.yaml"
-```
-
-The simulation seed changes the stochastic trajectory. The generator fixes the marker assignment seed at 1801 and the shuffle seed at 1701. Marker strengths use the midpoints of the reported five-unit bins and 90 for the highest bin. All cases use the same 300 distinct sites near the center.
+In the archived revision, the generator used a 21.5 µm spring break
+distance. Set `break_distance` to 18 µm in that revision to reproduce the
+configuration used for [the saved trials](results/pbt025.csv).
+[Cutoff comparison](../../docs/glioblastoma-validation.md#cpu-and-cuda-checks)
 
 ## Count marker-positive cells
 

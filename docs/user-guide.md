@@ -66,7 +66,7 @@ This standalone simulator implements a subset of [PhysiCell 1.14.2](https://gith
 | --- | --- |
 | Regular 2D and 3D Cartesian grids with [model-sized substrate tables](settings-reference.md#field-capacity), fixed-concentration faces, and optional per-cell substrate tracking | Fixed interior field nodes |
 | Standard cell cycles, apoptosis, necrosis, built-in motility, springs, and cell interactions | Custom C++ callbacks and intracellular plug-ins |
-| Scheduled cell insertion and the compiled glioblastoma model | Loading arbitrary device extensions at runtime |
+| Scheduled cell insertion and configurable cell attacks | Model-specific compiled extensions |
 | [CBHG v3 cell behavior rules](settings-reference.md#cell-behavior-rules), including substrate exchange, cycle rates, custom data, mechanics, and cell interactions | Other rule protocols |
 | YAML models, CSV cell positions, CSV or MAT initial fields, compact and legacy snapshot layouts | Native XML loading, MultiCellDS output, direct PhysiCell Studio integration |
 
@@ -115,56 +115,12 @@ The engine inserts a batch before transport, phenotype, and mechanics for that s
 
 The default capacity includes every configured batch and the usual division headroom. When setting `--capacity` explicitly, leave room for the largest expected live population, including inserted cells and daughters. A batch that exceeds available capacity fails before any of its cells are inserted.
 
-### Enable the glioblastoma model extension
+### Run the glioblastoma example
 
-The compiled CUDA extension adds oxygen-dependent tumor proliferation and necrosis, immunostimulant secretion, and antigen-specific CAR T-cell docking and killing. Define the named substrates, cell types, and custom scalars in the same model. The default build includes the extension.
-
-The [21-day example](../examples/glioblastoma/README.md) uses the same [model settings](../examples/glioblastoma/model.yaml) for the synthetic benchmark and the reconstructed PBT025 tissue. Both disable tumor division and use antigen levels on a 0 to 100 scale. The following smaller example illustrates the YAML structure with a normalized antigen scale and one CAR T-cell type.
-
-```yaml
-extensions:
-  glioblastoma:
-    break_distance: 18
-    tumor:
-      type: tumor
-      oxygen: oxygen
-      stimulant: immunostimulatory factor
-      oncoprotein: oncoprotein
-      proliferation_threshold: 5
-      proliferation_saturation: 38
-      necrosis_threshold: 5
-      necrosis_max: 2.5
-      necrosis_rate: 0.0028
-      deterministic_necrosis: false
-      stimulant_secretion: 10
-      exchange_after_kill: phenotype_refresh
-    car_t_cells:
-      - type: egfr_car
-        antigen: EGFR_antigen_level
-        antigen_threshold: 0.25
-        antigen_saturation: 1
-        min_attachment_distance: 8
-        max_attachment_distance: 18
-        attachment_rate: 0.1
-        kill_rate: 0.025
-        attachment_lifetime: 60
-        max_motile_occupancy: 8
-        direction_distribution: uniform_polar_angle
-```
-
-Distances use the model's spatial units. Rates and lifetimes use its simulation clock. Give each CAR T-cell type enabled single-substrate chemotaxis toward the stimulant. Configure elasticity under each cell type's mechanics and the stimulant's secretion target under the tumor's substrate settings. Supply antigen and oncoprotein as non-conserved tumor scalars. Type defaults work for uniform values. Initial cell CSV columns such as `custom:oncoprotein` and `custom:EGFR_antigen_level` allow heterogeneous tumors.
-
-Disable automated springs, generic cell interactions, transformations and asymmetric division for this extension. Each CAR T cell can dock to one tumor cell. Set `options.gpu_spring_degree` to cover the largest number of simultaneous attachments to a tumor cell. It defaults to 16, and exceeding the reserved degree fails the run. With 32-bit slots that reserves 68 bytes of attachment storage per slot, including the link count. You can dose multiple CAR T-cell types using scheduled insertion.
-
-The extension uses the first eligible tumor in the actor's mechanics voxel, including when the attachment draw fails. It resolves competing events in resident slot order. Set `break_distance` explicitly because the published code takes the cutoff from whichever cell first invokes its contact callback.
-
-| Optional setting | Default | Effect in the example |
-| --- | --- | --- |
-| CAR T-cell `max_motile_occupancy` | No limit | A voxel with more than eight cells, counting the CAR T cell itself, suppresses active movement. The cell can still dock and mechanical forces can still move it. |
-| CAR T-cell `direction_distribution` | `uniform_sphere` | `uniform_polar_angle` draws the polar angle uniformly. This gives the poles more weight than sampling uniformly over the sphere. |
-| Tumor `exchange_after_kill` | `immediate` | `phenotype_refresh` retains the previous exchange coefficients for a kill between phenotype updates. Death and the rates reported in snapshots change immediately. A kill on a phenotype step uses the new rates right away. |
-
-The `is_motile` column reflects suppression at the last mechanics update. Distinguish it from passive motion and the speed of an active cell. See [glioblastoma model validation](glioblastoma-validation.md) for the reference behavior, measured outcomes, and remaining uncertainties.
+The [glioblastoma example](../examples/glioblastoma/README.md) combines
+scheduled cell insertion, chemotaxis, built-in attacks, and CSV behavior
+rules. The archived reference used a compiled docking model. Inputs with
+an `extensions` section now produce a validation error.
 
 ## Python interface
 
@@ -257,7 +213,7 @@ Typed reads describe explicitly configured fields. They return detached values a
 
 For nutrient uptake, configure `Metabolism` with a `MichaelisMenten` value for each named nutrient. The [metabolism examples](../examples/metabolism/README.md) show how to change the uptake maximum, keep other kinetics and read each cell's uptake from a snapshot. Add `Glycolysis` with explicit substrate names to couple product release to uptake, or use `Conversion` for a generic ratio. All rates, names and stoichiometry are caller inputs.
 
-The `model.settings` dictionary holds the engine settings. Use it for options such as cell rules, boundary conditions, and extension settings. Use the [settings reference](settings-reference.md) for the dictionary keys. Typed constructor arguments take precedence over the corresponding dictionary entries. Imported scalar values in the dictionary are strings. Properties such as `model.duration` return numbers.
+The `model.settings` dictionary holds the engine settings. Use it for options such as cell rules and boundary conditions. Use the [settings reference](settings-reference.md) for the dictionary keys. Typed constructor arguments take precedence over the corresponding dictionary entries. Imported scalar values in the dictionary are strings. Properties such as `model.duration` return numbers.
 
 Use a new output directory for each simulation. The directory contains `model.yaml` with the settings passed to the engine and `run.json` with the run summary. The engine writes diagnostics to the Python process's console. The saved YAML records absolute paths for the engine's input CSV and field files. Keep those inputs available when resuming from a checkpoint.
 

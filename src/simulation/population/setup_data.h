@@ -8,7 +8,6 @@
 #include "simulation/intracellular/device/profile.h"
 #include "simulation/population/lifecycle/seeding/initial_measurement.h"
 #include "simulation/mechanics/plate/parameters.h"
-#include "extensions/plan.h"
 
 #include <algorithm>
 #include <cmath>
@@ -92,7 +91,6 @@ struct Population_Setup
     std::vector<real> transformations, asymmetric_probabilities;
     std::vector<real> custom_defaults, custom_values;
     std::vector<unsigned char> conserved_custom;
-    extensions::Plan extensions;
     unsigned int mechanics_voxels = 0;
     unsigned int stencil_size = 0;
     struct Observation
@@ -115,7 +113,7 @@ struct Population_Setup
     // Contact events and spring limits observe the original bucket order.
     bool linked_mechanics() const
     {
-        return extensions.needs.spring_degree || interactions_enabled || (springs_enabled && spring_degree);
+        return interactions_enabled || (springs_enabled && spring_degree);
     }
 
     bool polarized() const

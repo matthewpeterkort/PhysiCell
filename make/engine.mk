@@ -89,11 +89,6 @@ export STAMP_CPPFLAGS STAMP_PRECISION STAMP_HOST_COMPILE STAMP_DEVICE_COMPILE
 export STAMP_YAML_CFLAGS STAMP_PYTHON_CFLAGS STAMP_HOST_LINK STAMP_DEVICE_LINK
 export STAMP_GPU_LIBS STAMP_YAML_LIBS STAMP_LDFLAGS STAMP_LDLIBS
 
-# Each directory supplies model.h and device.h. An empty list builds the core alone.
-EXTENSIONS ?= $(patsubst %/model.h,%,$(wildcard extensions/*/model.h))
-MODULE_DIRS := $(sort $(patsubst %/,%,$(EXTENSIONS)))
-MODULE_SOURCES := $(foreach dir,$(MODULE_DIRS),$(wildcard $(dir)/*.cpp))
-CATALOG := $(BUILD)/compiled_extensions.h
 FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/simulation/field/host/*.cpp))
 CELL_INPUT_DIRS := src/simulation/cell/input \
     $(addprefix src/simulation/cell/input/,expression fate metabolism replication rules) \
@@ -103,8 +98,8 @@ SETUP_DIRS := src/simulation/population/setup src/simulation/field/setup \
     src/simulation/cell/metabolism/setup src/simulation/cell/rules/setup
 HOST_DIRS := src/simulation/cell/model $(CELL_INPUT_DIRS) $(SETUP_DIRS) \
     src/simulation/population/input src/simulation/field/input src/simulation/run src/simulation/run/input \
-    src/io/input src/io/snapshot src/io/checkpoint src/extensions src/simulation/numerics
-APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard $(addsuffix /*.cpp,$(HOST_DIRS))) $(MODULE_SOURCES))
+    src/io/input src/io/snapshot src/io/checkpoint src/simulation/numerics
+APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard $(addsuffix /*.cpp,$(HOST_DIRS))))
 MAIN := $(BUILD)/src/main.o
 KOKKOS_COMPONENTS := $(BUILD)/tests/cpp/components/components.o
 GPU_RUNTIME := $(BUILD)/src/gpu/context.o $(BUILD)/src/gpu/$(BACKEND)/context.o \
@@ -113,7 +108,7 @@ FIELD_DIRS := src/simulation/field/device $(addprefix src/simulation/field/devic
 POPULATION_DIRS := src/simulation/spatial src/simulation/population \
     $(addprefix src/simulation/population/,lifecycle lifecycle/lineage lifecycle/removal lifecycle/seeding \
     output/capture output/restart phenotype transport transport/membrane) \
-    src/simulation/intracellular/population src/simulation/mechanics/population src/extensions/device
+    src/simulation/intracellular/population src/simulation/mechanics/population
 KOKKOS_FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard $(addsuffix /*.cpp,$(FIELD_DIRS))))
 KOKKOS_POPULATION := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard $(addsuffix /*.cpp,$(POPULATION_DIRS))))
 KOKKOS_ENGINE := $(KOKKOS_POPULATION) $(KOKKOS_FIELD) $(GPU_RUNTIME)
@@ -165,27 +160,6 @@ $(HOST_STAMP) $(DEVICE_STAMP) $(PYTHON_STAMP) $(HOST_LINK_STAMP) $(DEVICE_LINK_S
 	    if test -f "$@"; then sleep 1; touch "$$tmp"; fi; \
 	    mv -f "$$tmp" "$@"; \
 	fi
-
-# Only the configuration and launch translation units see the selected model types.
-EXTENSION_OBJECTS := $(BUILD)/src/extensions/registry.o \
-    $(BUILD)/src/simulation/mechanics/population/advance.o $(BUILD)/src/simulation/population/phenotype/advance.o
-$(EXTENSION_OBJECTS): $(CATALOG)
-$(EXTENSION_OBJECTS): CPPFLAGS += -I. -I$(BUILD)
-
-empty :=
-space := $(empty) $(empty)
-comma := ,
-MODULE_TYPES := $(addsuffix ::Model,$(notdir $(MODULE_DIRS)))
-.PHONY: force-catalog
-$(CATALOG): force-catalog
-	@mkdir -p $(@D)
-	@{ for dir in $(MODULE_DIRS); do \
-	       echo "#include \"$$dir/model.h\""; \
-	       echo '#ifdef PHYSICELL_KOKKOS'; echo "#include \"$$dir/device.h\""; echo '#endif'; \
-	   done; \
-	   echo 'namespace BioFVM::extensions { using Installed = Catalog<$(subst $(space),$(comma) ,$(MODULE_TYPES))>; }'; \
-	} > $@.tmp
-	@cmp -s $@.tmp $@ && rm -f $@.tmp || mv -f $@.tmp $@
 
 $(BUILD)/%.o: %.cpp $(ENGINE_RULES) $(HOST_STAMP)
 	@mkdir -p $(@D)

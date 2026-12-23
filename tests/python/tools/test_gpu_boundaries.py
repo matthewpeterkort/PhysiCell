@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "src"
 GPU = SRC / "gpu"
 BACKENDS = (GPU / "cuda", GPU / "sycl")
-PORTABLE_SOURCE = (SRC / "simulation", SRC / "extensions", ROOT / "extensions", ROOT / "tests/cpp/components")
+PORTABLE_SOURCE = (SRC / "simulation", ROOT / "tests/cpp/components")
 
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[">]')
 VENDOR = re.compile(

@@ -15,7 +15,6 @@
 #include "simulation/cell/model/cell_definitions.h"
 #include "simulation/cell/model/signal_behavior.h"
 #include "io/checkpoint/input_fingerprint.h"
-#include "extensions/model.h"
 #include "simulation/run/input/settings.h"
 #include "simulation/population/setup/host_random.h"
 #include "io/input/yaml_config.h"
@@ -114,6 +113,8 @@ struct Run_Model
         before_read(path);
         Config_File config(path);
         const auto model = config.root();
+        if (model.get("extensions"))
+            throw std::invalid_argument("Compiled model extensions have been removed. Remove extensions and use built-in model settings.");
         configure_run(model, settings, field, random);
         auto tissue = configure_initial_tissue(model, settings.cells_per_type);
         // Preserve the checkpoint fingerprint's established input order.
@@ -130,7 +131,6 @@ struct Run_Model
         finish_phase("host_field");
         auto signals = configure_cell_model(model, field, definitions);
         setup_cell_rules(model.get("cell_rules"), signals, definitions, before_read);
-        settings.extensions = extensions::configure({model.get("extensions"), definitions, field});
         auto insertions = Insertion_Schedule::load(model.get("cell_insertions"), field, definitions, settings, inputs);
         finish_phase("cell_types");
         return {std::move(signals), std::move(tissue), std::move(insertions)};

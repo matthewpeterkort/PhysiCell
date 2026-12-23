@@ -1,6 +1,5 @@
 #pragma once
 
-#include "extensions/plan.h"
 #include "io/snapshot/flux_projection.h"
 #include "simulation/mechanics/plate/parameters.h"
 #include <vector>
@@ -49,6 +48,5 @@ struct PhysiCell_Settings
     unsigned int gpu_mechanics_bin_width = 10;
     std::optional<unsigned int> gpu_spring_degree;
     std::size_t cells_per_type = 0;
-    BioFVM::extensions::Plan extensions;
 };
 }

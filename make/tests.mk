@@ -105,15 +105,13 @@ check-gpu-with-bindings: check-kokkos $(BUILD)/test_repeated_runs_gpu python-ext
 		tests/python/integration/test_culture_run.py tests/python/integration/test_delivery_run.py tests/python/integration/test_well_geometry.py \
 		tests/python/integration/test_reservoir_run.py tests/python/integration/test_gene_expression_run.py tests/python/integration/test_mitosis_run.py \
 		tests/python/integration/test_intracellular_chemistry_run.py tests/python/integration/test_protein_synthesis_run.py \
-		tests/python/integration/test_well_workloads.py tests/python/integration/test_compartments.py tests/python/integration/test_feedback.py \
-		tests/python/integration/test_glioblastoma.py -k "not peer_treatment"
+		tests/python/integration/test_well_workloads.py tests/python/integration/test_compartments.py tests/python/integration/test_feedback.py
 
 check-gpu-memcheck: project_gpu
-	$(PYTEST) --require-gpu --memcheck tests/python/integration/test_column_storage.py tests/python/integration/test_checkpoint.py::test_restart_without_snapshots \
-		tests/python/integration/test_glioblastoma.py::test_docking_before_and_after_a_kill
+	$(PYTEST) --require-gpu --memcheck tests/python/integration/test_column_storage.py tests/python/integration/test_checkpoint.py::test_restart_without_snapshots
 
 check-multi-gpu: project_gpu
-	$(PYTEST) --require-gpu --gpus $(PEERS) tests/python/integration/test_multi_gpu.py tests/python/integration/test_glioblastoma.py::test_peer_treatment
+	$(PYTEST) --require-gpu --gpus $(PEERS) tests/python/integration/test_multi_gpu.py
 
 check-gpu-parity:
 	PYTHONPATH="tests/python$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTHON) -c 'from resident_cases import linked_reference; linked_reference()'

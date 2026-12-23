@@ -201,7 +201,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	value(rule_rate(resident_behavior::detachment_rate, 0, mechanics.detachment_rate));
 
 	// Motility, secretion, and molecular state
-	value(motility.is_motile && !dead && !row.motility_suppressed);
+	value(motility.is_motile && !dead);
 	value(rule_rate(resident_behavior::persistence_time, 0, motility.persistence_time));
 	value(row.speed);
 	buffer_array(row.bias_direction, 3);
@@ -215,7 +215,7 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	{
 		const auto base = real(secretion.secretion_rates[s]);
 		const bool dynamic = !snapshot.secretion_rates.empty() && !snapshot.secretion_rates[s].empty();
-		value(row.exchange_pending ? real(0) : dynamic ? snapshot.secretion_rates[s][slot] : dead ? real(0) : base);
+		value(dynamic ? snapshot.secretion_rates[s][slot] : dead ? real(0) : base);
 	}
 	const auto* exchange = !initial_phenotype && row.substrate_profile ?
 	    snapshot.substrate_profiles->data() + static_cast<std::size_t>(row.substrate_profile - 1) * substrates : nullptr;

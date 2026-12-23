@@ -141,7 +141,6 @@ The [runtime](../src/gpu/context.cpp) initializes Kokkos on the first simulation
 The source tree groups simulated systems under [simulation](../src/simulation).
 [I/O](../src/io) owns shared readers and file formats.
 [GPU](../src/gpu) owns backend operations.
-[Extensions](../src/extensions) owns the extension API, registry, and dispatch.
 
 Start in [intracellular](../src/simulation/intracellular) for reaction inputs, model
 records, packing, device calculations, pool state and population dispatch.
@@ -177,7 +176,6 @@ The table below connects each configuration reader and packing step to its cell-
 | Change peer memory or how work is split across GPUs | [Device group](../src/gpu/multi_gpu/device_group.h) for dispatch and synchronization. |
 | Change how cells are grouped and moved between devices | [Voxel sort](../src/simulation/spatial/voxel_sort.h) and [row exchange](../src/simulation/spatial/row_exchange.h) partition population work. |
 | Change saved results or restart state | [Snapshot output](../src/io/snapshot/snapshot.h) for results. [Run checkpoint code](../src/simulation/run/run.cpp) and [device checkpoint transfer](../src/simulation/population/output/restart/checkpoint.cpp) for restart. |
-| Add one-off model behavior | [Extension authoring guide](../extensions/glioblastoma/README.md#add-a-one-off-model). |
 
 ## Kokkos source layout
 
@@ -200,16 +198,7 @@ The [field](../src/simulation/field/device.h) and [population](../src/simulation
 - [Resident state](../src/simulation/population/state.h) owns device buffers. Each kernel receives a non-owning view. A [move-only buffer](../src/gpu/device_buffer.h) owns a Kokkos View or a striped peer allocation. Replacing scratch storage discards its previous contents.
 - [Population](../src/simulation/population) coordinates a timestep. [Storage](../src/simulation/population/storage) manages cell columns, [phenotype](../src/simulation/population/phenotype) evaluates cell behavior and rules, and [mechanics](../src/simulation/mechanics/population) computes forces and interactions. [Output](../src/simulation/population/output) captures device state for snapshots, diagnostics and checkpoints.
 - [Lifecycle](../src/simulation/population/lifecycle/commit.h) reserves IDs for independent births in dense parent order. Removal fills holes from the old tail in parallel, following the same permutation as sequential swap removal. When a cell changes slots, [bin membership](../src/simulation/spatial/bin_membership.h) and [spring links](../src/simulation/mechanics/population/springs/links.h) preserve its relationships.
-- The [glioblastoma extension](../extensions/glioblastoma) adds a specialized oxygen response and three contact passes. Model setup resolves the substrate, cell type and custom scalar names once. The extension uses existing spring links and borrows the moved-slot and bin-key buffers until movement starts. Two bits in the existing cell record track suppressed motility and pending exchange updates. The [model settings](user-guide.md#enable-the-glioblastoma-model-extension) control both behaviors.
 - [Test adapters](../tests/cpp/components) run isolated batches on any Kokkos backend or the independent host reference. Only the test targets link them.
-
-## Compiled model extensions
-
-The [build](../Makefile) discovers directories under `extensions/` that contain `model.h`. Use `make EXTENSIONS=` for a core-only executable or `make EXTENSIONS="extensions/glioblastoma"` to select modules explicitly. The [registry](../src/extensions/registry.cpp) enables the modules requested under `extensions` in YAML. Unknown names and competing writers for a single rate are configuration errors.
-
-Each directory defines `BioFVM::extensions::<directory>::Model` in `model.h` and `Model::Device` in `device.h`. The [host contract](../src/extensions/model.h) lets a module resolve names and request rate columns and contacts before allocation. The device object owns its per-run device buffers. Its trivially copyable `phenotype` rule receives a [cell view](../src/extensions/device/phenotype.h) inside the existing phenotype kernel. Active rules multiply their live-cycle factors in sorted module directory order.
-
-One module can own ordered contacts. Its [contact phase](../src/extensions/device/contacts.h) dispatches work after pair forces and before movement. It may borrow the two scratch arrays only for that phase. The engine owns the buffers, peer coordination, and the time step. The [glioblastoma device binding](../extensions/glioblastoma/device.h) implements this contract. The synthetic and reconstructed tissues use the same extension. Their [inputs and validation endpoints](glioblastoma-validation.md) differ.
 
 ## Numerics and precision
 
@@ -254,13 +243,7 @@ The [launcher](../src/gpu/multi_gpu/device_group.h) divides independent blocks a
 
 The [attack graph](../src/simulation/mechanics/population/attacks/graph.h) indexes attackers by target. Removal and slot relocation visit the attacks on that cell. Ending an attack updates its spring during the serial commit. Only attack-enabled models allocate the index.
 
-An edge can persist for several reasons. Ending an attack releases its ownership while automatic adhesion or extension docking can keep the same spring. Only models with multiple spring owners allocate ownership flags. Attack-only interactions batch damage by target and preserve actor ID order within each target. Models with ingestion or fusion use the ordered interaction commit because an earlier actor can remove a later one.
-
-For [CAR T-cell contacts](../extensions/glioblastoma/contacts.h), each tumor owns the changes to its links on whichever GPU processes its row. This relies on each CAR T cell binding at most one tumor. Each parallel pass finishes on all participating GPUs before the next begins.
-
-1. Process current springs in their stored order. Remove overstretched links in actor slot order. Record the earliest lethal actor and queue releases from killing or expiry.
-2. Free actors search their voxel. A tumor killed by an earlier actor is already ineligible. A failed draw on the first eligible tumor ends the search. Successful actors add their proposals to the target's list.
-3. Each tumor applies its own changes in actor slot order and enters apoptosis at most once. Ordering the changes preserves the link order used for subsequent forces, including when a release swaps in the last link.
+An edge can persist for several reasons. Ending an attack releases its ownership while automatic adhesion can keep the same spring. Only models with multiple spring owners allocate ownership flags. Attack-only interactions batch damage by target and preserve actor ID order within each target. Models with ingestion or fusion use the ordered interaction commit because an earlier actor can remove a later one.
 
 Fixed faces use the launcher’s primary scope between joined sweeps. Scheduled insertion also uses primary scope. The population backs the new rows, initializes them, appends any linked-bin entries in row order, and then publishes the new cell count. Both phases can write mapped pages on peers. The next transport step rebuilds its index using the new count.
 
@@ -282,7 +265,7 @@ Multiple GPUs use that buffer for every spatial pass. On one GPU, [FP32 setup](.
 
 Between mechanics passes the same buffer can hold [secretion inputs](../src/simulation/population/transport/supply/secretion.h) in diffusion voxel order. A phenotype or mechanics update invalidates the cached volume, type and live status. A single GPU skips filling the cache when the current step would immediately invalidate it. Mutable rates still come from the owning cell. Contact capture retains its own pre-move geometry.
 
-Ordered contact extensions use the same velocity buffer between mechanics passes. The engine precomputes finite force strengths for each pair of cell types. In FP32, the [neighbor loop](../src/simulation/mechanics/contact/forces.h) can reject a pair if the largest separation along any axis exceeds the cell's extent plus the other voxel's maximum extent. Each extent includes both the cell radius and the adhesion reach. The remaining neighbors keep their original traversal order and full 3D distance test.
+The engine precomputes finite force strengths for each pair of cell types. In FP32, the [neighbor loop](../src/simulation/mechanics/contact/forces.h) can reject a pair if the largest separation along any axis exceeds the cell's extent plus the other voxel's maximum extent. Each extent includes both the cell radius and the adhesion reach. The remaining neighbors keep their original traversal order and full 3D distance test.
 
 ## Timestep and snapshots
 
@@ -346,7 +329,7 @@ The internal type index holds 65,536 possible definitions. The captured contact 
 
 `--capacity N` controls the total number of resident slots across all GPUs. The default reserves at least 64 slots and adds 50% headroom when division is possible. `options.gpu_spring_degree` can raise the adjacency budget for attacks and springs. Capacity exhaustion produces a diagnostic.
 
-Compact mechanics uses 10 µm bins by default. `options.gpu_mechanics_bin_width` can select 15 or 30 µm for comparisons. Contact events, glioblastoma docking and automated springs with a nonzero attachment budget use ordered 30 µm bins because traversal can affect which events fire. The engine selects the traversal from the model features and bin geometry.
+Compact mechanics uses 10 µm bins by default. `options.gpu_mechanics_bin_width` can select 15 or 30 µm for comparisons. Contact events and automated springs with a nonzero attachment budget use ordered 30 µm bins because traversal can affect which events fire. The engine selects the traversal from the model features and bin geometry.
 
 ## Stepping and recovery
 
@@ -358,7 +341,7 @@ The [checkpoint writer](../src/simulation/population/output/restart/checkpoint.c
 
 - `make check` exercises host component math, an independent [diffusion reference](../tests/cpp/test_diffusion.cpp), MAT input and [capacity, ID and layout limits](../tests/cpp/test_population_limits.cpp).
 - `make check-analysis` tests the lattice generator, model converter and snapshot reader.
-- `make check-gpu` runs the Kokkos components, repeated model loads, [cell storage checks](../tests/python/integration/test_column_storage.py), [restart cases](../tests/python/integration/test_checkpoint.py), [glioblastoma tests](../tests/python/integration/test_glioblastoma.py), and [Python integration](../tests/python/api/test_python_bindings.py).
+- `make check-gpu` runs the Kokkos components, repeated model loads, [cell storage checks](../tests/python/integration/test_column_storage.py), [restart cases](../tests/python/integration/test_checkpoint.py), and [Python integration](../tests/python/api/test_python_bindings.py).
 - `make check-models` builds the executable and validates the model YAML files under `examples/` with no visible GPU. The [validation guide](validation.md#what-runs-where) also lists the memory and peer checks.
 
 Code from the original import that was removed before `c0697b5` can be recovered with `git show 3e222d2:<path>`.

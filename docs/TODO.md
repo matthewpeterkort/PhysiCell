@@ -17,7 +17,7 @@ Track engine changes, scientific validation and the checks each stage must pass 
 
 ## Glioblastoma validation
 
-- [x] Implement fixed field boundaries, scheduled doses, and the [compiled glioblastoma extension](engine-architecture.md#compiled-model-extensions). Check dosing, restart with attachments, and peer execution.
+- [x] Implement fixed field boundaries and scheduled doses. Check dosing, restart, and peer execution.
 - [x] [Reconstruct the PBT025 marker layout](../examples/glioblastoma/README.md#reconstruct-the-mixed-tissue). Compare simultaneous and sequential dosing and a spatial control across [ten seeds](../examples/glioblastoma/results/pbt025.csv). Check early CPU and CUDA behavior on identical inputs.
 - [ ] Obtain the original continuous marker levels, tissue coordinates, and injection positions and order for PBT025. Record input hashes. Verify the detachment cutoff used in the published run. PBT018 and PBT030 need their own inputs and schedules.
 - [ ] Before a full 21-day matched CPU and CUDA comparison, define seed counts and acceptable differences using CPU variability and the resolution needed for each endpoint. Compare marker-specific survival, viable counts, infiltration, attachment, and killing over time. Investigate the [early difference in death counts](glioblastoma-validation.md#cpu-and-cuda-checks).

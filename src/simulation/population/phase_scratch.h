@@ -15,7 +15,7 @@ static_assert(sizeof(secretion_input) == (sizeof(real) == 4 ? 8 : 16));
 
 static KOKKOS_FUNCTION secretion_input secretion_state(const resident_cell_state& cell)
 {
-    return {cell.total_volume, cell.type, cell.death < 0 || cell.exchange_pending};
+    return {cell.total_volume, cell.type, cell.death < 0};
 }
 
 template<class T>
@@ -31,9 +31,7 @@ inline secretion_input* transport_secretion_scratch(gpu_resident_cells& p)
     // these inputs together. The intervening uptake steps can reuse both.
     static_assert(sizeof(secretion_input) <= sizeof(resident_velocity));
     static_assert(alignof(secretion_input) <= alignof(resident_velocity));
-    // Ordered contacts write velocities only after this set of transport
-    // steps. The next mechanics pass invalidates the gathered rows.
-    if (!p.field.devices.multiple() && !p.implicit_mechanics_bins && !p.ordered_contacts)
+    if (!p.field.devices.multiple() && !p.implicit_mechanics_bins)
         return nullptr;
     return reinterpret_cast<secretion_input*>(p.velocities.data());
 }

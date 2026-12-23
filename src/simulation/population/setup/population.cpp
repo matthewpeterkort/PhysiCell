@@ -371,18 +371,6 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
          std::any_of(initial.rule_program.rules.begin(), initial.rule_program.rules.end(),
                      [](const auto& rule) { return rule.target.behavior == resident_behavior::fusion; })))
         throw std::invalid_argument("Lineage tracking does not support cell fusion");
-	initial.extensions = settings.extensions;
-	const auto& needs = initial.extensions.needs;
-	if (needs.spring_degree)
-	{
-		if (initial.springs_enabled || initial.interactions_enabled || initial.transformations_enabled ||
-		    initial.asymmetric_enabled)
-			throw std::invalid_argument("An ordered contact extension requires automated springs, generic interactions "
-			                            "and type changes to be disabled");
-		initial.spring_degree = settings.gpu_spring_degree.value_or(needs.spring_degree);
-		for (auto type : needs.deferred_motility)
-			initial.types.at(type).deferred_motility = true;
-	}
 	auto seed_defaults = std::move(model.seed_defaults);
 	const bool store_custom = model.store_custom;
 	const bool division_enabled = resident_division_possible(initial);
@@ -535,8 +523,6 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 		    }});
 		finish_custom_rows(initial, store_custom);
 		rates.pack(initial);
-		if (needs.spring_degree && initial.attacks_enabled)
-			throw std::invalid_argument("An ordered contact extension requires generic attacks to be disabled");
 		if (!overrides.empty())
 		{
 			initial.cells.reserve(imports.size());

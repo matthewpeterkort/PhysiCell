@@ -16,9 +16,9 @@ static KOKKOS_FUNCTION cell_slot* resident_springs(const resident_view& view, ce
 
 enum class spring_owner : unsigned char
 {
-    adhesion = 1, attack = 2, docking = 4,
+    adhesion = 1, attack = 2,
     generic_force = adhesion | attack,
-    all = generic_force | docking,
+    all = generic_force,
 };
 
 static KOKKOS_FUNCTION unsigned char* resident_spring_owners(const resident_view& view, cell_slot slot)

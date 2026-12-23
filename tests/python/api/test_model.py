@@ -88,7 +88,7 @@ class TestModel(unittest.TestCase):
             "overall: {max_time: 1}\n"
             "initial_conditions:\n"
             "  cell_positions: {enabled: true, type: csv, filename: cells.csv}\n"
-            "extensions: {off: {parameter: 2026-12-17}}\n",
+            "custom_metadata: {off: {parameter: 2026-12-17}}\n",
             encoding="utf-8",
         )
         model = Model.from_yaml(source)
@@ -121,7 +121,7 @@ class TestModel(unittest.TestCase):
         settings = yaml.safe_load(saved_yaml)
         positions = settings["initial_conditions"]["cell_positions"]
         self.assertEqual(positions["filename"], str(inputs / "cells.csv"))
-        self.assertEqual(settings["extensions"], {"off": {"parameter": "2026-12-17"}})
+        self.assertEqual(settings["custom_metadata"], {"off": {"parameter": "2026-12-17"}})
         self.assertEqual(Model.from_yaml(saved).to_yaml(), saved_yaml)
         self.assertEqual(model.settings["initial_conditions"]["cell_positions"]["filename"], "cells.csv")
 

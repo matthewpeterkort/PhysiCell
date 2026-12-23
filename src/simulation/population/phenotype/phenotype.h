@@ -4,7 +4,6 @@
 #include "simulation/cell/fate/cycle/transformation.h"
 #include "simulation/population/phenotype/cycle/control.h"
 #include "simulation/population/phases.h"
-#include "extensions/device/phenotype.h"
 #include "simulation/population/phenotype/cycle/profile_transition.h"
 #include "simulation/population/phenotype/cycle/type_change.h"
 #include "input.h"
@@ -110,7 +109,7 @@ static KOKKOS_FUNCTION void update_cell_volume(const resident_view& view, cell_s
 }
 
 static KOKKOS_FUNCTION void resident_start_death(const resident_view& view, cell_slot slot, const resident_type& type,
-                                            int model, real* cytoplasmic_target, bool defer_exchange = false)
+                                            int model, real* cytoplasmic_target)
 {
     auto& cell = view.cells[slot];
     if (view.chemistry.growth && view.chemistry.growth[slot].pending != 0)
@@ -125,22 +124,16 @@ static KOKKOS_FUNCTION void resident_start_death(const resident_view& view, cell
     cell.elapsed = 0;
     if (auto* direction = view.motility_at(slot))
         *direction = {};
-    // A kill between volume updates can leave the previous transport
-    // coefficients in force. The phenotype and death clock change now.
-    cell.exchange_pending = defer_exchange;
-    if (!defer_exchange)
-        stop_secretion(view, slot);
+    stop_secretion(view, slot);
     resident_enter(view, slot, type, view.phases[cell.phase].entry, cytoplasmic_target);
 }
 
-template <class Rule>
 static void resident_phenotype(const ExecutionSpace& space, std::size_t work_items, cell_slot first, resident_view view,
                                const real* density, unsigned int voxels, real dt, std::uint64_t epoch, cell_slot begin,
-                               cell_slot rows, Rule rule, unsigned int nx, unsigned int ny, unsigned int nz,
+                               cell_slot rows, unsigned int nx, unsigned int ny, unsigned int nz,
                                gpu_gradient_spacing spacing, real time)
 {
     Kokkos::parallel_for("resident_phenotype", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
-        constexpr bool custom = !std::is_same_v<Rule, extensions::NoPhenotype>;
         const auto local = first * resident_block + static_cast<cell_slot>(flat);
         if (rows && local >= rows)
             return;
@@ -148,14 +141,6 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
         if (slot >= view.control->count || view.control->exhausted || view.cells[slot].outside)
             return;
         auto& cell = view.cells[slot];
-        if constexpr (custom)
-        {
-            if (cell.exchange_pending)
-            {
-                stop_secretion(view, slot);
-                cell.exchange_pending = false;
-            }
-        }
         bool stop_attack = false;
         if (view.transformations && cell.death < 0)
         {
@@ -250,10 +235,6 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
                 cycle_entry_rate *= growth.biomass.activation(view.biosynthesis.read_biomass(slot));
         }
 
-        const auto* scalars = view.custom_width ? resident_custom(view, slot) : nullptr;
-        const auto cycle_multiplier = rule(extensions::PhenotypeCell(cell, slot, scalars, view.rates,
-                                                                      density, voxels, voxel));
-
         update_cell_volume(view, slot, dt);
         auto* cytoplasmic_target = view.cytoplasmic_target ? view.cytoplasmic_target + slot : nullptr;
         auto phase = view.phases[cell.phase].cycle;
@@ -269,8 +250,8 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
             0, cell.death < 0 ? resident_death_models : 0};
         const auto control = cell.death < 0 ?
             molecular_cycle_control(view.chemistry, slot, cell.type, cell.phase, cell.total_volume, view.volumes[slot].nuclear) : live_cycle_control{};
-        auto result = evaluate_lifecycle<custom>(input, view.links, choices, dt, view.seed, epoch,
-            cycle_multiplier, cycle_entry_rate == no_rule_result ? nullptr : &cycle_entry_rate, control);
+        auto result = evaluate_lifecycle(input, view.links, choices, dt, view.seed, epoch,
+            cycle_entry_rate == no_rule_result ? nullptr : &cycle_entry_rate, control);
         if (result.death_model >= 0)
         {
             resident_start_death(view, slot, type, result.death_model, cytoplasmic_target);
