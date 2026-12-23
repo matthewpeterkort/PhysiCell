@@ -2,10 +2,10 @@
 
 #include "gpu/device_buffer.h"
 #include "simulation/field.h"
-#include "well_column.h"
-#include "circulation.h"
-#include "well_mesh.h"
-#include "extracellular.h"
+#include "simulation/field/fluid/well_column.h"
+#include "simulation/field/fluid/circulation.h"
+#include "simulation/field/mesh/well_mesh.h"
+#include "simulation/field/chemistry/extracellular.h"
 
 namespace BioFVM
 {

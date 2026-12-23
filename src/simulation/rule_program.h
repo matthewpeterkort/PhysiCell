@@ -3,7 +3,7 @@
 #include "gpu/host_device.h"
 
 #include "cell.h"
-#include "simulation/cell/rules.h"
+#include "simulation/cell/rules/evaluate.h"
 
 #include <memory>
 #include <vector>

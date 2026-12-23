@@ -1,7 +1,7 @@
 #pragma once
 
 #include "simulation/population/state.h"
-#include "rate_writer.h"
+#include "simulation/population/storage/profiles/rate_writer.h"
 
 #include <algorithm>
 #include <array>
@@ -85,7 +85,7 @@ static KOKKOS_FUNCTION void resident_seed_columns(const resident_view& view, cel
             view.internalized_at(slot)[s] = real(0);
     view.intracellular.seed(slot, seed.state.type, seed.state.total_volume);
     view.chemistry.seed(slot, seed.state.type, seed.state.phase, seed.state.total_volume,
-                        view.seed, view.cells[slot].id);
+                        view.seed, view.cells[slot].id, seed.volume.nuclear);
     view.metabolism.clear(slot);
     view.atp_rates.seed(slot);
     view.buffer.seed(slot);

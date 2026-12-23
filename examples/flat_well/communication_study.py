@@ -60,6 +60,7 @@ def summarize(folder, data):
         amount = material["field"][ligand] + pools["membrane_" + ligand] + pools["chemical_pool_precursor"]
         columns = {c["name"] for c in frame.metadata["cells"]["columns"]}
         positions = frame.cell_column("position")
+        wet = frame.cell_liquid_columns()
         areas = frame.cell_column("plate_area_um2")
         radii = [math.sqrt(a / math.pi) for a in areas]
         for i, cell_id in enumerate(frame.cell_column("ID")):
@@ -67,7 +68,9 @@ def summarize(folder, data):
                            for j, pos in enumerate(positions) if i != j)
             values = {key: float(frame.cell_column(key)[i]) if key in columns else None for key in data["readouts"]}
             history.append(dict(time_min=frame.simulation_time, cell_id=int(cell_id), ligand_total_fmol=amount,
-                                footprint_overlaps=overlaps,
+                                x_um=float(positions[i, 0]), y_um=float(positions[i, 1]), z_um=float(positions[i, 2]),
+                                wet_column=int(wet[i]) if wet is not None else None,
+                                dead=int(frame.cell_column("dead")[i]), footprint_overlaps=overlaps,
                                 **{f"{k}_fmol": v for k, v in material["field"].items()}, **values))
     write_rows(folder / "trace.csv", history)
     entry = [float(x["time"]) for x in events(folder, "cell_fate.csv")

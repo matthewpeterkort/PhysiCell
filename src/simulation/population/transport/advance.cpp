@@ -1,8 +1,9 @@
-#include "simulation/cell/biology_updates.h"
+#include "simulation/cell/metabolism/volume.h"
+#include "simulation/cell/fate/cycle/response.h"
 #include "../phases.h"
-#include "biosynthesis_update.h"
-#include "buffer_update.h"
-#include "secretion.h"
+#include "simulation/population/transport/supply/biosynthesis.h"
+#include "simulation/population/transport/supply/buffer.h"
+#include "simulation/population/transport/supply/secretion.h"
 #include "simulation/spatial/bin_membership.h"
 #include "simulation/spatial/spatial_index.h"
 

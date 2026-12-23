@@ -1,0 +1,10 @@
+# Synthetic paired rescue. Restore entry and activation alone or together.
+study: study.yaml
+baseline:
+  influx: [0, um/min]
+  activation: [0, 1/(mM min)]
+factors:
+  entry:
+    influx: [20, um/min]
+  activation:
+    activation: [0.1, 1/(mM min)]

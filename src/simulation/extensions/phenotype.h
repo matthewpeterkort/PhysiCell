@@ -1,7 +1,7 @@
 #pragma once
 
 #include "simulation/population_records.h"
-#include "simulation/population/storage/rate_writer.h"
+#include "simulation/population/storage/profiles/rate_writer.h"
 
 namespace BioFVM::extensions
 {

@@ -2,7 +2,7 @@
 #include "simulation/population_snapshot.h"
 #include "simulation/population.h"
 #include "simulation/population/storage/control.h"
-#include "simulation/population/mechanics/attack_graph.h"
+#include "simulation/population/mechanics/attacks/graph.h"
 
 #include <array>
 #include <gtest/gtest.h>

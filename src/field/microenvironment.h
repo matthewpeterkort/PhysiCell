@@ -58,7 +58,7 @@
 #include "field/boundary.h"
 #include "field/well_fluid.h"
 #include "field/vascular_supply.h"
-#include "simulation/cell/biology.h"
+#include "simulation/field/mesh/fiber.h"
 
 namespace BioFVM
 {

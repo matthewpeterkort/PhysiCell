@@ -740,10 +740,12 @@ replaces all of its settings together.
 | --- | --- |
 | `species[].name` | Name used in reaction and replication references. Names must be unique within the cell type. |
 | `species[].initial_fmol` | Starting amount of an internal pool. |
+| `species[].compartment` | Optional `cell`, `nucleus` or `cytoplasm` for local concentration reads. Leave membrane aliases unqualified. |
 | `species[].substrate` | An alternative to `initial_fmol` that aliases the amount owned by an existing membrane exchange entry. Set `metabolism.membrane[].transport_only: true` for compounds without a legacy consumption law. |
 | `species[].inventory` | Map from conserved quantity to positive stoichiometric weight. |
 | `reactions[].reactants` and `products` | Maps from species name to positive coefficient per fmol of reaction extent. |
 | `reactions[].law` | `constant` and `saturation` use a maximum rate in fmol/min. `first_order` uses a rate in 1/min. `mass_action` uses a coefficient in 1/(mM min) for two partners, including two copies of one species. |
+| `reactions[].law: permeation` | Directional transfer between nucleus and cytoplasm. Set `rate` in µm/min and `area_um2` in µm². Each side must contain one unit of the same conserved inventory. The source is the driver. |
 | `reactions[].law: enzyme` | A named internal `catalyst` multiplies turnover `rate` in 1/min. A consumed `driver` supplies the concentration in `C / (half_mM + C)`. The enzyme amount is read before competing reactions commit. Declare consumed cofactors in `reactants`. |
 | `reactions[].driver` and `half_mM` | First-order and saturation laws require a driver. Saturation also requires a positive half-saturation concentration. |
 | `reactions[].inhibitor` and `inhibition_half_mM` | Divide the reaction rate by `1 + [inhibitor] / inhibition_half_mM`. Stoichiometry determines any consumption. |
@@ -753,6 +755,16 @@ replaces all of its settings together.
 | `reactions[].cycle_state` | Restrict the reaction to `quiescent` or `cycling` cells. Requires a molecular checkpoint. A quiescent reaction can only run in the checkpoint phase. |
 | `substeps` | Equal reaction and replication updates per diffusion step. |
 | `record_fluxes` | Capture the realized reaction rate across the latest diffusion step and cumulative extent. |
+
+**Compartment example.** The [synthetic two-pool input](../tests/fixtures/wells/compartments.yaml) uses 0.001 fmol in 100 µm³ of nucleus. Its concentration is 0.010 mM. With 200 µm³ it is 0.005 mM. Internal amounts remain in fmol. Set explicit total and nuclear volumes with `0 < nuclear < total`. Cytoplasmic volume is their current difference. Unqualified pools retain whole-cell concentration. Mass-action partners must use the same measure. Regulators, saturation, inhibition and the molecular entry checkpoint read the selected volume.
+
+For a directional transfer, the requested amount in a substep is `rate × area_um2 × source_fmol × dt_min / source_volume_um3`. Supply one reaction per direction, with a fixed interface area per cell. Supply limits apply before product credit. Reducing the timestep or increasing substeps improves resolution for fast transfers. A zero permeability disables that direction. This setting does not rescale the extracellular membrane solver.
+
+**Optional output selection.** With `record_fluxes: true`, omitting `save.full_data.flux_columns` preserves the original matrices. For compact snapshots, an empty list saves the resident sums alone. A list like `[chemical_rate_cancer.readout]` also saves the specified per-cell columns. Use the same key in `model.settings`. With `observation.flux_output: well`, the study derives the list from the requested cell, transition, reporter, withdrawal and summary columns and writes `resident_fluxes.csv`. The default is `all`.
+
+Snapshot schema 5 stores both sums per channel under `resident_flux_totals`. `Snapshot.flux_totals()` reads the totals or computes them from earlier complete frames. The rate is the last chemistry step in fmol/min. The extent is accumulated in fmol and partitioned on division. Removed amounts and extents stay separate. Individual values omitted at capture cannot be recovered. This setting affects output only.
+
+The removal ledger accumulates in double precision even in FP32 builds. FP32 checkpoints with removal totals now mark that column with `0x524d5601`. The new reader can widen an older FP32 ledger, preserving its original rounding. Earlier FP32 executables cannot resume a new checkpoint containing this section. FP64 layout is unchanged.
 
 `division_partition` is an optional list of named internal-pool rules. A
 `fixed_fraction` rule keeps the configured fraction for one random sister and
@@ -779,7 +791,7 @@ equal-volume division, the engine samples each molecule into one
 sister with probability 0.5. Configure measured or synthetic values in the
 model input. The count law does not add synthesis or turnover noise.
 
-The local chemistry workspace holds 256 scalar values. Each species uses
+The local chemistry workspace holds 192 scalar values. Each species uses
 three values. Each reaction, including a generated one, uses one value or two when counting is enabled.
 If any profile exceeds this budget, the engine reuses bounded storage
 across batches. The allocation and product stages share one temporary

@@ -73,7 +73,7 @@
 #include <vector>
 #include "engine/run_settings.h"
 #include "simulation/population.h"
-#include "simulation/population/plate_wash.h"
+#include "simulation/population/lifecycle/removal/wash.h"
 #include "simulation/field.h"
 #include "output/snapshot_format.h"
 

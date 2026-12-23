@@ -287,6 +287,13 @@ void configure_run(Config_Node root, PhysiCell_Settings& settings,
     settings.full_save_interval = full.get("interval").as_double(settings.full_save_interval);
     settings.enable_full_saves = full.get("enable").as_bool();
 
+    if (const auto columns = full.get("flux_columns"))
+    {
+        auto& names = settings.flux_columns.emplace();
+        for (const auto entry : columns.items())
+            names.emplace_back(entry.as_string());
+    }
+
     configure_options(root.get("options"), settings, random);
     configure_domain(root.require("domain"), field.options);
     if (root.get("well_fluid").get("geometry"))

@@ -2,12 +2,13 @@
 
 #include "simulation/population/state.h"
 #include "simulation/population_setup.h"
-#include "simulation/cell/chemical_allocation.h"
+#include "simulation/cell/chemistry/allocation.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <iostream>
 #include <stdexcept>
 #include <cstddef>
 #include <cstdint>
@@ -322,6 +323,13 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
             p.chemical_stride = stride;
             p.chemical_scratch.reserve(std::min<std::size_t>(rows, slots) * stride);
         }
+        if (p.report_phase_times)
+        {
+            const auto batch = p.chemical_stride ? p.chemical_scratch.capacity() / p.chemical_stride : slots;
+            std::clog << "Chemistry workspace scalars " << stride << " batch_rows " << batch
+                      << " scratch_bytes " << p.chemical_scratch.capacity() * sizeof(real)
+                      << " batches_at_capacity " << 1 + (slots - 1) / batch << '\n';
+        }
     }
     else if (view.plate && view.intracellular)
     {
@@ -332,7 +340,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     {
         p.removed_chemistry.reserve(count);
         view.chemistry.removed = p.removed_chemistry.data();
-        fill_bytes(view.chemistry.removed, 0, count * sizeof(real));
+        fill_bytes(view.chemistry.removed, 0, count * sizeof(double));
     }
     if (!initial.metabolism.columns.empty())
     {

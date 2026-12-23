@@ -19,21 +19,21 @@ against a reference calculation before making the API public.
 - Reversible membrane exchange already couples extracellular supply to
   intracellular amounts in fmol. The current pool indexing, initial values,
   lysis and ingestion behaviors depend on membrane substrate indices.
-  [Pool storage](../src/simulation/population/storage/intracellular.h) ·
+  [Pool storage](../src/simulation/population/storage/chemistry/membrane.h) ·
   [Membrane exchange](settings-reference.md#reversible-membrane-exchange)
 - `carbon_entry` already resolves and packs reactions and limits their extent
   by available reactants. Its species all need membrane-backed pools and its
   rates are prescribed. The reactions run in declared order, so a product can
   feed the next reaction during the same step.
-  [Reaction step](../src/simulation/cell/metabolism.h) ·
-  [Model packing](../src/engine/setup/metabolism.cpp) ·
+  [Reaction step](../src/simulation/cell/metabolism/oxidation.h) ·
+  [Model packing](../src/engine/setup/metabolism/pack.cpp) ·
   [Existing contract](settings-reference.md#conserved-carbon-entry-network)
 - Metabolic exchange currently exits when there are no metabolic exchange
   columns. An intracellular-only network needs to run even when no field
   exchange is active. Current snapshots name intracellular columns through
   field substrates, so chemistry-only species need their own metadata.
-  [Transport dispatch](../src/simulation/population/transport/metabolic_exchange.cpp) ·
-  [Snapshot capture](../src/simulation/population/output/snapshot.cpp)
+  [Transport dispatch](../src/simulation/population/transport/membrane/exchange.cpp) ·
+  [Snapshot capture](../src/simulation/population/output/capture/snapshot.cpp)
 
 ## Input and runtime contract
 
@@ -105,7 +105,7 @@ intracellular chemistry model so the transport choice is tested directly.
   Verify that the feature contributes no resident allocation for models
   that omit it.
   [Allocation](../src/simulation/population/storage/column_setup.h) ·
-  [Population lifecycle](../src/simulation/population/lifecycle.cpp)
+  [Population lifecycle](../src/simulation/population/lifecycle/commit.cpp)
 
 ### 2. Implement and verify the reaction step
 
@@ -153,7 +153,7 @@ intracellular chemistry model so the transport choice is tested directly.
   the resolved pool layout and that a restart across exposure or washout
   preserves amounts and event timing. Check snapshots and transfer at division,
   relocation and removal. Keep capture independent of the kernel scheduler.
-  [Current checkpoint transfer](../src/simulation/population/output/checkpoint.cpp) ·
+  [Current checkpoint transfer](../src/simulation/population/output/restart/checkpoint.cpp) ·
   [Snapshot metadata](../src/output/snapshot.cpp)
 
 ### 4. Prove the implementation is reusable

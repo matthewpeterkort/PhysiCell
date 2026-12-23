@@ -4,10 +4,10 @@
 #include "production_target.h"
 #include "rule_program.h"
 #include "metabolic_columns.h"
-#include "cell/metabolic_parameters.h"
-#include "cell/chemistry_parameters.h"
-#include "cell/initial_measurement.h"
-#include "cell/plate_parameters.h"
+#include "simulation/cell/metabolism/parameters.h"
+#include "simulation/cell/chemistry/profile.h"
+#include "simulation/population/lifecycle/seeding/initial_measurement.h"
+#include "simulation/cell/mechanics/plate/parameters.h"
 #include "extensions/plan.h"
 
 #include <algorithm>

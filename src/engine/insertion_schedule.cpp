@@ -7,8 +7,8 @@
 #include "field/microenvironment.h"
 #include "resident_population.h"
 #include "run_output.h"
-#include "setup/cell_measurements.h"
-#include "setup/plate_position.h"
+#include "engine/setup/population/cell_measurements.h"
+#include "engine/setup/population/plate_position.h"
 #include "simulation/motion_grid.h"
 
 #include <algorithm>

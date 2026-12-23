@@ -198,7 +198,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const Cell_Definitions& definitions, double time, const resident_snapshot& snapshot,
     const std::vector<resident_type>& types, Snapshot_Format format,
     const Initial_Snapshot_Phenotype& initial_phenotype,
-    std::span<const real> captured_field)
+    std::span<const real> captured_field, const Flux_Columns& flux_columns)
 {
     const int m = field.number_of_densities();
     const int n = definitions.ordered.size();
@@ -299,10 +299,19 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
                 add("intracellular_" + field.density_names[column.substrate], "mM", 1);
     for (const auto& name : snapshot.chemical_pool_names)
         add("chemical_pool_" + name, "fmol", 1);
-    for (const auto& name : snapshot.chemical_flux_names)
+    const Flux_Projection projection(snapshot.chemical_flux_names, flux_columns);
+    if (projection.selected)
     {
-        add("chemical_rate_" + name, "fmol/min", 1);
-        add("chemical_extent_" + name, "fmol", 1);
+        for (const auto& column : projection.columns)
+            add(column.label, column.rate ? "fmol/min" : "fmol", 1);
+    }
+    else
+    {
+        for (const auto& name : snapshot.chemical_flux_names)
+        {
+            add("chemical_rate_" + name, "fmol/min", 1);
+            add("chemical_extent_" + name, "fmol", 1);
+        }
     }
     for (const auto& column : snapshot.lesion_columns)
         add(column, column.starts_with("repair_carrier_") ? "fmol" : "lesions", 1);
@@ -505,7 +514,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const bool profiles = !snapshot.profile_indices.empty();
     const auto shared_path = snapshot_paths::path(base, profiles ? snapshot_paths::File::profiles : snapshot_paths::File::defaults);
     const auto rows_per_batch = write_cell_snapshot(cell_path, shared_path, width, shared_columns,
-        m, n, nd, snapshot, types, definitions, initial_phenotype, !compact);
+        m, n, nd, snapshot, types, definitions, initial_phenotype, !compact, projection);
     const auto exact_ids = write_snapshot_ids(base, snapshot);
     const auto graph_files = graphs.get();
 
@@ -522,7 +531,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
                    .lexically_relative(directory)
                    .generic_string());
     };
-    output << "{\n  \"schema_version\": " << (compact ? 4 : 1)
+    output << "{\n  \"schema_version\": " << (projection.selected ? 5 : compact ? 4 : 1)
            << ",\n  \"simulation_time\": " << time << ",\n  \"time_units\": ";
     string(field.time_units);
     output << ",\n  \"program\": {\"name\": \"PhysiCell\", \"version\": ";
@@ -621,6 +630,28 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     }
     if (snapshot.medium_changes_applied)
         output << "  \"medium_changes_applied\": " << snapshot.medium_changes_applied << ",\n";
+    if (projection.selected)
+    {
+        struct Total { double rate{}, extent{}; };
+        const auto width = snapshot.chemical_flux_names.size();
+        std::vector<Total> sums(width);
+        for (std::size_t slot = 0; slot < snapshot.size(); ++slot)
+            for (std::size_t i = 0; i < width; ++i)
+            {
+                const auto& flux = snapshot.chemical_fluxes[slot * width + i];
+                sums[i].rate += flux.rate;
+                sums[i].extent += flux.extent;
+            }
+        output << "  \"resident_flux_totals\": {";
+        for (std::size_t i = 0; i < width; ++i)
+        {
+            if (i) output << ", ";
+            string(snapshot.chemical_flux_names[i]);
+            output << ": {\"rate_fmol_per_min\": " << sums[i].rate
+                   << ", \"extent_fmol\": " << sums[i].extent << '}';
+        }
+        output << "},\n";
+    }
     if (!snapshot.chemical_removed.empty())
     {
         output << "  \"removed_chemistry_fmol\": {";
@@ -767,11 +798,11 @@ void Async_Snapshot_Writer::enqueue(const std::string& base, const std::string& 
     }
     pending = std::async(std::launch::async,
         [base, mesh_path, &field, &definitions, time, snapshot = std::move(snapshot), types, format,
-         defaults = std::move(initial_defaults), values = std::move(values), preparing = std::move(preparing)]() mutable {
+         columns = flux_columns, defaults = std::move(initial_defaults), values = std::move(values), preparing = std::move(preparing)]() mutable {
             Initial_Snapshot_Phenotype initial;
             if (!defaults.empty())
                 initial = [&](std::size_t slot) { return &defaults[snapshot.cell(slot).type]; };
-            save_snapshot(base, mesh_path, field, definitions, time, snapshot, types, format, initial, values);
+            save_snapshot(base, mesh_path, field, definitions, time, snapshot, types, format, initial, values, columns);
             if (preparing.valid())
                 return preparing.get();
             return Buffers{std::move(snapshot.projected), std::move(snapshot.volumes),

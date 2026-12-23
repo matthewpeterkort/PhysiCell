@@ -1,6 +1,6 @@
 #pragma once
 
-#include "cell/chemistry_parameters.h"
+#include "simulation/cell/chemistry/index.h"
 #include <string>
 
 namespace BioFVM

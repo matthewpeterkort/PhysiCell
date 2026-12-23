@@ -95,14 +95,21 @@ MODULE_DIRS := $(sort $(patsubst %/,%,$(EXTENSIONS)))
 MODULE_SOURCES := $(foreach dir,$(MODULE_DIRS),$(wildcard $(dir)/*.cpp))
 CATALOG := $(BUILD)/compiled_extensions.h
 FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/field/*.cpp))
-APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/cell_model/*.cpp src/config/*.cpp src/config/cell/*.cpp src/config/initial/*.cpp src/output/*.cpp src/engine/*.cpp src/engine/setup/*.cpp src/checkpoint/*.cpp src/extensions/*.cpp src/numerics/*.cpp) $(MODULE_SOURCES))
+CELL_INPUT_DIRS := src/config/cell $(addprefix src/config/cell/,chemistry expression fate mechanics metabolism replication rules)
+SETUP_DIRS := src/engine/setup $(addprefix src/engine/setup/,chemistry expression fate field metabolism population replication rules)
+HOST_DIRS := src/cell_model src/config $(CELL_INPUT_DIRS) src/config/initial src/output src/engine \
+    $(SETUP_DIRS) src/checkpoint src/extensions src/numerics
+APP := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard $(addsuffix /*.cpp,$(HOST_DIRS))) $(MODULE_SOURCES))
 MAIN := $(BUILD)/src/main.o
 KOKKOS_COMPONENTS := $(BUILD)/tests/cpp/components/components.o
 GPU_RUNTIME := $(BUILD)/src/gpu/context.o $(BUILD)/src/gpu/$(BACKEND)/context.o \
                $(BUILD)/src/gpu/multi_gpu/device_group.o
-KOKKOS_FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/simulation/field/*.cpp))
-KOKKOS_POPULATION := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard src/simulation/population/*.cpp \
-    src/simulation/population/*/*.cpp src/simulation/spatial/*.cpp))
+FIELD_DIRS := src/simulation/field $(addprefix src/simulation/field/,boundary chemistry diffusion fluid mesh)
+POPULATION_DIRS := src/simulation/spatial src/simulation/population \
+    $(addprefix src/simulation/population/,lifecycle lifecycle/lineage lifecycle/removal lifecycle/seeding \
+    mechanics output/capture output/restart phenotype phenotype/chemistry transport transport/membrane)
+KOKKOS_FIELD := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard $(addsuffix /*.cpp,$(FIELD_DIRS))))
+KOKKOS_POPULATION := $(patsubst %.cpp,$(BUILD)/%.o,$(wildcard $(addsuffix /*.cpp,$(POPULATION_DIRS))))
 KOKKOS_ENGINE := $(KOKKOS_POPULATION) $(KOKKOS_FIELD) $(GPU_RUNTIME)
 .PHONY: all gpu project_gpu clean force-toolchain-settings
 all: project_gpu

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "cell.h"
-#include "cell/biology.h"
+#include "simulation/cell/fate/cycle/growth.h"
 #include "limits.h"
 
 #include <algorithm>

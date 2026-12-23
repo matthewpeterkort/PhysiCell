@@ -2,8 +2,8 @@
 #include "simulation/population_setup.h"
 #include "storage/column_setup.h"
 #include "mechanics/mechanics_setup.h"
-#include "storage/profile_setup.h"
-#include "seeding.h"
+#include "simulation/population/storage/profiles/setup.h"
+#include "simulation/population/lifecycle/seeding/initialize.h"
 
 #include <algorithm>
 #include <array>

@@ -400,6 +400,7 @@ def observe_well(study, case, directory, frames):
     summary = WellSummary(plan) if plan.summary is not None else None
     baseline = {}
     predictions, reconciliation, material_rows, crossings, density, local_fields = [], [], [], [], [], []
+    flux_rows = []
     channels = _ChannelLog(directory / "channels.csv", include_valid=plan.mode == "sampled_fields")
     fields = {field.name: field for field in plan.fields}
     sampled = plan.mode == "sampled_fields"
@@ -420,6 +421,9 @@ def observe_well(study, case, directory, frames):
         dead = frame.cell_column("dead").astype(bool) if frame.cell_count else np.empty(0, dtype=bool)
         reconciled = history.reconcile(t, ids, dead)
         reconciliation.append(reconciled)
+        if plan.flux_output == "well":
+            flux_rows.extend(dict(time_min=t, resident_cells=frame.cell_count, reaction=name, **values)
+                             for name, values in frame.flux_totals().items())
         material = bath.sample(frame, t)
         if wash:
             wash.sample(t, history, bath)
@@ -598,5 +602,7 @@ def observe_well(study, case, directory, frames):
         write_rows(directory / "native_phases.csv", summary.classification)
         write_rows(directory / "population.csv", summary.cells)
         write_rows(directory / "exposure.csv", summary.exposure)
+    if flux_rows:
+        write_rows(directory / "resident_fluxes.csv", flux_rows)
     write_rows(directory / "protein_material.csv", bath.protein_ledger)
     return predictions

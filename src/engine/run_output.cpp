@@ -69,6 +69,7 @@ void Run_Output::check_checkpoint_path(const std::filesystem::path& path,
 
 void Run_Output::start(const PhysiCell_Settings& settings, const Run_Options& options)
 {
+    writer.flux_columns = settings.flux_columns;
     if (settings.enable_full_saves || options.output_directory || settings.track_lineage || settings.track_medium)
         directory.acquire(settings.folder);
     if (settings.track_lineage)

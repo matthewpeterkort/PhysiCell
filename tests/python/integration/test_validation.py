@@ -33,7 +33,8 @@ METABOLISM = ROOT / "examples/metabolism/model.yaml"
 STUDY = ROOT / "examples/flat_well/study.yaml"
 PROFILES = STUDY.parent / "profiles"
 # The study runners compose these into native models before --validate.
-STUDY_RECIPES = {STUDY, *(STUDY.parent / name for name in (
+STUDY_RECIPES = {STUDY, *(STUDY.parent / "feedback").glob("*.yaml"), *(STUDY.parent / name for name in (
+    "entry-comparison.yaml", "entry-interaction.yaml",
     "baseline.yaml", "multigeneration.yaml", "variation.yaml", "neighborhood.yaml", "g1-challenge.yaml",
     "damage-response.yaml", "stress-renewal.yaml", "rechallenge.yaml", "withdrawal.yaml"))}
 MODELS = sorted(
@@ -141,6 +142,8 @@ def test_default_model_is_the_bundled_example():
 
 
 def test_native_inputs_composed_from_assay_components(tmp_path):
+    from physicell.composition.model import assemble
+
     from examples.flat_well.density_study import density_study
     from examples.flat_well.fork_pulse import pulse_study
     from examples.flat_well.independent_inputs import dck_model
@@ -149,7 +152,8 @@ def test_native_inputs_composed_from_assay_components(tmp_path):
                             contact_inhibition=True)
     positions = tmp_path / "enzyme.csv"
     positions.write_text("x,y,z,type,pool_fmol.parent\n20,100,0,compartment,0.1\n")
-    for model in (dck_model(positions), next(density.resolve()).model, next(pulse_study().resolve()).model):
+    feedback, _ = assemble(STUDY.parent / "feedback/model.yaml")
+    for model in (feedback, dck_model(positions), next(density.resolve()).model, next(pulse_study().resolve()).model):
         path = tmp_path / "composed.yaml"
         path.write_text(model.to_yaml())
         result = validate("--validate", path)

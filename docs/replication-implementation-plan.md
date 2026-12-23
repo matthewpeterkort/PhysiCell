@@ -79,7 +79,7 @@ compound names, cell-line names, and biological coefficients in model inputs.
   entry near a phenotype boundary. Check the timing of the first eligible
   replication update after entry. Refine diffusion and phenotype clocks
   independently and compare the measured event times.
-  [Lifecycle evaluation](../src/simulation/cell/phenotype_and_interactions.h) ·
+  [Lifecycle evaluation](../src/simulation/cell/fate/cycle/transitions.h) ·
   [Phenotype transitions](../src/simulation/population/phenotype/phenotype.h)
 
 ## 4. Persist and observe the state

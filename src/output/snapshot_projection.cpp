@@ -1,4 +1,4 @@
-#include "simulation/population/output/snapshot.h"
+#include "simulation/population/output/capture/snapshot.h"
 #include "simulation/population_snapshot.h"
 #include "snapshot_projection.h"
 #include "snapshot.h"

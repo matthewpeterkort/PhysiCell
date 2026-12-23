@@ -1,10 +1,11 @@
 #pragma once
 
-#include "simulation/cell/biology_updates.h"
-#include "interactions.h"
-#include "rule_contacts.h"
-#include "pair_geometry.h"
-#include "simulation/cell/motion.h"
+#include "simulation/cell/mechanics/motion/guidance.h"
+#include "simulation/cell/fate/cycle/response.h"
+#include "simulation/population/mechanics/contacts/interactions.h"
+#include "simulation/population/mechanics/contacts/rule_contacts.h"
+#include "simulation/population/mechanics/contacts/pair_geometry.h"
+#include "simulation/cell/mechanics/motion/movement.h"
 #include "simulation/spatial/bin_membership.h"
 
 #include <cmath>

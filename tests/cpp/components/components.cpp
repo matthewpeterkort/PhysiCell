@@ -25,7 +25,7 @@
 #include "gpu/device_buffer.h"
 #include "simulation/field/storage.h"
 #include "batch_storage.h"
-#include "simulation/population/output/contact_graph_capture.h"
+#include "simulation/population/output/capture/contact_graph_capture.h"
 namespace BioFVM {
 batch_field* batch_field_alloc(const gpu_solver_params& params)
 {

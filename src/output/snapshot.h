@@ -79,6 +79,7 @@
 #include "field/microenvironment.h"
 #include "simulation/population_snapshot.h"
 #include "snapshot_format.h"
+#include "flux_projection.h"
 
 namespace BioFVM { struct gpu_resident_cells; }
 
@@ -123,7 +124,8 @@ Snapshot_Graph_Files write_snapshot_graphs(const BioFVM::resident_snapshot& snap
 void save_snapshot(const std::string& base, const std::string& mesh_path, const BioFVM::Microenvironment& field,
     const Cell_Definitions& definitions, double time, const BioFVM::resident_snapshot& snapshot,
     const std::vector<BioFVM::resident_type>& types, Snapshot_Format format,
-    const Initial_Snapshot_Phenotype& initial_phenotype, std::span<const BioFVM::real> captured_field);
+    const Initial_Snapshot_Phenotype& initial_phenotype, std::span<const BioFVM::real> captured_field,
+    const Flux_Columns& flux_columns);
 
 void capture_snapshot_cells(BioFVM::gpu_resident_cells& cells, BioFVM::resident_snapshot& snapshot,
                             const std::string& base);
@@ -143,6 +145,7 @@ class Async_Snapshot_Writer
     std::future<Buffers> pending;
 
 public:
+    Flux_Columns flux_columns;
     void finish();
     BioFVM::resident_snapshot begin_capture();
     std::vector<BioFVM::real> take_field_buffer() { return std::move(available.field); }

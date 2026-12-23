@@ -1,5 +1,5 @@
 #include "phases.h"
-#include "lifecycle.h"
+#include "simulation/population/lifecycle/commit.h"
 #include "state.h"
 
 #include <stdexcept>

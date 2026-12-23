@@ -1,7 +1,7 @@
 #pragma once
 
 #include "simulation/population/mechanics/mechanics.h"
-#include "simulation/population/mechanics/springs.h"
+#include "simulation/population/mechanics/springs/links.h"
 #include "simulation/population/phenotype/phenotype.h"
 
 namespace BioFVM::extensions

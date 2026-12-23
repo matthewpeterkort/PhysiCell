@@ -1,7 +1,8 @@
 #pragma once
 
 #include "extensions/plan.h"
-#include "simulation/cell/plate_parameters.h"
+#include "output/flux_projection.h"
+#include "simulation/cell/mechanics/plate/parameters.h"
 #include <vector>
 
 #include <cstddef>
@@ -43,6 +44,7 @@ struct PhysiCell_Settings
     BioFVM::plate_surface surface{};
     std::vector<BioFVM::plate_wash> plate_washes;
     bool enable_full_saves = false;
+    Flux_Columns flux_columns;
     bool disable_automated_spring_adhesions = false;
     unsigned int gpu_mechanics_bin_width = 10;
     std::optional<unsigned int> gpu_spring_degree;

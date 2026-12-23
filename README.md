@@ -10,7 +10,7 @@ This project implements a [subset of PhysiCell 1.14.2](docs/user-guide.md#model-
 
 ## Run a simulation on Linux
 
-The command-line simulator and `Model.simulate()` in Python use the same C++ engine. Kokkos lets both GPU backends share the [cell mechanics](src/simulation/population/mechanics/mechanics.h), [phenotype](src/simulation/population/phenotype/phenotype.h) and [diffusion](src/simulation/field/diffusion.cpp) kernels. Choose a backend when building from source or [install the matching wheels](docs/user-guide.md#install) from CI.
+The command-line simulator and `Model.simulate()` in Python use the same C++ engine. Kokkos lets both GPU backends share the [cell mechanics](src/simulation/population/mechanics/mechanics.h), [phenotype](src/simulation/population/phenotype/phenotype.h) and [diffusion](src/simulation/field/diffusion/advance.cpp) kernels. Choose a backend when building from source or [install the matching wheels](docs/user-guide.md#install) from CI.
 
 | Linux target | Build the simulator | Build and install Python from source |
 | --- | --- | --- |

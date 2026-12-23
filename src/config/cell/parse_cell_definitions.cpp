@@ -65,6 +65,7 @@
 ###############################################################################
 */
 
+#include <string_view>
 #include "field/microenvironment.h"
 #include <sstream>
 
@@ -225,7 +226,16 @@ static Cell_Definition* initialize_cell_definition(Config_Node cd_node, bool leg
 	configure_volume_mechanics_motility(*pCD, cd_node, microenvironment, definitions);
 	configure_secretion_and_interactions(*pCD, cd_node, microenvironment, definitions);
 	configure_metabolism(*pCD, cd_node.get("phenotype").get("metabolism"), microenvironment);
-	configure_intracellular_chemistry(*pCD, cd_node.get("phenotype").get("intracellular_chemistry"));
+    const auto chemistry_node = cd_node.get("phenotype").get("intracellular_chemistry");
+    for (const auto species : chemistry_node.get("species").items())
+    {
+        const std::string_view measure = species.get("compartment").as_string();
+        if (measure != "nucleus" && measure != "cytoplasm") continue;
+        const auto volume = cd_node.get("phenotype").get("volume");
+        if (!volume.get("total") || !volume.get("nuclear"))
+            throw std::invalid_argument("Local compartments require explicit total and nuclear volumes");
+    }
+    configure_intracellular_chemistry(*pCD, chemistry_node);
 	configure_protein_synthesis(*pCD, cd_node.get("phenotype").get("protein_synthesis"));
 	configure_cell_biology(*pCD, cd_node.get("phenotype"), microenvironment);
 

@@ -69,8 +69,8 @@ came from four founders. The 43 other mothers had neither signal. Their
 largest sampled pore abundance was 0.475 pore equivalents. The smallest
 sampled peak among the seven was 3.26. These are 30-minute samples.
 
-The [whole-pore rule](../src/simulation/cell/intrinsic_apoptosis.h) allows
-only complete pores to conduct. At division the [chemistry owner](../src/simulation/population/storage/chemistry.h)
+The [whole-pore rule](../src/simulation/cell/fate/apoptosis/intrinsic.h) allows
+only complete pores to conduct. At division the [chemistry owner](../src/simulation/population/storage/chemistry/resident.h)
 resets target cleavage, gives each daughter her own random threshold and
 halves chemical amounts unless a partition rule overrides that pool.
 Only free BAX had such a rule. Both sisters inherited the same activated

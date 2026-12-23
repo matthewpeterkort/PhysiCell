@@ -193,12 +193,19 @@ class MolecularCheckpoint:
 
 @dataclass(frozen=True, kw_only=True)
 class IntracellularSpecies:
-    """An internal amount or an alias of a configured membrane substrate."""
+    """An amount in fmol. The compartment selects the volume for concentration reads."""
 
     name: str
     substrate: str | None = None
     initial_fmol: float | None = None
     inventory: Mapping[str, float] = field(default_factory=dict)
+    compartment: Literal["cell", "nucleus", "cytoplasm"] | None = None
+
+    def __post_init__(self):
+        if self.compartment not in (None, "cell", "nucleus", "cytoplasm"):
+            raise ValueError(f"Unknown compartment for {self.name}")
+        if self.substrate is not None and self.compartment is not None:
+            raise ValueError("Membrane aliases cannot redefine their compartment")
 
     @classmethod
     def _read(cls, row: Mapping[str, Any]) -> IntracellularSpecies:
@@ -221,19 +228,21 @@ class IntracellularReaction:
     Constant and saturation rates are in fmol/min. First-order rates are in 1/min.
     Mass action rates are in 1/(mM min) for two partners, including a homodimer.
     An enzyme rate is its turnover per minute per active catalyst molecule.
+    Permeation uses a directional permeability in um/min and a fixed area_um2 per cell.
     An external reaction can add to or remove from a declared inventory.
     """
 
     name: str
     reactants: Mapping[str, float] = field(default_factory=dict)
     products: Mapping[str, float] = field(default_factory=dict)
-    law: Literal["constant", "first_order", "saturation", "mass_action", "enzyme"] = "constant"
+    law: Literal["constant", "first_order", "saturation", "mass_action", "enzyme", "permeation"] = "constant"
     rate: float
     driver: str | None = None
     half_mM: float | None = None
     inhibitor: str | None = None
     catalyst: str | None = None
     inhibition_half_mM: float | None = None
+    area_um2: float | None = None
     external: bool = False
     phase: int | None = None
     generation: int | None = None
@@ -247,8 +256,15 @@ class IntracellularReaction:
             _count(self.generation, minimum=0)
         if self.cycle_state not in (None, "quiescent", "cycling"):
             raise ValueError("Expected cycling or quiescent for cycle_state")
-        if self.law not in ("constant", "first_order", "saturation", "mass_action", "enzyme"):
+        if self.law not in ("constant", "first_order", "saturation", "mass_action", "enzyme", "permeation"):
             raise ValueError("Invalid reaction law")
+        if self.law == "permeation":
+            if (self.area_um2 is None or not isfinite(self.area_um2) or self.area_um2 <= 0
+                    or not isfinite(self.rate) or self.rate < 0 or self.external or self.half_mM is not None
+                    or not self.driver or self.reactants != {self.driver: 1} or tuple(self.products.values()) != (1,)):
+                raise ValueError("Permeation requires a permeability, positive area_um2 and a unit transfer")
+        elif self.area_um2 is not None:
+            raise ValueError("area_um2 requires permeation")
         if self.law == "enzyme":
             if (not self.catalyst or self.catalyst in self.reactants or self.catalyst in self.products
                     or self.driver not in self.reactants or self.half_mM is None or not isfinite(self.half_mM)
@@ -265,7 +281,7 @@ class IntracellularReaction:
     @classmethod
     def _read(cls, row: Mapping[str, Any]) -> IntracellularReaction:
         values = dict(row)
-        for key in ("rate", "half_mM", "inhibition_half_mM"):
+        for key in ("rate", "half_mM", "inhibition_half_mM", "area_um2"):
             if key in values:
                 values[key] = float(values[key])
         for key in ("reactants", "products"):
@@ -934,6 +950,22 @@ class IntracellularChemistry:
     def __post_init__(self):
         object.__setattr__(self, "substeps", _substeps(self.substeps))
         names = {item.name for item in self.species}
+        if len(names) != len(self.species):
+            raise ValueError("Duplicate intracellular species")
+        measures = {item.name: item.compartment or "cell" for item in self.species}
+        aliases = [item.substrate for item in self.species if item.substrate is not None]
+        if len(set(aliases)) != len(aliases):
+            raise ValueError("Duplicate membrane alias")
+        internal = {item.name for item in self.species if item.substrate is None}
+        inventories = {s.name: s.inventory for s in self.species}
+        for reaction in self.reactions:
+            if reaction.law == "permeation":
+                source, target = reaction.driver, next(iter(reaction.products))
+                if ({measures.get(source), measures.get(target)} != {"nucleus", "cytoplasm"}
+                        or not inventories[source] or inventories[source] != inventories[target]):
+                    raise ValueError(f"Permeation needs distinct local compartments with matching inventory in {reaction.name}")
+            if reaction.law == "mass_action" and len({measures.get(k) for k in reaction.reactants}) > 1:
+                raise ValueError(f"Mass-action reactants must share one compartment in {reaction.name}")
         damage = self.dna_damage
         gate = self.molecular_checkpoint
         forks = self.replication.forks if self.replication else None
@@ -1030,7 +1062,7 @@ class IntracellularChemistry:
                             or not internal.get(analog) or internal.get(product) != internal.get(analog)):
                         raise ValueError("Excised analog requires a distinct internal pool with the analog inventory")
         for reaction in self.reactions:
-            if reaction.catalyst and reaction.catalyst not in {s.name for s in self.species if s.substrate is None}:
+            if reaction.catalyst and reaction.catalyst not in internal:
                 raise ValueError("An enzyme requires an internal catalyst pool")
             if reaction.cycle_state and (
                 not gate or (reaction.cycle_state == "quiescent" and reaction.phase not in (None, gate.phase))

@@ -80,20 +80,20 @@ configured maximum loading rate of 0.0000002 fmol/min, the fastest
 possible loading time from empty is 415.1 min. Free MCM concentration
 and competition for ATP extend that time. These inputs are synthetic.
 
-[Division](../src/simulation/population/storage/chemistry.h#L185-L235)
+[Division](../src/simulation/population/storage/chemistry/resident.h#L185-L235)
 unloads the helicase, halves every ordinary internal chemical amount
-and starts one random firing exposure per daughter. [Cell volume](../src/simulation/population/lifecycle.cpp#L24-L48)
+and starts one random firing exposure per daughter. [Cell volume](../src/simulation/population/lifecycle/commit.cpp#L24-L48)
 also halves, so division alone produces no sister difference in those
 concentrations. This profile supplies no asymmetric inherited damage
 or collapsed-fork gaps. A shared field and identical kinetics further
 reduce differences. All **129 pairs that stayed inside the domain**
 entered S in the same minute within each pair.
 
-The [substep](../src/simulation/population/phenotype/intracellular_chemistry.cpp#L74-L102)
+The [substep](../src/simulation/population/phenotype/chemistry/advance.cpp#L74-L102)
 uses committed loading, with kinase concentrations sampled at substep
-opening. [First firing](../src/simulation/cell/replication_forks.h#L50-L83)
+opening. [First firing](../src/simulation/cell/replication/forks/progress.h#L50-L83)
 integrates the combined rate per site times the number of licensed sites.
-The [cycle owner](../src/simulation/population/phenotype/cycle_control.h)
+The [cycle owner](../src/simulation/population/phenotype/cycle/control.h)
 then commits entry. For the 259 daughters that entered, the first image
 in S showed 25,000–25,040 prepared sites. Immediately before entry
 the cyclin A term supplied a median 92.0% of the modeled firing rate.
@@ -223,8 +223,8 @@ Withdrawal from plating is different again. It left only 96 cells at
 dosing and no eligible first daughters born by hour 47.
 
 An explicit low-activity state can control reactions in the standalone
-[checkpoint](../src/simulation/cell/molecular_checkpoint.h). Both
-[Python](../python/physicell/chemistry.py#L440-L468) and [native setup](../src/engine/setup/intracellular_chemistry.cpp#L167-L186)
+[checkpoint](../src/simulation/cell/fate/checkpoints/entry.h). Both
+[Python](../python/physicell/chemistry.py#L440-L468) and [native setup](../src/engine/setup/chemistry/network.cpp#L167-L186)
 reject combining that checkpoint with fork-controlled entry. The
 rejection was reproduced through both entry points. This protects a
 single owner of S entry. It also means the built-in quiescent state
@@ -276,7 +276,7 @@ translation can spend ATP recharged during the same substep. Stopping
 bulk protein synthesis at the refresh restored 1,928 fmol of
 production within 30 min. This establishes competition under the
 current update. Translation control under nutrient stress is a separate
-physiological question. [Energy allocation](../src/simulation/cell/chemical_allocation.h)
+physiological question. [Energy allocation](../src/simulation/cell/chemistry/allocation.h)
 · [Translation under nutrient stress](https://pmc.ncbi.nlm.nih.gov/articles/PMC4395874/)
 
 At 10 nM, restricting CDP reduction to S cut free dCTP at dosing
@@ -303,9 +303,9 @@ copy zero, half, and the full template with the new setting. The
 fixed composition applies to all copied or repaired tracts and uses
 average base fractions. The standard profile still uses one pool.
 [Python input](../python/physicell/chemistry.py)
-· [Native input](../src/config/cell/intracellular_chemistry.cpp)
+· [Native input](../src/config/cell/chemistry/network.cpp)
 · [Material accounting](../python/physicell/well_material.py)
-· [Fork update](../src/simulation/cell/replication_forks.h)
+· [Fork update](../src/simulation/cell/replication/forks/progress.h)
 
 The mechanism allows a direct dATP perturbation. It matters because
 gemcitabine depleted over 85% of dATP within eight hours in the
@@ -353,7 +353,7 @@ uses the existing fork cohort and adds no per-cell state. The
 synthetic test restores an external signal after existing forks
 have stalled. A later assay profile needs an independently supported
 signal for a cleared or persistent obstruction.
-[Fork implementation](../src/simulation/cell/replication_forks.h)
+[Fork implementation](../src/simulation/cell/replication/forks/progress.h)
 · [Gemcitabine checkpoint evidence](https://pubmed.ncbi.nlm.nih.gov/20160494/)
 
 The matched 10 nM execution-off arm finished with 448 live cells at
@@ -631,7 +631,7 @@ inherited material in these cohorts was already equivalent to 75% of a
 new round. Comparing the raw amount to the target would give a false
 impression that the daughters had nearly finished a new round.
 [Snapshot columns](../src/output/snapshot_cells.cpp#L286) ·
-[Division reset](../src/simulation/cell/replication_state.h#L198)
+[Division reset](../src/simulation/cell/replication/state.h#L198)
 
 | Arm | Daughters still in S with a sample | Median fired origins | Median active forks | Median new DNA as share of template |
 | --- | ---: | ---: | ---: | ---: |
@@ -650,8 +650,8 @@ scale check using a representative fork count. The native lineage
 records zero S exits by age 48 hours in all four arms. The current
 vehicle failure occurs before G2 and originates in the very small
 number of new origins fired after S entry.
-[Fork demand and supply](../src/simulation/cell/replication_forks.h#L122) ·
-[S-exit condition](../src/simulation/population/phenotype/cycle_control.h#L39)
+[Fork demand and supply](../src/simulation/cell/replication/forks/progress.h#L122) ·
+[S-exit condition](../src/simulation/population/phenotype/cycle/control.h#L39)
 
 ### Separate entry from continued origin activation
 
@@ -672,9 +672,9 @@ extend the fork parameters at the existing initiation and elongation
 call sites. Keep the fork state as the owner of the transition and
 preserve the existing shared-regulator behavior for old inputs.
 [Python fork inputs](../python/physicell/chemistry.py#L261) ·
-[YAML parser](../src/config/cell/intracellular_chemistry.cpp#L130) ·
-[Native packing](../src/engine/setup/intracellular_chemistry.cpp#L167) ·
-[Phase dispatch](../src/simulation/population/phenotype/intracellular_chemistry.cpp#L67)
+[YAML parser](../src/config/cell/chemistry/network.cpp#L130) ·
+[Native packing](../src/engine/setup/chemistry/network.cpp#L167) ·
+[Phase dispatch](../src/simulation/population/phenotype/chemistry/advance.cpp#L67)
 
 DNA-fiber measurements in HeLa Kyoto cells independently counted forks
 and measured their speed. MCM reduction in a human-cell perturbation

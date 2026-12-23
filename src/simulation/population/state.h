@@ -1,35 +1,35 @@
 #pragma once
 
-#include "simulation/cell/metabolic_parameters.h"
+#include "simulation/cell/metabolism/parameters.h"
 #include "simulation/metabolic_columns.h"
 #include "simulation/production_target.h"
 #include "gpu/voxel_sort_workspace.h"
 
-#include "lineage.h"
-#include "mechanics/attack_graph.h"
-#include "mechanics/interaction_mode.h"
-#include "phenotype/atp.h"
-#include "phenotype/biosynthesis.h"
-#include "phenotype/buffer.h"
-#include "phenotype/carbon_entry.h"
+#include "simulation/population/lifecycle/lineage/events.h"
+#include "simulation/population/mechanics/attacks/graph.h"
+#include "simulation/population/mechanics/contacts/interaction_mode.h"
+#include "simulation/population/phenotype/metabolism/atp.h"
+#include "simulation/population/phenotype/metabolism/biosynthesis.h"
+#include "simulation/population/phenotype/metabolism/buffer.h"
+#include "simulation/population/phenotype/metabolism/carbon_entry.h"
 #include "transport/diagnostics.h"
-#include "phenotype/hypoxia.h"
-#include "phenotype/metabolic_fluxes.h"
-#include "phenotype/oxidation.h"
-#include "phenotype/profile_transition.h"
-#include "phenotype/rule_state.h"
+#include "simulation/population/phenotype/metabolism/hypoxia.h"
+#include "simulation/population/phenotype/metabolism/fluxes.h"
+#include "simulation/population/phenotype/metabolism/oxidation.h"
+#include "simulation/population/phenotype/cycle/profile_transition.h"
+#include "simulation/population/phenotype/interactions/rule_state.h"
 #include "simulation/population.h"
-#include "simulation/cell/forces.h"
+#include "simulation/cell/mechanics/contact/forces.h"
 #include "simulation/field/storage.h"
 #include "storage/column_storage.h"
 #include "storage/control.h"
-#include "storage/intracellular.h"
-#include "storage/rate_writer.h"
-#include "storage/chemistry.h"
-#include "simulation/cell/live_extrusion.h"
-#include "simulation/cell/axial_extent.h"
-#include "simulation/cell/cell_footprint.h"
-#include "storage/volume_storage.h"
+#include "simulation/population/storage/chemistry/membrane.h"
+#include "simulation/population/storage/profiles/rate_writer.h"
+#include "simulation/population/storage/chemistry/resident.h"
+#include "simulation/cell/mechanics/plate/extrusion.h"
+#include "simulation/cell/mechanics/contact/axial_extent.h"
+#include "simulation/cell/mechanics/plate/footprint.h"
+#include "simulation/population/storage/mechanics/volume.h"
 
 #include <algorithm>
 #include <array>
@@ -304,7 +304,7 @@ struct gpu_resident_cells
     device_buffer<chromatin_parameters> loci;
     std::vector<std::string> locus_names;
     device_buffer<real> chemical_partition_shares;
-    device_buffer<real> removed_chemistry;
+    device_buffer<double> removed_chemistry;
     device_buffer<real> chemical_scratch;
     std::size_t chemical_stride{};
     std::vector<std::string> chemical_pool_names, chemical_flux_names;

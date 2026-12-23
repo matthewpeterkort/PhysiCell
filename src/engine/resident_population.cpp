@@ -65,7 +65,7 @@
 ###############################################################################
 */
 
-#include "simulation/population/output/checkpoint.h"
+#include "simulation/population/output/restart/checkpoint.h"
 #include "resident_population.h"
 #include "cell_model/constants.h"
 #include "numerics/vector_math.h"

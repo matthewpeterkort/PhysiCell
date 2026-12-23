@@ -67,7 +67,7 @@
 
 #include "output/snapshot_cells.h"
 #include "simulation/population_snapshot.h"
-#include "simulation/cell/axial_extent.h"
+#include "simulation/cell/mechanics/contact/axial_extent.h"
 #include "output/binary_file.h"
 #include "snapshot_projection.h"
 
@@ -88,7 +88,8 @@ namespace PhysiCell
 static std::size_t write_cell_snapshot_column(std::span<real> output, int substrates, int type_count, int death_count,
     std::size_t slot,
     const resident_snapshot& snapshot, const std::vector<resident_type>& types,
-    const Cell_Definitions& definitions, const Initial_Snapshot_Phenotype& initial_phenotype, bool legacy_phase_timer)
+    const Cell_Definitions& definitions, const Initial_Snapshot_Phenotype& initial_phenotype, bool legacy_phase_timer,
+    const Flux_Projection& projection)
 {
 	const auto& row = snapshot.cell(slot);
 	const auto& definition = definitions.ordered[row.type];
@@ -286,11 +287,22 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 	for (std::size_t i = 0; i < pool_width; ++i)
 		value(snapshot.chemical_amounts[slot * pool_width + i]);
 	const auto flux_width = snapshot.chemical_flux_names.size();
-	for (std::size_t i = 0; i < flux_width; ++i)
+	if (projection.selected)
 	{
-		const auto& flux = snapshot.chemical_fluxes[slot * flux_width + i];
-		value(flux.rate);
-		value(flux.extent);
+		for (const auto& column : projection.columns)
+		{
+			const auto& flux = snapshot.chemical_fluxes[slot * flux_width + column.index];
+			value(column.rate ? flux.rate : flux.extent);
+		}
+	}
+	else
+	{
+		for (std::size_t i = 0; i < flux_width; ++i)
+		{
+			const auto& flux = snapshot.chemical_fluxes[slot * flux_width + i];
+			value(flux.rate);
+			value(flux.extent);
+		}
 	}
 	for (std::size_t i = 0; i < snapshot.lesion_columns.size(); ++i)
 		value(snapshot.lesion_counts[slot * snapshot.lesion_columns.size() + i].count);
@@ -513,7 +525,8 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
     std::size_t width, std::span<const std::size_t> shared_columns,
     int substrates, int type_count, int death_count, const resident_snapshot& snapshot,
     const std::vector<resident_type>& types, const Cell_Definitions& definitions,
-    const Initial_Snapshot_Phenotype& initial_phenotype, bool legacy_phase_timer)
+    const Initial_Snapshot_Phenotype& initial_phenotype, bool legacy_phase_timer,
+    const Flux_Projection& projection)
 {
     const auto count = snapshot.size();
     const auto shared_width = shared_columns.size();
@@ -545,7 +558,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
         for (std::size_t record = 0; record < snapshot.cells.size(); ++record)
         {
             const auto written = write_cell_snapshot_column(batch, substrates, type_count, death_count,
-                record, snapshot, types, definitions, initial_phenotype, legacy_phase_timer);
+                record, snapshot, types, definitions, initial_phenotype, legacy_phase_timer, projection);
             if (written != width)
                 throw std::runtime_error("Invalid cell profile width in " + shared_path);
             for (auto column : shared_columns)
@@ -606,7 +619,7 @@ std::size_t write_cell_snapshot(const std::string& cell_path, const std::string&
             auto* values = batch.data() + (shared_width ? 0 : row * width);
             const auto written = write_cell_snapshot_column(
                 std::span<real>(values, width), substrates, type_count, death_count,
-                slot, snapshot, types, definitions, initial_phenotype, legacy_phase_timer);
+                slot, snapshot, types, definitions, initial_phenotype, legacy_phase_timer, projection);
             if (written != width)
                 throw std::runtime_error("Invalid cell snapshot row width in " + cell_path);
             if (!shared_width)

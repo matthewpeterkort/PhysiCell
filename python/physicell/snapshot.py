@@ -45,8 +45,33 @@ class Snapshot:
     def __init__(self, manifest: str | PathLike[str]):
         self.path = Path(manifest).resolve(strict=True)
         self.metadata = json.loads(self.path.read_text(encoding="utf-8"))
-        if self.metadata.get("schema_version") not in (1, 2, 3, 4):
+        if self.metadata.get("schema_version") not in (1, 2, 3, 4, 5):
             raise ValueError(f"{self.path}: unsupported PhysiCell snapshot schema version")
+
+        if self.metadata["schema_version"] == 5:
+            totals = self.metadata.get("resident_flux_totals")
+            if not isinstance(totals, dict) or any(
+                not isinstance(pair, dict) or pair.keys() != {"rate_fmol_per_min", "extent_fmol"}
+                or any(type(x) not in (int, float) or not math.isfinite(x) for x in pair.values())
+                for pair in totals.values()
+            ):
+                raise ValueError(f"{self.path}: invalid resident flux totals")
+            for col in self.metadata["cells"]["columns"]:
+                if col["name"].startswith(("chemical_rate_", "chemical_extent_")) and col["name"].split("_", 2)[2] not in totals:
+                    raise ValueError(f"{self.path}: missing total for {col['name']}")
+
+    def flux_totals(self):
+        """Sum over resident cells only. Removed extents have their own ledger."""
+        if self.metadata["schema_version"] == 5:
+            return {key: dict(pair) for key, pair in self.metadata["resident_flux_totals"].items()}
+        result = {}
+        for col in self.metadata["cells"]["columns"]:
+            name = col["name"]
+            if name.startswith(("chemical_rate_", "chemical_extent_")):
+                _, kind, reaction = name.split("_", 2)
+                unit = "rate_fmol_per_min" if kind == "rate" else "extent_fmol"
+                result.setdefault(reaction, {})[unit] = float(self.cell_column(name).sum(dtype=float)) if self.cell_count else 0.
+        return result
 
     @property
     def simulation_time(self) -> float:
@@ -213,7 +238,8 @@ class Snapshot:
         }
         columns = [
             row["name"] for row in self.metadata["cells"]["columns"]
-            if row["name"].startswith(("chemical_pool_", "chemical_extent_", "intracellular_"))
+            if row["name"].startswith(("chemical_pool_", "intracellular_"))
+            or (self.metadata["schema_version"] != 5 and row["name"].startswith("chemical_extent_"))
             or row["name"] in {"dna_nucleotide", "dna_analog"}
         ]
         membrane = [i for i, name in enumerate(columns) if name.startswith("intracellular_")]
@@ -226,7 +252,8 @@ class Snapshot:
                 if membrane:
                     totals[membrane] += (block[:, :1] * 1e-3 * values[:, membrane]).sum(axis=0)
         amounts = {}
-        extents = {}
+        extents = {"chemical_extent_" + name: float(pair["extent_fmol"])
+                   for name, pair in self.metadata.get("resident_flux_totals", {}).items()}
         for name, amount in zip(columns, totals, strict=True):
             if name.startswith("intracellular_"):
                 name = "membrane_" + name.removeprefix("intracellular_")

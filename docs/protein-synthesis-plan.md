@@ -33,8 +33,8 @@ interface. P3a and P3b can proceed independently after P2. P4 requires both.
 
 | Gap | Consequence | Required change |
 | --- | --- | --- |
-| [ATP accounting](../src/simulation/cell/atp_rates.h) returns a rate. The [well profile](../examples/flat_well/profiles/epithelial.yaml) converts ADP to ATP using an independent external reaction. | Cutting fuel can leave ATP regeneration active. | P1a makes actual metabolic supply limit ADP conversion. |
-| [Cell division](../src/simulation/population/storage/chemistry.h) splits molecular amounts. A fixed capacity per daughter would double family capacity immediately. | The model can create production capacity at birth. | P1b scales both capacity and requested rates with cell size. |
+| [ATP accounting](../src/simulation/cell/metabolism/atp_rates.h) returns a rate. The [well profile](../examples/flat_well/profiles/epithelial.yaml) converts ADP to ATP using an independent external reaction. | Cutting fuel can leave ATP regeneration active. | P1a makes actual metabolic supply limit ADP conversion. |
+| [Cell division](../src/simulation/population/storage/chemistry/resident.h) splits molecular amounts. A fixed capacity per daughter would double family capacity immediately. | The model can create production capacity at birth. | P1b scales both capacity and requested rates with cell size. |
 | Several existing expression reactions draw on external sources. | An energy-limited cell can keep producing selected regulators for free. | P3a converts those sources to budgeted production and tests competition. |
 | In the well example, the initial CDP pool supplies nucleotide synthesis. | Replenishing enzymes alone cannot sustain replication after a required precursor runs out. | P3b adds finite precursor supply and carrier renewal. P4 isolates their effects across generations. |
 | The expanded well exceeds the species limit. Generated reactions can exceed the reaction limit too. | The combined experiment can fail at setup. | P0 exercises both limits together. |
@@ -43,7 +43,7 @@ interface. P3a and P3b can proceed independently after P2. P4 requires both.
 | Per-protein regulation leaves total capacity unchanged. | Another target can take up the slack during a cell-wide slowdown. | P1b regulates shared capacity separately. |
 | Newly made protein is immediately functional. | Production and maturation cannot be varied independently. | P1b optionally separates immature and mature pools. |
 | Full recycling makes every degraded residue reusable. | Repeated turnover can conceal a need for fresh precursor. | P1b separates recovery from loss. |
-| [Solid volume](../src/simulation/cell/phenotype_and_interactions.h) can grow independently of translation. | A blocked cell can keep gaining solids. | P1c lets net structural incorporation own live solid growth. |
+| [Solid volume](../src/simulation/cell/fate/cycle/transitions.h) can grow independently of translation. | A blocked cell can keep gaining solids. | P1c lets net structural incorporation own live solid growth. |
 | A maintenance deficit disappears from behavior as soon as ATP returns. | Two cells with different histories can recover identically. | P1c lets a measured deficit history regulate capacity. |
 
 The observed increase in S-phase duration across generations motivates
@@ -135,11 +135,11 @@ cell_definitions:
   before packing. The baseline has 45 species and 41 reactions. Adding
   amino acids, bulk protein and two precursor pools already gives 49 species.
   Count immature forms, generated reactions and all overlays before checking
-  the [current 48 and 64 limits](../src/simulation/cell/chemistry_parameters.h).
+  the [current 48 and 64 limits](../src/simulation/cell/chemistry/profile.h).
 - [ ] **Own scratch storage.** Keep the small-profile path. In
-  [setup](../src/engine/setup/intracellular_chemistry.cpp), size a reusable
+  [setup](../src/engine/setup/chemistry/network.cpp), size a reusable
   workspace for larger profiles. Pass disjoint rows to the existing
-  [chemistry calculation](../src/simulation/population/phenotype/intracellular_chemistry.cpp)
+  [chemistry calculation](../src/simulation/population/phenotype/chemistry/advance.cpp)
   for starting amounts, demand, products, remaining supply and requests.
   Bound concurrent rows by a device memory budget and reuse them across
   batches. Keep the equations shared. Check offsets, per-type widths, union
@@ -159,10 +159,10 @@ cell_definitions:
 
 - [ ] **Depends on P0.** Add an optional
   `phenotype.metabolism.atp.coupling` block through
-  [metabolism configuration](../src/config/cell/metabolism.cpp) and
-  [setup](../src/engine/setup/metabolism.cpp). Resolve the pool names after
-  chemistry packing. Use [the realized ATP flux](../src/simulation/population/phenotype/atp.h)
-  in the [chemistry update](../src/simulation/population/phenotype/intracellular_chemistry.cpp).
+  [metabolism configuration](../src/config/cell/metabolism/read.cpp) and
+  [setup](../src/engine/setup/metabolism/pack.cpp). Resolve the pool names after
+  chemistry packing. Use [the realized ATP flux](../src/simulation/population/phenotype/metabolism/atp.h)
+  in the [chemistry update](../src/simulation/population/phenotype/chemistry/advance.cpp).
   Keep the phase order in [timestep.cpp](../src/simulation/population/timestep.cpp).
   Document both coupled and reporting-only modes in [settings](settings-reference.md).
 - [ ] **Input contract.** Require a configured metabolic ATP calculation,
@@ -278,7 +278,7 @@ modulate the free protein degradation rate.
   block beside chemistry in [phenotype.h](../src/cell_model/phenotype.h).
   Parse it in `src/config/cell/` through
   [parse_cell_definitions.cpp](../src/config/cell/parse_cell_definitions.cpp).
-  Resolve it in [chemistry setup](../src/engine/setup/intracellular_chemistry.cpp).
+  Resolve it in [chemistry setup](../src/engine/setup/chemistry/network.cpp).
   Document the accepted keys in [settings](settings-reference.md).
 - [ ] **Validate once at setup.** Require a finite positive reference
   volume, distinct resource pools, a positive
@@ -296,7 +296,7 @@ modulate the free protein degradation rate.
   `degrade_P` as applicable. Include them in flux labels, reject collisions
   and size P0 scratch after expansion.
 - [ ] **Regulate the whole cell.** Compile optional `capacity_regulators`
-  with the existing [regulator laws](../src/simulation/cell/reaction_kinetics.h)
+  with the existing [regulator laws](../src/simulation/cell/chemistry/reaction_inputs.h)
   and source units. Evaluate their product once per cell per substep.
   An empty list gives factor 1. Keep each target's regulation and phase
   restrictions on its request. A shared inhibitor can lower the ceiling
@@ -328,8 +328,8 @@ modulate the free protein degradation rate.
   blanket `external` exemption. Reject a fixture that creates a second
   protein tag or spends ATP without crediting its spent carrier.
 - [ ] **Run in the existing substep.** Use a pure host/device calculation
-  beside [reaction kinetics](../src/simulation/cell/reaction_kinetics.h).
-  Extend [react](../src/simulation/population/phenotype/intracellular_chemistry.cpp)
+  beside [reaction kinetics](../src/simulation/cell/chemistry/reaction_inputs.h).
+  Extend [react](../src/simulation/population/phenotype/chemistry/advance.cpp)
   to cap synthesis requests before accumulating common demand. Keep the
   [scheduler](../src/simulation/population/timestep.cpp) responsible for
   ordering. The chemistry pools remain the sole owners of amounts.
@@ -423,7 +423,7 @@ in S entry alone cannot identify either coupling.
   regardless of residue recovery. Maturation, binding and release contribute
   zero. Transfer the amount once at the next [phenotype update](../src/simulation/population/phenotype/phenotype.h)
   and clear it. Do not multiply an integrated amount by phenotype time.
-- [ ] **Update geometry.** In [the volume calculation](../src/simulation/cell/phenotype_and_interactions.h)
+- [ ] **Update geometry.** In [the volume calculation](../src/simulation/cell/fate/cycle/transitions.h)
   replace live nuclear and cytoplasmic solid relaxation with the signed
   shares of that amount. Preserve fluid dynamics, recalculate radii,
   and reject negative solids beyond roundoff. During the next interval,
@@ -473,7 +473,7 @@ in S entry alone cannot identify either coupling.
   history and clear disabled state. Account for removed material before
   clearing a slot. For ingestion or fusion reconcile material transfer
   once or reject unsupported combinations during setup. Test slot reuse.
-  Version [checkpoint transfer](../src/simulation/population/output/checkpoint.cpp)
+  Version [checkpoint transfer](../src/simulation/population/output/restart/checkpoint.cpp)
   for optional state and verify resume mid-deficit and mid-growth.
 - [ ] **Performance.** Budget at most one resident real per slot for
   each enabled link beyond requested diagnostics. Allocate neither column
@@ -597,7 +597,7 @@ in S entry alone cannot identify either coupling.
   or decay reaction when synthesis takes ownership of that same process.
 - [ ] **Unit proof.** In the [native chemistry integration suite](../tests/python/integration/test_intracellular_chemistry_run.py),
   follow stable cell IDs through division, relocation, death, slot reuse,
-  and restart. Check [existing transfer rules](../src/simulation/population/storage/chemistry.h).
+  and restart. Check [existing transfer rules](../src/simulation/population/storage/chemistry/resident.h).
   Daughters share the parent's existing material and cumulative extents by
   partition. Include immature protein, active complexes, pending growth,
   maintenance history and previously lost residues in the transfer checks.

@@ -23,7 +23,7 @@ numerical inputs. Report which predictions remain open in the real study.
 | [FlatWellAssay](../python/physicell/assay.py) applies a dose series and washout, records fields of view, lineage, material and selected single-cell values. | Connect a versioned protocol and cell model to the study's observation times and controls. Keep the schedule and the reporter interpretation separate. |
 | The [delivery test](../examples/flat_well/au565_delivery.py) verifies the AU565 fill and refresh in empty wells. The [timing baseline](../examples/flat_well/au565_phase_comparison.py) uses a marker field, supplied phase durations, zero death rates and a division-only reader. | Retain these as component checks. A treated duration from the paper must stay out of a predictive run. The current baseline rejects a death or loss. |
 | [Chemical pools and replication](chemistry-replication-handoff.md) support membrane exchange, binding, competing substrates and material balances. The [checkpoint example](../examples/flat_well/checkpoint.yaml) connects two upstream routes to S entry. | Establish which routes apply to the line and measure their kinetics. Replace a generic pulse with transport, conversion and target engagement for the selected compound. |
-| The [lifecycle](../src/simulation/cell/phenotype_and_interactions.h) supports death and removal. The existing stress hazard is a configurable approximation. | Explain the physical sequence that commits a cell to death and distinguish its timing from the observed reporter and eventual loss. A new multiplier on damage would leave that sequence unresolved. |
+| The [lifecycle](../src/simulation/cell/fate/cycle/transitions.h) supports death and removal. The existing stress hazard is a configurable approximation. | Explain the physical sequence that commits a cell to death and distinguish its timing from the observed reporter and eventual loss. A new multiplier on damage would leave that sequence unresolved. |
 
 The [AU565 vehicle discrepancy](au565-gemcitabine.md#where-the-first-daughters-diverge)
 illustrates why the readouts matter. By daughter age 48 h, 21 of 296 tracked
@@ -91,7 +91,7 @@ Python, restart through an exchange, and repeat at a finer timestep.
 
 **Owner and interface.** Resolve a study profile into existing
 [typed chemistry settings](../python/physicell/chemistry.py) and
-[host setup](../src/engine/setup/intracellular_chemistry.cpp). Keep a
+[host setup](../src/engine/setup/chemistry/network.cpp). Keep a
 human-readable record for each consequential value and model reduction.
 Record the quantity, units, compartment, exact source and condition,
 measurement method, uncertainty, conversion and status. Distinguish

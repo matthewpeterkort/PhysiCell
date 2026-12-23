@@ -491,6 +491,24 @@ def validate_model_settings(settings: Mapping[str, Any]) -> None:
     """Validate protein and ATP references after resolving cell-type inheritance."""
     from .biology import _read_bool
 
+    for cell in settings.get("cell_definitions", ()):
+        phenotype = cell.get("phenotype", {})
+        network = phenotype.get("intracellular_chemistry", {})
+        if "allocation_policy" in network:
+            raise ValueError("allocation_policy is derived from the enabled chemistry")
+        if (any("compartment" in row for row in network.get("species", ()))
+                or any(r.get("law") == "permeation" or "area_um2" in r for r in network.get("reactions", ()))):
+            from .chemistry import IntracellularChemistry
+
+            chemistry = IntracellularChemistry._read(network)
+            if any(s.compartment in ("nucleus", "cytoplasm") for s in chemistry.species):
+                volume = phenotype.get("volume", {})
+                if not {"total", "nuclear"} <= volume.keys():
+                    raise ValueError("Local compartments require explicit total and nuclear volumes")
+                total, nuclear = float(volume["total"]), float(volume["nuclear"])
+                if not isfinite(total) or not 0 < nuclear < total:
+                    raise ValueError("Local compartments require positive nuclear and cytoplasmic volumes")
+
     if not _read_bool("track_lineage", settings.get("track_lineage", False)):
         for cell in settings.get("cell_definitions", ()):
             phenotype = cell.get("phenotype", {})

@@ -1,5 +1,7 @@
 # Flat-well drug-response assay
 
+See [the composition and comparison commands](../../docs/biological-systems/workflows.md) to assemble a model, preview changes and read matched results.
+
 To explore a mechanism, start with [drug entry and activation](../../docs/well-study.md#distinguish-drug-entry-from-activation).
 Change the inward permeability or block phosphorylation. Inspect the parent
 drug and the active metabolite separately in the same well.
@@ -438,6 +440,6 @@ For the [original assignment table](https://github.com/meyer-lab/DrugResponseMod
 - `--condition medium` uses transferred glucose diffusivity, estimated oxygen diffusivity and free delivery. `medium_bound` enables a deliberately strong binding and adsorption challenge. `pilot` reproduces the original slow-transport challenge.
 - `--condition pulse` replaces the second dose with fresh drug-free medium. `fine_depth`, `fine_floor` and `fine_time` change one numerical resolution. The frozen plate must be valid on each requested floor grid.
 - Use `--program transfer` with each compound for a common cell background. Choose `--program alternate` to change the p27 coupling independently. Supply a Palbociclib dose row for a separate test. The response program has gemcitabine-specific components.
-- `--size reference` prepares 25,000 cells. The measured scale test covers only the first 180 simulated minutes. Verify scratch space and capacity before using that setting for long runs.
+- `--size reference` prepares 25,000 cells. The [full reference pair](../../docs/well-progress.md#full-reference-pair) completed 120 simulated hours per arm. Verify scratch space and capacity before using that setting for long runs.
 
 The [summary tables](../../docs/well-study.md#summarize-a-well-without-retaining-each-cell-measurement) distinguish exposure, live cell state and optical classification. Check `bath.csv`, `exchanges.csv`, `wash_census.csv` and `reconciliation.csv` in each well before interpreting counts. Use `first_daughters.csv` and `lifetimes.csv` to separate native fates, wash loss and DNA synthesis. The field-restricted cohorts in `observed_first_daughters.csv` can be much smaller. See the [integration record](../../docs/well-progress.md#w12--integrated-release-checks).

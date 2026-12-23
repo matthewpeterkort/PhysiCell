@@ -1,12 +1,14 @@
 #pragma once
 
-#include "cycle_control.h"
+#include "simulation/cell/mechanics/motion/volume.h"
+#include "simulation/cell/fate/cycle/transformation.h"
+#include "simulation/population/phenotype/cycle/control.h"
 #include "simulation/population/phases.h"
 #include "simulation/extensions/phenotype.h"
-#include "profile_transition.h"
-#include "type_change.h"
+#include "simulation/population/phenotype/cycle/profile_transition.h"
+#include "simulation/population/phenotype/cycle/type_change.h"
 #include "input.h"
-#include "rules.h"
+#include "simulation/population/phenotype/interactions/rules.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -266,7 +268,7 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
         const gpu_lifecycle_cell input{cell.total_volume, rupture, phase, cell.id,
             0, cell.death < 0 ? resident_death_models : 0};
         const auto control = cell.death < 0 ?
-            molecular_cycle_control(view.chemistry, slot, cell.type, cell.phase, cell.total_volume) : live_cycle_control{};
+            molecular_cycle_control(view.chemistry, slot, cell.type, cell.phase, cell.total_volume, view.volumes[slot].nuclear) : live_cycle_control{};
         auto result = evaluate_lifecycle<custom>(input, view.links, choices, dt, view.seed, epoch,
             cycle_multiplier, cycle_entry_rate == no_rule_result ? nullptr : &cycle_entry_rate, control);
         if (result.death_model >= 0)
@@ -288,7 +290,7 @@ static void resident_phenotype(const ExecutionSpace& space, std::size_t work_ite
             const auto destination = first + result.destination;
             if (cell.death < 0 && destination != cell.phase)
             {
-                view.chemistry.enter_phase(slot, cell.type, destination, cell.total_volume);
+                view.chemistry.enter_phase(slot, cell.type, destination, cell.total_volume, view.volumes[slot].nuclear);
                 view.lineage.record_fate(cell.id, lineage_event_kind::phase_change, result.destination);
             }
             cell.phase = destination;

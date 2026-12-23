@@ -6,7 +6,7 @@
 
 // Cell motion, mechanics, phenotype, rules, and secretion API.
 #include "geometry.h"
-#include "field/spacing.h"
+#include "simulation/field/mesh/spacing.h"
 #include "coordinates.h"
 
 #include <cstddef>

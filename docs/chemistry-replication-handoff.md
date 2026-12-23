@@ -125,9 +125,9 @@ the same update on CUDA and SYCL. [Current transport ordering](../src/simulation
   terms. Capture persistent amounts, progress, stress and checkpoint state,
   and validate the packed configuration at restore. Save realized step
   fluxes as diagnostics when requested. Use stable IDs to join events and
-  snapshots. [Pool lifecycle](../src/simulation/population/storage/intracellular.h) ·
-  [Population lifecycle](../src/simulation/population/lifecycle.cpp) ·
-  [Checkpoint transfer](../src/simulation/population/output/checkpoint.cpp)
+  snapshots. [Pool lifecycle](../src/simulation/population/storage/chemistry/membrane.h) ·
+  [Population lifecycle](../src/simulation/population/lifecycle/commit.cpp) ·
+  [Checkpoint transfer](../src/simulation/population/output/restart/checkpoint.cpp)
 
 ## Acceptance tests at the boundary
 

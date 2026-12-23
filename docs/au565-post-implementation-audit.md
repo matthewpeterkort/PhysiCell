@@ -29,9 +29,9 @@ Two independent bounds rule out a new division from the other three cells.
 
 | Check | Most favorable calculation for a cell already 10% through S |
 | --- | --- |
-| Remaining material | The [configured template](../examples/flat_well/profiles/epithelial.yaml#L81-L101) requires `6e9 × 0.41 / 602214076 = 4.085` fmol of modeled nucleotide per round. [Native target calculation](../src/config/cell/intracellular_chemistry.cpp#L215-L223) and [conversion constant](../src/simulation/cell/chemistry_parameters.h#L11). At least **3.676 fmol** remain. Previously incorporated material cannot be spent again. |
+| Remaining material | The [configured template](../examples/flat_well/profiles/epithelial.yaml#L81-L101) requires `6e9 × 0.41 / 602214076 = 4.085` fmol of modeled nucleotide per round. [Native target calculation](../src/config/cell/chemistry/network.cpp#L215-L223) and [conversion constant](../src/simulation/cell/chemistry/profile.h#L11). At least **3.676 fmol** remain. Previously incorporated material cannot be spent again. |
 | Entire vehicle supply | [CDP starts at 0.1 fmol per cell](../examples/flat_well/profiles/components/renewal.yaml#L25). The CSV supplies 0.32 fmol free dCTP across the four cells. Three complete replacements each add `100 nM × 10⁻⁶ mL × 1000 = 0.1 fmol` of one-for-one precursor. Total **1.02 fmol** even before discards, finite uptake and competition. Counting every delivered gemcitabine molecule as incorporated adds at most 0.20 fmol in the exposure arm. |
-| Earliest division | At most two forks per origin, 50,000 origins and 1,200 bp per fork per min give `5.4e9 / (2 × 50000 × 1200) = 45` min remaining in S. Add fixed G2 and M of 180 and 45 min. **270 min** is the earliest possible division even with instantaneous firing and unlimited supply. See [elongation](../src/simulation/cell/replication_forks.h#L92-L125), [phase order](../src/cell_model/standard_models.cpp#L176-L188) and [durations](../examples/flat_well/profiles/epithelial.yaml#L25-L30). |
+| Earliest division | At most two forks per origin, 50,000 origins and 1,200 bp per fork per min give `5.4e9 / (2 × 50000 × 1200) = 45` min remaining in S. Add fixed G2 and M of 180 and 45 min. **270 min** is the earliest possible division even with instantaneous firing and unlimited supply. See [elongation](../src/simulation/cell/replication/forks/progress.h#L92-L125), [phase order](../src/cell_model/standard_models.cpp#L176-L188) and [durations](../examples/flat_well/profiles/epithelial.yaml#L25-L30). |
 
 These bounds apply to the small renewal example. The default Gross
 profile starts with 80 fmol CDP per cell and uses a different clock.
@@ -87,9 +87,9 @@ and selected observation-only apoptosis.
 ## Control trace
 
 Python and study YAML meet at [WellStudy.resolve](../python/physicell/study.py#L309-L383).
-The resolved native YAML passes through [cell parsing](../src/config/cell/intracellular_chemistry.cpp#L231-L307)
-and [reaction packing](../src/engine/setup/chemistry_reactions.cpp#L457-L488).
-The [chemistry substep](../src/simulation/population/phenotype/intracellular_chemistry.cpp#L107-L151)
+The resolved native YAML passes through [cell parsing](../src/config/cell/chemistry/network.cpp#L231-L307)
+and [reaction packing](../src/engine/setup/chemistry/reactions.cpp#L457-L488).
+The [chemistry substep](../src/simulation/population/phenotype/chemistry/advance.cpp#L107-L151)
 reads opening pools for kinase activity, commits chemical amounts, then
 advances replication with the available nucleotide. [Snapshot columns](../src/output/snapshot.cpp#L286-L330)
 and [well ledgers](../python/physicell/well_material.py#L267-L359) expose
@@ -97,12 +97,12 @@ cell amounts, reaction extents and field balances.
 
 | Intervention | Path to the observable | Assessment |
 | --- | --- | --- |
-| Plating distribution versus dose | [Replicate CSVs and seeds](gross-inputs.md) supply phase, age, amounts and progress through [cell seeding](../src/simulation/cell/chemical_seed.h#L18-L32). Compare stable IDs at plating and dosing. | Supported. Default generated cells start in phase 0. Replicate labels alone supply no variation. Field replacement has no cell attachment or wash-off transition. |
-| Pre-dose medium, dose and refresh versus zero drug | [Gross recipes](../examples/flat_well/gross_study.py#L113-L140) resolve nM by field. [Replacement](../src/simulation/field/diffusion.cpp#L97-L116) precedes [shared transport](../src/simulation/population/transport/metabolic_exchange.cpp#L93-L114). Read retained, added, discarded and intracellular fmol in `exchanges.csv` and `bath.csv`. | Supported with complete recipes. Default Gross uses only drug and a constant synthetic mitogen. The short example starts its added nutrients at zero and washes drug out at minute 120. |
+| Plating distribution versus dose | [Replicate CSVs and seeds](gross-inputs.md) supply phase, age, amounts and progress through [cell seeding](../src/simulation/population/lifecycle/seeding/chemical_seed.h#L18-L32). Compare stable IDs at plating and dosing. | Supported. Default generated cells start in phase 0. Replicate labels alone supply no variation. Field replacement has no cell attachment or wash-off transition. |
+| Pre-dose medium, dose and refresh versus zero drug | [Gross recipes](../examples/flat_well/gross_study.py#L113-L140) resolve nM by field. [Replacement](../src/simulation/field/diffusion/advance.cpp#L97-L116) precedes [shared transport](../src/simulation/population/transport/membrane/exchange.cpp#L93-L114). Read retained, added, discarded and intracellular fmol in `exchanges.csv` and `bath.csv`. | Supported with complete recipes. Default Gross uses only drug and a constant synthetic mitogen. The short example starts its added nutrients at zero and washes drug out at minute 120. |
 | Block entry versus activation, then RNR binding versus DNA incorporation | [Drug profile](../examples/flat_well/profiles/gemcitabine.yaml#L19-L51) uses membrane exchange and ATP-dependent activation. [Paired controls](../examples/flat_well/study_controls.py#L41-L65) isolate parent drug, dFdCDP, RNR adduct, dFdCTP, DNA analog and stalls. | Reduced kinetics. The [pathway review](https://pmc.ncbi.nlm.nih.gov/articles/PMC4189987/) supports distinguishing both target routes. The well readouts alone cannot identify their rates. |
-| Fuel versus amino acids versus translation capacity | [Cell program](../examples/flat_well/profiles/components/renewal.yaml) now specifies twelve targets. [Allocation](../src/simulation/cell/chemical_allocation.h#L128-L160) reserves maintenance and capacity before sharing finite reactants. [Phenotype](../src/simulation/population/phenotype/phenotype.h#L82-L101) applies pending solid volume. Read ATP, residues, turnover and size. | Implemented for named targets. The updated profile replaces [external sources](../examples/flat_well/profiles/epithelial.yaml#L134-L219) for cyclin D–CDK production, EMI1, p21 and BH3. Cyclin A assembly now consumes both partners. |
-| Kinase replenishment versus a later firing route | [Fork state](../src/simulation/cell/replication_forks.h#L51-L83) uses CDC7-dependent phosphorylation for the early route. The late kinase contributes independently. [Cycle control](../src/simulation/population/phenotype/cycle_control.h#L25-L45) consumes firing and replication completion. Inspect firing, S entry, incorporation and exit separately. | [Isolated maturation test](../tests/python/integration/test_protein_synthesis_run.py#L289-L314) verifies a generic kinase. Dynamic loading of replication origins is absent. The combined example starts with mature CDC7 and both routes. |
-| Observe cleavage versus execute death | [Gross override](../examples/flat_well/gross_study.py#L170-L189) enables a synthetic last-site model. [Commitment](../src/simulation/cell/intrinsic_apoptosis.h#L18-L34) is consumed once by [phenotype](../src/simulation/population/phenotype/cycle_control.h#L49-L50). See [restart and death checks](../tests/python/integration/test_intracellular_chemistry_run.py#L573-L608). | Both default examples use `observe` with zero baseline death rates. Cleavage alone cannot lower the live count. The execution rule remains a hypothesis for this line. |
+| Fuel versus amino acids versus translation capacity | [Cell program](../examples/flat_well/profiles/components/renewal.yaml) now specifies twelve targets. [Allocation](../src/simulation/cell/chemistry/allocation.h#L128-L160) reserves maintenance and capacity before sharing finite reactants. [Phenotype](../src/simulation/population/phenotype/phenotype.h#L82-L101) applies pending solid volume. Read ATP, residues, turnover and size. | Implemented for named targets. The updated profile replaces [external sources](../examples/flat_well/profiles/epithelial.yaml#L134-L219) for cyclin D–CDK production, EMI1, p21 and BH3. Cyclin A assembly now consumes both partners. |
+| Kinase replenishment versus a later firing route | [Fork state](../src/simulation/cell/replication/forks/progress.h#L51-L83) uses CDC7-dependent phosphorylation for the early route. The late kinase contributes independently. [Cycle control](../src/simulation/population/phenotype/cycle/control.h#L25-L45) consumes firing and replication completion. Inspect firing, S entry, incorporation and exit separately. | [Isolated maturation test](../tests/python/integration/test_protein_synthesis_run.py#L289-L314) verifies a generic kinase. Dynamic loading of replication origins is absent. The combined example starts with mature CDC7 and both routes. |
+| Observe cleavage versus execute death | [Gross override](../examples/flat_well/gross_study.py#L170-L189) enables a synthetic last-site model. [Commitment](../src/simulation/cell/fate/apoptosis/intrinsic.h#L18-L34) is consumed once by [phenotype](../src/simulation/population/phenotype/cycle/control.h#L49-L50). See [restart and death checks](../tests/python/integration/test_intracellular_chemistry_run.py#L573-L608). | Both default examples use `observe` with zero baseline death rates. Cleavage alone cannot lower the live count. The execution rule remains a hypothesis for this line. |
 | Field exit versus later S entry or death | [Sampling](../python/physicell/well_observations.py#L128-L201) supports weighted fields, explicit denominators and supplied optical channels. [ObservedCohort](../python/physicell/lineage.py#L119-L183) records visibility. | Partial. Gross defaults to whole-well phase and groups M with S/G2. No optical signal is generated by that profile. [Daughter scoring](../examples/flat_well/score_gross.py#L63-L99) now follows observed events in sampled mode. |
 
 ## Follow-up plan
@@ -124,7 +124,7 @@ depleted case. Avoid using a seeded M cell as proof.
 - Run the eight renewal combinations with identical seeds and report
   the limiting inventory per arm. Verify free plus bound protein, DNA,
   ATP plus ADP, recovered and lost residues, field deliveries, disposal and
-  removals. [Resident chemistry](../src/simulation/population/storage/chemistry.h#L185-L279)
+  removals. [Resident chemistry](../src/simulation/population/storage/chemistry/resident.h#L185-L279)
   partitions amounts and extents, copies maintenance history and moves
   surviving rows. Check stable IDs, relocation, death, slot reuse and
   restart across an actual daughter transition. Refine chemistry, transport
@@ -151,7 +151,7 @@ inventories alongside drug. No extra resident state is needed.
 Fix two input discrepancies at the same boundary.
 
 - Python serialized and reloaded an external first-order sink of free
-  CDK2 at 0.2/min. [Native validation](../src/engine/setup/chemistry_reactions.cpp#L319-L329)
+  CDK2 at 0.2/min. [Native validation](../src/engine/setup/chemistry/reactions.cpp#L319-L329)
   rejected the undeclared loss. Apply the same net identity checks in
   [Python](../python/physicell/protein.py#L542-L577). Reject that case
   and accept balanced transfers and declared selective turnover in both.
@@ -163,7 +163,7 @@ Fix two input discrepancies at the same boundary.
 
 ### 3. Isolate the resource that changes behavior
 
-At 2,000 µm³ the example's [membrane equation](../src/simulation/cell/metabolism.h#L92-L105)
+At 2,000 µm³ the example's [membrane equation](../src/simulation/cell/metabolism/oxidation.h#L92-L105)
 gives gross residue influx of `0.2 × 2000^(2/3) × 0.002 / 1000`, about
 0.0000635 fmol/min at the fresh concentration. Bulk demand alone is
 15 fmol residues/min. Turnover also supplies residues. Measure which
@@ -213,7 +213,7 @@ derives available sites from conserved helicase pools. See
 
 The genuine engine gap is distinguishing **fewer prepared origins** from
 **slower activation of prepared origins** at fixed kinase activity. The
-current model resets [fork state at division](../src/simulation/cell/replication_forks.h#L161-L169)
+current model resets [fork state at division](../src/simulation/cell/replication/forks/progress.h#L161-L169)
 and uses a fixed count. [Matson et al.](https://doi.org/10.1083/jcb.201902143)
 distinguish MCM loading and checkpoint behavior in a different system.
 Gross phase fractions cannot establish that cause in AU565.

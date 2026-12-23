@@ -1,12 +1,16 @@
 #pragma once
 
+#include "simulation/cell/mechanics/motion/guidance.h"
+#include "simulation/cell/mechanics/contact/claims.h"
+#include "simulation/cell/mechanics/motion/volume.h"
+#include "simulation/cell/fate/cycle/transformation.h"
 #include "gpu/host_device.h"
 
 #include "batches.h"
-#include "simulation/cell/forces.h"
-#include "simulation/cell/motion.h"
-#include "simulation/cell/phenotype_and_interactions.h"
-#include "simulation/cell/rules.h"
+#include "simulation/cell/mechanics/contact/forces.h"
+#include "simulation/cell/mechanics/motion/movement.h"
+#include "simulation/cell/fate/cycle/transitions.h"
+#include "simulation/cell/rules/evaluate.h"
 
 namespace BioFVM
 {

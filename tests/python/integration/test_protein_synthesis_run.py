@@ -115,7 +115,7 @@ def test_counted_production_allocates_whole_events_and_keeps_disabled_flux_conti
     assert invalid.returncode != 0
 
 
-@pytest.mark.parametrize("species,reactions", [(64, 64), (64, 65), (48, 112), (49, 112)])
+@pytest.mark.parametrize("species,reactions", [(48, 47), (48, 48), (48, 49), (64, 64), (64, 65), (48, 112), (49, 112)])
 def test_last_reaction_consumes_last_pool_across_workspace_boundary(tmp_path, species, reactions):
     data, p, chemistry, _ = _model()
     del p["protein_synthesis"]

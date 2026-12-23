@@ -4,8 +4,8 @@
 #include "precision.h"
 #include "field/boundary.h"
 #include "field/vascular_supply.h"
-#include "cell/biology.h"
-#include "field/buffer_parameters.h"
+#include "simulation/field/mesh/fiber.h"
+#include "simulation/field/chemistry/buffer_parameters.h"
 
 // Field storage, diffusion solver, and transfer telemetry API.
 #include <vector>

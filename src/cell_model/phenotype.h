@@ -81,8 +81,8 @@
 namespace BioFVM { class Microenvironment; }
 
 #include "cycle.h"
-#include "simulation/cell/biology.h"
-#include "simulation/cell/plate_parameters.h"
+#include "simulation/cell/fate/cycle/growth.h"
+#include "simulation/cell/mechanics/plate/parameters.h"
 
 namespace PhysiCell{
 

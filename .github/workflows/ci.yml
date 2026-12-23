@@ -27,6 +27,8 @@ jobs:
           cache: pip
       - run: sudo apt-get update && sudo apt-get install -y make g++ clang-tidy libyaml-dev pkg-config
       - run: python -m pip install -e '.[test,viz]'
+      - name: Native dependencies and well composition
+        run: make check-boundaries PYTHON=python
       - run: make -j3 check
       - run: make -j3 check PRECISION=fp64 SLOT_BITS=64
       - uses: actions/setup-node@v7

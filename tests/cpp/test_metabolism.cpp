@@ -1,10 +1,14 @@
-#include "simulation/cell/atp_rates.h"
-#include "simulation/cell/metabolism.h"
-#include "simulation/cell/biology_updates.h"
-#include "simulation/field/buffer_equilibrium.h"
-#include "simulation/population/transport/biosynthesis_update.h"
-#include "simulation/population/phenotype/metabolic_fluxes.h"
-#include "simulation/population/transport/support_exchange.h"
+#include "simulation/cell/metabolism/carbon.h"
+#include "simulation/cell/metabolism/uptake.h"
+#include "simulation/cell/metabolism/volume.h"
+#include "simulation/cell/mechanics/motion/guidance.h"
+#include "simulation/cell/metabolism/atp_rates.h"
+#include "simulation/cell/metabolism/oxidation.h"
+#include "simulation/cell/fate/cycle/response.h"
+#include "simulation/field/chemistry/buffer_equilibrium.h"
+#include "simulation/population/transport/supply/biosynthesis.h"
+#include "simulation/population/phenotype/metabolism/fluxes.h"
+#include "simulation/population/transport/membrane/support.h"
 
 #include <gtest/gtest.h>
 

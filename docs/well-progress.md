@@ -4,7 +4,7 @@ The [execution plan](flat-well-assay-plan.md) owns the dependencies and acceptan
 
 ## Current state
 
-W0 through W11 passed their software checks. W12 is paused after the integrated testing environment and scale probe. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
+W0 through W11 passed their software checks. The [full W12 pair](#full-reference-pair) completed on the well-mechanisms branch. Full-scale replay and biological validation remain open. The baseline revision is `0e6e704` on `feature/cell-shape`. The first experiment compares the same frozen plate before and after a physical medium exchange. A change in live count must reconcile against native events, a change in visible count against the observed lifetimes, and a change in each conserved inventory against actual field transfers. Keep unknown attachment state distinct from a measured zero.
 
 Start with [the paired pilot](../examples/flat_well/README.md#reproduce-the-integrated-well-test). The goal of this checkpoint is to distinguish plate handling, free exposure, intracellular processing, biological events and measurement. The combined prediction fails the experimental benchmark. No fitted inputs were used for these runs.
 
@@ -228,6 +228,19 @@ In ARC 11819367, two cells at 8 µm lateral separation had one contact each and 
 | W11h · Constraint | ARC 11820592. Fixing one cell with `is_movable=0` gave zero pressure on its side and 7.078 on its neighbor, hiding the response. Evaluate overlap on a constrained row when height-resolved pressure is needed, discarding the velocity. ARC 11820611 passed 92 CUDA FP32 cases including both bin widths and legacy behavior. 11820614 passed all 21 FP64 multilayer checks. 11820617 repeated both peer comparisons with all 239 events on the corrected build. SYCL CPU passed the same 92 tests in 255.76 s (`build/wells/syexfinal.log`). |
 
 ## W12 · Integrated release checks
+
+### Full reference pair
+
+ARC 11828008 ran the frozen `response` program and `medium` condition, replicate 1 and seed 17, on two A40s using CUDA FP32. Both arms started with the same 25,000 founders, had capacity for 600,000 cells and sampled every 30 minutes through 7,200 minutes. The synthetic two-dose table uses R1-T2 for 10 nM. Each arm recorded exchanges and wash censuses at 1,440 and 4,320 minutes. The first run exposed a [removal rounding error](biological-systems/gpu.md#snapshot-cost-and-removal-accuracy). The corrected run kept the frozen model hashes and the existing acceptance checks.
+
+| Arm | Divisions | Death onsets | Live wash losses | Final live | Largest relative inventory residual | Native seconds |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vehicle | 413,261 | 0 | 23,603 | 414,658 | 3.32 × 10⁻⁶ | 1,431.62 |
+| Gemcitabine | 377,944 | 2,061 | 19,445 | 381,438 | 3.18 × 10⁻⁶ | 1,307.05 |
+
+All 241 censuses in each arm reconciled with the event history. Each tracked six inventories. Relative residuals use opening amount plus additions and insertions when positive. Both maxima were for ligand. The treated arm also removed 2,061 corpses, already counted at death onset. The workers wrote checkpoints at 4,320 minutes and retained sizes and hashes after scratch cleanup. The full pair used binary `2cf87ca43de9`, before the [directory migration](biological-systems/gpu.md#domain-migration-checks). Cross-build replay was checked on a smaller example. These results describe a numerical scenario with provisional inputs.
+
+### Earlier checks
 
 - **W12a · Output budget.** At `cc7e394`, a Python reporter retained one dictionary per cell per frame. Ten frames at 25,000 cells used 96.88 MB peak traced allocations with CSV export in 3.45 s. A 241-frame well without growth would retain about 2.29 GB before CSV export. Streaming each frame gave 1.23 MB peak and 2.05 s on the same input. The 11,277,923-byte CSV matched exactly by `cmp`, including IDs starting at 2⁵⁵. This is a reader microbenchmark. Host memory for histories and other tables is separate. See `build/wells/{oldchan,newchan}.py` and `{original,streamed}-channel.csv`. All 40 sampled observation and well study checks passed.
 - **W12b · Failed vehicle.** At `9bcdb70` the geometry and diffusion addresses diverged. ARC 11820693 stopped in FP32 at minute 4,093. In 11820790 the fresh instrumented run showed a nonfinite mitogen value driving CCND1 transcription in ID 340 at voxel 3, a dry corner. The prior checkpoint could not restart at a different CSV path. In a single-cell control (11820799) a width of 196.73963037463741 µm and x = 3 widths − 0.00002 µm caused a wet imported cell to be rejected. A scheduled cell at the same position sampled the dry neighbor and produced a nonfinite glucose value. The motion grid had rounded the bin width before indexing. Neither chemistry parameters nor the error check changed.

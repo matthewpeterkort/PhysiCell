@@ -342,8 +342,8 @@ input perturbation and on observations that can distinguish the mechanisms.
 
 [Geometry, transport and medium settings](settings-reference.md#microenvironment) ·
 [Membrane exchange](settings-reference.md#reversible-membrane-exchange) ·
-[Intracellular pool storage](../src/simulation/population/storage/intracellular.h) ·
-[Lineage events](../src/simulation/population/lineage.h)
+[Intracellular pool storage](../src/simulation/population/storage/chemistry/membrane.h) ·
+[Lineage events](../src/simulation/population/lifecycle/lineage/events.h)
 
 ## Shared state ownership and invariants
 

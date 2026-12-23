@@ -1,5 +1,5 @@
 #include "simulation/population/phases.h"
-#include "simulation/population/lifecycle.h"
+#include "simulation/population/lifecycle/commit.h"
 #include "phenotype_dispatch.h"
 #include "gpu/algorithms.h"
 

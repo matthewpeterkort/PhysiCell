@@ -1,7 +1,8 @@
 #pragma once
 
+#include "simulation/lineage/records.h"
 #include "population_records.h"
-#include "cell/initial_measurement.h"
+#include "simulation/population/lifecycle/seeding/initial_measurement.h"
 
 #include <memory>
 #include <span>

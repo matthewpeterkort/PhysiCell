@@ -1,19 +1,22 @@
 #pragma once
 
+#include "simulation/lineage/records.h"
+#include "simulation/cell/chemistry/profile.h"
+
 #include "population_records.h"
 #include "production_target.h"
 #include "metabolic_columns.h"
 #include "rule_program.h"
-#include "cell/chromatin.h"
-#include "cell/mitosis.h"
-#include "cell/live_extrusion.h"
-#include "cell/cell_footprint.h"
+#include "simulation/cell/expression/chromatin.h"
+#include "simulation/cell/fate/mitosis/progression.h"
+#include "simulation/cell/mechanics/plate/extrusion.h"
+#include "simulation/cell/mechanics/plate/footprint.h"
 #include "field/well_fluid.h"
-#include "cell/dna_damage.h"
-#include "cell/molecular_checkpoint.h"
-#include "cell/replication_forks.h"
-#include "cell/intrinsic_apoptosis.h"
-#include "simulation/cell/production_variation.h"
+#include "simulation/cell/replication/repair/damage.h"
+#include "simulation/cell/fate/checkpoints/entry.h"
+#include "simulation/cell/replication/forks/progress.h"
+#include "simulation/cell/fate/apoptosis/intrinsic.h"
+#include "simulation/cell/expression/variation.h"
 
 #include <memory>
 #include <string>
@@ -69,7 +72,8 @@ struct resident_snapshot
     std::vector<std::string> locus_names;
     std::vector<production_target> production_variation_targets;
     std::vector<production_variation_state> production_variation;
-    std::vector<real> chemical_amounts, chemical_removed;
+    std::vector<real> chemical_amounts;
+    std::vector<double> chemical_removed;
     bool tracks_mitosis{};
     std::vector<mitotic_progression> mitosis;
     std::vector<replication_state> replication;
