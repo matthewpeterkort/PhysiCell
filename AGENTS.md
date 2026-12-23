@@ -21,10 +21,12 @@ Researchers must be able to change biology and assay assumptions without editing
 
 ## Upstream skills
 
-To make the following upstream skills available after cloning or switching branches, run `git submodule update --init --recursive`. Each submodule checks out the revision pinned by PhysiCell.
+Project skills live under [`.agents/skills`](.agents/skills). Claude discovers the same skills through links in `.claude/skills`.
 
-- For C++ implementation, modernization, and review, read [Trail of Bits' modern-cpp skill](.claude/skills/modern-cpp/plugins/modern-cpp/skills/modern-cpp/SKILL.md). [Upstream revision](https://github.com/trailofbits/skills/tree/c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5/plugins/modern-cpp/skills/modern-cpp)
-- For application-wide GPU porting and Nsight Systems profiling, read [NVIDIA's nsight-port-cpu-to-gpu skill](.claude/skills/nsight-port-cpu-to-gpu/skills/nsight-port-cpu-to-gpu/SKILL.md). [Upstream revision](https://github.com/NVIDIA/skills/tree/626c9593352f068759a77201ac3f3ea8c31a8098/skills/nsight-port-cpu-to-gpu)
+Run `git submodule update --init --recursive` after cloning or switching branches to check out the revisions pinned under `.agents/upstream`.
+
+- For C++ implementation, modernization, and review, read [modern-cpp](.agents/skills/modern-cpp/SKILL.md). [Upstream revision](https://github.com/trailofbits/skills/tree/c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5/plugins/modern-cpp/skills/modern-cpp)
+- For application-wide GPU porting and Nsight Systems profiling, read [nsight-port-cpu-to-gpu](.agents/skills/nsight-port-cpu-to-gpu/SKILL.md). [Upstream revision](https://github.com/NVIDIA/skills/tree/626c9593352f068759a77201ac3f3ea8c31a8098/skills/nsight-port-cpu-to-gpu)
 
 ## Source layout
 
