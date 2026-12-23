@@ -1,9 +1,10 @@
 """Optional aggregate fork transitions. All rates are supplied by the model."""
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields
 from math import isfinite
-from typing import TYPE_CHECKING, Mapping, Sequence
+from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from .chemistry import ReactionRegulator

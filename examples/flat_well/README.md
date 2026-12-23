@@ -36,10 +36,10 @@ in G1 and has `quiescent=1`.
 
 The example separates two routes that influence the same decision.
 
-* A pulse creates an expected number of lesions. Damage slows p53
+- A pulse creates an expected number of lesions. Damage slows p53
   turnover. p53 induces p21, which binds active cyclin E–CDK2.
   Repair can lower p53 and release the inhibition over time.
-* Mitogen promotes cyclin D production and suppresses p27 synthesis.
+- Mitogen promotes cyclin D production and suppresses p27 synthesis.
   Relative pressure inhibits cyclin D production. Cyclin D activity
   promotes Rb phosphorylation, freeing E2F to induce cyclin E. Cyclin E
   binds CDK2. Active CDK2 reinforces E2F release, while p27 can bind
@@ -292,7 +292,6 @@ The matched vehicle and treated wells use the same synthetic model.
 PYTHONPATH=python python examples/flat_well/run.py build/mechanistic-sweep \
   --mechanistic --executable ./project_gpu
 ```
-
 
 ## Populated protocol, profiles and independent comparisons
 

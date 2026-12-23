@@ -1,11 +1,12 @@
 from dataclasses import replace
 
 import pytest
-from examples.flat_well.protein_study import paired_study
-from examples.flat_well.reservoir_study import CONFIG, control, renewal_with_bath
 from physicell import ExtracellularConversion, Model, WellFluid
 from physicell.extracellular import ExtracellularInventory
 from physicell.study_profiles import read_input
+
+from examples.flat_well.protein_study import paired_study
+from examples.flat_well.reservoir_study import CONFIG, control, renewal_with_bath
 
 
 def test_bath_composition_and_explicit_capacity_override():

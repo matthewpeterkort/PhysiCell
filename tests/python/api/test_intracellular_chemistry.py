@@ -344,6 +344,7 @@ def test_configurable_fork_routes_and_chromatin_round_trip_and_reject_conflicts(
 
 def test_damage_response_public_inputs_and_invalid_combinations(tmp_path):
     from physicell import ForkCleavage, ForkTermination, LesionClass, LesionRepair, ReversibleCarrier
+
     from examples.flat_well.variation import comparison
 
     (tmp_path / "concentrations.csv").write_text("Gemcitabine,0,0.25,1,2.5,5,10,30,100\n")

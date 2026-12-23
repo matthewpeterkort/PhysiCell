@@ -10,8 +10,8 @@ from typing import Any, Literal
 
 from .biology import ContactGuidance, GrowthControl, HypoxiaResponse, Metabolism
 from .chemistry import IntracellularChemistry
-from .protein import ProteinSynthesis
 from .plate import CellSpreading, PlateAttachment
+from .protein import ProteinSynthesis
 
 _CYCLE_MODELS = {
     "advanced_ki67": (0, "ki67 (advanced)"),

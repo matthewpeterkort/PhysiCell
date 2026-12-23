@@ -5,8 +5,8 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from physicell import LiveExtrusion, Model, Snapshot
-from physicell.lineage import WellHistory, read_events
 from physicell.assay import FieldOfView
+from physicell.lineage import WellHistory, read_events
 from physicell.well_observations import _frame_contacts, local_field_readings
 from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate, table, values
@@ -364,6 +364,7 @@ def test_lateral_constraint_preserves_crowding_measurement_and_vertical_response
     settings["well_fluid"]["events"] = []
     positions = tmp_path / "pinned.csv"
     settings["initial_conditions"]["cell_positions"].update(folder=str(tmp_path), filename=positions.name)
+    gaps = []
     for flag in (0, 1):
         positions.write_text("x,y,z,type,is_movable\n"
                              f"48,50,0,responsive,{flag}\n40,50,0,neighbor,1\n80,80,0,responsive,1\n")
@@ -373,7 +374,5 @@ def test_lateral_constraint_preserves_crowding_measurement_and_vertical_response
         assert p[0] == pytest.approx(p[1]) and p[1] > 0 and p[2] == 0
         assert values(final, "plate_gap_um")[0] > 9
         assert final.cell_column("position")[0, :2].tolist() == [48, 50]
-        if flag:
-            np.testing.assert_array_equal(final.cell_column("plate_gap_um"), reference)
-        else:
-            reference = final.cell_column("plate_gap_um")
+        gaps.append(final.cell_column("plate_gap_um"))
+    np.testing.assert_array_equal(gaps[0], gaps[1])

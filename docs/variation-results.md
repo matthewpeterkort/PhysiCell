@@ -286,7 +286,6 @@ The [cytidine turnover profile](../examples/flat_well/profiles/components/cytidi
 
 In jobs 11810167 and 11810234 each arm had two synthetic G1 founders. Continued p16 inhibition of cyclin D or continued silencing of CCND1 kept both viable in G1. Early and late release each produced viable progeny. With the oxidative challenge and intact BH3 induction both cells died before the mitogen challenge. With inducible BH3 suppressed, oxidative feedback alone allowed both cells to divide even without interruption. The combined silencing and oxidative control retained withdrawal until release. These interventions show a reversible block in this example. Neither the standalone oxidative loop nor an AU565 senescence claim passed the test.
 
-
 ### Retrospective fit
 
 The [two-input search](damage-response.md#replay-the-retrospective-plate-1-fit) improved the 10 nM growth curve. It failed to reproduce the population's fluorescence or the mixture of daughter outcomes. The calibrated control is opt-in. ARC jobs 11810527 and 11810544 used the same plate and CUDA executable as the corrected comparison. The threshold was applied to saved fluorescence channels after the native runs.
@@ -307,7 +306,6 @@ The study's S/G2 calls are fluorescence classifications. They cannot establish h
 
 Check HDHB localization against concurrent PCNA patterns or pulse incorporation in the same tracked daughters. Distinguish ongoing copying from stalled DNA and completed S. Measure intracellular dCTP and dFdCTP before interpreting a growth-derived inhibition scale. The four-base example supplies precursors during S and lacks measured cell-cycle-dependent turnover. The two-substrate SAMHD1 control changes the opening state enough to cause pre-dose loss. A good growth fit can conceal errors at both steps.
 
-
 ### Dose transfer
 
 The selected scale remained at 400 µM and the nuclear-to-ring cutoff at 0.749 for every dose. The starting profile used 10 µM and 1.0. These runs used the same opening reserve and compound exposure schedule. The extra doses were excluded from both fitting objectives. Results below average the available published plates at 95.5 hours. The last frame has two contributing plates for vehicle and 10 nM. ARC job 11810580 ran the six extra fitted conditions. Jobs 11810544 and 11810469 supplied the starting-profile comparisons.
@@ -325,11 +323,9 @@ The selected scale remained at 400 µM and the nuclear-to-ring cutoff at 0.749 f
 
 At 5 nM, 125 of 126 eligible simulated daughters were still in native S at 48 hours. None divided by then, compared with 81 of 226 in the released tracks. At 100 nM the entire well had 18 deaths between 356 and 1,156 minutes after dosing. The 30 nM well had 12 deaths. Neither well had any deaths after the refresh at exposure hour 48. The late population decline is missing. Track persistent fork damage, activated checkpoint kinases, BH3, mitochondrial permeabilization and caspase activity in these same lifetimes before assigning a missing death route. This comparison cannot determine whether late damage formation, cellular sensitivity to that damage or the execution model is responsible.
 
-
 The starting profile with equal dosing and the original 10 µM feedback scale gave 140 divisions among 390 eligible daughters at 10 nM. The fitted profile gave zero among 278. Each condition selected a different cohort because it also affected the mothers. Rescoring the same fluorescence channels at the fitted cutoff preserved every native synthesis, S exit, division and death count in all twelve vehicle and 10 nM comparisons. Those outcomes respond to drug activation and cell state. The classification threshold alone cannot correct them.
 
 The fitting grid was finite. Plate 1 count errors at 10 nM decreased monotonically from 0.565 to 0.326, 0.138, 0.069 and 0.028 across the five tested inhibition scales. The direction is informative, while the numerical optimum remains unidentified. Treat the fitted profile as a counterexample to validating on cell count alone.
-
 
 ### Timing of death
 
@@ -342,7 +338,6 @@ The fitting grid was finite. Plate 1 count errors at 10 nM decreased monotonical
 **Reporter and death.** [ATCC, Figures 4–5](https://www.atcc.org/-/media/product-assets/documents/panels/cell-biology/breast-cancer-p53-hotspot-mutation-cell-panel.pdf?rev=5f3759c84c934c509cde17c2b190ca15) reported R175H and reduced p21 induction in parental AU565 with etoposide. The reporter line under gemcitabine remains uncharacterized here. Removing p53 transactivation and supplying procaspase-9 yielded 237 HDHB-positive daughters out of 314 at age 48 h across three seeds, with zero deaths. Removing only p21 production under the same renewal condition gave 163 of 246 and 26 deaths. No eligible daughter divided in either condition. A separate [PCNA-coupled p21 turnover](https://pubmed.ncbi.nlm.nih.gov/30943414/) test changed free p21 but produced only three positive calls in 112 daughters. The simplified model couples two different processes to p53 and does not identify which is active in these cells.
 
 **Retrospective test.** With [the replay inputs](damage-response.md#test-the-timing-of-death), estimate cumulative active caspase exposure from a nearly noncleaving run. For the four independent sites, the probability of completing cleavage after exposure H is `(1 - exp(-k H))^4`. Weight descendant branches by survival of their ancestors. Compare no effector replacement, one quarter and full replacement over 501 logarithmically spaced rates from 0.01 to 4000 per mM per minute. Minimize squared error in early and late deaths per starting cell for 10 nM plate 006 alone. The best screening result used full effector replacement and k near 1.0393. Replay that setting with native death enabled. The screening calculation approximates event times at the image cadence and ignores feedback from lost cells. Only native reruns count toward the result. Prior runs informed the choice of mechanisms, so other doses are retrospective checks.
-
 
 ### Native timing confirmation
 
@@ -362,4 +357,3 @@ The timing of death alone does not explain live counts. In the 10 nM tracks 293 
 Among 308 eligible 10 nM simulated daughters, 296 remained in native S at age 48 h, 12 died and none divided. At the last image near that age 159 living daughters were HDHB-positive. The released intervals had 23 divisions, 18 deaths and 285 daughters assigned to S/G2 among 356. A last-frame call and a manually annotated phase interval need not agree when fluorescence reverses. In the vehicle wells 471 of 682 eligible daughters divided. The relative live count reached 4.33, above the observed 3.37.
 
 The next discriminating measurement is the time between first DNA synthesis, persistent fork damage, mitochondrial permeabilization and caspase activation in mothers and daughters at both doses. A slowly cleaved synthetic substrate can delay death after early mitochondrial permeabilization. The lineage times alone do not validate that explanation. The timing profile stays an explicit comparison control.
-

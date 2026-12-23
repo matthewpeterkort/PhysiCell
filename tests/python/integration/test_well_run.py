@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from physicell import Model, PlateWash, Snapshot
 from physicell.lineage import WellHistory, read_events
-from resident_well import simulate, table, values
 from resident_cases import ROOT, launch, read_model, write_model
+from resident_well import simulate, table, values
 
 pytestmark = pytest.mark.gpu
 EXAMPLE = ROOT / "examples/flat_well/attachment.yaml"
@@ -167,6 +167,7 @@ def frame_at(directory, minute):
 def test_spreading_occupies_space_without_dilution_and_blocks_entry_only_through_contacts(tmp_path, step):
     from dataclasses import replace
     from types import SimpleNamespace
+
     from physicell.well_observations import projected_density
 
     settings = read_model(SPREADING)

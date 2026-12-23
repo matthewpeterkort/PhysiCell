@@ -7,8 +7,8 @@ from collections.abc import Mapping
 from dataclasses import asdict, dataclass, replace
 
 from .biology import _positive, _read_bool
-from .well_geometry import WellGeometry, grid_shape
 from .extracellular import ExtracellularChemistry
+from .well_geometry import WellGeometry, grid_shape
 
 FIELD_UNITS_PER_MM = {"mM": 1, "uM": 1e3, "μM": 1e3, "µM": 1e3, "nM": 1e6}
 

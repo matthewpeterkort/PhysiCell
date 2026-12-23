@@ -4,10 +4,11 @@ from copy import deepcopy
 
 import numpy as np
 import pytest
-from examples.flat_well.field_capacity import paired_study, renewal_with_tracer
 from physicell import Model, Snapshot
 from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate, table
+
+from examples.flat_well.field_capacity import paired_study, renewal_with_tracer
 
 pytestmark = pytest.mark.gpu
 

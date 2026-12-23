@@ -9,8 +9,15 @@ from sys import float_info
 from typing import Any, Literal
 
 from .biology import _read_bool
-from .fork_response import (ForkCleavage, ForkPolymerase, ForkRemodeling, ForkRepriming, ForkTermination, ForkTolerance,
-                            validate_routes)
+from .fork_response import (
+    ForkCleavage,
+    ForkPolymerase,
+    ForkRemodeling,
+    ForkRepriming,
+    ForkTermination,
+    ForkTolerance,
+    validate_routes,
+)
 
 _ROUTES = ("polymerase", "tolerance", "repriming", "remodeling", "cleavage", "termination")
 

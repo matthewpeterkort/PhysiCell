@@ -4,12 +4,13 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from examples.flat_well import spindle_study as study
 from physicell import Mitosis, Model, Snapshot
 from physicell.lineage import WellHistory, read_events
 from physicell.study_profiles import read_input
 from resident_cases import ROOT, launch, write_model
 from resident_well import simulate, values
+
+from examples.flat_well import spindle_study as study
 
 pytestmark = pytest.mark.gpu
 SOURCE = ROOT / "examples/flat_well/mitotic_fidelity.yaml"

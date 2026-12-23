@@ -69,7 +69,6 @@ python "$base/rechallenge.py" results/isolated --arm combined --time 1680 --isol
 
 For viable cells, `withdrawal.csv` records phase at challenge, first sampled energy shortfall, first S entry, outcome and viable descendant depth. The seven-day follow-up checks ATP every 30 minutes. A transient deficit between samples can be missed. Productive division requires at least two descendant generations on a viable branch. Continued G1 withdrawal under this challenge is insufficient to diagnose senescence.
 
-
 ## Replay the retrospective plate 1 fit
 
 The [Gross study](https://pmc.ncbi.nlm.nih.gov/articles/PMC10257663/) used AU565 cells with an HDHB reporter. This comparison covers the gemcitabine series on a scaled plate. Keep the fitted control separate from the unfit challenge. The estimates depend on this cell model, segmentation proxy and dosing protocol.
@@ -89,7 +88,6 @@ The starting profile is `selective_dck`. It retains the four-base resource budge
 Fit the two quantities separately using seed 17 and plate 1. Average absolute error over paired, nonmissing half-hour measurements. For the reporter use vehicle only. Reclassify the frozen nuclear-to-ring ratios over cutoffs from 0.001 through 2 in steps of 0.001. The best cutoff was 0.749. For feedback, compare the 10 nM relative live count at 10, 25, 60, 150 and 400 µM inhibition scales. The best value was 400 µM, at the search boundary. The [purified enzyme study](https://pubmed.ncbi.nlm.nih.gov/8494545/) supports inhibition but does not supply this fitted value. Do not treat it as an AU565 binding constant.
 
 For plates 2 and 3 use the mean of seeds 29 and 41. These plates were excluded from the two-parameter search. Earlier investigation used pooled outcomes, so this comparison is retrospective. The extra doses use seed 17 only. See [the results](variation-results.md#retrospective-fit).
-
 
 ## Test the timing of death
 
@@ -119,4 +117,3 @@ The following interventions test different explanations. Each starts at plating 
 | Does selective p21 degradation produce the same effect? | `pcna-p21.yaml` models binding to finite sites in S, release and Cdt2-dependent turnover. Measure `chemical_pool_PCNA_p21` and `chemical_rate_epithelial.Cdt2_degrades_p21`. Phase eligibility approximates DNA loading. |
 
 The fitted timing experiment uses the slower procaspase-9 source and partial p21 source in `partial-protein-supply.yaml`. It leaves the procaspase-3 source at the full reference value. The example's cleavage rate is specific to its hypothetical substrate. It must not be interpreted as a measured caspase kinetic constant.
-

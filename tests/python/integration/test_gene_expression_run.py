@@ -226,8 +226,9 @@ def test_induced_marker_wanes_but_committed_progeny_keep_converting(tmp_path):
 
 
 def test_inherited_pairs_and_founder_shuffle(tmp_path):
-    from examples.flat_well import inheritance_study as study
     from physicell.study_profiles import read_input
+
+    from examples.flat_well import inheritance_study as study
 
     config = read_input(study.CONFIG)
     config["seeds"] = config["seeds"][:1]

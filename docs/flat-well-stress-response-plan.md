@@ -1,6 +1,6 @@
 # Flat-well stress response and cell memory
 
-**Implementation plan · Five capabilities · No parameter fitting**
+This plan covers five capabilities and excludes parameter fitting.
 
 See [the implemented controls](stress-response.md) and [the ARC comparisons and open checks](variation-results.md#fork-response-and-protein-renewal). The [remaining work](#remaining-work-after-the-first-implementation) separates engine changes from model inputs and verification. The [matrix](#verification-matrix) tracks the original acceptance criteria.
 

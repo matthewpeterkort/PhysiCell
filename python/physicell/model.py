@@ -36,10 +36,10 @@ from .config import (
     Volume,
     _read_phenotype,
 )
-from .protein import ProteinSynthesis, validate_model_settings
-from .runner import RunResult, _simulate
 from .fluid import WellFluid, validate_fluid
 from .plate import CellSpreading, PlateAttachment, PlateSurface, PlateWash, validate_plate
+from .protein import ProteinSynthesis, validate_model_settings
+from .runner import RunResult, _simulate
 
 
 def _valid_seed(seed: int) -> bool:

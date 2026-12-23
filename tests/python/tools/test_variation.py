@@ -185,6 +185,7 @@ def test_diagnostic_profile_overlays_preserve_fitted_exposure_and_record_sources
 
 def test_death_intervals_keep_pre_exchange_deaths_and_count_each_lifetime(tmp_path):
     from types import SimpleNamespace
+
     from examples.flat_well.variation import death_intervals
 
     protocol = SimpleNamespace(treatment_min=10, end_min=40,

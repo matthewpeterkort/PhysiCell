@@ -5,14 +5,15 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from examples.flat_well.assay_case import frames, run_case
-from examples.flat_well.geometry_study import CONFIG, configuration
 from physicell import LiquidEvent, Model, Snapshot, SurfaceGas, WellFluid
 from physicell.fluid import liquid_receipts
 from physicell.study_profiles import read_input
 from physicell.well_observations import local_field_readings
 from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate
+
+from examples.flat_well.assay_case import frames, run_case
+from examples.flat_well.geometry_study import CONFIG, configuration
 
 pytestmark = pytest.mark.gpu
 HERE = ROOT / "examples/flat_well"

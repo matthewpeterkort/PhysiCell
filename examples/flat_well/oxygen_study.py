@@ -6,7 +6,6 @@ import itertools
 from dataclasses import replace
 from pathlib import Path
 
-import numpy as np
 from physicell import LiquidEvent, PlateSurface, Snapshot, SurfaceGas, WellGeometry
 from physicell.study_profiles import fingerprint, read_input
 from physicell.well_observations import write_rows

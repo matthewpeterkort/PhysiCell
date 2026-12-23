@@ -4,12 +4,13 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from examples.flat_well.assay_case import frames, run_case
-from examples.flat_well.reservoir_study import CONFIG, control, trace
 from physicell import ExtracellularConversion, Model, WellFluid, WellGeometry
 from physicell.study_profiles import read_input
 from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate
+
+from examples.flat_well.assay_case import frames, run_case
+from examples.flat_well.reservoir_study import CONFIG, control, trace
 
 pytestmark = pytest.mark.gpu
 SOURCE = ROOT / "examples/flat_well/reservoir.yaml"

@@ -7,8 +7,8 @@ import math
 from collections import Counter, defaultdict
 
 from .assay import _enabled
-from .fluid import WellFluid, liquid_receipts
 from .extracellular import ExtracellularInventory
+from .fluid import WellFluid, liquid_receipts
 from .protein import effective_cell_definitions
 
 _ATP_DIAGNOSTICS = (

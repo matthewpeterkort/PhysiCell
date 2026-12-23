@@ -5,11 +5,12 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from examples.flat_well.assay_case import run_case
 from physicell import ConditionedMedium, LiquidEvent, LiquidFlow, MediumTransfer, Model, Snapshot, WellFluid
 from physicell.fluid import liquid_receipts
 from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate
+
+from examples.flat_well.assay_case import run_case
 
 pytestmark = pytest.mark.gpu
 MODEL = ROOT / "examples/flat_well/delivery.yaml"
