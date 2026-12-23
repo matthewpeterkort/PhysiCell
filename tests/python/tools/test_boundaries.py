@@ -17,7 +17,7 @@ from scripts.check_boundaries import includes, source_errors, violations
 
 ROOT = Path(__file__).resolve().parents[3]
 PRIMITIVE = "simulation/primitives/regulation/response.h"
-STORAGE = "simulation/population/storage/chemistry/resident.h"
+STORAGE = "simulation/intracellular/state/resident.h"
 
 
 def test_include_direction(tmp_path):
@@ -36,7 +36,7 @@ def test_include_direction(tmp_path):
 
     valid = graph('#include "simulation/precision.h"')
     assert not list(violations(valid, {}))
-    for include in (f'"{STORAGE}"', '"../../population/storage/chemistry/resident.h"', '<simulation/primitives/helper.h>'):
+    for include in (f'"{STORAGE}"', '"../../intracellular/state/resident.h"', '<simulation/primitives/helper.h>'):
         issues = list(violations(graph(f"#include {include}"), {}))
         assert any(f"{PRIMITIVE}:1" in issue and STORAGE in issue for issue in issues)
     assert any("cycle" in issue for issue in violations(graph(f'#include "{PRIMITIVE}"'), {}))
@@ -46,25 +46,48 @@ def test_include_direction(tmp_path):
 
 
 def test_field_api_cannot_depend_on_cell_biology():
-    graph = {"simulation/field.h": {"simulation/field/mesh/fiber.h": 7},
-             "simulation/field/mesh/fiber.h": {"simulation/cell/fate/cycle/growth.h": 3}, "simulation/cell/fate/cycle/growth.h": {}}
-    assert any("simulation/field.h:7" in error and "field code" in error for error in violations(graph))
+    graph = {"simulation/field/device.h": {"simulation/field/device/mesh/fiber.h": 7},
+             "simulation/field/device/mesh/fiber.h": {"simulation/cell/fate/cycle/growth.h": 3}, "simulation/cell/fate/cycle/growth.h": {}}
+    assert any("simulation/field/device.h:7" in error and "field code" in error for error in violations(graph))
 
 
 def test_mechanism_records_cannot_reimport_the_composed_profile():
-    fields = (("simulation/cell/replication/forks/parameters.h", "simulation/cell/chemistry/profile.h"),
-              ("cell_model/fate/apoptosis.h", "cell_model/chemistry/network.h"))
+    fields = (("simulation/cell/replication/forks/parameters.h", "simulation/intracellular/device/profile.h"),
+              ("simulation/cell/model/fate/apoptosis.h", "simulation/intracellular/model/network.h"))
     for owner, parent in fields:
         assert any("composed" in error for error in violations({owner: {parent: 1}, parent: {}}))
 
 
-def test_make_must_register_nested_sources_once():
-    graph = {"gpu/cuda/context.cpp": {}, "gpu/sycl/context.cpp": {}, "config/cell/chemistry/load.cpp": {}}
-    host, device = ["src/config/cell/chemistry/load.cpp"], ["src/gpu/cuda/context.cpp"]
-    assert not list(source_errors(graph, host, device, "cuda"))
-    for sources in ([], host * 2, host + ["src/gpu/sycl/context.cpp"]):
-        assert list(source_errors(graph, sources, device, "cuda"))
-    assert list(source_errors(graph, device, host, "cuda"))
+@pytest.mark.parametrize(("owner", "target", "message"), (
+    ("simulation/intracellular/model/network.h", "simulation/intracellular/input/read.h", "model declarations"),
+    ("simulation/intracellular/device/reaction.h", STORAGE, "local mechanisms"),
+    ("simulation/mechanics/contact/forces.h", "simulation/mechanics/population/contacts/pair_geometry.h", "local mechanisms"),
+    ("simulation/cell/rules/evaluate.h", "simulation/cell/rules/setup/pack.h", "local mechanisms"),
+    ("simulation/cell/metabolism/oxidation.h", "simulation/cell/metabolism/setup/pack.h", "local mechanisms"),
+    (STORAGE, "simulation/intracellular/setup/layout.h", "resident storage"),
+    ("simulation/field/device.h", "simulation/mechanics/motion/movement.h", "field code"),
+))
+def test_mechanism_boundaries_survive_colocation(owner, target, message):
+    bridge = "simulation/precision.h"
+    graph = {owner: {bridge: 1}, bridge: {target: 2}, target: {}}
+    assert any(message in issue and f"{owner}:1" in issue and target in issue for issue in violations(graph))
+
+
+@pytest.mark.parametrize("backend", ("cuda", "sycl"))
+def test_make_must_register_nested_sources_once(backend):
+    host = ["src/simulation/intracellular/input/read_network.cpp", "src/simulation/intracellular/setup/pack_network.cpp",
+            "src/simulation/mechanics/input/read.cpp", "src/simulation/field/setup/pack.cpp",
+            "src/simulation/field/host/mesh.cpp", "src/simulation/population/setup/population.cpp",
+            "src/simulation/cell/metabolism/setup/pack.cpp", "src/simulation/cell/rules/setup/pack.cpp"]
+    device = ["src/simulation/intracellular/population/advance.cpp", "src/simulation/mechanics/population/advance.cpp",
+              "src/simulation/field/device/diffusion/advance.cpp", "src/simulation/population/timestep.cpp",
+              f"src/gpu/{backend}/context.cpp"]
+    other = f"src/gpu/{'sycl' if backend == 'cuda' else 'cuda'}/context.cpp"
+    graph = {source.removeprefix("src/"): {} for source in (*host, *device, other)}
+    assert not list(source_errors(graph, host, device, backend))
+    for sources in ([], host * 2, host + [other]):
+        assert list(source_errors(graph, sources, device, backend))
+    assert list(source_errors(graph, device, host, backend))
 
 
 def test_every_well_control_has_a_resolvable_test():

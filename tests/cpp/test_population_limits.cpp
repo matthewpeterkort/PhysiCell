@@ -1,8 +1,8 @@
 #include "gpu/multi_gpu/stripes.h"
-#include "simulation/population_snapshot.h"
-#include "simulation/population.h"
+#include "simulation/population/snapshot.h"
+#include "simulation/population/api.h"
 #include "simulation/population/storage/control.h"
-#include "simulation/population/mechanics/attacks/graph.h"
+#include "simulation/mechanics/population/attacks/graph.h"
 
 #include <array>
 #include <gtest/gtest.h>

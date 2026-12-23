@@ -1,7 +1,7 @@
 #pragma once
 
 #include "oxygen.h"
-#include "simulation/extensions/contacts.h"
+#include "extensions/device/contacts.h"
 
 namespace BioFVM::extensions::glioblastoma
 {

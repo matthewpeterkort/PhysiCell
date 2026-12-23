@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/cell.h"
+#include "simulation/cell/types.h"
 #include "simulation/limits.h"
 
 namespace BioFVM

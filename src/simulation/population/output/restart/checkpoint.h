@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/population.h"
+#include "simulation/population/api.h"
 
 namespace PhysiCell::checkpoint
 {

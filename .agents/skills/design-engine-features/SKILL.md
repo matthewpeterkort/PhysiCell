@@ -36,7 +36,7 @@ existing behavior the change must preserve, including when it is disabled.
 | --- | --- |
 | An additional coefficient in an existing equation | Extend the existing typed parameters. |
 | A stateless equation or allocation rule | Use a focused host/device function on domain values. Pass the inputs it needs and return the result. Keep allocation, file I/O, and kernel dispatch at their current owners. |
-| Persistent state with independent transitions | Give it a named type with operations for those transitions. Keep its layout, arithmetic, and transfer rules together. Use [rule state](../../../src/simulation/population/phenotype/interactions/rule_state.h) for a column example and the [attack graph](../../../src/simulation/population/mechanics/attacks/graph.h) for relationships. |
+| Persistent state with independent transitions | Give it a named type with operations for those transitions. Keep its layout, arithmetic, and transfer rules together. Use [rule state](../../../src/simulation/population/phenotype/interactions/rule_state.h) for a column example and the [attack graph](../../../src/simulation/mechanics/population/attacks/graph.h) for relationships. |
 | A consumer across subsystems | Pass a typed value or borrowed view for just the columns and operations it needs. The owner computes offsets and controls mutation. For a shared budget, return the amount actually committed so the next phase can use it. |
 | A configurable family of mechanisms | Reuse the same executable with typed parameters when the equations and invariants are shared. Add another mechanism type when the state or transition rules differ. Exercise a second materially different configuration before claiming reuse. |
 

@@ -4,8 +4,8 @@
 #include "simulation/population/phenotype/metabolism/hypoxia.h"
 #include "simulation/population/phenotype/metabolism/fluxes.h"
 #include "simulation/population/state.h"
-#include "simulation/population/storage/chemistry/membrane.h"
-#include "simulation/cell.h"
+#include "simulation/intracellular/state/membrane.h"
+#include "simulation/cell/types.h"
 #include "simulation/cell/metabolism/oxidation.h"
 
 #include <bit>

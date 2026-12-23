@@ -1,8 +1,8 @@
 #pragma once
 
-#include "simulation/cell.h"
+#include "simulation/cell/types.h"
 #include "simulation/cell/metabolism/parameters.h"
-#include "simulation/population.h"
+#include "simulation/population/api.h"
 #include "simulation/metabolic_columns.h"
 
 #include <cstddef>

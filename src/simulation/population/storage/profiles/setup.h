@@ -1,9 +1,9 @@
 #pragma once
 
 #include "simulation/population/phenotype/cycle/profile_transition.h"
-#include "simulation/population_setup.h"
+#include "simulation/population/setup_data.h"
 #include "simulation/population/state.h"
-#include "simulation/cell/mechanics/motion/directions.h"
+#include "simulation/mechanics/motion/directions.h"
 
 #include <algorithm>
 #include <array>

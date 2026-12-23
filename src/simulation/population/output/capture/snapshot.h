@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/population_snapshot.h"
+#include "simulation/population/snapshot.h"
 
 #include <span>
 

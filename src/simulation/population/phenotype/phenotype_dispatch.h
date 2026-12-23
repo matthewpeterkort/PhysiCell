@@ -1,7 +1,7 @@
 #pragma once
 
 #include "phenotype.h"
-#include "simulation/extensions/dispatch.h"
+#include "extensions/device/dispatch.h"
 
 #include <algorithm>
 #include <cstddef>

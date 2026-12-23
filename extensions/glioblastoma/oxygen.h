@@ -1,7 +1,7 @@
 #pragma once
 
 #include "model.h"
-#include "simulation/extensions/phenotype.h"
+#include "extensions/device/phenotype.h"
 
 namespace BioFVM::extensions::glioblastoma
 {

@@ -1,8 +1,8 @@
 #pragma once
 
-#include "cell.h"
+#include "simulation/cell/types.h"
 #include "simulation/cell/fate/cycle/growth.h"
-#include "limits.h"
+#include "simulation/limits.h"
 
 #include <algorithm>
 #include <vector>

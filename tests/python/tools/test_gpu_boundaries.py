@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SRC = ROOT / "src"
 GPU = SRC / "gpu"
 BACKENDS = (GPU / "cuda", GPU / "sycl")
+PORTABLE_SOURCE = (SRC / "simulation", SRC / "extensions", ROOT / "extensions", ROOT / "tests/cpp/components")
 
 INCLUDE = re.compile(r'^\s*#\s*include\s*[<"]([^">]+)[">]')
 VENDOR = re.compile(
@@ -29,7 +30,7 @@ def project_header(source, name):
 
 def test_gpu_boundaries():
     violations = []
-    for directory in (GPU, SRC / "simulation", ROOT / "extensions", ROOT / "tests/cpp/components"):
+    for directory in (GPU, *PORTABLE_SOURCE):
         for path in sorted(directory.rglob("*")):
             if path.suffix not in {".cpp", ".h", ".cu", ".cuh", ".hpp"}:
                 continue

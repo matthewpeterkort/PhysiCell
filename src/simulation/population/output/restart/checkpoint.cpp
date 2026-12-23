@@ -1,8 +1,8 @@
 #include "simulation/population/output/restart/checkpoint.h"
-#include "simulation/population/mechanics/springs/links.h"
+#include "simulation/mechanics/population/springs/links.h"
 #include "simulation/population/output/capture/atp_projection.h"
 #include "gpu/context.h"
-#include "checkpoint/archive.h"
+#include "io/checkpoint/archive.h"
 
 #include <algorithm>
 #include <bit>

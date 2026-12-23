@@ -1,7 +1,7 @@
 #pragma once
 
 #include "simulation/population/storage/columns.h"
-#include "simulation/field/diffusion/gradient.h"
+#include "simulation/field/device/diffusion/gradient.h"
 
 namespace BioFVM
 {

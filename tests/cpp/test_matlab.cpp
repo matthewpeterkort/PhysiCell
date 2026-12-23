@@ -1,7 +1,7 @@
 #include <gtest/gtest.h>
 
-#include "field/matlab.h"
-#include "output/binary_file.h"
+#include "simulation/field/host/matlab.h"
+#include "io/snapshot/binary_file.h"
 
 #include <array>
 #include <chrono>

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "simulation/population/phase_scratch.h"
-#include "simulation/field/boundary/exchange.h"
+#include "simulation/field/device/boundary/exchange.h"
 #include "simulation/population/transport/supply/voxel_runs.h"
 
 #include <cstddef>

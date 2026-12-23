@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/population/mechanics/mechanics.h"
+#include "simulation/mechanics/population/mechanics.h"
 
 namespace BioFVM
 {

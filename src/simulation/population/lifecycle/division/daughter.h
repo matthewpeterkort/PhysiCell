@@ -1,9 +1,9 @@
 #pragma once
 
 #include "simulation/population/lifecycle/commit.h"
-#include "simulation/population/mechanics/springs/links.h"
+#include "simulation/mechanics/population/springs/links.h"
 #include "simulation/population/phenotype/cycle/type_change.h"
-#include "simulation/cell/mechanics/motion/movement.h"
+#include "simulation/mechanics/motion/movement.h"
 #include "simulation/spatial/bin_membership.h"
 #include <cmath>
 #include <cstddef>

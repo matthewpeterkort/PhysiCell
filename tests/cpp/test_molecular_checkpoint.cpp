@@ -1,14 +1,14 @@
 #include "simulation/cell/replication/repair/damage.h"
 #include "simulation/cell/replication/repair/lesions.h"
 #include "simulation/cell/fate/checkpoints/entry.h"
-#include "simulation/cell/chemistry/allocation.h"
+#include "simulation/intracellular/device/allocation.h"
 #include "simulation/cell/replication/forks/progress.h"
 #include "simulation/cell/fate/apoptosis/intrinsic.h"
 #include "simulation/primitives/stochastic/binomial.h"
 #include "simulation/cell/fate/mitosis/progression.h"
-#include "simulation/cell/mechanics/plate/extrusion.h"
+#include "simulation/mechanics/plate/extrusion.h"
 #include "simulation/primitives/reactions/reversible_binding.h"
-#include "simulation/cell/mechanics/plate/footprint.h"
+#include "simulation/mechanics/plate/footprint.h"
 
 #include <gtest/gtest.h>
 

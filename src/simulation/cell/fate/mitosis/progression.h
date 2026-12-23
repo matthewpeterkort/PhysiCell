@@ -2,7 +2,7 @@
 
 #include "simulation/primitives/stochastic/binomial.h"
 #include "simulation/cell/fate/mitosis/parameters.h"
-#include "simulation/cell.h"
+#include "simulation/cell/types.h"
 #include "simulation/primitives/stochastic/draw.h"
 
 namespace BioFVM

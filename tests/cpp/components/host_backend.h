@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/field/diffusion/thomas.h"
+#include "simulation/field/device/diffusion/thomas.h"
 
 namespace BioFVM
 {

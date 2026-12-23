@@ -1,7 +1,7 @@
 #pragma once
 
 #include "simulation/cell/replication/parameters.h"
-#include "simulation/cell/chemistry/regulation.h"
+#include "simulation/intracellular/device/regulation.h"
 
 namespace BioFVM
 {

@@ -2,9 +2,9 @@
 
 #include "extensions/model.h"
 
-#include "cell_model/cell_definitions.h"
-#include "cell_model/standard_models.h"
-#include "field/microenvironment.h"
+#include "simulation/cell/model/cell_definitions.h"
+#include "simulation/cell/model/standard_models.h"
+#include "simulation/field/host/microenvironment.h"
 
 #include <algorithm>
 #include <cmath>

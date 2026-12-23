@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/cell/mechanics/contact/forces.h"
+#include "simulation/mechanics/contact/forces.h"
 
 #include <cstddef>
 #include <type_traits>

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "simulation/cell/fate/cycle/transitions.h"
-#include "simulation/population/storage/chemistry/resident.h"
+#include "simulation/intracellular/state/resident.h"
 #include "simulation/population/lifecycle/lineage/events.h"
 
 namespace BioFVM

@@ -1,10 +1,10 @@
 #pragma once
 
-#include "simulation/cell/mechanics/motion/volume.h"
+#include "simulation/mechanics/motion/volume.h"
 #include "simulation/cell/fate/cycle/transformation.h"
 #include "simulation/population/phenotype/cycle/control.h"
 #include "simulation/population/phases.h"
-#include "simulation/extensions/phenotype.h"
+#include "extensions/device/phenotype.h"
 #include "simulation/population/phenotype/cycle/profile_transition.h"
 #include "simulation/population/phenotype/cycle/type_change.h"
 #include "input.h"

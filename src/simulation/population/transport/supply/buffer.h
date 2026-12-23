@@ -3,7 +3,7 @@
 #include "simulation/population/phenotype/metabolism/buffer.h"
 #include "simulation/population/transport/diagnostics.h"
 #include "gpu/execution.h"
-#include "simulation/field/chemistry/buffer_equilibrium.h"
+#include "simulation/field/device/chemistry/buffer_equilibrium.h"
 #include "simulation/population/storage/control.h"
 #include "simulation/population/transport/supply/voxel_runs.h"
 

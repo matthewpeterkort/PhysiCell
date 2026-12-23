@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/cell/chemistry/profile.h"
+#include "simulation/intracellular/device/profile.h"
 
 #include "simulation/cell/replication/repair/damage.h"
 #include "simulation/population/lifecycle/seeding/initial_measurement.h"

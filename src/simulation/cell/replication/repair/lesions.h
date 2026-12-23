@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/cell/chemistry/reaction_inputs.h"
+#include "simulation/intracellular/device/reaction_inputs.h"
 
 namespace BioFVM
 {

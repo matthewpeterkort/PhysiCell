@@ -1,6 +1,6 @@
 #include "components/batches.h"
 #include "simulation/motion_grid.h"
-#include "simulation/cell/mechanics/motion/directions.h"
+#include "simulation/mechanics/motion/directions.h"
 
 #include <array>
 #include <gtest/gtest.h>

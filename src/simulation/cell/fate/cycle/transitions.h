@@ -1,9 +1,9 @@
 #pragma once
 
-#include "simulation/cell.h"
+#include "simulation/cell/types.h"
 #include "simulation/cell/fate/cycle/response.h"
 #include "simulation/primitives/time/phase_duration.h"
-#include "simulation/cell/mechanics/motion/directions.h"
+#include "simulation/mechanics/motion/directions.h"
 #include <cmath>
 #include <cstdint>
 

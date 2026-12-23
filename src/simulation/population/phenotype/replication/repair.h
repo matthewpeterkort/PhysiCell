@@ -1,9 +1,9 @@
 #pragma once
 
-#include "simulation/population/storage/chemistry/resident.h"
-#include "simulation/cell/chemistry/allocation.h"
+#include "simulation/intracellular/state/resident.h"
+#include "simulation/intracellular/device/allocation.h"
 #include "simulation/population/lifecycle/lineage/events.h"
-#include "simulation/population/phenotype/chemistry/clock.h"
+#include "simulation/intracellular/population/clock.h"
 
 namespace BioFVM
 {

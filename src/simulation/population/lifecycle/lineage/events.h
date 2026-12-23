@@ -2,7 +2,7 @@
 
 #include "simulation/lineage/records.h"
 #include "gpu/device_buffer.h"
-#include "simulation/cell.h"
+#include "simulation/cell/types.h"
 
 #include <cstddef>
 #include <vector>

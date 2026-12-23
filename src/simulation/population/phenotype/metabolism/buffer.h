@@ -1,8 +1,8 @@
 #pragma once
 
-#include "simulation/cell.h"
-#include "simulation/field/chemistry/buffer_parameters.h"
-#include "simulation/population.h"
+#include "simulation/cell/types.h"
+#include "simulation/field/device/chemistry/buffer_parameters.h"
+#include "simulation/population/api.h"
 
 #include <cstddef>
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "config/yaml_config.h"
+#include "io/input/yaml_config.h"
 #include "extensions/plan.h"
 
 namespace PhysiCell { class Cell_Definitions; }

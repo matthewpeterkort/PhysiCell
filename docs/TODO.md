@@ -13,7 +13,7 @@ Track engine changes, scientific validation and the checks each stage must pass 
 - [ ] If profiling warrants it, test sharing geometry within a warp or block and reusing unchanged voxel ranges. Include packing, invalidation and peak memory. Verify contacts, force and pressure, field mass, event order and [population observables](validation.md#reproduce-the-large-population-check).
 - [ ] Reduce GPU memory for automatic adhesion. With 32-bit slot indices and a spring budget of 12, one billion allocated cell slots reserve 52 GB for spring counts and neighbors, plus 48 GB for detachment candidates. Allocate detachment scratch only when a configured type can detach. Evaluate a more compact spring layout if the resident table limits capacity. [Current spring allocation](../src/simulation/population/setup.cpp)
 
-  Both Figure 4 models skip automatic adhesion because all attachment rates are zero. Defer this work until a representative adhesion workload shows memory pressure or a bottleneck in the serial spring commit. Compare peak GPU memory and mechanics step time. Check that spring edits preserve attachment limits, event order, and checkpoint replay. Gathering attachment proposals during mechanics could trade a second neighbor walk for more scratch storage. Evaluate that tradeoff on the same workload. [Figure 4 reproduction](../examples/tumor_immune_extended/README.md) · [Spring commit](../src/simulation/population/mechanics/springs/links.h)
+  Both Figure 4 models skip automatic adhesion because all attachment rates are zero. Defer this work until a representative adhesion workload shows memory pressure or a bottleneck in the serial spring commit. Compare peak GPU memory and mechanics step time. Check that spring edits preserve attachment limits, event order, and checkpoint replay. Gathering attachment proposals during mechanics could trade a second neighbor walk for more scratch storage. Evaluate that tradeoff on the same workload. [Figure 4 reproduction](../examples/tumor_immune_extended/README.md) · [Spring commit](../src/simulation/mechanics/population/springs/links.h)
 
 ## Glioblastoma validation
 
@@ -66,8 +66,8 @@ The planning scenario assumes 16 A100s on two hosts at 200 Gbit/s per host and 9
 
 #### Stage 1. Checkpoint and restart
 
-- [x] Expose [`Simulation::advance`, `checkpoint` and `restore`](../src/engine/run.h). Save the phase clocks, random epochs and next ID. Compare the [frames after restart](../tests/python/integration/test_checkpoint.py) byte for byte with an uninterrupted run.
-- [x] [Widen stable IDs to 64 bits](../src/simulation/cell.h) and store [exact integer IDs](../src/output/snapshot_ids.cpp) alongside snapshot matrices.
+- [x] Expose [`Simulation::advance`, `checkpoint` and `restore`](../src/simulation/run/run.h). Save the phase clocks, random epochs and next ID. Compare the [frames after restart](../tests/python/integration/test_checkpoint.py) byte for byte with an uninterrupted run.
+- [x] [Widen stable IDs to 64 bits](../src/simulation/cell/types.h) and store [exact integer IDs](../src/io/snapshot/snapshot_ids.cpp) alongside snapshot matrices.
 - [x] Allow 64-bit resident slot indexes with `SLOT_BITS=64`. Test address arithmetic and validation across the unsigned 32-bit limit, then exercise both builds on GPUs.
 - [ ] Validate a live population beyond the 32-bit slot range on hardware with enough memory. Check high-row movement, birth, removal, sort offsets and peer transfers.
 - [ ] Widen the global voxel index beyond signed 32 bits. Preserve local indices when a subdomain fits.

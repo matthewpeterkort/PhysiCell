@@ -12,6 +12,18 @@ PRIMITIVES = "simulation/primitives/"
 BASE_HEADERS = {"simulation/precision.h", "gpu/host_device.h"}
 MATH_HEADERS = {"algorithm", "array", "bit", "cmath", "cstddef", "cstdint", "limits", "type_traits", "utility"}
 EXCEPTIONS = {}
+CELL_MECHANISMS = ("simulation/cell/", "simulation/intracellular/device/", "simulation/mechanics/contact/",
+                   "simulation/mechanics/motion/", "simulation/mechanics/plate/")
+FIELD_MECHANISMS = ("simulation/field/device/", "simulation/field/device.h")
+POPULATION = ("simulation/population/", "simulation/intracellular/population/", "simulation/intracellular/state/",
+              "simulation/mechanics/population/")
+HOST_INPUT = ("io/input/", "simulation/cell/input/", "simulation/field/input/", "simulation/population/input/",
+              "simulation/intracellular/input/", "simulation/mechanics/input/", "simulation/run/input/")
+HOST_SETUP = ("simulation/run/", "simulation/population/setup/", "simulation/intracellular/setup/", "simulation/field/setup/",
+              "simulation/cell/metabolism/setup/", "simulation/cell/rules/setup/")
+MODEL = ("simulation/cell/model/", "simulation/intracellular/model/")
+DEVICE_SOURCES = ("gpu/", "extensions/device/", "simulation/field/device/", "simulation/spatial/",
+                  "simulation/population/", "simulation/intracellular/population/", "simulation/mechanics/population/")
 
 
 def includes(root):
@@ -34,22 +46,23 @@ def includes(root):
 
 
 def forbidden(owner, target):
+    cell_mechanism = owner.startswith(CELL_MECHANISMS) and not owner.startswith(HOST_SETUP + HOST_INPUT + MODEL)
     if owner.startswith(PRIMITIVES):
         if target not in BASE_HEADERS and not target.startswith(PRIMITIVES):
             return "primitives may only import primitives, precision and host/device annotations"
-    if owner.startswith("simulation/cell/") and target == "simulation/cell/chemistry/profile.h":
+    if cell_mechanism and target == "simulation/intracellular/device/profile.h":
         return "cell mechanisms cannot depend on the composed chemistry profile"
-    if owner.startswith(("cell_model/chemistry/", "cell_model/expression/", "cell_model/replication/",
-                         "cell_model/fate/")) and target == "cell_model/chemistry/network.h":
+    if owner.startswith(("simulation/intracellular/model/", "simulation/cell/model/expression/",
+                         "simulation/cell/model/replication/", "simulation/cell/model/fate/")) and target == "simulation/intracellular/model/network.h":
         return "model records cannot depend on the composed network"
-    if owner.startswith(("simulation/cell/", "simulation/field/", "simulation/field.h")):
-        if target.startswith(("simulation/population/", "engine/", "config/", "output/")):
+    if cell_mechanism or owner.startswith(FIELD_MECHANISMS):
+        if target.startswith(POPULATION + HOST_INPUT + HOST_SETUP + ("io/",)):
             return "local mechanisms cannot depend on population state or orchestration"
-    if owner.startswith(("simulation/field/", "simulation/field.h")) and target.startswith("simulation/cell/"):
+    if owner.startswith(FIELD_MECHANISMS) and target.startswith(CELL_MECHANISMS) and not target.startswith(MODEL):
         return "field code cannot own cell biology"
-    if owner.startswith("cell_model/") and target.startswith(("config/", "engine/", "simulation/population/")):
+    if owner.startswith(MODEL) and target.startswith(HOST_INPUT + HOST_SETUP + POPULATION):
         return "model declarations cannot import parsing, setup or population state"
-    if owner.startswith("simulation/population/storage/") and target.startswith(("config/", "engine/setup/")):
+    if owner.startswith(("simulation/population/storage/", "simulation/intracellular/state/")) and target.startswith(HOST_INPUT + HOST_SETUP):
         return "resident storage cannot import parsing or host setup"
     return None
 
@@ -90,8 +103,12 @@ def source_errors(graph, host, device, backend):
     for path in sorted(expected | actual.keys()):
         if actual[path] != int(path in expected):
             yield f"{path}: listed {actual[path]} times in the active Make source lists"
-        elif (path in device) != path.startswith(("src/gpu/", "src/simulation/")):
+        elif (path in device) != is_device_source(path.removeprefix("src/")):
             yield f"{path}: wrong host/device compilation rule"
+
+
+def is_device_source(path):
+    return path.startswith(DEVICE_SOURCES) and not path.startswith(HOST_SETUP + HOST_INPUT)
 
 
 if __name__ == "__main__":

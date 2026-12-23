@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/cell.h"
+#include "simulation/cell/types.h"
 #include "simulation/cell/fate/cycle/growth.h"
 
 namespace BioFVM

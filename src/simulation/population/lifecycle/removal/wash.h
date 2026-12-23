@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/cell/mechanics/plate/attachment.h"
+#include "simulation/mechanics/plate/attachment.h"
 
 #include <span>
 #include <string>

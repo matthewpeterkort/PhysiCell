@@ -1,5 +1,5 @@
 #include "simulation/population/state.h"
-#include "simulation/cell/mechanics/motion/directions.h"
+#include "simulation/mechanics/motion/directions.h"
 
 
 #include <algorithm>

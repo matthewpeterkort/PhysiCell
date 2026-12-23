@@ -1,7 +1,7 @@
 #pragma once
 
 #include "simulation/population/phenotype/metabolism/fluxes.h"
-#include "simulation/cell.h"
+#include "simulation/cell/types.h"
 #include "simulation/cell/metabolism/parameters.h"
 
 namespace BioFVM

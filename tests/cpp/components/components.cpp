@@ -23,7 +23,7 @@
 #if defined(PHYSICELL_KOKKOS)
 
 #include "gpu/device_buffer.h"
-#include "simulation/field/storage.h"
+#include "simulation/field/device/storage.h"
 #include "batch_storage.h"
 #include "simulation/population/output/capture/contact_graph_capture.h"
 namespace BioFVM {

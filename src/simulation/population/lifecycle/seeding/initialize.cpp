@@ -1,8 +1,8 @@
 #include "simulation/population/lifecycle/seeding/initialize.h"
-#include "simulation/population_setup.h"
+#include "simulation/population/setup_data.h"
 #include "simulation/population/storage/profiles/setup.h"
 #include "simulation/population/storage/columns.h"
-#include "simulation/cell/mechanics/motion/directions.h"
+#include "simulation/mechanics/motion/directions.h"
 #include "simulation/population/lifecycle/seeding/chemical_seed.h"
 #include "simulation/spatial/bin_membership.h"
 

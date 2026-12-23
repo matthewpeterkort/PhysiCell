@@ -1,7 +1,7 @@
 #pragma once
 
-#include "simulation/cell.h"
-#include "simulation/cell/mechanics/motion/directions.h"
+#include "simulation/cell/types.h"
+#include "simulation/mechanics/motion/directions.h"
 
 namespace BioFVM
 {

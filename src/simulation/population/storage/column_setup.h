@@ -1,8 +1,8 @@
 #pragma once
 
 #include "simulation/population/state.h"
-#include "simulation/population_setup.h"
-#include "simulation/cell/chemistry/allocation.h"
+#include "simulation/population/setup_data.h"
+#include "simulation/intracellular/device/allocation.h"
 
 #include <algorithm>
 #include <array>

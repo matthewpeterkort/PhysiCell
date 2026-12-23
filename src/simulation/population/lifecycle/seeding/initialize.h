@@ -1,7 +1,7 @@
 #pragma once
 
-#include "simulation/population_setup.h"
-#include "simulation/population.h"
+#include "simulation/population/setup_data.h"
+#include "simulation/population/api.h"
 
 namespace BioFVM
 {

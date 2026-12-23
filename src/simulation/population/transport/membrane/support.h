@@ -1,10 +1,10 @@
 #pragma once
 
 #include "simulation/cell/metabolism/uptake.h"
-#include "simulation/cell.h"
+#include "simulation/cell/types.h"
 #include "simulation/cell/metabolism/oxidation.h"
-#include "simulation/field/mesh/spacing.h"
-#include "simulation/field/mesh/wet_column.h"
+#include "simulation/field/device/mesh/spacing.h"
+#include "simulation/field/device/mesh/wet_column.h"
 
 #include <cmath>
 
