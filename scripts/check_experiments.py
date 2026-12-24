@@ -18,7 +18,6 @@ EXAMPLE_SCRIPTS = {
     Path("examples/glioblastoma/summarize.py"),
     Path("examples/metabolism/glucose_report.py"),
     Path("examples/scratch_assay/experiment.py"),
-    Path("examples/tumor_biology/model.py"),
     Path("examples/tumor_immune_extended/prepare.py"),
 }
 
