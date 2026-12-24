@@ -18,7 +18,7 @@ from physicell import (
 )
 from physicell.study import WellStudy
 from physicell.well_material import inventory_weights
-from well_cases import damage_response_model, experiment_model
+from well_cases import damage_response_model, experiment_model, experiment_path
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -388,7 +388,7 @@ def test_polymerase_kinetics_are_explicit_and_distinct_from_the_bypass_pool(tmp_
     for component in ("fork-recovery", "drug-recovery-enzymes", "terminal-extension"):
         study = study.with_profile(base / f"profiles/pilot/experiment.yaml#{component}")
     for component in ("replicase-competition", "polymerase-handoff"):
-        study = study.with_profile(ROOT / f"tests/fixtures/wells/experiment.yaml#{component}")
+        study = study.with_profile(experiment_path(component))
     model = next(study.resolve()).model
     cell = model.get_cell_type("epithelial")
     network = cell.phenotype.intracellular_chemistry

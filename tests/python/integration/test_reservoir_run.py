@@ -7,8 +7,7 @@ import pytest
 from physical_fixtures import RESERVOIR, reservoir_control, reservoir_history
 from physicell import ExtracellularConversion, Model, WellFluid, WellGeometry
 from resident_cases import ROOT, launch, read_model, write_model
-from resident_well import simulate
-from well_cases import experiment_model, frames, run_case
+from well_cases import experiment_model, frames, run_case, simulate
 
 pytestmark = pytest.mark.gpu
 SOURCE = RESERVOIR

@@ -12,9 +12,9 @@ from physicell.founders import FounderPlan, materialize_founder_csv
 from physicell.lineage import WellHistory, read_events
 from physicell.study_profiles import canonical, read_input
 from resident_cases import ROOT
-from well_cases import frames
+from well_cases import experiment_path, frames
 
-CONFIG = ROOT / "tests/fixtures/wells/experiment.yaml#inheritance-controls"
+CONFIG = experiment_path("inheritance-controls")
 
 
 def models(c, output):

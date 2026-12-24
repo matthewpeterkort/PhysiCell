@@ -1,10 +1,11 @@
 """Native case fixtures for restart, field and population tests."""
 
+import csv
+
 from physicell import InitialConditions, Model, Snapshot
 from physicell.composition.sources import read_input
 from physicell.study import WellStudy
-from resident_cases import ROOT, launch
-from resident_well import table as records
+from resident_cases import ROOT, launch, write_model
 
 CATALOG = ROOT / "tests/fixtures/wells/experiment.yaml"
 
@@ -31,9 +32,18 @@ def damage_response_model():
     return exposed.model
 
 
+def table(path):
+    with path.open() as stream:
+        return list(csv.DictReader(stream))
+
+
+def values(frame, column):
+    return frame.cell_column(column).ravel().tolist() if frame.cell_count else []
+
+
 def events(directory, filename):
     path = directory / "native" / filename
-    return records(path) if path.exists() else []
+    return table(path) if path.exists() else []
 
 
 def frames(directory):
@@ -43,16 +53,38 @@ def frames(directory):
         yield Snapshot(path)
 
 
+def _execute(source, output, *flags, capacity, timeout, executable=ROOT / "project_gpu"):
+    path = source
+    if isinstance(source, (Model, dict)):
+        path = output.with_suffix(".yaml")
+        if isinstance(source, Model):
+            path.write_text(source.to_yaml())
+        else:
+            write_model(source, path)
+    result = launch(executable, path, "--run-dir", output, "--snapshots", "on",
+                    "--snapshot-format", "compact", "--capacity", str(capacity), *flags, timeout=timeout)
+    assert result.returncode == 0, result.stderr + result.stdout
+
+
+def simulate(source, output, *flags):
+    _execute(source, output, *flags, capacity=32, timeout=120)
+    return Snapshot(output / "final.json")
+
+
+def run_series(source, output, *flags, timeout=120):
+    _execute(source, output, *flags, capacity=8, timeout=timeout)
+    return [Snapshot(path) for path in sorted(output.glob("output*.json"))]
+
+
 def run_case(directory, executable, model, capacity, *, checkpoint=None, resume=None):
     directory.mkdir(parents=True)
     path = directory / "model.yaml"
     path.write_text(model.to_yaml())
     native = directory / "native"
-    flags = ["--run-dir", native, "--snapshots", "on", "--snapshot-format", "compact", "--capacity", str(capacity)]
+    flags = []
     if checkpoint is not None:
         flags.extend(["--checkpoint", directory / "state.pc", "--checkpoint-interval", str(checkpoint)])
     if resume is not None:
         flags.extend(["--resume", resume])
-    result = launch(executable, path, *flags)
-    assert result.returncode == 0, result.stderr + result.stdout
+    _execute(path, native, *flags, capacity=capacity, timeout=None, executable=executable)
     return Snapshot(native / "final.json")

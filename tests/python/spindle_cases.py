@@ -6,9 +6,9 @@ from physicell import Model
 from physicell.lineage import WellHistory, read_events
 from physicell.study_profiles import read_input
 from resident_cases import ROOT
-from well_cases import frames, run_case
+from well_cases import experiment_path, frames, run_case
 
-CONFIG = ROOT / "tests/fixtures/wells/experiment.yaml#spindle-controls"
+CONFIG = experiment_path("spindle-controls")
 
 
 def challenge(config, label):

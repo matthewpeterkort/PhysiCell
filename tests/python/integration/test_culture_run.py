@@ -9,8 +9,7 @@ import resource_cases as resources
 from physicell import ConditionedMedium, MediumTransfer, Model, Snapshot, WellFluid
 from physicell.study_profiles import read_input
 from resident_cases import ROOT
-from resident_well import simulate
-from well_cases import events, frames, records, run_case
+from well_cases import events, experiment_path, frames, run_case, simulate, table
 
 pytestmark = pytest.mark.gpu
 CLI = ROOT / "project_gpu"
@@ -31,7 +30,7 @@ def test_contact_release_reception_and_stock_transfer(tmp_path):
     for name in ("closed", "blocked", "starved", "contact", "mock"):
         assert arm[name]["entry_min"] is None and not arm[name]["divisions"]
     for name in ("open", "closed", "blocked", "starved", "contact", "uncoupled"):
-        trace = records(tmp_path / f"arms/{name}/trace.csv")
+        trace = table(tmp_path / f"arms/{name}/trace.csv")
         assert max(abs(float(row["ligand_total_fmol"]) - 1) for row in trace) < 2e-6
         assert float(trace[-1]["chemical_pool_precursor"]) < 1e-5
         early = [r for r in trace if float(r["time_min"]) < 10]
@@ -140,7 +139,7 @@ def test_coupled_plate_uses_one_executable_and_keeps_measurements_separate(tmp_p
 
     source = ROOT / "examples/flat_well/profiles/pilot"
     study = WellStudy.from_yaml(source / f"experiment.yaml#{drug.lower()}")
-    config = ROOT / "tests/fixtures/wells/experiment.yaml#culture"
+    config = experiment_path("culture")
     protocol = study.protocol
     times = (30, 45)
     study = replace(study, protocol=replace(
@@ -156,8 +155,8 @@ def test_coupled_plate_uses_one_executable_and_keeps_measurements_separate(tmp_p
     precision = Snapshot(wells[0] / "native/initial.json").cell_column("position").dtype.itemsize * 8
     tolerance = read_input(config)["tolerances"][f"fp{precision}"]
     for path in wells:
-        rows = records(path / "reconciliation.csv")
-        phases = records(path / "native_phases.csv")
+        rows = table(path / "reconciliation.csv")
+        phases = table(path / "native_phases.csv")
         assert {row["field"] for row in phases} == {"well", "nw", "ne", "sw", "se"}
         for row in rows:
             for cutoff in (0.8, 1):
@@ -165,7 +164,7 @@ def test_coupled_plate_uses_one_executable_and_keeps_measurements_separate(tmp_p
                           and r["field"] == "well" and float(r["threshold"]) == cutoff]
                 assert sum(int(r["native_live"]) for r in counts) == int(row["live"])
                 assert all(int(r["below"]) + int(r["at_or_above"]) == int(r["valid"]) for r in counts)
-        for row in records(path / "bath.csv"):
+        for row in table(path / "bath.csv"):
             supplied = sum(float(row[k]) for k in ("initial_fmol", "added_fmol", "inserted_fmol"))
             assert abs(float(row["residual_fmol"])) <= tolerance["absolute_fmol"] + tolerance["relative"] * supplied
     a, b = wells
@@ -173,7 +172,7 @@ def test_coupled_plate_uses_one_executable_and_keeps_measurements_separate(tmp_p
                                   Snapshot(b / "native/output00000002.json").cells())
 
     def drug_samples(path):
-        return [float(x["bottom"]) for x in records(path / "exposure.csv") if x["substrate"] == "drug"]
+        return [float(x["bottom"]) for x in table(path / "exposure.csv") if x["substrate"] == "drug"]
 
     assert drug_samples(a) == [0] * 5
     dose = drug_samples(b)
@@ -182,7 +181,7 @@ def test_coupled_plate_uses_one_executable_and_keeps_measurements_separate(tmp_p
         assert dose[4] < dose[3] * 0.1
     else:
         assert dose[4] > dose[3] * 0.9
-    assert any(float(x["mean"]) > 0 for x in records(b / "population.csv")
+    assert any(float(x["mean"]) > 0 for x in table(b / "population.csv")
                if x["column"] == "intracellular_drug" and x["phase"] == "all")
     direct = tmp_path / "direct.yaml"
     direct.write_text(exposure.model.to_yaml())

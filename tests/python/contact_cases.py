@@ -18,9 +18,9 @@ from physicell.fluid import liquid_receipts
 from physicell.study_profiles import read_input
 from physicell.well_observations import write_rows
 from resident_cases import ROOT, read_model
-from well_cases import events, frames, run_case
+from well_cases import events, experiment_path, frames, run_case
 
-CONFIG = ROOT / "tests/fixtures/wells/experiment.yaml#communication-controls"
+CONFIG = experiment_path("communication-controls")
 
 
 def culture(data, folder, *, release=True, sense=True, touching=False, contact=True, fed=True, only=None):

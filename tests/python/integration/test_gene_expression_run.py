@@ -7,11 +7,10 @@ import numpy as np
 import pytest
 from physicell import GeneExpression, Model, Snapshot
 from resident_cases import ROOT, launch, read_model, write_model
-from resident_well import simulate, table, values
-from well_cases import experiment_model
+from well_cases import experiment_model, experiment_path, simulate, table, values
 
 pytestmark = pytest.mark.gpu
-MODEL = ROOT / "tests/fixtures/wells/experiment.yaml#gene_expression"
+MODEL = experiment_path("gene_expression")
 RNA = "transcript_molecules_cyclin_RNA"
 ACTIVE = "promoter_on_cyclin_RNA"
 TIME = "transcription_active_time_cyclin_RNA_min"
@@ -21,12 +20,6 @@ N = 602_214_076
 
 def expression(model):
     return model.settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
-
-
-def run(model, folder, *args):
-    path = folder.with_suffix(".yaml")
-    path.write_text(model.to_yaml())
-    return simulate(path, folder, *args)
 
 
 def test_promoter_cue_decay_and_translation_have_separate_effects(tmp_path):
@@ -49,7 +42,7 @@ def test_promoter_cue_decay_and_translation_have_separate_effects(tmp_path):
         if not cue:
             model.settings["microenvironment_setup"]["substrates"][0]["initial_condition"] = 0
         model.settings["overall"]["max_time"] = 8.5
-        return run(model, tmp_path / label)
+        return simulate(model, tmp_path / label)
 
     off = arm("off")
     released = arm("released", on=True)
@@ -115,12 +108,12 @@ def test_one_precursor_grant_inserted_pool_and_legacy_continuous_control(tmp_pat
     extra = tmp_path / "RNA.csv"
     extra.write_text(f"x,y,z,type,pool_fmol.cyclin_RNA\n10,0,0,cancer,{17 / N}\n")
     model.settings["cell_insertions"] = [dict(time=2, positions=str(extra))]
-    actual = run(model, tmp_path / "counted")
+    actual = simulate(model, tmp_path / "counted")
     assert values(actual, RNA) == [1, 18]
     assert values(actual, TIME) == [3, 1]
     np.testing.assert_allclose(actual.cell_column("chemical_pool_NTP") * N, 500, atol=0.01)
     ch.pop("gene_expression")
-    continuous = run(model, tmp_path / "continuous")
+    continuous = simulate(model, tmp_path / "continuous")
     np.testing.assert_allclose(continuous.cell_column("chemical_pool_cyclin_RNA") * N, [1.5, 18.5], atol=0.001)
 
 
@@ -175,16 +168,16 @@ def test_promoter_history_follows_a_wash_survivor_and_stops_on_death(tmp_path):
     ch["gene_expression"] = [dict(transcript="RNA", synthesis="write", decay="clear", initial_molecules=37,
                                    on_rate_per_min=1, off_rate_per_min=1, initial="on",
                                    daughter="stationary", daughter_fraction=0.5)]
-    washed = run(model, tmp_path / "wash")
+    washed = simulate(model, tmp_path / "wash")
     assert values(washed, "ID") == [1]
     model.settings.pop("plate_washes")
-    kept = run(model, tmp_path / "kept")
+    kept = simulate(model, tmp_path / "kept")
     for name in ("promoter_on_RNA", "transcript_molecules_RNA", "transcription_active_time_RNA_min"):
         assert values(washed, name) == [values(kept, name)[1]]
     for cell in model.settings["cell_definitions"]:
         cell["phenotype"]["death"] = [{"name": "apoptosis", "code": 100, "death_rate": 1000},
                                         {"name": "necrosis", "code": 101, "death_rate": 0}]
-    dead = run(model, tmp_path / "dead")
+    dead = simulate(model, tmp_path / "dead")
     first = Snapshot(tmp_path / "dead/output00000001.json")
     assert values(first, "dead") == [1, 1]
     for name in ("transcript_molecules_RNA", "transcription_active_time_RNA_min"):
@@ -201,7 +194,7 @@ def test_induced_marker_wanes_but_committed_progeny_keep_converting(tmp_path):
         if arm == "no-cue":
             model.settings["medium_schedule"][0]["concentration"] = 0
         folder = tmp_path / arm
-        final = run(model, folder, "--checkpoint", state, "--checkpoint-interval", "12")
+        final = simulate(model, folder, "--checkpoint", state, "--checkpoint-interval", "12")
         first[arm] = sum(values(Snapshot(folder / "output00000004.json"), "chemical_pool_induced"))
         assert max(values(final, "chemical_pool_induced")) < 1e-7
         assert final.cell_count == 4

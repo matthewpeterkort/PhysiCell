@@ -5,11 +5,10 @@ import pytest
 from physicell import LiquidEvent, Model, Snapshot, WellFluid
 from physicell.well_material import medium_receipts
 from resident_cases import ROOT, launch, read_model, write_model
-from resident_well import simulate, table, values
-from well_cases import experiment_path
+from well_cases import experiment_path, simulate, table, values
 
 pytestmark = pytest.mark.gpu
-WELL = ROOT / "tests/fixtures/wells/experiment.yaml#liquid"
+WELL = experiment_path("liquid")
 
 
 @pytest.mark.parametrize("withdraw,evaporation,addition,incoming,volume,concentration,pmol", (

@@ -5,6 +5,7 @@ from dataclasses import replace
 from physicell.study import WellStudy
 from physicell.study_profiles import Profile
 from resident_cases import ROOT
+from well_cases import experiment_path
 
 PROFILES = ROOT / "examples/flat_well/profiles"
 
@@ -21,7 +22,7 @@ def paired_study(compound="gemcitabine"):
 
 
 def renewal_with_tracer(*, active=True, profile=None, study=None):
-    study = (study or paired_study()).with_profile(profile or ROOT / "tests/fixtures/wells/experiment.yaml#ninth-field")
+    study = (study or paired_study()).with_profile(profile or experiment_path("ninth-field"))
     tracer = study.additional_profiles[-1]
     field, = tracer.settings["microenvironment_setup"]["substrates"]
     name = field["name"]

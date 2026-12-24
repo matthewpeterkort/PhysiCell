@@ -8,10 +8,11 @@ from physicell.extracellular import ExtracellularInventory
 from physicell.fluid import liquid_receipts
 from physicell.study_profiles import read_input
 from physicell.well_material import inventory_weights
+from well_cases import experiment_path
 
 ROOT = Path(__file__).resolve().parents[2]
-RESERVOIR_CONFIG = ROOT / "tests/fixtures/wells/experiment.yaml#reservoir-controls"
-RESERVOIR = ROOT / "tests/fixtures/wells/experiment.yaml#reservoir"
+RESERVOIR_CONFIG = experiment_path("reservoir-controls")
+RESERVOIR = experiment_path("reservoir")
 
 
 def reservoir_control(*, mobile=True, surface=True, convert=True, irreversible=False, occupied=False,

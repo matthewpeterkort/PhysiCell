@@ -5,9 +5,9 @@ from physicell import Model
 from physicell.fluid import liquid_receipts
 from physicell.study_profiles import read_input
 from resident_cases import ROOT
-from well_cases import frames
+from well_cases import experiment_path, frames
 
-CONFIG = ROOT / "tests/fixtures/wells/experiment.yaml#resource-controls"
+CONFIG = experiment_path("resource-controls")
 
 
 def consumers(data, *, feed=True, stronger=False, rule=True, make_protein=True):

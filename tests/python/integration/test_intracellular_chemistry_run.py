@@ -25,18 +25,11 @@ from physicell import (
 from physicell.lineage import read_events
 from physicell.study import WellStudy
 from resident_cases import ROOT, launch, named, read_model, write_model
-from well_cases import damage_response_model, experiment_model, run_case
+from well_cases import damage_response_model, experiment_model, experiment_path, run_case, run_series
 
-EXAMPLE = ROOT / "tests/fixtures/wells/experiment.yaml#mechanistic"
-CHECKPOINT = ROOT / "tests/fixtures/wells/experiment.yaml#checkpoint"
+EXAMPLE = experiment_path("mechanistic")
+CHECKPOINT = experiment_path("checkpoint")
 DT = 0.25
-
-
-def _run(model, destination, *flags):
-    result = launch(ROOT / "project_gpu", model, "--run-dir", destination, "--snapshots", "on",
-                    "--snapshot-format", "compact", "--capacity", "8", *flags, timeout=120)
-    assert result.returncode == 0, result.stderr + result.stdout
-    return [Snapshot(path) for path in sorted(destination.glob("output*.json"))]
 
 
 @pytest.mark.gpu
@@ -61,7 +54,7 @@ def test_hdhb_export_depends_on_cdk_activity(tmp_path):
         model.configure_initial_conditions(InitialConditions(cells_per_type=1, load_positions=False))
         path = tmp_path / f"{label}.yaml"
         path.write_text(model.to_yaml())
-        frame = _run(path, tmp_path / label)[-1]
+        frame = run_series(path, tmp_path / label)[-1]
         nucleus = frame.cell_column("chemical_pool_HDHB_nuclear").item()
         cytoplasm = frame.cell_column("chemical_pool_HDHB_cytoplasmic").item()
         assert nucleus + cytoplasm == pytest.approx(0.00011, rel=1e-5)
@@ -103,7 +96,7 @@ def test_daughters_resume_dna_synthesis_after_mitogen_returns(tmp_path):
                 path.write_text(model.to_yaml())
             else:
                 write_model(model.settings, path)
-            frames = {f.simulation_time: f for f in _run(path, tmp_path / label)}
+            frames = {f.simulation_time: f for f in run_series(path, tmp_path / label)}
             traces[p21, restored] = frames
 
     def pools(frame, name):
@@ -198,7 +191,7 @@ def _reference(frames):
 def test_dose_activation_inhibition_and_washout_match_reference_and_restart(tmp_path):
     checkpoint = tmp_path / "restart.pc"
     reference = tmp_path / "reference"
-    frames = _run(EXAMPLE, reference, "--checkpoint", checkpoint, "--checkpoint-interval", "2")
+    frames = run_series(EXAMPLE, reference, "--checkpoint", checkpoint, "--checkpoint-interval", "2")
     columns = (
         "intracellular_compound", "chemical_pool_active", "chemical_pool_cleared",
         "chemical_pool_precursor", "chemical_pool_natural", "replication_progress",
@@ -228,7 +221,7 @@ def test_dose_activation_inhibition_and_washout_match_reference_and_restart(tmp_
     ]
 
     # The CLI replaces its checkpoint periodically. Restart from the final saved point.
-    resumed = _run(EXAMPLE, tmp_path / "resumed", "--resume", checkpoint)
+    resumed = run_series(EXAMPLE, tmp_path / "resumed", "--resume", checkpoint)
     expected = [frame for frame in frames if frame.simulation_time > 2]
     assert [frame.simulation_time for frame in resumed] == [frame.simulation_time for frame in expected]
     for actual, prior in zip(resumed, expected, strict=True):
@@ -264,7 +257,7 @@ def test_python_authored_branches_share_supply_and_seed_imported_phase(tmp_path)
     model_path = tmp_path / "typed.yaml"
     model_path.write_text(model.to_yaml())
     destination = tmp_path / "output"
-    (frame,) = _run(model_path, destination)
+    (frame,) = run_series(model_path, destination)
     initial = Snapshot(destination / "initial.json")
     assert initial.cell_column("current_phase").item() == frame.cell_column("current_phase").item() == 12
     assert initial.cell_column("elapsed_time_in_phase").item() == pytest.approx(0.75)
@@ -282,7 +275,7 @@ def test_death_during_arrest_records_loss_and_preserves_budget(tmp_path):
     path = tmp_path / "rapid-death.yaml"
     write_model(model, path)
     destination = tmp_path / "output"
-    frames = _run(path, destination)
+    frames = run_series(path, destination)
     with (destination / "cell_fate.csv").open() as stream:
         deaths = [row for row in csv.DictReader(stream) if row["event"] == "death_onset"]
     with (destination / "lineage.csv").open() as stream:
@@ -337,7 +330,7 @@ def test_division_partitions_free_and_bound_material_and_resets_progress(tmp_pat
     }
     path = tmp_path / "division.yaml"
     write_model(model, path)
-    frames = _run(path, tmp_path / "output")
+    frames = run_series(path, tmp_path / "output")
     before, after = next((a, b) for a, b in zip(frames, frames[1:]) if a.cell_count == 1 and b.cell_count == 2)
     assert sorted(after.cell_column("ID")) == [0, 1]
     for quantity in ("chemical_pool_natural", "dna_nucleotide"):
@@ -365,7 +358,7 @@ def _partition_sisters(directory, pools, partitions):
     configured.configure_initial_conditions(InitialConditions(cells_per_type=1, load_positions=False))
     path = directory.with_suffix(".yaml")
     write_model(configured.settings, path)
-    frames = _run(path, directory)
+    frames = run_series(path, directory)
     return next(b for a, b in zip(frames, frames[1:]) if a.cell_count == 1 and b.cell_count == 2)
 
 
@@ -429,7 +422,7 @@ def test_kinase_recovery_after_washout_and_restart_inside_the_hysteresis_band(tm
     model.get_cell_type("cancer").configure(intracellular_chemistry=network)
     path, state, run = tmp_path / "pulse.yaml", tmp_path / "state.pc", tmp_path / "before"
     path.write_text(model.to_yaml())
-    frames = _run(path, run, "--checkpoint", state, "--checkpoint-interval", "1.75")
+    frames = run_series(path, run, "--checkpoint", state, "--checkpoint-interval", "1.75")
     assert Snapshot(run / "initial.json").cell_column("quiescent").item() == 1
     marker = kinase = 0
     resting = True
@@ -448,7 +441,7 @@ def test_kinase_recovery_after_washout_and_restart_inside_the_hysteresis_band(tm
         if t < 2.25:
             assert frame.cell_column("elapsed_time_in_phase").item() == pytest.approx(t)
     assert frames[-1].cell_column("replication_progress").item() > 0
-    resumed = _run(path, tmp_path / "after", "--resume", state)
+    resumed = run_series(path, tmp_path / "after", "--resume", state)
     assert resumed
     for prior, actual in zip((f for f in frames if f.simulation_time > 1.75), resumed, strict=True):
         np.testing.assert_array_equal(prior.cells(), actual.cells())
@@ -482,7 +475,7 @@ def test_inherited_lesions_separate_sisters_before_the_same_fixed_clock_exit(tmp
     }
     path = tmp_path / "division.yaml"
     write_model(model, path)
-    frames = _run(path, tmp_path / "run")
+    frames = run_series(path, tmp_path / "run")
     birth, decision = frames[1:3]
     np.testing.assert_array_equal(birth.cell_column("quiescent"), [1, 1])
     order = np.argsort(decision.cell_column("ID"))
@@ -510,7 +503,7 @@ def test_damage_and_mitogen_network_preserves_complex_partners_and_delays_synthe
             chemistry["reactions"] = [r for r in chemistry["reactions"] if r["name"] != "p21_synthesis"]
         path = tmp_path / f"{case}.yaml"
         write_model(settings, path)
-        frames = _run(path, tmp_path / case)
+        frames = run_series(path, tmp_path / case)
         profiles[case] = frames
         for frame in frames:
             for partners in (("Rb", "phospho_Rb", "Rb_E2F"), ("E2F", "Rb_E2F"),
@@ -592,7 +585,7 @@ def test_resting_cell_death_relocation_and_scheduled_inheritance(tmp_path):
     settings["cell_insertions"] = [{"time": 1.5, "positions": str(insertion)}]
     model = tmp_path / "relocation.yaml"
     write_model(settings, model)
-    frames = _run(model, tmp_path / "run")
+    frames = run_series(model, tmp_path / "run")
     assert frames[0].cell_column("dead").tolist() == [1, 0]
     assert frames[0].cell_column("quiescent").tolist() == [0, 1]
     moved = next(f for f in frames if f.simulation_time == 1.5)
@@ -676,7 +669,7 @@ def test_study_exchange_receipts_and_checkpoint_through_refresh(tmp_path):
         initial = Snapshot(run / "initial.json")
         assert initial.cell_column("chemical_pool_dCTP").tolist() == pytest.approx([0.08, 0.10, 0.06, 0.08])
         assert initial.cell_column("replication_progress")[1] == pytest.approx(0.1 * 6e9 * 0.41 / 602214076)
-        resumed = _run(directory / "model.yaml", tmp_path / "replay", "--resume", run / "latest.pc")
+        resumed = run_series(directory / "model.yaml", tmp_path / "replay", "--resume", run / "latest.pc")
         assert [s.simulation_time for s in resumed] == [4, 5]
         for frame in resumed:
             baseline = Snapshot(run / frame.path.name)
@@ -726,7 +719,7 @@ def test_recovery_enzymes_separate_activation_and_excision_in_the_same_well(tmp_
     model.settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, filename=str(plate))
     path = tmp_path / "enzymes.yaml"
     path.write_text(model.to_yaml())
-    frames = _run(path, tmp_path / "enzymes")
+    frames = run_series(path, tmp_path / "enzymes")
     frame = next(f for f in frames if f.simulation_time == 60)
     order = np.argsort(frame.cell_column("ID"))
     activated = frame.cell_column("chemical_pool_dFdCTP")[order]
@@ -751,16 +744,16 @@ def test_dormant_origins_copy_after_stalling_without_restarting_existing_forks(t
                                                        half=1, units="mM", hill=1)]))
     path, checkpoint = tmp_path / "dormant.yaml", tmp_path / "dormant.pc"
     write_model(settings, path)
-    blocked = _run(path, tmp_path / "blocked")[-1]
+    blocked = run_series(path, tmp_path / "blocked")[-1]
     assert blocked.cell_column("fired_dormant_origins").item() == 0
     assert blocked.cell_column("stalled_forks").item() == 4
     assert blocked.cell_column("current_phase").item() == 10
     settings["medium_schedule"] = [{"time": 2, "substrate": "compound", "fraction": 1, "concentration": 1}]
     write_model(settings, path)
-    frames = _run(path, tmp_path / "rescue", "--checkpoint", checkpoint, "--checkpoint-interval", "5")
+    frames = run_series(path, tmp_path / "rescue", "--checkpoint", checkpoint, "--checkpoint-interval", "5")
     initial = Snapshot(tmp_path / "rescue" / "initial.json")
     assert initial.cell_column("fired_dormant_origins").item() == 0
-    resumed = _run(path, tmp_path / "replay", "--resume", checkpoint)
+    resumed = run_series(path, tmp_path / "replay", "--resume", checkpoint)
     assert resumed
     for frame in (*frames, *resumed):
         started = frame.simulation_time > 2
@@ -791,7 +784,7 @@ def test_caspase9_timer_changes_execution_and_preserves_bound_inventory(tmp_path
         execution["caspase9_timer"] = dict(released9="released9", release_per_min=rate)
         path, run = tmp_path / (label + ".yaml"), tmp_path / label
         write_model(settings, path)
-        frames = _run(path, run)
+        frames = run_series(path, run)
         first = frames[0]
         bound = first.cell_column("chemical_pool_active9").item()
         assert bound == pytest.approx(math.exp(-rate), abs=1e-6)
@@ -807,8 +800,8 @@ def test_finite_forks_finish_after_kinase_loss_and_restart(tmp_path):
     settings = _finite_fork_settings()
     path, checkpoint = tmp_path / "fork.yaml", tmp_path / "fork.pc"
     write_model(settings, path)
-    frames = _run(path, tmp_path / "original", "--checkpoint", checkpoint, "--checkpoint-interval", "5")
-    resumed = _run(path, tmp_path / "resumed", "--resume", checkpoint)
+    frames = run_series(path, tmp_path / "original", "--checkpoint", checkpoint, "--checkpoint-interval", "5")
+    resumed = run_series(path, tmp_path / "resumed", "--resume", checkpoint)
     assert [f.simulation_time for f in resumed] == [6, 7, 8, 9]
     for f in (*frames, *resumed):
         expected = min(1, f.simulation_time * 80000000 / 602214076)
@@ -851,8 +844,8 @@ def test_refeeding_cannot_remove_a_dna_bound_fork_block(tmp_path):
     })
     path, checkpoint = tmp_path / "recovery.yaml", tmp_path / "recovery.pc"
     write_model(settings, path)
-    frames = _run(path, tmp_path / "full", "--checkpoint", checkpoint, "--checkpoint-interval", "6")
-    resumed = _run(path, tmp_path / "resumed", "--resume", checkpoint)
+    frames = run_series(path, tmp_path / "full", "--checkpoint", checkpoint, "--checkpoint-interval", "6")
+    resumed = run_series(path, tmp_path / "resumed", "--resume", checkpoint)
     at = {int(f.simulation_time): f for f in frames}
     first, before_repair, after_repair = (at[t] for t in (1, 6, 8))
     def read(frame, key):
@@ -884,10 +877,10 @@ def test_stalled_forks_resume_when_the_recovery_signal_returns(tmp_path):
     ])
     path = tmp_path / "recovery.yaml"
     write_model(settings, path)
-    gated = _run(path, tmp_path / "gated")
+    gated = run_series(path, tmp_path / "gated")
     del forks["restart_regulators"]
     write_model(settings, path)
-    fixed = _run(path, tmp_path / "fixed")
+    fixed = run_series(path, tmp_path / "fixed")
     early = next(f for f in gated if f.simulation_time == 4)
     ungated = next(f for f in fixed if f.simulation_time == 4)
     assert early.cell_column("restarted_forks").item() == 0
@@ -921,8 +914,8 @@ def test_forks_wait_for_the_limiting_base_and_resume_from_the_well(tmp_path):
         nucleotides_per_bp=0.25, additional_nucleotides_per_bp={"A": 0.75, "G": 0.25, "T": 0.75})
     path, checkpoint = tmp_path / "feed.yaml", tmp_path / "feed.pc"
     write_model(settings, path)
-    frames = _run(path, tmp_path / "before", "--checkpoint", checkpoint, "--checkpoint-interval", "8")
-    resumed = _run(path, tmp_path / "restart", "--resume", checkpoint)
+    frames = run_series(path, tmp_path / "before", "--checkpoint", checkpoint, "--checkpoint-interval", "8")
+    resumed = run_series(path, tmp_path / "restart", "--resume", checkpoint)
     assert len(resumed) == 7
     for frame in (*frames, *resumed):
         t = frame.simulation_time
@@ -967,7 +960,7 @@ def test_measured_fork_carryover_and_scheduled_cells_share_one_budget(tmp_path):
     settings["cell_insertions"] = [{"time": 0.5, "positions": str(inserted)}]
     path = tmp_path / "carryover.yaml"
     path.write_text(model.to_yaml())
-    frames = _run(path, tmp_path / "forks")
+    frames = run_series(path, tmp_path / "forks")
     first = frames[0]
     assert first.cell_column("stalled_forks").item() == pytest.approx(2)
     assert first.cell_column("remaining_template_bp").item() == pytest.approx(499500, abs=2)
@@ -1012,7 +1005,7 @@ def test_pending_execution_restarts_once_in_a_mixed_well_and_interrupting_releas
         path, run = tmp_path / f"mode-{blocked}.yaml", tmp_path / f"run-{blocked}"
         path.write_text(model.to_yaml())
         checkpoint = tmp_path / f"checkpoint-{blocked}"
-        frames = _run(path, run, "--checkpoint", checkpoint, "--checkpoint-interval", "2")
+        frames = run_series(path, run, "--checkpoint", checkpoint, "--checkpoint-interval", "2")
         pending = next(s for s in frames if s.simulation_time == 2)
         assert pending.cell_column("apoptosis_pending").tolist() == [0, int(not blocked)]
         assert not pending.cell_column("dead").any()
@@ -1029,7 +1022,7 @@ def test_pending_execution_restarts_once_in_a_mixed_well_and_interrupting_releas
             assert 1.25 < dying.commitment < 1.5 < dying.death < dying.removal
             assert history.total["corpse_removal"] == 1
             replay = tmp_path / "replay"
-            resumed = _run(path, replay, "--resume", checkpoint)
+            resumed = run_series(path, replay, "--resume", checkpoint)
             assert [(e.kind, e.cell) for e in read_events(replay)] == [("loss", 1), ("death_onset", 1)]
             for frame in resumed:
                 before = next(s for s in frames if s.simulation_time == frame.simulation_time)
@@ -1081,7 +1074,7 @@ def test_empty_well_preserves_membrane_schema_and_delivered_amount(tmp_path):
     model.settings["medium_schedule"] = [{"time": 0, "substrate": "drug", "fraction": 1, "concentration": 0.0001}]
     path = tmp_path / "empty.yaml"
     path.write_text(model.to_yaml())
-    (image,) = _run(path, tmp_path / "empty")
+    (image,) = run_series(path, tmp_path / "empty")
     for frame in (Snapshot(tmp_path / "empty" / "initial.json"), image):
         assert frame.cell_count == 0
         assert "intracellular_drug" in {c["name"] for c in frame.metadata["cells"]["columns"]}
@@ -1110,11 +1103,11 @@ def test_membrane_contacts_use_intersection_before_mechanics_and_resume_on_the_n
     settings["overall"]["max_time"] = 0.625
     path, checkpoint = tmp_path / "touch.yaml", tmp_path / "touch.pc"
     path.write_text(model.to_yaml())
-    first, second, final = _run(path, tmp_path / "touch", "--checkpoint", checkpoint, "--checkpoint-interval", "0.5")
+    first, second, final = run_series(path, tmp_path / "touch", "--checkpoint", checkpoint, "--checkpoint-interval", "0.5")
     np.testing.assert_array_equal(first.cell_column("membrane_contacts"), [1, 1, 0])
     np.testing.assert_array_equal(first.cell_column("chemical_pool_P"), 0)
     np.testing.assert_allclose(second.cell_column("chemical_pool_P"), [0.125, 0.125, 0])
-    (replay,) = _run(path, tmp_path / "replay", "--resume", checkpoint)
+    (replay,) = run_series(path, tmp_path / "replay", "--resume", checkpoint)
     for name in ("membrane_contacts", "chemical_pool_P", "chemical_pool_A"):
         np.testing.assert_array_equal(final.cell_column(name), replay.cell_column(name))
 
@@ -1177,7 +1170,7 @@ def test_timed_dormant_firing_matches_the_same_preintervention_state(tmp_path):
         cfg["medium_schedule"] = [dict(time=5, substrate="compound", fraction=1, concentration=amount)]
         path = tmp_path / (label + ".yaml")
         write_model(cfg, path)
-        frames[label] = _run(path, tmp_path / label, "--checkpoint", tmp_path / (label + ".pc"),
+        frames[label] = run_series(path, tmp_path / label, "--checkpoint", tmp_path / (label + ".pc"),
                              "--checkpoint-interval", "5")
         if label != "sham":
             require_common_history(tmp_path / "sham", tmp_path / label, at_min=5,
@@ -1200,11 +1193,11 @@ def test_fork_pulse_counts_first_restoration_once_and_keeps_chemistry_unchanged(
     network["substeps"] = 1
     path = tmp_path / "label.yaml"
     write_model(cfg, path)
-    baseline = _run(path, tmp_path / "unmarked")
+    baseline = run_series(path, tmp_path / "unmarked")
     forks["label_at_min"] = 0
     write_model(cfg, path)
-    original = _run(path, tmp_path / "pulse", "--checkpoint", tmp_path / "pulse.pc", "--checkpoint-interval", "5")
-    replay = _run(path, tmp_path / "restored", "--resume", tmp_path / "pulse.pc")
+    original = run_series(path, tmp_path / "pulse", "--checkpoint", tmp_path / "pulse.pc", "--checkpoint-interval", "5")
+    replay = run_series(path, tmp_path / "restored", "--resume", tmp_path / "pulse.pc")
     for a, b in zip(baseline, original, strict=True):
         for key in ("dna_nucleotide", "active_forks", "stalled_forks", "restarted_forks"):
             np.testing.assert_array_equal(a.cell_column(key), b.cell_column(key))
@@ -1247,8 +1240,8 @@ def test_fork_response_separates_extension_gap_and_protection(tmp_path):
         network.update(IntracellularChemistry._read(network)._settings())
         path, checkpoint = tmp_path / (name + ".yaml"), tmp_path / (name + ".pc")
         write_model(settings, path)
-        frames = _run(path, tmp_path / name, "--checkpoint", checkpoint, "--checkpoint-interval", "5")
-        replay = _run(path, tmp_path / (name + "-replay"), "--resume", checkpoint)
+        frames = run_series(path, tmp_path / name, "--checkpoint", checkpoint, "--checkpoint-interval", "5")
+        replay = run_series(path, tmp_path / (name + "-replay"), "--resume", checkpoint)
         for column in ("active_forks", "dna_analog", "fork_engaged", "fork_gaps", "fork_reversed", "fork_degraded"):
             np.testing.assert_array_equal(replay[-1].cell_column(column), frames[-1].cell_column(column))
         return lambda column: frames[-1].cell_column(column).item()
@@ -1286,8 +1279,8 @@ def test_chromatin_controls_paid_transcription_and_erasure_after_switch(tmp_path
             eraser=[dict(source="substrate", name="compound", units="mM", half=1, effect="activate", hill=1)])]
         path, checkpoint = tmp_path / f"{erase}.yaml", tmp_path / f"{erase}.pc"
         write_model(settings, path)
-        frames = _run(path, tmp_path / str(erase), "--checkpoint", checkpoint, "--checkpoint-interval", "5")
-        replay = _run(path, tmp_path / f"replay-{erase}", "--resume", checkpoint)
+        frames = run_series(path, tmp_path / str(erase), "--checkpoint", checkpoint, "--checkpoint-interval", "5")
+        replay = run_series(path, tmp_path / f"replay-{erase}", "--resume", checkpoint)
         for column in ("chromatin_persistent_reporter", "chemical_pool_message"):
             np.testing.assert_array_equal(replay[-1].cell_column(column), frames[-1].cell_column(column))
         assert frames[0].cell_column("chemical_pool_message").item() == 0
@@ -1308,13 +1301,13 @@ def test_chromatin_controls_paid_transcription_and_erasure_after_switch(tmp_path
 @pytest.mark.gpu
 def test_synthetic_mediator_from_finite_precursor_to_receiver(tmp_path):
     def run(name, secretion=2, sensing=0.5):
-        model = read_model(ROOT / "tests/fixtures/wells/experiment.yaml#withdrawal-mediator")
+        model = read_model(experiment_path("withdrawal-mediator"))
         sender, receiver = model["cell_definitions"]
         sender["phenotype"]["metabolism"]["membrane"][0]["kout"] = secretion
         receiver["phenotype"]["intracellular_chemistry"]["reactions"][0]["rate"] = sensing
         path = tmp_path / (name + ".yaml")
         write_model(model, path)
-        frames = _run(path, tmp_path / name)
+        frames = run_series(path, tmp_path / name)
         before = next(frame for frame in frames if frame.simulation_time == 4)
         after = next(frame for frame in frames if frame.simulation_time == 5)
         amounts = before.well_material_fmol()
@@ -1354,7 +1347,7 @@ def test_reversible_carrier_shares_one_voxel_and_washes_out(tmp_path):
             substrate="compound", transport_only=True, kin=0, kout=0, **carriers)])._settings()
         path = tmp_path / (label + ".yaml")
         write_model(settings, path)
-        frames = _run(path, tmp_path / label)
+        frames = run_series(path, tmp_path / label)
         before = next(f for f in frames if f.simulation_time == 4)
         material = before.well_material_fmol()
         total = material["field"]["compound"] + material["intracellular"]["membrane_compound"]
@@ -1404,8 +1397,8 @@ def test_named_break_repair_controls_checkpoint_and_replay(tmp_path):
         settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, filename=str(plate))
         path, cp = tmp_path / (label + ".yaml"), tmp_path / (label + ".pc")
         write_model(settings, path)
-        frames = _run(path, tmp_path / label, "--checkpoint", cp, "--checkpoint-interval", "5")
-        replay = _run(path, tmp_path / (label + "-resume"), "--resume", cp)
+        frames = run_series(path, tmp_path / label, "--checkpoint", cp, "--checkpoint-interval", "5")
+        replay = run_series(path, tmp_path / (label + "-resume"), "--resume", cp)
         for frame in frames:
             breaks = frame.cell_column("dna_lesions_cancer.breaks").item()
             paid = frame.cell_column("dna_repair_cancer.breaks_joining").item()
@@ -1436,7 +1429,7 @@ def test_dctp_feedback_acts_before_incorporation(tmp_path):
         network["reactions"] = [request]
         path = tmp_path / (label + ".yaml")
         write_model(settings, path)
-        first = _run(path, tmp_path / label)[0]
+        first = run_series(path, tmp_path / label)[0]
         amount = first.cell_column("chemical_pool_dFdCMP").item()
         assert amount == pytest.approx(first.cell_column("chemical_pool_ADP").item())
         return amount
@@ -1458,8 +1451,8 @@ def test_delayed_termination_requires_an_extra_base_and_preserves_tracer(tmp_pat
                      termination={"extension_nt": extra, "extension_per_min": extension})
         path, cp = tmp_path / (label + ".yaml"), tmp_path / (label + ".pc")
         write_model(settings, path)
-        frames = _run(path, tmp_path / label, "--checkpoint", cp, "--checkpoint-interval", "5")
-        replay = _run(path, tmp_path / (label + "-resume"), "--resume", cp)
+        frames = run_series(path, tmp_path / label, "--checkpoint", cp, "--checkpoint-interval", "5")
+        replay = run_series(path, tmp_path / (label + "-resume"), "--resume", cp)
         for column in ("fork_pending_extension", "fork_masked_total", "analog_blocked_forks", "dna_analog"):
             np.testing.assert_array_equal(frames[-1].cell_column(column), replay[-1].cell_column(column))
         assert frames[-1].cell_column("pulse_first_stops").item() == pytest.approx(4)
@@ -1504,12 +1497,12 @@ def test_damage_response_pulse_preserves_common_history_and_replays(tmp_path):
             dict(time=20, substrate="drug", fraction=1, concentration=concentration)]
         path, cp = tmp_path / (label + ".yaml"), tmp_path / (label + ".pc")
         path.write_text(model.to_yaml())
-        frames = _run(path, tmp_path / label, "--checkpoint", cp, "--checkpoint-interval", "20")
+        frames = run_series(path, tmp_path / label, "--checkpoint", cp, "--checkpoint-interval", "20")
         if label != "continuous":
             require_common_history(tmp_path / "continuous", tmp_path / label, at_min=20,
                                    checkpoints=(tmp_path / "continuous.pc", cp))
         results[label] = frames[-1]
-    resumed = _run(path, tmp_path / "resumed", "--resume", cp)
+    resumed = run_series(path, tmp_path / "resumed", "--resume", cp)
     for column in ("pulse_labeled", "pulse_first_resumed", "pulse_new_origins", "fork_masked_total",
                    "fork_cleaved", "dna_lesions_epithelial.breaks", "chemical_pool_active_ATM",
                    "chemical_pool_dFdCTP", "dna_analog", "replication_progress"):
@@ -1570,8 +1563,8 @@ def test_polymerase_selection_and_handoff_separate_tract_completion_from_restart
             network.update(IntracellularChemistry._read(network)._settings())
         path, checkpoint = tmp_path / (name + ".yaml"), tmp_path / (name + ".pc")
         write_model(settings, path)
-        frames = _run(path, tmp_path / name, "--checkpoint", checkpoint, "--checkpoint-interval", "5")
-        replay = _run(path, tmp_path / (name + "-replay"), "--resume", checkpoint)
+        frames = run_series(path, tmp_path / name, "--checkpoint", checkpoint, "--checkpoint-interval", "5")
+        replay = run_series(path, tmp_path / (name + "-replay"), "--resume", checkpoint)
         for column in ("pulse_first_resumed", "fork_handoff_waiting", "fork_handoff_returned",
                        "chemical_pool_bound", "fork_bypasses", "replication_progress", "active_forks"):
             np.testing.assert_array_equal(replay[-1].cell_column(column), frames[-1].cell_column(column))
@@ -1617,8 +1610,8 @@ def test_stochastic_pores_conserve_bound_pairs_replay_and_trigger_one_death(tmp_
     path = tmp_path / "assembly.yaml"
     checkpoint = tmp_path / "assembly.pc"
     write_model(settings, path)
-    frames = _run(path, tmp_path / "observe", "--checkpoint", checkpoint, "--checkpoint-interval", "5")
-    replay = _run(path, tmp_path / "resume", "--resume", checkpoint)
+    frames = run_series(path, tmp_path / "observe", "--checkpoint", checkpoint, "--checkpoint-interval", "5")
+    replay = run_series(path, tmp_path / "resume", "--resume", checkpoint)
     for frame in frames:
         complexes = frame.cell_column("chemical_pool_BAX_pore").item() * 602214076
         units = frame.cell_column("chemical_pool_unit").item() * 602214076
@@ -1637,7 +1630,7 @@ def test_stochastic_pores_conserve_bound_pairs_replay_and_trigger_one_death(tmp_
         settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"] = IntracellularChemistry._read(copy)._settings()
         write_model(settings, path)
         run = tmp_path / label
-        _run(path, run)
+        run_series(path, run)
         with (run / "cell_fate.csv").open() as events:
             names = [r["event"] for r in csv.DictReader(events)]
         assert names.count("apoptosis_commitment") == names.count("death_onset") == int(rate > 0)

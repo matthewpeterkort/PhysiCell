@@ -6,11 +6,10 @@ import numpy as np
 import pytest
 from physicell import LiquidEvent, Model, Snapshot, SurfaceGas, WellFluid
 from resident_cases import ROOT, launch, read_model, write_model
-from resident_well import simulate, values
-from well_cases import experiment_model
+from well_cases import experiment_model, experiment_path, simulate, values
 
 pytestmark = pytest.mark.gpu
-SOURCE = ROOT / "tests/fixtures/wells/experiment.yaml#column"
+SOURCE = experiment_path("column")
 
 
 def configured(folder, *, sink=20, layers=8, dt=0.1, transfer=0, diffusivity=30000, end=4, events=()):

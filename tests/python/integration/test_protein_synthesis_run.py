@@ -3,7 +3,6 @@
 import csv
 import os
 from copy import deepcopy
-from pathlib import Path
 
 import numpy as np
 import pytest
@@ -18,6 +17,7 @@ from physicell import (
 )
 from physicell.study_profiles import read_input
 from resident_cases import ROOT, launch, write_model
+from well_cases import experiment_path, run_series
 
 pytestmark = pytest.mark.gpu
 CLI = ROOT / "project_gpu"
@@ -26,7 +26,7 @@ LONG_RUN_TIMEOUT = 900 if os.environ.get("PHYSICELL_SYCL_DEVICE") == "cpu" else 
 
 
 def _model():
-    data = read_input(ROOT / "tests/fixtures/wells/experiment.yaml#mechanistic")
+    data = read_input(experiment_path("mechanistic"))
     data["overall"].update(dt_diffusion=1, dt_mechanics=1, dt_phenotype=1, max_time=0.5)
     data["save"]["full_data"]["interval"] = 1
     del data["medium_schedule"]
@@ -47,15 +47,6 @@ def _model():
     return data, p, p["intracellular_chemistry"], p["protein_synthesis"]
 
 
-def _run(data, folder: Path, *args, timeout=120):
-    path = folder.with_suffix(".yaml")
-    write_model(data, path)
-    result = launch(CLI, path, "--run-dir", folder, "--snapshots", "on", "--snapshot-format", "compact",
-                    "--capacity", "8", *args, timeout=timeout)
-    assert result.returncode == 0, result.stderr + result.stdout
-    return [Snapshot(f) for f in sorted(folder.glob("output*.json"))]
-
-
 def _values(frame, *names):
     return [frame.cell_column("chemical_pool_" + name).item() for name in names]
 
@@ -70,7 +61,7 @@ def test_shared_translation_and_ordinary_atp_use(tmp_path):
         chemistry["species"][0]["initial_fmol"] = residues
         production["capacity_fmol_residues_per_min"] = capacity
         for order in (0, 1):
-            frame = _run(data, tmp_path / f"{label}-{order}")[-1]
+            frame = run_series(data, tmp_path / f"{label}-{order}")[-1]
             actual = _values(frame, "P", "Q", "aa", "ATP", "ADP")
             actual.append(frame.cell_column("chemical_extent_cancer.other").item())
             assert actual == pytest.approx(expected, abs=1e-5)
@@ -85,7 +76,7 @@ def test_counted_production_allocates_whole_events_and_keeps_disabled_flux_conti
              energy_per_protein=1, counting={"initial_molecules": 0})
         for name in ("P", "Q")
     ]
-    counted = _run(deepcopy(data), tmp_path / "counted")[-1]
+    counted = run_series(deepcopy(data), tmp_path / "counted")[-1]
     p_count, q_count = (counted.cell_column("chemical_pool_" + name).item() * 602214076 for name in ("P", "Q"))
     p_flux, q_flux = (counted.cell_column("chemical_extent_cancer.synthesize_" + name).item() * 602214076
                       for name in ("P", "Q"))
@@ -94,7 +85,7 @@ def test_counted_production_allocates_whole_events_and_keeps_disabled_flux_conti
     assert sorted(round(value) for value in (p_count, q_count)) == [0, 1]
 
     production["proteins"].reverse()
-    reordered = _run(deepcopy(data), tmp_path / "reordered")[-1]
+    reordered = run_series(deepcopy(data), tmp_path / "reordered")[-1]
     same_winner = [name for name in ("P", "Q")
                    if counted.cell_column("chemical_pool_" + name).item() > 0]
     assert [name for name in ("P", "Q") if reordered.cell_column("chemical_pool_" + name).item() > 0] == same_winner
@@ -102,7 +93,7 @@ def test_counted_production_allocates_whole_events_and_keeps_disabled_flux_conti
     disabled_data = deepcopy(data)
     for protein in disabled_data["cell_definitions"][0]["phenotype"]["protein_synthesis"]["proteins"]:
         protein.pop("counting")
-    continuous = _run(disabled_data, tmp_path / "continuous")[-1]
+    continuous = run_series(disabled_data, tmp_path / "continuous")[-1]
     continuous_counts = [continuous.cell_column("chemical_pool_" + name).item() * 602214076 for name in ("P", "Q")]
     assert sum(continuous_counts) == pytest.approx(1, abs=2e-4)
     assert any(abs(value - round(value)) > 0.1 for value in continuous_counts)
@@ -124,7 +115,7 @@ def test_last_reaction_consumes_last_pool_across_workspace_boundary(tmp_path, sp
     chemistry["reactions"] = [
         dict(name=f"r{i}", rate=0, reactants={"x0": 1}, products={"x1": 1}) for i in range(reactions - 1)
     ] + [dict(name="last", rate=0.25, reactants={f"x{species-1}": 1}, products={"x0": 1})]
-    frame = _run(data, tmp_path / "out")[-1]
+    frame = run_series(data, tmp_path / "out")[-1]
     assert _values(frame, f"x{species-1}", "x0") == pytest.approx([0.75, 1.25])
     assert frame.cell_column("chemical_extent_cancer.last").item() == pytest.approx(0.25)
 
@@ -141,7 +132,7 @@ def test_maturation_partial_recovery_and_selective_bound_turnover(tmp_path):
                                   energy_per_protein=4, half_life_min=1, recycling_fraction=0.75,
                                   immature_pool="new_P", maturation_per_min=0.6931471805599453,
                                   degradation_reactions=["selective"])]
-    frame = _run(data, tmp_path / "release")[-1]
+    frame = run_series(data, tmp_path / "release")[-1]
     assert _values(frame, "new_P", "P", "partner", "bound", "aa", "ATP") == pytest.approx([1, 2, 1, 0, 7, 6])
     assert frame.cell_column("chemical_extent_cancer.degrade_P").item() == pytest.approx(1)
     assert frame.cell_column("chemical_extent_cancer.mature_P").item() == pytest.approx(1)
@@ -162,7 +153,7 @@ def test_rb_replenishment_uses_translation_budget_during_s(tmp_path):
     target = program["proteins"][0]
     for phase, label in ((0, "g1"), (1, "s")):
         phenotype["cycle"]["initial_phase"] = phase
-        frame = _run(data, tmp_path / label)[-1]
+        frame = run_series(data, tmp_path / label)[-1]
         free, bound, e2f, spent = _values(frame, "Rb", "Rb_E2F", "E2F", "ADP")
         translated = frame.cell_column("chemical_extent_cancer.synthesize_Rb").item()
         assert bound + e2f == pytest.approx(1, abs=1e-6)
@@ -175,7 +166,7 @@ def test_rb_replenishment_uses_translation_budget_during_s(tmp_path):
 
 
 def test_cdk_maintains_rb_phosphorylation_during_s(tmp_path):
-    profile = ROOT / "tests/fixtures/wells/experiment.yaml#rb-s-phase-feedback"
+    profile = experiment_path("rb-s-phase-feedback")
     overlay = read_input(profile)["settings"]["cell_definitions"][0]["phenotype"]
     data, phenotype, chemistry, _ = _model()
     del phenotype["protein_synthesis"]
@@ -190,7 +181,7 @@ def test_cdk_maintains_rb_phosphorylation_during_s(tmp_path):
     for label, phase, cdk in (("g1", 0, 1), ("s-inhibited", 1, 0), ("s-active", 1, 1)):
         phenotype["cycle"]["initial_phase"] = phase
         chemistry["species"][-1]["initial_fmol"] = cdk
-        frame = _run(data, tmp_path / label)[-1]
+        frame = run_series(data, tmp_path / label)[-1]
         phosphorylated, bound, e2f = _values(frame, "phospho_Rb", "Rb_E2F", "E2F")
         assert phosphorylated + bound == pytest.approx(1, abs=1e-6)
         assert e2f == pytest.approx(phosphorylated, abs=1e-6)
@@ -228,10 +219,10 @@ def _coupled(recovery):
 
 
 def test_refeeding_changes_production_and_pending_growth_survives_restart(tmp_path):
-    control = _run(_coupled(False), tmp_path / "control")
+    control = run_series(_coupled(False), tmp_path / "control")
     data = _coupled(True)
     path = tmp_path / "growth.pc"
-    frames = _run(data, tmp_path / "recovery", "--checkpoint", path, "--checkpoint-interval", "3")
+    frames = run_series(data, tmp_path / "recovery", "--checkpoint", path, "--checkpoint-interval", "3")
     starved, refed = frames[1:3]
     assert _values(starved, "P", "ATP", "ADP") == pytest.approx([0, 0, 10])
     assert starved.cell_column("maintenance_shortfall_history").item() == pytest.approx(1 - np.exp(-1))
@@ -248,7 +239,7 @@ def test_refeeding_changes_production_and_pending_growth_survives_restart(tmp_pa
         assert charged == pytest.approx(paid + atp + 4 * made, abs=1e-5)
     assert frames[3].cell_column("pending_protein_solid").item() == 0
     assert frames[3].cell_column("total_volume").item() > refed.cell_column("total_volume").item()
-    replay = _run(data, tmp_path / "resumed", "--resume", path)
+    replay = run_series(data, tmp_path / "resumed", "--resume", path)
     assert replay
     for f in replay:
         expected = Snapshot(tmp_path / "recovery" / f.path.name)
@@ -269,7 +260,7 @@ def test_two_cells_cannot_translate_more_than_the_field_supplies(tmp_path):
     p["metabolism"] = dict(uptake=[], membrane=[membrane])
     for mode, influx in (("pulse", 20), ("closed", 0)):
         membrane["kin"] = influx
-        frame = _run(data, tmp_path / mode)[-1]
+        frame = run_series(data, tmp_path / mode)[-1]
         ledger = frame.well_material_fmol()
         free = ledger["intracellular"]["membrane_compound"]
         incorporated = 2 * frame.cell_column("chemical_pool_P").sum()
@@ -391,7 +382,7 @@ def test_regulated_synthesis_requires_residues_and_mature_cdc7(tmp_path):
             next(f for f in fields if f["name"] == "amino_acids")["initial_condition"] = 0
         elif label == "off":
             next(p for p in program["proteins"] if p["name"] == "CDC7")["synthesis_fmol_per_min"] = 0
-        frames = _run(data, tmp_path / label)
+        frames = run_series(data, tmp_path / label)
         final = frames[-1]
         for name in ("cyclin_D_CDK46", "cyclin_A", "EMI1", "p21", "BH3", "bulk_protein"):
             made = final.cell_column("chemical_extent_epithelial.synthesize_" + name).item()
@@ -421,7 +412,7 @@ def test_only_mature_kinase_can_initiate_replication(tmp_path):
     for label, production, maturation in (("on", 1, 1), ("trapped", 1, 0), ("off", 0, 1)):
         program["proteins"][0].update(immature_pool="immature", maturation_per_min=maturation,
                                       synthesis_fmol_per_min=production)
-        frames = _run(data, tmp_path / label)
+        frames = run_series(data, tmp_path / label)
         assert _values(frames[0], "immature", "P") == pytest.approx([production, 0])
         assert frames[1].cell_column("mcm_phosphorylated_fraction").item() == 0
         if label == "on":
@@ -446,7 +437,7 @@ def test_division_partitions_protein_and_total_capacity(tmp_path):
     program.update(size_basis="solid", reference_volume_um3=500, solid_growth=dict(
         proteins=["P"],
         solid_um3_per_fmol_residue=1, nuclear_fraction=0.2))
-    frames = _run(data, tmp_path / "division")
+    frames = run_series(data, tmp_path / "division")
     daughters = next(frame for frame in frames if frame.cell_count == 2)
     assert sorted(daughters.cell_column("ID").tolist()) == [0, 1]
     for frame in frames:
@@ -485,7 +476,7 @@ def test_named_translation_activity_capacity_depletion_division_and_replay(tmp_p
     )
 
     checkpoint = tmp_path / "translation.pc"
-    native_frames = _run(data, tmp_path / "native-yaml", "--checkpoint", checkpoint,
+    native_frames = run_series(data, tmp_path / "native-yaml", "--checkpoint", checkpoint,
                          "--checkpoint-interval", "3")
     assert checkpoint.is_file()
     assert native_frames[-1].cell_count == 2
@@ -555,7 +546,7 @@ def test_named_translation_activity_capacity_depletion_division_and_replay(tmp_p
     inactive_activity = inactive["cell_definitions"][0]["phenotype"]["protein_synthesis"]["proteins"][0][
         "translation_activity"]
     inactive_activity.update(on_rate_per_min=1e-12, initial="off")
-    inactive_final = _run(inactive, tmp_path / "translation-inactive")[-1]
+    inactive_final = run_series(inactive, tmp_path / "translation-inactive")[-1]
     assert float(inactive_final.cell_column("chemical_pool_P").sum()) == pytest.approx(0)
     assert float(inactive_final.cell_column("chemical_pool_aa").sum()) == pytest.approx(0.05)
     assert float(inactive_final.cell_column("translation_active_time_P_min").sum()) == pytest.approx(0)
@@ -566,7 +557,7 @@ def test_named_translation_activity_capacity_depletion_division_and_replay(tmp_p
     disabled_program.pop("expression_capacities")
     disabled_program["proteins"][0].pop("translation_activity")
     disabled_program["proteins"][0]["synthesis_fmol_per_min"] = 0.5
-    disabled_final = _run(disabled, tmp_path / "constant-source")[-1]
+    disabled_final = run_series(disabled, tmp_path / "constant-source")[-1]
     assert float(disabled_final.cell_column("chemical_pool_P").sum()) > 0
     assert float(disabled_final.cell_column("chemical_pool_aa").sum()) < 1e-4
     columns = {item["name"] for item in disabled_final.metadata["cells"]["columns"]}
@@ -595,7 +586,7 @@ def test_loading_checkpoint_blocks_the_late_route_and_resets_at_division(tmp_pat
         forks["origin_licensing"]["minimum_loaded_origins"] = 0 if label == "checkpoint_off" else 50
         forks["firing_regulators"] = ([dict(source="species", name="P", units="mM", half=1,
                                             effect="activate", hill=1)] if label == "inhibited" else [])
-        frames = _run(data, tmp_path / label)
+        frames = run_series(data, tmp_path / label)
         for f in frames:
             free, loaded = _values(f, "free", "loaded")
             assert free + loaded == pytest.approx(1e-6, abs=1e-12)
@@ -607,7 +598,7 @@ def test_loading_checkpoint_blocks_the_late_route_and_resets_at_division(tmp_pat
     phenotype["cycle"]["initial_phase"] = 3
     phenotype["cycle"]["phase_durations"][-1]["value"] = 1
     ch["species"][6]["initial_fmol"] = 1e-6
-    first = _run(data, tmp_path / "divide")[0]
+    first = run_series(data, tmp_path / "divide")[0]
     assert first.cell_count == 2
     np.testing.assert_array_equal(first.cell_column("chemical_pool_loaded"), [0, 0])
     np.testing.assert_allclose(first.cell_column("chemical_pool_free"), [1e-6, 1e-6], rtol=1e-6)
@@ -619,11 +610,11 @@ def test_homodimer_mass_action_charges_both_monomers(tmp_path):
     ch["species"] = [dict(name="P", initial_fmol=2, inventory={"P": 1}),
                      dict(name="pair", inventory={"P": 2})]
     ch["reactions"] = [dict(name="bind", law="mass_action", reactants={"P": 2}, products={"pair": 1}, rate=0.125)]
-    frame = _run(data, tmp_path / "pair")[0]
+    frame = run_series(data, tmp_path / "pair")[0]
     # 1 pL, 2 fmol, one minute. 0.125 * 2 * 2 = 0.5 fmol of pairs.
     assert _values(frame, "P", "pair") == pytest.approx([1, 0.5])
     ch["reactions"][0]["rate"] = 1
-    saturated = _run(data, tmp_path / "limited")[0]
+    saturated = run_series(data, tmp_path / "limited")[0]
     assert _values(saturated, "P", "pair") == pytest.approx([0, 1])
 
 
@@ -650,7 +641,7 @@ def test_s_phase_supply_rescues_copying_without_advancing_entry(tmp_path):
         reactions["reduction"]["phase"] = 1
         if arm != "kinase":
             reactions["release_A_CDK2"]["rate"] = 0
-        frames = _run(data, tmp_path / arm, timeout=LONG_RUN_TIMEOUT)
+        frames = run_series(data, tmp_path / arm, timeout=LONG_RUN_TIMEOUT)
         early = next(f for f in frames if f.simulation_time == 960)
         assert early.cell_count == 2
         assert np.all(early.cell_column("origin_firing_time") > 0)
@@ -679,7 +670,7 @@ def test_generation_specific_production_and_grouped_partition(tmp_path):
     ch["division_partition"] = [dict(name="maternal", pools=["message", "tag"],
                                      mode="fixed_fraction", fraction=0.6, orientation="random_sister")]
     path = tmp_path / "split.pc"
-    frames = _run(data, tmp_path / "split", "--checkpoint", path, "--checkpoint-interval", "3")
+    frames = run_series(data, tmp_path / "split", "--checkpoint", path, "--checkpoint-interval", "3")
     assert frames[0].cell_count == 1 and frames[-1].cell_count == 2
     assert _values(frames[0], "P", "Q") == pytest.approx([2, 0])
     end = frames[-1]
@@ -688,7 +679,7 @@ def test_generation_specific_production_and_grouped_partition(tmp_path):
     np.testing.assert_allclose(msg * 1000, end.cell_column("chemical_pool_tag"), rtol=1e-5)
     assert np.all(end.cell_column("chemical_pool_Q") > 0)
     assert np.all(end.cell_column("chemical_rate_cancer.synthesize_P") == 0)
-    for f in _run(data, tmp_path / "replay", "--resume", path):
+    for f in run_series(data, tmp_path / "replay", "--resume", path):
         original = Snapshot(tmp_path / "split" / f.path.name)
         for key in ("ID", "chemical_pool_message", "chemical_pool_P", "chemical_pool_Q"):
             np.testing.assert_array_equal(f.cell_column(key), original.cell_column(key))
@@ -721,7 +712,7 @@ def test_physical_loading_cap_and_post_replication_checkpoint(tmp_path):
     ch["replication"] = dict(phase=1, exit_phase=2, nucleotide="P", forks=forks)
     for limited in (True, False):
         loading["limit_loading"] = limited
-        f = _run(data, tmp_path / str(limited))[-1]
+        f = run_series(data, tmp_path / str(limited))[-1]
         loaded = 2 * forks["licensed_origins"] / 602214076 if limited else 0.4
         assert _values(f, "free", "loaded", "ATP", "ADP") == pytest.approx(
             [1 - loaded, loaded, 6 - loaded, loaded], abs=2e-6)
@@ -730,7 +721,7 @@ def test_physical_loading_cap_and_post_replication_checkpoint(tmp_path):
                                       resume_mM=0.2, commit_mM=0.3, mode="molecular")
     for active in (False, True):
         ch["species"][-1]["initial_fmol"] = int(active)
-        f = _run(data, tmp_path / ("g2-" + str(active)))[-1]
+        f = run_series(data, tmp_path / ("g2-" + str(active)))[-1]
         assert f.cell_column("current_phase").item() == (13 if active else 12)
 
 

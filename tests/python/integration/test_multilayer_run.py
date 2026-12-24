@@ -9,14 +9,13 @@ from physicell.assay import FieldOfView
 from physicell.lineage import WellHistory, read_events
 from physicell.well_observations import _frame_contacts, local_field_readings
 from resident_cases import ROOT, launch, read_model, write_model
-from resident_well import simulate, table, values
-from well_cases import experiment_model
+from well_cases import experiment_model, experiment_path, simulate, table, values
 
 pytestmark = pytest.mark.gpu
 
 
 def pair(folder, gap, *, mobility=None, repel=0, dx=8, step=1):
-    settings = read_model(ROOT / "tests/fixtures/wells/experiment.yaml#spreading")
+    settings = read_model(experiment_path("spreading"))
     settings["overall"].update(max_time=3 - step / 2, dt_mechanics=step, dt_diffusion=step)
     settings["well_fluid"] = dict(initial_ml=1e-6, layers=10, events=[])
     settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, folder=str(folder), filename="pair.csv")
@@ -30,17 +29,11 @@ def pair(folder, gap, *, mobility=None, repel=0, dx=8, step=1):
     return settings
 
 
-def run(out, settings, *args):
-    path = out.with_suffix(".yaml")
-    write_model(settings, path)
-    return simulate(path, out, *args)
-
-
 def test_height_breaks_contact_before_releasing_inhibition(tmp_path):
-    planar = run(tmp_path / "planar", pair(tmp_path, 25))
+    planar = simulate(pair(tmp_path, 25), tmp_path / "planar")
     with pytest.raises(KeyError):
         planar.cell_column("plate_half_height_um")
-    touching = run(tmp_path / "touching", pair(tmp_path, 0, mobility=0))
+    touching = simulate(pair(tmp_path, 0, mobility=0), tmp_path / "touching")
     assert values(planar, "membrane_contacts") == values(touching, "membrane_contacts") == [1, 1]
     settings = pair(tmp_path, 25)
     program = Model(settings=settings, input_root=ROOT)
@@ -67,7 +60,7 @@ def test_passive_lift_requires_asymmetry_and_mobility_and_resumes(tmp_path):
     for name, gap, mobility in (("equal", 0, 1), ("pinned", 4, 0), ("free", 4, 1)):
         settings = pair(tmp_path, gap, mobility=mobility, repel=1)
         out = tmp_path / name
-        final = run(out, settings, "--checkpoint", tmp_path / "state", "--checkpoint-interval", "2")
+        final = simulate(settings, out, "--checkpoint", tmp_path / "state", "--checkpoint-interval", "2")
         assert values(final, "membrane_contacts") == [1, 1]
         assert min(values(final, "pressure")) > 0
         if name != "free":
@@ -83,14 +76,14 @@ def test_passive_lift_requires_asymmetry_and_mobility_and_resumes(tmp_path):
     refined = []
     for step in (1, 0.5, 0.25, 0.125):
         settings = pair(tmp_path, 4, mobility=1, repel=1, step=step)
-        f = run(tmp_path / ("step-" + str(step).replace(".", "_")), settings)
+        f = simulate(settings, tmp_path / ("step-" + str(step).replace(".", "_")))
         refined.append(values(f, "plate_gap_um")[1])
     assert min(refined) > 4 and np.ptp(refined) < 0.02
     assert abs(refined[-1] - refined[-2]) < abs(refined[0] - refined[1])
 
 
 def test_optical_overlap_and_defocus_do_not_remove_cells(tmp_path):
-    f = run(tmp_path / "stack", pair(tmp_path, 25, mobility=0, dx=0))
+    f = simulate(pair(tmp_path, 25, mobility=0, dx=0), tmp_path / "stack")
     position = f.cell_column("position")
     field = dict(x=(0, 100), y=(0, 100), name="test")
     for camera, observed in (("above", [False, True]), ("below", [True, False])):
@@ -103,17 +96,17 @@ def test_optical_overlap_and_defocus_do_not_remove_cells(tmp_path):
 
 
 def test_membrane_exchanges_at_center_and_clips_to_liquid(tmp_path):
-    settings = read_model(ROOT / "tests/fixtures/wells/experiment.yaml#column")
+    settings = read_model(experiment_path("column"))
     settings["overall"].update(max_time=0.5, dt_diffusion=1)
     settings["well_fluid"].update(layers=4)
     settings["microenvironment_setup"]["substrates"][0]["physical_parameter_set"]["diffusion_coefficient"] = 0
     p = settings["cell_definitions"][0]["phenotype"]["plate_attachment"]
     p.update(initial_gap_um=497, initially_attached=False)
-    bottom = run(tmp_path / "gap", settings)
+    bottom = simulate(settings, tmp_path / "gap")
     p["vertical_mobility"] = 0
-    center = run(tmp_path / "center", settings)
+    center = simulate(settings, tmp_path / "center")
     p["initial_gap_um"] = 2000
-    top = run(tmp_path / "ceiling", settings)
+    top = simulate(settings, tmp_path / "ceiling")
     for f, layer in ((bottom, 0), (center, 1), (top, 3)):
         field = f.substrate("oxygen")
         assert np.flatnonzero(field < 1).tolist() == [layer]
@@ -127,7 +120,7 @@ def test_membrane_exchanges_at_center_and_clips_to_liquid(tmp_path):
 
 @pytest.mark.parametrize("bad", ("negative", "partial"))
 def test_vertical_mode_validation(tmp_path, bad):
-    settings = read_model(ROOT / "tests/fixtures/wells/experiment.yaml#attachment")
+    settings = read_model(experiment_path("attachment"))
     settings["cell_definitions"][0]["phenotype"]["plate_attachment"]["vertical_mobility"] = -1 if bad == "negative" else 0
     with pytest.raises(ValueError, match="vertical_mobility"):
         Model(settings=settings, input_root=ROOT).validate()
@@ -137,7 +130,7 @@ def test_vertical_mode_validation(tmp_path, bad):
     assert result.returncode and "vertical_mobility" in (result.stderr + result.stdout)
 
 
-EXTRUSION = ROOT / "tests/fixtures/wells/experiment.yaml#extrusion"
+EXTRUSION = experiment_path("extrusion")
 
 
 def sample(out, time):
@@ -196,7 +189,7 @@ def test_elevated_wash_cargo_and_replay_during_stroke(tmp_path, remove, when):
     settings["plate_washes"][0]["remove_" + remove] = 1
     out = tmp_path / "culture"
     checkpoint = tmp_path / "stroke.pc"
-    final = run(out, settings, "--checkpoint", checkpoint, "--checkpoint-interval", str(when))
+    final = simulate(settings, out, "--checkpoint", checkpoint, "--checkpoint-interval", str(when))
     before = sample(out, 4)
     assert values(before, "plate_attached") == [0, 1, 1]
     assert values(before, "extrusion_remaining_um")[0] > 0
@@ -218,7 +211,7 @@ def test_elevated_wash_cargo_and_replay_during_stroke(tmp_path, remove, when):
         pytest.approx(10, abs=1e-5))
     if remove == "attached":
         settings["overall"]["max_time"] = 11.5
-        settled = run(tmp_path / "return", settings)
+        settled = simulate(settings, tmp_path / "return")
         assert values(settled, "ID") == [0] and values(settled, "plate_attached") == [1]
 
 
@@ -228,7 +221,7 @@ def test_active_displacement_is_inherited_once_at_division_and_cancelled_on_deat
     p["cycle"] = dict(code=5, phase_durations=[dict(index=0, value=3, fixed_duration=True)])
     settings["overall"].update(max_time=4.5)
     out = tmp_path / "division"
-    final = run(out, settings)
+    final = simulate(settings, out)
     history = WellHistory([0, 1, 2], [0] * 3, read_events(out))
     history.reconcile(5, values(final, "ID"), values(final, "dead"))
     daughters = [life for life in history.current.values() if life.parent == (0, 0)]
@@ -251,7 +244,7 @@ def test_active_displacement_is_inherited_once_at_division_and_cancelled_on_deat
     settings["cell_rules"] = [dict(enabled=True, protocol="CBHG", version="3.0", format="csv",
                                     folder=str(tmp_path), filename=rules.name)]
     out = tmp_path / "death"
-    dead = run(out, settings)
+    dead = simulate(settings, out)
     events = sorted(read_events(out), key=lambda e: e.time)
     assert [e.kind for e in events] == ["live_extrusion", "death_onset"]
     assert events[0].cell == events[1].cell == 0 and events[0].time < events[1].time
@@ -343,7 +336,7 @@ def test_insertion_and_slot_reuse_do_not_replay_an_earlier_stroke(tmp_path):
     settings["cell_insertions"] = [dict(time=5, positions=str(extra))]
     settings["overall"].update(max_time=7.5)
     out = tmp_path / "reused"
-    final = run(out, settings)
+    final = simulate(settings, out)
     history = WellHistory([0, 1, 2], [0] * 3, read_events(out))
     result = history.reconcile(8, values(final, "ID"), values(final, "dead"))
     assert result["live"] == 3 and history.total["live_extrusion"] == 2
@@ -369,7 +362,7 @@ def test_lateral_constraint_preserves_crowding_measurement_and_vertical_response
         positions.write_text("x,y,z,type,is_movable\n"
                              f"48,50,0,responsive,{flag}\n40,50,0,neighbor,1\n80,80,0,responsive,1\n")
         folder = tmp_path / f"fixed-{flag}"
-        final = run(folder, settings)
+        final = simulate(settings, folder)
         p = values(sample(folder, 1), "pressure")
         assert p[0] == pytest.approx(p[1]) and p[1] > 0 and p[2] == 0
         assert values(final, "plate_gap_um")[0] > 9

@@ -9,12 +9,11 @@ from physicell import CoatingDisk, Model, PlateSurface, PlateWash, Snapshot
 from physicell.composition.sources import read_input
 from physicell.lineage import WellHistory, read_events
 from resident_cases import ROOT, launch, read_model, write_model
-from resident_well import simulate, table, values
-from well_cases import experiment_model
+from well_cases import experiment_model, experiment_path, simulate, table, values
 
 pytestmark = pytest.mark.gpu
-EXAMPLE = ROOT / "tests/fixtures/wells/experiment.yaml#attachment"
-PAIR = ROOT / "tests/fixtures/wells/experiment.yaml#finite_voronoi"
+EXAMPLE = experiment_path("attachment")
+PAIR = experiment_path("finite_voronoi")
 
 
 def coated_pair():
@@ -290,7 +289,7 @@ def test_division_release_can_be_followed_by_reattachment(tmp_path):
     assert values(restored, "plate_attached") == [0, 1, 1]
 
 
-SPREADING = ROOT / "tests/fixtures/wells/experiment.yaml#spreading"
+SPREADING = experiment_path("spreading")
 
 
 def run_spreading(directory, settings, *flags):

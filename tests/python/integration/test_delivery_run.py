@@ -8,11 +8,10 @@ import pytest
 from physicell import ConditionedMedium, LiquidEvent, LiquidFlow, MediumTransfer, Model, Snapshot, WellFluid
 from physicell.fluid import liquid_receipts
 from resident_cases import ROOT, launch, read_model, write_model
-from resident_well import simulate
-from well_cases import experiment_model, experiment_path, run_case
+from well_cases import experiment_model, experiment_path, run_case, simulate
 
 pytestmark = pytest.mark.gpu
-MODEL = ROOT / "tests/fixtures/wells/experiment.yaml#delivery"
+MODEL = experiment_path("delivery")
 CLI = ROOT / "project_gpu"
 
 

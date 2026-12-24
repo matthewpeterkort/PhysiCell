@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from physicell import Snapshot
 from resident_cases import ROOT, launch, named, read_model, write_model
+from well_cases import experiment_path
 
 DT = 0.25
 
@@ -189,7 +190,7 @@ def test_medium_receipt_large_grid_is_passive_and_rejects_an_ambiguous_return(tm
 @pytest.mark.gpu
 @pytest.mark.parametrize("pathway", ("individual", "grouped", "support"))
 def test_closed_membrane_zero_flux_is_an_exact_identity(tmp_path, pathway):
-    settings = read_model(ROOT / "tests/fixtures/wells/experiment.yaml#attachment")
+    settings = read_model(experiment_path("attachment"))
     del settings["medium_schedule"], settings["plate_washes"]
     settings["overall"].update(max_time=9.95, dt_diffusion=0.1)
     settings["microenvironment_setup"]["substrates"][0]["initial_condition"] = 0

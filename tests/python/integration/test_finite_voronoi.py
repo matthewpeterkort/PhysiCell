@@ -7,9 +7,10 @@ import numpy as np
 import pytest
 from physicell import FiniteVoronoi, Model, Snapshot
 from resident_cases import ROOT, launch, read_model, write_model
+from well_cases import experiment_path
 
 pytestmark = pytest.mark.gpu
-PAIR = ROOT / "tests/fixtures/wells/experiment.yaml#finite_voronoi"
+PAIR = experiment_path("finite_voronoi")
 CLI = ROOT / "project_gpu"
 
 

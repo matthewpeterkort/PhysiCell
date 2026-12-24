@@ -21,12 +21,11 @@ from physicell.study_profiles import read_input
 from physicell.well_observations import local_field_readings
 from renewal_fixtures import paired_study, renewal_with_tracer
 from resident_cases import ROOT, launch, read_model, write_model
-from resident_well import simulate
-from well_cases import frames, run_case
+from well_cases import experiment_path, frames, run_case, simulate
 
 pytestmark = pytest.mark.gpu
-GEOMETRY_CONFIG = ROOT / "tests/fixtures/wells/experiment.yaml#geometry-controls"
-MEASURED = ROOT / "tests/fixtures/wells/experiment.yaml#meniscus"
+GEOMETRY_CONFIG = experiment_path("geometry-controls")
+MEASURED = experiment_path("meniscus")
 CLI = ROOT / "project_gpu"
 
 
@@ -192,7 +191,7 @@ def test_dry_strip_cannot_be_crossed_in_one_movement(tmp_path):
 
 
 def test_disk_in_renewal_study_preserves_requested_grid_and_footprint(tmp_path):
-    d = read_input(ROOT / "tests/fixtures/wells/experiment.yaml#disk-controls")
+    d = read_input(experiment_path("disk-controls"))
     study = paired_study(d["compound"])
     for profile in d["profiles"]:
         study = study.with_profile(ROOT / profile)

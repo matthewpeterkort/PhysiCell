@@ -9,21 +9,14 @@ from physicell import Mitosis, Model, Snapshot
 from physicell.lineage import WellHistory, read_events
 from physicell.study_profiles import read_input
 from resident_cases import ROOT, launch, write_model
-from resident_well import simulate, values
-from well_cases import experiment_model
+from well_cases import experiment_model, experiment_path, simulate, values
 
 pytestmark = pytest.mark.gpu
-SOURCE = ROOT / "tests/fixtures/wells/experiment.yaml#mitotic_fidelity"
+SOURCE = experiment_path("mitotic_fidelity")
 
 
 def _arm(name):
     return study.challenge(read_input(study.CONFIG), name)
-
-
-def _run(model, folder, *args):
-    path = folder.with_suffix(".yaml")
-    path.write_text(model.to_yaml())
-    return simulate(path, folder, *args)
 
 
 def _sample(folder, minute):
@@ -74,7 +67,7 @@ def test_spindle_restart_and_dna_cost_in_the_next_round(tmp_path, arm):
     model.settings["overall"]["max_time"] = 16.5
     checkpoint = tmp_path / "spindle.pc"
     folder = tmp_path / arm
-    result = _run(model, folder, "--checkpoint", checkpoint, "--checkpoint-interval", "9")
+    result = simulate(model, folder, "--checkpoint", checkpoint, "--checkpoint-interval", "9")
     replay = simulate(folder.with_suffix(".yaml"), tmp_path / "replay", "--resume", checkpoint)
     for key in ("ID", "current_phase", "number_of_nuclei", "dead", "dna_nucleotide", "chemical_pool_dNTP",
                 "replication_target", "chromosome_units", "merotelic_units", "unattached_units", "mitotic_outcome"):
@@ -116,7 +109,7 @@ def test_csv_measurements_survive_insertion_wash_relocation_and_split(tmp_path):
     c = cell.phenotype.intracellular_chemistry
     assert isinstance(c.mitosis, Mitosis)
     cell.configure(intracellular_chemistry=replace(c, mitosis=replace(c.mitosis, daughter_gain_probability=1)))
-    final = _run(model, tmp_path / "trace")
+    final = simulate(model, tmp_path / "trace")
     after = _sample(tmp_path / "trace", 2)
     assert values(after, "ID") == [1] and values(after, "merotelic_units") == [1]
     assert values(final, "ID") == [1, 2]
@@ -182,7 +175,7 @@ def test_finite_carrier_paid_once_for_a_spindle_regulator(tmp_path):
                                dict(name="other", phase=3, rate=4, reactants={"ATP": 1}, products={"ADP": 1})])
         c["mitosis"]["attachment_regulators"].append(
             dict(source="species", name="active_motor", effect="activate", half=0.5, hill=1, units="mM"))
-        final = _run(model, tmp_path / str(supplied))
+        final = simulate(model, tmp_path / str(supplied))
         assert sum(values(final, "chemical_pool_ADP")) == int(supplied)
         assert sum(values(final, "chemical_pool_active_motor")) == 0.5 * int(supplied)
         assert final.cell_count == 1 + int(supplied)
@@ -202,7 +195,7 @@ def test_anucleate_daughter_keeps_messages_but_cannot_transcribe_or_replicate(tm
                                 reactants={"message": 1}, external=True)])
     model.settings["overall"]["max_time"] = 16.5
     folder = tmp_path / "anucleate"
-    last = _run(model, folder)
+    last = simulate(model, folder)
     first = _sample(folder, 10)
     assert values(last, "chromosome_units") == [0, 16]
     assert values(last, "number_of_nuclei") == [0, 1]

@@ -7,9 +7,10 @@ from pathlib import Path
 import yaml
 from physicell import Model
 from physicell.study_profiles import read_input
+from well_cases import experiment_path
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
-RECIPE = FIXTURES / "wells/experiment.yaml#workload"
+RECIPE = experiment_path("workload")
 CASES = ("chain", "active", "shared", "mixed", "mechanics", "off")
 
 

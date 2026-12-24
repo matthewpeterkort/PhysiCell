@@ -10,6 +10,7 @@ from physicell.composition.model import assemble
 from physicell.experiments import Comparison, interaction, seed_summary
 from physicell.study_profiles import Profile, compose, read_input
 from physicell.well_summary import SummaryPlan
+from well_cases import experiment_path
 
 EXAMPLE = Path(__file__).resolve().parents[3] / "examples/flat_well"
 MODULES = EXAMPLE / "feedback"
@@ -24,7 +25,7 @@ def test_inline_and_split_owners_and_conflicts(tmp_path):
     assert model.to_yaml() == Model.from_profiles(*parts, input_root=MODULES).to_yaml()
     explicit = Model.from_profiles(parts[0], input_root=MODULES)
     network = explicit.settings["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
-    expected = Path(__file__).resolve().parents[3] / "tests/fixtures/wells/experiment.yaml#feedback-reactions"
+    expected = experiment_path("feedback-reactions")
     network["reactions"] = read_input(expected)["reactions"]
     assert model.to_yaml() == explicit.to_yaml()
     assert report["locations"]["activate_A_rate"] == [
