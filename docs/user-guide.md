@@ -340,6 +340,28 @@ view.show()
 
 `cell_cloud` returns one point per cell with XYZ coordinates, exact IDs, radii, types and death flags. Pass extra column names to include per-cell values. `field_grid` stores concentrations at voxel centers and includes all substrates if you omit the names. Both datasets keep the simulation time and units. You can open the exported files together in ParaView. Each selected array takes host memory, so load one frame at a time for large runs.
 
+### Inspect a finite Voronoi sheet in 3D
+
+Use `sheet_mesh` for a planar sheet. Pass the support radius in µm from the exact input for that run. The renderer reconstructs shared straight edges and samples the free circular arcs. It skips cells outside the sheet. Each face carries the cell ID, type, death flag, sheet area, volume, and requested columns.
+
+```python
+import pyvista as pv
+from physicell import Model, Snapshot
+from physicell.visualization import sheet_mesh
+
+model = Model.from_yaml("model.yaml")
+frame = Snapshot("output/final.json")
+radius = model.settings["finite_voronoi"]["radius_um"]
+mesh = sheet_mesh(frame, radius, "sheet_neighbors")
+mesh.save("sheet.vtp")
+plot = pv.Plotter()
+plot.add_mesh(mesh, scalars="sheet_area_um2")
+plot.add_mesh(mesh.extract_feature_edges(feature_angle=45), color="black")
+plot.show()
+```
+
+The basal face lies at the saved z coordinate. Each prism's height equals its volume divided by its rendered footprint area. Supply `height_um` to show a flat layer instead. These heights are display assumptions. The engine evolves planar footprints. See the [MDCK sheet viewer](../examples/epithelial_mechanics/mdck_islands/view_sheet.py) for a close-up or an export.
+
 ### Draw a cross-section
 
 The [SVG renderer](../scripts/render_svg.py) draws the cells that intersect a horizontal plane. The radius of each circle depends on the cell radius and its distance from the plane. Add `--substrate` to color the nearest voxel layer.
