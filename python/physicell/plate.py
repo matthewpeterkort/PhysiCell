@@ -226,16 +226,21 @@ class BasalTraction:
     contractile_strain: float
     ligand_half_per_um2: float
     relaxation_min: float
-    initial_pN: float
+    initial_pN: float | Literal["equilibrium"]
 
     def __post_init__(self):
         for name, value in asdict(self).items():
+            if name == "initial_pN" and value == "equilibrium":
+                continue
             _positive(name, value, zero_ok=name in ("contractile_strain", "initial_pN"))
 
     @classmethod
     def read(cls, row):
-        return _record(cls, row, numbers=("cell_modulus_kPa", "contractile_strain", "ligand_half_per_um2",
-                                          "relaxation_min", "initial_pN"))
+        settings = dict(row)
+        if isinstance(settings.get("initial_pN"), str) and settings["initial_pN"] != "equilibrium":
+            settings["initial_pN"] = float(settings["initial_pN"])
+        return _record(cls, settings, numbers=("cell_modulus_kPa", "contractile_strain", "ligand_half_per_um2",
+                                               "relaxation_min"))
 
 
 @dataclass(frozen=True, kw_only=True)

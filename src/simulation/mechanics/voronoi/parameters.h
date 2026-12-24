@@ -59,5 +59,6 @@ struct observation
     vector propulsion_pN;
     fiber_forces fibers{};
     real local_area_um2{}, drag_pN_min_per_um{};
+    vector substrate_reaction_pN{};
 };
 } // namespace BioFVM::voronoi

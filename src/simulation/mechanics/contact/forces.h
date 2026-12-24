@@ -33,6 +33,13 @@ struct single_type_radius
     static constexpr int type = 0;
 };
 
+struct resident_pair_cell
+{
+    real radius;
+    resident_type_index type;
+    bool evaluate, domain_wall;
+};
+
 struct type_pair_strength
 {
     real repulsion, adhesion;
@@ -89,7 +96,7 @@ struct pair_geometry
 };
 
 PC_HOST_DEVICE
-static bool pair_neighbor_voxel(const gpu_cell_location& position, real reach,
+inline bool pair_neighbor_voxel(const gpu_cell_location& position, real reach,
                                 const gpu_pair_voxel_center& home, const gpu_pair_voxel_center& other,
                                 real other_reach)
 {
@@ -356,7 +363,7 @@ static unsigned int clamped_bin(real coordinate, unsigned int extent)
 }
 
 PC_HOST_DEVICE
-static real bin_axis_distance_squared(real origin, real spacing, unsigned int bin)
+inline real bin_axis_distance_squared(real origin, real spacing, unsigned int bin)
 {
     const auto lower = bin * spacing;
     const auto delta = fmax(real(0), fmax(lower - origin, origin - (lower + spacing)));

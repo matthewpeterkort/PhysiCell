@@ -1410,6 +1410,69 @@ records:
     initial_conditions: *single_cell_initial
     user_parameters:
       number_of_cells: {type: int, value: 0}
+  finite_voronoi:
+    # Synthetic two-center force check. All inputs in µm, min and pN.
+    domain: {x_min: -50, x_max: 50, y_min: -50, y_max: 50, z_min: -5, z_max: 5, dx: 10, dy: 10, dz: 10, use_2D: true}
+    overall: {max_time: 0.5, time_units: min, space_units: micron, dt_diffusion: 0.05, dt_mechanics: 0.05, dt_phenotype: 0.1}
+    save: {full_data: {enable: true, interval: 0.1}}
+    options: {random_seed: 17, disable_automated_spring_adhesions: true, virtual_wall_at_domain_edge: false}
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+    plate_surface: {stiffness_kPa: 6, ligand_sites_per_um2: 100}
+    finite_voronoi:
+      radius_um: 10
+      preferred_height_um: 5
+      area_modulus_pN_per_um3: 1
+      perimeter_modulus_pN_per_um: 0
+      preferred_shape_index: 3.8
+      drag_pN_min_per_um: 200
+      alignment_per_min: 0
+      edge_propulsion_fraction: 0
+    microenvironment_setup:
+      substrates:
+        - name: inert
+          units: dimensionless
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    cell_definitions:
+      - name: sheet
+        ID: 0
+        phenotype:
+          cycle:
+            code: 5
+            phase_transition_rates:
+              - {start_index: 0, end_index: 0, fixed_duration: false, value: 0}
+          death:
+            - {code: 100, name: apoptosis, death_rate: 0}
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 1000, nuclear: 200, fluid_fraction: 0.75, fluid_change_rate: 0,
+                   nuclear_biomass_change_rate: 0, cytoplasmic_biomass_change_rate: 0}
+          mechanics: {cell_cell_repulsion_strength: 0, cell_cell_adhesion_strength: 0, relative_maximum_adhesion_distance: 1}
+          plate_attachment:
+            initial_gap_um: 0
+            initially_attached: true
+            settling_um_per_min: 0
+            attachment_per_min: 0
+            detachment_per_min: 0
+            division: inherit
+            death: release
+          spreading:
+            initial_area_um2: 200
+            target_area_um2: 200
+            relaxation_min: 1
+            minimum_height_um: 5
+            maximum_height_um: 5
+            division: split
+            detachment: round
+            traction: {initial_pN: 1000, cell_modulus_kPa: 5, contractile_strain: 0.05, ligand_half_per_um2: 100, relaxation_min: 2}
+    initial_conditions:
+      cell_positions:
+        enabled: true
+        defaults: {cell_type: sheet}
+        cells:
+          - {position_um: [-6, 0, 0]}
+          - {position_um: [6, 0, 0]}
+
   feedback-reactions:
     reactions:
       - name: activate_A

@@ -84,6 +84,7 @@ struct resident_view
     }
     gpu_cell_location* locations;
     position_frame frame;
+    coating_disk coating;
     cell_slot* heads;
     cell_slot* tails;
     mechanics_membership_link* members;
@@ -211,13 +212,6 @@ static KOKKOS_FUNCTION void resident_set_bits(unsigned int* word, unsigned int b
 {
     set_bits(word, bits, distributed);
 }
-
-struct resident_pair_cell
-{
-    real radius;
-    resident_type_index type;
-    bool evaluate, domain_wall;
-};
 
 static KOKKOS_FUNCTION resident_pair_cell resident_force_input(const resident_view& view, cell_slot slot)
 {

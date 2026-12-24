@@ -388,11 +388,9 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
             p.snapshot_substrate_profiles = std::make_shared<const std::vector<resident_substrate>>(initial.substrates);
     }
     if (initial.affinities.size() > initial.types.size() * initial.types.size())
-    {
         view.affinity_profiles = columns.allocate<unsigned int>(slots);
-        if (initial.observation.snapshots)
-            p.snapshot_affinity_profiles = std::make_shared<const std::vector<real>>(initial.affinities);
-    }
+    if (initial.observation.snapshots && (view.affinity_profiles || initial.sheet.basal_fibers.half_area_um2 > 0))
+        p.snapshot_affinity_profiles = std::make_shared<const std::vector<real>>(initial.affinities);
     if (std::any_of(initial.cells.begin(), initial.cells.end(), [&](const resident_cell& cell) {
             return cell.attachment_limit != initial.types[cell.type].attachment_limit;
         }))

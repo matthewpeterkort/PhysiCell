@@ -491,6 +491,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
             add("sheet_crawl_force_pN", "pN", 2);
             add("sheet_aligned_load_pN", "pN", 1);
             add("sheet_isotropic_load_pN", "pN", 1);
+            add("sheet_substrate_reaction_pN", "pN", 2);
         }
         if (snapshot.tracks_anchorage)
         {

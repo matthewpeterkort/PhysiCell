@@ -114,9 +114,8 @@ Within a reaction substep, irreversible surface loss is applied first. For free 
 ```python
 from dataclasses import replace
 from physicell import Model, WellFluid
-from physicell.study_profiles import read_input
 
-m = Model(settings=read_input("tests/fixtures/wells/experiment.yaml#reservoir"))
+m = Model.from_yaml("tests/fixtures/wells/experiment.yaml#reservoir")
 fluid = WellFluid.read(m.settings["well_fluid"])
 plate, = fluid.chemistry.adsorption
 locked = replace(plate, dissociation_per_min=0)
@@ -149,9 +148,8 @@ Use `well_fluid.circulation` for directed fluxes in µm³/min. Every `from_voxel
 ```python
 from dataclasses import replace
 from physicell import LiquidFlow, Model, WellFluid
-from physicell.study_profiles import read_input
 
-model = Model(settings=read_input("tests/fixtures/wells/experiment.yaml#circulation"))
+model = Model.from_yaml("tests/fixtures/wells/experiment.yaml#circulation")
 fluid = WellFluid.read(model.settings["well_fluid"])
 backward = tuple(LiquidFlow(from_voxel=e.to_voxel, to_voxel=e.from_voxel,
                             flux_um3_per_min=e.flux_um3_per_min) for e in fluid.circulation)
@@ -425,7 +423,11 @@ target in pN as `1000 A e K/(1 + K/E) L/(L + H)`. This series elastic
 approximation assumes comparable effective compliance lengths and a
 saturable fraction of engaged sites. It represents total contractile load,
 without adding a net horizontal force or estimating ATP cost.
-`initial_pN` initializes the load. Integrate the lag toward the moving
+`initial_pN` takes either a nonnegative load in pN or the keyword
+`equilibrium`. The latter uses the seeded footprint area, attachment and
+local coating fraction at the starting position. A supplied per-cell
+`plate_traction_pN`, including zero, wins at seeding and scheduled insertion.
+Detached cells have zero load. Integrate the lag toward the moving
 target with the traction block's own `relaxation_min`. A reaction may use
 `{source: basal_traction, units: pN, half: 5000, hill: 2, effect: activate}`
 as a synthetic regulator. Chemistry sees the current force and the
@@ -488,7 +490,7 @@ other initial load.
 ### Finite Voronoi cell sheets
 
 The optional root `finite_voronoi` mapping adds an elastic force to planar
-motion. See the [two-cell numerical example](../tests/fixtures/finite_voronoi.yaml)
+motion. See the [two-cell numerical example](../tests/fixtures/wells/experiment.yaml#finite_voronoi)
 and the [MDCK study](../examples/epithelial_mechanics/mdck_islands/README.md).
 Use `Model(finite_voronoi=FiniteVoronoi(...), ...)` in Python with the same
 field names. Omit the mapping to retain the original mechanics. Supply
@@ -537,6 +539,14 @@ temporary and rebuilt after any change of membership or geometry.
 velocity history used by the integrator. At startup this history is zero.
 The value at a saved step can differ from a velocity evaluated at the
 new positions. The earlier generic velocity column keeps its prior meaning.
+
+With basal fibers enabled, `sheet_substrate_reaction_pN` gives the two
+horizontal components of the net force on the substrate for each movable,
+attached cell at the saved positions. The snapshot calculation rebuilds
+contacts and solves the same drag balance with the captured polarity.
+It takes no simulation step. The force equals local drag times velocity
+minus the crawling and edge drives. Balanced contractile pairs have zero
+resultant and remain visible through their separate load columns.
 
 This law is a central-force approximation motivated by
 [internal dissipation in epithelial sheets](https://doi.org/10.1038/s41467-025-55820-2).
@@ -620,7 +630,7 @@ All fractions lie in [0, 1]. Both drag ratios are nonnegative.
 * A fraction r times `aligned_fraction` of the remainder is available for
   opposing pulls along polarity. The rest is isotropic. If there is no
   preferred direction, all remaining load is isotropic. Equal opposing
-  pulls have no net effect on center motion. The [S1 observation code](../examples/epithelial_mechanics/mdck_islands/fiber_forces.py)
+  pulls have no net effect on center motion. The [MDCK comparison](../examples/epithelial_mechanics/mdck_islands/README.md)
   places them at separate points on the gel. The model does not track
   individual actin filaments or predict their assembly time.
 * `anchorage` computes local mean area B from the cell itself and nearby
@@ -1755,9 +1765,8 @@ gene_expression:
 ```python
 from dataclasses import replace
 from physicell import Model
-from physicell.study_profiles import read_input
 
-model = Model(settings=read_input("tests/fixtures/wells/experiment.yaml#gene_expression"), input_root=".")
+model = Model.from_yaml("tests/fixtures/wells/experiment.yaml#gene_expression", input_root=".")
 cell = model.get_cell_type("cancer")
 network = cell.phenotype.intracellular_chemistry
 gene, = network.gene_expression
@@ -1875,9 +1884,8 @@ Founder shuffling keeps these inputs linked to phase and replication.
 ```python
 from dataclasses import replace
 from physicell import Model
-from physicell.study_profiles import read_input
 
-model = Model(settings=read_input("tests/fixtures/wells/experiment.yaml#mitotic_fidelity"), input_root=".")
+model = Model.from_yaml("tests/fixtures/wells/experiment.yaml#mitotic_fidelity", input_root=".")
 cell = model.get_cell_type("cancer")
 network = cell.phenotype.intracellular_chemistry
 errors = replace(network.mitosis, merotelic_probability=1)

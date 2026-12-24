@@ -115,10 +115,8 @@ void resolve_normal_drag(gpu_resident_cells& p, const sheet_neighborhood& sheet,
         auto k = row.begin;
         if (k == row.end) return;
         voronoi::visit_edges<true>(sheet, cell_slot(i), law.radius_um, [&](cell_slot j, const voronoi::edge& face) {
-            const double weight = scale * (face.hi.s - face.lo.s) / face.distance;
-            const double x = face.n.x, y = face.n.y;
             if (k < row.end)
-                links[k] = {j, weight*x*x, weight*x*y, weight*y*y};
+                links[k] = voronoi::dissipative_link::across(j, face, scale);
             ++k;
         });
         if (k != row.end)

@@ -21,6 +21,7 @@
 #include "simulation/cell/expression/variation.h"
 
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -117,7 +118,8 @@ struct resident_snapshot
     bool tracks_basal_fibers{};
     bool tracks_anchorage{};
     std::vector<voronoi::observation> sheet;
-    void measure_sheet(const voronoi::parameters& law);
+    void measure_sheet(const voronoi::parameters& law, const gpu_motion_grid& grid,
+                       std::span<const resident_type> types, std::span<const real> affinities);
     std::vector<cell_footprint> footprints;
     std::vector<plate_attachment> plate;
     std::vector<lineage_entry> ancestry;

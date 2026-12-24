@@ -3,6 +3,7 @@
 #include "simulation/population/setup_data.h"
 #include "simulation/population/lifecycle/seeding/chemical_seed.h"
 #include "simulation/population/snapshot.h"
+#include "simulation/mechanics/plate/coating.h"
 
 #include <algorithm>
 #include <cstddef>
@@ -37,18 +38,21 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
                                              [](const auto& p) { return p.spreading.target_area > 0; });
     if (snapshot.tracks_spreading)
     {
-        snapshot.footprints.reserve(snapshot.size());
+        snapshot.footprints.resize(snapshot.size());
+        for (const auto& value : initial.measurements)
+            if (value.quantity == measured_quantity::plate_area)
+                snapshot.footprints[value.row].area = value.value;
         for (std::size_t row = 0; row < snapshot.size(); ++row)
         {
             const auto& cell = snapshot.cell(row);
-            snapshot.footprints.push_back(cell_footprint::seed(initial.plate[cell.type].spreading,
-                cell.phenotype.total, cell.radius, snapshot.plate[row].attached));
+            auto& footprint = snapshot.footprints[row];
+            footprint = seed_cell_footprint(initial.plate[cell.type].spreading, cell.phenotype.total, cell.radius,
+                snapshot.plate[row].attached, footprint.area, snapshot.coating, snapshot.frame,
+                snapshot.locations[row].position);
         }
         for (const auto& value : initial.measurements)
-        {
-            if (value.quantity == measured_quantity::plate_area) snapshot.footprints[value.row].area = value.value;
-            if (value.quantity == measured_quantity::plate_traction) snapshot.footprints[value.row].traction = value.value;
-        }
+            if (value.quantity == measured_quantity::plate_traction)
+                snapshot.footprints[value.row].traction = value.value;
     }
     snapshot.tracks_hypoxia = std::any_of(initial.types.begin(), initial.types.end(),
         [](const auto& type) { return type.hypoxia.threshold > 0; });
@@ -205,12 +209,13 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
         for (std::size_t row = 0; row < snapshot.size(); ++row)
             snapshot.hypoxia_memory.push_back(initial.types[snapshot.cell(row).type].hypoxia.initial);
 
-    snapshot.measure_sheet(initial.sheet);
-    if (initial.initial_rates.empty())
-        return;
-    snapshot.rule_rates.layout = std::make_shared<const rule_rate_layout>(initial.rule_program.rates);
-    snapshot.rule_rates.width = initial.rule_program.rate_width;
-    snapshot.rule_rates.values.swap(initial.initial_rates);
+    if (!initial.initial_rates.empty())
+    {
+        snapshot.rule_rates.layout = std::make_shared<const rule_rate_layout>(initial.rule_program.rates);
+        snapshot.rule_rates.width = initial.rule_program.rate_width;
+        snapshot.rule_rates.values.swap(initial.initial_rates);
+    }
+    snapshot.measure_sheet(initial.sheet, initial.motion.mechanics_grid, initial.types, initial.affinities);
 }
 
 resident_snapshot take_imported_initial_snapshot(Population_Setup& initial)

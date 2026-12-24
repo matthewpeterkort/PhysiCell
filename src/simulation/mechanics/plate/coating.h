@@ -1,6 +1,7 @@
 #pragma once
 
 #include "simulation/coordinates.h"
+#include "simulation/mechanics/plate/footprint.h"
 #include "simulation/mechanics/plate/parameters.h"
 
 namespace BioFVM
@@ -35,6 +36,16 @@ PC_HOST_DEVICE inline real coated_fraction(const coating_disk& disk, const posit
         inside = ::fmin(1., ::fmax(0., (small + ratio * ratio * large) / pi));
     }
     return real(disk.exterior_fraction + (1. - disk.exterior_fraction) * inside);
+}
+
+PC_HOST_DEVICE inline cell_footprint seed_cell_footprint(const spreading_parameters& p, real volume, real radius,
+    bool attached, real measured_area, const coating_disk& coating, const position_frame& frame,
+    const coordinate* position)
+{
+    auto result = cell_footprint::seed(p, volume, radius, attached, measured_area);
+    if (p.initial_traction == initial_traction_mode::equilibrium && attached)
+        result.traction = p.traction_pN_per_um2 * result.area * coated_fraction(coating, frame, position, result.radius());
+    return result;
 }
 
 // A fraction of the contact disk presents the original ligand density.

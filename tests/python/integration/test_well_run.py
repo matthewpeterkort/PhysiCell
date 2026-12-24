@@ -6,6 +6,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 from physicell import CoatingDisk, Model, PlateSurface, PlateWash, Snapshot
+from physicell.composition.sources import read_input
 from physicell.lineage import WellHistory, read_events
 from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate, table, values
@@ -13,7 +14,7 @@ from well_cases import experiment_model
 
 pytestmark = pytest.mark.gpu
 EXAMPLE = ROOT / "tests/fixtures/wells/experiment.yaml#attachment"
-PAIR = ROOT / "tests/fixtures/finite_voronoi.yaml"
+PAIR = ROOT / "tests/fixtures/wells/experiment.yaml#finite_voronoi"
 
 
 def coated_pair():
@@ -300,6 +301,56 @@ def run_spreading(directory, settings, *flags):
 
 def frame_at(directory, minute):
     return Snapshot(directory / f"output{minute:08d}.json")
+
+
+def test_equilibrium_initial_traction_uses_measured_geometry_coating_and_insertion(tmp_path):
+    settings = read_input(SPREADING)
+    phenotype = settings["cell_definitions"][0]["phenotype"]
+    spreading = phenotype["spreading"]
+    traction = spreading["traction"]
+    spreading.update(initial_area_um2=200, target_area_um2=200)
+    traction["initial_pN"] = "equilibrium"
+    settings["plate_surface"]["coating_disk"] = dict(
+        center_x_um=40, center_y_um=50, radius_um=10, exterior_fraction=0.2)
+    settings["initial_conditions"]["cell_positions"]["cells"] = [
+        {"position_um": [40, 50, 0]},
+        {"position_um": [50, 50, 0], "plate_area_um2": 300},
+        {"position_um": [40, 50, 0], "plate_traction_pN": 0},
+        {"position_um": [40, 50, 0], "plate_traction_pN": 123},
+        {"position_um": [80, 50, 0], "plate_attached": 0},
+    ]
+    settings["cell_insertions"] = [dict(time=0, cells=[
+        dict(position_um=[50, 50, 0], cell_type="epithelial", plate_area_um2=200)])]
+    settings["overall"]["max_time"] = 0
+    output = tmp_path / "equilibrium"
+    end = run_spreading(output, settings)
+    start = Snapshot(output / "initial.json")
+
+    coverage = ordered(start, "plate_coated_fraction")
+    assert coverage[0] == coverage[2] == coverage[3] == 1
+    assert 0 < coverage[1] < 1 and coverage[4] == pytest.approx(0.2)
+    support = settings["plate_surface"]["stiffness_kPa"]
+    sites = settings["plate_surface"]["ligand_sites_per_um2"]
+    effective = support / (1 + support / traction["cell_modulus_kPa"])
+    stress = 1000 * effective * traction["contractile_strain"] * sites / (sites + traction["ligand_half_per_um2"])
+    np.testing.assert_allclose(ordered(start, "plate_traction_pN"),
+                               [stress * 200, stress * 300 * coverage[1], 0, 123, 0], rtol=2e-6)
+    assert end.cell_count == 6
+    final_load = ordered(end, "plate_traction_pN")
+    final_coverage = ordered(end, "plate_coated_fraction")
+    assert final_load[5] == pytest.approx(stress * 200 * final_coverage[5], rel=2e-6)
+
+
+@pytest.mark.parametrize("initial", ["automatic", -1])
+def test_invalid_equilibrium_initial_traction_is_rejected(tmp_path, initial):
+    settings = read_model(SPREADING)
+    settings["cell_definitions"][0]["phenotype"]["spreading"]["traction"]["initial_pN"] = initial
+    path = tmp_path / "invalid-equilibrium.yaml"
+    write_model(settings, path)
+    with pytest.raises((ValueError, TypeError)):
+        Model.from_yaml(path)
+    result = launch(ROOT / "project_gpu", path, "--run-dir", tmp_path / "invalid-run", "--snapshots", "on")
+    assert result.returncode != 0
 
 
 @pytest.mark.parametrize("step", (1, 0.25))

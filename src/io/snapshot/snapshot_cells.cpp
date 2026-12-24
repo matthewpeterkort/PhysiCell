@@ -506,6 +506,8 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 			value(cell.fibers.crawl_pN.y);
 			value(cell.fibers.aligned_pN);
 			value(cell.fibers.isotropic_pN);
+			value(cell.substrate_reaction_pN.x);
+			value(cell.substrate_reaction_pN.y);
 		}
 		if (snapshot.tracks_anchorage)
 		{

@@ -94,9 +94,9 @@ struct Cell_Batch
 // Keep one batch in the writer and one in readback. CUDA stays on the
 // simulation thread and the manifest is published after the last write.
 void capture_snapshot_cells(BioFVM::gpu_resident_cells& cells, BioFVM::resident_snapshot& snapshot,
-                            const std::string& base)
+                            const std::string& base, std::span<const BioFVM::resident_type> types)
 {
-    capture_resident_cells(cells, snapshot, buffered_projection_rows);
+    capture_resident_cells(cells, snapshot, buffered_projection_rows, types);
     if (snapshot.streamed_ids.empty())
         return;
 

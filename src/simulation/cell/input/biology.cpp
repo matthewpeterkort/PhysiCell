@@ -112,7 +112,11 @@ BioFVM::spreading_parameters read_spreading(Config_Node node)
         p.cell_modulus_kPa = positive(traction.require("cell_modulus_kPa"), "cell_modulus_kPa");
         p.ligand_half_per_um2 = positive(traction.require("ligand_half_per_um2"), "ligand_half_per_um2");
         p.contractile_strain = nonnegative("contractile_strain");
-        p.initial_force = nonnegative("initial_pN");
+        const auto initial = traction.require("initial_pN");
+        if (std::string_view(initial.as_string()) == "equilibrium")
+            p.initial_traction = BioFVM::initial_traction_mode::equilibrium;
+        else
+            p.initial_force = nonnegative("initial_pN");
         p.traction_min = positive(traction.require("relaxation_min"), "traction relaxation_min");
     }
     return p;

@@ -811,7 +811,7 @@ Resident_Population::Resident_Population(Microenvironment& field, const Cell_Def
 		if (initial.generated_per_type)
 		{
 			snapshot.frame = initial.motion.diffusion_grid.frame;
-			capture_snapshot_cells(*resident_cells, snapshot, initial_path);
+			capture_snapshot_cells(*resident_cells, snapshot, initial_path, initial.types);
 		}
 		else
 			snapshot = take_imported_initial_snapshot(initial);

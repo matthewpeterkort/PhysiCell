@@ -193,6 +193,7 @@ static resident_view initialize_columns(gpu_resident_cells& p, const Population_
         .volumes = volumes,
         .locations = locations,
         .frame = initial.motion.diffusion_grid.frame,
+        .coating = initial.coating,
         .heads = p.heads.data(),
         .tails = p.tails.data(),
         .members = p.members.data(),

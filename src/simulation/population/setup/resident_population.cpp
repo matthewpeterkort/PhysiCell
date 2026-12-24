@@ -153,7 +153,7 @@ std::size_t Resident_Population::cell_count() const
 void Resident_Population::write_snapshot(const std::string& path, double time, Async_Snapshot_Writer& writer) const
 {
 	auto snapshot = writer.begin_capture();
-	capture_snapshot_cells(*resident_cells, snapshot, path);
+	capture_snapshot_cells(*resident_cells, snapshot, path, resident_snapshot_types);
 	auto values = writer.take_field_buffer();
 	values.resize(static_cast<std::size_t>(microenvironment.number_of_voxels()) * microenvironment.number_of_densities());
 	download_snapshot_field(*resident_field, values);

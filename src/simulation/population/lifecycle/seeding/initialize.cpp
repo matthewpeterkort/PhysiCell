@@ -5,6 +5,7 @@
 #include "simulation/mechanics/motion/directions.h"
 #include "simulation/population/lifecycle/seeding/chemical_seed.h"
 #include "simulation/spatial/bin_membership.h"
+#include "simulation/mechanics/plate/coating.h"
 
 #include <algorithm>
 #include <chrono>
@@ -17,6 +18,15 @@
 
 namespace BioFVM
 {
+static KOKKOS_FUNCTION void seed_footprint(const resident_view& view, cell_slot slot, real measured_area = real(0))
+{
+    if (!view.footprints)
+        return;
+    const auto& cell = view.cells[slot];
+    view.footprints[slot] = seed_cell_footprint(view.plate_types[cell.type].spreading, cell.total_volume,
+        cell.radius, view.plate[slot].attached, measured_area, view.coating, view.frame, view.locations[slot].position);
+}
+
 static KOKKOS_FUNCTION resident_cell_state& seed_resident_row(const resident_view& view, cell_slot slot,
     const resident_seed& seed, gpu_cell_id id)
 {
@@ -27,9 +37,6 @@ static KOKKOS_FUNCTION resident_cell_state& seed_resident_row(const resident_vie
     view.hypoxia.reset(slot, view.types[cell.type].hypoxia);
     if (view.plate) view.plate[slot] = plate_attachment::seed(view.plate_types[cell.type]);
     if (view.extrusion) view.extrusion[slot] = {};
-    if (view.footprints)
-        view.footprints[slot] = cell_footprint::seed(view.plate_types[cell.type].spreading, cell.total_volume,
-                                                     cell.radius, view.plate[slot].attached);
     view.lineage.seed(slot, id);
     resident_seed_columns(view, slot, seed);
     if (view.attacks)
@@ -71,6 +78,7 @@ static void resident_load_cells(std::size_t work_items, resident_view view, cons
             auto& location = view.locations[slot];
             location.mechanics_voxel = motion_voxel(mechanics_grid, location.position);
         }
+        seed_footprint(view, slot);
     });
 }
 
@@ -119,6 +127,7 @@ static void resident_generate_cells(const ExecutionSpace& space, std::size_t wor
                 location.position[1] = coordinate(y + 0.5 * grid.dy - view.frame.origin[1]);
             }
         }
+        seed_footprint(view, slot);
         if (view.orientation)
             random_unit_direction(cell_random(view.seed, 0, slot, 15, 3),
                                   cell_random(view.seed, 0, slot, 15, 4), is_planar(bounds.dimension), view.orientation[slot].axes);
@@ -251,8 +260,7 @@ static void apply_measurements(resident_view view, cell_slot first, std::span<co
             }
             if (view.footprints)
             {
-                view.footprints[slot] = cell_footprint::seed(view.plate_types[cell.type].spreading, cell.total_volume,
-                                                             cell.radius, view.plate[slot].attached, area);
+                seed_footprint(view, slot, area);
                 if (traction >= 0) view.footprints[slot].traction = traction;
             }
             if (!chemistry.profiles)
@@ -373,6 +381,7 @@ static void seed_insertions(const ExecutionSpace& space, std::size_t work_items,
         auto& location = view.locations[slot];
         for (int axis = 0; axis < 3; ++axis)
             location.position[axis] = inserted.position[axis];
+        seed_footprint(view, slot);
         resident_rebin(view, location, cell, grids);
         if (view.orientation)
             random_unit_direction(cell_random(view.seed, 0, cell.id, 15, 3),

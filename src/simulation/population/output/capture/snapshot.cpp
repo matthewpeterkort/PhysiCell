@@ -494,7 +494,8 @@ static void resident_capture_contacts(gpu_resident_cells& p, resident_snapshot& 
     }
 }
 
-void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, std::size_t buffered_rows)
+void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, std::size_t buffered_rows,
+                            std::span<const resident_type> types)
 {
     const auto count = snapshot_count(resident_cell_count(p));
     snapshot.frame = p.view.frame;
@@ -713,7 +714,8 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
                 resize_capture(snapshot.volumes, count);
         });
     resident_capture_cell_records(p, snapshot, count, selected);
-    snapshot.measure_sheet(p.sheet);
+    snapshot.measure_sheet(p.sheet, p.motion.mechanics_grid, types,
+                           snapshot.affinity_profiles ? std::span(*snapshot.affinity_profiles) : std::span<const real>{});
     resident_capture_contacts(p, snapshot, count);
     if (selected)
     {

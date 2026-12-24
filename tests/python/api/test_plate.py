@@ -83,3 +83,17 @@ def test_spreading_and_force_survive_configuration_and_explicit_zero():
         typed.validate()
     del typed.settings["plate_surface"]
     typed.validate()
+
+
+def test_equilibrium_initial_traction_roundtrips_and_rejects_other_keywords(tmp_path):
+    model = experiment_model("spreading")
+    cell = model.get_cell_type("epithelial")
+    spreading = cell.phenotype.spreading
+    load = replace(spreading.traction, initial_pN="equilibrium")
+    cell.configure(spreading=replace(spreading, traction=load))
+    path = tmp_path / "equilibrium.yaml"
+    path.write_text(model.to_yaml())
+    loaded = Model.from_yaml(path, input_root=ROOT)
+    assert loaded.get_cell_type("epithelial").phenotype.spreading.traction == load
+    with pytest.raises(ValueError):
+        replace(load, initial_pN="automatic")

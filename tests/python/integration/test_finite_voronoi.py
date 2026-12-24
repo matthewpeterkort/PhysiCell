@@ -9,7 +9,7 @@ from physicell import FiniteVoronoi, Model, Snapshot
 from resident_cases import ROOT, launch, read_model, write_model
 
 pytestmark = pytest.mark.gpu
-PAIR = ROOT / "tests/fixtures/finite_voronoi.yaml"
+PAIR = ROOT / "tests/fixtures/wells/experiment.yaml#finite_voronoi"
 CLI = ROOT / "project_gpu"
 
 
@@ -333,6 +333,43 @@ def test_fiber_load_budget_and_normal_velocity(tmp_path, drag):
     assert speeds[1] > speeds[0]
 
 
+@pytest.mark.parametrize(("normal_drag", "distance", "relative_reach"), [(0, 12, 1), (300, 12, 1), (0, 26, 2)])
+def test_substrate_reaction_closes_snapshot_force_balance(tmp_path, normal_drag, distance, relative_reach):
+    data = fiber_pair(distance=distance, drag=normal_drag)
+    data["cell_definitions"][0]["phenotype"]["mechanics"].update(
+        cell_cell_repulsion_strength=10, cell_cell_adhesion_strength=.4,
+        relative_maximum_adhesion_distance=relative_reach)
+    path = tmp_path / "reaction.yaml"
+    write_model(data, path)
+    frame, _ = run(tmp_path, "reaction", path)
+
+    law = data["finite_voronoi"]
+    radius, drag = float(law["radius_um"]), float(law["drag_pN_min_per_um"])
+    position = by_id(frame, "position")[:, :2].astype(float)
+    radii = by_id(frame, "mechanical_radius_um").astype(float).ravel()
+    distance = np.linalg.norm(position[1] - position[0])
+    contact = radii.sum()
+    reach = contact * relative_reach
+    scalar = max(0, 1 - distance / contact)**2 * 10
+    if distance < reach:
+        scalar -= max(0, 1 - distance / reach)**2 * .4
+    displacement = position[0] - position[1]
+    pair_force = drag * displacement * scalar / distance
+    passive = by_id(frame, "sheet_elastic_force_pN").astype(float) + np.array([pair_force, -pair_force])
+    active = (by_id(frame, "sheet_edge_drive_pN").astype(float) +
+              by_id(frame, "sheet_crawl_force_pN").astype(float))
+    if normal_drag and distance < 2*radius:
+        face = math.sqrt((2*radius)**2 - distance**2)
+        normal_link = normal_drag * face / distance
+        velocity = (passive + active) / (drag + 2*normal_link)
+        expected = drag * velocity - active
+    else:
+        expected = passive
+    np.testing.assert_allclose(by_id(frame, "sheet_substrate_reaction_pN"), expected, atol=.002, rtol=2e-6)
+    if distance > 2*radius:
+        np.testing.assert_array_equal(by_id(frame, "sheet_neighbors"), 0)
+
+
 def test_fiber_inhibition_polarity_and_disabled_limit(tmp_path):
     data = fiber_pair()
     path = tmp_path / "pair.yaml"
@@ -356,6 +393,7 @@ def test_fiber_inhibition_polarity_and_disabled_limit(tmp_path):
     write_model(data, path)
     _, normal = run(tmp_path, "disabled", path)
     np.testing.assert_allclose(by_id(normal, "sheet_step_velocity_um_min"), [[0, 0], [.1, 0]], atol=1e-6)
+    assert "sheet_substrate_reaction_pN" not in {column["name"] for column in normal.metadata["cells"]["columns"]}
 
 
 @pytest.mark.parametrize(("key", "value"), [
@@ -393,8 +431,9 @@ def test_dividing_fibers_resume(tmp_path):
     replay = Snapshot(tmp_path / "resumed/final.json")
     for key in ("ID", "position", "plate_traction_pN", "sheet_fiber_recruitment", "sheet_aligned_load_pN",
                 "sheet_isotropic_load_pN", "sheet_step_velocity_um_min", "sheet_crawl_force_pN",
-                "sheet_drag_pN_min_per_um", "sheet_local_area_um2"):
+                "sheet_drag_pN_min_per_um", "sheet_local_area_um2", "sheet_substrate_reaction_pN"):
         np.testing.assert_array_equal(by_id(final, key), by_id(replay, key))
+    assert np.any(np.abs(by_id(final, "sheet_substrate_reaction_pN")) > 0)
 
 
 @pytest.mark.parametrize("contact_drag", [0., 500.])
