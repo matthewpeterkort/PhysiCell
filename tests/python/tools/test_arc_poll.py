@@ -160,7 +160,7 @@ def test_process_pr_runs_trusted_override_and_posts_the_command(monkeypatch, tmp
     monkeypatch.setattr(poll, "remove_worktree", lambda root, destination: posted.setdefault("cleaned", True))
     def fake_submit(destination, command):
         posted["command"] = command
-        return "4242", 0, str(worktree / "slurm-4242.out")
+        return "4242", 0, str(worktree / "slurm-4242.out"), "4242"
 
     monkeypatch.setattr(poll, "submit_and_wait", fake_submit)
     monkeypatch.setattr(poll, "comment", lambda repo, number, body: posted.setdefault("body", body))
@@ -193,7 +193,9 @@ def test_failed_job_still_comments_after_the_label_is_removed(monkeypatch, tmp_p
     monkeypatch.setattr(poll, "remove_label", lambda *a, **k: posted.setdefault("unlabeled", True))
     monkeypatch.setattr(poll, "add_worktree", lambda *a, **k: worktree)
     monkeypatch.setattr(poll, "remove_worktree", lambda *a, **k: None)
-    monkeypatch.setattr(poll, "submit_and_wait", lambda *a, **k: ("7", 1, str(worktree / "missing.out")))
+    monkeypatch.setattr(
+        poll, "submit_and_wait", lambda *a, **k: ("7", 1, str(worktree / "missing.out"), "sbatch: error: Batch job failed")
+    )
     monkeypatch.setattr(poll, "comment", lambda repo, number, body: posted.setdefault("body", body))
     args = poll.parse_args(["--once", "--allowed-owner", OWNER])
     poll.process_pr(args, OWNER, f"{OWNER}/PhysiCell", {"number": 17})
@@ -202,6 +204,7 @@ def test_failed_job_still_comments_after_the_label_is_removed(monkeypatch, tmp_p
     assert "scripts/arc/check_gpu.sbatch single" in posted["body"]
     assert "gpu,a100" in posted["body"]
     assert "--gpus 1" in posted["body"]
+    assert "sbatch: error: Batch job failed" in posted["body"]
 
 
 def test_process_pr_uses_owner_comment_override(monkeypatch, tmp_path):
@@ -219,7 +222,7 @@ def test_process_pr_uses_owner_comment_override(monkeypatch, tmp_path):
 
     def fake_submit(destination, command):
         posted["command"] = command
-        return "9", 0, str(worktree / "missing.out")
+        return "9", 0, str(worktree / "missing.out"), "9"
 
     monkeypatch.setattr(poll, "submit_and_wait", fake_submit)
     monkeypatch.setattr(poll, "comment", lambda repo, number, body: posted.setdefault("body", body))
@@ -293,7 +296,7 @@ def test_process_pr_ssh_mode_stages_locally_fetched_commit(monkeypatch):
 
     def fake_remote_submit(host, destination, command):
         posted["submit"] = (host, destination, command)
-        return "88", 0
+        return "88", 0, "88"
 
     monkeypatch.setattr(poll, "stage_remote_commit", fake_stage)
     monkeypatch.setattr(poll, "add_worktree", fake_local_worktree)
@@ -310,6 +313,16 @@ def test_process_pr_ssh_mode_stages_locally_fetched_commit(monkeypatch):
     assert "passed" in posted["body"]
     assert "88" in posted["body"]
     assert "GPU_CHECK job=88" in posted["body"]
+
+
+def test_parse_job_id_ignores_ssh_warnings_and_reads_parsable_output():
+    text = (
+        "Warning: Permanently added 'arc.example' (ED25519) to the list of known hosts.\n"
+        "4242;arc\n"
+    )
+    assert poll.parse_job_id(text) == "4242"
+    assert poll.parse_job_id("sbatch: error: command not found\n") is None
+    assert poll.job_output("(no log at slurm.out)", "sbatch: command not found") == "sbatch: command not found"
 
 
 def test_script_compiles():

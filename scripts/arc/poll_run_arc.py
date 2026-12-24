@@ -81,6 +81,7 @@ SAFE_PATH = re.compile(r"^[A-Za-z0-9._~+/-]+$")
 FENCE = re.compile(r"(?is)```arc-run[^\n]*\n(.*?)```")
 LINE = re.compile(r"(?im)^\s*arc-run:\s*(.+?)\s*$")
 JOB_ID = re.compile(r"(\d+)")
+PARSABLE_JOB = re.compile(r"^(\d+)(?:;\S+)?$")
 
 
 class PollError(Exception):
@@ -314,40 +315,53 @@ class JobWaiter:
 WAITER = JobWaiter()
 
 
-def wait_for_job(proc: subprocess.Popen[str]) -> tuple[str | None, int]:
+def parse_job_id(text: str) -> str | None:
+    for line in text.splitlines():
+        match = PARSABLE_JOB.fullmatch(line.strip())
+        if match:
+            return match.group(1)
+    return None
+
+
+def wait_for_job(proc: subprocess.Popen[str]) -> tuple[str | None, int, str]:
     WAITER.proc = proc
     job = None
+    chunks: list[str] = []
     try:
         assert proc.stdout is not None
-        first = proc.stdout.readline()
-        if first:
-            match = JOB_ID.search(first)
-            job = match.group(1) if match else None
-            WAITER.job = job
-        proc.stdout.read()
+        for line in proc.stdout:
+            chunks.append(line)
+            if job is None:
+                job = parse_job_id(line)
+                WAITER.job = job
         proc.wait()
     except KeyboardInterrupt:
         WAITER.cancel()
         proc.wait()
         raise
     WAITER.proc = None
-    return job, proc.returncode if proc.returncode is not None else 1
+    output = "".join(chunks).strip()
+    if job is None:
+        job = parse_job_id(output)
+        WAITER.job = job
+    return job, proc.returncode if proc.returncode is not None else 1, output
 
 
-def submit_and_wait(worktree: Path, command: list[str]) -> tuple[str | None, int, str]:
+def submit_and_wait(worktree: Path, command: list[str]) -> tuple[str | None, int, str, str]:
     proc = subprocess.Popen(
         ["sbatch", "--wait", "--parsable", *command],
         cwd=worktree,
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
+        bufsize=1,
     )
-    job, exit_code = wait_for_job(proc)
+    job, exit_code, submit_output = wait_for_job(proc)
     log_path = worktree / f"slurm-{job}.out" if job else worktree / "slurm.out"
-    return job, exit_code, str(log_path)
+    return job, exit_code, str(log_path), submit_output
 
 
-def submit_and_wait_remote(host: str, stage: str, command: list[str]) -> tuple[str | None, int]:
+def submit_and_wait_remote(host: str, stage: str, command: list[str]) -> tuple[str | None, int, str]:
     remote = (
         f"cd {remote_path_expr(stage)} && "
         f"{quote_remote_argv(['sbatch', '--wait', '--parsable', *command])}"
@@ -357,8 +371,15 @@ def submit_and_wait_remote(host: str, stage: str, command: list[str]) -> tuple[s
         text=True,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
+        bufsize=1,
     )
     return wait_for_job(proc)
+
+
+def job_output(log_tail: str, submit_output: str) -> str:
+    if log_tail.startswith("(no log at") and submit_output:
+        return submit_output
+    return log_tail
 
 
 def add_worktree(repo_root: Path, number: int, sha: str) -> Path:
@@ -524,13 +545,13 @@ def process_pr(args: argparse.Namespace, repo_owner: str, repo: str, summary: di
             WAITER.ssh_host = args.ssh_host
             WAITER.stage = worktree
             log(f"PR #{number}: submitting {' '.join(command)} from {args.ssh_host}:{worktree}")
-            job, exit_code = submit_and_wait_remote(args.ssh_host, worktree, command)
-            output = remote_tail(args.ssh_host, worktree, job, args.tail)
+            job, exit_code, submit_output = submit_and_wait_remote(args.ssh_host, worktree, command)
+            output = job_output(remote_tail(args.ssh_host, worktree, job, args.tail), submit_output)
         else:
             worktree = add_worktree(ROOT, number, sha)
             log(f"PR #{number}: submitting {' '.join(command)} from {worktree}")
-            job, exit_code, log_path = submit_and_wait(worktree, command)
-            output = tail_text(Path(log_path), args.tail)
+            job, exit_code, log_path, submit_output = submit_and_wait(worktree, command)
+            output = job_output(tail_text(Path(log_path), args.tail), submit_output)
         status = "passed" if exit_code == 0 else "failed"
         log(f"PR #{number}: job {job or 'unavailable'} exit {exit_code}")
     except PollError as error:
