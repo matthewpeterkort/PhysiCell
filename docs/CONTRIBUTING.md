@@ -4,7 +4,9 @@
 
 Check out the pinned repository skills with `git submodule update --init --recursive`. Install the test dependencies in a Python 3.10 or later environment with `python -m pip install -e '.[test,viz,au565]'`. Install a C++20 compiler, libyaml development headers and pkg-config. The [Kokkos build](user-guide.md#build-and-choose-a-precision) needs CMake and Git. Use `make check` for native host tests and `make check-kokkos` for the shared kernels on CUDA or SYCL.
 
-Run `make lint` before submitting. It checks the tracked experiment layout, model input literals, schema fields, generated C++ and Python tables, documentation links, source boundaries and Python formatting. Keep exploratory scripts, candidate configs and run outputs under ignored `build/`. A study directory owns one config. Put matched interventions in named records. Distinct studies can have their own directories.
+Run `make lint` before submitting. It checks experiment layout, model inputs, schema fields, generated C++ and Python tables, documentation links, source boundaries and Python formatting.
+
+Give each study one config with named interventions. Share well cases in the [test catalog](../tests/fixtures/wells/experiment.yaml). Keep exploratory scripts, candidate configs and generated runs under ignored `build/`. The experiment lint uses the schemas to flag fixed numeric inputs in study builders. Supply a new kinetic value in the config and pass it through the builder.
 
 ```sh
 make lint

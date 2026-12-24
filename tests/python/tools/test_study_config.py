@@ -2,7 +2,22 @@
 
 from pathlib import Path
 
+from scripts.check_experiments import hardcoded_inputs, layout_errors
+
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def test_experiment_lint_rejects_split_cases_and_hardcoded_inputs():
+    folder = Path("examples/well")
+    study = folder / "experiment.yaml"
+    source = folder / "experiment.py"
+    assert not list(layout_errors([study, source, folder / "followup/experiment.yaml"]))
+    assert list(layout_errors([study, folder / "pulse.yaml"]))
+    assert list(layout_errors([study, folder / "sweeps/run/experiment.yaml"]))
+    assert list(layout_errors([Path("tests/python/fixtures/assay.yaml")]))
+    assert not list(hardcoded_inputs(source, 'ReactionRegulator(half=config["half"], hill=config["hill"])'))
+    assert list(hardcoded_inputs(source, 'ReactionRegulator(half=0.2, hill=config["hill"])'))
+    assert list(hardcoded_inputs(source, 'settings.get("radius_um", "32")'))
 
 
 def test_perturbation_keeps_the_supplied_cell_and_compound_inputs():
