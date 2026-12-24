@@ -4,9 +4,24 @@ from pathlib import Path
 
 from well_cases import experiment_path
 
-from scripts.check_experiments import hardcoded_inputs, layout_errors
+from scripts.check_experiments import EXAMPLE_SCRIPTS, example_script_errors, hardcoded_inputs, layout_errors
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def test_example_scripts_are_limited_to_existing_paths():
+    paths = EXAMPLE_SCRIPTS | {Path("examples/new/experiment.yaml"), Path("tests/helper.py")}
+    assert not list(example_script_errors(paths))
+    for suffix in (".py", ".ipynb", ".pyx"):
+        path = Path("examples/new/experiment" + suffix)
+        error, = example_script_errors(paths | {path})
+        assert str(path) in error and "experiment.yaml" in error
+
+
+def test_removed_example_script_must_leave_allowlist():
+    path = next(iter(EXAMPLE_SCRIPTS))
+    error, = example_script_errors(EXAMPLE_SCRIPTS - {path})
+    assert str(path) in error and "EXAMPLE_SCRIPTS" in error
 
 
 def test_experiment_lint_rejects_split_cases_and_hardcoded_inputs():

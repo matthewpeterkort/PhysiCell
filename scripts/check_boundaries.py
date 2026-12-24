@@ -12,6 +12,7 @@ PRIMITIVES = "simulation/primitives/"
 BASE_HEADERS = {"simulation/precision.h", "gpu/host_device.h"}
 MATH_HEADERS = {"algorithm", "array", "bit", "cmath", "cstddef", "cstdint", "limits", "type_traits", "utility"}
 EXCEPTIONS = {}
+HEADER_LIMITS = {"simulation/population/state.h": 31}
 CELL_MECHANISMS = ("simulation/cell/", "simulation/intracellular/device/", "simulation/mechanics/contact/",
                    "simulation/mechanics/motion/", "simulation/mechanics/plate/", "simulation/mechanics/voronoi/")
 FIELD_MECHANISMS = ("simulation/field/device/", "simulation/field/device.h")
@@ -70,6 +71,9 @@ def forbidden(owner, target):
 def violations(graph, exceptions=EXCEPTIONS):
     unused = set(exceptions)
     for owner in sorted(graph):
+        limit = HEADER_LIMITS.get(owner, 20)
+        if owner.endswith((".h", ".hpp", ".cuh")) and len(graph[owner]) > limit:
+            yield f"{owner}: {len(graph[owner])} direct project includes (limit {limit})"
         todo = deque([(owner, "")])
         seen = {owner}
         while todo:

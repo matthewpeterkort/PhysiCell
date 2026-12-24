@@ -38,22 +38,26 @@ def field_tables():
     return position, cell_type, count, number, scalars, groups, tuple(native)
 
 
+def model_records():
+    for group in ("model", "chemistry", "expression", "metabolism", "well"):
+        schema = ROOT / SCHEMA.with_name(f"{group}-v1.schema.json")
+        for name, record in json.loads(schema.read_text())["definitions"].items():
+            if not record.get("properties") or record.get("additionalProperties") is not False:
+                continue
+            yield name, record["properties"]
+
+
 def model_header():
     lines = [
         "// Generated from the native configuration schemas. Run scripts/generate_config_fields.py to update.",
         "#pragma once", "", "#include <array>", "#include <string_view>", "",
         "namespace PhysiCell::model_fields", "{",
     ]
-    for group in ("model", "chemistry", "expression", "metabolism", "well"):
-        schema = ROOT / SCHEMA.with_name(f"{group}-v1.schema.json")
-        for name, record in json.loads(schema.read_text())["definitions"].items():
-            if not record.get("properties") or record.get("additionalProperties") is not False:
-                continue
-            keys = record["properties"]
-            lines.append(f"inline constexpr std::array<std::string_view, {len(keys)}> {name}{{")
-            values = ", ".join(json.dumps(key) for key in keys)
-            lines.append(fill(values, width=112, initial_indent="    ", subsequent_indent="    ",
-                              break_long_words=False, break_on_hyphens=False) + "};")
+    for name, keys in model_records():
+        lines.append(f"inline constexpr std::array<std::string_view, {len(keys)}> {name}{{")
+        values = ", ".join(json.dumps(key) for key in keys)
+        lines.append(fill(values, width=112, initial_indent="    ", subsequent_indent="    ",
+                          break_long_words=False, break_on_hyphens=False) + "};")
     lines.append("}")
     return "\n".join(lines) + "\n"
 

@@ -69,6 +69,7 @@ check-molecular: $(BUILD)/test_molecular_checkpoint $(BUILD)/$(REGULATION_TEST)
 lint: check-includes
 	$(PYTHON) scripts/check_experiments.py
 	$(PYTHON) scripts/generate_config_fields.py --check
+	$(PYTHON) -m scripts.check_simulation
 	$(PYTHON) scripts/check_links.py
 	PYTHONPATH="python:tests/python$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTEST) tests/python/tools/test_config_schema.py
 	$(PYTHON) -m ruff check python scripts tests examples
