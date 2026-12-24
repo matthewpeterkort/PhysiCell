@@ -49,6 +49,55 @@ Shape ends at 1530 min and the published traction series at 1515 min. Do not
 pad traction. For ablations retain seconds relative to the cut within the
 12–21 h treatment window.
 
+## Offline track measurements
+
+Run `python -m pytest -q tests/python/tools/test_s2_adhesion.py` from the
+repository root. The checks use the local protocol and synthetic tracks.
+They require no archive downloads or simulator.
+
+For each (dose, island) separately, supply rows of
+`(segment_id, frame, x_px, y_px)`. Use a unique nonnegative integer ID for
+each continuous cell identity within that sample. Start a new ID at a known
+break or uncertain linkage. Omit missing observations and retain the original
+zero-based frame indices. Duplicate segment/frame pairs are invalid.
+
+For example, this synthetic track moves five pixels per frame. Replace the
+illustrative pixel size with verified µm per pixel before measuring data.
+
+```python
+import numpy as np
+from physicell.composition.sources import read_input
+from physicell.microscopy import track_msd
+
+study = read_input("examples/epithelial_mechanics/adhesion/experiment.yaml", whole=True)
+protocol = study["protocol"]
+clock = protocol["imaging"]
+motion = study["comparison"]["fluidity"]
+lo, hi = motion["msd"]["lag_min"]
+rows = [(7, i, 3 * i, 4 * i) for i in range(clock["frames"])]
+curve = track_msd(
+    rows, **clock, pixel_um=0.5,
+    window_min=protocol[motion["msd"]["window"]],
+    lag_min=np.arange(lo, hi + 1, clock["interval_min"]),
+    fit_min=motion["gamma2"]["log_log_fit_lag_min"],
+)
+```
+
+Both endpoints must fall within 240–1440 min inclusive. At each requested
+whole-frame lag (`lag_min`, 15–375 min), average squared 2D displacements
+(`msd_um2`) over all valid pairs (`pair_counts`). A longer track can contribute
+more pairs. Within a verified segment, missing intermediate frames allow a
+pair only at its actual elapsed time. There is no interpolation. An empty bin
+has count zero and NaN MSD. Stationary pairs contribute zero.
+
+`gamma` is the dimensionless ordinary least-squares slope of log MSD against
+log lag with a fitted intercept. Each finite positive MSD bin from 150 through
+375 min gets equal weight. Fewer than two eligible lags gives NaN. The same
+fit is available as `msd_exponent(lag_min, msd_um2, fit_min=...)` in
+`physicell.microscopy`. Pair weighting, gap handling and fit weighting are
+provisional pending verification against the authors' analysis. External-data
+validation and the S1-gated matched ARC baseline remain outstanding.
+
 ## Joint comparison
 
 Use the published means in YAML as reference values. Check all four contrasts
@@ -91,6 +140,3 @@ The pair setting `cell_cell_adhesion_strength` controls attraction. Substrate
 drag resists motion relative to the gel. Neither specifies junctional sliding
 resistance. An independent dissipative law and a dose-to-mechanics mapping
 remain unresolved. DECMA-1 may affect both mechanisms.
-
-Run the offline protocol checks from the repository root with
-`python -m pytest -q tests/python/tools/test_s2_adhesion.py`.

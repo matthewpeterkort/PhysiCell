@@ -354,6 +354,77 @@ def _series(times, values):
     return t, v
 
 
+def _bounds_min(bounds):
+    values = np.asarray(bounds, dtype=float)
+    if values.shape != (2,) or not np.isfinite(values).all() or values[0] >= values[1]:
+        raise ValueError("Specify two finite increasing bounds in minutes")
+    # Include endpoints rounded one float apart by frame-to-minute conversion.
+    return np.nextafter(values, [-np.inf, np.inf])
+
+
+def msd_exponent(lag_min, msd_um2, *, fit_min):
+    """OLS slope with intercept, giving each positive finite MSD bin equal weight."""
+    lag, msd = _series(lag_min, msd_um2)
+    low, high = _bounds_min(fit_min)
+    if low <= 0 or (lag <= 0).any() or (msd < 0).any():
+        raise ValueError("Use positive lags and fit bounds, and nonnegative MSD")
+    valid = (lag >= low) & (lag <= high) & np.isfinite(msd) & (msd > 0)
+    if valid.sum() < 2:
+        return math.nan
+    return float(np.polyfit(np.log(lag[valid]), np.log(msd[valid]), 1)[0])
+
+
+def track_msd(observations, *, first_min, interval_min, frames, pixel_um, window_min, lag_min, fit_min):
+    """Measure one island in one condition on a regular imaging clock.
+
+    Rows are (segment_id, frame, x_px, y_px) with nonnegative integer IDs
+    and zero-based frames. Give each uninterrupted cell identity its own ID.
+    Omit missing frames. Within a segment only the two endpoints are required.
+    Each valid pair has equal weight. Observation and fit windows are inclusive.
+    """
+    if (not math.isfinite(first_min) or not math.isfinite(interval_min) or interval_min <= 0
+            or not math.isfinite(pixel_um) or pixel_um <= 0
+            or not isinstance(frames, (int, np.integer)) or isinstance(frames, bool) or frames <= 0):
+        raise ValueError("Supply a finite origin, positive frame count, interval and pixel size")
+    start, end = _bounds_min(window_min)
+    lag = np.asarray(lag_min, dtype=float)
+    steps = np.rint(lag / interval_min)
+    if (lag.ndim != 1 or not lag.size or not np.isfinite(lag).all() or (steps < 1).any()
+            or (np.diff(steps) <= 0).any()
+            or not np.allclose(steps * interval_min, lag, rtol=1e-12, atol=0)):
+        raise ValueError("Lags must be increasing positive whole multiples of the frame interval")
+
+    positions = {}
+    for segment, frame, x, y in observations:
+        if (any(not isinstance(v, (int, np.integer)) or isinstance(v, bool) or v < 0
+                for v in (segment, frame)) or frame >= frames):
+            raise ValueError("Use nonnegative integer segment IDs and in-range frame indices")
+        key = int(segment), int(frame)
+        if key in positions:
+            raise ValueError("Duplicate observation for one segment and frame")
+        if not math.isfinite(x) or not math.isfinite(y):
+            raise ValueError("Centroids must be finite")
+        positions[key] = float(x), float(y)
+
+    window = {key: xy for key, xy in positions.items() if start <= first_min + key[1] * interval_min <= end}
+    counts = np.zeros(len(lag), dtype=int)
+    msd = np.full(len(lag), np.nan)
+    for i, step in enumerate(map(int, steps)):
+        total = 0.0
+        count = 0
+        for (segment, frame), (x, y) in window.items():
+            endpoint = window.get((segment, frame + step))
+            if endpoint is not None:
+                dx, dy = endpoint[0] - x, endpoint[1] - y
+                total += dx * dx + dy * dy
+                count += 1
+        counts[i] = count
+        if count:
+            msd[i] = total * pixel_um ** 2 / count
+    return {"lag_min": lag, "msd_um2": msd, "pair_counts": counts,
+            "gamma": msd_exponent(lag, msd, fit_min=fit_min)}
+
+
 def aligned_values(times, values, *, birth, onset, offsets, end):
     """Sample exact frames only. Missing onset or a different lifetime gives NaN."""
     times, values = _series(times, values)
