@@ -209,6 +209,92 @@ def test_process_pr_uses_owner_comment_override(monkeypatch, tmp_path):
     assert "scripts/arc/run.sbatch" in posted["body"]
 
 
+def test_parse_args_reads_ssh_flags_and_env(monkeypatch):
+    monkeypatch.setenv("RUN_ARC_SSH_HOST", "arc.example")
+    monkeypatch.setenv("RUN_ARC_REMOTE_REPO", "~/PhysiCell")
+    args = poll.parse_args(["--once"])
+    assert args.ssh_host == "arc.example"
+    assert args.remote_repo == "~/PhysiCell"
+    assert args.remote_worktree_root == "~/PhysiCell-run-arc"
+    args = poll.parse_args(
+        [
+            "--ssh-host",
+            "user@arc",
+            "--remote-repo",
+            "/home/me/PhysiCell",
+            "--remote-worktree-root",
+            "/home/me/arc-wt",
+        ]
+    )
+    assert args.ssh_host == "user@arc"
+    assert args.remote_worktree_root == "/home/me/arc-wt"
+
+
+def test_require_tools_ssh_mode_skips_local_sbatch(monkeypatch):
+    monkeypatch.setattr(poll.shutil, "which", lambda name: "/usr/bin/" + name if name in {"gh", "ssh"} else None)
+    poll.require_tools("arc.example")
+    try:
+        poll.require_tools(None)
+    except SystemExit as error:
+        assert "sbatch" in str(error)
+        assert "git" in str(error)
+    else:
+        raise AssertionError("local mode accepted a missing sbatch")
+
+
+def test_ssh_mode_quotes_remote_sbatch_and_uses_shared_worktree():
+    assert poll.remote_path_expr("~/PhysiCell") == '"$HOME"/PhysiCell'
+    assert poll.default_worktree_root("~/PhysiCell") == "~/PhysiCell-run-arc"
+    command = poll.parse_override("--partition=gpu --gpus=a40:1 check_gpu.sbatch single")
+    remote = (
+        f"cd {poll.remote_path_expr('/home/me/PhysiCell-run-arc/pr-17')} && "
+        f"{poll.quote_remote_argv(['sbatch', '--wait', '--parsable', *command])}"
+    )
+    argv = poll.ssh_script("arc.example", remote)
+    assert argv[:2] == ["ssh", "arc.example"]
+    assert "sbatch --wait --parsable --partition gpu --gpus a40:1 scripts/arc/check_gpu.sbatch single" in argv[2]
+    assert "/tmp" not in argv[2]
+    fetch = poll.remote_git("~/PhysiCell", ["fetch", "--no-tags", "origin", "pull/17/head"])
+    assert fetch == 'git -C "$HOME"/PhysiCell fetch --no-tags origin pull/17/head'
+
+
+def test_process_pr_ssh_mode_uses_remote_helpers(monkeypatch):
+    posted = {}
+    worktree = "/home/me/PhysiCell-run-arc/pr-17-aaaaaaaaaaaa-abcd"
+    monkeypatch.setattr(poll, "gh_json", fake_gh(trusted_pr()))
+    monkeypatch.setattr(poll, "remove_label", lambda *a, **k: posted.setdefault("unlabeled", True))
+    def fake_remote_worktree(host, repo, root, number, sha):
+        posted["remote"] = (host, repo, root, number, sha)
+        return worktree
+
+    def fake_local_worktree(*_args, **_kwargs):
+        raise AssertionError("local checkout")
+
+    def fake_remote_submit(host, destination, command):
+        posted["submit"] = (host, destination, command)
+        return "88", 0
+
+    monkeypatch.setattr(poll, "add_remote_worktree", fake_remote_worktree)
+    monkeypatch.setattr(poll, "add_worktree", fake_local_worktree)
+    monkeypatch.setattr(poll, "submit_and_wait_remote", fake_remote_submit)
+    monkeypatch.setattr(poll, "remote_tail", lambda host, destination, job, lines: "GPU_CHECK job=88 exit=0")
+    monkeypatch.setattr(
+        poll, "remove_remote_worktree", lambda host, repo, destination: posted.setdefault("cleaned", destination)
+    )
+    monkeypatch.setattr(poll, "comment", lambda repo, number, body: posted.setdefault("body", body))
+    args = poll.parse_args(
+        ["--once", "--allowed-owner", OWNER, "--ssh-host", "arc.example", "--remote-repo", "~/PhysiCell"]
+    )
+    poll.process_pr(args, OWNER, f"{OWNER}/PhysiCell", {"number": 17})
+    assert posted["unlabeled"] is True
+    assert posted["remote"][0] == "arc.example"
+    assert posted["submit"][1] == worktree
+    assert posted["cleaned"] == worktree
+    assert "passed" in posted["body"]
+    assert "88" in posted["body"]
+    assert "GPU_CHECK job=88" in posted["body"]
+
+
 def test_script_compiles():
     source = Path(__file__).resolve().parents[3] / "scripts/arc/poll_run_arc.py"
     compile(source.read_text(encoding="utf-8"), str(source), "exec")
