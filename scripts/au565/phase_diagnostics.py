@@ -56,5 +56,44 @@ def main():
     print(cycles[columns].describe(percentiles=[.1, .5, .9]).to_string())
 
 
+def sampled_phases(native, fields, observation):
+    """Pool the pilot's equal-weight fields on acquired images only, at each recorded cutoff."""
+    reporter = observation["reporter"]
+    if (not reporter or reporter["threshold_bins"] != {"below": "sg2", "at_or_above": "g1"}
+            or observation["bins"] != {"g1": ["G1"], "sg2": ["S", "G2", "M"]}
+            or any(weight != 1 for weight in observation["field_weights"].values())):
+        raise ValueError("Expected AU565 reporter bins and equal field weights")
+    primary = reporter["threshold"]
+    keys = ["time_min", "field"]
+    index = pd.MultiIndex.from_product(
+        [fields.time_min.unique(), fields.field.unique(), [primary, *observation["summary"]["thresholds"]],
+         ["G1", "S", "G2", "M"]], names=[*keys, "threshold", "phase"])
+    # The runner also records native frames during the acquisition gap.
+    if native.duplicated(index.names).any():
+        raise ValueError("Duplicate native phase cross-tabulation")
+    cells = native.set_index(index.names).reindex(index).reset_index()
+    counts = cells[["native_live", "valid", "below", "at_or_above"]]
+    if (counts.isna().any().any() or (counts < 0).any().any()
+            or (cells.valid > cells.native_live).any()
+            or not (cells.below + cells.at_or_above).eq(cells.valid).all()):
+        raise ValueError("Missing or inconsistent native phase cross-tabulation")
+    post = cells.phase != "G1"
+    cells["native_sg2m"] = cells.native_live.where(post, 0)
+    cells["valid_sg2m"] = cells.valid.where(post, 0)
+    cells["g1_called_sg2"] = cells.below.where(~post, 0)
+    cells["sg2m_called_g1"] = cells.at_or_above.where(post, 0)
+    totals = cells.groupby([*keys, "threshold"]).sum(numeric_only=True).reset_index()
+    check = totals.merge(fields, on=keys, validate="many_to_one")
+    if (not check.native_live.eq(check.live_cells).all() or not check.valid.eq(check.classified_nuclei).all()
+            or ((check.threshold == primary) & (check.below != check.phase_sg2_count)).any()):
+        raise ValueError("Reporter and native counts disagree with field predictions")
+    pooled = totals.drop(columns="field").groupby(["time_min", "threshold"]).sum().reset_index()
+    pooled["primary"] = pooled.threshold == primary
+    pooled["native_sg2m_fraction"] = pooled.native_sg2m / pooled.native_live
+    pooled["classified_native_sg2m_fraction"] = pooled.valid_sg2m / pooled.valid
+    pooled["reporter_sg2_fraction"] = pooled.below / pooled.valid
+    return pooled
+
+
 if __name__ == "__main__":
     main()

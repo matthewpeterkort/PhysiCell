@@ -8,6 +8,7 @@ import matplotlib
 import numpy as np
 import pandas as pd
 from ledger import drug_ledger, field_ledger, native_lifetimes
+from phase_diagnostics import sampled_phases
 from physicell.analysis.receipts import check_case, check_study
 from physicell.study_profiles import fingerprint
 from reference import (
@@ -32,11 +33,91 @@ WINDOWS = {"0–12 h": (0, 720), "12 h": (720, 720), "before refresh": (2850, 28
 KEYS = ["dose_nM", "replicate", "minutes_since_dosing"]
 
 
+def checked_frames(rows, case, protocol, observation, folder):
+    """Check every acquisition against the case and the declared well, including the sham dose."""
+    rep = int(case["replicate"])
+    wells = [w for w in protocol["wells"] if w["name"] == case["well"]]
+    if len(wells) != 1:
+        raise ValueError(f"Expected one protocol well in {folder}")
+    well = wells[0]
+    dose = well["doses_nM"]["drug"]
+    control = f"R{rep}-T1"
+    identity = dict(well=case["well"], replicate=rep, control=control, seed=case["seed"],
+                    volume_ml=case["volume_ml"], dose_drug_nM=dose, phase_source="reporter",
+                    count_denominator="visible_nuclei", phase_denominator="classified_nuclei")
+    if (rep not in (1, 2, 3) or dose not in DOSES or case["well"] != f"R{rep}-T{DOSES.index(dose)+1}"
+            or int(well["replicate"]) != rep or well["control"] != control
+            or case["seed"] not in protocol["replicate_inputs"][str(rep)]["seeds"]
+            or case["plating_input"]["resolved_count"] != protocol["plated_cells"]
+            or any(not rows[k].eq(v).all() for k, v in identity.items())):
+        raise ValueError(f"Unexpected AU565 case identity or readout in {folder}")
+    views = [view["name"] for view in observation["fields"]]
+    times = observation["sample_times_min"]
+    expected = pd.MultiIndex.from_product([times, [*views, "well", "sampled"]])
+    actual = pd.MultiIndex.from_frame(rows[["minutes_since_dosing", "field"]])
+    start = protocol["treatment_min"]
+    sides = np.where(rows.minutes_since_dosing == 0, "post_exchange", "pre_exchange")
+    if (len(views) != 4 or not expected.is_unique or not actual.is_unique or len(actual) != len(expected)
+            or not actual.isin(expected).all() or not rows.available.eq(True).all()
+            or not rows.cells_carried.eq(False).all() or not rows.exchange_side.eq(sides).all()
+            or not rows.time_min.eq(start + rows.minutes_since_dosing).all()):
+        raise ValueError(f"Invalid four-field acquisition schedule in {folder}")
+    sample = rows[rows.field == "sampled"].sort_values("time_min").copy()
+    fields = rows[rows.field.isin(views)]
+    columns = ["visible_nuclei", "live_cells", "dead_present", "classified_nuclei", "phase_sg2_count"]
+    pooled = fields.groupby("time_min")[columns].sum()
+    if (not sample.field_count.eq(4).all() or 0 not in times or min(times) != 0
+            or rows[columns].isna().any().any() or (rows[columns] < 0).any().any()
+            or not rows.visible_nuclei.eq(rows.live_cells + rows.dead_present).all()
+            or not pooled.eq(sample.set_index("time_min")[columns]).all().all()
+            or pooled.visible_nuclei.iloc[0] <= 0 or sample.relative_population.iloc[0] != 1
+            or not np.allclose(sample.relative_population, pooled.visible_nuclei / pooled.visible_nuclei.iloc[0])
+            or not np.allclose(sample.sg2_fraction, pooled.phase_sg2_count / pooled.classified_nuclei,
+                               equal_nan=True)):
+        raise ValueError(f"Inconsistent sampled baseline or pooled readouts in {folder}")
+    if dose == 0:
+        exchanges = pd.read_csv(folder / "exchanges.csv")
+        drug = exchanges[exchanges.substrate == "drug"]
+        scheduled = sorted(e["time_min"] for e in protocol["exchanges"])
+        if (start not in scheduled or sorted(drug.time_min) != scheduled or protocol["initial_nM"]["drug"] != 0
+                or not drug.incoming_fmol.eq(0).all() or not drug.before_fmol.eq(0).all()
+                or ("committed_fmol" in drug and not drug.committed_fmol.eq(0).all())):
+            raise ValueError(f"Missing or nonzero vehicle exchange in {folder}")
+    return sample, fields
+
+
+def vehicle_frames(observed, simulated):
+    """Keep unmatched times and missing measurements visible. Use the existing leave-one-out scale."""
+    keys = ["replicate", "minutes_since_dosing"]
+    reference = observed.loc[observed.dose_nM == 0, [*keys, *METRICS]]
+    predictions = simulated.loc[simulated.dose_nM == 0, [*keys, *METRICS, "native_sg2m_fraction",
+                                                         "classified_native_sg2m_fraction"]]
+    frames = reference.merge(predictions, on=keys, how="outer", validate="one_to_one",
+                             suffixes=("_observed", "_predicted"), indicator="source").sort_values(keys)
+    frames["source"] = frames.source.cat.rename_categories({"left_only": "observed_only",
+                                                          "right_only": "predicted_only"})
+    for metric in METRICS:
+        measured = frames[metric + "_observed"]
+        predicted = frames[metric + "_predicted"]
+        time = frames.minutes_since_dosing
+        spread = (measured - measured.groupby(time).transform("mean")).abs()
+        limit = spread.groupby(time).transform("mean") * 3 / 2
+        delta = predicted - measured
+        frames[metric + "_delta"] = delta
+        frames[metric + "_tolerance"] = limit.where(measured.groupby(time).transform("count") == 3)
+        outside = delta.abs() > frames[metric + "_tolerance"]
+        frames[metric + "_outside"] = outside.where(delta.notna() & frames[metric + "_tolerance"].notna())
+        frames[metric + "_first_outside"] = outside & (outside.groupby(frames.replicate).cumsum() == 1)
+    return frames
+
+
 def read_run(roots):
     """Accept collected studies or independent workers with verified case receipts."""
     tables, tracks, ledger, balances, hashes = [], [], [], [], {}
     design = None
     baselines = {}
+    vehicles = set()
+    phases = []
     for root in roots:
         manifest = root / "study.json"
         collected = (root / "complete.json").exists()
@@ -52,53 +133,47 @@ def read_run(roots):
         for case in metadata["cases"]:
             folder = root / case["path"]
             receipt = check_case(root, case, checksum, required=collected)
+            if receipt is not None and receipt.get("tables_version") != 2:
+                raise ValueError(f"Case receipt does not verify lineage inputs at {folder}; rerun the case")
+            vehicles.add(f"R{case['replicate']}-T1")
             if receipt is None:
                 continue
-            if receipt.get("tables_version") != 2:
-                raise ValueError(f"Case receipt does not verify lineage inputs at {folder}; rerun the case")
             for name, key in (("model.yaml", "model_sha256"), ("coverage.json", "coverage_sha256")):
                 if fingerprint(folder / name) != case[key]:
                     raise ValueError(f"Changed {name} in {folder}")
             table = folder / "predictions.csv"
             if fingerprint(table) != receipt["predictions_sha256"]:
                 raise ValueError(f"Predictions changed in {folder}")
-            rows = pd.read_csv(table)
-            sample = rows[rows.field == "sampled"]
-            views = {view["name"] for view in observation["fields"]}
-            if (len(views) != 4 or set(rows.field) != views | {"well", "sampled"}
-                    or not sample.field_count.eq(4).all() or not sample.available.all()
-                    or set(sample.minutes_since_dosing) != set(observation["sample_times_min"])):
-                raise ValueError(f"Missing scheduled four-field observation in {folder}")
-            origin = sample[sample.minutes_since_dosing == 0]
-            if (len(origin) != 1 or not origin.exchange_side.eq("post_exchange").all()
-                    or origin.cells_carried.any() or not origin.relative_population.eq(1).all()):
-                raise ValueError(f"Expected one observed post-exchange baseline in {folder}")
-            dose = float(origin.dose_drug_nM.iloc[0])
+            rows = pd.read_csv(table, converters={"volume_ml": float})
+            sample, fields = checked_frames(rows, case, protocol, observation, folder)
+            phase = sampled_phases(pd.read_csv(folder / "native_phases.csv"), fields, observation)
+            phases.append(phase.assign(well=case["well"], seed=case["seed"], replicate=int(case["replicate"]),
+                                       dose_nM=sample.dose_drug_nM.iloc[0],
+                                       minutes_since_dosing=phase.time_min - protocol["treatment_min"]))
+            sample = sample.merge(phase[phase.primary], on="time_min", validate="one_to_one")
             rep = int(case["replicate"])
-            if (rep not in (1, 2, 3) or dose not in DOSES
-                    or case["well"] != f"R{rep}-T{DOSES.index(dose)+1}"
-                    or not sample.control.eq(f"R{rep}-T1").all()):
-                raise ValueError(f"Unexpected AU565 well mapping in {folder}")
             baseline = case["seed"], case["plating_input"], case["volume_ml"]
             if baselines.setdefault(rep, baseline) != baseline:
                 raise ValueError(f"Unmatched replicate inputs in {folder}")
             tables.append(sample)
-            native = native_lifetimes(folder, protocol)
+            native = native_lifetimes(folder, protocol, observation["interval_min"])
             tracks.extend(simulated_lineages(folder, protocol, observation, case, native))
             ledger.extend(field_ledger(folder, case, protocol, rows, native))
             balances.append(drug_ledger(folder, case))
             hashes[case["well"]] = checksum
+    missing = vehicles - hashes.keys()
+    if missing:
+        raise ValueError(f"Missing matched vehicle receipts for {sorted(missing)}")
     if not tables:
         raise ValueError("No completed AU565 cases in the supplied studies")
     sampled = pd.concat(tables, ignore_index=True).rename(columns={"dose_drug_nM": "dose_nM"})
     if sampled.duplicated(KEYS).any() or sampled.empty:
         raise ValueError("Use a single matched AU565 study with one seed per replicate")
-    if set(sampled.replicate) != set(sampled.loc[sampled.dose_nM == 0, "replicate"]):
-        raise ValueError("Supply the matched vehicle for each simulated replicate")
     provenance = dict(studies=hashes, binary=metadata["binary_sha256"],
                       exposure_h=(protocol["end_min"] - protocol["treatment_min"]) / 60,
                       plated_cells=protocol["plated_cells"], backend=metadata["backend"])
-    return sampled, pd.DataFrame(tracks), pd.DataFrame(ledger), pd.concat(balances, ignore_index=True), provenance
+    return (sampled, pd.DataFrame(tracks), pd.DataFrame(ledger), pd.concat(balances, ignore_index=True),
+            pd.concat(phases, ignore_index=True), provenance)
 
 
 def simulated_lineages(folder, protocol, observation, case, native):
@@ -324,8 +399,15 @@ def main():
                       lineage_status="Independent diagnostic only. Exact Figure 3 cohort unresolved.")
     simulated = simulated_tracks = None
     if args.run:
-        simulated, simulated_tracks, ledger, balances, identity = read_run(args.run)
+        simulated, simulated_tracks, ledger, balances, phases, identity = read_run(args.run)
         provenance.update(identity)
+        provenance["vehicle_frames"] = (
+            "Exact elapsed minutes. Deltas are prediction minus measurement in fold and fraction units. "
+            "First outside flags the first matched frame per replicate exceeding the mean absolute "
+            "leave-one-out difference of all three measured replicates at that time. Diagnostic only."
+        )
+        phases.to_csv(dest / "phase-calls.csv", index=False)
+        vehicle_frames(ref, simulated).to_csv(dest / "vehicle-frames.csv", index=False)
         ledger.to_csv(dest / "field-ledger.csv", index=False)
         balances.to_csv(dest / "drug-ledger.csv", index=False)
         simulated.to_csv(dest / "predicted.csv", index=False)
