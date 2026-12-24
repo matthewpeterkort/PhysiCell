@@ -219,7 +219,7 @@ The `model.settings` dictionary holds the engine settings. Use it for options su
 
 Use a new output directory for each simulation. The directory contains `model.yaml` with the settings passed to the engine and `run.json` with the run summary. The engine writes diagnostics to the Python process's console. The saved YAML records absolute paths for the engine's input CSV and field files. Keep those inputs available when resuming from a checkpoint.
 
-For a combined Python model with cycle gates, hypoxia memory, lineage, fiber guidance and perfused vessels, see the [coupled tumor biology example](../examples/tumor_biology/README.md).
+The [coupled tumor biology model](../examples/tumor_biology/model.yaml) combines cycle gates, hypoxia memory, lineage, fiber guidance and perfused vessels. Run it from the repository root or load it there with `Model.from_yaml("examples/tumor_biology/model.yaml", input_root=".")`. The [example walkthrough](../examples/tumor_biology/README.md) shows how to validate the model and inspect the final snapshot.
 
 ## Launch settings
 
