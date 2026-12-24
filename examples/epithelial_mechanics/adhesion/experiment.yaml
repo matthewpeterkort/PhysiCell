@@ -1,0 +1,73 @@
+# Observation protocol only. Each record selects a cohort under the shared protocol.
+name: s2_decma1
+default_record: sham
+records:
+  sham: {group: Control, decma1_ug_ml: 0, control: null, ablation_sites: 50}
+  low: {group: G2, decma1_ug_ml: 2.5, control: sham, ablation_sites: 49}
+  intermediate: {group: G3, decma1_ug_ml: 5, control: sham, ablation_sites: 50}
+  high: {group: G4, decma1_ug_ml: 7.5, control: sham, ablation_sites: 50}
+  highest: {group: G5, decma1_ug_ml: 10, control: sham, ablation_sites: 27}
+
+sources:
+  manifest: sources.csv
+  design: guide
+  measurements: source_data
+  time_series: series
+  laser: ablation
+
+protocol:
+  cells: MDCK II NLS
+  island_diameter_um: 1000  # nominal
+  substrate_kPa: 6
+  gel_thickness_um: 75
+  density_per_mm2: [2500, 3200]  # reported range
+  proliferation_inhibitor: mitomycin C
+  wash: calcium- and magnesium-free PBS
+  origin: DECMA-1 or sham medium addition
+  # Workbook labels local to each dose. Archive positions still unverified.
+  islands: [island_1, island_2, island_3, island_4]
+  imaging: {first_min: 90, interval_min: 15, frames: 97}
+  motion_min: [240, 1440]
+  steady_min: [1380, 1440]
+  laser: {window_min: [720, 1260], origin: ablation, interval_s: 1, recoil_window_s: [0, 8]}
+
+# Published means in ascending dose order, including sham. Preserve source units.
+# Directions compare each treatment group mean with the sham mean.
+comparison:
+  order: [sham, low, intermediate, high, highest]
+  replicate: island
+  fluidity:
+    msd: {unit: um^2, window: motion_min, lag_min: [15, 375]}
+    gamma2:
+      unit: dimensionless
+      log_log_fit_lag_min: [150, 375]
+      direction: increase
+      figure_1_row: 76
+      means: [0.56874, 0.67378, 0.95362, 0.94058, 1.09381]
+    self_diffusivity:
+      unit: um^2/h
+      direction: increase
+      figure_1_row: 90
+      means: [12.91791, 20.50158, 45.16843, 48.82774, 77.40270]
+    magnitude_tolerance: null
+  rearrangement:
+    metric: DDM relaxation time
+    inverse_wave_number_um: 17
+    scattering_level: 1/e
+    unit: h
+    direction: decrease
+    figure_1_row: 103
+    means: [2.27769, 1.46571, 1.19636, 1.02291, 1.32058]
+    magnitude_tolerance_h: null
+  shape:
+    metric: Voronoi perimeter / sqrt(area)
+    unit: dimensionless
+    window: steady_min
+    distribution: P(q)
+    figure_1_row: 323
+    means: [3.97722, 3.97239, 4.00704, 4.00279, 3.99832]
+    equivalence_margin: null
+    distribution_tolerance: null
+  force_checks:
+    rms_traction: {unit: Pa, window: steady_min, figure_2_row: 265}
+    initial_recoil: {unit: um/s, window: recoil_window_s, figure_2_row: 150}
