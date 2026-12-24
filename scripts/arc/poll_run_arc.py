@@ -3,8 +3,8 @@
 
 From a workstation that can reach GitHub and SSH to ARC:
 
-    python3 scripts/arc/poll_run_arc.py --ssh-host <arc-ssh-host> --remote-repo ~/PhysiCell --once
-    python3 scripts/arc/poll_run_arc.py --ssh-host <arc-ssh-host> --remote-repo ~/PhysiCell --interval 60
+    python3 scripts/arc/poll_run_arc.py --ssh-host <arc-ssh-host> --once
+    python3 scripts/arc/poll_run_arc.py --ssh-host <arc-ssh-host> --interval 60
 
 From an ARC login node with local Slurm tools:
 
@@ -12,16 +12,16 @@ From an ARC login node with local Slurm tools:
     python3 scripts/arc/poll_run_arc.py --interval 60
 
 The poller never checks out the owner's working tree. Each accepted PR is
-fetched into a temporary git worktree at the listed head SHA. Forks and PRs
+fetched locally and verified against the listed head SHA. Forks and PRs
 authored by anyone other than the allowed owner are skipped and logged.
 The run-arc label is removed before a job starts so a failed or interrupted
 run cannot loop.
 
-When --ssh-host is set, git fetch, SHA checks, the worktree, sbatch, log
-tail, scancel and cleanup all run on the remote ARC host. The worktree is
-created on shared storage next to --remote-repo, not in login-node /tmp,
-because check_gpu.sbatch copies files from the submission directory on a
-compute node.
+When --ssh-host is set, the verified commit is streamed to a fresh directory
+under $HOME on ARC with git archive. ARC does not need a git clone. sbatch,
+the log tail, scancel and cleanup all run over SSH. The stage directory is
+created under $HOME, or under --remote-stage-dir, so compute nodes can read
+the submitted source. Login-node /tmp is not used.
 
 Default job, matching scripts/arc/check_gpu.sbatch:
 
@@ -51,7 +51,6 @@ import argparse
 import json
 import os
 import re
-import secrets
 import shlex
 import shutil
 import signal
@@ -64,7 +63,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_OWNER = "matthewpeterkort"
 DEFAULT_LABEL = "run-arc"
-DEFAULT_REMOTE_REPO = "~/PhysiCell"
 ALLOWED_SCRIPTS = ("check_gpu.sbatch", "run.sbatch", "build_cuda.sbatch")
 VALUE_FLAGS = {
     "--partition",
@@ -276,10 +274,6 @@ def remote_path_expr(path: str) -> str:
     return shlex.quote(path)
 
 
-def default_worktree_root(remote_repo: str) -> str:
-    return remote_repo.rstrip("/") + "-run-arc"
-
-
 def quote_remote_argv(argv: list[str]) -> str:
     return " ".join(shlex.quote(part) for part in argv)
 
@@ -288,8 +282,11 @@ def ssh_script(host: str, script: str) -> list[str]:
     return ["ssh", require_safe_host(host), script]
 
 
-def remote_git(repo: str, args: list[str]) -> str:
-    return f"git -C {remote_path_expr(repo)} {quote_remote_argv(args)}"
+def fetch_pr_head(repo_root: Path, number: int, sha: str) -> None:
+    run(["git", "-C", str(repo_root), "fetch", "--no-tags", "origin", f"pull/{number}/head"])
+    fetched = run(["git", "-C", str(repo_root), "rev-parse", "FETCH_HEAD"]).stdout.strip()
+    if fetched != sha:
+        raise PollError(f"fetched {fetched} but PR head is {sha}")
 
 
 class JobWaiter:
@@ -297,8 +294,7 @@ class JobWaiter:
         self.job: str | None = None
         self.proc: subprocess.Popen[str] | None = None
         self.ssh_host: str | None = None
-        self.remote_repo: str | None = None
-        self.worktree: str | None = None
+        self.stage: str | None = None
 
     def cancel(self) -> None:
         if self.job:
@@ -309,9 +305,9 @@ class JobWaiter:
                 subprocess.run(["scancel", self.job], check=False, capture_output=True)
         if self.proc and self.proc.poll() is None:
             self.proc.terminate()
-        if self.ssh_host and self.remote_repo and self.worktree:
-            remove_remote_worktree(self.ssh_host, self.remote_repo, self.worktree)
-            self.worktree = None
+        if self.ssh_host and self.stage:
+            remove_remote_stage(self.ssh_host, self.stage)
+            self.stage = None
 
 
 WAITER = JobWaiter()
@@ -350,11 +346,9 @@ def submit_and_wait(worktree: Path, command: list[str]) -> tuple[str | None, int
     return job, exit_code, str(log_path)
 
 
-def submit_and_wait_remote(
-    host: str, worktree: str, command: list[str]
-) -> tuple[str | None, int]:
+def submit_and_wait_remote(host: str, stage: str, command: list[str]) -> tuple[str | None, int]:
     remote = (
-        f"cd {remote_path_expr(worktree)} && "
+        f"cd {remote_path_expr(stage)} && "
         f"{quote_remote_argv(['sbatch', '--wait', '--parsable', *command])}"
     )
     proc = subprocess.Popen(
@@ -367,10 +361,7 @@ def submit_and_wait_remote(
 
 
 def add_worktree(repo_root: Path, number: int, sha: str) -> Path:
-    run(["git", "-C", str(repo_root), "fetch", "--no-tags", "origin", f"pull/{number}/head"])
-    fetched = run(["git", "-C", str(repo_root), "rev-parse", "FETCH_HEAD"]).stdout.strip()
-    if fetched != sha:
-        raise PollError(f"fetched {fetched} but PR head is {sha}")
+    fetch_pr_head(repo_root, number, sha)
     destination = Path(tempfile.mkdtemp(prefix=f"physicell-run-arc-{number}-"))
     try:
         run(["git", "-C", str(repo_root), "worktree", "add", "--detach", str(destination), sha])
@@ -388,32 +379,50 @@ def ssh_checked(host: str, script: str) -> str:
     return result.stdout.strip()
 
 
-def resolve_remote_path(host: str, path: str, *, create: bool = False) -> str:
-    expr = remote_path_expr(path)
-    script = f"mkdir -p {expr} && cd {expr} && pwd" if create else f"cd {expr} && pwd"
-    resolved = ssh_checked(host, script)
-    if not resolved.startswith("/") or not SAFE_PATH.fullmatch(resolved):
-        raise PollError(f"could not resolve remote path {path!r}")
-    return resolved
+def create_remote_stage(host: str, stage_dir: str) -> str:
+    if stage_dir:
+        root = remote_path_expr(stage_dir)
+        script = f"mkdir -p {root} && mktemp -d {root}/.physicell-run-arc-XXXXXX"
+    else:
+        script = 'mktemp -d "$HOME/.physicell-run-arc-XXXXXX"'
+    destination = ssh_checked(host, script)
+    if not destination.startswith("/") or not SAFE_PATH.fullmatch(destination):
+        raise PollError(f"could not create remote stage directory: {destination!r}")
+    return destination
 
 
-def add_remote_worktree(host: str, remote_repo: str, worktree_root: str, number: int, sha: str) -> str:
-    ssh_checked(host, remote_git(remote_repo, ["fetch", "--no-tags", "origin", f"pull/{number}/head"]))
-    fetched = ssh_checked(host, remote_git(remote_repo, ["rev-parse", "FETCH_HEAD"]))
-    if fetched != sha:
-        raise PollError(f"fetched {fetched} but PR head is {sha}")
-    ssh_checked(host, f"mkdir -p {remote_path_expr(worktree_root)}")
-    destination = f"{worktree_root.rstrip('/')}/pr-{number}-{sha[:12]}-{secrets.token_hex(4)}"
+def stream_archive(host: str, sha: str, stage: str) -> None:
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise PollError(f"refusing to archive invalid SHA {sha!r}")
+    archive = subprocess.Popen(
+        ["git", "-C", str(ROOT), "archive", "--format=tar", sha],
+        stdout=subprocess.PIPE,
+    )
     try:
-        ssh_checked(
-            host,
-            remote_git(remote_repo, ["worktree", "add", "--detach", destination, sha]),
+        extract = subprocess.run(
+            ssh_script(host, f"tar -C {remote_path_expr(stage)} -xf -"),
+            stdin=archive.stdout,
+            check=False,
+            capture_output=True,
         )
-        checked = ssh_checked(host, remote_git(destination, ["rev-parse", "HEAD"]))
-        if checked != sha:
-            raise PollError(f"worktree HEAD {checked} does not match {sha}")
+    finally:
+        if archive.stdout is not None:
+            archive.stdout.close()
+        archive.wait()
+    if archive.returncode:
+        raise PollError(f"git archive failed for {sha}")
+    if extract.returncode:
+        detail = (extract.stderr or extract.stdout or b"").decode("utf-8", "replace").strip()
+        raise PollError(detail or f"remote tar extract failed in {stage}")
+
+
+def stage_remote_commit(host: str, stage_dir: str, number: int, sha: str) -> str:
+    fetch_pr_head(ROOT, number, sha)
+    destination = create_remote_stage(host, stage_dir)
+    try:
+        stream_archive(host, sha, destination)
     except Exception:
-        remove_remote_worktree(host, remote_repo, destination)
+        remove_remote_stage(host, destination)
         raise
     return destination
 
@@ -428,27 +437,17 @@ def remove_worktree(repo_root: Path, destination: Path) -> None:
     subprocess.run(["git", "-C", str(repo_root), "worktree", "prune"], check=False, capture_output=True)
 
 
-def remove_remote_worktree(host: str, remote_repo: str, destination: str) -> None:
-    subprocess.run(
-        ssh_script(host, remote_git(remote_repo, ["worktree", "remove", "--force", destination])),
-        check=False,
-        capture_output=True,
-    )
+def remove_remote_stage(host: str, destination: str) -> None:
     subprocess.run(
         ssh_script(host, f"rm -rf -- {remote_path_expr(destination)}"),
         check=False,
         capture_output=True,
     )
-    subprocess.run(
-        ssh_script(host, remote_git(remote_repo, ["worktree", "prune"])),
-        check=False,
-        capture_output=True,
-    )
 
 
-def remote_tail(host: str, worktree: str, job: str | None, lines: int) -> str:
+def remote_tail(host: str, stage: str, job: str | None, lines: int) -> str:
     name = f"slurm-{job}.out" if job else "slurm.out"
-    path = f"{worktree.rstrip('/')}/{name}"
+    path = f"{stage.rstrip('/')}/{name}"
     script = (
         f"if [ -f {remote_path_expr(path)} ]; then "
         f"tail -n {int(lines)} {remote_path_expr(path)}; "
@@ -520,12 +519,9 @@ def process_pr(args: argparse.Namespace, repo_owner: str, repo: str, summary: di
     status = "failed"
     try:
         if args.ssh_host:
-            worktree = add_remote_worktree(
-                args.ssh_host, args.remote_repo, args.remote_worktree_root, number, sha
-            )
+            worktree = stage_remote_commit(args.ssh_host, args.remote_stage_dir, number, sha)
             WAITER.ssh_host = args.ssh_host
-            WAITER.remote_repo = args.remote_repo
-            WAITER.worktree = worktree
+            WAITER.stage = worktree
             log(f"PR #{number}: submitting {' '.join(command)} from {args.ssh_host}:{worktree}")
             job, exit_code = submit_and_wait_remote(args.ssh_host, worktree, command)
             output = remote_tail(args.ssh_host, worktree, job, args.tail)
@@ -546,10 +542,10 @@ def process_pr(args: argparse.Namespace, repo_owner: str, repo: str, summary: di
         WAITER.job = None
         if worktree is not None:
             if args.ssh_host:
-                remove_remote_worktree(args.ssh_host, args.remote_repo, str(worktree))
+                remove_remote_stage(args.ssh_host, str(worktree))
             else:
                 remove_worktree(ROOT, Path(worktree))
-        WAITER.worktree = None
+        WAITER.stage = None
 
     comment(
         repo,
@@ -588,14 +584,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="ARC SSH host; when set, submit remotely instead of using local sbatch",
     )
     parser.add_argument(
-        "--remote-repo",
-        default=os.environ.get("RUN_ARC_REMOTE_REPO", DEFAULT_REMOTE_REPO),
-        help="ARC checkout used for fetch and worktrees (default: ~/PhysiCell)",
-    )
-    parser.add_argument(
-        "--remote-worktree-root",
-        default=os.environ.get("RUN_ARC_REMOTE_WORKTREE_ROOT", ""),
-        help="shared-storage directory for remote worktrees (default: <remote-repo>-run-arc)",
+        "--remote-stage-dir",
+        default=os.environ.get("RUN_ARC_REMOTE_STAGE_DIR", ""),
+        help="shared-storage parent for remote stage directories (default: $HOME)",
     )
     parser.add_argument("--mode", choices=("all", "single", "kernels"), help="default check_gpu.sbatch mode")
     parser.add_argument("--partition", help="default Slurm partition override")
@@ -608,15 +599,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--tail must be at least 1")
     if args.ssh_host:
         require_safe_host(args.ssh_host)
-        remote_path_expr(args.remote_repo)
-        if not args.remote_worktree_root:
-            args.remote_worktree_root = default_worktree_root(args.remote_repo)
-        remote_path_expr(args.remote_worktree_root)
+        if args.remote_stage_dir:
+            remote_path_expr(args.remote_stage_dir)
     return args
 
 
 def require_tools(ssh_host: str | None = None) -> None:
-    needed = ("gh", "ssh") if ssh_host else ("gh", "git", "sbatch")
+    needed = ("gh", "git", "ssh") if ssh_host else ("gh", "git", "sbatch")
     missing = [name for name in needed if shutil.which(name) is None]
     if missing:
         raise SystemExit("missing required commands: " + ", ".join(missing))
@@ -628,13 +617,7 @@ def main(argv: list[str] | None = None) -> int:
     repo_owner, repo = repo_info(args.repo)
     if not args.allowed_owner:
         args.allowed_owner = repo_owner or DEFAULT_OWNER
-    if args.ssh_host:
-        args.remote_repo = resolve_remote_path(args.ssh_host, args.remote_repo)
-        args.remote_worktree_root = resolve_remote_path(
-            args.ssh_host, args.remote_worktree_root, create=True
-        )
     WAITER.ssh_host = args.ssh_host or None
-    WAITER.remote_repo = args.remote_repo if args.ssh_host else None
 
     stopping = False
 

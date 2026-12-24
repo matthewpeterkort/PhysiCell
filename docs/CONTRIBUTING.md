@@ -60,10 +60,10 @@ export NVCC_FLAGS="-O3 -std=c++20 -arch=sm_86"
 sbatch --partition=gpu --gpus=a40:1 scripts/arc/check_gpu.sbatch single
 ```
 
-To submit those checks from a workstation that has `gh` and SSH access to ARC, poll owner pull requests labeled `run-arc` with [`scripts/arc/poll_run_arc.py`](../scripts/arc/poll_run_arc.py). The remote checkout must already exist, and the temporary worktree is created beside it on shared storage so the compute node can read the submitted source.
+To submit those checks from a workstation that has `gh`, `git` and SSH access to ARC, poll owner pull requests labeled `run-arc` with [`scripts/arc/poll_run_arc.py`](../scripts/arc/poll_run_arc.py). The poller fetches the pull request locally, streams that commit to a temporary directory under `$HOME` on ARC, and submits from there. ARC does not need a git clone.
 
 ```sh
-python3 scripts/arc/poll_run_arc.py --ssh-host <arc-ssh-host> --remote-repo ~/PhysiCell --once
+python3 scripts/arc/poll_run_arc.py --ssh-host <arc-ssh-host> --once
 ```
 
 On an ARC login node with local Slurm tools, omit `--ssh-host`. The script skips forks and other authors, checks out the head SHA in a temporary worktree, and posts the Slurm result on the pull request. An owner can override the default `check_gpu.sbatch` job with an `arc-run:` line or `arc-run` fenced block in the pull request body or an owner comment. The script header lists the accepted syntax.
