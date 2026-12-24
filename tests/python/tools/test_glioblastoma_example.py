@@ -1,4 +1,4 @@
-"""Check the notebook's input provenance and spatial summaries without a GPU."""
+"""Check the glioblastoma example's input provenance and spatial summaries without a GPU."""
 
 import json
 from hashlib import sha256
@@ -91,9 +91,7 @@ def test_daily_counts_match_projected_cells():
 
 def test_pyvista_day21_matches_reconstructed_seed17():
     pv = pytest.importorskip("pyvista")
-    from examples.glioblastoma.view import DAY_21, central_slab
-
-    cloud = pv.read(DAY_21)
+    cloud = pv.read(RESULTS / "pbt025-day21.vtp")
     measurements = json.loads((RESULTS / "measurements.json").read_text())
     view = measurements["pbt025"]["day21_view"]
     assert cloud.field_data["simulation_time"][0] == pytest.approx(30240, abs=0.005)
@@ -108,7 +106,9 @@ def test_pyvista_day21_matches_reconstructed_seed17():
     np.testing.assert_array_equal(
         np.unique(cloud["cell_type"], return_counts=True)[1], [view["cells"] - 300, 100, 100, 100]
     )
-    slab = central_slab(cloud)
+    half_widths_um = np.array([240, 160, 20])
+    mask = (np.abs(cloud.points) <= half_widths_um).all(axis=1)
+    slab = cloud.extract_points(mask, adjacent_cells=False)
     assert slab.n_points == view["slab_cells"]
     assert np.count_nonzero(slab["cell_type"] != 0) == view["slab_car_t"]
     assert (np.abs(slab.points) <= [240, 160, 20]).all()

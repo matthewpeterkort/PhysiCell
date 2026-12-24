@@ -2,7 +2,7 @@
 
 This page records results from the retired compiled model. For the original model and engine, use [the archived revision](https://github.com/matthewpeterkort/PhysiCell/tree/7cffbe190729821be9cd7bc2e7affdc9510ece44). The current YAML demo uses built-in attacks and different death rules.
 
-The [executed notebook](../examples/glioblastoma/glioblastoma.ipynb) compares the CUDA model with [Li et al., Table 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC12873299/#Tab1) for one tissue, PBT025. The tissue projections use the archived 21.5 µm synthetic demo. The timing benchmarks use the same synthetic input at an 18 µm spring break distance. Use the [reconstructed tissue](../examples/glioblastoma/README.md#reconstruct-the-mixed-tissue) for the paper comparison.
+The [archived notebook](https://github.com/matthewpeterkort/PhysiCell/blob/7c0d5602a5cbb17919d35ffb86dec6d6cb85df7a/examples/glioblastoma/glioblastoma.ipynb) compares the CUDA model with [Li et al., Table 1](https://pmc.ncbi.nlm.nih.gov/articles/PMC12873299/#Tab1) for one tissue, PBT025. The tissue projections use the archived 21.5 µm synthetic demo. The timing benchmarks use the same synthetic input at an 18 µm spring break distance. Use the [reconstructed tissue](../examples/glioblastoma/README.md#reconstruct-the-mixed-tissue) for the paper comparison.
 
 ## Day-21 endpoint
 

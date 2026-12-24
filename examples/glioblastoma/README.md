@@ -10,9 +10,9 @@ compiled oxygen callback.
 The plots, measurements, and paper comparison below are **archived**
 results from the retired compiled model. Use [the archived revision](https://github.com/matthewpeterkort/PhysiCell/tree/7cffbe190729821be9cd7bc2e7affdc9510ece44) to reproduce them.
 
-[Open the executed notebook](glioblastoma.ipynb) to compare two CAR T-cell schedules over 21 simulated days. You can [rerun the analysis](#rerun-the-analysis) on a laptop using the saved trials.
+The [archived notebook](https://github.com/matthewpeterkort/PhysiCell/blob/7c0d5602a5cbb17919d35ffb86dec6d6cb85df7a/examples/glioblastoma/glioblastoma.ipynb) compares two CAR T-cell schedules over 21 simulated days using the [saved trials](results/pbt025.csv).
 
-[![PyVista rendering of the reconstructed tissue on day 21 and a magnified 40 µm central slab](results/pbt025-day21.png)](glioblastoma.ipynb)
+[![PyVista rendering of the reconstructed tissue on day 21 and a magnified 40 µm central slab](results/pbt025-day21.png)](#inspect-the-tissue-in-3d)
 
 **Day 21, simultaneous dosing, seed 17, 21.5 µm spring break distance.** The left panel shows all 66,421 cell centers in the reconstructed PBT025 tissue. The right panel looks down through the central 40 µm. Teal marks live marker-positive tissue, gray marker-negative tissue, gold dying tissue and red CAR T cells. [Explore the 3D data](#inspect-the-tissue-in-3d).
 
@@ -85,41 +85,28 @@ The 21-day synthetic A100 run used seed 17. Its 23 snapshot sets include the ini
 
 ### Where the A100 spent time
 
-In a separate one-hour trace with output disabled, Nsight Systems recorded 60,055 kernel launches. Mechanics used 42.4% of summed kernel time and the three diffusion sweeps used 26.9%. Secretion and uptake used 7.3%, fixed field boundaries 8.5% and the three CAR T contact passes 3.2%. Ordered mechanics and the oxygen rule also contribute to this model's cost. The [notebook](glioblastoma.ipynb) breaks out the remaining work. Process timings above come from untraced runs.
+In a separate one-hour trace with output disabled, Nsight Systems recorded 60,055 kernel launches. Mechanics used 42.4% of summed kernel time and the three diffusion sweeps used 26.9%. Secretion and uptake used 7.3%, fixed field boundaries 8.5% and the three CAR T contact passes 3.2%. Ordered mechanics and the oxygen rule also contribute to this model's cost. The archived notebook breaks out the remaining work. Process timings above come from untraced runs.
 
-## Rerun the analysis
+## Archived data
 
-From the repository root, create the environment if needed and open the notebook. The notebook extra includes PyVista.
-
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -e '.[notebook]'
-.venv/bin/python -m jupyterlab examples/glioblastoma/glioblastoma.ipynb
-```
-
-The notebook reads the [daily observations](results/daily.csv), [projected counts and CAR T coordinates](results/maps.npz), [PBT025 trials](results/pbt025.csv), [3D frame](results/pbt025-day21.vtp) and [measurements](results/measurements.json). The measurements include the [build hash](../../docs/CONTRIBUTING.md#gpu-checks-on-arc), input hashes, compiler flags and individual trials. The plots run without CUDA or network access.
+The archive includes the [daily observations](results/daily.csv), [projected counts and CAR T coordinates](results/maps.npz), [PBT025 trials](results/pbt025.csv), [3D frame](results/pbt025-day21.vtp) and [measurements](results/measurements.json). The measurements include the [build hash](../../docs/CONTRIBUTING.md#gpu-checks-on-arc), input hashes, compiler flags and individual trials.
 
 ## Inspect the tissue in 3D
 
-From the repository root, install the visualization extra and launch the [desktop viewer](view.py) in a local graphical session. The viewer opens the bundled day-21 frame without Jupyter, CUDA or a new simulation. If you already have `.venv`, start with the install command.
+Open the [day-21 point cloud](results/pbt025-day21.vtp) in ParaView, click **Apply**, and color by `cell_type`. To use PyVista, [install the visualization extra](../../docs/user-guide.md#inspect-a-snapshot-in-3d) and run this code from the repository root.
 
-```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -e '.[viz]'
-.venv/bin/python examples/glioblastoma/view.py
+```python
+import pyvista as pv
+
+cells = pv.read("examples/glioblastoma/results/pbt025-day21.vtp")
+cells.plot(scalars="cell_type", render_points_as_spheres=True)
 ```
 
-- Switch between **Full tissue** and **Central slab**. Add `--slab` to open directly on the slab.
-- Check any combination of populations. The sidebar shows each population's count in the active view and how many cells are visible. Selections carry over between tabs. Add `--color-by cell_type` to group all tissue together while keeping the CAR T types separate.
-- Right-click a cell to inspect its ID, type, coordinates, radius, death flag, and tumor marker status where available. Left-drag to rotate, scroll to zoom, and Shift + left-drag to pan. Press `r` to reset the camera or `q` to close.
+The [archived viewer](https://github.com/matthewpeterkort/PhysiCell/blob/7c0d5602a5cbb17919d35ffb86dec6d6cb85df7a/examples/glioblastoma/view.py) shows how the two views above were rendered.
 
-Pass a different exported frame as a positional argument, for example `.venv/bin/python examples/glioblastoma/view.py day21.vtp`.
+The point cloud contains the scheduled day-21 cell positions, radii, IDs, types, death flags and a derived marker flag from a simultaneous seed-17 run on one A40 at 21.5 µm. It retains 23,231 of 37,110 marker-positive cells, including those awaiting removal (37.40% removed). The central view selects the 950 cells with centers inside a 480 × 320 × 40 µm box. The white regions show gaps between visible cells in that selection.
 
-In the notebook, find **What does the reconstructed tissue look like in 3D?** Set `interactive = True` and rerun that cell to rotate and zoom in Jupyter. GitHub displays the saved camera views. You can also open the [VTK point cloud](results/pbt025-day21.vtp) directly in ParaView.
-
-The file contains the scheduled day-21 cell positions, radii, IDs, types, death flags and a derived marker flag from a simultaneous seed-17 run on one A40 at 21.5 µm. It retains 23,231 of 37,110 marker-positive cells, including those awaiting removal (37.40% removed). The central view selects the 950 cells with centers inside a 480 × 320 × 40 µm box. The white regions show gaps between visible cells in that selection.
-
-To export your own frame after [running the reconstruction](#reconstruct-the-mixed-tissue), use the [PyVista extra](../../docs/user-guide.md#inspect-a-snapshot-in-3d) or the notebook environment. Replace the manifest path with the frame you want to inspect.
+To export your own frame after [running the reconstruction](#reconstruct-the-mixed-tissue), use the [PyVista extra](../../docs/user-guide.md#inspect-a-snapshot-in-3d). Replace the manifest path with the frame you want to inspect.
 
 ```python
 from physicell import Snapshot

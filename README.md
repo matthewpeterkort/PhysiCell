@@ -35,7 +35,7 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -e .
 ```
 
-Try the [Python interface](docs/user-guide.md#python-interface) or open the bundled day-21 glioblastoma snapshot in the [local 3D viewer](examples/glioblastoma/README.md#inspect-the-tissue-in-3d).
+Try the [Python interface](docs/user-guide.md#python-interface) or open the bundled day-21 glioblastoma snapshot with [ParaView or PyVista](examples/glioblastoma/README.md#inspect-the-tissue-in-3d).
 
 ## Validation and citation
 

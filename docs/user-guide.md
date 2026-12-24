@@ -310,14 +310,14 @@ Use the individual column and substrate methods for large runs. Opening a manife
 
 ### Inspect a snapshot in 3D
 
-After [creating the virtual environment](#install), install [PyVista](https://docs.pyvista.org/) and open a saved 3D frame without running a simulation.
+Open the [day-21 glioblastoma frame](../examples/glioblastoma/results/pbt025-day21.vtp) directly in ParaView. To inspect it with [PyVista](https://docs.pyvista.org/), [create the virtual environment](#install) and run these commands from the repository root.
 
 ```sh
 .venv/bin/python -m pip install -e '.[viz]'
-.venv/bin/python examples/glioblastoma/view.py
+.venv/bin/python -c 'import pyvista as pv; pv.read("examples/glioblastoma/results/pbt025-day21.vtp").plot(scalars="cell_type")'
 ```
 
-The [glioblastoma example](../examples/glioblastoma/README.md#inspect-the-tissue-in-3d) covers camera controls and Jupyter. For your own simulation, load a saved snapshot in the same environment.
+The [glioblastoma example](../examples/glioblastoma/README.md#inspect-the-tissue-in-3d) describes the cell data and central slab. For your own simulation, load a saved snapshot in the same environment.
 
 ```python
 import pyvista as pv

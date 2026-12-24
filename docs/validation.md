@@ -4,7 +4,7 @@ The checks answer three different questions. Does the code preserve the data it 
 
 ## Glioblastoma model
 
-The [notebook](../examples/glioblastoma/glioblastoma.ipynb) uses different inputs for the paper comparison and the synthetic benchmark.
+The [archived notebook](https://github.com/matthewpeterkort/PhysiCell/blob/7c0d5602a5cbb17919d35ffb86dec6d6cb85df7a/examples/glioblastoma/glioblastoma.ipynb) uses different inputs for the paper comparison and the synthetic benchmark.
 
 - The [PBT025 comparison](glioblastoma-validation.md) measures removal among 37,110 initially marker-positive cells. The [ten-seed results](../examples/glioblastoma/results/pbt025.csv) include two dose schedules, a shuffled control, and a separate two-hour CPU and CUDA check.
 - The [daily counts](../examples/glioblastoma/results/daily.csv) and [tissue projections](../examples/glioblastoma/results/maps.npz) describe the default synthetic run. The [performance comparison](../examples/glioblastoma/README.md#performance) separates the measured one-hour CPU speedup from the 21-day CPU projection.
