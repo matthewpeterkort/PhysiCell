@@ -2,8 +2,9 @@
 
 import argparse
 import hashlib
+import json
 from copy import deepcopy
-from math import tau
+from math import isfinite, tau
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -179,7 +180,44 @@ def experiment(path=EXPERIMENT):
     return data
 
 
-def model_from_image(image, mask, seed, data):
+def read_measurement(path, density, island, field):
+    """Read one independent measurement and retain its origin in the native input."""
+    record = read_input(path, whole=True)
+    if (record.get("density"), record.get("island")) != (density, island):
+        raise ValueError(f"{path} does not match {density} {island}")
+    for key in ("source", "method", "uncertainty"):
+        if not isinstance(record.get(key), str) or not record[key].strip():
+            raise ValueError(f"{path} needs a nonempty {key}")
+    keys = {"density", "island", "source", "method", "uncertainty", field}
+    if field == "opening_loads":
+        keys.add("time_min")
+        if type(record.get("time_min")) not in (int, float) or record["time_min"] != 0:
+            raise ValueError("Opening loads require time_min = 0")
+    if set(record) != keys or record[field] is None:
+        raise ValueError(f"Expected only the provenance fields and {field} in {path}")
+    values = record.pop(field)
+    record["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return values, f"# {field} {json.dumps(record, sort_keys=True)}\n"
+
+
+def apply_opening_loads(rows, loads):
+    """Require a complete mapping to the registered opening cells in baseline order."""
+    if not isinstance(loads, list) or len(loads) != len(rows):
+        raise ValueError("Expected one opening load per registered cell")
+    for i, (row, entry) in enumerate(zip(rows, loads, strict=True)):
+        if not isinstance(entry, dict) or set(entry) != {"position_um", "plate_traction_pN"}:
+            raise ValueError(f"Expected position_um and plate_traction_pN for cell {i}")
+        position = entry["position_um"]
+        if (not isinstance(position, list) or any(type(x) not in (float, int, str) for x in position)
+                or list(map(float, position)) != row["position_um"]):
+            raise ValueError(f"Opening load position does not match registered cell {i}")
+        load = entry["plate_traction_pN"]
+        if type(load) not in (float, int) or not isfinite(load) or load < 0:
+            raise ValueError(f"Expected finite nonnegative plate_traction_pN for cell {i}")
+        row["plate_traction_pN"] = load
+
+
+def model_from_image(image, mask, seed, data, *, coating=None, opening_loads=None):
     protocol, cfg = data["protocol"], data["observation"]
     model = deepcopy(data["model"])
     fraction = protocol["bundled_fraction"]
@@ -187,9 +225,13 @@ def model_from_image(image, mask, seed, data):
         raise ValueError("Expected a fraction in [0, 1] and a positive reference area")
     cells, radius = opening_geometry(image, mask, cfg, protocol["registration"])
     model["finite_voronoi"]["radius_um"] = radius
-    x, y = np.average(cells[:, :2], axis=0, weights=cells[:, 2])
-    model["plate_surface"]["coating_disk"].update(center_x_um=float(x), center_y_um=float(y),
-                                                   radius_um=float(np.sqrt(cells[:, 2].sum() / np.pi)))
+    if coating is None:
+        x, y = np.average(cells[:, :2], axis=0, weights=cells[:, 2])
+        coating = dict(center_x_um=float(x), center_y_um=float(y),
+                       radius_um=float(np.sqrt(cells[:, 2].sum() / np.pi)))
+    elif not isinstance(coating, dict) or set(coating) != {"center_x_um", "center_y_um", "radius_um"}:
+        raise ValueError("Expected only center_x_um, center_y_um and radius_um for the coating disk")
+    model["plate_surface"]["coating_disk"].update(coating)
     model["options"]["random_seed"] = seed
     ordinary, bundled = model["cell_definitions"]
     state, angle = [np.random.default_rng(s) for s in np.random.SeedSequence(seed).spawn(2)]
@@ -206,30 +248,46 @@ def model_from_image(image, mask, seed, data):
         speed = phenotype["motility"]["speed"] * area / protocol["migration_reference_area_um2"]
         rows.append(dict(position_um=[x, y, 0], cell_type=definition["name"], volume_um3=area * height,
                          behaviors={"migration speed": speed}, motility_angle_rad=float(heading)))
+    if opening_loads is not None:
+        apply_opening_loads(rows, opening_loads)
     model["initial_conditions"] = {"cell_positions": {"enabled": True, "cells": rows}}
     result = Model(settings=model)
     result.validate()
     return result
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archives", type=Path, help="Directory containing the Figshare ZIP downloads")
     parser.add_argument("density", choices=("low", "high"))
     parser.add_argument("island")
     parser.add_argument("seed", type=int)
     parser.add_argument("output", type=Path, help="Resolved native input for project_gpu")
-    parser.add_argument("--experiment", default=EXPERIMENT, help="experiment.yaml or experiment.yaml#control")
-    args = parser.parse_args()
-    data = experiment(args.experiment)
+    parser.add_argument("--experiment", help="experiment.yaml or experiment.yaml#control")
+    parser.add_argument("--coating", type=Path, help="Independent coating disk YAML for a development island")
+    parser.add_argument("--opening-loads", type=Path, help="Independent per-cell basal loads at minute zero")
+    args = parser.parse_args(argv)
+    measured = args.coating or args.opening_loads
+    if measured and args.experiment:
+        parser.error("Measurement controls require the shared baseline experiment")
+    data = experiment(args.experiment or EXPERIMENT)
     protocol = data["protocol"]
+    if measured and args.island not in protocol["development"]:
+        parser.error("Independent measurements are restricted to development islands")
     if args.island not in protocol["development"] + protocol["reserved"] or args.seed not in protocol["seeds"]:
         parser.error("Choose an island and seed listed in the experiment protocol")
+    provenance = ""
+    coating = loads = None
+    if args.coating:
+        coating, provenance = read_measurement(args.coating, args.density, args.island, "coating_disk")
+    if args.opening_loads:
+        loads, header = read_measurement(args.opening_loads, args.density, args.island, "opening_loads")
+        provenance += header
     archive = data["sources"]["files"][args.density]
     image, mask = opening_images(args.archives / archive["name"], args.island, archive)
-    model = model_from_image(image, mask, args.seed, data)
+    model = model_from_image(image, mask, args.seed, data, coating=coating, opening_loads=loads)
     args.output.parent.mkdir(exist_ok=True, parents=True)
-    args.output.write_text(model.to_yaml())
+    args.output.write_text(provenance + model.to_yaml())
 
 
 if __name__ == "__main__":
