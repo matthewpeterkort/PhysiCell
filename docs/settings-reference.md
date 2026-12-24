@@ -616,24 +616,24 @@ For each block, define H(A) = Aⁿ / (Aⁿ + Aₕⁿ). The exponent n is
 `area_hill`, and Aₕ is `half_area_um2`. Both must be positive.
 All fractions lie in [0, 1]. Both drag ratios are nonnegative.
 
-* `basal_fibers` uses the cell's current Voronoi area. For basal fraction b,
+- `basal_fibers` uses the cell's current Voronoi area. For basal fraction b,
   the recruited fraction is r = b + (1 − b) H(A). Multiplying r by the
   plate capacity gives the available force. The plate continues to own
   its relaxation, coating dependence and split at division. Recruitment
   reacts immediately to the current shape.
-* The model reserves the edge fraction times the exposed fraction of
+- The model reserves the edge fraction times the exposed fraction of
   perimeter before allocating any other force. Opposing arc normals can
   cancel. The crawling force along the preferred direction is the smaller
   of drag times preferred speed and `polar_fraction` of the unreserved
   force. The recorded `motility_vector` still holds the desired velocity.
   Omitting the fiber block restores the original uncapped motility.
-* A fraction r times `aligned_fraction` of the remainder is available for
+- A fraction r times `aligned_fraction` of the remainder is available for
   opposing pulls along polarity. The rest is isotropic. If there is no
   preferred direction, all remaining load is isotropic. Equal opposing
   pulls have no net effect on center motion. The [MDCK comparison](../examples/epithelial_mechanics/mdck_islands/README.md)
   places them at separate points on the gel. The model does not track
   individual actin filaments or predict their assembly time.
-* `anchorage` computes local mean area B from the cell itself and nearby
+- `anchorage` computes local mean area B from the cell itself and nearby
   cells. A neighbor at distance d less than 2R has weight
   (1 − d²/(4R²))². The self weight is 1. Let c and e denote
   `crowded_drag_ratio` and `edge_drag_ratio`, and f the exposed fraction

@@ -14,7 +14,10 @@ source "$checkout/scripts/arc/environment.sh"
 
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONUNBUFFERED=1
-export NVCC_FLAGS="${NVCC_FLAGS:--O3 -std=c++20 -arch=sm_80}"
+# The CLI and the Python extension share one set of objects per precision.
+export CXXFLAGS="${CXXFLAGS:--O3 -std=c++20} -fPIC"
+export NVCC_FLAGS="${NVCC_FLAGS:--O3 -std=c++20 -arch=sm_80} -Xcompiler=-fPIC"
+export PYTHON_CFLAGS='$(PYTHON_LIMITED_FLAGS)'
 export KOKKOS_ARCH="${KOKKOS_ARCH:-AMPERE80}"
 mode=${1:-all}
 if [[ -z ${GTEST_SRC:-} && -f "$checkout/build/googletest-src/googletest/include/gtest/gtest.h" ]]; then
@@ -35,7 +38,10 @@ cleanup() {
     exit "$status"
 }
 trap cleanup EXIT
-cp -R \
+trap 'exit 143' TERM
+trap 'exit 130' INT
+export TMPDIR="$work" CUDA_CACHE_PATH="$work/cuda-cache"
+cp -Rp \
     "$checkout/Makefile" \
     "$checkout/make" \
     "$checkout/pyproject.toml" \
@@ -46,14 +52,14 @@ cp -R \
     "$checkout/examples" \
     "$work/"
 cd "$work"
-export PYTHONPATH="$PWD/python:${PYTHONPATH:-}"
+export PYTHONPATH="$PWD/python:$PWD/tests/python:${PYTHONPATH:-}"
 build_id=$(find Makefile make src -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
 
 printf 'GPU checks for Slurm job %s, source %s\n' "$SLURM_JOB_ID" "$build_id"
 
 case "$mode" in
-    all) suites=(check-models check-gpu check-gpu-memcheck check-multi-gpu) ;;
-    single) suites=(check-models check-gpu check-gpu-memcheck) ;;
+    all) suites=(check-models check-gpu-with-bindings check-gpu-memcheck check-multi-gpu) ;;
+    single) suites=(check-models check-gpu-with-bindings check-gpu-memcheck) ;;
     kernels) suites=(check-models) ;;
     *) echo "Usage: sbatch scripts/arc/check_gpu.sbatch [all|single|kernels]" >&2; exit 2 ;;
 esac
