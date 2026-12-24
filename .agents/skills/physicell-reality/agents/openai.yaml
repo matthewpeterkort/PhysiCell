@@ -1,7 +1,7 @@
 interface:
   display_name: "PhysiCell reality check"
   short_description: "Audit a named assay from inputs to outcomes"
-  default_prompt: "Use $physicell-reality to audit the named assay inside the current task contract and report remaining gaps."
+  default_prompt: "Use $physicell-reality to audit the named assay and report remaining gaps."
 
 policy:
   allow_implicit_invocation: false

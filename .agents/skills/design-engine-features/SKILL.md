@@ -5,10 +5,6 @@ description: Design, implement, or review PhysiCell engine changes that affect m
 
 # Design PhysiCell engine features
 
-Follow the [task contract](../../../AGENTS.md). Stay inside the current
-task's goal, allowed paths, and size cap. If a dependency falls outside
-that contract, stop and report it.
-
 Translate the requested behavior into an engine contract. Keep the scheduler
 responsible for when work runs. Give each stateful feature a named type that
 owns its transitions and preserves its invariants.
