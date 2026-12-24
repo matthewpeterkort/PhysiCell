@@ -125,7 +125,11 @@
     },
     "PlateSurface": {
       "type": "object",
-      "properties": {"stiffness_kPa": {"type": "number"}, "ligand_sites_per_um2": {"type": "number"}},
+      "properties": {
+        "stiffness_kPa": {"type": "number"},
+        "ligand_sites_per_um2": {"type": "number"},
+        "coating_disk": {"$ref": "well-v1.schema.json#/definitions/CoatingDisk"}
+      },
       "required": ["stiffness_kPa", "ligand_sites_per_um2"],
       "additionalProperties": false
     },
