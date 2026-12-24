@@ -65,6 +65,33 @@ case "$mode" in
     *) echo "Usage: sbatch scripts/arc/check_gpu.sbatch [all|single|kernels]" >&2; exit 2 ;;
 esac
 
+# Poller submissions may inherit a bare login Python. Use the same interpreter
+# for pytest and the extension headers, without installing into the login env.
+select_python() {
+    local candidate
+    local -a candidates
+    if [[ -n ${PYTHON:-} ]]; then
+        candidates=("$PYTHON")
+    else
+        mapfile -t candidates < <(type -aP python3)
+        candidates+=("$checkout/.venv/bin/python")
+    fi
+    for candidate in "${candidates[@]}"; do
+        if "$candidate" -c 'import sys, jsonschema, numpy, pytest, yaml
+sys.exit(sys.version_info < (3, 10) or pytest.version_tuple < (8,))' 2>/dev/null; then
+            export PYTHON="$candidate"
+            return
+        fi
+    done
+
+    echo "Creating a job-local test environment. For offline jobs, export PYTHON with .[test] installed."
+    "${PYTHON:-python3}" -m venv "$work/.venv"
+    export PYTHON="$work/.venv/bin/python"
+    "$PYTHON" -m pip install -q '.[test]'
+}
+select_python
+echo "GPU check Python: $PYTHON"
+
 jobs=${SLURM_CPUS_PER_TASK:-1}
 for precision in fp64 fp32; do
     for suite in "${suites[@]}"; do
