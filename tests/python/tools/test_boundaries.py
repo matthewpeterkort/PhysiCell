@@ -192,3 +192,20 @@ def test_explicit_replacement_cannot_change_parameter_units(tmp_path):
     path.write_text(yaml.safe_dump(profile))
     with pytest.raises(ValueError, match="influx.*matching units"):
         list(study.with_profile(path).resolve())
+
+
+@pytest.mark.parametrize(("owner", "limit"), [("simulation/new.h", 20), ("simulation/population/state.h", 31)])
+def test_direct_header_dependencies(tmp_path, owner, limit):
+    header = tmp_path / owner
+    header.parent.mkdir(parents=True)
+    dependencies = [tmp_path / f"dep{i}.h" for i in range(limit + 1)]
+    for path in dependencies:
+        path.touch()
+    dependencies[0].write_text(f'#include "{dependencies[-1].name}"')
+    direct = "".join(f'#include "{path.name}"\n' for path in dependencies[:-1])
+    header.write_text(direct + '#include "dep0.h"\n#include <vector>\n')
+    assert not list(violations(includes(tmp_path)))
+    header.write_text(direct + f'#include "{dependencies[-1].name}"')
+    assert list(violations(includes(tmp_path))) == [f"{owner}: {limit + 1} direct project includes (limit {limit})"]
+    header.rename(header.with_suffix(".cpp"))
+    assert not list(violations(includes(tmp_path)))
