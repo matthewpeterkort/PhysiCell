@@ -140,12 +140,12 @@ cells.save("day21.vtp")
 
 These commands run the YAML demo. To construct the same input schedules, follow [Reconstruct the mixed tissue](#reconstruct-the-mixed-tissue).
 
-From the repository root on a Linux CUDA host, use a fresh run directory and leave at least 1 GiB free. Install the Python package for the [snapshot reader](../../docs/user-guide.md#read-saved-cells-and-fields). For the A40 build, use `sm_86` in place of `sm_80`.
+From the repository root on a Linux CUDA host, use a fresh run directory and leave at least 1 GiB free. Install the Python package for the [snapshot reader](../../docs/user-guide.md#read-saved-cells-and-fields). For the A40 build, use `AMPERE86` and `sm_86` in place of `AMPERE80` and `sm_80`.
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -e .
-make -j8 PRECISION=fp32 NVCC_FLAGS="-O3 -std=c++20 -arch=sm_80"
+make -j8 PRECISION=fp32 KOKKOS_ARCH=AMPERE80 NVCC_FLAGS="-O3 -std=c++20 -arch=sm_80"
 .venv/bin/python examples/glioblastoma/prepare.py
 ./project_gpu --validate examples/glioblastoma/model.yaml
 ./project_gpu examples/glioblastoma/model.yaml --gpus 1 --capacity 100000 \

@@ -24,7 +24,7 @@ The script compares cell counts and elapsed simulated time on every run. With sa
 
 ## Reference workloads
 
-Freeze the cases in A0. Keep small deterministic inputs under `tests/fixtures/wells/` and generate the large inputs from tracked recipes. Extend the [storage cases](../../tests/python/storage_cases.py) where they already exercise the required path. Save the command, resolved YAML, plate hash, seed, revision, build flags, backend, device, precision, slot width, capacity and output schedule for each run.
+Freeze the cases before comparing builds. Keep small deterministic inputs under `tests/fixtures/wells/` and generate the large inputs from tracked recipes. Extend the [storage cases](../../tests/python/storage_cases.py) where they already exercise the required path. Save the command, resolved YAML, plate hash, seed, revision, build flags, backend, device, precision, slot width, capacity and output schedule for each run.
 
 | Case | Change one dimension at a time | Verify the work occurred |
 | --- | --- | --- |
@@ -35,6 +35,8 @@ Freeze the cases in A0. Keep small deterministic inputs under `tests/fixtures/we
 | Coupled well | Combine active chemistry, shared fields, growth, contact and medium replacement. Compare uniform and clustered occupancy at fixed cell count and mesh. | Check voxel claimants, realized uptake, field balance, stable lifetimes and reporter samples across the exchange. |
 
 Start with a runnable case on the reference GPU. Increase one dimension at a time. For a rejected size, record the input, failing allocation or validation, available memory and largest successful case. Compare speed only at sizes both builds complete. Record any loss of supported capacity separately.
+
+For storage changes, separate allocations by live cells, reserved slots, voxels and edges. Report bytes per reserved slot alongside peak device memory. Check when scratch buffers can be reused during fallback and snapshot capture. Repeat the comparison at a second density or movement rate.
 
 ## Chemistry and allocation
 

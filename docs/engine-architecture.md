@@ -132,7 +132,7 @@ The [detailed CSV reader](../src/io/input/initial_cell_csv.cpp) resolves behavio
 | [Diffusion](../src/simulation/field/device/diffusion/advance.cpp) | `TeamPolicy` | Which grid lines a team solves and which coefficients it shares |
 | [Device storage](../src/gpu/device_buffer.h) | `View` | Which cell columns and scratch buffers the model needs |
 
-Order matters when cells share a voxel. In [field exchange](../src/simulation/population/transport/supply/secretion.h), one iteration updates the concentration of one substrate in one voxel. Each cell acts on the value left by the preceding cell. To preserve that order, PhysiCell groups cells by voxel with a [stable sort](../src/gpu/sort.h) implemented by [Thrust on CUDA](../src/gpu/cuda/sort.h) and [oneDPL on SYCL](../src/gpu/sycl/sort.h).
+Order matters when cells share a voxel. In [field exchange](../src/simulation/population/transport/supply/secretion.h), one iteration updates the concentration of one substrate in one voxel. Each cell acts on the value left by the preceding cell. To preserve that order, PhysiCell groups cells by voxel with a [stable sort](../src/gpu/sort.h) using [CUB on one CUDA GPU and Thrust on multiple CUDA GPUs](../src/gpu/cuda/sort.h) or [oneDPL on SYCL GPUs](../src/gpu/sycl/sort.h).
 
 The [runtime](../src/gpu/context.cpp) initializes Kokkos on the first simulation. Sequential Python calls share that runtime. An embedding application that initialized Kokkos retains responsibility for finalizing it. Loading a model for validation leaves the device untouched. The existing CUDA-prefixed diagnostic records keep their format for analysis scripts.
 

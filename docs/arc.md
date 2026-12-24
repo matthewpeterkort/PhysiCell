@@ -102,7 +102,7 @@ job=${job%%;*}
 echo "${RUN_ROOT:-output}/arc-$job"
 ```
 
-Use `scripts/arc/run.sbatch` with `examples/glioblastoma/model.yaml` for the synthetic run. The launcher writes to `$RUN_ROOT/arc-$job` or `output/arc-$job` by default. Pass that directory to the [day-21 counter](../examples/glioblastoma/README.md#count-marker-positive-cells). The reported benchmarks used node-local storage. Shared storage can change the wall time.
+Use `scripts/arc/run.sbatch` with `examples/glioblastoma/model.yaml` for the synthetic run. The launcher writes to `$RUN_ROOT/arc-$job` or `output/arc-$job` by default. For PBT025, pass that directory to the [day-21 counter](../examples/glioblastoma/README.md#count-marker-positive-cells). For the synthetic run, use [summarize.py](../examples/glioblastoma/summarize.py). The reported benchmarks used node-local storage. Shared storage can change the wall time.
 
 ## Recover an interrupted run
 

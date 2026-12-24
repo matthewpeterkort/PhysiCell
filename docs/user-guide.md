@@ -81,7 +81,7 @@ Edit [the bundled tumor–immune model](../examples/tumor_immune/model.yaml) and
 ./project_gpu examples/tumor_immune/model.yaml --snapshots on --run-dir output/first
 ```
 
-Validation parses the model, reads inputs and checks dimensions, feature support and numeric limits. It does not start a GPU. Available memory and peer capability are checked when execution begins. Use a different directory for each run. The CLI can reuse a path and overwrite files with the same names.
+Validation parses the model, reads inputs and checks dimensions, feature support and numeric limits. It does not start a GPU. Available memory and peer capability are checked when execution begins. Use a different directory for each run. The CLI rejects an output directory that already contains a run summary, snapshot manifest or event log.
 
 ### YAML reference
 
@@ -176,7 +176,7 @@ from physicell import CellType, Domain, InitialConditions, Model, Substrate, Tim
 model = Model(
     domain=Domain(use_2d=True),
     time=TimeSettings(duration=10),
-    substrates=[Substrate(name="nutrient", initial_concentration=1)],
+    substrates=[Substrate(name="cytokine", initial_concentration=1)],
     cell_types=[CellType(name="default", id=0)],
     initial_conditions=InitialConditions(cells_per_type=5),
     seed=42,
@@ -242,12 +242,11 @@ Choose the model settings and select compute resources at launch. CLI arguments 
 | Spring adjacency budget | `options.gpu_spring_degree` | — | — | Model requirement | — |
 | Model | File contents | Positional path | `Model` instance | CLI uses `examples/tumor_immune/model.yaml` | — |
 | Validate only | — | `--validate` | — | Off | — |
-| Timeout in seconds | — | — | `timeout` | None | — |
 | Phase timings | — | — | — | Off | `PHYSICELL_REPORT_PHASE_TIMES` |
 | Final state scan | — | — | — | Off | `PHYSICELL_REPORT_STATE` |
 | Field traffic | — | — | — | Off | `BIOFVM_REPORT_TRANSFERS` |
 
-Every selected GPU pair must support peer memory access and native peer atomics. Allow room for daughters in the total slot limit. `run(model, output_dir=directory, gpus=2, cell_capacity=1024)` reserves 1,024 slots across both GPUs. Reserving addresses does not guarantee enough VRAM to fill every slot.
+Every selected GPU pair must support peer memory access and native peer atomics. Allow room for daughters in the total slot limit. `model.simulate(output_dir=directory, gpus=2, cell_capacity=1024)` reserves 1,024 slots across both GPUs. Reserving addresses does not guarantee enough VRAM to fill every slot.
 
 Single-GPU FP32 [spatial movement](engine-architecture.md#spatial-forces-and-movement) can use 12 extra bytes per reserved slot. A fused movement warning means the run will use less memory and may take longer. The selection is automatic.
 
@@ -260,10 +259,10 @@ If the native engine rejects the model or launch options, `model.simulate()` rai
 Checkpoints let a new process continue a run. Use snapshots for analysis. The following commands save a checkpoint at 0.3 simulated minutes and replay the rest of the bundled model in a new directory.
 
 ```sh
-./project_gpu examples/tumor_immune/model.yaml --snapshots on --run-dir output/first \
-    --checkpoint output/first/latest.pc --checkpoint-interval 0.3
+./project_gpu examples/tumor_immune/model.yaml --snapshots on --run-dir output/checkpoint-run \
+    --checkpoint output/checkpoint-run/latest.pc --checkpoint-interval 0.3
 ./project_gpu examples/tumor_immune/model.yaml --snapshots on --run-dir output/resumed \
-    --resume output/first/latest.pc
+    --resume output/checkpoint-run/latest.pc
 ```
 
 Use a separate checkpoint filename such as `latest.pc`. The CLI rejects a checkpoint path reserved for snapshots or the run summary.
@@ -351,7 +350,7 @@ from physicell.visualization import sheet_mesh
 
 model = Model.from_yaml("model.yaml")
 frame = Snapshot("output/final.json")
-radius = model.settings["finite_voronoi"]["radius_um"]
+radius = float(model.settings["finite_voronoi"]["radius_um"])
 mesh = sheet_mesh(frame, radius, "sheet_neighbors")
 mesh.save("sheet.vtp")
 plot = pv.Plotter()

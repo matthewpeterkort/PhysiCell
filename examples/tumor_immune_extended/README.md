@@ -38,7 +38,7 @@ python3 -m examples.tumor_immune_extended.prepare "$run_root/extended-input/Phys
 Run inside a Linux allocation with one NVIDIA A40. On ARC, source `scripts/arc/environment.sh` inside the allocation before building. The base model resolves its input CSV paths from its working directory.
 
 ```sh
-make -j8 project_gpu PRECISION=fp32 NVCC_FLAGS="-O3 -std=c++20 -arch=sm_86"
+make -j8 project_gpu PRECISION=fp32 KOKKOS_ARCH=AMPERE86 NVCC_FLAGS="-O3 -std=c++20 -arch=sm_86"
 (
     cd "$run_root/base"
     "$repo/project_gpu" model.yaml --gpus 1 --capacity 30000 --snapshots on --run-dir "$run_root/base-run"

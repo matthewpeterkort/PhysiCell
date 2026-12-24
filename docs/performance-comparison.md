@@ -16,7 +16,7 @@ The paired ARC glioblastoma comparison found that the shared Kokkos build took l
 2. Alternate timed runs on the same GPU with snapshots off. Compare simulation-loop medians and paired timings to distinguish an improvement from run-to-run variation.
 3. Record `voxel_sort_workspace_bytes` with `PHYSICELL_REPORT_PHASE_TIMES=1` in a separate run. Compare peak VRAM and the largest usable slot capacity on the same growing model.
 
-The CUB path reuses the existing key and row buffers and reserves one workspace per single-GPU run. Both voxel indexes share that allocation. Keep the optimization if it improves timestep time and preserves usable cell capacity. The implementation has been inspected. The speed, capacity and snapshot checks remain open.
+The CUB path reserves one sort workspace per single-GPU run. Both voxel indexes share that workspace. The [spatial index setup](../src/simulation/spatial/spatial_index.cpp) also shares row buffers between secretion and spatial mechanics unless contact capture needs the mechanics rows and ranges for a later snapshot. Keep the optimization if it improves timestep time and preserves usable cell capacity. The implementation has been inspected. The speed, capacity and snapshot checks remain open.
 
 ## Glioblastoma timings before Kokkos
 
