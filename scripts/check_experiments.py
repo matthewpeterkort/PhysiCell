@@ -13,11 +13,9 @@ STUDY_NAMES = {"experiment", "study"}
 WORK_DIRS = {"calibration", "runs", "results", "sweeps"}
 EXAMPLE_SCRIPTS = {
     Path("examples/epithelial_mechanics/mdck_islands/experiment.py"),
-    Path("examples/glioblastoma/glioblastoma.ipynb"),
     Path("examples/glioblastoma/pbt025.py"),
     Path("examples/glioblastoma/prepare.py"),
     Path("examples/glioblastoma/summarize.py"),
-    Path("examples/glioblastoma/view.py"),
     Path("examples/metabolism/glucose_report.py"),
     Path("examples/scratch_assay/experiment.py"),
     Path("examples/tumor_biology/model.py"),
