@@ -360,7 +360,7 @@ plot.add_mesh(mesh.extract_feature_edges(feature_angle=45), color="black")
 plot.show()
 ```
 
-The basal face lies at the saved z coordinate. Each prism's height equals its volume divided by its rendered footprint area. Supply `height_um` to show a flat layer instead. These heights are display assumptions. The engine evolves planar footprints. See the [MDCK sheet viewer](../examples/epithelial_mechanics/mdck_islands/view_sheet.py) for a close-up or an export.
+The basal face lies at the saved z coordinate. Each prism's height equals its volume divided by its rendered footprint area. Supply `height_um` to show a flat layer. These heights are display assumptions. The engine evolves planar footprints. The [MDCK example](../examples/epithelial_mechanics/mdck_islands/README.md) shows how to obtain the input radius for each island.
 
 ### Draw a cross-section
 
