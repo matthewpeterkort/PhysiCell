@@ -21,10 +21,9 @@ Researchers must be able to change biology and assay assumptions without editing
 
 ## Experiment cleanup
 
-- Use Python to explore mechanisms and tune inputs. Keep temporary scripts, sweeps and generated runs in an ignored work directory. Delete them when the investigation is done.
-- Move validated simulation behavior into reusable C++ types and test it through the engine. Keep Python for reusable tooling, measurement and independent checks. Remove the prototype once the engine passes the same checks.
-- Keep one complete, editable experiment config per study. Put shared inputs, named controls and variants together. Use Git history for earlier versions. Apply the same rule to test fixtures.
-- Before handoff, rerun the documented experiment from the tracked files and its declared data sources. Remove obsolete configs, scripts and generated output from the change. Preserve the evidence needed to verify the result.
+Use temporary Python scripts and trial configs freely during calibration. Keep them in an ignored work directory. When a prototype becomes simulator behavior, move it into reusable C++ types and check the affected behavior against the prototype. Keep useful Python tooling, measurement code and independent tests.
+
+Before shipping, remove obsolete scripts, trial configs and generated runs from the change. Consolidate each experiment into one complete config with shared inputs and named controls. Use Git for previous versions. Follow the same convention for test fixtures. For a file-only move, comparing the resolved inputs can be enough.
 
 ## Upstream skills
 
