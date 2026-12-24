@@ -1,3 +1,6 @@
 interface:
   display_name: "PhysiCell GPU porting"
   short_description: "Port applications and profile with NVIDIA Nsight Systems"
+
+policy:
+  allow_implicit_invocation: false

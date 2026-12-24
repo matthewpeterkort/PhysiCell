@@ -1,26 +1,38 @@
 ---
 name: physicell-reality
-description: Exhaustively audit a PhysiCell experiment from protocol through measured outcomes. For requested fixes, implement and verify every dependency needed to close the gap in the actual assay.
+description: Full-assay audit of a PhysiCell experiment from protocol through measured outcomes. Use only when the task explicitly requests this audit. Stay inside the AGENTS.md task contract.
 ---
 
 # Trace and close simulation gaps end to end
 
-Start from the user's experiment, intended outcome and existing authorization,
-including earlier turns. Use [mechanistic-modeling](../mechanistic-modeling/SKILL.md)
-for biological controls and [design-engine-features](../design-engine-features/SKILL.md)
-before engine changes and during review. Read the applicable repository
-instructions, primary methods, supplementary data, previous audits and saved
-failures. Carry forward work already verified against the current inputs.
+Use this skill only when the current task explicitly asks for a full assay
+audit, gap-closure of a named experiment, or `$physicell-reality`. Ordinary
+bug fixes, feature work, and questions about a discrepancy stay on the
+[task contract](../../../AGENTS.md). Do not load this skill for those.
+
+This skill does not raise the task goal, allowed paths, or size cap. If
+closing a gap needs work outside that contract, record the dependency and
+stop. A follow-up asking why, what remains, or where things stand does not
+widen the task.
+
+When this skill does apply, start from the named experiment, intended
+outcome, and the current task. Use
+[mechanistic-modeling](../mechanistic-modeling/SKILL.md) for biological
+controls and [design-engine-features](../design-engine-features/SKILL.md)
+before engine changes and during review, and only when those skills match
+the current task. Read the applicable repository instructions, primary
+methods, supplementary data, previous audits and saved failures. Carry
+forward work already verified against the current inputs.
 
 ## Set the completion condition
 
-- For an audit or plan, exhaust the relevant paths, check the evidence and
-  write a complete, executable plan. Update the existing plan when iterating.
-- For “fix”, “build”, “close the gap” or equivalent requests, **implement
-  and verify the complete requested behavior**. The plan is a working record.
-  Continue through every dependent change, integration, rerun and regression.
-  A follow-up asking why, what remains or where things stand preserves an
-  active implementation request unless the user changes scope.
+- For an audit or plan, check the evidence for the named assay and write
+  the plan in the GitHub issue. Update that issue record when iterating.
+- For “fix”, “build”, “close the gap” or equivalent requests, implement
+  and verify the requested behavior that fits the current task. The plan
+  is a working record in the issue. Continue through dependent changes,
+  integration, reruns and regressions that stay inside the allowed paths
+  and size cap. Report remaining dependencies instead of expanding scope.
 - For a study reproduction request, list the requested findings, arms,
   readouts, times, cohorts, replicate structure and comparison criteria up
   front. Retain every one through the final comparison. A reduced run can
@@ -54,12 +66,14 @@ Trace forward from each manipulation to the actual reported outcome. Then
 work backward from each readout to every causal dependency. At each branch
 ask what else can create or erase the same signal. Include parallel routes,
 inhibitors, feedback, competing fates, inherited state and shared resources.
-Follow new dependencies recursively until each ends in a verified existing
-capability, explicit external input, testable approximation or identified
-gap. A missing consumer, unsupported combination or unobserved transition
-is an open dependency. Tie each proposed addition to a specific experimental
-distinction. Record why excluded factors cannot change that distinction,
-or how their effect will be bounded. Avoid cataloging unrelated biology.
+Follow dependencies that remain inside the current task until each ends in
+a verified existing capability, explicit external input, testable
+approximation or identified gap. Record out-of-scope dependencies and stop
+rather than implementing them. A missing consumer, unsupported combination
+or unobserved transition is an open dependency. Tie each proposed addition
+to a specific experimental distinction. Record why excluded factors cannot
+change that distinction, or how their effect will be bounded. Avoid
+cataloging unrelated biology.
 
 For every relevant row inspect these boundaries. Mark inapplicable ones
 with a reason. Revisit them when a new result changes the assumptions.
@@ -116,9 +130,10 @@ with a reason. Revisit them when a new result changes the assumptions.
    reversal or a disabled mechanism when the evidence predicts it. Run the
    smallest native case first and reuse the existing executable for input edits.
 
-## Iterate until the requested outcome is verified
+## Iterate until the in-scope outcome is verified
 
-For implementation work, repeat this loop over all open rows.
+For implementation work, repeat this loop over open rows that stay inside
+the current task.
 
 1. Preserve the failing inputs and baseline. Locate the earliest divergence
    on each affected path. Inspect code, actual resolved settings, intermediate
@@ -126,60 +141,67 @@ For implementation work, repeat this loop over all open rows.
    sources. If the cause is uncertain, look for a published perturbation that
    distinguishes the remaining explanations. An unknown rate alone does not
    establish a missing mechanism.
-2. Make the smallest reusable correction that spans the whole path, including
-   configuration, validation, execution, observations and tests. Use the same
-   executable for input-only interventions. Budget ordinary reactions, growth
-   and competing uses together. Preserve disabled and legacy behavior.
+2. Make the smallest reusable correction that spans the in-scope path,
+   including configuration, validation, execution, observations and tests.
+   Use the same executable for input-only interventions. Budget ordinary
+   reactions, growth and competing uses together. Preserve disabled and
+   legacy behavior.
 3. Reproduce the original failure and rerun the matched intervention. Check
    an independent numerical limit, a disabled or reversal control and the
    intermediate causal signal. Then rerun the affected combinations, untreated
-   controls, later lifetimes and the original integrated scenario. Preserve
-   seed, history and unrelated inputs. Identify changes in eligibility and
-   denominators explicitly. Compare each outcome at its own time and scale.
+   controls, later lifetimes and the original integrated scenario when those
+   checks stay inside the task. Preserve seed, history and unrelated inputs.
+   Identify changes in eligibility and denominators explicitly. Compare each
+   outcome at its own time and scale.
 4. If an endpoint improves while an intermediate, control, later generation
    or another requested outcome fails, reopen the affected rows and trace
    the new first divergence. A passing component test establishes only that
    component. For example, restored S exit alongside premature daughter
    entry leaves multigeneration cycling open. Investigate contradictory and
    negative results. Do not discard a failed arm or weaken its criterion.
-5. After each pass, check all original claims and newly found dependencies
-   again in both directions. Continue every authorized, informative step.
-   If progress stalls, change the diagnostic, check alternatives or obtain
-   missing published evidence. Stop repeating indistinguishable trials.
-   A genuine blocker must name the dependency, attempts made, exact missing
-   measurement or capability, and which result would resolve it. Finish all
-   independent work first.
+5. After each pass, check the original claims and newly found in-scope
+   dependencies again in both directions. Continue authorized, informative
+   steps that stay inside the task contract. If progress stalls, change the
+   diagnostic, check alternatives or obtain missing published evidence.
+   Stop repeating indistinguishable trials. A genuine blocker must name the
+   dependency, attempts made, exact missing measurement or capability, and
+   which result would resolve it. If the next step would leave the allowed
+   paths, goal, or size cap, stop and report it.
 
 ## Write the implementation plan
 
-Create a Markdown plan in the repository when the user provides a study or
-asks for a plan. Choose a descriptive path under `docs/` unless another path
-is requested. Do not overwrite an existing document without checking it.
-Include the study sources and assumptions, a traceable table from each critical
-experimental control to current code and output, and the gaps with their
-impact on interpretation. Include supported cases as well as missing ones.
+When the user provides a study or asks for a plan, write the plan in the
+GitHub issue. Do not commit a Markdown plan under `docs/` or elsewhere in
+the repository unless the current task explicitly asks to change a tracked
+document. Include the study sources and assumptions, a traceable table from
+each critical experimental control to current code and output, and the gaps
+with their impact on interpretation. Include supported cases as well as
+missing ones.
 
 For each proposed change, describe the smallest reusable mechanism or input,
 units, state owner and transitions, shared-resource accounting, consumers,
 outputs, disabled behavior, lifecycle and restart implications where relevant.
 Name likely files or seams based on inspected code. Mark design choices and
 unknown rates explicitly. Sequence dependencies into independently verifiable
-steps and define acceptance checks for paired interventions, disabled controls,
-resource balance, and Python and YAML inputs where applicable. Give a labeled
-synthetic example when an unknown value is needed to exercise a mechanism.
-Separate implementation correctness from biological validation. State remaining
-uncertainties and measurements that could distinguish competing explanations.
+steps that each fit a later task contract, and define acceptance checks for
+paired interventions, disabled controls, resource balance, and Python and
+YAML inputs where applicable. Give a labeled synthetic example when an
+unknown value is needed to exercise a mechanism. Separate implementation
+correctness from biological validation. State remaining uncertainties and
+measurements that could distinguish competing explanations.
 
 ## Prove completion
 
 Run a final omission check from a fresh reading of the request, protocol,
 data columns and actual outputs. Independently enumerate what was varied,
 what was held fixed and what was counted. Compare that inventory with the
-table. Look for an omitted arm, a changed denominator, a hidden co-intervention,
-a late failure and a different cause consistent with the same endpoint.
-For each credible counterexample, add the missing row, perform the relevant
-check and repeat the review. Finish when a full pass finds no uncovered
-dependencies and all required work has an evidenced disposition.
+table. Look for an omitted arm, a changed denominator, a hidden
+co-intervention, a late failure and a different cause consistent with the
+same endpoint. For each credible counterexample that stays inside the
+current task, add the missing row, perform the relevant check and repeat
+the review. Record counterexamples that need a new task. Finish when a full
+in-scope pass finds no uncovered in-scope dependencies and all required
+in-scope work has an evidenced disposition.
 
 Reconcile the coverage table against the original request, paper and latest
 results. Distinguish verified, failed, untested, blocked and inapplicable
@@ -191,9 +213,9 @@ behavior while biological validity remains unresolved.
 
 An audit is complete when every relevant path has a disposition and every
 gap has an owner, dependency, concrete intervention and acceptance check.
-Implementation is complete only when every required path works through
-the requested endpoint and the integrated checks pass. Reproduction is
-complete only when the requested comparisons meet the declared criteria.
-Report partial or blocked outcomes explicitly. Never substitute a list of
-recommendations, a new configuration knob, a queued run, a single favorable
-curve or a passing unit test for that evidence.
+Implementation is complete only when every required in-scope path works
+through the requested endpoint and the integrated checks pass. Reproduction
+is complete only when the requested comparisons meet the declared criteria.
+Report partial, blocked, or out-of-scope outcomes explicitly. Never
+substitute a list of recommendations, a new configuration knob, a queued
+run, a single favorable curve or a passing unit test for that evidence.

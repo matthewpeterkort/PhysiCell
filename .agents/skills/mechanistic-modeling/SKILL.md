@@ -5,6 +5,12 @@ description: Design or review configurable PhysiCell mechanisms. Use for biologi
 
 # Mechanistic modeling
 
+Follow the [task contract](../../../AGENTS.md). Stay inside the current
+task's goal, allowed paths, and size cap. If a dependency falls outside
+that contract, stop and report it. Load
+[design-engine-features](../design-engine-features/SKILL.md) only when
+this task includes engine edits.
+
 Start with a question a researcher can ask by changing one physical input.
 Name the intermediate observation that would distinguish two explanations.
 A paper can supply the question even when it leaves every rate unknown.
@@ -98,10 +104,11 @@ parent drug enter. Both can give zero active metabolite. Inspect intracellular
 parent drug to tell them apart.
 
 For an audit, report each working control or the smallest case that exposes
-a gap. For implementation, verify the requested controls end to end.
-Report what ran, the approximations, and what remains unknown. A numerical check supports
-a claim about the configured model. It cannot establish that a paper's
-outcome is attainable or that the mechanism operates in a particular line.
+a gap. For implementation, verify the requested controls that fit this
+task. Report what ran, the approximations, what remains unknown, and any
+out-of-scope dependency. A numerical check supports a claim about the
+configured model. It cannot establish that a paper's outcome is attainable
+or that the mechanism operates in a particular line.
 
 A paper citation alone calls for no comparison, parameter search, or fit.
 When asked to explore a range, show all cases and what changes across them.

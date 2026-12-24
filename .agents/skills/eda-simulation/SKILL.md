@@ -5,6 +5,10 @@ description: Compare a specified PhysiCell simulation with experimental observat
 
 # Compare a simulation with measurements
 
+Follow the [task contract](../../../AGENTS.md). Stay inside the current
+task's goal, allowed paths, and size cap. If a dependency falls outside
+that contract, stop and report it.
+
 Identify the requested readout, conditions, and stopping point. For a
 question about which mechanisms a study needs, use
 [mechanistic-modeling](../mechanistic-modeling/SKILL.md) alone.
