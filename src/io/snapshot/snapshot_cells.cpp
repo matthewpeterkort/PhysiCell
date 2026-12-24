@@ -498,6 +498,20 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(cell.propulsion_pN.y);
 		value(row.previous_velocity[0]);
 		value(row.previous_velocity[1]);
+		if (snapshot.tracks_basal_fibers)
+		{
+			value(cell.fibers.recruitment);
+			value(cell.fibers.edge_load_pN);
+			value(cell.fibers.crawl_pN.x);
+			value(cell.fibers.crawl_pN.y);
+			value(cell.fibers.aligned_pN);
+			value(cell.fibers.isotropic_pN);
+		}
+		if (snapshot.tracks_anchorage)
+		{
+			value(cell.local_area_um2);
+			value(cell.drag_pN_min_per_um);
+		}
 	}
 
 	if (!snapshot.custom_values.empty())

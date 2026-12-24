@@ -484,6 +484,19 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         add("sheet_elastic_force_pN", "pN", 2);
         add("sheet_edge_drive_pN", "pN", 2);
         add("sheet_step_velocity_um_min", "micron/min", 2);
+        if (snapshot.tracks_basal_fibers)
+        {
+            add("sheet_fiber_recruitment", "none", 1);
+            add("sheet_edge_load_pN", "pN", 1);
+            add("sheet_crawl_force_pN", "pN", 2);
+            add("sheet_aligned_load_pN", "pN", 1);
+            add("sheet_isotropic_load_pN", "pN", 1);
+        }
+        if (snapshot.tracks_anchorage)
+        {
+            add("sheet_local_area_um2", "micron^2", 1);
+            add("sheet_drag_pN_min_per_um", "pN min/micron", 1);
+        }
     }
     const auto& custom = schema.custom_data;
     for (int i = 0; i < custom.scalar_count(); ++i)

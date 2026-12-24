@@ -98,6 +98,7 @@ constexpr int initial_volume = -1;
 constexpr int initial_phase_index = -2;
 constexpr int initial_phase_elapsed = -3;
 constexpr int initial_chemistry = -4;
+constexpr int initial_motility_angle = -5;
 enum class Distribution_Kind { uniform, log_uniform, normal, log_normal, log10_normal };
 
 struct Initial_Distribution

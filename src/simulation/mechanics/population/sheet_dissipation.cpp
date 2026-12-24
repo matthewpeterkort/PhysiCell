@@ -24,8 +24,7 @@ void dissipation_system::solve(std::size_t count)
     auto* node = rows.data();
     const auto* edge = edges.data();
 
-    // Identity plus a positive semidefinite graph operator. The identity
-    // comes from substrate drag, so neither pins nor a rigid-mode fix are needed.
+    // Positive substrate drag on the diagonal plus a semidefinite graph operator.
     double initial = 0;
     Kokkos::parallel_reduce("normal_drag_start", range, KOKKOS_LAMBDA(std::size_t i, double& sum) {
         auto& row = node[i];

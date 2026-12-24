@@ -77,6 +77,12 @@
           "x-native-kind": "scalar",
           "x-native-label": "volume"
         },
+        "motility_angle_rad": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Starting motility angle in the xy plane, from +x towards +y in radians, in [0, 2π).",
+          "x-native-kind": "scalar",
+          "x-native-label": "motility_angle_rad"
+        },
         "plate_area_um2": {
           "allOf": [{"$ref": "#/definitions/number"}],
           "description": "Initial cell contact area in square micrometers.",

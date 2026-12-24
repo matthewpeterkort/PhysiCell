@@ -13,6 +13,7 @@ from typing import Any, Literal
 import yaml
 
 from ._plate_fields import NATIVE_PLATE_FIELDS
+from ._settings import native_settings
 from ._xml import xml_to_yaml
 from .biology import (
     BoundaryChange,
@@ -301,7 +302,7 @@ class Model:
         if plate_surface is not None:
             self.settings["plate_surface"] = plate_surface._settings()
         if finite_voronoi is not None:
-            self.settings["finite_voronoi"] = asdict(finite_voronoi)
+            self.settings["finite_voronoi"] = native_settings(finite_voronoi)
         if plate_washes is not None:
             self.settings["plate_washes"] = [asdict(wash) for wash in plate_washes]
         if track_medium is not None:

@@ -469,8 +469,8 @@ The optional root `finite_voronoi` mapping adds an elastic force to planar
 motion. See the [two-cell numerical example](../tests/fixtures/finite_voronoi.yaml)
 and the [MDCK study](../examples/epithelial_mechanics/mdck_islands/README.md).
 Use `Model(finite_voronoi=FiniteVoronoi(...), ...)` in Python with the same
-field names. Omit the mapping to retain the original mechanics. All values
-except the optional edge fraction must be supplied.
+field names. Omit the mapping to retain the original mechanics. Supply
+the first seven values. All later rows are optional.
 
 | Setting | Meaning |
 | --- | --- |
@@ -483,6 +483,9 @@ except the optional edge fraction must be supplied.
 | `alignment_per_min` | Nonnegative rate at which active motility rotates toward the provisional movement direction. Zero disables alignment. |
 | `edge_propulsion_fraction` | Fraction of the current basal load available to drive exposed edges, between 0 and 1. Omission or zero disables this coupling. Positive values require a plate surface and spreading traction. |
 | `normal_drag_pN_min_per_um` | Nonnegative resistance to relative velocity along the line of centers at a shared interface. Zero or omission disables the solve. |
+| `area_tension_pN_per_um` | Nonnegative passive cost per unit occupied area. Zero by default. It makes expansion of the sheet energetically costly even at the preferred cell area. |
+| `basal_fibers` | Allocate a shared force budget to the free boundary, crawling and balanced contraction. Requires a plate with traction. |
+| `anchorage` | Vary substrate drag with local packing and exposure. Omission retains uniform drag. |
 
 Each center owns the part of its disk closer to it than to any other
 participating center. A contacting pair shares a straight interface and
@@ -523,7 +526,9 @@ h and shear viscosity η would dissipate `η h g²`, giving the conversion
 case for disordered cells.
 
 For volume V and preferred height h, let A₀ = V/h and P₀ = q₀√A₀. Each
-cell contributes ½ Kₐ(A − A₀)² + ½ Kₚ(P − P₀)² to the energy in pN µm.
+cell contributes ½ Kₐ(A − A₀)² + ½ Kₚ(P − P₀)² + γA to the energy in pN µm.
+The uniform tension γ acts on changes of total occupied area. It cancels on
+an internal boundary that transfers area without changing the total.
 The kernel computes all shapes first. Every center then receives the
 negative derivative of total energy with respect to its position, including
 both sides of every shared interface. Changing shape does not create or
@@ -554,6 +559,69 @@ load. Use a declared observation law to convert force to an areal traction.
 The contact graph written by the original engine still uses disk reach.
 The sheet readouts are derived, so no extra checkpoint columns are needed.
 Restore with the same program and model inputs.
+
+#### Basal force and drag
+
+These optional blocks illustrate one set of synthetic inputs. Each block
+requires every field shown. Python accepts `BasalFibers(...)` and
+`SheetAnchorage(...)` as keyword arguments to `FiniteVoronoi`.
+
+```yaml
+basal_fibers:
+  half_area_um2: 300
+  area_hill: 2
+  basal_fraction: 0.25
+  polar_fraction: 0.15
+  aligned_fraction: 1
+anchorage:
+  half_area_um2: 270
+  area_hill: 6
+  crowded_drag_ratio: 3
+  edge_drag_ratio: 6
+```
+
+For each block, define H(A) = Aⁿ / (Aⁿ + Aₕⁿ). The exponent n is
+`area_hill`, and Aₕ is `half_area_um2`. Both must be positive.
+All fractions lie in [0, 1]. Both drag ratios are nonnegative.
+
+* `basal_fibers` uses the cell's current Voronoi area. For basal fraction b,
+  the recruited fraction is r = b + (1 − b) H(A). Multiplying r by the
+  plate capacity gives the available force. The plate continues to own
+  its relaxation, coating dependence and split at division. Recruitment
+  reacts immediately to the current shape.
+* The model reserves the edge fraction times the exposed fraction of
+  perimeter before allocating any other force. Opposing arc normals can
+  cancel. The crawling force along the preferred direction is the smaller
+  of drag times preferred speed and `polar_fraction` of the unreserved
+  force. The recorded `motility_vector` still holds the desired velocity.
+  Omitting the fiber block restores the original uncapped motility.
+* A fraction r times `aligned_fraction` of the remainder is available for
+  opposing pulls along polarity. The rest is isotropic. If there is no
+  preferred direction, all remaining load is isotropic. Equal opposing
+  pulls have no net effect on center motion. The [S1 observation code](../examples/epithelial_mechanics/mdck_islands/fiber_forces.py)
+  places them at separate points on the gel. The model does not track
+  individual actin filaments or predict their assembly time.
+* `anchorage` computes local mean area B from the cell itself and nearby
+  cells. A neighbor at distance d less than 2R has weight
+  (1 − d²/(4R²))². The self weight is 1. Let c and e denote
+  `crowded_drag_ratio` and `edge_drag_ratio`, and f the exposed fraction
+  of perimeter. The drag on the left side of the velocity equation becomes
+  z (1 + c (1 − H(B))) (1 + e f). The force on the right retains the original
+  coefficient z. This models resistance to sliding without adding an active
+  force. It is a local approximation to substrate adhesion.
+
+The fiber block adds `sheet_fiber_recruitment`, `sheet_edge_load_pN`,
+`sheet_crawl_force_pN` (XY), `sheet_aligned_load_pN` and
+`sheet_isotropic_load_pN`. The edge load, magnitude of the crawling force
+and both balanced loads sum to the recruited force. Detached and dead
+cells have no active load. Anchorage adds `sheet_local_area_um2` and
+`sheet_drag_pN_min_per_um`. These columns are recomputed from the saved
+state, including after division and restart.
+
+An initial motile planar cell accepts `motility_angle_rad` in [0, 2π),
+measured from +x toward +y. Its initial vector uses its final configured
+migration speed, including any per-cell override. Thereafter normal redraws
+and alignment apply. Omit the angle to preserve the original start.
 
 Use one GPU, 2D, microns and minutes with 10 or 15 µm mechanics bins.
 Ordered interactions, linked springs and height-resolved mechanics are

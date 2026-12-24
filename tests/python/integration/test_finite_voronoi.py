@@ -277,3 +277,198 @@ def test_exposed_edge_drive_uses_basal_load_and_local_geometry(tmp_path):
     np.testing.assert_allclose(by_id(frame, "sheet_free_edge_um")[0], 0, atol=.0001)
     np.testing.assert_allclose(by_id(frame, "sheet_edge_drive_pN")[[0, -1]], 0, atol=.001)
     assert np.linalg.norm(by_id(frame, "sheet_edge_drive_pN")[1]) > 0
+
+
+def fiber_pair(distance=12, drag=0):
+    data = read_model(PAIR)
+    data["overall"]["max_time"] = .04
+    data["finite_voronoi"].update(
+        area_modulus_pN_per_um3=0, normal_drag_pN_min_per_um=drag, edge_propulsion_fraction=.25,
+        basal_fibers=dict(half_area_um2=200, area_hill=2, basal_fraction=.1, polar_fraction=.2,
+                          aligned_fraction=.8))
+    data["cell_definitions"][0]["phenotype"]["motility"] = dict(
+        speed=1, persistence_time=1e7, migration_bias=0, options=dict(enabled=True, use_2D=True))
+    for row, sign in zip(data["initial_conditions"]["cell_positions"]["cells"], [-1, 1], strict=True):
+        row.update(position_um=[sign*distance/2, 0, 0], motility_angle_rad=math.pi if sign < 0 else 0,
+                   behaviors={"migration speed": 1.5})
+    return data
+
+
+@pytest.mark.parametrize("drag", [0, 300])
+def test_fiber_load_budget_and_normal_velocity(tmp_path, drag):
+    speeds = []
+    for d in [6, 16]:
+        data = fiber_pair(d, drag)
+        path = tmp_path / "fibers.yaml"
+        if d == 6:
+            write_model(data, path)
+        else:
+            law = FiniteVoronoi.read(data.pop("finite_voronoi"))
+            path.write_text(Model(settings=data, finite_voronoi=law).to_yaml())
+        start, end = run(tmp_path, f"space-{d}", path)
+        arc = 20 * (math.pi - math.acos(d / 20))
+        face = math.sqrt(400 - d*d)
+        a = 5 * arc + face*d/4
+        fraction = .1 + .9 * a*a/(a*a+200**2)
+        reserved = .25 * arc/(arc + face)
+        edge = .25 * face/(arc + face)
+        scale = 1000*fraction
+        crawl = .2 * scale * (1-reserved)
+        balanced = .8 * scale * (1-reserved)
+        np.testing.assert_allclose(by_id(start, "sheet_fiber_recruitment"), fraction, rtol=2e-6)
+        np.testing.assert_allclose(by_id(start, "sheet_edge_load_pN"), reserved*scale, rtol=2e-6)
+        np.testing.assert_allclose(by_id(start, "sheet_crawl_force_pN"), [[-crawl, 0], [crawl, 0]], atol=.001)
+        np.testing.assert_allclose(by_id(start, "sheet_aligned_load_pN"), .8*fraction*balanced, rtol=3e-6)
+        np.testing.assert_allclose(by_id(start, "sheet_isotropic_load_pN"), (1-.8*fraction)*balanced, rtol=3e-6)
+        np.testing.assert_allclose(by_id(start, "motility_vector")[:, 0], [-1.5, 1.5], atol=1e-6)
+        # The plate load relaxes before mechanics. Use the analytic opening geometry.
+        capacity = 200 * 1000 * .05 * 6/(1+6/5) * .5
+        after = capacity + (1000-capacity)*math.exp(-.05/2)
+        speed = (edge*scale + crawl) * after/1000 / (200 + 2*drag*face/d)
+        expected = np.array([[-speed, 0], [speed, 0]])
+        np.testing.assert_allclose(by_id(end, "sheet_step_velocity_um_min"), expected, atol=3e-6)
+        np.testing.assert_allclose(by_id(end, "position")[:, :2] - by_id(start, "position")[:, :2],
+                                   1.5*.05*expected, atol=1.2e-5)
+        speeds.append(speed)
+    assert speeds[1] > speeds[0]
+
+
+def test_fiber_inhibition_polarity_and_disabled_limit(tmp_path):
+    data = fiber_pair()
+    path = tmp_path / "pair.yaml"
+    law = data["finite_voronoi"]
+    law["edge_propulsion_fraction"] = 0
+    phenotype = data["cell_definitions"][0]["phenotype"]
+    for i, row in enumerate(data["initial_conditions"]["cell_positions"]["cells"]):
+        row["behaviors"]["migration speed"] = i*.1
+    law["basal_fibers"].update(basal_fraction=1, aligned_fraction=0, polar_fraction=1)
+    write_model(data, path)
+    start, end = run(tmp_path, "limited", path)
+    np.testing.assert_allclose(by_id(start, "sheet_isotropic_load_pN"), [1000, 980])
+    np.testing.assert_allclose(by_id(start, "sheet_aligned_load_pN"), 0)
+    np.testing.assert_allclose(by_id(end, "sheet_step_velocity_um_min"), [[0, 0], [.1, 0]], atol=1e-6)
+    phenotype["spreading"]["traction"].update(initial_pN=0, contractile_strain=0)
+    write_model(data, path)
+    start, end = run(tmp_path, "inhibited", path)
+    np.testing.assert_array_equal(by_id(end, "position"), by_id(start, "position"))
+    np.testing.assert_array_equal(by_id(end, "sheet_crawl_force_pN"), 0)
+    del law["basal_fibers"]
+    write_model(data, path)
+    _, normal = run(tmp_path, "disabled", path)
+    np.testing.assert_allclose(by_id(normal, "sheet_step_velocity_um_min"), [[0, 0], [.1, 0]], atol=1e-6)
+
+
+@pytest.mark.parametrize(("key", "value"), [
+    ("half_area_um2", 0), ("area_hill", -1), ("polar_fraction", 1.1), ("basal_fraction", -1),
+    ("aligned_fraction", 2), ("unknown", 1), ("motility_angle_rad", 7),
+])
+def test_invalid_fiber_settings(tmp_path, key, value):
+    data = fiber_pair()
+    target = (data["initial_conditions"]["cell_positions"]["cells"][0] if key == "motility_angle_rad"
+              else data["finite_voronoi"]["basal_fibers"])
+    target[key] = value
+    path = tmp_path / "invalid.yaml"
+    write_model(data, path)
+    with pytest.raises((ValueError, TypeError)):
+        Model.from_yaml(path)
+    result = launch(CLI, path, "--run-dir", tmp_path / "invalid")
+    assert result.returncode != 0 and key in result.stderr + result.stdout
+
+
+def test_dividing_fibers_resume(tmp_path):
+    data = fiber_pair(drag=300)
+    data["finite_voronoi"]["anchorage"] = dict(half_area_um2=150, area_hill=2, crowded_drag_ratio=3, edge_drag_ratio=4)
+    data["overall"]["max_time"] = .45
+    data["cell_definitions"][0]["phenotype"]["cycle"]["phase_transition_rates"][0].update(
+        value=4, fixed_duration=True)
+    path = tmp_path / "restart.yaml"
+    path.write_text(Model(settings=data).to_yaml())
+    checkpoint = tmp_path / "sheet.pc"
+    _, final = run(tmp_path, "continuous", path, "--capacity", "16", "--checkpoint", checkpoint,
+                   "--checkpoint-interval", ".25")
+    assert final.cell_count > 2
+    restored = launch(CLI, path, "--capacity", "16", "--run-dir", tmp_path / "resumed", "--snapshots", "on",
+                      "--resume", checkpoint)
+    assert restored.returncode == 0, restored.stderr + restored.stdout
+    replay = Snapshot(tmp_path / "resumed/final.json")
+    for key in ("ID", "position", "plate_traction_pN", "sheet_fiber_recruitment", "sheet_aligned_load_pN",
+                "sheet_isotropic_load_pN", "sheet_step_velocity_um_min", "sheet_crawl_force_pN",
+                "sheet_drag_pN_min_per_um", "sheet_local_area_um2"):
+        np.testing.assert_array_equal(by_id(final, key), by_id(replay, key))
+
+
+@pytest.mark.parametrize("contact_drag", [0., 500.])
+def test_anchorage_and_tension_share_the_force_balance(tmp_path, contact_drag):
+    data = read_model(PAIR)
+    data["overall"]["max_time"] = .04
+    sheet = data["finite_voronoi"]
+    sheet.update(area_modulus_pN_per_um3=0, area_tension_pN_per_um=25,
+                 normal_drag_pN_min_per_um=contact_drag)
+    path = tmp_path / "anchorage.yaml"
+    speeds = []
+    for k, (crowd, edge) in enumerate(((0, 0), (2, 0), (2, 10))):
+        sheet["anchorage"] = dict(half_area_um2=200, area_hill=2, crowded_drag_ratio=crowd, edge_drag_ratio=edge)
+        if k == 2:
+            law = FiniteVoronoi.read(sheet)
+            path.write_text(Model(settings={key: v for key, v in data.items() if key != "finite_voronoi"},
+                                  finite_voronoi=law).to_yaml())
+        else:
+            write_model(data, path)
+        first, last = run(tmp_path, f"resistance-{k}", path)
+        arc = 20 * (math.pi - math.acos(.6))
+        a = 5 * arc + 48
+        resistance = 200*(1+crowd/(1+(a/200)**2))*(1+edge*arc/(arc+16))
+        np.testing.assert_allclose(by_id(first, "sheet_local_area_um2"), a, rtol=2e-6)
+        np.testing.assert_allclose(by_id(first, "sheet_drag_pN_min_per_um"), resistance, rtol=2e-6)
+        np.testing.assert_allclose(by_id(first, "sheet_elastic_force_pN"), [[400, 0], [-400, 0]], atol=1e-4)
+        speed = 400/(resistance + 2*contact_drag*16/12)
+        np.testing.assert_allclose(by_id(last, "sheet_step_velocity_um_min"), [[speed, 0], [-speed, 0]], atol=3e-6)
+        speeds.append(by_id(last, "sheet_step_velocity_um_min")[0, 0])
+    assert speeds[0] > speeds[1] > speeds[2] > 0
+
+
+@pytest.mark.parametrize("key", ["area_tension_pN_per_um", "edge_drag_ratio", "crowded_drag_ratio", "area_hill"])
+def test_invalid_sheet_resistance(tmp_path, key):
+    data = fiber_pair()
+    sheet = data["finite_voronoi"]
+    sheet["anchorage"] = dict(half_area_um2=150, area_hill=2, crowded_drag_ratio=3, edge_drag_ratio=4)
+    target = sheet if key == "area_tension_pN_per_um" else sheet["anchorage"]
+    target[key] = -1
+    path = tmp_path / "invalid.yaml"
+    write_model(data, path)
+    with pytest.raises(ValueError):
+        Model.from_yaml(path)
+    result = launch(CLI, path, "--run-dir", tmp_path / "invalid")
+    assert result.returncode != 0 and key in result.stderr + result.stdout
+
+
+def test_anchorage_uses_moving_neighbors_and_preserves_balance(tmp_path):
+    data = fiber_pair(drag=300)
+    data["finite_voronoi"].update(anchorage=dict(half_area_um2=230, area_hill=3, crowded_drag_ratio=3,
+                                                   edge_drag_ratio=2), area_tension_pN_per_um=15)
+    rows = data["initial_conditions"]["cell_positions"]["cells"]
+    rows.extend(dict(position_um=[x, y, 0], motility_angle_rad=0) for x, y in [(1, 10), (1, -6), (32, 28)])
+    path = tmp_path / "network.yaml"
+    write_model(data, path)
+    start, end = run(tmp_path, "adhesion", path)
+    position = by_id(start, "position")[:, :2].astype(float)
+    d2 = ((position[:, None]-position[None])**2).sum(-1)
+    weights = np.maximum(0, 1-d2/400)**2
+    area = weights @ by_id(start, "sheet_area_um2") / weights.sum(1)
+    np.testing.assert_allclose(by_id(start, "sheet_local_area_um2"), area, rtol=2e-6)
+    free = by_id(start, "sheet_free_edge_um") / by_id(start, "sheet_perimeter_um")
+    drag = 200*(1+3/(1+(area/230)**3))*(1+2*free)
+    np.testing.assert_allclose(by_id(start, "sheet_drag_pN_min_per_um"), drag, rtol=3e-6)
+    actual = by_id(end, "sheet_step_velocity_um_min")
+    load = by_id(end, "plate_traction_pN")
+    scale = load/by_id(start, "plate_traction_pN")
+    budget = by_id(start, "sheet_fiber_recruitment")*load - by_id(start, "sheet_edge_load_pN")*scale
+    preferred = by_id(start, "motility_vector")[:, :2]
+    speed = np.linalg.norm(preferred, axis=1)
+    crawl = preferred * np.minimum(200, .2*budget/speed)[:, None]
+    force = by_id(start, "sheet_elastic_force_pN") + by_id(start, "sheet_edge_drive_pN")*scale[:, None] + crawl
+    residual = force - drag[:, None]*actual
+    np.testing.assert_allclose(residual.sum(0), 0, atol=.002)
+    moment = position[:, 0]*residual[:, 1]-position[:, 1]*residual[:, 0]
+    assert abs(moment.sum()) < .02
+    assert (residual*actual).sum() > 0

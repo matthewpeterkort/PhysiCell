@@ -1,5 +1,5 @@
 #include "simulation/population/snapshot.h"
-#include "simulation/mechanics/voronoi/geometry.h"
+#include "simulation/mechanics/voronoi/basal_fibers.h"
 
 #include <cmath>
 #include <map>
@@ -70,6 +70,8 @@ struct captured_sheet
 void resident_snapshot::measure_sheet(const voronoi::parameters& law)
 {
     tracks_sheet = law.enabled();
+    tracks_basal_fibers = law.basal_fibers.half_area_um2 > 0;
+    tracks_anchorage = law.anchorage.half_area_um2 > 0;
     sheet.clear();
     if (!tracks_sheet) return;
     const captured_sheet captured(*this, 2 * law.radius_um);
@@ -86,8 +88,20 @@ void resident_snapshot::measure_sheet(const voronoi::parameters& law)
         if (captured.included(i))
         {
             const auto load = tracks_spreading && cell(i).death < 0 ? footprints[i].traction : real(0);
+            const auto budget = voronoi::basal_force_budget::recruit(shapes[i], load, law);
             sheet[i] = {shapes[i], voronoi::elastic_force(captured, i, shapes, law),
-                        voronoi::edge_propulsion(shapes[i], load, law)};
+                        voronoi::edge_propulsion(shapes[i], budget.recruited_pN, law)};
+            if (tracks_basal_fibers)
+            {
+                const auto* direction = cell(i).motility;
+                sheet[i].fibers = budget.allocate({direction[0], direction[1]}, law);
+            }
+            if (tracks_anchorage)
+            {
+                const auto contact = voronoi::basal_anchorage::measure(captured, i, shapes, law);
+                sheet[i].local_area_um2 = contact.mean_area_um2;
+                sheet[i].drag_pN_min_per_um = real(law.drag_pN_min_per_um * contact.drag_ratio);
+            }
         }
 }
 } // namespace BioFVM

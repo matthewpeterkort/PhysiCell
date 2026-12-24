@@ -77,7 +77,7 @@ struct edge
     PC_HOST_DEVICE vector gradient(const parameters& p, shape cell, real volume, bool opposite) const
     {
         const auto target = volume / p.preferred_height_um;
-        const auto area_slope = p.area_modulus_pN_per_um3 * (cell.area - target);
+        const auto area_slope = p.area_tension_pN_per_um + p.area_modulus_pN_per_um3 * (cell.area - target);
         const auto tension = p.perimeter_modulus_pN_per_um * (cell.perimeter - p.preferred_shape_index * sqrt(target));
         const auto half = area_slope * (hi.s - lo.s) / 2;
         const auto low = half + tension * lo.turning_factor(distance, p.radius_um, opposite);

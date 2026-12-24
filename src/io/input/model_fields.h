@@ -100,7 +100,7 @@ inline constexpr std::array<std::string_view, 3> fixedBoundary{
     "enabled",
     "value",
 };
-inline constexpr std::array<std::string_view, 9> finiteVoronoi{
+inline constexpr std::array<std::string_view, 12> finiteVoronoi{
     "radius_um",
     "preferred_height_um",
     "area_modulus_pN_per_um3",
@@ -110,6 +110,22 @@ inline constexpr std::array<std::string_view, 9> finiteVoronoi{
     "alignment_per_min",
     "edge_propulsion_fraction",
     "normal_drag_pN_min_per_um",
+    "basal_fibers",
+    "area_tension_pN_per_um",
+    "anchorage",
+};
+inline constexpr std::array<std::string_view, 5> basalFibers{
+    "half_area_um2",
+    "area_hill",
+    "basal_fraction",
+    "polar_fraction",
+    "aligned_fraction",
+};
+inline constexpr std::array<std::string_view, 4> sheetAnchorage{
+    "half_area_um2",
+    "area_hill",
+    "crowded_drag_ratio",
+    "edge_drag_ratio",
 };
 inline constexpr std::array<std::string_view, 13> IntracellularChemistry{
     "species",

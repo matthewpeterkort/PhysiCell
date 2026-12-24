@@ -97,23 +97,52 @@ void check_model_keys(Config_Node node, std::span<const std::string_view> allowe
             throw std::invalid_argument(std::string(path) + ": unknown setting " + key);
 }
 
+static auto sheet_number(Config_Node node, const char* key, bool allow_zero = false)
+{
+    const auto value = node.require(key).as_double();
+    if (value < 0 || value > BioFVM::largest_real ||
+        (!(allow_zero && value == 0) && !std::isnormal(BioFVM::real(value))))
+        throw std::invalid_argument(std::string("Invalid finite_voronoi.") + key);
+    return BioFVM::real(value);
+}
+
+static auto sheet_fraction(Config_Node node, const char* key)
+{
+    if (node.require(key).as_double() > 1)
+        throw std::invalid_argument(std::string("finite_voronoi.") + key + " cannot exceed one");
+    return sheet_number(node, key, true);
+}
+
 static BioFVM::voronoi::parameters read_sheet(Config_Node node)
 {
     check_model_keys(node, model_fields::finiteVoronoi, "finite_voronoi");
     const auto read = [&](const char* key, bool allow_zero = false) {
-        const auto value = node.require(key).as_double();
-        if (value < 0 || value > BioFVM::largest_real ||
-            (!(allow_zero && value == 0) && !std::isnormal(BioFVM::real(value))))
-            throw std::invalid_argument(std::string("Invalid finite_voronoi.") + key);
-        return BioFVM::real(value);
+        return sheet_number(node, key, allow_zero);
     };
-    const auto edge = node.get("edge_propulsion_fraction") ? read("edge_propulsion_fraction", true) : BioFVM::real(0);
-    if (edge > 1)
-        throw std::invalid_argument("finite_voronoi.edge_propulsion_fraction cannot exceed one");
+    const auto edge = node.get("edge_propulsion_fraction") ? sheet_fraction(node, "edge_propulsion_fraction") : BioFVM::real(0);
     const auto drag = node.get("normal_drag_pN_min_per_um") ? read("normal_drag_pN_min_per_um", true) : BioFVM::real(0);
+    BioFVM::voronoi::fiber_parameters fibers{};
+    if (const auto f = node.get("basal_fibers"))
+    {
+        check_model_keys(f, model_fields::basalFibers, "finite_voronoi.basal_fibers");
+        fibers = {sheet_number(f, "half_area_um2"), sheet_number(f, "area_hill"),
+                  sheet_fraction(f, "basal_fraction"), sheet_fraction(f, "polar_fraction"),
+                  sheet_fraction(f, "aligned_fraction")};
+    }
+    const auto tension = node.get("area_tension_pN_per_um") ? read("area_tension_pN_per_um", true) : BioFVM::real(0);
+    BioFVM::voronoi::anchorage_parameters anchor{};
+    const auto substrate_drag = read("drag_pN_min_per_um");
+    if (const auto a = node.get("anchorage"))
+    {
+        check_model_keys(a, model_fields::sheetAnchorage, "finite_voronoi.anchorage");
+        anchor = {sheet_number(a, "half_area_um2"), sheet_number(a, "area_hill"),
+                  sheet_number(a, "crowded_drag_ratio", true), sheet_number(a, "edge_drag_ratio", true)};
+        if ((1. + anchor.crowded_drag_ratio) * (1. + anchor.edge_drag_ratio) * substrate_drag > BioFVM::largest_real)
+            throw std::invalid_argument("finite_voronoi.anchorage drag is out of range");
+    }
     return {read("radius_um"), read("preferred_height_um"), read("area_modulus_pN_per_um3", true),
             read("perimeter_modulus_pN_per_um", true), read("preferred_shape_index"),
-            read("drag_pN_min_per_um"), read("alignment_per_min", true), edge, drag};
+            substrate_drag, read("alignment_per_min", true), edge, drag, fibers, tension, anchor};
 }
 
 std::size_t read_user_parameters(Config_Node root, Host_Random& random)
@@ -343,8 +372,9 @@ void configure_run(Config_Node root, PhysiCell_Settings& settings,
                                              settings.space_units != "µm"))
             throw std::invalid_argument("finite_voronoi requires 2D, minutes, microns and 10 or 15 micron bins");
         settings.sheet = read_sheet(sheet);
-        if (settings.sheet.edge_propulsion_fraction > 0 && !root.get("plate_surface"))
-            throw std::invalid_argument("finite_voronoi edge propulsion requires plate_surface and spreading traction");
+        if ((settings.sheet.edge_propulsion_fraction > 0 || settings.sheet.basal_fibers.half_area_um2 > 0) &&
+            !root.get("plate_surface"))
+            throw std::invalid_argument("finite_voronoi active forces require plate_surface and spreading traction");
     }
     if (root.get("well_fluid").get("geometry"))
     {

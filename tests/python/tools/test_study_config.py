@@ -15,6 +15,10 @@ INPUTS = {
     "extension_nt", "competitor_half_mM", "lesions_per_cleavage", "energy_per_lesion",
     "followup_min", "viable_generations", "min_gain_fmol",
     "vertical_mobility", "initiation_per_min", "pressure_half", "stroke_um", "speed_um_per_min",
+    "half_area_um2", "area_hill", "basal_fraction", "polar_fraction", "aligned_fraction",
+    "strong_fraction", "weak_relative_strain", "mean_strain", "preferred_speed_um_min", "persistence_min",
+    "edge_propulsion_fraction", "contractile_strain",
+    "edge_drag_ratio", "crowded_drag_ratio", "area_tension_pN_per_um",
 }
 
 

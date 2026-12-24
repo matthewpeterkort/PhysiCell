@@ -16,7 +16,33 @@
         "drag_pN_min_per_um": {"$ref": "#/definitions/numberInput"},
         "alignment_per_min": {"$ref": "#/definitions/numberInput"},
         "edge_propulsion_fraction": {"$ref": "#/definitions/numberInput"},
-        "normal_drag_pN_min_per_um": {"$ref": "#/definitions/numberInput"}
+        "normal_drag_pN_min_per_um": {"$ref": "#/definitions/numberInput"},
+        "basal_fibers": {"$ref": "#/definitions/basalFibers"},
+        "area_tension_pN_per_um": {"$ref": "#/definitions/numberInput"},
+        "anchorage": {"$ref": "#/definitions/sheetAnchorage"}
+      }
+    },
+    "sheetAnchorage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["half_area_um2", "area_hill", "crowded_drag_ratio", "edge_drag_ratio"],
+      "properties": {
+        "half_area_um2": {"$ref": "#/definitions/numberInput"},
+        "area_hill": {"$ref": "#/definitions/numberInput"},
+        "crowded_drag_ratio": {"$ref": "#/definitions/numberInput"},
+        "edge_drag_ratio": {"$ref": "#/definitions/numberInput"}
+      }
+    },
+    "basalFibers": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["half_area_um2", "area_hill", "basal_fraction", "polar_fraction", "aligned_fraction"],
+      "properties": {
+        "half_area_um2": {"$ref": "#/definitions/numberInput"},
+        "area_hill": {"$ref": "#/definitions/numberInput"},
+        "basal_fraction": {"$ref": "#/definitions/numberInput"},
+        "polar_fraction": {"$ref": "#/definitions/numberInput"},
+        "aligned_fraction": {"$ref": "#/definitions/numberInput"}
       }
     },
     "domain": {

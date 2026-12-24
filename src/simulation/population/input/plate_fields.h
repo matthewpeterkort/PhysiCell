@@ -19,10 +19,11 @@ inline constexpr std::size_t coordinate_count = 3;
 inline constexpr std::string_view number_characters = "0123456789+-.eE";
 inline constexpr std::array native_plate_fields{std::string_view{"enabled"}, std::string_view{"defaults"}, std::string_view{"cells"}};
 
-inline constexpr std::array<Field, 14> scalars{{
+inline constexpr std::array<Field, 15> scalars{{
     {"phase_index", "phase_index"},
     {"phase_elapsed_min", "phase_elapsed"},
     {"volume_um3", "volume"},
+    {"motility_angle_rad", "motility_angle_rad"},
     {"plate_area_um2", "plate_area_um2"},
     {"plate_traction_pN", "plate_traction_pN"},
     {"plate_gap_um", "plate_gap_um"},

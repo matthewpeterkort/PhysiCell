@@ -114,6 +114,8 @@ struct resident_snapshot
     bool tracks_spreading{};
     coating_disk coating{};
     bool tracks_sheet{};
+    bool tracks_basal_fibers{};
+    bool tracks_anchorage{};
     std::vector<voronoi::observation> sheet;
     void measure_sheet(const voronoi::parameters& law);
     std::vector<cell_footprint> footprints;

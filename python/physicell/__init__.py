@@ -86,6 +86,7 @@ from .founders import (
 )
 from .model import CellType, Domain, Model, Substrate, TimeSettings
 from .plate import (
+    BasalFibers,
     BasalTraction,
     CellSpreading,
     CoatingDisk,
@@ -94,6 +95,7 @@ from .plate import (
     PlateAttachment,
     PlateSurface,
     PlateWash,
+    SheetAnchorage,
 )
 from .plating import CellPlate
 from .protein import (
@@ -187,7 +189,9 @@ __all__ = [
     "CellSpreading",
     "PlateSurface",
     "CoatingDisk",
+    "BasalFibers",
     "FiniteVoronoi",
+    "SheetAnchorage",
     "LiveExtrusion",
     "PlateAttachment",
     "PlateWash",

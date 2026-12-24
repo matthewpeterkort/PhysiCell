@@ -34,13 +34,14 @@ struct dissipative_link
 struct dissipation_row
 {
     std::size_t begin, end;
+    double relative_drag;
     planar_rate drive, velocity, residual, direction, product;
 
     KOKKOS_FUNCTION planar_rate apply(const dissipative_link* links, const dissipation_row* rows,
                                       bool solution) const
     {
         const auto v = solution ? velocity : direction;
-        auto result = v;
+        auto result = v * relative_drag;
         for (auto k = begin; k < end; ++k)
         {
             const auto& link = links[k];

@@ -95,6 +95,7 @@ std::optional<int> initial_cell_behavior(std::string_view label, const Signal_Be
     if (label == "volume") return initial_volume;
     if (label == "phase_index") return initial_phase_index;
     if (label == "phase_elapsed") return initial_phase_elapsed;
+    if (label == "motility_angle_rad") return initial_motility_angle;
     if (is_initial_measurement(label)) return initial_chemistry;
     if (const auto behavior = signals.find_behavior_index(label); behavior >= 0)
         return behavior;
