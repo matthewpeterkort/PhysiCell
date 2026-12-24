@@ -97,6 +97,24 @@ void check_model_keys(Config_Node node, std::span<const std::string_view> allowe
             throw std::invalid_argument(std::string(path) + ": unknown setting " + key);
 }
 
+static BioFVM::voronoi::parameters read_sheet(Config_Node node)
+{
+    check_model_keys(node, model_fields::finiteVoronoi, "finite_voronoi");
+    const auto read = [&](const char* key, bool allow_zero = false) {
+        const auto value = node.require(key).as_double();
+        if (value < 0 || value > BioFVM::largest_real ||
+            (!(allow_zero && value == 0) && !std::isnormal(BioFVM::real(value))))
+            throw std::invalid_argument(std::string("Invalid finite_voronoi.") + key);
+        return BioFVM::real(value);
+    };
+    const auto edge = node.get("edge_propulsion_fraction") ? read("edge_propulsion_fraction", true) : BioFVM::real(0);
+    if (edge > 1)
+        throw std::invalid_argument("finite_voronoi.edge_propulsion_fraction cannot exceed one");
+    return {read("radius_um"), read("preferred_height_um"), read("area_modulus_pN_per_um3", true),
+            read("perimeter_modulus_pN_per_um", true), read("preferred_shape_index"),
+            read("drag_pN_min_per_um"), read("alignment_per_min", true), edge};
+}
+
 std::size_t read_user_parameters(Config_Node root, Host_Random& random)
 {
     std::optional<std::size_t> count;
@@ -317,6 +335,16 @@ void configure_run(Config_Node root, PhysiCell_Settings& settings,
 
     configure_options(root.get("options"), settings, random);
     configure_domain(root.require("domain"), field.options);
+    if (const auto sheet = root.get("finite_voronoi"))
+    {
+        if (!field.options.simulate_2D || settings.gpu_mechanics_bin_width == 30 ||
+            settings.time_units != "min" || (settings.space_units != "micron" && settings.space_units != "um" &&
+                                             settings.space_units != "µm"))
+            throw std::invalid_argument("finite_voronoi requires 2D, minutes, microns and 10 or 15 micron bins");
+        settings.sheet = read_sheet(sheet);
+        if (settings.sheet.edge_propulsion_fraction > 0 && !root.get("plate_surface"))
+            throw std::invalid_argument("finite_voronoi edge propulsion requires plate_surface and spreading traction");
+    }
     if (root.get("well_fluid").get("geometry"))
     {
         // A shaped well requires whole pixels. Keep the existing Cartesian

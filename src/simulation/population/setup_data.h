@@ -8,6 +8,7 @@
 #include "simulation/intracellular/device/profile.h"
 #include "simulation/population/lifecycle/seeding/initial_measurement.h"
 #include "simulation/mechanics/plate/parameters.h"
+#include "simulation/mechanics/voronoi/parameters.h"
 
 #include <algorithm>
 #include <cmath>
@@ -78,6 +79,7 @@ struct Population_Setup
     std::vector<gpu_cell_location> locations;
     std::vector<resident_type> types;
     std::vector<plate_parameters> plate;
+    voronoi::parameters sheet{};
     std::vector<resident_substrate> substrates;
     metabolic_program metabolism;
     chemistry_program chemistry;

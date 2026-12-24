@@ -85,7 +85,15 @@ from .founders import (
     materialize_founder_csv,
 )
 from .model import CellType, Domain, Model, Substrate, TimeSettings
-from .plate import BasalTraction, CellSpreading, LiveExtrusion, PlateAttachment, PlateSurface, PlateWash
+from .plate import (
+    BasalTraction,
+    CellSpreading,
+    FiniteVoronoi,
+    LiveExtrusion,
+    PlateAttachment,
+    PlateSurface,
+    PlateWash,
+)
 from .plating import CellPlate
 from .protein import (
     ATPCoupling,
@@ -177,6 +185,7 @@ __all__ = [
     "BasalTraction",
     "CellSpreading",
     "PlateSurface",
+    "FiniteVoronoi",
     "LiveExtrusion",
     "PlateAttachment",
     "PlateWash",

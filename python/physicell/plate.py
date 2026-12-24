@@ -2,10 +2,35 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields
 from typing import Literal
 
 from ._settings import _fraction, _positive, _read_bool, _record, native_settings
+
+
+@dataclass(frozen=True, kw_only=True)
+class FiniteVoronoi:
+    """Planar cell sheet with elastic area, perimeter and an exposed rim."""
+
+    radius_um: float
+    preferred_height_um: float
+    area_modulus_pN_per_um3: float
+    perimeter_modulus_pN_per_um: float
+    preferred_shape_index: float
+    drag_pN_min_per_um: float
+    alignment_per_min: float
+    edge_propulsion_fraction: float = 0
+
+    def __post_init__(self):
+        nonnegative = {"area_modulus_pN_per_um3", "perimeter_modulus_pN_per_um", "alignment_per_min",
+                       "edge_propulsion_fraction"}
+        _fraction("edge_propulsion_fraction", self.edge_propulsion_fraction)
+        for key, value in asdict(self).items():
+            _positive(key, value, zero_ok=key in nonnegative)
+
+    @classmethod
+    def read(cls, row):
+        return _record(cls, row, numbers=tuple(field.name for field in fields(cls)))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -165,6 +190,15 @@ def _uses_traction(node):
 
 
 def validate_plate(settings):
+    if "finite_voronoi" in settings:
+        sheet = FiniteVoronoi.read(settings["finite_voronoi"])
+        if sheet.edge_propulsion_fraction > 0 and not settings.get("plate_surface"):
+            raise ValueError("finite_voronoi edge propulsion requires plate_surface and spreading traction")
+        time = settings.get("overall", {})
+        if (not _read_bool("use_2D", settings.get("domain", {}).get("use_2D", False))
+                or int(settings.get("options", {}).get("gpu_mechanics_bin_width", 10)) not in (10, 15)
+                or time.get("time_units") != "min" or time.get("space_units") not in ("micron", "um", "µm")):
+            raise ValueError("finite_voronoi requires 2D, minutes, microns and 10 or 15 micron bins")
     washes = tuple(PlateWash.read(row) for row in settings.get("plate_washes", ()))
     surface = PlateSurface.read(settings["plate_surface"]) if "plate_surface" in settings else None
     if not washes and not surface and not any(

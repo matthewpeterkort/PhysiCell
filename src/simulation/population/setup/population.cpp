@@ -376,6 +376,10 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	const bool division_enabled = resident_division_possible(initial);
 
 	const bool linked = initial.linked_mechanics();
+    initial.sheet = settings.sheet;
+    if (initial.sheet.enabled() && (runtime_options.devices != 1 || linked ||
+        (!initial.plate.empty() && initial.plate.front().vertical)))
+        throw std::invalid_argument("finite_voronoi requires one GPU, planar mechanics and no linked interactions");
 	const double width = linked ? 30 : settings.gpu_mechanics_bin_width;
 	const bool host_bins = width == 30;
 	Cartesian_Mesh underlying_mesh;
@@ -689,6 +693,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	}
 	if (initial.attacks_enabled)
 		initial.spring_degree = std::max(initial.spring_degree, 16u);
+    if (initial.sheet.enabled() && initial.stencil_size)
+        throw std::invalid_argument("finite_voronoi cannot use ordered mechanics bins");
 	if (initial.spring_degree && settings.gpu_spring_degree)
 	{
 		if (*settings.gpu_spring_degree < initial.spring_degree)

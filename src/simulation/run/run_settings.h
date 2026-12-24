@@ -2,6 +2,7 @@
 
 #include "io/snapshot/flux_projection.h"
 #include "simulation/mechanics/plate/parameters.h"
+#include "simulation/mechanics/voronoi/parameters.h"
 #include <vector>
 
 #include <cstddef>
@@ -41,6 +42,7 @@ struct PhysiCell_Settings
     bool dynamic_fill = false;
     bool spatial_fill = false;
     BioFVM::plate_surface surface{};
+    BioFVM::voronoi::parameters sheet{};
     std::vector<BioFVM::plate_wash> plate_washes;
     bool enable_full_saves = false;
     Flux_Columns flux_columns;

@@ -52,6 +52,7 @@ static population_plan configure_population(gpu_resident_cells& p,
     if (count > capacity || capacity == 0)
         throw std::invalid_argument("Invalid resident population capacity");
     p.motion = initial.motion;
+    p.sheet = initial.sheet;
     p.spacing = initial.spacing;
     p.spacing.section = p.field.mesh.section();
     p.voxel_volume = initial.voxel_volume;

@@ -211,7 +211,7 @@ static unsigned int resident_select_snapshot_rows(gpu_resident_cells& p, residen
 {
     // Reuse the two key buffers. Neither is live between index construction
     // and the next step, and contact capture keeps its own sorted geometry.
-    if (!p.compact_snapshots || !p.capture_contacts || p.view.custom_width || p.view.attacks || p.view.rule_state.rate_width ||
+    if (p.sheet.enabled() || !p.compact_snapshots || !p.capture_contacts || p.view.custom_width || p.view.attacks || p.view.rule_state.rate_width ||
         p.view.substrate_profiles || p.view.affinity_profiles || p.view.attachment_limits || p.view.internalized_substrates ||
         p.view.metabolism.width || p.view.intracellular || p.view.chemistry || p.view.buffer.enabled() ||
         p.view.biosynthesis.enabled() || p.view.hypoxia || p.view.lineage || p.view.plate ||
@@ -712,6 +712,7 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
                 resize_capture(snapshot.volumes, count);
         });
     resident_capture_cell_records(p, snapshot, count, selected);
+    snapshot.measure_sheet(p.sheet);
     resident_capture_contacts(p, snapshot, count);
     if (selected)
     {

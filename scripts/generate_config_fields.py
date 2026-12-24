@@ -41,7 +41,7 @@ def field_tables():
 def model_header():
     groups = {
         MODEL_SCHEMA: ("settings", "domain", "overall", "save", "fullData", "options", "microenvironment",
-                       "fieldOptions", "substrate", "physical", "fixedBoundary"),
+                       "fieldOptions", "substrate", "physical", "fixedBoundary", "finiteVoronoi"),
         MODEL_SCHEMA.with_name("chemistry-v1.schema.json"): (
             "IntracellularChemistry", "IntracellularSpecies", "DivisionPartition", "GeneExpression",
             "IntracellularReaction", "ChromatinLocus",

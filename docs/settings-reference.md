@@ -423,6 +423,76 @@ Inspect `plate_area_um2`, `plate_height_um`, `mechanical_radius_um` and
 `plate_traction_pN` alongside `plate_attached` to distinguish projection
 from actual basal contact.
 
+### Finite Voronoi cell sheets
+
+The optional root `finite_voronoi` mapping adds an elastic force to planar
+motion. See the [two-cell numerical example](../tests/fixtures/finite_voronoi.yaml)
+and the [MDCK study](../examples/epithelial_mechanics/mdck_islands/README.md).
+Use `Model(finite_voronoi=FiniteVoronoi(...), ...)` in Python with the same
+field names. Omit the mapping to retain the original mechanics. All values
+except the optional edge fraction must be supplied.
+
+| Setting | Meaning |
+| --- | --- |
+| `radius_um` | Positive maximum radial extent of the cell in µm. A shared edge can only exist between centers less than two radii apart. |
+| `preferred_height_um` | Positive reference thickness in µm. Volume divided by this height sets the preferred area. |
+| `area_modulus_pN_per_um3` | Nonnegative coefficient for squared deviation from preferred area. |
+| `perimeter_modulus_pN_per_um` | Nonnegative coefficient for squared deviation from preferred perimeter. |
+| `preferred_shape_index` | Positive ratio of preferred perimeter to square root of preferred area. |
+| `drag_pN_min_per_um` | Positive translational drag per cell. A pN force divided by this coefficient gives µm/min. |
+| `alignment_per_min` | Nonnegative rate at which active motility rotates toward the provisional movement direction. Zero disables alignment. |
+| `edge_propulsion_fraction` | Fraction of the current basal load available to drive exposed edges, between 0 and 1. Omission or zero disables this coupling. Positive values require a plate surface and spreading traction. |
+
+Each center owns the part of its disk closer to it than to any other
+participating center. A contacting pair shares a straight interface and
+the exposed parts are circular arcs. Neighbor changes follow from the next
+geometry calculation. This is a center-based approximation to an
+[active finite Voronoi model](https://arxiv.org/abs/2303.08276). The
+implementation uses a common support radius, a preferred area per cell
+and a preferred perimeter. There is no independently moving junction or
+stored boundary shape.
+
+For volume V and preferred height h, let A₀ = V/h and P₀ = q₀√A₀. Each
+cell contributes ½ Kₐ(A − A₀)² + ½ Kₚ(P − P₀)² to the energy in pN µm.
+The kernel computes all shapes first. Every center then receives the
+negative derivative of total energy with respect to its position, including
+both sides of every shared interface. Changing shape does not create or
+consume volume. The existing disk repulsion, adhesion, pressure, contact
+reports and division placement retain their definitions. Set the original
+pair strengths to zero to isolate sheet elasticity. Check near-coincident
+centers carefully. An arbitrarily small center separation can give an
+ill-conditioned force. Coincident participating centers are invalid.
+
+With edge drive enabled, the force on a live attached cell is the selected
+fraction of its basal load multiplied by the integral of the outward normal
+along its free arcs, divided by the perimeter. This bounds the drive by the
+available load and cancels on a fully surrounded cell or an isolated disk.
+The corresponding substrate force points in the opposite direction. This
+is a hypothesis motivated by [edge polarization](https://pmc.ncbi.nlm.nih.gov/articles/PMC6753015/).
+It has no preferred origin. A separate energy budget for locomotion is outside
+this law. Drag acts on the combined sheet force. The optional
+[alignment response](https://arxiv.org/abs/1706.01113) rotates the existing
+motility vector through a fraction 1 − exp(−rate × dt) of its signed angular
+error after the ordinary motility redraw and before integration. Speed is
+preserved by rotation.
+
+Snapshots reconstruct `sheet_area_um2`, `sheet_perimeter_um`,
+`sheet_free_edge_um`, `sheet_neighbors`, `sheet_elastic_force_pN` and
+`sheet_edge_drive_pN` at the saved positions. Both force columns have XY
+components. The scalar `plate_traction_pN` remains the available contractile
+load. Use a declared observation law to convert force to an areal traction.
+The contact graph written by the original engine still uses disk reach.
+The sheet readouts are derived, so no extra checkpoint columns are needed.
+Restore with the same program and model inputs.
+
+Use one GPU, 2D, microns and minutes with 10 or 15 µm mechanics bins.
+Ordered interactions, linked springs and height-resolved mechanics are
+unsupported. With a plate, detached cells are excluded. Otherwise every
+in-domain cell participates until removal. An immovable center constrains
+its neighbors. Death disables propulsion, and an attached dead cell
+continues to contribute elasticity as its volume changes. Recheck resolution,
+force balance and changes in coverage after division or detachment.
+
 ### Height-resolved plate mechanics
 
 Set `vertical_mobility` in every `plate_attachment`, or pass it to

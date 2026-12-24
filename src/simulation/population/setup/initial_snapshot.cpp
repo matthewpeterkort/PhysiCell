@@ -201,6 +201,7 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
         for (std::size_t row = 0; row < snapshot.size(); ++row)
             snapshot.hypoxia_memory.push_back(initial.types[snapshot.cell(row).type].hypoxia.initial);
 
+    snapshot.measure_sheet(initial.sheet);
     if (initial.initial_rates.empty())
         return;
     snapshot.rule_rates.layout = std::make_shared<const rule_rate_layout>(initial.rule_program.rates);

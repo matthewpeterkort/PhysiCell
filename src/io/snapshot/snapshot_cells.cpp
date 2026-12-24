@@ -482,6 +482,18 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(footprint.radius());
 		value(footprint.traction);
 	}
+	if (snapshot.tracks_sheet)
+	{
+		const auto& cell = snapshot.sheet[slot];
+		value(cell.boundary.area);
+		value(cell.boundary.perimeter);
+		value(cell.boundary.free_length);
+		value(cell.boundary.contacts);
+		value(cell.elastic_pN.x);
+		value(cell.elastic_pN.y);
+		value(cell.propulsion_pN.x);
+		value(cell.propulsion_pN.y);
+	}
 
 	if (!snapshot.custom_values.empty())
 	{

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "simulation/mechanics/voronoi/parameters.h"
+
 #include "simulation/lineage/records.h"
 #include "simulation/intracellular/device/profile.h"
 
@@ -110,6 +112,9 @@ struct resident_snapshot
     bool tracks_plate{}, tracks_vertical{}, tracks_extrusion{};
     std::vector<live_extrusion> extrusion;
     bool tracks_spreading{};
+    bool tracks_sheet{};
+    std::vector<voronoi::observation> sheet;
+    void measure_sheet(const voronoi::parameters& law);
     std::vector<cell_footprint> footprints;
     std::vector<plate_attachment> plate;
     std::vector<lineage_entry> ancestry;
@@ -119,7 +124,7 @@ struct resident_snapshot
 
     bool imports_share_type_defaults() const
     {
-        return !imports.empty() && !tracks_plate && custom_values.empty() && rule_rates.values.empty() &&
+        return !imports.empty() && !tracks_sheet && !tracks_plate && custom_values.empty() && rule_rates.values.empty() &&
             chemical_pool_names.empty() && chemical_flux_names.empty() && !tracks_replication &&
             lesion_columns.empty() &&
             locus_names.empty() &&

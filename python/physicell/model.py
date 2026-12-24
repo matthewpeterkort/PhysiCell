@@ -40,7 +40,7 @@ from .config import (
 )
 from .config_schema import validate_config
 from .fluid import WellFluid, validate_fluid
-from .plate import CellSpreading, PlateAttachment, PlateSurface, PlateWash, validate_plate
+from .plate import CellSpreading, FiniteVoronoi, PlateAttachment, PlateSurface, PlateWash, validate_plate
 from .plating import CellPlate
 from .protein import ProteinSynthesis, validate_model_settings
 from .runner import RunResult, _simulate
@@ -267,6 +267,7 @@ class Model:
         track_medium: bool | None = None,
         plate_washes: Sequence[PlateWash] | None = None,
         plate_surface: PlateSurface | None = None,
+        finite_voronoi: FiniteVoronoi | None = None,
         settings: Mapping[str, Any] | None = None,
         input_root: str | PathLike[str] | None = None,
     ):
@@ -299,6 +300,8 @@ class Model:
             self.settings["buffer_model"] = buffer_model._settings()
         if plate_surface is not None:
             self.settings["plate_surface"] = asdict(plate_surface)
+        if finite_voronoi is not None:
+            self.settings["finite_voronoi"] = asdict(finite_voronoi)
         if plate_washes is not None:
             self.settings["plate_washes"] = [asdict(wash) for wash in plate_washes]
         if track_medium is not None:

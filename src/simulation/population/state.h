@@ -29,6 +29,7 @@
 #include "simulation/mechanics/plate/extrusion.h"
 #include "simulation/mechanics/contact/axial_extent.h"
 #include "simulation/mechanics/plate/footprint.h"
+#include "simulation/mechanics/voronoi/parameters.h"
 #include "simulation/population/storage/volume.h"
 
 #include <algorithm>
@@ -350,6 +351,8 @@ struct gpu_resident_cells
     device_buffer<unsigned char> spatial_scratch;
     spatial_xyz* sorted_positions = nullptr;
     device_buffer<resident_velocity> velocities;
+    voronoi::parameters sheet{};
+    device_buffer<voronoi::shape> sheet_shapes;
     unsigned int* contact_counts = nullptr;
     gpu_cell_id* contact_ids = nullptr;
     real* contact_reach = nullptr;
