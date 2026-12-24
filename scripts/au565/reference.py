@@ -37,6 +37,10 @@ def population(source):
         # The Julia get_data importer treats _pop as N/N0, and the other file as percent.
         counts = pd.read_csv(source / f"Gemcitabine{rep}_pop.csv", index_col="time")
         phase = pd.read_csv(source / f"Gemcitabine{rep}.csv", index_col="time")
+        if (not counts.index.equals(phase.index) or not counts.index.is_unique
+                or not counts.index.is_monotonic_increasing or not np.isfinite(counts.index).all()
+                or 0 not in counts.index):
+            raise ValueError(f"Invalid or unmatched count and phase acquisition times for R{rep}")
         for trial, dose in enumerate(doses, 1):
             name = f"trial{trial}"
             frames.append(pd.DataFrame(dict(well=f"R{rep}-T{trial}", replicate=rep, dose_nM=dose,
