@@ -13,6 +13,7 @@ import pytest
 import yaml
 from physicell import InitialConditions, Model, Snapshot
 from physicell.assay import FlatWellAssay
+from well_cases import experiment_model
 
 ROOT = Path(__file__).resolve().parents[3]
 MODEL = ROOT / "examples/tumor_immune/model.yaml"
@@ -54,7 +55,7 @@ def test_checkpoint_paths_before_launch(tmp_path):
 @pytest.mark.usefixtures("native_extension")
 class TestPythonBindings:
     def test_checkpoint_assay_records_both_daughters_after_division(self, tmp_path):
-        model = load_model(ROOT / "tests/fixtures/wells/native/checkpoint.yaml")
+        model = experiment_model("checkpoint")
         model.settings["medium_schedule"] = model.settings["medium_schedule"][:1]
         run = tmp_path / "assay"
         assay = FlatWellAssay(

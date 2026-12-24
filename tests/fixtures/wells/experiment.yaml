@@ -1,0 +1,1967 @@
+# Native well inputs and flat-well regression recipes.
+# Each record retains its source notes and numerical assumptions.
+records:
+  attachment:
+    # Synthetic retention experiment. Velocity, kinetics, starting state, exchange and mechanical inputs
+    # are numerical controls. Methods: https://doi.org/10.1002/btpr.432 and https://pubmed.ncbi.nlm.nih.gov/23099065/
+    domain: &wide_well {x_min: 0, x_max: 100, y_min: 0, y_max: 100, z_min: -50, z_max: 50, dx: 100, dy: 100, dz: 100, use_2D: true}
+    overall: {max_time: 3.5, time_units: min, space_units: micron, dt_diffusion: 1, dt_phenotype: 1, dt_mechanics: 1}
+    save: &output_save {folder: output, full_data: {enable: true, interval: 1}}
+    options: &standard_options {random_seed: 17, disable_automated_spring_adhesions: true}
+    track_lineage: true
+    track_medium: true
+    microenvironment_setup: &attachment_fields
+      substrates:
+        - name: tracer
+          units: mM
+          initial_condition: 0.01
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+        - name: nutrient
+          units: mM
+          initial_condition: 1
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    medium_schedule:
+      - {time: 2, substrate: tracer, fraction: 1, concentration: 0}
+      - {time: 2, substrate: nutrient, fraction: 1, concentration: 1}
+    plate_washes:
+      - {time: 2, remove_suspended: 1, remove_unbound: 1, remove_attached: 0}
+    cell_definitions:
+      - name: suspended
+        ID: 0
+        phenotype:
+          cycle:
+            code: 5
+            phase_transition_rates: [{start_index: 0, end_index: 0, value: 0}]
+          death:
+            - {code: 100, name: apoptosis, death_rate: 0}
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 1000, nuclear: 200, fluid_fraction: 0.75}
+          plate_attachment:
+            initial_gap_um: 50
+            initially_attached: false
+            settling_um_per_min: 5
+            attachment_per_min: 0
+            detachment_per_min: 0
+            division: inherit
+            death: retain
+          metabolism:
+            uptake: []
+            membrane:
+              - {substrate: tracer, kin: 1, kout: 0, initial_concentration: 0.002, transport_only: true, lysis_release_fraction: 1}
+          intracellular_chemistry:
+            species:
+              - {name: tracer_in, substrate: tracer, inventory: {tracer: 1}}
+              - {name: retained, initial_fmol: 0.001, inventory: {tracer: 1}}
+      - name: bound
+        ID: 1
+        parent_type: suspended
+        phenotype:
+          plate_attachment:
+            initial_gap_um: 0
+            initially_attached: true
+            settling_um_per_min: 5
+            attachment_per_min: 0
+            detachment_per_min: 0
+            division: inherit
+            death: retain
+    initial_conditions:
+      cell_positions:
+        enabled: true
+        cells:
+          - {position_um: [25, 50, 0], cell_type: suspended}
+          - {position_um: [75, 50, 0], cell_type: bound}
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  checkpoint:
+    # Illustrative single-cell well, in minutes, microns, fmol and mM.
+    # Parameters are synthetic. This is a mechanism test, not a cell-line profile.
+    domain: &single_cell {x_min: -20, x_max: 20, y_min: -20, y_max: 20, z_min: -20, z_max: 20, dx: 40, dy: 40, dz: 40, use_2D: true}
+    overall: {max_time: 900, time_units: min, space_units: micron, dt_diffusion: 1, dt_mechanics: 1, dt_phenotype: 1}
+    options: &wall_options {virtual_wall_at_domain_edge: true, disable_automated_spring_adhesions: true, random_seed: 17}
+    track_lineage: true
+    save:
+      full_data: {enable: true, interval: 10}
+    microenvironment_setup:
+      substrates:
+        - name: mitogen
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+        - name: damaging_agent
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    medium_schedule:
+      - {time: 60, substrate: mitogen, fraction: 1, concentration: 0.00004}
+      - {time: 60, substrate: damaging_agent, fraction: 1, concentration: 0.001}
+      - {time: 120, substrate: damaging_agent, fraction: 1, concentration: 0}
+    cell_definitions:
+      - name: cancer
+        ID: 0
+        phenotype:
+          cycle:
+            code: 6
+            initial_phase: 0
+            phase_durations:
+              - {index: 1, value: 300, fixed_duration: true}
+              - {index: 2, value: 100, fixed_duration: true}
+              - {index: 3, value: 30, fixed_duration: true}
+          death:
+            - {code: 100, name: apoptosis, death_rate: 0}
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 2494, nuclear: 540, fluid_fraction: 0.75}
+          intracellular_chemistry:
+            substeps: 8
+            species:
+              - {name: dNTP, initial_fmol: 24}
+              - {name: p53, initial_fmol: 0.000008}
+              - {name: p21}
+              - {name: p27, initial_fmol: 0.0001}
+              - {name: cyclin_D}
+              - {name: Rb_E2F, initial_fmol: 0.0001, inventory: {Rb: 1, E2F: 1}}
+              - {name: phospho_Rb, inventory: {Rb: 1}}
+              - {name: Rb, inventory: {Rb: 1}}
+              - {name: E2F, inventory: {E2F: 1}}
+              - {name: cyclin_E}
+              - {name: CDK2, initial_fmol: 0.0001, inventory: {CDK2: 1}}
+              - {name: active_CDK2, inventory: {CDK2: 1}}
+              - {name: p21_CDK2, inventory: {CDK2: 1}}
+              - {name: p27_CDK2, inventory: {CDK2: 1}}
+            dna_damage:
+              lesions_per_min: 0.25
+              induction_regulators:
+                - {source: substrate, name: damaging_agent, effect: activate, half: 0.0001, units: mM, hill: 1}
+              repair_per_min: 0.012
+              synthesis_lesions_per_fmol: 0.1
+              daughter_fraction: 0.5
+            reactions:
+              # Lesions stabilize p53. The p53 response induces p21 production.
+              - {name: p53_synthesis, rate: 0.0000008, products: {p53: 1}, external: true}
+              - name: p53_turnover
+                law: first_order
+                driver: p53
+                rate: 0.1
+                reactants: {p53: 1}
+                external: true
+                regulators:
+                  - {source: dna_damage, effect: inhibit, half: 2, units: lesions, hill: 2}
+              - name: p21_synthesis
+                rate: 0.000002
+                products: {p21: 1}
+                external: true
+                regulators:
+                  - {source: species, name: p53, effect: activate, half: 0.000012, units: mM, hill: 4}
+              - {name: p21_turnover, law: first_order, driver: p21, rate: 0.012, reactants: {p21: 1}, external: true}
+              # Mitogen and local compression regulate growth signals.
+              - name: cyclin_D_synthesis
+                rate: 0.0000015
+                products: {cyclin_D: 1}
+                external: true
+                regulators:
+                  - {source: substrate, name: mitogen, effect: activate, half: 0.00001, units: mM, hill: 2}
+                  - {source: pressure, effect: inhibit, half: 1, units: none, hill: 2}
+              - {name: cyclin_D_turnover, law: first_order, driver: cyclin_D, rate: 0.02, reactants: {cyclin_D: 1}, external: true}
+              - name: p27_synthesis
+                rate: 0.000002
+                products: {p27: 1}
+                external: true
+                regulators:
+                  - {source: substrate, name: mitogen, effect: inhibit, half: 0.00001, units: mM, hill: 2}
+              - {name: p27_turnover, law: first_order, driver: p27, rate: 0.02, reactants: {p27: 1}, external: true}
+              # Effective cyclin D kinase activity releases E2F. Active CDK2 reinforces release.
+              - name: Rb_phosphorylation
+                law: first_order
+                driver: Rb_E2F
+                rate: 0.05
+                reactants: {Rb_E2F: 1}
+                products: {phospho_Rb: 1, E2F: 1}
+                regulators:
+                  - {source: species, name: cyclin_D, effect: activate, half: 0.000012, units: mM, hill: 2}
+                  - {source: species, name: p27, effect: inhibit, half: 0.00002, units: mM, hill: 2}
+              - name: CDK2_feedback
+                law: first_order
+                driver: Rb_E2F
+                rate: 0.08
+                reactants: {Rb_E2F: 1}
+                products: {phospho_Rb: 1, E2F: 1}
+                regulators:
+                  - {source: species, name: active_CDK2, effect: activate, half: 0.00001, units: mM, hill: 2}
+              - {name: Rb_dephosphorylation, law: first_order, driver: phospho_Rb, rate: 0.015, reactants: {phospho_Rb: 1}, products: {Rb: 1}}
+              - {name: bind_E2F, law: mass_action, rate: 2000, reactants: {Rb: 1, E2F: 1}, products: {Rb_E2F: 1}}
+              - name: cyclin_E_synthesis
+                phase: 0
+                rate: 0.0000015
+                products: {cyclin_E: 1}
+                external: true
+                regulators:
+                  - {source: species, name: E2F, effect: activate, half: 0.000012, units: mM, hill: 2}
+              - {name: cyclin_E_turnover, law: first_order, driver: cyclin_E, rate: 0.02, reactants: {cyclin_E: 1}, external: true}
+              - {name: activate_CDK2, law: mass_action, rate: 3000, reactants: {cyclin_E: 1, CDK2: 1}, products: {active_CDK2: 1}}
+              - {name: dissociate_CDK2, law: first_order, driver: active_CDK2, rate: 0.01, reactants: {active_CDK2: 1}, products: {cyclin_E: 1, CDK2: 1}}
+              - {name: bind_p21, law: mass_action, rate: 10000, reactants: {p21: 1, active_CDK2: 1}, products: {p21_CDK2: 1}}
+              - {name: release_p21, law: first_order, driver: p21_CDK2, rate: 0.02, reactants: {p21_CDK2: 1}, products: {p21: 1, active_CDK2: 1}}
+              - {name: bind_p27, law: mass_action, rate: 6000, reactants: {p27: 1, active_CDK2: 1}, products: {p27_CDK2: 1}}
+              - {name: release_p27, law: first_order, driver: p27_CDK2, rate: 0.04, reactants: {p27_CDK2: 1}, products: {p27: 1, active_CDK2: 1}}
+            molecular_checkpoint:
+              phase: 0
+              next_phase: 1
+              mode: molecular
+              activity: active_CDK2
+              pause_mM: 0.000002
+              resume_mM: 0.000005
+              commit_mM: 0.000012
+            replication:
+              phase: 1
+              exit_phase: 2
+              nucleotide: dNTP
+              target_fmol: 10
+              rate_fmol_per_min: 0.025
+    initial_conditions: &single_cell_initial
+      cell_positions:
+        enabled: true
+        defaults: {cell_type: cancer}
+        cells:
+          - {position_um: [0, 0, 0]}
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  circulation:
+    # Synthetic exchange between three equal regions (1 nL each).
+    # Prescribed liquid fluxes, independent of pipette geometry.
+    # https://pmc.ncbi.nlm.nih.gov/articles/PMC12776400/
+    domain: &three_region {x_min: 0, x_max: 300, y_min: 0, y_max: 100, z_min: -50, z_max: 50, dx: 100, dy: 100, dz: 100, use_2D: true}
+    overall: {max_time: 3.5, time_units: min, space_units: micron, dt_diffusion: 1, dt_phenotype: 1, dt_mechanics: 1}
+    save: *output_save
+    options: *standard_options
+    track_medium: true
+    microenvironment_setup:
+      substrates:
+        - name: tracer
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+        - name: marker
+          units: mM
+          initial_condition: 0.001
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    well_fluid:
+      initial_ml: 0.000003
+      circulation:
+        - {from_voxel: 0, to_voxel: 1, flux_um3_per_min: 400000}
+        - {from_voxel: 1, to_voxel: 2, flux_um3_per_min: 400000}
+        - {from_voxel: 2, to_voxel: 0, flux_um3_per_min: 400000}
+      events:
+        - {time: 0, duration_min: 0, withdraw_ml: 0.000001, evaporate_ml: 0, add_ml: 0.000001,
+           withdrawal_mask: [1, 0, 0], addition_mask: [1, 0, 0], fresh_mM: {tracer: 0.1, marker: 0.001}}
+    cell_definitions: &probe_cell
+      - name: probe
+        ID: 0
+        phenotype:
+          cycle:
+            code: 5
+            phase_transition_rates: [{start_index: 0, end_index: 0, value: 0}]
+          death:
+            - {code: 100, name: apoptosis, death_rate: 0}
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 1000, nuclear: 200, fluid_fraction: 0.75}
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  column:
+    # Synthetic oxygen column. This tests bottom exposure, not tissue kinetics.
+    # 100 x 100 x 2000 µm. A cell of V=1000 µm³ has V^(2/3)=100 µm².
+    # The mass transfer coefficient 200 µm/min gives a 2 µm/min sink per well area.
+    # Primary motivation https://pmc.ncbi.nlm.nih.gov/articles/PMC6495700/
+    domain: {x_min: 0, x_max: 100, y_min: 0, y_max: 100, z_min: -1000, z_max: 1000, dx: 100, dy: 100, dz: 2000, use_2D: true}
+    overall: {max_time: 59.95, time_units: min, space_units: micron, dt_diffusion: 0.1, dt_phenotype: 1, dt_mechanics: 1}
+    save: {folder: output, full_data: {enable: true, interval: 10}}
+    options: *standard_options
+    track_medium: true
+    microenvironment_setup:
+      substrates:
+        - name: oxygen
+          units: mM
+          initial_condition: 1
+          physical_parameter_set: {diffusion_coefficient: 30000, decay_rate: 0}
+    well_fluid:
+      initial_ml: 0.00002
+      layers: 32
+      events: []
+      surface_gases:
+        - {substrate: oxygen, equilibrium_mM: 1, velocity_um_per_min: 0}
+    cell_definitions:
+      - name: sensor
+        ID: 0
+        phenotype:
+          cycle:
+            code: 5
+            phase_transition_rates: [{start_index: 0, end_index: 0, value: 0}]
+          death:
+            - {code: 100, name: apoptosis, death_rate: 0}
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 1000, nuclear: 200, fluid_fraction: 0.75, fluid_change_rate: 0,
+                   nuclear_biomass_change_rate: 0, cytoplasmic_biomass_change_rate: 0}
+          plate_attachment:
+            initial_gap_um: 0
+            initially_attached: true
+            settling_um_per_min: 0
+            attachment_per_min: 0
+            detachment_per_min: 0
+            division: inherit
+            death: release
+          metabolism:
+            uptake: []
+            membrane:
+              - {substrate: oxygen, kin: 200, kout: 0, initial_concentration: 0, transport_only: true, lysis_release_fraction: 1}
+    initial_conditions:
+      cell_positions:
+        enabled: true
+        defaults: {cell_type: sensor}
+        cells:
+          - {position_um: [50, 50, 0]}
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  commitment:
+    # Synthetic commitment control. The inducer withdrawal and progeny test follow PMID 975244.
+    # A cue drives a reversible marker. A committed cell also converts a finite independent substrate.
+    domain: &centered_well {x_min: -50, x_max: 50, y_min: -50, y_max: 50, z_min: -50, z_max: 50, dx: 100, dy: 100, dz: 100, use_2D: true}
+    overall: {max_time: 19.5, time_units: min, space_units: micron, dt_diffusion: 1, dt_mechanics: 1, dt_phenotype: 1}
+    options: &lineage_options {disable_automated_spring_adhesions: true, random_seed: 17}
+    track_lineage: true
+    save: &compact_save {full_data: {enable: true, interval: 1}}
+    microenvironment_setup:
+      substrates:
+        - name: inducer
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    medium_schedule:
+      - {time: 1, substrate: inducer, fraction: 1, concentration: 0.01}
+      - {time: 4, substrate: inducer, fraction: 1, concentration: 0}
+    cell_definitions:
+      - name: precursor
+        ID: 0
+        phenotype:
+          cycle:
+            code: 5
+            phase_durations: [{index: 0, value: 8, fixed_duration: true}]
+          death:
+            - {code: 100, name: apoptosis, death_rate: 0}
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 1000, nuclear: 200, fluid_fraction: 0.5, fluid_change_rate: 0,
+                   nuclear_biomass_change_rate: 0, cytoplasmic_biomass_change_rate: 0}
+          mechanics: {cell_cell_repulsion_strength: 0, cell_cell_adhesion_strength: 0, relative_maximum_adhesion_distance: 1}
+          intracellular_chemistry:
+            record_fluxes: true
+            substeps: 4
+            species:
+              - {name: basal, initial_fmol: 1, inventory: {reporter: 1}}
+              - {name: induced, inventory: {reporter: 1}}
+              - {name: reserve, initial_fmol: 1, inventory: {material: 1}}
+              - {name: product, inventory: {material: 1}}
+            reactions:
+              - name: light
+                law: first_order
+                driver: basal
+                rate: 2
+                reactants: {basal: 1}
+                products: {induced: 1}
+                regulators: [{source: substrate, name: inducer, effect: activate, half: 0.01, units: mM, hill: 1}]
+              - {name: dark, law: first_order, driver: induced, rate: 1, reactants: {induced: 1}, products: {basal: 1}}
+      - name: committed
+        parent_type: precursor
+        ID: 1
+        phenotype:
+          intracellular_chemistry:
+            record_fluxes: true
+            substeps: 4
+            species:
+              - {name: basal, initial_fmol: 1, inventory: {reporter: 1}}
+              - {name: induced, inventory: {reporter: 1}}
+              - {name: reserve, initial_fmol: 1, inventory: {material: 1}}
+              - {name: product, inventory: {material: 1}}
+            reactions:
+              - name: light
+                law: first_order
+                driver: basal
+                rate: 2
+                reactants: {basal: 1}
+                products: {induced: 1}
+                regulators: [{source: substrate, name: inducer, effect: activate, half: 0.01, units: mM, hill: 1}]
+              - {name: dark, law: first_order, driver: induced, rate: 1, reactants: {induced: 1}, products: {basal: 1}}
+              - {name: conversion, law: first_order, driver: reserve, rate: 0.04, reactants: {reserve: 1}, products: {product: 1}}
+    cell_rules:
+      - enabled: true
+        protocol: CBHG
+        version: '3.0'
+        format: csv
+        csv_data: |
+          precursor,inducer,increases,transform to committed,100,0.01,1,0
+    initial_conditions:
+      cell_positions:
+        enabled: true
+        defaults: {cell_type: precursor}
+        cells:
+          - {position_um: [0, 0, 0]}
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  communication:
+    # Synthetic ligand signaling control. Concentrations in mM and amounts in fmol.
+    # Contact sensitivity and soluble signaling are separate hypotheses.
+    # Motivation https://pmc.ncbi.nlm.nih.gov/articles/PMC2363114/ and https://pmc.ncbi.nlm.nih.gov/articles/PMC2045129/
+    domain: *wide_well
+    overall: {max_time: 31.875, time_units: min, space_units: micron, dt_diffusion: 0.25, dt_phenotype: 1, dt_mechanics: 1}
+    save: *output_save
+    options: *standard_options
+    track_lineage: true
+    track_medium: true
+    microenvironment_setup:
+      substrates:
+        - name: ligand
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+        - name: nutrient
+          units: mM
+          initial_condition: 0.1
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+        - name: oxygen
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+        - name: lactate
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    well_fluid: {initial_ml: 0.000001, events: []}
+    cell_definitions:
+      - name: sender
+        ID: 0
+        phenotype:
+          cycle:
+            code: 6
+            initial_phase: 0
+            phase_durations:
+              - {index: 0, value: 100, fixed_duration: true}
+              - {index: 1, value: 5, fixed_duration: true}
+              - {index: 2, value: 3, fixed_duration: true}
+              - {index: 3, value: 3, fixed_duration: true}
+          death:
+            - {code: 100, name: apoptosis, death_rate: 0}
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 1000, nuclear: 200, fluid_fraction: 0.75, fluid_change_rate: 0,
+                   nuclear_biomass_change_rate: 0, cytoplasmic_biomass_change_rate: 0}
+          mechanics: {cell_cell_repulsion_strength: 0, cell_cell_adhesion_strength: 0, relative_maximum_adhesion_distance: 1}
+          plate_attachment: {initial_gap_um: 0, initially_attached: true, settling_um_per_min: 0, attachment_per_min: 0,
+                             detachment_per_min: 0, division: inherit, death: release}
+          spreading: {initial_area_um2: 120, target_area_um2: 120, relaxation_min: 1, minimum_height_um: 2,
+                      maximum_height_um: 20, division: split, detachment: round}
+          metabolism:
+            uptake: []
+            membrane:
+              - {substrate: ligand, kin: 0, kout: 2, transport_only: true, initial_concentration: 0}
+              - {substrate: nutrient, kin: 100, kout: 0, transport_only: true, initial_concentration: 0}
+          intracellular_chemistry:
+            record_fluxes: true
+            species:
+              - {name: precursor, initial_fmol: 1, inventory: {ligand: 1}}
+              - {name: mediator, substrate: ligand, inventory: {ligand: 1}}
+            reactions:
+              - {name: mobilize, law: first_order, driver: precursor, rate: 0.5,
+                 reactants: {precursor: 1}, products: {mediator: 1}}
+      - name: receiver
+        ID: 1
+        parent_type: sender
+        phenotype:
+          metabolism:
+            # The soluble nutrient is glucose. Only the receiver uses it for ATP in this control.
+            uptake:
+              - {substrate: nutrient, max_rate: 1, half_saturation: 0.001}
+              - {substrate: oxygen, max_rate: 1, half_saturation: 0.001}
+            membrane:
+              - {substrate: ligand, kin: 0, kout: 0, transport_only: true, initial_concentration: 0}
+            glycolysis: {glucose: nutrient, lactate: lactate, lactate_per_glucose: 2}
+            atp:
+              oxygen: oxygen
+              lactate: lactate
+              p_to_o2: 5
+              leak_weight: 0
+              atp_linked_fraction: 1
+              leak_fraction: 0
+              glycolytic_atp_per_lactate: 1
+              coupling: {energy_pool: ATP, spent_energy_pool: ADP, reference_volume_um3: 1000, size_basis: total,
+                         maintenance_fmol_per_min: 1, max_recharges_per_carrier_per_min: 5}
+          intracellular_chemistry:
+            substeps: 4
+            record_fluxes: true
+            species:
+              - {name: ATP, inventory: {adenosine: 1}}
+              - {name: ADP, initial_fmol: 1, inventory: {adenosine: 1}}
+              - {name: receptor, initial_fmol: 0.01, inventory: {receptor: 1}}
+              - {name: active_receptor, inventory: {receptor: 1}}
+              - {name: dNTP, initial_fmol: 1, inventory: {base: 1}}
+              - {name: inactive_kinase, initial_fmol: 0.001, inventory: {kinase: 1}}
+              - {name: active_kinase, inventory: {kinase: 1}}
+            reactions:
+              - name: sense
+                law: first_order
+                driver: receptor
+                rate: 0.5
+                reactants: {receptor: 1}
+                products: {active_receptor: 1}
+                regulators: [{source: substrate, name: ligand, effect: activate, half: 0.001, units: mM, hill: 1}]
+              - name: activate_kinase
+                law: first_order
+                rate: 0.09
+                driver: inactive_kinase
+                reactants: {inactive_kinase: 1, ATP: 1}
+                products: {active_kinase: 1, ADP: 1}
+                regulators:
+                  - {source: species, name: active_receptor, units: mM, half: 0.001, hill: 1, effect: activate}
+                  - {source: membrane_contacts, units: cells, half: 0.5, hill: 4, effect: inhibit}
+            molecular_checkpoint: {phase: 0, next_phase: 1, mode: molecular, activity: active_kinase,
+                                   pause_mM: 0.0001, resume_mM: 0.0002, commit_mM: 0.0004}
+            replication: {phase: 1, exit_phase: 2, nucleotide: dNTP, target_fmol: 0.01, rate_fmol_per_min: 0.002}
+    initial_conditions:
+      cell_positions:
+        enabled: true
+        cells:
+          - {position_um: [30, 50, 0], cell_type: sender}
+          - {position_um: [60, 50, 0], cell_type: receiver}
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  delivery:
+    # Synthetic. A replacement at one detector in a 9 x 9 well.
+    # Experimental motivation https://pubmed.ncbi.nlm.nih.gov/12153317/
+    domain: {x_min: 0, x_max: 900, y_min: 0, y_max: 900, z_min: -50, z_max: 50, dx: 100, dy: 100, dz: 100, use_2D: true}
+    overall: {max_time: 19.5, time_units: min, space_units: micron, dt_diffusion: 1, dt_phenotype: 1, dt_mechanics: 1}
+    save: *output_save
+    options: *standard_options
+    track_medium: true
+    microenvironment_setup:
+      substrates:
+        - name: tracer
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 1000, decay_rate: 0}
+        - name: marker
+          units: mM
+          initial_condition: 0.001
+          physical_parameter_set: {diffusion_coefficient: 1000, decay_rate: 0}
+    well_fluid:
+      initial_ml: 0.000081
+      events:
+        - time: 0
+          duration_min: 1
+          withdraw_ml: 0.0000001
+          evaporate_ml: 0
+          add_ml: 0.0000001
+          fresh_mM: {tracer: 1, marker: 0.001}
+          withdrawal_mask: [0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          0, 0, 0, 0, 1, 0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0]
+          addition_mask: [0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          0, 0, 0, 0, 1, 0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0,
+                          0, 0, 0, 0, 0, 0, 0, 0, 0]
+    cell_definitions: *probe_cell
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  extrusion:
+    # Synthetic limit test. The high activation and binding rates make first events nearly certain.
+    # Crowding and channel inhibition are motivated by https://www.nature.com/articles/nature10999
+    # All rates, geometry, fill and observation times here are synthetic.
+    domain: *wide_well
+    overall: {max_time: 11.5, time_units: min, space_units: micron, dt_diffusion: 1, dt_phenotype: 1, dt_mechanics: 1}
+    save: *output_save
+    options: *standard_options
+    track_lineage: true
+    track_medium: true
+    microenvironment_setup: *attachment_fields
+    well_fluid:
+      initial_ml: 0.000001
+      layers: 10
+      events:
+        - {time: 4, withdraw_ml: 0.0000005, evaporate_ml: 0, add_ml: 0.0000005, fresh_mM: {tracer: 0, nutrient: 1}}
+    plate_washes:
+      - {time: 4, remove_suspended: 0, remove_unbound: 0, remove_attached: 0}
+    cell_definitions:
+      - name: responsive
+        ID: 0
+        phenotype:
+          cycle:
+            code: 5
+            phase_transition_rates: [{start_index: 0, end_index: 0, value: 0}]
+          death:
+            - {code: 100, name: apoptosis, death_rate: 0}
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 1000, nuclear: 200, fluid_fraction: 0.75, fluid_change_rate: 0,
+                   nuclear_biomass_change_rate: 0, cytoplasmic_biomass_change_rate: 0}
+          mechanics: {cell_cell_repulsion_strength: 0, cell_cell_adhesion_strength: 0, relative_maximum_adhesion_distance: 1}
+          plate_attachment:
+            initial_gap_um: 0
+            initially_attached: true
+            settling_um_per_min: 5
+            attachment_per_min: 1000
+            detachment_per_min: 0
+            division: inherit
+            death: release
+            vertical_mobility: 1
+            extrusion: {initiation_per_min: 1000, pressure_half: 2, hill: 2, stroke_um: 25, speed_um_per_min: 5}
+          spreading: {initial_area_um2: 160, target_area_um2: 160, relaxation_min: 1, minimum_height_um: 2,
+                      maximum_height_um: 20, division: split, detachment: round}
+          metabolism:
+            uptake: []
+            membrane:
+              - {substrate: tracer, kin: 3, kout: 0, initial_concentration: 0, transport_only: true, lysis_release_fraction: 1}
+      - name: neighbor
+        ID: 1
+        parent_type: responsive
+        phenotype:
+          plate_attachment:
+            initial_gap_um: 0
+            initially_attached: true
+            settling_um_per_min: 5
+            attachment_per_min: 1000
+            detachment_per_min: 0
+            division: inherit
+            death: release
+            vertical_mobility: 1
+    initial_conditions:
+      cell_positions:
+        enabled: true
+        cells:
+          - {position_um: [48, 50, 0], cell_type: responsive}
+          - {position_um: [40, 50, 0], cell_type: neighbor}
+          - {position_um: [80, 80, 0], cell_type: responsive}
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  gene_expression:
+    # Synthetic one-cell reporter with a compressed cycle. No rates or copy numbers are measured.
+    # Independent promoter and translation interventions converge on cyclin-CDK2 and S entry.
+    domain: *single_cell
+    overall: {max_time: 23.5, time_units: min, space_units: micron, dt_diffusion: 1, dt_mechanics: 1, dt_phenotype: 1}
+    options: *lineage_options
+    track_lineage: true
+    save: *compact_save
+    microenvironment_setup:
+      substrates:
+        - name: cue
+          units: mM
+          initial_condition: 0.01
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    cell_definitions:
+      - name: cancer
+        ID: 0
+        phenotype:
+          cycle:
+            code: 6
+            initial_phase: 0
+            phase_durations:
+              - {index: 0, value: 100, fixed_duration: true}
+              - {index: 1, value: 5, fixed_duration: true}
+              - {index: 2, value: 3, fixed_duration: true}
+              - {index: 3, value: 3, fixed_duration: true}
+          death:
+            - {code: 100, name: apoptosis, death_rate: 0}
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 1000, nuclear: 200, fluid_fraction: 0.5, fluid_change_rate: 0,
+                   nuclear_biomass_change_rate: 0, cytoplasmic_biomass_change_rate: 0}
+          intracellular_chemistry:
+            record_fluxes: true
+            substeps: 4
+            species:
+              - {name: NTP, initial_fmol: 0.01, inventory: {base: 1}}
+              - {name: NMP, inventory: {base: 1}}
+              - {name: cyclin_RNA, inventory: {base: 1000}}
+              - {name: aa, initial_fmol: 40}
+              - {name: ATP, initial_fmol: 80, inventory: {adenosine: 1}}
+              - {name: ADP, inventory: {adenosine: 1}}
+              - {name: cyclin, inventory: {cyclin: 1}}
+              - {name: CDK2, initial_fmol: 0.01, inventory: {kinase: 1}}
+              - {name: active, inventory: {kinase: 1, cyclin: 1}}
+              - {name: dNTP, initial_fmol: 1}
+            reactions:
+              - name: transcribe
+                law: constant
+                rate: 1.0e-7  # fmol per active minute before modulation
+                reactants: {NTP: 1000, ATP: 100}
+                products: {cyclin_RNA: 1, ADP: 100}
+                regulators: [{source: substrate, name: cue, half: 0.01, units: mM, effect: activate, hill: 1}]
+              - {name: decay, law: first_order, driver: cyclin_RNA, rate: 0.2, reactants: {cyclin_RNA: 1}, products: {NMP: 1000}}
+              - {name: bind, law: mass_action, rate: 200, reactants: {cyclin: 1, CDK2: 1}, products: {active: 1}}
+            gene_expression:
+              - {transcript: cyclin_RNA, synthesis: transcribe, decay: decay, initial_molecules: 0,
+                 on_rate_per_min: 0.3, off_rate_per_min: 0.15, initial: "on", daughter: inherit, daughter_fraction: 0.5}
+            molecular_checkpoint: {phase: 0, next_phase: 1, mode: molecular, activity: active,
+                                   pause_mM: 0.0001, resume_mM: 0.0002, commit_mM: 0.004}
+            replication: {phase: 1, exit_phase: 2, nucleotide: dNTP, target_fmol: 0.01, rate_fmol_per_min: 0.002}
+          protein_synthesis:
+            reference_volume_um3: 1000
+            size_basis: total
+            capacity_fmol_residues_per_min: 4
+            amino_acid_pool: aa
+            energy_pool: ATP
+            spent_energy_pool: ADP
+            proteins:
+              - name: cyclin
+                synthesis_fmol_per_min: 0.005
+                residues_per_protein: 200
+                energy_per_protein: 800
+                regulators: [{source: species, name: cyclin_RNA, half: 1.0e-7, units: mM, effect: activate, hill: 1}]
+    initial_conditions: *single_cell_initial
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  liquid:
+    # Synthetic, nonvolatile tracers in a 1 mL rectangular well.
+    # A direct concentration check using the sampling approach in https://pmc.ncbi.nlm.nih.gov/articles/PMC5990580/
+    domain: {x_min: 0, x_max: 10000, y_min: 0, y_max: 10000, z_min: -5000, z_max: 5000, dx: 10000, dy: 10000, dz: 10000, use_2D: true}
+    overall: {max_time: 2.5, time_units: min, space_units: micron, dt_diffusion: 1, dt_phenotype: 1, dt_mechanics: 1}
+    save: *output_save
+    options: *standard_options
+    track_medium: true
+    microenvironment_setup:
+      substrates:
+        - name: tracer
+          units: mM
+          initial_condition: 0.002
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+        - name: marker
+          units: mM
+          initial_condition: 0.001
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    well_fluid:
+      initial_ml: 1
+      events:
+        - {time: 1, withdraw_ml: 0.25, evaporate_ml: 0, add_ml: 0, fresh_mM: {}}
+        - {time: 2, withdraw_ml: 0, evaporate_ml: 0, add_ml: 0.25, fresh_mM: {tracer: 0.01, marker: 0}}
+    cell_definitions: *probe_cell
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  mechanistic:
+    # Synthetic numerical fixture. Concentrations and kinetic coefficients are illustrative.
+    domain: *single_cell
+    overall: {max_time: 3.625, time_units: min, space_units: micron, dt_diffusion: 0.25, dt_mechanics: 0.5, dt_phenotype: 0.5}
+    options: {virtual_wall_at_domain_edge: true, disable_automated_spring_adhesions: true, random_seed: 1}
+    track_lineage: true
+    save:
+      full_data: {enable: true, interval: 0.25}
+    microenvironment_setup:
+      substrates:
+        - name: compound
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    medium_schedule:
+      - {time: 0.25, substrate: compound, fraction: 1, concentration: 0.1}
+      - {time: 2, substrate: compound, fraction: 1, concentration: 0}
+    cell_definitions:
+      - name: cancer
+        ID: 0
+        phenotype:
+          cycle:
+            code: 6
+            initial_phase: 1
+            phase_durations:
+              - {index: 0, value: 100, fixed_duration: true}
+              - {index: 1, value: 0.5, fixed_duration: true}
+              - {index: 2, value: 100, fixed_duration: true}
+              - {index: 3, value: 100, fixed_duration: true}
+          death:
+            - {code: 100, name: apoptosis, death_rate: 0}
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 2494, nuclear: 540, fluid_fraction: 0.75}
+          metabolism:
+            uptake: []
+            membrane:
+              - {substrate: compound, kin: 20, kout: 10, transport_only: true}
+          intracellular_chemistry:
+            substeps: 2
+            record_fluxes: true
+            species:
+              - {name: parent, substrate: compound, inventory: {drug: 1}}
+              - {name: active, initial_fmol: 0, inventory: {drug: 1}}
+              - {name: cleared, initial_fmol: 0, inventory: {drug: 1}}
+              - {name: precursor, initial_fmol: 2, inventory: {nucleotide: 1}}
+              - {name: natural, initial_fmol: 0.2, inventory: {nucleotide: 1}}
+            reactions:
+              - name: activation
+                law: first_order
+                driver: parent
+                rate: 4
+                reactants: {parent: 1}
+                products: {active: 1}
+              - name: clearance
+                law: first_order
+                driver: active
+                rate: 1.5
+                reactants: {active: 1}
+                products: {cleared: 1}
+              - name: replenish
+                law: saturation
+                driver: precursor
+                rate: 0.5
+                half_mM: 0.1
+                inhibitor: active
+                inhibition_half_mM: 0.02
+                reactants: {precursor: 1}
+                products: {natural: 1}
+            replication:
+              phase: 1
+              exit_phase: 2
+              nucleotide: natural
+              analog: active
+              target_fmol: 0.5
+              rate_fmol_per_min: 1
+              analog_weight: 2
+              stress_per_fmol: 10
+              repair_per_min: 1
+              arrest_threshold: 0.4
+              recovery_threshold: 0.2
+    initial_conditions: *single_cell_initial
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  meniscus:
+    # Synthetic stepped relief. The rightmost column is outside the well.
+    # Equal nominal concentration, unequal local availability, no mixing.
+    domain: *three_region
+    overall: {max_time: 1.5, time_units: min, space_units: micron, dt_diffusion: 1, dt_phenotype: 1, dt_mechanics: 1}
+    save: *output_save
+    options: *standard_options
+    track_medium: true
+    microenvironment_setup:
+      substrates:
+        - name: glucose
+          units: mM
+          initial_condition: 0.001
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+        - name: oxygen
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+        - name: lactate
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    well_fluid:
+      initial_ml: 0.000002
+      geometry: {shape: measured, depths_um: [50, 150, 0]}
+      events: []
+    cell_definitions:
+      - name: probe
+        ID: 0
+        phenotype:
+          cycle:
+            code: 5
+            phase_transition_rates: [{start_index: 0, end_index: 0, value: 0}]
+          death:
+            - {code: 100, name: apoptosis, death_rate: 0}
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 1000, nuclear: 200, fluid_fraction: 0.75}
+          metabolism:
+            uptake:
+              - {substrate: glucose, max_rate: 5, half_saturation: 0.001}
+              - {substrate: oxygen, max_rate: 5, half_saturation: 0.001}
+            glycolysis: {glucose: glucose, lactate: lactate, lactate_per_glucose: 2}
+            atp: {oxygen: oxygen, lactate: lactate, p_to_o2: 5, leak_weight: 0,
+                  atp_linked_fraction: 1, leak_fraction: 0, glycolytic_atp_per_lactate: 1}
+    initial_conditions:
+      cell_positions:
+        enabled: true
+        defaults: {cell_type: probe}
+        cells:
+          - {position_um: [50, 50, 0]}
+          - {position_um: [150, 50, 0]}
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  mitotic_fidelity:
+    # Synthetic eight-group template and accelerated cell cycle. All rates and hazards are illustrative.
+    # Unattached kinetochores block release. Merotelic attachment can evade that checkpoint (PMC3207692).
+    domain: *centered_well
+    overall: {max_time: 15.5, time_units: min, space_units: micron, dt_diffusion: 1, dt_mechanics: 1, dt_phenotype: 1}
+    options: *lineage_options
+    track_lineage: true
+    save: *compact_save
+    microenvironment_setup:
+      substrates:
+        - name: spindle_support
+          units: mM
+          initial_condition: 0.01
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    cell_definitions:
+      - name: cancer
+        ID: 0
+        phenotype:
+          cycle:
+            code: 6
+            initial_phase: 0
+            phase_durations:
+              - {index: 0, value: 2, fixed_duration: true}
+              - {index: 1, value: 2, fixed_duration: true}
+              - {index: 2, value: 2, fixed_duration: true}
+              - {index: 3, value: 4, fixed_duration: true}
+          death:
+            - {code: 100, name: apoptosis, death_rate: 0}
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 1000, nuclear: 200, fluid_fraction: 0.5, fluid_change_rate: 0,
+                   nuclear_biomass_change_rate: 0, cytoplasmic_biomass_change_rate: 0}
+          mechanics: {cell_cell_repulsion_strength: 0, cell_cell_adhesion_strength: 0, relative_maximum_adhesion_distance: 1}
+          intracellular_chemistry:
+            substeps: 4
+            record_fluxes: true
+            species:
+              - {name: dNTP, initial_fmol: 0.125}
+              - {name: tracer_protein, initial_fmol: 0.004}
+              - {name: cyclin_B, initial_fmol: 0.01, inventory: {cyclin: 1}}
+              - {name: degraded, inventory: {cyclin: 1}}
+            reactions:
+              - {name: cyclin_loss, phase: 3, law: first_order, driver: cyclin_B, rate: 0.1,
+                 reactants: {cyclin_B: 1}, products: {degraded: 1}}
+            dna_damage: {initial_lesions: 6, lesion_class: breaks, daughter_fraction: 0.5}
+            replication: {phase: 1, exit_phase: 2, nucleotide: dNTP, target_fmol: 0.008, rate_fmol_per_min: 0.004}
+            mitosis:
+              phase: 3
+              reference_units: 8
+              attachment_per_min: 100
+              attachment_regulators: [{source: substrate, name: spindle_support, half: 0.01, units: mM, effect: activate, hill: 1}]
+              detachment_per_min: 0
+              merotelic_probability: 0
+              correction_per_min: 0
+              nondisjunction_probability: 1
+              daughter_gain_probability: 0.5
+              cytokinesis_failure_probability: 0
+              slippage: {cyclin: cyclin_B, below_mM: 0.001}
+    initial_conditions:
+      cell_positions:
+        enabled: true
+        defaults: {cell_type: cancer}
+        cells:
+          - {position_um: [0, 0, 0], dna_nucleotide_fmol: 0.008}
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  model:
+    domain: {x_min: -200, x_max: 200, y_min: -200, y_max: 200, z_min: -10, z_max: 10, dx: 20, dy: 20, dz: 20, use_2D: true}
+    overall: {max_time: 120, time_units: min, space_units: micron, dt_diffusion: 0.25, dt_mechanics: 1, dt_phenotype: 2}
+    options: {virtual_wall_at_domain_edge: true, disable_automated_spring_adhesions: true}
+    microenvironment_setup:
+      substrates:
+        - name: demo_compound
+          units: uM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    cell_definitions:
+      - name: cancer
+        ID: 0
+        phenotype:
+          cycle:
+            code: 5
+            name: live
+            phase_transition_rates:
+              - {start_index: 0, end_index: 0, fixed_duration: false, value: 0.002}
+          death:
+            - {code: 100, name: apoptosis, death_rate: 0}
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 2494, nuclear: 540, fluid_fraction: 0.75}
+    initial_conditions:
+      cell_positions:
+        enabled: true
+        defaults: {cell_type: cancer}
+        cells:
+          - {position_um: [-120, -120, 0]}
+          - {position_um: [-80, -120, 0]}
+          - {position_um: [-40, -120, 0]}
+          - {position_um: [0, -120, 0]}
+          - {position_um: [40, -120, 0]}
+          - {position_um: [80, -120, 0]}
+          - {position_um: [120, -120, 0]}
+          - {position_um: [-120, -80, 0]}
+          - {position_um: [-80, -80, 0]}
+          - {position_um: [-40, -80, 0]}
+          - {position_um: [0, -80, 0]}
+          - {position_um: [40, -80, 0]}
+          - {position_um: [80, -80, 0]}
+          - {position_um: [120, -80, 0]}
+          - {position_um: [-120, -40, 0]}
+          - {position_um: [-80, -40, 0]}
+          - {position_um: [-40, -40, 0]}
+          - {position_um: [0, -40, 0]}
+          - {position_um: [40, -40, 0]}
+          - {position_um: [80, -40, 0]}
+          - {position_um: [120, -40, 0]}
+          - {position_um: [-120, 0, 0]}
+          - {position_um: [-80, 0, 0]}
+          - {position_um: [-40, 0, 0]}
+          - {position_um: [0, 0, 0]}
+          - {position_um: [40, 0, 0]}
+          - {position_um: [80, 0, 0]}
+          - {position_um: [120, 0, 0]}
+          - {position_um: [-120, 40, 0]}
+          - {position_um: [-80, 40, 0]}
+          - {position_um: [-40, 40, 0]}
+          - {position_um: [0, 40, 0]}
+          - {position_um: [40, 40, 0]}
+          - {position_um: [80, 40, 0]}
+          - {position_um: [120, 40, 0]}
+          - {position_um: [-120, 80, 0]}
+          - {position_um: [-80, 80, 0]}
+          - {position_um: [-40, 80, 0]}
+          - {position_um: [0, 80, 0]}
+          - {position_um: [40, 80, 0]}
+          - {position_um: [80, 80, 0]}
+          - {position_um: [120, 80, 0]}
+          - {position_um: [-120, 120, 0]}
+          - {position_um: [-80, 120, 0]}
+          - {position_um: [-40, 120, 0]}
+          - {position_um: [0, 120, 0]}
+          - {position_um: [40, 120, 0]}
+          - {position_um: [80, 120, 0]}
+          - {position_um: [120, 120, 0]}
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+    cell_rules:
+      - enabled: true
+        protocol: CBHG
+        version: "3.0"
+        format: csv
+        csv_data: |
+          cancer,demo_compound,increases,apoptosis,0.03,1,2,0
+  reservoir:
+    # Synthetic 1 nL well. No sorption rate is attributed to a real drug.
+    # Experiments motivating separate mobile/plate compartments:
+    # https://pmc.ncbi.nlm.nih.gov/articles/PMC3378211/ and https://pubmed.ncbi.nlm.nih.gov/16905298/
+    domain: *centered_well
+    overall: {max_time: 9.875, time_units: min, space_units: micron, dt_diffusion: 0.25, dt_phenotype: 0.5, dt_mechanics: 0.5}
+    save: {folder: output, full_data: {enable: true, interval: 0.25}}
+    options: *standard_options
+    track_lineage: true
+    track_medium: true
+    microenvironment_setup:
+      substrates:
+        - name: compound
+          units: mM
+          initial_condition: 0.01
+          physical_parameter_set: {diffusion_coefficient: 200, decay_rate: 0}
+        - name: carrier
+          units: mM
+          initial_condition: 0.02
+          physical_parameter_set: {diffusion_coefficient: 50, decay_rate: 0}
+        - name: complex
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 25, decay_rate: 0}
+        - name: inactive
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 150, decay_rate: 0}
+    well_fluid:
+      initial_ml: 0.000001
+      events:
+        - {time: 4, withdraw_ml: 0.000001, evaporate_ml: 0, add_ml: 0.000001,
+           fresh_mM: {compound: 0, carrier: 0, complex: 0, inactive: 0}}
+      chemistry:
+        substeps: 4
+        inventories:
+          compound: {drug: 1}
+          carrier: {site: 1}
+          complex: {drug: 1, site: 1}
+          inactive: {drug: 1}
+        binding:
+          - {name: protein_binding, solute: compound, partner: carrier, complex: complex,
+             association_per_mM_min: 50, dissociation_per_min: 0.25}
+        adsorption:
+          - {name: plate, solute: compound, capacity_fmol: 3, initial_occupancy: 0,
+             association_per_mM_min: 100, dissociation_per_min: 0.2, loss_per_min: 0.01}
+        conversions:
+          - {name: hydrolysis, reactant: compound, products: {inactive: 1}, rate_per_min: 0.05}
+          - {name: clearance, reactant: inactive, products: {}, rate_per_min: 0.1}
+    cell_definitions: *probe_cell
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  resource_control:
+    # Synthetic. Compressed clocks exercise finite glucose competition, energy and biomass.
+    # The pH response only represents the rising acidic limb of https://pubmed.ncbi.nlm.nih.gov/15946960/
+    domain: *wide_well
+    overall: {max_time: 23.5, time_units: min, space_units: micron, dt_diffusion: 1, dt_phenotype: 1, dt_mechanics: 1}
+    save: *output_save
+    options: *standard_options
+    track_lineage: true
+    track_medium: true
+    microenvironment_setup:
+      substrates:
+        - name: glucose
+          units: mM
+          initial_condition: 0.001
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+        - name: oxygen
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+        - name: lactate
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+        - name: acid
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    buffer_model:
+      acid_field: acid
+      initial_ph: 7.1
+      water_p_kw: 14
+      components: [{name: closed, kind: closed, pka: 6.9, total_mM: 2}]
+    well_fluid:
+      initial_ml: 0.000001
+      events:
+        - {time: 4, withdraw_ml: 0.000001, evaporate_ml: 0, add_ml: 0.000001,
+           fresh_mM: {glucose: 0.2, oxygen: 0, lactate: 0, acid: 0}}
+    cell_definitions:
+      - name: consumer
+        ID: 0
+        phenotype:
+          cycle:
+            code: 6
+            initial_phase: 0
+            phase_durations:
+              - {index: 0, value: 100, fixed_duration: true}
+              - {index: 1, value: 5, fixed_duration: true}
+              - {index: 2, value: 3, fixed_duration: true}
+              - {index: 3, value: 3, fixed_duration: true}
+          death:
+            - {code: 100, name: apoptosis, death_rate: 0}
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 1000, nuclear: 200, fluid_fraction: 0.5, fluid_change_rate: 0,
+                   nuclear_biomass_change_rate: 0, cytoplasmic_biomass_change_rate: 0}
+          mechanics: {cell_cell_repulsion_strength: 0, cell_cell_adhesion_strength: 0, relative_maximum_adhesion_distance: 1}
+          motility: {speed: 0.01, persistence_time: 8, migration_bias: 0, options: {enabled: true, use_2D: true}}
+          plate_attachment: {initial_gap_um: 0, initially_attached: true, settling_um_per_min: 0, attachment_per_min: 0,
+                             detachment_per_min: 0, division: inherit, death: release}
+          spreading: {initial_area_um2: 120, target_area_um2: 120, relaxation_min: 1, minimum_height_um: 2,
+                      maximum_height_um: 20, division: split, detachment: round}
+          metabolism:
+            uptake:
+              - {substrate: glucose, max_rate: 5, half_saturation: 0.001}
+              - {substrate: oxygen, max_rate: 5, half_saturation: 0.001}
+            glycolysis: {glucose: glucose, lactate: lactate, lactate_per_glucose: 2, acid: acid, acid_per_lactate: 1}
+            atp:
+              oxygen: oxygen
+              lactate: lactate
+              p_to_o2: 5
+              leak_weight: 0
+              atp_linked_fraction: 1
+              leak_fraction: 0
+              glycolytic_atp_per_lactate: 1
+              coupling: {energy_pool: ATP, spent_energy_pool: ADP, reference_volume_um3: 500, size_basis: solid,
+                         maintenance_fmol_per_min: 1, max_recharges_per_carrier_per_min: 5, maintenance_memory_min: 2}
+          intracellular_chemistry:
+            record_fluxes: true
+            substeps: 4
+            species:
+              - {name: aa, initial_fmol: 80}
+              - {name: ATP, inventory: {adenosine: 1}}
+              - {name: ADP, initial_fmol: 10, inventory: {adenosine: 1}}
+              - {name: bulk}
+              - {name: cyclin, inventory: {cyclin: 1}}
+              - {name: CDK2, initial_fmol: 0.01, inventory: {kinase: 1}}
+              - {name: active, inventory: {kinase: 1, cyclin: 1}}
+              - {name: dNTP, initial_fmol: 1}
+            reactions:
+              - {name: bind, law: mass_action, rate: 200, reactants: {cyclin: 1, CDK2: 1}, products: {active: 1}}
+            molecular_checkpoint: {phase: 0, next_phase: 1, mode: molecular, activity: active,
+                                   pause_mM: 0.0001, resume_mM: 0.0002, commit_mM: 0.004}
+            replication: {phase: 1, exit_phase: 2, nucleotide: dNTP, target_fmol: 0.01, rate_fmol_per_min: 0.002}
+          protein_synthesis:
+            reference_volume_um3: 500
+            size_basis: solid
+            capacity_fmol_residues_per_min: 4
+            amino_acid_pool: aa
+            energy_pool: ATP
+            spent_energy_pool: ADP
+            proteins:
+              - {name: bulk, synthesis_fmol_per_min: 0.005, residues_per_protein: 200, energy_per_protein: 800}
+              - {name: cyclin, synthesis_fmol_per_min: 0.005, residues_per_protein: 200, energy_per_protein: 800}
+            capacity_regulators: [{source: maintenance_shortfall, units: none, half: 0.25, hill: 1, effect: inhibit}]
+            solid_growth: {proteins: [bulk], solid_um3_per_fmol_residue: 0.1, nuclear_fraction: 0.25}
+    cell_rules:
+      - enabled: true
+        protocol: CBHG
+        version: '3.0'
+        format: csv
+        csv_data: |
+          consumer,extracellular pH,increases,migration speed,0.5,6.9,32,0
+    initial_conditions:
+      cell_positions:
+        enabled: true
+        defaults: {cell_type: consumer}
+        cells:
+          - {position_um: [30, 50, 0]}
+          - {position_um: [60, 50, 0]}
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  spreading:
+    # Synthetic two-cell timing control. The area and substrate inputs are independent.
+    # Mechanism references https://pubmed.ncbi.nlm.nih.gov/9162012/ and https://pubmed.ncbi.nlm.nih.gov/19765988/
+    # The 24-minute clock and reduced phosphorylation scheme exercise the software only.
+    domain: *wide_well
+    overall: {max_time: 23.5, time_units: min, space_units: micron, dt_diffusion: 1, dt_phenotype: 1, dt_mechanics: 1}
+    save: *output_save
+    options: *standard_options
+    track_lineage: true
+    plate_surface: {stiffness_kPa: 20, ligand_sites_per_um2: 100}
+    microenvironment_setup:
+      substrates:
+        - name: tracer
+          units: mM
+          initial_condition: 0.01
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    cell_definitions:
+      - name: epithelial
+        ID: 0
+        phenotype:
+          cycle:
+            code: 6
+            initial_phase: 0
+            phase_durations:
+              - {index: 1, value: 5, fixed_duration: true}
+              - {index: 2, value: 3, fixed_duration: true}
+              - {index: 3, value: 3, fixed_duration: true}
+          death:
+            - {code: 100, name: apoptosis, death_rate: 0}
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 1000, nuclear: 200, fluid_fraction: 0.75, fluid_change_rate: 0,
+                   nuclear_biomass_change_rate: 0, cytoplasmic_biomass_change_rate: 0}
+          mechanics: {cell_cell_repulsion_strength: 0, cell_cell_adhesion_strength: 0, relative_maximum_adhesion_distance: 1}
+          plate_attachment:
+            initial_gap_um: 0
+            initially_attached: true
+            settling_um_per_min: 0
+            attachment_per_min: 0
+            detachment_per_min: 0
+            division: inherit
+            death: release
+          spreading:
+            initial_area_um2: 120
+            target_area_um2: 400
+            relaxation_min: 1.5
+            minimum_height_um: 2
+            maximum_height_um: 20
+            division: split
+            detachment: round
+            traction: {initial_pN: 0, cell_modulus_kPa: 5, contractile_strain: 0.05, ligand_half_per_um2: 100, relaxation_min: 2}
+          intracellular_chemistry:
+            substeps: 4
+            record_fluxes: true
+            species:
+              - {name: dNTP, initial_fmol: 1, inventory: {base: 1}}
+              - {name: inactive_kinase, initial_fmol: 0.001, inventory: {kinase: 1}}
+              - {name: active_kinase, inventory: {kinase: 1}}
+            reactions:
+              - name: activate_kinase
+                law: first_order
+                rate: 0.09
+                driver: inactive_kinase
+                reactants: {inactive_kinase: 1}
+                products: {active_kinase: 1}
+                regulators:
+                  - {source: membrane_contacts, units: cells, half: 0.5, hill: 4, effect: inhibit}
+            molecular_checkpoint:
+              phase: 0
+              next_phase: 1
+              mode: molecular
+              activity: active_kinase
+              pause_mM: 0.0001
+              resume_mM: 0.0002
+              commit_mM: 0.0004
+            replication: {phase: 1, exit_phase: 2, nucleotide: dNTP, target_fmol: 0.01, rate_fmol_per_min: 0.002}
+    initial_conditions:
+      cell_positions:
+        enabled: true
+        defaults: {cell_type: epithelial}
+        cells:
+          - {position_um: [40, 50, 0]}
+          - {position_um: [60, 50, 0]}
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  withdrawal-mediator:
+    # Synthetic two-cell control. One finite precursor supplies a diffusible ligand.
+    # Reaction rates in 1/min or fmol/min, membrane coefficients in um/min.
+    domain: {x_min: -30, x_max: 30, y_min: -30, y_max: 30, z_min: -30, z_max: 30, dx: 60, dy: 60, dz: 60, use_2D: true}
+    overall: {max_time: 8, time_units: min, space_units: micron, dt_diffusion: 0.25, dt_mechanics: 0.5, dt_phenotype: 0.5}
+    options: *wall_options
+    track_lineage: true
+    save: *compact_save
+    microenvironment_setup:
+      substrates:
+        - name: ligand
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    medium_schedule:
+      - {time: 4, substrate: ligand, fraction: 1, concentration: 0}
+    cell_definitions:
+      - name: sender
+        ID: 0
+        phenotype:
+          cycle:
+            code: 6
+            initial_phase: 0
+            phase_durations:
+              - {index: 0, value: 100, fixed_duration: true}
+              - {index: 1, value: 100, fixed_duration: true}
+              - {index: 2, value: 100, fixed_duration: true}
+              - {index: 3, value: 100, fixed_duration: true}
+          death:
+            - {code: 100, name: apoptosis, death_rate: 0}
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 2494, nuclear: 540, fluid_fraction: 0.75}
+          metabolism:
+            uptake: []
+            membrane:
+              - {substrate: ligand, kin: 0, kout: 2, transport_only: true}
+          intracellular_chemistry:
+            record_fluxes: true
+            species:
+              - {name: precursor, initial_fmol: 1, inventory: {ligand: 1}}
+              - {name: mediator, substrate: ligand, inventory: {ligand: 1}}
+              - {name: damage_signal, initial_fmol: 0.1}
+            reactions:
+              - name: mobilize
+                law: first_order
+                driver: precursor
+                rate: 0.5
+                reactants: {precursor: 1}
+                products: {mediator: 1}
+                regulators: [{source: species, name: damage_signal, effect: activate, half: 0.001, units: mM, hill: 1}]
+      - name: receiver
+        parent_type: sender
+        ID: 1
+        phenotype:
+          intracellular_chemistry:
+            species:
+              - {name: receptor, initial_fmol: 0.01, inventory: {receptor: 1}}
+              - {name: active, inventory: {receptor: 1}}
+            reactions:
+              - name: sense
+                law: first_order
+                driver: receptor
+                rate: 0.5
+                reactants: {receptor: 1}
+                products: {active: 1}
+                regulators: [{source: substrate, name: ligand, effect: activate, half: 0.001, units: mM, hill: 1}]
+    initial_conditions:
+      cell_positions:
+        enabled: true
+        cells:
+          - {position_um: [-12, 0, 0], cell_type: sender}
+          - {position_um: [12, 0, 0], cell_type: receiver}
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  compartments:
+    # Synthetic control in fmol, mM, cubic microns and minutes.
+    domain: *single_cell
+    overall: {max_time: 1.5, time_units: min, space_units: micron, dt_diffusion: 1, dt_phenotype: 1, dt_mechanics: 1}
+    save: *compact_save
+    options: *standard_options
+    track_lineage: true
+    microenvironment_setup:
+      substrates:
+        - name: tracer
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+    cell_definitions:
+      - name: cancer
+        ID: 0
+        phenotype:
+          cycle:
+            code: 6
+            initial_phase: 0
+            phase_durations:
+              - {index: 1, value: 60, fixed_duration: true}
+              - {index: 2, value: 60, fixed_duration: true}
+              - {index: 3, value: 60, fixed_duration: true}
+          death:
+            - {code: 100, name: apoptosis, death_rate: 0}
+            - {code: 101, name: necrosis, death_rate: 0}
+          volume: {total: 1000, nuclear: 100, fluid_fraction: 0.5, fluid_change_rate: 0, nuclear_biomass_change_rate: 0, cytoplasmic_biomass_change_rate: 0}
+          intracellular_chemistry:
+            record_fluxes: true
+            species:
+              - {name: N, initial_fmol: 0.001, compartment: nucleus, inventory: {cargo: 1}}
+              - {name: C, initial_fmol: 0.001, compartment: cytoplasm, inventory: {cargo: 1}}
+              - {name: marker}
+            reactions:
+              - {name: import, law: permeation, driver: C, rate: 0, area_um2: 100, reactants: {C: 1}, products: {N: 1}}
+              - {name: export, law: permeation, driver: N, rate: 0, area_um2: 100, reactants: {N: 1}, products: {C: 1}}
+              - name: readout
+                rate: 1
+                external: true
+                products: {marker: 1}
+                regulators: [{source: species, name: N, effect: activate, half: 0.01, units: mM, hill: 1}]
+            molecular_checkpoint: {phase: 0, next_phase: 1, mode: molecular, activity: N, pause_mM: 0.001, resume_mM: 0.002, commit_mM: 0.0075}
+    initial_conditions: *single_cell_initial
+    user_parameters:
+      number_of_cells: {type: int, value: 0}
+  feedback-reactions:
+    reactions:
+      - name: activate_A
+        law: first_order
+        driver: A
+        rate: 0.6
+        reactants: {A: 1, ATP: 1}
+        products: {A_active: 1, ADP: 1}
+        regulators: [{source: species, name: B_active, effect: inhibit, half: 0.1, units: mM, hill: 1}]
+      - {name: reset_A, law: first_order, driver: A_active, rate: 0.05, reactants: {A_active: 1}, products: {A: 1}}
+      - name: activate_B
+        law: first_order
+        driver: B
+        rate: 0.5
+        reactants: {B: 1, ATP: 1}
+        products: {B_active: 1, ADP: 1}
+        regulators: [{source: species, name: A_active, effect: activate, half: 0.1, units: mM, hill: 1}]
+      - {name: reset_B, law: first_order, driver: B_active, rate: 0.05, reactants: {B_active: 1}, products: {B: 1}}
+      - {name: load, law: first_order, driver: ATP, rate: 0.3, reactants: {ATP: 1}, products: {ADP: 1}}
+  # Flat-well regression mechanisms.
+  replicase-incorporation-off:
+    name: replicase-incorporation-off
+    revision: "1"
+    evidence:
+      status: synthetic
+      source: Numerical control for replicase-competition.yaml
+      condition: Explicit competing polymerase
+      method: Preserve binding and stop analog turnover
+      uncertainty: Limiting case for a synthetic enzyme
+      conversion: Catalytic turnover per minute
+    replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/polymerase/analog_kcat_per_min]
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              replication:
+                forks:
+                  polymerase: {analog_kcat_per_min: 0}
+  ninth-field:
+    name: tracer-conversion
+    revision: "1"
+    evidence:
+      status: synthetic
+      source: Analytic conservation of a tracer converted to a retained product
+      condition: Add one independent solute to a renewal assay
+      method: Compare entry through a membrane with conversion in a first order reaction
+      conversion: Concentrations in mM, transport in microns per minute, pool amounts in fmol and rates per minute
+      uncertainty: A numerical tracer control without a line-specific chemical identity
+    settings:
+      microenvironment_setup:
+        substrates:
+          - name: tracer
+            units: mM
+            initial_condition: 0.01
+            physical_parameter_set: {diffusion_coefficient: 100, decay_rate: 0}
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            metabolism:
+              membrane:
+                - {substrate: tracer, kin: 2, kout: 0, initial_concentration: 0, transport_only: true}
+            intracellular_chemistry:
+              species:
+                - {name: tracer_in, substrate: tracer, inventory: {tracer: 1}}
+                - {name: retained_tracer, initial_fmol: 0, inventory: {tracer: 1}}
+              reactions:
+                - name: convert_tracer
+                  law: first_order
+                  driver: tracer_in
+                  rate: 0.1
+                  reactants: {tracer_in: 1}
+                  products: {retained_tracer: 1}
+  attached:
+    name: attached
+    revision: "1"
+    evidence:
+      status: synthetic
+      source: https://pubmed.ncbi.nlm.nih.gov/23099065/
+      condition: Immobile floor contact control
+      method: Hold initial attachment and settling fixed while varying medium depth
+      conversion: Gaps in microns, velocity in microns per minute, rates in inverse minutes
+      uncertainty: Does not quantify adhesion kinetics for any line
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            plate_attachment:
+              initial_gap_um: 0
+              initially_attached: true
+              settling_um_per_min: 0
+              attachment_per_min: 0
+              detachment_per_min: 0
+              division: inherit
+              death: release
+  replicase-competition:
+    name: replicase-competition
+    revision: "1"
+    evidence:
+      status: synthetic
+      source: https://pubmed.ncbi.nlm.nih.gov/1718594/
+      condition: Apparent Km ratio for purified polymerase epsilon on an M13 primer template
+      method: Use the 22.9 analog to natural Km ratio, with equal turnover as a testable assumption
+      conversion: Multiply a synthetic dCTP Km of 0.01 mM by 22.9. The synthetic ceiling is 100 catalytic steps per second.
+      uncertainty: A single effective replicase averages both strands. Its abundance, absolute Km and turnover on either substrate are unknown for AU565.
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              species:
+                - {name: replicase, initial_fmol: 0.0004, inventory: {replicase: 1}}
+              replication:
+                forks:
+                  polymerase:
+                    enzyme: replicase
+                    nucleotide_km_mM: 0.01
+                    analog_km_mM: 0.229
+                    nucleotide_kcat_per_min: 6000
+                    analog_kcat_per_min: 6000
+  rb-s-phase-feedback:
+    name: synthetic-rb-s-phase-feedback
+    revision: "1"
+    evidence:
+      status: synthetic
+      source: https://pmc.ncbi.nlm.nih.gov/articles/PMC7189330/
+      condition: Maintenance of inactive Rb after S entry
+      method: Cyclin E/A-CDK2 phosphorylation releases E2F after native S entry
+      uncertainty: Rates are synthetic. The model groups Rb phosphoforms into two activity classes.
+      conversion: First-order phosphorylation maxima in 1/min and active kinase half-activation in mM
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              reactions:
+                - name: E_CDK_phosphorylates_Rb
+                  phase: 1
+                  law: first_order
+                  driver: Rb_E2F
+                  rate: 0.05
+                  reactants: {Rb_E2F: 1}
+                  products: {phospho_Rb: 1, E2F: 1}
+                  regulators: [{source: species, name: cyclin_E_CDK2, effect: activate, half: 0.00001, units: mM, hill: 2}]
+                - name: A_CDK_phosphorylates_Rb
+                  phase: 1
+                  law: first_order
+                  driver: Rb_E2F
+                  rate: 0.05
+                  reactants: {Rb_E2F: 1}
+                  products: {phospho_Rb: 1, E2F: 1}
+                  regulators: [{source: species, name: cyclin_A_CDK, effect: activate, half: 0.00001, units: mM, hill: 2}]
+  polymerase-handoff:
+    name: polymerase-handoff
+    revision: "1"
+    evidence:
+      status: synthetic
+      source: https://pmc.ncbi.nlm.nih.gov/articles/PMC7116498/
+      condition: Switch back to replicative synthesis in a reconstituted yeast system
+      method: A completed bypass retains POLH until an accessible replicase returns to the front
+      conversion: A spare replicase concentration of 0.1 micromolar gives a synthetic exchange rate of 1 per minute
+      uncertainty: Handoff order, rate, effective occupancy and recruitment chemistry are unmeasured in AU565.
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              replication:
+                forks:
+                  tolerance:
+                    handoff_per_mM_min: 10000
+  workload:
+    # Synthetic software stress cases. No measured kinetics or cell-line predictions.
+    # Baseline geometry, material, mechanics and clocks come from growing/model.yaml.
+    side: 16
+    spacing_um: 15
+    duration_min: 12
+    sample_min: 4
+    division_min: 8
+    initial_fmol: 1.0
+    rate_per_min: 0.02
+    shared_rate_per_min: 10
+    signal: {source: species, name: input0, effect: activate, units: mM, half: 0.25, hill: 2}
+    contact: {source: membrane_contacts, units: cells, effect: activate, half: 1, hill: 1}
+  # Flat-well regression fixtures.
+  geometry-controls:
+    # Synthetic spatial resolution and mixing control. Readouts use fixed detector areas.
+    model: tests/fixtures/wells/experiment.yaml#delivery
+    diameter_um: 800
+    sizes: [9, 17, 33, 65]
+    steps_min: [1, 0.5, 0.25]
+    end_min: 40
+    sample_min: 1
+    pulse_radius_um: 110
+    pulse_offsets_um: [0, -225]
+    detectors_um: [-225, 0, 225]
+    detector_radius_um: 64
+    arrival_mM: 0.0005
+    marker: marker
+    tracer: tracer
+  reservoir-controls:
+    # All rates and pulse settings are synthetic, including those in the referenced fixtures.
+    bath: tests/fixtures/wells/experiment.yaml#reservoir
+    cell: tests/fixtures/wells/experiment.yaml#mechanistic
+    surface_controls: tests/fixtures/wells/experiment.yaml#disk-controls
+    free: compound
+    carrier: carrier
+    complex: complex
+    product: inactive
+    inventory: drug
+    plate: plate
+    wash_min: 4
+    substeps: [1, 2, 4, 8, 16]
+    transport_min: [0.25, 0.125, 0.0625]
+    readouts: [chemical_pool_active, chemical_pool_natural, replication_progress, dna_analog, replication_stress]
+    renewal:
+      substrate: drug
+      name: mobile-carrier
+      revision: "1"
+      evidence:
+        status: synthetic
+        source: https://pmc.ncbi.nlm.nih.gov/articles/PMC3378211/
+        condition: Apply the numerical bath independently of the compound and cell identities
+        method: Keep carrier concentration fixed at each full medium renewal
+        conversion: Concentrations in mM, amounts in fmol, association in 1/(mM min) and release in 1/min
+        uncertainty: No compound-specific affinities, yields or plate measurements
+  disk-controls:
+    # Synthetic. Radius derived from the prescribed 10,000 µm² culture area.
+    compound: gemcitabine
+    profiles: [tests/fixtures/wells/experiment.yaml#attached, examples/flat_well/study.yaml#spreading]
+    tracer_profile: tests/fixtures/wells/experiment.yaml#ninth-field
+    geometry: {shape: disk, center_um: [50, 50], radius_um: 56.41895835477563}
+    mesh_xy: [9, 9]
+    plate_surface: {stiffness_kPa: 20, ligand_sites_per_um2: 100}
+    positions:
+      defaults: {cell_type: epithelial}
+      cells:
+        - {position_um: [30, 30, 0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+           dna_nucleotide_fmol: 0}
+        - {position_um: [70, 30, 0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+           dna_nucleotide_fmol: 0.41}
+    volumes_ml: [0.000001, 0.000002]
+    layers: [1, 8]
+    liquid_events:
+      - {time: 20, duration_min: 4, withdraw_ml: 0, add_ml: 0, evaporate_ml: 0.00000004, fresh_mM: {}}
+    surface_gases:
+      - {substrate: oxygen, equilibrium_mM: 0.2, velocity_um_per_min: 0}
+      - {substrate: oxygen, equilibrium_mM: 0.2, velocity_um_per_min: 8}
+    end_min: 60
+    interval_min: 1
+    readouts: [metabolic_uptake_oxygen, atp_total, atp_oxidative, atp_glycolytic, plate_attached, plate_area_um2]
+  communication-controls:
+    # Numerical perturbations, not cell line parameters.
+    model: tests/fixtures/wells/experiment.yaml#communication
+    sender: sender
+    receiver: receiver
+    ligand: ligand
+    nutrient: nutrient
+    contact_separation_um: 10
+    sample: {time: 8, withdraw_ml: 0.0000005, evaporate_ml: 0, add_ml: 0, fresh_mM: {}}
+    transfer: {donor_time: 8, time: 8, volume_ml: 0.0000005, replace_ml: 0.0000005}
+    readouts: [plate_area_um2, pressure, membrane_contacts, chemical_pool_precursor, intracellular_ligand, intracellular_nutrient,
+               chemical_pool_ATP, metabolic_uptake_nutrient, chemical_pool_active_receptor, chemical_pool_active_kinase, current_phase, replication_progress]
+  culture:
+    # Culture and analysis knobs for a numerical exercise. Every rate, dose response,
+    # cell state, field location and surface property is synthetic unless listed below.
+    schema_version: 1
+    evidence:
+      status: synthetic
+      source: https://pmc.ncbi.nlm.nih.gov/articles/PMC10257663/
+      condition: Reference dimensions and clocks for a single-agent adherent-well assay
+      method: Scale area and liquid by plated count, keep published timing and pair inputs within each simulated replicate
+      uncertainty: No measured fill, initial state, contact or transport rates, optical bounds or compound affinities
+      conversion: Time in min from plating, volume in mL, length in µm, stock concentrations in nM
+    # Use gross.yaml for the reference 25000 cells and the 1440/4320/7200 min protocol.
+    # The runnable pilot studies specify their paired doses in profiles/pilot.
+    cell_type: epithelial
+    volumes_ml: [0.8]
+    clocks_min: {dt_diffusion: 1, dt_phenotype: 1, dt_mechanics: 1}
+    apoptosis_target_sites: 4
+    geometry: disk
+    layers: 8
+    surface_gases: [{substrate: oxygen, equilibrium_mM: 0.2, velocity_um_per_min: 8}]
+    surface: {stiffness_kPa: 20, ligand_sites_per_um2: 100}
+    wash: {remove_suspended: 1, remove_unbound: 1, remove_attached: 0}
+    # Each size keeps the same nominal plated density and depth.
+    sizes:
+      pilot: {cells: 64, mesh_xy: [4, 4], capacity: 4096}
+      reference: {cells: 25000, mesh_xy: [28, 28], capacity: 600000}
+    replicates:
+      "1": {plate_seed: 53, event_seed: 17}
+      "2": {plate_seed: 59, event_seed: 29}
+      "3": {plate_seed: 67, event_seed: 41}
+    plating:
+      # Independent illustrative durations set only initial ages. The model drives subsequent transitions.
+      g1_min: 900
+      s_min: 900
+      origin_config: replication-control
+      reserve_min: 30
+      edge_margin_um: 10
+      mesh_multipliers: [1, 2]
+      fields:
+        pool_fmol.p27: {unit: fmol, mean: 0.00004, cv: 0.35, zero_fraction: 0, evidence: Synthetic variation around the epithelial input}
+    # Binding partners and a finite shared signal are separate from the base renewal stocks.
+    stocks_nM: {carrier: 20000, complex: 0, ligand: 0}
+    inventories: {carrier: site, ligand: ligand}
+    extracellular:
+      substeps: 4
+      inventories:
+        drug: {drug: 1}
+        carrier: {site: 1}
+        complex: {drug: 1, site: 1}
+      binding:
+        - {name: protein_binding, solute: drug, partner: carrier, complex: complex,
+           association_per_mM_min: 50, dissociation_per_min: 0.25}
+      adsorption:
+        - {name: coating, solute: drug, capacity_fmol_per_um2: 0.0003, initial_occupancy: 0,
+           association_per_mM_min: 100, dissociation_per_min: 0.2, loss_per_min: 0}
+    # An ordinary mitosis control. The error and failed-division challenges are separate.
+    spindle: mitotic-licensing
+    components: [hdhb-reporter, rb-renewal, s-kinase-release, s-e2f, cycle-diagnostic,
+                 energy-responsive-translation, four-base-supply, shared-rnr-feedback, caspase-turnover,
+                 ccnd1-promoter, plate-attachment, spreading, well-binding, well-cue, well-contact, well-vertical]
+    # The common transfer design holds the cell programs fixed across a compound swap.
+    programs:
+      response: [fork-recovery, dormant-origins, drug-recovery-enzymes, repair-production,
+                 terminal-extension, repriming, fork-protection, expression-memory, fork-renewal,
+                 p16-inhibition, carrier-transport, dctp-feedback, drug-triphosphate-hydrolysis,
+                 masked-termination, fork-breaks, checkpoint-sensors, g2-recovery]
+      transfer: [g2-recovery]
+      alternate: [g2-recovery, p27-cyclin-a]
+    reporter: hdhb-observation
+    # Fractions of the bounding box. Real stage coordinates and calibrated cutoff are unknown.
+    fields:
+      - {name: nw, x: [0.25, 0.35], y: [0.65, 0.75]}
+      - {name: ne, x: [0.65, 0.75], y: [0.65, 0.75]}
+      - {name: sw, x: [0.25, 0.35], y: [0.25, 0.35]}
+      - {name: se, x: [0.65, 0.75], y: [0.25, 0.35]}
+    alternate_threshold: 0.8
+    # Numerical tolerances against delivered + starting amounts, plus the absolute floor.
+    tolerances:
+      fp32: {relative: 0.0001, absolute_fmol: 1.0e-8}
+      fp64: {relative: 1.0e-10, absolute_fmol: 1.0e-12}
+    # Independent changes to the numerical pilot. Select one case with --condition.
+    # "medium" uses an illustrative 0.2 mM starting O2 in equilibrium with the
+    # configured headspace. Oxygen solubility and diffusivity are distinct.
+    # The carrier and coating challenge deliberately mimics a strongly bound
+    # compound. Human plasma measurements (PMID 7900411) cannot supply the
+    # affinities in this well. Free delivery is a limiting case.
+    conditions:
+      pilot: {}
+      free: {extracellular: null}
+      mobile_oxygen: {add: [oxygen-medium]}
+      mobile_glucose: {add: [glucose-medium]}
+      mobile: {add: [oxygen-medium, glucose-medium]}
+      oxygen_stock: {stocks_nM: {oxygen: 200000}}
+      medium_bound: {add: [oxygen-medium, glucose-medium], stocks_nM: {oxygen: 200000}}
+      medium: &culture_medium
+        add: [oxygen-medium, glucose-medium]
+        stocks_nM: {oxygen: 200000}
+        extracellular: null
+      mixed: {<<: *culture_medium, layers: 1}
+      fine_depth: {<<: *culture_medium, layers: 16}
+      fine_floor: {<<: *culture_medium, mesh_multiplier: 2}
+      fine_time: {<<: *culture_medium, clocks_min: {dt_diffusion: 0.5, dt_mechanics: 0.5, dt_phenotype: 0.5}}
+      no_gas: {<<: *culture_medium, surface_gases: []}
+      no_wash_loss: {<<: *culture_medium, wash: null}
+      no_spindle: {<<: *culture_medium, spindle: null}
+      no_height: {<<: *culture_medium, omit: [well-vertical]}
+      no_contact_coupling: {<<: *culture_medium, omit: [well-contact]}
+      no_spreading: {<<: *culture_medium, omit: [well-contact, spreading], surface: null}
+      no_attachment: {<<: *culture_medium, omit: [well-vertical, well-contact, spreading, plate-attachment], surface: null, wash: null}
+      no_cue: {<<: *culture_medium, omit: [well-cue], drop_fields: [ligand]}
+      no_bursting: {<<: *culture_medium, omit: [ccnd1-promoter]}
+      square: {<<: *culture_medium, geometry: square}
+      pulse: {<<: *culture_medium, stop_at_refresh: true}
+      no_activation_feedback: {extracellular: null, omit: [dctp-feedback]}
+      medium_no_feedback: {<<: *culture_medium, omit: [dctp-feedback]}
+    # These are raw simulation statistics at each native output time. The
+    # released observations and their missing-value masks stay separate.
+    summary:
+      columns: [total_volume, chemical_pool_ATP, atp_total, chemical_pool_dCTP,
+                chemical_rate_epithelial.synthesize_bulk_protein, chemical_pool_cyclin_E_CDK2,
+                chemical_pool_cyclin_A_CDK, chemical_pool_active_CHK1, active_forks, replication_progress,
+                replication_arrested, intracellular_drug]
+      substrates: [oxygen, glucose, amino_acids, drug]
+      phases: [G1, S]
+    plate_columns: [plate_attached, plate_gap_um]
+    compound_columns:
+      Gemcitabine: [chemical_pool_dFdCMP, chemical_pool_dFdCDP, chemical_pool_dFdCTP, dna_analog, analog_blocked_forks]
+      Palbociclib: [chemical_pool_inhibited_D_CDK]
+  inheritance-controls:
+    # Synthetic G1 culture. The table and paired daughter shares exercise the empirical input format.
+    # No values are measured. Concentrations in mM, amounts in fmol and time in minutes.
+    model: tests/fixtures/wells/experiment.yaml#gene_expression
+    capacity: 512
+    seeds: [17, 29]
+    end_min: 68
+    synthesis_phase: 1
+    birth_bin_min: 10
+    followup_min: 6
+    positions:
+      defaults: {cell_type: cancer}
+      cells:
+        - {position_um: [50, 50, 0]}
+        - {position_um: [150, 50, 0]}
+        - {position_um: [250, 50, 0]}
+        - {position_um: [350, 50, 0]}
+        - {position_um: [50, 150, 0]}
+        - {position_um: [150, 150, 0]}
+        - {position_um: [250, 150, 0]}
+        - {position_um: [350, 150, 0]}
+        - {position_um: [50, 250, 0]}
+        - {position_um: [150, 250, 0]}
+        - {position_um: [250, 250, 0]}
+        - {position_um: [350, 250, 0]}
+        - {position_um: [50, 350, 0]}
+        - {position_um: [150, 350, 0]}
+        - {position_um: [250, 350, 0]}
+        - {position_um: [350, 350, 0]}
+    founders:
+      source: empirical
+      table_csv: |
+          condition,starting_phase,phase_index,phase_elapsed,pool_fmol.inducer,pool_fmol.repressor
+          synthetic-G1,G1,0,0,0.00006,0.00009
+          synthetic-G1,G1,0,2,0.00008,0.00008
+          synthetic-G1,G1,0,4,0.00012,0.00013
+          synthetic-G1,G1,0,6,0.00015,0.00018
+          synthetic-G1,G1,0,8,0.00023,0.00022
+          synthetic-G1,G1,0,10,0.00027,0.00028
+          synthetic-G1,G1,0,12,0.00031,0.00035
+          synthetic-G1,G1,0,14,0.00039,0.00036
+      condition: synthetic-G1
+      cell_type: cancer
+      seed: 41
+      strata: [starting_phase]
+      fields:
+        phase_index: {unit: "1", evidence: "Synthetic G1"}
+        phase_elapsed: {unit: min, evidence: "Synthetic G1 age"}
+        pool_fmol.inducer: {unit: fmol, evidence: "Synthetic activator"}
+        pool_fmol.repressor: {unit: fmol, evidence: "Synthetic inhibitor"}
+    domain: {x_min: 0, y_min: 0, x_max: 400, y_max: 400, dx: 100, dy: 100}
+    mechanics: {cell_cell_repulsion_strength: 0, cell_cell_adhesion_strength: 0, relative_maximum_adhesion_distance: 1}
+    species: [{name: inducer}, {name: repressor}]
+    partition:
+      name: polar
+      mode: empirical
+      orientation: random_sister
+      pools: [inducer, repressor]
+      shares:
+        - {inducer: 0.60, repressor: 0.40}
+        - {inducer: 0.55, repressor: 0.48}
+    regulators:
+      - {source: species, name: inducer, effect: activate, half: 0.0001, units: mM, hill: 1}
+      - {source: species, name: repressor, effect: inhibit, half: 0.0004, units: mM, hill: 1}
+    protein:
+      phase: 0
+      half_life_min: 2
+      recycling_fraction: 0.5
+      degradation_reactions: [inactivate]
+    turnover:
+      name: inactivate
+      phase: 3
+      law: first_order
+      driver: active
+      rate: 2
+      reactants: {active: 1}
+      products: {CDK2: 1}
+    capacity_variation:
+      - {name: family_output, targets: [cyclin], log_sigma: 0.3, rho: 0.6}
+  spindle-controls:
+    # Synthetic mechanism challenges. All numerical inputs are illustrative. Times in min. Pools in fmol.
+    # The MCL1 intervention follows PMC6120658. Error-dependent priming is a hypothesis, not a measured pathway.
+    model: tests/fixtures/wells/experiment.yaml#mitotic_fidelity
+    capacity: 32
+    end_min: 26
+    support: spindle_support
+    checkpoint_min: 14
+    arms:
+      ordinary: {}
+      delayed: {duration_min: 8}
+      held: {support_mM: 0, no_slip: true}
+      rescue: {support_mM: 0, restore_min: 12, no_slip: true}
+      slippage: {support_mM: 0, mitosis: {slippage: {cyclin: cyclin_B, below_mM: 0.006}}}
+      failure: {mitosis: {cytokinesis_failure_probability: 1}}
+      errors: {mitosis: {merotelic_probability: 1}}
+      correction: {mitosis: {merotelic_probability: 1, correction_per_min: 100}}
+      mitotic_death: {support_mM: 0, no_slip: true, trigger: mitotic}
+      protected: {support_mM: 0, no_slip: true, trigger: mitotic, block: true}
+      delayed_death: {mitosis: {merotelic_probability: 1}, trigger: daughter}
+      blocked_death: {mitosis: {merotelic_probability: 1}, trigger: daughter, block: true}
+      control_death: {trigger: daughter}
+      no_execution: {mitosis: {merotelic_probability: 1}, trigger: daughter, observe: true}
+      disabled: {disable: true}
+    triggers:
+      mitotic:
+        name: loss_of_protection
+        phase: 3
+        law: first_order
+        rate: 1
+        driver: MCL1_BAK
+        reactants: {MCL1_BAK: 1}
+        products: {cleared_MCL1: 1, BAK: 1}
+        regulators: [{source: unattached_units, effect: activate, half: 1, units: groups, hill: 1}]
+      daughter:
+        name: loss_of_protection
+        law: first_order
+        rate: 1
+        driver: MCL1_BAK
+        reactants: {MCL1_BAK: 1}
+        products: {cleared_MCL1: 1, BAK: 1}
+        regulators: [{source: missegregated_units, effect: activate, half: 1, units: groups, hill: 1}]
+    death:
+      species:
+        - {name: MCL1_BAK, initial_fmol: 0.001, inventory: {MCL1: 1, BAK: 1}}
+        - {name: cleared_MCL1, inventory: {MCL1: 1}}
+        - {name: BAK, inventory: {BAK: 1}}
+        - {name: BAK_pore, inventory: {BAK: 2}}
+        - {name: mitochondrial_c, initial_fmol: 0.002, inventory: {cytochrome_c: 1}}
+        - {name: cytosolic_c, inventory: {cytochrome_c: 1}}
+        - {name: Apaf, initial_fmol: 0.001, inventory: {Apaf: 1}}
+        - {name: loaded_Apaf, inventory: {cytochrome_c: 1, Apaf: 1}}
+        - {name: pro9, initial_fmol: 0.001, inventory: {caspase9: 1}}
+        - {name: active9, inventory: {caspase9: 1}}
+        - {name: pro3, initial_fmol: 0.001, inventory: {caspase3: 1}}
+        - {name: active3, inventory: {caspase3: 1}}
+      pores: {name: pore, law: mass_action, rate: 1000, reactants: {BAK: 2}, products: {BAK_pore: 1}}
+      execution:
+        pore: BAK_pore
+        pore_counting: whole
+        mitochondrial_c: mitochondrial_c
+        cytosolic_c: cytosolic_c
+        apaf: Apaf
+        loaded_apaf: loaded_Apaf
+        pro9: pro9
+        active9: active9
+        pro3: pro3
+        active3: active3
+        mitochondrial_fraction: 0.08
+        cytosolic_fraction: 0.65
+        conductance_um3_per_pore_min: 0.002
+        assembly_per_mM_min: 250
+        apaf_subunits: 7
+        activation9_per_mM_min: 2000
+        activation3_per_mM_min: 1200
+        cleavage_target: synthetic structural substrate
+        cleavage_per_mM_min: 2000
+        mode: last_site_cleavage
+        target_sites: 4
+  resource-controls:
+    # Synthetic paired interventions. pH coupling and energy costs live in the source model.
+    model: tests/fixtures/wells/experiment.yaml#resource_control
+    strong_buffer_mM: 20
+    refine_dt_min: [0.5, 0.25, 0.125]
+    chemistry_substeps: [8, 16]

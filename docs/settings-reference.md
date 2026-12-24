@@ -4,6 +4,26 @@ Use this reference when setting keys in Python's `Model.settings`, writing YAML,
 
 **Supported** settings affect the CUDA run. **Limited** settings work within the documented constraints. Arbitrary project parameters and plug-in settings depend on the project that reads them.
 
+## Select a named model
+
+Put complete native models under `records` and select one with `file.yaml#name`.
+For example, the [well experiments](../tests/fixtures/wells/experiment.yaml)
+work directly in both entry points.
+
+```sh
+./project_gpu --validate 'tests/fixtures/wells/experiment.yaml#mitotic_fidelity'
+```
+
+```python
+from physicell import Model
+
+model = Model.from_yaml("tests/fixtures/wells/experiment.yaml#mitotic_fidelity")
+```
+
+Resume requires the same record and unchanged input file. A literal filename
+containing `#` takes precedence. Study recipes that generate cell positions
+still need their preparation step.
+
 ## Convert an XML model
 
 Use `Model.from_xml(path)` to import XML in [Python](user-guide.md#simulate-a-model). To produce a standalone YAML file, use the converter script.
@@ -77,7 +97,7 @@ domain:
 
 ### Extracellular chemistry
 
-Start from the [washout control](../tests/fixtures/wells/native/reservoir.yaml). The optional `well_fluid.chemistry` program runs in a finite well with named mobile fields, an optional plate coating and a positive `substeps` count per half-step. Omission disables both reaction work and storage. Fields in the program must have zero ordinary decay. Identify degradation products or record an explicit sink.
+Start from the [washout control in `records.reservoir`](../tests/fixtures/wells/experiment.yaml). The optional `well_fluid.chemistry` program runs in a finite well with named mobile fields, an optional plate coating and a positive `substeps` count per half-step. Omission disables both reaction work and storage. Fields in the program must have zero ordinary decay. Identify degradation products or record an explicit sink.
 
 | Input | Units and meaning |
 | --- | --- |
@@ -94,8 +114,9 @@ Within a reaction substep, irreversible surface loss is applied first. For free 
 ```python
 from dataclasses import replace
 from physicell import Model, WellFluid
+from physicell.study_profiles import read_input
 
-m = Model.from_yaml("tests/fixtures/wells/native/reservoir.yaml")
+m = Model(settings=read_input("tests/fixtures/wells/experiment.yaml#reservoir"))
 fluid = WellFluid.read(m.settings["well_fluid"])
 plate, = fluid.chemistry.adsorption
 locked = replace(plate, dissociation_per_min=0)
@@ -107,7 +128,7 @@ experiment = Model(settings=m.settings, well_fluid=replace(fluid, chemistry=bath
 
 ## Well shape and local depth
 
-Use [the measured height example](../tests/fixtures/wells/native/meniscus.yaml) to supply one height in µm per column. X varies fastest. A zero excludes the location from the liquid, the plate and the projection. A second choice is `well_fluid.geometry: {shape: disk, center_um: [450, 450], radius_um: 400}` for a mesh that contains the circle. In Python use `WellGeometry(shape="measured", depths_um=(50, 150, 0))` or `WellGeometry(shape="disk", center_um=(450, 450), radius_um=400)`. Pass it as `geometry` to `WellFluid` or `WellProtocol`. The protocol requires the actual wet area in µm². It derives a bounding square for a disk and square pixels for a measured map from `area_um2` and `mesh_xy`. `initial_ml` must match the wet volume. Keep the numerical mesh, positions and height measurements in the same frame.
+Use [the measured height example in `records.meniscus`](../tests/fixtures/wells/experiment.yaml) to supply one height in µm per column. X varies fastest. A zero excludes the location from the liquid, the plate and the projection. A second choice is `well_fluid.geometry: {shape: disk, center_um: [450, 450], radius_um: 400}` for a mesh that contains the circle. In Python use `WellGeometry(shape="measured", depths_um=(50, 150, 0))` or `WellGeometry(shape="disk", center_um=(450, 450), radius_um=400)`. Pass it as `geometry` to `WellFluid` or `WellProtocol`. The protocol requires the actual wet area in µm². It derives a bounding square for a disk and square pixels for a measured map from `area_um2` and `mesh_xy`. `initial_ml` must match the wet volume. Keep the numerical mesh, positions and height measurements in the same frame.
 
 ### Numerical interpretation
 
@@ -119,7 +140,7 @@ Use [the measured height example](../tests/fixtures/wells/native/meniscus.yaml) 
 
 ## Delivery and circulation
 
-The [nine by nine pulse](../tests/fixtures/wells/native/delivery.yaml) and [three-region circulation](../tests/fixtures/wells/native/circulation.yaml) are synthetic controls. In a `well_fluid.events` record, the optional `withdrawal_mask`, `addition_mask` and `evaporation_mask` are lists of nonnegative relative intensities, one per voxel, with x varying fastest, then y and z. Multiply by local liquid volume and normalize over wet voxels for each operation. Omission means uniform by volume. Require a positive volume and at least one wet weight for every mask. `duration_min` is an integer multiple of the diffusion interval. Zero or omission applies the entire operation at its stated boundary. Otherwise split the integrated volumes into equal parts starting at that boundary, with one receipt per substrate per step. Do not overlap operations.
+The [nine by nine pulse in `records.delivery`](../tests/fixtures/wells/experiment.yaml) and [three-region circulation in `records.circulation`](../tests/fixtures/wells/experiment.yaml) are synthetic controls. In a `well_fluid.events` record, the optional `withdrawal_mask`, `addition_mask` and `evaporation_mask` are lists of nonnegative relative intensities, one per voxel, with x varying fastest, then y and z. Multiply by local liquid volume and normalize over wet voxels for each operation. Omission means uniform by volume. Require a positive volume and at least one wet weight for every mask. `duration_min` is an integer multiple of the diffusion interval. Zero or omission applies the entire operation at its stated boundary. Otherwise split the integrated volumes into equal parts starting at that boundary, with one receipt per substrate per step. Do not overlap operations.
 
 Each step removes local conditioned medium, removes solvent without solute, then mixes the addition into that same region. A positive local surplus flows to deficits in proportion to their missing volumes to restore the target depth profile. This instantaneous leveling approximation does not resolve flow paths between source and destination. Use matching masks and amounts for strictly local exchange. A returned sample goes back to its source. With masks, `medium_events.csv` includes actual `withdrawn_fmol`. The normalized before and after sums equal volume-weighted mean concentration times the number of grid voxels. Use `liquid_receipts(...).withdrawn_fmol[step, field]` to obtain a measured withdrawal. The Python bank treats successive steps of a timed withdrawal as separate samples.
 
@@ -128,8 +149,9 @@ Use `well_fluid.circulation` for directed fluxes in µm³/min. Every `from_voxel
 ```python
 from dataclasses import replace
 from physicell import LiquidFlow, Model, WellFluid
+from physicell.study_profiles import read_input
 
-model = Model.from_yaml("tests/fixtures/wells/native/circulation.yaml")
+model = Model(settings=read_input("tests/fixtures/wells/experiment.yaml#circulation"))
 fluid = WellFluid.read(model.settings["well_fluid"])
 backward = tuple(LiquidFlow(from_voxel=e.to_voxel, to_voxel=e.from_voxel,
                             flux_um3_per_min=e.flux_um3_per_min) for e in fluid.circulation)
@@ -192,7 +214,7 @@ only and cannot account for physical volume loss.
 
 ### Physical transfers and evaporation
 
-Use [well_fluid](../tests/fixtures/wells/native/liquid.yaml) for an explicit fill.
+Use [well_fluid in `records.liquid`](../tests/fixtures/wells/experiment.yaml) for an explicit fill.
 The initial volume in mL must agree with wet area times initial depth in
 µm³ divided by 10¹². `domain.dz` is the initial depth of a mixed column.
 Use minutes, microns and concentration fields in mM, µM or nM.
@@ -244,7 +266,7 @@ Legacy field matrices have a mesh for each changing-volume image.
 
 Keep `domain.use_2D: true` for planar motion. Add `layers` to
 `well_fluid` to resolve transport vertically. For the
-[oxygen column](../tests/fixtures/wells/native/column.yaml) the initial depth
+[oxygen column in `records.column`](../tests/fixtures/wells/experiment.yaml) the initial depth
 `domain.dz` is 2,000 µm and the field has 32 layers of 62.5 µm.
 With multiple layers z = 0 is the support. Layer centers run from half
 a layer above the support to half a layer below the top. A single
@@ -303,7 +325,7 @@ The original fixed-volume, mixed legacy schedule retains its old cadence.
 Use `phenotype.plate_attachment` on every participating type, or
 `PlateAttachment(...)` on the Python phenotype. All fields below are
 required. Omission inherits the parent's settings, and an empty mapping
-clears them. The [two-cell fixture](../tests/fixtures/wells/native/attachment.yaml)
+clears them. The [two-cell fixture in `records.attachment`](../tests/fixtures/wells/experiment.yaml)
 uses synthetic coefficients and an independent tracer.
 
 ```yaml
@@ -370,7 +392,7 @@ image forward as a post-wash observation.
 
 ### Spreading and surface mechanics
 
-[The two-cell input](../tests/fixtures/wells/native/spreading.yaml) declares a root
+[The two-cell input in `records.spreading`](../tests/fixtures/wells/experiment.yaml) declares a root
 `plate_surface`, a `phenotype.plate_attachment` program and a
 `phenotype.spreading` record. In Python use `PlateSurface` in `Model` or
 `WellProtocol`, and `CellSpreading` with optional `BasalTraction` in
@@ -672,7 +694,7 @@ restart can report the same neighbors before the next mechanical step.
 
 To distinguish release by crowding from passive separation and death,
 add this synthetic program under `plate_attachment`. It requires
-`vertical_mobility` on all types. [The example](../tests/fixtures/wells/native/extrusion.yaml)
+`vertical_mobility` on all types. [The example in `records.extrusion`](../tests/fixtures/wells/experiment.yaml)
 compares two neighboring cells with different responses and a distant cell.
 Its large rates exercise near-certain outcomes. In Python pass
 `LiveExtrusion(...)` as the `extrusion` argument to `PlateAttachment`.
@@ -984,7 +1006,7 @@ replaces all of its settings together.
 | `substeps` | Equal reaction and replication updates per diffusion step. |
 | `record_fluxes` | Capture the realized reaction rate across the latest diffusion step and cumulative extent. |
 
-**Compartment example.** The [synthetic two-pool input](../tests/fixtures/wells/compartments.yaml) uses 0.001 fmol in 100 µm³ of nucleus. Its concentration is 0.010 mM. With 200 µm³ it is 0.005 mM. Internal amounts remain in fmol. Set explicit total and nuclear volumes with `0 < nuclear < total`. Cytoplasmic volume is their current difference. Unqualified pools retain whole-cell concentration. Mass-action partners must use the same measure. Regulators, saturation, inhibition and the molecular entry checkpoint read the selected volume.
+**Compartment example.** The [`records.compartments` input](../tests/fixtures/wells/experiment.yaml) uses 0.001 fmol in 100 µm³ of nucleus. Its concentration is 0.010 mM. With 200 µm³ it is 0.005 mM. Internal amounts remain in fmol. Set explicit total and nuclear volumes with `0 < nuclear < total`. Cytoplasmic volume is their current difference. Unqualified pools retain whole-cell concentration. Mass-action partners must use the same measure. Regulators, saturation, inhibition and the molecular entry checkpoint read the selected volume.
 
 For a directional transfer, the requested amount in a substep is `rate × area_um2 × source_fmol × dt_min / source_volume_um3`. Supply one reaction per direction, with a fixed interface area per cell. Supply limits apply before product credit. Reducing the timestep or increasing substeps improves resolution for fast transfers. A zero permeability disables that direction. This setting does not rescale the extracellular membrane solver.
 
@@ -1311,7 +1333,7 @@ inherit only the configured unresolved tract burden and DNA material.
 
 ### Competitive nucleotide incorporation and polymerase exchange
 
-Use [replicase-competition fixture](../tests/fixtures/wells/mechanisms.yaml#replicase-competition)
+Use the [`records.replicase-competition` fixture](../tests/fixtures/wells/experiment.yaml)
 with a named analog to limit synthesis by a catalytic pool. In Python the
 same block is `ReplicationForks(polymerase=ForkPolymerase(...), ...)`.
 The pool named by `enzyme` is the amount of accessible active replicase in
@@ -1338,7 +1360,7 @@ including the additional nucleotides, still limit the actual copying.
 Inspect the free pools, `dna_analog`, `replication_progress` and
 `analog_blocked_forks` together.
 
-Add [polymerase-handoff fixture](../tests/fixtures/wells/mechanisms.yaml#polymerase-handoff)
+Add the [`records.polymerase-handoff` fixture](../tests/fixtures/wells/experiment.yaml)
 after the competition and tolerance profiles. Set
 `ForkTolerance(handoff_per_mM_min=..., ...)` in Python. Each paid bypass
 tract increments `fork_bypasses` and moves one front from `fork_engaged`
@@ -1558,7 +1580,7 @@ restart. Existing inputs need no migration. Replication now credits the
 amount removed from each floating-point pool. This can move completion
 by a time step in runs near a numerical threshold.
 
-See the [reusable checkpoint example](../tests/fixtures/wells/native/checkpoint.yaml)
+See the [reusable checkpoint example in `records.checkpoint`](../tests/fixtures/wells/experiment.yaml)
 for a complete model.
 
 ### Chemistry output
@@ -1576,7 +1598,7 @@ removal remain in `lineage.csv`. Models that track lineage without
 replication now reserve room for five events per slot instead of three.
 With tracking disabled no event buffer is allocated.
 
-The [mechanistic well fixture](../tests/fixtures/wells/native/mechanistic.yaml)
+The [mechanistic well fixture in `records.mechanistic`](../tests/fixtures/wells/experiment.yaml)
 uses synthetic coefficients and exercises dosing and washout.
 
 ## Initial cells
@@ -1700,7 +1722,7 @@ sensitivity to event grouping. Use the continuous model for abundant targets.
 
 ### Counted transcripts and promoter switching
 
-[The runnable reporter](../tests/fixtures/wells/native/gene_expression.yaml) separates
+[The runnable reporter in `records.gene_expression`](../tests/fixtures/wells/experiment.yaml) separates
 a promoter, RNA, free cyclin, active cyclin–CDK2, and DNA incorporation. Its
 short times and all numerical inputs are synthetic. [Raj and colleagues](https://doi.org/10.1371/journal.pbio.0040309)
 counted transcripts from a mammalian reporter. Their burst observations
@@ -1733,8 +1755,9 @@ gene_expression:
 ```python
 from dataclasses import replace
 from physicell import Model
+from physicell.study_profiles import read_input
 
-model = Model.from_yaml("tests/fixtures/wells/native/gene_expression.yaml", input_root=".")
+model = Model(settings=read_input("tests/fixtures/wells/experiment.yaml#gene_expression"), input_root=".")
 cell = model.get_cell_type("cancer")
 network = cell.phenotype.intracellular_chemistry
 gene, = network.gene_expression
@@ -1781,7 +1804,7 @@ pool transfers across cell types, phagocytosis and fusion apply.
 
 ### Spindle checkpoint, segregation and cleavage
 
-Use [mitotic_fidelity.yaml](../tests/fixtures/wells/native/mitotic_fidelity.yaml)
+Use the [`records.mitotic_fidelity`](../tests/fixtures/wells/experiment.yaml)
 for a complete numerical example. In `intracellular_chemistry.mitosis`
 (or Python `Mitosis`) choose the final dividing phase of an ordered
 G1 → S → … → M → G1 cycle with a replication model. Keep the G1 and
@@ -1852,8 +1875,9 @@ Founder shuffling keeps these inputs linked to phase and replication.
 ```python
 from dataclasses import replace
 from physicell import Model
+from physicell.study_profiles import read_input
 
-model = Model.from_yaml("tests/fixtures/wells/native/mitotic_fidelity.yaml", input_root=".")
+model = Model(settings=read_input("tests/fixtures/wells/experiment.yaml#mitotic_fidelity"), input_root=".")
 cell = model.get_cell_type("cancer")
 network = cell.phenotype.intracellular_chemistry
 errors = replace(network.mitosis, merotelic_probability=1)

@@ -9,9 +9,10 @@ from physicell import CoatingDisk, Model, PlateSurface, PlateWash, Snapshot
 from physicell.lineage import WellHistory, read_events
 from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate, table, values
+from well_cases import experiment_model
 
 pytestmark = pytest.mark.gpu
-EXAMPLE = ROOT / "tests/fixtures/wells/native/attachment.yaml"
+EXAMPLE = ROOT / "tests/fixtures/wells/experiment.yaml#attachment"
 PAIR = ROOT / "tests/fixtures/finite_voronoi.yaml"
 
 
@@ -288,7 +289,7 @@ def test_division_release_can_be_followed_by_reattachment(tmp_path):
     assert values(restored, "plate_attached") == [0, 1, 1]
 
 
-SPREADING = ROOT / "tests/fixtures/wells/native/spreading.yaml"
+SPREADING = ROOT / "tests/fixtures/wells/experiment.yaml#spreading"
 
 
 def run_spreading(directory, settings, *flags):
@@ -460,7 +461,7 @@ def test_invalid_spreading_is_rejected(tmp_path, invalid):
 def test_many_wash_receipts_match_one_removal_ledger(tmp_path):
     from math import fsum
 
-    model = Model.from_yaml(EXAMPLE, input_root=ROOT)
+    model = experiment_model("attachment")
     plate = tmp_path / "cells.csv"
     plate.write_text("x,y,z,type\n" + "".join(f"{10 + 20*i},{10 + 20*j},0,suspended\n"
                                                for i in range(16) for j in range(16))

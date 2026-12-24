@@ -6,9 +6,10 @@ from physicell import LiquidEvent, Model, Snapshot, WellFluid
 from physicell.well_material import medium_receipts
 from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate, table, values
+from well_cases import experiment_path
 
 pytestmark = pytest.mark.gpu
-WELL = ROOT / "tests/fixtures/wells/native/liquid.yaml"
+WELL = ROOT / "tests/fixtures/wells/experiment.yaml#liquid"
 
 
 @pytest.mark.parametrize("withdraw,evaporation,addition,incoming,volume,concentration,pmol", (
@@ -59,7 +60,8 @@ def test_separate_sampling_and_refill_restore_geometry_and_do_not_repeat(tmp_pat
 
 def test_legacy_field_rows_and_mesh_capture_match_a_changing_fill(tmp_path):
     folder = tmp_path / "legacy"
-    result = launch(ROOT / "project_gpu", WELL, "--run-dir", folder, "--snapshots", "on",
+    result = launch(ROOT / "project_gpu", WELL,
+                    "--run-dir", folder, "--snapshots", "on",
                     "--snapshot-format", "legacy", "--capacity", "8", timeout=120)
     assert result.returncode == 0, result.stderr
     before = Snapshot(folder / "initial.json")
@@ -71,7 +73,7 @@ def test_legacy_field_rows_and_mesh_capture_match_a_changing_fill(tmp_path):
 
 
 def test_exchange_commits_before_competing_cells_and_uses_new_voxel_capacity(tmp_path):
-    settings = read_model(WELL.parent / "attachment.yaml")
+    settings = read_model(experiment_path("attachment"))
     del settings["plate_washes"], settings["medium_schedule"]
     settings["well_fluid"] = dict(initial_ml=1e-6, events=[
         dict(time=0, withdraw_ml=0, evaporate_ml=0.5e-6, add_ml=0, fresh_mM={})])

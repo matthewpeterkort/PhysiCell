@@ -26,9 +26,10 @@ from physicell import (
 from physicell.lineage import read_events
 from physicell.study import WellStudy
 from resident_cases import ROOT, launch, named, read_model, write_model
+from well_cases import experiment_model
 
-EXAMPLE = ROOT / "tests/fixtures/wells/native/mechanistic.yaml"
-CHECKPOINT = ROOT / "tests/fixtures/wells/native/checkpoint.yaml"
+EXAMPLE = ROOT / "tests/fixtures/wells/experiment.yaml#mechanistic"
+CHECKPOINT = ROOT / "tests/fixtures/wells/experiment.yaml#checkpoint"
 DT = 0.25
 
 
@@ -239,7 +240,7 @@ def test_dose_activation_inhibition_and_washout_match_reference_and_restart(tmp_
 
 @pytest.mark.gpu
 def test_python_authored_branches_share_supply_and_seed_imported_phase(tmp_path):
-    model = Model.from_yaml(EXAMPLE, input_root=ROOT)
+    model = experiment_model("mechanistic")
     model.duration = 0.125
     model.settings.pop("medium_schedule")
     positions = tmp_path / "cells.csv"
@@ -415,7 +416,7 @@ def test_empirical_division_uses_one_joint_share_row_for_both_sisters(tmp_path):
 
 @pytest.mark.gpu
 def test_kinase_recovery_after_washout_and_restart_inside_the_hysteresis_band(tmp_path):
-    model = Model.from_yaml(EXAMPLE, input_root=ROOT)
+    model = experiment_model("mechanistic")
     settings = model.settings
     settings["overall"].update(max_time=2.625, dt_phenotype=DT)
     settings["microenvironment_setup"]["substrates"][0]["initial_condition"] = 0.1
@@ -1331,7 +1332,7 @@ def test_chromatin_controls_paid_transcription_and_erasure_after_switch(tmp_path
 @pytest.mark.gpu
 def test_synthetic_mediator_from_finite_precursor_to_receiver(tmp_path):
     def run(name, secretion=2, sensing=0.5):
-        model = read_model(ROOT / "tests/fixtures/wells/native/withdrawal-mediator.yaml")
+        model = read_model(ROOT / "tests/fixtures/wells/experiment.yaml#withdrawal-mediator")
         sender, receiver = model["cell_definitions"]
         sender["phenotype"]["metabolism"]["membrane"][0]["kout"] = secretion
         receiver["phenotype"]["intracellular_chemistry"]["reactions"][0]["rate"] = sensing

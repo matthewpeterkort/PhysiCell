@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 from physicell import LiquidEvent, MediumTransfer, Model, WellFluid
 from physicell.study import WellStudy
+from well_cases import experiment_model
 
 ROOT = Path(__file__).resolve().parents[3]
 WELLS = ROOT / "examples/flat_well"
@@ -28,7 +29,7 @@ def test_physical_exchange_resolves_dose_against_remaining_fill_by_name():
 
 
 def test_closed_volume_round_trip_and_zero_time_sample():
-    model = Model.from_yaml(ROOT / "tests/fixtures/wells/native/liquid.yaml")
+    model = experiment_model("liquid")
     plan = WellFluid.read(model.settings["well_fluid"])
     sample, refill = plan.events
     returned = replace(sample, time=0, return_sample=True)
@@ -75,7 +76,7 @@ def test_conditioned_sample_is_finite_and_has_two_independent_clocks():
 
 
 def test_timed_and_local_exchange_round_trip_and_overlap():
-    model = Model.from_yaml(ROOT / "tests/fixtures/wells/native/circulation.yaml")
+    model = experiment_model("circulation")
     program = WellFluid.read(model.settings["well_fluid"])
     assert len(program.circulation) == 3
     part = replace(program.events[0], duration_min=2)
@@ -98,7 +99,7 @@ def test_measured_geometry_and_optical_mask_exclude_dry_sites():
     from physicell import WellGeometry
     from physicell.microscopy import nuclear_coverage, project_nuclei
 
-    data = Model.from_yaml(ROOT / "tests/fixtures/wells/native/meniscus.yaml").settings
+    data = experiment_model("meniscus").settings
     floor = WellFluid.read(data["well_fluid"]).geometry
     assert floor.capacity(data["domain"]) == (20000, (500000, 1500000, 0))
     with pytest.raises(ValueError):

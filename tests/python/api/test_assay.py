@@ -6,12 +6,13 @@ import numpy as np
 import pytest
 from physicell import Model
 from physicell.assay import FlatWellAssay
+from well_cases import experiment_model
 
 ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_flat_well_keeps_control_matched_and_counts_only_live_cells(tmp_path, monkeypatch):
-    model = Model.from_yaml(ROOT / "tests/fixtures/wells/native/model.yaml", input_root=ROOT)
+    model = experiment_model("model")
     frames = {}
 
     def simulate(case, *, output_dir, **options):
@@ -61,7 +62,7 @@ def test_flat_well_keeps_control_matched_and_counts_only_live_cells(tmp_path, mo
 
 def test_flat_well_requires_aligned_events_before_creating_output(tmp_path):
     assay = FlatWellAssay(
-        model=Model.from_yaml(ROOT / "tests/fixtures/wells/native/model.yaml", input_root=ROOT), drug="demo_compound",
+        model=experiment_model("model"), drug="demo_compound",
         concentrations=(0, 1), dose_times=(30.1,), seeds=(17,), sample_interval=30,
     )
     path = tmp_path / "assay"

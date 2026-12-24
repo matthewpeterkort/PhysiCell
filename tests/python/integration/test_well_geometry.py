@@ -25,8 +25,8 @@ from resident_well import simulate
 from well_cases import frames, run_case
 
 pytestmark = pytest.mark.gpu
-GEOMETRY_CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#geometry-controls"
-MEASURED = ROOT / "tests/fixtures/wells/native/meniscus.yaml"
+GEOMETRY_CONFIG = ROOT / "tests/fixtures/wells/experiment.yaml#geometry-controls"
+MEASURED = ROOT / "tests/fixtures/wells/experiment.yaml#meniscus"
 CLI = ROOT / "project_gpu"
 
 
@@ -192,7 +192,7 @@ def test_dry_strip_cannot_be_crossed_in_one_movement(tmp_path):
 
 
 def test_disk_in_renewal_study_preserves_requested_grid_and_footprint(tmp_path):
-    d = read_input(ROOT / "tests/fixtures/wells/recipes.yaml#disk-controls")
+    d = read_input(ROOT / "tests/fixtures/wells/experiment.yaml#disk-controls")
     study = paired_study(d["compound"])
     for profile in d["profiles"]:
         study = study.with_profile(ROOT / profile)

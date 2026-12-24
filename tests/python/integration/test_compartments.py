@@ -3,14 +3,15 @@
 import pytest
 import yaml
 from physicell import Model, Snapshot
-from resident_cases import ROOT, launch
+from resident_cases import ROOT, launch, read_model
+from well_cases import experiment_path
 
-SOURCE = ROOT / "tests/fixtures/wells/compartments.yaml"
+SOURCE = experiment_path("compartments")
 
 
 def test_invalid_measure():
     for value in (0, 1000, None):
-        data = yaml.safe_load(SOURCE.read_text())
+        data = read_model(SOURCE)
         volume = data["cell_definitions"][0]["phenotype"]["volume"]
         if value is None:
             del volume["nuclear"]
@@ -27,7 +28,7 @@ def test_local_concentration_and_direction(tmp_path):
         ("export", 100, 0, 1, 4), ("import", 200, 8, 0, 10),
         ("half_export", 200, 0, 1, 4), ("limited", 100, 0, 2, 4)
     ):
-        data = yaml.safe_load(SOURCE.read_text())
+        data = read_model(SOURCE)
         phenotype = data["cell_definitions"][0]["phenotype"]
         phenotype["volume"]["nuclear"] = size
         reactions = phenotype["intracellular_chemistry"]["reactions"]
@@ -37,7 +38,7 @@ def test_local_concentration_and_direction(tmp_path):
         path = tmp_path / f"{name}.yaml"
         path.write_text(model.to_yaml())
         output = tmp_path / name
-        result = launch(ROOT / "project_gpu", SOURCE if name == "small" else path,
+        result = launch(ROOT / "project_gpu", path,
                         "--capacity", "8", "--run-dir", output, "--snapshots", "on")
         assert result.returncode == 0, result.stderr + result.stdout
         frame = Snapshot(output / "output00000001.json")

@@ -14,7 +14,7 @@ from physicell.study_profiles import canonical, read_input
 from resident_cases import ROOT
 from well_cases import frames
 
-CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#inheritance-controls"
+CONFIG = ROOT / "tests/fixtures/wells/experiment.yaml#inheritance-controls"
 
 
 def models(c, output):

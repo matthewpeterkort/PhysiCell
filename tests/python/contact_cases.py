@@ -17,14 +17,14 @@ from physicell import (
 from physicell.fluid import liquid_receipts
 from physicell.study_profiles import read_input
 from physicell.well_observations import write_rows
-from resident_cases import ROOT
+from resident_cases import ROOT, read_model
 from well_cases import events, frames, run_case
 
-CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#communication-controls"
+CONFIG = ROOT / "tests/fixtures/wells/experiment.yaml#communication-controls"
 
 
 def culture(data, folder, *, release=True, sense=True, touching=False, contact=True, fed=True, only=None):
-    model = Model.from_yaml(ROOT / data["model"], input_root=ROOT)
+    model = Model(settings=read_model(ROOT / data["model"]), input_root=ROOT)
     definitions = {d["name"]: d["phenotype"] for d in model.settings["cell_definitions"]}
     sender = definitions[data["sender"]]
     receiver = definitions[data["receiver"]]

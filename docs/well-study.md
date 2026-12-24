@@ -348,7 +348,7 @@ lists the starting and replacement concentrations in nM. Use the same physical
 exchange times for all five arms. Hold the p16 production switch off. The
 burst run adds the [two-state promoter](../examples/flat_well/profiles/pilot/experiment.yaml#ccnd1-promoter).
 Here CCND1 transcription and ATP recharge are explicitly external sources.
-Use the [finite reporter](../tests/fixtures/wells/native/gene_expression.yaml) for an
+Use the [finite reporter in `records.gene_expression`](../tests/fixtures/wells/experiment.yaml) for an
 NTP and ATP balance across a division.
 
 ```sh

@@ -91,8 +91,8 @@ def test_perturbation_keeps_the_supplied_cell_and_compound_inputs():
     assert result["replication"]["analog_weight"] == 0
     assert drug["replication"]["analog_weight"] == 1
 
-    kinetic = study.with_profile(ROOT / "tests/fixtures/wells/mechanisms.yaml#replicase-competition")
-    control = kinetic.with_profile(ROOT / "tests/fixtures/wells/mechanisms.yaml#replicase-incorporation-off")
+    kinetic = study.with_profile(ROOT / "tests/fixtures/wells/experiment.yaml#replicase-competition")
+    control = kinetic.with_profile(ROOT / "tests/fixtures/wells/experiment.yaml#replicase-incorporation-off")
     cell = next(control.resolve()).model.get_cell_type("epithelial")
     polymerase = cell.phenotype.intracellular_chemistry.replication.forks.polymerase
     assert polymerase.analog_kcat_per_min == 0

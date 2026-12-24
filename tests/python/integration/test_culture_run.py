@@ -140,7 +140,7 @@ def test_coupled_plate_uses_one_executable_and_keeps_measurements_separate(tmp_p
 
     source = ROOT / "examples/flat_well/profiles/pilot"
     study = WellStudy.from_yaml(source / f"experiment.yaml#{drug.lower()}")
-    config = ROOT / "tests/fixtures/wells/recipes.yaml#culture"
+    config = ROOT / "tests/fixtures/wells/experiment.yaml#culture"
     protocol = study.protocol
     times = (30, 45)
     study = replace(study, protocol=replace(

@@ -7,17 +7,28 @@ import os
 import re
 import struct
 import subprocess
+from copy import deepcopy
+from functools import lru_cache
 from pathlib import Path
 
 import yaml
 from physicell import Snapshot
+from physicell.composition.sources import input_location
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "examples/tumor_immune/model.yaml"
 
 
 def read_model(filename):
-    return yaml.load(filename.read_text(), Loader=yaml.BaseLoader)
+    path, record = input_location(filename)
+    if record is not None:
+        return deepcopy(_records(path)[record])
+    return yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+
+
+@lru_cache(maxsize=1)
+def _records(path):
+    return yaml.load(path.read_bytes(), Loader=yaml.BaseLoader)["records"]
 
 
 def write_model(model, filename):

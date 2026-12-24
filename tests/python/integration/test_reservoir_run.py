@@ -8,7 +8,7 @@ from physical_fixtures import RESERVOIR, reservoir_control, reservoir_history
 from physicell import ExtracellularConversion, Model, WellFluid, WellGeometry
 from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate
-from well_cases import frames, run_case
+from well_cases import experiment_model, frames, run_case
 
 pytestmark = pytest.mark.gpu
 SOURCE = RESERVOIR
@@ -120,7 +120,7 @@ def test_only_retained_material_can_reappear_in_a_cell_free_well(tmp_path):
 
 
 def test_limited_sites_compete_with_conversion_without_overspending(tmp_path):
-    m = Model.from_yaml(SOURCE)
+    m = experiment_model("reservoir")
     p = WellFluid.read(m.settings["well_fluid"])
     conversion = ExtracellularConversion(name="take", reactant="compound", products={"inactive": 1}, rate_per_min=1e5)
     site = replace(p.chemistry.adsorption[0], capacity_fmol=20, loss_per_min=0,

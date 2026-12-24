@@ -22,7 +22,8 @@ from physicell import (
 )
 from physicell.experiments import StudySet
 from physicell.study import WellStudy
-from physicell.study_profiles import Profile
+from physicell.study_profiles import Profile, read_input
+from well_cases import experiment_path
 
 from examples.glioblastoma.prepare import INPUTS, prepare
 
@@ -45,7 +46,11 @@ MODELS = sorted(
     for path in (ROOT / "examples").rglob("*")
     if path.suffix in {".yaml", ".yml"} and path not in STUDY_RECIPES and PROFILES not in path.parents
 )
-MODELS += sorted((ROOT / "tests/fixtures/wells/native").glob("*.yaml"))
+MODELS.extend(
+    experiment_path(name)
+    for name, record in read_input(ROOT / "tests/fixtures/wells/experiment.yaml", whole=True)["records"].items()
+    if {"domain", "cell_definitions"} <= record.keys()
+)
 MODELS.append(ROOT / "tests/fixtures/finite_voronoi.yaml")
 pytestmark = pytest.mark.skipif(
     not EXECUTABLE.is_file(), reason="build project_gpu to validate YAML"
@@ -998,7 +1003,7 @@ def test_vessel_exchange_rejects_a_fixed_face_for_the_same_substrate(tmp_path):
 
 
 def test_protein_synthesis_rejects_invalid_native_configuration(tmp_path):
-    data = yaml.safe_load((ROOT / "tests/fixtures/wells/native/mechanistic.yaml").read_text())
+    data = read_input(experiment_path("mechanistic"))
     p = data["cell_definitions"][0]["phenotype"]
     p["intracellular_chemistry"] = {"species": [
         {"name": "aa"}, {"name": "P"}, {"name": "ATP", "inventory": {"carrier": 1}},
@@ -1115,7 +1120,7 @@ def test_native_origin_loading_requires_balanced_pools_and_valid_capacity(tmp_pa
                           "shares": [{"A": -0.1}]}, [], "Invalid empirical daughter share"),
 ])
 def test_native_division_partition_rejects_unsupported_count_inputs(tmp_path, species, rule, reactions, error):
-    data = yaml.safe_load((ROOT / "tests/fixtures/wells/native/mechanistic.yaml").read_text())
+    data = read_input(experiment_path("mechanistic"))
     phenotype = data["cell_definitions"][0]["phenotype"]
     phenotype.pop("metabolism", None)
     phenotype.pop("protein_synthesis", None)
@@ -1129,7 +1134,7 @@ def test_native_division_partition_rejects_unsupported_count_inputs(tmp_path, sp
 
 
 def test_native_csv_counted_pool_override_requires_integral_molecules(tmp_path):
-    data = yaml.safe_load((ROOT / "tests/fixtures/wells/native/mechanistic.yaml").read_text())
+    data = read_input(experiment_path("mechanistic"))
     phenotype = data["cell_definitions"][0]["phenotype"]
     phenotype.pop("metabolism", None)
     phenotype.pop("protein_synthesis", None)
@@ -1181,7 +1186,7 @@ def test_study_sets_validate_as_native_inputs(tmp_path, recipe):
 
 @pytest.mark.parametrize("value, valid", [(True, False), (1.9, False), (0, False), (1025, False), (1, True), (1024, True)])
 def test_native_chemistry_clock(tmp_path, value, valid):
-    model = yaml.safe_load((ROOT / "tests/fixtures/wells/native/mechanistic.yaml").read_text())
+    model = read_input(experiment_path("mechanistic"))
     model["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]["substeps"] = value
     path = tmp_path / "clock.yaml"
     path.write_text(yaml.safe_dump(model))
