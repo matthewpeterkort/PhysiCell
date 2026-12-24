@@ -12,10 +12,12 @@ POOLS = ("A", "A_active", "B", "B_active", "ATP", "ADP")
 
 @pytest.mark.gpu
 def test_feedback_and_energy_competition(tmp_path):
+    profiles = {part["name"]: part for part in read_input(BASE / "model.yaml")["profiles"]}
+
     def run(name, modules, *args):
         path = tmp_path / f"{name}.yaml"
         if modules:
-            model = Model.from_profiles("cell.yaml", *(m + ".yaml" for m in modules), input_root=BASE)
+            model = Model.from_profiles(profiles["cell"], *(profiles[m] for m in modules), input_root=BASE)
             path.write_text(model.to_yaml())
         else:
             path = tmp_path / "full.yaml"
