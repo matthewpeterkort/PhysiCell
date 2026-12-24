@@ -33,6 +33,47 @@ that input. Set `PHYSICELL_EXECUTABLE` to reuse a verified binary.
 RUN_ROOT="$HOME/physicell-runs" sbatch scripts/arc/run.sbatch "$HOME/opening.yaml" --snapshots on
 ```
 
+## Compare independent opening measurements on development islands
+
+Use the baseline command above for the same density, island and seed. Keep
+that file and prepare separate inputs with `--coating`, `--opening-loads`,
+and both options together. For example, once both measurements are available
+for high-density island01, prepare the joint control with
+
+```sh
+python "$study/experiment.py" "$cache/raw" high island01 17 "$cache/joint.yaml" \
+    --coating "$cache/high-island01-disk.yaml" \
+    --opening-loads "$cache/high-island01-loads.yaml"
+```
+
+Both options require the shared baseline and islands 01–03. Each file is a
+YAML mapping with `density`, `island`, and nonempty text for `source` (record
+ID and version), `method` (registration and conversion) and `uncertainty`
+(including units). The generated YAML records these fields and the file's
+SHA-256 in comments. Retain the originals. Review independence before use.
+Keep scored traction and stress maps and later images out of these inputs.
+
+- The coating file adds `coating_disk` with exactly `center_x_um`,
+  `center_y_um` and `radius_um`. Register it to the image coordinates used
+  by the baseline, with x along columns and y along rows, counting pixel
+  centers from one. Use this control only if a circular approximation is
+  justified. It leaves the sheet geometry and exterior ligand fraction fixed.
+- The load file adds `time_min: 0` and an `opening_loads` list. For each
+  registered cell in baseline order, copy its exact `position_um` triple
+  from `initial_conditions.cell_positions.cells` and supply a nonnegative
+  numeric `plate_traction_pN`. This is the basal force capacity before fiber
+  recruitment. A net force vector or a traction in Pa cannot supply it
+  directly. Document the independent mapping to each cell.
+
+The disk alone changes both equilibrium seeding and the subsequent target.
+Compare the load-only and joint runs to vary the disk with identical opening
+loads. Compare each against its counterpart without supplied loads to test
+initialization at fixed coating. The supplied loads relax toward the existing
+target with the same 2 min time constant. Cell types, headings and kinetics
+stay fixed. Inspect exposure, loads, exterior motion and reconstructed stress
+at 0, 10 and 170 min before the [locked evaluation](../../../docs/epithelial-mechanics-progress.md#locked-evaluation).
+Keep both island04 movies out of these controls.
+
 ## Interpret the output
 
 The first phase image supplies estimated cell centers and areas. The first
@@ -60,3 +101,20 @@ shows the first phase image of each island. Cyan traces the authors’
 `domain.tif`. Orange traces the phase estimate, which uses that mask to
 identify exterior background. The [original analysis](https://github.com/matthewpeterkort/PhysiCell/tree/5477c55499996a1c2fd7dcbb0b339c705e8b3e2b/examples/epithelial_mechanics/mdck_islands)
 includes the plotting and calibration scripts.
+
+## Verify the historical index on CPU
+
+The historical verifier imports neighboring modules and reads the archived
+tables. Restore them together from the repository root with
+
+```sh
+study=examples/epithelial_mechanics/mdck_islands
+history=$(mktemp -d)
+git archive 5477c55 "$study" | tar -x -C "$history"
+python "$history/$study/verify.py"
+```
+
+This verifies the earlier 496 trajectories and 495 score records at the
+index level. Recomputing those scores requires the original run cache.
+The [locked 24-run evaluation](../../../docs/epithelial-mechanics-progress.md#locked-evaluation)
+came later and requires its own inputs, snapshots and matched analysis.
