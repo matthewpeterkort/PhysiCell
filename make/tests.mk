@@ -45,8 +45,8 @@ $(addprefix $(BUILD)/,$(CHECKS)) $(addprefix $(BUILD)/,$(addsuffix _gpu,$(KOKKOS
 $(addprefix $(BUILD)/,$(CHECKS)): LDLIBS += -pthread
 
 $(BUILD)/test_diffusion_integration $(BUILD)/test_diffusion_integration_gpu: $(BUILD)/src/simulation/numerics/vector_math.o
-$(BUILD)/test_checkpoint_archive: $(BUILD)/tests/cpp/test_checkpoint_archive.o $(BUILD)/src/io/checkpoint/archive.o $(HOST_LINK_STAMP)
-	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) -o $@
+$(BUILD)/test_checkpoint_archive: $(BUILD)/tests/cpp/test_checkpoint_archive.o $(BUILD)/src/io/checkpoint/archive.o $(BUILD)/src/io/input/yaml_config.o $(HOST_LINK_STAMP)
+	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) $(YAML_LIBS) -o $@
 
 $(BUILD)/test_matlab: $(BUILD)/src/simulation/field/host/matlab.o
 $(BUILD)/test_snapshot_ids: $(BUILD)/tests/cpp/test_snapshot_ids.o $(BUILD)/src/io/snapshot/snapshot_ids.o $(HOST_LINK_STAMP)

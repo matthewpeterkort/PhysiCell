@@ -16,7 +16,7 @@ int main(int argc, char** argv)
     const auto usage = [&]
     {
         std::cerr << "Usage: " << argv[0]
-                  << " [--validate] [settings.yaml] [--run-dir DIRECTORY] [--snapshots on|off]"
+                  << " [--validate] [settings.yaml[#record]] [--run-dir DIRECTORY] [--snapshots on|off]"
                      " [--snapshot-format legacy|compact] [--gpus COUNT] [--capacity COUNT]"
                      " [--host-volume-slots COUNT] [--host-columns on|off]"
                      " [--checkpoint FILE --checkpoint-interval TIME] [--resume FILE]\n";

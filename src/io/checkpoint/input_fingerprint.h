@@ -15,16 +15,17 @@ class Inputs
     {
         std::filesystem::path path;
         std::filesystem::file_time_type modified;
+        std::string record;
     };
     std::vector<Source> files;
     std::optional<std::uint64_t> signature;
 
   public:
-    void add(const std::filesystem::path& path)
+    void add(const std::filesystem::path& path, std::string_view record = {})
     {
         std::error_code error;
         const auto modified = std::filesystem::last_write_time(path, error);
-        files.push_back({path, modified});
+        files.push_back({path, modified, std::string(record)});
     }
 
     std::uint64_t fingerprint()
@@ -35,6 +36,8 @@ class Inputs
             for (const auto& input : files)
             {
                 digest.include(input.path);
+                if (!input.record.empty())
+                    digest.update(std::as_bytes(std::span(input.record)));
                 if (std::filesystem::last_write_time(input.path) != input.modified)
                     throw std::runtime_error("Model input changed during this run: " + input.path.string());
             }

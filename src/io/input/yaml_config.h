@@ -11,6 +11,8 @@ struct yaml_document_s;
 
 namespace PhysiCell {
 
+std::pair<std::string, std::string> model_location(const std::string& path);
+
 class Config_Node
 {
 public:
@@ -43,7 +45,7 @@ public:
     explicit Config_File(const std::string& path);
     ~Config_File();
 
-    Config_Node root() const;
+    Config_Node root(std::string_view record = {}) const;
 
 private:
     struct Document;

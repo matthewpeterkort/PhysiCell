@@ -1,5 +1,6 @@
 #include "io/checkpoint/archive.h"
 #include "io/checkpoint/input_fingerprint.h"
+#include "io/input/yaml_config.h"
 
 #include <array>
 #include <gtest/gtest.h>
@@ -107,4 +108,25 @@ TEST(CheckpointArchive, ProtectsInputsAndDetectsModifications)
     fs::last_write_time(unrelated, read_time + std::chrono::seconds(2));
     EXPECT_THROW(observed.fingerprint(), std::runtime_error);
 
+}
+
+TEST(CheckpointArchive, NamedModelsShareAFileButHaveDistinctInputs)
+{
+    const Directory dir;
+    const auto path = (dir.path / "experiment.yaml").string();
+    std::ofstream(path) << "records:\n  baseline: {seed: 17}\n  control: {seed: 29}\n  invalid: 3\n";
+    const auto [file, name] = PhysiCell::model_location(path + "#control");
+    ASSERT_EQ(file, path);
+    const PhysiCell::Config_File config(file);
+    EXPECT_EQ(config.root(name).require("seed").as_int(), 29);
+    EXPECT_EQ(config.root("baseline").require("seed").as_int(), 17);
+    EXPECT_THROW(config.root("missing"), std::invalid_argument);
+    EXPECT_THROW(config.root("invalid"), std::invalid_argument);
+    EXPECT_THROW(PhysiCell::model_location(path + "#"), std::invalid_argument);
+    Inputs baseline, control;
+    baseline.add(file, "baseline");
+    control.add(file, name);
+    EXPECT_NE(baseline.fingerprint(), control.fingerprint());
+    std::ofstream(path + "#control") << "seed: 42\n";
+    EXPECT_TRUE(PhysiCell::model_location(path + "#control").second.empty());
 }

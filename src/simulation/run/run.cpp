@@ -110,9 +110,10 @@ struct Run_Model
             if (inputs)
                 inputs->add(input);
         };
-        before_read(path);
-        Config_File config(path);
-        const auto model = config.root();
+        const auto [filename, record] = model_location(path);
+        if (inputs) inputs->add(filename, record);
+        Config_File config(filename);
+        const auto model = config.root(record);
         if (model.get("extensions"))
             throw std::invalid_argument("Compiled model extensions have been removed. Remove extensions and use built-in model settings.");
         configure_run(model, settings, field, random);

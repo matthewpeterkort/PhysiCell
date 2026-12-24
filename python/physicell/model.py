@@ -27,6 +27,7 @@ from .biology import (
     PerfusedVessels,
 )
 from .chemistry import IntracellularChemistry, _substeps
+from .composition.sources import input_location
 from .config import (
     Cycle,
     DeathModel,
@@ -51,7 +52,7 @@ def _valid_seed(seed: int) -> bool:
     return type(seed) is int and 0 <= seed < 2**32
 
 
-class _ModelLoader(yaml.BaseLoader):
+class _ModelLoader(getattr(yaml, "CBaseLoader", yaml.BaseLoader)):
     def construct_mapping(self, node, deep=False):
         mapping = super().construct_mapping(node, deep=deep)
         if len(mapping) != len(node.value):
@@ -408,9 +409,10 @@ class Model:
     def from_yaml(
         cls, path: str | PathLike[str], *, input_root: str | PathLike[str] | None = None
     ) -> Model:
-        """Load a YAML model. Relative inputs default to the file's directory."""
-        source = Path(path).absolute()
-        return cls._from_text(source.read_text(encoding="utf-8"), source, input_root)
+        """Load a native model or a named model in an experiment.yaml#record catalog."""
+        filename, record = input_location(path)
+        source = filename.absolute()
+        return cls._from_text(source.read_text(encoding="utf-8"), source, input_root, record)
 
     @classmethod
     def from_xml(
@@ -421,8 +423,14 @@ class Model:
         return cls._from_text(xml_to_yaml(ET.parse(source).getroot()), source, input_root)
 
     @classmethod
-    def _from_text(cls, text: str, source: Path, input_root: str | PathLike[str] | None) -> Model:
+    def _from_text(cls, text: str, source: Path, input_root: str | PathLike[str] | None,
+                   record: str | None = None) -> Model:
         settings = yaml.load(text, Loader=_ModelLoader)
+        if record is not None:
+            try:
+                settings = settings["records"][record]
+            except (KeyError, TypeError) as exc:
+                raise ValueError(f"Unknown YAML record {record!r} in {source}") from exc
         if not isinstance(settings, dict):
             raise ValueError(f"{source}: expected a model settings mapping")
         model = cls(settings=settings, input_root=source.parent if input_root is None else input_root)
