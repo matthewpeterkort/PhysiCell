@@ -9,7 +9,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-import yaml
 from physicell import (
     CellPlate,
     DNADamage,
@@ -72,12 +71,12 @@ def test_hdhb_export_depends_on_cdk_activity(tmp_path):
 
 @pytest.mark.gpu
 def test_daughters_resume_dna_synthesis_after_mitogen_returns(tmp_path):
-    study = ROOT / "examples/flat_well/study.yaml"
+    study = WellStudy.from_yaml(ROOT / "examples/flat_well/study.yaml")
     restore_min = 140
     traces = {}
     for p21 in (0, 0.004):
         for restored in (False, True):
-            data = yaml.safe_load(study.read_text())["cell"]["settings"]
+            data = next(study.resolve()).model.settings
             data.update(
                 domain=dict(x_min=-80, x_max=80, y_min=-80, y_max=80, z_min=-80, z_max=80,
                             dx=160, dy=160, dz=160, use_2D=True),
@@ -97,7 +96,7 @@ def test_daughters_resume_dna_synthesis_after_mitogen_returns(tmp_path):
             for name, amount in (("p21", p21), ("cyclin_D_CDK46", 0), ("cyclin_A_CDK", 0.00004)):
                 named(pools, name)["initial_fmol"] = amount
             model = Model(settings=data)
-            model.configure_initial_conditions(InitialConditions(cells_per_type=1))
+            model.configure_initial_conditions(InitialConditions(cells_per_type=1, load_positions=False))
             label = f"p21-{p21}-restore-{restored}"
             path = tmp_path / f"{label}.yaml"
             if restored:

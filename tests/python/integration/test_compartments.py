@@ -3,6 +3,7 @@
 import pytest
 import yaml
 from physicell import Model, Snapshot
+from physicell.composition.sources import read_input
 from resident_cases import ROOT, launch, read_model
 from well_cases import experiment_path
 
@@ -54,7 +55,7 @@ def test_local_concentration_and_direction(tmp_path):
 
 @pytest.mark.gpu
 def test_selected_fluxes_preserve_well_totals(tmp_path):
-    data = yaml.safe_load(SOURCE.read_text())
+    data = read_input(SOURCE)
     data["overall"]["max_time"] = 2.5
     rate = "chemical_rate_cancer.readout"
     extent = "chemical_extent_cancer.readout"

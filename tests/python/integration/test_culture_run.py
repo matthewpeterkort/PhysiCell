@@ -68,7 +68,7 @@ def test_refeeding_carrier_budget_growth_and_exposure_at_division(tmp_path):
     data = read_input(resources.CONFIG)
     model = resources.consumers(data)
     save = tmp_path / "replay.pc"
-    final = simulate(resources.HERE / data["model"], folder / "native", "--checkpoint", save,
+    final = simulate(ROOT / data["model"], folder / "native", "--checkpoint", save,
                      "--checkpoint-interval", "18")
     history = list(resources.balances(folder, model))
     first = Snapshot(folder / "native/output00000001.json")
@@ -94,7 +94,7 @@ def test_refeeding_carrier_budget_growth_and_exposure_at_division(tmp_path):
     birth = next(f for f in frames(folder) if f.cell_count == 4)
     assert birth.cell_column("extracellular_ph")[0] < 7
     np.testing.assert_allclose(birth.cell_column("extracellular_ph"), birth.cell_column("extracellular_ph")[0])
-    resumed = simulate(resources.HERE / data["model"], tmp_path / "again", "--resume", save)
+    resumed = simulate(ROOT / data["model"], tmp_path / "again", "--resume", save)
     np.testing.assert_array_equal(final.fields(), resumed.fields())
     for key in ("extracellular_ph", "ID", "chemical_pool_aa", "total_volume", "position", "migration_speed"):
         np.testing.assert_array_equal(resumed.cell_column(key), final.cell_column(key))

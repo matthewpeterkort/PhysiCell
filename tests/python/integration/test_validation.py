@@ -23,7 +23,7 @@ from physicell import (
 from physicell.experiments import StudySet
 from physicell.study import WellStudy
 from physicell.study_profiles import Profile, read_input
-from well_cases import experiment_path
+from well_cases import experiment_path, native_models
 
 from examples.glioblastoma.prepare import INPUTS, prepare
 
@@ -34,24 +34,23 @@ GLIOBLASTOMA = ROOT / "examples/glioblastoma/model.yaml"
 METABOLISM = ROOT / "examples/metabolism/model.yaml"
 STUDY = ROOT / "examples/flat_well/study.yaml"
 PROFILES = STUDY.parent / "profiles"
-# Study inputs and analysis settings are not standalone native models.
-ISLANDS = ROOT / "examples/epithelial_mechanics/mdck_islands"
-STUDY_RECIPES = {
-    STUDY, STUDY.parent / "feedback/model.yaml", ROOT / "examples/scratch_assay/analysis.yaml",
-    *(ISLANDS / name for name in ("boundary.yaml", "comparison.yaml", "controls.yaml", "measurement.yaml",
-                                  "phase.yaml", "sheet.yaml", "sources.yaml")),
-}
-MODELS = sorted(
-    path
-    for path in (ROOT / "examples").rglob("*")
-    if path.suffix in {".yaml", ".yml"} and path not in STUDY_RECIPES and PROFILES not in path.parents
-)
-MODELS.extend(
-    experiment_path(name)
-    for name, record in read_input(ROOT / "tests/fixtures/wells/experiment.yaml", whole=True)["records"].items()
-    if {"domain", "cell_definitions"} <= record.keys()
-)
-MODELS.append(ROOT / "tests/fixtures/finite_voronoi.yaml")
+
+
+# Recipes are resolved by their own study runners. A complete native
+# record goes through the same command as a standalone model.
+def example_models():
+    for path in sorted((ROOT / "examples").rglob("*")):
+        if path.suffix not in {".yaml", ".yml"}:
+            continue
+        document = read_input(path, whole=True)
+        if not {"records", "profiles", "protocol", "study"} & document.keys():
+            yield path
+        for name, record in document.get("records", {}).items():
+            if "domain" in record and "cell_definitions" in record:
+                yield Path(f"{path}#{name}")
+
+
+MODELS = [*example_models(), *native_models()]
 pytestmark = pytest.mark.skipif(
     not EXECUTABLE.is_file(), reason="build project_gpu to validate YAML"
 )
@@ -1213,7 +1212,8 @@ def test_damage_response_rejects_invalid_native_input(tmp_path, defect):
     elif defect == "bad_energy":
         breaks["repair_routes"][0]["spent_energy_pool"] = "dCTP"
     elif defect == "invalid_carrier":
-        next(m for m in phenotype["metabolism"]["membrane"] if "carrier" in m)["carrier"]["half_mM"] = 0
+        drug = next(m for m in phenotype["metabolism"]["membrane"] if m["substrate"] == "drug")
+        drug["carriers"]["primary"]["half_mM"] = 0
     elif defect == "extension_count":
         forks["termination"]["extension_nt"] = 1.5
     elif defect == "unknown_enzyme":
