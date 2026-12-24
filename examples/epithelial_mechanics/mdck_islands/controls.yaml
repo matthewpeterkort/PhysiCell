@@ -1,0 +1,122 @@
+# Overrides are relative to the baseline. Same initial measurements and seeds.
+baseline: {}
+no_motility:
+  cell_definitions.0.phenotype.motility.speed: 0
+no_adhesion:
+  cell_definitions.0.phenotype.mechanics.cell_cell_adhesion_strength: 0
+half_step:
+  overall.dt_mechanics: 0.05
+  overall.dt_diffusion: 0.05
+# Synthetic positive control from scratch_assay. The baseline has division off.
+division:
+  cell_definitions.0.phenotype.cycle.phase_transition_rates.0.value: 0.0004813522
+zero_load:
+  cell_definitions.0.phenotype.spreading.traction.contractile_strain: 0
+alignment:
+  finite_voronoi.alignment_per_min: 0.1
+zero_perimeter:
+  finite_voronoi.perimeter_modulus_pN_per_um: 0
+zero_elasticity:
+  finite_voronoi.perimeter_modulus_pN_per_um: 0
+  finite_voronoi.area_modulus_pN_per_um3: 0
+bin15:
+  options.gpu_mechanics_bin_width: 15
+repulsion:
+  cell_definitions.0.phenotype.mechanics.cell_cell_repulsion_strength: 10
+repulsion_half:
+  cell_definitions.0.phenotype.mechanics.cell_cell_repulsion_strength: 10
+  overall.dt_diffusion: 0.05
+  overall.dt_mechanics: 0.05
+repulsion_area:
+  cell_definitions.0.phenotype.mechanics.cell_cell_repulsion_strength: 10
+  finite_voronoi.perimeter_modulus_pN_per_um: 0
+repulsion_passive:
+  cell_definitions.0.phenotype.mechanics.cell_cell_repulsion_strength: 10
+  cell_definitions.0.phenotype.motility.speed: 0
+# Twofold common mechanical scale. Elastic force and drag double,
+# preserving velocity. Controls below keep the same restored repulsion.
+double_scale:
+  finite_voronoi.area_modulus_pN_per_um3: 3.3333333333333335
+  finite_voronoi.perimeter_modulus_pN_per_um: 1000
+  finite_voronoi.drag_pN_min_per_um: 10000
+edge:
+  finite_voronoi.edge_propulsion_fraction: 1
+edge_no_load:
+  finite_voronoi.edge_propulsion_fraction: 1
+  cell_definitions.0.phenotype.spreading.traction.contractile_strain: 0
+edge_passive:
+  finite_voronoi.edge_propulsion_fraction: 1
+  cell_definitions.0.phenotype.motility.speed: 0
+edge_half:
+  finite_voronoi.edge_propulsion_fraction: 1
+  overall.dt_mechanics: 0.05
+  overall.dt_diffusion: 0.05
+
+active_sheet:
+  cell_definitions.0.phenotype.mechanics.cell_cell_repulsion_strength: 10
+  finite_voronoi.edge_propulsion_fraction: 1
+
+# Plate history controls relative to active_sheet. Uniform exterior should
+# exactly match an absent coating pattern. All controls share the same kinetics.
+uniform:
+  study.coating: uniform
+nominal:
+  study.coating: nominal
+preloaded:
+  study.equilibrated_load: true
+patterned:
+  study.coating: nominal
+  study.equilibrated_load: true
+patterned_half:
+  study.coating: nominal
+  study.equilibrated_load: true
+  overall.dt_diffusion: 0.05
+  overall.dt_mechanics: 0.05
+image_pattern:
+  study.coating: image
+  study.equilibrated_load: true
+
+# Relative normal damping. A hexagonal tiling in simple shear gives
+# 4 eta h = 4 × 100 Pa h × 60 min/h × 5 µm. Independent order-of-magnitude
+# sensitivity only (arXiv 2508.11518). No S1 material constants were fitted.
+damped:
+  finite_voronoi.normal_drag_pN_min_per_um: &normal_drag 120000
+damped_half:
+  finite_voronoi.normal_drag_pN_min_per_um: *normal_drag
+  overall.dt_diffusion: 0.05
+  overall.dt_mechanics: 0.05
+damped_passive:
+  finite_voronoi.normal_drag_pN_min_per_um: *normal_drag
+  cell_definitions.0.phenotype.motility.speed: 0
+damped_sheet: &damped_sheet
+  finite_voronoi.normal_drag_pN_min_per_um: *normal_drag
+  cell_definitions.0.phenotype.mechanics.cell_cell_repulsion_strength: 10
+  finite_voronoi.edge_propulsion_fraction: 1
+damped_sheet_half:
+  <<: *damped_sheet
+  overall.dt_diffusion: 0.05
+  overall.dt_mechanics: 0.05
+
+# One mechanical step, used to audit the GPU velocity and force readout.
+step:
+  overall.max_time: 0.04
+step_half:
+  overall.dt_diffusion: 0.05
+  overall.dt_mechanics: 0.05
+  overall.max_time: 0.04
+# Published bounds across different conditions (50 and 250 Pa h).
+# Same conversion as the 100 Pa h example. Keep all three outcomes.
+lower_viscosity:
+  finite_voronoi.normal_drag_pN_min_per_um: 60000
+upper_viscosity:
+  finite_voronoi.normal_drag_pN_min_per_um: 300000
+
+# Add back the original numerical pair adhesion, and independently remove
+# the exposed-edge response or all active translation.
+pair_adhesion:
+  cell_definitions.0.phenotype.mechanics.cell_cell_adhesion_strength: 0.4
+no_edge_drive:
+  finite_voronoi.edge_propulsion_fraction: 0
+no_active_drive:
+  finite_voronoi.edge_propulsion_fraction: 0
+  cell_definitions.0.phenotype.motility.speed: 0

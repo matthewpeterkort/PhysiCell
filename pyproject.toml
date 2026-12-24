@@ -19,6 +19,7 @@ xpu = ["physicell-xpu==0.1.0"]
 viz = ["pyvista>=0.46"]
 notebook = ["jupyterlab>=4", "matplotlib>=3.7", "pyvista[jupyter]>=0.46"]
 au565 = ["matplotlib>=3.7", "openpyxl>=3.1", "pandas>=2.1", "pillow>=10", "scipy>=1.11"]
+islands = ["matplotlib>=3.7", "pillow>=10", "scipy>=1.11", "scikit-image>=0.22", "tifffile>=2023.8", "imagecodecs"]
 test = ["pytest>=8", "ruff>=0.10"]
 
 [project.urls]

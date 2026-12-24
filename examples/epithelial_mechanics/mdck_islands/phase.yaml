@@ -1,0 +1,11 @@
+# Phase image support estimated independently of the velocity and force fields.
+# Distances are in blocks of two image pixels (1.32 µm here).
+exterior_margin_blocks: 20
+smooth_sigma_blocks: 1
+threshold_mad_sigma: 2.7
+closing_blocks: 6
+rim_erosion_blocks: 4
+# Separate sensitivity control. Use the same quantile as sheet.yaml, but
+# estimate the spread distance from each first frame instead of pooling.
+support_quantile: 0.99
+sample_stride_px: 8

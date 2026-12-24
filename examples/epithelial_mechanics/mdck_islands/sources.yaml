@@ -1,0 +1,23 @@
+paper: https://doi.org/10.1038/s41597-020-0540-5
+collection: https://doi.org/10.6084/m9.figshare.c.4945206
+authors_analysis: https://github.com/jknotbohm/Cell-Traction-Stress-Velocity-Plots
+authors_inference: https://github.com/jknotbohm/Cell-Traction-Stress
+files:
+  settings:
+    doi: 10.6084/m9.figshare.12221720.v1
+    file_id: 22477973
+    name: ExperimentalSettings.txt
+    bytes: 303
+    md5: fe59284e476ba7d0709bd450f3bb66ea
+  low:
+    doi: 10.6084/m9.figshare.12158757.v1
+    file_id: 22358163
+    name: low_density_islands.zip
+    bytes: 1496436699
+    md5: d28890e14441de9e32c289e10cb1eb96
+  high:
+    doi: 10.6084/m9.figshare.12158784.v1
+    file_id: 22358556
+    name: high_density_islands.zip
+    bytes: 1482134175
+    md5: 5145b483ca84595ddb8d5b3b73e58c5b

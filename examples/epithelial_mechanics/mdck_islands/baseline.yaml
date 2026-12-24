@@ -1,0 +1,63 @@
+# Numerical control for the measured S1 geometry. This file is a template.
+# Domain is a padded imaging field in microns. No physical box at the island edge.
+domain: {x_min: -300, x_max: 1700, y_min: -300, y_max: 1700, z_min: -10, z_max: 10, dx: 40, dy: 40, dz: 20, use_2D: true}
+overall: {max_time: 170, time_units: min, space_units: micron, dt_diffusion: 0.1, dt_mechanics: 0.1, dt_phenotype: 1}
+save: {full_data: {enable: true, interval: 10}}
+options: {virtual_wall_at_domain_edge: false, disable_automated_spring_adhesions: true}
+track_lineage: true
+user_parameters:
+  number_of_cells: {type: int, value: 0}
+microenvironment_setup:
+  substrates:
+    - name: inert
+      units: dimensionless
+      initial_condition: 0
+      physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+# Measured 6 kPa. Ligand density and scalar traction constants from the
+# synthetic tests/fixtures/wells/native/spreading.yaml, only to audit the output.
+plate_surface: {stiffness_kPa: 6, ligand_sites_per_um2: 100}
+cell_definitions:
+  - name: epithelial
+    ID: 0
+    phenotype:
+      # Fixed population limit. Independent division sensitivity in controls.yaml.
+      cycle:
+        code: 5
+        name: live
+        phase_transition_rates:
+          - {start_index: 0, end_index: 0, fixed_duration: false, value: 0}
+      death:
+        - {code: 100, name: apoptosis, death_rate: 0}
+        - {code: 101, name: necrosis, death_rate: 0}
+      # Template values overridden per cell using measured area x assumed thickness.
+      volume: {total: 1000, nuclear: 200, fluid_fraction: 0.75, fluid_change_rate: 0,
+               nuclear_biomass_change_rate: 0, cytoplasmic_biomass_change_rate: 0}
+      # Synthetic, from examples/scratch_assay. These kinetics are unknown for S1.
+      mechanics:
+        cell_cell_adhesion_strength: 0.4
+        cell_cell_repulsion_strength: 10
+        relative_maximum_adhesion_distance: 1.25
+      motility:
+        speed: 0.5
+        persistence_time: 10
+        migration_bias: 0
+        options: {enabled: true, use_2D: true}
+      plate_attachment:
+        initial_gap_um: 0
+        initially_attached: true
+        settling_um_per_min: 0
+        attachment_per_min: 0
+        detachment_per_min: 0
+        division: inherit
+        death: release
+      # Fixed 5 µm height approximates the authors' stress analysis assumption.
+      # Equal height limits enforce A=V/h irrespective of the nominal target.
+      spreading:
+        initial_area_um2: 200
+        target_area_um2: 200
+        relaxation_min: 1.5
+        minimum_height_um: 5
+        maximum_height_um: 5
+        division: split
+        detachment: round
+        traction: {initial_pN: 0, cell_modulus_kPa: 5, contractile_strain: 0.05, ligand_half_per_um2: 100, relaxation_min: 2}

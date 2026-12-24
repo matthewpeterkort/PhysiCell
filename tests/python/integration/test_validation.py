@@ -33,14 +33,20 @@ GLIOBLASTOMA = ROOT / "examples/glioblastoma/model.yaml"
 METABOLISM = ROOT / "examples/metabolism/model.yaml"
 STUDY = ROOT / "examples/flat_well/study.yaml"
 PROFILES = STUDY.parent / "profiles"
-# The study runners compose these into native models before --validate.
-STUDY_RECIPES = {STUDY, STUDY.parent / "feedback/model.yaml"}
+# Study inputs and analysis settings are not standalone native models.
+ISLANDS = ROOT / "examples/epithelial_mechanics/mdck_islands"
+STUDY_RECIPES = {
+    STUDY, STUDY.parent / "feedback/model.yaml", ROOT / "examples/scratch_assay/analysis.yaml",
+    *(ISLANDS / name for name in ("boundary.yaml", "comparison.yaml", "controls.yaml", "measurement.yaml",
+                                  "phase.yaml", "sheet.yaml", "sources.yaml")),
+}
 MODELS = sorted(
     path
     for path in (ROOT / "examples").rglob("*")
     if path.suffix in {".yaml", ".yml"} and path not in STUDY_RECIPES and PROFILES not in path.parents
 )
 MODELS += sorted((ROOT / "tests/fixtures/wells/native").glob("*.yaml"))
+MODELS.append(ROOT / "tests/fixtures/finite_voronoi.yaml")
 pytestmark = pytest.mark.skipif(
     not EXECUTABLE.is_file(), reason="build project_gpu to validate YAML"
 )
