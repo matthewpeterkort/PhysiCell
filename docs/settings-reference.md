@@ -423,6 +423,46 @@ Inspect `plate_area_um2`, `plate_height_um`, `mechanical_radius_um` and
 `plate_traction_pN` alongside `plate_attached` to distinguish projection
 from actual basal contact.
 
+### Patterned adhesion and starting load
+
+Use a circular coating on the otherwise unchanged plate to vary where a
+cell can form new attachments and transmit force. This numerical example
+places the center at (50, −30) µm in the same coordinates as the cells.
+
+```yaml
+plate_surface:
+  stiffness_kPa: 6
+  ligand_sites_per_um2: 100
+  coating_disk:
+    center_x_um: 50
+    center_y_um: -30
+    radius_um: 100
+    exterior_fraction: 0
+```
+
+Pass `CoatingDisk(center_x_um=50, center_y_um=-30, radius_um=100,
+exterior_fraction=0)` to `PlateSurface(coating_disk=..., ...)` in Python.
+The interior has the supplied density of sites. The exterior presents that
+density over a fraction of its area between 0 and 1. A fraction of 1
+reproduces a uniform surface. Omit the disk to disable pattern sampling.
+
+The projected disk of each cell overlaps the coating by an area fraction
+`q`. At the start of the diffusion step, multiply the binding rate and
+the target traction by `q + (1 - q) * exterior_fraction`. The off-rate and
+traction relaxation time are unchanged. This lets the cell retain past load
+transiently. The new snapshot field `plate_coated_fraction` evaluates the
+same geometry at the saved position. Attachment remains a separate state.
+The pattern imposes no displacement constraint and leaves the independent
+motility program unchanged. [An example](../examples/epithelial_mechanics/mdck_islands/README.md)
+couples the resulting load to cell motion through exposed edges.
+
+An optional `plate_traction_pN` in a named cell row, positions CSV or
+`CellPlate` overrides the type's starting load, including an explicit zero.
+It requires a traction program. Values must be nonnegative and only an
+attached cell may carry a positive initial load. After seeding, the same
+relaxation, division, clearance and checkpoint rules apply as for any
+other initial load.
+
 ### Finite Voronoi cell sheets
 
 The optional root `finite_voronoi` mapping adds an elastic force to planar

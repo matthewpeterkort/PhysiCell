@@ -88,6 +88,7 @@ from .model import CellType, Domain, Model, Substrate, TimeSettings
 from .plate import (
     BasalTraction,
     CellSpreading,
+    CoatingDisk,
     FiniteVoronoi,
     LiveExtrusion,
     PlateAttachment,
@@ -185,6 +186,7 @@ __all__ = [
     "BasalTraction",
     "CellSpreading",
     "PlateSurface",
+    "CoatingDisk",
     "FiniteVoronoi",
     "LiveExtrusion",
     "PlateAttachment",

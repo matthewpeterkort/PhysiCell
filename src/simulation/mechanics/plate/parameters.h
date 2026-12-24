@@ -4,10 +4,17 @@
 
 namespace BioFVM
 {
+struct coating_disk
+{
+    double center_x_um{}, center_y_um{}, radius_um{};
+    real exterior_fraction{};
+};
+
 struct plate_surface
 {
     real stiffness_kPa{}, ligand_sites_per_um2{};
     bool enabled{};
+    coating_disk coating{};
 };
 
 struct spreading_parameters

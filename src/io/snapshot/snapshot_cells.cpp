@@ -68,6 +68,7 @@
 #include "io/snapshot/snapshot_cells.h"
 #include "simulation/population/snapshot.h"
 #include "simulation/mechanics/contact/axial_extent.h"
+#include "simulation/mechanics/plate/coating.h"
 #include "io/snapshot/binary_file.h"
 #include "snapshot_projection.h"
 
@@ -481,6 +482,8 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(footprint.area > 0 ? total / footprint.area : 0);
 		value(footprint.radius());
 		value(footprint.traction);
+		if (snapshot.coating.radius_um > 0)
+			value(coated_fraction(snapshot.coating, snapshot.frame, snapshot.locations[slot].position, footprint.radius()));
 	}
 	if (snapshot.tracks_sheet)
 	{

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, fields
+from math import isfinite
+from numbers import Real
 from typing import Literal
 
 from ._settings import _fraction, _positive, _read_bool, _record, native_settings
@@ -114,19 +116,49 @@ class PlateWash:
 
 
 @dataclass(frozen=True, kw_only=True)
+class CoatingDisk:
+    """Circular adhesive coating in world coordinates with partial exterior coverage."""
+
+    center_x_um: float
+    center_y_um: float
+    radius_um: float
+    exterior_fraction: float
+
+    def __post_init__(self):
+        for value in (self.center_x_um, self.center_y_um):
+            if isinstance(value, bool) or not isinstance(value, Real) or not isfinite(value):
+                raise ValueError("coating_disk center must be finite")
+        _positive("coating_disk.radius_um", self.radius_um)
+        _fraction("coating_disk.exterior_fraction", self.exterior_fraction)
+
+    @classmethod
+    def read(cls, row):
+        return _record(cls, row, numbers=tuple(field.name for field in fields(cls)))
+
+
+@dataclass(frozen=True, kw_only=True)
 class PlateSurface:
     """Effective support modulus and density of accessible adhesion sites."""
 
     stiffness_kPa: float
     ligand_sites_per_um2: float
+    coating_disk: CoatingDisk | None = None
 
     def __post_init__(self):
         for key in ("stiffness_kPa", "ligand_sites_per_um2"):
             _positive(key, getattr(self, key), zero_ok=True)
+        if self.coating_disk is not None and not isinstance(self.coating_disk, CoatingDisk):
+            raise TypeError("Expected CoatingDisk")
 
     @classmethod
     def read(cls, row):
-        return _record(cls, row, numbers=("stiffness_kPa", "ligand_sites_per_um2"))
+        values = dict(row)
+        if "coating_disk" in values:
+            values["coating_disk"] = CoatingDisk.read(values["coating_disk"])
+        return _record(cls, values, numbers=("stiffness_kPa", "ligand_sites_per_um2"))
+
+    def _settings(self):
+        return native_settings(self)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -201,6 +233,12 @@ def validate_plate(settings):
             raise ValueError("finite_voronoi requires 2D, minutes, microns and 10 or 15 micron bins")
     washes = tuple(PlateWash.read(row) for row in settings.get("plate_washes", ()))
     surface = PlateSurface.read(settings["plate_surface"]) if "plate_surface" in settings else None
+    positions = (settings.get("initial_conditions") or {}).get("cell_positions") or {}
+    starting_loads = []
+    if isinstance(positions, dict) and _read_bool("enabled", positions.get("enabled", False)):
+        starting_loads = [row for row in positions.get("cells", ()) if "plate_traction_pN" in row]
+    if starting_loads and not surface:
+        raise ValueError("plate_traction_pN requires spreading.traction and plate_surface")
     if not washes and not surface and not any(
         row.get("phenotype", {}).get("plate_attachment") or row.get("phenotype", {}).get("spreading")
         or _uses_traction(row.get("phenotype")) for row in settings.get("cell_definitions", ())
@@ -213,6 +251,7 @@ def validate_plate(settings):
         raise ValueError("Plate clearance requires a planar mixed well")
     has_traction = False
     vertical_modes = set()
+    attached_by_type = {}
     for definition in effective_cell_definitions(settings):
         spreading = definition["phenotype"].get("spreading")
         traction = spreading and CellSpreading.read(spreading).traction
@@ -224,6 +263,8 @@ def validate_plate(settings):
         if not block:
             raise ValueError("Plate experiments require plate_attachment on all cell types")
         parameters = PlateAttachment.read(block)
+        if traction:
+            attached_by_type[definition["name"]] = parameters.initially_attached
         vertical_modes.add(parameters.vertical_mobility is not None)
         if len(vertical_modes) > 1:
             raise ValueError("Specify vertical_mobility on all cell types or omit it on all")
@@ -231,6 +272,13 @@ def validate_plate(settings):
             raise ValueError("Initial plate gap exceeds the medium depth")
     if has_traction != bool(surface):
         raise ValueError("plate_surface and spreading.traction must be supplied together")
+    for row in starting_loads:
+        cell_type = row.get("cell_type", positions.get("defaults", {}).get("cell_type"))
+        if cell_type not in attached_by_type:
+            raise ValueError("plate_traction_pN requires spreading.traction on the given cell type")
+        attached = float(row.get("plate_attached", attached_by_type[cell_type]))
+        if float(row["plate_traction_pN"]) > 0 and attached != 1:
+            raise ValueError("Nonzero plate_traction_pN requires an attached cell")
     if not washes:
         return
     if not _read_bool("track_lineage", settings.get("track_lineage", False)):

@@ -653,6 +653,7 @@ void capture_resident_cells(gpu_resident_cells& p, resident_snapshot& snapshot, 
         snapshot.biosynthesis_rates.clear();
     }
     snapshot.tracks_spreading = p.view.footprints != nullptr;
+    snapshot.coating = p.coating;
     if (snapshot.tracks_spreading)
     {
         snapshot.footprints.resize(count);

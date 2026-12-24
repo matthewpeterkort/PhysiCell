@@ -9,6 +9,7 @@ SCALAR_FIELDS = {
     "phase_elapsed_min": "phase_elapsed",
     "volume_um3": "volume",
     "plate_area_um2": "plate_area_um2",
+    "plate_traction_pN": "plate_traction_pN",
     "plate_gap_um": "plate_gap_um",
     "plate_attached": "plate_attached",
     "replication_fraction": "replication_fraction",

@@ -279,6 +279,7 @@ struct gpu_resident_cells
     device_buffer<resident_control> control;
     device_buffer<resident_type> types;
     device_buffer<plate_parameters> plate_types;
+    coating_disk coating{};
     device_buffer<resident_volume_profile> volume_profiles;
     device_buffer<resident_phenotype_profile> phenotype_profiles;
     device_buffer<resident_target_transitions> target_transitions;

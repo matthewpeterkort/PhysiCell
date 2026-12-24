@@ -1,14 +1,152 @@
 """Plate interventions through the production command line."""
 
+import math
+from dataclasses import replace
+
 import numpy as np
 import pytest
-from physicell import Model, PlateWash, Snapshot
+from physicell import CoatingDisk, Model, PlateSurface, PlateWash, Snapshot
 from physicell.lineage import WellHistory, read_events
 from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate, table, values
 
 pytestmark = pytest.mark.gpu
 EXAMPLE = ROOT / "tests/fixtures/wells/native/attachment.yaml"
+PAIR = ROOT / "tests/fixtures/finite_voronoi.yaml"
+
+
+def coated_pair():
+    data = read_model(PAIR)
+    data["finite_voronoi"]["area_modulus_pN_per_um3"] = 0
+    data["domain"].update(x_min=950, x_max=1050, y_min=-450, y_max=-350)
+    data["initial_conditions"]["cell_positions"]["cells"] = [
+        {"position_um": [x, -400, 0]} for x in (994, 1006, 1030)
+    ]
+    return data
+
+
+def ordered(frame, key):
+    return frame.cell_column(key)[np.argsort(frame.cell_column("ID"))].ravel()
+
+
+@pytest.mark.parametrize("exterior", [0, 0.3, 1])
+def test_coating_coverage_changes_relaxed_load(tmp_path, exterior):
+    data = coated_pair()
+    path = tmp_path / "coating.yaml"
+    write_model(data, path)
+    plain = simulate(path, tmp_path / "uniform")
+    disk = dict(center_x_um=994, center_y_um=-400, radius_um=12, exterior_fraction=exterior)
+    if exterior:
+        surface = replace(PlateSurface.read(data.pop("plate_surface")), coating_disk=CoatingDisk(**disk))
+        path.write_text(Model(settings=data, plate_surface=surface).to_yaml())
+    else:
+        data["plate_surface"]["coating_disk"] = disk
+        write_model(data, path)
+    final = simulate(path, tmp_path / "pattern")
+    start = Snapshot(tmp_path / "pattern/initial.json")
+    # Independently integrate the two overlapping disk heights by midpoint quadrature.
+    r = math.sqrt(200 / math.pi)
+    dx = 2*r/50000
+    x = (np.arange(50000) + .5)*dx - r
+    half = np.minimum(np.sqrt(r**2-x**2), np.sqrt(np.maximum(0, 12**2 - (x+12)**2)))
+    fraction = exterior + (1-exterior) * 2 * half.sum()*dx/200
+    coverage = np.array([1, fraction, exterior])
+    for frame in (start, final):
+        np.testing.assert_allclose(ordered(frame, "plate_coated_fraction"), coverage, atol=2e-6)
+    residual = 1000 * math.exp(-final.simulation_time / 2)
+    full = ordered(plain, "plate_traction_pN")
+    np.testing.assert_allclose(ordered(final, "plate_traction_pN"), residual + (full-residual)*coverage, rtol=2e-6)
+    if exterior == 1:
+        np.testing.assert_array_equal(ordered(final, "plate_traction_pN"), full)
+
+
+def test_coating_changes_attachment_and_edge_motion(tmp_path):
+    data = coated_pair()
+    pheno = data["cell_definitions"][0]["phenotype"]
+    pheno["plate_attachment"].update(initially_attached=False, attachment_per_min=1e6)
+    pheno["spreading"]["traction"]["initial_pN"] = 0
+    disk = dict(center_x_um=994, center_y_um=-400, radius_um=3, exterior_fraction=0)
+    data["plate_surface"]["coating_disk"] = disk
+    path = tmp_path / "binding.yaml"
+    write_model(data, path)
+    end = simulate(path, tmp_path / "attached")
+    np.testing.assert_array_equal(ordered(end, "plate_attached"), [1, 0, 0])
+    assert ordered(end, "plate_coated_fraction")[0] == pytest.approx(math.pi*3**2/200)
+    pheno["plate_attachment"].update(initially_attached=True, attachment_per_min=0)
+    data["finite_voronoi"]["edge_propulsion_fraction"] = 1
+    for outside in (0, 1):
+        disk["exterior_fraction"] = outside
+        write_model(data, path)
+        final = simulate(path, tmp_path / f"motion-{outside}")
+        indices = np.argsort(final.cell_column("ID"))
+        x = final.cell_column("position")[indices, 0]
+        assert x[0] < 994
+        assert x[1] > 1006 if outside else x[1] == 1006
+
+
+def test_per_cell_basal_load_overrides_default_through_motion(tmp_path):
+    data = read_model(PAIR)
+    data["finite_voronoi"].update(area_modulus_pN_per_um3=0, edge_propulsion_fraction=1)
+    data["cell_definitions"][0]["phenotype"]["spreading"]["traction"]["contractile_strain"] = 0
+    rows = data["initial_conditions"]["cell_positions"]["cells"]
+    path = tmp_path / "loaded.yaml"
+    for i, force in enumerate((0, 500)):
+        rows[0]["plate_traction_pN"] = force
+        if i:
+            path.write_text(Model(settings=data).to_yaml())
+        else:
+            write_model(data, path)
+        output = tmp_path / f"history-{i}"
+        end = simulate(path, output)
+        start = Snapshot(output / "initial.json")
+        expected = np.array([force, 1000])
+        np.testing.assert_array_equal(ordered(start, "plate_traction_pN"), expected)
+        np.testing.assert_allclose(ordered(end, "plate_traction_pN"),
+                                   expected * math.exp(-end.simulation_time/2), rtol=2e-6)
+        left = end.cell_column("position")[end.cell_column("ID").argmin(), 0]
+        assert left < -6 if force else left == -6
+
+
+def test_coating_and_loaded_division_resume(tmp_path):
+    data = coated_pair()
+    data["plate_surface"]["coating_disk"] = dict(
+        center_x_um=994, center_y_um=-400, radius_um=12, exterior_fraction=.25)
+    data["finite_voronoi"].update(area_modulus_pN_per_um3=1, edge_propulsion_fraction=.25)
+    data["initial_conditions"]["cell_positions"]["cells"][1]["plate_traction_pN"] = 400
+    data["cell_definitions"][0]["phenotype"]["cycle"]["phase_transition_rates"][0].update(
+        value=4, fixed_duration=True)
+    data["overall"]["max_time"] = .45
+    checkpoint = tmp_path / "state.pc"
+    path = tmp_path / "division.yaml"
+    write_model(data, path)
+    first = simulate(path, tmp_path / "continuous", "--checkpoint", checkpoint, "--checkpoint-interval", ".25")
+    end = simulate(path, tmp_path / "replay", "--resume", checkpoint)
+    assert first.cell_count > 3
+    for key in ("ID", "position", "total_volume", "plate_traction_pN", "plate_coated_fraction",
+                "plate_attached", "sheet_edge_drive_pN", "sheet_elastic_force_pN"):
+        np.testing.assert_array_equal(ordered(first, key), ordered(end, key))
+
+
+@pytest.mark.parametrize("invalid", ["negative_load", "detached", "radius", "unknown", "fraction"])
+def test_bad_pattern_or_load_rejected(tmp_path, invalid):
+    data = coated_pair()
+    disk = dict(center_x_um=994, center_y_um=-400, radius_um=3, exterior_fraction=0)
+    data["plate_surface"]["coating_disk"] = disk
+    first = data["initial_conditions"]["cell_positions"]["cells"][0]
+    if invalid == "negative_load":
+        first["plate_traction_pN"] = -1
+    elif invalid == "detached":
+        first.update(plate_attached=0, plate_traction_pN=5)
+    else:
+        disk[{"radius": "radius_um", "unknown": "diameter", "fraction": "exterior_fraction"}[invalid]] = (
+            0 if invalid == "radius" else 1.1)
+    path = tmp_path / "bad.yaml"
+    write_model(data, path)
+    with pytest.raises((ValueError, TypeError)):
+        Model.from_yaml(path)
+    result = launch(ROOT / "project_gpu", path, "--run-dir", tmp_path / "bad", "--snapshots", "on")
+    expected = "plate_traction_pN" if invalid in ("negative_load", "detached") else "coating_disk"
+    assert result.returncode != 0 and expected in result.stderr + result.stdout
 
 
 def test_wash_is_one_loss_and_no_lysis_even_with_two_substrates(tmp_path):

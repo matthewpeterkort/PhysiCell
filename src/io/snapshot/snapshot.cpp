@@ -473,6 +473,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         add("plate_height_um", "micron", 1);
         add("mechanical_radius_um", "micron", 1);
         add("plate_traction_pN", "pN", 1);
+        if (snapshot.coating.radius_um > 0) add("plate_coated_fraction", "none", 1);
     }
     if (snapshot.tracks_sheet)
     {

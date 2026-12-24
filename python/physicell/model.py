@@ -299,7 +299,7 @@ class Model:
                 raise TypeError("buffer_model must be a BufferModel")
             self.settings["buffer_model"] = buffer_model._settings()
         if plate_surface is not None:
-            self.settings["plate_surface"] = asdict(plate_surface)
+            self.settings["plate_surface"] = plate_surface._settings()
         if finite_voronoi is not None:
             self.settings["finite_voronoi"] = asdict(finite_voronoi)
         if plate_washes is not None:

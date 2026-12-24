@@ -17,6 +17,7 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
 {
     snapshot.tracks_lineage = initial.track_lineage;
     snapshot.tracks_plate = !initial.plate.empty();
+    snapshot.coating = initial.coating;
     snapshot.tracks_vertical = snapshot.tracks_plate && initial.plate.front().vertical;
     snapshot.tracks_extrusion = std::any_of(initial.plate.begin(), initial.plate.end(),
         [](const auto& p) { return p.extrusion.initiation_per_min > 0; });
@@ -44,7 +45,10 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
                 cell.phenotype.total, cell.radius, snapshot.plate[row].attached));
         }
         for (const auto& value : initial.measurements)
+        {
             if (value.quantity == measured_quantity::plate_area) snapshot.footprints[value.row].area = value.value;
+            if (value.quantity == measured_quantity::plate_traction) snapshot.footprints[value.row].traction = value.value;
+        }
     }
     snapshot.tracks_hypoxia = std::any_of(initial.types.begin(), initial.types.end(),
         [](const auto& type) { return type.hypoxia.threshold > 0; });

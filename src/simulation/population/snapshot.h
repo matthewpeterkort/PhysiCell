@@ -112,6 +112,7 @@ struct resident_snapshot
     bool tracks_plate{}, tracks_vertical{}, tracks_extrusion{};
     std::vector<live_extrusion> extrusion;
     bool tracks_spreading{};
+    coating_disk coating{};
     bool tracks_sheet{};
     std::vector<voronoi::observation> sheet;
     void measure_sheet(const voronoi::parameters& law);

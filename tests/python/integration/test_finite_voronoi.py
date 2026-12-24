@@ -111,6 +111,29 @@ def test_division_rebuilds_neighbors_after_restart(tmp_path):
     np.testing.assert_allclose(f.sum(axis=0), 0, atol=1e-4 * np.max(abs(f)))
 
 
+def test_alignment_rotates_active_direction_without_creating_speed(tmp_path):
+    data = read_model(PAIR)
+    data["overall"]["max_time"] = .04  # Exactly one 0.05 min step.
+    data["cell_definitions"][0]["phenotype"]["motility"] = dict(
+        speed=.5, persistence_time=.05, migration_bias=0, options=dict(enabled=True, use_2D=True))
+    path = tmp_path / "alignment.yaml"
+    write_model(data, path)
+    start, unaligned = run(tmp_path, "unaligned", path)
+    law = replace(FiniteVoronoi.read(data.pop("finite_voronoi")), alignment_per_min=20)
+    path.write_text(Model(settings=data, finite_voronoi=law).to_yaml())
+    _, aligned = run(tmp_path, "aligned", path)
+    assert aligned.simulation_time == pytest.approx(.05)
+    drive = by_id(unaligned, "motility_vector")[:, :2]
+    velocity = drive + by_id(start, "sheet_elastic_force_pN") / law.drag_pN_min_per_um
+    angle = np.arctan2(drive[:, 0]*velocity[:, 1]-drive[:, 1]*velocity[:, 0], (drive*velocity).sum(1))
+    rotate = np.exp(1j*angle*(1-math.exp(-1)))
+    expected = (drive[:, 0]+1j*drive[:, 1])*rotate
+    actual = by_id(aligned, "motility_vector")[:, :2]
+    np.testing.assert_allclose(actual, np.c_[expected.real, expected.imag], atol=2e-6)
+    np.testing.assert_allclose(np.linalg.norm(actual, axis=1), .5, atol=2e-6)
+    assert not np.array_equal(by_id(aligned, "position"), by_id(unaligned, "position"))
+
+
 
 def polygon_energy(points, law, volume):
     # Independent reference: clip finely sampled disks to the nearest-center

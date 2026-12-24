@@ -377,6 +377,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 
 	const bool linked = initial.linked_mechanics();
     initial.sheet = settings.sheet;
+    initial.coating = settings.surface.coating;
     if (initial.sheet.enabled() && (runtime_options.devices != 1 || linked ||
         (!initial.plate.empty() && initial.plate.front().vertical)))
         throw std::invalid_argument("finite_voronoi requires one GPU, planar mechanics and no linked interactions");

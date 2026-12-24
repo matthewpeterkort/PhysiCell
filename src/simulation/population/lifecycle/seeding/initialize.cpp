@@ -237,19 +237,24 @@ static void apply_measurements(resident_view view, cell_slot first, std::span<co
                 chemistry.seed(slot, cell.type, cell.phase, cell.total_volume, view.seed, cell.id, view.volumes[slot].nuclear);
             }
             real area = 0;
+            real traction = -1;
             for (auto j = i; j < end; ++j)
             {
                 const auto& value = values[j];
                 if (value.quantity == measured_quantity::secretion)
                     view.rates.set_secretion(slot, value.index, value.value);
                 if (value.quantity == measured_quantity::plate_area) area = value.value;
+                if (value.quantity == measured_quantity::plate_traction) traction = value.value;
                 if (value.quantity == measured_quantity::elapsed) cell.elapsed = value.value;
                 if (value.quantity == measured_quantity::plate_gap) view.plate[slot].gap_um = value.value;
                 if (value.quantity == measured_quantity::plate_attached) view.plate[slot].attached = value.value != 0;
             }
             if (view.footprints)
+            {
                 view.footprints[slot] = cell_footprint::seed(view.plate_types[cell.type].spreading, cell.total_volume,
                                                              cell.radius, view.plate[slot].attached, area);
+                if (traction >= 0) view.footprints[slot].traction = traction;
+            }
             if (!chemistry.profiles)
                 return;
             chemical_seed seed{chemistry.profiles[cell.type], chemistry.species,

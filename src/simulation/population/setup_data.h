@@ -79,6 +79,7 @@ struct Population_Setup
     std::vector<gpu_cell_location> locations;
     std::vector<resident_type> types;
     std::vector<plate_parameters> plate;
+    coating_disk coating{};
     voronoi::parameters sheet{};
     std::vector<resident_substrate> substrates;
     metabolic_program metabolism;

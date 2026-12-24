@@ -83,6 +83,12 @@
           "x-native-kind": "scalar",
           "x-native-label": "plate_area_um2"
         },
+        "plate_traction_pN": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Initial scalar basal contractile load of an attached cell, in pN.",
+          "x-native-kind": "scalar",
+          "x-native-label": "plate_traction_pN"
+        },
         "plate_gap_um": {
           "allOf": [{"$ref": "#/definitions/number"}],
           "description": "Initial gap above the plate floor in micrometers.",
