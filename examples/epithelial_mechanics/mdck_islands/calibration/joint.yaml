@@ -1,0 +1,48 @@
+# First full-length development cohort. Contrast the response to volume divided by the plate height
+# with the same fixed rate as the packing controls and perturb the force law.
+time_min: 170
+force_scale: 1.44
+reach_factor: 1.12
+population:
+  preferred_speed_um_min: 5
+  persistence_min: 25
+  strong_fraction: 0.25
+  weak_relative_strain: 0.15
+  mean_strain: 0.070
+  cycle_entry_per_min: 0
+# V / 5 µm is the plate footprint. This proxy does not sense live Voronoi crowding.
+plate_area_cycle:
+  # Puliafito et al. 2012 Fig. 4E, transferred from a different MDCK setup.
+  half_area_um2: 170
+  hill: 4
+  maximum_per_min: 0.0008350098081612023  # fiber_fit.estimate_cycle, development islands only
+basal_fibers:
+  basal_fraction: 0.55
+  polar_fraction: 0.38
+  aligned_fraction: 1
+mechanics:
+  finite_voronoi.area_tension_pN_per_um: 160
+  finite_voronoi.normal_drag_pN_min_per_um: 46000
+  finite_voronoi.drag_pN_min_per_um: 3000
+  finite_voronoi.edge_propulsion_fraction: 0.9
+  finite_voronoi.preferred_height_um: 4.75
+anchorage:
+  half_area_um2: 268
+  area_hill: 10
+  crowded_drag_ratio: 5.5
+  edge_drag_ratio: 18
+variants:
+  joint: {}
+  constant:
+    plate_area_cycle: null
+    population: {cycle_entry_per_min: 0.00060}
+  prestress:
+    mechanics:
+      finite_voronoi.area_modulus_pN_per_um3: 4
+      finite_voronoi.preferred_height_um: 4.20
+      finite_voronoi.area_tension_pN_per_um: 470
+  anchored:
+    anchorage: {crowded_drag_ratio: 4, edge_drag_ratio: 60, area_hill: 12}
+    mechanics: {finite_voronoi.normal_drag_pN_min_per_um: 38000}
+    population: {preferred_speed_um_min: 5.5, persistence_min: 30}
+    basal_fibers: {polar_fraction: 0.46, basal_fraction: 0.60}

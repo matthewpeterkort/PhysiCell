@@ -1,0 +1,36 @@
+# Test basal coverage and rest geometry together in the two full pilot movies.
+# Reach is relative to the optical 99th percentile. Rest height sets a
+# stress-free area only. The imaged layer and plate still use 5 µm.
+time_min: 170
+force_scale: 1.60
+reach_factor: 1.10
+population:
+  preferred_speed_um_min: 4.5
+  persistence_min: 25
+  strong_fraction: 0.25
+  weak_relative_strain: 0.15
+  mean_strain: 0.070
+  cycle_entry_per_min: 0.00060
+basal_fibers:
+  basal_fraction: 0.50
+  polar_fraction: 0.34
+  aligned_fraction: 1
+mechanics:
+  finite_voronoi.area_tension_pN_per_um: 90
+  finite_voronoi.normal_drag_pN_min_per_um: 50000
+  finite_voronoi.drag_pN_min_per_um: 3500
+  finite_voronoi.edge_propulsion_fraction: 0.90
+  finite_voronoi.preferred_height_um: 4.55
+anchorage:
+  half_area_um2: 270
+  area_hill: 9
+  crowded_drag_ratio: 4
+  edge_drag_ratio: 5
+variants:
+  packing: {}
+  native_reach: {reach_factor: 1}
+  wide: {reach_factor: 1.20}
+  stress_free: {mechanics: {finite_voronoi.preferred_height_um: 5}}
+  flatter: {mechanics: {finite_voronoi.preferred_height_um: 4.15}}
+  soft:
+    mechanics: {finite_voronoi.perimeter_modulus_pN_per_um: 250, finite_voronoi.area_modulus_pN_per_um3: 1}

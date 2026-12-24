@@ -1,0 +1,39 @@
+# Development only. Broad perturbations of speed, dissipation and polarization.
+# The fixed pilot nearly halves its low-density speed in the first 30 min.
+# Ask which law sustains motion and how much load remains for tension.
+time_min: 60
+force_scale: 2
+population:
+  preferred_speed_um_min: 2
+  persistence_min: 20
+  strong_fraction: 0.20
+  weak_relative_strain: 0.15
+  mean_strain: 0.06
+  cycle_entry_per_min: 0.0004813522  # scratch example used by the earlier division control
+basal_fibers:
+  basal_fraction: 0.45
+  polar_fraction: 0.30
+mechanics:
+  finite_voronoi.normal_drag_pN_min_per_um: 30000
+  finite_voronoi.edge_propulsion_fraction: 0.70
+variants:
+  drive: {}
+  mobile:
+    mechanics: {finite_voronoi.normal_drag_pN_min_per_um: 10000}
+  viscous:
+    mechanics: {finite_voronoi.normal_drag_pN_min_per_um: 80000}
+  aligning:
+    mechanics: {finite_voronoi.alignment_per_min: 0.12}
+  strong:
+    population: {preferred_speed_um_min: 3.5}
+    basal_fibers: {polar_fraction: 0.45}
+    mechanics: {finite_voronoi.normal_drag_pN_min_per_um: 50000}
+  weak_edge:
+    mechanics: {finite_voronoi.edge_propulsion_fraction: 0.35}
+  area:
+    basal_fibers: {half_area_um2: 250, area_hill: 4, basal_fraction: 0.2, polar_fraction: 0.18}
+    population: {preferred_speed_um_min: 3}
+  dispersed:
+    population: {strong_fraction: 0.35, weak_relative_strain: 0.25, preferred_speed_um_min: 2.5}
+    basal_fibers: {polar_fraction: 0.17, aligned_fraction: 0.9}
+    mechanics: {finite_voronoi.edge_propulsion_fraction: 0.95}

@@ -2,6 +2,8 @@
 
 Start on `feature/epithelial-mechanics` with the two-density MDCK island experiment. Run the current engine first. Diagnose the earliest failure, fix its cause, and rerun the experiment. Advance only when the full comparison passes. Keep each success as a regression for the next study.
 
+**S1 follow-up, 24 December 2026.** The user authorized tuning S1 only, after filling and testing mechanical gaps. This supersedes the no-fit instruction below for this phase. Preserve the original comparison at `415f62a`. See the [mechanics and calibration record](epithelial-mechanics-progress.md#s1-mechanics-before-calibration) for the split, assumptions and stopping rules.
+
 ## Instructions for a persistent session
 
 > Execute this plan starting at the first unfinished study. You own data retrieval, study setup, ARC GPU jobs, analysis, implementation, tests and reruns. Follow AGENTS.md. Keep working through failures and across context resets. Save the evidence and the next command after each attempt. Use ARC GPUs for all simulations. Do not fit parameters, skip a failed study or claim success from a synthetic control. If blocked, finish all independent work on the active study and document the exact blocker. At handoff, report the strongest measured result, unresolved failures, active jobs and where to resume.
