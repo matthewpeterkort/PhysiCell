@@ -22,10 +22,11 @@ class FiniteVoronoi:
     drag_pN_min_per_um: float
     alignment_per_min: float
     edge_propulsion_fraction: float = 0
+    normal_drag_pN_min_per_um: float = 0
 
     def __post_init__(self):
         nonnegative = {"area_modulus_pN_per_um3", "perimeter_modulus_pN_per_um", "alignment_per_min",
-                       "edge_propulsion_fraction"}
+                       "edge_propulsion_fraction", "normal_drag_pN_min_per_um"}
         _fraction("edge_propulsion_fraction", self.edge_propulsion_fraction)
         for key, value in asdict(self).items():
             _positive(key, value, zero_ok=key in nonnegative)

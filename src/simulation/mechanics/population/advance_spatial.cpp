@@ -38,7 +38,7 @@ void advance_spatial_mechanics(gpu_resident_cells& p, unsigned int blocks,
     if (p.velocities.data())
     {
         if (p.sheet.enabled())
-            add_sheet_forces(p);
+            add_sheet_forces(p, mechanics_dt);
         const auto launch_movement = [&](auto dimension)
         {
             field.devices.dispatch(p.cell_scope, blocks,
@@ -48,7 +48,7 @@ void advance_spatial_mechanics(gpu_resident_cells& p, unsigned int blocks,
                                            space, static_cast<std::size_t>(count) * resident_block, first, p.view,
                                            p.velocities.data(), field.concentrations.data(), field.p.nx, field.p.ny,
                                            field.p.nz, field.p.nv, p.spacing, mechanics_dt, p.mechanics_epoch,
-                                           motion, p.sheet.alignment_per_min);
+                                           motion, p.sheet.alignment_per_min, p.sheet.normal_drag_pN_min_per_um > 0);
                                    });
         };
         if (is_planar(motion.diffusion_grid.dimension))

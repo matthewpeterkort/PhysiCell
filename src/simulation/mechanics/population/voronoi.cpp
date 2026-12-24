@@ -1,6 +1,8 @@
 #include "simulation/mechanics/population/force_dispatch.h"
 #include "simulation/mechanics/voronoi/geometry.h"
 #include "simulation/population/phases.h"
+#include "simulation/spatial/spatial_forces.h"
+#include "gpu/algorithms.h"
 
 namespace BioFVM
 {
@@ -51,9 +53,81 @@ struct sheet_neighborhood
         return true;
     }
 };
+
+void resolve_normal_drag(gpu_resident_cells& p, const sheet_neighborhood& sheet, real dt)
+{
+    auto& system = p.sheet_dissipation;
+    auto* nodes = system.nodes();
+    auto* links = system.links();
+    const auto capacity = system.link_capacity();
+    const auto view = p.view;
+    const auto law = p.sheet;
+    const auto scale = double(law.normal_drag_pN_min_per_um) / law.drag_pN_min_per_um;
+    const auto count = static_cast<std::size_t>(p.work_rows);
+    const auto range = RowRange(ExecutionSpace{}, 0, count);
+    const auto* density = p.field.concentrations.data();
+    const auto nx = p.field.p.nx, ny = p.field.p.ny, nz = p.field.p.nz, nv = p.field.p.nv;
+    const auto spacing = p.spacing;
+    const auto epoch = p.mechanics_epoch;
+    auto* velocities = p.velocities.data();
+    Kokkos::parallel_for("normal_drag_rows", range, KOKKOS_LAMBDA(std::size_t i) {
+        auto& row = nodes[i];
+        row.begin = row.end = 0;
+        row.drive = {};
+        if (i >= view.control->count || !view.cells[i].movable || view.cells[i].outside) return;
+        prepare_spatial_drive(view, cell_slot(i), velocities, density, nx, ny, nz, nv,
+                              spacing, dt, epoch, law.alignment_per_min);
+        const auto active = view.motility_or_zero(cell_slot(i));
+        const auto& v = velocities[i].axes;
+        row.drive = {double(v[0]) + active.axes[0], double(v[1]) + active.axes[1]};
+        if (sheet.included(cell_slot(i)))
+            voronoi::visit_edges<true>(sheet, cell_slot(i), law.radius_um,
+                [&](cell_slot, const voronoi::edge&) { ++row.end; });
+    });
+    scan_rows<std::size_t>("normal_drag_offsets", count,
+        KOKKOS_LAMBDA(std::size_t i, std::size_t& next, bool final) {
+            const auto entries = nodes[i].end;
+            if (final)
+            {
+                nodes[i].begin = next;
+                nodes[i].end = next + entries;
+                if (nodes[i].end > capacity)
+                {
+                    nodes[i].begin = nodes[i].end = 0;
+                    resident_set_bits(&view.control->exhausted, invalid_sheet_geometry, false);
+                }
+            }
+            next += entries;
+        });
+    Kokkos::parallel_for("normal_drag_faces", range, KOKKOS_LAMBDA(std::size_t i) {
+        auto& row = nodes[i];
+        auto k = row.begin;
+        if (k == row.end) return;
+        voronoi::visit_edges<true>(sheet, cell_slot(i), law.radius_um, [&](cell_slot j, const voronoi::edge& face) {
+            const double weight = scale * (face.hi.s - face.lo.s) / face.distance;
+            const double x = face.n.x, y = face.n.y;
+            if (k < row.end)
+                links[k] = {j, weight*x*x, weight*x*y, weight*y*y};
+            ++k;
+        });
+        if (k != row.end)
+        {
+            row.end = row.begin;
+            resident_set_bits(&view.control->exhausted, invalid_sheet_geometry, false);
+        }
+    });
+    system.solve(count);
+    Kokkos::parallel_for("normal_drag_commit", range, KOKKOS_LAMBDA(std::size_t i) {
+        if (i >= view.control->count) return;
+        const auto v = nodes[i].velocity;
+        if (!(fabs(v.x) <= largest_real && fabs(v.y) <= largest_real))
+            resident_set_bits(&view.control->exhausted, invalid_sheet_geometry, false);
+        velocities[i] = {{real(v.x), real(v.y), 0}};
+    });
+}
 }
 
-void add_sheet_forces(gpu_resident_cells& p)
+void add_sheet_forces(gpu_resident_cells& p, real dt)
 {
     const auto law = p.sheet;
     const auto& bins = p.mechanics_index;
@@ -82,5 +156,7 @@ void add_sheet_forces(gpu_resident_cells& p)
         if (!(fabs(v[0]) <= largest_real && fabs(v[1]) <= largest_real))
             resident_set_bits(&control->exhausted, invalid_sheet_geometry, false);
     });
+    if (law.normal_drag_pN_min_per_um > 0)
+        resolve_normal_drag(p, sheet, dt);
 }
 } // namespace BioFVM

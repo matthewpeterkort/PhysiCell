@@ -110,9 +110,10 @@ static BioFVM::voronoi::parameters read_sheet(Config_Node node)
     const auto edge = node.get("edge_propulsion_fraction") ? read("edge_propulsion_fraction", true) : BioFVM::real(0);
     if (edge > 1)
         throw std::invalid_argument("finite_voronoi.edge_propulsion_fraction cannot exceed one");
+    const auto drag = node.get("normal_drag_pN_min_per_um") ? read("normal_drag_pN_min_per_um", true) : BioFVM::real(0);
     return {read("radius_um"), read("preferred_height_um"), read("area_modulus_pN_per_um3", true),
             read("perimeter_modulus_pN_per_um", true), read("preferred_shape_index"),
-            read("drag_pN_min_per_um"), read("alignment_per_min", true), edge};
+            read("drag_pN_min_per_um"), read("alignment_per_min", true), edge, drag};
 }
 
 std::size_t read_user_parameters(Config_Node root, Host_Random& random)

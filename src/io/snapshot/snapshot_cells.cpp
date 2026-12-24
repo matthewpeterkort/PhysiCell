@@ -496,6 +496,8 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(cell.elastic_pN.y);
 		value(cell.propulsion_pN.x);
 		value(cell.propulsion_pN.y);
+		value(row.previous_velocity[0]);
+		value(row.previous_velocity[1]);
 	}
 
 	if (!snapshot.custom_values.empty())

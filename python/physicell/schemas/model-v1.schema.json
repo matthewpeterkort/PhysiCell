@@ -15,7 +15,8 @@
         "preferred_shape_index": {"$ref": "#/definitions/numberInput"},
         "drag_pN_min_per_um": {"$ref": "#/definitions/numberInput"},
         "alignment_per_min": {"$ref": "#/definitions/numberInput"},
-        "edge_propulsion_fraction": {"$ref": "#/definitions/numberInput"}
+        "edge_propulsion_fraction": {"$ref": "#/definitions/numberInput"},
+        "normal_drag_pN_min_per_um": {"$ref": "#/definitions/numberInput"}
       }
     },
     "domain": {

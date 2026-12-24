@@ -160,17 +160,17 @@ static void resident_pack_sorted_geometry(const ExecutionSpace& space, std::size
 }
 
 static KOKKOS_FUNCTION void resident_integrate_motion(const resident_view& view, cell_slot row,
-    const real* force, gpu_motion_step motion, bool springs, spatial_dimension dimension)
+    const real* force, gpu_motion_step motion, bool includes_motility, spatial_dimension dimension)
 {
     auto& cell = view.cells[row];
     if (cell.outside || !cell.movable)
         return;
     auto& location = view.locations[row];
     const auto original = location;
-    const auto motility = springs ? resident_direction{} : view.motility_or_zero(row);
+    const auto motility = includes_motility ? resident_direction{} : view.motility_or_zero(row);
     for (int axis = 0; axis < active_axes(dimension); ++axis)
     {
-        const auto velocity = springs ? force[axis] : force[axis] + motility.axes[axis];
+        const auto velocity = includes_motility ? force[axis] : force[axis] + motility.axes[axis];
         move_coordinate(location.position[axis], motion.current_scale * velocity,
                         motion.previous_scale * cell.previous_velocity[axis]);
         cell.previous_velocity[axis] = velocity;

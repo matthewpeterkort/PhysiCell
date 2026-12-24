@@ -482,6 +482,7 @@ except the optional edge fraction must be supplied.
 | `drag_pN_min_per_um` | Positive translational drag per cell. A pN force divided by this coefficient gives µm/min. |
 | `alignment_per_min` | Nonnegative rate at which active motility rotates toward the provisional movement direction. Zero disables alignment. |
 | `edge_propulsion_fraction` | Fraction of the current basal load available to drive exposed edges, between 0 and 1. Omission or zero disables this coupling. Positive values require a plate surface and spreading traction. |
+| `normal_drag_pN_min_per_um` | Nonnegative resistance to relative velocity along the line of centers at a shared interface. Zero or omission disables the solve. |
 
 Each center owns the part of its disk closer to it than to any other
 participating center. A contacting pair shares a straight interface and
@@ -491,6 +492,35 @@ geometry calculation. This is a center-based approximation to an
 implementation uses a common support radius, a preferred area per cell
 and a preferred perimeter. There is no independently moving junction or
 stored boundary shape.
+
+For optional relative drag, let `u` be the velocity from all other
+contributions including motility, `z` the translational drag and `c` the
+normal drag coefficient. A shared edge of length L, center distance d and
+unit normal n contributes `c (L/d) n [n · (vᵢ − vⱼ)]` to the resistance on
+cell i. Solve `z vᵢ + Σ resistanceᵢⱼ = z uᵢ` together for all mobile
+cells. Immobile cells have zero velocity and supply a reaction. The
+interface term dissipates power, preserves force and torque between
+mobile partners and vanishes for rigid translation and rotation.
+Friction along the edge remains unmodeled.
+
+The implementation builds the symmetric contact operator from the current
+sheet, computes motility once and solves by conjugate gradients on the
+GPU before integration. It checks the actual relative residual against
+10⁻⁷ for FP32 and 10⁻¹¹ for FP64. The graph and solver workspace are
+temporary and rebuilt after any change of membership or geometry.
+`sheet_step_velocity_um_min` stores the two horizontal components of
+velocity history used by the integrator. At startup this history is zero.
+The value at a saved step can differ from a velocity evaluated at the
+new positions. The earlier generic velocity column keeps its prior meaning.
+
+This law is a central-force approximation motivated by
+[internal dissipation in epithelial sheets](https://doi.org/10.1038/s41467-025-55820-2).
+For a regular hexagonal tiling the three distinct edges per cell have
+L/d = 1/√3 and cell area √3 d²/2. Under simple shear at rate g their
+summed power per unit area is `c g²/4`. A Newtonian layer of thickness
+h and shear viscosity η would dissipate `η h g²`, giving the conversion
+`c = 4 η h` in that limit. This relation only motivates a sensitivity
+case for disordered cells.
 
 For volume V and preferred height h, let A₀ = V/h and P₀ = q₀√A₀. Each
 cell contributes ½ Kₐ(A − A₀)² + ½ Kₚ(P − P₀)² to the energy in pN µm.

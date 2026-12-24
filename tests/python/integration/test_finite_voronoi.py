@@ -60,12 +60,14 @@ def test_api_disabled_and_slow_drag(tmp_path):
     assert by_id(reference, "position")[1, 0] < by_id(slow, "position")[1, 0] < by_id(disabled, "position")[1, 0]
 
 
-@pytest.mark.parametrize("change", ["negative", "unknown", "missing", "coincident", "overdraw"])
+@pytest.mark.parametrize("change", ["negative", "unknown", "missing", "coincident", "overdraw", "active_drag"])
 def test_bad_sheet_input(tmp_path, change):
     config = read_model(PAIR)
     law = config["finite_voronoi"]
     if change == "negative":
         law["alignment_per_min"] = -1
+    elif change == "active_drag":
+        law["normal_drag_pN_min_per_um"] = -1
     elif change == "overdraw":
         law["edge_propulsion_fraction"] = 1.1
     elif change == "unknown":
@@ -85,8 +87,10 @@ def test_bad_sheet_input(tmp_path, change):
     assert result.returncode != 0 and diagnostic in result.stderr + result.stdout
 
 
-def test_division_rebuilds_neighbors_after_restart(tmp_path):
+@pytest.mark.parametrize("drag", [0, 200])
+def test_division_rebuilds_neighbors_after_restart(tmp_path, drag):
     data = read_model(PAIR)
+    data["finite_voronoi"]["normal_drag_pN_min_per_um"] = drag
     cell = data["cell_definitions"][0]["phenotype"]
     transition = cell["cycle"]["phase_transition_rates"][0]
     transition.update(value=4, fixed_duration=True)
@@ -103,7 +107,8 @@ def test_division_rebuilds_neighbors_after_restart(tmp_path):
                       "--resume", checkpoint)
     assert restored.returncode == 0, restored.stderr + restored.stdout
     end = Snapshot(resumed / "final.json")
-    for key in ("ID", "position", "total_volume", "sheet_area_um2", "sheet_neighbors", "sheet_elastic_force_pN"):
+    for key in ("ID", "position", "total_volume", "sheet_area_um2", "sheet_neighbors", "sheet_elastic_force_pN",
+                "sheet_step_velocity_um_min"):
         np.testing.assert_array_equal(by_id(final, key), by_id(end, key))
     assert np.all(by_id(end, "sheet_neighbors") > 0)
     assert np.sum(by_id(end, "sheet_neighbors")) % 2 == 0
@@ -133,6 +138,64 @@ def test_alignment_rotates_active_direction_without_creating_speed(tmp_path):
     np.testing.assert_allclose(np.linalg.norm(actual, axis=1), .5, atol=2e-6)
     assert not np.array_equal(by_id(aligned, "position"), by_id(unaligned, "position"))
 
+
+
+def test_contact_drag_slows_only_normal_relative_motion(tmp_path):
+    data = read_model(PAIR)
+    data["overall"]["max_time"] = .04
+    data["cell_definitions"][0]["phenotype"]["motility"] = dict(
+        speed=.5, persistence_time=.05, migration_bias=0, options=dict(enabled=True, use_2D=True))
+    law = FiniteVoronoi.read(data["finite_voronoi"])
+    path = tmp_path / "resistance.yaml"
+    write_model(data, path)
+    start, free = run(tmp_path, "free", path)
+    initial = by_id(start, "position")[:, :2]
+    separation = initial[1, 0] - initial[0, 0]
+    length = math.sqrt((2*law.radius_um)**2 - separation**2)
+    v = by_id(free, "sheet_step_velocity_um_min")
+    for index, drag in enumerate([0, 120, 2400]):
+        data["finite_voronoi"]["normal_drag_pN_min_per_um"] = drag
+        if index == 2:
+            changed = replace(law, normal_drag_pN_min_per_um=drag)
+            path.write_text(Model(settings=data, finite_voronoi=changed).to_yaml())
+        else:
+            write_model(data, path)
+        _, end = run(tmp_path, f"drag-{drag}", path)
+        expected = v.copy()
+        ratio = 1 + 2*drag*length/(separation*law.drag_pN_min_per_um)
+        mean = v[:, 0].mean()
+        expected[:, 0] = mean + (v[:, 0]-mean)/ratio
+        np.testing.assert_allclose(by_id(end, "sheet_step_velocity_um_min"), expected, atol=2e-6)
+        np.testing.assert_array_equal(by_id(end, "motility_vector"), by_id(free, "motility_vector"))
+        # The established Adams-Bashforth startup uses zero previous velocity.
+        np.testing.assert_allclose(by_id(end, "position")[:, :2], initial + 1.5*expected*.05, atol=1.1e-5)
+        if not drag:
+            np.testing.assert_array_equal(by_id(end, "position"), by_id(free, "position"))
+
+
+def test_damped_sheet_conserves_force_torque_and_dissipates(tmp_path):
+    data = read_model(PAIR)
+    data["overall"]["max_time"] = .04
+    data["finite_voronoi"].update(normal_drag_pN_min_per_um=900, edge_propulsion_fraction=.75)
+    data["initial_conditions"]["cell_positions"]["cells"] = [
+        {"position_um": [x, y, 0]} for x, y in [(-8, -4), (2, -7), (1, 4), (12, 0), (35, 32)]
+    ]
+    path = tmp_path / "network.yaml"
+    write_model(data, path)
+    start, end = run(tmp_path, "network", path)
+    p = by_id(start, "position")[:, :2].astype(float)
+    # The plate advances once before movement, while the shape is still the
+    # opening one. Use the analytic load after that interval for the drive.
+    target = 200 * 1000 * .05 * 6 / (1+6/5) * .5
+    load = target + (1000-target)*math.exp(-.05/2)
+    np.testing.assert_allclose(by_id(end, "plate_traction_pN"), load, rtol=1e-6)
+    f = by_id(start, "sheet_elastic_force_pN").astype(float) + by_id(start, "sheet_edge_drive_pN")*(load/1000)
+    v = by_id(end, "sheet_step_velocity_um_min").astype(float)
+    residual = f - 200*v
+    np.testing.assert_allclose(residual.sum(0), 0, atol=1e-3)
+    np.testing.assert_allclose((p[:, 0]*residual[:, 1]-p[:, 1]*residual[:, 0]).sum(), 0, atol=.02)
+    assert (v*residual).sum() > 0
+    np.testing.assert_array_equal(v[-1], 0)
 
 
 def polygon_energy(points, law, volume):

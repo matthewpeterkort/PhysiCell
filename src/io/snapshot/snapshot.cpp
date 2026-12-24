@@ -483,6 +483,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         add("sheet_neighbors", "cells", 1);
         add("sheet_elastic_force_pN", "pN", 2);
         add("sheet_edge_drive_pN", "pN", 2);
+        add("sheet_step_velocity_um_min", "micron/min", 2);
     }
     const auto& custom = schema.custom_data;
     for (int i = 0; i < custom.scalar_count(); ++i)

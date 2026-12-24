@@ -41,22 +41,32 @@ static void spatial_forces(const ExecutionSpace& space, std::size_t work_items, 
     });
 }
 
+static KOKKOS_FUNCTION void prepare_spatial_drive(const resident_view& view, cell_slot row,
+    const resident_velocity* velocities, const real* density, unsigned int nx, unsigned int ny,
+    unsigned int nz, unsigned int voxels, gpu_gradient_spacing spacing, real dt,
+    std::uint64_t epoch, real alignment_per_min)
+{
+    resident_update_motility(view, row, density, nx, ny, nz, voxels, spacing, dt, epoch);
+    if (alignment_per_min > 0 && view.cells[row].death < 0 && (!view.plate || view.plate[row].attached))
+        if (auto* direction = view.motility_at(row))
+            voronoi::align(direction->axes, velocities[row].axes, dt * alignment_per_min);
+}
+
 template <spatial_dimension dimension>
 static void integrate_rows(const ExecutionSpace& space, std::size_t work_items, unsigned int first, resident_view view,
                            const resident_velocity* velocities, const real* density, unsigned int nx, unsigned int ny,
                            unsigned int nz, unsigned int voxels, gpu_gradient_spacing spacing, real dt,
-                           std::uint64_t epoch, gpu_motion_step motion, real alignment_per_min)
+                           std::uint64_t epoch, gpu_motion_step motion, real alignment_per_min, bool drive_included)
 {
     Kokkos::parallel_for("integrate_rows", RowRange(space, 0, work_items), KOKKOS_LAMBDA(std::size_t flat) {
         const auto row = static_cast<cell_slot>(first) * resident_block + static_cast<cell_slot>(flat);
         if (row >= view.control->count || view.control->exhausted ||
             !view.cells[row].movable || view.cells[row].outside)
             return;
-        resident_update_motility(view, row, density, nx, ny, nz, voxels, spacing, dt, epoch);
-        if (alignment_per_min > 0 && view.cells[row].death < 0 && (!view.plate || view.plate[row].attached))
-            if (auto* direction = view.motility_at(row))
-                voronoi::align(direction->axes, velocities[row].axes, dt * alignment_per_min);
-        resident_integrate_motion(view, row, velocities[row].axes, motion, false, dimension);
+        if (!drive_included)
+            prepare_spatial_drive(view, row, velocities, density, nx, ny, nz, voxels, spacing, dt,
+                                  epoch, alignment_per_min);
+        resident_integrate_motion(view, row, velocities[row].axes, motion, drive_included, dimension);
     });
 }
 } // namespace BioFVM

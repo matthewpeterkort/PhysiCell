@@ -14,6 +14,7 @@ struct parameters
     real drag_pN_min_per_um{};
     real alignment_per_min{};
     real edge_propulsion_fraction{};
+    real normal_drag_pN_min_per_um{};
 
     bool enabled() const { return radius_um > 0; }
 };

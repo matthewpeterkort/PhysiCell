@@ -40,7 +40,7 @@ struct edge
         distance = sqrt(dot(delta, delta));
         n = delta * (real(1) / distance);
         t = {-n.y, n.x};
-        const auto bound = sqrt(fmax(real(0), radius * radius - distance * distance / 4));
+        const real bound = sqrt(fmax(real(0), radius * radius - distance * distance / 4));
         lo = {-bound};
         hi = {bound};
     }
@@ -89,13 +89,19 @@ struct edge
 
 // Each neighbor traversal is centered on i. A center farther than 2R away
 // cannot cut any point in this cell. No fixed upper bound on polygon degree.
-template<class Neighborhood, class Index, class Visit>
+template<bool canonical = false, class Neighborhood, class Index, class Visit>
 PC_HOST_DEVICE bool visit_edges(const Neighborhood& cells, Index i, real radius, Visit visit)
 {
     return cells.each(i, [&](Index j, vector delta) {
         if (dot(delta, delta) == 0) return false;
-        edge face(delta, radius);
-        if (cells.each(i, [&](Index k, vector other) { return j == k || face.clip(other); }) && face.hi.s > face.lo.s)
+        // For a symmetric drag operator, compute both directions in the same
+        // local frame, even for a face that is about to disappear.
+        const auto flip = canonical && i > j;
+        edge face(flip ? delta * real(-1) : delta, radius);
+        const auto other_center = flip ? i : j;
+        if (cells.each(flip ? j : i, [&](Index k, vector other) {
+                return other_center == k || face.clip(other);
+            }) && face.hi.s > face.lo.s)
             visit(j, face);
         return true;
     });
