@@ -696,4 +696,3 @@ def validate_model_settings(settings: Mapping[str, Any]) -> None:
                                  for reaction_name in protein.degradation_reactions]
         if len(selected_degradations) != len(set(selected_degradations)):
             raise ValueError(f"{name} degradation reactions cannot be assigned to multiple protein identities")
-

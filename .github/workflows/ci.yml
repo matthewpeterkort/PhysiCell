@@ -19,7 +19,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          fetch-depth: 2
           submodules: true
+      - name: Check the full pull request for whitespace errors and conflict markers
+        if: github.event_name == 'pull_request'
+        run: git diff --check HEAD^1 HEAD
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'

@@ -413,4 +413,3 @@ def test_model_validation_checks_inherited_protein_resources_on_final_child():
     child["phenotype"]["intracellular_chemistry"] = IntracellularChemistry(species=species()[1:])._settings()
     with pytest.raises(ValueError, match="unknown pool 'amino_acids'"):
         model.validate()
-

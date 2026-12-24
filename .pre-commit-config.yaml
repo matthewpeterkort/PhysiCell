@@ -1,6 +1,11 @@
 repos:
   - repo: local
     hooks:
+      - id: git-diff-check
+        name: Check staged whitespace and conflict markers
+        language: system
+        entry: git diff --cached --check
+        pass_filenames: false
       - id: clang-format
         name: Check formatting of staged C++ and CUDA lines
         language: system

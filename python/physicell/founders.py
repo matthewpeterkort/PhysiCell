@@ -550,4 +550,3 @@ def materialize_founder_csv(
     return FounderMaterialization(path=str(output), seed=actual_seed, source_rows=source_rows,
                                   field_source_rows=field_source_rows, input_sha256=inputs,
                                   output_sha256=fingerprint(output), totals=totals)
-
