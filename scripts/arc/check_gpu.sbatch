@@ -14,7 +14,10 @@ source "$checkout/scripts/arc/environment.sh"
 
 export PYTHONDONTWRITEBYTECODE=1
 export PYTHONUNBUFFERED=1
-export NVCC_FLAGS="${NVCC_FLAGS:--O3 -std=c++20 -arch=sm_80}"
+# The CLI and the Python extension share one set of objects per precision.
+export CXXFLAGS="${CXXFLAGS:--O3 -std=c++20} -fPIC"
+export NVCC_FLAGS="${NVCC_FLAGS:--O3 -std=c++20 -arch=sm_80} -Xcompiler=-fPIC"
+export PYTHON_CFLAGS='$(PYTHON_LIMITED_FLAGS)'
 export KOKKOS_ARCH="${KOKKOS_ARCH:-AMPERE80}"
 mode=${1:-all}
 if [[ -z ${GTEST_SRC:-} && -f "$checkout/build/googletest-src/googletest/include/gtest/gtest.h" ]]; then
@@ -35,29 +38,59 @@ cleanup() {
     exit "$status"
 }
 trap cleanup EXIT
-cp -R \
+trap 'exit 143' TERM
+trap 'exit 130' INT
+export TMPDIR="$work" CUDA_CACHE_PATH="$work/cuda-cache"
+cp -Rp \
     "$checkout/Makefile" \
     "$checkout/make" \
     "$checkout/pyproject.toml" \
     "$checkout/src" \
-    "$checkout/extensions" \
     "$checkout/tests" \
     "$checkout/python" \
     "$checkout/scripts" \
     "$checkout/examples" \
     "$work/"
 cd "$work"
-export PYTHONPATH="$PWD/python:${PYTHONPATH:-}"
-build_id=$(find Makefile make src extensions -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
+export PYTHONPATH="$PWD/python:$PWD/tests/python:${PYTHONPATH:-}"
+export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:-} -c pyproject.toml --rootdir=. --confcutdir=."
+build_id=$(find Makefile make src -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
 
 printf 'GPU checks for Slurm job %s, source %s\n' "$SLURM_JOB_ID" "$build_id"
 
 case "$mode" in
-    all) suites=(check-models check-gpu check-gpu-memcheck check-multi-gpu) ;;
-    single) suites=(check-models check-gpu check-gpu-memcheck) ;;
+    all) suites=(check-models check-gpu-with-bindings check-gpu-memcheck check-multi-gpu) ;;
+    single) suites=(check-models check-gpu-with-bindings check-gpu-memcheck) ;;
     kernels) suites=(check-models) ;;
     *) echo "Usage: sbatch scripts/arc/check_gpu.sbatch [all|single|kernels]" >&2; exit 2 ;;
 esac
+
+# Poller submissions may inherit a bare login Python. Use the same interpreter
+# for pytest and the extension headers, without installing into the login env.
+select_python() {
+    local candidate
+    local -a candidates
+    if [[ -n ${PYTHON:-} ]]; then
+        candidates=("$PYTHON")
+    else
+        mapfile -t candidates < <(type -aP python3)
+        candidates+=("$checkout/.venv/bin/python")
+    fi
+    for candidate in "${candidates[@]}"; do
+        if "$candidate" -c 'import sys, numpy, pytest, yaml
+sys.exit(sys.version_info < (3, 10) or pytest.version_tuple < (8,))' 2>/dev/null; then
+            export PYTHON="$candidate"
+            return
+        fi
+    done
+
+    echo "Creating a job-local test environment. For offline jobs, export PYTHON with .[test] installed."
+    "${PYTHON:-python3}" -m venv "$work/.venv"
+    export PYTHON="$work/.venv/bin/python"
+    "$PYTHON" -m pip install -q '.[test]'
+}
+select_python
+echo "GPU check Python: $PYTHON"
 
 jobs=${SLURM_CPUS_PER_TASK:-1}
 for precision in fp64 fp32; do

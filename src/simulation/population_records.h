@@ -1,8 +1,8 @@
 #pragma once
 
-#include "cell.h"
-#include "cell/biology.h"
-#include "limits.h"
+#include "simulation/cell/types.h"
+#include "simulation/cell/fate/cycle/growth.h"
+#include "simulation/limits.h"
 
 #include <algorithm>
 #include <vector>
@@ -33,7 +33,6 @@ struct resident_type
     real polarity, adhesion, repulsion, relative_reach;
     real transform_target_fluid, transform_target_nuclear, transform_target_ratio;
     real damage, damage_rate, repair_rate, default_elapsed;
-    real secretion[resident_max_substrates];
     real death_rates[resident_death_models];
     unsigned int first_rule, last_rule;
     unsigned int live_phase;
@@ -46,7 +45,7 @@ struct resident_type
     hypoxia_response hypoxia;
     real matrix_guidance;
     bool motile, wall, asymmetric;
-    bool deferred_motility : 1;
+    bool : 1;
     bool observes_contacts : 1;
     bool apoptosis_first : 1;
     bool share_voxel_response : 1;
@@ -60,7 +59,7 @@ struct resident_type
 
 struct resident_substrate
 {
-    real uptake, saturation, export_rate;
+    real uptake, saturation, export_rate, secretion;
 };
 
 using resident_type_index = std::uint16_t;
@@ -69,6 +68,7 @@ struct scheduled_cell
 {
     coordinate position[3];
     resident_type_index type;
+    real total_volume{};
 };
 
 struct resident_cell_attributes
@@ -83,8 +83,9 @@ struct resident_cell_attributes
     bool outside : 1;
     bool divide : 1;
     bool remove : 1;
-    bool motility_suppressed : 1;
-    bool exchange_pending : 1;
+    // Keep the checkpoint bit position of attack_stop_pending.
+    bool : 1;
+    bool : 1;
     bool attack_stop_pending : 1;
 };
 
@@ -98,7 +99,6 @@ struct resident_cell : resident_cell_attributes
     real bias_direction[3];
     real orientation[3];
     real pressure;
-    real secretion[resident_max_substrates];
     real death_rates[resident_death_models];
     unsigned int substrate_profile, affinity_profile;
     unsigned int attachment_limit;
@@ -125,10 +125,10 @@ struct resident_attack_state
     cell_slot target;
 };
 
-static_assert(sizeof(resident_type) == (sizeof(real) == 4 ? 360 : 600));
-static_assert(sizeof(resident_cell) == (sizeof(real) == 4 ? 216 : 392));
+static_assert(sizeof(resident_type) == (sizeof(real) == 4 ? 328 : 536));
+static_assert(sizeof(resident_cell) == (sizeof(real) == 4 ? 184 : 328));
 static_assert(sizeof(resident_death) == (sizeof(real) == 4 ? 36 : 64));
 static_assert(sizeof(resident_phase) == (sizeof(real) == 4 ? 20 : 32));
-static_assert(sizeof(resident_substrate) == 3 * sizeof(real));
+static_assert(sizeof(resident_substrate) == 4 * sizeof(real));
 static_assert(sizeof(resident_attack_state) == 2 * sizeof(real) + std::max(sizeof(real), sizeof(cell_slot)));
 } // namespace BioFVM

@@ -6,7 +6,7 @@
 #include <algorithm>
 #include <memory>
 #include "components/batches.h"
-#include "simulation/field/exchange.h"
+#include "simulation/field/device/boundary/exchange.h"
 
 #include <vector>
 #include <cmath>

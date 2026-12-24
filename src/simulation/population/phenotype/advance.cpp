@@ -1,5 +1,5 @@
 #include "simulation/population/phases.h"
-#include "simulation/population/lifecycle.h"
+#include "simulation/population/lifecycle/commit.h"
 #include "phenotype_dispatch.h"
 #include "gpu/algorithms.h"
 
@@ -9,12 +9,6 @@ namespace BioFVM
 {
 gpu_resident_cells::gpu_resident_cells(gpu_field& source) : field(source), columns(source.devices) {}
 gpu_resident_cells::~gpu_resident_cells() = default;
-
-void configure_resident_extensions(gpu_resident_cells& p, const extensions::Plan& plan)
-{
-    if (plan.configuration)
-        p.extensions = std::make_unique<extensions::Devices>(*plan.configuration);
-}
 
 void advance_phenotype(gpu_resident_cells& p, real phenotype_dt, real time)
 {

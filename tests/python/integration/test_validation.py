@@ -599,25 +599,13 @@ def test_rule_aliases_share_one_target(tmp_path):
     assert "Duplicate signal nutrient for behavior cycle entry" in result.stderr
 
 
-@pytest.mark.parametrize(
-    "key,value",
-    [
-        ("exchange_after_kill", "gradual"),
-        ("direction_distribution", "uniform"),
-        ("max_motile_occupancy", "0"),
-        ("max_motile_occupancy", "-1"),
-    ],
-)
-def test_invalid_glioblastoma_options(tmp_path, key, value):
-    prepare(tmp_path / INPUTS)
-    model = tmp_path / "invalid.yaml"
-    config = yaml.load(GLIOBLASTOMA.read_text(), Loader=yaml.BaseLoader)
-    extension = config["extensions"]["glioblastoma"]
-    section = extension["tumor"] if key == "exchange_after_kill" else extension["car_t_cells"][0]
-    section[key] = value
-    model.write_text(yaml.safe_dump(config, sort_keys=False))
-    result = validate("--validate", model, cwd=tmp_path)
-    assert result.returncode != 0 and key in result.stderr, result
+def test_removed_extension_is_rejected(tmp_path):
+    model = tmp_path / "removed.yaml"
+    config = yaml.safe_load(SOURCE.read_text())
+    config["extensions"] = {"custom": {}}
+    model.write_text(yaml.safe_dump(config))
+    result = validate("--validate", model)
+    assert result.returncode != 0 and "extensions have been removed" in result.stderr
 
 
 def test_imported_overrides_cannot_write_a_snapshot(tmp_path):

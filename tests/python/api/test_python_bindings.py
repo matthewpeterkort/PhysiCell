@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
-from physicell import Model, Snapshot
+from physicell import InitialConditions, Model, Snapshot
 
 ROOT = Path(__file__).resolve().parents[3]
 MODEL = ROOT / "examples/tumor_immune/model.yaml"
@@ -194,7 +194,6 @@ class TestPythonBindings:
         directory = tmp_path
         fixture = ROOT / "tests/fixtures/growing"
         config = yaml.safe_load((fixture / "model.yaml").read_text())
-        config["initial_conditions"]["cell_positions"]["folder"] = str(fixture)
         phenotype = config["cell_definitions"][0]["phenotype"]
         phenotype["cycle"]["phase_transition_rates"][0]["value"] = 1.0
         phenotype["motility"]["options"]["enabled"] = True
@@ -274,14 +273,9 @@ class TestPythonBindings:
             "x,y,z,type,damage rate\n10,10,0,tumor,0.2\n20,20,0,tumor,0.8\n40,40,0,t_cell,0.4\n",
             encoding="utf-8",
         )
-        model = directory / "model.yaml"
-        model.write_text(
-            MODEL.read_text().replace(
-                'folder: "./config", filename: cells.csv', f'folder: "{directory}", filename: overrides.csv'
-            ),
-            encoding="utf-8",
-        )
-        result = load_model(model).simulate(output_dir=directory / "compact", snapshots=True)
+        model = load_model()
+        model.configure_initial_conditions(InitialConditions(positions=directory / "overrides.csv"))
+        result = model.simulate(output_dir=directory / "compact", snapshots=True)
         snapshot = Snapshot(result.snapshots[0])
         rate = snapshot.cell_column("damage_rate")
         expected = np.array([0.2, 0.8, 0.4], dtype=rate.dtype)
@@ -311,7 +305,7 @@ class TestPythonBindings:
         config["save"]["full_data"]["interval"] = 360
         for axis in "xyz":
             config["domain"].update({f"{axis}_min": -500, f"{axis}_max": 500})
-        config["initial_conditions"]["cell_positions"]["folder"] = str(directory)
+        config["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(directory / "cells.csv"))
         phenotype = config["cell_definitions"][0]["phenotype"]
         phenotype["cycle"]["phase_transition_rates"][0]["value"] = 0.003
         phenotype["death"][0]["death_rate"] = 0.003
@@ -340,7 +334,7 @@ class TestPythonBindings:
         config["overall"]["max_time"] = 0.5
         for axis in "xyz":
             config["domain"].update({f"{axis}_min": -500, f"{axis}_max": 500})
-        config["initial_conditions"]["cell_positions"]["folder"] = str(directory)
+        config["initial_conditions"]["cell_positions"] = dict(enabled=True, filename=str(directory / "cells.csv"))
         cell = config["cell_definitions"][0]
         cell["phenotype"]["cycle"]["phase_transition_rates"][0]["value"] = 0.01
         cell["phenotype"]["death"][0]["death_rate"] = 0.01

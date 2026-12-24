@@ -1,0 +1,95 @@
+"""Check source registration and include boundaries."""
+
+import pytest
+
+from scripts.check_boundaries import includes, source_errors, violations
+
+PRIMITIVE = "simulation/primitives/regulation/response.h"
+STORAGE = "simulation/intracellular/state/resident.h"
+
+
+def test_include_direction(tmp_path):
+    def graph(leaf):
+        for name, text in {
+            PRIMITIVE: leaf,
+            "simulation/precision.h": "#include <limits>",
+            "simulation/primitives/helper.h": f'#include "{STORAGE}"' if "helper.h" in leaf else "",
+            STORAGE: "",
+            "simulation/population/advance.cpp": f'#include "{PRIMITIVE}"',
+        }.items():
+            path = tmp_path / name
+            path.parent.mkdir(exist_ok=True, parents=True)
+            path.write_text(text)
+        return includes(tmp_path)
+
+    valid = graph('#include "simulation/precision.h"')
+    assert not list(violations(valid, {}))
+    for include in (f'"{STORAGE}"', '"../../intracellular/state/resident.h"', '<simulation/primitives/helper.h>'):
+        issues = list(violations(graph(f"#include {include}"), {}))
+        assert any(f"{PRIMITIVE}:1" in issue and STORAGE in issue for issue in issues)
+    assert any("cycle" in issue for issue in violations(graph(f'#include "{PRIMITIVE}"'), {}))
+    assert any("unused" in issue for issue in violations(valid, {("x", "y"): "test"}))
+    with pytest.raises(ValueError, match="Kokkos_Core"):
+        graph("#include <Kokkos_Core.hpp>")
+
+
+def test_field_api_cannot_depend_on_cell_biology():
+    graph = {"simulation/field/device.h": {"simulation/field/device/mesh/fiber.h": 7},
+             "simulation/field/device/mesh/fiber.h": {"simulation/cell/fate/cycle/growth.h": 3}, "simulation/cell/fate/cycle/growth.h": {}}
+    assert any("simulation/field/device.h:7" in error and "field code" in error for error in violations(graph))
+
+
+def test_mechanism_records_cannot_reimport_the_composed_profile():
+    fields = (("simulation/cell/replication/forks/parameters.h", "simulation/intracellular/device/profile.h"),
+              ("simulation/cell/model/fate/apoptosis.h", "simulation/intracellular/model/network.h"))
+    for owner, parent in fields:
+        assert any("composed" in error for error in violations({owner: {parent: 1}, parent: {}}))
+
+
+@pytest.mark.parametrize(("owner", "target", "message"), (
+    ("simulation/intracellular/model/network.h", "simulation/intracellular/input/read.h", "model declarations"),
+    ("simulation/intracellular/device/reaction.h", STORAGE, "local mechanisms"),
+    ("simulation/mechanics/contact/forces.h", "simulation/mechanics/population/contacts/pair_geometry.h", "local mechanisms"),
+    ("simulation/cell/rules/evaluate.h", "simulation/cell/rules/setup/pack.h", "local mechanisms"),
+    ("simulation/cell/metabolism/oxidation.h", "simulation/cell/metabolism/setup/pack.h", "local mechanisms"),
+    (STORAGE, "simulation/intracellular/setup/layout.h", "resident storage"),
+    ("simulation/field/device.h", "simulation/mechanics/motion/movement.h", "field code"),
+))
+def test_mechanism_boundaries_survive_colocation(owner, target, message):
+    bridge = "simulation/precision.h"
+    graph = {owner: {bridge: 1}, bridge: {target: 2}, target: {}}
+    assert any(message in issue and f"{owner}:1" in issue and target in issue for issue in violations(graph))
+
+
+@pytest.mark.parametrize("backend", ("cuda", "sycl"))
+def test_make_must_register_nested_sources_once(backend):
+    host = ["src/simulation/intracellular/input/read_network.cpp", "src/simulation/intracellular/setup/pack_network.cpp",
+            "src/simulation/mechanics/input/read.cpp", "src/simulation/field/setup/pack.cpp",
+            "src/simulation/field/host/mesh.cpp", "src/simulation/population/setup/population.cpp",
+            "src/simulation/cell/metabolism/setup/pack.cpp", "src/simulation/cell/rules/setup/pack.cpp"]
+    device = ["src/simulation/intracellular/population/advance.cpp", "src/simulation/mechanics/population/advance.cpp",
+              "src/simulation/field/device/diffusion/advance.cpp", "src/simulation/population/timestep.cpp",
+              f"src/gpu/{backend}/context.cpp"]
+    other = f"src/gpu/{'sycl' if backend == 'cuda' else 'cuda'}/context.cpp"
+    graph = {source.removeprefix("src/"): {} for source in (*host, *device, other)}
+    assert not list(source_errors(graph, host, device, backend))
+    for sources in ([], host * 2, host + [other]):
+        assert list(source_errors(graph, sources, device, backend))
+    assert list(source_errors(graph, device, host, backend))
+
+
+@pytest.mark.parametrize(("owner", "limit"), [("simulation/new.h", 20), ("simulation/population/state.h", 31)])
+def test_direct_header_dependencies(tmp_path, owner, limit):
+    header = tmp_path / owner
+    header.parent.mkdir(parents=True)
+    dependencies = [tmp_path / f"dep{i}.h" for i in range(limit + 1)]
+    for path in dependencies:
+        path.touch()
+    dependencies[0].write_text(f'#include "{dependencies[-1].name}"')
+    direct = "".join(f'#include "{path.name}"\n' for path in dependencies[:-1])
+    header.write_text(direct + '#include "dep0.h"\n#include <vector>\n')
+    assert not list(violations(includes(tmp_path)))
+    header.write_text(direct + f'#include "{dependencies[-1].name}"')
+    assert list(violations(includes(tmp_path))) == [f"{owner}: {limit + 1} direct project includes (limit {limit})"]
+    header.rename(header.with_suffix(".cpp"))
+    assert not list(violations(includes(tmp_path)))
