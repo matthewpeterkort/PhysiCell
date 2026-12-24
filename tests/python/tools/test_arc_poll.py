@@ -24,14 +24,24 @@ def trusted_pr(**overrides):
 
 
 def test_default_command_uses_the_existing_gpu_check():
-    assert poll.default_command(None, None, None) == ["scripts/arc/check_gpu.sbatch"]
-    assert poll.default_command("single", "gpu", "a40:1") == [
+    args = poll.parse_args(["--once"])
+    assert (args.mode, args.partition, args.gpus) == ("single", "gpu,a100", "1")
+    assert poll.default_command(args.mode, args.partition, args.gpus) == [
         "--partition",
-        "gpu",
+        "gpu,a100",
         "--gpus",
-        "a40:1",
+        "1",
         "scripts/arc/check_gpu.sbatch",
         "single",
+    ]
+    override = poll.parse_args(["--mode", "all", "--partition", "a100", "--gpus", "a100:2"])
+    assert poll.default_command(override.mode, override.partition, override.gpus) == [
+        "--partition",
+        "a100",
+        "--gpus",
+        "a100:2",
+        "scripts/arc/check_gpu.sbatch",
+        "all",
     ]
 
 
@@ -45,6 +55,14 @@ def test_parse_override_accepts_allowlisted_scripts_and_flags():
         "gpu",
         "--gpus",
         "a40:1",
+        "scripts/arc/check_gpu.sbatch",
+        "single",
+    ]
+    assert poll.parse_override("--partition=gpu,a100 --gpus=1 check_gpu.sbatch single") == [
+        "--partition",
+        "gpu,a100",
+        "--gpus",
+        "1",
         "scripts/arc/check_gpu.sbatch",
         "single",
     ]
@@ -181,7 +199,9 @@ def test_failed_job_still_comments_after_the_label_is_removed(monkeypatch, tmp_p
     poll.process_pr(args, OWNER, f"{OWNER}/PhysiCell", {"number": 17})
     assert posted["unlabeled"] is True
     assert "failed" in posted["body"]
-    assert "scripts/arc/check_gpu.sbatch" in posted["body"]
+    assert "scripts/arc/check_gpu.sbatch single" in posted["body"]
+    assert "gpu,a100" in posted["body"]
+    assert "--gpus 1" in posted["body"]
 
 
 def test_process_pr_uses_owner_comment_override(monkeypatch, tmp_path):

@@ -23,9 +23,10 @@ the log tail, scancel and cleanup all run over SSH. The stage directory is
 created under $HOME, or under --remote-stage-dir, so compute nodes can read
 the submitted source. Login-node /tmp is not used.
 
-Default job, matching scripts/arc/check_gpu.sbatch:
+Default job requests one GPU on the first free gpu or a100 partition and
+runs the single-GPU suites:
 
-    sbatch --wait --parsable scripts/arc/check_gpu.sbatch
+    sbatch --wait --parsable --partition gpu,a100 --gpus 1 scripts/arc/check_gpu.sbatch single
 
 Override a single PR with an owner-authored directive in the PR body or in
 the latest owner comment that contains one. Only allowlisted sbatch scripts
@@ -588,9 +589,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=os.environ.get("RUN_ARC_REMOTE_STAGE_DIR", ""),
         help="shared-storage parent for remote stage directories (default: $HOME)",
     )
-    parser.add_argument("--mode", choices=("all", "single", "kernels"), help="default check_gpu.sbatch mode")
-    parser.add_argument("--partition", help="default Slurm partition override")
-    parser.add_argument("--gpus", help="default Slurm GPU request override")
+    parser.add_argument(
+        "--mode",
+        choices=("all", "single", "kernels"),
+        default="single",
+        help="default check_gpu.sbatch mode (default: single)",
+    )
+    parser.add_argument(
+        "--partition",
+        default="gpu,a100",
+        help="default Slurm partition list (default: gpu,a100)",
+    )
+    parser.add_argument("--gpus", default="1", help="default Slurm GPU request (default: 1)")
     parser.add_argument("--tail", type=int, default=40, help="log lines to post (default: 40)")
     args = parser.parse_args(argv)
     if args.interval < 1:

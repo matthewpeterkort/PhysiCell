@@ -66,7 +66,7 @@ To submit those checks from a workstation that has `gh`, `git` and SSH access to
 python3 scripts/arc/poll_run_arc.py --ssh-host <arc-ssh-host> --once
 ```
 
-On an ARC login node with local Slurm tools, omit `--ssh-host`. The script skips forks and other authors, checks out the head SHA in a temporary worktree, and posts the Slurm result on the pull request. An owner can override the default `check_gpu.sbatch` job with an `arc-run:` line or `arc-run` fenced block in the pull request body or an owner comment. The script header lists the accepted syntax.
+On an ARC login node with local Slurm tools, omit `--ssh-host`. The poller default job is `sbatch --partition=gpu,a100 --gpus=1 scripts/arc/check_gpu.sbatch single`, so Slurm can start on the first free A40 or A100. Override `--partition`, `--gpus` or `--mode` on the command line, or with an `arc-run:` line or `arc-run` fenced block in the pull request body or an owner comment. The script skips forks and other authors, checks out the head SHA in a temporary worktree, and posts the Slurm result on the pull request. The script header lists the accepted syntax.
 
 For a CUDA change, paste the final `GPU_CHECK` line, suite mode and slot width into the PR. Only exit code zero passes. Pair the result with the exact tested source. On Linux reproduce the source hash with the same command as the script.
 
