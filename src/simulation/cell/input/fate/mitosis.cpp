@@ -1,23 +1,15 @@
+#include "io/input/model_fields.h"
 #include "simulation/intracellular/input/read.h"
 #include "simulation/intracellular/device/index.h"
 
-#include <algorithm>
-#include <cmath>
-#include <initializer_list>
-#include <memory>
-#include <limits>
-#include <set>
 #include <stdexcept>
-#include <string_view>
+#include <string>
 
 namespace PhysiCell::chemistry_input
 {
 Mitotic_Progression_Config read_mitosis(Config_Node item)
 {
-    keys(item, {"phase", "reference_units", "attachment_per_min", "detachment_per_min",
-                "merotelic_probability", "correction_per_min", "nondisjunction_probability",
-                "daughter_gain_probability", "cytokinesis_failure_probability", "slippage",
-                "attachment_regulators", "merotely_regulators", "correction_regulators", "failure_regulators"});
+    item.check_keys(model_fields::Mitosis, "mitosis");
     Mitotic_Progression_Config result;
     item.require("phase");
     result.phase = integer(item, "phase", 0, 255);
@@ -42,7 +34,7 @@ Mitotic_Progression_Config read_mitosis(Config_Node item)
     result.failure_regulators = read_regulators(item.get("failure_regulators"));
     if (const auto slip = item.get("slippage"))
     {
-        keys(slip, {"cyclin", "below_mM"});
+        slip.check_keys(model_fields::MitoticSlippage, "mitotic slippage");
         result.cyclin = name(slip, "cyclin");
         result.slip_below_mM = required_rate(slip, "below_mM");
         if (result.slip_below_mM == 0)

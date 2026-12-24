@@ -1,14 +1,12 @@
+#include "io/input/model_fields.h"
 #include "simulation/intracellular/input/read.h"
 #include "simulation/intracellular/device/index.h"
 
-#include <algorithm>
 #include <cmath>
-#include <initializer_list>
-#include <memory>
 #include <limits>
-#include <set>
+#include <optional>
 #include <stdexcept>
-#include <string_view>
+#include <string>
 
 namespace PhysiCell::chemistry_input
 {
@@ -16,7 +14,7 @@ void read_response(Config_Node node, Replication_Forks_Config& result)
 {
     if (auto route = node.get("polymerase"))
     {
-        keys(route, {"enzyme", "nucleotide_km_mM", "analog_km_mM", "nucleotide_kcat_per_min", "analog_kcat_per_min"});
+        route.check_keys(model_fields::ForkPolymerase, "fork polymerase");
         result.polymerase = Fork_Polymerase_Config{
             name(route, "enzyme"), required_rate(route, "nucleotide_km_mM"), required_rate(route, "analog_km_mM"),
             required_rate(route, "nucleotide_kcat_per_min"), required_rate(route, "analog_kcat_per_min")};
@@ -26,7 +24,7 @@ void read_response(Config_Node node, Replication_Forks_Config& result)
     }
     if (auto route = node.get("tolerance"))
     {
-        keys(route, {"polymerase", "bound_polymerase", "recruitment_per_mM_min", "release_per_min", "tract_bp", "speed_bp_per_min", "regulators", "extension_regulators", "handoff_per_mM_min"});
+        route.check_keys(model_fields::ForkTolerance, "fork tolerance");
         auto& c = result.tolerance.emplace();
         c.polymerase = name(route, "polymerase");
         c.bound_polymerase = name(route, "bound_polymerase");
@@ -45,7 +43,7 @@ void read_response(Config_Node node, Replication_Forks_Config& result)
     }
     if (auto route = node.get("repriming"))
     {
-        keys(route, {"primase", "fill_enzyme", "recruitment_per_mM_min", "gap_bp", "fill_bp_per_min", "exit_policy", "regulators"});
+        route.check_keys(model_fields::ForkRepriming, "fork repriming");
         auto& c = result.repriming.emplace();
         c.primase = name(route, "primase");
         c.fill_enzyme = name(route, "fill_enzyme");
@@ -59,7 +57,7 @@ void read_response(Config_Node node, Replication_Forks_Config& result)
     }
     if (auto route = node.get("termination"))
     {
-        keys(route, {"extension_nt", "extension_per_min"});
+        route.check_keys(model_fields::ForkTermination, "fork termination");
         route.require("extension_nt");
         result.termination = Fork_Termination_Config{
             integer(route, "extension_nt", 0, 1), required_rate(route, "extension_per_min")};
@@ -68,14 +66,14 @@ void read_response(Config_Node node, Replication_Forks_Config& result)
     }
     if (auto route = node.get("cleavage"))
     {
-        keys(route, {"nuclease", "rate_per_mM_min", "turnover_per_min", "regulators"});
+        route.check_keys(model_fields::ForkCleavage, "fork cleavage");
         if (!node.get("remodeling")) throw std::invalid_argument("Cleavage requires remodeled forks");
         result.cleavage = Fork_Cleavage_Config{name(route, "nuclease"), required_rate(route, "rate_per_mM_min"),
             required_rate(route, "turnover_per_min"), read_regulators(route.get("regulators"))};
     }
     if (auto route = node.get("remodeling"))
     {
-        keys(route, {"remodeler", "restorer", "protector", "bound_protector", "nuclease", "energy_pool", "spent_energy_pool", "reversal_per_mM_min", "restore_per_mM_min", "binding_per_mM_min", "release_per_min", "collapse_per_min", "degradation_bp_per_min", "accessible_bp", "atp_per_reversal", "atp_per_restoration", "nuclease_turnover_per_min", "obstruction", "products", "regulators"});
+        route.check_keys(model_fields::ForkRemodeling, "fork remodeling");
         auto& c = result.remodeling.emplace();
         c.remodeler = name(route, "remodeler");
         c.restorer = name(route, "restorer");
@@ -110,14 +108,7 @@ void read_response(Config_Node node, Replication_Forks_Config& result)
 
 Replication_Forks_Config read_forks(Config_Node node)
 {
-    keys(node, {"entry_phase", "licensed_origins", "initial_fired_origins", "licensing_kinase", "early_kinase",
-                "late_kinase", "template_bp", "nucleotides_per_bp", "speed_bp_per_min",
-                "phosphorylation_per_mM_min", "dephosphorylation_per_min", "initial_phosphorylated",
-                "early_firing_per_mM_min", "late_firing_per_mM_min", "stall_per_min", "stall_per_analog",
-                "restart_per_min", "collapse_per_min", "bp_per_collapse", "gap_fill_bp_per_min", "daughter_fraction",
-                "origin_licensing", "firing_regulators", "max_concurrent_forks", "additional_nucleotides_per_bp",
-                "restart_regulators", "collapse_regulators", "recovery", "dormant_origins", "label_at_min",
-                "tolerance", "repriming", "remodeling", "cleavage", "termination", "polymerase"});
+    node.check_keys(model_fields::ReplicationForks, "replication forks");
     node.require("entry_phase");
     node.require("stall_per_min");
     node.require("restart_per_min");
@@ -138,7 +129,7 @@ Replication_Forks_Config read_forks(Config_Node node)
     if (node.get("label_at_min")) result.label_at_min = number(node, "label_at_min");
     if (const auto dormant = node.get("dormant_origins"))
     {
-        keys(dormant, {"kinase", "sites_per_stalled_fork", "firing_per_mM_min", "regulators"});
+        dormant.check_keys(model_fields::DormantOrigins, "dormant origins");
         result.dormant_origins = Dormant_Origin_Config{
             name(dormant, "kinase"), number(dormant, "sites_per_stalled_fork"),
             number(dormant, "firing_per_mM_min"), read_regulators(dormant.get("regulators"))};
@@ -147,8 +138,7 @@ Replication_Forks_Config read_forks(Config_Node node)
     }
     if (const auto recovery = node.get("recovery"))
     {
-        keys(recovery, {"shortage_restart_per_min", "shortage_collapse_per_min", "analog_repair_per_min",
-                        "analog_collapse_per_min", "excised_analog", "repair_regulators"});
+        recovery.check_keys(model_fields::ForkRecovery, "fork recovery");
         recovery.require("shortage_restart_per_min");
         result.recovery = Fork_Recovery_Config{
             std::string(recovery.get("excised_analog").as_string()),
@@ -170,7 +160,7 @@ Replication_Forks_Config read_forks(Config_Node node)
         throw std::invalid_argument("Fork capacity must support a pair and all initially fired origins");
     if (const auto loading = node.get("origin_licensing"))
     {
-        keys(loading, {"free_helicase", "loaded_helicase", "helicases_per_origin", "minimum_loaded_origins", "limit_loading"});
+        loading.check_keys(model_fields::OriginLicensing, "origin licensing");
         loading.require("minimum_loaded_origins");
         result.origin_licensing = Origin_Licensing_Config{
             name(loading, "free_helicase"), name(loading, "loaded_helicase"),

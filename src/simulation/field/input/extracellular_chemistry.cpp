@@ -1,4 +1,5 @@
 #include "extracellular_chemistry.h"
+#include "io/input/model_fields.h"
 #include "io/input/yaml_config.h"
 #include "simulation/field/host/microenvironment.h"
 
@@ -8,20 +9,12 @@
 #include <numeric>
 #include <set>
 #include <stdexcept>
-#include <string_view>
 
 namespace PhysiCell
 {
 namespace
 {
 using inventory = std::map<std::string, double>;
-
-void check_keys(Config_Node row, std::initializer_list<std::string_view> keys)
-{
-    for (const auto& [key, _] : row.members())
-        if (std::find(keys.begin(), keys.end(), key) == keys.end())
-            throw std::invalid_argument("Unknown extracellular chemistry setting " + key);
-}
 
 double nonnegative(Config_Node row, const char* key)
 {
@@ -79,7 +72,7 @@ void append_capacity(Config_Node row, const BioFVM::fluid_program& fluid,
 void configure_extracellular_chemistry(Config_Node node, BioFVM::Microenvironment& field)
 {
     if (!node) return;
-    check_keys(node, {"substeps", "inventories", "binding", "adsorption", "conversions"});
+    node.check_keys(model_fields::ExtracellularChemistry, "extracellular chemistry");
     auto& fluid = field.options.fluid;
     auto& out = fluid.chemistry;
     const auto substeps = node.require("substeps").as_int();
@@ -117,7 +110,7 @@ void configure_extracellular_chemistry(Config_Node node, BioFVM::Microenvironmen
     };
     for (const auto row : node.get("binding").items())
     {
-        check_keys(row, {"name", "solute", "partner", "complex", "association_per_mM_min", "dissociation_per_min"});
+        row.check_keys(model_fields::MobileBinding, "extracellular chemistry");
         const auto a = find(row.require("solute").as_string());
         const auto b = find(row.require("partner").as_string());
         const auto c = find(row.require("complex").as_string());
@@ -131,7 +124,7 @@ void configure_extracellular_chemistry(Config_Node node, BioFVM::Microenvironmen
     }
     for (const auto row : node.get("conversions").items())
     {
-        check_keys(row, {"name", "reactant", "products", "rate_per_min"});
+        row.check_keys(model_fields::ExtracellularConversion, "extracellular chemistry");
         const auto source = find(row.require("reactant").as_string());
         const auto start = out.products.size();
         inventory formed;
@@ -150,8 +143,7 @@ void configure_extracellular_chemistry(Config_Node node, BioFVM::Microenvironmen
     }
     for (const auto row : node.get("adsorption").items())
     {
-        check_keys(row, {"name", "solute", "capacity_fmol", "capacity_fmol_per_um2", "site_weights",
-                         "initial_occupancy", "association_per_mM_min", "dissociation_per_min", "loss_per_min"});
+        row.check_keys(model_fields::SurfaceBinding, "extracellular chemistry");
         append_capacity(row, fluid, plane, out);
         out.adsorption.push_back({find(row.require("solute").as_string()), nonnegative(row, "association_per_mM_min"),
                                   nonnegative(row, "dissociation_per_min"), nonnegative(row, "loss_per_min")});

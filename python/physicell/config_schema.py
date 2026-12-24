@@ -8,9 +8,6 @@ from pathlib import PurePath
 
 from jsonschema import Draft7Validator, validators
 
-_SCHEMA_FILES = tuple(f"{name}-v1.schema.json" for name in (
-    "chemistry", "experiment", "expression", "metabolism", "model", "plates", "profile", "well",
-))
 _ConfigValidator = validators.extend(
     Draft7Validator,
     type_checker=Draft7Validator.TYPE_CHECKER.redefine_many({
@@ -21,9 +18,9 @@ _ConfigValidator = validators.extend(
 )
 
 
-def _local_refs(value, source):
+def _local_refs(value, source, schemas):
     if isinstance(value, list):
-        return [_local_refs(item, source) for item in value]
+        return [_local_refs(item, source, schemas) for item in value]
     if not isinstance(value, dict):
         return value
     result = {}
@@ -31,19 +28,20 @@ def _local_refs(value, source):
         if key == "$ref":
             target, _, pointer = item.partition("#")
             target = target or source
-            if target not in _SCHEMA_FILES:
+            if target not in schemas:
                 raise ValueError(f"Unknown configuration schema reference {target!r}")
             result[key] = f"#/definitions/{target}{pointer}"
         else:
-            result[key] = _local_refs(item, source)
+            result[key] = _local_refs(item, source, schemas)
     return result
 
 
 @cache
 def _schemas():
     directory = files("physicell").joinpath("schemas")
-    return {name: _local_refs(json.loads(directory.joinpath(name).read_text(encoding="utf-8")), name)
-            for name in _SCHEMA_FILES}
+    schemas = {path.name: path for path in directory.iterdir() if path.name.endswith("-v1.schema.json")}
+    return {name: _local_refs(json.loads(path.read_text(encoding="utf-8")), name, schemas)
+            for name, path in schemas.items()}
 
 
 @cache

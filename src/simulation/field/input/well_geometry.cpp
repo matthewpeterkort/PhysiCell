@@ -1,4 +1,5 @@
 #include "well_geometry.h"
+#include "io/input/model_fields.h"
 #include "io/input/yaml_config.h"
 #include "simulation/field/host/microenvironment.h"
 
@@ -26,9 +27,11 @@ void configure_well_geometry(Config_Node geometry, BioFVM::Microenvironment& fie
     {
         const std::string_view kind = geometry.require("shape").as_string();
         if (kind != "disk" && kind != "measured") throw std::invalid_argument("Unknown well geometry shape");
-        for (const auto& [key, _] : geometry.members())
-            if (key != "shape" && (kind == "disk" ? key != "center_um" && key != "radius_um" : key != "depths_um"))
-                throw std::invalid_argument("Unknown well geometry setting " + key);
+        geometry.check_keys(model_fields::WellGeometry, "well geometry");
+        if (kind == "disk" && geometry.get("depths_um"))
+            throw std::invalid_argument("Disk geometry cannot specify measured depths_um");
+        if (kind == "measured" && (geometry.get("center_um") || geometry.get("radius_um")))
+            throw std::invalid_argument("Measured geometry cannot specify disk center_um or radius_um");
         if (std::abs(box[3] - box[0] - nx * mesh.dx) > mesh.dx * 1e-8 ||
             std::abs(box[4] - box[1] - ny * mesh.dy) > mesh.dy * 1e-8)
             throw std::invalid_argument("Well geometry needs whole lateral voxels");

@@ -1,11 +1,26 @@
 import json
 from dataclasses import fields, is_dataclass
+from inspect import signature
 from pathlib import Path
 
 import yaml
 from jsonschema import Draft7Validator
 
 ROOT = Path(__file__).resolve().parents[3]
+
+
+def test_phenotype_controls_are_editable_and_have_a_schema():
+    from physicell import CellType, Phenotype
+
+    model = json.loads((ROOT / "python/physicell/schemas/model-v1.schema.json").read_text())
+    groups = model["definitions"]["phenotype"]["properties"]
+    controls = {item.name for item in fields(Phenotype) if item.init}
+    assert controls == set(signature(CellType.configure).parameters) - {"self"}
+    assert controls <= groups.keys()
+    for key, group in groups.items():
+        assert {"$ref", "properties", "items"} & group.keys(), (
+            f"phenotype.{key} accepts arbitrary input. Define its fields and native reader or remove it."
+        )
 
 
 def test_plate_schema_accepts_flat_well_examples_and_rejects_misspelled_cell_field():

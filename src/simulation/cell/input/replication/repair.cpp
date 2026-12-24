@@ -1,23 +1,16 @@
+#include "io/input/model_fields.h"
 #include "simulation/intracellular/input/read.h"
 #include "simulation/intracellular/device/index.h"
 
-#include <algorithm>
-#include <cmath>
-#include <initializer_list>
-#include <memory>
-#include <limits>
 #include <set>
 #include <stdexcept>
-#include <string_view>
+#include <string>
 
 namespace PhysiCell::chemistry_input
 {
 DNA_Damage_Config read_damage(Config_Node node, bool named)
 {
-    keys(node, {"initial_lesions", "lesions_per_min", "repair_per_min", "daughter_fraction",
-                "synthesis_lesions_per_fmol", "analog_lesions_per_fmol", "shortage_lesions_per_fmol",
-                "induction_regulators", "repair_regulators", "lesion_class", "lesions_per_collapse",
-                "lesions_per_cleavage", "repair_routes"});
+    node.check_keys(model_fields::LesionClass, "lesion class");
     DNA_Damage_Config result{
         number(node, "initial_lesions"), number(node, "lesions_per_min"), number(node, "repair_per_min"),
         number(node, "daughter_fraction", 0.5), number(node, "synthesis_lesions_per_fmol"),
@@ -34,8 +27,7 @@ DNA_Damage_Config read_damage(Config_Node node, bool named)
         std::set<std::string> routes;
         for (auto row : node.get("repair_routes").items())
         {
-            keys(row, {"name", "enzyme", "rate_per_min", "turnover_per_min", "phase", "regulators",
-                       "energy_pool", "spent_energy_pool", "energy_per_lesion"});
+            row.check_keys(model_fields::LesionRepair, "lesion repair");
             auto& route = result.routes.emplace_back();
             route.name = name(row, "name");
             route.enzyme = name(row, "enzyme");

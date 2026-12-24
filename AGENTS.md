@@ -16,6 +16,6 @@ Run `make lint` with the test dependencies installed. Choose the smallest behavi
 
 | Rule | Enforcement |
 | --- | --- |
-| One config per experiment with named variants. Keep kinetic inputs editable. | [Experiment lint](scripts/check_experiments.py) and [override tests](tests/python/tools/test_study_config.py) |
-| Keep public fields, generated native tables and YAML records in sync. | [Schema checks](tests/python/tools/test_config_schema.py), [generator](scripts/generate_config_fields.py) and [CLI validation](tests/python/integration/test_validation.py) |
+| Use one config per experiment, share test inputs under `tests/fixtures/` and keep kinetics editable. | [Experiment lint](scripts/check_experiments.py) and [override tests](tests/python/tools/test_study_config.py) |
+| Share accepted settings between Python and C++ and reject unknown controls. | [Schema checks](tests/python/tools/test_config_schema.py), [generated fields](scripts/generate_config_fields.py) and [CLI validation](tests/python/integration/test_validation.py) |
 | Keep mechanisms independent of orchestration and GPU vendor code. | [Include checks](scripts/check_boundaries.py) and [GPU boundaries](tests/python/tools/test_gpu_boundaries.py) |

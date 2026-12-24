@@ -24,6 +24,16 @@ Resume requires the same record and unchanged input file. A literal filename
 containing `#` takes precedence. Study recipes that generate cell positions
 still need their preparation step.
 
+## Check phenotype settings
+
+Both `Model.from_yaml` and `project_gpu --validate` reject unknown phenotype
+sections. Earlier versions accepted several names without using them. Move
+`growth_control` to `growth`, `hypoxia_response` to `adaptation` and
+`contact_guidance` to `matrix_response`. Remove `phenotype.geometry`. The
+engine derives cell geometry from volume. Use `phenotype.spreading` for
+the plate footprint. Validate the updated model before comparing runs
+because a previously ignored setting can now affect the simulation.
+
 ## Convert an XML model
 
 Use `Model.from_xml(path)` to import XML in [Python](user-guide.md#simulate-a-model). To produce a standalone YAML file, use the converter script.

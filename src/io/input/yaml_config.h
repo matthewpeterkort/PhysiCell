@@ -1,7 +1,8 @@
 #pragma once
 
-#include <memory>
 #include <cstddef>
+#include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,6 +22,8 @@ public:
 
     Config_Node get(std::string_view key) const;
     Config_Node require(std::string_view key) const;
+    void check_keys(std::span<const std::string_view> allowed, std::string_view section,
+                    std::string_view context = {}) const;
     std::vector<Config_Node> items() const;
     std::vector<std::pair<std::string, Config_Node>> members() const;
 

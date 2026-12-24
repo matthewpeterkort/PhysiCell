@@ -2,6 +2,7 @@
 
 #include <yaml.h>
 
+#include <algorithm>
 #include <charconv>
 #include <cerrno>
 #include <cmath>
@@ -156,6 +157,18 @@ Config_Node Config_Node::require(std::string_view key) const
         return field;
     throw std::invalid_argument((index_ ? location() : "YAML configuration") +
                                 ": missing required field " + std::string(key));
+}
+
+void Config_Node::check_keys(std::span<const std::string_view> allowed, std::string_view section,
+                             std::string_view context) const
+{
+    for (const auto& [key, value] : members())
+    {
+        if (std::find(allowed.begin(), allowed.end(), key) != allowed.end()) continue;
+        auto message = value.location() + ": Unknown " + std::string(section) + " setting " + key;
+        if (!context.empty()) message += " for " + std::string(context);
+        throw std::invalid_argument(message);
+    }
 }
 
 std::vector<Config_Node> Config_Node::items() const

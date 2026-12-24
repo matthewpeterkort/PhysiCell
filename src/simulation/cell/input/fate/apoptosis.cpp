@@ -1,12 +1,9 @@
+#include "io/input/model_fields.h"
 #include "simulation/intracellular/input/read.h"
 #include "simulation/intracellular/device/index.h"
 
-#include <algorithm>
-#include <cmath>
 #include <initializer_list>
-#include <memory>
-#include <limits>
-#include <set>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
 
@@ -14,10 +11,7 @@ namespace PhysiCell::chemistry_input
 {
 Intrinsic_Apoptosis_Config read_apoptosis(Config_Node node)
 {
-    keys(node, {"pore", "mitochondrial_c", "cytosolic_c", "apaf", "loaded_apaf", "pro9", "active9", "pro3", "active3",
-                "mitochondrial_fraction", "cytosolic_fraction", "conductance_um3_per_pore_min",
-                "assembly_per_mM_min", "activation9_per_mM_min", "activation3_per_mM_min", "apaf_subunits",
-                "cleavage_target", "target_sites", "cleavage_per_mM_min", "mode", "pore_counting", "caspase9_timer"});
+    node.check_keys(model_fields::IntrinsicApoptosis, "intrinsic apoptosis");
     for (const auto key : {"conductance_um3_per_pore_min", "assembly_per_mM_min", "activation9_per_mM_min",
                            "activation3_per_mM_min", "cleavage_per_mM_min"})
         node.require(key);
@@ -38,7 +32,7 @@ Intrinsic_Apoptosis_Config read_apoptosis(Config_Node node)
         counting == "stochastic" ? Pore_Counting::stochastic : Pore_Counting::continuous, std::nullopt};
     if (const auto timer = node.get("caspase9_timer"))
     {
-        keys(timer, {"released9", "release_per_min"});
+        timer.check_keys(model_fields::Caspase9Timer, "caspase-9 timer");
         result.caspase9_timer = Caspase9_Timer_Config{name(timer, "released9"), number(timer, "release_per_min")};
         if (!result.caspase9_timer->release_per_min)
             throw std::invalid_argument("Caspase-9 timer requires a positive release rate");

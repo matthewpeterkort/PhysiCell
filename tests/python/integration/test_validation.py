@@ -208,6 +208,27 @@ def test_models(model, tmp_path):
     assert not output.exists()
 
 
+@pytest.mark.parametrize(("field", "change"), [
+    ("growth_control", {"growth_control": {"crowding": {"half_response": 2}}}),
+    ("hypoxia_response", {"hypoxia_response": {"initial": 0.4}}),
+    ("contact_guidance", {"contact_guidance": {"strength": 0.7}}),
+    ("geometry", {"geometry": {"radius": 10}}),
+    ("powre", {"growth": {"crowding": {"half_response": 2, "powre": 3}}}),
+    ("soruce", {"growth": {"nutrient": {"substrate": "glucose", "half_response": 1, "soruce": "uptake"}}}),
+    ("inital", {"adaptation": {"oxygen": "oxygen", "threshold": 1, "induction_time": 2,
+                               "recovery_time": 3, "inital": 0.5}}),
+])
+def test_unrecognized_phenotype_controls_cannot_pass_silently(tmp_path, field, change):
+    settings = yaml.safe_load(METABOLISM.read_text())
+    settings["cell_definitions"][0]["phenotype"].update(change)
+    path = tmp_path / "model.yaml"
+    path.write_text(yaml.safe_dump(settings))
+    with pytest.raises(ValueError, match=field):
+        Model.from_yaml(path)
+    result = validate("--validate", path)
+    assert result.returncode == 1 and field in result.stderr, result.stderr
+
+
 @pytest.mark.parametrize(("change", "error"), [
     ({"substrate": "unknown"}, "Unknown metabolic substrate"),
     ({"substrate": "oxygen"}, "Duplicate metabolic uptake"),

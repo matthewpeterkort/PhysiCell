@@ -3,12 +3,12 @@
 import argparse
 import json
 from pathlib import Path
+from textwrap import fill
 
 ROOT = Path(__file__).resolve().parents[1]
 SCHEMA = Path("python/physicell/schemas/plates-v1.schema.json")
 PYTHON = Path("python/physicell/_plate_fields.py")
 CPP = Path("src/simulation/population/input/plate_fields.h")
-MODEL_SCHEMA = SCHEMA.with_name("model-v1.schema.json")
 MODEL_CPP = Path("src/io/input/model_fields.h")
 
 
@@ -39,31 +39,21 @@ def field_tables():
 
 
 def model_header():
-    groups = {
-        MODEL_SCHEMA: ("settings", "domain", "overall", "save", "fullData", "options", "microenvironment",
-                       "fieldOptions", "substrate", "physical", "fixedBoundary", "finiteVoronoi", "basalFibers",
-                       "sheetAnchorage"),
-        MODEL_SCHEMA.with_name("chemistry-v1.schema.json"): (
-            "IntracellularChemistry", "IntracellularSpecies", "DivisionPartition", "GeneExpression",
-            "IntracellularReaction", "ChromatinLocus",
-        ),
-        MODEL_SCHEMA.with_name("expression-v1.schema.json"): (
-            "ProteinSynthesis", "ProteinProduction", "TranslationActivity",
-        ),
-        MODEL_SCHEMA.with_name("metabolism-v1.schema.json"): ("Metabolism",),
-    }
     lines = [
         "// Generated from the native configuration schemas. Run scripts/generate_config_fields.py to update.",
         "#pragma once", "", "#include <array>", "#include <string_view>", "",
         "namespace PhysiCell::model_fields", "{",
     ]
-    for schema, names in groups.items():
-        definitions = json.loads((ROOT / schema).read_text())["definitions"]
-        for name in names:
-            keys = definitions[name]["properties"]
+    for group in ("model", "chemistry", "expression", "metabolism", "well"):
+        schema = ROOT / SCHEMA.with_name(f"{group}-v1.schema.json")
+        for name, record in json.loads(schema.read_text())["definitions"].items():
+            if not record.get("properties") or record.get("additionalProperties") is not False:
+                continue
+            keys = record["properties"]
             lines.append(f"inline constexpr std::array<std::string_view, {len(keys)}> {name}{{")
-            lines.extend(f"    {json.dumps(key)}," for key in keys)
-            lines.append("};")
+            values = ", ".join(json.dumps(key) for key in keys)
+            lines.append(fill(values, width=112, initial_indent="    ", subsequent_indent="    ",
+                              break_long_words=False, break_on_hyphens=False) + "};")
     lines.append("}")
     return "\n".join(lines) + "\n"
 
@@ -110,7 +100,7 @@ def main():
         stale = [str(path) for path, text in files.items()
                  if not (ROOT / path).is_file() or (ROOT / path).read_text() != text]
         if stale:
-            parser.exit(1, f"Regenerate plate fields with python scripts/generate_config_fields.py. Stale: {', '.join(stale)}\n")
+            parser.exit(1, f"Run python scripts/generate_config_fields.py to refresh {', '.join(stale)}\n")
     else:
         for path, text in files.items():
             (ROOT / path).write_text(text)

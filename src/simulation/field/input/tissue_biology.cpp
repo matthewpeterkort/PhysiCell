@@ -1,5 +1,6 @@
 #include "tissue_biology.h"
 #include "well_fluid.h"
+#include "io/input/model_fields.h"
 #include "io/input/yaml_config.h"
 #include "simulation/run/run_settings.h"
 #include "simulation/field/host/microenvironment.h"
@@ -51,6 +52,7 @@ void read_csv(Config_Node config, const char* header, const auto& before_read, R
 
 void load_fibers(Config_Node config, BioFVM::Microenvironment& field, const auto& before_read)
 {
+    config.check_keys(model_fields::FiberMatrix, "matrix");
     const auto& mesh = field.mesh;
     auto& fibers = field.options.fibers;
     fibers.resize(mesh.voxel_count());
@@ -83,9 +85,7 @@ void load_fibers(Config_Node config, BioFVM::Microenvironment& field, const auto
 BioFVM::coating_disk read_coating(Config_Node node)
 {
     if (!node) return {};
-    for (const auto& [key, value] : node.members())
-        if (key != "center_x_um" && key != "center_y_um" && key != "radius_um" && key != "exterior_fraction")
-            throw std::invalid_argument("Unknown coating_disk setting " + key);
+    node.check_keys(model_fields::CoatingDisk, "coating_disk");
     const auto x = node.require("center_x_um").as_double();
     const auto y = node.require("center_y_um").as_double();
     const auto radius = node.require("radius_um").as_double();
@@ -105,9 +105,7 @@ std::vector<BioFVM::plate_wash> read_washes(Config_Node schedule, const BioFVM::
     const auto& changes = field.options.medium_schedule;
     for (const auto row : schedule.items())
     {
-        for (const auto& [key, value] : row.members())
-            if (key != "time" && key != "remove_attached" && key != "remove_unbound" && key != "remove_suspended")
-                throw std::invalid_argument("Unknown plate_washes setting " + key);
+        row.check_keys(model_fields::PlateWash, "plate_washes");
         const auto time = row.require("time").as_double();
         const auto step = std::round(time / dt);
         if (!settings.track_lineage || !std::isfinite(step) || time < 0 || time > settings.max_time ||
@@ -145,6 +143,7 @@ BioFVM::Vascular_Supply read_vascular_supply(Config_Node config, const BioFVM::M
 {
     const auto& mesh = field.mesh;
     BioFVM::Vascular_Supply supply;
+    config.check_keys(model_fields::PerfusedVessels, "vascular_supply");
     std::set<double> ids;
     read_csv<8>(config, "id,x0,y0,z0,x1,y1,z1,radius", before_read, [&](const auto& row) {
         const auto [id, x, y, z, x1, y1, z1, radius] = row;
@@ -162,6 +161,7 @@ BioFVM::Vascular_Supply read_vascular_supply(Config_Node config, const BioFVM::M
     std::set<unsigned int> substrates;
     for (const auto node : config.require("exchange").items())
     {
+        node.check_keys(model_fields::VesselExchange, "vascular_supply.exchange");
         const auto substrate = field.find_density_index(node.require("substrate").as_string());
         const auto blood = node.require("blood_concentration").as_double();
         const auto permeability = node.require("permeability").as_double();
@@ -199,6 +199,7 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
     auto& schedule = field.options.boundary_schedule;
     for (const auto node : model.get("boundary_schedule").items())
     {
+        node.check_keys(model_fields::boundaryEvent, "boundary_schedule");
         const auto time = node.require("time").as_double();
         const auto step = std::round(time / dt);
         const auto value = node.require("concentration").as_double();
@@ -227,9 +228,7 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
     std::set<std::pair<double, unsigned int>> occupied_medium;
     for (const auto node : model.get("medium_schedule").items())
     {
-        for (const auto& [key, value] : node.members())
-            if (key != "time" && key != "substrate" && key != "action" && key != "fraction" && key != "concentration")
-                throw std::invalid_argument("Unknown medium schedule setting " + key);
+        node.check_keys(model_fields::mediumEvent, "medium schedule");
         const auto time = node.require("time").as_double();
         const auto step = std::round(time / dt);
         const auto substrate = field.find_density_index(node.require("substrate").as_string());
@@ -276,9 +275,7 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
         throw std::invalid_argument("well_fluid cannot share a fixed vascular volume");
     if (const auto surface = model.get("plate_surface"))
     {
-        for (const auto& [key, value] : surface.members())
-            if (key != "stiffness_kPa" && key != "ligand_sites_per_um2" && key != "coating_disk")
-                throw std::invalid_argument("Unknown plate_surface setting " + key);
+        surface.check_keys(model_fields::PlateSurface, "plate_surface");
         const auto read = [&](const char* key) {
             const auto x = surface.require(key).as_double();
             if (!std::isfinite(x) || x < 0 || x > BioFVM::largest_real || (x && !std::isnormal(BioFVM::real(x))))
@@ -291,10 +288,7 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
     settings.plate_washes = read_washes(model.get("plate_washes"), field, settings);
     if (const auto buffer_node = model.get("buffer_model"))
     {
-        for (const auto& [key, value] : buffer_node.members())
-            if (key != "acid_field" && key != "initial_ph" && key != "water_p_kw" &&
-                key != "components" && key != "share_voxel_response")
-                throw std::invalid_argument("Unknown buffer_model setting " + key);
+        buffer_node.check_keys(model_fields::BufferModel, "buffer_model");
         const auto acid = field.find_density_index(buffer_node.require("acid_field").as_string());
         if (acid < 0)
             throw std::invalid_argument("Unknown buffer_model acid_field");
@@ -313,9 +307,7 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
         std::set<std::string> names;
         for (const auto node : buffer_node.require("components").items())
         {
-            for (const auto& [key, value] : node.members())
-                if (key != "name" && key != "kind" && key != "pka" && key != "total_mM" && key != "co2_mM")
-                    throw std::invalid_argument("Unknown buffer component setting " + key);
+            node.check_keys(model_fields::BufferComponent, "buffer component");
             const std::string name = node.require("name").as_string();
             const std::string_view kind = node.get("kind").as_string("closed");
             const auto pka = node.require("pka").as_double();

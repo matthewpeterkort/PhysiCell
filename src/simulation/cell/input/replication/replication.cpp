@@ -1,23 +1,15 @@
+#include "io/input/model_fields.h"
 #include "simulation/intracellular/input/read.h"
 #include "simulation/intracellular/device/index.h"
 
-#include <algorithm>
 #include <cmath>
-#include <initializer_list>
-#include <memory>
-#include <limits>
-#include <set>
 #include <stdexcept>
-#include <string_view>
 
 namespace PhysiCell::chemistry_input
 {
 Replication_Config read_replication(Config_Node node)
 {
-    keys(node, {"phase", "exit_phase", "nucleotide", "analog", "target_fmol",
-                "rate_fmol_per_min", "analog_weight", "stress_per_fmol", "shortage_stress_per_fmol",
-                "repair_per_min", "arrest_threshold", "recovery_threshold", "death_rate_per_stress",
-                "initial_progress", "initial_stress", "forks"});
+    node.check_keys(model_fields::Replication, "replication");
     Replication_Config result;
     result.phase = integer(node, "phase", 0, 255);
     result.exit_phase = integer(node, "exit_phase", 0, 255);

@@ -29,11 +29,7 @@ unsigned int metabolic_substrate(const BioFVM::Microenvironment& field, const st
 Membrane_Exchange read_membrane(const Metabolism& metabolism, const std::string& cell_name,
                                Config_Node node, const BioFVM::Microenvironment& field)
 {
-    for (const auto& [key, value] : node.members())
-        if (key != "substrate" && key != "kin" && key != "kout" && key != "initial_concentration" &&
-            key != "lysis_release_fraction" && key != "ingestion_transfer_fraction" && key != "transport_only" &&
-            key != "carrier" && key != "carriers")
-            throw std::invalid_argument("Unknown membrane setting " + key + " for " + cell_name);
+    node.check_keys(model_fields::MembraneExchange, "membrane", cell_name);
     const auto substrate = metabolic_substrate(field, node.require("substrate").as_string(), cell_name);
     const auto transport_only = node.get("transport_only").as_bool();
     if (transport_only && metabolism.uptake.contains(substrate))
@@ -63,9 +59,7 @@ Membrane_Exchange read_membrane(const Metabolism& metabolism, const std::string&
     Membrane_Exchange result{substrate, kin, kout, initial, release, transfer, transport_only};
     const auto read_carrier = [&](Config_Node carrier) {
         Membrane_Carrier parameters;
-        for (const auto& [key, unused] : carrier.members())
-            if (key != "capacity_fmol_per_min" && key != "half_mM" && key != "competitor" && key != "competitor_half_mM")
-                throw std::invalid_argument("Unknown carrier key " + key);
+        carrier.check_keys(model_fields::ReversibleCarrier, "carrier", cell_name);
         const auto kinetic = [&](const char* key, bool zero = false) {
             const auto value = carrier.require(key).as_double();
             if (!(zero && value == 0) && (!(value > 0) || !std::isnormal(BioFVM::real(value))))
@@ -114,15 +108,10 @@ Membrane_Exchange read_membrane(const Metabolism& metabolism, const std::string&
 Glycolysis read_glycolysis(const Metabolism& metabolism, const std::string& cell_name,
                                Config_Node node, const BioFVM::Microenvironment& field)
 {
-    for (const auto& [key, value] : node.members())
-    {
-        if (key == "hypoxic_uptake_factor")
-            throw std::invalid_argument("Glycolysis hypoxic_uptake_factor moved to uptake[].hypoxic_uptake_factor for " +
-                                        cell_name);
-        if (key != "glucose" && key != "lactate" && key != "lactate_per_glucose" &&
-            key != "hypoxic_lactate_per_glucose" && key != "acid" && key != "acid_per_lactate")
-            throw std::invalid_argument("Unknown glycolysis setting " + key + " for " + cell_name);
-    }
+    if (node.get("hypoxic_uptake_factor"))
+        throw std::invalid_argument("Glycolysis hypoxic_uptake_factor moved to uptake[].hypoxic_uptake_factor for " +
+                                    cell_name);
+    node.check_keys(model_fields::Glycolysis, "glycolysis", cell_name);
 
     const auto glucose = metabolic_substrate(field, node.require("glucose").as_string(), cell_name);
     const auto lactate = metabolic_substrate(field, node.require("lactate").as_string(), cell_name);
@@ -160,10 +149,7 @@ Glycolysis read_glycolysis(const Metabolism& metabolism, const std::string& cell
 Conversion read_conversion(const Metabolism& metabolism, const std::string& cell_name,
                                Config_Node node, const BioFVM::Microenvironment& field)
 {
-    for (const auto& [key, value] : node.members())
-        if (key != "substrate" && key != "product" && key != "yield_per_uptake" &&
-            key != "hypoxic_yield_per_uptake")
-            throw std::invalid_argument("Unknown conversion setting " + key + " for " + cell_name);
+    node.check_keys(model_fields::Conversion, "conversion", cell_name);
 
     const auto substrate = metabolic_substrate(field, node.require("substrate").as_string(), cell_name);
     const auto product = metabolic_substrate(field, node.require("product").as_string(), cell_name);
@@ -182,11 +168,7 @@ Conversion read_conversion(const Metabolism& metabolism, const std::string& cell
 ATP_Accounting read_atp(const Metabolism& metabolism, const std::string& cell_name,
                                Config_Node node, const BioFVM::Microenvironment& field)
 {
-    for (const auto& [key, value] : node.members())
-        if (key != "oxygen" && key != "lactate" && key != "p_to_o2" && key != "leak_weight" &&
-            key != "atp_linked_fraction" && key != "leak_fraction" &&
-            key != "glycolytic_atp_per_lactate" && key != "coupling")
-            throw std::invalid_argument("Unknown ATP setting " + key + " for " + cell_name);
+    node.check_keys(model_fields::ATPAccounting, "ATP", cell_name);
     const auto oxygen = metabolic_substrate(field, node.require("oxygen").as_string(), cell_name);
     const auto lactate = metabolic_substrate(field, node.require("lactate").as_string(), cell_name);
     if (oxygen == lactate)
@@ -217,11 +199,7 @@ ATP_Accounting read_atp(const Metabolism& metabolism, const std::string& cell_na
     ATP_Accounting result{oxygen, lactate, p_to_o2, leak_weight, linked, leak, glycolytic};
     if (const auto coupling = node.get("coupling"))
     {
-        for (const auto& [key, value] : coupling.members())
-            if (key != "energy_pool" && key != "spent_energy_pool" && key != "size_basis" &&
-                key != "maintenance_fmol_per_min" && key != "reference_volume_um3" &&
-                key != "max_recharges_per_carrier_per_min" && key != "maintenance_memory_min")
-                throw std::invalid_argument("Unknown ATP coupling setting " + key + " for " + cell_name);
+        coupling.check_keys(model_fields::ATPCoupling, "ATP coupling", cell_name);
         ATP_Coupling_Config config;
         config.energy_pool = coupling.require("energy_pool").as_string();
         config.spent_energy_pool = coupling.require("spent_energy_pool").as_string();
@@ -257,16 +235,11 @@ ATP_Accounting read_atp(const Metabolism& metabolism, const std::string& cell_na
 Biosynthesis read_biosynthesis(const Metabolism& metabolism, const std::string& cell_name,
                                Config_Node node, const BioFVM::Microenvironment& field)
 {
-    for (const auto& [key, value] : node.members())
-        if (key != "stoichiometry" && key != "maintenance" && key != "requested_biomass_rate" &&
-            key != "volume_per_biomass_fmol")
-            throw std::invalid_argument("Unknown biosynthesis setting " + key + " for " + cell_name);
+    node.check_keys(model_fields::Biosynthesis, "biosynthesis", cell_name);
     Biosynthesis result;
     for (const auto entry : node.require("stoichiometry").items())
     {
-        for (const auto& [key, value] : entry.members())
-            if (key != "substrate" && key != "coefficient")
-                throw std::invalid_argument("Unknown biosynthesis stoichiometry setting " + key + " for " + cell_name);
+        entry.check_keys(model_fields::BiomassStoichiometry, "biosynthesis stoichiometry", cell_name);
         const auto name = entry.require("substrate").as_string();
         const auto substrate = metabolic_substrate(field, name, cell_name);
         if (!metabolism.uptake.contains(substrate))
@@ -284,9 +257,7 @@ Biosynthesis read_biosynthesis(const Metabolism& metabolism, const std::string& 
         throw std::invalid_argument("Biosynthesis requires at least one stoichiometry component for " + cell_name);
     for (const auto entry : node.require("maintenance").items())
     {
-        for (const auto& [key, value] : entry.members())
-            if (key != "substrate" && key != "rate")
-                throw std::invalid_argument("Unknown biosynthesis maintenance setting " + key + " for " + cell_name);
+        entry.check_keys(model_fields::MaintenanceDemand, "biosynthesis maintenance", cell_name);
         const auto name = entry.require("substrate").as_string();
         const auto substrate = metabolic_substrate(field, name, cell_name);
         if (!metabolism.uptake.contains(substrate))
@@ -319,10 +290,7 @@ Biosynthesis read_biosynthesis(const Metabolism& metabolism, const std::string& 
 Oxidation read_oxidation(const Metabolism& metabolism, const std::string& cell_name,
                                Config_Node node, const BioFVM::Microenvironment& field)
 {
-    for (const auto& [key, value] : node.members())
-        if (key != "substrate" && key != "oxygen" && key != "product" &&
-            key != "oxygen_per_substrate" && key != "product_per_substrate")
-            throw std::invalid_argument("Unknown oxidation setting " + key + " for " + cell_name);
+    node.check_keys(model_fields::Oxidation, "oxidation", cell_name);
     const auto substrate = metabolic_substrate(field, node.require("substrate").as_string(), cell_name);
     const auto oxygen = metabolic_substrate(field, node.require("oxygen").as_string(), cell_name);
     const auto product = metabolic_substrate(field, node.require("product").as_string(), cell_name);
@@ -352,16 +320,12 @@ Oxidation read_oxidation(const Metabolism& metabolism, const std::string& cell_n
 Carbon_Entry read_carbon_entry(const Metabolism& metabolism, const std::string& cell_name,
                                Config_Node node, const BioFVM::Microenvironment& field)
 {
-    for (const auto& [key, value] : node.members())
-        if (key != "species" && key != "reactions")
-            throw std::invalid_argument("Unknown carbon_entry setting " + key + " for " + cell_name);
+    node.check_keys(model_fields::CarbonEntry, "carbon_entry", cell_name);
     Carbon_Entry result;
     std::map<unsigned int, int> atoms;
     for (const auto entry : node.require("species").items())
     {
-        for (const auto& [key, value] : entry.members())
-            if (key != "substrate" && key != "carbon_atoms")
-                throw std::invalid_argument("Unknown carbon_entry species setting " + key + " for " + cell_name);
+        entry.check_keys(model_fields::CarbonSpecies, "carbon_entry species", cell_name);
         const auto name = entry.require("substrate").as_string();
         const auto substrate = metabolic_substrate(field, name, cell_name);
         if (!metabolism.uptake.contains(substrate))
@@ -382,9 +346,7 @@ Carbon_Entry read_carbon_entry(const Metabolism& metabolism, const std::string& 
     std::set<std::string> reaction_names;
     for (const auto entry : node.require("reactions").items())
     {
-        for (const auto& [key, value] : entry.members())
-            if (key != "name" && key != "inputs" && key != "outputs" && key != "requested_rate")
-                throw std::invalid_argument("Unknown carbon_entry reaction setting " + key + " for " + cell_name);
+        entry.check_keys(model_fields::CarbonReaction, "carbon_entry reaction", cell_name);
         const std::string name = entry.require("name").as_string();
         if (name.empty())
             throw std::invalid_argument("Carbon entry reaction name is required for " + cell_name);
@@ -399,10 +361,7 @@ Carbon_Entry read_carbon_entry(const Metabolism& metabolism, const std::string& 
             std::set<unsigned int> seen;
             for (const auto term : items)
             {
-                for (const auto& [key, value] : term.members())
-                    if (key != "substrate" && key != "coefficient")
-                        throw std::invalid_argument("Unknown carbon_entry " + label + " setting " + key +
-                                                    " for " + cell_name);
+                term.check_keys(model_fields::CarbonTerm, "carbon_entry " + label, cell_name);
                 const auto species_name = term.require("substrate").as_string();
                 const auto substrate = metabolic_substrate(field, species_name, cell_name);
                 if (!atoms.contains(substrate))
@@ -457,10 +416,7 @@ Metabolism read_metabolism(Config_Node node, const std::string& cell_name, const
     const auto carbon_entry = node.get("carbon_entry");
     const auto share = node.get("share_voxel_response");
     const auto support = node.get("support_footprint");
-    for (const auto& [key, value] : node.members())
-        if (std::find(model_fields::Metabolism.begin(), model_fields::Metabolism.end(), key) ==
-            model_fields::Metabolism.end())
-            throw std::invalid_argument("Unknown metabolism setting " + key + " for " + cell_name);
+    node.check_keys(model_fields::Metabolism, "metabolism", cell_name);
     metabolism.share_voxel_response = share.as_bool();
     metabolism.support_footprint = support.as_bool(false);
     for (const auto entry : entries)
@@ -469,10 +425,7 @@ Metabolism read_metabolism(Config_Node node, const std::string& cell_name, const
         const auto substrate = metabolic_substrate(field, name, cell_name);
         const auto maximum = entry.require("max_rate").as_double();
         const auto half = entry.require("half_saturation").as_double();
-        for (const auto& [key, value] : entry.members())
-            if (key != "substrate" && key != "max_rate" && key != "half_saturation" &&
-                key != "hypoxic_uptake_factor")
-                throw std::invalid_argument("Unknown uptake setting for " + cell_name + " and " + name);
+        entry.check_keys(model_fields::MichaelisMenten, "uptake", cell_name + " and " + name);
         const auto factor = entry.get("hypoxic_uptake_factor").as_double(1);
         if (maximum <= 0 || half <= 0)
             throw std::invalid_argument("Metabolic max_rate and half_saturation must be positive for " +

@@ -309,7 +309,6 @@
         "cycle": {"$ref": "#/definitions/cycle"},
         "death": {"type": "array", "items": {"$ref": "#/definitions/death"}},
         "secretion": {"type": "array", "items": {"$ref": "#/definitions/secretion"}},
-        "geometry": {"type": "object"},
         "motility": {"$ref": "#/definitions/motility"},
         "mechanics": {"$ref": "#/definitions/mechanics"},
         "cell_interactions": {"$ref": "#/definitions/cellInteractions"},
@@ -328,9 +327,6 @@
         },
         "plate_attachment": {"$ref": "well-v1.schema.json#/definitions/PlateAttachment"},
         "spreading": {"$ref": "well-v1.schema.json#/definitions/CellSpreading"},
-        "hypoxia_response": {"type": "object"},
-        "growth_control": {"type": "object"},
-        "contact_guidance": {"type": "object"},
         "growth": {"$ref": "metabolism-v1.schema.json#/definitions/GrowthControl"},
         "adaptation": {"$ref": "metabolism-v1.schema.json#/definitions/HypoxiaResponse"},
         "matrix_response": {"$ref": "well-v1.schema.json#/definitions/ContactGuidance"}

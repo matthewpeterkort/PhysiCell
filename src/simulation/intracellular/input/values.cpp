@@ -1,24 +1,13 @@
 #include "simulation/intracellular/input/read.h"
 #include "simulation/intracellular/device/index.h"
 
-#include <algorithm>
 #include <cmath>
-#include <initializer_list>
-#include <memory>
-#include <limits>
-#include <set>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 
 namespace PhysiCell::chemistry_input
 {
-void keys(Config_Node node, std::span<const std::string_view> allowed)
-{
-    for (const auto& [key, value] : node.members())
-        if (std::find(allowed.begin(), allowed.end(), key) == allowed.end())
-            throw std::invalid_argument("Unknown intracellular chemistry key: " + key);
-}
-
 double number(Config_Node node, const char* key, double default_value)
 {
     const auto x = node.get(key).as_double(default_value);
