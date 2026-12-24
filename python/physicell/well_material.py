@@ -55,8 +55,8 @@ def _protein_program(definition):
             needs_recycling = "half_life_min" in protein or bool(listed)
             if needs_recycling and "recycling_fraction" not in protein:
                 raise ValueError(f"Protein material audit for {cell_type}.{name} requires recycling_fraction for turnover")
-            recycling = float(protein.get("recycling_fraction", 1.0))
-            if not math.isfinite(recycling) or not 0 <= recycling <= 1:
+            recycling = float(protein["recycling_fraction"]) if "recycling_fraction" in protein else None
+            if recycling is not None and not (math.isfinite(recycling) and 0 <= recycling <= 1):
                 raise ValueError(f"Protein material audit for {cell_type}.{name} has invalid recycling_fraction")
             for reaction_name in listed:
                 reaction = reactions.get(reaction_name)

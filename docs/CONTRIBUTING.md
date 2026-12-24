@@ -2,9 +2,12 @@
 
 ## Development setup
 
-Check out the pinned repository skills with `git submodule update --init --recursive`. Install the test dependencies in a Python 3.10 or later environment with `python -m pip install -e '.[test]'`. Install a C++20 compiler, libyaml development headers and pkg-config. The [Kokkos build](user-guide.md#build-and-choose-a-precision) needs CMake and Git. Use `make check` for native host tests and `make check-kokkos` for the shared kernels on CUDA or SYCL.
+Check out the pinned repository skills with `git submodule update --init --recursive`. Install the test dependencies in a Python 3.10 or later environment with `python -m pip install -e '.[test,viz,au565]'`. Install a C++20 compiler, libyaml development headers and pkg-config. The [Kokkos build](user-guide.md#build-and-choose-a-precision) needs CMake and Git. Use `make check` for native host tests and `make check-kokkos` for the shared kernels on CUDA or SYCL.
+
+Run `make lint` before submitting. It checks the tracked experiment layout, model input literals, schema fields, generated C++ and Python tables, documentation links, source boundaries and Python formatting. Keep exploratory scripts, candidate configs and run outputs under ignored `build/`. A study directory owns one config. Put matched interventions in named records. Distinct studies can have their own directories.
 
 ```sh
+make lint
 make -j4 check
 make -j4 check PRECISION=fp64
 make -j4 check SLOT_BITS=64
@@ -12,8 +15,6 @@ make -j4 check-precision
 make check-analysis
 python -m pytest -m 'not gpu' --ignore=tests/python/integration/test_validation.py
 make tidy-unused
-ruff check python scripts tests examples
-python scripts/check_links.py
 ```
 
 `make tidy-unused` uses clang-tidy on host sources, the Python binding, and host test sources. CI rejects unused declarations, dead stores, and reads after a move. The check works per translation unit, so it cannot identify an externally visible function with no callers across the program.
@@ -28,7 +29,7 @@ build/fp32/test_metabolism --gtest_filter='Metabolism.Biosynthesis*'
 
 - [`tests/cpp/`](../tests/cpp) contains GoogleTest cases for native engine code, plus the native test utilities. Run the host suite with `make check`.
 - [`tests/python/api/`](../tests/python/api) covers the Python package, including bindings, model and YAML round-trips, and snapshot readers. Run it with `python -m pytest tests/python/api`.
-- [`tests/python/integration/`](../tests/python/integration) drives the compiled simulator through its public entry points.
+- [`tests/python/integration/`](../tests/python/integration) drives the compiled simulator through its public entry points. The GPU suite discovers tests in this directory. Model validation and multi-GPU checks run separately.
 - [`tests/python/tools/`](../tests/python/tools) covers repository scripts, examples and source checks.
 
 These host checks run without a CUDA installation. On Linux with the CUDA toolchain, use `make check-models` to run `tests/python/integration/test_validation.py` against the built executable with no visible GPU. The [user guide](user-guide.md#build-and-choose-a-precision) describes precision and slot-width combinations. Validate both precisions whenever you change arithmetic or a device record. See [validation](validation.md) for the difference between exact comparisons and tolerance checks.
@@ -39,7 +40,7 @@ To run the same Markdown checks as CI, use Node.js 24 from the repository root.
 git ls-files -z '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.2 --config .github/.markdownlint-cli2.jsonc
 ```
 
-The optional local hooks use pre-commit, Git’s clang-format helper, clang-format and Ruff. Put both LLVM tools on your PATH. Run `pre-commit install` from the checkout to enable them. Format changed code separately from behavioral work when a broad reformat would obscure the review.
+The optional local hooks use pre-commit, PyYAML, Git’s clang-format helper, clang-format and Ruff. Activate the development environment when running the hooks. Put both LLVM tools on your PATH. Run `pre-commit install` from the checkout to enable them. Format changed code separately from behavioral work when a broad reformat would obscure the review.
 
 ## GPU checks on ARC
 

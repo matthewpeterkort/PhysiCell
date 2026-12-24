@@ -65,11 +65,20 @@ check: $(addprefix $(BUILD)/,$(CHECKS))
 check-molecular: $(BUILD)/test_molecular_checkpoint $(BUILD)/$(REGULATION_TEST)
 	@set -e; for test in $^; do "$$test" --gtest_fail_if_no_test_linked; done
 
-.PHONY: check-boundaries
-check-boundaries:
+.PHONY: lint check-includes check-boundaries
+lint: check-includes
+	$(PYTHON) scripts/check_experiments.py
+	$(PYTHON) scripts/generate_config_fields.py --check
+	$(PYTHON) scripts/check_links.py
+	PYTHONPATH="python:tests/python$${PYTHONPATH:+:$$PYTHONPATH}" $(PYTEST) tests/python/tools/test_config_schema.py
+	$(PYTHON) -m ruff check python scripts tests examples
+
+check-includes:
 	@$(PYTHON) scripts/check_boundaries.py --backend $(BACKEND) \
 		--host $(patsubst $(BUILD)/%.o,%.cpp,$(MAIN) $(APP) $(FIELD)) src/python_module.cpp \
 		--device $(patsubst $(BUILD)/%.o,%.cpp,$(KOKKOS_ENGINE))
+
+check-boundaries: check-includes
 	@set -e; for header in $$(find src/simulation/primitives -name '*.h'); do \
 		for fp32 in 0 1; do printf '#include "%s"\n' "$$header" | \
 			$(CXX) $(CPPFLAGS) -std=c++20 -Isrc -DPHYSICELL_FP32=$$fp32 -x c++ -fsyntax-only -; done; done
@@ -98,14 +107,8 @@ check-gpu:
 check-gpu-with-bindings: check-kokkos $(BUILD)/test_repeated_runs_gpu python-extension
 	./project_gpu
 	PHYSICELL_TEST_EXTENSION="$(abspath $(BUILD)/_native.so)" \
-		$(PYTEST) --require-gpu --build-dir $(BUILD) tests/python/integration/test_resident_model.py tests/python/integration/test_replay.py tests/python/integration/test_checkpoint.py \
-		tests/python/integration/test_column_storage.py tests/python/api/test_python_bindings.py \
-		tests/python/integration/test_metabolism_run.py tests/python/integration/test_well_run.py tests/python/integration/test_multilayer_run.py \
-		tests/python/integration/test_liquid_run.py tests/python/integration/test_column_run.py tests/python/integration/test_field_capacity.py \
-		tests/python/integration/test_culture_run.py tests/python/integration/test_delivery_run.py tests/python/integration/test_well_geometry.py \
-		tests/python/integration/test_reservoir_run.py tests/python/integration/test_gene_expression_run.py tests/python/integration/test_mitosis_run.py \
-		tests/python/integration/test_intracellular_chemistry_run.py tests/python/integration/test_protein_synthesis_run.py \
-		tests/python/integration/test_well_workloads.py tests/python/integration/test_compartments.py tests/python/integration/test_feedback.py
+		$(PYTEST) --require-gpu --build-dir $(BUILD) tests/python/integration tests/python/api/test_python_bindings.py \
+			--ignore=tests/python/integration/test_validation.py --ignore=tests/python/integration/test_multi_gpu.py
 
 check-gpu-memcheck: project_gpu
 	$(PYTEST) --require-gpu --memcheck tests/python/integration/test_column_storage.py tests/python/integration/test_checkpoint.py::test_restart_without_snapshots

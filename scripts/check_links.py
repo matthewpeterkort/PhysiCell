@@ -55,6 +55,14 @@ def links(line: str):
         yield definition[1]
 
 
+@cache
+def yaml_records(path: Path) -> set[str]:
+    import yaml
+
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return set(data.get("records", {})) if isinstance(data, dict) else set()
+
+
 def check(root: Path) -> list[str]:
     files = tracked_files(root)
     pages = {path for path in files if path.suffix.lower() == ".md" and path.is_file()}
@@ -76,6 +84,8 @@ def check(root: Path) -> list[str]:
                     problems.append(f"{source} missing target {link}")
                 elif anchor and target.suffix.lower() == ".md" and anchor not in anchors(target):
                     problems.append(f"{source} missing heading {link}")
+                elif anchor and target.suffix.lower() in {".yaml", ".yml"} and anchor not in yaml_records(target):
+                    problems.append(f"{source} missing YAML record {link}")
                 else:
                     uncited.discard(target)
     problems.extend(f"Uncited benchmark file {path.relative_to(root)}" for path in sorted(uncited))

@@ -14,7 +14,21 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+          cache: pip
+      - run: python -m pip install -e '.[test]'
+      - run: make lint PYTHON=python
+
   host:
+    needs: lint
     name: host-linux
     runs-on: ubuntu-latest
     steps:
@@ -26,7 +40,7 @@ jobs:
           python-version: '3.13'
           cache: pip
       - run: sudo apt-get update && sudo apt-get install -y make g++ clang-tidy libyaml-dev pkg-config
-      - run: python -m pip install -e '.[test,viz]'
+      - run: python -m pip install -e '.[test,viz,au565]'
       - name: Native dependencies and well composition
         run: make check-boundaries PYTHON=python
       - run: make -j3 check
@@ -36,19 +50,16 @@ jobs:
           node-version: '24'
       - name: Precision comparison
         run: make -j3 check-precision
-      - name: Python tests and lint
-        run: |
-          python scripts/generate_config_fields.py --check
-          ruff check python scripts tests examples
-          python -m pytest -m 'not gpu' --ignore=tests/python/integration/test_validation.py
+      - name: Python tests
+        run: python -m pytest -m 'not gpu' --ignore=tests/python/integration/test_validation.py
       - name: C++ unused code and move safety
         run: make -j3 tidy-unused
       - name: Documentation checks
         run: |
-          python scripts/check_links.py
           git ls-files -z '*.md' | xargs -0 npx --yes markdownlint-cli2@0.24.2 --config .github/.markdownlint-cli2.jsonc
 
   cuda-build:
+    needs: lint
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -61,6 +72,7 @@ jobs:
           precision: ${{ matrix.precision }}
 
   sanitizers:
+    needs: lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

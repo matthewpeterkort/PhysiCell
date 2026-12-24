@@ -13,7 +13,7 @@ BASE_HEADERS = {"simulation/precision.h", "gpu/host_device.h"}
 MATH_HEADERS = {"algorithm", "array", "bit", "cmath", "cstddef", "cstdint", "limits", "type_traits", "utility"}
 EXCEPTIONS = {}
 CELL_MECHANISMS = ("simulation/cell/", "simulation/intracellular/device/", "simulation/mechanics/contact/",
-                   "simulation/mechanics/motion/", "simulation/mechanics/plate/")
+                   "simulation/mechanics/motion/", "simulation/mechanics/plate/", "simulation/mechanics/voronoi/")
 FIELD_MECHANISMS = ("simulation/field/device/", "simulation/field/device.h")
 POPULATION = ("simulation/population/", "simulation/intracellular/population/", "simulation/intracellular/state/",
               "simulation/mechanics/population/")
