@@ -1,10 +1,16 @@
 # Working on PhysiCell
 
-Read [engine ownership](docs/engine-architecture.md#where-to-change-the-code) and the relevant project skills before editing. After a clone or branch switch, run `git submodule update --init --recursive` for the pinned upstream skills.
+This Kokkos/GPU PhysiCell fork reproduces wet-lab experiments. Read a project skill only when the task calls for it, instead of loading every skill up front. After a clone or branch switch, run `git submodule update --init --recursive` for the pinned upstream skills.
 
-- Use [mechanistic modeling](.agents/skills/mechanistic-modeling/SKILL.md) for study design and inputs. Keep units, uncertainty and provenance with editable inputs. Compare with study measurements or fit parameters only when requested.
-- Use [engine design](.agents/skills/design-engine-features/SKILL.md) before simulator work and again during review. Reusable C++ types own state changes, conserved quantities and shared budgets. Schedulers order the work. Use [modern C++](.agents/skills/modern-cpp/SKILL.md) for C++ and [Nsight](.agents/skills/nsight-port-cpu-to-gpu/SKILL.md) for porting and profiling.
-- For simulation fixes, use [physicell-reality](.agents/skills/physicell-reality/SKILL.md). Trace the first divergence in saved outputs. Check units, balances and observation methods. Test the fix in the original scenario with matched controls. Label missing evidence and unresolved differences.
+- [mechanistic-modeling](.agents/skills/mechanistic-modeling/SKILL.md): study design and inputs. Keep units, uncertainty and provenance with editable inputs. Compare with study measurements or fit parameters only when requested.
+- [design-engine-features](.agents/skills/design-engine-features/SKILL.md): simulator work and review. Reusable C++ types own state changes, conserved quantities and shared budgets. Schedulers order the work. Use [modern C++](.agents/skills/modern-cpp/SKILL.md) for C++ and [Nsight](.agents/skills/nsight-port-cpu-to-gpu/SKILL.md) for porting and profiling.
+- [physicell-reality](.agents/skills/physicell-reality/SKILL.md): only when the task explicitly asks for a full assay audit.
+
+## Repo facts
+
+- Build the simulator with `make -j4` (CUDA) or `make -j4 BACKEND=sycl`. Install Python with `python -m pip install -e '.[test]'`.
+- `src/simulation` owns cell, field, and timestep behavior. `src/io` owns readers and file formats. `src/gpu` owns backend operations and compiles without simulation headers. `python/` is the package, `tests/` holds checks and fixtures, and `examples/` holds models. See [where to change the code](docs/engine-architecture.md#where-to-change-the-code).
+- Use minutes, microns, and concentrations in mM, µM, or nM. Keep rates, thresholds, and couplings in editable inputs with units. Keep example values out of engine defaults.
 
 ## Fast iteration
 
@@ -12,7 +18,7 @@ Explore freely in ignored `build/` directories. Batch coupled changes and reuse 
 
 ## Checks
 
-Run `make lint` with the test dependencies installed. Choose the smallest behavioral check that covers the change. A file move can be verified by comparing resolved settings. For a changed mechanism, check both input paths, two settings, invalid and disabled cases, and downstream effects. Include lifecycle and numerical checks where relevant.
+Run `make lint` with the test dependencies installed. Choose the smallest behavioral check that covers the change. Host C++ tests are `make -j4 check`. Boundary checks are `make check-boundaries`. Non-GPU Python tests are `python -m pytest -m 'not gpu' --ignore=tests/python/integration/test_validation.py`. GPU tests run separately on the owner's cluster.
 
 | Rule | Enforcement |
 | --- | --- |
