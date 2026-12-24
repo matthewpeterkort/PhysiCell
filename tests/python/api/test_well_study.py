@@ -23,6 +23,7 @@ from physicell.microscopy import (
 from physicell.study import ObservationPlan, ReplicateInput, WellStudy
 from physicell.study_profiles import Profile, canonical, fingerprint, read_input
 from physicell.study_scoring import score_study
+from well_cases import experiment_model
 
 EXAMPLE = Path(__file__).resolve().parents[3] / "examples" / "flat_well"
 
@@ -410,10 +411,8 @@ def test_scoring_keeps_missing_data_and_envelopes_without_modifying_predictions(
             assert (float(row["min_prediction"]), float(row["max_prediction"])) == (2, 6)
 
 
-def test_published_enzyme_inputs_are_compartment_specific_and_exclude_inactive_enzyme(tmp_path):
-    from chemistry_fixtures import dck_model
-
-    model = dck_model(tmp_path / "assay.csv")
+def test_enzyme_rejects_its_substrate_and_an_unknown_species_as_catalyst():
+    model = experiment_model("dck_assay")
     network = model.get_cell_type("compartment").phenotype.intracellular_chemistry
     activation, = network.reactions
     assert activation.catalyst == "dCK" and activation.driver == "parent"

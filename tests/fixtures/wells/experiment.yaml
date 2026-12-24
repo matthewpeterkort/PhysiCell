@@ -528,6 +528,51 @@ records:
           - {position_um: [60, 50, 0], cell_type: receiver}
     user_parameters:
       number_of_cells: {type: int, value: 0}
+  dck_assay:
+    # Purified enzyme concentration control. Input pools are in fmol and time is in minutes.
+    domain: {x_min: '0', x_max: '200', y_min: '0', y_max: '200', z_min: '-10', z_max: '10', dx: '200', dy: '200', dz: '20', use_2D: 'true'}
+    overall: {max_time: '0.005', time_units: min, space_units: micron, dt_diffusion: '0.01', dt_phenotype: '0.01', dt_mechanics: '0.01'}
+    options: {random_seed: '17'}
+    save: {full_data: {interval: '0.01', enable: 'true'}}
+    microenvironment_setup:
+      substrates:
+        - name: buffer
+          units: mM
+          initial_condition: '0'
+          physical_parameter_set: {diffusion_coefficient: '0', decay_rate: '0'}
+    cell_definitions:
+      - name: compartment
+        ID: '0'
+        phenotype:
+          cycle:
+            code: '5'
+            phase_transition_rates: [{start_index: '0', end_index: '0', value: '0'}]
+          death: [{code: '100', death_rate: '0'}, {code: '101', death_rate: '0'}]
+          volume: {total: '1000', nuclear: '200', fluid_fraction: '0.75'}
+          intracellular_chemistry:
+            record_fluxes: 'true'
+            species:
+              - {name: dCK, initial_fmol: '0.0003'}
+              - {name: parent, inventory: {drug: '1'}}
+              - {name: ATP, initial_fmol: '4', inventory: {adenosine: '1'}}
+              - {name: product, inventory: {drug: '1'}}
+              - {name: ADP, inventory: {adenosine: '1'}}
+            reactions:
+              - name: activation
+                law: enzyme
+                driver: parent
+                catalyst: dCK
+                rate: '34.199999999999996'
+                half_mM: '0.046700000000000005'
+                reactants: {parent: '1', ATP: '1'}
+                products: {product: '1', ADP: '1'}
+    initial_conditions:
+      cell_positions:
+        enabled: true
+        defaults: {cell_type: compartment}
+        cells: [{position_um: [100, 100, 0], pools_fmol: {parent: 0.1}}]
+    user_parameters: {number_of_cells: {type: int, value: '0'}}
+
   delivery:
     # Synthetic. A replacement at one detector in a 9 x 9 well.
     # Experimental motivation https://pubmed.ncbi.nlm.nih.gov/12153317/

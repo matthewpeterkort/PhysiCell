@@ -7,6 +7,9 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+YAML = {".yaml", ".yml"}
+STUDY_NAMES = {"experiment", "study"}
+WORK_DIRS = {"calibration", "runs", "results", "sweeps"}
 INPUTS = {
     "rate", "max_rate", "half", "half_mM", "hill", "initial_fmol", "half_saturation",
     "half_life_min", "energy_per_protein", "residues_per_protein", "recycling_fraction",
@@ -70,33 +73,32 @@ def hardcoded_inputs(path, source):
 def layout_errors(paths):
     configs = defaultdict(list)
     for path in paths:
-        if path.suffix in {".yaml", ".yml"}:
+        if path.suffix in YAML:
+            if path.parts[0] == "tests" and not path.is_relative_to("tests/fixtures"):
+                yield (f"{path}: share native and Python inputs under tests/fixtures/. "
+                       "Add well cases to tests/fixtures/wells/experiment.yaml as named records")
             configs[path.parent].append(path)
     for folder, files in configs.items():
-        if len(files) > 1 and folder != Path("tests/fixtures"):
+        if len(files) > 1:
             names = ", ".join(sorted(file.name for file in files))
             yield f"{folder}: combine {names} as named records in experiment.yaml, or separate independent studies"
+    studies = {folder: file for folder, files in configs.items() for file in files if file.stem in STUDY_NAMES}
     for path in paths:
         for parent in path.parents:
-            if parent not in configs:
+            if parent not in studies:
                 continue
-            owners = configs[parent]
-            if not any(p.stem in {"experiment", "study"} for p in owners):
-                continue
-            relative = path.relative_to(parent)
-            if set(relative.parts[:-1]) & {"calibration", "runs", "results", "sweeps"}:
+            if WORK_DIRS.intersection(path.relative_to(parent).parts[:-1]):
                 yield f"{path}: keep search scripts and generated runs under ignored build/ and use Git for old inputs"
-            elif path.suffix in {".yaml", ".yml"} and path.parent != parent and path.stem not in {
-                    "model", "experiment", "study"}:
-                yield f"{path}: put the named variant in {owners[0]} or give an independent study its own experiment.yaml"
-            break
+                break
+            if path.suffix in YAML and path.parent != parent and path.stem not in STUDY_NAMES | {"model"}:
+                yield f"{path}: put the named variant in {studies[parent]} or give an independent study its own experiment.yaml"
+                break
 
 
 def main():
     tracked = subprocess.check_output(
-        ["git", "ls-files", "-z", "--", "examples", "tests/fixtures", "tests/python/fixtures",
-         "python/physicell", "scripts"], cwd=ROOT)
-    paths = [Path(name) for name in tracked.decode().split("\0") if name]
+        ["git", "ls-files", "-z", "--", "examples", "tests", "python/physicell", "scripts"], cwd=ROOT)
+    paths = [Path(name) for name in tracked.decode().split("\0") if name and (ROOT / name).is_file()]
     issues = list(layout_errors([p for p in paths if p.parts[0] in {"examples", "tests"}]))
     for path in paths:
         if path.suffix == ".py" and path.parts[0] != "tests":

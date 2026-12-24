@@ -1,7 +1,8 @@
 """Native case fixtures for restart, field and population tests."""
 
-from physicell import Model, Snapshot
+from physicell import InitialConditions, Model, Snapshot
 from physicell.composition.sources import read_input
+from physicell.study import WellStudy
 from resident_cases import ROOT, launch
 from resident_well import table as records
 
@@ -18,8 +19,16 @@ def native_models():
             yield experiment_path(name)
 
 
-def experiment_model(name):
-    return Model.from_yaml(experiment_path(name), input_root=ROOT)
+def experiment_model(name, *, positions=None):
+    model = Model.from_yaml(experiment_path(name), input_root=ROOT)
+    if positions is not None:
+        model.configure_initial_conditions(InitialConditions(positions=positions))
+    return model
+
+
+def damage_response_model():
+    _, exposed = WellStudy.from_yaml(ROOT / "examples/flat_well/profiles/pilot/experiment.yaml#damage").resolve()
+    return exposed.model
 
 
 def events(directory, filename):

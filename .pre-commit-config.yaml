@@ -17,7 +17,7 @@ repos:
         language: system
         entry: python3 scripts/check_experiments.py
         pass_filenames: false
-        files: '^(examples/|tests/(python/)?fixtures/|scripts/|python/physicell/)'
+        files: '^(examples/|tests/.*\.ya?ml$|scripts/|python/physicell/)'
       - id: markdown-links
         name: Check document links and benchmark citations
         language: system

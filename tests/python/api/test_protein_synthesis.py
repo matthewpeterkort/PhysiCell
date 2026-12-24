@@ -22,6 +22,26 @@ from physicell import (
     TranslationActivity,
 )
 from physicell.study_profiles import Evidence, Measurement, Profile, resolve_profiles
+from renewal_fixtures import paired_study
+
+
+def test_switching_compound_preserves_protein_supply_and_changes_the_drug_target():
+    programs = []
+    for drug in ("gemcitabine", "palbociclib"):
+        model = next(paired_study(drug).resolve()).model
+        fields = {field["name"] for field in model.settings["microenvironment_setup"]["substrates"]}
+        assert len(fields) == 8
+        assert {"amino_acids", "cdp_precursor", "adenylate_precursor", "drug"} <= fields
+        cell = model.get_cell_type("epithelial").phenotype
+        programs.append(cell.protein_synthesis)
+        species = {pool.name for pool in cell.intracellular_chemistry.species}
+        assert ("RNR_adduct" in species) == (drug == "gemcitabine")
+
+    program, other = programs
+    assert program == other
+    assert (program.amino_acid_pool, program.energy_pool, program.spent_energy_pool) == ("amino_acids", "ATP", "ADP")
+    assert {"CDK2", "CDC7", "RNR", "bulk_protein"} <= {protein.name for protein in program.proteins}
+    assert all(protein.synthesis_fmol_per_min >= 0 for protein in program.proteins)
 
 
 def protein(name="P", **changes):

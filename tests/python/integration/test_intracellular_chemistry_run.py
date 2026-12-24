@@ -25,7 +25,7 @@ from physicell import (
 from physicell.lineage import read_events
 from physicell.study import WellStudy
 from resident_cases import ROOT, launch, named, read_model, write_model
-from well_cases import experiment_model
+from well_cases import damage_response_model, experiment_model, run_case
 
 EXAMPLE = ROOT / "tests/fixtures/wells/experiment.yaml#mechanistic"
 CHECKPOINT = ROOT / "tests/fixtures/wells/experiment.yaml#checkpoint"
@@ -346,8 +346,7 @@ def test_division_partitions_free_and_bound_material_and_resets_progress(tmp_pat
     assert after.cell_column("replication_progress") == pytest.approx([0, 0])
 
 
-@pytest.mark.gpu
-def test_binomial_division_partitions_one_counted_molecule_once(tmp_path):
+def _partition_sisters(directory, pools, partitions):
     model = read_model(EXAMPLE)
     model.pop("medium_schedule")
     model["overall"].update(max_time=1.625, dt_phenotype=0.25)
@@ -359,15 +358,21 @@ def test_binomial_division_partitions_one_counted_molecule_once(tmp_path):
         for index, duration in enumerate((100, 0.5, 0.5, 0.5))
     ]
     phenotype["intracellular_chemistry"] = {
-        "species": [{"name": "counted", "initial_fmol": 1 / 602_214_076}],
-        "division_partition": [{"name": "molecule", "pools": ["counted"], "mode": "binomial"}],
+        "species": [{"name": name, "initial_fmol": 1 / 602_214_076} for name in pools],
+        "division_partition": partitions,
     }
     configured = Model(settings=model)
     configured.configure_initial_conditions(InitialConditions(cells_per_type=1, load_positions=False))
-    path = tmp_path / "binomial-division.yaml"
+    path = directory.with_suffix(".yaml")
     write_model(configured.settings, path)
-    frames = _run(path, tmp_path / "binomial-output")
-    before, after = next((a, b) for a, b in zip(frames, frames[1:]) if a.cell_count == 1 and b.cell_count == 2)
+    frames = _run(path, directory)
+    return next(b for a, b in zip(frames, frames[1:]) if a.cell_count == 1 and b.cell_count == 2)
+
+
+@pytest.mark.gpu
+def test_binomial_division_partitions_one_counted_molecule_once(tmp_path):
+    partition = {"name": "molecule", "pools": ["counted"], "mode": "binomial"}
+    after = _partition_sisters(tmp_path / "binomial", ["counted"], [partition])
     molecules = after.cell_column("chemical_pool_counted") * 602_214_076
     assert sorted(np.rint(molecules).astype(int)) == [0, 1]
     assert molecules.sum() == pytest.approx(1, abs=1e-6)
@@ -375,36 +380,14 @@ def test_binomial_division_partitions_one_counted_molecule_once(tmp_path):
 
 @pytest.mark.gpu
 def test_empirical_division_uses_one_joint_share_row_for_both_sisters(tmp_path):
-    def run(fixed_first, label):
-        model = read_model(EXAMPLE)
-        model.pop("medium_schedule")
-        model["overall"].update(max_time=1.625, dt_phenotype=0.25)
-        phenotype = model["cell_definitions"][0]["phenotype"]
-        phenotype.pop("metabolism")
-        phenotype["cycle"]["initial_phase"] = 3
-        phenotype["cycle"]["phase_durations"] = [
-            {"index": index, "value": duration, "fixed_duration": True}
-            for index, duration in enumerate((100, 0.5, 0.5, 0.5))
-        ]
-        molecule = 1 / 602_214_076
-        empirical = {
-            "name": "paired", "pools": ["a", "b"], "mode": "empirical",
-            "shares": [{"a": 1, "b": 0}, {"a": 0, "b": 1}],
-        }
-        fixed = {"name": "unrelated", "pools": ["control"], "mode": "fixed_fraction", "fraction": 0.4}
-        phenotype["intracellular_chemistry"] = {
-            "species": [{"name": name, "initial_fmol": molecule} for name in ("a", "b", "control")],
-            "division_partition": [fixed, empirical] if fixed_first else [empirical, fixed],
-        }
-        configured = Model(settings=model)
-        configured.configure_initial_conditions(InitialConditions(cells_per_type=1, load_positions=False))
-        path = tmp_path / f"empirical-division-{label}.yaml"
-        write_model(configured.settings, path)
-        frames = _run(path, tmp_path / f"empirical-output-{label}")
-        return next((a, b) for a, b in zip(frames, frames[1:]) if a.cell_count == 1 and b.cell_count == 2)[1]
-
-    after = run(False, "empirical-first")
-    reordered = run(True, "fixed-first")
+    pools = ["a", "b", "control"]
+    empirical = {
+        "name": "paired", "pools": ["a", "b"], "mode": "empirical",
+        "shares": [{"a": 1, "b": 0}, {"a": 0, "b": 1}],
+    }
+    fixed = {"name": "unrelated", "pools": ["control"], "mode": "fixed_fraction", "fraction": 0.4}
+    after = _partition_sisters(tmp_path / "empirical-first", pools, [empirical, fixed])
+    reordered = _partition_sisters(tmp_path / "fixed-first", pools, [fixed, empirical])
     for frame in (after, reordered):
         a = np.rint(frame.cell_column("chemical_pool_a") * 602_214_076).astype(int)
         b = np.rint(frame.cell_column("chemical_pool_b") * 602_214_076).astype(int)
@@ -1138,20 +1121,14 @@ def test_membrane_contacts_use_intersection_before_mechanics_and_resume_on_the_n
 
 @pytest.mark.gpu
 def test_purified_enzyme_concentration_series_on_native_backend(tmp_path):
-    from chemistry_fixtures import dck_model
-
     concentrations = (0, 20, 46.7, 100, 250, 500, 1000)
     positions = tmp_path / "concentrations.csv"
     positions.write_text("x,y,z,type,pool_fmol.parent\n" + "".join(
         f"{20 + i * 25},100,0,compartment,{concentration / 1000}\n"
         for i, concentration in enumerate(concentrations)))
-    model = dck_model(positions)
-    path = tmp_path / "model.yaml"
-    path.write_text(model.to_yaml())
-    result = launch(ROOT / "project_gpu", path, "--run-dir", tmp_path / "native", "--snapshots", "on",
-                    "--snapshot-format", "compact", "--capacity", "16", timeout=120)
-    assert result.returncode == 0, result.stderr
-    rates = Snapshot(tmp_path / "native/final.json").cell_column("chemical_rate_compartment.activation")
+    model = experiment_model("dck_assay", positions=positions)
+    frame = run_case(tmp_path / "series", ROOT / "project_gpu", model, 16)
+    rates = frame.cell_column("chemical_rate_compartment.activation")
     measured = rates * 1000 / 60
     expected = [0.3 * 0.57 * dose / (46.7 + dose) if dose else 0 for dose in concentrations]
     np.testing.assert_allclose(measured, expected, rtol=2e-6, atol=1e-10)
@@ -1505,8 +1482,6 @@ def test_delayed_termination_requires_an_extra_base_and_preserves_tracer(tmp_pat
 
 @pytest.mark.gpu
 def test_damage_response_pulse_preserves_common_history_and_replays(tmp_path):
-    from chemistry_fixtures import damage_response_model
-
     model = damage_response_model()
     plate = tmp_path / "single.csv"
     positions = model.settings["initial_conditions"]["cell_positions"]

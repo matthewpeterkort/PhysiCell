@@ -23,7 +23,7 @@ from physicell import (
 from physicell.experiments import StudySet
 from physicell.study import WellStudy
 from physicell.study_profiles import Profile, read_input
-from well_cases import experiment_path, native_models
+from well_cases import damage_response_model, experiment_model, experiment_path, native_models
 
 from examples.glioblastoma.prepare import INPUTS, prepare
 
@@ -151,7 +151,6 @@ def test_default_model_is_the_bundled_example():
 
 
 def test_native_inputs_composed_from_assay_components(tmp_path):
-    from chemistry_fixtures import dck_model
     from physicell.composition.model import assemble
 
     positions = tmp_path / "enzyme.csv"
@@ -159,7 +158,8 @@ def test_native_inputs_composed_from_assay_components(tmp_path):
     feedback, _ = assemble(STUDY.parent / "feedback/model.yaml")
     pulse = WellStudy.from_yaml(STUDY.parent / "study.yaml#fork-pulse")
     density = StudySet.from_yaml(PROFILES.parent / "study.yaml#density").arm("contact")
-    for model in (feedback, dck_model(positions), next(density.resolve()).model, next(pulse.resolve()).model):
+    enzyme = experiment_model("dck_assay", positions=positions)
+    for model in (feedback, enzyme, next(density.resolve()).model, next(pulse.resolve()).model):
         path = tmp_path / "composed.yaml"
         path.write_text(model.to_yaml())
         result = validate("--validate", path)
@@ -1198,8 +1198,6 @@ def test_native_chemistry_clock(tmp_path, value, valid):
                                      "handoff", "bad_km", "double_weight", "replicase_pool",
                                      "pore_fraction", "pore_sink", "pore_reverse"])
 def test_damage_response_rejects_invalid_native_input(tmp_path, defect):
-    from chemistry_fixtures import damage_response_model
-
     model = yaml.safe_load(damage_response_model().to_yaml())
     phenotype = model["cell_definitions"][0]["phenotype"]
     network = phenotype["intracellular_chemistry"]

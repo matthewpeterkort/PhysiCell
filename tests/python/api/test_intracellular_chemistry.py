@@ -18,7 +18,7 @@ from physicell import (
 )
 from physicell.study import WellStudy
 from physicell.well_material import inventory_weights
-from well_cases import experiment_model
+from well_cases import damage_response_model, experiment_model
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -344,7 +344,6 @@ def test_configurable_fork_routes_and_chromatin_round_trip_and_reject_conflicts(
 
 
 def test_damage_response_public_inputs_and_invalid_combinations(tmp_path):
-    from chemistry_fixtures import damage_response_model
     from physicell import ForkCleavage, ForkTermination, LesionClass, LesionRepair, ReversibleCarrier
 
     model = damage_response_model()
