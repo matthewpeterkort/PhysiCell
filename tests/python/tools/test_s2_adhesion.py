@@ -4,8 +4,10 @@ import csv
 import re
 from pathlib import Path
 
+import numpy as np
 import pytest
 from physicell.composition.sources import read_input
+from physicell.microscopy import msd_exponent, track_msd
 
 STUDY = Path(__file__).resolve().parents[3] / "examples/epithelial_mechanics/adhesion"
 CONFIG = STUDY / "experiment.yaml"
@@ -111,3 +113,110 @@ def test_joint_readouts(experiment):
     assert motion["magnitude_tolerance"] is None
     assert relaxation["magnitude_tolerance_h"] is None
     assert shape["equivalence_margin"] is None and shape["distribution_tolerance"] is None
+
+
+@pytest.fixture
+def motion(experiment):
+    protocol = experiment["protocol"]
+    fluidity = experiment["comparison"]["fluidity"]
+    imaging = protocol["imaging"]
+    first, last = fluidity["msd"]["lag_min"]
+    return {
+        **imaging,
+        "pixel_um": 0.5,  # Synthetic calibration
+        "window_min": protocol[fluidity["msd"]["window"]],
+        "lag_min": np.arange(first, last + 1, imaging["interval_min"]),
+        "fit_min": fluidity["gamma2"]["log_log_fit_lag_min"],
+    }
+
+
+def test_island_motion_on_treatment_clock(experiment, motion):
+    frames = range(motion["frames"])
+    assert len(frames) == 97
+    moving = []
+    for i in frames:
+        t = motion["first_min"] + i * motion["interval_min"]
+        # 3 and 4 pixels per frame. Extreme positions just outside the window.
+        xy = (3 * i, 4 * i) if 240 <= t <= 1440 else (10000, 20000)
+        moving.append((7, i, *xy))
+    stationary = [(7, i, 80, 32) for i in frames]
+    a, b = experiment["protocol"]["islands"][:2]
+    samples = {("sham", a): moving, ("sham", b): stationary, ("low", a): stationary}
+    results = {sample: track_msd(rows, **motion) for sample, rows in samples.items()}
+    curve = results.pop(("sham", a))
+    k = np.arange(1, 26)
+    np.testing.assert_array_equal(curve["lag_min"], 15 * k)
+    np.testing.assert_array_equal(curve["pair_counts"], 81 - k)
+    speed_um_min = 5 * 0.5 / 15
+    np.testing.assert_allclose(curve["msd_um2"], speed_um_min**2 * (15 * k)**2)
+    assert curve["gamma"] == pytest.approx(2)
+    for still in results.values():
+        np.testing.assert_array_equal(still["pair_counts"], 81 - k)
+        np.testing.assert_array_equal(still["msd_um2"], 0)
+        assert np.isnan(still["gamma"])
+
+
+def test_fractional_frame_interval():
+    curve = track_msd(
+        [(0, i, i, 0) for i in range(4)], first_min=0, interval_min=0.1, frames=4,
+        pixel_um=1, window_min=[0, 0.3], lag_min=np.arange(1, 4) * 0.1, fit_min=[0.2, 0.3],
+    )
+    np.testing.assert_array_equal(curve["pair_counts"], [3, 2, 1])
+    assert curve["gamma"] == pytest.approx(2)
+
+
+def test_equal_pair_weight_and_calibration(motion):
+    rows = [(1, 10, 0, 0), (2, 11, 0, 6), (1, 12, 6, 0), (1, 11, 2, 0), (2, 10, 0, 0)]
+    curve = track_msd(rows, **motion)
+    # At one frame the two tracks contribute [1, 4] and [9] square microns.
+    np.testing.assert_array_equal(curve["pair_counts"][:2], [3, 1])
+    np.testing.assert_allclose(curve["msd_um2"][:2], [14 / 3, 9])
+    motion["pixel_um"] *= 2
+    doubled = track_msd(rows, **motion)
+    np.testing.assert_allclose(doubled["msd_um2"], 4 * curve["msd_um2"])
+
+
+def test_missing_frames_and_broken_identity(motion):
+    # Two observations ten frames apart, then a new segment after a break.
+    rows = [(1, 10, 1, 2), (1, 20, 7, 10), (2, 21, 100, 200)]
+    curve = track_msd(rows, **motion)
+    supported = curve["lag_min"] == 150
+    np.testing.assert_array_equal(curve["pair_counts"], supported.astype(int))
+    assert curve["msd_um2"][supported].item() == 25
+    assert np.isnan(curve["msd_um2"][~supported]).all()
+    assert np.isnan(curve["gamma"])
+    empty = track_msd([], **motion)
+    assert np.isnan(empty["msd_um2"]).all() and np.isnan(empty["gamma"])
+
+
+def test_inclusive_long_lag_fit(motion):
+    # Only the two fit endpoints have positive finite values inside the fit.
+    lag = [15, 135, 150, 165, 180, 195, 375, 390]
+    msd = [1, 81, 10, 0, np.nan, np.inf, 25, 1]
+    assert msd_exponent(lag, msd, fit_min=motion["fit_min"]) == pytest.approx(1)
+    # In base 2, log lags [0, 1, 2, 3] and log MSD [0, 3, 2, 3]
+    # have centered cross-product 4 and lag sum of squares 5.
+    assert msd_exponent([1, 2, 4, 8], [1, 8, 4, 8], fit_min=[1, 8]) == pytest.approx(4 / 5)
+    with pytest.raises(ValueError):
+        msd_exponent([1, 1], [2, 3], fit_min=[1, 2])
+
+
+@pytest.mark.parametrize("row", [
+    (1, 10, 3, 4), (1, 10, 1, 2), (-1, 10, 1, 2), (1, 10.5, 1, 2),
+    (1, -1, 1, 2), (1, 97, 1, 2), (1, 11, np.nan, 2), (1, 11, 2, np.inf), (1, 11, 2),
+])
+def test_invalid_track_observation(motion, row):
+    with pytest.raises(ValueError):
+        track_msd([(1, 10, 1, 2), row], **motion)
+
+
+@pytest.mark.parametrize(("key", "value"), [
+    ("pixel_um", 0), ("pixel_um", np.nan), ("frames", 2.5), ("first_min", np.inf),
+    ("interval_min", 0), ("interval_min", -1), ("window_min", [10, 5]), ("window_min", [0, np.nan]),
+    ("lag_min", []), ("lag_min", [0]), ("lag_min", [15, 16]), ("lag_min", [15, 15]),
+    ("lag_min", [30, 15]), ("lag_min", [np.inf]), ("fit_min", [0, 15]), ("fit_min", [30, 15]),
+])
+def test_invalid_motion_protocol(motion, key, value):
+    motion[key] = value
+    with pytest.raises(ValueError):
+        track_msd([], **motion)
