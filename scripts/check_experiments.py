@@ -11,6 +11,26 @@ ROOT = Path(__file__).resolve().parents[1]
 YAML = {".yaml", ".yml"}
 STUDY_NAMES = {"experiment", "study"}
 WORK_DIRS = {"calibration", "runs", "results", "sweeps"}
+EXAMPLE_SCRIPTS = {
+    Path("examples/epithelial_mechanics/mdck_islands/experiment.py"),
+    Path("examples/glioblastoma/glioblastoma.ipynb"),
+    Path("examples/glioblastoma/pbt025.py"),
+    Path("examples/glioblastoma/prepare.py"),
+    Path("examples/glioblastoma/summarize.py"),
+    Path("examples/glioblastoma/view.py"),
+    Path("examples/metabolism/glucose_report.py"),
+    Path("examples/scratch_assay/experiment.py"),
+    Path("examples/tumor_biology/model.py"),
+    Path("examples/tumor_immune_extended/prepare.py"),
+}
+
+
+def example_script_errors(paths):
+    scripts = {p for p in paths if p.parts[0] == "examples" and p.suffix.lower() in {".py", ".ipynb", ".pyx"}}
+    for path in sorted(scripts - EXAMPLE_SCRIPTS):
+        yield f"{path}: express the experiment as a config such as experiment.yaml"
+    for path in sorted(EXAMPLE_SCRIPTS - scripts):
+        yield f"{path}: remove the obsolete entry from EXAMPLE_SCRIPTS"
 
 
 def _numeric(field):
@@ -111,8 +131,10 @@ def layout_errors(paths):
 def main():
     tracked = subprocess.check_output(
         ["git", "ls-files", "-z", "--", "examples", "tests", "python/physicell", "scripts"], cwd=ROOT)
-    paths = [Path(name) for name in tracked.decode().split("\0") if name and (ROOT / name).is_file()]
-    issues = list(layout_errors([p for p in paths if p.parts[0] in {"examples", "tests"}]))
+    paths = [Path(name) for name in tracked.decode().split("\0") if name]
+    issues = list(example_script_errors(paths))
+    paths = [p for p in paths if (ROOT / p).is_file()]
+    issues.extend(layout_errors([p for p in paths if p.parts[0] in {"examples", "tests"}]))
     configured = {p.parent for p in paths if p.suffix in YAML}
     for path in paths:
         if path.suffix == ".py" and path.parts[0] != "tests":
