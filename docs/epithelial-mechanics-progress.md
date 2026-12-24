@@ -58,6 +58,18 @@ The reserved low-density island had 85.25 Pa RMS traction against 61.61 predicte
 
 The area, boundary-shift and radial-traction contrasts are unresolved. The radial-velocity and mean-normal-stress contrasts also fall inside the experimental uncertainty around zero, and their prediction errors exceed the limits. Even perfect predictions cannot establish all five density effects from these eight islands under the frozen rule.
 
-### Resume at S1
+### Dense edge and stress
 
-Keep the full-cohort evaluation fixed. On development islands, check the time course of edge displacement and normal stress against independent evidence of the coating boundary and initial contractile state. The nominal pattern and initial occupied area give different estimates. More independent islands or an independently justified equivalence margin are needed to resolve the weak contrasts. A change of criteria would be a separate study.
+The follow-up used only the high-density development islands and the three existing seeds. It changed no settings. In the first image, before motion, RMS traction is 39.65 Pa against 39.14 measured. Normal stress is already low at 79.3 Pa against 96.9 inferred from the measurements. Matching force magnitude does not determine its spatial distribution.
+
+| Time (min) | Measured radius change (µm) | Simulated change (µm) | Simulated change with holes filled (µm) | Observed normal stress (Pa) | Simulated normal stress (Pa) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 0 | 0 | 0 | 96.9 | 79.3 |
+| 10 | −0.15 | −0.75 | −0.71 | 97.7 | 76.7 |
+| 170 | +1.21 | −0.98 | −0.41 | 89.0 | 55.2 |
+
+Integrating the free arcs independently reproduced the native occupied area within 2 × 10⁻⁷ relative error at the five sampled times. Filling holes removes 0.57 µm of the final 2.19 µm discrepancy. The exterior still retreats. With the same kinetics and initial state in the compact controls, changing only the coating from the nominal radius to the opening-area estimate shifted the mean radius change from −0.79 to −1.70 µm. Halving the timestep on island01 changed the mean shift by 0.14 µm and the mean normal stress by 0.09 Pa.
+
+Reconstructing stress from the recorded traction recovered the archive within 0.11 Pa per radial bin at these three times. Splitting the simulated forces showed that the contribution from net cell reactions fell from 26.8 to 10.9 Pa. Paired contractions contributed 52.5 Pa initially and 44.3 Pa at 170 minutes. Together they reproduce the full calculation. The local and ARC solutions differed by at most 0.073 Pa per bin in this check.
+
+**S1 remains a partial benchmark.** These checks found no reusable force-balance or geometry defect. Measurements of the adhesive boundary and initial contractile state would help separate the remaining explanations. The nominal pattern and starting mask are proxies. More independent islands or a separately justified equivalence margin would be needed to resolve the weak contrasts. Keep the evaluation fixed.
