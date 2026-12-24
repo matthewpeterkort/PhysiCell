@@ -4,7 +4,7 @@
 
 Check out the pinned repository skills with `git submodule update --init --recursive`. Install the test dependencies in a Python 3.10 or later environment with `python -m pip install -e '.[test,viz,au565]'`. Install a C++20 compiler, libyaml development headers and pkg-config. The [Kokkos build](user-guide.md#build-and-choose-a-precision) needs CMake and Git. Use `make check` for native host tests and `make check-kokkos` for the shared kernels on CUDA or SYCL.
 
-Run `make lint` before submitting. It checks experiment layout, model inputs, schema fields, generated C++ and Python tables, documentation links, source boundaries and Python formatting.
+Run `make lint` before submitting. It checks experiment layout, model inputs, schema fields, generated C++ and Python tables, documentation links, source boundaries and Python lint rules.
 
 Give each study one config with named interventions. Share well cases in the [test catalog](../tests/fixtures/wells/experiment.yaml). Keep exploratory scripts, candidate configs and generated runs under ignored `build/`. The experiment lint uses the schemas to flag fixed numeric inputs in study builders. Supply a new kinetic value in the config and pass it through the builder.
 
@@ -46,16 +46,17 @@ The optional local hooks use pre-commit, PyYAML, Git’s clang-format helper, cl
 
 ## GPU checks on ARC
 
-To run a simulation, follow the [ARC launch guide](arc.md). To test the engine, submit from the checkout on ARC with the test environment active. GitHub runners compile for A40 and A100 and validate models without a GPU. The Slurm suite copies the source and test inputs to a job-local directory, builds there, and runs the kernels on hardware. The job removes its temporary copy at exit. The Slurm log stays in the submission directory. Fetch GoogleTest on the login node so the job can use that checkout.
+To run a simulation, follow the [ARC launch guide](arc.md). To test the engine, submit from the checkout on ARC with the test environment active. GitHub runners compile for A40 and A100 and validate models without a GPU. The Slurm suite copies the source and test inputs to a job-local directory, builds there, and runs the kernels on hardware. The job removes its temporary copy at exit. The Slurm log stays in the submission directory. Fetch GoogleTest and Kokkos on the login node so the job can build offline.
 
 ```sh
-make build/googletest-src/googletest/include/gtest/gtest.h
+make build/googletest-src/googletest/include/gtest/gtest.h build/kokkos-src/CMakeLists.txt
 sbatch scripts/arc/check_gpu.sbatch
 ```
 
 The default job requests two A100s. It runs the model, GPU, memory, peer and precision checks. To exercise wide slots, use `sbatch --export=ALL,SLOT_BITS=64 scripts/arc/check_gpu.sbatch`. For a single-device check on an A40, use the A40 target and omit the peer suite.
 
 ```sh
+export KOKKOS_ARCH=AMPERE86
 export NVCC_FLAGS="-O3 -std=c++20 -arch=sm_86"
 sbatch --partition=gpu --gpus=a40:1 scripts/arc/check_gpu.sbatch single
 ```
