@@ -75,10 +75,9 @@ cell_rules:
       precursor,inducer,increases,transform to committed,100,0.01,1,0
 initial_conditions:
   cell_positions:
-    type: csv
     enabled: true
-    csv_data: |
-      x,y,z,type
-      0,0,0,precursor
+    defaults: {cell_type: precursor}
+    cells:
+      - {position_um: [0, 0, 0]}
 user_parameters:
   number_of_cells: {type: int, value: 0}

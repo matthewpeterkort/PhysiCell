@@ -38,6 +38,7 @@ jobs:
         run: make -j3 check-precision
       - name: Python tests and lint
         run: |
+          python scripts/generate_config_fields.py --check
           ruff check python scripts tests examples
           python -m pytest -m 'not gpu' --ignore=tests/python/integration/test_validation.py
       - name: C++ unused code and move safety

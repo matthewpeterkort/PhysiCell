@@ -327,3 +327,30 @@ TEST(CarrierExchange, FiniteReversibleSharedOccupancy)
     EXPECT_LT(outward.flux, 0);
     EXPECT_NEAR(1 + outward.flux, outward.x, 1e-6);
 }
+
+TEST(CarrierExchange, NamedCarriersSolveOneConcentration)
+{
+    resident_membrane membrane{};
+    membrane.carrier_count = 2;
+    const std::array carriers{primitives::membrane_carrier{2, 1, 0, 0},
+                              primitives::membrane_carrier{1, 2, 1, 1}};
+    const auto solve = [&](real amount, real external, real inhibitor) {
+        return primitives::multi_carrier_exchange_step(amount, 1000, membrane, carriers.data(),
+            1, external, [=](unsigned int) { return inhibitor; });
+    };
+    for (const real inhibitor : {real(0), real(3)})
+    {
+        const auto step = solve(0, 1, inhibitor);
+        const double x = step.x;
+        const double first = 2 * (1 - x) / (2 + x);
+        const double second = (1 - x) / (2 * (1 + double(inhibitor)) + 1 + x);
+        EXPECT_NEAR(step.flux, first + second, 1e-6);
+        EXPECT_NEAR(step.x, step.flux, 1e-6);
+    }
+    EXPECT_GT(solve(0, 1, 0).flux, solve(0, 1, 3).flux);
+    EXPECT_EQ(solve(1, 1, 0).flux, 0);
+    const auto outward = solve(1, 0, 0);
+    EXPECT_GT(outward.x, 0);
+    EXPECT_LT(outward.flux, 0);
+    EXPECT_NEAR(outward.x, 1 + outward.flux, 1e-6);
+}

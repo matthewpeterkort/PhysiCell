@@ -127,14 +127,6 @@ static void load_cells_csv_v1(std::istream& file, std::string line, const std::s
 	} while (std::getline(file, line));
 }
 
-static bool measured_column(std::string_view label)
-{
-    return label == "plate_area_um2" || label == "plate_gap_um" || label == "plate_attached" ||
-           label.starts_with("pool_fmol.") || label == "replication_fraction" || label == "dna_lesions" || label.starts_with("dna_lesions.") ||
-           label == "chromosome_units" || label == "unattached_units" || label == "merotelic_units" ||
-           label == "dna_nucleotide_fmol" || label == "dna_analog_fmol";
-}
-
 struct Cell_Column
 {
     std::string label;
@@ -150,16 +142,7 @@ static std::vector<Cell_Column> cell_columns(const std::string& header, const Si
         auto& column = columns.emplace_back(label, std::nullopt);
         if (columns.size() <= 4)
             continue;
-        if (label == "volume")
-            column.behavior = initial_volume;
-        else if (label == "phase_index")
-            column.behavior = initial_phase_index;
-        else if (label == "phase_elapsed")
-            column.behavior = initial_phase_elapsed;
-        else if (measured_column(label))
-            column.behavior = initial_chemistry;
-        else if (const auto index = signals.find_behavior_index(label); index >= 0)
-            column.behavior = index;
+        column.behavior = initial_cell_behavior(label, signals);
     }
     return columns;
 }
@@ -345,7 +328,7 @@ void load_scheduled_positions_csv(const std::string& filename,
                 throw std::invalid_argument("Scheduled cell CSV repeats the volume column");
             has_volume = true;
         }
-        else if (!measured_column(labels[i]) && labels[i] != "phase_index" && labels[i] != "phase_elapsed")
+        else if (!is_initial_measurement(labels[i]) && labels[i] != "phase_index" && labels[i] != "phase_elapsed")
             throw std::invalid_argument("Unsupported scheduled cell measurement " + std::string(labels[i]));
     tokens.reserve(labels.size());
     reserve_cell_rows(file, filename, reserve);

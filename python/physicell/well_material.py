@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import csv
+import io
 import math
 from collections import Counter, defaultdict
 
 from .assay import _enabled
 from .extracellular import ExtracellularInventory
 from .fluid import WellFluid, liquid_receipts
+from .plating import CellPlate
 from .protein import effective_cell_definitions
 
 _ATP_DIAGNOSTICS = (
@@ -241,7 +243,12 @@ def _inserted_material(model, weights):
     types = {d["name"]: d["phenotype"] for d in effective_cell_definitions(model.settings)}
     for insertion in model.settings.get("cell_insertions", ()):
         amounts = Counter()
-        with (model.input_root / insertion["positions"]).open(newline="", encoding="utf-8-sig") as stream:
+        if "positions" in insertion:
+            source = (model.input_root / insertion["positions"]).open(newline="", encoding="utf-8-sig")
+        else:
+            plate = CellPlate(cells=insertion["cells"], defaults=insertion.get("defaults", {}))
+            source = io.StringIO(plate.csv_text())
+        with source as stream:
             for row in csv.DictReader(stream):
                 phenotype = types[row["type"]]
                 chemistry = phenotype.get("intracellular_chemistry", {})

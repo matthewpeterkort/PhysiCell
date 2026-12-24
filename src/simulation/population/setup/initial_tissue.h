@@ -111,14 +111,25 @@ struct Initial_Distribution
 
 class Signal_Behavior;
 
+struct Initial_Cell_Record
+{
+	std::string cell_type;
+	std::array<double, 3> position{};
+	std::vector<std::pair<std::string, double>> overrides;
+};
+
+bool is_initial_measurement(std::string_view label);
+std::optional<int> initial_cell_behavior(std::string_view label, const Signal_Behavior& signals);
+
 struct Initial_Tissue
 {
 	std::size_t cells_per_type{};
 	std::optional<std::string> positions;
 	std::optional<std::string> positions_csv;
+	std::optional<std::vector<Initial_Cell_Record>> named_cells;
 	std::vector<Initial_Distribution> distributions;
 
-	bool has_positions() const { return positions.has_value() || positions_csv.has_value(); }
+	bool has_positions() const { return positions.has_value() || positions_csv.has_value() || named_cells.has_value(); }
 };
 
 std::pair<double, double> normal_sampling_interval(const Initial_Distribution& distribution);

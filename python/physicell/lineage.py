@@ -350,7 +350,7 @@ class WellHistory:
                     raise ValueError(f"Repeated {kind} in {life.key}")
         self.total[kind] += 1
 
-    def reconcile(self, time, ids, dead):
+    def reconcile(self, time, ids, dead, *, after_exchange=False):
         """Advance through events, then check IDs, viability and the live-count identity."""
         if not math.isfinite(time) or time < self.time:
             raise ValueError("Frames must be chronological")
@@ -358,7 +358,7 @@ class WellHistory:
         while self.cursor < len(self.events):
             event = self.events[self.cursor]
             delta = event.time - time
-            if delta > 1e-7 or (event.kind in ("insertion", "wash_loss") and delta >= -1e-7):
+            if delta > 1e-7 or (not after_exchange and event.kind in ("insertion", "wash_loss") and delta >= -1e-7):
                 break
             self._apply(event)
             self.cursor += 1

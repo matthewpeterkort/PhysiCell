@@ -66,6 +66,7 @@
 */
  
 #include "settings.h"
+#include "io/input/model_fields.h"
 
 #include "simulation/population/setup/host_random.h"
 #include "io/input/yaml_config.h"
@@ -79,6 +80,7 @@
 #include <cmath>
 #include <limits>
 #include <iostream>
+#include <span>
 #include <sstream>
 #include <stdexcept>
 
@@ -88,6 +90,13 @@ namespace
 {
 // Extra parameters still undergo type checking and appear in the run log.
 // Only the initial population and legacy seed override have engine readers.
+void check_model_keys(Config_Node node, std::span<const std::string_view> allowed, std::string_view path)
+{
+    for (const auto& [key, value] : node.members())
+        if (std::find(allowed.begin(), allowed.end(), key) == allowed.end())
+            throw std::invalid_argument(std::string(path) + ": unknown setting " + key);
+}
+
 std::size_t read_user_parameters(Config_Node root, Host_Random& random)
 {
     std::optional<std::size_t> count;
@@ -140,6 +149,7 @@ void configure_options(Config_Node options, PhysiCell_Settings& settings, Host_R
 {
     if (!options)
         return;
+    check_model_keys(options, model_fields::options, "options");
     if (const auto layout = options.get("gpu_mechanics_work"); layout &&
         std::string_view(layout.as_string()) != "spatial")
         throw std::invalid_argument("Mechanics layout is automatic. Remove options.gpu_mechanics_work.");
@@ -176,6 +186,7 @@ void configure_options(Config_Node options, PhysiCell_Settings& settings, Host_R
 
 void configure_domain(Config_Node domain, BioFVM::Microenvironment_Options& field)
 {
+    check_model_keys(domain, model_fields::domain, "domain");
     field.X_range = {domain.require("x_min").as_double(), domain.require("x_max").as_double()};
     field.Y_range = {domain.require("y_min").as_double(), domain.require("y_max").as_double()};
     field.Z_range = {domain.require("z_min").as_double(), domain.require("z_max").as_double()};
@@ -200,6 +211,7 @@ void configure_microenvironment(Config_Node root, BioFVM::Microenvironment& fiel
     const auto model = root.get("microenvironment_setup");
     if (!model)
         throw std::invalid_argument("Model configuration requires microenvironment_setup");
+    check_model_keys(model, model_fields::microenvironment, "microenvironment_setup");
 
     auto& options = field.options;
     const auto substrates = model.get("substrates").items();
@@ -211,6 +223,7 @@ void configure_microenvironment(Config_Node root, BioFVM::Microenvironment& fiel
     options.fixed_faces.clear();
     for (const auto substrate : substrates)
     {
+        check_model_keys(substrate, model_fields::substrate, "microenvironment_setup.substrates");
         const auto name = substrate.get("name").as_string();
         const auto units = substrate.get("units").as_string();
         if (options.initial_condition_vector.empty())
@@ -218,11 +231,13 @@ void configure_microenvironment(Config_Node root, BioFVM::Microenvironment& fiel
         else
             field.add_density(name, units);
         const auto physical = substrate.get("physical_parameter_set");
+        check_model_keys(physical, model_fields::physical, "substrates.physical_parameter_set");
         field.diffusion_coefficients.back() = physical.get("diffusion_coefficient").as_double();
         field.decay_rates.back() = physical.get("decay_rate").as_double();
         options.initial_condition_vector.push_back(substrate.get("initial_condition").as_double());
 
         const auto boundary = substrate.get("Dirichlet_boundary_condition");
+        check_model_keys(boundary, model_fields::fixedBoundary, "substrates.Dirichlet_boundary_condition");
         const auto default_value = boundary.get("value").as_double();
         std::array<bool, faces.size()> enabled;
         std::array<double, faces.size()> values;
@@ -230,6 +245,7 @@ void configure_microenvironment(Config_Node root, BioFVM::Microenvironment& fiel
         values.fill(default_value);
         for (const auto override : substrate.get("Dirichlet_options").items())
         {
+            check_model_keys(override, model_fields::fixedBoundary, "substrates.Dirichlet_options");
             const std::string_view id = override.get("ID").as_string();
             const auto found = std::find(faces.begin(), faces.end(), id);
             if (found == faces.end())
@@ -250,6 +266,7 @@ void configure_microenvironment(Config_Node root, BioFVM::Microenvironment& fiel
     }
 
     const auto field_options = model.get("options");
+    check_model_keys(field_options, model_fields::fieldOptions, "microenvironment_setup.options");
     if (field_options.get("dirichlet_nodes").get("enabled").as_bool())
         throw std::invalid_argument("Resident CUDA does not support fixed interior field nodes");
     options.track_internalized_substrates_in_each_agent =
@@ -272,7 +289,9 @@ void configure_microenvironment(Config_Node root, BioFVM::Microenvironment& fiel
 void configure_run(Config_Node root, PhysiCell_Settings& settings,
                    BioFVM::Microenvironment& field, Host_Random& random)
 {
+    check_model_keys(root, model_fields::settings, "model");
     const auto overall = root.require("overall");
+    check_model_keys(overall, model_fields::overall, "overall");
     settings.max_time = overall.require("max_time").as_double();
     settings.time_units = overall.get("time_units").as_string();
     settings.space_units = overall.get("space_units").as_string();
@@ -283,6 +302,8 @@ void configure_run(Config_Node root, PhysiCell_Settings& settings,
 
     const auto save = root.get("save");
     const auto full = save.get("full_data");
+    check_model_keys(save, model_fields::save, "save");
+    check_model_keys(full, model_fields::fullData, "save.full_data");
     settings.folder = save.get("folder").as_string("output");
     settings.full_save_interval = full.get("interval").as_double(settings.full_save_interval);
     settings.enable_full_saves = full.get("enable").as_bool();

@@ -1,0 +1,696 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PhysiCell experiment configuration v1",
+  "$ref": "#/definitions/document",
+  "definitions": {
+    "WellProtocol": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string"},
+        "revision": {"type": "string"},
+        "area_um2": {"type": "number"},
+        "volumes_ml": {"type": "array", "items": {"type": "number"}},
+        "plated_cells": {"type": "integer"},
+        "treatment_min": {"type": "number"},
+        "end_min": {"type": "number"},
+        "exchanges": {"type": "array", "items": {"$ref": "#/definitions/Exchange"}},
+        "wells": {"type": "array", "items": {"$ref": "#/definitions/Well"}},
+        "evidence": {"$ref": "#/definitions/Evidence"},
+        "initial_nM": {"anyOf": [{"type": "object", "additionalProperties": {"type": "number"}}, {"type": "null"}]},
+        "replicate_inputs": {"type": "object", "additionalProperties": {"$ref": "#/definitions/ReplicateInput"}},
+        "positions": {"$ref": "plates-v1.schema.json#/definitions/positions"},
+        "mesh_xy": {"type": "array", "items": [{"type": "integer"}, {"type": "integer"}], "minItems": 2, "maxItems": 2},
+        "mixing": {"enum": ["vertically_mixed", "depth_resolved"]},
+        "gas_transfer": {"type": "array", "items": {"$ref": "#/definitions/GasTransfer"}},
+        "founders": {"anyOf": [{"$ref": "#/definitions/FounderPlan"}, {"type": "null"}]},
+        "track_medium": {"type": "boolean"},
+        "plate_washes": {"type": "array", "items": {"$ref": "#/definitions/PlateWash"}},
+        "plate_surface": {"anyOf": [{"$ref": "#/definitions/PlateSurface"}, {"type": "null"}]},
+        "liquid_events": {"type": "array", "items": {"$ref": "#/definitions/LiquidEvent"}},
+        "liquid_layers": {"type": "integer"},
+        "surface_gases": {"type": "array", "items": {"$ref": "#/definitions/SurfaceGas"}},
+        "geometry": {"anyOf": [{"$ref": "#/definitions/WellGeometry"}, {"type": "null"}]},
+        "circulation": {"type": "array", "items": {"$ref": "#/definitions/LiquidFlow"}},
+        "extracellular_chemistry": {"anyOf": [{"$ref": "#/definitions/ExtracellularChemistry"}, {"type": "null"}]},
+        "cell_insertions": {"anyOf": [{"type": "array", "items": {"$ref": "#/definitions/CellInsertion"}}, {"type": "null"}]}
+      },
+      "required": [
+        "name",
+        "revision",
+        "area_um2",
+        "volumes_ml",
+        "plated_cells",
+        "treatment_min",
+        "end_min",
+        "exchanges",
+        "wells",
+        "evidence"
+      ],
+      "additionalProperties": false
+    },
+    "Exchange": {
+      "type": "object",
+      "properties": {
+        "time_min": {"type": "number"},
+        "fraction": {"type": "number"},
+        "fresh_nM": {"type": "object", "additionalProperties": {"anyOf": [{"type": "number"}, {"enum": ["dose"]}]}},
+        "action": {"enum": ["replace", "return"]}
+      },
+      "required": ["time_min", "fraction"],
+      "additionalProperties": false
+    },
+    "Well": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"},
+        "replicate": {"type": "string"},
+        "doses_nM": {"type": "object", "additionalProperties": {"type": "number"}},
+        "control": {"type": "string"}
+      },
+      "required": ["name", "replicate", "doses_nM", "control"],
+      "additionalProperties": false
+    },
+    "ReplicateInput": {
+      "type": "object",
+      "properties": {
+        "positions": {"$ref": "plates-v1.schema.json#/definitions/positions"},
+        "seeds": {"anyOf": [{"type": "array", "items": {"type": "integer"}}, {"type": "null"}]}
+      },
+      "additionalProperties": false
+    },
+    "GasTransfer": {
+      "type": "object",
+      "properties": {
+        "substrate": {"type": "string"},
+        "equilibrium_nM": {"type": "number"},
+        "velocity_um_per_min": {"type": "number"},
+        "interval_min": {"type": "number"}
+      },
+      "required": ["substrate", "equilibrium_nM", "velocity_um_per_min", "interval_min"],
+      "additionalProperties": false
+    },
+    "FounderPlan": {
+      "type": "object",
+      "properties": {
+        "source": {"type": "string"},
+        "mode": {"type": "string"},
+        "output": {"type": "string"},
+        "seed": {"type": "integer"},
+        "cell_type": {"type": "string"},
+        "fields": {"type": "object", "additionalProperties": {"$ref": "#/definitions/FounderField"}},
+        "table": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "table_csv": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "condition": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+        "strata": {"type": "array", "items": {"type": "string"}},
+        "scheduled_outputs": {"type": "object", "additionalProperties": {"type": "string"}},
+        "shuffle_groups": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+        "replication_target_fmol": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+        "chromosome_reference_units": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+        "linked_fields": {"type": "array", "items": {"type": "string"}}
+      },
+      "required": ["source", "mode", "output", "seed", "cell_type", "fields"],
+      "additionalProperties": false
+    },
+    "FounderField": {"$ref": "plates-v1.schema.json#/definitions/FounderField"},
+    "PlateWash": {
+      "type": "object",
+      "properties": {
+        "time": {"type": "number"},
+        "remove_suspended": {"type": "number"},
+        "remove_unbound": {"type": "number"},
+        "remove_attached": {"type": "number"}
+      },
+      "required": ["time", "remove_suspended", "remove_unbound", "remove_attached"],
+      "additionalProperties": false
+    },
+    "PlateSurface": {
+      "type": "object",
+      "properties": {"stiffness_kPa": {"type": "number"}, "ligand_sites_per_um2": {"type": "number"}},
+      "required": ["stiffness_kPa", "ligand_sites_per_um2"],
+      "additionalProperties": false
+    },
+    "LiquidEvent": {
+      "type": "object",
+      "properties": {
+        "time": {"type": "number"},
+        "withdraw_ml": {"type": "number"},
+        "evaporate_ml": {"type": "number"},
+        "add_ml": {"type": "number"},
+        "fresh_mM": {"type": "object", "additionalProperties": {"type": "number"}},
+        "return_sample": {"type": "boolean"},
+        "duration_min": {"type": "number"},
+        "withdrawal_mask": {"anyOf": [{"type": "array", "items": {"type": "number"}}, {"type": "null"}]},
+        "addition_mask": {"anyOf": [{"type": "array", "items": {"type": "number"}}, {"type": "null"}]},
+        "evaporation_mask": {"anyOf": [{"type": "array", "items": {"type": "number"}}, {"type": "null"}]}
+      },
+      "required": ["time", "withdraw_ml", "evaporate_ml", "add_ml", "fresh_mM"],
+      "additionalProperties": false
+    },
+    "SurfaceGas": {
+      "type": "object",
+      "properties": {
+        "substrate": {"type": "string"},
+        "equilibrium_mM": {"type": "number"},
+        "velocity_um_per_min": {"type": "number"}
+      },
+      "required": ["substrate", "equilibrium_mM", "velocity_um_per_min"],
+      "additionalProperties": false
+    },
+    "WellGeometry": {
+      "type": "object",
+      "properties": {
+        "shape": {"type": "string"},
+        "center_um": {
+          "anyOf": [
+            {"type": "array", "items": [{"type": "number"}, {"type": "number"}], "minItems": 2, "maxItems": 2},
+            {"type": "null"}
+          ]
+        },
+        "radius_um": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+        "depths_um": {"anyOf": [{"type": "array", "items": {"type": "number"}}, {"type": "null"}]}
+      },
+      "required": ["shape"],
+      "additionalProperties": false
+    },
+    "LiquidFlow": {
+      "type": "object",
+      "properties": {
+        "from_voxel": {"type": "integer"},
+        "to_voxel": {"type": "integer"},
+        "flux_um3_per_min": {"type": "number"}
+      },
+      "required": ["from_voxel", "to_voxel", "flux_um3_per_min"],
+      "additionalProperties": false
+    },
+    "ExtracellularChemistry": {
+      "type": "object",
+      "properties": {
+        "substeps": {"type": "integer"},
+        "inventories": {
+          "type": "object",
+          "additionalProperties": {"type": "object", "additionalProperties": {"type": "number"}}
+        },
+        "binding": {"type": "array", "items": {"$ref": "#/definitions/MobileBinding"}},
+        "adsorption": {"type": "array", "items": {"$ref": "#/definitions/SurfaceBinding"}},
+        "conversions": {"type": "array", "items": {"$ref": "#/definitions/ExtracellularConversion"}}
+      },
+      "required": ["substeps", "inventories"],
+      "additionalProperties": false
+    },
+    "MobileBinding": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string"},
+        "solute": {"type": "string"},
+        "partner": {"type": "string"},
+        "complex": {"type": "string"},
+        "association_per_mM_min": {"type": "number"},
+        "dissociation_per_min": {"type": "number"}
+      },
+      "required": ["name", "solute", "partner", "complex", "association_per_mM_min", "dissociation_per_min"],
+      "additionalProperties": false
+    },
+    "SurfaceBinding": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string"},
+        "solute": {"type": "string"},
+        "initial_occupancy": {"type": "number"},
+        "association_per_mM_min": {"type": "number"},
+        "dissociation_per_min": {"type": "number"},
+        "loss_per_min": {"type": "number"},
+        "capacity_fmol": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+        "capacity_fmol_per_um2": {"anyOf": [{"type": "number"}, {"type": "null"}]},
+        "site_weights": {"anyOf": [{"type": "array", "items": {"type": "number"}}, {"type": "null"}]}
+      },
+      "required": ["name", "solute", "initial_occupancy", "association_per_mM_min", "dissociation_per_min", "loss_per_min"],
+      "additionalProperties": false
+    },
+    "ExtracellularConversion": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string"},
+        "reactant": {"type": "string"},
+        "products": {"type": "object", "additionalProperties": {"type": "number"}},
+        "rate_per_min": {"type": "number"}
+      },
+      "required": ["name", "reactant", "products", "rate_per_min"],
+      "additionalProperties": false
+    },
+    "ObservationPlan": {
+      "type": "object",
+      "properties": {
+        "revision": {"type": "string"},
+        "interval_min": {"type": "number"},
+        "phase_codes": {"type": "object", "additionalProperties": {"type": "integer"}},
+        "bins": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+        "metrics": {"type": "array", "items": {"type": "string"}},
+        "holdouts": {"type": "array", "items": {"type": "string"}},
+        "evidence": {"$ref": "#/definitions/Evidence"},
+        "bands": {"type": "object", "additionalProperties": {"type": "number"}},
+        "fields": {"type": "array", "items": {"$ref": "#/definitions/FieldOfView"}},
+        "cell_readouts": {"type": "array", "items": {"type": "string"}},
+        "local_field_substrates": {"type": "array", "items": {"type": "string"}},
+        "transition_readouts": {"type": "array", "items": {"type": "string"}},
+        "phase_lag_min": {"type": "number"},
+        "death_lag_min": {"type": "number"},
+        "excluded_ids": {"type": "array", "items": {"type": "integer"}},
+        "sampling": {"enum": ["pre_exchange"]},
+        "reporter": {"anyOf": [{"type": "object"}, {"type": "null"}]},
+        "density": {"anyOf": [{"type": "object"}, {"type": "null"}]},
+        "sisters": {"anyOf": [{"type": "object"}, {"type": "null"}]},
+        "daughter_followup": {"anyOf": [{"type": "object"}, {"type": "null"}]},
+        "withdrawal": {"anyOf": [{"$ref": "#/definitions/WithdrawalObservation"}, {"type": "null"}]},
+        "mode": {"enum": ["whole_well", "sampled_fields"]},
+        "sample_times_min": {"type": "array", "items": {"type": "number"}},
+        "exchange_sides": {"type": "object", "additionalProperties": {"type": "string"}},
+        "carry_exchange_cells": {"type": "boolean"},
+        "baseline_rule": {"enum": ["first_frames", "pre_dose_mean", "treatment_pre"]},
+        "baseline_frames": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+        "field_weights": {"type": "object", "additionalProperties": {"type": "number"}},
+        "count_denominator": {"type": "string"},
+        "phase_denominator": {"type": "string"},
+        "summary": {"anyOf": [{"$ref": "#/definitions/SummaryPlan"}, {"type": "null"}]},
+        "flux_output": {"enum": ["all", "well"]}
+      },
+      "required": ["revision", "interval_min", "phase_codes", "bins", "metrics", "evidence"],
+      "additionalProperties": false
+    },
+    "FieldOfView": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string"},
+        "x": {"type": "array", "items": [{"type": "number"}, {"type": "number"}], "minItems": 2, "maxItems": 2},
+        "y": {"type": "array", "items": [{"type": "number"}, {"type": "number"}], "minItems": 2, "maxItems": 2},
+        "z": {
+          "anyOf": [
+            {"type": "array", "items": [{"type": "number"}, {"type": "number"}], "minItems": 2, "maxItems": 2},
+            {"type": "null"}
+          ]
+        },
+        "projection": {"anyOf": [{"$ref": "#/definitions/NuclearProjection"}, {"type": "null"}]}
+      },
+      "required": ["name", "x", "y"],
+      "additionalProperties": false
+    },
+    "NuclearProjection": {
+      "type": "object",
+      "properties": {
+        "camera": {"enum": ["above", "below"]},
+        "pixel_um": {"type": "number"},
+        "minimum_visible_fraction": {"type": "number"}
+      },
+      "required": ["camera", "pixel_um", "minimum_visible_fraction"],
+      "additionalProperties": false
+    },
+    "WithdrawalObservation": {
+      "type": "object",
+      "properties": {
+        "challenge_min": {"type": "number"},
+        "followup_min": {"type": "number"},
+        "pulse_min": {"type": "number"},
+        "min_gain_fmol": {"type": "number"},
+        "viable_generations": {"type": "integer"},
+        "viability_minima": {"type": "object", "additionalProperties": {"type": "number"}},
+        "panel": {"type": "array", "items": {"type": "string"}},
+        "progress_column": {"type": "string"},
+        "energy_minima": {"type": "object", "additionalProperties": {"type": "number"}}
+      },
+      "required": ["challenge_min", "followup_min", "pulse_min", "min_gain_fmol", "viable_generations"],
+      "additionalProperties": false
+    },
+    "SummaryPlan": {
+      "type": "object",
+      "properties": {
+        "columns": {"type": "array", "items": {"type": "string"}},
+        "substrates": {"type": "array", "items": {"type": "string"}},
+        "phases": {"type": "array", "items": {"type": "string"}},
+        "thresholds": {"type": "array", "items": {"type": "number"}}
+      },
+      "additionalProperties": false
+    },
+    "protocolOverride": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string"},
+        "revision": {"type": "string"},
+        "area_um2": {"type": "number"},
+        "volumes_ml": {"type": "array", "items": {"type": "number"}},
+        "plated_cells": {"type": "integer"},
+        "treatment_min": {"type": "number"},
+        "end_min": {"type": "number"},
+        "exchanges": {"type": "array", "items": {"$ref": "#/definitions/Exchange"}},
+        "wells": {"type": "array", "items": {"$ref": "#/definitions/Well"}},
+        "evidence": {"$ref": "#/definitions/Evidence"},
+        "initial_nM": {"anyOf": [{"type": "object", "additionalProperties": {"type": "number"}}, {"type": "null"}]},
+        "replicate_inputs": {"type": "object", "additionalProperties": {"$ref": "#/definitions/ReplicateInput"}},
+        "positions": {"$ref": "plates-v1.schema.json#/definitions/positions"},
+        "mesh_xy": {"type": "array", "items": [{"type": "integer"}, {"type": "integer"}], "minItems": 2, "maxItems": 2},
+        "mixing": {"enum": ["vertically_mixed", "depth_resolved"]},
+        "gas_transfer": {"type": "array", "items": {"$ref": "#/definitions/GasTransfer"}},
+        "founders": {"anyOf": [{"$ref": "#/definitions/FounderPlan"}, {"type": "null"}]},
+        "track_medium": {"type": "boolean"},
+        "plate_washes": {"type": "array", "items": {"$ref": "#/definitions/PlateWash"}},
+        "plate_surface": {"anyOf": [{"$ref": "#/definitions/PlateSurface"}, {"type": "null"}]},
+        "liquid_events": {"type": "array", "items": {"$ref": "#/definitions/LiquidEvent"}},
+        "liquid_layers": {"type": "integer"},
+        "surface_gases": {"type": "array", "items": {"$ref": "#/definitions/SurfaceGas"}},
+        "geometry": {"anyOf": [{"$ref": "#/definitions/WellGeometry"}, {"type": "null"}]},
+        "circulation": {"type": "array", "items": {"$ref": "#/definitions/LiquidFlow"}},
+        "extracellular_chemistry": {"anyOf": [{"$ref": "#/definitions/ExtracellularChemistry"}, {"type": "null"}]},
+        "cell_insertions": {"anyOf": [{"type": "array", "items": {"$ref": "#/definitions/CellInsertion"}}, {"type": "null"}]}
+      },
+      "additionalProperties": false
+    },
+    "observationOverride": {
+      "type": "object",
+      "properties": {
+        "revision": {"type": "string"},
+        "interval_min": {"type": "number"},
+        "phase_codes": {"type": "object", "additionalProperties": {"type": "integer"}},
+        "bins": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "string"}}},
+        "metrics": {"type": "array", "items": {"type": "string"}},
+        "holdouts": {"type": "array", "items": {"type": "string"}},
+        "evidence": {"$ref": "#/definitions/Evidence"},
+        "bands": {"type": "object", "additionalProperties": {"type": "number"}},
+        "fields": {"type": "array", "items": {"$ref": "#/definitions/FieldOfView"}},
+        "cell_readouts": {"type": "array", "items": {"type": "string"}},
+        "local_field_substrates": {"type": "array", "items": {"type": "string"}},
+        "transition_readouts": {"type": "array", "items": {"type": "string"}},
+        "phase_lag_min": {"type": "number"},
+        "death_lag_min": {"type": "number"},
+        "excluded_ids": {"type": "array", "items": {"type": "integer"}},
+        "sampling": {"enum": ["pre_exchange"]},
+        "reporter": {"anyOf": [{"type": "object"}, {"type": "null"}]},
+        "density": {"anyOf": [{"type": "object"}, {"type": "null"}]},
+        "sisters": {"anyOf": [{"type": "object"}, {"type": "null"}]},
+        "daughter_followup": {"anyOf": [{"type": "object"}, {"type": "null"}]},
+        "withdrawal": {"anyOf": [{"$ref": "#/definitions/WithdrawalObservation"}, {"type": "null"}]},
+        "mode": {"enum": ["whole_well", "sampled_fields"]},
+        "sample_times_min": {"type": "array", "items": {"type": "number"}},
+        "exchange_sides": {"type": "object", "additionalProperties": {"type": "string"}},
+        "carry_exchange_cells": {"type": "boolean"},
+        "baseline_rule": {"enum": ["first_frames", "pre_dose_mean", "treatment_pre"]},
+        "baseline_frames": {"anyOf": [{"type": "integer"}, {"type": "null"}]},
+        "field_weights": {"type": "object", "additionalProperties": {"type": "number"}},
+        "count_denominator": {"type": "string"},
+        "phase_denominator": {"type": "string"},
+        "summary": {"anyOf": [{"$ref": "#/definitions/SummaryPlan"}, {"type": "null"}]},
+        "flux_output": {"enum": ["all", "well"]}
+      },
+      "additionalProperties": false
+    },
+    "Evidence": {"$ref": "profile-v1.schema.json#/definitions/evidence"},
+    "study": {
+      "type": "object",
+      "properties": {
+        "schema_version": {"const": 1},
+        "protocol": {"anyOf": [{"type": "string", "minLength": 1}, {"$ref": "#/definitions/WellProtocol"}]},
+        "observation": {"anyOf": [{"type": "string", "minLength": 1}, {"$ref": "#/definitions/ObservationPlan"}]},
+        "cell": {"anyOf": [{"type": "string", "minLength": 1}, {"$ref": "profile-v1.schema.json#/definitions/profile"}]},
+        "compound": {"anyOf": [{"type": "string", "minLength": 1}, {"$ref": "profile-v1.schema.json#/definitions/profile"}]},
+        "condition": {"anyOf": [{"type": "string", "minLength": 1}, {"$ref": "profile-v1.schema.json#/definitions/profile"}]},
+        "additional_profiles": {
+          "type": "array",
+          "items": {"anyOf": [{"type": "string", "minLength": 1}, {"$ref": "profile-v1.schema.json#/definitions/profile"}]}
+        },
+        "seeds": {"type": "array", "items": {"type": "integer"}},
+        "inventories": {"type": "object", "additionalProperties": {"type": "string", "minLength": 1}},
+        "input_sha256": {"type": "object", "additionalProperties": {"type": "string", "minLength": 1}},
+        "environment": {"$ref": "#/definitions/environment"},
+        "numerics": {"$ref": "#/definitions/numerics"},
+        "pathways": {"$ref": "#/definitions/pathways"}
+      },
+      "required": ["schema_version", "protocol", "observation", "cell", "compound", "condition", "seeds", "inventories"],
+      "additionalProperties": false
+    },
+    "arm": {
+      "type": "object",
+      "properties": {
+        "protocol": {"$ref": "#/definitions/protocolOverride"},
+        "observation": {"$ref": "#/definitions/observationOverride"},
+        "profiles": {
+          "type": "array",
+          "items": {"anyOf": [{"type": "string", "minLength": 1}, {"$ref": "profile-v1.schema.json#/definitions/profile"}]}
+        },
+        "parameters": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": [{"type": "number"}, {"type": "string", "minLength": 1}],
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "compound": {"type": "string", "minLength": 1},
+        "condition": {"type": "string", "minLength": 1},
+        "append_readouts": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "remove_readouts": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "environment": {"$ref": "#/definitions/environment"},
+        "numerics": {"$ref": "#/definitions/numericsOverride"}
+      },
+      "additionalProperties": false
+    },
+    "studySet": {
+      "type": "object",
+      "properties": {
+        "study": {"type": "string", "minLength": 1},
+        "common": {"$ref": "#/definitions/arm"},
+        "arms": {"type": "object", "additionalProperties": {"$ref": "#/definitions/arm"}}
+      },
+      "required": ["study", "arms"],
+      "additionalProperties": false
+    },
+    "comparison": {
+      "type": "object",
+      "properties": {
+        "study": {"type": "string", "minLength": 1},
+        "baseline": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": [{"type": "number"}, {"type": "string", "minLength": 1}],
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "cases": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": [{"type": "number"}, {"type": "string", "minLength": 1}],
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        },
+        "factors": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": [{"type": "number"}, {"type": "string", "minLength": 1}],
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        }
+      },
+      "required": ["study"],
+      "additionalProperties": false,
+      "oneOf": [{"required": ["cases"]}, {"required": ["factors"]}]
+    },
+    "composition": {
+      "type": "object",
+      "properties": {
+        "profiles": {
+          "type": "array",
+          "items": {"anyOf": [{"type": "string", "minLength": 1}, {"$ref": "profile-v1.schema.json#/definitions/profile"}]},
+          "minItems": 1
+        }
+      },
+      "required": ["profiles"],
+      "additionalProperties": false
+    },
+    "document": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "schema_version": {"const": 1},
+            "protocol": {"anyOf": [{"type": "string", "minLength": 1}, {"$ref": "#/definitions/WellProtocol"}]},
+            "observation": {"anyOf": [{"type": "string", "minLength": 1}, {"$ref": "#/definitions/ObservationPlan"}]},
+            "cell": {"anyOf": [{"type": "string", "minLength": 1}, {"$ref": "profile-v1.schema.json#/definitions/profile"}]},
+            "compound": {"anyOf": [{"type": "string", "minLength": 1}, {"$ref": "profile-v1.schema.json#/definitions/profile"}]},
+            "condition": {"anyOf": [{"type": "string", "minLength": 1}, {"$ref": "profile-v1.schema.json#/definitions/profile"}]},
+            "additional_profiles": {
+              "type": "array",
+              "items": {"anyOf": [{"type": "string", "minLength": 1}, {"$ref": "profile-v1.schema.json#/definitions/profile"}]}
+            },
+            "seeds": {"type": "array", "items": {"type": "integer"}},
+            "inventories": {"type": "object", "additionalProperties": {"type": "string", "minLength": 1}},
+            "input_sha256": {"type": "object", "additionalProperties": {"type": "string", "minLength": 1}},
+            "records": {"type": "object", "additionalProperties": {"$ref": "#/definitions/record"}},
+            "plates": {"type": "object", "additionalProperties": {"$ref": "plates-v1.schema.json#/definitions/plate"}},
+            "environment": {"$ref": "#/definitions/environment"},
+            "numerics": {"$ref": "#/definitions/numerics"},
+            "pathways": {"$ref": "#/definitions/pathways"}
+          },
+          "required": ["schema_version", "protocol", "observation", "cell", "compound", "condition", "seeds", "inventories"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "study": {"type": "string", "minLength": 1},
+            "common": {"$ref": "#/definitions/arm"},
+            "arms": {"type": "object", "additionalProperties": {"$ref": "#/definitions/arm"}},
+            "records": {"type": "object", "additionalProperties": {"$ref": "#/definitions/record"}},
+            "plates": {"type": "object", "additionalProperties": {"$ref": "plates-v1.schema.json#/definitions/plate"}}
+          },
+          "required": ["study", "arms"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "study": {"type": "string", "minLength": 1},
+            "baseline": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": [{"type": "number"}, {"type": "string", "minLength": 1}],
+                "minItems": 2,
+                "maxItems": 2
+              }
+            },
+            "cases": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": [{"type": "number"}, {"type": "string", "minLength": 1}],
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              }
+            },
+            "factors": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "array",
+                  "items": [{"type": "number"}, {"type": "string", "minLength": 1}],
+                  "minItems": 2,
+                  "maxItems": 2
+                }
+              }
+            },
+            "records": {"type": "object", "additionalProperties": {"$ref": "#/definitions/record"}},
+            "plates": {"type": "object", "additionalProperties": {"$ref": "plates-v1.schema.json#/definitions/plate"}}
+          },
+          "required": ["study"],
+          "additionalProperties": false,
+          "oneOf": [{"required": ["cases"]}, {"required": ["factors"]}]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "profiles": {
+              "type": "array",
+              "items": {"anyOf": [{"type": "string", "minLength": 1}, {"$ref": "profile-v1.schema.json#/definitions/profile"}]},
+              "minItems": 1
+            },
+            "records": {"type": "object", "additionalProperties": {"$ref": "#/definitions/record"}},
+            "plates": {"type": "object", "additionalProperties": {"$ref": "plates-v1.schema.json#/definitions/plate"}}
+          },
+          "required": ["profiles"],
+          "additionalProperties": false
+        },
+        {"$ref": "#/definitions/library"}
+      ]
+    },
+    "record": {
+      "anyOf": [
+        {"$ref": "#/definitions/study"},
+        {"$ref": "#/definitions/studySet"},
+        {"$ref": "#/definitions/comparison"},
+        {"$ref": "#/definitions/composition"},
+        {"$ref": "profile-v1.schema.json#/definitions/profile"}
+      ]
+    },
+    "library": {
+      "type": "object",
+      "properties": {
+        "records": {"type": "object", "additionalProperties": {"$ref": "#/definitions/record"}},
+        "plates": {"type": "object", "additionalProperties": {"$ref": "plates-v1.schema.json#/definitions/plate"}},
+        "default_record": {"type": "string", "minLength": 1},
+        "environment": {"$ref": "#/definitions/environment"},
+        "numerics": {"$ref": "#/definitions/numerics"},
+        "pathways": {"$ref": "#/definitions/pathways"}
+      },
+      "required": ["records", "default_record"],
+      "additionalProperties": false
+    },
+    "environment": {
+      "type": "object",
+      "properties": {
+        "substrates": {"type": "array", "items": {"$ref": "model-v1.schema.json#/definitions/substrate"}},
+        "options": {"$ref": "model-v1.schema.json#/definitions/fieldOptions"},
+        "buffer_model": {"$ref": "well-v1.schema.json#/definitions/BufferModel"},
+        "matrix": {"$ref": "well-v1.schema.json#/definitions/FiberMatrix"},
+        "vascular_supply": {"$ref": "well-v1.schema.json#/definitions/PerfusedVessels"}
+      },
+      "additionalProperties": false
+    },
+    "numerics": {
+      "type": "object",
+      "properties": {
+        "diffusion_step_min": {"type": "number", "exclusiveMinimum": 0},
+        "mechanics_step_min": {"type": "number", "exclusiveMinimum": 0},
+        "phenotype_step_min": {"type": "number", "exclusiveMinimum": 0}
+      },
+      "required": ["diffusion_step_min", "mechanics_step_min", "phenotype_step_min"],
+      "additionalProperties": false
+    },
+    "numericsOverride": {
+      "type": "object",
+      "properties": {
+        "diffusion_step_min": {"type": "number", "exclusiveMinimum": 0},
+        "mechanics_step_min": {"type": "number", "exclusiveMinimum": 0},
+        "phenotype_step_min": {"type": "number", "exclusiveMinimum": 0}
+      },
+      "additionalProperties": false
+    },
+    "pathways": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {"$ref": "chemistry-v1.schema.json#/definitions/IntracellularChemistry"}
+      }
+    },
+    "insertionSource": {
+      "anyOf": [
+        {"type": "string", "minLength": 1},
+        {
+          "type": "object",
+          "properties": {"plate": {"type": "string", "minLength": 1}},
+          "required": ["plate"],
+          "additionalProperties": false
+        },
+        {"$ref": "plates-v1.schema.json#/definitions/plate"}
+      ]
+    },
+    "CellInsertion": {
+      "type": "object",
+      "properties": {"time_min": {"type": "number", "minimum": 0}, "positions": {"$ref": "#/definitions/insertionSource"}},
+      "required": ["time_min", "positions"],
+      "additionalProperties": false
+    }
+  }
+}

@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..composition.sources import resolve_input
+from ..config_schema import validate_config
 from ..study_profiles import canonical, read_input
 
 if TYPE_CHECKING:
@@ -41,6 +42,9 @@ class Comparison:
 
         source, record = resolve_input(path)
         spec = read_input(record)
+        spec.pop("records", None)
+        spec.pop("plates", None)
+        validate_config(spec, "experiment", "comparison", source=str(record))
         baseline = spec.pop("baseline", {})
         if set(spec) not in ({"study", "factors"}, {"study", "cases"}) or not isinstance(baseline, Mapping):
             raise ValueError("A comparison needs a study and either cases or factors")

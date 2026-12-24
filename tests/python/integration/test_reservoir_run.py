@@ -36,6 +36,45 @@ def reference(dt):
     return y
 
 
+@pytest.mark.parametrize("localized", [False, True])
+def test_small_binding_debits_survive_sampling_and_restart(tmp_path, localized):
+    # In 1 nL, each half step binds less than half an FP32 spacing of carrier.
+    m = reservoir_control(surface=False, convert=False)
+    m.settings["microenvironment_setup"]["substrates"][0]["initial_condition"] = 5e-6
+    p = WellFluid.read(m.settings["well_fluid"])
+    pair = replace(p.chemistry.binding[0], association_per_mM_min=0.05, dissociation_per_min=0.5)
+    wash, = p.events
+    sample = replace(wash, time=1, return_sample=True, add_ml=0, fresh_mM={})
+    half = replace(wash, withdraw_ml=5e-7, add_ml=5e-7, withdrawal_mask=(1,) if localized else None)
+    liquid = replace(p, chemistry=replace(p.chemistry, binding=(pair,)), events=(sample, half, replace(wash, time=8)))
+    model = Model(settings=m.settings, well_fluid=liquid)
+    folder = tmp_path / "full"
+    final = run_case(folder, CLI, model, 8, checkpoint=5.25)
+    replay = run_case(tmp_path / "replay", CLI, model, 8, resume=folder / "state.pc")
+    assert replay.well_material_fmol() == final.well_material_fmol()
+
+    # Closed form for A + B <-> C starting at any occupancy, in mM.
+    def bound(a, b, c):
+        total = a + b + 10
+        high = (total + np.sqrt(total**2 - 4 * a * b)) / 2
+        low = a * b / high
+        ratio = (c - low) / (c - high) * np.exp(-0.05 * (high - low) * 4)
+        return (low - high * ratio) / (1 - ratio)
+
+    opening, pre, post = (f for f in frames(folder) if f.simulation_time in (0, 4, 8))
+    a, b = (float(opening.substrate(k).item()) for k in ("compound", "carrier"))
+    first = bound(a, b, 0)
+    second = bound(a / 2, b / 2, first / 2)
+    for f, fraction, c in ((pre, 1, first), (post, 0.5, second)):
+        spacing = float(np.spacing(np.float32(fraction * b)))
+        assert f.substrate("carrier").item() == pytest.approx(fraction * b - c, rel=0, abs=spacing)
+        assert f.substrate("compound").item() == pytest.approx(fraction * a - c, rel=2e-7)
+        assert f.substrate("complex").item() == pytest.approx(c, rel=2e-7, abs=0)
+    ledger = final.well_material_fmol()
+    assert not any(ledger["field"].values())
+    assert ledger["extracellular_extent"]["protein_binding"] == pytest.approx(1000 * (first / 2 + second), rel=2e-7)
+
+
 def test_bath_reactions_converge_and_restart_after_wash(tmp_path):
     exact = reference(0.01)
     np.testing.assert_allclose(exact, reference(0.005), atol=1e-9)

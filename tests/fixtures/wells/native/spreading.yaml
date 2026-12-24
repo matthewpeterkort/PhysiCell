@@ -74,11 +74,10 @@ cell_definitions:
         replication: {phase: 1, exit_phase: 2, nucleotide: dNTP, target_fmol: 0.01, rate_fmol_per_min: 0.002}
 initial_conditions:
   cell_positions:
-    type: csv
     enabled: true
-    csv_data: |
-      x,y,z,type
-      40,50,0,epithelial
-      60,50,0,epithelial
+    defaults: {cell_type: epithelial}
+    cells:
+      - {position_um: [40, 50, 0]}
+      - {position_um: [60, 50, 0]}
 user_parameters:
   number_of_cells: {type: int, value: 0}

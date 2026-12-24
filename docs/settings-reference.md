@@ -610,6 +610,29 @@ same capacity as the uptake calculation. Oxidation stores its remaining
 amount directly. These corrections can change low-order digits in prior
 runs, especially after many FP32 steps. No input conversion is required.
 
+For a `transport_only` membrane in a single voxel, use `carriers` to
+name independently tunable reversible carriers on the same mM substrate.
+
+```yaml
+membrane:
+  - substrate: drug
+    transport_only: true
+    kin: 0
+    kout: 0
+    carriers:
+      primary: {capacity_fmol_per_min: 0.0002, half_mM: 0.0001}
+      secondary: {capacity_fmol_per_min: 0.0001, half_mM: 0.0002}
+```
+
+In Python pass `carriers={"primary": ReversibleCarrier(...), ...}` to
+`MembraneExchange`. The singular `carrier` remains valid for existing
+inputs. Choose one form per membrane. Each carrier can specify its own
+`competitor` field and `competitor_half_mM`. Set a carrier’s capacity to zero
+to disable it. The carriers share one intracellular concentration and one
+voxel supply. Snapshots report total signed membrane flux for the substrate.
+The [paired controls](../examples/flat_well/profiles/pilot/experiment.yaml#carrier-controls)
+exercise the synthetic secondary carrier independently.
+
 ### Cell-volume support exchange (`support_footprint`)
 
 `phenotype.metabolism.support_footprint: true` (Python `Metabolism(..., support_footprint=True)`) opts into a mesh-independent cell-sized exchange support for uptake and membrane exchange columns. The physical support is an axis-aligned cube with volume equal to the current `cell.total_volume`, centered at the cell position; it is fixed independently of the transport mesh and clipped to the domain. Exact separable overlap fractions coarsen that support over the transport voxels. The cell samples a support-weighted external concentration and uses the existing backward-Euler membrane/direct-uptake equations; for a single support the field response uses `P = sum_v w_v^2 * concentration_per_fmol_v`. Positive requested demands are accumulated per voxel, each voxel is limited once by its available amount (subtracting the limited positive demand from the original supply and setting the exhausted residual to exactly zero), and cell fluxes are scaled consistently. Outward (negative) membrane fluxes are deposited conservatively in cell finalize; internal pool, net flux and intracellular consumption are reconstructed consistently from the realized total flux, so reversible transport is not post-hoc clipped. Idle/no-uptake neighbors, storage-only membranes and mixed direct/membrane types are handled per cell; stale uptake/consumption columns are cleared for ineligible/dead cells before releases can read them.
@@ -1086,8 +1109,9 @@ same block is `ReplicationForks(polymerase=ForkPolymerase(...), ...)`.
 The pool named by `enzyme` is the amount of accessible active replicase in
 fmol. It must be an internal species distinct from the substrates and the
 enzymes in the fork response. One effective enzyme represents the selected
-template sites on both strands. The [renewal example](https://github.com/matthewpeterkort/PhysiCell/blob/6ca0c00283f21e5cfae37bb5a86da31f2736dca3/examples/flat_well/profiles/components/replicase-renewal.yaml)
-adds synthesis, turnover, finite protein costs and inherited expression variation.
+template sites on both strands. The [AU565 polymerase profile](../examples/flat_well/profiles/pilot/experiment.yaml#au565-polymerase)
+adds synthesis, finite protein costs, inherited expression variation and
+exchange after bypass. Its absolute kinetic inputs are synthetic.
 
 Set `nucleotide_km_mM` and `analog_km_mM` to positive Michaelis constants.
 Use positive `nucleotide_kcat_per_min` and nonnegative `analog_kcat_per_min`.
@@ -1352,11 +1376,18 @@ uses synthetic coefficients and exercises dosing and washout.
 | YAML path | Support and effect |
 | --- | --- |
 | `user_parameters.number_of_cells.{type,value}` | Required. Use `type: int` and the number of randomly generated cells **per cell type**. Use zero for CSV-only initialization. |
-| `initial_conditions.cell_positions.{enabled,type,folder,filename,csv_data}` | Supported for `csv`. Set `csv_data` to inline CSV text or specify a `filename` with an optional `folder`. In Python, pass `InitialConditions(positions=InlinePositions(csv_text))` for inline rows. Use the bundled [cell CSV](../examples/tumor_immune/cells.csv) as a format example. Detailed CSVs can set per-cell uptake, secretion targets, net export, adhesion affinities, attachment limits, and other supported behavior and custom values. |
+| `initial_conditions.cell_positions` | Enable the source and supply named `cells` with optional `defaults.cell_type`, or supply a CSV filename with an optional folder. Python accepts `InitialConditions(positions=CellPlate(cells=...))`. See [the study plate example](well-study.md#specify-the-cells-at-plating) and the [external CSV format](../examples/tumor_immune/cells.csv). |
 | `cell_definitions[].initial_parameter_distributions.enabled` and `distributions[].{enabled,behavior,type,check_base}` | Limited to supported initial overrides. Both `enabled` fields and `check_base` default to true when absent. `check_base` enables checking the configured base behavior against the sampling range. |
 | `distributions[].{min,max,mu,sigma,lower_bound,upper_bound}` | Use `min` and `max` for `Uniform` or `LogUniform`. Use `mu` and `sigma` for `Normal`, `LogNormal` or `Log10Normal`, with optional truncation bounds. Normal distributions require positive `sigma` and an open sampling interval. |
 
 The engine accepts per-cell volume, custom scalars, secretion and uptake rates, secretion targets, net export, adhesion affinities, attachment limits, apoptosis and necrosis rates, migration speed, movability, damage and repair rates, and the interaction settings below. Per-cell migration bias and cycle entry still produce a validation error.
+
+Named cells require `position_um` as three coordinates and a `cell_type`
+unless supplied by the plate. Optional overrides include `volume_um3`,
+`phase_index`, `phase_elapsed_min`, `pools_fmol` by species, and
+`lesions_by_class` by lesion class. Use `behaviors` for named behavior and
+custom scalar overrides, including uptake, secretion, adhesion, and attack
+settings. The native loader checks the names against the loaded model.
 
 ### Individual attack and recognition settings
 
@@ -1392,7 +1423,7 @@ Pressure and contacts come from the most recent mechanics pass. A contact count 
 
 - `options.gpu_mechanics_bin_width` accepts 10, 15 or 30 µm. The spatial traversal default is 10 µm. Ordered contacts use 30 µm.
 - `options.gpu_spring_degree` reserves a positive maximum number of links per slot. The engine rejects an explicit budget below the model requirement.
-- [Scheduled insertion](user-guide.md#schedule-cell-insertion) uses `cell_insertions[].{time,positions}`.
+- [Scheduled insertion](user-guide.md#schedule-cell-insertion) uses `cell_insertions[]` with a `time` in minutes and either an external `positions` file or inline `cells` with optional `defaults.cell_type`.
 - [Launch settings](user-guide.md#launch-settings) cover capacity, GPU count, checkpoints, snapshot format and diagnostics.
 
 When adding support for an upstream setting, update its entry here and check the XML converter, host configuration reader and resident CUDA path. A converter accepting a setting is only the first of those checks.

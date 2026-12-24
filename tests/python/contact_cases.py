@@ -5,7 +5,15 @@ import io
 import math
 from dataclasses import replace
 
-from physicell import ConditionedMedium, InitialConditions, LiquidEvent, MediumTransfer, Model, WellFluid
+from physicell import (
+    CellPlate,
+    ConditionedMedium,
+    InitialConditions,
+    LiquidEvent,
+    MediumTransfer,
+    Model,
+    WellFluid,
+)
 from physicell.fluid import liquid_receipts
 from physicell.study_profiles import read_input
 from physicell.well_observations import write_rows
@@ -33,7 +41,8 @@ def culture(data, folder, *, release=True, sense=True, touching=False, contact=T
         reaction = next(r for r in chemistry["reactions"] if r["name"] == "activate_kinase")
         reaction["regulators"] = [r for r in reaction["regulators"] if r["source"] != "membrane_contacts"]
     positions = model.settings["initial_conditions"]["cell_positions"]
-    rows = list(csv.DictReader(io.StringIO(positions["csv_data"])))
+    plate = CellPlate(cells=positions["cells"], defaults=positions.get("defaults", {}))
+    rows = list(csv.DictReader(io.StringIO(plate.csv_text())))
     if touching:
         rows[0]["x"] = float(rows[1]["x"]) - data["contact_separation_um"]
     if only:

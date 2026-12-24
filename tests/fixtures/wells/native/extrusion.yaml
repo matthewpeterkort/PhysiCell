@@ -68,12 +68,10 @@ cell_definitions:
         vertical_mobility: 1
 initial_conditions:
   cell_positions:
-    type: csv
     enabled: true
-    csv_data: |
-      x,y,z,type
-      48,50,0,responsive
-      40,50,0,neighbor
-      80,80,0,responsive
+    cells:
+      - {position_um: [48, 50, 0], cell_type: responsive}
+      - {position_um: [40, 50, 0], cell_type: neighbor}
+      - {position_um: [80, 80, 0], cell_type: responsive}
 user_parameters:
   number_of_cells: {type: int, value: 0}

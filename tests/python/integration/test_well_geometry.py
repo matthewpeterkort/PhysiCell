@@ -1,6 +1,5 @@
 """Close pulse, reaction and cell balances on the same measured footprint."""
 
-import csv
 import math
 from dataclasses import replace
 
@@ -8,7 +7,7 @@ import numpy as np
 import pytest
 from physical_fixtures import geometry_model
 from physicell import (
-    InlinePositions,
+    CellPlate,
     LiquidEvent,
     Model,
     PlateSurface,
@@ -199,8 +198,8 @@ def test_disk_in_renewal_study_preserves_requested_grid_and_footprint(tmp_path):
         study = study.with_profile(ROOT / profile)
     study = renewal_with_tracer(profile=ROOT / d["tracer_profile"], study=study)
     protocol = study.protocol
-    positions = InlinePositions(**d["positions"])
-    cell_count = sum(1 for _ in csv.DictReader(positions.csv_data.splitlines()))
+    positions = CellPlate(**d["positions"])
+    cell_count = len(positions.cells)
     gas = SurfaceGas.read(d["surface_gases"][0])
     protocol = replace(protocol, positions=positions, plated_cells=cell_count,
                        end_min=d["end_min"], exchanges=tuple(e for e in protocol.exchanges if e.time_min < d["end_min"]),

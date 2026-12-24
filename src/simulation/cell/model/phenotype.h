@@ -311,13 +311,19 @@ struct Michaelis_Menten
     double hypoxic_uptake_factor{1.0};
 };
 
+struct Membrane_Carrier
+{
+    double capacity{}, half{}, competitor_half{};
+    unsigned int competitor{};
+};
+
 struct Membrane_Exchange
 {
     unsigned int substrate;
     double kin, kout, initial_concentration, lysis_release_fraction, ingestion_transfer_fraction;
     bool transport_only = false;
-    double capacity{}, half{}, competitor_half{};
-    unsigned int competitor{};
+    Membrane_Carrier carrier;
+    std::vector<Membrane_Carrier> carriers;
 };
 
 struct Glycolysis

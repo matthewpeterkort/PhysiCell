@@ -42,10 +42,9 @@ cell_definitions:
         molecular_checkpoint: {phase: 0, next_phase: 1, mode: molecular, activity: N, pause_mM: 0.001, resume_mM: 0.002, commit_mM: 0.0075}
 initial_conditions:
   cell_positions:
-    type: csv
     enabled: true
-    csv_data: |
-      x,y,z,type
-      0,0,0,cancer
+    defaults: {cell_type: cancer}
+    cells:
+      - {position_um: [0, 0, 0]}
 user_parameters:
   number_of_cells: {type: int, value: 0}

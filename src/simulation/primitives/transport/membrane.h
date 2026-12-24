@@ -6,6 +6,12 @@
 
 namespace BioFVM::primitives
 {
+struct membrane_carrier
+{
+    real capacity, half, competitor_half;
+    unsigned int competitor;
+};
+
 // Mao et al. Eq. S8 membrane mass-transfer coefficients in micron/min and
 // initial intracellular concentration in mM.
 struct resident_membrane
@@ -15,8 +21,9 @@ struct resident_membrane
 
     real capacity{}, half{}, competitor_half{};
     unsigned int competitor{};
+    unsigned int carrier_first{}, carrier_count{};
 
-    PC_HOST_DEVICE bool exchanges() const { return inward > 0 || outward > 0 || capacity > 0; }
+    PC_HOST_DEVICE bool exchanges() const { return inward > 0 || outward > 0 || capacity > 0 || carrier_count > 0; }
 };
 
 struct membrane_flux_eval
@@ -79,6 +86,57 @@ PC_HOST_DEVICE inline membrane_flux_eval carrier_exchange_step(
     const double forward = area * p.inward + occupancy * (half + 2 * x) / (sum + x);
     const double backward = area * p.outward + occupancy * (half + 2 * external) / (sum + x);
     return {real(x), real(flux), 0, real(forward * cap / (cap + dt * backward))};
+}
+
+// All carriers see the same implicit intracellular concentration. The root
+// lies between the linear-only solution and carrier equilibrium (external).
+template<class Competitor>
+PC_HOST_DEVICE inline membrane_flux_eval multi_carrier_exchange_step(
+    real amount, real volume, const resident_membrane& p, const membrane_carrier* carriers,
+    real dt, real external, Competitor competitor)
+{
+    const double cap = double(volume) * 1e-3;
+    const double area = pow(double(volume), 2.0 / 3.0) * 1e-3;
+    const double inward = area * p.inward;
+    const double outward = area * p.outward;
+    const double a = cap + dt * outward;
+    const double rhs = amount + dt * inward * external;
+    const double linear = rhs / a;
+    double low = fmin(linear, double(external));
+    double high = fmax(linear, double(external));
+    double x = linear;
+    for (int iteration = 0; ; ++iteration)
+    {
+        double flux = inward * external - outward * x;
+        double forward = inward;
+        double backward = outward;
+        double carrier_flux = 0;
+        for (unsigned int i = 0; i < p.carrier_count; ++i)
+        {
+            const auto& c = carriers[i];
+            const double half = c.half * (1.0 + (c.competitor_half > 0 ?
+                double(competitor(c.competitor)) / c.competitor_half : 0));
+            const double denominator = half + external + x;
+            const double occupancy = c.capacity / denominator;
+            carrier_flux += occupancy * (external - x);
+            forward += occupancy * ((half + 2 * x) / denominator);
+            backward += occupancy * ((half + 2 * external) / denominator);
+        }
+        flux += carrier_flux;
+        const double derivative = cap + dt * backward;
+        const double residual = a * (x - linear) - dt * carrier_flux;
+        const double next = x - residual / derivative;
+        if (next == x || low == high || iteration == 63)
+            return {real(x), real(flux), 0, real(forward * cap / derivative)};
+        if (residual > 0)
+            high = x;
+        else
+            low = x;
+        const double candidate = next > low && next < high ? next : low + (high - low) * 0.5;
+        if (candidate == x)
+            return {real(x), real(flux), 0, real(forward * cap / derivative)};
+        x = candidate;
+    }
 }
 
 PC_HOST_DEVICE inline membrane_flux_eval direct_uptake_step(real vmax, real km, real external)

@@ -5,6 +5,8 @@
 #include "io/input/initial_cell_csv.h"
 #include "io/input/yaml_config.h"
 #include "simulation/field/host/microenvironment.h"
+#include "simulation/population/input/initial_tissue.h"
+#include "simulation/population/setup/initial_tissue.h"
 #include "simulation/population/setup/resident_population.h"
 #include "run_output.h"
 #include "simulation/population/setup/cell_measurements.h"
@@ -43,9 +45,13 @@ Insertion_Schedule Insertion_Schedule::load(Config_Node schedule, const Microenv
         const auto step = std::ceil(std::nextafter(at / dt, 0.0));
         if (at < 0 || !std::isfinite(step) || step > last_step)
             throw std::invalid_argument("Scheduled cell time must be within the simulation horizon");
-        const std::string path = event.require("positions").as_string();
-        if (inputs)
-            inputs->add(path);
+        const auto path = event.get("positions");
+        if (const bool named = static_cast<bool>(event.get("cells")); named == static_cast<bool>(path))
+            throw std::invalid_argument("A scheduled insertion requires either positions or named cells");
+        if (path && event.get("defaults"))
+            throw std::invalid_argument("Scheduled plate defaults require named cells");
+        if (inputs && path)
+            inputs->add(path.as_string());
         auto& item = result.batches.emplace_back(Batch{step, {}, {}});
         auto& batch = item.cells;
         std::size_t first = 0;
@@ -57,7 +63,7 @@ Insertion_Schedule Insertion_Schedule::load(Config_Node schedule, const Microenv
                                   definition.phenotype.cycle.data.current_phase_index, field.mesh.dz * field.mesh.z_coordinates.size());
             first = item.measurements.size();
         };
-        load_scheduled_positions_csv(path, [&](std::string_view name, const std::array<double, 3>& position) {
+        const auto append = [&](std::string_view name, const std::array<double, 3>& position) {
             finish_row();
             const auto* definition = definitions.find_loaded(std::string(name));
             if (!definition)
@@ -74,18 +80,38 @@ Insertion_Schedule Insertion_Schedule::load(Config_Node schedule, const Microenv
             if (field.options.fluid.floor.wet_columns)
                 plate_column(field.options.fluid, point[0], point[1], grid.frame, row.position);
             batch.push_back(row);
-        }, [&](std::string_view label, double value) {
+        };
+        const auto measure = [&](std::string_view label, double value) {
             if (label == "volume")
             {
+                if (!(value > 0) || value > largest_real || !std::isnormal(static_cast<real>(value)))
+                    throw std::invalid_argument("Scheduled cell volume must be positive and representable");
                 batch.back().total_volume = static_cast<real>(value);
                 result.needs.measured_volume = true;
             }
             else
+            {
+                if (!is_initial_measurement(label) && label != "phase_index" && label != "phase_elapsed")
+                    throw std::invalid_argument("Unsupported scheduled cell measurement " + std::string(label));
                 append_measurement(item.measurements, *definitions.ordered[batch.back().type], batch.size() - 1, label, value);
-        }, [&](std::size_t count) { batch.reserve(count); });
+            }
+        };
+        if (path)
+            load_scheduled_positions_csv(path.as_string(), append, measure, [&](std::size_t count) { batch.reserve(count); });
+        else
+        {
+            const auto cells = read_named_cells(event, "cell_insertions[" + std::to_string(result.batches.size()) + "]");
+            batch.reserve(cells.size());
+            for (const auto& cell : cells)
+            {
+                append(cell.cell_type, cell.position);
+                for (const auto& [label, value] : cell.overrides)
+                    measure(label, value);
+            }
+        }
         finish_row();
         if (batch.empty())
-            throw std::invalid_argument("Scheduled cell CSV contains no cells");
+            throw std::invalid_argument("Scheduled insertion contains no cells");
         if (batch.size() > std::numeric_limits<std::size_t>::max() - result.needs.count)
             throw std::length_error("Scheduled cell count overflows size_t");
         result.needs.count += batch.size();

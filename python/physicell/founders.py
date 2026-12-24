@@ -14,6 +14,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from .config import InlinePositions
+from .plating import CellPlate
 from .study_profiles import fingerprint
 
 _KNOWN_UNITS = {
@@ -247,6 +248,147 @@ def _sample_indices(plan: FounderPlan, n: int, table_rows: int):
     return [rng.randrange(table_rows) for _ in range(n)]
 
 
+def _lognormal_draws(seed, fields, n):
+    output = {}
+    for name, field_spec in fields.items():
+        rng = random.Random(_derived_seed(seed, f"lognormal:{name}"))
+        zero_fraction = field_spec.zero_fraction
+        sigma2 = math.log1p(field_spec.cv * field_spec.cv)
+        sigma = math.sqrt(sigma2)
+        if n == 0 or field_spec.mean == 0:
+            output[name] = ["0"] * n
+            continue
+        positive_mean = field_spec.mean / (1 - zero_fraction)
+        target = n * field_spec.mean
+        if not math.isfinite(positive_mean) or not math.isfinite(sigma) or not math.isfinite(target):
+            raise ValueError(f"Founder distribution for {name!r} exceeds finite numeric range")
+        mu = math.log(positive_mean) - sigma2 / 2
+        positive = [i for i in range(n) if rng.random() >= zero_fraction]
+        if not positive:
+            raise ValueError(f"All draws for {name!r} were zero despite a positive target inventory")
+        log_raw = {i: rng.normalvariate(mu, sigma) for i in positive}
+        shift = max(log_raw.values())
+        raw_positive = {i: math.exp(value - shift) for i, value in log_raw.items()}
+        positive_total = math.fsum(raw_positive.values())
+        scale = target / positive_total
+        raw = [raw_positive[i] * scale if i in raw_positive else 0.0 for i in range(n)]
+        last = positive[-1]
+        raw[last] = target - math.fsum(raw[i] for i in positive[:-1])
+        output[name] = [format(value, ".17g") for value in raw]
+    return output
+
+
+@dataclass(frozen=True, kw_only=True)
+class AsynchronousPlate:
+    """Stable age distribution for a four-phase, origin-licensed doubling population."""
+
+    cell_type: str
+    seed: int
+    g1_min: float
+    s_min: float
+    reserve_min: float
+    edge_margin_um: float
+    mesh_multipliers: tuple[int, ...]
+    lognormal_pools: Mapping[str, FounderField] = field(default_factory=dict)
+    distribution: str = "asynchronous"
+
+    def __post_init__(self):
+        if self.distribution != "asynchronous" or type(self.seed) is not int or not 0 <= self.seed < 2**64:
+            raise ValueError("Asynchronous plating requires an unsigned 64-bit seed")
+        for name in ("g1_min", "s_min", "reserve_min", "edge_margin_um"):
+            x = getattr(self, name)
+            if type(x) not in (int, float) or not math.isfinite(x) or x < 0:
+                raise ValueError(f"Invalid asynchronous plating {name}")
+        if not self.g1_min or not self.s_min:
+            raise ValueError("Plating phase durations must be positive")
+        if 1 not in self.mesh_multipliers or any(type(m) is not int or m < 1 for m in self.mesh_multipliers):
+            raise ValueError("Plating mesh multipliers must be positive integers including 1")
+        for name, spec in self.lognormal_pools.items():
+            if spec.unit != "fmol" or None in (spec.mean, spec.cv, spec.zero_fraction):
+                raise ValueError(f"Plating pool {name} needs a mean in fmol, cv and zero_fraction")
+
+    @classmethod
+    def read(cls, data):
+        return cls(**{**data, "mesh_multipliers": tuple(data["mesh_multipliers"]),
+                      "lognormal_pools": {k: FounderField(**v) for k, v in data.get("lognormal_pools", {}).items()}})
+
+    def _positions(self, protocol):
+        disk = protocol.geometry
+        if disk and disk.shape != "disk":
+            raise ValueError("Asynchronous plating supports square or disk geometries")
+        side = 2 * disk.radius_um if disk else math.sqrt(protocol.area_um2)
+        margin = self.edge_margin_um
+        if 2 * margin >= side:
+            raise ValueError("Plating edge margin leaves no space")
+        meshes = [(m * protocol.mesh_xy[0], m * protocol.mesh_xy[1]) for m in self.mesh_multipliers]
+        rng = random.Random(f"{self.seed}/plate")
+        for _ in range(protocol.plated_cells):
+            for attempt in range(10000):
+                x, y = (rng.uniform(margin, side - margin) for _ in range(2))
+                if not disk:
+                    yield x, y
+                    break
+                r = disk.radius_um
+                if math.hypot(x - r, y - r) > r - margin:
+                    continue
+                # A retained cell must be over a wet column on every requested grid.
+                if all(math.hypot((int(x / side * nx) + 0.5) / nx - 0.5,
+                                  (int(y / side * ny) + 0.5) / ny - 0.5) <= 0.5 for nx, ny in meshes):
+                    yield x + (disk.center_um[0] - r), y + (disk.center_um[1] - r)
+                    break
+            else:
+                raise ValueError("No suitable wet columns for the requested plate and margin")
+
+    def materialize(self, protocol, settings):
+        try:
+            types = {cell["name"]: cell["phenotype"] for cell in settings["cell_definitions"]}
+            phenotype = types[self.cell_type]
+            chemistry = phenotype["intracellular_chemistry"]
+            replication = chemistry["replication"]
+            forks = replication["forks"]
+            licensing = forks["origin_licensing"]
+            free, loaded = licensing["free_helicase"], licensing["loaded_helicase"]
+            pools = {p["name"]: p.get("initial_fmol", 0) for p in chemistry["species"]}
+            supply = pools[free] + pools[loaded]
+            clocks = {item["index"]: item["value"] for item in phenotype["cycle"]["phase_durations"]}
+            durations = self.g1_min, self.s_min, clocks[2], clocks[3]
+        except KeyError as error:
+            raise ValueError(f"Asynchronous plate for {self.cell_type} lacks {error}") from error
+        if (phenotype["cycle"]["code"] != 6 or replication["phase"] != 1 or replication["exit_phase"] != 2
+                or any(t <= 0 or not math.isfinite(t) for t in durations)):
+            raise ValueError("Asynchronous plating requires G1, S, G2 and M phases with positive durations")
+        bases = {replication["nucleotide"]: forks["nucleotides_per_bp"],
+                 **forks.get("additional_nucleotides_per_bp", {})}
+        for name in self.lognormal_pools:
+            if name not in pools or name in (free, loaded) or name in bases:
+                raise ValueError(f"Plating pool {name} must be declared and independent of phase initialization")
+        fields = {"pool_fmol." + k: v for k, v in self.lognormal_pools.items()}
+        draws = _lognormal_draws(self.seed, fields, protocol.plated_cells)
+        genome = forks["template_bp"]
+        reserve_bp = 2 * forks["initial_fired_origins"] * forks["speed_bp_per_min"] * self.reserve_min
+        ages = random.Random(f"{self.seed}/age")
+        stream = io.StringIO()
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(("x", "y", "z", "type", f"pool_fmol.{free}", f"pool_fmol.{loaded}",
+                         "phase_index", "phase_elapsed", "replication_fraction", "dna_nucleotide_fmol",
+                         *("pool_fmol." + name for name in bases), *draws))
+        for index, (x, y) in enumerate(self._positions(protocol)):
+            age = -sum(durations) * math.log2(1 - ages.random() / 2)
+            bound = pools[loaded] * min(1, age / self.g1_min)
+            for phase, duration in enumerate(durations):
+                if age < duration:
+                    break
+                age -= duration
+            copied = (age / self.s_min if phase == 1 else int(phase > 1)) * genome
+            reserve = min(reserve_bp, genome - copied) if phase == 1 else 0
+            writer.writerow((x, y, 0, self.cell_type, supply - bound, bound, phase, age,
+                             copied / genome if phase == 1 else 0,
+                             copied * forks["nucleotides_per_bp"] / 602214076,
+                             *(pools[k] + reserve * v / 602214076 for k, v in bases.items()),
+                             *(values[index] for values in draws.values())))
+        return InlinePositions(stream.getvalue())
+
+
 def _draw(plan: FounderPlan, n: int, table_rows):
     """Return values and per-field source-row traces for one plate."""
     if plan.mode == "constant_mean":
@@ -254,32 +396,7 @@ def _draw(plan: FounderPlan, n: int, table_rows):
         sources = {name: (None,) * n for name in plan.fields}
         return values, (None,) * n, sources
     if plan.source == "synthetic":
-        output = {}
-        for name, field_spec in plan.fields.items():
-            rng = random.Random(_derived_seed(plan.seed, f"lognormal:{name}"))
-            zero_fraction = field_spec.zero_fraction
-            sigma2 = math.log1p(field_spec.cv * field_spec.cv)
-            sigma = math.sqrt(sigma2)
-            if field_spec.mean == 0:
-                output[name] = ["0"] * n
-                continue
-            positive_mean = field_spec.mean / (1 - zero_fraction)
-            target = n * field_spec.mean
-            if not math.isfinite(positive_mean) or not math.isfinite(sigma) or not math.isfinite(target):
-                raise ValueError(f"Founder distribution for {name!r} exceeds finite numeric range")
-            mu = math.log(positive_mean) - sigma2 / 2
-            positive = [i for i in range(n) if rng.random() >= zero_fraction]
-            if not positive:
-                raise ValueError(f"All draws for {name!r} were zero despite a positive target inventory")
-            log_raw = {i: rng.normalvariate(mu, sigma) for i in positive}
-            shift = max(log_raw.values())
-            raw_positive = {i: math.exp(value - shift) for i, value in log_raw.items()}
-            positive_total = math.fsum(raw_positive.values())
-            scale = target / positive_total
-            raw = [raw_positive[i] * scale if i in raw_positive else 0.0 for i in range(n)]
-            last = positive[-1]
-            raw[last] = target - math.fsum(raw[i] for i in positive[:-1])
-            output[name] = [format(value, ".17g") for value in raw]
+        output = _lognormal_draws(plan.seed, plan.fields, n)
         sources = {name: (None,) * n for name in plan.fields}
         return output, (None,) * n, sources
 
@@ -305,7 +422,7 @@ def _draw(plan: FounderPlan, n: int, table_rows):
 
 def materialize_founder_csv(
     plan: FounderPlan,
-    positions_path: str | Path | InlinePositions,
+    positions_path: str | Path | InlinePositions | CellPlate,
     output_path: str | Path,
     *,
     root: str | Path,
@@ -313,6 +430,8 @@ def materialize_founder_csv(
 ) -> FounderMaterialization:
     """Overlay sampled founder state on real native positions and return replay provenance."""
     root = Path(root).resolve()
+    if isinstance(positions_path, CellPlate):
+        positions_path = InlinePositions(positions_path.csv_text())
     if isinstance(positions_path, InlinePositions):
         positions = positions_path
         inputs = {"inline": hashlib.sha256(positions.csv_data.encode("utf-8")).hexdigest()}

@@ -12,6 +12,8 @@ from typing import Any
 from .composition.resolution import compose as compose
 from .composition.sources import input_location, profile_lines
 from .composition.sources import read_input as read_input
+from .config_schema import validate_config
+from .experiment_setup import environment_settings
 
 
 def digest(data):
@@ -113,7 +115,13 @@ class Profile:
 
     @classmethod
     def read(cls, data, *, source=None, nodes=None):
+        validate_config(data, "profile", source=source or "profile")
         fields = dict(data)
+        if "environment" in fields:
+            native = environment_settings(fields.pop("environment"))
+            if overlap := fields["settings"].keys() & native.keys():
+                raise ValueError(f"Environment and settings both define {', '.join(sorted(overlap))}")
+            fields["settings"] = {**fields["settings"], **native}
         if "origin" in fields:
             raise ValueError("Profile origin is assigned by the loader")
         for key in ("replaces", "requires", "exports"):
@@ -140,6 +148,6 @@ class Profile:
             raise ValueError("Profile dependencies need named owners")
 
 
-def resolve_profiles(cell: Profile, compound: Profile, condition: Profile, *additional: Profile):
+def resolve_profiles(*profiles: Profile):
     """Yield every declared combination. Unknown evidence stays visible and cannot supply a value."""
-    yield from compose((cell, compound, condition, *additional), study=True)
+    yield from compose(profiles, study=True)

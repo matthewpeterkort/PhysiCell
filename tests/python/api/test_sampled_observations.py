@@ -8,6 +8,7 @@ import pytest
 from physicell.assay import FieldOfView
 from physicell.lineage import Event, ObservedCohort, WellHistory
 from physicell.microscopy import Reporter, ReporterRescoring, rescore_reporter_lifetimes
+from physicell.plate import PlateWash
 from physicell.study import SummaryPlan, WellStudy
 
 EXAMPLE = Path(__file__).resolve().parents[3] / "examples" / "flat_well"
@@ -193,6 +194,57 @@ def test_observed_cohort_keeps_generations_exclusions_and_fate_separate():
     assert excluded["excluded_reason"] == "excluded_id"
     replay, _ = _cohort_replay()
     assert replay == rows
+
+
+@pytest.mark.parametrize("discard", [True, False])
+def test_post_exchange_field_uses_survivors_for_baseline_and_lineage(tmp_path, monkeypatch, discard):
+    study = WellStudy.from_yaml(EXAMPLE / "study.yaml")
+    plan = replace(study.observation, mode="sampled_fields", fields=(
+        FieldOfView(name="F", x=(0, 10), y=(0, 10)),), sample_times_min=(0, 5),
+        exchange_sides={0: "post_exchange"}, density={"pixel_um": 1, "radius_um": 4}, cell_readouts=(), sisters=None,
+        daughter_followup=None, reporter=None, baseline_rule="first_frames", baseline_frames=1)
+    wash = PlateWash(time=10, remove_suspended=int(discard), remove_unbound=0, remove_attached=0)
+    study = replace(study, observation=plan, protocol=replace(study.protocol, plate_washes=(wash,)))
+    case = next(study.resolve())
+
+    class CommittedBath(Bath):
+        weights = {}
+
+        def sample(self, frame, time):
+            if time == 10:
+                self.receipts.append(dict(time_min=time, substrate="drug", committed_fmol=0.03,
+                                          retained_fmol=0.01, incoming_fmol=0.02))
+            return super().sample(frame, time)
+
+    monkeypatch.setattr(observed, "BathLedger", CommittedBath)
+    native = tmp_path / "native"
+    native.mkdir()
+    (native / "lineage.csv").write_text("time,event,cell_id,daughter_id\n" +
+                                       ("10,wash_loss,2,\n" if discard else ""))
+    (native / "wash_cargo.csv").write_text("time,cell_id,generation,quantity,amount_fmol\n")
+    (native / "wash_cells.csv").write_text(
+        "time,cell_id,generation,plate_gap_um,plate_attached,dead,discarded\n"
+        f"10,2,0,1,0,0,{int(discard)}\n10,1,0,0,1,0,0\n10,3,0,0,1,0,0\n10,4,0,0,1,0,0\n")
+    columns = {"ID": [1, 2, 3, 4], "dead": [0]*4, "current_phase": [4, 10, 4, 4],
+               "mechanical_radius_um": [1]*4, "nuclear_volume": [4]*4, "pressure": [0]*4,
+               "position": [[1, 1, 0], [2, 2, 0], [20, 20, 0], [21, 21, 0]]}
+    frames = {t: Frame(columns) for t in (0, 10, 15)}
+    if discard:
+        frames[15] = Frame({k: v[[0, 2, 3]] for k, v in frames[10].columns.items()})
+    for t, frame in frames.items():
+        frame.simulation_time = t
+    rows = observed.observe_well(study, case, tmp_path, frames)
+    counts = [int(row["touching_cells"]) for row in observed.read_rows(tmp_path / "density.csv")
+              if row["cell_id"] == "1"]
+    assert counts == [1, int(not discard), int(not discard)]
+    first, second = [row for row in rows if row["field"] == "sampled"]
+    assert first["available"] and first["bath_derived"] and not first["cells_carried"]
+    assert first["drug_nM"] == pytest.approx(0.03 / (1000 * case.volume_ml))
+    assert first["baseline_count"] == second["population_count"] == 2 - int(discard)
+    assert first["sg2_fraction"] == (0 if discard else 0.5)
+    assert first["relative_population"] == second["relative_population"] == 1
+    assert {row["cell_id"] for row in observed.read_rows(tmp_path / "observed_lifetimes_F.csv")} == (
+        {"1"} if discard else {"1", "2"})
 
 
 def test_post_exchange_sample_is_derived_from_the_matching_receipt():

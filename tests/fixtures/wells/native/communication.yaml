@@ -116,11 +116,9 @@ cell_definitions:
         replication: {phase: 1, exit_phase: 2, nucleotide: dNTP, target_fmol: 0.01, rate_fmol_per_min: 0.002}
 initial_conditions:
   cell_positions:
-    type: csv
     enabled: true
-    csv_data: |
-      x,y,z,type
-      30,50,0,sender
-      60,50,0,receiver
+    cells:
+      - {position_um: [30, 50, 0], cell_type: sender}
+      - {position_um: [60, 50, 0], cell_type: receiver}
 user_parameters:
   number_of_cells: {type: int, value: 0}

@@ -6,6 +6,7 @@ This plan concerns the AU565 gemcitabine experiment in [Gross et al. (2023)](htt
 
 - Pin the paper's population and lineage sources, their versions and checksums, and the existing executable and resolved experiment inputs. Keep experimental observations separate from predictions. Record missing frames and the uncertainty in matching the lineage release to Figure 3.
 - Reproduce the saved vehicle and 5 and 10 nM comparisons using the same geometry, replicate mapping, refresh schedule and observation times. Plot cell count and measured phase fraction by replicate, with native phase separately. Record earliest divergence and sampling uncertainty.
+- AU565 comparisons require version 2 case receipts that checksum the generated observation tables. Older case receipts do not cover lineage and event tables; rerun those cases to create receipts that can verify these inputs.
 - Acceptance: another researcher can regenerate the reference tables and comparisons, or the specific missing source or executable is recorded as a blocker. Do not treat simulated seeds as biological replicates.
 
 ## 2. Reconstruct the starting population

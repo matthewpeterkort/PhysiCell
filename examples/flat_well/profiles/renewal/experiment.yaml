@@ -1,5 +1,58 @@
+# yaml-language-server: $schema=../../../../python/physicell/schemas/experiment-v1.schema.json
 # Renewal experiments. Select a named case with experiment.yaml#name.
 # YAML anchors keep identical lists, profiles, and schedules in one place.
+environment:
+  substrates:
+    - name: mitogen
+      units: mM
+      initial_condition: 4.0e-05
+      physical_parameter_set:
+        diffusion_coefficient: 0
+        decay_rate: 0
+    - name: glucose
+      units: mM
+      initial_condition: 0
+      physical_parameter_set:
+        diffusion_coefficient: 600.0
+        decay_rate: 0
+    - name: oxygen
+      units: mM
+      initial_condition: 0
+      physical_parameter_set:
+        diffusion_coefficient: 600.0
+        decay_rate: 0
+    - name: lactate
+      units: mM
+      initial_condition: 0
+      physical_parameter_set:
+        diffusion_coefficient: 600.0
+        decay_rate: 0
+    - name: amino_acids
+      units: mM
+      initial_condition: 0
+      physical_parameter_set:
+        diffusion_coefficient: 250.0
+        decay_rate: 0
+    - name: cdp_precursor
+      units: mM
+      initial_condition: 0
+      physical_parameter_set:
+        diffusion_coefficient: 250.0
+        decay_rate: 0
+    - name: adenylate_precursor
+      units: mM
+      initial_condition: 0
+      physical_parameter_set:
+        diffusion_coefficient: 250.0
+        decay_rate: 0
+    - name: drug
+      units: mM
+      initial_condition: 0
+      physical_parameter_set:
+        diffusion_coefficient: 12000
+        decay_rate: 0
+numerics: {diffusion_step_min: 1, mechanics_step_min: 1, phenotype_step_min: 1}
+
 default_record: paired
 records:
   paired:
@@ -7,7 +60,7 @@ records:
     cell: &synthetic-epithelial-renewal-P1C1A1
       name: synthetic-epithelial-renewal-P1C1A1
       revision: '2'
-      evidence: &id008
+      evidence: &renewal-cell-evidence
         status: synthetic
         source: Synthetic epithelial inputs in https://github.com/matthewpeterkort/PhysiCell/blob/6ca0c00283f21e5cfae37bb5a86da31f2736dca3/examples/flat_well/profiles/components/renewal.yaml
         condition: Planar asynchronous cells in a mixed bath
@@ -15,22 +68,12 @@ records:
         uncertainty: Biological values unknown
         conversion: fmol and whole-cell mM unless an explicit compartment fraction is supplied
       settings:
-        overall: &id009 {time_units: min, space_units: micron, dt_diffusion: 1, dt_phenotype: 1, dt_mechanics: 1}
         options: {virtual_wall_at_domain_edge: true, disable_automated_spring_adhesions: true}
-        microenvironment_setup:
-          substrates: &id010
-            - {name: mitogen, units: mM, initial_condition: 4.0e-05, physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}}
-            - {name: glucose, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 600.0, decay_rate: 0}}
-            - {name: oxygen, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 600.0, decay_rate: 0}}
-            - {name: lactate, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 600.0, decay_rate: 0}}
-            - {name: amino_acids, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 250.0, decay_rate: 0}}
-            - {name: cdp_precursor, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 250.0, decay_rate: 0}}
-            - {name: adenylate_precursor, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 250.0, decay_rate: 0}}
         cell_definitions:
           - name: epithelial
             ID: 0
             phenotype:
-              cycle: &id011
+              cycle: &renewal-cycle
                 code: 6
                 initial_phase: 0
                 phase_durations:
@@ -44,7 +87,7 @@ records:
                   phase_durations:
                     - {index: 0, value: 120, fixed_duration: true}
                 - &necrosis {code: 101, name: necrosis, death_rate: 0}
-              volume: &id012 {total: 2000, nuclear: 400, fluid_fraction: 0.5}
+              volume: &renewal-cell-volume {total: 2000, nuclear: 400, fluid_fraction: 0.5}
               intracellular_chemistry:
                 substeps: 4
                 record_fluxes: true
@@ -65,15 +108,15 @@ records:
                   - {name: cyclin_E, inventory: {cyclin_E: 1}}
                   - &CDK2 {name: CDK2, initial_fmol: 0.0003, inventory: {CDK2: 1}}
                   - {name: cyclin_E_CDK2, inventory: {CDK2: 1, cyclin_E: 1}}
-                  - {name: p21_bound, inventory: &id013 {CDK2: 1, p21: 1, cyclin_E: 1}}
-                  - {name: p27_bound, inventory: &id014 {CDK2: 1, p27: 1, cyclin_E: 1}}
+                  - {name: p21_bound, inventory: &p21-e-cdk-inventory {CDK2: 1, p21: 1, cyclin_E: 1}}
+                  - {name: p27_bound, inventory: &p27-e-cdk-inventory {CDK2: 1, p27: 1, cyclin_E: 1}}
                   - &CDC7 {name: CDC7, initial_fmol: 0.0001, inventory: {CDC7: 1}}
                   - {name: EMI1, inventory: {EMI1: 1}}
-                  - &id015 {name: APC_Cdh1, initial_fmol: 0.00012, inventory: {APC: 1}}
+                  - &apc-cdh1-species {name: APC_Cdh1, initial_fmol: 0.00012, inventory: {APC: 1}}
                   - {name: APC_phospho_Cdh1, inventory: {APC: 1}}
                   - {name: APC_EMI1, inventory: {APC: 1, EMI1: 1}}
                   - {name: cyclin_A_CDK, inventory: {CDK2: 1, cyclin_A: 1}}
-                  - {name: p21_A_CDK, inventory: &id016 {CDK2: 1, p21: 1, cyclin_A: 1}}
+                  - {name: p21_A_CDK, inventory: &p21-a-cdk-inventory {CDK2: 1, p21: 1, cyclin_A: 1}}
                   - &Treslin {name: Treslin, initial_fmol: 0.0001, inventory: {Treslin: 1}}
                   - {name: phospho_Treslin, inventory: {Treslin: 1}}
                   - {name: phospho_Treslin_TopBP1, inventory: {Treslin: 1, TopBP1: 1}}
@@ -289,8 +332,8 @@ records:
                 membrane:
                   - {substrate: amino_acids, kin: 0.2, kout: 0.01, transport_only: true}
                   - {substrate: cdp_precursor, kin: 0.2, kout: 0.01, transport_only: true}
-                  - &id017 {substrate: adenylate_precursor, kin: 0.2, kout: 0.01, transport_only: true}
-                glycolysis: &id018 {glucose: glucose, lactate: lactate, lactate_per_glucose: 1.5}
+                  - &adenylate-membrane {substrate: adenylate_precursor, kin: 0.2, kout: 0.01, transport_only: true}
+                glycolysis: &renewal-glycolysis {glucose: glucose, lactate: lactate, lactate_per_glucose: 1.5}
                 atp:
                   oxygen: oxygen
                   lactate: lactate
@@ -307,9 +350,9 @@ records:
                 energy_pool: ATP
                 spent_energy_pool: ADP
                 capacity_regulators:
-                  - &id019 {source: maintenance_shortfall, half: 0.5, units: none, effect: inhibit, hill: 2}
+                  - &maintenance-shortfall-regulator {source: maintenance_shortfall, half: 0.5, units: none, effect: inhibit, hill: 2}
                 proteins:
-                  - &id020
+                  - &cyclin-d-cdk46-protein
                     name: cyclin_D_CDK46
                     synthesis_fmol_per_min: 3.0e-06
                     priority: 0
@@ -331,7 +374,7 @@ records:
                     energy_per_protein: 656
                     recycling_fraction: 0.75
                     degradation_reactions: [E_CDK_decay]
-                  - &id021
+                  - &p27-protein
                     name: p27
                     synthesis_fmol_per_min: 4.0e-06
                     priority: 0
@@ -354,7 +397,7 @@ records:
                     energy_per_protein: 1800
                     recycling_fraction: 0.75
                     degradation_reactions: [restore_APC]
-                  - &id022
+                  - &p53-protein
                     name: p53
                     synthesis_fmol_per_min: 8.0e-07
                     priority: 0
@@ -375,7 +418,7 @@ records:
                     energy_per_protein: 656
                     recycling_fraction: 0.75
                     degradation_reactions: [degrade_bound_p21, degrade_A_CDK_bound_p21]
-                  - &id023
+                  - &bh3-protein
                     name: BH3
                     synthesis_fmol_per_min: 5.0e-06
                     priority: 0
@@ -396,7 +439,7 @@ records:
                     degradation_reactions: [A_CDK_turnover, bound_A_CDK_turnover, mitotic_A_turnover, mitotic_bound_A_turnover]
                     regulators:
                       - &E2F {source: species, name: E2F, effect: activate, half: 2.5e-05, units: mM, hill: 2}
-                  - &id024
+                  - &cdk2-protein
                     name: CDK2
                     synthesis_fmol_per_min: 5.0e-05
                     residues_per_protein: 298
@@ -407,7 +450,7 @@ records:
                     regulators:
                       - *E2F
                     phase: 0
-                  - &id025
+                  - &cdc7-protein
                     name: CDC7
                     synthesis_fmol_per_min: 5.0e-05
                     residues_per_protein: 574
@@ -420,11 +463,11 @@ records:
                     phase: 0
                     immature_pool: CDC7_immature
                     maturation_per_min: 0.2
-                  - &id026 {name: RNR, synthesis_fmol_per_min: 5.0e-05, residues_per_protein: 793, energy_per_protein: 3172, half_life_min: 240,
+                  - &rnr-protein {name: RNR, synthesis_fmol_per_min: 5.0e-05, residues_per_protein: 793, energy_per_protein: 3172, half_life_min: 240,
                     recycling_fraction: 0.75, priority: 0, phase: 1}
                   - {name: bulk_protein, synthesis_fmol_per_min: 0.03, residues_per_protein: 500, energy_per_protein: 2000, half_life_min: 720,
                     recycling_fraction: 0.75, priority: 0}
-                solid_growth: &id027 {proteins: [bulk_protein], solid_um3_per_fmol_residue: 2, nuclear_fraction: 0.25}
+                solid_growth: &bulk-protein-growth {proteins: [bulk_protein], solid_um3_per_fmol_residue: 2, nuclear_fraction: 0.25}
                 size_basis: solid
                 reference_volume_um3: 1000
     compound: &gemcitabine-chemistry
@@ -438,9 +481,6 @@ records:
         uncertainty: Route motivated by the literature, all coefficients and effective stoichiometries unmeasured
         conversion: Whole-cell amounts in fmol, concentrations in mM, time in minutes
       settings:
-        microenvironment_setup:
-          substrates:
-            - {name: drug, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 12000, decay_rate: 0}}
         cell_definitions:
           - name: epithelial
             phenotype:
@@ -472,7 +512,7 @@ records:
     condition: &numerical-gemcitabine-inputs
       name: numerical-gemcitabine-inputs
       revision: '1'
-      evidence: &id001
+      evidence: &renewal-condition-evidence
         status: synthetic
         source: Numerical perturbations specified with this example
         condition: Closed mixed bath with synthetic epithelial cells
@@ -486,25 +526,25 @@ records:
           compartment: plasma membrane
           units: um/min
           values: [20]
-          evidence: *id001
+          evidence: *renewal-condition-evidence
         efflux:
           quantity: Outward permeability
           compartment: plasma membrane
           units: um/min
           values: [10]
-          evidence: *id001
+          evidence: *renewal-condition-evidence
         activation:
           quantity: Effective dCK phosphorylation
           compartment: cytoplasm
           units: 1/(mM min)
           values: [0.1]
-          evidence: *id001
+          evidence: *renewal-condition-evidence
         stop_probability:
           quantity: Stop probability per incorporated analog
           compartment: DNA
           units: probability
           values: [0.2]
-          evidence: *id001
+          evidence: *renewal-condition-evidence
     protocol:
       name: synthetic-cell
       revision: '1'
@@ -516,12 +556,12 @@ records:
       exchanges:
         - time_min: 10
           fraction: 1
-          fresh_nM: &id002 {glucose: 500000.0, oxygen: 200000.0, lactate: 0.0, amino_acids: 2000.0, cdp_precursor: 100.0, adenylate_precursor: 100.0,
+          fresh_nM: &renewal-bath-at-dose {glucose: 500000.0, oxygen: 200000.0, lactate: 0.0, amino_acids: 2000.0, cdp_precursor: 100.0, adenylate_precursor: 100.0,
             drug: dose, mitogen: 40}
           action: replace
         - time_min: 60
           fraction: 1
-          fresh_nM: *id002
+          fresh_nM: *renewal-bath-at-dose
           action: replace
         - time_min: 120
           fraction: 1
@@ -531,15 +571,9 @@ records:
       wells:
         - &vehicle {name: vehicle, replicate: numerical-1, doses_nM: {drug: 0}, control: vehicle}
         - {name: exposure, replicate: numerical-1, doses_nM: {drug: 100}, control: vehicle}
-      evidence: *id001
+      evidence: *renewal-condition-evidence
       replicate_inputs: {}
-      positions: &plate-study_cells
-        csv_data: |
-          x,y,z,type,phase_index,phase_elapsed,pool_fmol.dCTP,replication_fraction,dna_nucleotide_fmol
-          30,30,0,epithelial,0,0,0.08,0,0
-          70,30,0,epithelial,1,60,0.10,0.10,0.41
-          30,70,0,epithelial,1,20,0.06,0.02,0.09
-          70,70,0,epithelial,3,35,0.08,0,4.085
+      positions: {plate: study-cells}
       mesh_xy: [1, 1]
       mixing: vertically_mixed
       gas_transfer: []
@@ -552,11 +586,11 @@ records:
     observation:
       revision: '1'
       interval_min: 5
-      phase_codes: &id004 {G1: 4, S: 10, G2: 12, M: 13}
-      bins: {g1: [G1], sg2: &id005 [S, G2, M]}
-      metrics: &id006 [relative_population, sg2_fraction, live_cells, death_onset, drug_nM]
+      phase_codes: &renewal-phase-codes {G1: 4, S: 10, G2: 12, M: 13}
+      bins: {g1: [G1], sg2: &renewal-sg2-phases [S, G2, M]}
+      metrics: &renewal-count-metrics [relative_population, sg2_fraction, live_cells, death_onset, drug_nM]
       holdouts: [exposure]
-      evidence: *id001
+      evidence: *renewal-condition-evidence
       bands: {}
       fields:
         - {name: central, x: [0, 100], y: [0, 100]}
@@ -605,7 +639,7 @@ records:
       phase_denominator: live_cells
       flux_output: all
     seeds: [17]
-    inventories: &id007 {drug: drug, amino_acids: residues, cdp_precursor: cytidine, adenylate_precursor: adenosine}
+    inventories: &renewal-inventories {drug: drug, amino_acids: residues, cdp_precursor: cytidine, adenylate_precursor: adenosine}
   generation:
     schema_version: 1
     cell: *synthetic-epithelial-renewal-P1C1A1
@@ -622,17 +656,17 @@ records:
       exchanges:
         - time_min: 60
           fraction: 1
-          fresh_nM: &id003 {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
+          fresh_nM: &tile-bath-at-dose {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
             drug: dose, mitogen: 40}
           action: replace
         - time_min: 720
           fraction: 1
-          fresh_nM: *id003
+          fresh_nM: *tile-bath-at-dose
           action: replace
       wells:
         - *vehicle
-      evidence: *id001
-      initial_nM: &id028 {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
+      evidence: *renewal-condition-evidence
+      initial_nM: &tile-starting-medium {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
         drug: 0, mitogen: 40}
       replicate_inputs: {}
       mesh_xy: [1, 1]
@@ -647,11 +681,11 @@ records:
     observation:
       revision: '1'
       interval_min: 30
-      phase_codes: *id004
-      bins: {g1: [G1], sg2: *id005}
-      metrics: *id006
+      phase_codes: *renewal-phase-codes
+      bins: {g1: [G1], sg2: *renewal-sg2-phases}
+      metrics: *renewal-count-metrics
       holdouts: []
-      evidence: *id001
+      evidence: *renewal-condition-evidence
       bands: {}
       fields: []
       cell_readouts: [current_phase, total_volume, chemical_pool_ATP, chemical_pool_ADP, chemical_pool_CDP, chemical_pool_dCTP, chemical_pool_CDK2,
@@ -672,11 +706,11 @@ records:
       phase_denominator: live_cells
       flux_output: all
     seeds: [17]
-    inventories: *id007
+    inventories: *renewal-inventories
     additional_profiles:
       - name: sustained
         revision: '1'
-        evidence: *id008
+        evidence: *renewal-cell-evidence
         replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/species/CDC7/initial_fmol, /cell_definitions/epithelial/phenotype/metabolism/uptake/glucose/max_rate,
           /cell_definitions/epithelial/phenotype/metabolism/uptake/oxygen/max_rate, /cell_definitions/epithelial/phenotype/metabolism/membrane/amino_acids/kin,
           /cell_definitions/epithelial/phenotype/metabolism/membrane/cdp_precursor/kin, /cell_definitions/epithelial/phenotype/metabolism/atp/coupling/max_recharges_per_carrier_per_min,
@@ -705,21 +739,18 @@ records:
     cell:
       name: synthetic-epithelial-renewal-P1C1A1-licensed-bax-traffic
       revision: '2'
-      evidence: *id008
+      evidence: *renewal-cell-evidence
       settings:
-        overall: *id009
         options: {virtual_wall_at_domain_edge: true, disable_automated_spring_adhesions: true}
-        microenvironment_setup:
-          substrates: *id010
         cell_definitions:
           - name: epithelial
             ID: 0
             phenotype:
-              cycle: *id011
+              cycle: *renewal-cycle
               death:
                 - *apoptosis
                 - *necrosis
-              volume: *id012
+              volume: *renewal-cell-volume
               intracellular_chemistry:
                 substeps: 4
                 record_fluxes: true
@@ -740,15 +771,15 @@ records:
                   - {name: cyclin_E, inventory: {cyclin_E: 1}}
                   - *CDK2
                   - {name: cyclin_E_CDK2, inventory: {CDK2: 1, cyclin_E: 1}}
-                  - {name: p21_bound, inventory: *id013}
-                  - {name: p27_bound, inventory: *id014}
+                  - {name: p21_bound, inventory: *p21-e-cdk-inventory}
+                  - {name: p27_bound, inventory: *p27-e-cdk-inventory}
                   - *CDC7
                   - {name: EMI1, inventory: {EMI1: 1}}
-                  - *id015
+                  - *apc-cdh1-species
                   - {name: APC_phospho_Cdh1, inventory: {APC: 1}}
                   - {name: APC_EMI1, inventory: {APC: 1, EMI1: 1}}
                   - {name: cyclin_A_CDK, inventory: {CDK2: 1, cyclin_A: 1}}
-                  - {name: p21_A_CDK, inventory: *id016}
+                  - {name: p21_A_CDK, inventory: *p21-a-cdk-inventory}
                   - *Treslin
                   - {name: phospho_Treslin, inventory: {Treslin: 1}}
                   - {name: phospho_Treslin_TopBP1, inventory: {Treslin: 1, TopBP1: 1}}
@@ -903,8 +934,8 @@ records:
                 membrane:
                   - {substrate: amino_acids, kin: 8, kout: 0.01, transport_only: true}
                   - {substrate: cdp_precursor, kin: 2, kout: 0.01, transport_only: true}
-                  - *id017
-                glycolysis: *id018
+                  - *adenylate-membrane
+                glycolysis: *renewal-glycolysis
                 atp:
                   oxygen: oxygen
                   lactate: lactate
@@ -921,26 +952,26 @@ records:
                 energy_pool: ATP
                 spent_energy_pool: ADP
                 capacity_regulators:
-                  - *id019
+                  - *maintenance-shortfall-regulator
                 proteins:
-                  - *id020
+                  - *cyclin-d-cdk46-protein
                   - *cyclin_E
-                  - *id021
+                  - *p27-protein
                   - *EMI1
-                  - *id022
+                  - *p53-protein
                   - *p21
-                  - *id023
+                  - *bh3-protein
                   - *cyclin_A
-                  - *id024
-                  - *id025
-                  - *id026
+                  - *cdk2-protein
+                  - *cdc7-protein
+                  - *rnr-protein
                   - {name: bulk_protein, synthesis_fmol_per_min: 0.0013, residues_per_protein: 500, energy_per_protein: 2000, half_life_min: 720,
                     recycling_fraction: 0.75, priority: 0}
                   - {name: MCM, synthesis_fmol_per_min: 2.0e-07, residues_per_protein: 4500, energy_per_protein: 18000, half_life_min: 1440,
                     recycling_fraction: 0.75, priority: 0}
                   - {name: CHK1, synthesis_fmol_per_min: 2.0e-07, residues_per_protein: 480, energy_per_protein: 1920, half_life_min: 1440,
                     recycling_fraction: 0.75, priority: 0}
-                solid_growth: *id027
+                solid_growth: *bulk-protein-growth
                 size_basis: solid
                 reference_volume_um3: 1000
       parameters:
@@ -969,11 +1000,11 @@ records:
       exchanges:
         - time_min: 1440
           fraction: 1
-          fresh_nM: *id003
+          fresh_nM: *tile-bath-at-dose
           action: replace
         - time_min: 4320
           fraction: 1
-          fresh_nM: *id003
+          fresh_nM: *tile-bath-at-dose
           action: replace
       wells:
         - {name: R1-T1, replicate: '1', doses_nM: {drug: 0.0}, control: R1-T1}
@@ -984,12 +1015,9 @@ records:
         method: Scaled area and fill at 1 times protocol density, G1 with uniform starting MCM loading
         uncertainty: Unmeasured plating state, medium composition and edge effects
         conversion: nM to mM at model resolution, minutes from plating
-      initial_nM: *id028
+      initial_nM: *tile-starting-medium
       replicate_inputs: {}
-      positions: &plate-mother
-        csv_data: |
-          x,y,z,type,pool_fmol.MCM,pool_fmol.loaded_MCM,phase_index,phase_elapsed,replication_fraction,dna_nucleotide_fmol
-          64.19185598055873,74.52409765505615,0,epithelial,0.00015666126627431298,4.3338733725687044e-05,0,0,0,0.0
+      positions: {plate: mother}
       mesh_xy: [1, 1]
       mixing: vertically_mixed
       gas_transfer: []
@@ -1002,8 +1030,8 @@ records:
     observation:
       revision: '1'
       interval_min: 30
-      phase_codes: *id004
-      bins: {g1: [G1], sg2: *id005}
+      phase_codes: *renewal-phase-codes
+      bins: {g1: [G1], sg2: *renewal-sg2-phases}
       metrics: [relative_population, sg2_fraction]
       holdouts: []
       evidence:
@@ -1034,11 +1062,11 @@ records:
       phase_denominator: live_cells
       flux_output: all
     seeds: [17]
-    inventories: *id007
+    inventories: *renewal-inventories
     additional_profiles:
       - name: g1-start
         revision: '1'
-        evidence: *id008
+        evidence: *renewal-cell-evidence
         replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/species/MCM/initial_fmol, /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/loaded_MCM/initial_fmol,
           /cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/initial_fired_origins, /cell_definitions/epithelial/phenotype/intracellular_chemistry/intrinsic_apoptosis/mode,
           /cell_definitions/epithelial/phenotype/intracellular_chemistry/intrinsic_apoptosis/target_sites]
@@ -1052,3 +1080,21 @@ records:
                     - {name: loaded_MCM, initial_fmol: 0}
                   replication: {forks: {initial_fired_origins: 0}}
                   intrinsic_apoptosis: {mode: observe, target_sites: null}
+
+plates:
+  study-cells:
+    defaults: {cell_type: epithelial}
+    cells:
+      - {position_um: [30, 30, 0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [70, 30, 0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [30, 70, 0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [70, 70, 0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+  mother:
+    defaults: {cell_type: epithelial}
+    cells:
+      - {position_um: [64.19185598055873, 74.52409765505615, 0], pools_fmol: {MCM: 0.00015666126627431298,
+         loaded_MCM: 4.3338733725687044e-05}, phase_index: 0, phase_elapsed_min: 0, replication_fraction: 0, dna_nucleotide_fmol: 0.0}

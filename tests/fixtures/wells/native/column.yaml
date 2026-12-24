@@ -45,10 +45,9 @@ cell_definitions:
           - {substrate: oxygen, kin: 200, kout: 0, initial_concentration: 0, transport_only: true, lysis_release_fraction: 1}
 initial_conditions:
   cell_positions:
-    type: csv
     enabled: true
-    csv_data: |
-      x,y,z,type
-      50,50,0,sensor
+    defaults: {cell_type: sensor}
+    cells:
+      - {position_um: [50, 50, 0]}
 user_parameters:
   number_of_cells: {type: int, value: 0}

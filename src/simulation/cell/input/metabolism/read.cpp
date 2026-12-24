@@ -1,3 +1,4 @@
+#include "io/input/model_fields.h"
 #include "simulation/cell/input/cell_config.h"
 #include "simulation/field/host/microenvironment.h"
 
@@ -30,7 +31,8 @@ Membrane_Exchange read_membrane(const Metabolism& metabolism, const std::string&
 {
     for (const auto& [key, value] : node.members())
         if (key != "substrate" && key != "kin" && key != "kout" && key != "initial_concentration" &&
-            key != "lysis_release_fraction" && key != "ingestion_transfer_fraction" && key != "transport_only" && key != "carrier")
+            key != "lysis_release_fraction" && key != "ingestion_transfer_fraction" && key != "transport_only" &&
+            key != "carrier" && key != "carriers")
             throw std::invalid_argument("Unknown membrane setting " + key + " for " + cell_name);
     const auto substrate = metabolic_substrate(field, node.require("substrate").as_string(), cell_name);
     const auto transport_only = node.get("transport_only").as_bool();
@@ -59,8 +61,8 @@ Membrane_Exchange read_membrane(const Metabolism& metabolism, const std::string&
     if (release > 1 || transfer > 1)
         throw std::invalid_argument("Membrane release and transfer fractions must be between zero and one for " + cell_name);
     Membrane_Exchange result{substrate, kin, kout, initial, release, transfer, transport_only};
-    if (const auto carrier = node.get("carrier"))
-    {
+    const auto read_carrier = [&](Config_Node carrier) {
+        Membrane_Carrier parameters;
         for (const auto& [key, unused] : carrier.members())
             if (key != "capacity_fmol_per_min" && key != "half_mM" && key != "competitor" && key != "competitor_half_mM")
                 throw std::invalid_argument("Unknown carrier key " + key);
@@ -73,14 +75,37 @@ Membrane_Exchange read_membrane(const Metabolism& metabolism, const std::string&
         if (!transport_only || field.density_units[substrate] != "mM" ||
             bool(carrier.get("competitor")) != bool(carrier.get("competitor_half_mM")))
             throw std::invalid_argument("Carrier requires transport_only, mM and paired competitor inputs");
-        result.capacity = kinetic("capacity_fmol_per_min", true);
-        result.half = kinetic("half_mM");
+        parameters.capacity = kinetic("capacity_fmol_per_min", true);
+        parameters.half = kinetic("half_mM");
         if (carrier.get("competitor"))
         {
-            result.competitor = metabolic_substrate(field, carrier.require("competitor").as_string(), cell_name);
-            result.competitor_half = kinetic("competitor_half_mM");
-            if (result.competitor == substrate || field.density_units[result.competitor] != "mM")
+            parameters.competitor = metabolic_substrate(field, carrier.require("competitor").as_string(), cell_name);
+            parameters.competitor_half = kinetic("competitor_half_mM");
+            if (parameters.competitor == substrate || field.density_units[parameters.competitor] != "mM")
                 throw std::invalid_argument("Carrier competitor must be a distinct mM substrate");
+        }
+        return parameters;
+    };
+    const auto carrier = node.get("carrier");
+    const auto carriers = node.get("carriers");
+    if (carrier && carriers)
+        throw std::invalid_argument("Use either carrier or named carriers for " + cell_name);
+    if (carrier)
+        result.carrier = read_carrier(carrier);
+    if (carriers)
+    {
+        for (const auto& [name, definition] : carriers.members())
+        {
+            if (name.find_first_not_of(" \t\r\n") == std::string::npos)
+                throw std::invalid_argument("Expected a nonempty membrane carrier name for " + cell_name);
+            try
+            {
+                result.carriers.push_back(read_carrier(definition));
+            }
+            catch (const std::invalid_argument& error)
+            {
+                throw std::invalid_argument("Membrane carrier " + name + " for " + cell_name + ": " + error.what());
+            }
         }
     }
     return result;
@@ -433,10 +458,9 @@ Metabolism read_metabolism(Config_Node node, const std::string& cell_name, const
     const auto share = node.get("share_voxel_response");
     const auto support = node.get("support_footprint");
     for (const auto& [key, value] : node.members())
-        if (key != "uptake" && key != "membrane" && key != "glycolysis" && key != "conversions" &&
-            key != "atp" && key != "biosynthesis" && key != "oxidation" && key != "carbon_entry" &&
-            key != "share_voxel_response" && key != "support_footprint")
-            throw std::invalid_argument("Unknown metabolism setting for " + cell_name);
+        if (std::find(model_fields::Metabolism.begin(), model_fields::Metabolism.end(), key) ==
+            model_fields::Metabolism.end())
+            throw std::invalid_argument("Unknown metabolism setting " + key + " for " + cell_name);
     metabolism.share_voxel_response = share.as_bool();
     metabolism.support_footprint = support.as_bool(false);
     for (const auto entry : entries)

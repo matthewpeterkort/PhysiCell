@@ -106,10 +106,12 @@ cell_insertions:
   - time: 60
     positions: inputs/first-dose.csv
   - time: 120
-    positions: inputs/second-dose.csv
+    defaults: {cell_type: tumor}
+    cells:
+      - {position_um: [50, 30, 0], volume_um3: 1400}
 ```
 
-Each file has an `x,y,z,type` header. Supply positions inside the domain and names from `cell_definitions`. Inserted cells start with their type defaults and can carry [measured phase and chemical state](settings-reference.md#measured-cell-state). Entries due at the same boundary execute in YAML order, and IDs follow CSV row order within a batch.
+Each external file has an `x,y,z,type` header. Supply positions inside the domain and names from `cell_definitions`. Inserted cells start with their type defaults and can carry [measured phase and chemical state](settings-reference.md#measured-cell-state). Entries due at the same boundary execute in YAML order, and IDs follow row order within a batch.
 
 The engine inserts a batch before transport, phenotype, and mechanics for that step. The initial snapshot precedes time-zero doses. A scheduled snapshot at the same boundary as a later dose also precedes insertion. For example, the day-7 frame in the sequential PBT025 run still contains only the first group. Checkpoints record which batches already ran and verify the CSV inputs on restart.
 

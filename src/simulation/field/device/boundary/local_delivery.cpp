@@ -35,17 +35,19 @@ void deliver_locally(gpu_field& field, const liquid_event& event, const fluid_tr
     auto* partial = scratch.data();
     auto* totals = partial + work;
     auto* values = field.concentrations.data();
+    const auto rounding = field.chemistry.roundoff();
     const ExecutionSpace space{};
     Kokkos::parallel_for("well_sample", RowRange(space, 0, work), KOKKOS_LAMBDA(std::size_t row) {
         const auto s = row / lanes;
-        const auto* c = values + s * count;
+        const auto c = rounding.field(values, s);
         liquid_totals sum{};
         for (auto i = row % lanes; i < count; i += lanes)
         {
             const auto v = map[i];
-            sum.before += v.fraction * c[i];
-            sum.removed += v.removed_ml * c[i];
-            sum.surplus += v.surplus_ml * (v.retain * c[i] + v.add * incoming[s]);
+            const double opening = c.load(i);
+            sum.before += v.fraction * opening;
+            sum.removed += v.removed_ml * opening;
+            sum.surplus += v.surplus_ml * (v.retain * opening + v.add * incoming[s]);
         }
         partial[row] = sum;
     });
@@ -62,13 +64,13 @@ void deliver_locally(gpu_field& field, const liquid_event& event, const fluid_tr
     });
     Kokkos::parallel_for("well_refill", RowRange(space, 0, work), KOKKOS_LAMBDA(std::size_t row) {
         const auto s = row / lanes;
-        auto* c = values + s * count;
+        const auto c = rounding.field(values, s);
         double amount{};
         for (auto i = row % lanes; i < count; i += lanes)
         {
             const auto v = map[i];
-            c[i] = real(v.retain * c[i] + v.add * incoming[s] + v.deficit * totals[s].surplus);
-            amount += v.fraction * c[i];
+            c.store(i, v.retain * c.load(i) + v.add * incoming[s] + v.deficit * totals[s].surplus);
+            amount += v.fraction * c.load(i);
         }
         partial[row].after = amount;
     });

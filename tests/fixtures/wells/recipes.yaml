@@ -50,10 +50,12 @@ records:
     mesh_xy: [9, 9]
     plate_surface: {stiffness_kPa: 20, ligand_sites_per_um2: 100}
     positions:
-      csv_data: |
-        x,y,z,type,phase_index,phase_elapsed,pool_fmol.dCTP,replication_fraction,dna_nucleotide_fmol
-        30,30,0,epithelial,0,0,0.08,0,0
-        70,30,0,epithelial,1,60,0.10,0.10,0.41
+      defaults: {cell_type: epithelial}
+      cells:
+        - {position_um: [30, 30, 0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+           dna_nucleotide_fmol: 0}
+        - {position_um: [70, 30, 0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+           dna_nucleotide_fmol: 0.41}
     volumes_ml: [0.000001, 0.000002]
     layers: [1, 8]
     liquid_events:
@@ -215,24 +217,24 @@ records:
     birth_bin_min: 10
     followup_min: 6
     positions:
-      csv_data: |
-        x,y,z,type
-        50,50,0,cancer
-        150,50,0,cancer
-        250,50,0,cancer
-        350,50,0,cancer
-        50,150,0,cancer
-        150,150,0,cancer
-        250,150,0,cancer
-        350,150,0,cancer
-        50,250,0,cancer
-        150,250,0,cancer
-        250,250,0,cancer
-        350,250,0,cancer
-        50,350,0,cancer
-        150,350,0,cancer
-        250,350,0,cancer
-        350,350,0,cancer
+      defaults: {cell_type: cancer}
+      cells:
+        - {position_um: [50, 50, 0]}
+        - {position_um: [150, 50, 0]}
+        - {position_um: [250, 50, 0]}
+        - {position_um: [350, 50, 0]}
+        - {position_um: [50, 150, 0]}
+        - {position_um: [150, 150, 0]}
+        - {position_um: [250, 150, 0]}
+        - {position_um: [350, 150, 0]}
+        - {position_um: [50, 250, 0]}
+        - {position_um: [150, 250, 0]}
+        - {position_um: [250, 250, 0]}
+        - {position_um: [350, 250, 0]}
+        - {position_um: [50, 350, 0]}
+        - {position_um: [150, 350, 0]}
+        - {position_um: [250, 350, 0]}
+        - {position_um: [350, 350, 0]}
     founders:
       source: empirical
       table_csv: |

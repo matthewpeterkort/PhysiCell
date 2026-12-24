@@ -64,12 +64,14 @@ class FieldOfView:
             data = {**data, "projection": NuclearProjection(**data["projection"])}
         return cls(**data)
 
-    def select(self, frame, positions):
+    def select(self, frame, positions, *, present=None):
         """Filter centroids by focus before projecting the remaining nuclei."""
         selected = ((self.x[0] <= positions[:, 0]) & (positions[:, 0] < self.x[1])
                     & (self.y[0] <= positions[:, 1]) & (positions[:, 1] < self.y[1]))
         if self.z is not None:
             selected &= (self.z[0] <= positions[:, 2]) & (positions[:, 2] < self.z[1])
+        if present is not None:
+            selected &= present
         if self.projection and selected.any():
             shape = tuple(math.ceil((b - a) / self.projection.pixel_um) for a, b in (self.y, self.x))
             xyz = positions[selected] - [self.x[0], self.y[0], 0]

@@ -350,8 +350,9 @@ def test_damage_response_public_inputs_and_invalid_combinations(tmp_path):
     cell = model.get_cell_type("epithelial")
     network = cell.phenotype.intracellular_chemistry
     forks = network.replication.forks
-    carrier = next(item.carrier for item in cell.phenotype.metabolism.membrane if item.carrier)
-    assert isinstance(carrier, ReversibleCarrier)
+    carriers = next(item.carriers for item in cell.phenotype.metabolism.membrane if item.carriers)
+    assert isinstance(carriers["primary"], ReversibleCarrier)
+    assert carriers["secondary"].capacity_fmol_per_min == 0
     assert isinstance(forks.cleavage, ForkCleavage)
     assert isinstance(forks.termination, ForkTermination)
     breaks, oxidative = network.lesion_classes
@@ -364,7 +365,7 @@ def test_damage_response_public_inputs_and_invalid_combinations(tmp_path):
     restored = Model.from_yaml(path).get_cell_type("epithelial").phenotype
     assert restored.intracellular_chemistry.lesion_classes == (edited, oxidative)
     assert restored.intracellular_chemistry.replication.forks == forks
-    assert next(item.carrier for item in restored.metabolism.membrane if item.carrier) == carrier
+    assert next(item.carriers for item in restored.metabolism.membrane if item.carriers) == carriers
     with pytest.raises(ValueError):
         replace(network, lesion_classes=(breaks, breaks))
     with pytest.raises(ValueError):
@@ -372,7 +373,7 @@ def test_damage_response_public_inputs_and_invalid_combinations(tmp_path):
     with pytest.raises(ValueError):
         replace(network, lesion_classes=(oxidative,))
     with pytest.raises(ValueError):
-        replace(carrier, competitor="other")
+        replace(carriers["primary"], competitor="other")
     with pytest.raises(ValueError):
         replace(forks.termination, extension_nt=True)
     with pytest.raises(ValueError):

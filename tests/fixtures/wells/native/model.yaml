@@ -22,59 +22,58 @@ cell_definitions:
       volume: {total: 2494, nuclear: 540, fluid_fraction: 0.75}
 initial_conditions:
   cell_positions:
-    type: csv
     enabled: true
-    csv_data: |
-      x,y,z,type
-      -120,-120,0,cancer
-      -80,-120,0,cancer
-      -40,-120,0,cancer
-      0,-120,0,cancer
-      40,-120,0,cancer
-      80,-120,0,cancer
-      120,-120,0,cancer
-      -120,-80,0,cancer
-      -80,-80,0,cancer
-      -40,-80,0,cancer
-      0,-80,0,cancer
-      40,-80,0,cancer
-      80,-80,0,cancer
-      120,-80,0,cancer
-      -120,-40,0,cancer
-      -80,-40,0,cancer
-      -40,-40,0,cancer
-      0,-40,0,cancer
-      40,-40,0,cancer
-      80,-40,0,cancer
-      120,-40,0,cancer
-      -120,0,0,cancer
-      -80,0,0,cancer
-      -40,0,0,cancer
-      0,0,0,cancer
-      40,0,0,cancer
-      80,0,0,cancer
-      120,0,0,cancer
-      -120,40,0,cancer
-      -80,40,0,cancer
-      -40,40,0,cancer
-      0,40,0,cancer
-      40,40,0,cancer
-      80,40,0,cancer
-      120,40,0,cancer
-      -120,80,0,cancer
-      -80,80,0,cancer
-      -40,80,0,cancer
-      0,80,0,cancer
-      40,80,0,cancer
-      80,80,0,cancer
-      120,80,0,cancer
-      -120,120,0,cancer
-      -80,120,0,cancer
-      -40,120,0,cancer
-      0,120,0,cancer
-      40,120,0,cancer
-      80,120,0,cancer
-      120,120,0,cancer
+    defaults: {cell_type: cancer}
+    cells:
+      - {position_um: [-120, -120, 0]}
+      - {position_um: [-80, -120, 0]}
+      - {position_um: [-40, -120, 0]}
+      - {position_um: [0, -120, 0]}
+      - {position_um: [40, -120, 0]}
+      - {position_um: [80, -120, 0]}
+      - {position_um: [120, -120, 0]}
+      - {position_um: [-120, -80, 0]}
+      - {position_um: [-80, -80, 0]}
+      - {position_um: [-40, -80, 0]}
+      - {position_um: [0, -80, 0]}
+      - {position_um: [40, -80, 0]}
+      - {position_um: [80, -80, 0]}
+      - {position_um: [120, -80, 0]}
+      - {position_um: [-120, -40, 0]}
+      - {position_um: [-80, -40, 0]}
+      - {position_um: [-40, -40, 0]}
+      - {position_um: [0, -40, 0]}
+      - {position_um: [40, -40, 0]}
+      - {position_um: [80, -40, 0]}
+      - {position_um: [120, -40, 0]}
+      - {position_um: [-120, 0, 0]}
+      - {position_um: [-80, 0, 0]}
+      - {position_um: [-40, 0, 0]}
+      - {position_um: [0, 0, 0]}
+      - {position_um: [40, 0, 0]}
+      - {position_um: [80, 0, 0]}
+      - {position_um: [120, 0, 0]}
+      - {position_um: [-120, 40, 0]}
+      - {position_um: [-80, 40, 0]}
+      - {position_um: [-40, 40, 0]}
+      - {position_um: [0, 40, 0]}
+      - {position_um: [40, 40, 0]}
+      - {position_um: [80, 40, 0]}
+      - {position_um: [120, 40, 0]}
+      - {position_um: [-120, 80, 0]}
+      - {position_um: [-80, 80, 0]}
+      - {position_um: [-40, 80, 0]}
+      - {position_um: [0, 80, 0]}
+      - {position_um: [40, 80, 0]}
+      - {position_um: [80, 80, 0]}
+      - {position_um: [120, 80, 0]}
+      - {position_um: [-120, 120, 0]}
+      - {position_um: [-80, 120, 0]}
+      - {position_um: [-40, 120, 0]}
+      - {position_um: [0, 120, 0]}
+      - {position_um: [40, 120, 0]}
+      - {position_um: [80, 120, 0]}
+      - {position_um: [120, 120, 0]}
 user_parameters:
   number_of_cells: {type: int, value: 0}
 cell_rules:

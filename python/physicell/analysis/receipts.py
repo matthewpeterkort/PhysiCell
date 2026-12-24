@@ -21,7 +21,15 @@ def check_case(root, case, expected, *, required=False):
     receipt = json.loads(path.read_text(encoding="utf-8"))
     if receipt["study_sha256"] != expected or receipt["performance"]["path"] != case["path"]:
         raise ValueError(f"Unmatched case receipt at {folder}")
-    for name, checksum in receipt.get("tables", {}).items():
-        if name not in ("reconciliation.csv", "material.csv", "bath.csv") or fingerprint(folder / name) != checksum:
+    tables = receipt.get("tables", {})
+    if receipt.get("tables_version") == 2:
+        actual = {path.name for path in folder.glob("*.csv") if path.name != "predictions.csv"}
+        if set(tables) != actual:
+            raise ValueError(f"Changed case table inventory at {folder}")
+        allowed = actual
+    else:
+        allowed = {"reconciliation.csv", "material.csv", "bath.csv"}
+    for name, checksum in tables.items():
+        if name not in allowed or fingerprint(folder / name) != checksum:
             raise ValueError(f"Changed {name} at {folder}")
     return receipt

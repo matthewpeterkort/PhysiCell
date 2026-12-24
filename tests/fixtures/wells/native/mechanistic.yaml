@@ -79,10 +79,9 @@ cell_definitions:
           recovery_threshold: 0.2
 initial_conditions:
   cell_positions:
-    type: csv
     enabled: true
-    csv_data: |
-      x,y,z,type
-      0,0,0,cancer
+    defaults: {cell_type: cancer}
+    cells:
+      - {position_um: [0, 0, 0]}
 user_parameters:
   number_of_cells: {type: int, value: 0}

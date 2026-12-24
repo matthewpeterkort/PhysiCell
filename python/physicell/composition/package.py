@@ -20,7 +20,11 @@ def split_study(source, *, name="split"):
     if entry.exists() or directory.exists():
         raise FileExistsError(f"Choose an unused study name beside {source}")
     WellStudy.from_yaml(source)
-    manifest = read_input(source)
+    shared = {"plates": {}, "environment": None, "numerics": None, "pathways": None}
+    manifest = read_input(source, shared=shared)
+    for section, value in shared.items():
+        if value is not None and (section != "plates" or value):
+            manifest.setdefault(section, value)
     parts = {}
 
     def separate(path, value):

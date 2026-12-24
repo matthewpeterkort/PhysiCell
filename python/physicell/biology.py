@@ -34,7 +34,7 @@ class MichaelisMenten:
 
 @dataclass(frozen=True, kw_only=True)
 class ReversibleCarrier:
-    """One saturable, reversible carrier per substrate with optional external competition."""
+    """Saturable, reversible transport with optional external competition."""
 
     capacity_fmol_per_min: float
     half_mM: float
@@ -73,11 +73,22 @@ class MembraneExchange:
     ingestion_transfer_fraction: float = 0.0
     transport_only: bool = False
     carrier: ReversibleCarrier | None = None
+    carriers: Mapping[str, ReversibleCarrier] | None = None
 
     def __post_init__(self) -> None:
         _name(self.substrate)
-        if self.carrier is not None and (not isinstance(self.carrier, ReversibleCarrier)
-                                         or not self.transport_only or self.carrier.competitor == self.substrate):
+        if self.carriers is not None:
+            if self.carrier is not None:
+                raise ValueError("Use either carrier or named carriers")
+            if not isinstance(self.carriers, Mapping):
+                raise ValueError("Expected a mapping of named membrane carriers")
+            if any(not isinstance(name, str) or not name.strip() for name in self.carriers):
+                raise ValueError("Expected a nonempty membrane carrier name")
+        carriers = self.carriers.values() if self.carriers is not None else (
+            () if self.carrier is None else (self.carrier,)
+        )
+        if any(not isinstance(carrier, ReversibleCarrier) or not self.transport_only
+               or carrier.competitor == self.substrate for carrier in carriers):
             raise ValueError("A carrier requires transport_only and a distinct competitor")
         if not isinstance(self.transport_only, bool):
             raise TypeError("Membrane transport_only must be a bool")
@@ -442,7 +453,7 @@ class Metabolism:
             raise TypeError("Metabolism share_voxel_response must be a bool")
         if not isinstance(self.support_footprint, bool):
             raise TypeError("Metabolism support_footprint must be a bool")
-        if self.support_footprint and any(item.carrier for item in self.membrane):
+        if self.support_footprint and any(item.carrier or item.carriers for item in self.membrane):
             raise ValueError("A carrier requires single-voxel membrane exchange")
         if self.support_footprint and self.share_voxel_response:
             raise ValueError("Metabolism support_footprint and share_voxel_response are mutually exclusive")
@@ -525,6 +536,8 @@ class Metabolism:
         for row in settings.get("membrane", ()):
             if not row["transport_only"]:
                 del row["transport_only"]
+            if "carriers" in row:
+                row["carriers"] = {name: native_settings(carrier) for name, carrier in row["carriers"].items()}
         return settings
 
     @classmethod
@@ -534,8 +547,11 @@ class Metabolism:
         membrane = []
         for row in settings.get("membrane", []):
             values = dict(row)
-            if "carrier" in values:
+            if values.get("carrier") is not None:
                 values["carrier"] = ReversibleCarrier._read(values["carrier"])
+            if values.get("carriers") is not None:
+                values["carriers"] = {name: ReversibleCarrier._read(carrier)
+                                      for name, carrier in values["carriers"].items()}
             membrane.append(_record(
                 MembraneExchange, values,
                 numbers=("kin", "kout", "initial_concentration", "lysis_release_fraction",

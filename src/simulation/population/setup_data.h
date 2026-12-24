@@ -24,6 +24,7 @@ struct metabolic_program
     std::vector<michaelis_menten> kinetics;
     std::vector<product_release> yields;
     std::vector<resident_membrane> membrane;
+    std::vector<primitives::membrane_carrier> membrane_carriers;
     std::vector<resident_atp> atp;
     std::vector<resident_biosynthesis_type> biosynthesis_types;
     std::vector<resident_biosynthesis_term> biosynthesis_terms;

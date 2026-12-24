@@ -685,7 +685,7 @@ def test_imported_overrides_cannot_write_a_snapshot(tmp_path):
     )
 
 
-@pytest.mark.parametrize("source", ["initial", "inline", "scheduled"])
+@pytest.mark.parametrize("source", ["initial", "inline", "named", "scheduled"])
 @pytest.mark.parametrize("volume", ["0", "-1", "nan"])
 def test_cell_csv_volume_must_be_positive_and_finite(tmp_path, source, volume):
     config = yaml.load(SOURCE.read_text(), Loader=yaml.BaseLoader)
@@ -697,6 +697,10 @@ def test_cell_csv_volume_must_be_positive_and_finite(tmp_path, source, volume):
         )
     elif source == "inline":
         config["initial_conditions"]["cell_positions"] = {"enabled": True, "csv_data": cells.read_text()}
+    elif source == "named":
+        config["initial_conditions"]["cell_positions"] = {
+            "enabled": True, "cells": [{"position_um": [30, 30, 0], "cell_type": "tumor", "volume_um3": volume}],
+        }
     else:
         config["cell_insertions"] = [{"time": "0", "positions": str(cells)}]
     model = tmp_path / f"invalid-{source}-{volume}.yaml"
@@ -1159,7 +1163,7 @@ def test_measured_volume_rejects_a_second_writer(tmp_path):
 @pytest.mark.parametrize("recipe", ["neighborhood", "reentry_study", "spindle_licensing", "rechallenge",
                                      "baseline-experiment", "plate-controls", "spreading-controls", "liquid-controls"])
 def test_study_sets_validate_as_native_inputs(tmp_path, recipe):
-    for name, study in StudySet.from_yaml(STUDY.parent / f"{recipe}.yaml").studies():
+    for name, study in StudySet.from_yaml(f"{STUDY}#{recipe}").studies():
         plates = {}
         for case in study.resolve():
             assert case.plating_sha256 == plates.setdefault(case.well.replicate, case.plating_sha256)

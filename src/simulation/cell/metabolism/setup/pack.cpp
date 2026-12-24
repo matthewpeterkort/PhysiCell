@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -173,14 +174,40 @@ BioFVM::metabolic_program pack_metabolism(const Cell_Definitions& definitions, c
         for (const auto& exchange : definitions.ordered[type]->phenotype.metabolism.membrane)
         {
             const auto& cell = *definitions.ordered[type];
-            if (exchange.half && program.support_footprint)
+            if ((exchange.carrier.half || !exchange.carriers.empty()) && program.support_footprint)
                 throw std::invalid_argument("A carrier requires single-voxel membrane exchange");
             const bool storage_only = exchange.transport_only || (cell.phenotype.metabolism.oxidation &&
                 cell.phenotype.metabolism.oxidation->substrate == exchange.substrate);
-            program.membrane[static_cast<std::size_t>(type) * substrates_count + exchange.substrate] = {
+            auto& packed = program.membrane[static_cast<std::size_t>(type) * substrates_count + exchange.substrate];
+            packed = {
                 real(exchange.kin), real(exchange.kout), real(exchange.initial_concentration),
                 real(exchange.lysis_release_fraction), real(exchange.ingestion_transfer_fraction),
-                storage_only, real(exchange.capacity), real(exchange.half), real(exchange.competitor_half), exchange.competitor};
+                storage_only};
+            auto& table = program.membrane_carriers;
+            if (exchange.carriers.size() > std::numeric_limits<unsigned int>::max() - table.size())
+                throw std::length_error("Membrane carrier table exceeds its index range");
+            const auto first = table.size();
+            for (const auto& carrier : exchange.carriers)
+                if (carrier.capacity > 0)
+                    table.push_back({real(carrier.capacity), real(carrier.half),
+                                     real(carrier.competitor_half), carrier.competitor});
+            const auto count = table.size() - first;
+            if (count > 1)
+            {
+                packed.carrier_first = static_cast<unsigned int>(first);
+                packed.carrier_count = static_cast<unsigned int>(count);
+            }
+            else
+            {
+                const auto carrier = count ? table.back() : BioFVM::primitives::membrane_carrier{
+                    real(exchange.carrier.capacity), real(exchange.carrier.half),
+                    real(exchange.carrier.competitor_half), exchange.carrier.competitor};
+                packed.capacity = carrier.capacity;
+                packed.half = carrier.half;
+                packed.competitor_half = carrier.competitor_half;
+                packed.competitor = carrier.competitor;
+                table.resize(first);
+            }
         }
 
     // Resolve each source after all uptake and consumption columns exist.

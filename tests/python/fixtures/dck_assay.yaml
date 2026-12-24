@@ -82,11 +82,10 @@ cell_definitions:
           ADP: '1'
 initial_conditions:
   cell_positions:
-    type: csv
-    enabled: 'true'
-    csv_data: |
-      x,y,z,type,pool_fmol.parent
-      100,100,0,compartment,0.1
+    enabled: true
+    defaults: {cell_type: compartment}
+    cells:
+      - {position_um: [100, 100, 0], pools_fmol: {parent: 0.1}}
 user_parameters:
   number_of_cells:
     type: int

@@ -12,6 +12,7 @@ from typing import Any, Literal
 
 import yaml
 
+from ._plate_fields import NATIVE_PLATE_FIELDS
 from ._xml import xml_to_yaml
 from .biology import (
     BoundaryChange,
@@ -37,8 +38,10 @@ from .config import (
     Volume,
     _read_phenotype,
 )
+from .config_schema import validate_config
 from .fluid import WellFluid, validate_fluid
 from .plate import CellSpreading, PlateAttachment, PlateSurface, PlateWash, validate_plate
+from .plating import CellPlate
 from .protein import ProteinSynthesis, validate_model_settings
 from .runner import RunResult, _simulate
 
@@ -356,14 +359,17 @@ class Model:
             )
         if conditions.positions is not None or conditions.load_positions is not None:
             positions = self.settings.setdefault("initial_conditions", {}).setdefault("cell_positions", {})
-            if isinstance(conditions.positions, InlinePositions):
-                positions.update(type="csv", csv_data=conditions.positions.csv_data, enabled=True)
-                positions.pop("filename", None)
-                positions.pop("folder", None)
-            elif conditions.positions is not None:
-                positions.update(type="csv", filename=Path(conditions.positions), enabled=True)
-                positions.pop("csv_data", None)
-                positions.pop("folder", None)
+            if conditions.positions is not None:
+                for key in ("cells", "defaults", "csv_data", "filename", "folder", "type"):
+                    positions.pop(key, None)
+                source = conditions.positions
+                if isinstance(source, CellPlate):
+                    positions.update(asdict(source))
+                elif isinstance(source, InlinePositions):
+                    positions.update(type="csv", csv_data=source.csv_data)
+                else:
+                    positions.update(type="csv", filename=Path(source))
+                positions["enabled"] = True
             if conditions.load_positions is not None:
                 positions["enabled"] = conditions.load_positions
 
@@ -453,7 +459,15 @@ class Model:
                 _substeps(chemistry["substeps"])
         initial = self.settings.get("initial_conditions")
         if isinstance(initial, dict):
-            _validate_inline_csv(initial.get("cell_positions"), "cell_positions")
+            positions = initial.get("cell_positions")
+            _validate_inline_csv(positions, "cell_positions")
+            if isinstance(positions, dict) and str(positions.get("enabled", False)).lower() == "true":
+                if "cells" in positions:
+                    if unexpected := positions.keys() - NATIVE_PLATE_FIELDS:
+                        raise ValueError(f"Unexpected fields in named cell_positions: {', '.join(sorted(unexpected))}")
+                    CellPlate(cells=positions["cells"], defaults=positions.get("defaults", {}))
+                elif "defaults" in positions or "plate" in positions:
+                    raise ValueError("Native cell positions require cells alongside plate defaults")
         rules = self.settings.get("cell_rules")
         if isinstance(rules, (list, tuple)):
             for rule in rules:
@@ -461,6 +475,7 @@ class Model:
         validate_fluid(self.settings)
         validate_plate(self.settings)
         validate_model_settings(self.settings)
+        validate_config(self.settings, "model", "modelShape", source="native model")
         if "flux_columns" in self.settings.get("save", {}).get("full_data", {}):
             from .composition.inspection import validate_flux_columns
             validate_flux_columns(self.settings)

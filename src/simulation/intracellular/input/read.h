@@ -4,11 +4,16 @@
 #include "io/input/yaml_config.h"
 
 #include <initializer_list>
+#include <span>
 #include <string_view>
 
 namespace PhysiCell::chemistry_input
 {
-void keys(Config_Node node, std::initializer_list<std::string_view> allowed);
+void keys(Config_Node node, std::span<const std::string_view> allowed);
+inline void keys(Config_Node node, std::initializer_list<std::string_view> allowed)
+{
+    keys(node, std::span(allowed.begin(), allowed.size()));
+}
 double number(Config_Node node, const char* key, double default_value = 0);
 unsigned int integer(Config_Node node, const char* key, unsigned int fallback, unsigned int maximum);
 std::string name(Config_Node node, const char* key);

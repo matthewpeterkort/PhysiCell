@@ -6,7 +6,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 import yaml
-from physicell import InlinePositions, MembraneExchange, Model, ReactionRegulator
+from physicell import CellPlate, InlinePositions, MembraneExchange, Model, ReactionRegulator
+from physicell.cli import main
+from physicell.experiments import StudySet
 from physicell.lineage import Event, WellHistory, sister_contrasts
 from physicell.microscopy import (
     Reporter,
@@ -34,17 +36,192 @@ def test_paired_experiment_needs_only_one_yaml(tmp_path):
     assert cases[0].positions == "inline"
     assert cases[0].plating_sha256 == cases[1].plating_sha256
     plate = cases[0].model.settings["initial_conditions"]["cell_positions"]
-    assert plate["csv_data"] == study.protocol.positions.csv_data
+    assert plate["cells"] == study.protocol.positions.cells
     assert "filename" not in plate
     chemistry = cases[0].model.get_cell_type("epithelial").phenotype.intracellular_chemistry
     assert "first_phosphate" in {reaction.name for reaction in chemistry.reactions}
+
+
+def test_au565_dose_series_resolves_matched_wells_at_both_scales():
+    series = StudySet.from_yaml(f"{EXAMPLE}/profiles/pilot/experiment.yaml#au565-gemcitabine-series")
+    for arm, plated_cells in (("pilot", 64), ("full", 25_000)):
+        study = series.arm(arm)
+        cases = list(study.resolve())
+        assert len(cases) == 24
+        assert all(case.plated_cells == plated_cells for case in cases)
+        assert len(study.observation.sample_times_min) == 190
+        assert 2880 not in study.observation.sample_times_min
+        assert 2910 not in study.observation.sample_times_min
+        for replicate, seed in (("1", 17), ("2", 29), ("3", 53)):
+            matched = [case for case in cases if case.well.replicate == replicate]
+            assert [case.well.doses_nM["drug"] for case in matched] == [0, 0.25, 1, 2.5, 5, 10, 30, 100]
+            assert {case.seed for case in matched} == {seed}
+            assert {case.well.control for case in matched} == {matched[0].well.name}
+            assert {case.plating_sha256 for case in matched} == {matched[0].plating_sha256}
+        assert study.protocol.end_min == 7200
+        assert {case.model.settings["overall"]["max_time"] for case in cases} == {7199.5}
+
+
+def test_asynchronous_plate_keeps_the_same_cohort_and_scales_copied_dna():
+    series = StudySet.from_yaml(f"{EXAMPLE}/profiles/pilot/experiment.yaml#au565-gemcitabine-series")
+    opening = series.arm("opening")
+    plate = opening.protocol.positions
+    assert opening.observation.exchange_sides == {"0": "post_exchange"}
+    assert opening.observation.sample_times_min[-1] == 720
+    with pytest.raises(ValueError, match="positive"):
+        replace(plate, g1_min=0)
+
+    def rows(study):
+        small = replace(study, protocol=replace(study.protocol, plated_cells=64))
+        case = next(small.resolve())
+        data = case.model.settings["initial_conditions"]["cell_positions"]["csv_data"]
+        return list(csv.DictReader(data.splitlines()))
+
+    reference = rows(opening)
+    altered = rows(series.arm("template-load"))
+    assert {int(row["phase_index"]) for row in reference} >= {0, 1, 2}
+    for before, after in zip(reference, altered, strict=True):
+        for key in ("x", "y", "phase_index", "phase_elapsed", "pool_fmol.p27", "pool_fmol.loaded_MCM"):
+            assert before[key] == after[key]
+        phase = int(before["phase_index"])
+        fraction = float(before["replication_fraction"]) if phase == 1 else int(phase > 1)
+        assert float(before["dna_nucleotide_fmol"]) == pytest.approx(fraction * 6e9 * 0.41 / 602214076)
+        assert float(after["dna_nucleotide_fmol"]) == pytest.approx(fraction * 11028550000 * 0.41 / 602214076)
+        assert float(before["pool_fmol.MCM"]) + float(before["pool_fmol.loaded_MCM"]) == pytest.approx(0.0002)
+
+
+def test_pilot_named_carrier_override_keeps_the_primary_unchanged():
+    suite = StudySet.from_yaml(f"{EXAMPLE}/profiles/pilot/experiment.yaml#carrier-controls")
+
+    def carriers(arm):
+        model = next(suite.arm(arm).resolve()).model
+        cell = model.get_cell_type("epithelial")
+        return next(exchange.carriers for exchange in cell.phenotype.metabolism.membrane
+                    if exchange.substrate == "drug")
+
+    primary_only = carriers("primary-only")
+    both = carriers("both")
+    assert primary_only["primary"] == both["primary"]
+    assert primary_only["secondary"].capacity_fmol_per_min == 0
+    assert both["secondary"].capacity_fmol_per_min > 0
+
+
+def test_named_plate_keeps_missing_values_distinct_from_zero(tmp_path):
+    plate = CellPlate(cells=[
+        {"position_um": [10, 0, 0]},
+        {"position_um": [20, 0, 0], "phase_elapsed_min": 0, "pools_fmol": {"dCTP": 0}},
+    ], defaults={"cell_type": "epithelial"})
+    rows = list(csv.DictReader(plate.csv_text().splitlines()))
+    assert [row["phase_elapsed"] for row in rows] == ["", "0"]
+    assert [row["pool_fmol.dCTP"] for row in rows] == ["", "0"]
+    with pytest.raises(ValueError, match=r"cells\[1\].*Unknown cell field 'positon_um'"):
+        CellPlate(cells=[{"positon_um": [0, 0, 0]}], defaults={"cell_type": "epithelial"})
+    source = tmp_path / "study.yaml"
+    text = (EXAMPLE / "study.yaml").read_text()
+    data = yaml.safe_load(text)
+    data["protocol"]["positions"] = {"plate": "missing"}
+    source.write_text(yaml.safe_dump(data))
+    with pytest.raises(ValueError, match="Unknown plate"):
+        WellStudy.from_yaml(source)
+    data["plates"]["invalid"] = {"defaults": {"cell_type": "epithelial"}, "cells": [{"position_um": [1, 2]}]}
+    data["records"] = {}
+    source.write_text(yaml.safe_dump(data))
+    with pytest.raises(SystemExit) as failure:
+        main(["validate", str(source), "--all-records"])
+    assert "plates.invalid: cells[1]" in str(failure.value)
+    assert "position_um requires exactly 3 coordinates" in str(failure.value)
+    assert "Unknown plate 'missing'" in str(failure.value)
+
+
+def test_experiment_environment_clocks_pathways_and_scheduled_plates(tmp_path):
+    source = tmp_path / "study.yaml"
+    data = yaml.safe_load((EXAMPLE / "study.yaml").read_text())
+    data["condition"].setdefault("parameters", {})["pathway_rate"] = {
+        "quantity": "Pore assembly rate", "compartment": "mitochondria", "units": "1/min",
+        "values": [0.005], "evidence": data["protocol"]["evidence"],
+    }
+    reaction = next(r for r in data["pathways"]["epithelial"]["mitochondrial-apoptosis"]["reactions"]
+                    if r["name"] == "assemble_pore")
+    reaction["rate"] = {"parameter": "pathway_rate", "units": "1/min"}
+    data["plates"]["late"] = {
+        "defaults": {"cell_type": "epithelial"},
+        "cells": [{"position_um": [40, 40, 0], "volume_um3": 1600}],
+    }
+    data["protocol"]["cell_insertions"] = [{"time_min": 15, "positions": {"plate": "late"}}]
+    alternative_environment = yaml.safe_load(yaml.safe_dump(data["environment"]))
+    alternative_environment["substrates"][0]["physical_parameter_set"]["diffusion_coefficient"] = 10
+    data["records"] = {"controls": {
+        "study": "study.yaml",
+        "arms": {"disabled": {"protocol": {"cell_insertions": []},
+                              "environment": alternative_environment,
+                              "numerics": {"diffusion_step_min": 0.5},
+                              "parameters": {"pathway_rate": [0, "1/min"]}}},
+    }}
+    source.write_text(yaml.safe_dump(data))
+
+    def settings(study):
+        return next(study.resolve()).model.settings
+
+    study = WellStudy.from_yaml(source)
+    baseline = settings(study)
+    assert [field["name"] for field in baseline["microenvironment_setup"]["substrates"]] == ["mitogen", "drug"]
+    assert baseline["overall"]["dt_diffusion"] == 1
+    schedule = baseline["cell_insertions"]
+    assert schedule == [{
+        "time": 15, "cells": tuple(data["plates"]["late"]["cells"]), "defaults": {"cell_type": "epithelial"},
+    }]
+    control = settings(StudySet.from_yaml(f"{source}#controls").arm("disabled"))
+    assert "cell_insertions" not in control
+    assert control["overall"]["dt_diffusion"] == 0.5
+    assert control["overall"]["dt_mechanics"] == 1
+    assert control["microenvironment_setup"]["substrates"][0]["physical_parameter_set"]["diffusion_coefficient"] == 10
+    for model, rate in ((baseline, 0.005), (control, 0)):
+        network = model["cell_definitions"][0]["phenotype"]["intracellular_chemistry"]
+        assert next(r["rate"] for r in network["reactions"] if r["name"] == "assemble_pore") == rate
+
+    copy = tmp_path / "resolved-study.yaml"
+    study.write_yaml(copy)
+    assert settings(WellStudy.from_yaml(copy)) == baseline
+    data["pathways"]["unknown"] = data["pathways"]["epithelial"]
+    source.write_text(yaml.safe_dump(data))
+    with pytest.raises(ValueError, match=r"pathways\.unknown"):
+        WellStudy.from_yaml(source)
+
+
+def test_whole_file_validation_can_check_resolved_models_natively(tmp_path, monkeypatch, capsys):
+    from subprocess import CompletedProcess
+
+    source = tmp_path / "study.yaml"
+    data = yaml.safe_load((EXAMPLE / "study.yaml").read_text())
+    data.pop("records")
+    source.write_text(yaml.safe_dump(data))
+    executable = tmp_path / "project_gpu"
+    executable.touch()
+    checked = []
+
+    def native(arguments, *, capture_output, text):
+        binary, option, path = arguments
+        assert (binary, option) == (executable, "--validate")
+        assert capture_output and text
+        model = yaml.safe_load(path.read_text())
+        cells = model["initial_conditions"]["cell_positions"]["cells"]
+        assert len(cells) == 4
+        checked.append(path)
+        return CompletedProcess(arguments, 0)
+
+    monkeypatch.setattr("physicell.cli.subprocess.run", native)
+    main(["validate", str(source), "--all-records", "--executable", str(executable)])
+    assert "2 model inputs in Python and native host setup" in capsys.readouterr().out
+    assert len(checked) == 2 and all(not path.exists() for path in checked)
 
 
 def test_shared_inline_profile_pins_its_experiment(tmp_path):
     source = tmp_path / "study.yaml"
     source.write_bytes((EXAMPLE / "study.yaml").read_bytes())
     user = tmp_path / "consumer.yaml"
-    user.write_text(source.read_text().replace("cell:\n", "cell: study.yaml#unknown\ndiscarded_cell:\n", 1))
+    invalid = yaml.safe_load(source.read_text())
+    invalid["cell"] = "study.yaml#unknown"
+    user.write_text(yaml.safe_dump(invalid))
     with pytest.raises(ValueError, match="Unknown YAML record"):
         WellStudy.from_yaml(user)
     name, checksum, profile = Profile.read_reference(tmp_path, "study.yaml#cell")
@@ -324,8 +501,8 @@ def test_neighborhood_matrix_preserves_strata_and_crosses_depth_density(tmp_path
                               "local_field_substrates": "mitogen"})
     fixed = suite.arm("mixed-density-1-fixed-enabled").protocol.positions
     permuted = suite.arm("mixed-density-1-within_phase_stratum-enabled").protocol.positions
-    left = list(csv.DictReader(fixed.csv_data.splitlines()))
-    right = list(csv.DictReader(permuted.csv_data.splitlines()))
+    left = list(csv.DictReader(fixed.csv_text().splitlines()))
+    right = list(csv.DictReader(permuted.csv_text().splitlines()))
     assert len(left) == len(right) == 64
     assert any((a["x"], a["y"]) != (b["x"], b["y"]) for a, b in zip(left, right, strict=True))
     for a, b in zip(left, right, strict=True):
@@ -392,6 +569,18 @@ def test_founder_lognormal_is_exactly_mean_matched_and_replayable(tmp_path):
     assert len(set(variable_values)) > 1
     assert fixed_values == [0.0002] * 4
     assert sum(variable_values) == pytest.approx(sum(fixed_values), rel=1e-15)
+
+
+def test_empty_plate_with_lognormal_founders_resolves():
+    from physicell.experiments import StudySet
+
+    study = StudySet.from_yaml(
+        "examples/flat_well/profiles/pilot/experiment.yaml#au565-gemcitabine-series"
+    ).arm("opening")
+    empty = replace(study, protocol=replace(study.protocol, plated_cells=0))
+    case = next(empty.resolve())
+    assert case.plated_cells == 0
+    assert len(case.model.settings["initial_conditions"]["cell_positions"]["csv_data"].splitlines()) == 1
 
 
 def test_founder_zero_mass_is_explicit_and_zero_mean_outputs_zero(tmp_path):

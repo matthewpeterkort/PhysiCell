@@ -68,11 +68,16 @@
 #pragma once
 
 #include <cstddef>
+#include <string_view>
+#include <vector>
 
 namespace PhysiCell
 {
 class Config_Node;
 struct Initial_Tissue;
+struct Initial_Cell_Record;
+
+std::vector<Initial_Cell_Record> read_named_cells(Config_Node positions, std::string_view path);
 
 Initial_Tissue configure_initial_tissue(Config_Node root, std::size_t cells_per_type);
 }

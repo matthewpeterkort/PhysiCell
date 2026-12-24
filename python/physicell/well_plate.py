@@ -66,6 +66,7 @@ class WashLog:
                 self.census.append(dict(time_min=t, state=state, viability=viability,
                                         before=kept + lost, discarded=lost, retained=kept))
         self.totals.update(self.removed[time])
+        return cells
 
     def finish(self):
         if self.cells or self.discarded:

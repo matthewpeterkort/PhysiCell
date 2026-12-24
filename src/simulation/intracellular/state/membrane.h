@@ -39,6 +39,7 @@ struct intracellular_pools
     real* amounts{};
     const resident_membrane* parameters{};
     unsigned int width{};
+    const primitives::membrane_carrier* carriers{};
 
     explicit operator bool() const
     {

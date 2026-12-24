@@ -291,6 +291,7 @@ struct gpu_resident_cells
     device_buffer<michaelis_menten> metabolic_kinetics;
     device_buffer<product_release> metabolic_yields;
     device_buffer<resident_membrane> membrane_parameters;
+    device_buffer<primitives::membrane_carrier> membrane_carriers;
     device_buffer<chemical_profile> chemical_profiles;
     std::vector<chemical_profile> fork_profiles;
     device_buffer<chemical_species> chemical_species_records;

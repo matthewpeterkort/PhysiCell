@@ -1,5 +1,58 @@
+# yaml-language-server: $schema=../../../../python/physicell/schemas/experiment-v1.schema.json
 # Pilot experiments. Select a named case with experiment.yaml#name.
 # YAML anchors keep identical lists, profiles, and schedules in one place.
+environment:
+  substrates:
+    - name: mitogen
+      units: mM
+      initial_condition: 4.0e-05
+      physical_parameter_set:
+        diffusion_coefficient: 0
+        decay_rate: 0
+    - name: glucose
+      units: mM
+      initial_condition: 0
+      physical_parameter_set:
+        diffusion_coefficient: 600.0
+        decay_rate: 0
+    - name: oxygen
+      units: mM
+      initial_condition: 0
+      physical_parameter_set:
+        diffusion_coefficient: 600.0
+        decay_rate: 0
+    - name: lactate
+      units: mM
+      initial_condition: 0
+      physical_parameter_set:
+        diffusion_coefficient: 600.0
+        decay_rate: 0
+    - name: amino_acids
+      units: mM
+      initial_condition: 0
+      physical_parameter_set:
+        diffusion_coefficient: 250.0
+        decay_rate: 0
+    - name: cdp_precursor
+      units: mM
+      initial_condition: 0
+      physical_parameter_set:
+        diffusion_coefficient: 250.0
+        decay_rate: 0
+    - name: adenylate_precursor
+      units: mM
+      initial_condition: 0
+      physical_parameter_set:
+        diffusion_coefficient: 250.0
+        decay_rate: 0
+    - name: drug
+      units: mM
+      initial_condition: 0
+      physical_parameter_set:
+        diffusion_coefficient: 12000
+        decay_rate: 0
+numerics: {diffusion_step_min: 1, mechanics_step_min: 1, phenotype_step_min: 1}
+
 default_record: gemcitabine
 records:
   gemcitabine:
@@ -13,109 +66,43 @@ records:
       treatment_min: 1440
       end_min: 7200
       exchanges:
-        - &id007
+        - &first-pilot-exchange
           time_min: 1440
           fraction: 1
-          fresh_nM: &id001 {glucose: 2000000.0, oxygen: 200000, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
+          fresh_nM: &pilot-bath-at-dose {glucose: 2000000.0, oxygen: 200000, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
             drug: dose, mitogen: 40, carrier: 20000, complex: 0, ligand: 0}
           action: replace
         - time_min: 4320
           fraction: 1
-          fresh_nM: *id001
+          fresh_nM: *pilot-bath-at-dose
           action: replace
       wells:
         - &R1-T1 {name: R1-T1, replicate: '1', doses_nM: {drug: 0.0}, control: R1-T1}
         - &R1-T2 {name: R1-T2, replicate: '1', doses_nM: {drug: 10.0}, control: R1-T1}
-      evidence: &id003
+      evidence: &pilot-protocol-evidence
         status: synthetic
         source: https://pmc.ncbi.nlm.nih.gov/articles/PMC10257663/
         condition: Reference dimensions and clocks for a single-agent adherent-well assay
         method: Scale area and liquid by plated count, keep published timing and pair inputs within each simulated replicate
         uncertainty: No measured fill, initial state, contact or transport rates, optical bounds or compound affinities
         conversion: Time in min from plating, volume in mL, length in µm, stock concentrations in nM
-      initial_nM: &id008 {glucose: 2000000.0, oxygen: 200000, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
+      initial_nM: &pilot-starting-medium {glucose: 2000000.0, oxygen: 200000, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
         drug: 0, mitogen: 40, carrier: 20000, complex: 0, ligand: 0}
       replicate_inputs: {}
-      positions: &plate-plate
-        csv_data: |
-          x,y,z,type,pool_fmol.MCM,pool_fmol.loaded_MCM,phase_index,phase_elapsed,replication_fraction,dna_nucleotide_fmol,pool_fmol.dCTP,pool_fmol.dATP,pool_fmol.dTTP,pool_fmol.dGTP,pool_fmol.p27
-          411.9309513643578,132.89221418082167,0,epithelial,0.00016171765268033453,3.828234731966548e-05,0,414.97503152802153,0,0.0,0.0,0.0,0.0,0.0,5.628627742130008e-05
-          158.7742876835918,419.5609089059326,0,epithelial,0.00013913325341472524,6.086674658527477e-05,0,659.7866079715932,0,0.0,0.0,0.0,0.0,0.0,5.3648221626335806e-05
-          446.64339557459596,187.19353541570024,0,epithelial,0.0001967186209052339,3.2813790947661085e-06,0,35.56966823208519,0,0.0,0.0,0.0,0.0,0.0,3.4407292682718384e-05
-          547.4177233292086,107.3581225739975,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,391.4315415139438,0.4349239350154931,1.7766321359418256,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,3.6822905759127268e-05
-          323.990989186591,410.4540192192994,0,epithelial,0.0001741932894492762,2.5806710550723796e-05,0,279.74095828026446,0,0.0,0.0,0.0,0.0,0.0,2.999738497573168e-05
-          468.74605456534937,502.3626637691889,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,755.6781525236311,0.8396423916929234,3.4298771248990056,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,3.4007272703517159e-05
-          331.0351144710441,30.27470083495448,0,epithelial,0.00013641997820586915,6.358002179413086e-05,0,689.1981133826228,0,0.0,0.0,0.0,0.0,0.0,3.3281112894729381e-05
-          314.0827175428506,190.19732625829752,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,440.60847897224744,0.4895649766358305,1.9998367532746661,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,5.66899017383782e-05
-          74.89649359175989,248.02018711467016,0,epithelial,0.00018466754407640447,1.5332455923595533e-05,0,166.2015739830986,0,0.0,0.0,0.0,0.0,0.0,4.6316291563590669e-05
-          434.2899645974945,145.36702723406648,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,172.28293172387998,0.19142547969319998,0.781958939208309,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,1.8205359737770909e-05
-          260.95550372730236,105.31539364942559,0,epithelial,0.00016950862376506016,3.049137623493985e-05,0,330.52204737526785,0,0.0,0.0,0.0,0.0,0.0,3.2409980229737265e-05
-          538.7284616869152,426.63270677954904,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,303.85331599844494,0.33761479555382773,1.3791314918756834,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,3.46617666237742e-05
-          417.400170051055,72.58412320066887,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,446.7769851495473,0.49641887238838583,2.0278344109569257,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,4.4028104546315072e-05
-          241.8416036902876,720.5768583491382,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,445.31340838513415,0.49479267598348237,2.021191518810275,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,3.5149888373989204e-05
-          592.141444357425,560.2721859815795,0,epithelial,0.00017754511927329928,2.2454880726700736e-05,0,243.40761447336521,0,0.0,0.0,0.0,0.0,0.0,3.9870385472749995e-05
-          434.87175813194494,440.16201086462263,0,epithelial,0.00011697304664130767,8.302695335869234e-05,2,36.67697053131474,0,4.084926105247662,0.0,0.0,0.0,0.0,5.5130834233243211e-05
-          386.6713280164432,54.16577926720302,0,epithelial,0.0001398942108936157,6.010578910638431e-05,0,651.5379404811376,0,0.0,0.0,0.0,0.0,0.0,3.6077554740694821e-05
-          577.0956724204964,141.9462124058793,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,94.04715288776356,0.10449683654195953,0.4268618555060484,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,4.0229254696301353e-05
-          342.1915043945719,32.31016545339199,0,epithelial,0.0001739360695192507,2.6063930480749306e-05,0,282.5291846050682,0,0.0,0.0,0.0,0.0,0.0,3.2610570573146945e-05
-          75.80009610711187,310.2444152680667,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,56.26899286596847,0.06252110318440941,0.25539408652687673,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,5.6677385693922743e-05
-          572.8743164293845,602.4308260495653,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,762.8182531733121,0.8475758368592357,3.4622846621634253,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,2.9671835772398044e-05
-          488.40074666085013,449.0461955263111,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,579.9534503714474,0.6443927226349415,2.632296654723089,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,4.3527042837151278e-05
-          477.70455188981424,118.09892685023337,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,292.8864766448992,0.32542941849433243,1.329355127023065,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,3.2889869823563481e-05
-          538.1799244457015,327.9323773493525,0,epithelial,0.00019025535544012976,9.744644559870235e-06,0,105.63051815227223,0,0.0,0.0,0.0,0.0,0.0,2.3236067469376287e-05
-          416.31671591956695,381.37340532606885,0,epithelial,0.00014089978148077876,5.910021851922125e-05,0,640.6377027651164,0,0.0,0.0,0.0,0.0,0.0,2.994428902016735e-05
-          349.2743276775869,156.91956382128893,0,epithelial,0.00012790474826104126,7.209525173895873e-05,0,781.5019573793596,0,0.0,0.0,0.0,0.0,0.0,2.2272678872241902e-05
-          121.79530044821671,341.6109386435454,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,293.7582920018274,0.32639810222425264,1.3333121284791447,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,3.80929190411269e-05
-          705.5312581476973,289.97760737377195,0,epithelial,0.00017593125002171586,2.4068749978284144e-05,0,260.90172051565327,0,0.0,0.0,0.0,0.0,0.0,4.17670042298781e-05
-          413.03178405076886,499.63537851840067,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,312.0319314381052,0.34670214604233907,1.4162526471137382,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,2.8876267117644558e-05
-          316.72439044164315,452.41641333118054,0,epithelial,0.0001827932940227459,1.720670597725412e-05,0,186.5181697397238,0,0.0,0.0,0.0,0.0,0.0,2.3244156925688372e-05
-          479.26980276535767,316.1243197257621,0,epithelial,0.00019586247109697674,4.1375289030232656e-06,0,44.85020661463409,0,0.0,0.0,0.0,0.0,0.0,4.8098597620604519e-05
-          380.3489100300673,742.4584204210718,0,epithelial,0.00014608668167589886,5.391331832410114e-05,0,584.4124652155639,0,0.0,0.0,0.0,0.0,0.0,3.5408220957539494e-05
-          423.23367261250223,659.0731559623479,0,epithelial,0.0001413288836561783,5.867111634382171e-05,0,635.9862981038956,0,0.0,0.0,0.0,0.0,0.0,3.2243229399295935e-05
-          232.9964412194604,476.04932918381945,0,epithelial,0.00015585932510742948,4.414067489257054e-05,0,478.4784434000238,0,0.0,0.0,0.0,0.0,0.0,4.8893174541222229e-05
-          178.0640166772005,359.1665383318889,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,98.03527680882542,0.10892808534313934,0.44496317941283525,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,5.1418217904652358e-05
-          432.2377270094476,667.1714838612769,0,epithelial,0.0001696117021783117,3.0388297821688302e-05,0,329.404692490215,0,0.0,0.0,0.0,0.0,0.0,2.6749009968257832e-05
-          306.64082478155166,709.2508496837487,0,epithelial,0.00014506949468227017,5.493050531772985e-05,0,595.4386230743357,0,0.0,0.0,0.0,0.0,0.0,3.0321299632217868e-05
-          68.66702295612524,363.7534514099923,0,epithelial,0.00018870000092303038,1.1299999076969636e-05,0,122.49033305288619,0,0.0,0.0,0.0,0.0,0.0,4.5758703987785098e-05
-          572.8384145299411,401.113705606144,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,290.79847885225354,0.3231094209469484,1.3198781084776454,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,3.8650935458913542e-05
-          494.92091386515057,244.22770018722957,0,epithelial,0.0001835012522836869,1.6498747716313118e-05,0,178.84400600045905,0,0.0,0.0,0.0,0.0,0.0,5.4102019206978589e-05
-          369.4354391718117,277.4483647982854,0,epithelial,0.0001336925564143575,6.63074435856425e-05,0,718.7629656752969,0,0.0,0.0,0.0,0.0,0.0,4.823210197065077e-05
-          428.03788841702357,120.3761827265001,0,epithelial,0.00011760106620322087,8.239893379677914e-05,0,893.1923600366252,0,0.0,0.0,0.0,0.0,0.0,2.2440037571767043e-05
-          155.67608736990036,538.9906460515023,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,380.8893790908305,0.4232104212120339,1.7287832976218964,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,3.2360295409038257e-05
-          44.67327948220979,366.45479718694776,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,515.6692603000183,0.5729658447777981,2.3405231367481076,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,2.9126296645783081e-05
-          685.0722712962428,424.37312877825804,0,epithelial,0.0001762535557470057,2.3746444252994312e-05,0,257.4079737138446,0,0.0,0.0,0.0,0.0,0.0,2.4694154068465892e-05
-          667.6580505189546,219.96247351812517,0,epithelial,0.00018402166044541887,1.597833955458115e-05,0,173.20285783577407,0,0.0,0.0,0.0,0.0,0.0,5.2317623725685061e-05
-          414.984859801516,493.9717297170972,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,819.8827387527656,0.9109808208364062,3.72128933641458,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,6.9812021416794745e-05
-          473.7244191018627,342.22268225179096,0,epithelial,0.00016560977753007257,3.439022246992743e-05,0,372.78496886691215,0,0.0,0.0,0.0,0.0,0.0,3.6083584440817559e-05
-          499.76396577894,387.9819361201106,0,epithelial,0.0001463937483721166,5.3606251627883414e-05,0,581.0839072543674,0,0.0,0.0,0.0,0.0,0.0,5.9315091443120664e-05
-          248.57226324901058,432.7464445419603,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,837.0032600234679,0.9300036222482977,3.798996074496957,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,5.2979241762928933e-05
-          199.48709614315626,146.1572537167102,0,epithelial,0.0001871585382366316,1.2841461763368397e-05,0,139.19956254569212,0,0.0,0.0,0.0,0.0,0.0,3.1653963258252049e-05
-          487.10900407326767,455.5054648240139,0,epithelial,0.00015789638652160995,4.2103613478390056e-05,0,456.3969963686966,0,0.0,0.0,0.0,0.0,0.0,5.2491379101079748e-05
-          44.65833035084244,538.3277240487034,0,epithelial,0.00011697304664130767,8.302695335869234e-05,2,2.2563634747687047,0,4.084926105247662,0.0,0.0,0.0,0.0,3.7671201062382813e-05
-          504.01784177935286,664.6027256527344,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,622.1033464878396,0.691225940542044,2.8236068891445645,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,3.4100818522172772e-05
-          274.0810647757092,123.76961963670071,0,epithelial,0.0001504225953149932,4.9577404685006795e-05,0,537.4117971514698,0,0.0,0.0,0.0,0.0,0.0,7.3027394455021995e-05
-          375.40244337776744,313.6274258696104,0,epithelial,0.00015240850746969713,4.7591492530302884e-05,0,515.8848005927506,0,0.0,0.0,0.0,0.0,0.0,6.9144741251250431e-05
-          614.0826912742541,415.97633180438686,0,epithelial,0.00011697304664130767,8.302695335869234e-05,2,178.77710135282314,0,4.084926105247662,0.0,0.0,0.0,0.0,6.3234964972651859e-05
-          582.5200326310162,342.6412664394342,0,epithelial,0.00011697304664130767,8.302695335869234e-05,2,52.29427387559349,0,4.084926105247662,0.0,0.0,0.0,0.0,3.9740439639383474e-05
-          452.79770778691665,93.03511273311955,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,793.6225094712413,0.8818027883013793,3.602099229612482,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,2.8619660287059856e-05
-          385.9689502748153,197.80183603037167,0,epithelial,0.0001968056528555666,3.194347144433419e-06,0,34.62625465214778,0,0.0,0.0,0.0,0.0,0.0,3.9613749972545785e-05
-          566.2698317077941,86.39315206063546,0,epithelial,0.00018219449549371317,1.7805504506286827e-05,0,193.00905799141242,0,0.0,0.0,0.0,0.0,0.0,2.992751742437665e-05
-          333.6826984301006,106.77334113076883,0,epithelial,0.00011697304664130767,8.302695335869234e-05,2,20.6643124202742,0,4.084926105247662,0.0,0.0,0.0,0.0,3.2800834237227582e-05
-          405.55575540278426,388.8046541083027,0,epithelial,0.00011697304664130767,8.302695335869234e-05,2,17.244932923183796,0,4.084926105247662,0.0,0.0,0.0,0.0,2.7283322901410921e-05
-          169.58033838566266,346.7119083028544,0,epithelial,0.0001718659537095877,2.8134046290412315e-05,0,304.9689364365938,0,0.0,0.0,0.0,0.0,0.0,4.1656278386354058e-05
+      positions: {plate: plate}
       mesh_xy: [4, 4]
       mixing: depth_resolved
       gas_transfer: []
       track_medium: true
       plate_washes:
-        - &id009 {time: 1440, remove_suspended: 1, remove_unbound: 1, remove_attached: 0}
-        - &id010 {time: 4320, remove_suspended: 1, remove_unbound: 1, remove_attached: 0}
+        - &first-pilot-wash {time: 1440, remove_suspended: 1, remove_unbound: 1, remove_attached: 0}
+        - &second-pilot-wash {time: 4320, remove_suspended: 1, remove_unbound: 1, remove_attached: 0}
       plate_surface: {stiffness_kPa: 20, ligand_sites_per_um2: 100}
       liquid_events: []
       liquid_layers: 8
       surface_gases:
-        - &id011 {substrate: oxygen, equilibrium_mM: 0.2, velocity_um_per_min: 8}
-      geometry: &id012 {shape: disk, center_um: [393.47926074927483, 393.47926074927483], radius_um: 393.47926074927483}
+        - &pilot-oxygen-surface {substrate: oxygen, equilibrium_mM: 0.2, velocity_um_per_min: 8}
+      geometry: &pilot-disk {shape: disk, center_um: [393.47926074927483, 393.47926074927483], radius_um: 393.47926074927483}
       circulation: []
     cell: &synthetic-epithelial-renewal-P1C1A1-licensed-bax-traffic
       name: synthetic-epithelial-renewal-P1C1A1-licensed-bax-traffic
@@ -128,17 +115,7 @@ records:
         uncertainty: Biological values unknown
         conversion: fmol and whole-cell mM unless an explicit compartment fraction is supplied
       settings:
-        overall: {time_units: min, space_units: micron, dt_diffusion: 1, dt_phenotype: 1, dt_mechanics: 1}
         options: {virtual_wall_at_domain_edge: true, disable_automated_spring_adhesions: true}
-        microenvironment_setup:
-          substrates:
-            - {name: mitogen, units: mM, initial_condition: 4.0e-05, physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}}
-            - {name: glucose, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 600.0, decay_rate: 0}}
-            - {name: oxygen, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 600.0, decay_rate: 0}}
-            - {name: lactate, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 600.0, decay_rate: 0}}
-            - {name: amino_acids, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 250.0, decay_rate: 0}}
-            - {name: cdp_precursor, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 250.0, decay_rate: 0}}
-            - {name: adenylate_precursor, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 250.0, decay_rate: 0}}
         cell_definitions:
           - name: epithelial
             ID: 0
@@ -383,7 +360,7 @@ records:
                     reactants: {CHK1: 1, ATP: 1}
                     products: {active_CHK1: 1, ADP: 1}
                     regulators:
-                      - &id005 {source: stalled_forks, half: 5000, units: forks, effect: activate, hill: 2}
+                      - &stalled-fork-activation {source: stalled_forks, half: 5000, units: forks, effect: activate, hill: 2}
                   - {name: deactivate_CHK1, law: first_order, driver: active_CHK1, rate: 0.02, reactants: {active_CHK1: 1}, products: {
                       CHK1: 1}}
                   - {name: CDP_precursor_conversion, law: mass_action, rate: 10, reactants: {CDP_source: 1, ATP: 1}, products: {CDP: 1,
@@ -569,9 +546,6 @@ records:
         uncertainty: Route motivated by the literature, all coefficients and effective stoichiometries unmeasured
         conversion: Whole-cell amounts in fmol, concentrations in mM, time in minutes
       settings:
-        microenvironment_setup:
-          substrates:
-            - &drug {name: drug, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 12000, decay_rate: 0}}
         cell_definitions:
           - name: epithelial
             phenotype:
@@ -603,7 +577,7 @@ records:
     condition: &numerical-gemcitabine-inputs
       name: numerical-gemcitabine-inputs
       revision: '1'
-      evidence: &id002
+      evidence: &pilot-condition-evidence
         status: synthetic
         source: Numerical perturbations specified with this example
         condition: Closed mixed bath with synthetic epithelial cells
@@ -612,40 +586,40 @@ records:
         conversion: Values specified directly in the stated units
       settings: {}
       parameters:
-        influx: &id013
+        influx: &pilot-influx-parameter
           quantity: Inward permeability
           compartment: plasma membrane
           units: um/min
           values: [20]
-          evidence: *id002
-        efflux: &id014
+          evidence: *pilot-condition-evidence
+        efflux: &pilot-efflux-parameter
           quantity: Outward permeability
           compartment: plasma membrane
           units: um/min
           values: [10]
-          evidence: *id002
+          evidence: *pilot-condition-evidence
         activation:
           quantity: Effective dCK phosphorylation
           compartment: cytoplasm
           units: 1/(mM min)
           values: [0.1]
-          evidence: *id002
+          evidence: *pilot-condition-evidence
         stop_probability:
           quantity: Stop probability per incorporated analog
           compartment: DNA
           units: probability
           values: [0.2]
-          evidence: *id002
+          evidence: *pilot-condition-evidence
     observation:
       revision: '1'
       interval_min: 30
-      phase_codes: &id015 {G1: 4, S: 10, G2: 12, M: 13}
-      bins: {g1: [G1], sg2: &id016 [S, G2, M]}
+      phase_codes: &pilot-phase-codes {G1: 4, S: 10, G2: 12, M: 13}
+      bins: {g1: [G1], sg2: &pilot-sg2-phases [S, G2, M]}
       metrics: [relative_population, sg2_fraction]
       holdouts: []
-      evidence: *id003
+      evidence: *pilot-protocol-evidence
       bands: {}
-      fields: &id017
+      fields: &pilot-imaging-fields
         - {name: nw, x: [196.73963037463741, 275.4354825244924], y: [511.5230389740573, 590.2188911239123]}
         - {name: ne, x: [511.5230389740573, 590.2188911239123], y: [511.5230389740573, 590.2188911239123]}
         - {name: sw, x: [196.73963037463741, 275.4354825244924], y: [196.73963037463741, 275.4354825244924]}
@@ -657,7 +631,7 @@ records:
       death_lag_min: 0
       excluded_ids: []
       sampling: pre_exchange
-      reporter: &id018
+      reporter: &pilot-reporter
         nuclear: chemical_pool_HDHB_nuclear
         ring: chemical_pool_HDHB_cytoplasmic
         volume_columns: {nuclear: nuclear_volume, ring: cytoplasmic_volume}
@@ -694,12 +668,12 @@ records:
           - analog_blocked_forks
           - plate_attached
           - plate_gap_um
-        substrates: &id019 [oxygen, glucose, amino_acids, drug]
+        substrates: &pilot-local-fields [oxygen, glucose, amino_acids, drug]
         phases: [G1, S]
         thresholds: [0.8]
       flux_output: all
     seeds: [17]
-    inventories: &id020 {drug: drug, amino_acids: residues, cdp_precursor: cytidine, adenylate_precursor: adenosine, carrier: site, ligand: ligand}
+    inventories: &pilot-inventories {drug: drug, amino_acids: residues, cdp_precursor: cytidine, adenylate_precursor: adenosine, carrier: site, ligand: ligand}
     additional_profiles:
       - &synthetic-hdhb-reporter
         name: synthetic-hdhb-reporter
@@ -992,11 +966,11 @@ records:
           method: Resolve free ligand sites and transported complex as separate fields
           uncertainty: No quantitative affinity or diffusivity is assigned to a biological compound.
           conversion: Concentrations in mM, diffusion in µm²/min
-        settings:
-          microenvironment_setup:
-            substrates:
-              - {name: carrier, units: mM, initial_condition: 0.02, physical_parameter_set: {diffusion_coefficient: 50, decay_rate: 0}}
-              - {name: complex, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 25, decay_rate: 0}}
+        environment:
+          substrates:
+            - {name: carrier, units: mM, initial_condition: 0.02, physical_parameter_set: {diffusion_coefficient: 50, decay_rate: 0}}
+            - {name: complex, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 25, decay_rate: 0}}
+        settings: {}
       - &finite-shared-ligand
         name: finite-shared-ligand
         revision: '1'
@@ -1007,10 +981,10 @@ records:
           method: Mobilize a cellular store into a membrane compartment and inhibit p27 synthesis with the shared field
           uncertainty: A testable pathway hypothesis. Neither its identity nor its importance in the reporter line is known.
           conversion: Inventory in fmol, diffusion in µm²/min, release rate per minute, transport in µm/min
+        environment:
+          substrates:
+            - {name: ligand, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 600, decay_rate: 0}}
         settings:
-          microenvironment_setup:
-            substrates:
-              - {name: ligand, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 600, decay_rate: 0}}
           cell_definitions:
             - name: epithelial
               phenotype:
@@ -1156,10 +1130,10 @@ records:
                 protein_synthesis:
                   proteins:
                     - {name: active_dCK, synthesis_fmol_per_min: 4.0e-07, residues_per_protein: 260, energy_per_protein: 1040, half_life_min: 960,
-                      recycling_fraction: 0.75, translation_activity: &id004 {on_rate_per_min: 0.05, off_rate_per_min: 0.05, initial: stationary,
+                      recycling_fraction: 0.75, translation_activity: &shared-translation-activity {on_rate_per_min: 0.05, off_rate_per_min: 0.05, initial: stationary,
                         daughter: inherit}}
                     - {name: active_MRE11, synthesis_fmol_per_min: 2.0e-07, residues_per_protein: 700, energy_per_protein: 2800, half_life_min: 960,
-                      recycling_fraction: 0.75, translation_activity: *id004}
+                      recycling_fraction: 0.75, translation_activity: *shared-translation-activity}
                   expression_capacities:
                     - {name: metabolism_and_repair, targets: [active_dCK, active_MRE11], log_sigma: 0.25, rho: 0.6}
       - &terminal-extension
@@ -1345,9 +1319,9 @@ records:
                       recycling_fraction: 0.75
                       regulators:
                         - {source: species, name: repair_mRNA, effect: activate, half: 1.0e-05, units: mM, hill: 1}
-                      translation_activity: *id004
+                      translation_activity: *shared-translation-activity
                     - {name: protector, synthesis_fmol_per_min: 2.0e-08, residues_per_protein: 500, energy_per_protein: 2000, half_life_min: 960,
-                      recycling_fraction: 0.75, translation_activity: *id004}
+                      recycling_fraction: 0.75, translation_activity: *shared-translation-activity}
                   expression_capacities:
                     - {name: fork_renewal, targets: [POLH, protector], log_sigma: 0.25, rho: 0.6}
       - &p16-inhibition
@@ -1381,7 +1355,7 @@ records:
           status: synthetic
           source: https://pubmed.ncbi.nlm.nih.gov/10547395/
           condition: Synthetic epithelial assay
-          method: Add saturable exchange alongside the configured permeabilities
+          method: Name two saturable carriers alongside linear exchange. The secondary carrier starts disabled.
           uncertainty: Effective couplings and rates are hypothetical. No AU565 kinetic measurements or curve fitting.
           conversion: Amounts in fmol, concentrations in mM, time in min, damage in expected lesions per cell
         settings:
@@ -1390,7 +1364,10 @@ records:
               phenotype:
                 metabolism:
                   membrane:
-                    - {substrate: drug, carrier: {capacity_fmol_per_min: 0.0002, half_mM: 0.0001}}
+                    - substrate: drug
+                      carriers:
+                        primary: {capacity_fmol_per_min: 0.0002, half_mM: 0.0001}
+                        secondary: {capacity_fmol_per_min: 0, half_mM: 0.0002}
       - &dctp-feedback
         name: dctp-feedback
         revision: '1'
@@ -1534,7 +1511,7 @@ records:
                       reactants: {ATR: 1, ATP: 1}
                       products: {active_ATR: 1, ADP: 1}
                       regulators:
-                        - *id005
+                        - *stalled-fork-activation
                     - {name: reset_ATR, law: first_order, driver: active_ATR, rate: 0.05, reactants: {active_ATR: 1}, products: {ATR: 1}}
                     - name: activate_CHK1
                       regulators:
@@ -1619,10 +1596,10 @@ records:
           uncertainty: No direct measurement in these wells. The gas boundary and initial stock are independent inputs.
           conversion: Multiply 2.69 × 10⁻⁵ cm²/s by 10⁸ µm²/cm² and 60 s/min to obtain 161400 µm²/min
         replaces: [/microenvironment_setup/substrates/oxygen/physical_parameter_set/diffusion_coefficient]
-        settings:
-          microenvironment_setup:
-            substrates:
-              - {name: oxygen, physical_parameter_set: {diffusion_coefficient: 161400}}
+        environment:
+          substrates:
+            - {name: oxygen, physical_parameter_set: {diffusion_coefficient: 161400}}
+        settings: {}
       - &glucose-in-medium
         name: glucose-in-medium
         revision: '1'
@@ -1634,14 +1611,14 @@ records:
           uncertainty: Reported 6.16 ± 1.25 × 10⁻¹⁰ m²/s. The exact supplements and well are different.
           conversion: Multiply m²/s by 10¹² µm²/m² and 60 s/min to obtain 36960 µm²/min
         replaces: [/microenvironment_setup/substrates/glucose/physical_parameter_set/diffusion_coefficient]
-        settings:
-          microenvironment_setup:
-            substrates:
-              - {name: glucose, physical_parameter_set: {diffusion_coefficient: 36960}}
+        environment:
+          substrates:
+            - {name: glucose, physical_parameter_set: {diffusion_coefficient: 36960}}
+        settings: {}
       - &mitotic-licensing
         name: mitotic-licensing
         revision: '1'
-        evidence: &id006
+        evidence: &mitotic-licensing-evidence
           status: synthetic
           source: https://pmc.ncbi.nlm.nih.gov/articles/PMC3207692/
           condition: Two initially G1 founders with independent helicase and spindle controls
@@ -1653,43 +1630,43 @@ records:
             quantity: Spindle attachment rate
             compartment: mitotic spindle
             units: 1/min
-            evidence: *id006
+            evidence: *mitotic-licensing-evidence
             values: [100]
           mitotic_detachment_per_min:
             quantity: Spindle detachment rate
             compartment: mitotic spindle
             units: 1/min
-            evidence: *id006
+            evidence: *mitotic-licensing-evidence
             values: [0]
           mitotic_merotelic_probability:
             quantity: Merotelic attachment probability
             compartment: mitotic spindle
             units: probability
-            evidence: *id006
+            evidence: *mitotic-licensing-evidence
             values: [0]
           mitotic_correction_per_min:
             quantity: Merotelic correction rate
             compartment: mitotic spindle
             units: 1/min
-            evidence: *id006
+            evidence: *mitotic-licensing-evidence
             values: [0]
           mitotic_nondisjunction_probability:
             quantity: Nondisjunction probability
             compartment: mitotic spindle
             units: probability
-            evidence: *id006
+            evidence: *mitotic-licensing-evidence
             values: [1]
           mitotic_daughter_gain_probability:
             quantity: Daughter chromosome gain probability
             compartment: daughter cells
             units: probability
-            evidence: *id006
+            evidence: *mitotic-licensing-evidence
             values: [0.5]
           mitotic_cytokinesis_failure_probability:
             quantity: Cytokinesis failure probability
             compartment: mitotic spindle
             units: probability
-            evidence: *id006
+            evidence: *mitotic-licensing-evidence
             values: [0]
         settings:
           cell_definitions:
@@ -1706,6 +1683,375 @@ records:
                     nondisjunction_probability: {parameter: mitotic_nondisjunction_probability, units: probability}
                     daughter_gain_probability: {parameter: mitotic_daughter_gain_probability, units: probability}
                     cytokinesis_failure_probability: {parameter: mitotic_cytokinesis_failure_probability, units: probability}
+  carrier-controls:
+    study: experiment.yaml#gemcitabine
+    arms:
+      primary-only: {}
+      both:
+        profiles:
+          - name: enable-secondary-carrier
+            revision: '1'
+            evidence: *pilot-condition-evidence
+            replaces:
+              - /cell_definitions/epithelial/phenotype/metabolism/membrane/drug/carriers/secondary/capacity_fmol_per_min
+            settings:
+              cell_definitions:
+                - name: epithelial
+                  phenotype:
+                    metabolism:
+                      membrane:
+                        - substrate: drug
+                          carriers:
+                            secondary: {capacity_fmol_per_min: 0.0001}
+  au565-route-controls:
+    # Synthetic two-hour pulse and matched replacements. Times in minutes from plating.
+    study: experiment.yaml#gemcitabine
+    common:
+      protocol:
+        name: au565-gemcitabine-pulse
+        end_min: 2160
+        exchanges:
+          - *first-pilot-exchange
+          - {time_min: 1560, fraction: 1, fresh_nM: *pilot-starting-medium, action: replace}
+        plate_washes:
+          - *first-pilot-wash
+          - {time: 1560, remove_suspended: 1, remove_unbound: 1, remove_attached: 0}
+      observation:
+        daughter_followup: null
+        flux_output: well
+        summary:
+          columns: [intracellular_drug, chemical_pool_dFdCMP, chemical_pool_dFdCDP, chemical_pool_dFdCTP,
+            chemical_pool_deaminated, chemical_pool_RNR_adduct, chemical_pool_dCTP, dna_analog,
+            chemical_pool_excised_gemcitabine, replication_progress, active_forks, analog_blocked_forks,
+            collapsed_forks, chemical_pool_active_CHK1]
+          phases: [S]
+          substrates: [drug]
+    arms:
+      pulse: {}
+      redose:
+        protocol:
+          exchanges:
+            - *first-pilot-exchange
+            - {time_min: 1560, fraction: 1, fresh_nM: *pilot-bath-at-dose, action: replace}
+      linear-only:
+        profiles:
+          - &disable-primary
+            name: disable-primary
+            revision: '1'
+            evidence: *pilot-condition-evidence
+            replaces: [/cell_definitions/epithelial/phenotype/metabolism/membrane/drug/carriers/primary/capacity_fmol_per_min]
+            settings:
+              cell_definitions:
+                - name: epithelial
+                  phenotype:
+                    metabolism:
+                      membrane:
+                        - substrate: drug
+                          carriers: {primary: {capacity_fmol_per_min: 0}}
+      no-entry:
+        profiles: [*disable-primary]
+        parameters: {influx: [0, um/min]}
+      no-efflux:
+        profiles: [*disable-primary]
+        parameters: {efflux: [0, um/min]}
+      no-activation:
+        parameters: {activation: [0, 1/(mM min)]}
+      no-deamination:
+        profiles:
+          - name: disable-deamination
+            revision: '1'
+            evidence: *pilot-condition-evidence
+            replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/deamination/rate]
+            settings:
+              cell_definitions:
+                - name: epithelial
+                  phenotype:
+                    intracellular_chemistry:
+                      reactions: [{name: deamination, rate: 0}]
+      no-excision:
+        profiles:
+          - name: disable-terminal-repair
+            revision: '1'
+            evidence: *pilot-condition-evidence
+            replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/recovery]
+            settings:
+              cell_definitions:
+                - name: epithelial
+                  phenotype:
+                    intracellular_chemistry:
+                      replication:
+                        forks:
+                          recovery: {shortage_restart_per_min: 0.1, shortage_collapse_per_min: 0,
+                            analog_repair_per_min: 0, analog_collapse_per_min: 1.0e-05}
+  au565-gemcitabine-series:
+    # Published design with synthetic mechanisms and starting states.
+    # Dose and acquisition times come from the published AU565 Round 1 CSVs.
+    study: experiment.yaml#gemcitabine
+    common:
+      protocol:
+        name: au565-gemcitabine-dose-series
+        replicate_inputs:
+          '1': {seeds: [17]}
+          '2': {seeds: [29]}
+          '3': {seeds: [53]}
+        wells:
+          - {name: R1-T1, replicate: '1', doses_nM: {drug: 0}, control: R1-T1}
+          - {name: R1-T2, replicate: '1', doses_nM: {drug: 0.25}, control: R1-T1}
+          - {name: R1-T3, replicate: '1', doses_nM: {drug: 1}, control: R1-T1}
+          - {name: R1-T4, replicate: '1', doses_nM: {drug: 2.5}, control: R1-T1}
+          - {name: R1-T5, replicate: '1', doses_nM: {drug: 5}, control: R1-T1}
+          - {name: R1-T6, replicate: '1', doses_nM: {drug: 10}, control: R1-T1}
+          - {name: R1-T7, replicate: '1', doses_nM: {drug: 30}, control: R1-T1}
+          - {name: R1-T8, replicate: '1', doses_nM: {drug: 100}, control: R1-T1}
+          - {name: R2-T1, replicate: '2', doses_nM: {drug: 0}, control: R2-T1}
+          - {name: R2-T2, replicate: '2', doses_nM: {drug: 0.25}, control: R2-T1}
+          - {name: R2-T3, replicate: '2', doses_nM: {drug: 1}, control: R2-T1}
+          - {name: R2-T4, replicate: '2', doses_nM: {drug: 2.5}, control: R2-T1}
+          - {name: R2-T5, replicate: '2', doses_nM: {drug: 5}, control: R2-T1}
+          - {name: R2-T6, replicate: '2', doses_nM: {drug: 10}, control: R2-T1}
+          - {name: R2-T7, replicate: '2', doses_nM: {drug: 30}, control: R2-T1}
+          - {name: R2-T8, replicate: '2', doses_nM: {drug: 100}, control: R2-T1}
+          - {name: R3-T1, replicate: '3', doses_nM: {drug: 0}, control: R3-T1}
+          - {name: R3-T2, replicate: '3', doses_nM: {drug: 0.25}, control: R3-T1}
+          - {name: R3-T3, replicate: '3', doses_nM: {drug: 1}, control: R3-T1}
+          - {name: R3-T4, replicate: '3', doses_nM: {drug: 2.5}, control: R3-T1}
+          - {name: R3-T5, replicate: '3', doses_nM: {drug: 5}, control: R3-T1}
+          - {name: R3-T6, replicate: '3', doses_nM: {drug: 10}, control: R3-T1}
+          - {name: R3-T7, replicate: '3', doses_nM: {drug: 30}, control: R3-T1}
+          - {name: R3-T8, replicate: '3', doses_nM: {drug: 100}, control: R3-T1}
+      observation:
+        count_denominator: visible_nuclei
+        phase_denominator: classified_nuclei
+        # Reconstruct the first image from the retained cells and the committed bath.
+        exchange_sides: {'0': post_exchange}
+        baseline_rule: first_frames
+        baseline_frames: 1
+        sample_times_min: [
+          0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 360, 390, 420,
+          450, 480, 510, 540, 570, 600, 630, 660, 690, 720, 750, 780, 810, 840, 870,
+          900, 930, 960, 990, 1020, 1050, 1080, 1110, 1140, 1170, 1200, 1230, 1260, 1290, 1320,
+          1350, 1380, 1410, 1440, 1470, 1500, 1530, 1560, 1590, 1620, 1650, 1680, 1710, 1740, 1770,
+          1800, 1830, 1860, 1890, 1920, 1950, 1980, 2010, 2040, 2070, 2100, 2130, 2160, 2190, 2220,
+          2250, 2280, 2310, 2340, 2370, 2400, 2430, 2460, 2490, 2520, 2550, 2580, 2610, 2640, 2670,
+          2700, 2730, 2760, 2790, 2820, 2850, 2940, 2970, 3000, 3030, 3060, 3090, 3120, 3150, 3180,
+          3210, 3240, 3270, 3300, 3330, 3360, 3390, 3420, 3450, 3480, 3510, 3540, 3570, 3600, 3630,
+          3660, 3690, 3720, 3750, 3780, 3810, 3840, 3870, 3900, 3930, 3960, 3990, 4020, 4050, 4080,
+          4110, 4140, 4170, 4200, 4230, 4260, 4290, 4320, 4350, 4380, 4410, 4440, 4470, 4500, 4530,
+          4560, 4590, 4620, 4650, 4680, 4710, 4740, 4770, 4800, 4830, 4860, 4890, 4920, 4950, 4980,
+          5010, 5040, 5070, 5100, 5130, 5160, 5190, 5220, 5250, 5280, 5310, 5340, 5370, 5400, 5430,
+          5460, 5490, 5520, 5550, 5580, 5610, 5640, 5670, 5700, 5730]
+        flux_output: well
+    arms:
+      pilot: {}
+      pilot-trio:
+        protocol:
+          replicate_inputs: {'1': {seeds: [17]}}
+          wells:
+            - {name: R1-T1, replicate: '1', doses_nM: {drug: 0}, control: R1-T1}
+            - {name: R1-T5, replicate: '1', doses_nM: {drug: 5}, control: R1-T1}
+            - {name: R1-T6, replicate: '1', doses_nM: {drug: 10}, control: R1-T1}
+      full:
+        protocol: &au565-full
+          plated_cells: 25000
+          area_um2: 190000000
+          volumes_ml: [0.8]
+          mesh_xy: [28, 28]
+          geometry:
+            shape: disk
+            center_um: [7776.816725043752, 7776.816725043752]
+            radius_um: 7776.816725043752
+          positions:
+            distribution: asynchronous
+            cell_type: epithelial
+            seed: 53
+            g1_min: 900
+            s_min: 900
+            reserve_min: 30
+            edge_margin_um: 10
+            mesh_multipliers: [1, 2]
+            lognormal_pools:
+              p27: {unit: fmol, mean: 0.00004, cv: 0.35, zero_fraction: 0, evidence: Synthetic variation around the epithelial input}
+          evidence:
+            status: synthetic
+            source: https://www.nature.com/articles/s41467-023-39122-z
+            condition: AU565 gemcitabine dose series at published plating density
+            method: Reuse a disk and one mixed-phase synthetic plate for every matched dose and simulation seed.
+            uncertainty: Phase windows set the initial age mix only. Fill, pools, attachment and medium chemistry remain assumptions.
+            conversion: Minutes from plating, µm² for well area, mL for fill and nM for dose.
+        observation:
+          # The archived synthetic plate uses four equal half-open fields.
+          fields: &au565-fields
+            - {name: nw, x: [3888.408362521876, 5443.771707530626], y: [10109.861742556877, 11665.225087565628]}
+            - {name: ne, x: [10109.861742556877, 11665.225087565628], y: [10109.861742556877, 11665.225087565628]}
+            - {name: sw, x: [3888.408362521876, 5443.771707530626], y: [3888.408362521876, 5443.771707530626]}
+            - {name: se, x: [10109.861742556877, 11665.225087565628], y: [3888.408362521876, 5443.771707530626]}
+      diagnostic:
+        protocol: &au565-diagnostic
+          <<: *au565-full
+          wells:
+            - {name: R1-T1, replicate: '1', doses_nM: {drug: 0}, control: R1-T1}
+            - {name: R1-T5, replicate: '1', doses_nM: {drug: 5}, control: R1-T1}
+            - {name: R1-T6, replicate: '1', doses_nM: {drug: 10}, control: R1-T1}
+            - {name: R2-T1, replicate: '2', doses_nM: {drug: 0}, control: R2-T1}
+            - {name: R2-T5, replicate: '2', doses_nM: {drug: 5}, control: R2-T1}
+            - {name: R2-T6, replicate: '2', doses_nM: {drug: 10}, control: R2-T1}
+            - {name: R3-T1, replicate: '3', doses_nM: {drug: 0}, control: R3-T1}
+            - {name: R3-T5, replicate: '3', doses_nM: {drug: 5}, control: R3-T1}
+            - {name: R3-T6, replicate: '3', doses_nM: {drug: 10}, control: R3-T1}
+        observation:
+          fields: *au565-fields
+      opening:
+        protocol: &au565-opening
+          <<: *au565-diagnostic
+          end_min: 2160
+          exchanges: [*first-pilot-exchange]
+          plate_washes: [*first-pilot-wash]
+        observation: &au565-first-12h
+          fields: *au565-fields
+          daughter_followup: null
+          sample_times_min: [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330, 360,
+            390, 420, 450, 480, 510, 540, 570, 600, 630, 660, 690, 720]
+      template-load:
+        protocol: *au565-opening
+        observation: *au565-first-12h
+        profiles:
+          - &au565-dna-content
+            name: au565-dna-content
+            revision: '1'
+            evidence:
+              status: transferred
+              source: https://canelib.erc.monash.edu.au/cell-lines/AU565
+              condition: AU565 copy-number ploidy estimate, independent of the reporter assay
+              method: Change the DNA template and the corresponding founder DNA inventory together.
+              uncertainty: The reporter clone DNA content and the scaling of active origins with ploidy are unknown.
+              conversion: Ploidy 3.61 times 3.055e9 bp from https://www.nist.gov/publications/complete-sequence-human-genome
+            replaces: [/cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/template_bp]
+            settings:
+              cell_definitions:
+                - name: epithelial
+                  phenotype:
+                    intracellular_chemistry:
+                      replication:
+                        forks: {template_bp: 11028550000}
+      vehicle-fit:
+        protocol: *au565-diagnostic
+        observation: {fields: *au565-fields}
+        profiles:
+          - *au565-dna-content
+          - &au565-vehicle-fit
+            name: au565-vehicle-fit
+            revision: '1'
+            evidence:
+              status: synthetic
+              source: https://www.nature.com/articles/s41467-023-39122-z
+              condition: Vehicle time courses in AU565 Round 1 replicates 1 and 2
+              method: Selected from 16 reduced-well candidates by count and reporter errors through 12 and 95 h.
+              uncertainty: Joint calibration in a 1000-cell disk. The rates are not individual biochemical measurements.
+              conversion: Fork speed in bp/min, loading in fmol/min, export in 1/min and S phase at index 1.
+            replaces:
+              - /cell_definitions/epithelial/phenotype/intracellular_chemistry/replication/forks/speed_bp_per_min
+              - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/load_MCM/rate
+              - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/HDHB_export_by_cyclin_E/rate
+            settings:
+              cell_definitions:
+                - name: epithelial
+                  phenotype:
+                    protein_synthesis:
+                      proteins: [{name: cyclin_A, phase: 1}]
+                    intracellular_chemistry:
+                      replication:
+                        forks: {speed_bp_per_min: 900}
+                      reactions:
+                        - {name: load_MCM, rate: 1.0e-07}
+                        - {name: HDHB_export_by_cyclin_E, rate: 0.04}
+      expanded:
+        protocol: &au565-expanded
+          <<: *au565-diagnostic
+          # Binding and extracellular conversion are synthetic challenges. See au565-metabolites.
+          initial_nM: {<<: *pilot-starting-medium, dFdU: 0, deoxycytidine: 0}
+          exchanges:
+            - time_min: 1440
+              fraction: 1
+              action: replace
+              fresh_nM: &metabolite-fill {<<: *pilot-bath-at-dose, dFdU: 0, deoxycytidine: 0}
+            - {time_min: 4320, fraction: 1, fresh_nM: *metabolite-fill, action: replace}
+          extracellular_chemistry:
+            substeps: 4
+            inventories:
+              drug: {drug: 1}
+              carrier: {site: 1}
+              complex: {site: 1, drug: 1}
+              dFdU: {drug: 1}
+              cdp_precursor: {cytidine: 1}
+              deoxycytidine: {cytidine: 1}
+            binding:
+              - {name: reversible_binding, solute: drug, partner: carrier, complex: complex,
+                 association_per_mM_min: 0.001, dissociation_per_min: 0.01}
+            conversions:
+              - {name: medium_deamination, reactant: drug, products: {dFdU: 1}, rate_per_min: 0}
+        observation: &au565-expanded-readouts
+          fields: *au565-fields
+          summary:
+            phases: [G1, S, G2, M]
+            thresholds: [0.8]
+            substrates: [oxygen, glucose, amino_acids, drug, dFdU, deoxycytidine]
+            columns:
+              - total_volume
+              - plate_attached
+              - plate_gap_um
+              - membrane_contacts
+              - plate_traction_pN
+              - chemical_pool_ATP
+              - atp_total
+              - chemical_rate_epithelial.synthesize_bulk_protein
+              - chemical_pool_phospho_ERK
+              - chemical_pool_phospho_AKT
+              - chemical_pool_CCND1_mRNA
+              - chemical_pool_loaded_MCM
+              - chemical_pool_CDT1
+              - chemical_pool_replicase
+              - chemical_pool_cyclin_E_CDK2
+              - chemical_pool_cyclin_A_CDK
+              - intracellular_drug
+              - intracellular_dFdU
+              - chemical_pool_dFdCMP
+              - chemical_pool_dFdCDP
+              - chemical_pool_dFdCTP
+              - chemical_pool_dFdUMP
+              - chemical_pool_dCTP
+              - dna_analog
+              - active_forks
+              - analog_blocked_forks
+              - collapsed_forks
+              - replication_progress
+              - replication_arrested
+              - chemical_pool_active_CHK1
+              - chemical_pool_active_ATM
+              - chemical_pool_phospho_JUN
+              - chemical_pool_BIM
+              - chemical_pool_BAX_pore
+              - chemical_pool_active3
+        profiles: &au565-expanded-profiles
+          - *au565-dna-content
+          - *au565-vehicle-fit
+          - experiment.yaml#au565-fate-renewal
+          - experiment.yaml#au565-metabolites
+          - experiment.yaml#au565-renewal
+          - experiment.yaml#au565-growth-signals
+          - experiment.yaml#au565-p53-response-off
+          - experiment.yaml#au565-stress-response
+          - experiment.yaml#au565-licensing
+          - experiment.yaml#au565-polymerase
+      # Exploratory fit to vehicle and 5 nM in replicates 1 and 2. The 10 nM data did not select values.
+      expanded-fit:
+        protocol: *au565-expanded
+        observation: *au565-expanded-readouts
+        profiles: *au565-expanded-profiles
+        parameters:
+          replicase_pool: [2.0e-05, fmol]
+          replicase_supply: [8.333333333333334e-09, fmol/min]
+          activation: [0.1, 1/(mM min)]
+          bim_supply: [5.0e-07, fmol/min]
   palbociclib:
     schema_version: 1
     protocol:
@@ -1717,31 +2063,31 @@ records:
       treatment_min: 1440
       end_min: 7200
       exchanges:
-        - *id007
+        - *first-pilot-exchange
         - time_min: 4320
           fraction: 1
-          fresh_nM: *id008
+          fresh_nM: *pilot-starting-medium
           action: replace
       wells:
         - *R1-T1
         - *R1-T2
-      evidence: *id003
-      initial_nM: *id008
+      evidence: *pilot-protocol-evidence
+      initial_nM: *pilot-starting-medium
       replicate_inputs: {}
-      positions: *plate-plate
+      positions: {plate: plate}
       mesh_xy: [4, 4]
       mixing: depth_resolved
       gas_transfer: []
       track_medium: true
       plate_washes:
-        - *id009
-        - *id010
+        - *first-pilot-wash
+        - *second-pilot-wash
       plate_surface: {stiffness_kPa: 20, ligand_sites_per_um2: 100}
       liquid_events: []
       liquid_layers: 8
       surface_gases:
-        - *id011
-      geometry: *id012
+        - *pilot-oxygen-surface
+      geometry: *pilot-disk
       circulation: []
     cell: *synthetic-epithelial-renewal-P1C1A1-licensed-bax-traffic
     compound:
@@ -1755,9 +2101,6 @@ records:
         uncertainty: The effective complex, binding rates and cellular exposure remain unverified
         conversion: Whole-cell amounts in fmol, concentrations in mM, time in minutes
       settings:
-        microenvironment_setup:
-          substrates:
-            - *drug
         cell_definitions:
           - name: epithelial
             phenotype:
@@ -1777,27 +2120,27 @@ records:
     condition:
       name: numerical-palbociclib-inputs
       revision: '1'
-      evidence: *id002
+      evidence: *pilot-condition-evidence
       settings: {}
       parameters:
-        influx: *id013
-        efflux: *id014
+        influx: *pilot-influx-parameter
+        efflux: *pilot-efflux-parameter
         binding:
           quantity: Effective binding to cyclin D kinase
           compartment: cell
           units: 1/(mM min)
           values: [4000]
-          evidence: *id002
+          evidence: *pilot-condition-evidence
     observation:
       revision: '1'
       interval_min: 30
-      phase_codes: *id015
-      bins: {g1: [G1], sg2: *id016}
+      phase_codes: *pilot-phase-codes
+      bins: {g1: [G1], sg2: *pilot-sg2-phases}
       metrics: [relative_population, sg2_fraction]
       holdouts: []
-      evidence: *id003
+      evidence: *pilot-protocol-evidence
       bands: {}
-      fields: *id017
+      fields: *pilot-imaging-fields
       cell_readouts: []
       local_field_substrates: []
       transition_readouts: []
@@ -1805,7 +2148,7 @@ records:
       death_lag_min: 0
       excluded_ids: []
       sampling: pre_exchange
-      reporter: *id018
+      reporter: *pilot-reporter
       daughter_followup: {latest_birth_min: 2820, age_min: 2880}
       mode: sampled_fields
       sample_times_min: []
@@ -1819,12 +2162,12 @@ records:
         columns: [total_volume, chemical_pool_ATP, atp_total, chemical_pool_dCTP, chemical_rate_epithelial.synthesize_bulk_protein, chemical_pool_cyclin_E_CDK2,
           chemical_pool_cyclin_A_CDK, chemical_pool_active_CHK1, active_forks, replication_progress, replication_arrested, intracellular_drug,
           chemical_pool_inhibited_D_CDK, plate_attached, plate_gap_um]
-        substrates: *id019
+        substrates: *pilot-local-fields
         phases: [G1, S]
         thresholds: [0.8]
       flux_output: all
     seeds: [17]
-    inventories: *id020
+    inventories: *pilot-inventories
     additional_profiles:
       - *synthetic-hdhb-reporter
       - *synthetic-rb-renewal
@@ -1897,12 +2240,12 @@ records:
       exchanges:
         - time_min: 1440
           fraction: 1
-          fresh_nM: &id021 {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
+          fresh_nM: &damage-bath-at-dose {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
             drug: dose, mitogen: 40}
           action: replace
         - time_min: 4320
           fraction: 1
-          fresh_nM: *id021
+          fresh_nM: *damage-bath-at-dose
           action: replace
       wells:
         - *R1-T1
@@ -1917,73 +2260,7 @@ records:
       initial_nM: {glucose: 2000000.0, oxygen: 800000.0, lactate: 0.0, amino_acids: 1000000.0, cdp_precursor: 100000.0, adenylate_precursor: 10000.0,
         drug: 0, mitogen: 40}
       replicate_inputs: {}
-      positions: &plate-damage-plate
-        csv_data: |
-          x,y,z,type,pool_fmol.MCM,pool_fmol.loaded_MCM,phase_index,phase_elapsed,replication_fraction,dna_nucleotide_fmol,pool_fmol.dCTP,pool_fmol.dATP,pool_fmol.dTTP,pool_fmol.dGTP,pool_fmol.active_dCK,pool_fmol.active_MRE11,pool_fmol.CCND1_mRNA,pool_fmol.POLH,pool_fmol.protector
-          660.662049645792,206.19913295032626,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,858.8462920678639,0.8545734249431483,3.49086929240117,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00026239457191623079,8.6196189199406074e-05,0.0011164125672631167,0.00019026134489051093,3.8989716675109177e-06
-          28.247615882176042,270.24666138703276,0,epithelial,0.00017103633889173348,2.8963661108266544e-05,0,251.16947153124295,0,0.0,0.0,0.0,0.0,0.0,0.00021081371307753099,8.846863557084779e-05,0.0020939935460308982,0.00014121055941889444,5.5738029064594773e-06
-          349.7976027192286,225.03809512070205,0,epithelial,0.00015447781780999608,4.552218219000394e-05,0,477.0053205999896,0,0.0,0.0,0.0,0.0,0.0,0.00028700190184096958,0.0001419900602438218,0.0026508397245155546,0.00012503536288592851,8.8379727246558234e-06
-          383.385453798664,104.7591862437749,0,epithelial,0.00017879208877348687,2.1207911226513145e-05,0,268.2057559264574,0,0.0,0.0,0.0,0.0,0.0,0.00029419690897842523,7.775590086386013e-05,0.0006040067072315546,5.8518442995455197e-05,7.583698189477641e-06
-          487.96899458403453,388.6066707262089,0,epithelial,0.0001763637645229295,2.363623547707052e-05,0,375.77954588968043,0,0.0,0.0,0.0,0.0,0.0,0.00048040507026244885,0.00011713662301866633,0.00055767122915371058,2.5634196354366569e-05,1.3211365384314794e-05
-          93.66211302068402,494.757096675801,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,4.348756732865013,0.003051759110782465,0.012466210458562684,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00025818994990422448,5.4436423965189919e-05,0.00055631147811189706,3.493296742061181e-05,1.144152734833925e-05
-          65.45652568564074,646.6266900172369,0,epithelial,0.00012220637893218346,7.779362106781657e-05,0,927.5985898749757,0,0.0,0.0,0.0,0.0,0.0,0.00013027881678129614,9.0645940963569388e-05,0.0008670797100479796,7.2346281815222839e-05,7.7561343808547104e-06
-          416.41549742392283,472.41701563449317,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,524.6998994329406,0.5734425130414651,2.342470291381904,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00035802364341027646,7.6098127095606448e-05,0.00055500053284767629,0.00014209938464076764,1.0452572705274835e-05
-          633.2130041338506,22.08139096430405,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,631.6859937582501,0.8257333251741832,3.373059615976978,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,9.4516507107805022e-05,0.00016078660317008162,0.0010003846411002998,8.2764358112125114e-05,6.5152769020001994e-06
-          617.5674760044989,510.53974782168393,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,356.27388138625565,0.35450137451368724,1.4481119190971394,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00041200907068673334,0.00010009023594576882,0.00056778780250943503,0.00014102169998463646,1.0856469548523782e-05
-          263.91810628067674,534.5800280530494,0,epithelial,0.00011697304664130767,8.302695335869234e-05,2,98.65628278986196,0,4.084926105247662,0.0,0.0,0.0,0.0,0.00032912860411003216,0.00012355868410457289,0.0010932256212344133,0.00016474867871505526,5.6230230824587978e-06
-          387.20085071690085,658.5602785350669,0,epithelial,0.00014138475695583697,5.861524304416304e-05,0,465.94580246750013,0,0.0,0.0,0.0,0.0,0.0,0.0001375585082551785,0.00010458869195516498,0.00087702919186747154,9.6152965645300616e-05,9.3300857836859531e-06
-          53.51635394736497,196.61988398893706,0,epithelial,0.0001871955517016022,1.2804448298397802e-05,0,120.2918964110667,0,0.0,0.0,0.0,0.0,0.0,0.00025747092696039569,6.6616687816043339e-05,0.00086678471008524386,8.8365124034827573e-05,1.8864760317689305e-05
-          218.38123732029132,245.62261258917508,0,epithelial,0.00013482192018071448,6.517807981928554e-05,0,682.97013378056,0,0.0,0.0,0.0,0.0,0.0,0.00027496575304587686,4.9284230093154854e-05,0.0011416728982450049,7.8445319620412018e-05,1.4816305426220033e-05
-          625.8058746906183,401.7848161531959,0,epithelial,0.00013920235455617023,6.079764544382977e-05,0,856.7488302499983,0,0.0,0.0,0.0,0.0,0.0,0.00029708054163749795,0.00010538711294175476,0.00055673727416366439,5.9581643288211115e-05,8.8407222598806367e-06
-          44.29505221160431,681.0109703602282,0,epithelial,0.00012708377744145797,7.291622255854203e-05,0,764.0544553269477,0,0.0,0.0,0.0,0.0,0.0,0.00019376491268841188,0.000101282586539129,0.00067651727040459158,4.7458570064880899e-05,6.7939999215871375e-06
-          194.60001581579743,438.87837729488115,0,epithelial,0.000135355365741615,6.4644634258385e-05,0,1611.6982196944305,0,0.0,0.0,0.0,0.0,0.0,0.00036543995170419642,0.00011184264437330221,0.0010312546555983164,6.7685579084965581e-05,6.7282946599519632e-06
-          60.826986968263625,678.4754200170271,0,epithelial,0.00014917087689907393,5.0829123100926084e-05,0,771.3723377332843,0,0.0,0.0,0.0,0.0,0.0,0.00031924922492292725,0.00012301635955245364,0.0015124804674426142,7.5527634317869061e-05,1.539826581841049e-05
-          392.1922361453096,474.7116161092691,0,epithelial,0.00019512450444745397,4.875495552546032e-06,0,33.47144936109225,0,0.0,0.0,0.0,0.0,0.0,0.00025719526916660799,7.9258729925391728e-05,0.0011433481837105424,0.0001380605446252835,1.3599228841654698e-05
-          654.5244040500693,672.91367154927,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,75.53303887470736,0.08834273552597352,0.3608735465590393,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00023159216373418658,0.00016567810761180865,0.00042601842767076372,0.00014402340471739505,1.4602082603008924e-05
-          684.3057825882044,660.9356573196691,0,epithelial,0.00014902064196590769,5.097935803409233e-05,0,368.40584392288906,0,0.0,0.0,0.0,0.0,0.0,0.0005767040641853963,0.00011864712005731179,0.00062725651845670484,8.1158849521977366e-05,7.9700570953767137e-06
-          44.025542228531876,669.3195292717916,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,1241.5821383339708,0.9737899124188006,3.977859834266394,0.10706627098126882,0.1540709753145088,0.1540709753145088,0.10706627098126882,0.00031522260335029804,0.00012076022707956356,0.0012275610209885302,6.4516248449045547e-05,4.9825817470250505e-06
-          633.3557641045626,559.2448673929197,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,1042.8093469774276,0.8375978690581748,3.4215254010155514,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.0002685693578923519,6.7904106933840437e-05,0.0017577999518326405,8.0034243085811693e-05,6.8339651485953586e-06
-          293.83894514152075,478.32386057337203,0,epithelial,0.00014586560124260324,5.413439875739675e-05,0,508.5677520690192,0,0.0,0.0,0.0,0.0,0.0,0.00049911407378049706,8.6676201605240567e-05,0.0011047764067316213,6.768121286982133e-05,1.3753266981816756e-05
-          455.3732249583299,283.46426928488404,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,912.1180366066728,0.8812734653204568,3.5999369843496045,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00034198198840523222,6.7353787258012202e-05,0.0004024607671068624,0.00012994549320668471,6.1471613985620658e-06
-          377.86399057127363,673.4002855662492,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,260.1571282960906,0.1864925650868033,0.7618083475576817,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00028487149521938852,0.00010518020139732764,0.00076056454406486557,4.7123720797541936e-05,9.9190709636027133e-06
-          189.67117234051315,120.69720675080612,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,167.47784181680254,0.1572561894993451,0.6423799136976481,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00033423152302985092,4.3510059664535345e-05,0.0016692276424949374,5.8139874888928292e-05,6.9945565627434989e-06
-          611.3497774656512,407.24611767855197,0,epithelial,0.00018625527566299444,1.3744724337005561e-05,0,109.25991735759561,0,0.0,0.0,0.0,0.0,0.0,0.00019794517880523284,8.2098437797426376e-05,0.00082102800239157415,0.00011263381733665611,9.2650974702079847e-06
-          286.31254622540416,434.6152610701499,0,epithelial,0.0001376592897506423,6.23407102493577e-05,0,360.4075509120065,0,0.0,0.0,0.0,0.0,0.0,0.00019949785593803584,0.00011504141814290985,0.0010423508909855864,8.7116942809422991e-05,1.3246853833378695e-05
-          519.2412930069801,165.17147851261205,0,epithelial,0.00011697304664130767,8.302695335869234e-05,2,129.11403917152256,0,4.084926105247662,0.0,0.0,0.0,0.0,0.00016649199360771938,0.00011963000262777294,0.0025915233631017185,6.6485076933151457e-05,1.4570335927747731e-05
-          666.9378401200802,415.20819631449734,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,545.7919007699402,0.7741729088935322,3.1624391255147097,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00022532918114940645,0.00015861934550274824,0.00096966502778892739,0.00017600339313540689,5.0844820240863764e-06
-          573.8039473229114,663.2859390270011,0,epithelial,0.0001872354683232916,1.2764531676708402e-05,0,101.46814457025418,0,0.0,0.0,0.0,0.0,0.0,0.00019739114738673579,4.8671852038342159e-05,0.001069249418954524,9.3419363956099967e-05,8.4489820772744692e-06
-          386.5526337515142,425.2441680109532,0,epithelial,0.00011697304664130767,8.302695335869234e-05,2,43.773345117514964,0,4.084926105247662,0.0,0.0,0.0,0.0,0.00015472535882053628,0.00011601968613620824,0.00078298902978846455,0.00013682367078922004,1.294606827840634e-05
-          668.8249450653136,152.97913116267785,0,epithelial,0.0001675999454459176,3.2400054554082424e-05,0,351.2118404814541,0,0.0,0.0,0.0,0.0,0.0,0.00018039363865140606,0.00023713434723459092,0.00075223372320682585,0.0001000483244962163,6.6063841507814542e-06
-          410.70227275275874,361.33658044814837,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,91.25924255882467,0.08568942963269922,0.3500349880503957,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00019311012307925138,8.7368756476820822e-05,0.00054788925841597858,7.4006698050080842e-05,7.9492304699496971e-06
-          399.99479667482314,486.87047647007785,0,epithelial,0.00017021366455569816,2.9786335444301858e-05,0,731.8602194622647,0,0.0,0.0,0.0,0.0,0.0,0.00018839451267376505,6.8442998144929034e-05,0.00072308623034938308,0.00036998859447812631,8.5755134011038718e-06
-          311.8314427563658,351.5960432049643,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,125.91947221959049,0.09649001702650613,0.3941545894473663,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00047454260195372081,0.00016589725089836025,0.00087710209185654466,6.9700990341422598e-05,5.5522683996733594e-06
-          209.32328006410086,134.67634399168153,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,100.71273401624,0.12668268429715723,0.5174894041683057,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00025654102019470696,9.8557435973256965e-05,0.00086520673731287469,8.4003247356262062e-05,1.1659413210258198e-05
-          326.6096189957372,519.4077704356457,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,792.6490141126746,0.6366658747892969,2.6007330522471386,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00077012104377750508,8.8010985448249917e-05,0.00051439102475579095,0.00011971578184600103,7.8979511951298609e-06
-          76.75473026736438,461.93716368104936,0,epithelial,0.00019258771774683257,7.412282253167449e-06,0,125.87861596961662,0,0.0,0.0,0.0,0.0,0.0,0.00034206103904505007,7.9499190422713329e-05,0.001244127619453399,0.00011722677289054451,7.9385647746083391e-06
-          329.549095511753,623.8031288709725,0,epithelial,0.00018714041856547178,1.2859581434528232e-05,0,97.57718398689877,0,0.0,0.0,0.0,0.0,0.0,0.00042994470062551212,0.00012265829505000859,0.0011972547214596984,0.00013439695185864708,1.5716322009121692e-05
-          76.85333369754883,625.5083636262686,0,epithelial,0.00011697304664130767,8.302695335869234e-05,3,27.797240482464986,0,4.084926105247662,0.0,0.0,0.0,0.0,0.00075814361644571324,6.7430771902571209e-05,0.0011135118915441525,9.1996096517036162e-05,7.3784703708857742e-06
-          566.3451304648389,635.9490507604689,0,epithelial,0.00012506064554306104,7.493935445693896e-05,0,1516.3523457708184,0,0.0,0.0,0.0,0.0,0.0,0.00023545737661793804,0.00010422678222311419,0.0011165787205719804,0.00011982200592121392,1.7815146820460091e-05
-          547.8385306561182,300.0108433510045,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,796.6637130076574,0.7480410450776126,3.055692392834283,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00014054582235782298,0.00010461349797032491,0.00074205532645830151,6.232098577228269e-05,1.4786603735086234e-05
-          50.52314379295538,670.0779317747458,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,519.3102145930129,0.4742559037379113,1.9373003217468163,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00019235074002689676,9.0327530279570489e-05,0.00081138996515627687,4.1229010703053875e-05,6.9315102744224791e-06
-          245.2786944114205,378.3372259387207,0,epithelial,0.00014617130276698022,5.382869723301979e-05,0,622.3948639961619,0,0.0,0.0,0.0,0.0,0.0,0.00040984007230283214,7.5600637426065376e-05,0.00088549591747661262,9.1431589649167207e-05,1.1494056386258937e-05
-          15.050554845844676,518.1756309359506,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,238.61706609155817,0.20659486241693348,0.8439247466969807,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00030955774249455181,5.8323320773977554e-05,0.00063410363766640396,0.00016104423152339803,1.0264747866403138e-05
-          517.727817212422,547.8842477511473,0,epithelial,0.00018530386231723424,1.4696137682765753e-05,0,169.92424272759473,0,0.0,0.0,0.0,0.0,0.0,0.00021114169014382905,9.7017541280856531e-05,0.0015143316874978866,7.7220350269009919e-05,1.1733869729970993e-05
-          89.57193943941388,96.20446710787263,0,epithelial,0.00012763787380903178,7.236212619096823e-05,0,732.1018481530208,0,0.0,0.0,0.0,0.0,0.0,0.0002626724126857992,0.00016505640638322168,0.0009550233738326964,8.2813499304756051e-05,6.3358004820199352e-06
-          566.7310017091748,309.78691894605606,0,epithelial,0.00011697304664130767,8.302695335869234e-05,2,44.15270426787174,0,4.084926105247662,0.0,0.0,0.0,0.0,0.00023771750504995753,0.00010021229692297286,0.0013704704197926854,8.5003194344629053e-05,6.87078985401864e-06
-          471.2841038128143,220.35174411847552,0,epithelial,0.00015503124051942661,4.4968759480573396e-05,0,584.9457106923305,0,0.0,0.0,0.0,0.0,0.0,0.00018708889870094572,8.1776636711811595e-05,0.0013500311588431511,7.2554691203158291e-05,8.7402605616875345e-06
-          96.84480888794332,351.9980166517333,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,182.2252123078449,0.14636563237577904,0.5978927926029023,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00023968583866653643,0.00012164860496243544,0.0011129529311050105,9.9488910200636047e-05,1.9387553219201751e-05
-          66.37223897567276,306.3909017953785,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,421.50231820100134,0.5509834224849691,2.250726566067552,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00018381134519548372,0.00011763996835088394,0.0021320409452892345,0.00012636618762726715,6.0383793159253446e-06
-          419.4501300573255,619.7005462464582,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,879.8432752630165,0.8035098404228461,3.2822783229666674,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00031483745325718926,6.6640387737237444e-05,0.0011435039852866055,5.8464766960967935e-05,1.1806600903126955e-05
-          372.2805766126623,224.81085930029136,0,epithelial,0.00017299291832705992,2.7007081672940093e-05,0,439.1292078484061,0,0.0,0.0,0.0,0.0,0.0,0.00037261048886904252,6.7511184208074058e-05,0.00098719578984377866,8.6635288519051342e-05,8.5953129647864325e-06
-          285.80859609172137,427.79066719646306,0,epithelial,0.00011697304664130767,8.302695335869234e-05,2,127.5575078984848,0,4.084926105247662,0.0,0.0,0.0,0.0,0.00043677605167081085,7.2581747289490042e-05,0.00078192181536162466,0.0001398716811445634,5.5394712985800515e-06
-          112.24186321869115,169.6202728539763,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,857.7113984225948,0.9691654219464348,3.9589691324123573,0.12595697283530496,0.1812551560312925,0.1812551560312925,0.12595697283530496,0.00039591770355648642,0.00011074704129576473,0.0009996647837667628,8.7167882717704257e-05,8.3082225928384679e-06
-          310.23017233009176,349.9616417786124,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,221.31509717320068,0.2269898432545648,0.9272367363366468,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.0002497826734755436,7.6736028148766269e-05,0.0006612012269648081,6.3387504765978494e-05,1.7312130020356084e-05
-          174.3440998931197,179.79255324521003,0,epithelial,0.0001318412263842982,6.81587736157018e-05,0,788.0865191860423,0,0.0,0.0,0.0,0.0,0.0,0.00015527100489696129,0.0001484306686587121,0.00090552116073785971,0.00013199970472929523,1.1623855003429697e-05
-          440.4814342443128,236.9371732126993,0,epithelial,0.00011882428380513187,8.117571619486814e-05,0,938.5950513010704,0,0.0,0.0,0.0,0.0,0.0,0.00067338827270237861,7.1939815909366101e-05,0.00041659519118933641,0.00011701030211749273,1.2955853086613719e-05
-          612.6910560936449,266.2127185534673,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,288.7181938225988,0.16451179135190813,0.6720185111144662,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00027610844894410558,0.00011700886655520772,0.00069557585089677593,6.172924653961921e-05,5.314715190495302e-06
-          210.97682285601456,205.42685148693178,0,epithelial,0.0001870767808126862,1.2923219187313798e-05,0,182.1115413429074,0,0.0,0.0,0.0,0.0,0.0,0.00025419073545517544,7.9274240065224251e-05,0.00090043744014189746,9.0260429786908529e-05,1.4098383832913878e-05
-          663.0060746213267,513.6623899745422,0,epithelial,0.00011697304664130767,8.302695335869234e-05,1,88.7853756763077,0.08336654993080535,0.34054619611677944,0.24509556631485976,0.35269849786772506,0.35269849786772506,0.24509556631485976,0.00030733247556444764,8.5179597118661108e-05,0.00054662095521088928,7.1354700430093328e-05,1.3515756664168795e-05
-          230.5227231472393,399.379162409732,0,epithelial,0.00013451287872570016,6.548712127429984e-05,0,828.1825907901507,0,0.0,0.0,0.0,0.0,0.0,0.00034731111915669785,9.8276146985927341e-05,0.00078147519463306336,0.00013678440752292863,1.0369822234940272e-05
+      positions: {plate: damage-plate}
       mesh_xy: [4, 4]
       mixing: vertically_mixed
       gas_transfer: []
@@ -1999,8 +2276,8 @@ records:
     observation:
       revision: '1'
       interval_min: 30
-      phase_codes: *id015
-      bins: {g1: [G1], sg2: *id016}
+      phase_codes: *pilot-phase-codes
+      bins: {g1: [G1], sg2: *pilot-sg2-phases}
       metrics: [relative_population, sg2_fraction]
       holdouts: []
       evidence:
@@ -2197,7 +2474,7 @@ records:
       death_lag_min: 0
       excluded_ids: []
       sampling: pre_exchange
-      reporter: *id018
+      reporter: *pilot-reporter
       daughter_followup: {latest_birth_min: 2820, age_min: 2880}
       mode: whole_well
       sample_times_min: []
@@ -2311,3 +2588,941 @@ records:
   oxygen-medium: *oxygen-in-medium
   glucose-medium: *glucose-in-medium
   p27-cyclin-a: *p27-cyclin-a
+
+  au565-fate-renewal:
+    name: au565-fate-renewal
+    revision: '1'
+    evidence:
+      status: synthetic
+      source: UniProt Q07812 P10415 P99999 O14727 P55211 P42574 P98170 and https://doi.org/10.1038/nature08012
+      condition: Balanced synthesis challenge for the seven inherited free apoptosis pools
+      method: Request one starting pool per 2400 min at the reference size. Keep all bound and cleaved forms.
+      uncertainty: Unknown AU565 protein abundance, turnover and localization. The reference time and ATP costs are illustrative.
+      conversion: Canonical residues per protein, four ATP equivalents per residue, requested amounts in fmol/min.
+    # Translation accounts for bound material by the name of its free precursor.
+    replaces:
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/mitochondrial_c/inventory
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/cytosolic_c/inventory
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/loaded_Apaf/inventory
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/pro9/inventory
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/active9/inventory
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/released9/inventory
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/pro3/inventory
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/active3/inventory
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/inactive3/inventory
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/XIAP_C3/inventory
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              species:
+                - {name: mitochondrial_c, inventory: {mitochondrial_c: 1}}
+                - {name: cytosolic_c, inventory: {mitochondrial_c: 1}}
+                - {name: loaded_Apaf, inventory: {mitochondrial_c: 1, Apaf: 1}}
+                - {name: pro9, inventory: {pro9: 1}}
+                - {name: active9, inventory: {pro9: 1, Apaf: 7, mitochondrial_c: 7}}
+                - {name: released9, inventory: {pro9: 1}}
+                - {name: pro3, inventory: {pro3: 1}}
+                - {name: active3, inventory: {pro3: 1}}
+                - {name: inactive3, inventory: {pro3: 1}}
+                - {name: XIAP_C3, inventory: {XIAP: 1, pro3: 1}}
+            protein_synthesis:
+              proteins:
+                - {name: BAX, synthesis_fmol_per_min: 8.333333333333333e-08, residues_per_protein: 192, energy_per_protein: 768}
+                - {name: BCL2, synthesis_fmol_per_min: 6.25e-08, residues_per_protein: 239, energy_per_protein: 956}
+                - {name: mitochondrial_c, synthesis_fmol_per_min: 4.166666666666667e-07, residues_per_protein: 105, energy_per_protein: 420}
+                - {name: Apaf, synthesis_fmol_per_min: 2.0833333333333335e-07, residues_per_protein: 1248, energy_per_protein: 4992}
+                - {name: pro9, synthesis_fmol_per_min: 1.25e-07, residues_per_protein: 416, energy_per_protein: 1664}
+                - {name: pro3, synthesis_fmol_per_min: 2.5e-07, residues_per_protein: 277, energy_per_protein: 1108}
+                - {name: XIAP, synthesis_fmol_per_min: 8.333333333333333e-08, residues_per_protein: 497, energy_per_protein: 1988}
+  au565-metabolites:
+    name: au565-metabolites
+    revision: '1'
+    evidence:
+      status: synthetic
+      source: https://pmc.ncbi.nlm.nih.gov/articles/PMC5980516/ and https://pmc.ncbi.nlm.nih.gov/articles/PMC3144579/
+      condition: Reversible metabolism and export challenge in an AU565 well
+      method: Share deoxycytidine uptake, dCK and ATP. Track both fluorinated nucleotide families and extracellular dFdU.
+      uncertainty: Route hypotheses from other systems. AU565 concentrations, transport and turnover are unknown. No dFdUTP incorporation.
+      conversion: mM, fmol, um/min, um²/min, first-order and enzyme turnover in 1/min, bimolecular rates in 1/(mM min).
+    environment:
+      substrates:
+        - {name: dFdU, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 12000, decay_rate: 0}}
+        - {name: deoxycytidine, units: mM, initial_condition: 0, physical_parameter_set: {diffusion_coefficient: 12000, decay_rate: 0}}
+    replaces:
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/clearance/rate
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/deamination
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/first_phosphate/regulators
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/supply_dTDP/regulators
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            metabolism:
+              membrane:
+                - substrate: drug
+                  carriers:
+                    primary: {competitor: deoxycytidine, competitor_half_mM: 0.0001}
+                - {substrate: dFdU, kin: 0.1, kout: 2, transport_only: true, lysis_release_fraction: 1}
+                - substrate: deoxycytidine
+                  transport_only: true
+                  kin: 0
+                  kout: 0
+                  lysis_release_fraction: 1
+                  carriers:
+                    salvage: {capacity_fmol_per_min: 0.0002, half_mM: 0.0001, competitor: drug, competitor_half_mM: 0.0001}
+            intracellular_chemistry:
+              species:
+                - {name: deaminated, substrate: dFdU}
+                - {name: dFdUMP, inventory: {drug: 1}}
+                - {name: dFdUDP, inventory: {drug: 1}}
+                - {name: dFdUTP, inventory: {drug: 1}}
+                - {name: dC, substrate: deoxycytidine, inventory: {cytidine: 1}}
+                - {name: dCMP, inventory: {cytidine: 1}}
+                - {name: CDA, initial_fmol: 0.0002}
+                - {name: DCTD, initial_fmol: 0.0001}
+                - {name: NT5C, initial_fmol: 0.0001}
+              reactions:
+                - name: first_phosphate
+                  regulators:
+                    - &active-dck {source: species, name: active_dCK, effect: activate, half: 0.0001, units: mM, hill: 1}
+                    - {source: species, name: dC, effect: inhibit, half: 0.0001, units: mM, hill: 1}
+                - name: salvage_dC
+                  law: mass_action
+                  rate: 0.1
+                  inhibitor: dCTP
+                  inhibition_half_mM: 0.01
+                  regulators:
+                    - *active-dck
+                    - {source: species, name: parent, effect: inhibit, half: 0.0001, units: mM, hill: 1}
+                  reactants: {dC: 1, ATP: 1}
+                  products: {dCMP: 1, ADP: 1}
+                - {name: phosphorylate_dCMP, law: mass_action, rate: 0.1, reactants: {dCMP: 1, ATP: 1}, products: {dCDP: 1, ADP: 1}}
+                - {name: dephosphorylate_dCMP, law: enzyme, catalyst: NT5C, driver: dCMP, half_mM: 0.1, rate: 1,
+                   reactants: {dCMP: 1}, products: {dC: 1}}
+                - {name: dephosphorylate_dFdCMP, law: enzyme, catalyst: NT5C, driver: dFdCMP, half_mM: 0.1, rate: 1,
+                   reactants: {dFdCMP: 1}, products: {parent: 1}}
+                - {name: deaminate_dFdCMP, law: enzyme, catalyst: DCTD, driver: dFdCMP, half_mM: 0.1, rate: 1,
+                   reactants: {dFdCMP: 1}, products: {dFdUMP: 1}}
+                - {name: deamination, law: enzyme, catalyst: CDA, driver: parent, half_mM: 0.1, rate: 20,
+                   reactants: {parent: 1}, products: {deaminated: 1}}
+                # Reversible exchange carries dFdU into the medium. Disable the original unobserved sink.
+                - {name: clearance, rate: 0}
+                - {name: phosphorylate_dFdU, law: mass_action, rate: 0.001, reactants: {deaminated: 1, ATP: 1}, products: {dFdUMP: 1, ADP: 1}}
+                - {name: phosphorylate_dFdUMP, law: mass_action, rate: 0.01, reactants: {dFdUMP: 1, ATP: 1}, products: {dFdUDP: 1, ADP: 1}}
+                - {name: phosphorylate_dFdUDP, law: mass_action, rate: 0.01, reactants: {dFdUDP: 1, ATP: 1}, products: {dFdUTP: 1, ADP: 1}}
+                - {name: dephosphorylate_dFdUTP, law: first_order, driver: dFdUTP, rate: 0.005, reactants: {dFdUTP: 1}, products: {dFdUDP: 1}}
+                - {name: dephosphorylate_dFdUDP, law: first_order, driver: dFdUDP, rate: 0.005, reactants: {dFdUDP: 1}, products: {dFdUMP: 1}}
+                - {name: dephosphorylate_dFdUMP, law: first_order, driver: dFdUMP, rate: 0.005, reactants: {dFdUMP: 1}, products: {deaminated: 1}}
+                - name: supply_dTDP
+                  regulators:
+                    - *RNR
+                    - {source: species, name: dFdUMP, effect: inhibit, half: 0.0001, units: mM, hill: 1}
+            protein_synthesis:
+              proteins:
+                - {name: CDA, synthesis_fmol_per_min: 8.333333333333333e-08, residues_per_protein: 146, energy_per_protein: 584}
+                - {name: DCTD, synthesis_fmol_per_min: 4.166666666666666e-08, residues_per_protein: 178, energy_per_protein: 712}
+                - {name: NT5C, synthesis_fmol_per_min: 4.166666666666666e-08, residues_per_protein: 201, energy_per_protein: 804}
+  au565-p53-response-off:
+    name: au565-p53-response-off
+    revision: '1'
+    evidence:
+      status: synthetic
+      source: https://www.cellosaurus.org/CVCL_1074
+      condition: AU565 carries TP53 R175H. The reporter clone's transcriptional activity is unknown.
+      method: Remove production from the two p53-responsive promoters without deleting p53 protein.
+      uncertainty: Zero transactivation is a limiting case. Other p21 and BH3 sources are outside this control.
+      conversion: Protein synthesis requests in fmol/min.
+    replaces:
+      - /cell_definitions/epithelial/phenotype/protein_synthesis/proteins/p21/synthesis_fmol_per_min
+      - /cell_definitions/epithelial/phenotype/protein_synthesis/proteins/BH3/synthesis_fmol_per_min
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            protein_synthesis:
+              proteins:
+                - {name: p21, synthesis_fmol_per_min: 0}
+                - {name: BH3, synthesis_fmol_per_min: 0}
+  au565-stress-response:
+    name: au565-stress-response
+    revision: '1'
+    evidence: &au565-jun-evidence
+      status: synthetic
+      source: https://pmc.ncbi.nlm.nih.gov/articles/PMC5228527/ and https://pmc.ncbi.nlm.nih.gov/articles/PMC3075645/
+      condition: Test a separate AP-1 to BIM route to BAX after replication stress
+      method: Unresolved breaks promote JUN phosphorylation. Active JUN induces BIM. BIM competes for BCL2 and recruits BAX.
+      uncertainty: AP-1 and BIM evidence comes from pancreatic cells. The connection to DNA breaks and the kinetics are hypotheses.
+      conversion: Concentrations in mM, fmol/min for synthesis, rates in 1/min or 1/(mM min). UniProt P05412 and O43521.
+    parameters:
+      bim_supply: {quantity: Maximal BIM production, compartment: cell, units: fmol/min,
+                   values: [5.0e-06], evidence: *au565-jun-evidence}
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              species:
+                - {name: JUN, initial_fmol: 0.0002, inventory: {JUN: 1}}
+                - {name: phospho_JUN, inventory: {JUN: 1}}
+                - {name: BIM, inventory: {BIM: 1}}
+                - {name: BCL2_BIM, inventory: {BCL2: 1, BIM: 1}}
+              reactions:
+                - name: stress_activates_JUN
+                  law: first_order
+                  driver: JUN
+                  rate: 0.05
+                  reactants: {JUN: 1, ATP: 1}
+                  products: {phospho_JUN: 1, ADP: 1}
+                  regulators: [{source: lesion, name: breaks, effect: activate, half: 2, units: lesions, hill: 2}]
+                - {name: reset_JUN, law: first_order, driver: phospho_JUN, rate: 0.02, reactants: {phospho_JUN: 1}, products: {JUN: 1}}
+                - {name: capture_BIM, law: mass_action, rate: 4000, reactants: {BCL2: 1, BIM: 1}, products: {BCL2_BIM: 1}}
+                - {name: release_BIM, law: first_order, driver: BCL2_BIM, rate: 0.002, reactants: {BCL2_BIM: 1}, products: {BCL2: 1, BIM: 1}}
+                - name: BIM_recruits_BAX
+                  law: first_order
+                  driver: BAX
+                  rate: 0.005
+                  reactants: {BAX: 1}
+                  products: {mitochondrial_BAX: 1}
+                  regulators: [{source: species, name: BIM, effect: activate, half: 1.0e-05, units: mM, hill: 2}]
+            protein_synthesis:
+              proteins:
+                - {name: JUN, synthesis_fmol_per_min: 8.333333333333333e-08, residues_per_protein: 331, energy_per_protein: 1324}
+                - name: BIM
+                  synthesis_fmol_per_min: {parameter: bim_supply, units: fmol/min}
+                  half_life_min: 35
+                  recycling_fraction: 0.75
+                  residues_per_protein: 198
+                  energy_per_protein: 792
+                  regulators: [{source: species, name: phospho_JUN, effect: activate, half: 2.0e-05, units: mM, hill: 2}]
+  au565-growth-signals:
+    name: au565-growth-signals
+    revision: '1'
+    evidence:
+      status: synthetic
+      source: https://pmc.ncbi.nlm.nih.gov/articles/PMC3865056/ and https://doi.org/10.1186/bcr2936
+      condition: HER2-positive cells with a mitogen-responsive HER2 and HER3 complex
+      method: Replace direct mitogen control of CCND1 and p27 by ERK and AKT responses. Retain contact and traction.
+      uncertainty: Effective signaling branches without intermediate adaptors. The reporter clone's receptor activity is unknown.
+      conversion: mM, fmol/min, 1/min, 1/(mM min). UniProt P04626, P21860, P28482 and P31749.
+    replaces:
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/CCND1_transcription/regulators
+      - /cell_definitions/epithelial/phenotype/protein_synthesis/proteins/p27/regulators
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              species:
+                - {name: HER2, initial_fmol: 0.0004, inventory: {HER2: 1}}
+                - {name: HER3, initial_fmol: 0.0002, inventory: {HER3: 1}}
+                - {name: HER2_HER3, inventory: {HER2: 1, HER3: 1}}
+                - {name: ERK, initial_fmol: 0.0002, inventory: {ERK: 1}}
+                - {name: AKT, initial_fmol: 0.0002, inventory: {AKT: 1}}
+                - {name: phospho_ERK, inventory: {ERK: 1}}
+                - {name: phospho_AKT, inventory: {AKT: 1}}
+              reactions:
+                - name: HER2_HER3_dimerization
+                  law: mass_action
+                  rate: 500
+                  reactants: {HER2: 1, HER3: 1}
+                  products: {HER2_HER3: 1}
+                  regulators: [*mitogen]
+                - {name: HER2_HER3_dissociation, law: first_order, driver: HER2_HER3, rate: 0.02,
+                   reactants: {HER2_HER3: 1}, products: {HER2: 1, HER3: 1}}
+                - name: activate_ERK
+                  law: first_order
+                  driver: ERK
+                  rate: 0.1
+                  reactants: {ERK: 1, ATP: 1}
+                  products: {phospho_ERK: 1, ADP: 1}
+                  regulators: &her2-signal [{source: species, name: HER2_HER3, effect: activate, half: 2.0e-05, units: mM, hill: 1}]
+                - {name: reset_ERK, law: first_order, driver: phospho_ERK, rate: 0.02, reactants: {phospho_ERK: 1}, products: {ERK: 1}}
+                - name: activate_AKT
+                  law: first_order
+                  driver: AKT
+                  rate: 0.1
+                  reactants: {AKT: 1, ATP: 1}
+                  products: {phospho_AKT: 1, ADP: 1}
+                  regulators: *her2-signal
+                - {name: reset_AKT, law: first_order, driver: phospho_AKT, rate: 0.02, reactants: {phospho_AKT: 1}, products: {AKT: 1}}
+                - name: CCND1_transcription
+                  regulators:
+                    - {source: species, name: phospho_ERK, effect: activate, half: 1.0e-05, units: mM, hill: 1}
+                    - {source: membrane_contacts, half: 2, units: cells, effect: inhibit, hill: 1}
+                    - {source: basal_traction, half: 5000, units: pN, effect: activate, hill: 2}
+            protein_synthesis:
+              proteins:
+                - {name: HER2, synthesis_fmol_per_min: 1.6666666666666665e-07, residues_per_protein: 1255, energy_per_protein: 5020}
+                - {name: HER3, synthesis_fmol_per_min: 8.333333333333333e-08, residues_per_protein: 1342, energy_per_protein: 5368}
+                - {name: ERK, synthesis_fmol_per_min: 8.333333333333333e-08, residues_per_protein: 360, energy_per_protein: 1440}
+                - {name: AKT, synthesis_fmol_per_min: 8.333333333333333e-08, residues_per_protein: 480, energy_per_protein: 1920}
+                - name: p27
+                  regulators: [{source: species, name: phospho_AKT, effect: inhibit, half: 1.0e-05, units: mM, hill: 2}]
+  au565-renewal:
+    name: au565-renewal
+    revision: '1'
+    evidence:
+      status: synthetic
+      source: https://www.uniprot.org/ and https://doi.org/10.1038/nature08012
+      condition: Replace inherited replication, repair, signaling and reporter proteins through the existing translation budget
+      method: Request one initial amount per 2400 min at the reference size. Newly translated reporter enters the cytoplasmic pool.
+      uncertainty: Numerical size proxies for complexes, repair activities, chromatin modifiers and the reporter. No AU565 turnover data.
+      conversion: fmol/min, four ATP equivalents per residue, 2400 min per reference doubling. No reset at division.
+    replaces:
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/APC_Cdh1/inventory
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/APC_phospho_Cdh1/inventory
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/APC_EMI1/inventory
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/HDHB_cytoplasmic/inventory
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/species/HDHB_nuclear/inventory
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              species:
+                - {name: APC_Cdh1, inventory: {APC_Cdh1: 1}}
+                - {name: APC_phospho_Cdh1, inventory: {APC_Cdh1: 1}}
+                - {name: APC_EMI1, inventory: {APC_Cdh1: 1, EMI1: 1}}
+                - {name: HDHB_cytoplasmic, inventory: {HDHB_cytoplasmic: 1}}
+                - {name: HDHB_nuclear, inventory: {HDHB_cytoplasmic: 1}}
+            protein_synthesis:
+              proteins:
+                - {name: ATR, synthesis_fmol_per_min: 8.3333333333e-08, residues_per_protein: 2644, energy_per_protein: 10576}
+                - {name: ATM, synthesis_fmol_per_min: 8.3333333333e-08, residues_per_protein: 3056, energy_per_protein: 12224}
+                - {name: CHK2, synthesis_fmol_per_min: 8.3333333333e-08, residues_per_protein: 543, energy_per_protein: 2172}
+                - {name: active_MK2, synthesis_fmol_per_min: 4.1666666667e-08, residues_per_protein: 400, energy_per_protein: 1600}
+                - {name: Treslin, synthesis_fmol_per_min: 4.1666666667e-08, residues_per_protein: 1910, energy_per_protein: 7640}
+                - {name: TopBP1, synthesis_fmol_per_min: 4.1666666667e-08, residues_per_protein: 1522, energy_per_protein: 6088}
+                - {name: active_SAMHD1, synthesis_fmol_per_min: 4.1666666667e-08, residues_per_protein: 626, energy_per_protein: 2504}
+                - {name: active_MUS81, synthesis_fmol_per_min: 2.0833333333e-08, residues_per_protein: 551, energy_per_protein: 2204}
+                - {name: active_RAD51, synthesis_fmol_per_min: 1.6666666667e-08, residues_per_protein: 339, energy_per_protein: 1356}
+                # Size proxies in order: PRIM1, POLD1, SMARCAL1, RECQL, XRCC6, DNMT1, TET1, ANAPC1 + FZR1, synthetic reporter.
+                - {name: primase, synthesis_fmol_per_min: 8.3333333333e-09, residues_per_protein: 420, energy_per_protein: 1680}
+                - {name: gap_polymerase, synthesis_fmol_per_min: 4.1666666667e-09, residues_per_protein: 1107, energy_per_protein: 4428}
+                - {name: remodeler, synthesis_fmol_per_min: 4.1666666667e-08, residues_per_protein: 954, energy_per_protein: 3816}
+                - {name: restoration_motor, synthesis_fmol_per_min: 4.1666666667e-08, residues_per_protein: 649, energy_per_protein: 2596}
+                - {name: active_end_joining, synthesis_fmol_per_min: 8.3333333333e-09, residues_per_protein: 609, energy_per_protein: 2436}
+                - {name: writer, synthesis_fmol_per_min: 4.1666666667e-09, residues_per_protein: 1616, energy_per_protein: 6464}
+                - {name: eraser, synthesis_fmol_per_min: 8.3333333333e-09, residues_per_protein: 2136, energy_per_protein: 8544}
+                - {name: APC_Cdh1, synthesis_fmol_per_min: 5.0000000000e-08, residues_per_protein: 2440, energy_per_protein: 9760}
+                - {name: HDHB_cytoplasmic, synthesis_fmol_per_min: 4.5833333333e-08, residues_per_protein: 400, energy_per_protein: 1600}
+  au565-licensing:
+    name: au565-licensing
+    revision: '1'
+    evidence:
+      status: synthetic
+      source: https://pmc.ncbi.nlm.nih.gov/articles/PMC3605503/ and https://www.nature.com/articles/s41467-025-67073-0
+      condition: Test variable origin licensing in descendants of asynchronously plated cells
+      method: CDC6 and unbound CDT1 promote MCM loading in G1. Geminin binds CDT1. APC-Cdh1 promotes free geminin turnover.
+      uncertainty: Expression spread, inheritance and rates are unmeasured. The loading rate is the fully enabled capacity.
+      conversion: Protein lengths Q99741, Q9H211 and O75496. fmol/min, mM, 1/min and 1/(mM min). Log spread and correlation are unitless.
+    replaces:
+      - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/load_MCM/rate
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              species:
+                - {name: CDC6, initial_fmol: 0.0001, inventory: {CDC6: 1}}
+                - {name: CDT1, initial_fmol: 0.0001, inventory: {CDT1: 1}}
+                - {name: geminin, inventory: {geminin: 1}}
+                - {name: CDT1_geminin, inventory: {CDT1: 1, geminin: 1}}
+              reactions:
+                - {name: capture_CDT1, law: mass_action, rate: 1000, reactants: {CDT1: 1, geminin: 1}, products: {CDT1_geminin: 1}}
+                - {name: release_CDT1, law: first_order, driver: CDT1_geminin, rate: 0.01,
+                   reactants: {CDT1_geminin: 1}, products: {CDT1: 1, geminin: 1}}
+                - name: load_MCM
+                  rate: 2.0e-07
+                  regulators:
+                    - {source: species, name: CDC6, effect: activate, half: 4.0e-05, units: mM, hill: 1}
+                    - {source: species, name: CDT1, effect: activate, half: 4.0e-05, units: mM, hill: 1}
+            protein_synthesis:
+              proteins:
+                - {name: CDC6, synthesis_fmol_per_min: 1.5e-06, half_life_min: 180, residues_per_protein: 560, energy_per_protein: 2240,
+                   recycling_fraction: 0.75, regulators: [*E2F]}
+                - {name: CDT1, synthesis_fmol_per_min: 1.5e-06, half_life_min: 180, residues_per_protein: 546, energy_per_protein: 2184,
+                   recycling_fraction: 0.75, phase: 0}
+                - {name: geminin, synthesis_fmol_per_min: 5.0e-07, half_life_min: 60, residues_per_protein: 209, energy_per_protein: 836,
+                   recycling_fraction: 0.75, phase: 1, turnover_regulators: [*APC_Cdh1]}
+              expression_capacities:
+                - {name: licensing, targets: [CDC6, CDT1], log_sigma: 0.35, rho: 0.6}
+  au565-polymerase:
+    name: au565-polymerase
+    revision: '1'
+    evidence: &au565-polymerase-evidence
+      status: synthetic
+      source: https://pubmed.ncbi.nlm.nih.gov/1718594/ and https://pmc.ncbi.nlm.nih.gov/articles/PMC7116498/
+      condition: Natural and analog incorporation compete for a limited number of catalytic sites
+      method: Use the apparent analog to natural Km ratio of 22.9 from purified polymerase epsilon. Require spare sites after bypass.
+      uncertainty: One effective replicase for both strands. Absolute Km, equal turnover, availability and exchange rates are hypotheses.
+      conversion: Km in mM, turnover per min, handoff per mM per min. Cost proxy Q07864, four ATP equivalents per residue.
+    parameters:
+      replicase_pool: {quantity: Initial accessible replicase, compartment: cell, units: fmol,
+                       values: [4.0e-05], evidence: *au565-polymerase-evidence}
+      replicase_supply: {quantity: Replicase production at reference size, compartment: cell, units: fmol/min,
+                         values: [1.6666666666666667e-08], evidence: *au565-polymerase-evidence}
+    settings:
+      cell_definitions:
+        - name: epithelial
+          phenotype:
+            intracellular_chemistry:
+              species: [{name: replicase, initial_fmol: {parameter: replicase_pool, units: fmol}, inventory: {replicase: 1}}]
+              replication:
+                forks:
+                  polymerase:
+                    enzyme: replicase
+                    nucleotide_km_mM: 0.01
+                    analog_km_mM: 0.229
+                    nucleotide_kcat_per_min: 6000
+                    analog_kcat_per_min: 6000
+                  tolerance: {handoff_per_mM_min: 10000}
+            protein_synthesis:
+              proteins:
+                - {name: replicase, synthesis_fmol_per_min: {parameter: replicase_supply, units: fmol/min},
+                   residues_per_protein: 2286, energy_per_protein: 9144}
+              expression_capacities:
+                - {name: replication_capacity, targets: [replicase], log_sigma: 0.35, rho: 0.6}
+plates:
+  plate:
+    defaults: {cell_type: epithelial}
+    cells:
+      - {position_um: [411.9309513643578, 132.89221418082167, 0], pools_fmol: {MCM: 0.00016171765268033453,
+         loaded_MCM: 3.828234731966548e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 5.628627742130008e-05}, phase_index: 0,
+         phase_elapsed_min: 414.97503152802153, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [158.7742876835918, 419.5609089059326, 0], pools_fmol: {MCM: 0.00013913325341472524,
+         loaded_MCM: 6.086674658527477e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 5.3648221626335806e-05}, phase_index: 0,
+         phase_elapsed_min: 659.7866079715932, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [446.64339557459596, 187.19353541570024, 0], pools_fmol: {MCM: 0.0001967186209052339,
+         loaded_MCM: 3.2813790947661085e-06, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 3.4407292682718384e-05}, phase_index: 0,
+         phase_elapsed_min: 35.56966823208519, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [547.4177233292086, 107.3581225739975, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 3.6822905759127268e-05}, phase_index: 1, phase_elapsed_min: 391.4315415139438,
+         replication_fraction: 0.4349239350154931, dna_nucleotide_fmol: 1.7766321359418256}
+      - {position_um: [323.990989186591, 410.4540192192994, 0], pools_fmol: {MCM: 0.0001741932894492762,
+         loaded_MCM: 2.5806710550723796e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 2.999738497573168e-05}, phase_index: 0,
+         phase_elapsed_min: 279.74095828026446, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [468.74605456534937, 502.3626637691889, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 3.4007272703517159e-05}, phase_index: 1, phase_elapsed_min: 755.6781525236311,
+         replication_fraction: 0.8396423916929234, dna_nucleotide_fmol: 3.4298771248990056}
+      - {position_um: [331.0351144710441, 30.27470083495448, 0], pools_fmol: {MCM: 0.00013641997820586915,
+         loaded_MCM: 6.358002179413086e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 3.3281112894729381e-05}, phase_index: 0,
+         phase_elapsed_min: 689.1981133826228, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [314.0827175428506, 190.19732625829752, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 5.66899017383782e-05}, phase_index: 1, phase_elapsed_min: 440.60847897224744,
+         replication_fraction: 0.4895649766358305, dna_nucleotide_fmol: 1.9998367532746661}
+      - {position_um: [74.89649359175989, 248.02018711467016, 0], pools_fmol: {MCM: 0.00018466754407640447,
+         loaded_MCM: 1.5332455923595533e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 4.6316291563590669e-05}, phase_index: 0,
+         phase_elapsed_min: 166.2015739830986, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [434.2899645974945, 145.36702723406648, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 1.8205359737770909e-05}, phase_index: 1, phase_elapsed_min: 172.28293172387998,
+         replication_fraction: 0.19142547969319998, dna_nucleotide_fmol: 0.781958939208309}
+      - {position_um: [260.95550372730236, 105.31539364942559, 0], pools_fmol: {MCM: 0.00016950862376506016,
+         loaded_MCM: 3.049137623493985e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 3.2409980229737265e-05}, phase_index: 0,
+         phase_elapsed_min: 330.52204737526785, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [538.7284616869152, 426.63270677954904, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 3.46617666237742e-05}, phase_index: 1, phase_elapsed_min: 303.85331599844494,
+         replication_fraction: 0.33761479555382773, dna_nucleotide_fmol: 1.3791314918756834}
+      - {position_um: [417.400170051055, 72.58412320066887, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 4.4028104546315072e-05}, phase_index: 1, phase_elapsed_min: 446.7769851495473,
+         replication_fraction: 0.49641887238838583, dna_nucleotide_fmol: 2.0278344109569257}
+      - {position_um: [241.8416036902876, 720.5768583491382, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 3.5149888373989204e-05}, phase_index: 1, phase_elapsed_min: 445.31340838513415,
+         replication_fraction: 0.49479267598348237, dna_nucleotide_fmol: 2.021191518810275}
+      - {position_um: [592.141444357425, 560.2721859815795, 0], pools_fmol: {MCM: 0.00017754511927329928,
+         loaded_MCM: 2.2454880726700736e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 3.9870385472749995e-05}, phase_index: 0,
+         phase_elapsed_min: 243.40761447336521, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [434.87175813194494, 440.16201086462263, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 5.5130834233243211e-05}, phase_index: 2,
+         phase_elapsed_min: 36.67697053131474, replication_fraction: 0, dna_nucleotide_fmol: 4.084926105247662}
+      - {position_um: [386.6713280164432, 54.16577926720302, 0], pools_fmol: {MCM: 0.0001398942108936157,
+         loaded_MCM: 6.010578910638431e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 3.6077554740694821e-05}, phase_index: 0,
+         phase_elapsed_min: 651.5379404811376, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [577.0956724204964, 141.9462124058793, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 4.0229254696301353e-05}, phase_index: 1, phase_elapsed_min: 94.04715288776356,
+         replication_fraction: 0.10449683654195953, dna_nucleotide_fmol: 0.4268618555060484}
+      - {position_um: [342.1915043945719, 32.31016545339199, 0], pools_fmol: {MCM: 0.0001739360695192507,
+         loaded_MCM: 2.6063930480749306e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 3.2610570573146945e-05}, phase_index: 0,
+         phase_elapsed_min: 282.5291846050682, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [75.80009610711187, 310.2444152680667, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 5.6677385693922743e-05}, phase_index: 1, phase_elapsed_min: 56.26899286596847,
+         replication_fraction: 0.06252110318440941, dna_nucleotide_fmol: 0.25539408652687673}
+      - {position_um: [572.8743164293845, 602.4308260495653, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 2.9671835772398044e-05}, phase_index: 1, phase_elapsed_min: 762.8182531733121,
+         replication_fraction: 0.8475758368592357, dna_nucleotide_fmol: 3.4622846621634253}
+      - {position_um: [488.40074666085013, 449.0461955263111, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 4.3527042837151278e-05}, phase_index: 1, phase_elapsed_min: 579.9534503714474,
+         replication_fraction: 0.6443927226349415, dna_nucleotide_fmol: 2.632296654723089}
+      - {position_um: [477.70455188981424, 118.09892685023337, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 3.2889869823563481e-05}, phase_index: 1, phase_elapsed_min: 292.8864766448992,
+         replication_fraction: 0.32542941849433243, dna_nucleotide_fmol: 1.329355127023065}
+      - {position_um: [538.1799244457015, 327.9323773493525, 0], pools_fmol: {MCM: 0.00019025535544012976,
+         loaded_MCM: 9.744644559870235e-06, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 2.3236067469376287e-05}, phase_index: 0,
+         phase_elapsed_min: 105.63051815227223, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [416.31671591956695, 381.37340532606885, 0], pools_fmol: {MCM: 0.00014089978148077876,
+         loaded_MCM: 5.910021851922125e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 2.994428902016735e-05}, phase_index: 0,
+         phase_elapsed_min: 640.6377027651164, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [349.2743276775869, 156.91956382128893, 0], pools_fmol: {MCM: 0.00012790474826104126,
+         loaded_MCM: 7.209525173895873e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 2.2272678872241902e-05}, phase_index: 0,
+         phase_elapsed_min: 781.5019573793596, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [121.79530044821671, 341.6109386435454, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 3.80929190411269e-05}, phase_index: 1, phase_elapsed_min: 293.7582920018274,
+         replication_fraction: 0.32639810222425264, dna_nucleotide_fmol: 1.3333121284791447}
+      - {position_um: [705.5312581476973, 289.97760737377195, 0], pools_fmol: {MCM: 0.00017593125002171586,
+         loaded_MCM: 2.4068749978284144e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 4.17670042298781e-05}, phase_index: 0,
+         phase_elapsed_min: 260.90172051565327, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [413.03178405076886, 499.63537851840067, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 2.8876267117644558e-05}, phase_index: 1, phase_elapsed_min: 312.0319314381052,
+         replication_fraction: 0.34670214604233907, dna_nucleotide_fmol: 1.4162526471137382}
+      - {position_um: [316.72439044164315, 452.41641333118054, 0], pools_fmol: {MCM: 0.0001827932940227459,
+         loaded_MCM: 1.720670597725412e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 2.3244156925688372e-05}, phase_index: 0,
+         phase_elapsed_min: 186.5181697397238, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [479.26980276535767, 316.1243197257621, 0], pools_fmol: {MCM: 0.00019586247109697674,
+         loaded_MCM: 4.1375289030232656e-06, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 4.8098597620604519e-05}, phase_index: 0,
+         phase_elapsed_min: 44.85020661463409, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [380.3489100300673, 742.4584204210718, 0], pools_fmol: {MCM: 0.00014608668167589886,
+         loaded_MCM: 5.391331832410114e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 3.5408220957539494e-05}, phase_index: 0,
+         phase_elapsed_min: 584.4124652155639, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [423.23367261250223, 659.0731559623479, 0], pools_fmol: {MCM: 0.0001413288836561783,
+         loaded_MCM: 5.867111634382171e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 3.2243229399295935e-05}, phase_index: 0,
+         phase_elapsed_min: 635.9862981038956, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [232.9964412194604, 476.04932918381945, 0], pools_fmol: {MCM: 0.00015585932510742948,
+         loaded_MCM: 4.414067489257054e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 4.8893174541222229e-05}, phase_index: 0,
+         phase_elapsed_min: 478.4784434000238, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [178.0640166772005, 359.1665383318889, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 5.1418217904652358e-05}, phase_index: 1, phase_elapsed_min: 98.03527680882542,
+         replication_fraction: 0.10892808534313934, dna_nucleotide_fmol: 0.44496317941283525}
+      - {position_um: [432.2377270094476, 667.1714838612769, 0], pools_fmol: {MCM: 0.0001696117021783117,
+         loaded_MCM: 3.0388297821688302e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 2.6749009968257832e-05}, phase_index: 0,
+         phase_elapsed_min: 329.404692490215, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [306.64082478155166, 709.2508496837487, 0], pools_fmol: {MCM: 0.00014506949468227017,
+         loaded_MCM: 5.493050531772985e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 3.0321299632217868e-05}, phase_index: 0,
+         phase_elapsed_min: 595.4386230743357, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [68.66702295612524, 363.7534514099923, 0], pools_fmol: {MCM: 0.00018870000092303038,
+         loaded_MCM: 1.1299999076969636e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 4.5758703987785098e-05}, phase_index: 0,
+         phase_elapsed_min: 122.49033305288619, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [572.8384145299411, 401.113705606144, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 3.8650935458913542e-05}, phase_index: 1, phase_elapsed_min: 290.79847885225354,
+         replication_fraction: 0.3231094209469484, dna_nucleotide_fmol: 1.3198781084776454}
+      - {position_um: [494.92091386515057, 244.22770018722957, 0], pools_fmol: {MCM: 0.0001835012522836869,
+         loaded_MCM: 1.6498747716313118e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 5.4102019206978589e-05}, phase_index: 0,
+         phase_elapsed_min: 178.84400600045905, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [369.4354391718117, 277.4483647982854, 0], pools_fmol: {MCM: 0.0001336925564143575,
+         loaded_MCM: 6.63074435856425e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 4.823210197065077e-05}, phase_index: 0,
+         phase_elapsed_min: 718.7629656752969, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [428.03788841702357, 120.3761827265001, 0], pools_fmol: {MCM: 0.00011760106620322087,
+         loaded_MCM: 8.239893379677914e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 2.2440037571767043e-05}, phase_index: 0,
+         phase_elapsed_min: 893.1923600366252, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [155.67608736990036, 538.9906460515023, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 3.2360295409038257e-05}, phase_index: 1, phase_elapsed_min: 380.8893790908305,
+         replication_fraction: 0.4232104212120339, dna_nucleotide_fmol: 1.7287832976218964}
+      - {position_um: [44.67327948220979, 366.45479718694776, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 2.9126296645783081e-05}, phase_index: 1, phase_elapsed_min: 515.6692603000183,
+         replication_fraction: 0.5729658447777981, dna_nucleotide_fmol: 2.3405231367481076}
+      - {position_um: [685.0722712962428, 424.37312877825804, 0], pools_fmol: {MCM: 0.0001762535557470057,
+         loaded_MCM: 2.3746444252994312e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 2.4694154068465892e-05}, phase_index: 0,
+         phase_elapsed_min: 257.4079737138446, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [667.6580505189546, 219.96247351812517, 0], pools_fmol: {MCM: 0.00018402166044541887,
+         loaded_MCM: 1.597833955458115e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 5.2317623725685061e-05}, phase_index: 0,
+         phase_elapsed_min: 173.20285783577407, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [414.984859801516, 493.9717297170972, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 6.9812021416794745e-05}, phase_index: 1, phase_elapsed_min: 819.8827387527656,
+         replication_fraction: 0.9109808208364062, dna_nucleotide_fmol: 3.72128933641458}
+      - {position_um: [473.7244191018627, 342.22268225179096, 0], pools_fmol: {MCM: 0.00016560977753007257,
+         loaded_MCM: 3.439022246992743e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 3.6083584440817559e-05}, phase_index: 0,
+         phase_elapsed_min: 372.78496886691215, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [499.76396577894, 387.9819361201106, 0], pools_fmol: {MCM: 0.0001463937483721166,
+         loaded_MCM: 5.3606251627883414e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 5.9315091443120664e-05}, phase_index: 0,
+         phase_elapsed_min: 581.0839072543674, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [248.57226324901058, 432.7464445419603, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 5.2979241762928933e-05}, phase_index: 1, phase_elapsed_min: 837.0032600234679,
+         replication_fraction: 0.9300036222482977, dna_nucleotide_fmol: 3.798996074496957}
+      - {position_um: [199.48709614315626, 146.1572537167102, 0], pools_fmol: {MCM: 0.0001871585382366316,
+         loaded_MCM: 1.2841461763368397e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 3.1653963258252049e-05}, phase_index: 0,
+         phase_elapsed_min: 139.19956254569212, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [487.10900407326767, 455.5054648240139, 0], pools_fmol: {MCM: 0.00015789638652160995,
+         loaded_MCM: 4.2103613478390056e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 5.2491379101079748e-05}, phase_index: 0,
+         phase_elapsed_min: 456.3969963686966, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [44.65833035084244, 538.3277240487034, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 3.7671201062382813e-05}, phase_index: 2,
+         phase_elapsed_min: 2.2563634747687047, replication_fraction: 0, dna_nucleotide_fmol: 4.084926105247662}
+      - {position_um: [504.01784177935286, 664.6027256527344, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 3.4100818522172772e-05}, phase_index: 1, phase_elapsed_min: 622.1033464878396,
+         replication_fraction: 0.691225940542044, dna_nucleotide_fmol: 2.8236068891445645}
+      - {position_um: [274.0810647757092, 123.76961963670071, 0], pools_fmol: {MCM: 0.0001504225953149932,
+         loaded_MCM: 4.9577404685006795e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 7.3027394455021995e-05}, phase_index: 0,
+         phase_elapsed_min: 537.4117971514698, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [375.40244337776744, 313.6274258696104, 0], pools_fmol: {MCM: 0.00015240850746969713,
+         loaded_MCM: 4.7591492530302884e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 6.9144741251250431e-05}, phase_index: 0,
+         phase_elapsed_min: 515.8848005927506, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [614.0826912742541, 415.97633180438686, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 6.3234964972651859e-05}, phase_index: 2,
+         phase_elapsed_min: 178.77710135282314, replication_fraction: 0, dna_nucleotide_fmol: 4.084926105247662}
+      - {position_um: [582.5200326310162, 342.6412664394342, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 3.9740439639383474e-05}, phase_index: 2,
+         phase_elapsed_min: 52.29427387559349, replication_fraction: 0, dna_nucleotide_fmol: 4.084926105247662}
+      - {position_um: [452.79770778691665, 93.03511273311955, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, p27: 2.8619660287059856e-05}, phase_index: 1, phase_elapsed_min: 793.6225094712413,
+         replication_fraction: 0.8818027883013793, dna_nucleotide_fmol: 3.602099229612482}
+      - {position_um: [385.9689502748153, 197.80183603037167, 0], pools_fmol: {MCM: 0.0001968056528555666,
+         loaded_MCM: 3.194347144433419e-06, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 3.9613749972545785e-05}, phase_index: 0,
+         phase_elapsed_min: 34.62625465214778, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [566.2698317077941, 86.39315206063546, 0], pools_fmol: {MCM: 0.00018219449549371317,
+         loaded_MCM: 1.7805504506286827e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 2.992751742437665e-05}, phase_index: 0,
+         phase_elapsed_min: 193.00905799141242, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+      - {position_um: [333.6826984301006, 106.77334113076883, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 3.2800834237227582e-05}, phase_index: 2,
+         phase_elapsed_min: 20.6643124202742, replication_fraction: 0, dna_nucleotide_fmol: 4.084926105247662}
+      - {position_um: [405.55575540278426, 388.8046541083027, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 2.7283322901410921e-05}, phase_index: 2,
+         phase_elapsed_min: 17.244932923183796, replication_fraction: 0, dna_nucleotide_fmol: 4.084926105247662}
+      - {position_um: [169.58033838566266, 346.7119083028544, 0], pools_fmol: {MCM: 0.0001718659537095877,
+         loaded_MCM: 2.8134046290412315e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, p27: 4.1656278386354058e-05}, phase_index: 0,
+         phase_elapsed_min: 304.9689364365938, replication_fraction: 0, dna_nucleotide_fmol: 0.0}
+  damage-plate:
+    defaults: {cell_type: epithelial}
+    cells:
+      - {position_um: [660.662049645792, 206.19913295032626, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00026239457191623079, active_MRE11: 8.6196189199406074e-05,
+         CCND1_mRNA: 0.0011164125672631167, POLH: 0.00019026134489051093, protector: 3.8989716675109177e-06}, phase_index: 1,
+         phase_elapsed_min: 858.8462920678639, replication_fraction: 0.8545734249431483, dna_nucleotide_fmol: 3.49086929240117}
+      - {position_um: [28.247615882176042, 270.24666138703276, 0], pools_fmol: {MCM: 0.00017103633889173348,
+         loaded_MCM: 2.8963661108266544e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00021081371307753099,
+         active_MRE11: 8.846863557084779e-05, CCND1_mRNA: 0.0020939935460308982, POLH: 0.00014121055941889444,
+         protector: 5.5738029064594773e-06}, phase_index: 0, phase_elapsed_min: 251.16947153124295, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [349.7976027192286, 225.03809512070205, 0], pools_fmol: {MCM: 0.00015447781780999608,
+         loaded_MCM: 4.552218219000394e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00028700190184096958,
+         active_MRE11: 0.0001419900602438218, CCND1_mRNA: 0.0026508397245155546, POLH: 0.00012503536288592851,
+         protector: 8.8379727246558234e-06}, phase_index: 0, phase_elapsed_min: 477.0053205999896, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [383.385453798664, 104.7591862437749, 0], pools_fmol: {MCM: 0.00017879208877348687,
+         loaded_MCM: 2.1207911226513145e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00029419690897842523,
+         active_MRE11: 7.775590086386013e-05, CCND1_mRNA: 0.0006040067072315546, POLH: 5.8518442995455197e-05,
+         protector: 7.583698189477641e-06}, phase_index: 0, phase_elapsed_min: 268.2057559264574, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [487.96899458403453, 388.6066707262089, 0], pools_fmol: {MCM: 0.0001763637645229295,
+         loaded_MCM: 2.363623547707052e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00048040507026244885,
+         active_MRE11: 0.00011713662301866633, CCND1_mRNA: 0.00055767122915371058, POLH: 2.5634196354366569e-05,
+         protector: 1.3211365384314794e-05}, phase_index: 0, phase_elapsed_min: 375.77954588968043, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [93.66211302068402, 494.757096675801, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00025818994990422448, active_MRE11: 5.4436423965189919e-05,
+         CCND1_mRNA: 0.00055631147811189706, POLH: 3.493296742061181e-05, protector: 1.144152734833925e-05}, phase_index: 1,
+         phase_elapsed_min: 4.348756732865013, replication_fraction: 0.003051759110782465, dna_nucleotide_fmol: 0.012466210458562684}
+      - {position_um: [65.45652568564074, 646.6266900172369, 0], pools_fmol: {MCM: 0.00012220637893218346,
+         loaded_MCM: 7.779362106781657e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00013027881678129614,
+         active_MRE11: 9.0645940963569388e-05, CCND1_mRNA: 0.0008670797100479796, POLH: 7.2346281815222839e-05,
+         protector: 7.7561343808547104e-06}, phase_index: 0, phase_elapsed_min: 927.5985898749757, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [416.41549742392283, 472.41701563449317, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00035802364341027646, active_MRE11: 7.6098127095606448e-05,
+         CCND1_mRNA: 0.00055500053284767629, POLH: 0.00014209938464076764, protector: 1.0452572705274835e-05}, phase_index: 1,
+         phase_elapsed_min: 524.6998994329406, replication_fraction: 0.5734425130414651, dna_nucleotide_fmol: 2.342470291381904}
+      - {position_um: [633.2130041338506, 22.08139096430405, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 9.4516507107805022e-05, active_MRE11: 0.00016078660317008162,
+         CCND1_mRNA: 0.0010003846411002998, POLH: 8.2764358112125114e-05, protector: 6.5152769020001994e-06}, phase_index: 1,
+         phase_elapsed_min: 631.6859937582501, replication_fraction: 0.8257333251741832, dna_nucleotide_fmol: 3.373059615976978}
+      - {position_um: [617.5674760044989, 510.53974782168393, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00041200907068673334, active_MRE11: 0.00010009023594576882,
+         CCND1_mRNA: 0.00056778780250943503, POLH: 0.00014102169998463646, protector: 1.0856469548523782e-05}, phase_index: 1,
+         phase_elapsed_min: 356.27388138625565, replication_fraction: 0.35450137451368724, dna_nucleotide_fmol: 1.4481119190971394}
+      - {position_um: [263.91810628067674, 534.5800280530494, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00032912860411003216,
+         active_MRE11: 0.00012355868410457289, CCND1_mRNA: 0.0010932256212344133, POLH: 0.00016474867871505526,
+         protector: 5.6230230824587978e-06}, phase_index: 2, phase_elapsed_min: 98.65628278986196, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.084926105247662}
+      - {position_um: [387.20085071690085, 658.5602785350669, 0], pools_fmol: {MCM: 0.00014138475695583697,
+         loaded_MCM: 5.861524304416304e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.0001375585082551785,
+         active_MRE11: 0.00010458869195516498, CCND1_mRNA: 0.00087702919186747154, POLH: 9.6152965645300616e-05,
+         protector: 9.3300857836859531e-06}, phase_index: 0, phase_elapsed_min: 465.94580246750013, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [53.51635394736497, 196.61988398893706, 0], pools_fmol: {MCM: 0.0001871955517016022,
+         loaded_MCM: 1.2804448298397802e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00025747092696039569,
+         active_MRE11: 6.6616687816043339e-05, CCND1_mRNA: 0.00086678471008524386, POLH: 8.8365124034827573e-05,
+         protector: 1.8864760317689305e-05}, phase_index: 0, phase_elapsed_min: 120.2918964110667, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [218.38123732029132, 245.62261258917508, 0], pools_fmol: {MCM: 0.00013482192018071448,
+         loaded_MCM: 6.517807981928554e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00027496575304587686,
+         active_MRE11: 4.9284230093154854e-05, CCND1_mRNA: 0.0011416728982450049, POLH: 7.8445319620412018e-05,
+         protector: 1.4816305426220033e-05}, phase_index: 0, phase_elapsed_min: 682.97013378056, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [625.8058746906183, 401.7848161531959, 0], pools_fmol: {MCM: 0.00013920235455617023,
+         loaded_MCM: 6.079764544382977e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00029708054163749795,
+         active_MRE11: 0.00010538711294175476, CCND1_mRNA: 0.00055673727416366439, POLH: 5.9581643288211115e-05,
+         protector: 8.8407222598806367e-06}, phase_index: 0, phase_elapsed_min: 856.7488302499983, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [44.29505221160431, 681.0109703602282, 0], pools_fmol: {MCM: 0.00012708377744145797,
+         loaded_MCM: 7.291622255854203e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00019376491268841188,
+         active_MRE11: 0.000101282586539129, CCND1_mRNA: 0.00067651727040459158, POLH: 4.7458570064880899e-05,
+         protector: 6.7939999215871375e-06}, phase_index: 0, phase_elapsed_min: 764.0544553269477, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [194.60001581579743, 438.87837729488115, 0], pools_fmol: {MCM: 0.000135355365741615,
+         loaded_MCM: 6.4644634258385e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00036543995170419642,
+         active_MRE11: 0.00011184264437330221, CCND1_mRNA: 0.0010312546555983164, POLH: 6.7685579084965581e-05,
+         protector: 6.7282946599519632e-06}, phase_index: 0, phase_elapsed_min: 1611.6982196944305, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [60.826986968263625, 678.4754200170271, 0], pools_fmol: {MCM: 0.00014917087689907393,
+         loaded_MCM: 5.0829123100926084e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00031924922492292725,
+         active_MRE11: 0.00012301635955245364, CCND1_mRNA: 0.0015124804674426142, POLH: 7.5527634317869061e-05,
+         protector: 1.539826581841049e-05}, phase_index: 0, phase_elapsed_min: 771.3723377332843, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [392.1922361453096, 474.7116161092691, 0], pools_fmol: {MCM: 0.00019512450444745397,
+         loaded_MCM: 4.875495552546032e-06, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00025719526916660799,
+         active_MRE11: 7.9258729925391728e-05, CCND1_mRNA: 0.0011433481837105424, POLH: 0.0001380605446252835,
+         protector: 1.3599228841654698e-05}, phase_index: 0, phase_elapsed_min: 33.47144936109225, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [654.5244040500693, 672.91367154927, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00023159216373418658, active_MRE11: 0.00016567810761180865,
+         CCND1_mRNA: 0.00042601842767076372, POLH: 0.00014402340471739505, protector: 1.4602082603008924e-05}, phase_index: 1,
+         phase_elapsed_min: 75.53303887470736, replication_fraction: 0.08834273552597352, dna_nucleotide_fmol: 0.3608735465590393}
+      - {position_um: [684.3057825882044, 660.9356573196691, 0], pools_fmol: {MCM: 0.00014902064196590769,
+         loaded_MCM: 5.097935803409233e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.0005767040641853963,
+         active_MRE11: 0.00011864712005731179, CCND1_mRNA: 0.00062725651845670484, POLH: 8.1158849521977366e-05,
+         protector: 7.9700570953767137e-06}, phase_index: 0, phase_elapsed_min: 368.40584392288906, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [44.025542228531876, 669.3195292717916, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.10706627098126882, dATP: 0.1540709753145088, dTTP: 0.1540709753145088,
+         dGTP: 0.10706627098126882, active_dCK: 0.00031522260335029804, active_MRE11: 0.00012076022707956356,
+         CCND1_mRNA: 0.0012275610209885302, POLH: 6.4516248449045547e-05, protector: 4.9825817470250505e-06}, phase_index: 1,
+         phase_elapsed_min: 1241.5821383339708, replication_fraction: 0.9737899124188006, dna_nucleotide_fmol: 3.977859834266394}
+      - {position_um: [633.3557641045626, 559.2448673929197, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.0002685693578923519, active_MRE11: 6.7904106933840437e-05,
+         CCND1_mRNA: 0.0017577999518326405, POLH: 8.0034243085811693e-05, protector: 6.8339651485953586e-06}, phase_index: 1,
+         phase_elapsed_min: 1042.8093469774276, replication_fraction: 0.8375978690581748, dna_nucleotide_fmol: 3.4215254010155514}
+      - {position_um: [293.83894514152075, 478.32386057337203, 0], pools_fmol: {MCM: 0.00014586560124260324,
+         loaded_MCM: 5.413439875739675e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00049911407378049706,
+         active_MRE11: 8.6676201605240567e-05, CCND1_mRNA: 0.0011047764067316213, POLH: 6.768121286982133e-05,
+         protector: 1.3753266981816756e-05}, phase_index: 0, phase_elapsed_min: 508.5677520690192, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [455.3732249583299, 283.46426928488404, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00034198198840523222, active_MRE11: 6.7353787258012202e-05,
+         CCND1_mRNA: 0.0004024607671068624, POLH: 0.00012994549320668471, protector: 6.1471613985620658e-06}, phase_index: 1,
+         phase_elapsed_min: 912.1180366066728, replication_fraction: 0.8812734653204568, dna_nucleotide_fmol: 3.5999369843496045}
+      - {position_um: [377.86399057127363, 673.4002855662492, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00028487149521938852, active_MRE11: 0.00010518020139732764,
+         CCND1_mRNA: 0.00076056454406486557, POLH: 4.7123720797541936e-05, protector: 9.9190709636027133e-06}, phase_index: 1,
+         phase_elapsed_min: 260.1571282960906, replication_fraction: 0.1864925650868033, dna_nucleotide_fmol: 0.7618083475576817}
+      - {position_um: [189.67117234051315, 120.69720675080612, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00033423152302985092, active_MRE11: 4.3510059664535345e-05,
+         CCND1_mRNA: 0.0016692276424949374, POLH: 5.8139874888928292e-05, protector: 6.9945565627434989e-06}, phase_index: 1,
+         phase_elapsed_min: 167.47784181680254, replication_fraction: 0.1572561894993451, dna_nucleotide_fmol: 0.6423799136976481}
+      - {position_um: [611.3497774656512, 407.24611767855197, 0], pools_fmol: {MCM: 0.00018625527566299444,
+         loaded_MCM: 1.3744724337005561e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00019794517880523284,
+         active_MRE11: 8.2098437797426376e-05, CCND1_mRNA: 0.00082102800239157415, POLH: 0.00011263381733665611,
+         protector: 9.2650974702079847e-06}, phase_index: 0, phase_elapsed_min: 109.25991735759561, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [286.31254622540416, 434.6152610701499, 0], pools_fmol: {MCM: 0.0001376592897506423,
+         loaded_MCM: 6.23407102493577e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00019949785593803584,
+         active_MRE11: 0.00011504141814290985, CCND1_mRNA: 0.0010423508909855864, POLH: 8.7116942809422991e-05,
+         protector: 1.3246853833378695e-05}, phase_index: 0, phase_elapsed_min: 360.4075509120065, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [519.2412930069801, 165.17147851261205, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00016649199360771938,
+         active_MRE11: 0.00011963000262777294, CCND1_mRNA: 0.0025915233631017185, POLH: 6.6485076933151457e-05,
+         protector: 1.4570335927747731e-05}, phase_index: 2, phase_elapsed_min: 129.11403917152256, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.084926105247662}
+      - {position_um: [666.9378401200802, 415.20819631449734, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00022532918114940645, active_MRE11: 0.00015861934550274824,
+         CCND1_mRNA: 0.00096966502778892739, POLH: 0.00017600339313540689, protector: 5.0844820240863764e-06}, phase_index: 1,
+         phase_elapsed_min: 545.7919007699402, replication_fraction: 0.7741729088935322, dna_nucleotide_fmol: 3.1624391255147097}
+      - {position_um: [573.8039473229114, 663.2859390270011, 0], pools_fmol: {MCM: 0.0001872354683232916,
+         loaded_MCM: 1.2764531676708402e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00019739114738673579,
+         active_MRE11: 4.8671852038342159e-05, CCND1_mRNA: 0.001069249418954524, POLH: 9.3419363956099967e-05,
+         protector: 8.4489820772744692e-06}, phase_index: 0, phase_elapsed_min: 101.46814457025418, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [386.5526337515142, 425.2441680109532, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00015472535882053628,
+         active_MRE11: 0.00011601968613620824, CCND1_mRNA: 0.00078298902978846455, POLH: 0.00013682367078922004,
+         protector: 1.294606827840634e-05}, phase_index: 2, phase_elapsed_min: 43.773345117514964, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.084926105247662}
+      - {position_um: [668.8249450653136, 152.97913116267785, 0], pools_fmol: {MCM: 0.0001675999454459176,
+         loaded_MCM: 3.2400054554082424e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00018039363865140606,
+         active_MRE11: 0.00023713434723459092, CCND1_mRNA: 0.00075223372320682585, POLH: 0.0001000483244962163,
+         protector: 6.6063841507814542e-06}, phase_index: 0, phase_elapsed_min: 351.2118404814541, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [410.70227275275874, 361.33658044814837, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00019311012307925138, active_MRE11: 8.7368756476820822e-05,
+         CCND1_mRNA: 0.00054788925841597858, POLH: 7.4006698050080842e-05, protector: 7.9492304699496971e-06}, phase_index: 1,
+         phase_elapsed_min: 91.25924255882467, replication_fraction: 0.08568942963269922, dna_nucleotide_fmol: 0.3500349880503957}
+      - {position_um: [399.99479667482314, 486.87047647007785, 0], pools_fmol: {MCM: 0.00017021366455569816,
+         loaded_MCM: 2.9786335444301858e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00018839451267376505,
+         active_MRE11: 6.8442998144929034e-05, CCND1_mRNA: 0.00072308623034938308, POLH: 0.00036998859447812631,
+         protector: 8.5755134011038718e-06}, phase_index: 0, phase_elapsed_min: 731.8602194622647, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [311.8314427563658, 351.5960432049643, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00047454260195372081, active_MRE11: 0.00016589725089836025,
+         CCND1_mRNA: 0.00087710209185654466, POLH: 6.9700990341422598e-05, protector: 5.5522683996733594e-06}, phase_index: 1,
+         phase_elapsed_min: 125.91947221959049, replication_fraction: 0.09649001702650613, dna_nucleotide_fmol: 0.3941545894473663}
+      - {position_um: [209.32328006410086, 134.67634399168153, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00025654102019470696, active_MRE11: 9.8557435973256965e-05,
+         CCND1_mRNA: 0.00086520673731287469, POLH: 8.4003247356262062e-05, protector: 1.1659413210258198e-05}, phase_index: 1,
+         phase_elapsed_min: 100.71273401624, replication_fraction: 0.12668268429715723, dna_nucleotide_fmol: 0.5174894041683057}
+      - {position_um: [326.6096189957372, 519.4077704356457, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00077012104377750508, active_MRE11: 8.8010985448249917e-05,
+         CCND1_mRNA: 0.00051439102475579095, POLH: 0.00011971578184600103, protector: 7.8979511951298609e-06}, phase_index: 1,
+         phase_elapsed_min: 792.6490141126746, replication_fraction: 0.6366658747892969, dna_nucleotide_fmol: 2.6007330522471386}
+      - {position_um: [76.75473026736438, 461.93716368104936, 0], pools_fmol: {MCM: 0.00019258771774683257,
+         loaded_MCM: 7.412282253167449e-06, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00034206103904505007,
+         active_MRE11: 7.9499190422713329e-05, CCND1_mRNA: 0.001244127619453399, POLH: 0.00011722677289054451,
+         protector: 7.9385647746083391e-06}, phase_index: 0, phase_elapsed_min: 125.87861596961662, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [329.549095511753, 623.8031288709725, 0], pools_fmol: {MCM: 0.00018714041856547178,
+         loaded_MCM: 1.2859581434528232e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00042994470062551212,
+         active_MRE11: 0.00012265829505000859, CCND1_mRNA: 0.0011972547214596984, POLH: 0.00013439695185864708,
+         protector: 1.5716322009121692e-05}, phase_index: 0, phase_elapsed_min: 97.57718398689877, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [76.85333369754883, 625.5083636262686, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00075814361644571324,
+         active_MRE11: 6.7430771902571209e-05, CCND1_mRNA: 0.0011135118915441525, POLH: 9.1996096517036162e-05,
+         protector: 7.3784703708857742e-06}, phase_index: 3, phase_elapsed_min: 27.797240482464986, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.084926105247662}
+      - {position_um: [566.3451304648389, 635.9490507604689, 0], pools_fmol: {MCM: 0.00012506064554306104,
+         loaded_MCM: 7.493935445693896e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00023545737661793804,
+         active_MRE11: 0.00010422678222311419, CCND1_mRNA: 0.0011165787205719804, POLH: 0.00011982200592121392,
+         protector: 1.7815146820460091e-05}, phase_index: 0, phase_elapsed_min: 1516.3523457708184, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [547.8385306561182, 300.0108433510045, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00014054582235782298, active_MRE11: 0.00010461349797032491,
+         CCND1_mRNA: 0.00074205532645830151, POLH: 6.232098577228269e-05, protector: 1.4786603735086234e-05}, phase_index: 1,
+         phase_elapsed_min: 796.6637130076574, replication_fraction: 0.7480410450776126, dna_nucleotide_fmol: 3.055692392834283}
+      - {position_um: [50.52314379295538, 670.0779317747458, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00019235074002689676, active_MRE11: 9.0327530279570489e-05,
+         CCND1_mRNA: 0.00081138996515627687, POLH: 4.1229010703053875e-05, protector: 6.9315102744224791e-06}, phase_index: 1,
+         phase_elapsed_min: 519.3102145930129, replication_fraction: 0.4742559037379113, dna_nucleotide_fmol: 1.9373003217468163}
+      - {position_um: [245.2786944114205, 378.3372259387207, 0], pools_fmol: {MCM: 0.00014617130276698022,
+         loaded_MCM: 5.382869723301979e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00040984007230283214,
+         active_MRE11: 7.5600637426065376e-05, CCND1_mRNA: 0.00088549591747661262, POLH: 9.1431589649167207e-05,
+         protector: 1.1494056386258937e-05}, phase_index: 0, phase_elapsed_min: 622.3948639961619, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [15.050554845844676, 518.1756309359506, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00030955774249455181, active_MRE11: 5.8323320773977554e-05,
+         CCND1_mRNA: 0.00063410363766640396, POLH: 0.00016104423152339803, protector: 1.0264747866403138e-05}, phase_index: 1,
+         phase_elapsed_min: 238.61706609155817, replication_fraction: 0.20659486241693348, dna_nucleotide_fmol: 0.8439247466969807}
+      - {position_um: [517.727817212422, 547.8842477511473, 0], pools_fmol: {MCM: 0.00018530386231723424,
+         loaded_MCM: 1.4696137682765753e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00021114169014382905,
+         active_MRE11: 9.7017541280856531e-05, CCND1_mRNA: 0.0015143316874978866, POLH: 7.7220350269009919e-05,
+         protector: 1.1733869729970993e-05}, phase_index: 0, phase_elapsed_min: 169.92424272759473, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [89.57193943941388, 96.20446710787263, 0], pools_fmol: {MCM: 0.00012763787380903178,
+         loaded_MCM: 7.236212619096823e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.0002626724126857992,
+         active_MRE11: 0.00016505640638322168, CCND1_mRNA: 0.0009550233738326964, POLH: 8.2813499304756051e-05,
+         protector: 6.3358004820199352e-06}, phase_index: 0, phase_elapsed_min: 732.1018481530208, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [566.7310017091748, 309.78691894605606, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00023771750504995753,
+         active_MRE11: 0.00010021229692297286, CCND1_mRNA: 0.0013704704197926854, POLH: 8.5003194344629053e-05,
+         protector: 6.87078985401864e-06}, phase_index: 2, phase_elapsed_min: 44.15270426787174, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.084926105247662}
+      - {position_um: [471.2841038128143, 220.35174411847552, 0], pools_fmol: {MCM: 0.00015503124051942661,
+         loaded_MCM: 4.4968759480573396e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00018708889870094572,
+         active_MRE11: 8.1776636711811595e-05, CCND1_mRNA: 0.0013500311588431511, POLH: 7.2554691203158291e-05,
+         protector: 8.7402605616875345e-06}, phase_index: 0, phase_elapsed_min: 584.9457106923305, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [96.84480888794332, 351.9980166517333, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00023968583866653643, active_MRE11: 0.00012164860496243544,
+         CCND1_mRNA: 0.0011129529311050105, POLH: 9.9488910200636047e-05, protector: 1.9387553219201751e-05}, phase_index: 1,
+         phase_elapsed_min: 182.2252123078449, replication_fraction: 0.14636563237577904, dna_nucleotide_fmol: 0.5978927926029023}
+      - {position_um: [66.37223897567276, 306.3909017953785, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00018381134519548372, active_MRE11: 0.00011763996835088394,
+         CCND1_mRNA: 0.0021320409452892345, POLH: 0.00012636618762726715, protector: 6.0383793159253446e-06}, phase_index: 1,
+         phase_elapsed_min: 421.50231820100134, replication_fraction: 0.5509834224849691, dna_nucleotide_fmol: 2.250726566067552}
+      - {position_um: [419.4501300573255, 619.7005462464582, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00031483745325718926, active_MRE11: 6.6640387737237444e-05,
+         CCND1_mRNA: 0.0011435039852866055, POLH: 5.8464766960967935e-05, protector: 1.1806600903126955e-05}, phase_index: 1,
+         phase_elapsed_min: 879.8432752630165, replication_fraction: 0.8035098404228461, dna_nucleotide_fmol: 3.2822783229666674}
+      - {position_um: [372.2805766126623, 224.81085930029136, 0], pools_fmol: {MCM: 0.00017299291832705992,
+         loaded_MCM: 2.7007081672940093e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00037261048886904252,
+         active_MRE11: 6.7511184208074058e-05, CCND1_mRNA: 0.00098719578984377866, POLH: 8.6635288519051342e-05,
+         protector: 8.5953129647864325e-06}, phase_index: 0, phase_elapsed_min: 439.1292078484061, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [285.80859609172137, 427.79066719646306, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00043677605167081085,
+         active_MRE11: 7.2581747289490042e-05, CCND1_mRNA: 0.00078192181536162466, POLH: 0.0001398716811445634,
+         protector: 5.5394712985800515e-06}, phase_index: 2, phase_elapsed_min: 127.5575078984848, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.084926105247662}
+      - {position_um: [112.24186321869115, 169.6202728539763, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.12595697283530496, dATP: 0.1812551560312925, dTTP: 0.1812551560312925,
+         dGTP: 0.12595697283530496, active_dCK: 0.00039591770355648642, active_MRE11: 0.00011074704129576473,
+         CCND1_mRNA: 0.0009996647837667628, POLH: 8.7167882717704257e-05, protector: 8.3082225928384679e-06}, phase_index: 1,
+         phase_elapsed_min: 857.7113984225948, replication_fraction: 0.9691654219464348, dna_nucleotide_fmol: 3.9589691324123573}
+      - {position_um: [310.23017233009176, 349.9616417786124, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.0002497826734755436, active_MRE11: 7.6736028148766269e-05,
+         CCND1_mRNA: 0.0006612012269648081, POLH: 6.3387504765978494e-05, protector: 1.7312130020356084e-05}, phase_index: 1,
+         phase_elapsed_min: 221.31509717320068, replication_fraction: 0.2269898432545648, dna_nucleotide_fmol: 0.9272367363366468}
+      - {position_um: [174.3440998931197, 179.79255324521003, 0], pools_fmol: {MCM: 0.0001318412263842982,
+         loaded_MCM: 6.81587736157018e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00015527100489696129,
+         active_MRE11: 0.0001484306686587121, CCND1_mRNA: 0.00090552116073785971, POLH: 0.00013199970472929523,
+         protector: 1.1623855003429697e-05}, phase_index: 0, phase_elapsed_min: 788.0865191860423, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [440.4814342443128, 236.9371732126993, 0], pools_fmol: {MCM: 0.00011882428380513187,
+         loaded_MCM: 8.117571619486814e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00067338827270237861,
+         active_MRE11: 7.1939815909366101e-05, CCND1_mRNA: 0.00041659519118933641, POLH: 0.00011701030211749273,
+         protector: 1.2955853086613719e-05}, phase_index: 0, phase_elapsed_min: 938.5950513010704, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [612.6910560936449, 266.2127185534673, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00027610844894410558, active_MRE11: 0.00011700886655520772,
+         CCND1_mRNA: 0.00069557585089677593, POLH: 6.172924653961921e-05, protector: 5.314715190495302e-06}, phase_index: 1,
+         phase_elapsed_min: 288.7181938225988, replication_fraction: 0.16451179135190813, dna_nucleotide_fmol: 0.6720185111144662}
+      - {position_um: [210.97682285601456, 205.42685148693178, 0], pools_fmol: {MCM: 0.0001870767808126862,
+         loaded_MCM: 1.2923219187313798e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00025419073545517544,
+         active_MRE11: 7.9274240065224251e-05, CCND1_mRNA: 0.00090043744014189746, POLH: 9.0260429786908529e-05,
+         protector: 1.4098383832913878e-05}, phase_index: 0, phase_elapsed_min: 182.1115413429074, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}
+      - {position_um: [663.0060746213267, 513.6623899745422, 0], pools_fmol: {MCM: 0.00011697304664130767,
+         loaded_MCM: 8.302695335869234e-05, dCTP: 0.24509556631485976, dATP: 0.35269849786772506, dTTP: 0.35269849786772506,
+         dGTP: 0.24509556631485976, active_dCK: 0.00030733247556444764, active_MRE11: 8.5179597118661108e-05,
+         CCND1_mRNA: 0.00054662095521088928, POLH: 7.1354700430093328e-05, protector: 1.3515756664168795e-05}, phase_index: 1,
+         phase_elapsed_min: 88.7853756763077, replication_fraction: 0.08336654993080535, dna_nucleotide_fmol: 0.34054619611677944}
+      - {position_um: [230.5227231472393, 399.379162409732, 0], pools_fmol: {MCM: 0.00013451287872570016,
+         loaded_MCM: 6.548712127429984e-05, dCTP: 0.0, dATP: 0.0, dTTP: 0.0, dGTP: 0.0, active_dCK: 0.00034731111915669785,
+         active_MRE11: 9.8276146985927341e-05, CCND1_mRNA: 0.00078147519463306336, POLH: 0.00013678440752292863,
+         protector: 1.0369822234940272e-05}, phase_index: 0, phase_elapsed_min: 828.1825907901507, replication_fraction: 0,
+         dna_nucleotide_fmol: 0.0}

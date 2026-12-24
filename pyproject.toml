@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Agent-based tissue simulation with PhysiCell and Kokkos"
 readme = "python/README.md"
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.24", "PyYAML>=6"]
+dependencies = ["jsonschema>=3.2", "numpy>=1.24", "PyYAML>=6"]
 
 [project.scripts]
 physicell = "physicell.cli:main"
@@ -18,6 +18,7 @@ cuda = ["physicell-cuda==0.1.0"]
 xpu = ["physicell-xpu==0.1.0"]
 viz = ["pyvista>=0.46"]
 notebook = ["jupyterlab>=4", "matplotlib>=3.7", "pyvista[jupyter]>=0.46"]
+au565 = ["matplotlib>=3.7", "openpyxl>=3.1", "pandas>=2.1", "pillow>=10", "scipy>=1.11"]
 test = ["pytest>=8", "ruff>=0.10"]
 
 [project.urls]
@@ -40,3 +41,6 @@ select = ["E4", "E7", "E9", "F", "I", "UP"]
 [tool.setuptools.packages.find]
 where = ["python"]
 include = ["physicell", "physicell.*"]
+
+[tool.setuptools.package-data]
+physicell = ["schemas/*.json"]

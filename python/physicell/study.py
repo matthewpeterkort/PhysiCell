@@ -14,14 +14,23 @@ from pathlib import Path
 from .assay import FieldOfView, _enabled, _steps, _validate_seeds
 from .composition.sources import resolve_input
 from .config import InlinePositions
+from .config_schema import validate_config
+from .experiment_setup import environment_settings, numerical_settings
 from .experiments.execution import PreparedStudy as PreparedStudy
 from .experiments.execution import prepare_study
 from .extracellular import ExtracellularChemistry
 from .fluid import LiquidEvent, LiquidFlow, SurfaceGas, WellFluid
-from .founders import FounderMaterialization, FounderPlan, _derived_seed, materialize_founder_csv
-from .model import Domain, InitialConditions, Model
+from .founders import (
+    AsynchronousPlate,
+    FounderMaterialization,
+    FounderPlan,
+    _derived_seed,
+    materialize_founder_csv,
+)
+from .model import Domain, InitialConditions, Model, _resolve_filename
 from .plate import PlateSurface, PlateWash
-from .study_profiles import Evidence, Profile, fingerprint, read_input, resolve_profiles
+from .plating import CellPlate, plate_input
+from .study_profiles import Evidence, Profile, canonical, digest, fingerprint, read_input, resolve_profiles
 from .well_geometry import WellGeometry
 from .well_summary import SummaryPlan
 from .withdrawal import WithdrawalObservation
@@ -62,14 +71,17 @@ class Exchange:
             raise ValueError("Invalid time, replacement fraction or medium concentration")
 
 
-def _read_positions(value):
+def _read_positions(value, plates):
+    value = plate_input(value, plates)
+    if isinstance(value, Mapping) and "distribution" in value:
+        return AsynchronousPlate.read(value)
     if isinstance(value, Mapping):
         return InlinePositions(**value)
     return value
 
 
 def _validate_positions(value):
-    if value is not None and not isinstance(value, InlinePositions) and (
+    if value is not None and not isinstance(value, (InlinePositions, CellPlate, AsynchronousPlate)) and (
         not isinstance(value, str) or not value.strip()
     ):
         raise ValueError("Positions require a nonempty path or inline CSV")
@@ -79,7 +91,7 @@ def _validate_positions(value):
 class ReplicateInput:
     """Optional starting positions and simulation seeds for one biological replicate."""
 
-    positions: str | InlinePositions | None = None
+    positions: str | InlinePositions | CellPlate | AsynchronousPlate | None = None
     seeds: tuple[int, ...] | None = None
 
     def __post_init__(self):
@@ -88,9 +100,35 @@ class ReplicateInput:
             _validate_seeds(self.seeds)
 
     @classmethod
-    def read(cls, data):
-        return cls(**{**data, "positions": _read_positions(data.get("positions")),
+    def read(cls, data, *, plates=None):
+        return cls(**{**data, "positions": _read_positions(data.get("positions"), plates),
                       "seeds": tuple(data["seeds"]) if data.get("seeds") is not None else None})
+
+
+@dataclass(frozen=True, kw_only=True)
+class CellInsertion:
+    """Introduce the ordered cells from a named plate or a native positions CSV."""
+
+    time_min: float
+    positions: str | CellPlate
+
+    def __post_init__(self):
+        if type(self.time_min) not in (int, float) or not math.isfinite(self.time_min) or self.time_min < 0:
+            raise ValueError("Insertion time_min must be finite and nonnegative")
+        if isinstance(self.positions, CellPlate):
+            if not self.positions.cells:
+                raise ValueError("A scheduled plate must contain cells")
+        elif not isinstance(self.positions, str) or not self.positions.strip():
+            raise ValueError("A scheduled insertion needs a named plate or a positions CSV")
+
+    @classmethod
+    def read(cls, data, *, plates=None):
+        return cls(**{**data, "positions": plate_input(data["positions"], plates)})
+
+    def settings(self):
+        if isinstance(self.positions, CellPlate):
+            return {"time": self.time_min, **asdict(self.positions)}
+        return {"time": self.time_min, "positions": self.positions}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -126,12 +164,13 @@ class WellProtocol:
     evidence: Evidence
     initial_nM: Mapping[str, float] | None = None
     replicate_inputs: Mapping[str, ReplicateInput] = field(default_factory=dict)
-    positions: str | InlinePositions | None = None
+    positions: str | InlinePositions | CellPlate | AsynchronousPlate | None = None
     mesh_xy: tuple[int, int] = (1, 1)
     mixing: str = "vertically_mixed"
     gas_transfer: tuple[GasTransfer, ...] = ()
     founders: FounderPlan | None = None
     track_medium: bool = False
+    cell_insertions: tuple[CellInsertion, ...] | None = None
     plate_washes: tuple[PlateWash, ...] = ()
     plate_surface: PlateSurface | None = None
     liquid_events: tuple[LiquidEvent, ...] = ()
@@ -160,6 +199,9 @@ class WellProtocol:
             raise ValueError("Declare at most one gas transfer law per substrate")
         if self.plate_surface is not None and not isinstance(self.plate_surface, PlateSurface):
             raise ValueError("Expected PlateSurface")
+        if self.cell_insertions is not None and any(
+                not isinstance(event, CellInsertion) or event.time_min >= self.end_min for event in self.cell_insertions):
+            raise ValueError("Scheduled cell additions must occur before the protocol endpoint")
         if self.founders is not None and not isinstance(self.founders, FounderPlan):
             raise ValueError("Founder inputs must be a FounderPlan")
         if self.extracellular_chemistry is not None and not isinstance(self.extracellular_chemistry, ExtracellularChemistry):
@@ -213,8 +255,8 @@ class WellProtocol:
                 raise ValueError(f"{well.name} needs a matched zero-dose control and a dose for every assigned field")
 
     @classmethod
-    def read(cls, data):
-        return cls(**{**data, "positions": _read_positions(data.get("positions")),
+    def read(cls, data, *, plates=None):
+        return cls(**{**data, "positions": _read_positions(data.get("positions"), plates),
                       "volumes_ml": tuple(data["volumes_ml"]),
                       "mesh_xy": tuple(data.get("mesh_xy", (1, 1))),
                       "gas_transfer": tuple(GasTransfer(**x) for x in data.get("gas_transfer", ())),
@@ -228,8 +270,10 @@ class WellProtocol:
                       "plate_washes": tuple(PlateWash.read(x) for x in data.get("plate_washes", ())),
                       "exchanges": tuple(Exchange(**x) for x in data["exchanges"]),
                       "wells": tuple(Well(**x) for x in data["wells"]), "evidence": Evidence(**data["evidence"]),
+                      "cell_insertions": tuple(CellInsertion.read(x, plates=plates) for x in data["cell_insertions"])
+                      if data.get("cell_insertions") is not None else None,
                       "founders": FounderPlan.read(data["founders"]) if data.get("founders") is not None else None,
-                      "replicate_inputs": {name: ReplicateInput.read(value)
+                      "replicate_inputs": {name: ReplicateInput.read(value, plates=plates)
                                            for name, value in data.get("replicate_inputs", {}).items()}})
 
 
@@ -403,6 +447,9 @@ class WellStudy:
     observation: ObservationPlan
     seeds: tuple[int, ...]
     inventories: Mapping[str, str]
+    environment: Mapping | None = None
+    numerics: Mapping | None = None
+    pathways: Mapping = field(default_factory=dict)
     input_root: Path = Path(".")
     files: Mapping[str, str] = field(default_factory=dict)
     additional_profiles: tuple[Profile, ...] = ()
@@ -454,16 +501,21 @@ class WellStudy:
         if root != path.parent.resolve():
             files = {str(root / key): sha for key, sha in files.items()}
             protocol = data["protocol"]
-            for record in (protocol, *protocol["replicate_inputs"].values()):
+            for record in (protocol, *protocol["replicate_inputs"].values(), *protocol.get("cell_insertions", ())):
                 if isinstance(record.get("positions"), str):
                     record["positions"] = str(root / record["positions"])
             if founders := protocol.get("founders"):
                 if "table" in founders:
                     founders["table"] = str(root / founders["table"])
                 founders["scheduled_outputs"] = {str(root / k): v for k, v in founders["scheduled_outputs"].items()}
+            if environment := data.get("environment"):
+                _resolve_filename(environment.get("options", {}).get("initial_condition"), root)
+                for key in ("matrix", "vascular_supply"):
+                    _resolve_filename(environment.get(key), root, key="geometry")
             for profile in (data["cell"], data["compound"], data["condition"], *data["additional_profiles"]):
                 for insertion in profile["settings"].get("cell_insertions", ()):
-                    insertion["positions"] = str(root / insertion["positions"])
+                    if "positions" in insertion:
+                        insertion["positions"] = str(root / insertion["positions"])
         with path.open("x", encoding="utf-8") as stream:
             yaml.safe_dump({"schema_version": 1, **data, "input_sha256": files}, stream, sort_keys=False)
         return path
@@ -479,10 +531,15 @@ class WellStudy:
             source_file = path
         root = path.parent
         nodes = {}
-        data = read_input(source_file, nodes=nodes)
+        shared = {"plates": {}, "environment": None, "numerics": None, "pathways": None}
+        data = read_input(source_file, nodes=nodes, shared=shared)
+        plates = data.pop("plates", shared["plates"])
         data.pop("records", None)
-        if data.pop("schema_version") != 1:
-            raise ValueError("Unsupported study schema")
+        for section in ("environment", "numerics", "pathways"):
+            if shared[section] is not None:
+                data.setdefault(section, shared[section])
+        validate_config(data, "experiment", "study", source=str(source_file))
+        data.pop("schema_version")
         files = {path.name: fingerprint(path)}
         declared_hashes = data.pop("input_sha256", {})
         if not isinstance(declared_hashes, Mapping) or any(
@@ -500,11 +557,20 @@ class WellStudy:
                     return profile
                 files[doc] = fingerprint(root / doc)
                 doc = read_input(root / doc)
-            return Profile.read(doc, source=source, nodes=nodes) if parser == Profile.read else parser(doc)
+            if parser == Profile.read:
+                return Profile.read(doc, source=source, nodes=nodes)
+            if parser == WellProtocol.read:
+                validate_config(doc, "experiment", "WellProtocol", source=source)
+                return parser(doc, plates=plates)
+            validate_config(doc, "experiment", "ObservationPlan", source=source)
+            return parser(doc)
 
         for key, parser in (("protocol", WellProtocol.read), ("cell", Profile.read), ("compound", Profile.read),
                             ("condition", Profile.read), ("observation", ObservationPlan.read)):
-            data[key] = document(data[key], parser, key)
+            try:
+                data[key] = document(data[key], parser, key)
+            except (KeyError, TypeError, ValueError) as error:
+                raise ValueError(f"{source_file} ({key}): {error}") from error
         extra = data.pop("additional_profiles", [])
         if not isinstance(extra, list):
             raise ValueError("additional_profiles must be a list of profile files or records")
@@ -514,6 +580,17 @@ class WellStudy:
 
     def __post_init__(self):
         _validate_seeds(self.seeds)
+        if self.environment is not None:
+            validate_config(self.environment, "experiment", "environment", source="environment")
+        if self.numerics is not None:
+            numerical_settings(self.numerics)
+        validate_config(self.pathways, "experiment", "pathways", source="pathways")
+        if self.pathways:
+            declared = {cell["name"] for profile in (self.cell, self.compound, self.condition, *self.additional_profiles)
+                        for cell in profile.settings.get("cell_definitions", ())}
+            if unknown := self.pathways.keys() - declared:
+                paths = ", ".join(f"pathways.{name}" for name in sorted(unknown))
+                raise ValueError(f"{paths}: undeclared cell type")
         if set(self.observation.holdouts) - {w.name for w in self.protocol.wells}:
             raise ValueError("Unknown reserved well")
         if self.protocol.plate_washes and self.observation.carry_exchange_cells:
@@ -531,13 +608,15 @@ class WellStudy:
         for name, checksum in files.items():
             if fingerprint(self.input_root / name) != checksum:
                 raise ValueError(f"Study input changed after loading: {name}")
-        sources = {self.protocol.positions}
-        sources.update(record.positions for record in self.protocol.replicate_inputs.values())
+        sources = (self.protocol.positions, *(record.positions for record in self.protocol.replicate_inputs.values()))
         positions_names = {source for source in sources if isinstance(source, str)}
         for source in sources:
             if isinstance(source, InlinePositions):
                 with io.StringIO(source.csv_data) as stream:
                     self._validate_plate_rows(stream)
+            elif isinstance(source, CellPlate) and len(source.cells) != self.protocol.plated_cells:
+                raise ValueError(f"Plate for {self.protocol.name!r} has {len(source.cells)} cells, "
+                                 f"but protocol.plated_cells is {self.protocol.plated_cells}")
         names = set(positions_names)
         scheduled_names = set()
         if self.protocol.founders is not None:
@@ -565,7 +644,19 @@ class WellStudy:
     def resolve(self):
         p, plan = self.protocol, self.observation
         files = self._inputs()
-        profiles = resolve_profiles(self.cell, self.compound, self.condition, *self.additional_profiles)
+        setup = []
+        for name, raw, lower in (("environment", self.environment, environment_settings),
+                                 ("numerics", self.numerics, numerical_settings)):
+            if raw is not None:
+                setup.append(Profile(name=f"experiment-{name}", revision=p.revision, evidence=p.evidence,
+                                     settings=lower(raw), parameters={}))
+        pathways = (Profile(
+            name=name, scope=cell_type, revision=self.cell.revision, evidence=self.cell.evidence, parameters={},
+            settings={"cell_definitions": [{"name": cell_type,
+                       "phenotype": {"intracellular_chemistry": chemistry}}]},
+            origin=f"pathways.{cell_type}.{name}",
+        ) for cell_type, group in self.pathways.items() for name, chemistry in group.items())
+        profiles = resolve_profiles(*setup, self.cell, *pathways, self.compound, self.condition, *self.additional_profiles)
         combinations = ((profile, volume) for profile in profiles for volume in p.volumes_ml)
         for variant, ((settings, coverage), volume) in enumerate(combinations):
             overall = settings["overall"]
@@ -610,9 +701,14 @@ class WellStudy:
                     raise ValueError(f"Supply concentration units and a closed domain for {k}")
                 if k in self.inventories and float(v.get("physical_parameter_set", {}).get("decay_rate", 0)):
                     raise ValueError("Resolve clearance as a measured sink for inventoried compounds")
+            if p.cell_insertions is not None:
+                if "cell_insertions" in settings:
+                    raise ValueError("Use protocol.cell_insertions or a legacy model schedule as the sole insertion source")
+                if p.cell_insertions:
+                    settings["cell_insertions"] = [event.settings() for event in p.cell_insertions]
             for insertion in settings.get("cell_insertions", ()):
-                name = insertion["positions"]
-                files[name] = fingerprint(self.input_root / name)
+                if name := insertion.get("positions"):
+                    files[name] = fingerprint(self.input_root / name)
             if p.founders is not None:
                 founders = self._validate_founder_fields(settings, p.founders)
             side = math.sqrt(p.area_um2)
@@ -630,14 +726,23 @@ class WellStudy:
                             z_min=-depth/2, z_max=depth/2, dx=extent_x/p.mesh_xy[0], dy=extent_y/p.mesh_xy[1],
                             dz=depth, use_2d=True)
             replicate_inputs = {}
+            generated = {}
             founder_receipts = {}
             replicate_names = {well.replicate for well in p.wells}
             for replicate in sorted(replicate_names):
                 override = p.replicate_inputs.get(replicate)
                 positions = override.positions if override and override.positions is not None else p.positions
+                if isinstance(positions, AsynchronousPlate):
+                    if id(positions) not in generated:
+                        generated[id(positions)] = positions.materialize(p, settings)
+                    positions = generated[id(positions)]
                 seeds = override.seeds if override and override.seeds is not None else self.seeds
-                plating_sha256 = (hashlib.sha256(positions.csv_data.encode("utf-8")).hexdigest()
-                                  if isinstance(positions, InlinePositions) else files.get(positions))
+                if isinstance(positions, CellPlate):
+                    plating_sha256 = digest(canonical(asdict(positions)).encode())
+                elif isinstance(positions, InlinePositions):
+                    plating_sha256 = digest(positions.csv_data.encode())
+                else:
+                    plating_sha256 = files.get(positions)
                 founder_receipt = None
                 if p.founders is not None and positions is not None:
                     output = p.founders.output
@@ -667,7 +772,9 @@ class WellStudy:
                                     for source, output in p.founders.scheduled_outputs.items()}
                 observed_sources = set()
                 for insertion in settings.get("cell_insertions", ()):
-                    source_path = insertion["positions"]
+                    source_path = insertion.get("positions")
+                    if source_path is None:
+                        continue
                     source_identity = str((self.input_root / source_path).resolve())
                     if source_identity not in source_to_output:
                         continue
@@ -705,6 +812,8 @@ class WellStudy:
                                   track_lineage=True, seed=seed, plate_washes=p.plate_washes or None,
                                   plate_surface=p.plate_surface)
                     for insertion in model.settings.get("cell_insertions", ()):
+                        if "positions" not in insertion:
+                            continue
                         source_identity = str((self.input_root / insertion["positions"]).resolve())
                         replacement_path = scheduled_paths_by_replicate.get(well.replicate, {}).get(source_identity)
                         if replacement_path is not None:
@@ -771,7 +880,7 @@ class WellStudy:
                     evidence = dict(coverage)
                     if any(x.evidence.status not in {"measured", "derived"} for x in (p, plan)):
                         evidence["status"] = "open"
-                    source = "inline" if isinstance(positions, InlinePositions) else positions
+                    source = "inline" if isinstance(positions, (InlinePositions, CellPlate)) else positions
                     yield ResolvedWell(model, well, volume, variant, seed, source, plated_cells, plating_sha256,
                                        evidence, dict(files), tuple(founder_receipts[well.replicate]))
 

@@ -62,11 +62,9 @@ cell_definitions:
         death: retain
 initial_conditions:
   cell_positions:
-    type: csv
     enabled: true
-    csv_data: |
-      x,y,z,type
-      25,50,0,suspended
-      75,50,0,bound
+    cells:
+      - {position_um: [25, 50, 0], cell_type: suspended}
+      - {position_um: [75, 50, 0], cell_type: bound}
 user_parameters:
   number_of_cells: {type: int, value: 0}

@@ -82,6 +82,51 @@ using namespace BioFVM;
 
 namespace PhysiCell
 {
+bool is_initial_measurement(std::string_view label)
+{
+    return label == "plate_area_um2" || label == "plate_gap_um" || label == "plate_attached" ||
+           label.starts_with("pool_fmol.") || label == "replication_fraction" || label == "dna_lesions" || label.starts_with("dna_lesions.") ||
+           label == "chromosome_units" || label == "unattached_units" || label == "merotelic_units" ||
+           label == "dna_nucleotide_fmol" || label == "dna_analog_fmol";
+}
+
+std::optional<int> initial_cell_behavior(std::string_view label, const Signal_Behavior& signals)
+{
+    if (label == "volume") return initial_volume;
+    if (label == "phase_index") return initial_phase_index;
+    if (label == "phase_elapsed") return initial_phase_elapsed;
+    if (is_initial_measurement(label)) return initial_chemistry;
+    if (const auto behavior = signals.find_behavior_index(label); behavior >= 0)
+        return behavior;
+    return std::nullopt;
+}
+
+static void load_named_cells(const std::vector<Initial_Cell_Record>& cells, const Cell_Definitions& definitions,
+                             const Signal_Behavior& signals, const Initial_Cell_Loader& loader)
+{
+    loader.reserve(cells.size());
+    for (const auto& cell : cells)
+    {
+        auto* definition = definitions.find_loaded(cell.cell_type);
+        if (!definition)
+            throw std::invalid_argument("Unknown initial cell type " + cell.cell_type +
+                                        " in row " + std::to_string(loader.size() + 1));
+        const auto slot = loader.size();
+        loader.append(*definition, cell.position);
+        for (const auto& [label, value] : cell.overrides)
+        {
+            const auto behavior = initial_cell_behavior(label, signals);
+            if (!behavior)
+                throw std::invalid_argument("Unknown initial cell behavior " + label +
+                                            " in row " + std::to_string(slot + 1));
+            if (*behavior == initial_volume && (value <= 0 || value > largest_real || !std::isnormal(real(value))))
+                throw std::invalid_argument("Cell volume_um3 must be positive and representable in row " +
+                                            std::to_string(slot + 1));
+            loader.set(slot, *behavior, value, label);
+        }
+    }
+}
+
 std::pair<double, double> normal_sampling_interval(const Initial_Distribution& distribution)
 {
     const bool logarithmic = distribution.kind != Distribution_Kind::normal;
@@ -273,7 +318,9 @@ void load_initial_tissue(const Initial_Tissue& tissue, const Cell_Definitions& d
 		}
 	}
 
-	if (tissue.positions_csv)
+	if (tissue.named_cells)
+		load_named_cells(*tissue.named_cells, definitions, signals, loader);
+	else if (tissue.positions_csv)
 	{
 		std::istringstream csv(*tissue.positions_csv);
 		load_initial_cells_csv(csv, "initial_conditions.cell_positions.csv_data", signals, definitions, loader);

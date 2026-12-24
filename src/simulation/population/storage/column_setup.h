@@ -214,8 +214,10 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     if (!initial.metabolism.membrane.empty())
     {
         p.membrane_parameters.upload(initial.metabolism.membrane);
+        if (!initial.metabolism.membrane_carriers.empty())
+            p.membrane_carriers.upload(initial.metabolism.membrane_carriers);
         view.intracellular = {columns.allocate<real>(slots, false, view.substrates_count), p.membrane_parameters.data(),
-                              view.substrates_count};
+                              view.substrates_count, p.membrane_carriers.data()};
         p.membrane_lysis_release = std::any_of(initial.metabolism.membrane.begin(), initial.metabolism.membrane.end(),
             [](const auto& parameters) { return parameters.release > 0; });
         p.membrane_layout = initial.metabolism.membrane;

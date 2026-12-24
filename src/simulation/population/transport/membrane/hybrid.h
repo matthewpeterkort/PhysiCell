@@ -165,7 +165,13 @@ struct hybrid_membrane_solver
             k.max_rate + memory * (k.hypoxic_max_rate - k.max_rate);
         if (!(vmax > 0) && !(membrane.exchanges()))
             return false;
-        if (membrane.capacity > 0)
+        if (membrane.carrier_count > 0)
+        {
+            auto competitor = [&](unsigned int field) { return voxel_fields[voxel_stride * field]; };
+            ev = primitives::multi_carrier_exchange_step(pools.available(slot, substrate), cell.total_volume,
+                membrane, pools.carriers + membrane.carrier_first, dt, guess, competitor);
+        }
+        else if (membrane.capacity > 0)
         {
             const real competitor = membrane.competitor_half > 0 ?
                 voxel_fields[voxel_stride * membrane.competitor] : real(0);

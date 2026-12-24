@@ -11,6 +11,7 @@ import numpy as np
 import pytest
 import yaml
 from physicell import (
+    CellPlate,
     DNADamage,
     InitialConditions,
     IntracellularChemistry,
@@ -1355,7 +1356,7 @@ def test_synthetic_mediator_from_finite_precursor_to_receiver(tmp_path):
 def test_reversible_carrier_shares_one_voxel_and_washes_out(tmp_path):
     from physicell import MembraneExchange, Metabolism, ReversibleCarrier
 
-    def run(label, capacity, competitor):
+    def run(label, capacity, competitor, *, secondary=None):
         settings = _finite_fork_settings()
         medium = settings["microenvironment_setup"]["substrates"]
         medium[0]["initial_condition"] = 0.01
@@ -1367,10 +1368,13 @@ def test_reversible_carrier_shares_one_voxel_and_washes_out(tmp_path):
         plate.write_text("x,y,z,type\n-10,0,0,cancer\n10,0,0,cancer\n")
         settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, filename=str(plate))
         phenotype = settings["cell_definitions"][0]["phenotype"]
+        primary = ReversibleCarrier(capacity_fmol_per_min=capacity, half_mM=0.01,
+                                    competitor="competitor", competitor_half_mM=0.001)
+        carriers = {"carrier": primary} if secondary is None else {"carriers": {
+            "primary": primary, "secondary": ReversibleCarrier(capacity_fmol_per_min=secondary, half_mM=0.02),
+        }}
         phenotype["metabolism"] = Metabolism(uptake=(), membrane=[MembraneExchange(
-            substrate="compound", transport_only=True, kin=0, kout=0,
-            carrier=ReversibleCarrier(capacity_fmol_per_min=capacity, half_mM=0.01,
-                                      competitor="competitor", competitor_half_mM=0.001))])._settings()
+            substrate="compound", transport_only=True, kin=0, kout=0, **carriers)])._settings()
         path = tmp_path / (label + ".yaml")
         write_model(settings, path)
         frames = _run(path, tmp_path / label)
@@ -1387,6 +1391,21 @@ def test_reversible_carrier_shares_one_voxel_and_washes_out(tmp_path):
     assert run("competitive", 0.01, 0.1)[0] < open_pool
     assert run("disabled", 0, 0) == (0, 0)
     assert run("limiting", 100, 0)[0] > 0
+    assert run("named-primary", 0.01, 0, secondary=0) == (open_pool, washed)
+    assert run("named-disabled", 0, 0, secondary=0) == (0, 0)
+    secondary_only = run("secondary-only", 0, 0, secondary=0.01)[0]
+    both_pool, both_washed = run("both", 0.01, 0, secondary=0.01)
+    assert both_pool > max(open_pool, secondary_only)
+    assert 0 <= both_washed < both_pool
+    assert secondary_only < run("both-competitive", 0.01, 0.1, secondary=0.01)[0] < both_pool
+    invalid = read_model(tmp_path / "both.yaml")
+    membrane, = invalid["cell_definitions"][0]["phenotype"]["metabolism"]["membrane"]
+    membrane["carrier"] = membrane["carriers"]["primary"]
+    path = tmp_path / "mixed-carrier-syntax.yaml"
+    write_model(invalid, path)
+    result = launch(ROOT / "project_gpu", "--validate", path, timeout=60)
+    assert result.returncode == 1
+    assert "Use either carrier or named carriers" in result.stderr
 
 
 @pytest.mark.gpu
@@ -1490,8 +1509,9 @@ def test_damage_response_pulse_preserves_common_history_and_replays(tmp_path):
 
     model = damage_response_model()
     plate = tmp_path / "single.csv"
-    positions = model.settings["initial_conditions"]["cell_positions"]["csv_data"]
-    with io.StringIO(positions) as src, plate.open("w") as dst:
+    positions = model.settings["initial_conditions"]["cell_positions"]
+    seed_cells = CellPlate(cells=positions["cells"], defaults=positions.get("defaults", {}))
+    with io.StringIO(seed_cells.csv_text()) as src, plate.open("w") as dst:
         rows = csv.DictReader(src)
         writer = csv.DictWriter(dst, rows.fieldnames)
         writer.writeheader()

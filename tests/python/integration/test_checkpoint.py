@@ -534,18 +534,20 @@ def test_scheduled_volume_overrides_live_volume_and_targets(tmp_path):
         assert values[by_id[2]] / values[by_id[0]] == pytest.approx(default_volume / 1200)
 
 
-def test_scheduled_volume_matches_initial_csv_override(tmp_path):
+def test_scheduled_named_plate_matches_initial_csv_override(tmp_path):
     model = model_for(tmp_path, "empty")
     data = read_model(model)
     data["overall"].update(max_time="0.01", dt_phenotype="0.1", dt_mechanics="0.1")
     initial = tmp_path / "initial-volume.csv"
     initial.write_text("x,y,z,type,volume\n10,30,0,tumor,1400\n")
-    dose = tmp_path / "scheduled-volume.csv"
-    dose.write_text("x,y,z,type,volume\n50,30,0,tumor,1400\n")
     data["initial_conditions"]["cell_positions"].update(
         enabled="true", folder=str(tmp_path), filename=initial.name
     )
-    data["cell_insertions"] = [{"time": "0", "positions": str(dose)}]
+    data["cell_insertions"] = [{
+        "time": 0,
+        "defaults": {"cell_type": "tumor"},
+        "cells": [{"position_um": [50, 30, 0], "volume_um3": 1400}],
+    }]
     write_model(data, model)
 
     output = tmp_path / "volume-parity"

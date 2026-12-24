@@ -77,9 +77,16 @@ from .config import (
 )
 from .extracellular import ExtracellularChemistry, ExtracellularConversion, MobileBinding, SurfaceBinding
 from .fluid import LiquidEvent, LiquidFlow, SurfaceGas, WellFluid
-from .founders import FounderField, FounderMaterialization, FounderPlan, materialize_founder_csv
+from .founders import (
+    AsynchronousPlate,
+    FounderField,
+    FounderMaterialization,
+    FounderPlan,
+    materialize_founder_csv,
+)
 from .model import CellType, Domain, Model, Substrate, TimeSettings
 from .plate import BasalTraction, CellSpreading, LiveExtrusion, PlateAttachment, PlateSurface, PlateWash
+from .plating import CellPlate
 from .protein import (
     ATPCoupling,
     CountedProtein,
@@ -109,6 +116,7 @@ __all__ = [
     "CarbonReaction",
     "CarbonSpecies",
     "CarbonTerm",
+    "CellPlate",
     "CellType",
     "Chemotaxis",
     "ContactGuidance",
@@ -124,6 +132,7 @@ __all__ = [
     "Domain",
     "ExpressionCapacity",
     "FiberMatrix",
+    "AsynchronousPlate",
     "FounderField",
     "FounderMaterialization",
     "FounderPlan",

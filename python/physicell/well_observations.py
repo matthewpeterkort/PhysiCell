@@ -78,15 +78,15 @@ def touching_counts(positions, radii, half_heights=None):
     return counts
 
 
-def _views(frame, plan):
-    yield "well", np.ones(frame.cell_count, dtype=bool)
+def _views(frame, plan, present=None):
+    yield "well", np.ones(frame.cell_count, dtype=bool) if present is None else present
     if plan.fields:
         pos = frame.cell_column("position") if frame.cell_count else np.empty((0, 3))
         for field in plan.fields:
-            yield field.name, field.select(frame, pos)
+            yield field.name, field.select(frame, pos, present=present)
 
 
-def _frame_contacts(frame):
+def _frame_contacts(frame, present=None):
     try:
         radii = frame.cell_column("mechanical_radius_um")
     except KeyError:
@@ -95,7 +95,13 @@ def _frame_contacts(frame):
         half_heights = frame.cell_column("plate_half_height_um")
     except KeyError:
         half_heights = None
-    return touching_counts(frame.cell_column("position"), radii, half_heights)
+    positions = frame.cell_column("position")
+    if present is None:
+        return touching_counts(positions, radii, half_heights)
+    counts = np.zeros(frame.cell_count, dtype=np.int64)
+    counts[present] = touching_counts(positions[present], radii[present],
+                                      half_heights[present] if half_heights is not None else None)
+    return counts
 
 
 def projected_density(frame, field, ids, selected, *, pixel_um, radius_um, contacts=None):
@@ -328,10 +334,13 @@ def _select_sampled_rows(study, case, plan, predictions, receipts):
                 row = _blank_sample(_identity(case), time, elapsed, name, side)
                 matches = receipt_times.get(round(time, 7), ())
                 before = available.get((round(time, 7), name))
-                if plan.carry_exchange_cells and matches and before is not None:
-                    row.update(before, exchange_side=side, cells_carried=True)
+                if matches and before is not None:
+                    if before.get("exchange_side") == "post_exchange":
+                        row.update(before)
+                    elif plan.carry_exchange_cells:
+                        row.update(before, exchange_side=side, cells_carried=True)
                 for receipt in matches:
-                    volume = case.volume_ml
+                    volume = receipt.get("after_ml", case.volume_ml)
                     post_fmol = receipt.get("committed_fmol", receipt["retained_fmol"] + receipt["incoming_fmol"])
                     row[receipt["substrate"] + "_nM"] = post_fmol / (1000 * volume)
                 row["bath_derived"] = bool(matches)
@@ -431,12 +440,22 @@ def observe_well(study, case, directory, frames):
             flux_rows.extend(dict(time_min=t, resident_cells=frame.cell_count, reaction=name, **values)
                              for name, values in frame.flux_totals().items())
         material = bath.sample(frame, t)
-        if wash:
-            wash.sample(t, history, bath)
+        census = wash.sample(t, history, bath) if wash else None
         for compartment, amounts in material.items():
             material_rows.extend({"time_min": t, "compartment": compartment, "quantity": name, "fmol": amount}
                                  for name, amount in amounts.items())
         since_dose = t - study.protocol.treatment_min
+        side = _exchange_side(plan, since_dose) if sampled else "pre_exchange"
+        present = None
+        if census is not None and side == "post_exchange":
+            # The native frame precedes withdrawal. Reproject retained cells so
+            # discarded nuclei cannot obscure their neighbors in the new image.
+            if len(census) != len(ids):
+                raise ValueError(f"Post-exchange image at {t:g} min needs positions for same-time insertions")
+            if not bath.receipts or not math.isclose(bath.receipts[-1]["time_min"], t, abs_tol=1e-7):
+                raise ValueError(f"Missing medium receipt for post-exchange image at {t:g} min")
+            present = np.fromiter((census[history.current[int(i)].key]["discarded"] == "0" for i in ids),
+                                  dtype=bool, count=len(ids))
         eligible = ~np.isin(ids, plan.excluded_ids) if plan.excluded_ids else np.ones(len(ids), dtype=bool)
         detected = dead.copy()
         if plan.death_lag_min:
@@ -462,8 +481,14 @@ def observe_well(study, case, directory, frames):
                 life = history.current[int(cell)]
                 if life.start == t and life.parent is not None:
                     newborn_loci[life.key] = float(count)
-        contacts = _frame_contacts(frame) if plan.density and plan.fields and frame.cell_count else None
-        for field, selected in _views(frame, plan):
+        pre_counts = {}
+        if present is not None:
+            if abs(since_dose) < 1e-7 and plan.baseline_rule == "treatment_pre":
+                counted = eligible if plan.count_denominator == "visible_nuclei" else eligible & ~dead
+                pre_counts = {field: int((mask & counted).sum()) for field, mask in _views(frame, plan)}
+            reconciled = history.reconcile(t, ids[present], dead[present], after_exchange=True)
+        contacts = _frame_contacts(frame, present) if plan.density and plan.fields and frame.cell_count else None
+        for field, selected in _views(frame, plan, present):
             if field != "well":
                 if plan.density:
                     for reading in projected_density(frame, fields[field], ids, selected, contacts=contacts, **plan.density):
@@ -480,7 +505,7 @@ def observe_well(study, case, directory, frames):
                                      for i, g in sorted(keys))
                 elapsed = t - study.protocol.treatment_min
                 if sampled and elapsed >= -1e-7 and _sample_is_requested(plan, elapsed) and (
-                    _exchange_side(plan, elapsed) == "pre_exchange" or
+                    side == "pre_exchange" or present is not None or
                     (plan.carry_exchange_cells and bath.receipts and bath.receipts[-1]["time_min"] == t)
                 ):
                     calls = {int(cell): phase_calls[int(cell)] for cell in ids[selected] if int(cell) in phase_calls}
@@ -502,7 +527,7 @@ def observe_well(study, case, directory, frames):
             invalid = int((selected & eligible & ~readings["valid"]).sum()) if plan.reporter else 0
             count_value = count if plan.count_denominator == "live_cells" else visible_nuclei
             if sampled and abs(since_dose) < 1e-7:
-                baseline[field] = count_value
+                baseline[field] = pre_counts.get(field, count_value)
             if sampled and plan.baseline_rule == "pre_dose_mean" and t < study.protocol.treatment_min:
                 baseline_sum[field] += count_value
                 baseline_n[field] += 1
@@ -516,7 +541,8 @@ def observe_well(study, case, directory, frames):
             if sampled:
                 phase_denominator = {"live_cells": count, "visible_nuclei": visible_nuclei,
                                      "classified_nuclei": classified}[plan.phase_denominator]
-                row.update({"available": True, "exchange_side": "pre_exchange", "bath_derived": False,
+                row.update({"available": True, "exchange_side": side if present is not None else "pre_exchange",
+                            "bath_derived": False,
                             "cells_carried": False,
                             "visible_nuclei": visible_nuclei, "classified_nuclei": classified,
                             "invalid_readings": invalid, "count_denominator": plan.count_denominator,

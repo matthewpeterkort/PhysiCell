@@ -3,9 +3,10 @@
 The [paired well study](../examples/flat_well/study.yaml) defines the whole
 experiment in one YAML file. It lists the wells and schedule under
 `protocol`, readouts under `observation`, and sweep values under
-`condition.parameters`. The `cell` and `compound` sections contain
-named species, reactions and transport entries. The CSV supplies starting
-positions. The coefficients are synthetic.
+`condition.parameters`. Use `environment` for extracellular fields,
+`numerics` for time steps, `plates` for cell positions and initial state,
+and `pathways` for named groups of intracellular mechanisms. The coefficients
+in the paired study are synthetic.
 
 Use the [paired study](../examples/flat_well/study.yaml) for a single
 protocol, or select a study set below. The shared CLI accepts YAML files.
@@ -14,6 +15,7 @@ The [input reference](settings-reference.md) covers individual mechanisms.
 | File | What varies |
 | --- | --- |
 | [Drug pilot](../examples/flat_well/profiles/pilot/experiment.yaml#gemcitabine), [second compound](../examples/flat_well/profiles/pilot/experiment.yaml#palbociclib), [damage](../examples/flat_well/profiles/pilot/experiment.yaml#damage) | Single studies with fixed 64-cell plates |
+| [AU565 gemcitabine dose series](../examples/flat_well/profiles/pilot/experiment.yaml#au565-gemcitabine-series) | Eight published dose levels and three replicate seeds at either 64 or 25,000 starting cells |
 | [Renewal](../examples/flat_well/profiles/renewal/experiment.yaml#paired), [generations](../examples/flat_well/profiles/renewal/experiment.yaml#generation) | Protein and precursor supply |
 | [Controls](../examples/flat_well/study.yaml#controls) | Drug transport, activation, replication and death |
 | [Baseline](../examples/flat_well/study.yaml#baseline-experiment) | Vehicle handling, density, depth and seeds |
@@ -22,10 +24,86 @@ The [input reference](settings-reference.md) covers individual mechanisms.
 | [G1 reentry](../examples/flat_well/study.yaml#reentry_study), [rechallenge](../examples/flat_well/study.yaml#rechallenge) | Timing and duration of exposure |
 | [Spindle licensing](../examples/flat_well/study.yaml#spindle_licensing) | Attachment, chromosome errors and cytokinesis |
 
-A file that starts with `domain` or contains `cell_definitions` at the root
-is a native model. Pass it directly to the executable. The native regression models, recipes and test overlays live in
-[`tests/fixtures/wells`](../tests/fixtures/wells). Each runnable experiment
-supplies its own model and protocol settings.
+Edit the experiment YAML when setting up a study. The study runner resolves
+each well and seed to a native model YAML with `domain` and
+`cell_definitions` at its root. Pass that model directly to the executable
+to reproduce the case. Native regression models and recipes live in
+[`tests/fixtures/wells`](../tests/fixtures/wells).
+
+## Define the environment and pathways
+
+`environment.substrates` lists the fields in solver order, with their
+concentration units, starting concentrations, diffusivities in µm²/min and
+decay rates in 1/min. The optional `options`, `buffer_model`, `matrix` and
+`vascular_supply` blocks use the [native field settings](settings-reference.md).
+An arm can replace the environment in full. A profile can patch individual
+fields through its own `environment` section and the usual `replaces` paths.
+
+```yaml
+numerics: {diffusion_step_min: 1, mechanics_step_min: 1, phenotype_step_min: 1}
+pathways:
+  epithelial:
+    precursor-turnover:
+      reactions:
+        - name: precursor_conversion
+          law: first_order
+          driver: precursor
+          rate: {parameter: conversion_rate, units: 1/min}
+          reactants: {precursor: 1}
+          products: {product: 1}
+```
+
+An arm may override individual time steps. In `pathways`, the first key
+selects the cell type and the second names the pathway. Each group accepts
+intracellular chemistry settings such as species, reactions and transport.
+Declaring a group activates it for that cell type. Groups share the cell’s
+intracellular pools and must agree on ownership of each setting. Declare
+referenced parameters such as `conversion_rate` under `condition.parameters`.
+The paired study groups seven existing reactions under
+`pathways.epithelial.mitochondrial-apoptosis`.
+
+For a file with named records, top-level `environment`, `numerics` and
+`pathways` supply defaults for the studies in that file. A record can
+replace any of these sections.
+
+## Resolve the AU565 dose series
+
+```sh
+PYTHONPATH=python python -m physicell validate \
+  examples/flat_well/profiles/pilot/experiment.yaml#au565-gemcitabine-series --arm pilot
+```
+
+Choose an arm in the same experiment file. Each seed is shared by its
+vehicle and treated wells. The seeds measure simulation variability.
+The observed biological replicates are separate experimental units.
+
+| Arm | Wells | Use |
+| --- | --- | --- |
+| `pilot` or `pilot-trio` | 64 cells, all 24 cases or three doses in replicate 1 | Check input wiring and output. |
+| `opening` or `template-load` | 25,000 cells, 0, 5 and 10 nM with three seeds for 12 h | Test the first divisions with the original or increased DNA template. |
+| `diagnostic` or `full` | 25,000 cells, three or eight doses with three seeds for 96 h | Run the original model through the 48 h refresh. |
+| `vehicle-fit` | 25,000 cells, three doses with three seeds | Evaluate a joint fit to two untreated replicates. |
+| `expanded` | 25,000 cells, three doses with three seeds | Test the additional signaling, synthesis, drug metabolism and replication hypotheses together. |
+
+For the larger wells, `protocol.positions.distribution: asynchronous`
+samples a synthetic starting plate in a 0.8 mL disk. Change `g1_min` and
+`s_min` to vary the mixture of starting ages. Only the starting state
+uses these two times. Licensing and fork progression govern later cycles.
+The same generator is available as `physicell.AsynchronousPlate`.
+
+The simulator captures the native treatment frame before withdrawal.
+For the first image, `observation.exchange_sides: {'0': post_exchange}`
+uses the wash census to remove discarded cells, projects the retained
+nuclei again, and reads the committed bath. The first usable image sets
+the denominator. A same-time cell insertion requires positions that the
+pre-exchange frame lacks. The observer rejects that combination. Raw
+material and population summaries keep the native frame timing.
+Field bounds, reporter calibration and kinetic inputs are provisional.
+[Published methods and data](https://www.nature.com/articles/s41467-023-39122-z)
+
+The [AU565 reproduction plan](au565-gemcitabine-execution-plan.md) defines
+the published readouts, comparison tolerances, and stages for closing
+the gap between the experiment and the simulator.
 
 ## Run a parameter grid without Python scripts
 
@@ -165,26 +243,68 @@ returns every condition, volume, parameter combination and seed. Each has a
 normal `Model` that can run through the CLI or bindings. The batch driver
 validates all resolved YAML with the same executable before starting any well.
 
+## Validate an experiment file
+
+```sh
+physicell validate examples/flat_well/study.yaml --all-records
+physicell validate 'examples/flat_well/study.yaml#neighborhood' --arm mixed-density-1-fixed-enabled --executable ./project_gpu
+```
+
+The first command checks every named record, every plate, and all resolved
+model inputs in the file. Standalone profile fragments receive schema checks.
+The second command narrows the check to one arm and adds native model
+validation during host setup. Add `--executable` to the whole-file command
+to check every resolved case against the engine. The runner performs this
+native check before starting a simulation.
+
+The example YAMLs link to the [experiment schema](../python/physicell/schemas/experiment-v1.schema.json)
+or the [native model schema](../python/physicell/schemas/model-v1.schema.json) for editor checks.
+The experiment schema includes protocols, partial arm overrides, observations,
+and [mechanism profiles](../python/physicell/schemas/profile-v1.schema.json).
+Profiles can use parameter references and `null` overrides. Each resolved
+model must supply the sections required by the native executable.
+
+The [plate schema](../python/physicell/schemas/plates-v1.schema.json) is
+shared by experiments and native models. The validator checks input shape
+while C++ setup resolves model references and checks numerical constraints.
+If you edit the plate schema or native settings keys, run
+`python scripts/generate_config_fields.py` to refresh the field tables.
+
+Use descriptive YAML anchor names for values shared by multiple records.
+
 ## Specify the cells at plating
 
-Put the starting plate in `protocol.positions.csv_data`. An external CSV
-path relative to the study also works. The first four columns must be
-`x,y,z,type`. Set `plated_cells` to the number of rows excluding the header.
-The [paired study](../examples/flat_well/study.yaml) also sets phase, elapsed
-time, molecular pools and replication state in its starting plate. Use
-`protocol.replicate_inputs` for separate plates or seed lists. For empirical founder sampling,
-`protocol.founders.table_csv` embeds the input table using the same columns
-as the external `table` option.
+Use named cell records for a starting plate. An experiment can define shared
+plates at the top level and select one by name in a protocol or replicate.
+A single-use plate can put `defaults` and `cells` directly under
+`protocol.positions`. The cell type is the only plate default. Omitted state
+fields use the cell definition. An explicit zero applies an override.
+
+```yaml
+plates:
+  starting-plate:
+    defaults: {cell_type: epithelial}
+    cells:
+      - {position_um: [20, 20, 0], phase_index: 0}
+      - {position_um: [80, 80, 0], phase_index: 1, pools_fmol: {dCTP: 0.08}}
+protocol:
+  plated_cells: 2
+  positions: {plate: starting-plate}
+```
+
+Use the same plate format for timed additions. An arm can clear the base
+schedule with `protocol.cell_insertions: []`.
 
 ```yaml
 protocol:
-  plated_cells: 2
-  positions:
-    csv_data: |
-      x,y,z,type
-      20,20,0,epithelial
-      80,80,0,epithelial
+  cell_insertions:
+    - {time_min: 60, positions: {plate: second-batch}}
 ```
+
+An external CSV path relative to the study is also accepted. The first four
+columns must be `x,y,z,type`. For empirical founder sampling,
+`protocol.founders.table_csv` embeds the donor table using the same columns
+as the external `table` option.
 
 ## Interpret the readouts
 

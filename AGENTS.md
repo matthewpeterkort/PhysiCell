@@ -21,7 +21,7 @@ Researchers must be able to change biology and assay assumptions without editing
 
 ## Upstream skills
 
-Project skills live under [`.agents/skills`](.agents/skills). Claude discovers the same skills through links in `.claude/skills`.
+Project skills live under [`.agents/skills`](.agents/skills).
 
 Run `git submodule update --init --recursive` after cloning or switching branches to check out the revisions pinned under `.agents/upstream`.
 

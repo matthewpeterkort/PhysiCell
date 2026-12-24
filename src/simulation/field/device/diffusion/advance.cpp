@@ -96,15 +96,15 @@ void restore_medium_schedule_cursor(gpu_field& field, std::size_t cursor)
     field.next_medium_change = cursor;
 }
 
-static double concentration_sum(const real* density, unsigned int voxels)
+static double concentration_sum(bath_concentration density, unsigned int voxels)
 {
     // Use a fixed summation order across backends. A host-result SYCL
     // reduction dropped lanes on short grids. Bound readback at 32 KiB.
     constexpr unsigned int lanes = 4096;
-    if (voxels <= lanes)
+    if (voxels <= lanes && !density.residual)
     {
         std::vector<real> values(voxels);
-        download_bytes(values.data(), density, voxels * sizeof(real));
+        download_bytes(values.data(), density.value, voxels * sizeof(real));
         return std::accumulate(values.begin(), values.end(), 0.0);
     }
     device_buffer<double> partial;
@@ -112,7 +112,7 @@ static double concentration_sum(const real* density, unsigned int voxels)
     auto* sums = partial.data();
     Kokkos::parallel_for("medium_receipt", RowRange(ExecutionSpace{}, 0, lanes), KOKKOS_LAMBDA(std::size_t lane) {
         double sum = 0;
-        for (auto i = lane; i < voxels; i += lanes) sum += density[i];
+        for (auto i = lane; i < voxels; i += lanes) sum += density.load(i);
         sums[lane] = sum;
     });
     std::vector<double> values(lanes);
@@ -121,10 +121,13 @@ static double concentration_sum(const real* density, unsigned int voxels)
 }
 
 static void transfer_liquid(const ExecutionSpace& space, std::size_t start, std::size_t end,
-                            real* density, real retained, real incoming)
+                            bath_concentration density, double retained, double incoming)
 {
     Kokkos::parallel_for("liquid_transfer", RowRange(space, start, end), KOKKOS_LAMBDA(std::size_t i) {
-        density[i] = retained * density[i] + incoming;
+        if (density.residual)
+            density.store(i, retained * density.load(i) + incoming);
+        else
+            density.value[i] = real(retained) * density.value[i] + real(incoming);
     });
 }
 
@@ -140,14 +143,17 @@ static void advance_liquid(gpu_field& field, const liquid_event& event, std::vec
     const auto count = field.p.nv;
     const auto blocks = (count - 1) / diffusion_block + 1;
     const auto sequence = medium_schedule_cursor(field);
+    const auto rounding = field.chemistry.roundoff(field.liquid.definition().chemistry.species.data());
     for (unsigned int s = 0; s < field.p.ns; ++s)
     {
-        auto* density = field.concentrations.data() + static_cast<std::size_t>(s) * count;
+        const auto density = rounding.field(field.concentrations.data(), s);
         const double before = receipts ? concentration_sum(density, count) : 0;
-        const real retained = real(update.retained_scale);
-        const real incoming = real(update.added_scale * event.incoming[s]);
+        const double retained = update.retained_scale;
+        const double incoming = update.added_scale * event.incoming[s];
+        // The reaction scratch and its residuals live on the primary device.
+        const auto scope = density.residual ? device_scope::primary : field.transport;
         if (retained != 1 || incoming != 0)
-            field.devices.dispatch(field.transport, blocks, [&](const ExecutionSpace& space, auto first, auto length) {
+            field.devices.dispatch(scope, blocks, [&](const ExecutionSpace& space, auto first, auto length) {
                 const auto start = static_cast<std::size_t>(first) * diffusion_block;
                 const auto end = std::min<std::size_t>(count, start + std::size_t(length) * diffusion_block);
                 transfer_liquid(space, start, end, density, retained, incoming);
@@ -175,7 +181,7 @@ void advance_medium_schedule(gpu_field& field, double step, std::vector<Medium_R
     {
         const auto change = schedule[next];
         auto* density = field.concentrations.data() + static_cast<std::size_t>(change.substrate) * field.p.nv;
-        const double before = receipts ? concentration_sum(density, field.p.nv) : 0;
+        const double before = receipts ? concentration_sum({density, nullptr}, field.p.nv) : 0;
         // Returning the sample to its original voxels leaves concentrations unchanged.
         if (change.action != Medium_Action::return_sample)
             field.devices.dispatch(field.transport, blocks, [&](const ExecutionSpace& space, auto first, auto count) {
@@ -187,7 +193,7 @@ void advance_medium_schedule(gpu_field& field, double step, std::vector<Medium_R
             });
         ++next;
         if (receipts)
-            receipts->push_back({next, change, field.p.nv, before, concentration_sum(density, field.p.nv)});
+            receipts->push_back({next, change, field.p.nv, before, concentration_sum({density, nullptr}, field.p.nv)});
     }
 }
 

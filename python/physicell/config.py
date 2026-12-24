@@ -11,6 +11,7 @@ from typing import Any, Literal
 from .biology import ContactGuidance, GrowthControl, HypoxiaResponse, Metabolism
 from .chemistry import IntracellularChemistry
 from .plate import CellSpreading, PlateAttachment
+from .plating import CellPlate
 from .protein import ProteinSynthesis
 
 _CYCLE_MODELS = {
@@ -315,7 +316,7 @@ class InitialConditions:
     """Set the generated cell count per type and optionally load a positions CSV."""
 
     cells_per_type: int | None = None
-    positions: str | PathLike[str] | InlinePositions | None = None
+    positions: str | PathLike[str] | InlinePositions | CellPlate | None = None
     load_positions: bool | None = None
 
 

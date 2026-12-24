@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 
+from ..config_schema import validate_config
 from ..study_profiles import Profile, compose, read_input
 from .sources import resolve_input
 
@@ -32,6 +33,8 @@ def assemble(path):
     nodes = {}
     spec = read_input(record, nodes=nodes)
     spec.pop("records", None)
+    spec.pop("plates", None)
+    validate_config(spec, "experiment", "composition", source=str(record))
     if set(spec) != {"profiles"} or not isinstance(spec["profiles"], list):
         raise ValueError("Expected an ordered profiles list")
     inputs = [Profile.read(item, source=str(path), nodes=nodes) if isinstance(item, Mapping) else item

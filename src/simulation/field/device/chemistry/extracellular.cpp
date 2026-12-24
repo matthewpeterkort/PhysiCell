@@ -126,10 +126,10 @@ struct local_bath
 void extracellular_chemistry::initialize(const gpu_solver_params& p)
 {
     const auto& plan = p.fluid.chemistry;
+    count = p.nv;
     if (!plan.enabled()) return;
     substeps = plan.substeps;
     plane = p.nx * p.ny;
-    count = p.nv;
     liquid_sites = static_cast<std::size_t>(p.fluid.floor.wet_columns ? p.fluid.floor.wet_columns : plane) * p.nz;
     species.upload(plan.species);
     binding.upload(plan.binding);
@@ -142,6 +142,11 @@ void extracellular_chemistry::initialize(const gpu_solver_params& p)
     surface.upload(wall);
     extent.reserve(checked_size(plan.channels.size(), count));
     if (extent.capacity()) fill_bytes(extent.data(), 0, extent.capacity() * sizeof(double));
+    if constexpr (sizeof(real) < sizeof(double))
+    {
+        residual.reserve(checked_size(plan.species.size(), count));
+        if (residual.capacity()) fill_bytes(residual.data(), 0, residual.capacity() * sizeof(float));
+    }
 
     // Bound scratch independent of grid size. Two species columns and
     // one request per process share a 4 MiB batch across all substeps.
@@ -159,6 +164,7 @@ void extracellular_chemistry::advance(real* values, well_section section, double
     auto* work = scratch.data();
     const auto stride = batch;
     const auto steps = substeps;
+    const auto rounding = roundoff();
     for (std::size_t base = 0; base < count; base += stride)
     {
         const auto n = std::min(count - base, stride);
@@ -170,14 +176,14 @@ void extracellular_chemistry::advance(real* values, well_section section, double
             for (std::size_t i = 0; i < program.species.size; ++i)
             {
                 const auto& s = program.species[i];
-                amount[i] = values[s.field * program.count + voxel] * volume / s.units_per_mM;
+                amount[i] = rounding.row(values, i).load(voxel) * volume / s.units_per_mM;
             }
             for (unsigned int step = 0; step < steps; ++step)
                 program.react(voxel, dt / steps, volume, amount);
             for (std::size_t i = 0; i < program.species.size; ++i)
             {
                 const auto& s = program.species[i];
-                values[s.field * program.count + voxel] = real(amount[i] * s.units_per_mM / volume);
+                rounding.row(values, i).store(voxel, amount[i] * s.units_per_mM / volume);
             }
         });
     }

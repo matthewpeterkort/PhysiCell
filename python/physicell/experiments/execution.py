@@ -185,9 +185,10 @@ class PreparedStudy:
             columns = list(dict.fromkeys(key for row in observations for key in row))
             table = directory / "predictions.csv"
             write_rows(table, observations, columns=columns)
-            checksums = {name: fingerprint(directory / name) for name in ("material.csv", "reconciliation.csv", "bath.csv")}
+            checksums = {path.name: fingerprint(path) for path in sorted(directory.glob("*.csv"))
+                         if path.name != "predictions.csv"}
             receipt = {"study_sha256": self.manifest_hash, "predictions_sha256": fingerprint(table),
-                       "tables": checksums, "performance": performance}
+                       "tables_version": 2, "tables": checksums, "performance": performance}
             (directory / "case.json").write_text(canonical(receipt), encoding="utf-8")
             if index is not None:
                 return

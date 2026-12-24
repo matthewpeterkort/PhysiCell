@@ -1,4 +1,42 @@
+# yaml-language-server: $schema=../../python/physicell/schemas/experiment-v1.schema.json
 # Synthetic paired well experiment. This file defines the model and experiment.
+environment:
+  substrates:
+    - name: mitogen
+      units: mM
+      initial_condition: 4.0e-05
+      physical_parameter_set:
+        diffusion_coefficient: 0
+        decay_rate: 0
+    - name: drug
+      units: mM
+      initial_condition: 0
+      physical_parameter_set:
+        diffusion_coefficient: 12000
+        decay_rate: 0
+numerics: {diffusion_step_min: 1, mechanics_step_min: 1, phenotype_step_min: 1}
+pathways:
+  epithelial:
+    mitochondrial-apoptosis:
+      reactions:
+        - name: BH3_induction
+          rate: 0.000005
+          products: {BH3: 1}
+          external: true
+          regulators: [{source: species, name: p53, effect: activate, half: 0.00002, units: mM, hill: 4}]
+        - {name: BH3_turnover, law: first_order, driver: BH3, rate: 0.02, reactants: {BH3: 1}, external: true}
+        - {name: sequester_BH3, law: mass_action, rate: 4000, reactants: {BH3: 1, BCL2: 1}, products: {BCL2_BH3: 1}}
+        - {name: release_BH3, law: first_order, driver: BCL2_BH3, rate: 0.002, reactants: {BCL2_BH3: 1}, products: {BCL2: 1, BH3: 1}}
+        - name: assemble_pore
+          law: first_order
+          driver: BAX
+          rate: 0.005
+          reactants: {BAX: 4}
+          products: {BAX_pore: 1}
+          regulators: [{source: species, name: BH3, effect: activate, half: 0.00001, units: mM, hill: 2}]
+        - {name: inhibit_C3, law: mass_action, rate: 4000, reactants: {active3: 1, XIAP: 1}, products: {XIAP_C3: 1}}
+        - {name: release_C3, law: first_order, driver: XIAP_C3, rate: 0.002, reactants: {XIAP_C3: 1}, products: {active3: 1, XIAP: 1}}
+
 schema_version: 1
 seeds: [17]
 inventories: {drug: drug}
@@ -15,13 +53,7 @@ protocol:
   area_um2: 10000
   volumes_ml: [0.000001]
   plated_cells: 4
-  positions: &plate-study_cells
-    csv_data: |
-      x,y,z,type,phase_index,phase_elapsed,pool_fmol.dCTP,replication_fraction,dna_nucleotide_fmol
-      30,30,0,epithelial,0,0,0.08,0,0
-      70,30,0,epithelial,1,60,0.10,0.10,0.41
-      30,70,0,epithelial,1,20,0.06,0.02,0.09
-      70,70,0,epithelial,3,35,0.08,0,4.085
+  positions: {plate: study-cells}
   treatment_min: 10
   end_min: 240
   exchanges:
@@ -102,14 +134,7 @@ cell:
     uncertainty: Biological values unknown
     conversion: fmol and whole-cell mM unless an explicit compartment fraction is supplied
   settings:
-    overall: {time_units: min, space_units: micron, dt_diffusion: 1, dt_phenotype: 1, dt_mechanics: 1}
     options: {virtual_wall_at_domain_edge: true, disable_automated_spring_adhesions: true}
-    microenvironment_setup:
-      substrates:
-        - name: mitogen
-          units: mM
-          initial_condition: 0.00004
-          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
     cell_definitions:
       - name: epithelial
         ID: 0
@@ -363,23 +388,6 @@ cell:
                 external: true
                 regulators: [{source: species, name: p53, effect: activate, half: 0.000012, units: mM, hill: 4}]
               - {name: p21_turnover, law: first_order, driver: p21, rate: 0.012, reactants: {p21: 1}, external: true}
-              - name: BH3_induction
-                rate: 0.000005
-                products: {BH3: 1}
-                external: true
-                regulators: [{source: species, name: p53, effect: activate, half: 0.00002, units: mM, hill: 4}]
-              - {name: BH3_turnover, law: first_order, driver: BH3, rate: 0.02, reactants: {BH3: 1}, external: true}
-              - {name: sequester_BH3, law: mass_action, rate: 4000, reactants: {BH3: 1, BCL2: 1}, products: {BCL2_BH3: 1}}
-              - {name: release_BH3, law: first_order, driver: BCL2_BH3, rate: 0.002, reactants: {BCL2_BH3: 1}, products: {BCL2: 1, BH3: 1}}
-              - name: assemble_pore
-                law: first_order
-                driver: BAX
-                rate: 0.005
-                reactants: {BAX: 4}
-                products: {BAX_pore: 1}
-                regulators: [{source: species, name: BH3, effect: activate, half: 0.00001, units: mM, hill: 2}]
-              - {name: inhibit_C3, law: mass_action, rate: 4000, reactants: {active3: 1, XIAP: 1}, products: {XIAP_C3: 1}}
-              - {name: release_C3, law: first_order, driver: XIAP_C3, rate: 0.002, reactants: {XIAP_C3: 1}, products: {active3: 1, XIAP: 1}}
 
 # Compound model. Named transport, species, and reaction entries extend the cell.
 compound:
@@ -393,12 +401,6 @@ compound:
     uncertainty: Route motivated by the literature, all coefficients and effective stoichiometries unmeasured
     conversion: Whole-cell amounts in fmol, concentrations in mM, time in minutes
   settings:
-    microenvironment_setup:
-      substrates:
-        - name: drug
-          units: mM
-          initial_condition: 0
-          physical_parameter_set: {diffusion_coefficient: 12000, decay_rate: 0}
     cell_definitions:
       - name: epithelial
         phenotype:
@@ -472,7 +474,7 @@ records:
       area_um2: 10000
       volumes_ml: [0.000001, 0.000002]
       plated_cells: 4
-      positions: *plate-study_cells
+      positions: {plate: study-cells}
       treatment_min: 30
       end_min: 60
       exchanges:
@@ -518,13 +520,13 @@ records:
           - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/p16_production/rate
           - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/p16_loss/rate
           - /cell_definitions/epithelial/phenotype/intracellular_chemistry/intrinsic_apoptosis/mode
+        environment:
+          substrates:
+            - name: p16_off
+              units: mM
+              initial_condition: 0
+              physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
         settings:
-          microenvironment_setup:
-            substrates:
-              - name: p16_off
-                units: mM
-                initial_condition: 0
-                physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
           cell_definitions:
             - name: epithelial
               phenotype:
@@ -556,11 +558,7 @@ records:
       area_um2: 40000
       volumes_ml: [0.000004]
       plated_cells: 2
-      positions: &plate-g1-challenge
-        csv_data: |
-          x,y,z,type,phase_index,phase_elapsed,pool_fmol.cyclin_D_CDK46,pool_fmol.p16
-          50,50,0,epithelial,0,0,0,0.002
-          150,150,0,epithelial,0,0,0,0.002
+      positions: {plate: g1-challenge}
       initial_nM: {mitogen: 0, drug: 0, p16_off: 0}
       treatment_min: 240
       end_min: 10320
@@ -607,7 +605,7 @@ records:
       area_um2: 10000
       volumes_ml: [0.000001]
       plated_cells: 4
-      positions: *plate-study_cells
+      positions: {plate: study-cells}
       treatment_min: 10
       end_min: 20
       exchanges:
@@ -654,10 +652,10 @@ records:
             uncertainty: Synthetic inputs only, conversion: 'Rates in minutes, concentrations in mM and amounts
               in fmol'}
           replaces: [/microenvironment_setup/substrates/mitogen/initial_condition]
+          environment:
+            substrates:
+            - {name: mitogen, initial_condition: 2.0e-06}
           settings:
-            microenvironment_setup:
-              substrates:
-              - {name: mitogen, initial_condition: 2.0e-06}
             cell_definitions:
             - name: epithelial
               phenotype:
@@ -710,18 +708,7 @@ records:
                     - {source: species, name: mitogen_receptor, effect: activate, half: 1.2e-05, units: mM, hill: 1}
                     - {source: substrate, name: mitogen, effect: activate, half: 1.0e-05, units: mM, hill: 1}
         protocol:
-          positions: &plate-positions
-            csv_data: |
-              x,y,z,type
-              35.0,35.0,0,epithelial
-              35.0,50.0,0,epithelial
-              35.0,65.0,0,epithelial
-              50.0,35.0,0,epithelial
-              50.0,50.0,0,epithelial
-              50.0,65.0,0,epithelial
-              65.0,35.0,0,epithelial
-              65.0,50.0,0,epithelial
-              65.0,65.0,0,epithelial
+          positions: {plate: positions}
           plated_cells: 9
           treatment_min: 0
           end_min: 60
@@ -750,12 +737,6 @@ records:
       uncertainty: The effective complex, binding rates and cellular exposure remain unverified
       conversion: Whole-cell amounts in fmol, concentrations in mM, time in minutes
     settings:
-      microenvironment_setup:
-        substrates:
-          - name: drug
-            units: mM
-            initial_condition: 0
-            physical_parameter_set: {diffusion_coefficient: 12000, decay_rate: 0}
       cell_definitions:
         - name: epithelial
           phenotype:
@@ -850,15 +831,11 @@ records:
     arms:
       sparse-fresh:
         protocol:
-          positions: &plate-baseline_sparse
-            csv_data: |
-              x,y,z,type,phase_index,phase_elapsed,pool_fmol.dCTP,replication_fraction,dna_nucleotide_fmol
-              30,30,0,epithelial,0,0,0.08,0,0
-              70,70,0,epithelial,3,35,0.08,0,4.085
+          positions: {plate: baseline-sparse}
           plated_cells: 2
       sparse-untouched:
         protocol:
-          positions: *plate-baseline_sparse
+          positions: {plate: baseline-sparse}
           plated_cells: 2
           wells:
             - &baseline_experiment_vehicle {name: vehicle, replicate: numerical, control: vehicle, doses_nM: {drug: 0}}
@@ -866,7 +843,7 @@ records:
         observation: {holdouts: []}
       sparse-returned:
         protocol:
-          positions: *plate-baseline_sparse
+          positions: {plate: baseline-sparse}
           plated_cells: 2
           wells: [*baseline_experiment_vehicle]
           exchanges: [{time_min: 30, fraction: 0.5, action: return}]
@@ -884,13 +861,7 @@ records:
         observation: {holdouts: []}
       census:
         protocol:
-          positions: &plate-baseline_census
-            csv_data: |
-              x,y,z,type,phase_index,phase_elapsed,pool_fmol.dCTP,replication_fraction,dna_nucleotide_fmol,apoptosis
-              30,30,0,epithelial,0,0,0.08,0,0,0
-              38,30,0,epithelial,0,0,0.08,0,0,0
-              30,70,0,epithelial,1,20,0.06,0.02,0.09,1
-              70,70,0,epithelial,3,35,0.08,0,4.085,0
+          positions: {plate: baseline-census}
           plated_cells: 4
           volumes_ml: [0.000001]
           wells: [*baseline_experiment_vehicle]
@@ -1067,22 +1038,8 @@ records:
                       reactions: [{name: assemble_pore, rate: 0}]
       finer_chemistry:
         profiles: [*controls_substeps]
-      finer_diffusion:
-        profiles:
-          - &controls_diffusion
-            name: fine-diffusion
-            revision: "1"
-            evidence: *controls_synthetic
-            replaces: [/overall/dt_diffusion]
-            settings: {overall: {dt_diffusion: 0.5}}
-      finer_phenotype:
-        profiles:
-          - *controls_diffusion
-          - name: fine-phenotype
-            revision: "1"
-            evidence: *controls_synthetic
-            replaces: [/overall/dt_phenotype]
-            settings: {overall: {dt_phenotype: 0.5}}
+      finer_diffusion: {numerics: {diffusion_step_min: 0.5}}
+      finer_phenotype: {numerics: {diffusion_step_min: 0.5, phenotype_step_min: 0.5}}
       finer_images: {observation: {interval_min: 1}}
       mesh: {protocol: {mesh_xy: [2, 2]}}
   entry-comparison:
@@ -1113,13 +1070,7 @@ records:
         - study.yaml#plate-attachment
         - study.yaml#spreading
       protocol:
-        positions: &plate-attachment_study
-          csv_data: |
-            x,y,z,type,phase_index,phase_elapsed,pool_fmol.dCTP,replication_fraction,dna_nucleotide_fmol,plate_gap_um,plate_attached
-            30,30,0,epithelial,0,0,0.08,0,0,90,0
-            70,30,0,epithelial,1,60,0.10,0.10,0.41,0,1
-            30,70,0,epithelial,1,20,0.06,0.02,0.09,40,0
-            70,70,0,epithelial,3,35,0.08,0,4.085,0,1
+        positions: {plate: attachment-study}
         plate_surface: {stiffness_kPa: 20, ligand_sites_per_um2: 100}
       append_readouts:
         - plate_gap_um
@@ -1184,84 +1135,18 @@ records:
             uncertainty: Uptake and diffusion values do not estimate a biological cell line
             conversion: Concentrations are nM at the bath boundary and mM in cell response laws
           replaces: [/microenvironment_setup/substrates/mitogen/physical_parameter_set/diffusion_coefficient]
-          settings:
-            microenvironment_setup:
-              substrates:
-                - name: mitogen
-                  physical_parameter_set: {diffusion_coefficient: 100}
+          environment:
+            substrates:
+              - name: mitogen
+                physical_parameter_set: {diffusion_coefficient: 100}
+          settings: {}
     arms:
       mixed-density-1-fixed-enabled:
         protocol:
           area_um2: 40000.0
           volumes_ml: [4.0e-06, 1.6e-05]
           mesh_xy: [1, 1]
-          positions: &plate-fixed-1
-            csv_data: |
-              x,y,z,type,phase_index,phase_elapsed,pool_fmol.dCTP,replication_fraction,dna_nucleotide_fmol
-              12.5,12.5,0.0,epithelial,0,0,0.08,0,0
-              37.5,12.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              62.5,12.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              87.5,12.5,0.0,epithelial,3,35,0.08,0,4.085
-              112.5,12.5,0.0,epithelial,0,0,0.08,0,0
-              137.5,12.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              162.5,12.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              187.5,12.5,0.0,epithelial,3,35,0.08,0,4.085
-              12.5,37.5,0.0,epithelial,0,0,0.08,0,0
-              37.5,37.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              62.5,37.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              87.5,37.5,0.0,epithelial,3,35,0.08,0,4.085
-              112.5,37.5,0.0,epithelial,0,0,0.08,0,0
-              137.5,37.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              162.5,37.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              187.5,37.5,0.0,epithelial,3,35,0.08,0,4.085
-              12.5,62.5,0.0,epithelial,0,0,0.08,0,0
-              37.5,62.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              62.5,62.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              87.5,62.5,0.0,epithelial,3,35,0.08,0,4.085
-              112.5,62.5,0.0,epithelial,0,0,0.08,0,0
-              137.5,62.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              162.5,62.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              187.5,62.5,0.0,epithelial,3,35,0.08,0,4.085
-              12.5,87.5,0.0,epithelial,0,0,0.08,0,0
-              37.5,87.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              62.5,87.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              87.5,87.5,0.0,epithelial,3,35,0.08,0,4.085
-              112.5,87.5,0.0,epithelial,0,0,0.08,0,0
-              137.5,87.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              162.5,87.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              187.5,87.5,0.0,epithelial,3,35,0.08,0,4.085
-              12.5,112.5,0.0,epithelial,0,0,0.08,0,0
-              37.5,112.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              62.5,112.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              87.5,112.5,0.0,epithelial,3,35,0.08,0,4.085
-              112.5,112.5,0.0,epithelial,0,0,0.08,0,0
-              137.5,112.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              162.5,112.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              187.5,112.5,0.0,epithelial,3,35,0.08,0,4.085
-              12.5,137.5,0.0,epithelial,0,0,0.08,0,0
-              37.5,137.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              62.5,137.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              87.5,137.5,0.0,epithelial,3,35,0.08,0,4.085
-              112.5,137.5,0.0,epithelial,0,0,0.08,0,0
-              137.5,137.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              162.5,137.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              187.5,137.5,0.0,epithelial,3,35,0.08,0,4.085
-              12.5,162.5,0.0,epithelial,0,0,0.08,0,0
-              37.5,162.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              62.5,162.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              87.5,162.5,0.0,epithelial,3,35,0.08,0,4.085
-              112.5,162.5,0.0,epithelial,0,0,0.08,0,0
-              137.5,162.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              162.5,162.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              187.5,162.5,0.0,epithelial,3,35,0.08,0,4.085
-              12.5,187.5,0.0,epithelial,0,0,0.08,0,0
-              37.5,187.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              62.5,187.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              87.5,187.5,0.0,epithelial,3,35,0.08,0,4.085
-              112.5,187.5,0.0,epithelial,0,0,0.08,0,0
-              137.5,187.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              162.5,187.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              187.5,187.5,0.0,epithelial,3,35,0.08,0,4.085
+          positions: {plate: fixed-1}
         observation: &neighborhood_views1
           fields:
             - {name: southwest, x: [0, 100.0], y: [0, 100.0]}
@@ -1284,80 +1169,14 @@ records:
           area_um2: 40000.0
           volumes_ml: [4.0e-06, 1.6e-05]
           mesh_xy: [1, 1]
-          positions: *plate-fixed-1
+          positions: {plate: fixed-1}
         observation: *neighborhood_views1
       mixed-density-1-within_phase_stratum-enabled:
         protocol:
           area_um2: 40000.0
           volumes_ml: [4.0e-06, 1.6e-05]
           mesh_xy: [1, 1]
-          positions: &plate-within_phase_stratum-1
-            csv_data: |
-              x,y,z,type,phase_index,phase_elapsed,pool_fmol.dCTP,replication_fraction,dna_nucleotide_fmol
-              112.5,62.5,0.0,epithelial,0,0,0.08,0,0
-              137.5,62.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              162.5,62.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              187.5,62.5,0.0,epithelial,3,35,0.08,0,4.085
-              12.5,87.5,0.0,epithelial,0,0,0.08,0,0
-              37.5,87.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              62.5,87.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              87.5,87.5,0.0,epithelial,3,35,0.08,0,4.085
-              112.5,87.5,0.0,epithelial,0,0,0.08,0,0
-              137.5,87.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              162.5,87.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              187.5,87.5,0.0,epithelial,3,35,0.08,0,4.085
-              12.5,112.5,0.0,epithelial,0,0,0.08,0,0
-              37.5,112.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              62.5,112.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              87.5,112.5,0.0,epithelial,3,35,0.08,0,4.085
-              112.5,112.5,0.0,epithelial,0,0,0.08,0,0
-              137.5,112.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              162.5,112.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              187.5,112.5,0.0,epithelial,3,35,0.08,0,4.085
-              12.5,137.5,0.0,epithelial,0,0,0.08,0,0
-              37.5,137.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              62.5,137.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              87.5,137.5,0.0,epithelial,3,35,0.08,0,4.085
-              112.5,137.5,0.0,epithelial,0,0,0.08,0,0
-              137.5,137.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              162.5,137.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              187.5,137.5,0.0,epithelial,3,35,0.08,0,4.085
-              12.5,162.5,0.0,epithelial,0,0,0.08,0,0
-              37.5,162.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              62.5,162.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              87.5,162.5,0.0,epithelial,3,35,0.08,0,4.085
-              112.5,162.5,0.0,epithelial,0,0,0.08,0,0
-              137.5,162.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              162.5,162.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              187.5,162.5,0.0,epithelial,3,35,0.08,0,4.085
-              12.5,187.5,0.0,epithelial,0,0,0.08,0,0
-              37.5,187.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              62.5,187.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              87.5,187.5,0.0,epithelial,3,35,0.08,0,4.085
-              112.5,187.5,0.0,epithelial,0,0,0.08,0,0
-              137.5,187.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              162.5,187.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              187.5,187.5,0.0,epithelial,3,35,0.08,0,4.085
-              12.5,12.5,0.0,epithelial,0,0,0.08,0,0
-              37.5,12.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              62.5,12.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              87.5,12.5,0.0,epithelial,3,35,0.08,0,4.085
-              112.5,12.5,0.0,epithelial,0,0,0.08,0,0
-              137.5,12.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              162.5,12.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              187.5,12.5,0.0,epithelial,3,35,0.08,0,4.085
-              12.5,37.5,0.0,epithelial,0,0,0.08,0,0
-              37.5,37.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              62.5,37.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              87.5,37.5,0.0,epithelial,3,35,0.08,0,4.085
-              112.5,37.5,0.0,epithelial,0,0,0.08,0,0
-              137.5,37.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              162.5,37.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              187.5,37.5,0.0,epithelial,3,35,0.08,0,4.085
-              12.5,62.5,0.0,epithelial,0,0,0.08,0,0
-              37.5,62.5,0.0,epithelial,1,60,0.10,0.10,0.41
-              62.5,62.5,0.0,epithelial,1,20,0.06,0.02,0.09
-              87.5,62.5,0.0,epithelial,3,35,0.08,0,4.085
+          positions: {plate: within-phase-stratum-1}
         observation: *neighborhood_views1
         append_readouts: [metabolic_uptake_mitogen]
         profiles: *neighborhood_uptake
@@ -1366,80 +1185,14 @@ records:
           area_um2: 40000.0
           volumes_ml: [4.0e-06, 1.6e-05]
           mesh_xy: [1, 1]
-          positions: *plate-within_phase_stratum-1
+          positions: {plate: within-phase-stratum-1}
         observation: *neighborhood_views1
       mixed-density-3-fixed-enabled:
         protocol:
           area_um2: 13333.333333333334
           volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
           mesh_xy: [1, 1]
-          positions: &plate-fixed-3
-            csv_data: |
-              x,y,z,type,phase_index,phase_elapsed,pool_fmol.dCTP,replication_fraction,dna_nucleotide_fmol
-              7.216878364870322,7.216878364870322,0.0,epithelial,0,0,0.08,0,0
-              21.650635094610966,7.216878364870322,0.0,epithelial,1,60,0.10,0.10,0.41
-              36.08439182435161,7.216878364870322,0.0,epithelial,1,20,0.06,0.02,0.09
-              50.51814855409225,7.216878364870322,0.0,epithelial,3,35,0.08,0,4.085
-              64.9519052838329,7.216878364870322,0.0,epithelial,0,0,0.08,0,0
-              79.38566201357354,7.216878364870322,0.0,epithelial,1,60,0.10,0.10,0.41
-              93.81941874331419,7.216878364870322,0.0,epithelial,1,20,0.06,0.02,0.09
-              108.25317547305482,7.216878364870322,0.0,epithelial,3,35,0.08,0,4.085
-              7.216878364870322,21.650635094610966,0.0,epithelial,0,0,0.08,0,0
-              21.650635094610966,21.650635094610966,0.0,epithelial,1,60,0.10,0.10,0.41
-              36.08439182435161,21.650635094610966,0.0,epithelial,1,20,0.06,0.02,0.09
-              50.51814855409225,21.650635094610966,0.0,epithelial,3,35,0.08,0,4.085
-              64.9519052838329,21.650635094610966,0.0,epithelial,0,0,0.08,0,0
-              79.38566201357354,21.650635094610966,0.0,epithelial,1,60,0.10,0.10,0.41
-              93.81941874331419,21.650635094610966,0.0,epithelial,1,20,0.06,0.02,0.09
-              108.25317547305482,21.650635094610966,0.0,epithelial,3,35,0.08,0,4.085
-              7.216878364870322,36.08439182435161,0.0,epithelial,0,0,0.08,0,0
-              21.650635094610966,36.08439182435161,0.0,epithelial,1,60,0.10,0.10,0.41
-              36.08439182435161,36.08439182435161,0.0,epithelial,1,20,0.06,0.02,0.09
-              50.51814855409225,36.08439182435161,0.0,epithelial,3,35,0.08,0,4.085
-              64.9519052838329,36.08439182435161,0.0,epithelial,0,0,0.08,0,0
-              79.38566201357354,36.08439182435161,0.0,epithelial,1,60,0.10,0.10,0.41
-              93.81941874331419,36.08439182435161,0.0,epithelial,1,20,0.06,0.02,0.09
-              108.25317547305482,36.08439182435161,0.0,epithelial,3,35,0.08,0,4.085
-              7.216878364870322,50.51814855409225,0.0,epithelial,0,0,0.08,0,0
-              21.650635094610966,50.51814855409225,0.0,epithelial,1,60,0.10,0.10,0.41
-              36.08439182435161,50.51814855409225,0.0,epithelial,1,20,0.06,0.02,0.09
-              50.51814855409225,50.51814855409225,0.0,epithelial,3,35,0.08,0,4.085
-              64.9519052838329,50.51814855409225,0.0,epithelial,0,0,0.08,0,0
-              79.38566201357354,50.51814855409225,0.0,epithelial,1,60,0.10,0.10,0.41
-              93.81941874331419,50.51814855409225,0.0,epithelial,1,20,0.06,0.02,0.09
-              108.25317547305482,50.51814855409225,0.0,epithelial,3,35,0.08,0,4.085
-              7.216878364870322,64.9519052838329,0.0,epithelial,0,0,0.08,0,0
-              21.650635094610966,64.9519052838329,0.0,epithelial,1,60,0.10,0.10,0.41
-              36.08439182435161,64.9519052838329,0.0,epithelial,1,20,0.06,0.02,0.09
-              50.51814855409225,64.9519052838329,0.0,epithelial,3,35,0.08,0,4.085
-              64.9519052838329,64.9519052838329,0.0,epithelial,0,0,0.08,0,0
-              79.38566201357354,64.9519052838329,0.0,epithelial,1,60,0.10,0.10,0.41
-              93.81941874331419,64.9519052838329,0.0,epithelial,1,20,0.06,0.02,0.09
-              108.25317547305482,64.9519052838329,0.0,epithelial,3,35,0.08,0,4.085
-              7.216878364870322,79.38566201357354,0.0,epithelial,0,0,0.08,0,0
-              21.650635094610966,79.38566201357354,0.0,epithelial,1,60,0.10,0.10,0.41
-              36.08439182435161,79.38566201357354,0.0,epithelial,1,20,0.06,0.02,0.09
-              50.51814855409225,79.38566201357354,0.0,epithelial,3,35,0.08,0,4.085
-              64.9519052838329,79.38566201357354,0.0,epithelial,0,0,0.08,0,0
-              79.38566201357354,79.38566201357354,0.0,epithelial,1,60,0.10,0.10,0.41
-              93.81941874331419,79.38566201357354,0.0,epithelial,1,20,0.06,0.02,0.09
-              108.25317547305482,79.38566201357354,0.0,epithelial,3,35,0.08,0,4.085
-              7.216878364870322,93.81941874331419,0.0,epithelial,0,0,0.08,0,0
-              21.650635094610966,93.81941874331419,0.0,epithelial,1,60,0.10,0.10,0.41
-              36.08439182435161,93.81941874331419,0.0,epithelial,1,20,0.06,0.02,0.09
-              50.51814855409225,93.81941874331419,0.0,epithelial,3,35,0.08,0,4.085
-              64.9519052838329,93.81941874331419,0.0,epithelial,0,0,0.08,0,0
-              79.38566201357354,93.81941874331419,0.0,epithelial,1,60,0.10,0.10,0.41
-              93.81941874331419,93.81941874331419,0.0,epithelial,1,20,0.06,0.02,0.09
-              108.25317547305482,93.81941874331419,0.0,epithelial,3,35,0.08,0,4.085
-              7.216878364870322,108.25317547305482,0.0,epithelial,0,0,0.08,0,0
-              21.650635094610966,108.25317547305482,0.0,epithelial,1,60,0.10,0.10,0.41
-              36.08439182435161,108.25317547305482,0.0,epithelial,1,20,0.06,0.02,0.09
-              50.51814855409225,108.25317547305482,0.0,epithelial,3,35,0.08,0,4.085
-              64.9519052838329,108.25317547305482,0.0,epithelial,0,0,0.08,0,0
-              79.38566201357354,108.25317547305482,0.0,epithelial,1,60,0.10,0.10,0.41
-              93.81941874331419,108.25317547305482,0.0,epithelial,1,20,0.06,0.02,0.09
-              108.25317547305482,108.25317547305482,0.0,epithelial,3,35,0.08,0,4.085
+          positions: {plate: fixed-3}
         observation: &neighborhood_views3
           fields:
             - {name: southwest, x: [0, 57.735026918962575], y: [0, 57.735026918962575]}
@@ -1453,80 +1206,14 @@ records:
           area_um2: 13333.333333333334
           volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
           mesh_xy: [1, 1]
-          positions: *plate-fixed-3
+          positions: {plate: fixed-3}
         observation: *neighborhood_views3
       mixed-density-3-within_phase_stratum-enabled:
         protocol:
           area_um2: 13333.333333333334
           volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
           mesh_xy: [1, 1]
-          positions: &plate-within_phase_stratum-3
-            csv_data: |
-              x,y,z,type,phase_index,phase_elapsed,pool_fmol.dCTP,replication_fraction,dna_nucleotide_fmol
-              64.9519052838329,36.08439182435161,0.0,epithelial,0,0,0.08,0,0
-              79.38566201357354,36.08439182435161,0.0,epithelial,1,60,0.10,0.10,0.41
-              93.81941874331419,36.08439182435161,0.0,epithelial,1,20,0.06,0.02,0.09
-              108.25317547305482,36.08439182435161,0.0,epithelial,3,35,0.08,0,4.085
-              7.216878364870322,50.51814855409225,0.0,epithelial,0,0,0.08,0,0
-              21.650635094610966,50.51814855409225,0.0,epithelial,1,60,0.10,0.10,0.41
-              36.08439182435161,50.51814855409225,0.0,epithelial,1,20,0.06,0.02,0.09
-              50.51814855409225,50.51814855409225,0.0,epithelial,3,35,0.08,0,4.085
-              64.9519052838329,50.51814855409225,0.0,epithelial,0,0,0.08,0,0
-              79.38566201357354,50.51814855409225,0.0,epithelial,1,60,0.10,0.10,0.41
-              93.81941874331419,50.51814855409225,0.0,epithelial,1,20,0.06,0.02,0.09
-              108.25317547305482,50.51814855409225,0.0,epithelial,3,35,0.08,0,4.085
-              7.216878364870322,64.9519052838329,0.0,epithelial,0,0,0.08,0,0
-              21.650635094610966,64.9519052838329,0.0,epithelial,1,60,0.10,0.10,0.41
-              36.08439182435161,64.9519052838329,0.0,epithelial,1,20,0.06,0.02,0.09
-              50.51814855409225,64.9519052838329,0.0,epithelial,3,35,0.08,0,4.085
-              64.9519052838329,64.9519052838329,0.0,epithelial,0,0,0.08,0,0
-              79.38566201357354,64.9519052838329,0.0,epithelial,1,60,0.10,0.10,0.41
-              93.81941874331419,64.9519052838329,0.0,epithelial,1,20,0.06,0.02,0.09
-              108.25317547305482,64.9519052838329,0.0,epithelial,3,35,0.08,0,4.085
-              7.216878364870322,79.38566201357354,0.0,epithelial,0,0,0.08,0,0
-              21.650635094610966,79.38566201357354,0.0,epithelial,1,60,0.10,0.10,0.41
-              36.08439182435161,79.38566201357354,0.0,epithelial,1,20,0.06,0.02,0.09
-              50.51814855409225,79.38566201357354,0.0,epithelial,3,35,0.08,0,4.085
-              64.9519052838329,79.38566201357354,0.0,epithelial,0,0,0.08,0,0
-              79.38566201357354,79.38566201357354,0.0,epithelial,1,60,0.10,0.10,0.41
-              93.81941874331419,79.38566201357354,0.0,epithelial,1,20,0.06,0.02,0.09
-              108.25317547305482,79.38566201357354,0.0,epithelial,3,35,0.08,0,4.085
-              7.216878364870322,93.81941874331419,0.0,epithelial,0,0,0.08,0,0
-              21.650635094610966,93.81941874331419,0.0,epithelial,1,60,0.10,0.10,0.41
-              36.08439182435161,93.81941874331419,0.0,epithelial,1,20,0.06,0.02,0.09
-              50.51814855409225,93.81941874331419,0.0,epithelial,3,35,0.08,0,4.085
-              64.9519052838329,93.81941874331419,0.0,epithelial,0,0,0.08,0,0
-              79.38566201357354,93.81941874331419,0.0,epithelial,1,60,0.10,0.10,0.41
-              93.81941874331419,93.81941874331419,0.0,epithelial,1,20,0.06,0.02,0.09
-              108.25317547305482,93.81941874331419,0.0,epithelial,3,35,0.08,0,4.085
-              7.216878364870322,108.25317547305482,0.0,epithelial,0,0,0.08,0,0
-              21.650635094610966,108.25317547305482,0.0,epithelial,1,60,0.10,0.10,0.41
-              36.08439182435161,108.25317547305482,0.0,epithelial,1,20,0.06,0.02,0.09
-              50.51814855409225,108.25317547305482,0.0,epithelial,3,35,0.08,0,4.085
-              64.9519052838329,108.25317547305482,0.0,epithelial,0,0,0.08,0,0
-              79.38566201357354,108.25317547305482,0.0,epithelial,1,60,0.10,0.10,0.41
-              93.81941874331419,108.25317547305482,0.0,epithelial,1,20,0.06,0.02,0.09
-              108.25317547305482,108.25317547305482,0.0,epithelial,3,35,0.08,0,4.085
-              7.216878364870322,7.216878364870322,0.0,epithelial,0,0,0.08,0,0
-              21.650635094610966,7.216878364870322,0.0,epithelial,1,60,0.10,0.10,0.41
-              36.08439182435161,7.216878364870322,0.0,epithelial,1,20,0.06,0.02,0.09
-              50.51814855409225,7.216878364870322,0.0,epithelial,3,35,0.08,0,4.085
-              64.9519052838329,7.216878364870322,0.0,epithelial,0,0,0.08,0,0
-              79.38566201357354,7.216878364870322,0.0,epithelial,1,60,0.10,0.10,0.41
-              93.81941874331419,7.216878364870322,0.0,epithelial,1,20,0.06,0.02,0.09
-              108.25317547305482,7.216878364870322,0.0,epithelial,3,35,0.08,0,4.085
-              7.216878364870322,21.650635094610966,0.0,epithelial,0,0,0.08,0,0
-              21.650635094610966,21.650635094610966,0.0,epithelial,1,60,0.10,0.10,0.41
-              36.08439182435161,21.650635094610966,0.0,epithelial,1,20,0.06,0.02,0.09
-              50.51814855409225,21.650635094610966,0.0,epithelial,3,35,0.08,0,4.085
-              64.9519052838329,21.650635094610966,0.0,epithelial,0,0,0.08,0,0
-              79.38566201357354,21.650635094610966,0.0,epithelial,1,60,0.10,0.10,0.41
-              93.81941874331419,21.650635094610966,0.0,epithelial,1,20,0.06,0.02,0.09
-              108.25317547305482,21.650635094610966,0.0,epithelial,3,35,0.08,0,4.085
-              7.216878364870322,36.08439182435161,0.0,epithelial,0,0,0.08,0,0
-              21.650635094610966,36.08439182435161,0.0,epithelial,1,60,0.10,0.10,0.41
-              36.08439182435161,36.08439182435161,0.0,epithelial,1,20,0.06,0.02,0.09
-              50.51814855409225,36.08439182435161,0.0,epithelial,3,35,0.08,0,4.085
+          positions: {plate: within-phase-stratum-3}
         observation: *neighborhood_views3
         append_readouts: [metabolic_uptake_mitogen]
         profiles: *neighborhood_uptake
@@ -1535,14 +1222,14 @@ records:
           area_um2: 13333.333333333334
           volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
           mesh_xy: [1, 1]
-          positions: *plate-within_phase_stratum-3
+          positions: {plate: within-phase-stratum-3}
         observation: *neighborhood_views3
       resolved-density-1-fixed-enabled:
         protocol:
           area_um2: 40000.0
           volumes_ml: [4.0e-06, 1.6e-05]
           mesh_xy: [4, 4]
-          positions: *plate-fixed-1
+          positions: {plate: fixed-1}
         observation: *neighborhood_views1
         append_readouts: [metabolic_uptake_mitogen]
         profiles: *neighborhood_uptake
@@ -1551,14 +1238,14 @@ records:
           area_um2: 40000.0
           volumes_ml: [4.0e-06, 1.6e-05]
           mesh_xy: [4, 4]
-          positions: *plate-fixed-1
+          positions: {plate: fixed-1}
         observation: *neighborhood_views1
       resolved-density-1-within_phase_stratum-enabled:
         protocol:
           area_um2: 40000.0
           volumes_ml: [4.0e-06, 1.6e-05]
           mesh_xy: [4, 4]
-          positions: *plate-within_phase_stratum-1
+          positions: {plate: within-phase-stratum-1}
         observation: *neighborhood_views1
         append_readouts: [metabolic_uptake_mitogen]
         profiles: *neighborhood_uptake
@@ -1567,14 +1254,14 @@ records:
           area_um2: 40000.0
           volumes_ml: [4.0e-06, 1.6e-05]
           mesh_xy: [4, 4]
-          positions: *plate-within_phase_stratum-1
+          positions: {plate: within-phase-stratum-1}
         observation: *neighborhood_views1
       resolved-density-3-fixed-enabled:
         protocol:
           area_um2: 13333.333333333334
           volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
           mesh_xy: [3, 3]
-          positions: *plate-fixed-3
+          positions: {plate: fixed-3}
         observation: *neighborhood_views3
         append_readouts: [metabolic_uptake_mitogen]
         profiles: *neighborhood_uptake
@@ -1583,14 +1270,14 @@ records:
           area_um2: 13333.333333333334
           volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
           mesh_xy: [3, 3]
-          positions: *plate-fixed-3
+          positions: {plate: fixed-3}
         observation: *neighborhood_views3
       resolved-density-3-within_phase_stratum-enabled:
         protocol:
           area_um2: 13333.333333333334
           volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
           mesh_xy: [3, 3]
-          positions: *plate-within_phase_stratum-3
+          positions: {plate: within-phase-stratum-3}
         observation: *neighborhood_views3
         append_readouts: [metabolic_uptake_mitogen]
         profiles: *neighborhood_uptake
@@ -1599,14 +1286,14 @@ records:
           area_um2: 13333.333333333334
           volumes_ml: [1.3333333333333334e-06, 5.333333333333334e-06]
           mesh_xy: [3, 3]
-          positions: *plate-within_phase_stratum-3
+          positions: {plate: within-phase-stratum-3}
         observation: *neighborhood_views3
   plate-controls:
     study: study.yaml#baseline
     common:
       profiles: [study.yaml#plate-attachment]
       protocol:
-        positions: *plate-attachment_study
+        positions: {plate: attachment-study}
       append_readouts: [plate_gap_um, plate_floor_contact, plate_attached]
     arms:
       untouched:
@@ -1725,11 +1412,7 @@ records:
     common:
       profiles: [study.yaml#g1-licensing]
       protocol:
-        positions: &plate-g1-naive
-          csv_data: |
-            x,y,z,type,phase_index,phase_elapsed,pool_fmol.cyclin_D_CDK46,pool_fmol.p16
-            50,50,0,epithelial,0,0,0,0
-            150,150,0,epithelial,0,0,0,0
+        positions: {plate: g1-naive}
         treatment_min: 240
         end_min: 4320
       observation:
@@ -1792,7 +1475,7 @@ records:
         - study.yaml#g1-licensing
         - study.yaml#mitotic-licensing
       protocol:
-        positions: *plate-g1-naive
+        positions: {plate: g1-naive}
         initial_nM: {mitogen: 40, drug: 0, p16_off: 1000}
         treatment_min: 240
         end_min: 4320
@@ -1841,7 +1524,7 @@ records:
         - study.yaml#plate-attachment
         - study.yaml#spreading
       protocol:
-        positions: *plate-attachment_study
+        positions: {plate: attachment-study}
         plate_surface: {stiffness_kPa: 20, ligand_sites_per_um2: 100}
       append_readouts:
         - plate_gap_um
@@ -2095,13 +1778,13 @@ records:
       conversion: Time in min, initial amount in fmol, damage per cell and signal in mM
     replaces:
       - /cell_definitions/epithelial/phenotype/intracellular_chemistry/reactions/p53_turnover/regulators
+    environment:
+      substrates:
+        - name: oxidant_off
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
     settings:
-      microenvironment_setup:
-        substrates:
-          - name: oxidant_off
-            units: mM
-            initial_condition: 0
-            physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
       cell_definitions:
         - name: epithelial
           phenotype:
@@ -2138,13 +1821,13 @@ records:
       method: Use an independent field to activate reopening of a persistent locus
       uncertainty: The locus and its initial occupancy are hypotheses
       conversion: Response time in min and signal in mM
+    environment:
+      substrates:
+        - name: eraser_on
+          units: mM
+          initial_condition: 0
+          physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
     settings:
-      microenvironment_setup:
-        substrates:
-          - name: eraser_on
-            units: mM
-            initial_condition: 0
-            physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
       cell_definitions:
         - name: epithelial
           phenotype:
@@ -2244,3 +1927,591 @@ records:
         - apoptosis_commitment_time
         - collapsed_forks
         - completed_forks
+
+plates:
+  study-cells:
+    defaults: {cell_type: epithelial}
+    cells:
+      - {position_um: [30, 30, 0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [70, 30, 0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [30, 70, 0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [70, 70, 0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+  g1-challenge:
+    defaults: {cell_type: epithelial}
+    cells:
+      - {position_um: [50, 50, 0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {cyclin_D_CDK46: 0, p16: 0.002}}
+      - {position_um: [150, 150, 0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {cyclin_D_CDK46: 0, p16: 0.002}}
+  positions:
+    defaults: {cell_type: epithelial}
+    cells:
+      - {position_um: [35.0, 35.0, 0]}
+      - {position_um: [35.0, 50.0, 0]}
+      - {position_um: [35.0, 65.0, 0]}
+      - {position_um: [50.0, 35.0, 0]}
+      - {position_um: [50.0, 50.0, 0]}
+      - {position_um: [50.0, 65.0, 0]}
+      - {position_um: [65.0, 35.0, 0]}
+      - {position_um: [65.0, 50.0, 0]}
+      - {position_um: [65.0, 65.0, 0]}
+  baseline-sparse:
+    defaults: {cell_type: epithelial}
+    cells:
+      - {position_um: [30, 30, 0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [70, 70, 0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+  baseline-census:
+    defaults: {cell_type: epithelial}
+    cells:
+      - {position_um: [30, 30, 0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0, behaviors: {apoptosis: 0}}
+      - {position_um: [38, 30, 0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0, behaviors: {apoptosis: 0}}
+      - {position_um: [30, 70, 0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09, behaviors: {apoptosis: 1}}
+      - {position_um: [70, 70, 0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085, behaviors: {apoptosis: 0}}
+  attachment-study:
+    defaults: {cell_type: epithelial}
+    cells:
+      - {position_um: [30, 30, 0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0, plate_gap_um: 90, plate_attached: 0}
+      - {position_um: [70, 30, 0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41, plate_gap_um: 0, plate_attached: 1}
+      - {position_um: [30, 70, 0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09, plate_gap_um: 40, plate_attached: 0}
+      - {position_um: [70, 70, 0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085, plate_gap_um: 0, plate_attached: 1}
+  fixed-1:
+    defaults: {cell_type: epithelial}
+    cells:
+      - {position_um: [12.5, 12.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [37.5, 12.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [62.5, 12.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [87.5, 12.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [112.5, 12.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [137.5, 12.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [162.5, 12.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [187.5, 12.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [12.5, 37.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [37.5, 37.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [62.5, 37.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [87.5, 37.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [112.5, 37.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [137.5, 37.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [162.5, 37.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [187.5, 37.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [12.5, 62.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [37.5, 62.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [62.5, 62.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [87.5, 62.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [112.5, 62.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [137.5, 62.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [162.5, 62.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [187.5, 62.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [12.5, 87.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [37.5, 87.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [62.5, 87.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [87.5, 87.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [112.5, 87.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [137.5, 87.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [162.5, 87.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [187.5, 87.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [12.5, 112.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [37.5, 112.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [62.5, 112.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [87.5, 112.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [112.5, 112.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [137.5, 112.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [162.5, 112.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [187.5, 112.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [12.5, 137.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [37.5, 137.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [62.5, 137.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [87.5, 137.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [112.5, 137.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [137.5, 137.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [162.5, 137.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [187.5, 137.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [12.5, 162.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [37.5, 162.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [62.5, 162.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [87.5, 162.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [112.5, 162.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [137.5, 162.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [162.5, 162.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [187.5, 162.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [12.5, 187.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [37.5, 187.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [62.5, 187.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [87.5, 187.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [112.5, 187.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [137.5, 187.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [162.5, 187.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [187.5, 187.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+  within-phase-stratum-1:
+    defaults: {cell_type: epithelial}
+    cells:
+      - {position_um: [112.5, 62.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [137.5, 62.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [162.5, 62.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [187.5, 62.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [12.5, 87.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [37.5, 87.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [62.5, 87.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [87.5, 87.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [112.5, 87.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [137.5, 87.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [162.5, 87.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [187.5, 87.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [12.5, 112.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [37.5, 112.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [62.5, 112.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [87.5, 112.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [112.5, 112.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [137.5, 112.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [162.5, 112.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [187.5, 112.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [12.5, 137.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [37.5, 137.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [62.5, 137.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [87.5, 137.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [112.5, 137.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [137.5, 137.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [162.5, 137.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [187.5, 137.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [12.5, 162.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [37.5, 162.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [62.5, 162.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [87.5, 162.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [112.5, 162.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [137.5, 162.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [162.5, 162.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [187.5, 162.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [12.5, 187.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [37.5, 187.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [62.5, 187.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [87.5, 187.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [112.5, 187.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [137.5, 187.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [162.5, 187.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [187.5, 187.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [12.5, 12.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [37.5, 12.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [62.5, 12.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [87.5, 12.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [112.5, 12.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [137.5, 12.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [162.5, 12.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [187.5, 12.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [12.5, 37.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [37.5, 37.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [62.5, 37.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [87.5, 37.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [112.5, 37.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [137.5, 37.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [162.5, 37.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [187.5, 37.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+      - {position_um: [12.5, 62.5, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 0}
+      - {position_um: [37.5, 62.5, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10}, replication_fraction: 0.10,
+         dna_nucleotide_fmol: 0.41}
+      - {position_um: [62.5, 62.5, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06}, replication_fraction: 0.02,
+         dna_nucleotide_fmol: 0.09}
+      - {position_um: [87.5, 62.5, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08}, replication_fraction: 0,
+         dna_nucleotide_fmol: 4.085}
+  fixed-3:
+    defaults: {cell_type: epithelial}
+    cells:
+      - {position_um: [7.216878364870322, 7.216878364870322, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [21.650635094610966, 7.216878364870322, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [36.08439182435161, 7.216878364870322, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [50.51814855409225, 7.216878364870322, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [64.9519052838329, 7.216878364870322, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [79.38566201357354, 7.216878364870322, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [93.81941874331419, 7.216878364870322, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [108.25317547305482, 7.216878364870322, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [7.216878364870322, 21.650635094610966, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [21.650635094610966, 21.650635094610966, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [36.08439182435161, 21.650635094610966, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [50.51814855409225, 21.650635094610966, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [64.9519052838329, 21.650635094610966, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [79.38566201357354, 21.650635094610966, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [93.81941874331419, 21.650635094610966, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [108.25317547305482, 21.650635094610966, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [7.216878364870322, 36.08439182435161, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [21.650635094610966, 36.08439182435161, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [36.08439182435161, 36.08439182435161, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [50.51814855409225, 36.08439182435161, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [64.9519052838329, 36.08439182435161, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [79.38566201357354, 36.08439182435161, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [93.81941874331419, 36.08439182435161, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [108.25317547305482, 36.08439182435161, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [7.216878364870322, 50.51814855409225, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [21.650635094610966, 50.51814855409225, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [36.08439182435161, 50.51814855409225, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [50.51814855409225, 50.51814855409225, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [64.9519052838329, 50.51814855409225, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [79.38566201357354, 50.51814855409225, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [93.81941874331419, 50.51814855409225, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [108.25317547305482, 50.51814855409225, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [7.216878364870322, 64.9519052838329, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [21.650635094610966, 64.9519052838329, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [36.08439182435161, 64.9519052838329, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [50.51814855409225, 64.9519052838329, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [64.9519052838329, 64.9519052838329, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [79.38566201357354, 64.9519052838329, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [93.81941874331419, 64.9519052838329, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [108.25317547305482, 64.9519052838329, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [7.216878364870322, 79.38566201357354, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [21.650635094610966, 79.38566201357354, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [36.08439182435161, 79.38566201357354, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [50.51814855409225, 79.38566201357354, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [64.9519052838329, 79.38566201357354, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [79.38566201357354, 79.38566201357354, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [93.81941874331419, 79.38566201357354, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [108.25317547305482, 79.38566201357354, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [7.216878364870322, 93.81941874331419, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [21.650635094610966, 93.81941874331419, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [36.08439182435161, 93.81941874331419, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [50.51814855409225, 93.81941874331419, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [64.9519052838329, 93.81941874331419, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [79.38566201357354, 93.81941874331419, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [93.81941874331419, 93.81941874331419, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [108.25317547305482, 93.81941874331419, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [7.216878364870322, 108.25317547305482, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [21.650635094610966, 108.25317547305482, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [36.08439182435161, 108.25317547305482, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [50.51814855409225, 108.25317547305482, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [64.9519052838329, 108.25317547305482, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [79.38566201357354, 108.25317547305482, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [93.81941874331419, 108.25317547305482, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [108.25317547305482, 108.25317547305482, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+  within-phase-stratum-3:
+    defaults: {cell_type: epithelial}
+    cells:
+      - {position_um: [64.9519052838329, 36.08439182435161, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [79.38566201357354, 36.08439182435161, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [93.81941874331419, 36.08439182435161, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [108.25317547305482, 36.08439182435161, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [7.216878364870322, 50.51814855409225, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [21.650635094610966, 50.51814855409225, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [36.08439182435161, 50.51814855409225, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [50.51814855409225, 50.51814855409225, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [64.9519052838329, 50.51814855409225, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [79.38566201357354, 50.51814855409225, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [93.81941874331419, 50.51814855409225, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [108.25317547305482, 50.51814855409225, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [7.216878364870322, 64.9519052838329, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [21.650635094610966, 64.9519052838329, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [36.08439182435161, 64.9519052838329, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [50.51814855409225, 64.9519052838329, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [64.9519052838329, 64.9519052838329, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [79.38566201357354, 64.9519052838329, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [93.81941874331419, 64.9519052838329, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [108.25317547305482, 64.9519052838329, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [7.216878364870322, 79.38566201357354, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [21.650635094610966, 79.38566201357354, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [36.08439182435161, 79.38566201357354, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [50.51814855409225, 79.38566201357354, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [64.9519052838329, 79.38566201357354, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [79.38566201357354, 79.38566201357354, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [93.81941874331419, 79.38566201357354, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [108.25317547305482, 79.38566201357354, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [7.216878364870322, 93.81941874331419, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [21.650635094610966, 93.81941874331419, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [36.08439182435161, 93.81941874331419, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [50.51814855409225, 93.81941874331419, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [64.9519052838329, 93.81941874331419, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [79.38566201357354, 93.81941874331419, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [93.81941874331419, 93.81941874331419, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [108.25317547305482, 93.81941874331419, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [7.216878364870322, 108.25317547305482, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [21.650635094610966, 108.25317547305482, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [36.08439182435161, 108.25317547305482, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [50.51814855409225, 108.25317547305482, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [64.9519052838329, 108.25317547305482, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [79.38566201357354, 108.25317547305482, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [93.81941874331419, 108.25317547305482, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [108.25317547305482, 108.25317547305482, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [7.216878364870322, 7.216878364870322, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [21.650635094610966, 7.216878364870322, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [36.08439182435161, 7.216878364870322, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [50.51814855409225, 7.216878364870322, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [64.9519052838329, 7.216878364870322, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [79.38566201357354, 7.216878364870322, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [93.81941874331419, 7.216878364870322, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [108.25317547305482, 7.216878364870322, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [7.216878364870322, 21.650635094610966, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [21.650635094610966, 21.650635094610966, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [36.08439182435161, 21.650635094610966, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [50.51814855409225, 21.650635094610966, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [64.9519052838329, 21.650635094610966, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [79.38566201357354, 21.650635094610966, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [93.81941874331419, 21.650635094610966, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [108.25317547305482, 21.650635094610966, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+      - {position_um: [7.216878364870322, 36.08439182435161, 0.0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 0}
+      - {position_um: [21.650635094610966, 36.08439182435161, 0.0], phase_index: 1, phase_elapsed_min: 60, pools_fmol: {dCTP: 0.10},
+         replication_fraction: 0.10, dna_nucleotide_fmol: 0.41}
+      - {position_um: [36.08439182435161, 36.08439182435161, 0.0], phase_index: 1, phase_elapsed_min: 20, pools_fmol: {dCTP: 0.06},
+         replication_fraction: 0.02, dna_nucleotide_fmol: 0.09}
+      - {position_um: [50.51814855409225, 36.08439182435161, 0.0], phase_index: 3, phase_elapsed_min: 35, pools_fmol: {dCTP: 0.08},
+         replication_fraction: 0, dna_nucleotide_fmol: 4.085}
+  g1-naive:
+    defaults: {cell_type: epithelial}
+    cells:
+      - {position_um: [50, 50, 0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {cyclin_D_CDK46: 0, p16: 0}}
+      - {position_um: [150, 150, 0], phase_index: 0, phase_elapsed_min: 0, pools_fmol: {cyclin_D_CDK46: 0, p16: 0}}

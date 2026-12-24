@@ -12,7 +12,7 @@
 
 namespace PhysiCell::chemistry_input
 {
-void keys(Config_Node node, std::initializer_list<std::string_view> allowed)
+void keys(Config_Node node, std::span<const std::string_view> allowed)
 {
     for (const auto& [key, value] : node.members())
         if (std::find(allowed.begin(), allowed.end(), key) == allowed.end())

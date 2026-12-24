@@ -1,0 +1,50 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PhysiCell mechanism profile v1",
+  "$ref": "#/definitions/profile",
+  "definitions": {
+    "profile": {
+      "type": "object",
+      "properties": {
+        "name": {"type": "string", "minLength": 1},
+        "revision": {"type": "string", "minLength": 1},
+        "scope": {"type": "string"},
+        "evidence": {"$ref": "#/definitions/evidence"},
+        "settings": {"$ref": "model-v1.schema.json#/definitions/settings"},
+        "parameters": {"type": "object", "additionalProperties": {"$ref": "#/definitions/measurement"}},
+        "requires": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "replaces": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "exports": {"type": "array", "items": {"type": "string", "minLength": 1}},
+        "imports": {"type": "object", "additionalProperties": {"type": "string", "minLength": 1}},
+        "environment": {"$ref": "experiment-v1.schema.json#/definitions/environment"}
+      },
+      "required": ["name", "revision", "evidence", "settings"],
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "status": {"enum": ["measured", "derived", "estimated", "transferred", "synthetic", "unknown"]},
+        "source": {"type": "string"},
+        "condition": {"type": "string"},
+        "method": {"type": "string"},
+        "uncertainty": {"type": "string"},
+        "conversion": {"type": "string"}
+      },
+      "required": ["status", "source", "condition", "method", "uncertainty", "conversion"],
+      "additionalProperties": false
+    },
+    "measurement": {
+      "type": "object",
+      "properties": {
+        "quantity": {"type": "string", "minLength": 1},
+        "compartment": {"type": "string", "minLength": 1},
+        "units": {"type": "string", "minLength": 1},
+        "evidence": {"$ref": "#/definitions/evidence"},
+        "values": {"type": "array", "items": {"type": "number"}}
+      },
+      "required": ["quantity", "compartment", "units", "evidence"],
+      "additionalProperties": false
+    }
+  }
+}

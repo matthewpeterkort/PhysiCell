@@ -1,0 +1,62 @@
+# Diagnostic initial contact; see README.md for provenance and limitations.
+domain:
+  x_min: -300
+  x_max: 300
+  y_min: -100
+  y_max: 100
+  z_min: -10
+  z_max: 10
+  dx: 20
+  dy: 20
+  dz: 20
+  use_2D: true
+overall:
+  max_time: 120
+  time_units: min
+  space_units: micron
+  dt_diffusion: 1
+  dt_mechanics: 1
+  dt_phenotype: 1
+save:
+  full_data: {interval: 4, enable: true}
+options:
+  random_seed: 5
+  virtual_wall_at_domain_edge: false
+  disable_automated_spring_adhesions: true
+user_parameters:
+  number_of_cells: {type: int, value: 0}
+microenvironment_setup:
+  substrates:
+    - name: inert
+      units: dimensionless
+      physical_parameter_set: {diffusion_coefficient: 0, decay_rate: 0}
+      initial_condition: 0
+cell_definitions:
+  - name: migrating_cell
+    ID: 0
+    phenotype:
+      cycle:
+        code: 5
+        name: live
+        phase_transition_rates:
+          - {start_index: 0, end_index: 0, fixed_duration: false, value: 0}
+      death:
+        - {code: 100, name: apoptosis, death_rate: 0}
+        - {code: 101, name: necrosis, death_rate: 0}
+      volume: {total: 2494, nuclear: 540, fluid_fraction: 0.75}
+      mechanics:
+        cell_cell_adhesion_strength: 0
+        cell_cell_repulsion_strength: 10
+        relative_maximum_adhesion_distance: 1.25
+      motility:
+        speed: 0.5
+        persistence_time: 1000000
+        migration_bias: 0
+        options: {enabled: true, use_2D: true}
+initial_conditions:
+  cell_positions:
+    enabled: true
+    defaults: {cell_type: migrating_cell}
+    cells:
+      - {position_um: [-8, 0, 0]}
+      - {position_um: [8, 0, 0]}

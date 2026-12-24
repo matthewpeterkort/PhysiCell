@@ -1,3 +1,4 @@
+#include "io/input/model_fields.h"
 #include "simulation/intracellular/input/read.h"
 #include "simulation/intracellular/device/index.h"
 
@@ -14,18 +15,14 @@ namespace PhysiCell::chemistry_input
 {
 Protein_Synthesis_Config read_protein_synthesis(Config_Node node)
 {
-    keys(node, {"size_basis", "reference_volume_um3", "capacity_fmol_residues_per_min", "amino_acid_pool",
-                "energy_pool", "spent_energy_pool", "proteins", "capacity_regulators", "solid_growth",
-                "expression_capacities"});
+    keys(node, model_fields::ProteinSynthesis);
     Protein_Synthesis_Config result;
     result.size_basis = node.get("size_basis").as_string("total");
     if (result.size_basis != "total" && result.size_basis != "solid")
         throw std::invalid_argument("protein_synthesis.size_basis must be total or solid");
     for (const auto item : node.require("proteins").items())
     {
-        keys(item, {"name", "synthesis_fmol_per_min", "residues_per_protein", "energy_per_protein", "priority",
-                    "regulators", "phase", "generation", "half_life_min", "recycling_fraction", "immature_pool",
-                    "maturation_per_min", "turnover_regulators", "degradation_reactions", "translation_activity", "counting"});
+        keys(item, model_fields::ProteinProduction);
         Protein_Production_Config protein;
         protein.name = name(item, "name");
         item.require("synthesis_fmol_per_min");
@@ -52,7 +49,7 @@ Protein_Synthesis_Config read_protein_synthesis(Config_Node node)
         protein.turnover_regulators = read_regulators(item.get("turnover_regulators"));
         if (const auto activity = item.get("translation_activity"))
         {
-            keys(activity, {"on_rate_per_min", "off_rate_per_min", "initial", "daughter"});
+            keys(activity, model_fields::TranslationActivity);
             const double on = number(activity, "on_rate_per_min");
             const double off = number(activity, "off_rate_per_min");
             const auto initial = name(activity, "initial");

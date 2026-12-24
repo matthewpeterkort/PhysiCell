@@ -37,7 +37,7 @@ def _entry(mapping, node, key):
     raise KeyError(key)
 
 
-def read_input(path, *, nodes=None):
+def read_input(path, *, nodes=None, shared=None, whole=False):
     filename, record = input_location(path)
     with filename.open(encoding="utf-8") as stream:
         loader = _Loader(stream)
@@ -46,6 +46,13 @@ def read_input(path, *, nodes=None):
             data = loader.construct_document(root) if root else None
             if not isinstance(data, dict):
                 raise ValueError(f"Expected a mapping in {path}")
+            if whole:
+                if record is not None:
+                    raise ValueError("Pass a whole YAML file to validate every record")
+                return data
+            if shared is not None:
+                for key in shared:
+                    shared[key] = data.get(key, shared[key])
             if record is None:
                 record = data.get("default_record")
             if record is not None:
