@@ -1,5 +1,6 @@
 """Safety and command parsing for the local ARC pull-request poller."""
 
+import os
 from pathlib import Path
 
 from scripts.arc import poll_run_arc as poll
@@ -315,14 +316,80 @@ def test_process_pr_ssh_mode_stages_locally_fetched_commit(monkeypatch):
     assert "GPU_CHECK job=88" in posted["body"]
 
 
-def test_parse_job_id_ignores_ssh_warnings_and_reads_parsable_output():
+def test_parse_job_id_accepts_only_parsable_numeric_ids():
     text = (
         "Warning: Permanently added 'arc.example' (ED25519) to the list of known hosts.\n"
         "4242;arc\n"
     )
     assert poll.parse_job_id(text) == "4242"
-    assert poll.parse_job_id("sbatch: error: command not found\n") is None
-    assert poll.job_output("(no log at slurm.out)", "sbatch: command not found") == "sbatch: command not found"
+    assert poll.parse_job_id("sbatch: error: invalid partition gpu2 requested\n") is None
+    rejected = "sbatch: error: Batch job submission failed: Requested node configuration is not available\n"
+    assert poll.parse_job_id(rejected) is None
+    assert poll.parse_job_id("Submitted batch job 12345\n") is None
+    assert poll.job_output("", "sbatch: error: invalid partition", job=None) == "sbatch: error: invalid partition"
+
+
+def test_submit_and_wait_captures_sbatch_error_without_a_job_id(tmp_path, monkeypatch):
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    sbatch = bindir / "sbatch"
+    sbatch.write_text(
+        "#!/bin/sh\n"
+        "echo 'sbatch: error: invalid partition specified: gpu,a100' >&2\n"
+        "exit 2\n"
+    )
+    sbatch.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bindir}:{os.environ.get('PATH', '')}")
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    job, code, log_path, output = poll.submit_and_wait(worktree, ["scripts/arc/check_gpu.sbatch", "single"])
+    assert job is None
+    assert code == 2
+    assert "invalid partition specified: gpu,a100" in output
+    assert log_path.endswith("slurm.out")
+
+
+def test_process_pr_posts_sbatch_error_when_no_job_id(monkeypatch, tmp_path):
+    posted = {}
+    worktree = tmp_path / "wt"
+    worktree.mkdir()
+    monkeypatch.setattr(poll, "gh_json", fake_gh(trusted_pr()))
+    monkeypatch.setattr(poll, "remove_label", lambda *a, **k: None)
+    monkeypatch.setattr(poll, "add_worktree", lambda *a, **k: worktree)
+    monkeypatch.setattr(poll, "remove_worktree", lambda *a, **k: None)
+    monkeypatch.setattr(
+        poll,
+        "submit_and_wait",
+        lambda *a, **k: (None, 2, str(worktree / "slurm.out"), "sbatch: error: invalid gpu specification"),
+    )
+    monkeypatch.setattr(poll, "comment", lambda repo, number, body: posted.setdefault("body", body))
+    args = poll.parse_args(["--once", "--allowed-owner", OWNER])
+    poll.process_pr(args, OWNER, f"{OWNER}/PhysiCell", {"number": 17})
+    assert "failed" in posted["body"]
+    assert "job: `unavailable`" in posted["body"]
+    assert "exit: `2`" in posted["body"]
+    assert "sbatch: error: invalid gpu specification" in posted["body"]
+    assert "no log at slurm.out" not in posted["body"]
+
+
+def test_process_pr_ssh_posts_submit_error_when_no_job_id(monkeypatch):
+    posted = {}
+    stage = "/home/me/.physicell-run-arc-abc123"
+    monkeypatch.setattr(poll, "gh_json", fake_gh(trusted_pr()))
+    monkeypatch.setattr(poll, "remove_label", lambda *a, **k: None)
+    monkeypatch.setattr(poll, "stage_remote_commit", lambda *a, **k: stage)
+    monkeypatch.setattr(poll, "remove_remote_stage", lambda *a, **k: None)
+    monkeypatch.setattr(
+        poll,
+        "submit_and_wait_remote",
+        lambda *a, **k: (None, 2, "ssh: connect to host arc.example port 22: Connection refused"),
+    )
+    monkeypatch.setattr(poll, "remote_tail", lambda *a, **k: "")
+    monkeypatch.setattr(poll, "comment", lambda repo, number, body: posted.setdefault("body", body))
+    args = poll.parse_args(["--once", "--allowed-owner", OWNER, "--ssh-host", "arc.example"])
+    poll.process_pr(args, OWNER, f"{OWNER}/PhysiCell", {"number": 17})
+    assert "ssh: connect to host arc.example port 22: Connection refused" in posted["body"]
+    assert "no log at slurm.out" not in posted["body"]
 
 
 def test_script_compiles():

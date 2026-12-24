@@ -80,8 +80,7 @@ SAFE_HOST = re.compile(r"^[A-Za-z0-9._@-]+$")
 SAFE_PATH = re.compile(r"^[A-Za-z0-9._~+/-]+$")
 FENCE = re.compile(r"(?is)```arc-run[^\n]*\n(.*?)```")
 LINE = re.compile(r"(?im)^\s*arc-run:\s*(.+?)\s*$")
-JOB_ID = re.compile(r"(\d+)")
-PARSABLE_JOB = re.compile(r"^(\d+)(?:;\S+)?$")
+PARSABLE_JOB = re.compile(r"^(\d+)(?:;[A-Za-z0-9._-]+)?$")
 
 
 class PollError(Exception):
@@ -232,9 +231,9 @@ def comment(repo: str, number: int, body: str) -> None:
 
 def tail_text(path: Path, lines: int) -> str:
     if not path.is_file():
-        return f"(no log at {path.name})"
+        return ""
     content = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    return "\n".join(content[-lines:]) if content else "(empty log)"
+    return "\n".join(content[-lines:]) if content else ""
 
 
 def format_comment(
@@ -376,9 +375,21 @@ def submit_and_wait_remote(host: str, stage: str, command: list[str]) -> tuple[s
     return wait_for_job(proc)
 
 
-def job_output(log_tail: str, submit_output: str) -> str:
-    if log_tail.startswith("(no log at") and submit_output:
-        return submit_output
+def submit_notes(submit_output: str) -> str:
+    notes = [
+        line
+        for line in submit_output.splitlines()
+        if line.strip() and not PARSABLE_JOB.fullmatch(line.strip())
+    ]
+    return "\n".join(notes)
+
+
+def job_output(log_tail: str, submit_output: str, *, job: str | None) -> str:
+    if job is None or not log_tail:
+        return submit_output or log_tail or "(no sbatch output)"
+    notes = submit_notes(submit_output)
+    if notes:
+        return f"{notes}\n{log_tail}"
     return log_tail
 
 
@@ -468,16 +479,16 @@ def remove_remote_stage(host: str, destination: str) -> None:
 
 
 def remote_tail(host: str, stage: str, job: str | None, lines: int) -> str:
-    name = f"slurm-{job}.out" if job else "slurm.out"
-    path = f"{stage.rstrip('/')}/{name}"
+    if not job:
+        return ""
+    path = f"{stage.rstrip('/')}/slurm-{job}.out"
     script = (
         f"if [ -f {remote_path_expr(path)} ]; then "
         f"tail -n {int(lines)} {remote_path_expr(path)}; "
-        f"else printf '%s\\n' {shlex.quote(f'(no log at {name})')}; fi"
+        f"fi"
     )
     result = subprocess.run(ssh_script(host, script), check=False, text=True, capture_output=True)
-    text = (result.stdout or "").strip()
-    return text or f"(no log at {name})"
+    return (result.stdout or "").strip()
 
 
 def process_pr(args: argparse.Namespace, repo_owner: str, repo: str, summary: dict) -> None:
@@ -546,12 +557,16 @@ def process_pr(args: argparse.Namespace, repo_owner: str, repo: str, summary: di
             WAITER.stage = worktree
             log(f"PR #{number}: submitting {' '.join(command)} from {args.ssh_host}:{worktree}")
             job, exit_code, submit_output = submit_and_wait_remote(args.ssh_host, worktree, command)
-            output = job_output(remote_tail(args.ssh_host, worktree, job, args.tail), submit_output)
+            output = job_output(
+                remote_tail(args.ssh_host, worktree, job, args.tail),
+                submit_output,
+                job=job,
+            )
         else:
             worktree = add_worktree(ROOT, number, sha)
             log(f"PR #{number}: submitting {' '.join(command)} from {worktree}")
             job, exit_code, log_path, submit_output = submit_and_wait(worktree, command)
-            output = job_output(tail_text(Path(log_path), args.tail), submit_output)
+            output = job_output(tail_text(Path(log_path), args.tail), submit_output, job=job)
         status = "passed" if exit_code == 0 else "failed"
         log(f"PR #{number}: job {job or 'unavailable'} exit {exit_code}")
     except PollError as error:
