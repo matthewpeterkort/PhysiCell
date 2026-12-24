@@ -77,11 +77,23 @@
           "x-native-kind": "scalar",
           "x-native-label": "volume"
         },
+        "motility_angle_rad": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Starting motility angle in the xy plane, from +x towards +y in radians, in [0, 2π).",
+          "x-native-kind": "scalar",
+          "x-native-label": "motility_angle_rad"
+        },
         "plate_area_um2": {
           "allOf": [{"$ref": "#/definitions/number"}],
           "description": "Initial cell contact area in square micrometers.",
           "x-native-kind": "scalar",
           "x-native-label": "plate_area_um2"
+        },
+        "plate_traction_pN": {
+          "allOf": [{"$ref": "#/definitions/number"}],
+          "description": "Initial scalar basal contractile load of an attached cell, in pN.",
+          "x-native-kind": "scalar",
+          "x-native-label": "plate_traction_pN"
         },
         "plate_gap_um": {
           "allOf": [{"$ref": "#/definitions/number"}],

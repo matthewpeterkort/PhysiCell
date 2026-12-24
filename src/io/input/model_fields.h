@@ -6,7 +6,7 @@
 
 namespace PhysiCell::model_fields
 {
-inline constexpr std::array<std::string_view, 22> settings{
+inline constexpr std::array<std::string_view, 23> settings{
     "domain",
     "overall",
     "options",
@@ -19,6 +19,7 @@ inline constexpr std::array<std::string_view, 22> settings{
     "matrix",
     "vascular_supply",
     "plate_surface",
+    "finite_voronoi",
     "cell_rules",
     "cell_insertions",
     "medium_schedule",
@@ -98,6 +99,33 @@ inline constexpr std::array<std::string_view, 3> fixedBoundary{
     "ID",
     "enabled",
     "value",
+};
+inline constexpr std::array<std::string_view, 12> finiteVoronoi{
+    "radius_um",
+    "preferred_height_um",
+    "area_modulus_pN_per_um3",
+    "perimeter_modulus_pN_per_um",
+    "preferred_shape_index",
+    "drag_pN_min_per_um",
+    "alignment_per_min",
+    "edge_propulsion_fraction",
+    "normal_drag_pN_min_per_um",
+    "basal_fibers",
+    "area_tension_pN_per_um",
+    "anchorage",
+};
+inline constexpr std::array<std::string_view, 5> basalFibers{
+    "half_area_um2",
+    "area_hill",
+    "basal_fraction",
+    "polar_fraction",
+    "aligned_fraction",
+};
+inline constexpr std::array<std::string_view, 4> sheetAnchorage{
+    "half_area_um2",
+    "area_hill",
+    "crowded_drag_ratio",
+    "edge_drag_ratio",
 };
 inline constexpr std::array<std::string_view, 13> IntracellularChemistry{
     "species",

@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <stdexcept>
 #include <unordered_set>
 
@@ -109,9 +110,26 @@ Config_File::Config_File(const std::string& path)
 
 Config_File::~Config_File() = default;
 
-Config_Node Config_File::root() const
+std::pair<std::string, std::string> model_location(const std::string& path)
 {
-    return {&document_->data, 1};
+    const auto marker = path.rfind('#');
+    const auto file = std::string_view(path).substr(0, marker);
+    if (marker == std::string::npos || !(file.ends_with(".yaml") || file.ends_with(".yml")) ||
+        std::filesystem::is_regular_file(path))
+        return {path, {}};
+    if (marker + 1 == path.size())
+        throw std::invalid_argument("Missing YAML record in " + path);
+    return {std::string(file), path.substr(marker + 1)};
+}
+
+Config_Node Config_File::root(std::string_view record) const
+{
+    const Config_Node document{&document_->data, 1};
+    if (record.empty()) return document;
+    const auto selected = document.require("records").require(record);
+    if (yaml_document_get_node(&document_->data, selected.index_)->type != YAML_MAPPING_NODE)
+        throw std::invalid_argument(selected.location() + ": expected a model mapping for " + std::string(record));
+    return selected;
 }
 
 std::string Config_Node::location() const

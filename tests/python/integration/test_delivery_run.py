@@ -9,10 +9,10 @@ from physicell import ConditionedMedium, LiquidEvent, LiquidFlow, MediumTransfer
 from physicell.fluid import liquid_receipts
 from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate
-from well_cases import run_case
+from well_cases import experiment_model, experiment_path, run_case
 
 pytestmark = pytest.mark.gpu
-MODEL = ROOT / "tests/fixtures/wells/native/delivery.yaml"
+MODEL = ROOT / "tests/fixtures/wells/experiment.yaml#delivery"
 CLI = ROOT / "project_gpu"
 
 
@@ -31,7 +31,7 @@ def test_local_transport_resolves_arrival_and_preserves_uniform_control(tmp_path
                                rtol=3e-6, atol=1e-12)
     assert final.well_material_fmol()["field"]["tracer"] == pytest.approx(100, rel=6e-6)
     np.testing.assert_allclose(final.substrate("marker"), 0.001, rtol=6e-6)
-    model = Model.from_yaml(MODEL)
+    model = experiment_model("delivery")
     liquid = WellFluid.read(model.settings["well_fluid"])
     edge = replace(liquid.events[0], addition_mask=pulse(37), withdrawal_mask=pulse(37))
     shifted = Model(settings=model.settings, well_fluid=replace(liquid, events=(edge,)))
@@ -91,11 +91,11 @@ def test_rejects_invalid_or_overdrawn_local_transfer(tmp_path, value):
 
 
 def test_prescribed_flow_reversal_and_convergence(tmp_path):
-    source = MODEL.with_name("circulation.yaml")
+    source = experiment_path("circulation")
     simulate(source, tmp_path / "forward")
     first = Snapshot(tmp_path / "forward/output00000001.json")
     np.testing.assert_allclose(first.substrate("tracer").ravel(), [0.06, 0.04, 0], atol=1e-8)
-    model = Model.from_yaml(source)
+    model = experiment_model("circulation")
     p = WellFluid.read(model.settings["well_fluid"])
     reverse = tuple(replace(x, from_voxel=x.to_voxel, to_voxel=x.from_voxel) for x in p.circulation)
     for name, links, expected in (("off", (), [0.1, 0, 0]), ("reverse", reverse, [0.06, 0, 0.04])):

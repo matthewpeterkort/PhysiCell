@@ -26,7 +26,7 @@ LONG_RUN_TIMEOUT = 900 if os.environ.get("PHYSICELL_SYCL_DEVICE") == "cpu" else 
 
 
 def _model():
-    data = yaml.safe_load((ROOT / "tests/fixtures/wells/native/mechanistic.yaml").read_text())
+    data = read_input(ROOT / "tests/fixtures/wells/experiment.yaml#mechanistic")
     data["overall"].update(dt_diffusion=1, dt_mechanics=1, dt_phenotype=1, max_time=0.5)
     data["save"]["full_data"]["interval"] = 1
     del data["medium_schedule"]
@@ -175,7 +175,7 @@ def test_rb_replenishment_uses_translation_budget_during_s(tmp_path):
 
 
 def test_cdk_maintains_rb_phosphorylation_during_s(tmp_path):
-    profile = ROOT / "tests/fixtures/wells/mechanisms.yaml#rb-s-phase-feedback"
+    profile = ROOT / "tests/fixtures/wells/experiment.yaml#rb-s-phase-feedback"
     overlay = read_input(profile)["settings"]["cell_definitions"][0]["phenotype"]
     data, phenotype, chemistry, _ = _model()
     del phenotype["protein_synthesis"]

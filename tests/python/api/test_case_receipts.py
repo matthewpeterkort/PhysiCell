@@ -1,7 +1,6 @@
 import json
 
 import pytest
-
 from physicell.analysis.receipts import check_case
 from physicell.study_profiles import fingerprint
 

@@ -1,4 +1,5 @@
 import json
+from dataclasses import fields, is_dataclass
 from pathlib import Path
 
 import yaml
@@ -22,10 +23,22 @@ def test_plate_schema_accepts_flat_well_examples_and_rejects_misspelled_cell_fie
 
 
 def test_editor_schemas_cover_experiment_and_native_yaml():
+    import physicell
+    from physicell import microscopy, study
     from physicell.config_schema import validate_config
+    from well_cases import native_models
 
     for path in sorted((ROOT / "python/physicell/schemas").glob("*.json")):
-        Draft7Validator.check_schema(json.loads(path.read_text()))
+        schema = json.loads(path.read_text())
+        Draft7Validator.check_schema(schema)
+        for name, record in schema.get("definitions", {}).items():
+            public = record.get("x-python-type", name)
+            cls = next((getattr(m, public) for m in (physicell, study, microscopy) if hasattr(m, public)), None)
+            if "x-python-type" in record:
+                assert is_dataclass(cls), f"{path}: missing public input type {public}"
+            if is_dataclass(cls) and "properties" in record:
+                python_fields = {field.name for field in fields(cls) if field.init}
+                assert python_fields == set(record["properties"]), f"{path}: align the YAML and Python fields of {public}"
     for path in sorted((ROOT / "examples").rglob("*.yaml")):
         directive = path.read_text().splitlines()[0]
         if not directive.startswith("# yaml-language-server: $schema="):
@@ -33,6 +46,9 @@ def test_editor_schemas_cover_experiment_and_native_yaml():
         schema = (path.parent / directive.partition("=")[2]).resolve()
         assert schema.is_file()
         validate_config(yaml.safe_load(path.read_text()), schema.name.split("-v1")[0], source=str(path))
+
+    for source in native_models():
+        validate_config(physicell.Model.from_yaml(source).settings, "model", "completeModel", source=source)
 
 
 def test_schema_reports_misspelled_overrides_and_unresolved_parameter_references():

@@ -8,7 +8,7 @@ from physicell.study_profiles import read_input
 from resident_cases import ROOT
 from well_cases import frames, run_case
 
-CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#spindle-controls"
+CONFIG = ROOT / "tests/fixtures/wells/experiment.yaml#spindle-controls"
 
 
 def challenge(config, label):

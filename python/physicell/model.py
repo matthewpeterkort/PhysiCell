@@ -13,6 +13,7 @@ from typing import Any, Literal
 import yaml
 
 from ._plate_fields import NATIVE_PLATE_FIELDS
+from ._settings import native_settings
 from ._xml import xml_to_yaml
 from .biology import (
     BoundaryChange,
@@ -26,6 +27,7 @@ from .biology import (
     PerfusedVessels,
 )
 from .chemistry import IntracellularChemistry, _substeps
+from .composition.sources import input_location
 from .config import (
     Cycle,
     DeathModel,
@@ -40,7 +42,7 @@ from .config import (
 )
 from .config_schema import validate_config
 from .fluid import WellFluid, validate_fluid
-from .plate import CellSpreading, PlateAttachment, PlateSurface, PlateWash, validate_plate
+from .plate import CellSpreading, FiniteVoronoi, PlateAttachment, PlateSurface, PlateWash, validate_plate
 from .plating import CellPlate
 from .protein import ProteinSynthesis, validate_model_settings
 from .runner import RunResult, _simulate
@@ -50,7 +52,7 @@ def _valid_seed(seed: int) -> bool:
     return type(seed) is int and 0 <= seed < 2**32
 
 
-class _ModelLoader(yaml.BaseLoader):
+class _ModelLoader(getattr(yaml, "CBaseLoader", yaml.BaseLoader)):
     def construct_mapping(self, node, deep=False):
         mapping = super().construct_mapping(node, deep=deep)
         if len(mapping) != len(node.value):
@@ -267,6 +269,7 @@ class Model:
         track_medium: bool | None = None,
         plate_washes: Sequence[PlateWash] | None = None,
         plate_surface: PlateSurface | None = None,
+        finite_voronoi: FiniteVoronoi | None = None,
         settings: Mapping[str, Any] | None = None,
         input_root: str | PathLike[str] | None = None,
     ):
@@ -298,7 +301,9 @@ class Model:
                 raise TypeError("buffer_model must be a BufferModel")
             self.settings["buffer_model"] = buffer_model._settings()
         if plate_surface is not None:
-            self.settings["plate_surface"] = asdict(plate_surface)
+            self.settings["plate_surface"] = plate_surface._settings()
+        if finite_voronoi is not None:
+            self.settings["finite_voronoi"] = native_settings(finite_voronoi)
         if plate_washes is not None:
             self.settings["plate_washes"] = [asdict(wash) for wash in plate_washes]
         if track_medium is not None:
@@ -404,9 +409,10 @@ class Model:
     def from_yaml(
         cls, path: str | PathLike[str], *, input_root: str | PathLike[str] | None = None
     ) -> Model:
-        """Load a YAML model. Relative inputs default to the file's directory."""
-        source = Path(path).absolute()
-        return cls._from_text(source.read_text(encoding="utf-8"), source, input_root)
+        """Load a native model or a named model in an experiment.yaml#record catalog."""
+        filename, record = input_location(path)
+        source = filename.absolute()
+        return cls._from_text(source.read_text(encoding="utf-8"), source, input_root, record)
 
     @classmethod
     def from_xml(
@@ -417,8 +423,14 @@ class Model:
         return cls._from_text(xml_to_yaml(ET.parse(source).getroot()), source, input_root)
 
     @classmethod
-    def _from_text(cls, text: str, source: Path, input_root: str | PathLike[str] | None) -> Model:
+    def _from_text(cls, text: str, source: Path, input_root: str | PathLike[str] | None,
+                   record: str | None = None) -> Model:
         settings = yaml.load(text, Loader=_ModelLoader)
+        if record is not None:
+            try:
+                settings = settings["records"][record]
+            except (KeyError, TypeError) as exc:
+                raise ValueError(f"Unknown YAML record {record!r} in {source}") from exc
         if not isinstance(settings, dict):
             raise ValueError(f"{source}: expected a model settings mapping")
         model = cls(settings=settings, input_root=source.parent if input_root is None else input_root)

@@ -10,9 +10,10 @@ from physicell.lineage import WellHistory, read_events
 from physicell.study_profiles import read_input
 from resident_cases import ROOT, launch, write_model
 from resident_well import simulate, values
+from well_cases import experiment_model
 
 pytestmark = pytest.mark.gpu
-SOURCE = ROOT / "tests/fixtures/wells/native/mitotic_fidelity.yaml"
+SOURCE = ROOT / "tests/fixtures/wells/experiment.yaml#mitotic_fidelity"
 
 
 def _arm(name):
@@ -100,7 +101,7 @@ def test_spindle_restart_and_dna_cost_in_the_next_round(tmp_path, arm):
 
 
 def test_csv_measurements_survive_insertion_wash_relocation_and_split(tmp_path):
-    model = Model.from_yaml(SOURCE, input_root=ROOT)
+    model = experiment_model("mitotic_fidelity")
     model.settings["overall"]["max_time"] = 3.5
     p = model.settings["cell_definitions"][0]["phenotype"]
     p["plate_attachment"] = dict(initial_gap_um=25, initially_attached=False, settling_um_per_min=0,

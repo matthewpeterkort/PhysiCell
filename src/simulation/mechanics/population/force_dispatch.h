@@ -6,6 +6,7 @@
 
 namespace BioFVM
 {
+void add_sheet_forces(gpu_resident_cells& p, real dt);
 void advance_spatial_mechanics(gpu_resident_cells& p, unsigned int blocks,
                                const gpu_motion_step& motion, real mechanics_dt);
 void advance_linked_mechanics(gpu_resident_cells& p, unsigned int blocks, const resident_pair_view& view,

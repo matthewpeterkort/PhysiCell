@@ -84,7 +84,7 @@ namespace PhysiCell
 {
 bool is_initial_measurement(std::string_view label)
 {
-    return label == "plate_area_um2" || label == "plate_gap_um" || label == "plate_attached" ||
+    return label == "plate_area_um2" || label == "plate_traction_pN" || label == "plate_gap_um" || label == "plate_attached" ||
            label.starts_with("pool_fmol.") || label == "replication_fraction" || label == "dna_lesions" || label.starts_with("dna_lesions.") ||
            label == "chromosome_units" || label == "unattached_units" || label == "merotelic_units" ||
            label == "dna_nucleotide_fmol" || label == "dna_analog_fmol";
@@ -95,6 +95,7 @@ std::optional<int> initial_cell_behavior(std::string_view label, const Signal_Be
     if (label == "volume") return initial_volume;
     if (label == "phase_index") return initial_phase_index;
     if (label == "phase_elapsed") return initial_phase_elapsed;
+    if (label == "motility_angle_rad") return initial_motility_angle;
     if (is_initial_measurement(label)) return initial_chemistry;
     if (const auto behavior = signals.find_behavior_index(label); behavior >= 0)
         return behavior;

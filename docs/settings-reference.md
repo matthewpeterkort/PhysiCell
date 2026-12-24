@@ -4,6 +4,26 @@ Use this reference when setting keys in Python's `Model.settings`, writing YAML,
 
 **Supported** settings affect the CUDA run. **Limited** settings work within the documented constraints. Arbitrary project parameters and plug-in settings depend on the project that reads them.
 
+## Select a named model
+
+Put complete native models under `records` and select one with `file.yaml#name`.
+For example, the [well experiments](../tests/fixtures/wells/experiment.yaml)
+work directly in both entry points.
+
+```sh
+./project_gpu --validate 'tests/fixtures/wells/experiment.yaml#mitotic_fidelity'
+```
+
+```python
+from physicell import Model
+
+model = Model.from_yaml("tests/fixtures/wells/experiment.yaml#mitotic_fidelity")
+```
+
+Resume requires the same record and unchanged input file. A literal filename
+containing `#` takes precedence. Study recipes that generate cell positions
+still need their preparation step.
+
 ## Convert an XML model
 
 Use `Model.from_xml(path)` to import XML in [Python](user-guide.md#simulate-a-model). To produce a standalone YAML file, use the converter script.
@@ -77,7 +97,7 @@ domain:
 
 ### Extracellular chemistry
 
-Start from the [washout control](../tests/fixtures/wells/native/reservoir.yaml). The optional `well_fluid.chemistry` program runs in a finite well with named mobile fields, an optional plate coating and a positive `substeps` count per half-step. Omission disables both reaction work and storage. Fields in the program must have zero ordinary decay. Identify degradation products or record an explicit sink.
+Start from the [washout control in `records.reservoir`](../tests/fixtures/wells/experiment.yaml). The optional `well_fluid.chemistry` program runs in a finite well with named mobile fields, an optional plate coating and a positive `substeps` count per half-step. Omission disables both reaction work and storage. Fields in the program must have zero ordinary decay. Identify degradation products or record an explicit sink.
 
 | Input | Units and meaning |
 | --- | --- |
@@ -95,7 +115,7 @@ Within a reaction substep, irreversible surface loss is applied first. For free 
 from dataclasses import replace
 from physicell import Model, WellFluid
 
-m = Model.from_yaml("tests/fixtures/wells/native/reservoir.yaml")
+m = Model.from_yaml("tests/fixtures/wells/experiment.yaml#reservoir")
 fluid = WellFluid.read(m.settings["well_fluid"])
 plate, = fluid.chemistry.adsorption
 locked = replace(plate, dissociation_per_min=0)
@@ -107,7 +127,7 @@ experiment = Model(settings=m.settings, well_fluid=replace(fluid, chemistry=bath
 
 ## Well shape and local depth
 
-Use [the measured height example](../tests/fixtures/wells/native/meniscus.yaml) to supply one height in µm per column. X varies fastest. A zero excludes the location from the liquid, the plate and the projection. A second choice is `well_fluid.geometry: {shape: disk, center_um: [450, 450], radius_um: 400}` for a mesh that contains the circle. In Python use `WellGeometry(shape="measured", depths_um=(50, 150, 0))` or `WellGeometry(shape="disk", center_um=(450, 450), radius_um=400)`. Pass it as `geometry` to `WellFluid` or `WellProtocol`. The protocol requires the actual wet area in µm². It derives a bounding square for a disk and square pixels for a measured map from `area_um2` and `mesh_xy`. `initial_ml` must match the wet volume. Keep the numerical mesh, positions and height measurements in the same frame.
+Use [the measured height example in `records.meniscus`](../tests/fixtures/wells/experiment.yaml) to supply one height in µm per column. X varies fastest. A zero excludes the location from the liquid, the plate and the projection. A second choice is `well_fluid.geometry: {shape: disk, center_um: [450, 450], radius_um: 400}` for a mesh that contains the circle. In Python use `WellGeometry(shape="measured", depths_um=(50, 150, 0))` or `WellGeometry(shape="disk", center_um=(450, 450), radius_um=400)`. Pass it as `geometry` to `WellFluid` or `WellProtocol`. The protocol requires the actual wet area in µm². It derives a bounding square for a disk and square pixels for a measured map from `area_um2` and `mesh_xy`. `initial_ml` must match the wet volume. Keep the numerical mesh, positions and height measurements in the same frame.
 
 ### Numerical interpretation
 
@@ -119,7 +139,7 @@ Use [the measured height example](../tests/fixtures/wells/native/meniscus.yaml) 
 
 ## Delivery and circulation
 
-The [nine by nine pulse](../tests/fixtures/wells/native/delivery.yaml) and [three-region circulation](../tests/fixtures/wells/native/circulation.yaml) are synthetic controls. In a `well_fluid.events` record, the optional `withdrawal_mask`, `addition_mask` and `evaporation_mask` are lists of nonnegative relative intensities, one per voxel, with x varying fastest, then y and z. Multiply by local liquid volume and normalize over wet voxels for each operation. Omission means uniform by volume. Require a positive volume and at least one wet weight for every mask. `duration_min` is an integer multiple of the diffusion interval. Zero or omission applies the entire operation at its stated boundary. Otherwise split the integrated volumes into equal parts starting at that boundary, with one receipt per substrate per step. Do not overlap operations.
+The [nine by nine pulse in `records.delivery`](../tests/fixtures/wells/experiment.yaml) and [three-region circulation in `records.circulation`](../tests/fixtures/wells/experiment.yaml) are synthetic controls. In a `well_fluid.events` record, the optional `withdrawal_mask`, `addition_mask` and `evaporation_mask` are lists of nonnegative relative intensities, one per voxel, with x varying fastest, then y and z. Multiply by local liquid volume and normalize over wet voxels for each operation. Omission means uniform by volume. Require a positive volume and at least one wet weight for every mask. `duration_min` is an integer multiple of the diffusion interval. Zero or omission applies the entire operation at its stated boundary. Otherwise split the integrated volumes into equal parts starting at that boundary, with one receipt per substrate per step. Do not overlap operations.
 
 Each step removes local conditioned medium, removes solvent without solute, then mixes the addition into that same region. A positive local surplus flows to deficits in proportion to their missing volumes to restore the target depth profile. This instantaneous leveling approximation does not resolve flow paths between source and destination. Use matching masks and amounts for strictly local exchange. A returned sample goes back to its source. With masks, `medium_events.csv` includes actual `withdrawn_fmol`. The normalized before and after sums equal volume-weighted mean concentration times the number of grid voxels. Use `liquid_receipts(...).withdrawn_fmol[step, field]` to obtain a measured withdrawal. The Python bank treats successive steps of a timed withdrawal as separate samples.
 
@@ -129,7 +149,7 @@ Use `well_fluid.circulation` for directed fluxes in µm³/min. Every `from_voxel
 from dataclasses import replace
 from physicell import LiquidFlow, Model, WellFluid
 
-model = Model.from_yaml("tests/fixtures/wells/native/circulation.yaml")
+model = Model.from_yaml("tests/fixtures/wells/experiment.yaml#circulation")
 fluid = WellFluid.read(model.settings["well_fluid"])
 backward = tuple(LiquidFlow(from_voxel=e.to_voxel, to_voxel=e.from_voxel,
                             flux_um3_per_min=e.flux_um3_per_min) for e in fluid.circulation)
@@ -192,7 +212,7 @@ only and cannot account for physical volume loss.
 
 ### Physical transfers and evaporation
 
-Use [well_fluid](../tests/fixtures/wells/native/liquid.yaml) for an explicit fill.
+Use [well_fluid in `records.liquid`](../tests/fixtures/wells/experiment.yaml) for an explicit fill.
 The initial volume in mL must agree with wet area times initial depth in
 µm³ divided by 10¹². `domain.dz` is the initial depth of a mixed column.
 Use minutes, microns and concentration fields in mM, µM or nM.
@@ -244,7 +264,7 @@ Legacy field matrices have a mesh for each changing-volume image.
 
 Keep `domain.use_2D: true` for planar motion. Add `layers` to
 `well_fluid` to resolve transport vertically. For the
-[oxygen column](../tests/fixtures/wells/native/column.yaml) the initial depth
+[oxygen column in `records.column`](../tests/fixtures/wells/experiment.yaml) the initial depth
 `domain.dz` is 2,000 µm and the field has 32 layers of 62.5 µm.
 With multiple layers z = 0 is the support. Layer centers run from half
 a layer above the support to half a layer below the top. A single
@@ -303,7 +323,7 @@ The original fixed-volume, mixed legacy schedule retains its old cadence.
 Use `phenotype.plate_attachment` on every participating type, or
 `PlateAttachment(...)` on the Python phenotype. All fields below are
 required. Omission inherits the parent's settings, and an empty mapping
-clears them. The [two-cell fixture](../tests/fixtures/wells/native/attachment.yaml)
+clears them. The [two-cell fixture in `records.attachment`](../tests/fixtures/wells/experiment.yaml)
 uses synthetic coefficients and an independent tracer.
 
 ```yaml
@@ -370,7 +390,7 @@ image forward as a post-wash observation.
 
 ### Spreading and surface mechanics
 
-[The two-cell input](../tests/fixtures/wells/native/spreading.yaml) declares a root
+[The two-cell input in `records.spreading`](../tests/fixtures/wells/experiment.yaml) declares a root
 `plate_surface`, a `phenotype.plate_attachment` program and a
 `phenotype.spreading` record. In Python use `PlateSurface` in `Model` or
 `WellProtocol`, and `CellSpreading` with optional `BasalTraction` in
@@ -403,7 +423,11 @@ target in pN as `1000 A e K/(1 + K/E) L/(L + H)`. This series elastic
 approximation assumes comparable effective compliance lengths and a
 saturable fraction of engaged sites. It represents total contractile load,
 without adding a net horizontal force or estimating ATP cost.
-`initial_pN` initializes the load. Integrate the lag toward the moving
+`initial_pN` takes either a nonnegative load in pN or the keyword
+`equilibrium`. The latter uses the seeded footprint area, attachment and
+local coating fraction at the starting position. A supplied per-cell
+`plate_traction_pN`, including zero, wins at seeding and scheduled insertion.
+Detached cells have zero load. Integrate the lag toward the moving
 target with the traction block's own `relaxation_min`. A reaction may use
 `{source: basal_traction, units: pN, half: 5000, hill: 2, effect: activate}`
 as a synthetic regulator. Chemistry sees the current force and the
@@ -422,6 +446,222 @@ them. Without spreading there is no state column or format change.
 Inspect `plate_area_um2`, `plate_height_um`, `mechanical_radius_um` and
 `plate_traction_pN` alongside `plate_attached` to distinguish projection
 from actual basal contact.
+
+### Patterned adhesion and starting load
+
+Use a circular coating on the otherwise unchanged plate to vary where a
+cell can form new attachments and transmit force. This numerical example
+places the center at (50, −30) µm in the same coordinates as the cells.
+
+```yaml
+plate_surface:
+  stiffness_kPa: 6
+  ligand_sites_per_um2: 100
+  coating_disk:
+    center_x_um: 50
+    center_y_um: -30
+    radius_um: 100
+    exterior_fraction: 0
+```
+
+Pass `CoatingDisk(center_x_um=50, center_y_um=-30, radius_um=100,
+exterior_fraction=0)` to `PlateSurface(coating_disk=..., ...)` in Python.
+The interior has the supplied density of sites. The exterior presents that
+density over a fraction of its area between 0 and 1. A fraction of 1
+reproduces a uniform surface. Omit the disk to disable pattern sampling.
+
+The projected disk of each cell overlaps the coating by an area fraction
+`q`. At the start of the diffusion step, multiply the binding rate and
+the target traction by `q + (1 - q) * exterior_fraction`. The off-rate and
+traction relaxation time are unchanged. This lets the cell retain past load
+transiently. The new snapshot field `plate_coated_fraction` evaluates the
+same geometry at the saved position. Attachment remains a separate state.
+The pattern imposes no displacement constraint and leaves the independent
+motility program unchanged. [An example](../examples/epithelial_mechanics/mdck_islands/README.md)
+couples the resulting load to cell motion through exposed edges.
+
+An optional `plate_traction_pN` in a named cell row, positions CSV or
+`CellPlate` overrides the type's starting load, including an explicit zero.
+It requires a traction program. Values must be nonnegative and only an
+attached cell may carry a positive initial load. After seeding, the same
+relaxation, division, clearance and checkpoint rules apply as for any
+other initial load.
+
+### Finite Voronoi cell sheets
+
+The optional root `finite_voronoi` mapping adds an elastic force to planar
+motion. See the [two-cell numerical example](../tests/fixtures/wells/experiment.yaml#finite_voronoi)
+and the [MDCK study](../examples/epithelial_mechanics/mdck_islands/README.md).
+Use `Model(finite_voronoi=FiniteVoronoi(...), ...)` in Python with the same
+field names. Omit the mapping to retain the original mechanics. Supply
+the first seven values. All later rows are optional.
+
+| Setting | Meaning |
+| --- | --- |
+| `radius_um` | Positive maximum radial extent of the cell in µm. A shared edge can only exist between centers less than two radii apart. |
+| `preferred_height_um` | Positive reference thickness in µm. Volume divided by this height sets the preferred area. |
+| `area_modulus_pN_per_um3` | Nonnegative coefficient for squared deviation from preferred area. |
+| `perimeter_modulus_pN_per_um` | Nonnegative coefficient for squared deviation from preferred perimeter. |
+| `preferred_shape_index` | Positive ratio of preferred perimeter to square root of preferred area. |
+| `drag_pN_min_per_um` | Positive translational drag per cell. A pN force divided by this coefficient gives µm/min. |
+| `alignment_per_min` | Nonnegative rate at which active motility rotates toward the provisional movement direction. Zero disables alignment. |
+| `edge_propulsion_fraction` | Fraction of the current basal load available to drive exposed edges, between 0 and 1. Omission or zero disables this coupling. Positive values require a plate surface and spreading traction. |
+| `normal_drag_pN_min_per_um` | Nonnegative resistance to relative velocity along the line of centers at a shared interface. Zero or omission disables the solve. |
+| `area_tension_pN_per_um` | Nonnegative passive cost per unit occupied area. Zero by default. It makes expansion of the sheet energetically costly even at the preferred cell area. |
+| `basal_fibers` | Allocate a shared force budget to the free boundary, crawling and balanced contraction. Requires a plate with traction. |
+| `anchorage` | Vary substrate drag with local packing and exposure. Omission retains uniform drag. |
+
+Each center owns the part of its disk closer to it than to any other
+participating center. A contacting pair shares a straight interface and
+the exposed parts are circular arcs. Neighbor changes follow from the next
+geometry calculation. This is a center-based approximation to an
+[active finite Voronoi model](https://arxiv.org/abs/2303.08276). The
+implementation uses a common support radius, a preferred area per cell
+and a preferred perimeter. There is no independently moving junction or
+stored boundary shape.
+
+For optional relative drag, let `u` be the velocity from all other
+contributions including motility, `z` the translational drag and `c` the
+normal drag coefficient. A shared edge of length L, center distance d and
+unit normal n contributes `c (L/d) n [n · (vᵢ − vⱼ)]` to the resistance on
+cell i. Solve `z vᵢ + Σ resistanceᵢⱼ = z uᵢ` together for all mobile
+cells. Immobile cells have zero velocity and supply a reaction. The
+interface term dissipates power, preserves force and torque between
+mobile partners and vanishes for rigid translation and rotation.
+Friction along the edge remains unmodeled.
+
+The implementation builds the symmetric contact operator from the current
+sheet, computes motility once and solves by conjugate gradients on the
+GPU before integration. It checks the actual relative residual against
+10⁻⁷ for FP32 and 10⁻¹¹ for FP64. The graph and solver workspace are
+temporary and rebuilt after any change of membership or geometry.
+`sheet_step_velocity_um_min` stores the two horizontal components of
+velocity history used by the integrator. At startup this history is zero.
+The value at a saved step can differ from a velocity evaluated at the
+new positions. The earlier generic velocity column keeps its prior meaning.
+
+With basal fibers enabled, `sheet_substrate_reaction_pN` gives the two
+horizontal components of the net force on the substrate for each movable,
+attached cell at the saved positions. The snapshot calculation rebuilds
+contacts and solves the same drag balance with the captured polarity.
+It takes no simulation step. The force equals local drag times velocity
+minus the crawling and edge drives. Balanced contractile pairs have zero
+resultant and remain visible through their separate load columns.
+
+This law is a central-force approximation motivated by
+[internal dissipation in epithelial sheets](https://doi.org/10.1038/s41467-025-55820-2).
+For a regular hexagonal tiling the three distinct edges per cell have
+L/d = 1/√3 and cell area √3 d²/2. Under simple shear at rate g their
+summed power per unit area is `c g²/4`. A Newtonian layer of thickness
+h and shear viscosity η would dissipate `η h g²`, giving the conversion
+`c = 4 η h` in that limit. This relation only motivates a sensitivity
+case for disordered cells.
+
+For volume V and preferred height h, let A₀ = V/h and P₀ = q₀√A₀. Each
+cell contributes ½ Kₐ(A − A₀)² + ½ Kₚ(P − P₀)² + γA to the energy in pN µm.
+The uniform tension γ acts on changes of total occupied area. It cancels on
+an internal boundary that transfers area without changing the total.
+The kernel computes all shapes first. Every center then receives the
+negative derivative of total energy with respect to its position, including
+both sides of every shared interface. Changing shape does not create or
+consume volume. The existing disk repulsion, adhesion, pressure, contact
+reports and division placement retain their definitions. Set the original
+pair strengths to zero to isolate sheet elasticity. Check near-coincident
+centers carefully. An arbitrarily small center separation can give an
+ill-conditioned force. Coincident participating centers are invalid.
+
+With edge drive enabled, the force on a live attached cell is the selected
+fraction of its basal load multiplied by the integral of the outward normal
+along its free arcs, divided by the perimeter. This bounds the drive by the
+available load and cancels on a fully surrounded cell or an isolated disk.
+The corresponding substrate force points in the opposite direction. This
+is a hypothesis motivated by [edge polarization](https://pmc.ncbi.nlm.nih.gov/articles/PMC6753015/).
+It has no preferred origin. A separate energy budget for locomotion is outside
+this law. Drag acts on the combined sheet force. The optional
+[alignment response](https://arxiv.org/abs/1706.01113) rotates the existing
+motility vector through a fraction 1 − exp(−rate × dt) of its signed angular
+error after the ordinary motility redraw and before integration. Speed is
+preserved by rotation.
+
+Snapshots reconstruct `sheet_area_um2`, `sheet_perimeter_um`,
+`sheet_free_edge_um`, `sheet_neighbors`, `sheet_elastic_force_pN` and
+`sheet_edge_drive_pN` at the saved positions. Both force columns have XY
+components. The scalar `plate_traction_pN` remains the available contractile
+load. Use a declared observation law to convert force to an areal traction.
+The contact graph written by the original engine still uses disk reach.
+The sheet readouts are derived, so no extra checkpoint columns are needed.
+Restore with the same program and model inputs.
+
+#### Basal force and drag
+
+These optional blocks illustrate one set of synthetic inputs. Each block
+requires every field shown. Python accepts `BasalFibers(...)` and
+`SheetAnchorage(...)` as keyword arguments to `FiniteVoronoi`.
+
+```yaml
+basal_fibers:
+  half_area_um2: 300
+  area_hill: 2
+  basal_fraction: 0.25
+  polar_fraction: 0.15
+  aligned_fraction: 1
+anchorage:
+  half_area_um2: 270
+  area_hill: 6
+  crowded_drag_ratio: 3
+  edge_drag_ratio: 6
+```
+
+For each block, define H(A) = Aⁿ / (Aⁿ + Aₕⁿ). The exponent n is
+`area_hill`, and Aₕ is `half_area_um2`. Both must be positive.
+All fractions lie in [0, 1]. Both drag ratios are nonnegative.
+
+- `basal_fibers` uses the cell's current Voronoi area. For basal fraction b,
+  the recruited fraction is r = b + (1 − b) H(A). Multiplying r by the
+  plate capacity gives the available force. The plate continues to own
+  its relaxation, coating dependence and split at division. Recruitment
+  reacts immediately to the current shape.
+- The model reserves the edge fraction times the exposed fraction of
+  perimeter before allocating any other force. Opposing arc normals can
+  cancel. The crawling force along the preferred direction is the smaller
+  of drag times preferred speed and `polar_fraction` of the unreserved
+  force. The recorded `motility_vector` still holds the desired velocity.
+  Omitting the fiber block restores the original uncapped motility.
+- A fraction r times `aligned_fraction` of the remainder is available for
+  opposing pulls along polarity. The rest is isotropic. If there is no
+  preferred direction, all remaining load is isotropic. Equal opposing
+  pulls have no net effect on center motion. The [MDCK comparison](../examples/epithelial_mechanics/mdck_islands/README.md)
+  places them at separate points on the gel. The model does not track
+  individual actin filaments or predict their assembly time.
+- `anchorage` computes local mean area B from the cell itself and nearby
+  cells. A neighbor at distance d less than 2R has weight
+  (1 − d²/(4R²))². The self weight is 1. Let c and e denote
+  `crowded_drag_ratio` and `edge_drag_ratio`, and f the exposed fraction
+  of perimeter. The drag on the left side of the velocity equation becomes
+  z (1 + c (1 − H(B))) (1 + e f). The force on the right retains the original
+  coefficient z. This models resistance to sliding without adding an active
+  force. It is a local approximation to substrate adhesion.
+
+The fiber block adds `sheet_fiber_recruitment`, `sheet_edge_load_pN`,
+`sheet_crawl_force_pN` (XY), `sheet_aligned_load_pN` and
+`sheet_isotropic_load_pN`. The edge load, magnitude of the crawling force
+and both balanced loads sum to the recruited force. Detached and dead
+cells have no active load. Anchorage adds `sheet_local_area_um2` and
+`sheet_drag_pN_min_per_um`. These columns are recomputed from the saved
+state, including after division and restart.
+
+An initial motile planar cell accepts `motility_angle_rad` in [0, 2π),
+measured from +x toward +y. Its initial vector uses its final configured
+migration speed, including any per-cell override. Thereafter normal redraws
+and alignment apply. Omit the angle to preserve the original start.
+
+Use one GPU, 2D, microns and minutes with 10 or 15 µm mechanics bins.
+Ordered interactions, linked springs and height-resolved mechanics are
+unsupported. With a plate, detached cells are excluded. Otherwise every
+in-domain cell participates until removal. An immovable center constrains
+its neighbors. Death disables propulsion, and an attached dead cell
+continues to contribute elasticity as its volume changes. Recheck resolution,
+force balance and changes in coverage after division or detachment.
 
 ### Height-resolved plate mechanics
 
@@ -464,7 +704,7 @@ restart can report the same neighbors before the next mechanical step.
 
 To distinguish release by crowding from passive separation and death,
 add this synthetic program under `plate_attachment`. It requires
-`vertical_mobility` on all types. [The example](../tests/fixtures/wells/native/extrusion.yaml)
+`vertical_mobility` on all types. [The example in `records.extrusion`](../tests/fixtures/wells/experiment.yaml)
 compares two neighboring cells with different responses and a distant cell.
 Its large rates exercise near-certain outcomes. In Python pass
 `LiveExtrusion(...)` as the `extrusion` argument to `PlateAttachment`.
@@ -776,7 +1016,7 @@ replaces all of its settings together.
 | `substeps` | Equal reaction and replication updates per diffusion step. |
 | `record_fluxes` | Capture the realized reaction rate across the latest diffusion step and cumulative extent. |
 
-**Compartment example.** The [synthetic two-pool input](../tests/fixtures/wells/compartments.yaml) uses 0.001 fmol in 100 µm³ of nucleus. Its concentration is 0.010 mM. With 200 µm³ it is 0.005 mM. Internal amounts remain in fmol. Set explicit total and nuclear volumes with `0 < nuclear < total`. Cytoplasmic volume is their current difference. Unqualified pools retain whole-cell concentration. Mass-action partners must use the same measure. Regulators, saturation, inhibition and the molecular entry checkpoint read the selected volume.
+**Compartment example.** The [`records.compartments` input](../tests/fixtures/wells/experiment.yaml) uses 0.001 fmol in 100 µm³ of nucleus. Its concentration is 0.010 mM. With 200 µm³ it is 0.005 mM. Internal amounts remain in fmol. Set explicit total and nuclear volumes with `0 < nuclear < total`. Cytoplasmic volume is their current difference. Unqualified pools retain whole-cell concentration. Mass-action partners must use the same measure. Regulators, saturation, inhibition and the molecular entry checkpoint read the selected volume.
 
 For a directional transfer, the requested amount in a substep is `rate × area_um2 × source_fmol × dt_min / source_volume_um3`. Supply one reaction per direction, with a fixed interface area per cell. Supply limits apply before product credit. Reducing the timestep or increasing substeps improves resolution for fast transfers. A zero permeability disables that direction. This setting does not rescale the extracellular membrane solver.
 
@@ -1103,7 +1343,7 @@ inherit only the configured unresolved tract burden and DNA material.
 
 ### Competitive nucleotide incorporation and polymerase exchange
 
-Use [replicase-competition fixture](../tests/fixtures/wells/mechanisms.yaml#replicase-competition)
+Use the [`records.replicase-competition` fixture](../tests/fixtures/wells/experiment.yaml)
 with a named analog to limit synthesis by a catalytic pool. In Python the
 same block is `ReplicationForks(polymerase=ForkPolymerase(...), ...)`.
 The pool named by `enzyme` is the amount of accessible active replicase in
@@ -1130,7 +1370,7 @@ including the additional nucleotides, still limit the actual copying.
 Inspect the free pools, `dna_analog`, `replication_progress` and
 `analog_blocked_forks` together.
 
-Add [polymerase-handoff fixture](../tests/fixtures/wells/mechanisms.yaml#polymerase-handoff)
+Add the [`records.polymerase-handoff` fixture](../tests/fixtures/wells/experiment.yaml)
 after the competition and tolerance profiles. Set
 `ForkTolerance(handoff_per_mM_min=..., ...)` in Python. Each paid bypass
 tract increments `fork_bypasses` and moves one front from `fork_engaged`
@@ -1350,7 +1590,7 @@ restart. Existing inputs need no migration. Replication now credits the
 amount removed from each floating-point pool. This can move completion
 by a time step in runs near a numerical threshold.
 
-See the [reusable checkpoint example](../tests/fixtures/wells/native/checkpoint.yaml)
+See the [reusable checkpoint example in `records.checkpoint`](../tests/fixtures/wells/experiment.yaml)
 for a complete model.
 
 ### Chemistry output
@@ -1368,7 +1608,7 @@ removal remain in `lineage.csv`. Models that track lineage without
 replication now reserve room for five events per slot instead of three.
 With tracking disabled no event buffer is allocated.
 
-The [mechanistic well fixture](../tests/fixtures/wells/native/mechanistic.yaml)
+The [mechanistic well fixture in `records.mechanistic`](../tests/fixtures/wells/experiment.yaml)
 uses synthetic coefficients and exercises dosing and washout.
 
 ## Initial cells
@@ -1492,7 +1732,7 @@ sensitivity to event grouping. Use the continuous model for abundant targets.
 
 ### Counted transcripts and promoter switching
 
-[The runnable reporter](../tests/fixtures/wells/native/gene_expression.yaml) separates
+[The runnable reporter in `records.gene_expression`](../tests/fixtures/wells/experiment.yaml) separates
 a promoter, RNA, free cyclin, active cyclin–CDK2, and DNA incorporation. Its
 short times and all numerical inputs are synthetic. [Raj and colleagues](https://doi.org/10.1371/journal.pbio.0040309)
 counted transcripts from a mammalian reporter. Their burst observations
@@ -1526,7 +1766,7 @@ gene_expression:
 from dataclasses import replace
 from physicell import Model
 
-model = Model.from_yaml("tests/fixtures/wells/native/gene_expression.yaml", input_root=".")
+model = Model.from_yaml("tests/fixtures/wells/experiment.yaml#gene_expression", input_root=".")
 cell = model.get_cell_type("cancer")
 network = cell.phenotype.intracellular_chemistry
 gene, = network.gene_expression
@@ -1573,7 +1813,7 @@ pool transfers across cell types, phagocytosis and fusion apply.
 
 ### Spindle checkpoint, segregation and cleavage
 
-Use [mitotic_fidelity.yaml](../tests/fixtures/wells/native/mitotic_fidelity.yaml)
+Use the [`records.mitotic_fidelity`](../tests/fixtures/wells/experiment.yaml)
 for a complete numerical example. In `intracellular_chemistry.mitosis`
 (or Python `Mitosis`) choose the final dividing phase of an ordered
 G1 → S → … → M → G1 cycle with a replication model. Keep the G1 and
@@ -1645,7 +1885,7 @@ Founder shuffling keeps these inputs linked to phase and replication.
 from dataclasses import replace
 from physicell import Model
 
-model = Model.from_yaml("tests/fixtures/wells/native/mitotic_fidelity.yaml", input_root=".")
+model = Model.from_yaml("tests/fixtures/wells/experiment.yaml#mitotic_fidelity", input_root=".")
 cell = model.get_cell_type("cancer")
 network = cell.phenotype.intracellular_chemistry
 errors = replace(network.mitosis, merotelic_probability=1)

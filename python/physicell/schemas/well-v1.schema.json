@@ -32,7 +32,12 @@
         "contractile_strain": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
         "ligand_half_per_um2": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
         "relaxation_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
-        "initial_pN": {"$ref": "model-v1.schema.json#/definitions/numberInput"}
+        "initial_pN": {
+          "anyOf": [
+            {"const": "equilibrium"},
+            {"$ref": "model-v1.schema.json#/definitions/numberInput"}
+          ]
+        }
       },
       "additionalProperties": false
     },
@@ -267,11 +272,23 @@
       },
       "additionalProperties": false
     },
+    "CoatingDisk": {
+      "type": "object",
+      "required": ["center_x_um", "center_y_um", "radius_um", "exterior_fraction"],
+      "properties": {
+        "center_x_um": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "center_y_um": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "radius_um": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "exterior_fraction": {"$ref": "model-v1.schema.json#/definitions/numberInput"}
+      },
+      "additionalProperties": false
+    },
     "PlateSurface": {
       "type": "object",
       "properties": {
         "stiffness_kPa": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
-        "ligand_sites_per_um2": {"$ref": "model-v1.schema.json#/definitions/numberInput"}
+        "ligand_sites_per_um2": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
+        "coating_disk": {"$ref": "#/definitions/CoatingDisk"}
       },
       "additionalProperties": false
     },

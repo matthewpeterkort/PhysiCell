@@ -38,6 +38,8 @@ cell_slot resident_cell_count(const gpu_resident_cells& population)
         throw std::runtime_error("Asymmetric division probabilities from cell rules cannot be normalized");
     if (state.exhausted & invalid_chemistry_amount)
         throw std::overflow_error("Intracellular chemistry exceeded the selected numerical precision");
+    if (state.exhausted & invalid_sheet_geometry)
+        throw std::runtime_error("finite_voronoi requires distinct centers and finite shapes and forces");
     if (state.exhausted)
         throw std::runtime_error("Resident CUDA slot or spring degree capacity exhausted");
     return state.count;

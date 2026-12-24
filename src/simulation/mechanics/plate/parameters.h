@@ -4,16 +4,26 @@
 
 namespace BioFVM
 {
+struct coating_disk
+{
+    double center_x_um{}, center_y_um{}, radius_um{};
+    real exterior_fraction{};
+};
+
 struct plate_surface
 {
     real stiffness_kPa{}, ligand_sites_per_um2{};
     bool enabled{};
+    coating_disk coating{};
 };
+
+enum class initial_traction_mode : unsigned char { specified, equilibrium };
 
 struct spreading_parameters
 {
     real initial_area{}, target_area{}, relaxation_min{}, minimum_height{}, maximum_height{};
     real cell_modulus_kPa{}, contractile_strain{}, ligand_half_per_um2{}, traction_min{}, initial_force{};
+    initial_traction_mode initial_traction{initial_traction_mode::specified};
     real traction_pN_per_um2{};
     bool round_on_division{}, round_on_release{};
 };

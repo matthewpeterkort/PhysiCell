@@ -128,7 +128,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     const Flux_Columns& flux_columns);
 
 void capture_snapshot_cells(BioFVM::gpu_resident_cells& cells, BioFVM::resident_snapshot& snapshot,
-                            const std::string& base);
+                            const std::string& base, std::span<const BioFVM::resident_type> types);
 
 class Async_Snapshot_Writer
 {

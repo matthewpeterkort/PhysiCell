@@ -10,8 +10,8 @@ from physicell.study_profiles import read_input
 from physicell.well_material import inventory_weights
 
 ROOT = Path(__file__).resolve().parents[2]
-RESERVOIR_CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#reservoir-controls"
-RESERVOIR = ROOT / "tests/fixtures/wells/native/reservoir.yaml"
+RESERVOIR_CONFIG = ROOT / "tests/fixtures/wells/experiment.yaml#reservoir-controls"
+RESERVOIR = ROOT / "tests/fixtures/wells/experiment.yaml#reservoir"
 
 
 def reservoir_control(*, mobile=True, surface=True, convert=True, irreversible=False, occupied=False,

@@ -97,6 +97,7 @@
 #include <iostream>
 #include <limits>
 #include <numeric>
+#include <numbers>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
@@ -376,6 +377,11 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	const bool division_enabled = resident_division_possible(initial);
 
 	const bool linked = initial.linked_mechanics();
+    initial.sheet = settings.sheet;
+    initial.coating = settings.surface.coating;
+    if (initial.sheet.enabled() && (runtime_options.devices != 1 || linked ||
+        (!initial.plate.empty() && initial.plate.front().vertical)))
+        throw std::invalid_argument("finite_voronoi requires one GPU, planar mechanics and no linked interactions");
 	const double width = linked ? 30 : settings.gpu_mechanics_bin_width;
 	const bool host_bins = width == 30;
 	Cartesian_Mesh underlying_mesh;
@@ -483,6 +489,14 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
                     append_measurement(initial.measurements, definition, slot, label, value);
                     return;
                 }
+                if (behavior == initial_motility_angle)
+                {
+                    if (!planar || !definition.phenotype.motility.is_motile ||
+                        !(value >= 0 && value < 2 * std::numbers::pi))
+                        throw std::invalid_argument("motility_angle_rad requires a motile 2D cell and an angle in [0, 2 pi)");
+                    overrides[slot].emplace_back(behavior, value);
+                    return;
+                }
                 if (behavior == initial_phase_index || behavior == initial_phase_elapsed)
                 {
                     const auto phases = definition.phenotype.cycle.model().phases.size();
@@ -554,7 +568,7 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
                 }
 			for (const auto& change : changes)
 			{
-                if (change.first == initial_phase_index)
+                if (change.first == initial_phase_index || change.first == initial_motility_angle)
                     continue;
                 if (change.first == initial_phase_elapsed)
                     cycle.elapsed_time_in_phase = change.second;
@@ -569,6 +583,14 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 				else
 					signals.set_initial_behavior(seed_phenotype, movable, change.first, change.second);
 			}
+            // The final migration speed includes any speed override, regardless of YAML key order.
+            for (const auto& [field, angle] : changes)
+                if (field == initial_motility_angle)
+                {
+                    auto& motion = seed_phenotype.motility;
+                    const auto speed = motion.migration_speed;
+                    motion.motility_vector = {speed * std::cos(angle), speed * std::sin(angle), 0};
+                }
 			return movable;
 		};
         const auto measured = initial.measurements.size();
@@ -689,6 +711,8 @@ static Prepared_Population prepare_population(Microenvironment& microenvironment
 	}
 	if (initial.attacks_enabled)
 		initial.spring_degree = std::max(initial.spring_degree, 16u);
+    if (initial.sheet.enabled() && initial.stencil_size)
+        throw std::invalid_argument("finite_voronoi cannot use ordered mechanics bins");
 	if (initial.spring_degree && settings.gpu_spring_degree)
 	{
 		if (*settings.gpu_spring_degree < initial.spring_degree)
@@ -787,7 +811,7 @@ Resident_Population::Resident_Population(Microenvironment& field, const Cell_Def
 		if (initial.generated_per_type)
 		{
 			snapshot.frame = initial.motion.diffusion_grid.frame;
-			capture_snapshot_cells(*resident_cells, snapshot, initial_path);
+			capture_snapshot_cells(*resident_cells, snapshot, initial_path, initial.types);
 		}
 		else
 			snapshot = take_imported_initial_snapshot(initial);

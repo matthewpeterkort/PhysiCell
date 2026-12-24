@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 from physicell import Snapshot
 from physicell.experiments import StudySet, readouts
+from physicell.study_profiles import read_input
 from physicell.well_observations import read_rows
 from resident_cases import ROOT, launch
 from well_workloads import RECIPE, generate
@@ -13,9 +14,7 @@ pytestmark = pytest.mark.gpu
 
 @pytest.mark.parametrize("case", ["active", "chain", "mixed", "shared", "mechanics", "off"])
 def test_workload(tmp_path, case):
-    import yaml
-
-    recipe = yaml.safe_load(RECIPE.read_text())
+    recipe = read_input(RECIPE)
     count = 1 if case in ("mechanics", "off") else 256
     path = generate(tmp_path, case, count, seed_last=case == "chain")
     out = tmp_path / "out"

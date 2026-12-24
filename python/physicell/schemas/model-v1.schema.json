@@ -2,6 +2,52 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "PhysiCell native model configuration v1",
   "definitions": {
+    "finiteVoronoi": {
+      "x-python-type": "FiniteVoronoi",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["radius_um", "preferred_height_um", "area_modulus_pN_per_um3", "perimeter_modulus_pN_per_um",
+                   "preferred_shape_index", "drag_pN_min_per_um", "alignment_per_min"],
+      "properties": {
+        "radius_um": {"$ref": "#/definitions/numberInput"},
+        "preferred_height_um": {"$ref": "#/definitions/numberInput"},
+        "area_modulus_pN_per_um3": {"$ref": "#/definitions/numberInput"},
+        "perimeter_modulus_pN_per_um": {"$ref": "#/definitions/numberInput"},
+        "preferred_shape_index": {"$ref": "#/definitions/numberInput"},
+        "drag_pN_min_per_um": {"$ref": "#/definitions/numberInput"},
+        "alignment_per_min": {"$ref": "#/definitions/numberInput"},
+        "edge_propulsion_fraction": {"$ref": "#/definitions/numberInput"},
+        "normal_drag_pN_min_per_um": {"$ref": "#/definitions/numberInput"},
+        "basal_fibers": {"$ref": "#/definitions/basalFibers"},
+        "area_tension_pN_per_um": {"$ref": "#/definitions/numberInput"},
+        "anchorage": {"$ref": "#/definitions/sheetAnchorage"}
+      }
+    },
+    "sheetAnchorage": {
+      "x-python-type": "SheetAnchorage",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["half_area_um2", "area_hill", "crowded_drag_ratio", "edge_drag_ratio"],
+      "properties": {
+        "half_area_um2": {"$ref": "#/definitions/numberInput"},
+        "area_hill": {"$ref": "#/definitions/numberInput"},
+        "crowded_drag_ratio": {"$ref": "#/definitions/numberInput"},
+        "edge_drag_ratio": {"$ref": "#/definitions/numberInput"}
+      }
+    },
+    "basalFibers": {
+      "x-python-type": "BasalFibers",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["half_area_um2", "area_hill", "basal_fraction", "polar_fraction", "aligned_fraction"],
+      "properties": {
+        "half_area_um2": {"$ref": "#/definitions/numberInput"},
+        "area_hill": {"$ref": "#/definitions/numberInput"},
+        "basal_fraction": {"$ref": "#/definitions/numberInput"},
+        "polar_fraction": {"$ref": "#/definitions/numberInput"},
+        "aligned_fraction": {"$ref": "#/definitions/numberInput"}
+      }
+    },
     "domain": {
       "type": "object",
       "properties": {
@@ -351,6 +397,7 @@
         "matrix": {"$ref": "well-v1.schema.json#/definitions/FiberMatrix"},
         "vascular_supply": {"$ref": "well-v1.schema.json#/definitions/PerfusedVessels"},
         "plate_surface": {"$ref": "well-v1.schema.json#/definitions/PlateSurface"},
+        "finite_voronoi": {"$ref": "#/definitions/finiteVoronoi"},
         "cell_rules": {"type": "array", "items": {"$ref": "#/definitions/ruleset"}},
         "cell_insertions": {"type": "array", "items": {"$ref": "#/definitions/insertion"}},
         "medium_schedule": {"type": "array", "items": {"$ref": "#/definitions/mediumEvent"}},

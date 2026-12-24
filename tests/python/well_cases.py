@@ -1,8 +1,25 @@
 """Native case fixtures for restart, field and population tests."""
 
-from physicell import Snapshot
-from resident_cases import launch
+from physicell import Model, Snapshot
+from physicell.composition.sources import read_input
+from resident_cases import ROOT, launch
 from resident_well import table as records
+
+CATALOG = ROOT / "tests/fixtures/wells/experiment.yaml"
+
+
+def experiment_path(name):
+    return CATALOG.with_name(f"{CATALOG.name}#{name}")
+
+
+def native_models():
+    for name, record in read_input(CATALOG, whole=True)["records"].items():
+        if "cell_definitions" in record or "overall" in record:
+            yield experiment_path(name)
+
+
+def experiment_model(name):
+    return Model.from_yaml(experiment_path(name), input_root=ROOT)
 
 
 def events(directory, filename):

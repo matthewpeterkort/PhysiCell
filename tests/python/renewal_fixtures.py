@@ -21,7 +21,7 @@ def paired_study(compound="gemcitabine"):
 
 
 def renewal_with_tracer(*, active=True, profile=None, study=None):
-    study = (study or paired_study()).with_profile(profile or ROOT / "tests/fixtures/wells/mechanisms.yaml#ninth-field")
+    study = (study or paired_study()).with_profile(profile or ROOT / "tests/fixtures/wells/experiment.yaml#ninth-field")
     tracer = study.additional_profiles[-1]
     field, = tracer.settings["microenvironment_setup"]["substrates"]
     name = field["name"]

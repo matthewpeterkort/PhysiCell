@@ -7,13 +7,14 @@ import pytest
 from physicell import LiquidEvent, Model, Snapshot, SurfaceGas, WellFluid
 from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate, values
+from well_cases import experiment_model
 
 pytestmark = pytest.mark.gpu
-SOURCE = ROOT / "tests/fixtures/wells/native/column.yaml"
+SOURCE = ROOT / "tests/fixtures/wells/experiment.yaml#column"
 
 
 def configured(folder, *, sink=20, layers=8, dt=0.1, transfer=0, diffusivity=30000, end=4, events=()):
-    model = Model.from_yaml(SOURCE, input_root=ROOT)
+    model = experiment_model("column")
     fields = model.settings["microenvironment_setup"]["substrates"]
     fields[0]["physical_parameter_set"]["diffusion_coefficient"] = diffusivity
     model.settings["overall"].update(dt_diffusion=dt, max_time=end - dt / 2)

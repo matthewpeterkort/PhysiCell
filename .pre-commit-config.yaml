@@ -12,6 +12,12 @@ repos:
         language: system
         entry: ruff check
         types: [python]
+      - id: experiment-inputs
+        name: Check experiment layout and configurable inputs
+        language: system
+        entry: python3 scripts/check_experiments.py
+        pass_filenames: false
+        files: '^(examples/|tests/(python/)?fixtures/|scripts/|python/physicell/)'
       - id: markdown-links
         name: Check document links and benchmark citations
         language: system

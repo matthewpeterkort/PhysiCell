@@ -6,9 +6,10 @@ from pathlib import Path
 
 import yaml
 from physicell import Model
+from physicell.study_profiles import read_input
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
-RECIPE = FIXTURES / "wells/workload.yaml"
+RECIPE = FIXTURES / "wells/experiment.yaml#workload"
 CASES = ("chain", "active", "shared", "mixed", "mechanics", "off")
 
 
@@ -54,7 +55,7 @@ def profile_network(case, count, cfg, prefix):
 
 
 def generate(directory, case, count, *, large_cells=1, seed_last=False, recipe=RECIPE, profiles=1, private=False):
-    cfg = yaml.safe_load(recipe.read_text())
+    cfg = read_input(recipe)
     settings = yaml.safe_load((FIXTURES / "growing/model.yaml").read_text())
     side = cfg["side"]
     if case not in CASES or not 0 <= large_cells <= side**2 or (seed_last and case != "chain"):

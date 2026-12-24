@@ -1,4 +1,0 @@
-# Observation assumptions: edit to match the measured image and segmentation.
-field_um: [0, 500, 0, 500]
-initial_gap_um: [200, 300]
-raster_spacing_um: 2

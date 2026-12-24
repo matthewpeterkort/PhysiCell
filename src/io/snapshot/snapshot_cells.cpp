@@ -68,6 +68,7 @@
 #include "io/snapshot/snapshot_cells.h"
 #include "simulation/population/snapshot.h"
 #include "simulation/mechanics/contact/axial_extent.h"
+#include "simulation/mechanics/plate/coating.h"
 #include "io/snapshot/binary_file.h"
 #include "snapshot_projection.h"
 
@@ -481,6 +482,38 @@ static std::size_t write_cell_snapshot_column(std::span<real> output, int substr
 		value(footprint.area > 0 ? total / footprint.area : 0);
 		value(footprint.radius());
 		value(footprint.traction);
+		if (snapshot.coating.radius_um > 0)
+			value(coated_fraction(snapshot.coating, snapshot.frame, snapshot.locations[slot].position, footprint.radius()));
+	}
+	if (snapshot.tracks_sheet)
+	{
+		const auto& cell = snapshot.sheet[slot];
+		value(cell.boundary.area);
+		value(cell.boundary.perimeter);
+		value(cell.boundary.free_length);
+		value(cell.boundary.contacts);
+		value(cell.elastic_pN.x);
+		value(cell.elastic_pN.y);
+		value(cell.propulsion_pN.x);
+		value(cell.propulsion_pN.y);
+		value(row.previous_velocity[0]);
+		value(row.previous_velocity[1]);
+		if (snapshot.tracks_basal_fibers)
+		{
+			value(cell.fibers.recruitment);
+			value(cell.fibers.edge_load_pN);
+			value(cell.fibers.crawl_pN.x);
+			value(cell.fibers.crawl_pN.y);
+			value(cell.fibers.aligned_pN);
+			value(cell.fibers.isotropic_pN);
+			value(cell.substrate_reaction_pN.x);
+			value(cell.substrate_reaction_pN.y);
+		}
+		if (snapshot.tracks_anchorage)
+		{
+			value(cell.local_area_um2);
+			value(cell.drag_pN_min_per_um);
+		}
 	}
 
 	if (!snapshot.custom_values.empty())

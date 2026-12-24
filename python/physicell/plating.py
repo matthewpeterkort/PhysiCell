@@ -59,6 +59,10 @@ def _overrides(cell):
                 overrides[label] = amount
         elif key_name in SCALAR_FIELDS:
             _number(value, key_name)
+            if key_name == "plate_traction_pN" and float(value) < 0:
+                raise ValueError("plate_traction_pN must be nonnegative")
+            if key_name == "motility_angle_rad" and not 0 <= float(value) < math.tau:
+                raise ValueError("motility_angle_rad must be in [0, 2π)")
             overrides[SCALAR_FIELDS[key_name]] = value
         else:
             raise ValueError(f"Unknown cell field {key_name!r}")

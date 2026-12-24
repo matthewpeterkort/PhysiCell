@@ -80,6 +80,23 @@ void load_fibers(Config_Node config, BioFVM::Microenvironment& field, const auto
     });
 }
 
+BioFVM::coating_disk read_coating(Config_Node node)
+{
+    if (!node) return {};
+    for (const auto& [key, value] : node.members())
+        if (key != "center_x_um" && key != "center_y_um" && key != "radius_um" && key != "exterior_fraction")
+            throw std::invalid_argument("Unknown coating_disk setting " + key);
+    const auto x = node.require("center_x_um").as_double();
+    const auto y = node.require("center_y_um").as_double();
+    const auto radius = node.require("radius_um").as_double();
+    const auto exterior = node.require("exterior_fraction").as_double();
+    if (!std::isfinite(x) || !std::isfinite(y) || !(radius > 0) || radius > BioFVM::largest_real ||
+        !std::isnormal(BioFVM::real(radius)) || !(exterior >= 0 && exterior <= 1) ||
+        (exterior && !std::isnormal(BioFVM::real(exterior))))
+        throw std::invalid_argument("Invalid coating_disk center, radius or exterior_fraction");
+    return {x, y, radius, BioFVM::real(exterior)};
+}
+
 std::vector<BioFVM::plate_wash> read_washes(Config_Node schedule, const BioFVM::Microenvironment& field,
                                                 const PhysiCell_Settings& settings)
 {
@@ -260,7 +277,7 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
     if (const auto surface = model.get("plate_surface"))
     {
         for (const auto& [key, value] : surface.members())
-            if (key != "stiffness_kPa" && key != "ligand_sites_per_um2")
+            if (key != "stiffness_kPa" && key != "ligand_sites_per_um2" && key != "coating_disk")
                 throw std::invalid_argument("Unknown plate_surface setting " + key);
         const auto read = [&](const char* key) {
             const auto x = surface.require(key).as_double();
@@ -268,7 +285,8 @@ std::optional<BioFVM::Vascular_Supply> configure_tissue_biology(
                 throw std::invalid_argument(std::string("Invalid plate_surface ") + key);
             return BioFVM::real(x);
         };
-        settings.surface = {read("stiffness_kPa"), read("ligand_sites_per_um2"), true};
+        settings.surface = {read("stiffness_kPa"), read("ligand_sites_per_um2"), true,
+                            read_coating(surface.get("coating_disk"))};
     }
     settings.plate_washes = read_washes(model.get("plate_washes"), field, settings);
     if (const auto buffer_node = model.get("buffer_model"))

@@ -29,6 +29,8 @@
 #include "simulation/mechanics/plate/extrusion.h"
 #include "simulation/mechanics/contact/axial_extent.h"
 #include "simulation/mechanics/plate/footprint.h"
+#include "simulation/mechanics/voronoi/parameters.h"
+#include "simulation/mechanics/voronoi/dissipation.h"
 #include "simulation/population/storage/volume.h"
 
 #include <algorithm>
@@ -82,6 +84,7 @@ struct resident_view
     }
     gpu_cell_location* locations;
     position_frame frame;
+    coating_disk coating;
     cell_slot* heads;
     cell_slot* tails;
     mechanics_membership_link* members;
@@ -210,13 +213,6 @@ static KOKKOS_FUNCTION void resident_set_bits(unsigned int* word, unsigned int b
     set_bits(word, bits, distributed);
 }
 
-struct resident_pair_cell
-{
-    real radius;
-    resident_type_index type;
-    bool evaluate, domain_wall;
-};
-
 static KOKKOS_FUNCTION resident_pair_cell resident_force_input(const resident_view& view, cell_slot slot)
 {
     const auto& cell = view.cells[slot];
@@ -278,6 +274,7 @@ struct gpu_resident_cells
     device_buffer<resident_control> control;
     device_buffer<resident_type> types;
     device_buffer<plate_parameters> plate_types;
+    coating_disk coating{};
     device_buffer<resident_volume_profile> volume_profiles;
     device_buffer<resident_phenotype_profile> phenotype_profiles;
     device_buffer<resident_target_transitions> target_transitions;
@@ -350,6 +347,9 @@ struct gpu_resident_cells
     device_buffer<unsigned char> spatial_scratch;
     spatial_xyz* sorted_positions = nullptr;
     device_buffer<resident_velocity> velocities;
+    voronoi::parameters sheet{};
+    device_buffer<voronoi::shape> sheet_shapes;
+    voronoi::dissipation_system sheet_dissipation;
     unsigned int* contact_counts = nullptr;
     gpu_cell_id* contact_ids = nullptr;
     real* contact_reach = nullptr;

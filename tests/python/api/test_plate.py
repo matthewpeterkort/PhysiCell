@@ -5,13 +5,14 @@ import pytest
 from physicell import Model, PlateAttachment, PlateWash
 from physicell.experiments import StudySet
 from physicell.lineage import Event, WellHistory
+from well_cases import experiment_model
 
 ROOT = Path(__file__).resolve().parents[3]
 WELLS = ROOT / "examples/flat_well"
 
 
 def test_plate_inputs_roundtrip_and_validate_names_time_and_state(tmp_path):
-    model = Model.from_yaml(ROOT / "tests/fixtures/wells/native/attachment.yaml", input_root=ROOT)
+    model = experiment_model("attachment")
     first = model.get_cell_type("suspended")
     contact = first.phenotype.plate_attachment
     assert isinstance(contact, PlateAttachment)
@@ -60,7 +61,7 @@ def test_wash_of_a_newborn_and_a_corpse_reconciles_after_the_image():
 
 def test_spreading_and_force_survive_configuration_and_explicit_zero():
     from physicell import BasalTraction, CellSpreading, PlateSurface, ReactionRegulator
-    m = Model.from_yaml(ROOT / "tests/fixtures/wells/native/spreading.yaml", input_root=ROOT)
+    m = experiment_model("spreading")
     m.validate()
     original = m.get_cell_type("epithelial").phenotype.spreading
     assert isinstance(original, CellSpreading) and isinstance(original.traction, BasalTraction)
@@ -82,3 +83,17 @@ def test_spreading_and_force_survive_configuration_and_explicit_zero():
         typed.validate()
     del typed.settings["plate_surface"]
     typed.validate()
+
+
+def test_equilibrium_initial_traction_roundtrips_and_rejects_other_keywords(tmp_path):
+    model = experiment_model("spreading")
+    cell = model.get_cell_type("epithelial")
+    spreading = cell.phenotype.spreading
+    load = replace(spreading.traction, initial_pN="equilibrium")
+    cell.configure(spreading=replace(spreading, traction=load))
+    path = tmp_path / "equilibrium.yaml"
+    path.write_text(model.to_yaml())
+    loaded = Model.from_yaml(path, input_root=ROOT)
+    assert loaded.get_cell_type("epithelial").phenotype.spreading.traction == load
+    with pytest.raises(ValueError):
+        replace(load, initial_pN="automatic")

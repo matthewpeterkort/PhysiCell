@@ -53,6 +53,7 @@ struct chemical_seed
         case measured_quantity::lesions: damage->lesions = item.value; break;
         case measured_quantity::secretion:
         case measured_quantity::plate_area:
+        case measured_quantity::plate_traction:
         case measured_quantity::plate_gap:
         case measured_quantity::plate_attached:
         case measured_quantity::phase:

@@ -8,9 +8,10 @@ import pytest
 from physicell import GeneExpression, Model, Snapshot
 from resident_cases import ROOT, launch, read_model, write_model
 from resident_well import simulate, table, values
+from well_cases import experiment_model
 
 pytestmark = pytest.mark.gpu
-MODEL = ROOT / "tests/fixtures/wells/native/gene_expression.yaml"
+MODEL = ROOT / "tests/fixtures/wells/experiment.yaml#gene_expression"
 RNA = "transcript_molecules_cyclin_RNA"
 ACTIVE = "promoter_on_cyclin_RNA"
 TIME = "transcription_active_time_cyclin_RNA_min"
@@ -30,7 +31,7 @@ def run(model, folder, *args):
 
 def test_promoter_cue_decay_and_translation_have_separate_effects(tmp_path):
     def arm(label, *, on=False, preload=0, loss=0, translate=True, cue=True, half_life=None):
-        model = Model.from_yaml(MODEL, input_root=ROOT)
+        model = experiment_model("gene_expression")
         cell = model.get_cell_type("cancer")
         chemistry = cell.phenotype.intracellular_chemistry.with_reaction_rates({"decay": loss})
         gene, = chemistry.gene_expression
@@ -104,7 +105,7 @@ def test_burst_cost_inheritance_and_replay(tmp_path):
 
 
 def test_one_precursor_grant_inserted_pool_and_legacy_continuous_control(tmp_path):
-    model = Model.from_yaml(MODEL, input_root=ROOT)
+    model = experiment_model("gene_expression")
     ch = expression(model)
     ch["gene_expression"][0].update(on_rate_per_min=0, off_rate_per_min=0)
     ch["reactions"][1]["rate"] = 0
@@ -139,7 +140,7 @@ def test_stationary_promoters_and_substep_refinement(tmp_path):
     size, duration = 512, 4
     path = tmp_path / "plate.csv"
     path.write_text("x,y,z,type\n" + "0,0,0,cancer\n" * size)
-    model = Model.from_yaml(MODEL, input_root=ROOT)
+    model = experiment_model("gene_expression")
     model.settings["initial_conditions"]["cell_positions"] = dict(type="csv", enabled=True, folder=str(tmp_path), filename=path.name)
     model.settings["overall"]["max_time"] = duration - 0.5
     chemistry = expression(model)
@@ -166,7 +167,7 @@ def test_stationary_promoters_and_substep_refinement(tmp_path):
     assert errors[-1] < errors[0]
 
 def test_promoter_history_follows_a_wash_survivor_and_stops_on_death(tmp_path):
-    model = Model.from_yaml(ROOT / "tests/fixtures/wells/native/attachment.yaml", input_root=ROOT)
+    model = experiment_model("attachment")
     ch = expression(model)
     ch["species"].append(dict(name="RNA"))
     ch["reactions"] = [dict(name="write", rate=1e-7, products={"RNA": 1}, external=True),
@@ -191,11 +192,10 @@ def test_promoter_history_follows_a_wash_survivor_and_stops_on_death(tmp_path):
 
 
 def test_induced_marker_wanes_but_committed_progeny_keep_converting(tmp_path):
-    source = ROOT / "tests/fixtures/wells/native/commitment.yaml"
     state = tmp_path / "identity.pc"
     first = {}
     for arm in ("committed", "transient", "no-cue"):
-        model = Model.from_yaml(source, input_root=ROOT)
+        model = experiment_model("commitment")
         if arm == "transient":
             model.settings.pop("cell_rules")
         if arm == "no-cue":

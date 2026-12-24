@@ -7,7 +7,7 @@ from physicell.study_profiles import read_input
 from resident_cases import ROOT
 from well_cases import frames
 
-CONFIG = ROOT / "tests/fixtures/wells/recipes.yaml#resource-controls"
+CONFIG = ROOT / "tests/fixtures/wells/experiment.yaml#resource-controls"
 
 
 def consumers(data, *, feed=True, stronger=False, rule=True, make_protein=True):
