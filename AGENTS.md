@@ -8,7 +8,7 @@ The engine enforces conservation and shared resource budgets. Model authors choo
 
 For a requested simulation fix, follow [physicell-reality](.agents/skills/physicell-reality/SKILL.md) through implementation and verification in the original scenario. Check every requested outcome, its controls and affected downstream behavior. Reopen failures exposed by integration and continue until the checks pass or a specific blocker remains. Keep plan-only requests scoped to the plan. Compare with study measurements only when the user asks. Fitting parameters requires a separate explicit request.
 
-When a simulation disagrees with an experiment, ask why before changing any rates. Use [physicell-reality](.agents/skills/physicell-reality/SKILL.md) to trace the first differing event. Check the observation method, numerical convergence and material balances. Use primary research to connect a causal intervention to a measurable intermediate, the engine transition and the outcome. Test competing explanations with matched controls at fixed kinetics. Distinguish a simulator defect, a mechanism the engine cannot express, a missing connection in the study profile and a missing measurement. State what evidence would separate the remaining explanations.
+When a simulation disagrees with an experiment, locate the first divergence and estimate how large a correction the result needs. Check the observation method, units and material balances. Use primary research to connect the intervention to the mechanism and measurable outcomes. If the current model cannot span the gap, replace the inadequate assumptions together. Trace the new mechanism through its downstream measurements. Use matched controls to separate its effects from parameter changes.
 
 ## Model configuration
 
@@ -35,12 +35,12 @@ Use [Where to change the code](docs/engine-architecture.md#where-to-change-the-c
 ## Fast iteration
 
 - Start an assay investigation with the saved outputs and plots. Identify the first divergence in time and the intermediate event or pool that could explain it. Share the updated comparison as soon as it is available.
-- Use small temporary Python scripts to construct and run matched input variants on the existing executable. Keep the seed and unrelated inputs fixed. Disable or restore a mechanism, change the timing of a physical intervention, or compare a published alternative. Plot the result against the reference and inspect the intermediate signal before choosing the next control. Never edit measured observations or predictions to make a comparison agree.
-- Escalate from a lifetime or a reduced well to larger runs when the discrepancy depends on scale. When a pair of distinct physical interventions yields the same result because the engine cannot express one of them, implement the missing distinction and reproduce that pair before widening the run. Use numerical tests to verify the mechanism and return promptly to the assay-level diagnostic.
-- Use a small independent Python calculation to check changes to equations.
+- For a large discrepancy, use saved outputs, dimensional analysis, and independent calculations to rule out explanations that cannot account for its size or direction. Make the complete change across interacting mechanisms, inputs, and readouts before spending a cluster allocation on it. A small test can verify a large change.
+- Choose the smallest representative experiment that can change the next decision. Batch the candidate and its controls with the same seeds and unrelated inputs. A single batch can remove each component in turn to identify what matters. Never edit observations or predictions to make a comparison agree.
+- Reserve full ensembles, refinement sweeps, and broad regressions for a credible candidate or a specific question that needs that scale. Check numerical convergence before claiming reproduction. If fitting is authorized, separate calibration from evaluation and preserve the original comparison.
 - Reuse the built CLI or native Python extension for Python, YAML, and input data edits. Run the relevant check directly. These changes do not require a native rebuild.
 - When a native change needs verification, build incrementally in the existing directory for that backend and precision. Keep compiler flags stable and reuse the installed Kokkos libraries and local SYCL kernel cache. Build the CLI or Python extension required by the check.
-- Batch related native edits and run the targeted check on one backend first. Build the second backend and run broader regressions before handing off the native changes for review.
+- Batch related native edits in one build. Reuse that executable for parameter search and controls. Check additional supported backends at handoff when relevant and available within the user's compute constraints.
 
 ## Verification
 
