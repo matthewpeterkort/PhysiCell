@@ -87,6 +87,7 @@ struct Requests
     }
 
     // Preserve the original one-pass rule and arithmetic for existing profiles.
+    template<bool FreezeSubset = false>
     PC_HOST_DEVICE bool legacy(chemical_workspace w) const
     {
         if (!total_demand(w))
@@ -94,6 +95,9 @@ struct Requests
         for (unsigned int r = 0; r < count; ++r)
         {
             const auto& reaction = reactions[r];
+            if constexpr (FreezeSubset)
+                if (reaction.redistribute)
+                    continue;
             real fraction = 1;
             for (auto i = reaction.first; i < reaction.products; ++i)
             {
@@ -104,6 +108,8 @@ struct Requests
             w.requests[r] *= fraction;
             for (auto i = reaction.first; i < reaction.products; ++i)
                 w.remaining[terms[i].species.value] -= w.requests[r] * terms[i].coefficient;
+            if constexpr (FreezeSubset)
+                w.requests[r] = -w.requests[r];
         }
         return true;
     }

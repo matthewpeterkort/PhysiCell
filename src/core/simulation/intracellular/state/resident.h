@@ -3,7 +3,7 @@
 #include "simulation/intracellular/device/profile.h"
 
 #include "simulation/cell/replication/repair/lesions.h"
-#include "simulation/cell/expression/chromatin.h"
+#include "simulation/intracellular/state/chromatin.h"
 #include "simulation/cell/expression/variation.h"
 
 #include "simulation/intracellular/state/membrane.h"
@@ -59,14 +59,7 @@ struct resident_chemistry
     {
         return {classes + p.lesion_first, routes, counts(slot), p.lesion_end - p.lesion_first};
     }
-    const chromatin_parameters* loci{};
-    chromatin_state* chromatin{};
-    unsigned int locus_width{};
-
-    PC_HOST_DEVICE chromatin_state* occupancy(cell_slot slot) const
-    {
-        return chromatin + static_cast<std::size_t>(slot) * locus_width;
-    }
+    resident_chromatin chromatin;
     fork_label* labels{};
     fork_response_state* response{};
     fork_handoff_state* handoff{};
@@ -266,12 +259,7 @@ struct resident_chemistry
         }
         if (forks)
             forks[slot] = replication_forks::seed(profile.forks, phase == profile.replication.phase);
-        for (unsigned int col = 0; col < locus_width; ++col) occupancy(slot)[col] = {};
-        for (auto i = profile.locus_first; i < profile.locus_end; ++i)
-        {
-            const auto& p = loci[i];
-            occupancy(slot)[p.column] = {p.reversible, p.persistent};
-        }
+        chromatin.seed(slot, profile);
         if (lesions)
         {
             for (unsigned i = 0; i < lesion_width; ++i) counts(slot)[i] = {};
@@ -304,8 +292,7 @@ struct resident_chemistry
         const auto& profile = profiles[type];
         replication[slot].start_round();
         if (roundoff) roundoff[slot] = {};
-        for (auto i = profile.locus_first; i < profile.locus_end; ++i)
-            occupancy(slot)[loci[i].column].covered = 0;
+        chromatin.retain_genome(slot);
         const auto& f = profile.forks;
         if (!f.enabled()) return;
         if (f.loading.enabled())
@@ -424,11 +411,7 @@ struct resident_chemistry
         }
         if (forks)
             forks[to] = forks[from].split(profiles[type].forks, reverse);
-        for (unsigned int col = 0; col < locus_width; ++col)
-        {
-            occupancy(from)[col].covered = 0;
-            occupancy(to)[col] = occupancy(from)[col];
-        }
+        chromatin.divide(from, to);
         if (lesions)
         {
             for (unsigned i = 0; i < lesion_width; ++i) counts(to)[i] = {};
@@ -487,8 +470,7 @@ struct resident_chemistry
             damage[to] = damage[from];
         if (forks)
             forks[to] = forks[from];
-        for (unsigned int col = 0; col < locus_width; ++col)
-            occupancy(to)[col] = occupancy(from)[col];
+        chromatin.relocate(from, to);
         for (unsigned i = 0; i < lesion_width; ++i)
             counts(to)[i] = counts(from)[i];
         if (labels) labels[to] = labels[from];
@@ -537,7 +519,7 @@ struct resident_chemistry
             stream.column(growth, count);
         if (maintenance)
             stream.column(maintenance, count);
-        if (chromatin) stream.column(chromatin, static_cast<std::size_t>(count) * locus_width);
+        chromatin.checkpoint(stream, count);
         if (lesions) stream.column(lesions, static_cast<std::size_t>(count) * lesion_width);
         if (labels) stream.column(labels, count);
         if (response) stream.column(response, count);

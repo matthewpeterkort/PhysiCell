@@ -7,6 +7,24 @@ description: Design, implement or review PhysiCell features across Python and YA
 
 Keep the simulation readable at two levels. The caller should show **when** an event happens. The type responsible for a feature should explain **what changes** and preserve its invariants.
 
+## Classify the mechanism
+
+Find the first capability that cannot express the hypothesis. Start with experiment inputs, then try a Python recipe over existing records. Add schema and host lowering for permanent spelling, a focused primitive for new math, an existing state family or named owner for independent history, and a kernel or phase only for a distinct clock or synchronization requirement.
+
+Combine the applicable checks. Use both native input paths for model changes.
+
+| Change | Minimum verification |
+| --- | --- |
+| Experiment | Native preparation and expected observations |
+| Shorthand | Equivalence to explicit inputs |
+| Coefficient | Independent numerical expectation and disabled case |
+| Primitive | Direct values, limits and precision |
+| Regulator | Producer, units, sampling time and disabled observation |
+| Persistent state | Initialization, division, relocation, type change and restart |
+| Resource consumer | Competition, limited supply and conservation |
+| Observable | Initial and live values, units, labels and optimized layouts |
+| Relationship | Stable IDs, removal, relocation and reconstruction |
+
 ## Find the owner before writing code
 
 Read [engine ownership and execution](../../../docs/engine-architecture.md#ownership-and-execution). Trace one existing feature from input to output. Compare the current branch with its base when reviewing a PR. Use [resident_rule_state](../../../src/core/simulation/population/phenotype/interactions/rule_state.h) for column operations and [resident_attack_graph](../../../src/core/simulation/mechanics/population/attacks/graph.h) for relationships that must survive a move.
@@ -20,7 +38,7 @@ In the current plan or review, name the quantity, units, lifetime, writer, consu
 ## Put each decision at its boundary
 
 1. Declare configuration fields in the [FlatBuffers schemas](../../../src/schema/README.md). Exercise both Python and direct YAML through shared C++ model preparation. Reject invalid units, missing required coefficients, unknown or removed keys and incompatible combinations. Keep FlatBuffers on the host. Resolve names and pack typed indices and parameters before launching kernels. Validate checkpoint compatibility at restore. Trust the resolved types inside the simulation.
-2. Give the model author control over named fields, rates, yields, thresholds and couplings. State the units. Keep conservation, unit conversions and numerical bounds in the shared equation. Preserve inheritance. A child that omits `metabolism` inherits its parent's block. `Metabolism()` or `metabolism: {uptake: []}` clears it. A disabled mechanism must have no effect.
+2. Give the model author control over named fields, rates, yields, thresholds and couplings. State the units. Keep conservation, unit conversions and numerical bounds in the shared equation. Preserve inheritance. A child that omits `metabolism` inherits its parent's block. `Metabolism(uptake=[])` or `metabolism: {uptake: []}` clears it. A disabled mechanism must have no effect.
 3. Keep allocations with the existing host storage owner. Give device code a small borrowed view over just the columns it needs. Centralize optional storage and disabled behavior in that view or skip an entire disabled phase. Preserve real runtime checks such as available mass, capacity and concurrent writes.
 4. Keep the timestep responsible for ordering. Let each phase consume explicit inputs and publish its result once. Share equations across backends. Keep backend operations in GPU adapters. When mechanisms interact, identify which phase owns each budget and whether consumers read the old or updated value.
 5. Let output code serialize captured state. Retain archive order and the meaning of existing fields. Version an unavoidable format change and test its compatibility policy.

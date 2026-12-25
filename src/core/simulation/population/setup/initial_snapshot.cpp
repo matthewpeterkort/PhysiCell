@@ -1,5 +1,5 @@
 #include "simulation/population/setup/initial_snapshot.h"
-
+#include "simulation/intracellular/state/chromatin.h"
 #include "simulation/population/setup_data.h"
 #include "simulation/population/lifecycle/seeding/chemical_seed.h"
 #include "simulation/population/snapshot.h"
@@ -92,6 +92,8 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
         snapshot.lesion_counts.resize(snapshot.size() * chemistry.lesion_columns.size());
         snapshot.locus_names = chemistry.locus_names;
         snapshot.chromatin.resize(snapshot.size() * chemistry.locus_names.size());
+        const resident_chromatin chromatin{chemistry.loci.data(), snapshot.chromatin.data(),
+                                            static_cast<unsigned int>(chemistry.locus_names.size())};
         snapshot.production_variation_targets = chemistry.variation_targets;
         snapshot.production_variation.resize(snapshot.size() * chemistry.variation_targets.size());
         const auto width = chemistry.pool_names.size();
@@ -149,11 +151,7 @@ void project_initial_snapshot_readouts(resident_snapshot& snapshot, Population_S
                 const auto& p = chemistry.lesion_classes[i];
                 snapshot.lesion_counts[row * chemistry.lesion_columns.size() + p.column].count = p.kinetics.initial;
             }
-            for (auto i = profile.locus_first; i < profile.locus_end; ++i)
-            {
-                const auto& p = chemistry.loci[i];
-                snapshot.chromatin[row * chemistry.locus_names.size() + p.column] = {p.reversible, p.persistent};
-            }
+            chromatin.seed(row, profile);
             for (unsigned int r = 0; !chemistry.variation_targets.empty() && r < profile.reaction_count; ++r)
             {
                 const auto& reaction = chemistry.reactions[profile.reaction_first + r];

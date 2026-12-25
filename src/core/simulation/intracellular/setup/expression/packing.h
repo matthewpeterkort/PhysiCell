@@ -1,6 +1,6 @@
 #pragma once
 
-#include "simulation/intracellular/setup/inputs.h"
+#include "simulation/intracellular/setup/reaction_builder.h"
 
 namespace PhysiCell::chemistry_setup
 {
@@ -31,8 +31,6 @@ struct Protein_Packing
 
 Protein_Packing prepare_protein_synthesis(BioFVM::chemistry_program& program, const Chemistry_Inputs& inputs,
                                           const Cell_Definition& definition, BioFVM::chemical_profile& profile);
-void pack_gene_expression(BioFVM::chemistry_program& program, const Chemistry_Inputs& inputs,
-                          BioFVM::chemical_profile& profile);
-std::vector<std::string> append_protein_reactions(BioFVM::chemistry_program& program, const Chemistry_Inputs& inputs,
-                                                  Protein_Packing& proteins, BioFVM::chemical_profile& profile);
+void pack_gene_expression(Reaction_Builder& builder, BioFVM::chemical_profile& profile);
+void append_protein_reactions(Reaction_Builder& builder, Protein_Packing& proteins, BioFVM::chemical_profile& profile);
 }

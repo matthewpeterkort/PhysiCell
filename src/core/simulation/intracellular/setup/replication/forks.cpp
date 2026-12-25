@@ -75,15 +75,20 @@ fork_parameters pack_forks(const Chemistry_Inputs& inputs, const Replication_For
             limit.limit_fmol = result.origins / limit.sites_per_fmol;
             if (real(species[bound].initial_amount) > limit.limit_fmol)
                 throw std::invalid_argument("Initial loading exceeds physical origin capacity");
-            for (unsigned int r = 0; r < inputs.chemistry.reactions.size(); ++r)
-                for (const auto& [pool, coefficient] : inputs.chemistry.reactions[r].products)
-                    if (pool == loading.loaded_helicase)
-                    {
-                        if (limit.loading_reaction != no_chemical_index)
-                            throw std::invalid_argument("Physical origin capacity requires a single loading reaction");
-                        limit.loading_reaction = r;
-                        limit.yield = real(coefficient);
-                    }
+            const auto& profile = initial.chemistry.profiles[type];
+            for (unsigned int r = 0; r < profile.reaction_count; ++r)
+            {
+                const auto& reaction = initial.chemistry.reactions[profile.reaction_first + r];
+                for (auto j = reaction.products; j < reaction.end; ++j)
+                {
+                    const auto& term = initial.chemistry.terms[j];
+                    if (term.species.value != bound) continue;
+                    if (limit.loading_reaction != no_chemical_index)
+                        throw std::invalid_argument("Physical origin capacity requires a single loading reaction");
+                    limit.loading_reaction = r;
+                    limit.yield = term.coefficient;
+                }
+            }
             if (limit.loading_reaction == no_chemical_index)
                 throw std::invalid_argument("Missing physical origin loading reaction");
         }

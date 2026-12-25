@@ -18,7 +18,8 @@ KOKKOS_INLINE_FUNCTION bool react(const resident_chemistry& chemistry, const che
 {
     const auto& program = profile.synthesis;
     const reaction_batch batch{profile.reaction_count ? chemistry.reactions + profile.reaction_first : nullptr,
-                               chemistry.terms, profile.reaction_count, profile.species_count, profile.forks.loading};
+                               chemistry.terms, profile.reaction_count, profile.species_count, profile.forks.loading,
+                               profile.allocation};
     synthesis_step step;
     auto* variation = chemistry.variation ? chemistry.variation + static_cast<std::size_t>(slot) * chemistry.variation_width : nullptr;
     if (!step.allocate(batch, w, program, inputs, chemistry.regulators, dt, environment.volume, environment.atp_rate,

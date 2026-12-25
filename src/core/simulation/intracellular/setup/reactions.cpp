@@ -1,3 +1,4 @@
+#include "simulation/intracellular/setup/pack.h"
 #include "simulation/intracellular/setup/expression/packing.h"
 #include "simulation/intracellular/setup/inventory.h"
 #include "simulation/cell/model/cell_definitions.h"
@@ -6,26 +7,21 @@
 #include "simulation/population/setup_data.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <map>
-#include <set>
 #include <stdexcept>
-#include <string_view>
 
 namespace PhysiCell::chemistry_setup
 {
 using namespace BioFVM;
 
-static void pack_reactions(chemistry_program& program, const Chemistry_Inputs& inputs,
-                    const Protein_Packing& proteins)
+static void pack_reactions(Reaction_Builder& builder, const Protein_Packing& proteins)
 {
+    const auto& inputs = builder.inputs;
     const auto& chemistry = inputs.chemistry;
-    const auto& indices = inputs.indices;
     for (const auto& source : chemistry.reactions)
     {
         chemical_reaction reaction{};
-        reaction.first = checked_index(program.terms.size(), "Chemical term offset");
         const auto law = source.law;
         if (law == "constant") reaction.law = chemical_rate::constant;
         else if (law == "first_order") reaction.law = chemical_rate::first_order;
@@ -48,30 +44,28 @@ static void pack_reactions(chemistry_program& program, const Chemistry_Inputs& i
                 throw std::invalid_argument("Reaction cycle_state requires a compatible molecular checkpoint in " + source.name);
             reaction.cycle_state = *source.quiescent ? reaction_cycle_state::quiescent : reaction_cycle_state::cycling;
         }
-        reaction.regulators = inputs.pack(program, source.regulators);
-        const auto lookup = [&](const std::string& name) {
-            const auto found = indices.find(name);
-            if (found == indices.end())
-                throw std::invalid_argument("Unknown species " + name + " in reaction " + source.name);
-            return found->second.value;
-        };
-        reaction.driver = source.driver.empty() ? no_chemical_index : lookup(source.driver);
-        reaction.inhibitor = source.inhibitor.empty() ? no_chemical_index : lookup(source.inhibitor);
+        reaction.regulators = inputs.pack(builder.program, source.regulators);
+        reaction.driver = source.driver.empty() ? no_chemical_index : builder.species(source.driver);
+        reaction.inhibitor = source.inhibitor.empty() ? no_chemical_index : builder.species(source.inhibitor);
+        if (reaction.driver == no_chemical_index && (reaction.law == chemical_rate::saturation ||
+            reaction.law == chemical_rate::enzyme || reaction.law == chemical_rate::permeation ||
+            reaction.law == chemical_rate::first_order))
+            throw std::invalid_argument("Missing driver in " + source.name);
         if (reaction.inhibitor != no_chemical_index)
             reaction.inhibition_measure = chemistry.species[reaction.inhibitor].compartment;
         if (reaction.law == chemical_rate::saturation || reaction.law == chemical_rate::enzyme)
             reaction.measure = chemistry.species[reaction.driver].compartment;
         if (reaction.law == chemical_rate::mass_action)
         {
-            reaction.measure = chemistry.species[lookup(source.reactants.front().first)].compartment;
-            if (chemistry.species[lookup(source.reactants.back().first)].compartment != reaction.measure)
+            reaction.measure = chemistry.species[builder.species(source.reactants.front().first)].compartment;
+            if (chemistry.species[builder.species(source.reactants.back().first)].compartment != reaction.measure)
                 throw std::invalid_argument("Mass-action reactants must share one compartment in " + source.name);
         }
         reaction.rate = source.rate;
         if (reaction.law == chemical_rate::permeation)
         {
             const auto& origin = chemistry.species[reaction.driver];
-            const auto& destination = chemistry.species[lookup(source.products.front().first)];
+            const auto& destination = chemistry.species[builder.species(source.products.front().first)];
             using primitives::Compartment;
             if (origin.compartment == Compartment::cell || destination.compartment == Compartment::cell ||
                 origin.compartment == destination.compartment || origin.inventory.empty())
@@ -87,39 +81,32 @@ static void pack_reactions(chemistry_program& program, const Chemistry_Inputs& i
         reaction.half = source.half;
         reaction.inhibition_half = source.inhibition_half;
         std::map<std::string, std::pair<double, double>> balance;
-        const auto append = [&](const Chemical_Terms& terms, bool products) {
+        const auto resolve = [&](const Chemical_Terms& terms, bool products) {
+            Reaction_Builder::Terms resolved;
             for (const auto& [name, coefficient] : terms)
             {
-                const auto index = lookup(name);
+                const auto index = builder.species(name);
                 // Expand identical binding partners once so the kernel evaluates k [A] [A].
                 const bool dimer = !products && reaction.law == chemical_rate::mass_action && coefficient == 2;
                 if (dimer)
-                {
-                    checked_index(program.terms.size(), "Chemical term count");
-                    program.terms.push_back({index, 1});
-                }
-                checked_index(program.terms.size(), "Chemical term count");
-                program.terms.push_back({index, dimer ? real(1) : real(coefficient)});
+                    resolved.emplace_back(index, 1);
+                resolved.emplace_back(index, dimer ? real(1) : real(coefficient));
                 for (const auto& [inventory, weight] : inventory_of(chemistry, index, proteins.config))
                     (products ? balance[inventory].second : balance[inventory].first) += coefficient * weight;
             }
+            return resolved;
         };
-        append(source.reactants, false);
-        reaction.products = checked_index(program.terms.size(), "Chemical product term offset");
-        append(source.products, true);
+        const auto reactants = resolve(source.reactants, false);
+        auto products = resolve(source.products, true);
         if (const auto found = proteins.bound_turnover.find(source.name); found != proteins.bound_turnover.end())
         {
             const auto& turnover = found->second;
             if (turnover.recovered > 0)
-            {
-                checked_index(program.terms.size(), "Chemical turnover term offset");
-                program.terms.push_back({turnover.amino, real(turnover.recovered)});
-            }
+                products.emplace_back(turnover.amino, real(turnover.recovered));
             reaction.action = production_action::bound_turnover;
             reaction.residues = real(turnover.residues);
             reaction.structural = turnover.structural;
         }
-        reaction.end = checked_index(program.terms.size(), "Chemical reaction term end");
         if (!source.external)
             for (const auto& [inventory, amount] : balance)
                 if ((!proteins.bound_turnover.contains(source.name) ||
@@ -127,8 +114,7 @@ static void pack_reactions(chemistry_program& program, const Chemistry_Inputs& i
                     (!std::isfinite(amount.first) || !std::isfinite(amount.second) ||
                      std::abs(amount.first - amount.second) > 1e-10 * std::max(amount.first, amount.second)))
                     throw std::invalid_argument("Reaction " + source.name + " does not conserve " + inventory);
-        checked_index(program.reactions.size(), "Chemical reaction count");
-        program.reactions.push_back(reaction);
+        builder.emit(source.name, reaction, reactants, products, &source);
     }
 }
 
@@ -136,9 +122,11 @@ std::vector<std::string> pack_cell_reactions(BioFVM::chemistry_program& program,
                                               const Cell_Definition& definition, BioFVM::chemical_profile& profile)
 {
     auto proteins = prepare_protein_synthesis(program, inputs, definition, profile);
-    pack_reactions(program, inputs, proteins);
-    auto names = append_protein_reactions(program, inputs, proteins, profile);
-    pack_gene_expression(program, inputs, profile);
-    return names;
+    Reaction_Builder builder{program, inputs};
+    pack_reactions(builder, proteins);
+    append_protein_reactions(builder, proteins, profile);
+    pack_gene_expression(builder, profile);
+    pack_chromatin(builder, profile);
+    return std::move(builder.names);
 }
 }

@@ -140,8 +140,7 @@ struct column_requirements
         extrusion = std::any_of(initial.plate.begin(), initial.plate.end(),
             [](const auto& p) { return p.extrusion.initiation_per_min > 0; });
         pressure |= extrusion;
-        pressure |= std::any_of(initial.chemistry.regulators.begin(), initial.chemistry.regulators.end(),
-            [](const auto& input) { return input.source == regulator_source::pressure; });
+        pressure |= initial.chemistry.needs_pressure;
         for (const auto& profile : initial.chemistry.profiles)
         {
             if (profile.apoptosis.death_model < resident_death_models)
@@ -223,6 +222,7 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         p.membrane_layout = initial.metabolism.membrane;
     }
     const auto& chemistry = initial.chemistry;
+    p.diffusion_emits_events = needs.extrusion || chemistry.tracks_forks || chemistry.tracks_apoptosis;
     if (!chemistry.profiles.empty())
     {
         p.chemical_pool_names = chemistry.pool_names;
@@ -268,9 +268,8 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         if (!p.locus_names.empty())
         {
             p.loci.upload(chemistry.loci);
-            view.chemistry.loci = p.loci.data();
-            view.chemistry.locus_width = static_cast<unsigned int>(p.locus_names.size());
-            view.chemistry.chromatin = columns.allocate<chromatin_state>(slots, false, view.chemistry.locus_width);
+            view.chemistry.chromatin.allocate(columns, slots, p.loci.data(),
+                                             static_cast<unsigned int>(p.locus_names.size()));
         }
         view.chemistry.partition_shares = p.chemical_partition_shares.data();
         if (chemistry.tracks_labels)

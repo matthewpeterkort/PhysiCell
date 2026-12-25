@@ -1,3 +1,4 @@
+#include "simulation/cell/metabolism/setup/producers.h"
 #include "io/input/model_fields.h"
 #include "physicell_api/metabolism_generated.h"
 #include "simulation/cell/input/cell_config.h"
@@ -160,7 +161,8 @@ Conversion read_conversion(const Metabolism& metabolism, const std::string& cell
 }
 
 ATP_Accounting read_atp(const Metabolism& metabolism, const std::string& cell_name,
-                               const physicell_api::ATPAccountingT& node, const BioFVM::Microenvironment& field)
+                               const physicell_api::ATPAccountingT& node, const BioFVM::Microenvironment& field,
+                               const Metabolic_Producers& producers)
 {
     const auto oxygen = metabolic_substrate(field, required(node.oxygen, "oxygen"), cell_name);
     const auto lactate = metabolic_substrate(field, required(node.lactate, "lactate"), cell_name);
@@ -168,10 +170,7 @@ ATP_Accounting read_atp(const Metabolism& metabolism, const std::string& cell_na
         throw std::invalid_argument("ATP oxygen and lactate must be different substrates for " + cell_name);
     if (!metabolism.uptake.contains(oxygen))
         throw std::invalid_argument("ATP accounting requires uptake of " + field.density_names[oxygen] + " for " + cell_name);
-    const bool releases_lactate = (metabolism.glycolysis && metabolism.glycolysis->lactate == lactate) ||
-        std::any_of(metabolism.conversions.begin(), metabolism.conversions.end(),
-                    [&](const auto& pathway) { return pathway.product == lactate; });
-    if (!releases_lactate)
+    if (!producers.contains(lactate) || !producers.at(lactate).accounts_for_lactate())
         throw std::invalid_argument("ATP accounting requires release of " + field.density_names[lactate] + " for " + cell_name);
     const auto p_to_o2 = required(node.p_to_o2, "p_to_o2");
     const auto leak_weight = required(node.leak_weight, "leak_weight");
@@ -296,13 +295,6 @@ Oxidation read_oxidation(const Metabolism& metabolism, const std::string& cell_n
         throw std::invalid_argument("Oxidation requires uptake of " + field.density_names[substrate] + " for " + cell_name);
     if (!metabolism.has_membrane(substrate))
         throw std::invalid_argument("Oxidation requires membrane exchange for " + field.density_names[substrate] + " for " + cell_name);
-    const bool existing_product = (metabolism.glycolysis &&
-        (metabolism.glycolysis->lactate == product ||
-         (metabolism.glycolysis->has_acid && metabolism.glycolysis->acid == product))) ||
-        std::any_of(metabolism.conversions.begin(), metabolism.conversions.end(),
-                    [&](const auto& pathway) { return pathway.product == product; });
-    if (existing_product)
-        throw std::invalid_argument("Oxidation product conflicts with another release product for " + cell_name);
     const auto oxygen_per = required(node.oxygen_per_substrate, "oxygen_per_substrate");
     const auto product_per = required(node.product_per_substrate, "product_per_substrate");
     if (!std::isfinite(oxygen_per) || !(oxygen_per > 0) || oxygen_per > BioFVM::largest_real ||
@@ -434,29 +426,15 @@ Metabolism read_metabolism(const physicell_api::MetabolismT& node, const std::st
     }
     if (glycolysis)
         metabolism.glycolysis = read_glycolysis(metabolism, cell_name, *glycolysis, field);
-    if (!conversions.empty())
-    {
-        for (const auto& entry : conversions)
-        {
-            const auto conversion = read_conversion(metabolism, cell_name, *entry, field);
-            const bool duplicate =
-                (metabolism.glycolysis &&
-                 (metabolism.glycolysis->lactate == conversion.product ||
-                  (metabolism.glycolysis->has_acid && metabolism.glycolysis->acid == conversion.product))) ||
-                std::any_of(metabolism.conversions.begin(), metabolism.conversions.end(),
-                            [&](const auto& pathway) { return pathway.product == conversion.product; });
-            if (duplicate)
-                throw std::invalid_argument("Specify metabolic release only once per product and cell type for " +
-                                            cell_name);
-            metabolism.conversions.push_back(conversion);
-        }
-    }
-    if (atp)
-        metabolism.atp = read_atp(metabolism, cell_name, *atp, field);
-    if (biosynthesis)
-        metabolism.biosynthesis = read_biosynthesis(metabolism, cell_name, *biosynthesis, field);
+    for (const auto& entry : conversions)
+        metabolism.conversions.push_back(read_conversion(metabolism, cell_name, *entry, field));
     if (oxidation)
         metabolism.oxidation = read_oxidation(metabolism, cell_name, *oxidation, field);
+    const auto producers = metabolic_producers(metabolism, cell_name);
+    if (atp)
+        metabolism.atp = read_atp(metabolism, cell_name, *atp, field, producers);
+    if (biosynthesis)
+        metabolism.biosynthesis = read_biosynthesis(metabolism, cell_name, *biosynthesis, field);
     if (carbon_entry)
         metabolism.carbon_entry = read_carbon_entry(metabolism, cell_name, *carbon_entry, field);
     return metabolism;

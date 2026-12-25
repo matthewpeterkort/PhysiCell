@@ -1,5 +1,7 @@
 #pragma once
 
+#include "simulation/primitives/allocation/policy.h"
+
 #include "simulation/intracellular/device/species_binding.h"
 #include "simulation/intracellular/device/reaction.h"
 #include "simulation/cell/replication/repair/parameters.h"
@@ -21,6 +23,7 @@ struct chemical_profile
     fork_parameters forks;
     apoptosis_parameters apoptosis;
     protein_synthesis_program synthesis;
+    primitives::AllocationPolicy allocation = primitives::AllocationPolicy::proportional;
     bool partitions{}, local_volumes{};
     unsigned int locus_first{}, locus_end{};
     unsigned int lesion_first{}, lesion_end{};

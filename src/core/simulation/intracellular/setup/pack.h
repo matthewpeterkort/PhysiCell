@@ -18,7 +18,7 @@ void pack_nucleotides(BioFVM::chemistry_program& program, const Chemistry_Inputs
 void pack_pore_assembly(BioFVM::chemistry_program& program, const Chemistry_Inputs& inputs, BioFVM::chemical_profile& profile);
 BioFVM::apoptosis_parameters pack_apoptosis(const Chemistry_Inputs& inputs, const Intrinsic_Apoptosis_Config& a,
                                      const BioFVM::Population_Setup& initial, unsigned int type, Cell_Definition& definition);
-void pack_chromatin(BioFVM::chemistry_program& program, const Chemistry_Inputs& inputs, BioFVM::chemical_profile& profile);
+void pack_chromatin(Reaction_Builder& builder, BioFVM::chemical_profile& profile);
 BioFVM::mitosis_parameters pack_mitosis(BioFVM::chemistry_program& program, const Chemistry_Inputs& inputs,
                                     const BioFVM::Population_Setup& initial, const BioFVM::chemical_profile& profile);
 BioFVM::replication_parameters pack_replication(const Replication_Config& source, Cell_Definition& definition,

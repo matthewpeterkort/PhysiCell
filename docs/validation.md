@@ -16,7 +16,7 @@ The [notebook](../examples/glioblastoma/glioblastoma.ipynb) uses different input
 | `make check` | Linux or macOS | Solver against an independent scalar calculation, frozen pairs, small moves, MAT I/O, slots and identifiers |
 | `make check-precision` | Linux or macOS | Both host component adapters against the [kernel bounds](../tests/python/tools/compare_precision.py) |
 | `make check-analysis` | Host Python | Snapshot decoding, fixture generation and XML migration |
-| `python -m pytest -m 'not gpu' --ignore=tests/python/integration/test_validation.py` | Host Python | Analysis, input generation, comparison, and launch checks without a built simulator |
+| `python -m pytest -m 'not gpu and not native and not native_yaml'` | Host Python | Analysis, input generation, comparison, and launch checks without a built simulator |
 | `make check-models` | Linux with the executable | Model parsing and capacity validation without a visible GPU |
 | `make check-gpu` | One NVIDIA GPU | Real kernels, coupled metabolism budgets, repeated runs, cell events, checkpoints, snapshots, host columns, and Python integration |
 | `make BACKEND=sycl check-gpu` | One Intel GPU | The same integration suite using the [SYCL build](user-guide.md#intel-gpus-with-sycl). |
@@ -27,6 +27,12 @@ The [notebook](../examples/glioblastoma/glioblastoma.ipynb) uses different input
 `make check-kokkos` runs the shared component tests with CUDA by default or SYCL with `BACKEND=sycl`. The host reference tests run separately with `make check`. The CLI and Python extension share one position-independent engine build within `make check-gpu`. [CI](../.github/workflows/ci.yml) runs CUDA model validation with no visible GPU, checks host code with sanitizers and clang-tidy, and verifies Markdown links. The [ARC suite](../scripts/arc/check_gpu.sbatch) runs on hardware. The optional replay in `make check-gpu-parity` runs separately and requires a hash-pinned reference binary.
 
 The [model validation suite](../tests/python/integration/test_validation.py) checks the default cell cycle and each recognized cycle code and name. Its cases distinguish supported cycles, legacy aliases, and rejected cycles. The same suite exercises domain geometry, time steps, snapshot settings, random seeds, and selected CUDA options. Extend the corresponding matrix when adding a setting or a cycle. For other settings, the [settings reference](settings-reference.md) records the runtime support contract. Add a representative model for each new setting or interaction and a GPU test when the setting changes simulation behavior.
+
+### Mechanism contracts
+
+Use [one_voxel and limited_resource](../tests/python/mechanism_cases.py) for small public models. Mark input tests with `@pytest.mark.native` and call `validate_input(model)` or `validate_input(path, error="expected diagnostic")`. Pytest runs the FlatBuffers extension and direct YAML CLI cases independently. Plain pytest skips missing readers and runs each available one. Use `pytest -m native --require-native` to require both without a visible GPU. Set `PHYSICELL_TEST_EXTENSION` for an uninstalled extension. The `native_yaml` marker selects the CLI cases for `make check-models`. `make check-gpu` requires the extension and CLI for integration tests.
+
+The [mechanism examples](../tests/python/integration/test_mechanism_contracts.py) check named columns and units by stable ID. Compare post-checkpoint frames by simulation time, including the shared field and any persistent state that affects later observations.
 
 ### Python wheels
 

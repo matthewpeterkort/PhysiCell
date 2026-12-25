@@ -1,24 +1,17 @@
+#include "simulation/intracellular/setup/reaction_builder.h"
 #include "simulation/intracellular/setup/pack.h"
-#include "simulation/cell/model/cell_definitions.h"
-#include "simulation/cell/model/constants.h"
-#include "simulation/intracellular/model/network.h"
-#include "simulation/field/host/microenvironment.h"
-#include "simulation/population/setup_data.h"
 
 #include <algorithm>
-#include <array>
-#include <cmath>
-#include <map>
-#include <set>
 #include <stdexcept>
 
 namespace PhysiCell::chemistry_setup
 {
 using namespace BioFVM;
 
-void pack_chromatin(chemistry_program& program, const Chemistry_Inputs& inputs, chemical_profile& profile)
+void pack_chromatin(Reaction_Builder& builder, chemical_profile& profile)
 {
-    const auto& reactions = inputs.chemistry.reactions;
+    auto& program = builder.program;
+    const auto& inputs = builder.inputs;
     profile.locus_first = checked_index(program.loci.size(), "Locus offset");
     for (const auto& c : inputs.chemistry.chromatin)
     {
@@ -33,11 +26,10 @@ void pack_chromatin(chemistry_program& program, const Chemistry_Inputs& inputs, 
             inputs.pack(program, c.writer), inputs.pack(program, c.eraser)});
         for (const auto& target : c.transcription)
         {
-            const auto it = std::find_if(reactions.begin(), reactions.end(),
-                                         [&](const auto& r) { return r.name == target; });
-            if (it == reactions.end() || it->products.empty())
+            const auto it = builder.identities.find(target);
+            if (it == builder.identities.end() || !it->second.authored || it->second.authored->products.empty())
                 throw std::invalid_argument("Chromatin must control message production " + target);
-            for (const auto& product : it->products)
+            for (const auto& product : it->second.authored->products)
             {
                 inputs.internal(product.first);
                 for (const auto* group : {&c.writer, &c.eraser})
@@ -45,7 +37,7 @@ void pack_chromatin(chemistry_program& program, const Chemistry_Inputs& inputs, 
                         if (signal.source == "species" && signal.name == product.first)
                             throw std::invalid_argument("Circular chromatin control of " + product.first);
             }
-            auto& reaction = program.reactions[profile.reaction_first + (it - reactions.begin())];
+            auto& reaction = program.reactions[it->second.index];
             if (reaction.variation.capacity || reaction.locus != no_chemical_index)
                 throw std::invalid_argument("Duplicate transcription control " + target);
             reaction.locus = index;
