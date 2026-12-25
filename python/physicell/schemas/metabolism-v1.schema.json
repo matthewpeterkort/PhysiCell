@@ -3,6 +3,12 @@
   "title": "PhysiCell metabolism configuration v1",
   "definitions": {
     "Metabolism": {
+      "x-python-module": "biology",
+      "x-python-defaults": {
+        "uptake": [], "membrane": [], "glycolysis": null, "conversions": [], "atp": null,
+        "biosynthesis": null, "oxidation": null, "carbon_entry": null, "share_voxel_response": false,
+        "support_footprint": false
+      },
       "type": "object",
       "properties": {
         "uptake": {"type": "array", "items": {"$ref": "#/definitions/MichaelisMenten"}},
@@ -19,6 +25,8 @@
       "additionalProperties": false
     },
     "MichaelisMenten": {
+      "x-python-module": "biology",
+      "x-python-defaults": {"hypoxic_uptake_factor": 1},
       "type": "object",
       "properties": {
         "substrate": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
@@ -29,6 +37,11 @@
       "additionalProperties": false
     },
     "MembraneExchange": {
+      "x-python-module": "biology",
+      "x-python-defaults": {
+        "initial_concentration": 0.0, "lysis_release_fraction": 0.0, "ingestion_transfer_fraction": 0.0,
+        "transport_only": false, "carrier": null, "carriers": null
+      },
       "type": "object",
       "properties": {
         "substrate": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
@@ -49,6 +62,8 @@
       "additionalProperties": false
     },
     "ReversibleCarrier": {
+      "x-python-module": "biology",
+      "x-python-defaults": {"competitor": null, "competitor_half_mM": null},
       "type": "object",
       "properties": {
         "capacity_fmol_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
@@ -59,6 +74,8 @@
       "additionalProperties": false
     },
     "Glycolysis": {
+      "x-python-module": "biology",
+      "x-python-defaults": {"hypoxic_lactate_per_glucose": null, "acid": null, "acid_per_lactate": null},
       "type": "object",
       "properties": {
         "glucose": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
@@ -71,6 +88,8 @@
       "additionalProperties": false
     },
     "Conversion": {
+      "x-python-module": "biology",
+      "x-python-defaults": {"hypoxic_yield_per_uptake": null},
       "type": "object",
       "properties": {
         "substrate": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
@@ -81,6 +100,8 @@
       "additionalProperties": false
     },
     "ATPAccounting": {
+      "x-python-module": "biology",
+      "x-python-defaults": {"coupling": null},
       "type": "object",
       "properties": {
         "oxygen": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
@@ -95,6 +116,8 @@
       "additionalProperties": false
     },
     "ATPCoupling": {
+      "x-python-module": "protein",
+      "x-python-defaults": {"size_basis": "total", "maintenance_memory_min": null},
       "type": "object",
       "properties": {
         "energy_pool": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
@@ -110,6 +133,8 @@
       "additionalProperties": false
     },
     "Biosynthesis": {
+      "x-python-module": "biology",
+      "x-python-defaults": {"volume_per_biomass_fmol": null},
       "type": "object",
       "properties": {
         "stoichiometry": {"type": "array", "items": {"$ref": "#/definitions/BiomassStoichiometry"}},
@@ -120,6 +145,7 @@
       "additionalProperties": false
     },
     "BiomassStoichiometry": {
+      "x-python-module": "biology",
       "type": "object",
       "properties": {
         "substrate": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
@@ -128,6 +154,7 @@
       "additionalProperties": false
     },
     "MaintenanceDemand": {
+      "x-python-module": "biology",
       "type": "object",
       "properties": {
         "substrate": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
@@ -136,6 +163,7 @@
       "additionalProperties": false
     },
     "Oxidation": {
+      "x-python-module": "biology",
       "type": "object",
       "properties": {
         "substrate": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
@@ -147,6 +175,7 @@
       "additionalProperties": false
     },
     "CarbonEntry": {
+      "x-python-module": "biology",
       "type": "object",
       "properties": {
         "species": {"type": "array", "items": {"$ref": "#/definitions/CarbonSpecies"}},
@@ -155,6 +184,7 @@
       "additionalProperties": false
     },
     "CarbonSpecies": {
+      "x-python-module": "biology",
       "type": "object",
       "properties": {
         "substrate": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
@@ -163,6 +193,7 @@
       "additionalProperties": false
     },
     "CarbonReaction": {
+      "x-python-module": "biology",
       "type": "object",
       "properties": {
         "name": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
@@ -173,6 +204,7 @@
       "additionalProperties": false
     },
     "CarbonTerm": {
+      "x-python-module": "biology",
       "type": "object",
       "properties": {
         "substrate": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
@@ -181,6 +213,8 @@
       "additionalProperties": false
     },
     "GrowthControl": {
+      "x-python-module": "biology",
+      "x-python-defaults": {"nutrient": null, "crowding": null, "biomass": null},
       "type": "object",
       "properties": {
         "nutrient": {"anyOf": [{"$ref": "#/definitions/MinimumSupply"}, {"type": "null"}]},
@@ -190,6 +224,8 @@
       "additionalProperties": false
     },
     "MinimumSupply": {
+      "x-python-module": "biology",
+      "x-python-defaults": {"source": "concentration", "power": 1},
       "type": "object",
       "properties": {
         "substrate": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
@@ -206,6 +242,8 @@
       "additionalProperties": false
     },
     "PressureInhibition": {
+      "x-python-module": "biology",
+      "x-python-defaults": {"power": 1},
       "type": "object",
       "properties": {
         "half_response": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
@@ -214,6 +252,8 @@
       "additionalProperties": false
     },
     "MinimumBiomass": {
+      "x-python-module": "biology",
+      "x-python-defaults": {"power": 1},
       "type": "object",
       "properties": {
         "half_response": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
@@ -222,6 +262,8 @@
       "additionalProperties": false
     },
     "HypoxiaResponse": {
+      "x-python-module": "biology",
+      "x-python-defaults": {"initial": 0},
       "type": "object",
       "properties": {
         "oxygen": {"$ref": "model-v1.schema.json#/definitions/stringInput"},

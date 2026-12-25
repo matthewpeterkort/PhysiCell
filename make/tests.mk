@@ -68,6 +68,7 @@ check-molecular: $(BUILD)/test_molecular_checkpoint $(BUILD)/$(REGULATION_TEST)
 .PHONY: lint check-includes check-boundaries
 lint: check-includes
 	$(PYTHON) scripts/generate_config_fields.py --check
+	$(PYTHON) scripts/generate_config_records.py --check
 	$(PYTHON) -m scripts.check_simulation
 	$(PYTHON) scripts/check_links.py
 	$(PYTHON) -m ruff check python scripts tests examples

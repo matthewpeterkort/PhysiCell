@@ -3,6 +3,11 @@
   "title": "PhysiCell native model configuration v1",
   "definitions": {
     "finiteVoronoi": {
+      "x-python-module": "plate",
+      "x-python-defaults": {
+        "edge_propulsion_fraction": 0, "normal_drag_pN_min_per_um": 0, "basal_fibers": null,
+        "area_tension_pN_per_um": 0, "anchorage": null
+      },
       "x-python-type": "FiniteVoronoi",
       "type": "object",
       "additionalProperties": false,
@@ -24,6 +29,7 @@
       }
     },
     "sheetAnchorage": {
+      "x-python-module": "plate",
       "x-python-type": "SheetAnchorage",
       "type": "object",
       "additionalProperties": false,
@@ -36,6 +42,7 @@
       }
     },
     "basalFibers": {
+      "x-python-module": "plate",
       "x-python-type": "BasalFibers",
       "type": "object",
       "additionalProperties": false,

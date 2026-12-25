@@ -3,6 +3,10 @@
   "title": "PhysiCell expression configuration v1",
   "definitions": {
     "ProteinSynthesis": {
+      "x-python-module": "protein",
+      "x-python-defaults": {
+        "size_basis": "total", "capacity_regulators": [], "solid_growth": null, "expression_capacities": []
+      },
       "type": "object",
       "properties": {
         "reference_volume_um3": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
@@ -21,6 +25,12 @@
       "additionalProperties": false
     },
     "ProteinProduction": {
+      "x-python-module": "protein",
+      "x-python-defaults": {
+        "half_life_min": null, "recycling_fraction": null, "priority": 0, "regulators": [], "phase": null,
+        "generation": null, "turnover_regulators": [], "immature_pool": null, "maturation_per_min": null,
+        "degradation_reactions": [], "translation_activity": null, "counting": null
+      },
       "type": "object",
       "properties": {
         "name": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
@@ -43,6 +53,7 @@
       "additionalProperties": false
     },
     "TranslationActivity": {
+      "x-python-module": "protein",
       "type": "object",
       "properties": {
         "on_rate_per_min": {"$ref": "model-v1.schema.json#/definitions/numberInput"},
@@ -65,11 +76,13 @@
       "additionalProperties": false
     },
     "CountedProtein": {
+      "x-python-module": "protein",
       "type": "object",
       "properties": {"initial_molecules": {"$ref": "model-v1.schema.json#/definitions/integerInput"}},
       "additionalProperties": false
     },
     "SolidGrowth": {
+      "x-python-module": "protein",
       "type": "object",
       "properties": {
         "proteins": {"type": "array", "items": {"$ref": "model-v1.schema.json#/definitions/stringInput"}},
@@ -79,6 +92,7 @@
       "additionalProperties": false
     },
     "ExpressionCapacity": {
+      "x-python-module": "protein",
       "type": "object",
       "properties": {
         "name": {"$ref": "model-v1.schema.json#/definitions/stringInput"},
