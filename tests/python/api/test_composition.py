@@ -1,10 +1,13 @@
 """Composition edits ordinary generated objects, including unpacked byte strings."""
 
+import inspect
+import re
 from copy import deepcopy
 
+import physicell
 import physicell_api as api
 import pytest
-from mechanism_cases import one_voxel
+from mechanism_cases import ROOT, composed_model, explicit_model, one_voxel
 from physicell import Model, composition
 
 
@@ -127,3 +130,117 @@ def test_conversion_cannot_claim_an_oxidation_product():
     cell.phenotype.metabolism.oxidation = api.Oxidation(product="oxygen")
     with pytest.raises(ValueError, match="Duplicate release"):
         composition.add_conversion(model, cell, api.Conversion(substrate="glucose", product="oxygen"))
+
+
+LOOKUPS = {
+    "require_cell": lambda root, cell, chemistry: (root, root.cellDefinitions),
+    "require_substrate": lambda root, cell, chemistry: (root, root.microenvironmentSetup.substrates),
+    "require_species": lambda root, cell, chemistry: (cell, chemistry.species),
+    "require_reaction": lambda root, cell, chemistry: (cell, chemistry.reactions),
+}
+
+
+@pytest.mark.parametrize("name", LOOKUPS)
+def test_lookup_contract(name):
+    model = explicit_model()
+    root = model.to_object()
+    cell = root.cellDefinitions[0]
+    owner, records = LOOKUPS[name](root, cell, cell.phenotype.intracellularChemistry)
+    lookup = getattr(composition, name)
+    before = model.to_bytes()
+    assert lookup(owner, records[0].name) is records[0]
+    with pytest.raises(ValueError, match="Missing"):
+        lookup(owner, "absent")
+    assert model.to_bytes() == before
+    records.append(deepcopy(records[0]))
+    before = model.to_bytes()
+    with pytest.raises(ValueError, match="Ambiguous"):
+        lookup(owner, records[0].name)
+    assert model.to_bytes() == before
+
+
+def test_composed_equivalence():
+    composed, explicit = composed_model(), explicit_model()
+    assert composed.settings == explicit.settings
+    assert composed.to_yaml() == explicit.to_yaml()
+    assert composed.to_bytes() == explicit.to_bytes()
+    def decoded(model):
+        return Model.from_object(api.Model.InitFromPackedBuf(model.to_bytes())).settings
+
+    assert decoded(composed) == decoded(explicit)
+
+
+def test_replace_middle_record():
+    records = [api.CellDefinition(name=name) for name in ("a", "b", "c")]
+    original = records.copy()
+    replacement = api.CellDefinition(name="b", id=42)
+    composition.replace_named(records, replacement)
+    replacement.id = 0
+    assert records[0] is original[0] and records[2] is original[2]
+    assert records[1].id == 42 and records[1].name == "b"
+    with pytest.raises(TypeError):
+        composition.replace_named(records, api.Substrate(name="b"))
+    with pytest.raises(TypeError):
+        composition.add_named(records, api.Substrate(name="other"))
+
+
+RELEASES = {
+    "conversion": dict(conversions=[api.Conversion(product="oxygen")]),
+    "oxidation": dict(oxidation=api.Oxidation(product="oxygen")),
+    "lactate": dict(glycolysis=api.Glycolysis(lactate="oxygen")),
+    "acid": dict(glycolysis=api.Glycolysis(acid="oxygen")),
+}
+
+
+@pytest.mark.parametrize("kind", RELEASES)
+def test_duplicate_release(kind):
+    model, cell = network()
+    metabolism = cell.phenotype.metabolism
+    for key, value in RELEASES[kind].items():
+        setattr(metabolism, key, deepcopy(value))
+    before = model.to_bytes()
+    with pytest.raises(ValueError, match="Duplicate release"):
+        composition.add_conversion(model, cell, api.Conversion(substrate="glucose", product="oxygen"))
+    assert model.to_bytes() == before
+
+
+def check_operations():
+    contracts = {
+        **dict.fromkeys(LOOKUPS, test_lookup_contract),
+        "add_named": test_named_operations_preserve_order_and_isolation,
+        "replace_named": test_replace_middle_record,
+        "extend_chemistry": test_independent_fragments_round_trip,
+        "add_conversion": test_conversion_requires_uptake_and_unique_product,
+    }
+    functions = {
+        name: function
+        for module in (composition, physicell)
+        for name, function in inspect.getmembers(module, inspect.isfunction)
+        if not name.startswith("_") and function is not deepcopy
+    }
+    for name in sorted(functions.keys() ^ contracts.keys()):
+        function = functions.get(name, check_operations)
+        raise pytest.UsageError(
+            f"{inspect.getfile(function)}:{inspect.getsourcelines(function)[1]}: PC002 "
+            f"composition contract mismatch for {name}. Fix: Pair each public helper with a "
+            "behavioral test in tests/python/api/test_composition.py."
+        )
+    path = ROOT / "src/core/simulation/cell/metabolism/setup/producers.h"
+    source = path.read_text()
+    match = re.search(r"enum class Release_Kind\s*\{([^}]*)}", source)
+    kinds = {item.strip() for item in match[1].split(",") if item.strip()} if match else set()
+    if kinds != RELEASES.keys():
+        line = source[:match.start()].count("\n") + 1 if match else 1
+        raise pytest.UsageError(
+            f"{path}:{line}: PC002 unpaired release kinds {kinds ^ RELEASES.keys()}. "
+            "Fix: Update RELEASES in test_composition.py and duplicate checks in add_conversion."
+        )
+
+
+check_operations()
+
+@pytest.mark.parametrize("module", [composition, physicell])
+def test_untested_helper_fails_collection(monkeypatch, module):
+    monkeypatch.setattr(module, "new_helper", composition.add_named, raising=False)
+    with pytest.raises(pytest.UsageError, match=r"composition.py:\d+: PC002 .*new_helper.*Fix:"):
+        check_operations()

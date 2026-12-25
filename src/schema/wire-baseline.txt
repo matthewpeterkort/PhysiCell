@@ -1,0 +1,144 @@
+ATPAccounting oxygen:string lactate:string p_to_o2:double leak_weight:double atp_linked_fraction:double leak_fraction:double glycolytic_atp_per_lactate:double coupling:ATPCoupling
+ATPCoupling energy_pool:string spent_energy_pool:string maintenance_fmol_per_min:double reference_volume_um3:double max_recharges_per_carrier_per_min:double size_basis:string:preserve_empty maintenance_memory_min:double
+AdvancedChemotaxis enabled:bool normalize_each_gradient:bool chemotactic_sensitivities:[Sensitivity]
+BasalFibers half_area_um2:double:mandatory area_hill:double:mandatory basal_fraction:double:mandatory polar_fraction:double:mandatory aligned_fraction:double:mandatory
+BasalTraction cell_modulus_kPa:double contractile_strain:double ligand_half_per_um2:double relaxation_min:double initial_pN:string
+Biosynthesis stoichiometry:[SubstrateCoefficient] maintenance:[MaintenanceDemand]:preserve_empty requested_biomass_rate:double volume_per_biomass_fmol:double
+BoundaryEvent time:double concentration:double substrate:string face:string:preserve_empty
+BufferComponent name:string pka:double kind:string:preserve_empty total_mM:double co2_mM:double
+BufferModel acid_field:string initial_ph:double water_p_kw:double components:[BufferComponent] share_voxel_response:bool
+CarbonEntry species:[CarbonSpecies] reactions:[CarbonReaction]
+CarbonReaction name:string inputs:[SubstrateCoefficient] outputs:[SubstrateCoefficient] requested_rate:double
+CarbonSpecies substrate:string carbon_atoms:long
+Caspase9Timer released9:string release_per_min:double
+CellDefinition name:string parent_type:string:preserve_empty ID:long phenotype:Phenotype custom_data:[CustomDatumEntry] initial_parameter_distributions:ParameterDistributions
+CellIntegrity damage_rate:double damage_repair_rate:double
+CellInteractions dead_phagocytosis_rate:double apoptotic_phagocytosis_rate:double necrotic_phagocytosis_rate:double other_dead_phagocytosis_rate:double attack_damage_rate:double attack_duration:double live_phagocytosis_rates:[NamedValue] attack_rates:[NamedValue] fusion_rates:[NamedValue]
+CellPositions enabled:bool defaults:PlateDefaults cells:[PlateCell]:preserve_empty type:string:preserve_empty folder:string:preserve_empty filename:string:preserve_empty csv_data:string:preserve_empty
+CellSpreading initial_area_um2:double target_area_um2:double relaxation_min:double minimum_height_um:double maximum_height_um:double division:string:preserve_empty detachment:string:preserve_empty traction:BasalTraction
+CellTransformations transformation_rates:[NamedValue]
+CellVolume total:double nuclear:double fluid_fraction:double fluid_change_rate:double cytoplasmic_biomass_change_rate:double nuclear_biomass_change_rate:double calcified_fraction:double calcification_rate:double relative_rupture_volume:double
+Chemotaxis direction:long substrate:string enabled:bool
+ChromatinLocus name:string transcription:[string] initial_accessible:double initial_reversible:double initial_persistent:double write_per_min:double lock_per_min:double reopen_per_min:double erase_per_min:double accessible_output:double reversible_output:double persistent_output:double maintenance:double writer:[ReactionRegulator] eraser:[ReactionRegulator]
+CoatingDisk center_x_um:double:mandatory center_y_um:double:mandatory radius_um:double:mandatory exterior_fraction:double:mandatory
+ContactGuidance strength:double
+Conversion substrate:string product:string yield_per_uptake:double hypoxic_yield_per_uptake:double
+CountedProtein initial_molecules:uint
+CustomDatum units:string conserved:bool value:string
+CustomDatumEntry key:string value:CustomDatum
+Cycle code:long initial_phase:long name:string phase_transition_rates:[PhaseTransition] phase_durations:[PhaseDuration] standard_asymmetric_division:DivisionProbabilities initial_elapsed:double
+DNADamage lesion_class:string lesions_per_collapse:double initial_lesions:double lesions_per_min:double repair_per_min:double synthesis_lesions_per_fmol:double analog_lesions_per_fmol:double shortage_lesions_per_fmol:double daughter_fraction:double induction_regulators:[ReactionRegulator] repair_regulators:[ReactionRegulator]
+Death death_rate:double code:long name:string parameters:DeathParameters phase_transition_rates:[PhaseTransition] transition_rates:[PhaseTransition]:preserve_empty phase_durations:[PhaseDuration]
+DeathParameters unlysed_fluid_change_rate:double lysed_fluid_change_rate:double cytoplasmic_biomass_change_rate:double nuclear_biomass_change_rate:double calcification_rate:double relative_rupture_volume:double
+Distribution min:double max:double mu:double sigma:double lower_bound:double upper_bound:double behavior:string type:string enabled:bool check_base:bool
+DivisionPartition name:string pools:[string] fraction:double shares:[NumberMap]:preserve_empty mode:string:preserve_empty orientation:string:preserve_empty
+DivisionProbabilities enabled:bool probabilities:[NamedValue]
+Domain x_min:double x_max:double y_min:double y_max:double z_min:double z_max:double dx:double dy:double dz:double use_2D:bool
+DormantOrigins kinase:string sites_per_stalled_fork:double firing_per_mM_min:double regulators:[ReactionRegulator]
+EquilibriumDistance enabled:bool value:double
+ExpressionCapacity name:string targets:[string] log_sigma:double rho:double
+ExternalInput type:string folder:string filename:string enabled:bool
+ExtracellularChemistry substeps:long inventories:[InventoryEntry] binding:[MobileBinding] adsorption:[SurfaceBinding] conversions:[ExtracellularConversion]
+ExtracellularConversion name:string reactant:string products:[NumberEntry]:preserve_empty rate_per_min:double
+FiberMatrix geometry:string
+FieldOptions calculate_gradients:bool track_internalized_substrates_in_each_agent:bool initial_condition:ExternalInput legacy_dirichlet_nodes:YamlValue:deprecated dirichlet_nodes:ExternalInput
+FiniteVoronoi radius_um:double:mandatory preferred_height_um:double:mandatory area_modulus_pN_per_um3:double:mandatory perimeter_modulus_pN_per_um:double:mandatory preferred_shape_index:double:mandatory drag_pN_min_per_um:double:mandatory alignment_per_min:double:mandatory edge_propulsion_fraction:double normal_drag_pN_min_per_um:double basal_fibers:BasalFibers area_tension_pN_per_um:double anchorage:SheetAnchorage
+FixedBoundary ID:string enabled:bool value:double
+ForkCleavage nuclease:string rate_per_mM_min:double turnover_per_min:double regulators:[ReactionRegulator]
+ForkPolymerase enzyme:string nucleotide_km_mM:double analog_km_mM:double nucleotide_kcat_per_min:double analog_kcat_per_min:double
+ForkRecovery shortage_restart_per_min:double shortage_collapse_per_min:double analog_repair_per_min:double analog_collapse_per_min:double excised_analog:string repair_regulators:[ReactionRegulator]
+ForkRemodeling remodeler:string restorer:string protector:string bound_protector:string nuclease:string energy_pool:string spent_energy_pool:string reversal_per_mM_min:double restore_per_mM_min:double binding_per_mM_min:double release_per_min:double collapse_per_min:double degradation_bp_per_min:double accessible_bp:double atp_per_reversal:double atp_per_restoration:double nuclease_turnover_per_min:double obstruction:string products:[StringEntry]:preserve_empty regulators:[ReactionRegulator]
+ForkRepriming primase:string fill_enzyme:string recruitment_per_mM_min:double gap_bp:double fill_bp_per_min:double exit_policy:string regulators:[ReactionRegulator]
+ForkTermination extension_nt:long extension_per_min:double
+ForkTolerance polymerase:string bound_polymerase:string recruitment_per_mM_min:double release_per_min:double tract_bp:double speed_bp_per_min:double regulators:[ReactionRegulator] extension_regulators:[ReactionRegulator] handoff_per_mM_min:double
+FounderField unit:string:mandatory evidence:string:mandatory mean:double cv:double zero_fraction:double compartment_volume_um3_column:string
+FounderFieldEntry key:string value:FounderField
+FullData enable:bool interval:double flux_columns:[string]:preserve_empty lineage_columns:[string]
+GeneExpression transcript:string synthesis:string decay:string initial_molecules:long on_rate_per_min:double off_rate_per_min:double initial:string daughter:string daughter_fraction:double
+Glycolysis glucose:string lactate:string lactate_per_glucose:double hypoxic_lactate_per_glucose:double acid:string:preserve_empty acid_per_lactate:double
+GrowthControl nutrient:MinimumSupply crowding:ResponseCurve biomass:ResponseCurve
+HypoxiaResponse oxygen:string:preserve_empty threshold:double induction_time:double recovery_time:double initial:double
+InitialConditions cell_positions:CellPositions
+Insertion time:double:mandatory positions:string:preserve_empty cells:[PlateCell]:preserve_empty defaults:PlateDefaults
+IntracellularChemistry species:[IntracellularSpecies] reactions:[IntracellularReaction] substeps:long replication:Replication dna_damage:DNADamage lesion_classes:[LesionClass] molecular_checkpoint:MolecularCheckpoint intrinsic_apoptosis:IntrinsicApoptosis record_fluxes:bool division_partition:[DivisionPartition] chromatin:[ChromatinLocus] gene_expression:[GeneExpression] mitosis:Mitosis
+IntracellularReaction name:string reactants:[NumberEntry] products:[NumberEntry] law:string:preserve_empty rate:double driver:string:preserve_empty half_mM:double inhibitor:string catalyst:string inhibition_half_mM:double area_um2:double external:bool phase:long generation:long cycle_state:string:preserve_empty regulators:[ReactionRegulator]
+IntracellularSpecies name:string substrate:string initial_fmol:double inventory:[NumberEntry] compartment:string:preserve_empty
+IntrinsicApoptosis pore:string mitochondrial_c:string cytosolic_c:string apaf:string loaded_apaf:string pro9:string active9:string pro3:string active3:string mitochondrial_fraction:double cytosolic_fraction:double conductance_um3_per_pore_min:double assembly_per_mM_min:double activation9_per_mM_min:double activation3_per_mM_min:double apaf_subunits:long cleavage_target:string cleavage_per_mM_min:double mode:string target_sites:long pore_counting:string:preserve_empty caspase9_timer:Caspase9Timer
+InventoryEntry key:string value:[NumberEntry]:preserve_empty
+LesionClass lesion_class:string lesions_per_collapse:double initial_lesions:double lesions_per_min:double repair_per_min:double synthesis_lesions_per_fmol:double analog_lesions_per_fmol:double shortage_lesions_per_fmol:double daughter_fraction:double induction_regulators:[ReactionRegulator] repair_regulators:[ReactionRegulator] lesions_per_cleavage:double repair_routes:[LesionRepair]
+LesionRepair name:string enzyme:string rate_per_min:double turnover_per_min:double phase:long energy_pool:string:preserve_empty spent_energy_pool:string:preserve_empty energy_per_lesion:double regulators:[ReactionRegulator]
+LiquidEvent time:double withdraw_ml:double evaporate_ml:double add_ml:double fresh_mM:[NumberEntry]:preserve_empty return_sample:bool duration_min:double withdrawal_mask:[double]:preserve_empty addition_mask:[double]:preserve_empty evaporation_mask:[double]:preserve_empty
+LiquidFlow from_voxel:long to_voxel:long flux_um3_per_min:double
+LiveExtrusion initiation_per_min:double pressure_half:double hill:double stroke_um:double speed_um_per_min:double
+MaintenanceDemand substrate:string rate:double
+Mechanics attachment_elastic_constant:double attachment_rate:double cell_BM_adhesion_strength:double cell_BM_repulsion_strength:double cell_cell_adhesion_strength:double cell_cell_repulsion_strength:double detachment_rate:double relative_maximum_adhesion_distance:double maximum_number_of_attachments:long cell_adhesion_affinities:[NamedValue] legacy_options:YamlValue:deprecated options:MechanicsOptions
+MechanicsOptions set_relative_equilibrium_distance:EquilibriumDistance set_absolute_equilibrium_distance:EquilibriumDistance
+MediumEvent time:double fraction:double concentration:double substrate:string action:string:preserve_empty
+MembraneExchange substrate:string kin:double kout:double initial_concentration:double lysis_release_fraction:double ingestion_transfer_fraction:double transport_only:bool carrier:ReversibleCarrier carriers:[ReversibleCarrierEntry]:preserve_empty
+Metabolism uptake:[MichaelisMenten]:preserve_empty membrane:[MembraneExchange] glycolysis:Glycolysis conversions:[Conversion] atp:ATPAccounting biosynthesis:Biosynthesis oxidation:Oxidation carbon_entry:CarbonEntry share_voxel_response:bool support_footprint:bool
+MichaelisMenten substrate:string max_rate:double half_saturation:double hypoxic_uptake_factor:double
+Microenvironment substrates:[Substrate] options:FieldOptions
+MinimumSupply substrate:string half_response:double source:string:preserve_empty power:double
+Mitosis phase:long reference_units:long attachment_per_min:double detachment_per_min:double merotelic_probability:double correction_per_min:double nondisjunction_probability:double daughter_gain_probability:double cytokinesis_failure_probability:double attachment_regulators:[ReactionRegulator] merotely_regulators:[ReactionRegulator] correction_regulators:[ReactionRegulator] failure_regulators:[ReactionRegulator] slippage:MitoticSlippage
+MitoticSlippage cyclin:string below_mM:double
+MobileBinding name:string solute:string partner:string complex:string association_per_mM_min:double dissociation_per_min:double
+Model domain:Domain overall:Overall options:Options save:Save microenvironment_setup:Microenvironment initial_conditions:InitialConditions cell_definitions:[CellDefinition] user_parameters:[UserParameterEntry] buffer_model:BufferModel matrix:FiberMatrix vascular_supply:PerfusedVessels plate_surface:PlateSurface finite_voronoi:FiniteVoronoi cell_rules:[Ruleset] cell_insertions:[Insertion] medium_schedule:[MediumEvent] boundary_schedule:[BoundaryEvent] plate_washes:[PlateWash] well_fluid:WellFluid track_lineage:bool track_medium:bool custom_metadata:YamlValue settings:YamlValue
+MolecularCheckpoint phase:long next_phase:long activity:string pause_mM:double resume_mM:double commit_mM:double mode:string
+Motility speed:double persistence_time:double migration_bias:double options:MotilityOptions
+MotilityOptions enabled:bool use_2D:bool chemotaxis:Chemotaxis advanced_chemotaxis:AdvancedChemotaxis
+NamedValue value:double name:string
+NumberEntry key:string value:double
+NumberMap entries:[NumberEntry]
+Options legacy_random_points_on_sphere_in_divide:bool disable_automated_spring_adhesions:bool virtual_wall_at_domain_edge:bool gpu_mechanics_bin_width:long gpu_spring_degree:long gpu_mechanics_work:string:preserve_empty random_seed:string legacy_cell_defaults_copy:bool
+OriginLicensing free_helicase:string loaded_helicase:string helicases_per_origin:long minimum_loaded_origins:long limit_loading:bool
+Overall max_time:double dt_diffusion:double dt_mechanics:double dt_phenotype:double time_units:string space_units:string
+Oxidation substrate:string oxygen:string product:string oxygen_per_substrate:double product_per_substrate:double
+ParameterDistributions enabled:bool distributions:[Distribution]
+PerfusedVessels geometry:string exchange:[VesselExchange]
+PhaseDuration value:double index:long erlang_stages:long fixed_duration:bool
+PhaseTransition value:double start_index:long end_index:long fixed_duration:bool
+Phenotype intracellular_chemistry:IntracellularChemistry metabolism:Metabolism protein_synthesis:ProteinSynthesis volume:CellVolume cycle:Cycle death:[Death] secretion:[Secretion] motility:Motility mechanics:Mechanics cell_interactions:CellInteractions cell_transformations:CellTransformations cell_integrity:CellIntegrity plate_attachment:PlateAttachment spreading:CellSpreading growth:GrowthControl adaptation:HypoxiaResponse matrix_response:ContactGuidance
+Physical diffusion_coefficient:double decay_rate:double
+Plate defaults:PlateDefaults cells:[PlateCell]:mandatory
+PlateAttachment initial_gap_um:double initially_attached:bool settling_um_per_min:double attachment_per_min:double detachment_per_min:double division:string:preserve_empty death:string:preserve_empty vertical_mobility:double extrusion:LiveExtrusion
+PlateCell position_um:[double]:mandatory cell_type:string:preserve_empty phase_index:double phase_elapsed_min:double volume_um3:double motility_angle_rad:double plate_area_um2:double plate_traction_pN:double plate_gap_um:double plate_attached:double replication_fraction:double dna_lesions:double chromosome_units:double unattached_units:double merotelic_units:double dna_nucleotide_fmol:double dna_analog_fmol:double pools_fmol:[NumberEntry] lesions_by_class:[NumberEntry] behaviors:[NumberEntry]
+PlateDefaults cell_type:string:preserve_empty
+PlateEntry key:string value:Plate
+PlateSurface stiffness_kPa:double ligand_sites_per_um2:double coating_disk:CoatingDisk
+PlateWash time:double remove_suspended:double remove_unbound:double remove_attached:double
+Positions plate:string filename:string csv_data:string cells:[PlateCell] defaults:PlateDefaults distribution:string cell_type:string seed:ulong g1_min:double s_min:double reserve_min:double edge_margin_um:double mesh_multipliers:[long] lognormal_pools:[FounderFieldEntry]
+ProteinProduction name:string synthesis_fmol_per_min:double residues_per_protein:long energy_per_protein:double half_life_min:double recycling_fraction:double priority:long regulators:[ReactionRegulator] phase:long generation:long turnover_regulators:[ReactionRegulator] immature_pool:string:preserve_empty maturation_per_min:double degradation_reactions:[string] translation_activity:TranslationActivity counting:CountedProtein
+ProteinSynthesis reference_volume_um3:double capacity_fmol_residues_per_min:double amino_acid_pool:string energy_pool:string spent_energy_pool:string proteins:[ProteinProduction]:preserve_empty size_basis:string:preserve_empty capacity_regulators:[ReactionRegulator] solid_growth:SolidGrowth expression_capacities:[ExpressionCapacity]
+Protocol reference:string positions:Positions plated_cells:long replicate_inputs:[ReplicateInputEntry]
+ReactionRegulator source:string name:string:preserve_empty effect:string half:double units:string hill:double
+ReplicateInput positions:Positions
+ReplicateInputEntry key:string value:ReplicateInput
+Replication phase:long exit_phase:long nucleotide:string target_fmol:double rate_fmol_per_min:double forks:ReplicationForks analog:string analog_weight:double stress_per_fmol:double shortage_stress_per_fmol:double repair_per_min:double arrest_threshold:double recovery_threshold:double death_rate_per_stress:double initial_progress:double initial_stress:double
+ReplicationForks entry_phase:long licensed_origins:long template_bp:double nucleotides_per_bp:double speed_bp_per_min:double stall_per_min:double restart_per_min:double initial_fired_origins:long licensing_kinase:string early_kinase:string late_kinase:string phosphorylation_per_mM_min:double dephosphorylation_per_min:double initial_phosphorylated:double early_firing_per_mM_min:double late_firing_per_mM_min:double stall_per_analog:double collapse_per_min:double bp_per_collapse:double gap_fill_bp_per_min:double daughter_fraction:double origin_licensing:OriginLicensing firing_regulators:[ReactionRegulator] max_concurrent_forks:long additional_nucleotides_per_bp:[NumberEntry] restart_regulators:[ReactionRegulator] collapse_regulators:[ReactionRegulator] recovery:ForkRecovery dormant_origins:DormantOrigins label_at_min:double polymerase:ForkPolymerase tolerance:ForkTolerance repriming:ForkRepriming remodeling:ForkRemodeling cleavage:ForkCleavage termination:ForkTermination
+ResponseCurve half_response:double power:double
+ReversibleCarrier capacity_fmol_per_min:double half_mM:double competitor:string:preserve_empty competitor_half_mM:double
+ReversibleCarrierEntry key:string value:ReversibleCarrier
+Ruleset version:double protocol:string:preserve_empty format:string:preserve_empty folder:string:preserve_empty filename:string csv_data:string:preserve_empty enabled:bool
+Save folder:string:preserve_empty full_data:FullData SVG:YamlValue legacy_data:YamlValue
+Secretion secretion_rate:double secretion_target:double uptake_rate:double net_export_rate:double name:string
+Sensitivity value:double substrate:string
+SheetAnchorage half_area_um2:double:mandatory area_hill:double:mandatory crowded_drag_ratio:double:mandatory edge_drag_ratio:double:mandatory
+SolidGrowth proteins:[string] solid_um3_per_fmol_residue:double nuclear_fraction:double
+StringEntry key:string value:string
+Study profiles:[YamlValue] plates:[PlateEntry] records:[StudyRecordEntry] protocol:Protocol common:StudyArm arms:[StudyArmEntry] initial_conditions:InitialConditions
+StudyArm protocol:Protocol
+StudyArmEntry key:string value:StudyArm
+StudyRecord protocol:Protocol common:StudyArm arms:[StudyArmEntry] initial_conditions:InitialConditions
+StudyRecordEntry key:string value:StudyRecord
+Substrate name:string units:string ID:long initial_condition:double physical_parameter_set:Physical Dirichlet_boundary_condition:FixedBoundary Dirichlet_options:[FixedBoundary]
+SubstrateCoefficient substrate:string coefficient:double
+SurfaceBinding name:string solute:string initial_occupancy:double association_per_mM_min:double dissociation_per_min:double loss_per_min:double capacity_fmol:double capacity_fmol_per_um2:double site_weights:[double]:preserve_empty
+SurfaceGas substrate:string equilibrium_mM:double velocity_um_per_min:double
+TranslationActivity on_rate_per_min:double off_rate_per_min:double initial:string:required daughter:string:required
+UserParameter type:string units:string value:string
+UserParameterEntry key:string value:UserParameter
+VesselExchange substrate:string blood_concentration:double permeability:double
+WellFluid initial_ml:double events:[LiquidEvent]:preserve_empty layers:long surface_gases:[SurfaceGas] circulation:[LiquidFlow] geometry:WellGeometry chemistry:ExtracellularChemistry
+WellGeometry shape:string center_um:[double]:preserve_empty radius_um:double depths_um:[double]:preserve_empty
+YamlEntry key:string value:YamlValue
+YamlValue scalar:string:preserve_empty sequence:[YamlValue]:preserve_empty mapping:[YamlEntry]:preserve_empty

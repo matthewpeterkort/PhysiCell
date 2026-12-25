@@ -30,3 +30,11 @@ Mark strings and vectors with `preserve_empty` when omission and an explicit emp
 The retired free-form mechanics options and interior Dirichlet settings retain their original wire slots. Only the C++ loader reads these deprecated fields. It converts older buffers to typed settings before model preparation. Use matching Python and native packages to write and read new buffers.
 
 The [Python adapter](../python/physicell/messages.py) exposes editable YAML keys over the generated object graph. Use [generated classes](../python/physicell_api) directly for specialist settings. Python checks the structure and C++ validates engine semantics. Resolve parameter placeholders before constructing a concrete model. Binary buffers preserve typed values but lose YAML comments and scalar spellings.
+
+## Schema checks
+
+Run `make check-schema` to compare the generated C++ reflection slots, YAML visitors and Python metadata, then exercise both native readers on synthetic inputs. The probe stops before model preparation. Study records use the Python adapter. The check also runs through `make check-boundaries` and `make lint`.
+
+PC002 protects the slots and presence attributes in [the original inventory](wire-baseline.txt). Each line lists a table followed by its fields in wire order. Keep this inventory fixed when appending fields. CI also checks the PR merge base once the target branch contains the inventory. Set `PHYSICELL_SCHEMA_BASE` to compare against another Git ref locally. A missing ref leaves the tracked inventory in force.
+
+For each added Model field, supply a valid YAML model under `tests/fixtures/schema/` that uses it. The coverage check walks these files and the metabolism example. `make check-native-contracts` prepares the same inputs through both native paths. Add a behavioral test in [test_composition.py](../../tests/python/api/test_composition.py) for each new composition helper.

@@ -1,20 +1,22 @@
 """Native preparation, resource accounting and stable-ID lifecycle contracts."""
 
-from copy import deepcopy
 from math import exp
 
 import physicell_api as api
 import pytest
 from mechanism_cases import (
     DT,
+    add_product,
     assert_column,
     assert_same_observations,
     by_id,
+    composed_model,
+    explicit_model,
     frames,
     lifecycle_model,
-    limited_resource,
     one_voxel,
     run_yaml,
+    schema_witnesses,
 )
 from physicell import Snapshot, composition
 
@@ -25,13 +27,6 @@ POOL = "chemical_pool_marker"
 REVERSIBLE = "chromatin_reversible_site"
 PERSISTENT = "chromatin_persistent_site"
 ACCESSIBLE = "chromatin_accessible_site"
-
-
-def add_product(model):
-    product = deepcopy(composition.require_substrate(model, "glucose"))
-    product.name = "product"
-    product.initialCondition = 0
-    composition.add_named(model.to_object().microenvironmentSetup.substrates, product)
 
 
 def rule(model, directory, cell, signal):
@@ -73,29 +68,16 @@ def test_inherit_replace_or_clear_metabolism(tmp_path, validate_input):
     validate_input(model, "missing required field uptake")
 
 
-def composed_model():
-    model = limited_resource()
-    add_product(model)
-    cell = composition.require_cell(model, "HCT116")
-    cell.phenotype.intracellularChemistry = api.IntracellularChemistry()
-    composition.extend_chemistry(model, cell, species=[api.IntracellularSpecies(name="A", initialFmol=2)])
-    composition.require_species(cell, "A", compartment="cell")
-    composition.extend_chemistry(
-        model, cell, species=[api.IntracellularSpecies(name="B", initialFmol=0)],
-        reactions=[api.IntracellularReaction(
-            name="transfer", law="constant", rate=1,
-            reactants=[api.NumberEntry(key="A", value=1)], products=[api.NumberEntry(key="B", value=1)],
-        )],
-    )
-    composition.add_conversion(model, cell, api.Conversion(
-        substrate="glucose", product="product", yieldPerUptake=1.5
-    ))
-    return model
-
-
 @pytest.mark.native
 def test_composed_inputs(validate_input):
     validate_input(composed_model())
+    validate_input(explicit_model())
+
+
+@pytest.mark.native
+def test_schema_witnesses(validate_input):
+    for source in schema_witnesses():
+        validate_input(source)
 
 
 @pytest.mark.gpu
