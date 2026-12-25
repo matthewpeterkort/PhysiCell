@@ -53,6 +53,7 @@ class Simulation
 
 void run_simulation(const std::string& path, const Run_Options& options = {});
 void run_simulation(std::span<const std::uint8_t> buffer, const Run_Options& options = {});
+void validate_model(std::span<const std::uint8_t> buffer);
 void validate_model(const std::string& path, const Run_Options& options = {});
 
 } // namespace PhysiCell

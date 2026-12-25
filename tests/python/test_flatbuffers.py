@@ -3,8 +3,9 @@ from pathlib import Path
 import flatbuffers
 import pytest
 from physicell import Model
-from physicell_api import CountedProtein, CountedProteinT, TranslationActivity, TranslationActivityT
-from physicell_api.CountedProtein import AddInitialMolecules, End, Start
+from physicell_api import CountedProteinT, TranslationActivityT
+from physicell_api.CountedProtein import AddInitialMolecules, CountedProtein, End, Start
+from physicell_api.TranslationActivity import TranslationActivity
 
 
 def pack(record):
@@ -40,26 +41,21 @@ def test_translation_activity(rate):
     assert restored.daughter == b"inherit"
 
 
-def test_model_import():
-    from physicell import CountedProtein as ModelCountedProtein
-
-    assert Model.__module__.startswith("physicell.")
-    assert ModelCountedProtein(initial_molecules=0).initial_molecules == 0
-
-
 @pytest.mark.parametrize("path", [
     *sorted(Path("examples").rglob("model.yaml")),
     Path("tests/fixtures/growing/model.yaml"),
     Path("tests/fixtures/fixed-90m.yaml"),
 ])
-def test_model_buffers(path):
+def test_model_buffers(path, tmp_path):
     from physicell_api import ModelT
 
     original = Model.from_yaml(path)
     encoded = pack(original.to_object())
     model = Model.from_object(ModelT.InitFromPackedBuf(encoded), input_root=original.input_root)
     assert pack(model.to_object()) == encoded
-    assert model.to_yaml()
+    exported = tmp_path / "exported.yaml"
+    exported.write_text(model.to_yaml())
+    assert Model.from_yaml(exported).to_bytes() == original.to_bytes()
 
 
 def test_native_object_preserves_explicit_clears_and_yaml_text(tmp_path):

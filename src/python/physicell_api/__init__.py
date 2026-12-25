@@ -146,7 +146,3 @@ from .WellFluid import WellFluidT
 from .WellGeometry import WellGeometryT
 from .YamlEntry import YamlEntryT
 from .YamlValue import YamlValueT
-from .CountedProtein import CountedProtein
-CountedProtein.CountedProteinT = CountedProteinT
-from .TranslationActivity import TranslationActivity
-TranslationActivity.TranslationActivityT = TranslationActivityT

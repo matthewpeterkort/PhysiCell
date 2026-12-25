@@ -5,23 +5,13 @@ import struct
 import subprocess
 from pathlib import Path
 
+import physicell_api as api
 import pytest
 import yaml
-from physicell import (
-    CellType,
-    Cycle,
-    DeathModel,
-    Domain,
-    InitialConditions,
-    Model,
-    Motility,
-    PhaseTransition,
-    Phenotype,
-    Substrate,
-    TimeSettings,
-)
+from physicell import Model
 
 from examples.glioblastoma.prepare import INPUTS, prepare
+from scripts.check_gpu_wheel import wheel_model
 
 ROOT = Path(__file__).resolve().parents[3]
 EXECUTABLE = ROOT / "project_gpu"
@@ -437,21 +427,16 @@ def test_conflicting_metabolism(tmp_path, source):
 
 @pytest.mark.parametrize("typed_phenotype", [False, True], ids=["engine-default", "typed-phenotype"])
 def test_python_authored_model(tmp_path, typed_phenotype):
-    phenotype = Phenotype()
+    model = wheel_model()
+    model.duration = 10
     if typed_phenotype:
-        phenotype = Phenotype(
-            cycle=Cycle(model="live", transitions=[PhaseTransition(start_index=0, end_index=0, rate=0)]),
-            death=[DeathModel(model="apoptosis", rate=0), DeathModel(model="necrosis", rate=0)],
-            motility=Motility(speed=0, enabled=False),
+        model.to_object().cellDefinitions[0].phenotype = api.PhenotypeT(
+            cycle=api.CycleT(code=5, phaseTransitionRates=[
+                api.PhaseTransitionT(startIndex=0, endIndex=0, value=0, fixedDuration=False),
+            ]),
+            death=[api.DeathT(code=100, deathRate=0), api.DeathT(code=101, deathRate=0)],
+            motility=api.MotilityT(speed=0, options=api.MotilityOptionsT(enabled=False)),
         )
-    model = Model(
-        domain=Domain(use_2d=True),
-        time=TimeSettings(duration=10),
-        substrates=[Substrate(name="nutrient", initial_concentration=1)],
-        cell_types=[CellType(name="default", id=0, phenotype=phenotype)],
-        initial_conditions=InitialConditions(cells_per_type=5),
-        seed=42,
-    )
     source = tmp_path / "model.yaml"
     source.write_text(model.to_yaml(), encoding="utf-8")
     result = validate("--validate", source, cwd=tmp_path)
@@ -530,19 +515,19 @@ def test_domain_clock_and_output_settings(tmp_path, sections, stdout, error):
 
 
 @pytest.mark.parametrize(
-    ("code", "name", "typed_name"),
+    ("code", "name"),
     [
-        (0, "Ki67 (advanced)", "advanced_ki67"),
-        (1, "Ki67 (basic)", "basic_ki67"),
-        (2, "Flow cytometry model (basic)", "flow_cytometry"),
-        (3, None, "live"),
-        (4, None, "live"),
-        (5, "Live", "live"),
-        (6, "Flow cytometry model (separated)", "separated_flow_cytometry"),
-        (7, "Cycling-Quiescent model", "cycling_quiescent"),
+        (0, "Ki67 (advanced)"),
+        (1, "Ki67 (basic)"),
+        (2, "Flow cytometry model (basic)"),
+        (3, None),
+        (4, None),
+        (5, "Live"),
+        (6, "Flow cytometry model (separated)"),
+        (7, "Cycling-Quiescent model"),
     ],
 )
-def test_cell_cycle_configurations(tmp_path, code, name, typed_name):
+def test_cell_cycle_configurations(tmp_path, code, name):
     model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
     model.settings["initial_conditions"]["cell_positions"]["enabled"] = False
     model.settings["user_parameters"]["number_of_cells"]["value"] = 1
@@ -560,20 +545,18 @@ def test_cell_cycle_configurations(tmp_path, code, name, typed_name):
         assert f"Validated {path}" in result.stdout
         if name is None:
             assert "Substituting standard_models().live" in result.stdout
-        assert model.get_cell_type("spheroid").phenotype.cycle.model == typed_name
-    model.get_cell_type("spheroid").configure(cycle=Cycle(model=typed_name))
-    assert phenotype["cycle"]["code"] == (5 if name is None else code)
+        assert phenotype["cycle"] == selector
 
 
 @pytest.mark.parametrize(("start", "end", "death"), [(0, 2, False), (1, 0, True)])
 def test_rejects_missing_phase_links(tmp_path, start, end, death):
     model = Model.from_yaml(ROOT / "tests/fixtures/growing/model.yaml")
-    cell = model.get_cell_type("spheroid")
-    transition = PhaseTransition(start_index=start, end_index=end, rate=0.5)
+    phenotype = model.to_object().cellDefinitions[0].phenotype
+    transition = api.PhaseTransitionT(startIndex=start, endIndex=end, value=0.5)
     if death:
-        cell.configure(death=[DeathModel(model="apoptosis", rate=0, transitions=[transition])])
+        phenotype.death = [api.DeathT(code=100, deathRate=0, phaseTransitionRates=[transition])]
     else:
-        cell.configure(cycle=Cycle(model="advanced_ki67", transitions=[transition]))
+        phenotype.cycle = api.CycleT(code=0, phaseTransitionRates=[transition])
     path = tmp_path / "model.yaml"
     path.write_text(model.to_yaml(), encoding="utf-8")
 

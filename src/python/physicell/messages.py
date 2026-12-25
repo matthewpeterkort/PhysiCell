@@ -9,8 +9,6 @@ import physicell_api as api
 import yaml
 from physicell_api._contract import CHOICES, FIELDS, REQUIRED
 
-from ._settings import _read_bool
-
 
 class SettingsLoader(getattr(yaml, "CBaseLoader", yaml.BaseLoader)):
     def construct_mapping(self, node, deep=False):
@@ -45,7 +43,11 @@ def _scalar(value, kind, path):
         if kind == "string":
             return str(_text(value))
         if kind == "bool":
-            return _read_bool(path, value)
+            if isinstance(value, bool):
+                return value
+            if isinstance(value, str) and value.strip().lower() in ("true", "false"):
+                return value.strip().lower() == "true"
+            raise ValueError
         if isinstance(value, bool):
             raise ValueError
         if kind == "double":
@@ -66,8 +68,6 @@ def to_object(value, kind="Model", path="native model"):
     """Bind concrete settings, reporting invalid fields at their YAML paths."""
     if value is None:
         return None
-    if hasattr(value, "to_object"):
-        value = value.to_object()
     if kind in FIELDS and isinstance(value, getattr(api, kind + "T")):
         return value
     if kind == "YamlValue":
@@ -114,7 +114,8 @@ def _assign(obj, kind, key, item, path):
     value = to_object(item, child, f"{path}.{key}")
     setattr(obj, attr, value)
     # Only retain lexical differences, never a second settings tree.
-    if child not in FIELDS and not child.startswith("[") and type(item) is not type(value):
+    if (child not in FIELDS and not child.startswith("[") and not isinstance(item, PurePath)
+            and type(item) is not type(value)):
         obj.__dict__.setdefault("_tokens", {})[attr] = item
     elif hasattr(obj, "_tokens"):
         obj._tokens.pop(attr, None)
@@ -202,8 +203,7 @@ class Entries(_MappingView):
 
 
 class Vector(MutableSequence):
-    def __init__(self, rows, child, *, read=None):
-        self.read = read or _view
+    def __init__(self, rows, child):
         self.rows = rows
         self.child = child
 
@@ -212,8 +212,8 @@ class Vector(MutableSequence):
 
     def __getitem__(self, index):
         if isinstance(index, slice):
-            return [self.read(item, self.child) for item in self.rows[index]]
-        return self.read(self.rows[index], self.child)
+            return [_view(item, self.child) for item in self.rows[index]]
+        return _view(self.rows[index], self.child)
 
     def __setitem__(self, index, value):
         self.rows[index] = to_object(value, f"[{self.child}]" if isinstance(index, slice) else self.child)
@@ -247,6 +247,8 @@ def _view(obj, kind):
             return Vector(obj.sequence, "YamlValue")
         return _text(obj.scalar)
     if kind == "NumberMap":
+        if obj.entries is None:
+            obj.entries = []
         return Entries(obj.entries, "NumberEntry")
     if _mapping(kind):
         return Entries(obj, kind[1:-1])
@@ -262,7 +264,7 @@ def _view(obj, kind):
 
 
 def plain(value):
-    """Materialize a snapshot for domain readers or a YAML emitter."""
+    """Materialize a snapshot for YAML export."""
     if isinstance(value, Mapping):
         return {k: plain(v) for k, v in value.items()}
     if isinstance(value, (Vector, list, tuple)):
@@ -278,6 +280,8 @@ def validate(obj, path="native model"):
     """Check the actual object graph, including edits made via generated attributes."""
     kind = type(obj).__name__[:-1]
     fields = members(kind)
+    if kind == "YamlValue" and sum(getattr(obj, attr) is not None for attr, _ in fields.values()) != 1:
+        raise ValueError(f"{path}: expected exactly one metadata value")
     unknown = vars(obj).keys() - {attr for attr, _ in fields.values()} - {"_tokens"}
     if unknown:
         raise ValueError(f"{path}: unexpected attributes {sorted(unknown)}")
@@ -294,8 +298,14 @@ def validate(obj, path="native model"):
         if child.startswith("["):
             if not isinstance(value, (tuple, list)) and not hasattr(value, "tolist"):
                 raise ValueError(f"{field}: expected a vector")
+            keys = set() if _mapping(child) else None
             for i, item in enumerate(value):
                 _validate_value(item, child[1:-1], f"{field}[{i}]")
+                if keys is not None:
+                    name = _text(item.key)
+                    if not name or name in keys or item.value is None:
+                        raise ValueError(f"{field}[{i}]: invalid or duplicate mapping entry {name!r}")
+                    keys.add(name)
         else:
             _validate_value(value, child, field)
 
@@ -306,9 +316,9 @@ def _validate_value(value, kind, path):
             raise ValueError(f"{path}: expected {kind}")
         validate(value, path)
     elif kind == "string":
-        if not isinstance(value, (str, bytes)):
-            raise ValueError(f"{path}: expected string")
+        if not isinstance(value, (str, bytes)) or "\0" in _text(value):
+            raise ValueError(f"{path}: expected string without embedded nulls")
     else:
-        if isinstance(value, str):
+        if isinstance(value, (str, bytes)):
             raise ValueError(f"{path}: expected {kind}")
         _scalar(value.item() if hasattr(value, "item") else value, kind, path)

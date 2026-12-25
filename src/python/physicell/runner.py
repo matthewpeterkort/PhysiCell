@@ -40,7 +40,7 @@ class RunResult:
         return Snapshot(self.snapshots[-1]) if self.snapshots else None
 
 
-def _select_backend():
+def _select_backend(*, require_device=True):
     requested = environ.get("PHYSICELL_BACKEND")
     backends = ("cuda", "xpu")
     if requested is not None:
@@ -53,7 +53,8 @@ def _select_backend():
         package = f"physicell_{backend}"
         try:
             native = import_module(f"{package}._native")
-            native.check_device()
+            if require_device:
+                native.check_device()
         except ModuleNotFoundError as error:
             if error.name not in {package, f"{package}._native"}:
                 raise

@@ -34,4 +34,6 @@ packed = model.to_bytes()
 updated = Model.from_object(ModelT.InitFromPackedBuf(packed))
 ```
 
+Use the generated `physicell_api` classes for specialist inputs. For example, `MichaelisMentenT` uses `maxRate` for the YAML key `max_rate`. The base package supports `model.validate()` for structural checks on partial models. With a matching backend installed, `model.validate_native()` checks a complete model using C++ preparation without starting a simulation.
+
 For changes to the configuration contract, edit `src/schema/*.fbs` and run `make flatbuffers`. This uses a matching `FLATC` or installs the pinned compiler under `build/flatbuffers/bin` when needed. The source fallback requires CMake and a C++ compiler. The generated object bindings ship in the wheel. Users loading YAML need no compiler.

@@ -417,16 +417,26 @@ void run_simulation(std::span<const std::uint8_t> buffer, const Run_Options& opt
     complete(Simulation(buffer, options), options);
 }
 
-void validate_model(const std::string& path, const Run_Options& options)
+static void validate_source(const Model_Source& source, const Run_Options& options)
 {
     if (options.resume_from || options.checkpoint_path || options.checkpoint_interval)
         throw std::invalid_argument("Checkpoint and resume options require a simulation run");
     Run_Model model(gpu_options(options, false));
-    const auto prepared = model.prepare_model(path);
+    const auto prepared = model.prepare_model(source);
     apply_output_options(model.settings, options);
     resident_diffusion_parameters(model.field, model.settings.time_steps.diffusion);
     validate_population(model.field, model.definitions, prepared.tissue, model.random, prepared.signals, model.settings,
                         model.runtime_options, options.snapshot_format, prepared.insertions.requirements());
+}
+
+void validate_model(std::span<const std::uint8_t> buffer)
+{
+    validate_source(buffer, {});
+}
+
+void validate_model(const std::string& path, const Run_Options& options)
+{
+    validate_source(path, options);
     std::cout << "Validated " << path << " (fp" << sizeof(BioFVM::real) * 8 << ")\n";
 }
 

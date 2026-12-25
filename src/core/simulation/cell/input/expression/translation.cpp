@@ -1,4 +1,4 @@
-#include "io/input/flatbuffers_config.h"
+#include "simulation/primitives/quantities/molecules.h"
 #include "physicell_api/expression_generated.h"
 #include "simulation/intracellular/input/read.h"
 
@@ -12,6 +12,19 @@
 
 namespace PhysiCell::chemistry_input
 {
+static Protein_Production_Config::Translation_Activity read_activity(Config_Node node, const std::string& protein)
+{
+    node.check_keys(physicell_api::TranslationActivity::Traits::field_names, "translation activity");
+    Protein_Production_Config::Translation_Activity activity{
+        number(node, "on_rate_per_min"), number(node, "off_rate_per_min"),
+        name(node, "initial"), name(node, "daughter")};
+    if (!activity.on_rate_per_min || !activity.off_rate_per_min ||
+        (activity.initial != "on" && activity.initial != "off" && activity.initial != "stationary") ||
+        (activity.daughter != "inherit" && activity.daughter != "stationary"))
+        throw std::invalid_argument("Invalid translation_activity settings for " + protein);
+    return activity;
+}
+
 Protein_Synthesis_Config read_protein_synthesis(Config_Node node)
 {
     node.check_keys(physicell_api::ProteinSynthesis::Traits::field_names, "protein synthesis");
@@ -47,12 +60,7 @@ Protein_Synthesis_Config read_protein_synthesis(Config_Node node)
             protein.maturation_per_min = number(item, "maturation_per_min");
         protein.turnover_regulators = read_regulators(item.get("turnover_regulators"));
         if (const auto activity = item.get("translation_activity"))
-        {
-            auto settings = flatbuffers_config::translation_activity(activity, protein.name);
-            protein.translation_activity = Protein_Production_Config::Translation_Activity{
-                *settings.on_rate_per_min, *settings.off_rate_per_min,
-                std::move(settings.initial), std::move(settings.daughter)};
-        }
+            protein.translation_activity = read_activity(activity, protein.name);
         for (const auto reaction : item.get("degradation_reactions").items())
         {
             const std::string value = reaction.as_string();
@@ -61,7 +69,12 @@ Protein_Synthesis_Config read_protein_synthesis(Config_Node node)
             protein.degradation_reactions.push_back(value);
         }
         if (const auto counting = item.get("counting"))
-            protein.initial_molecules = flatbuffers_config::counted_protein(counting).initial_molecules;
+        {
+            counting.check_keys(physicell_api::CountedProtein::Traits::field_names, "counted protein");
+            counting.require("initial_molecules");
+            protein.initial_molecules = integer(counting, "initial_molecules", 0,
+                                                 BioFVM::primitives::maximum_counted_molecules);
+        }
         if (!protein.residues_per_protein || !(protein.energy_per_protein > 0) ||
             protein.half_life_min == 0 ||
             protein.immature_pool.has_value() != protein.maturation_per_min.has_value() ||

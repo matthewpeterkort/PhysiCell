@@ -69,3 +69,12 @@ def test_never_retry_failed_simulation_on_another_gpu(load, tmp_path):
         Model().simulate(output_dir=tmp_path / "run")
     load.assert_called_once_with("physicell_cuda._native")
     load.return_value.simulate_flatbuffer.assert_called_once()
+
+
+def test_native_validation_does_not_require_visible_gpu(load):
+    model = Model(settings={"overall": {"max_time": 1}})
+    model.validate()
+    load.assert_not_called()
+    model.validate_native()
+    load.return_value.validate_flatbuffer.assert_called_once_with(model.to_bytes())
+    load.return_value.check_device.assert_not_called()

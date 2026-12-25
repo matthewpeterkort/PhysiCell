@@ -4,13 +4,12 @@ import os
 import subprocess
 import sys
 from copy import deepcopy
-from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 
 import numpy as np
 import pytest
 import yaml
-from physicell import InitialConditions, Model, Snapshot
+from physicell import Model, Snapshot
 
 ROOT = Path(__file__).resolve().parents[3]
 MODEL = ROOT / "examples/tumor_immune/model.yaml"
@@ -18,17 +17,6 @@ MODEL = ROOT / "examples/tumor_immune/model.yaml"
 
 def load_model(path=MODEL):
     return Model.from_yaml(path, input_root=ROOT)
-
-
-@pytest.fixture
-def native_extension(monkeypatch):
-    path = os.environ.get("PHYSICELL_TEST_EXTENSION")
-    if path is not None:
-        name = f"physicell_{os.environ['PHYSICELL_BACKEND']}._native"
-        spec = spec_from_file_location(name, path)
-        module = module_from_spec(spec)
-        spec.loader.exec_module(module)
-        monkeypatch.setitem(sys.modules, name, module)
 
 
 @pytest.mark.parametrize("interval", [0, -1, float("inf"), float("nan")])
@@ -274,7 +262,7 @@ class TestPythonBindings:
             encoding="utf-8",
         )
         model = load_model()
-        model.configure_initial_conditions(InitialConditions(positions=directory / "overrides.csv"))
+        model.settings["initial_conditions"]["cell_positions"] = dict(enabled=True, type="csv", filename=directory / "overrides.csv")
         result = model.simulate(output_dir=directory / "compact", snapshots=True)
         snapshot = Snapshot(result.snapshots[0])
         rate = snapshot.cell_column("damage_rate")
@@ -392,3 +380,15 @@ class TestPythonBindings:
             model.simulate(output_dir=output)
         assert (output / "model.bin").read_bytes() == model.to_bytes()
         assert not (output / "run.json").exists()
+
+
+@pytest.mark.skipif(not os.environ.get("PHYSICELL_TEST_EXTENSION"), reason="requires native extension")
+def test_native_validation(native_extension):
+    model = load_model(ROOT / "examples/metabolism/model.yaml")
+    with pytest.raises(ValueError, match="FlatBuffer"):
+        native_extension.validate_flatbuffer(bytearray(b"bad"))
+    model.validate_native()
+    model.to_object().cellDefinitions[0].phenotype.metabolism.uptake[0].maxRate = -1
+    model.validate()
+    with pytest.raises(ValueError, match="must be positive"):
+        model.validate_native()

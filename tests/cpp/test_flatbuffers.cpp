@@ -1,6 +1,5 @@
 #include "io/input/model_config.h"
 #include "physicell_api/model_generated.h"
-#include "io/input/flatbuffers_config.h"
 #include "simulation/intracellular/input/read.h"
 #include "simulation/run/input/settings.h"
 
@@ -17,7 +16,6 @@
 namespace
 {
 using namespace PhysiCell;
-using namespace PhysiCell::flatbuffers_config;
 
 Config_File parse(const std::string& yaml)
 {
@@ -53,7 +51,6 @@ TEST(FlatBuffers, ScalarPresence)
 {
     physicell_api::CountedProteinT count;
     EXPECT_FALSE(round_trip(count).initial_molecules);
-    EXPECT_THROW(to_yaml(count), std::invalid_argument);
     count.initial_molecules = 0;
     EXPECT_EQ(round_trip(count).initial_molecules, 0u);
 
@@ -64,23 +61,6 @@ TEST(FlatBuffers, ScalarPresence)
     const auto restored = round_trip(activity);
     EXPECT_EQ(restored.on_rate_per_min, 0.0);
     EXPECT_FALSE(restored.off_rate_per_min);
-    EXPECT_THROW(to_yaml(restored), std::invalid_argument);
-}
-
-TEST(FlatBuffers, YamlAndBinaryRoundTrip)
-{
-    const auto input = parse(R"(
-activity: {on_rate_per_min: 0.12345678901234567, off_rate_per_min: 1.5, initial: 'on', daughter: stationary}
-counting: {initial_molecules: 1000000}
-)");
-    const auto activity = round_trip(translation_activity(input.root().require("activity"), "p"));
-    const auto restored = translation_activity(parse(to_yaml(activity)).root(), "p");
-    EXPECT_EQ(restored.on_rate_per_min, 0.12345678901234567);
-    EXPECT_EQ(restored.off_rate_per_min, 1.5);
-    EXPECT_EQ(restored.initial, "on");
-    EXPECT_EQ(restored.daughter, "stationary");
-    const auto count = round_trip(counted_protein(input.root().require("counting")));
-    EXPECT_EQ(counted_protein(parse(to_yaml(count)).root()).initial_molecules, 1000000u);
 }
 
 TEST(FlatBuffers, ExpressionLoader)
@@ -115,24 +95,31 @@ proteins:
 
 TEST(FlatBuffers, YamlValidation)
 {
-    for (const auto* yaml : {"{}", "initial_molecules: 1.5", "initial_molecules: 1000001",
+    const auto read = [](const std::string& field) {
+        const auto input = parse(R"(
+reference_volume_um3: 1
+capacity_fmol_residues_per_min: 1
+amino_acid_pool: aa
+energy_pool: ATP
+spent_energy_pool: ADP
+proteins:
+  - name: p
+    synthesis_fmol_per_min: 0
+    residues_per_protein: 1
+    energy_per_protein: 1
+    )" + field);
+        return chemistry_input::read_protein_synthesis(input.root());
+    };
+    EXPECT_EQ(read("counting: {initial_molecules: 1000000}").proteins.front().initial_molecules, 1000000u);
+    for (const auto* yaml : {"{}", "{initial_molecules: 1.5}", "{initial_molecules: 1000001}",
                              "{initial_molecules: 0, extra: 1}"})
-        EXPECT_THROW(counted_protein(parse(yaml).root()), std::invalid_argument);
+        EXPECT_THROW(read(std::string("counting: ") + yaml), std::invalid_argument);
     for (const auto* yaml : {
+             "{off_rate_per_min: 1, initial: 'on', daughter: inherit}",
              "{on_rate_per_min: 0, off_rate_per_min: 1, initial: 'on', daughter: inherit}",
              "{on_rate_per_min: 1, off_rate_per_min: 1, initial: unknown, daughter: stationary}",
              "{on_rate_per_min: 1, off_rate_per_min: 1, initial: stationary, daughter: unknown}"})
-        EXPECT_THROW(translation_activity(parse(yaml).root(), "p"), std::invalid_argument);
-    const auto missing_rate = parse("{off_rate_per_min: 1, initial: 'on', daughter: inherit}");
-    try
-    {
-        translation_activity(missing_rate.root(), "p");
-        FAIL() << "Accepted missing on rate";
-    }
-    catch (const std::invalid_argument& error)
-    {
-        EXPECT_STREQ(error.what(), "Invalid translation_activity settings for p");
-    }
+        EXPECT_THROW(read(std::string("translation_activity: ") + yaml), std::invalid_argument);
 }
 
 TEST(FlatBuffers, ModelPreparation)
