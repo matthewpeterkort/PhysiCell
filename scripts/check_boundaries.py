@@ -39,7 +39,10 @@ def includes(root):
             quote, header = match.groups()
             local = os.path.normpath(os.path.join(os.path.dirname(name), header))
             target = local if quote == '"' and local in files else os.path.normpath(header)
-            if target in files:
+            if target.endswith(".pb.h") or target.startswith("google/protobuf/"):
+                graph.setdefault(target, {})
+                graph[name][target] = line
+            elif target in files:
                 graph[name][target] = line
             elif name.startswith(PRIMITIVES) and (quote == '"' or header not in MATH_HEADERS):
                 raise ValueError(f"{name}:{line} unexpected primitive dependency {header}")
@@ -47,6 +50,10 @@ def includes(root):
 
 
 def forbidden(owner, target):
+    if owner.endswith(".cpp") and is_device_source(owner) and (
+        target.endswith(".pb.h") or target.startswith("google/protobuf/")
+    ):
+        return "device sources cannot include Protobuf"
     cell_mechanism = owner.startswith(CELL_MECHANISMS) and not owner.startswith(HOST_SETUP + HOST_INPUT + MODEL)
     if owner.startswith(PRIMITIVES):
         if target not in BASE_HEADERS and not target.startswith(PRIMITIVES):

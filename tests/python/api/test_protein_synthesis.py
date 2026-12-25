@@ -131,3 +131,37 @@ def test_model_validation_checks_inherited_protein_resources_on_final_child():
     child["phenotype"]["intracellular_chemistry"] = IntracellularChemistry(species=species()[1:])._settings()
     with pytest.raises(ValueError, match="unknown pool 'amino_acids'"):
         model.validate()
+
+
+@pytest.mark.parametrize(("initial", "daughter", "count"), [
+    ("on", "inherit", 0), ("off", "stationary", 37), ("stationary", "inherit", 1_000_000),
+])
+def test_expression_messages_round_trip_model_yaml(tmp_path, initial, daughter, count):
+    import yaml
+    from google.protobuf.json_format import MessageToDict, ParseDict
+    from physicell import TranslationActivity
+    from physicell_api import expression_pb2
+
+    activity = TranslationActivity(on_rate_per_min=0.125, off_rate_per_min=2, initial=initial, daughter=daughter)
+    synthesis = program(protein(translation_activity=activity, counting=CountedProtein(initial_molecules=count)))
+    document = yaml.safe_load(cell_model(synthesis).to_yaml())
+    phenotype = document["cell_definitions"][0]["phenotype"]
+    target = phenotype["protein_synthesis"]["proteins"][0]
+    settings = target["translation_activity"]
+    settings["initial"] = "INITIAL_" + settings["initial"].upper()
+    settings["daughter"] = "DAUGHTER_" + settings["daughter"].upper()
+    message = ParseDict(settings, expression_pb2.TranslationActivity())
+    counted = ParseDict(target["counting"], expression_pb2.CountedProtein())
+    assert not expression_pb2.CountedProtein().HasField("initial_molecules")
+    assert counted.HasField("initial_molecules")
+    assert counted.initial_molecules == count
+
+    decoded = MessageToDict(message, preserving_proto_field_name=True)
+    decoded["initial"] = decoded["initial"].removeprefix("INITIAL_").lower()
+    decoded["daughter"] = decoded["daughter"].removeprefix("DAUGHTER_").lower()
+    target["translation_activity"] = decoded
+    target["counting"] = MessageToDict(counted, preserving_proto_field_name=True)
+    path = tmp_path / "expression.yaml"
+    path.write_text(yaml.safe_dump(document))
+    restored = Model.from_yaml(path)
+    assert restored.get_cell_type("parent").phenotype.protein_synthesis == synthesis

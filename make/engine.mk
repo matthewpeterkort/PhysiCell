@@ -120,7 +120,7 @@ project_gpu: $(BUILD)/project_gpu
 	cp -f $< $@
 
 $(BUILD)/project_gpu: $(MAIN) $(APP) $(FIELD) $(KOKKOS_ENGINE) $(DEVICE_LINK_STAMP)
-	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) $(YAML_LIBS) -o $@
+	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) $(YAML_LIBS) $(PROTOBUF_LIBS) -o $@
 
 .PHONY: cuda-dev python-extension
 cuda-dev:
@@ -135,7 +135,7 @@ python-extension: $(BUILD)/_native.so
 $(BUILD)/$(CORE)/python_module.o: $(PYTHON_STAMP)
 $(BUILD)/$(CORE)/python_module.o: CPPFLAGS += $(PYTHON_CFLAGS)
 $(BUILD)/_native.so: $(BUILD)/$(CORE)/python_module.o $(APP) $(FIELD) $(KOKKOS_ENGINE) $(DEVICE_LINK_STAMP)
-	$(GPU_LINK) $(GPU_SHARED) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) $(YAML_LIBS) -o $@
+	$(GPU_LINK) $(GPU_SHARED) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) $(YAML_LIBS) $(PROTOBUF_LIBS) -o $@
 
 $(BUILD)/$(CORE)/io/input/yaml_config.o: CPPFLAGS += $(YAML_CFLAGS)
 $(BUILD)/$(CORE)/io/snapshot/snapshot.o: CPPFLAGS += -pthread

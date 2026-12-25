@@ -6,6 +6,8 @@ PhysiCell GPU uses [Kokkos Core](https://kokkos.org/projects/kokkos-core/) to ru
 
 Install Make, CMake, Git, a C++20 compiler, libyaml development headers and pkg-config. The default Linux build also requires the CUDA toolkit and NVIDIA driver. For Intel hardware, follow [Intel GPUs with SYCL](#intel-gpus-with-sycl).
 
+For both backends and host tests, [build the pinned Protobuf dependencies](../src/proto/README.md#build-the-native-dependencies) and export `PROTOBUF_PREFIX` before running Make or building a native wheel.
+
 The first build fetches [Kokkos 5.3.1](https://github.com/kokkos/kokkos/releases/tag/5.3.1) into `build/kokkos-src` and builds it once per backend. CLI and native Python builds use the same dependency. To build offline, set `KOKKOS_SRC` to a local source checkout or `KOKKOS_PREFIX` to an existing installation with matching execution space, position-independent static libraries in `lib/` and headers in `include/`. The analysis-only Python package and `make check` need no Kokkos installation. On ARC, run `make build/kokkos-src/CMakeLists.txt` on a login node before submitting jobs. Both Slurm scripts use that source tree when present.
 
 Build and run the bundled model from the repository root.

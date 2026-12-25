@@ -14,6 +14,8 @@ git rev-parse HEAD
 make build/kokkos-src/CMakeLists.txt
 ```
 
+Prepare the [static Protobuf installation](../src/proto/README.md#build-the-native-dependencies) on shared storage and export `PROTOBUF_PREFIX` before submitting jobs.
+
 Fetch the pinned Kokkos source on the login node so the compute job can build offline. To reuse an existing CUDA installation of Kokkos, export its absolute path as `KOKKOS_PREFIX` before submitting.
 
 For a specific experiment, check out the same revision you used to prepare the inputs. Compare the output of `git rev-parse HEAD` on both machines. To test an open pull request, use `git switch --track origin/BRANCH` with its branch name in a fresh clone.

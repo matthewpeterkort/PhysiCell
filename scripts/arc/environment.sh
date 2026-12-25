@@ -22,3 +22,9 @@ fi
 if [[ -z ${KOKKOS_SRC:-} && -f "$PWD/build/kokkos-src/CMakeLists.txt" ]]; then
     export KOKKOS_SRC="$PWD/build/kokkos-src"
 fi
+if [[ -z ${PROTOBUF_PREFIX:-} && -f "$PWD/build/protobuf/install/lib/pkgconfig/protobuf.pc" ]]; then
+    export PROTOBUF_PREFIX="$PWD/build/protobuf/install"
+elif [[ -n ${PROTOBUF_PREFIX:-} ]]; then
+    PROTOBUF_PREFIX=$(cd "$PROTOBUF_PREFIX" && pwd)
+    export PROTOBUF_PREFIX
+fi

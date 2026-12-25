@@ -1,10 +1,13 @@
 #pragma once
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 #include "simulation/intracellular/model/terms.h"
+
+namespace physicell::config::v1 { class TranslationActivity; }
 
 namespace PhysiCell
 {
@@ -23,12 +26,8 @@ struct Protein_Production_Config
     std::optional<double> maturation_per_min;
     std::vector<std::string> degradation_reactions;
     std::optional<unsigned int> initial_molecules;
-    struct Translation_Activity
-    {
-        double on_rate_per_min{}, off_rate_per_min{};
-        std::string initial, daughter;
-    };
-    std::optional<Translation_Activity> translation_activity;
+    // Inherited definitions can share validated settings without including Protobuf here.
+    std::shared_ptr<const physicell::config::v1::TranslationActivity> translation_activity;
 };
 
 struct Expression_Capacity_Config

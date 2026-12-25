@@ -12,6 +12,8 @@ This project implements a [subset of PhysiCell 1.14.2](docs/user-guide.md#model-
 
 The command-line simulator and `Model.simulate()` in Python use the same C++ engine. Kokkos lets both GPU backends share the [cell mechanics](src/core/simulation/mechanics/population/mechanics.h), [phenotype](src/core/simulation/population/phenotype/phenotype.h) and [diffusion](src/core/simulation/field/device/diffusion/advance.cpp) kernels. Choose a backend when building from source or [install the matching wheels](docs/user-guide.md#install) from CI.
 
+Before building from source, [install the pinned Protobuf libraries](src/proto/README.md#build-the-native-dependencies) and export `PROTOBUF_PREFIX`.
+
 | Linux target | Build the simulator | Build and install Python from source |
 | --- | --- | --- |
 | [NVIDIA CUDA](docs/user-guide.md#build-and-choose-a-precision) (default) | `make -j4` | `PHYSICELL_BACKEND=cuda python -m pip install . ./src/python/native` |

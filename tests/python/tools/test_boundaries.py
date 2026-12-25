@@ -93,3 +93,11 @@ def test_direct_header_dependencies(tmp_path, owner, limit):
     assert list(violations(includes(tmp_path))) == [f"{owner}: {limit + 1} direct project includes (limit {limit})"]
     header.rename(header.with_suffix(".cpp"))
     assert not list(violations(includes(tmp_path)))
+
+
+def test_device_cannot_reach_protobuf_through_host_header(tmp_path):
+    source = tmp_path / "simulation/population/advance.cpp"
+    source.parent.mkdir(parents=True)
+    source.write_text('#include "bridge.h"')
+    (tmp_path / "bridge.h").write_text('#include "physicell_api/expression.pb.h"')
+    assert any("device sources cannot include Protobuf" in error for error in violations(includes(tmp_path)))

@@ -1,3 +1,4 @@
+#include "simulation/intracellular/setup/expression/activity.h"
 #include "simulation/intracellular/setup/expression/packing.h"
 #include "simulation/intracellular/setup/inventory.h"
 #include "simulation/intracellular/setup/draw_key.h"
@@ -31,8 +32,7 @@ std::uint64_t stable_name_key(const std::string& name)
     return hash;
 }
 
-template<class Activity>
-void configure_switch(production_variation_parameters& variation, const Activity& activity)
+void configure_switch(production_variation_parameters& variation, const Gene_Expression_Config& activity)
 {
     variation.activity = true;
     variation.on_rate = real(activity.on_rate_per_min);
@@ -189,7 +189,7 @@ Protein_Packing prepare_protein_synthesis(chemistry_program& program, const Chem
             production_variation_parameters variation;
             variation.target_key = stable_name_key("translation:" + protein.name);
             if (protein.translation_activity)
-                configure_switch(variation, *protein.translation_activity);
+                pack_translation_activity(variation, *protein.translation_activity);
             for (const auto& capacity : source->expression_capacities)
                 if (std::find(capacity.targets.begin(), capacity.targets.end(), protein.name) != capacity.targets.end())
                 {

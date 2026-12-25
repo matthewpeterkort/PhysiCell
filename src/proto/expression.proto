@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package physicell.config.v1;
+
+// Omission disables switching. A configured switch needs both positive rates
+// (per minute) and explicit policies for the founder and its daughters.
+message TranslationActivity {
+  enum Initial {
+    INITIAL_UNSPECIFIED = 0;
+    INITIAL_ON = 1;
+    INITIAL_OFF = 2;
+    INITIAL_STATIONARY = 3;
+  }
+
+  enum Daughter {
+    DAUGHTER_UNSPECIFIED = 0;
+    DAUGHTER_INHERIT = 1;
+    DAUGHTER_STATIONARY = 2;
+  }
+
+  optional double on_rate_per_min = 1;
+  optional double off_rate_per_min = 2;
+  optional Initial initial = 3;
+  optional Daughter daughter = 4;
+}
+
+// Zero starts an empty counted pool. An absent block leaves the pool continuous.
+message CountedProtein {
+  optional uint32 initial_molecules = 1;
+}

@@ -46,6 +46,7 @@ cp -Rp \
     "$checkout/make" \
     "$checkout/pyproject.toml" \
     "$checkout/src" \
+    "$checkout/third_party" \
     "$checkout/tests" \
     "$checkout/scripts" \
     "$checkout/examples" \
@@ -53,7 +54,7 @@ cp -Rp \
 cd "$work"
 export PYTHONPATH="$PWD/src/python:$PWD/tests/python:${PYTHONPATH:-}"
 export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:-} -c pyproject.toml --rootdir=. --confcutdir=."
-build_id=$(find Makefile make pyproject.toml src -type f \
+build_id=$(find Makefile make pyproject.toml src third_party -type f \
     ! -path '*/__pycache__/*' ! -path '*.egg-info/*' ! -name '*.pyc' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d ' ' -f 1)
 
 printf 'GPU checks for Slurm job %s, source %s\n' "$SLURM_JOB_ID" "$build_id"
@@ -77,7 +78,7 @@ select_python() {
         candidates+=("$checkout/.venv/bin/python")
     fi
     for candidate in "${candidates[@]}"; do
-        if "$candidate" -c 'import sys, numpy, pytest, yaml
+        if "$candidate" -c 'import sys, numpy, pytest, yaml, physicell_api.expression_pb2
 sys.exit(sys.version_info < (3, 10) or pytest.version_tuple < (8,))' 2>/dev/null; then
             export PYTHON="$candidate"
             return

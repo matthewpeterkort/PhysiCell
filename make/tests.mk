@@ -9,7 +9,7 @@ PEERS ?= 2
 
 HOST := $(BUILD)/tests/cpp/components/components_host.o
 REGULATION_TEST := primitives/regulation/test_regulation
-CHECKS := test_diffusion test_diffusion_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive test_metabolism test_molecular_checkpoint $(REGULATION_TEST)
+CHECKS := test_protobuf test_diffusion test_diffusion_integration test_positions test_matlab test_population_limits test_snapshot_ids test_checkpoint_archive test_metabolism test_molecular_checkpoint $(REGULATION_TEST)
 KOKKOS_CHECKS := test_diffusion test_diffusion_integration test_positions
 GTEST_SRC ?= build/googletest-src
 GTEST_SOURCE := $(GTEST_SRC)/googletest
@@ -66,7 +66,7 @@ check-molecular: $(BUILD)/test_molecular_checkpoint $(BUILD)/$(REGULATION_TEST)
 	@set -e; for test in $^; do "$$test" --gtest_fail_if_no_test_linked; done
 
 .PHONY: lint check-includes check-boundaries
-lint: check-includes
+lint: check-includes check-protobuf
 	$(PYTHON) scripts/generate_config_fields.py --check
 	$(PYTHON) scripts/generate_config_records.py --check
 	$(PYTHON) -m scripts.check_simulation
@@ -91,7 +91,7 @@ check-models: project_gpu
 	SLOT_BITS=$(SLOT_BITS) $(PYTEST) tests/python/integration/test_validation.py
 
 $(BUILD)/test_repeated_runs_gpu: $(BUILD)/tests/cpp/test_repeated_runs.o $(APP) $(FIELD) $(KOKKOS_ENGINE) $(DEVICE_LINK_STAMP)
-	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) $(YAML_LIBS) -o $@
+	$(GPU_LINK) $(LDFLAGS) $(filter %.o,$^) $(GPU_LIBS) $(YAML_LIBS) $(PROTOBUF_LIBS) -o $@
 
 .PHONY: check-kokkos
 check-kokkos: project_gpu $(addprefix $(BUILD)/,$(addsuffix _gpu,$(KOKKOS_CHECKS)))
@@ -147,3 +147,9 @@ $(TEST_OBJECTS) $(KOKKOS_COMPONENTS): $(TEST_RULES)
 
 .SECONDARY: $(HOST) $(KOKKOS_COMPONENTS) $(TEST_OBJECTS)
 -include $(patsubst %.o,%.d,$(HOST) $(KOKKOS_COMPONENTS) $(TEST_OBJECTS) $(GTEST_OBJECTS))
+
+$(BUILD)/test_protobuf: $(BUILD)/tests/cpp/test_protobuf.o $(PROTOBUF_OBJECTS) $(HOST_LINK_STAMP) \
+    $(addprefix $(BUILD)/$(CORE)/,io/input/yaml_config.o io/input/protobuf_config.o \
+    simulation/cell/input/expression/translation.o simulation/intracellular/input/values.o \
+    simulation/intracellular/input/regulation.o)
+	$(CXX) $(LDFLAGS) $(filter %.o,$^) $(LDLIBS) $(YAML_LIBS) $(PROTOBUF_LIBS) -o $@
