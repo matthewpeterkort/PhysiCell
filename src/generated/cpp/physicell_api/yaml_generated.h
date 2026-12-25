@@ -139,9 +139,9 @@ void visit(MotilityT& object, Reader& read)
 }
 
 template<class Reader>
-void visit(NamedRateT& object, Reader& read)
+void visit(NamedValueT& object, Reader& read)
 {
-    constexpr auto& keys = NamedRate::Traits::field_names;
+    constexpr auto& keys = NamedValue::Traits::field_names;
     read(keys[0], object.value);
     read(keys[1], object.name);
 }
@@ -271,14 +271,6 @@ void visit(CellIntegrityT& object, Reader& read)
     constexpr auto& keys = CellIntegrity::Traits::field_names;
     read(keys[0], object.damage_rate);
     read(keys[1], object.damage_repair_rate);
-}
-
-template<class Reader>
-void visit(AdhesionAffinityT& object, Reader& read)
-{
-    constexpr auto& keys = AdhesionAffinity::Traits::field_names;
-    read(keys[0], object.value);
-    read(keys[1], object.name);
 }
 
 template<class Reader>
@@ -651,9 +643,9 @@ void visit(BiosynthesisT& object, Reader& read)
 }
 
 template<class Reader>
-void visit(BiomassStoichiometryT& object, Reader& read)
+void visit(SubstrateCoefficientT& object, Reader& read)
 {
-    constexpr auto& keys = BiomassStoichiometry::Traits::field_names;
+    constexpr auto& keys = SubstrateCoefficient::Traits::field_names;
     read(keys[0], object.substrate);
     read(keys[1], object.coefficient);
 }
@@ -704,14 +696,6 @@ void visit(CarbonReactionT& object, Reader& read)
 }
 
 template<class Reader>
-void visit(CarbonTermT& object, Reader& read)
-{
-    constexpr auto& keys = CarbonTerm::Traits::field_names;
-    read(keys[0], object.substrate);
-    read(keys[1], object.coefficient);
-}
-
-template<class Reader>
 void visit(GrowthControlT& object, Reader& read)
 {
     constexpr auto& keys = GrowthControl::Traits::field_names;
@@ -731,17 +715,9 @@ void visit(MinimumSupplyT& object, Reader& read)
 }
 
 template<class Reader>
-void visit(PressureInhibitionT& object, Reader& read)
+void visit(ResponseCurveT& object, Reader& read)
 {
-    constexpr auto& keys = PressureInhibition::Traits::field_names;
-    read(keys[0], object.half_response);
-    read(keys[1], object.power);
-}
-
-template<class Reader>
-void visit(MinimumBiomassT& object, Reader& read)
-{
-    constexpr auto& keys = MinimumBiomass::Traits::field_names;
+    constexpr auto& keys = ResponseCurve::Traits::field_names;
     read(keys[0], object.half_response);
     read(keys[1], object.power);
 }

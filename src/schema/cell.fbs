@@ -67,7 +67,7 @@ table Mechanics {
   detachment_rate:double = null;
   relative_maximum_adhesion_distance:double = null;
   maximum_number_of_attachments:long = null;
-  cell_adhesion_affinities:[AdhesionAffinity];
+  cell_adhesion_affinities:[NamedValue];
   legacy_options:YamlValue (deprecated);
   options:MechanicsOptions;
 }
@@ -108,7 +108,7 @@ table Motility {
   options:MotilityOptions;
 }
 
-table NamedRate {
+table NamedValue {
   value:double = null;
   name:string;
 }
@@ -128,9 +128,9 @@ table CellInteractions {
   other_dead_phagocytosis_rate:double = null;
   attack_damage_rate:double = null;
   attack_duration:double = null;
-  live_phagocytosis_rates:[NamedRate];
-  attack_rates:[NamedRate];
-  fusion_rates:[NamedRate];
+  live_phagocytosis_rates:[NamedValue];
+  attack_rates:[NamedValue];
+  fusion_rates:[NamedValue];
 }
 
 table PhaseTransition {
@@ -149,7 +149,7 @@ table PhaseDuration {
 
 table DivisionProbabilities {
   enabled:bool = null;
-  probabilities:[NamedRate];
+  probabilities:[NamedValue];
 }
 
 table DeathParameters {
@@ -201,17 +201,12 @@ table ParameterDistributions {
 }
 
 table CellTransformations {
-  transformation_rates:[NamedRate];
+  transformation_rates:[NamedValue];
 }
 
 table CellIntegrity {
   damage_rate:double = null;
   damage_repair_rate:double = null;
-}
-
-table AdhesionAffinity {
-  value:double = null;
-  name:string;
 }
 
 table Sensitivity {

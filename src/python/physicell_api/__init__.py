@@ -2,11 +2,9 @@
 
 from .ATPAccounting import ATPAccountingT as ATPAccounting
 from .ATPCoupling import ATPCouplingT as ATPCoupling
-from .AdhesionAffinity import AdhesionAffinityT as AdhesionAffinity
 from .AdvancedChemotaxis import AdvancedChemotaxisT as AdvancedChemotaxis
 from .BasalFibers import BasalFibersT as BasalFibers
 from .BasalTraction import BasalTractionT as BasalTraction
-from .BiomassStoichiometry import BiomassStoichiometryT as BiomassStoichiometry
 from .Biosynthesis import BiosynthesisT as Biosynthesis
 from .BoundaryEvent import BoundaryEventT as BoundaryEvent
 from .BufferComponent import BufferComponentT as BufferComponent
@@ -14,7 +12,6 @@ from .BufferModel import BufferModelT as BufferModel
 from .CarbonEntry import CarbonEntryT as CarbonEntry
 from .CarbonReaction import CarbonReactionT as CarbonReaction
 from .CarbonSpecies import CarbonSpeciesT as CarbonSpecies
-from .CarbonTerm import CarbonTermT as CarbonTerm
 from .Caspase9Timer import Caspase9TimerT as Caspase9Timer
 from .CellDefinition import CellDefinitionT as CellDefinition
 from .CellIntegrity import CellIntegrityT as CellIntegrity
@@ -83,7 +80,6 @@ from .MembraneExchange import MembraneExchangeT as MembraneExchange
 from .Metabolism import MetabolismT as Metabolism
 from .MichaelisMenten import MichaelisMentenT as MichaelisMenten
 from .Microenvironment import MicroenvironmentT as Microenvironment
-from .MinimumBiomass import MinimumBiomassT as MinimumBiomass
 from .MinimumSupply import MinimumSupplyT as MinimumSupply
 from .Mitosis import MitosisT as Mitosis
 from .MitoticSlippage import MitoticSlippageT as MitoticSlippage
@@ -92,7 +88,7 @@ from .Model import ModelT as Model
 from .MolecularCheckpoint import MolecularCheckpointT as MolecularCheckpoint
 from .Motility import MotilityT as Motility
 from .MotilityOptions import MotilityOptionsT as MotilityOptions
-from .NamedRate import NamedRateT as NamedRate
+from .NamedValue import NamedValueT as NamedValue
 from .NumberEntry import NumberEntryT as NumberEntry
 from .NumberMap import NumberMapT as NumberMap
 from .Options import OptionsT as Options
@@ -113,7 +109,6 @@ from .PlateEntry import PlateEntryT as PlateEntry
 from .PlateSurface import PlateSurfaceT as PlateSurface
 from .PlateWash import PlateWashT as PlateWash
 from .Positions import PositionsT as Positions
-from .PressureInhibition import PressureInhibitionT as PressureInhibition
 from .ProteinProduction import ProteinProductionT as ProteinProduction
 from .ProteinSynthesis import ProteinSynthesisT as ProteinSynthesis
 from .Protocol import ProtocolT as Protocol
@@ -122,6 +117,7 @@ from .ReplicateInput import ReplicateInputT as ReplicateInput
 from .ReplicateInputEntry import ReplicateInputEntryT as ReplicateInputEntry
 from .Replication import ReplicationT as Replication
 from .ReplicationForks import ReplicationForksT as ReplicationForks
+from .ResponseCurve import ResponseCurveT as ResponseCurve
 from .ReversibleCarrier import ReversibleCarrierT as ReversibleCarrier
 from .ReversibleCarrierEntry import ReversibleCarrierEntryT as ReversibleCarrierEntry
 from .Ruleset import RulesetT as Ruleset
@@ -134,10 +130,10 @@ from .StringEntry import StringEntryT as StringEntry
 from .Study import StudyT as Study
 from .StudyArm import StudyArmT as StudyArm
 from .StudyArmEntry import StudyArmEntryT as StudyArmEntry
-from .StudyInitialConditions import StudyInitialConditionsT as StudyInitialConditions
 from .StudyRecord import StudyRecordT as StudyRecord
 from .StudyRecordEntry import StudyRecordEntryT as StudyRecordEntry
 from .Substrate import SubstrateT as Substrate
+from .SubstrateCoefficient import SubstrateCoefficientT as SubstrateCoefficient
 from .SurfaceBinding import SurfaceBindingT as SurfaceBinding
 from .SurfaceGas import SurfaceGasT as SurfaceGas
 from .TranslationActivity import TranslationActivityT as TranslationActivity

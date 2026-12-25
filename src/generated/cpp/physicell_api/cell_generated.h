@@ -65,9 +65,9 @@ struct Motility;
 struct MotilityBuilder;
 struct MotilityT;
 
-struct NamedRate;
-struct NamedRateBuilder;
-struct NamedRateT;
+struct NamedValue;
+struct NamedValueBuilder;
+struct NamedValueT;
 
 struct Secretion;
 struct SecretionBuilder;
@@ -120,10 +120,6 @@ struct CellTransformationsT;
 struct CellIntegrity;
 struct CellIntegrityBuilder;
 struct CellIntegrityT;
-
-struct AdhesionAffinity;
-struct AdhesionAffinityBuilder;
-struct AdhesionAffinityT;
 
 struct Sensitivity;
 struct SensitivityBuilder;
@@ -1014,7 +1010,7 @@ struct MechanicsT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<double> detachment_rate = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> relative_maximum_adhesion_distance = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<int64_t> maximum_number_of_attachments = ::flatbuffers::nullopt;
-  std::vector<std::unique_ptr<physicell_api::AdhesionAffinityT>> cell_adhesion_affinities{};
+  std::vector<std::unique_ptr<physicell_api::NamedValueT>> cell_adhesion_affinities{};
   std::unique_ptr<physicell_api::YamlValueT> legacy_options{};
   std::unique_ptr<physicell_api::MechanicsOptionsT> options{};
   MechanicsT() = default;
@@ -1068,8 +1064,8 @@ struct Mechanics FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Optional<int64_t> maximum_number_of_attachments() const {
     return GetOptional<int64_t, int64_t>(VT_MAXIMUM_NUMBER_OF_ATTACHMENTS);
   }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::AdhesionAffinity>> *cell_adhesion_affinities() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::AdhesionAffinity>> *>(VT_CELL_ADHESION_AFFINITIES);
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>> *cell_adhesion_affinities() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>> *>(VT_CELL_ADHESION_AFFINITIES);
   }
   const physicell_api::YamlValue *legacy_options() const {
     return GetPointer<const physicell_api::YamlValue *>(VT_LEGACY_OPTIONS);
@@ -1150,7 +1146,7 @@ struct MechanicsBuilder {
   void add_maximum_number_of_attachments(int64_t maximum_number_of_attachments) {
     fbb_.AddElement<int64_t>(Mechanics::VT_MAXIMUM_NUMBER_OF_ATTACHMENTS, maximum_number_of_attachments);
   }
-  void add_cell_adhesion_affinities(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::AdhesionAffinity>>> cell_adhesion_affinities) {
+  void add_cell_adhesion_affinities(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>>> cell_adhesion_affinities) {
     fbb_.AddOffset(Mechanics::VT_CELL_ADHESION_AFFINITIES, cell_adhesion_affinities);
   }
   void add_legacy_options(::flatbuffers::Offset<physicell_api::YamlValue> legacy_options) {
@@ -1181,7 +1177,7 @@ inline ::flatbuffers::Offset<Mechanics> CreateMechanics(
     ::flatbuffers::Optional<double> detachment_rate = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> relative_maximum_adhesion_distance = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> maximum_number_of_attachments = ::flatbuffers::nullopt,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::AdhesionAffinity>>> cell_adhesion_affinities = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>>> cell_adhesion_affinities = 0,
     ::flatbuffers::Offset<physicell_api::YamlValue> legacy_options = 0,
     ::flatbuffers::Offset<physicell_api::MechanicsOptions> options = 0) {
   MechanicsBuilder builder_(_fbb);
@@ -1235,10 +1231,10 @@ inline ::flatbuffers::Offset<Mechanics> CreateMechanicsDirect(
     ::flatbuffers::Optional<double> detachment_rate = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> relative_maximum_adhesion_distance = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<int64_t> maximum_number_of_attachments = ::flatbuffers::nullopt,
-    const std::vector<::flatbuffers::Offset<physicell_api::AdhesionAffinity>> *cell_adhesion_affinities = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::NamedValue>> *cell_adhesion_affinities = nullptr,
     ::flatbuffers::Offset<physicell_api::YamlValue> legacy_options = 0,
     ::flatbuffers::Offset<physicell_api::MechanicsOptions> options = 0) {
-  auto cell_adhesion_affinities__ = cell_adhesion_affinities ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::AdhesionAffinity>>(*cell_adhesion_affinities) : 0;
+  auto cell_adhesion_affinities__ = cell_adhesion_affinities ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedValue>>(*cell_adhesion_affinities) : 0;
   return physicell_api::CreateMechanics(
       _fbb,
       attachment_elastic_constant,
@@ -1895,15 +1891,15 @@ struct Motility::Traits {
 
 ::flatbuffers::Offset<Motility> CreateMotility(::flatbuffers::FlatBufferBuilder &_fbb, const MotilityT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
-struct NamedRateT : public ::flatbuffers::NativeTable {
-  typedef NamedRate TableType;
+struct NamedValueT : public ::flatbuffers::NativeTable {
+  typedef NamedValue TableType;
   ::flatbuffers::Optional<double> value = ::flatbuffers::nullopt;
   std::string name{};
 };
 
-struct NamedRate FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef NamedRateT NativeTableType;
-  typedef NamedRateBuilder Builder;
+struct NamedValue FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef NamedValueT NativeTableType;
+  typedef NamedValueBuilder Builder;
   struct Traits;
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_VALUE = 4,
@@ -1929,47 +1925,47 @@ struct NamedRate FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyString(name()) &&
            verifier.EndTable();
   }
-  NamedRateT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(NamedRateT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<NamedRate> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const NamedRateT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+  NamedValueT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  void UnPackTo(NamedValueT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
+  static ::flatbuffers::Offset<NamedValue> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const NamedValueT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 };
 
-struct NamedRateBuilder {
-  typedef NamedRate Table;
+struct NamedValueBuilder {
+  typedef NamedValue Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
   void add_value(double value) {
-    fbb_.AddElement<double>(NamedRate::VT_VALUE, value);
+    fbb_.AddElement<double>(NamedValue::VT_VALUE, value);
   }
   void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
-    fbb_.AddOffset(NamedRate::VT_NAME, name);
+    fbb_.AddOffset(NamedValue::VT_NAME, name);
   }
-  explicit NamedRateBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+  explicit NamedValueBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
   }
-  ::flatbuffers::Offset<NamedRate> Finish() {
+  ::flatbuffers::Offset<NamedValue> Finish() {
     const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<NamedRate>(end);
+    auto o = ::flatbuffers::Offset<NamedValue>(end);
     return o;
   }
 };
 
-inline ::flatbuffers::Offset<NamedRate> CreateNamedRate(
+inline ::flatbuffers::Offset<NamedValue> CreateNamedValue(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Optional<double> value = ::flatbuffers::nullopt,
     ::flatbuffers::Offset<::flatbuffers::String> name = 0) {
-  NamedRateBuilder builder_(_fbb);
+  NamedValueBuilder builder_(_fbb);
   if(value) { builder_.add_value(*value); }
   builder_.add_name(name);
   return builder_.Finish();
 }
 
-struct NamedRate::Traits {
-  using type = NamedRate;
-  static auto constexpr Create = CreateNamedRate;
-  static constexpr auto name = "NamedRate";
-  static constexpr auto fully_qualified_name = "physicell_api.NamedRate";
+struct NamedValue::Traits {
+  using type = NamedValue;
+  static auto constexpr Create = CreateNamedValue;
+  static constexpr auto name = "NamedValue";
+  static constexpr auto fully_qualified_name = "physicell_api.NamedValue";
   static constexpr size_t fields_number = 2;
   static constexpr std::array<const char *, fields_number> field_names = {
     "value",
@@ -1979,18 +1975,18 @@ struct NamedRate::Traits {
   using FieldType = decltype(std::declval<type>().get_field<Index>());
 };
 
-inline ::flatbuffers::Offset<NamedRate> CreateNamedRateDirect(
+inline ::flatbuffers::Offset<NamedValue> CreateNamedValueDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Optional<double> value = ::flatbuffers::nullopt,
     const char *name = nullptr) {
   auto name__ = name ? _fbb.CreateString(name) : 0;
-  return physicell_api::CreateNamedRate(
+  return physicell_api::CreateNamedValue(
       _fbb,
       value,
       name__);
 }
 
-::flatbuffers::Offset<NamedRate> CreateNamedRate(::flatbuffers::FlatBufferBuilder &_fbb, const NamedRateT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
+::flatbuffers::Offset<NamedValue> CreateNamedValue(::flatbuffers::FlatBufferBuilder &_fbb, const NamedValueT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct SecretionT : public ::flatbuffers::NativeTable {
   typedef Secretion TableType;
@@ -2142,9 +2138,9 @@ struct CellInteractionsT : public ::flatbuffers::NativeTable {
   ::flatbuffers::Optional<double> other_dead_phagocytosis_rate = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> attack_damage_rate = ::flatbuffers::nullopt;
   ::flatbuffers::Optional<double> attack_duration = ::flatbuffers::nullopt;
-  std::vector<std::unique_ptr<physicell_api::NamedRateT>> live_phagocytosis_rates{};
-  std::vector<std::unique_ptr<physicell_api::NamedRateT>> attack_rates{};
-  std::vector<std::unique_ptr<physicell_api::NamedRateT>> fusion_rates{};
+  std::vector<std::unique_ptr<physicell_api::NamedValueT>> live_phagocytosis_rates{};
+  std::vector<std::unique_ptr<physicell_api::NamedValueT>> attack_rates{};
+  std::vector<std::unique_ptr<physicell_api::NamedValueT>> fusion_rates{};
   CellInteractionsT() = default;
   CellInteractionsT(const CellInteractionsT &o);
   CellInteractionsT(CellInteractionsT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -2184,14 +2180,14 @@ struct CellInteractions FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   ::flatbuffers::Optional<double> attack_duration() const {
     return GetOptional<double, double>(VT_ATTACK_DURATION);
   }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>> *live_phagocytosis_rates() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>> *>(VT_LIVE_PHAGOCYTOSIS_RATES);
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>> *live_phagocytosis_rates() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>> *>(VT_LIVE_PHAGOCYTOSIS_RATES);
   }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>> *attack_rates() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>> *>(VT_ATTACK_RATES);
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>> *attack_rates() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>> *>(VT_ATTACK_RATES);
   }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>> *fusion_rates() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>> *>(VT_FUSION_RATES);
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>> *fusion_rates() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>> *>(VT_FUSION_RATES);
   }
   template<size_t Index>
   auto get_field() const {
@@ -2253,13 +2249,13 @@ struct CellInteractionsBuilder {
   void add_attack_duration(double attack_duration) {
     fbb_.AddElement<double>(CellInteractions::VT_ATTACK_DURATION, attack_duration);
   }
-  void add_live_phagocytosis_rates(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>>> live_phagocytosis_rates) {
+  void add_live_phagocytosis_rates(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>>> live_phagocytosis_rates) {
     fbb_.AddOffset(CellInteractions::VT_LIVE_PHAGOCYTOSIS_RATES, live_phagocytosis_rates);
   }
-  void add_attack_rates(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>>> attack_rates) {
+  void add_attack_rates(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>>> attack_rates) {
     fbb_.AddOffset(CellInteractions::VT_ATTACK_RATES, attack_rates);
   }
-  void add_fusion_rates(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>>> fusion_rates) {
+  void add_fusion_rates(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>>> fusion_rates) {
     fbb_.AddOffset(CellInteractions::VT_FUSION_RATES, fusion_rates);
   }
   explicit CellInteractionsBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
@@ -2281,9 +2277,9 @@ inline ::flatbuffers::Offset<CellInteractions> CreateCellInteractions(
     ::flatbuffers::Optional<double> other_dead_phagocytosis_rate = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> attack_damage_rate = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> attack_duration = ::flatbuffers::nullopt,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>>> live_phagocytosis_rates = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>>> attack_rates = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>>> fusion_rates = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>>> live_phagocytosis_rates = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>>> attack_rates = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>>> fusion_rates = 0) {
   CellInteractionsBuilder builder_(_fbb);
   if(attack_duration) { builder_.add_attack_duration(*attack_duration); }
   if(attack_damage_rate) { builder_.add_attack_damage_rate(*attack_damage_rate); }
@@ -2326,12 +2322,12 @@ inline ::flatbuffers::Offset<CellInteractions> CreateCellInteractionsDirect(
     ::flatbuffers::Optional<double> other_dead_phagocytosis_rate = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> attack_damage_rate = ::flatbuffers::nullopt,
     ::flatbuffers::Optional<double> attack_duration = ::flatbuffers::nullopt,
-    const std::vector<::flatbuffers::Offset<physicell_api::NamedRate>> *live_phagocytosis_rates = nullptr,
-    const std::vector<::flatbuffers::Offset<physicell_api::NamedRate>> *attack_rates = nullptr,
-    const std::vector<::flatbuffers::Offset<physicell_api::NamedRate>> *fusion_rates = nullptr) {
-  auto live_phagocytosis_rates__ = live_phagocytosis_rates ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedRate>>(*live_phagocytosis_rates) : 0;
-  auto attack_rates__ = attack_rates ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedRate>>(*attack_rates) : 0;
-  auto fusion_rates__ = fusion_rates ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedRate>>(*fusion_rates) : 0;
+    const std::vector<::flatbuffers::Offset<physicell_api::NamedValue>> *live_phagocytosis_rates = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::NamedValue>> *attack_rates = nullptr,
+    const std::vector<::flatbuffers::Offset<physicell_api::NamedValue>> *fusion_rates = nullptr) {
+  auto live_phagocytosis_rates__ = live_phagocytosis_rates ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedValue>>(*live_phagocytosis_rates) : 0;
+  auto attack_rates__ = attack_rates ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedValue>>(*attack_rates) : 0;
+  auto fusion_rates__ = fusion_rates ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedValue>>(*fusion_rates) : 0;
   return physicell_api::CreateCellInteractions(
       _fbb,
       dead_phagocytosis_rate,
@@ -2572,7 +2568,7 @@ struct PhaseDuration::Traits {
 struct DivisionProbabilitiesT : public ::flatbuffers::NativeTable {
   typedef DivisionProbabilities TableType;
   ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt;
-  std::vector<std::unique_ptr<physicell_api::NamedRateT>> probabilities{};
+  std::vector<std::unique_ptr<physicell_api::NamedValueT>> probabilities{};
   DivisionProbabilitiesT() = default;
   DivisionProbabilitiesT(const DivisionProbabilitiesT &o);
   DivisionProbabilitiesT(DivisionProbabilitiesT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -2590,8 +2586,8 @@ struct DivisionProbabilities FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Ta
   ::flatbuffers::Optional<bool> enabled() const {
     return GetOptional<uint8_t, bool>(VT_ENABLED);
   }
-  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>> *probabilities() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>> *>(VT_PROBABILITIES);
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>> *probabilities() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>> *>(VT_PROBABILITIES);
   }
   template<size_t Index>
   auto get_field() const {
@@ -2620,7 +2616,7 @@ struct DivisionProbabilitiesBuilder {
   void add_enabled(bool enabled) {
     fbb_.AddElement<uint8_t>(DivisionProbabilities::VT_ENABLED, static_cast<uint8_t>(enabled));
   }
-  void add_probabilities(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>>> probabilities) {
+  void add_probabilities(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>>> probabilities) {
     fbb_.AddOffset(DivisionProbabilities::VT_PROBABILITIES, probabilities);
   }
   explicit DivisionProbabilitiesBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
@@ -2637,7 +2633,7 @@ struct DivisionProbabilitiesBuilder {
 inline ::flatbuffers::Offset<DivisionProbabilities> CreateDivisionProbabilities(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>>> probabilities = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>>> probabilities = 0) {
   DivisionProbabilitiesBuilder builder_(_fbb);
   builder_.add_probabilities(probabilities);
   if(enabled) { builder_.add_enabled(*enabled); }
@@ -2661,8 +2657,8 @@ struct DivisionProbabilities::Traits {
 inline ::flatbuffers::Offset<DivisionProbabilities> CreateDivisionProbabilitiesDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
     ::flatbuffers::Optional<bool> enabled = ::flatbuffers::nullopt,
-    const std::vector<::flatbuffers::Offset<physicell_api::NamedRate>> *probabilities = nullptr) {
-  auto probabilities__ = probabilities ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedRate>>(*probabilities) : 0;
+    const std::vector<::flatbuffers::Offset<physicell_api::NamedValue>> *probabilities = nullptr) {
+  auto probabilities__ = probabilities ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedValue>>(*probabilities) : 0;
   return physicell_api::CreateDivisionProbabilities(
       _fbb,
       enabled,
@@ -3535,7 +3531,7 @@ inline ::flatbuffers::Offset<ParameterDistributions> CreateParameterDistribution
 
 struct CellTransformationsT : public ::flatbuffers::NativeTable {
   typedef CellTransformations TableType;
-  std::vector<std::unique_ptr<physicell_api::NamedRateT>> transformation_rates{};
+  std::vector<std::unique_ptr<physicell_api::NamedValueT>> transformation_rates{};
   CellTransformationsT() = default;
   CellTransformationsT(const CellTransformationsT &o);
   CellTransformationsT(CellTransformationsT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -3549,8 +3545,8 @@ struct CellTransformations FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Tabl
   enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
     VT_TRANSFORMATION_RATES = 4
   };
-  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>> *transformation_rates() const {
-    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>> *>(VT_TRANSFORMATION_RATES);
+  const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>> *transformation_rates() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>> *>(VT_TRANSFORMATION_RATES);
   }
   template<size_t Index>
   auto get_field() const {
@@ -3574,7 +3570,7 @@ struct CellTransformationsBuilder {
   typedef CellTransformations Table;
   ::flatbuffers::FlatBufferBuilder &fbb_;
   ::flatbuffers::uoffset_t start_;
-  void add_transformation_rates(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>>> transformation_rates) {
+  void add_transformation_rates(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>>> transformation_rates) {
     fbb_.AddOffset(CellTransformations::VT_TRANSFORMATION_RATES, transformation_rates);
   }
   explicit CellTransformationsBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
@@ -3590,7 +3586,7 @@ struct CellTransformationsBuilder {
 
 inline ::flatbuffers::Offset<CellTransformations> CreateCellTransformations(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedRate>>> transformation_rates = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::NamedValue>>> transformation_rates = 0) {
   CellTransformationsBuilder builder_(_fbb);
   builder_.add_transformation_rates(transformation_rates);
   return builder_.Finish();
@@ -3611,8 +3607,8 @@ struct CellTransformations::Traits {
 
 inline ::flatbuffers::Offset<CellTransformations> CreateCellTransformationsDirect(
     ::flatbuffers::FlatBufferBuilder &_fbb,
-    const std::vector<::flatbuffers::Offset<physicell_api::NamedRate>> *transformation_rates = nullptr) {
-  auto transformation_rates__ = transformation_rates ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedRate>>(*transformation_rates) : 0;
+    const std::vector<::flatbuffers::Offset<physicell_api::NamedValue>> *transformation_rates = nullptr) {
+  auto transformation_rates__ = transformation_rates ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedValue>>(*transformation_rates) : 0;
   return physicell_api::CreateCellTransformations(
       _fbb,
       transformation_rates__);
@@ -3704,103 +3700,6 @@ struct CellIntegrity::Traits {
 };
 
 ::flatbuffers::Offset<CellIntegrity> CreateCellIntegrity(::flatbuffers::FlatBufferBuilder &_fbb, const CellIntegrityT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-
-struct AdhesionAffinityT : public ::flatbuffers::NativeTable {
-  typedef AdhesionAffinity TableType;
-  ::flatbuffers::Optional<double> value = ::flatbuffers::nullopt;
-  std::string name{};
-};
-
-struct AdhesionAffinity FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef AdhesionAffinityT NativeTableType;
-  typedef AdhesionAffinityBuilder Builder;
-  struct Traits;
-  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_VALUE = 4,
-    VT_NAME = 6
-  };
-  ::flatbuffers::Optional<double> value() const {
-    return GetOptional<double, double>(VT_VALUE);
-  }
-  const ::flatbuffers::String *name() const {
-    return GetPointer<const ::flatbuffers::String *>(VT_NAME);
-  }
-  template<size_t Index>
-  auto get_field() const {
-         if constexpr (Index == 0) return value();
-    else if constexpr (Index == 1) return name();
-    else static_assert(Index != -1, "Invalid Field Index");
-  }
-  template <bool B = false>
-  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
-    return VerifyTableStart(verifier) &&
-           VerifyField<double>(verifier, VT_VALUE, 8) &&
-           VerifyOffset(verifier, VT_NAME) &&
-           verifier.VerifyString(name()) &&
-           verifier.EndTable();
-  }
-  AdhesionAffinityT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(AdhesionAffinityT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<AdhesionAffinity> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const AdhesionAffinityT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-};
-
-struct AdhesionAffinityBuilder {
-  typedef AdhesionAffinity Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  void add_value(double value) {
-    fbb_.AddElement<double>(AdhesionAffinity::VT_VALUE, value);
-  }
-  void add_name(::flatbuffers::Offset<::flatbuffers::String> name) {
-    fbb_.AddOffset(AdhesionAffinity::VT_NAME, name);
-  }
-  explicit AdhesionAffinityBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<AdhesionAffinity> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<AdhesionAffinity>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<AdhesionAffinity> CreateAdhesionAffinity(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Optional<double> value = ::flatbuffers::nullopt,
-    ::flatbuffers::Offset<::flatbuffers::String> name = 0) {
-  AdhesionAffinityBuilder builder_(_fbb);
-  if(value) { builder_.add_value(*value); }
-  builder_.add_name(name);
-  return builder_.Finish();
-}
-
-struct AdhesionAffinity::Traits {
-  using type = AdhesionAffinity;
-  static auto constexpr Create = CreateAdhesionAffinity;
-  static constexpr auto name = "AdhesionAffinity";
-  static constexpr auto fully_qualified_name = "physicell_api.AdhesionAffinity";
-  static constexpr size_t fields_number = 2;
-  static constexpr std::array<const char *, fields_number> field_names = {
-    "value",
-    "name"
-  };
-  template<size_t Index>
-  using FieldType = decltype(std::declval<type>().get_field<Index>());
-};
-
-inline ::flatbuffers::Offset<AdhesionAffinity> CreateAdhesionAffinityDirect(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Optional<double> value = ::flatbuffers::nullopt,
-    const char *name = nullptr) {
-  auto name__ = name ? _fbb.CreateString(name) : 0;
-  return physicell_api::CreateAdhesionAffinity(
-      _fbb,
-      value,
-      name__);
-}
-
-::flatbuffers::Offset<AdhesionAffinity> CreateAdhesionAffinity(::flatbuffers::FlatBufferBuilder &_fbb, const AdhesionAffinityT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct SensitivityT : public ::flatbuffers::NativeTable {
   typedef Sensitivity TableType;
@@ -4210,7 +4109,7 @@ inline MechanicsT::MechanicsT(const MechanicsT &o)
         legacy_options((o.legacy_options) ? new physicell_api::YamlValueT(*o.legacy_options) : nullptr),
         options((o.options) ? new physicell_api::MechanicsOptionsT(*o.options) : nullptr) {
   cell_adhesion_affinities.reserve(o.cell_adhesion_affinities.size());
-  for (const auto &cell_adhesion_affinities_ : o.cell_adhesion_affinities) { cell_adhesion_affinities.emplace_back((cell_adhesion_affinities_) ? new physicell_api::AdhesionAffinityT(*cell_adhesion_affinities_) : nullptr); }
+  for (const auto &cell_adhesion_affinities_ : o.cell_adhesion_affinities) { cell_adhesion_affinities.emplace_back((cell_adhesion_affinities_) ? new physicell_api::NamedValueT(*cell_adhesion_affinities_) : nullptr); }
 }
 
 inline MechanicsT &MechanicsT::operator=(MechanicsT o) FLATBUFFERS_NOEXCEPT {
@@ -4247,7 +4146,7 @@ inline void Mechanics::UnPackTo(MechanicsT *_o, const ::flatbuffers::resolver_fu
   { auto _e = detachment_rate(); _o->detachment_rate = _e; }
   { auto _e = relative_maximum_adhesion_distance(); _o->relative_maximum_adhesion_distance = _e; }
   { auto _e = maximum_number_of_attachments(); _o->maximum_number_of_attachments = _e; }
-  { auto _e = cell_adhesion_affinities(); if (_e) { _o->cell_adhesion_affinities.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->cell_adhesion_affinities[_i]) { _e->Get(_i)->UnPackTo(_o->cell_adhesion_affinities[_i].get(), _resolver); } else { _o->cell_adhesion_affinities[_i] = std::unique_ptr<physicell_api::AdhesionAffinityT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->cell_adhesion_affinities.resize(0); } }
+  { auto _e = cell_adhesion_affinities(); if (_e) { _o->cell_adhesion_affinities.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->cell_adhesion_affinities[_i]) { _e->Get(_i)->UnPackTo(_o->cell_adhesion_affinities[_i].get(), _resolver); } else { _o->cell_adhesion_affinities[_i] = std::unique_ptr<physicell_api::NamedValueT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->cell_adhesion_affinities.resize(0); } }
   { auto _e = legacy_options(); if (_e) { if(_o->legacy_options) { _e->UnPackTo(_o->legacy_options.get(), _resolver); } else { _o->legacy_options = std::unique_ptr<physicell_api::YamlValueT>(_e->UnPack(_resolver)); } } else if (_o->legacy_options) { _o->legacy_options.reset(); } }
   { auto _e = options(); if (_e) { if(_o->options) { _e->UnPackTo(_o->options.get(), _resolver); } else { _o->options = std::unique_ptr<physicell_api::MechanicsOptionsT>(_e->UnPack(_resolver)); } } else if (_o->options) { _o->options.reset(); } }
 }
@@ -4269,7 +4168,7 @@ inline ::flatbuffers::Offset<Mechanics> Mechanics::Pack(::flatbuffers::FlatBuffe
   auto _detachment_rate = _o->detachment_rate;
   auto _relative_maximum_adhesion_distance = _o->relative_maximum_adhesion_distance;
   auto _maximum_number_of_attachments = _o->maximum_number_of_attachments;
-  auto _cell_adhesion_affinities = _o->cell_adhesion_affinities.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::AdhesionAffinity>> (_o->cell_adhesion_affinities.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateAdhesionAffinity(*__va->__fbb, __va->__o->cell_adhesion_affinities[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _cell_adhesion_affinities = _o->cell_adhesion_affinities.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedValue>> (_o->cell_adhesion_affinities.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNamedValue(*__va->__fbb, __va->__o->cell_adhesion_affinities[i].get(), __va->__rehasher); }, &_va ) : 0;
   auto _legacy_options = _o->legacy_options ? physicell_api::CreateYamlValue(_fbb, _o->legacy_options.get(), _rehasher) : 0;
   auto _options = _o->options ? physicell_api::CreateMechanicsOptions(_fbb, _o->options.get(), _rehasher) : 0;
   return physicell_api::CreateMechanics(
@@ -4535,30 +4434,30 @@ inline ::flatbuffers::Offset<Motility> Motility::Pack(::flatbuffers::FlatBufferB
       _options);
 }
 
-inline NamedRateT *NamedRate::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<NamedRateT>();
+inline NamedValueT *NamedValue::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
+  auto _o = std::make_unique<NamedValueT>();
   UnPackTo(_o.get(), _resolver);
   return _o.release();
 }
 
-inline void NamedRate::UnPackTo(NamedRateT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
+inline void NamedValue::UnPackTo(NamedValueT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
   { auto _e = value(); _o->value = _e; }
   { auto _e = name(); if (_e) _o->name = _e->str(); }
 }
 
-inline ::flatbuffers::Offset<NamedRate> CreateNamedRate(::flatbuffers::FlatBufferBuilder &_fbb, const NamedRateT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return NamedRate::Pack(_fbb, _o, _rehasher);
+inline ::flatbuffers::Offset<NamedValue> CreateNamedValue(::flatbuffers::FlatBufferBuilder &_fbb, const NamedValueT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+  return NamedValue::Pack(_fbb, _o, _rehasher);
 }
 
-inline ::flatbuffers::Offset<NamedRate> NamedRate::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const NamedRateT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
+inline ::flatbuffers::Offset<NamedValue> NamedValue::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const NamedValueT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
   (void)_rehasher;
   (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const NamedRateT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
+  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const NamedValueT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _value = _o->value;
   auto _name = _o->name.empty() ? 0 : _fbb.CreateString(_o->name);
-  return physicell_api::CreateNamedRate(
+  return physicell_api::CreateNamedValue(
       _fbb,
       _value,
       _name);
@@ -4610,11 +4509,11 @@ inline CellInteractionsT::CellInteractionsT(const CellInteractionsT &o)
         attack_damage_rate(o.attack_damage_rate),
         attack_duration(o.attack_duration) {
   live_phagocytosis_rates.reserve(o.live_phagocytosis_rates.size());
-  for (const auto &live_phagocytosis_rates_ : o.live_phagocytosis_rates) { live_phagocytosis_rates.emplace_back((live_phagocytosis_rates_) ? new physicell_api::NamedRateT(*live_phagocytosis_rates_) : nullptr); }
+  for (const auto &live_phagocytosis_rates_ : o.live_phagocytosis_rates) { live_phagocytosis_rates.emplace_back((live_phagocytosis_rates_) ? new physicell_api::NamedValueT(*live_phagocytosis_rates_) : nullptr); }
   attack_rates.reserve(o.attack_rates.size());
-  for (const auto &attack_rates_ : o.attack_rates) { attack_rates.emplace_back((attack_rates_) ? new physicell_api::NamedRateT(*attack_rates_) : nullptr); }
+  for (const auto &attack_rates_ : o.attack_rates) { attack_rates.emplace_back((attack_rates_) ? new physicell_api::NamedValueT(*attack_rates_) : nullptr); }
   fusion_rates.reserve(o.fusion_rates.size());
-  for (const auto &fusion_rates_ : o.fusion_rates) { fusion_rates.emplace_back((fusion_rates_) ? new physicell_api::NamedRateT(*fusion_rates_) : nullptr); }
+  for (const auto &fusion_rates_ : o.fusion_rates) { fusion_rates.emplace_back((fusion_rates_) ? new physicell_api::NamedValueT(*fusion_rates_) : nullptr); }
 }
 
 inline CellInteractionsT &CellInteractionsT::operator=(CellInteractionsT o) FLATBUFFERS_NOEXCEPT {
@@ -4645,9 +4544,9 @@ inline void CellInteractions::UnPackTo(CellInteractionsT *_o, const ::flatbuffer
   { auto _e = other_dead_phagocytosis_rate(); _o->other_dead_phagocytosis_rate = _e; }
   { auto _e = attack_damage_rate(); _o->attack_damage_rate = _e; }
   { auto _e = attack_duration(); _o->attack_duration = _e; }
-  { auto _e = live_phagocytosis_rates(); if (_e) { _o->live_phagocytosis_rates.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->live_phagocytosis_rates[_i]) { _e->Get(_i)->UnPackTo(_o->live_phagocytosis_rates[_i].get(), _resolver); } else { _o->live_phagocytosis_rates[_i] = std::unique_ptr<physicell_api::NamedRateT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->live_phagocytosis_rates.resize(0); } }
-  { auto _e = attack_rates(); if (_e) { _o->attack_rates.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->attack_rates[_i]) { _e->Get(_i)->UnPackTo(_o->attack_rates[_i].get(), _resolver); } else { _o->attack_rates[_i] = std::unique_ptr<physicell_api::NamedRateT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->attack_rates.resize(0); } }
-  { auto _e = fusion_rates(); if (_e) { _o->fusion_rates.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->fusion_rates[_i]) { _e->Get(_i)->UnPackTo(_o->fusion_rates[_i].get(), _resolver); } else { _o->fusion_rates[_i] = std::unique_ptr<physicell_api::NamedRateT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->fusion_rates.resize(0); } }
+  { auto _e = live_phagocytosis_rates(); if (_e) { _o->live_phagocytosis_rates.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->live_phagocytosis_rates[_i]) { _e->Get(_i)->UnPackTo(_o->live_phagocytosis_rates[_i].get(), _resolver); } else { _o->live_phagocytosis_rates[_i] = std::unique_ptr<physicell_api::NamedValueT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->live_phagocytosis_rates.resize(0); } }
+  { auto _e = attack_rates(); if (_e) { _o->attack_rates.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->attack_rates[_i]) { _e->Get(_i)->UnPackTo(_o->attack_rates[_i].get(), _resolver); } else { _o->attack_rates[_i] = std::unique_ptr<physicell_api::NamedValueT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->attack_rates.resize(0); } }
+  { auto _e = fusion_rates(); if (_e) { _o->fusion_rates.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->fusion_rates[_i]) { _e->Get(_i)->UnPackTo(_o->fusion_rates[_i].get(), _resolver); } else { _o->fusion_rates[_i] = std::unique_ptr<physicell_api::NamedValueT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->fusion_rates.resize(0); } }
 }
 
 inline ::flatbuffers::Offset<CellInteractions> CreateCellInteractions(::flatbuffers::FlatBufferBuilder &_fbb, const CellInteractionsT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4664,9 +4563,9 @@ inline ::flatbuffers::Offset<CellInteractions> CellInteractions::Pack(::flatbuff
   auto _other_dead_phagocytosis_rate = _o->other_dead_phagocytosis_rate;
   auto _attack_damage_rate = _o->attack_damage_rate;
   auto _attack_duration = _o->attack_duration;
-  auto _live_phagocytosis_rates = _o->live_phagocytosis_rates.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedRate>> (_o->live_phagocytosis_rates.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNamedRate(*__va->__fbb, __va->__o->live_phagocytosis_rates[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _attack_rates = _o->attack_rates.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedRate>> (_o->attack_rates.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNamedRate(*__va->__fbb, __va->__o->attack_rates[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _fusion_rates = _o->fusion_rates.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedRate>> (_o->fusion_rates.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNamedRate(*__va->__fbb, __va->__o->fusion_rates[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _live_phagocytosis_rates = _o->live_phagocytosis_rates.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedValue>> (_o->live_phagocytosis_rates.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNamedValue(*__va->__fbb, __va->__o->live_phagocytosis_rates[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _attack_rates = _o->attack_rates.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedValue>> (_o->attack_rates.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNamedValue(*__va->__fbb, __va->__o->attack_rates[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _fusion_rates = _o->fusion_rates.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedValue>> (_o->fusion_rates.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNamedValue(*__va->__fbb, __va->__o->fusion_rates[i].get(), __va->__rehasher); }, &_va ) : 0;
   return physicell_api::CreateCellInteractions(
       _fbb,
       _dead_phagocytosis_rate,
@@ -4753,7 +4652,7 @@ inline ::flatbuffers::Offset<PhaseDuration> PhaseDuration::Pack(::flatbuffers::F
 inline DivisionProbabilitiesT::DivisionProbabilitiesT(const DivisionProbabilitiesT &o)
       : enabled(o.enabled) {
   probabilities.reserve(o.probabilities.size());
-  for (const auto &probabilities_ : o.probabilities) { probabilities.emplace_back((probabilities_) ? new physicell_api::NamedRateT(*probabilities_) : nullptr); }
+  for (const auto &probabilities_ : o.probabilities) { probabilities.emplace_back((probabilities_) ? new physicell_api::NamedValueT(*probabilities_) : nullptr); }
 }
 
 inline DivisionProbabilitiesT &DivisionProbabilitiesT::operator=(DivisionProbabilitiesT o) FLATBUFFERS_NOEXCEPT {
@@ -4772,7 +4671,7 @@ inline void DivisionProbabilities::UnPackTo(DivisionProbabilitiesT *_o, const ::
   (void)_o;
   (void)_resolver;
   { auto _e = enabled(); _o->enabled = _e; }
-  { auto _e = probabilities(); if (_e) { _o->probabilities.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->probabilities[_i]) { _e->Get(_i)->UnPackTo(_o->probabilities[_i].get(), _resolver); } else { _o->probabilities[_i] = std::unique_ptr<physicell_api::NamedRateT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->probabilities.resize(0); } }
+  { auto _e = probabilities(); if (_e) { _o->probabilities.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->probabilities[_i]) { _e->Get(_i)->UnPackTo(_o->probabilities[_i].get(), _resolver); } else { _o->probabilities[_i] = std::unique_ptr<physicell_api::NamedValueT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->probabilities.resize(0); } }
 }
 
 inline ::flatbuffers::Offset<DivisionProbabilities> CreateDivisionProbabilities(::flatbuffers::FlatBufferBuilder &_fbb, const DivisionProbabilitiesT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -4784,7 +4683,7 @@ inline ::flatbuffers::Offset<DivisionProbabilities> DivisionProbabilities::Pack(
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const DivisionProbabilitiesT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
   auto _enabled = _o->enabled;
-  auto _probabilities = _o->probabilities.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedRate>> (_o->probabilities.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNamedRate(*__va->__fbb, __va->__o->probabilities[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _probabilities = _o->probabilities.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedValue>> (_o->probabilities.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNamedValue(*__va->__fbb, __va->__o->probabilities[i].get(), __va->__rehasher); }, &_va ) : 0;
   return physicell_api::CreateDivisionProbabilities(
       _fbb,
       _enabled,
@@ -5071,7 +4970,7 @@ inline ::flatbuffers::Offset<ParameterDistributions> ParameterDistributions::Pac
 
 inline CellTransformationsT::CellTransformationsT(const CellTransformationsT &o) {
   transformation_rates.reserve(o.transformation_rates.size());
-  for (const auto &transformation_rates_ : o.transformation_rates) { transformation_rates.emplace_back((transformation_rates_) ? new physicell_api::NamedRateT(*transformation_rates_) : nullptr); }
+  for (const auto &transformation_rates_ : o.transformation_rates) { transformation_rates.emplace_back((transformation_rates_) ? new physicell_api::NamedValueT(*transformation_rates_) : nullptr); }
 }
 
 inline CellTransformationsT &CellTransformationsT::operator=(CellTransformationsT o) FLATBUFFERS_NOEXCEPT {
@@ -5088,7 +4987,7 @@ inline CellTransformationsT *CellTransformations::UnPack(const ::flatbuffers::re
 inline void CellTransformations::UnPackTo(CellTransformationsT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
   (void)_o;
   (void)_resolver;
-  { auto _e = transformation_rates(); if (_e) { _o->transformation_rates.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->transformation_rates[_i]) { _e->Get(_i)->UnPackTo(_o->transformation_rates[_i].get(), _resolver); } else { _o->transformation_rates[_i] = std::unique_ptr<physicell_api::NamedRateT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->transformation_rates.resize(0); } }
+  { auto _e = transformation_rates(); if (_e) { _o->transformation_rates.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->transformation_rates[_i]) { _e->Get(_i)->UnPackTo(_o->transformation_rates[_i].get(), _resolver); } else { _o->transformation_rates[_i] = std::unique_ptr<physicell_api::NamedValueT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->transformation_rates.resize(0); } }
 }
 
 inline ::flatbuffers::Offset<CellTransformations> CreateCellTransformations(::flatbuffers::FlatBufferBuilder &_fbb, const CellTransformationsT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -5099,7 +4998,7 @@ inline ::flatbuffers::Offset<CellTransformations> CellTransformations::Pack(::fl
   (void)_rehasher;
   (void)_o;
   struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const CellTransformationsT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _transformation_rates = _o->transformation_rates.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedRate>> (_o->transformation_rates.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNamedRate(*__va->__fbb, __va->__o->transformation_rates[i].get(), __va->__rehasher); }, &_va ) : 0;
+  auto _transformation_rates = _o->transformation_rates.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::NamedValue>> (_o->transformation_rates.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateNamedValue(*__va->__fbb, __va->__o->transformation_rates[i].get(), __va->__rehasher); }, &_va ) : 0;
   return physicell_api::CreateCellTransformations(
       _fbb,
       _transformation_rates);
@@ -5132,35 +5031,6 @@ inline ::flatbuffers::Offset<CellIntegrity> CellIntegrity::Pack(::flatbuffers::F
       _fbb,
       _damage_rate,
       _damage_repair_rate);
-}
-
-inline AdhesionAffinityT *AdhesionAffinity::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<AdhesionAffinityT>();
-  UnPackTo(_o.get(), _resolver);
-  return _o.release();
-}
-
-inline void AdhesionAffinity::UnPackTo(AdhesionAffinityT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
-  (void)_o;
-  (void)_resolver;
-  { auto _e = value(); _o->value = _e; }
-  { auto _e = name(); if (_e) _o->name = _e->str(); }
-}
-
-inline ::flatbuffers::Offset<AdhesionAffinity> CreateAdhesionAffinity(::flatbuffers::FlatBufferBuilder &_fbb, const AdhesionAffinityT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return AdhesionAffinity::Pack(_fbb, _o, _rehasher);
-}
-
-inline ::flatbuffers::Offset<AdhesionAffinity> AdhesionAffinity::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const AdhesionAffinityT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  (void)_rehasher;
-  (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const AdhesionAffinityT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _value = _o->value;
-  auto _name = _o->name.empty() ? 0 : _fbb.CreateString(_o->name);
-  return physicell_api::CreateAdhesionAffinity(
-      _fbb,
-      _value,
-      _name);
 }
 
 inline SensitivityT *Sensitivity::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {

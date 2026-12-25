@@ -17,7 +17,7 @@ table StudyRecord {
   protocol:Protocol;
   common:StudyArm;
   arms:[StudyArmEntry];
-  initial_conditions:StudyInitialConditions;
+  initial_conditions:InitialConditions;
 }
 
 attribute "coordinates";
@@ -91,10 +91,6 @@ table StudyArm {
   protocol:Protocol;
 }
 
-table StudyInitialConditions {
-  cell_positions:CellPositions;
-}
-
 table PlateDefaults {
   cell_type:string (preserve_empty);
 }
@@ -162,5 +158,5 @@ table Study {
   protocol:Protocol;
   common:StudyArm;
   arms:[StudyArmEntry];
-  initial_conditions:StudyInitialConditions;
+  initial_conditions:InitialConditions;
 }

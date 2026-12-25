@@ -6,70 +6,70 @@ import flatbuffers
 from flatbuffers.compat import import_numpy
 np = import_numpy()
 
-class BiomassStoichiometry(object):
+class SubstrateCoefficient(object):
     __slots__ = ['_tab']
 
     @classmethod
     def GetRootAs(cls, buf, offset=0):
         n = flatbuffers.encode.Get(flatbuffers.packer.uoffset, buf, offset)
-        x = BiomassStoichiometry()
+        x = SubstrateCoefficient()
         x.Init(buf, n + offset)
         return x
 
     @classmethod
-    def GetRootAsBiomassStoichiometry(cls, buf, offset=0):
+    def GetRootAsSubstrateCoefficient(cls, buf, offset=0):
         """This method is deprecated. Please switch to GetRootAs."""
         return cls.GetRootAs(buf, offset)
-    # BiomassStoichiometry
+    # SubstrateCoefficient
     def Init(self, buf, pos):
         self._tab = flatbuffers.table.Table(buf, pos)
 
-    # BiomassStoichiometry
+    # SubstrateCoefficient
     def Substrate(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(4))
         if o != 0:
             return self._tab.String(o + self._tab.Pos)
         return None
 
-    # BiomassStoichiometry
+    # SubstrateCoefficient
     def Coefficient(self):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             return self._tab.Get(flatbuffers.number_types.Float64Flags, o + self._tab.Pos)
         return None
 
-def BiomassStoichiometryStart(builder):
+def SubstrateCoefficientStart(builder):
     builder.StartObject(2)
 
 def Start(builder):
-    BiomassStoichiometryStart(builder)
+    SubstrateCoefficientStart(builder)
 
-def BiomassStoichiometryAddSubstrate(builder, substrate):
+def SubstrateCoefficientAddSubstrate(builder, substrate):
     builder.PrependUOffsetTRelativeSlot(0, flatbuffers.number_types.UOffsetTFlags.py_type(substrate), 0)
 
 def AddSubstrate(builder, substrate):
-    BiomassStoichiometryAddSubstrate(builder, substrate)
+    SubstrateCoefficientAddSubstrate(builder, substrate)
 
-def BiomassStoichiometryAddCoefficient(builder, coefficient):
+def SubstrateCoefficientAddCoefficient(builder, coefficient):
     builder.PrependFloat64Slot(1, coefficient, None)
 
 def AddCoefficient(builder, coefficient):
-    BiomassStoichiometryAddCoefficient(builder, coefficient)
+    SubstrateCoefficientAddCoefficient(builder, coefficient)
 
-def BiomassStoichiometryEnd(builder):
+def SubstrateCoefficientEnd(builder):
     return builder.EndObject()
 
 def End(builder):
-    return BiomassStoichiometryEnd(builder)
+    return SubstrateCoefficientEnd(builder)
 
 try:
     from typing import Optional
 except:
     pass
 
-class BiomassStoichiometryT(object):
+class SubstrateCoefficientT(object):
 
-    # BiomassStoichiometryT
+    # SubstrateCoefficientT
     def __init__(
         self,
         substrate = None,
@@ -80,9 +80,9 @@ class BiomassStoichiometryT(object):
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
-        biomassStoichiometry = BiomassStoichiometry()
-        biomassStoichiometry.Init(buf, pos)
-        return cls.InitFromObj(biomassStoichiometry)
+        substrateCoefficient = SubstrateCoefficient()
+        substrateCoefficient.Init(buf, pos)
+        return cls.InitFromObj(substrateCoefficient)
 
     @classmethod
     def InitFromPackedBuf(cls, buf, pos=0):
@@ -90,25 +90,25 @@ class BiomassStoichiometryT(object):
         return cls.InitFromBuf(buf, pos+n)
 
     @classmethod
-    def InitFromObj(cls, biomassStoichiometry):
-        x = BiomassStoichiometryT()
-        x._UnPack(biomassStoichiometry)
+    def InitFromObj(cls, substrateCoefficient):
+        x = SubstrateCoefficientT()
+        x._UnPack(substrateCoefficient)
         return x
 
-    # BiomassStoichiometryT
-    def _UnPack(self, biomassStoichiometry):
-        if biomassStoichiometry is None:
+    # SubstrateCoefficientT
+    def _UnPack(self, substrateCoefficient):
+        if substrateCoefficient is None:
             return
-        self.substrate = biomassStoichiometry.Substrate()
-        self.coefficient = biomassStoichiometry.Coefficient()
+        self.substrate = substrateCoefficient.Substrate()
+        self.coefficient = substrateCoefficient.Coefficient()
 
-    # BiomassStoichiometryT
+    # SubstrateCoefficientT
     def Pack(self, builder):
         if self.substrate is not None:
             substrate = builder.CreateString(self.substrate)
-        BiomassStoichiometryStart(builder)
+        SubstrateCoefficientStart(builder)
         if self.substrate is not None:
-            BiomassStoichiometryAddSubstrate(builder, substrate)
-        BiomassStoichiometryAddCoefficient(builder, self.coefficient)
-        biomassStoichiometry = BiomassStoichiometryEnd(builder)
-        return biomassStoichiometry
+            SubstrateCoefficientAddSubstrate(builder, substrate)
+        SubstrateCoefficientAddCoefficient(builder, self.coefficient)
+        substrateCoefficient = SubstrateCoefficientEnd(builder)
+        return substrateCoefficient

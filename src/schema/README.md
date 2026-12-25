@@ -10,6 +10,17 @@ The generator reads one declaration per line and uses FlatBuffers to generate bo
 
 FlatBuffers attributes carry input constraints. Use `mandatory` for a field required in YAML and `allowed` for the accepted spellings of a string policy. The plate reader uses `coordinates`, `type_column` and `column` to identify coordinates, cell types and native override columns. The generator derives Python bindings for every table. It emits C++ visitors only for tables the YAML reader visits from the model root.
 
+## Shared input tables
+
+The parent field determines the meaning and units of each value. YAML keys and binary field order are unchanged. Code that constructs generated objects directly should use the following names.
+
+| Previous types | Shared type | Fields that use it |
+| --- | --- | --- |
+| `PressureInhibition`, `MinimumBiomass` | `ResponseCurve` | `crowding`, `biomass` |
+| `BiomassStoichiometry`, `CarbonTerm` | `SubstrateCoefficient` | `stoichiometry`, reaction `inputs` and `outputs` |
+| `NamedRate`, `AdhesionAffinity` | `NamedValue` | Interaction and transformation rates, division probabilities and adhesion affinities |
+| `StudyInitialConditions`, `InitialConditions` | `InitialConditions` | `initial_conditions` in models, studies and study records |
+
 ## Host boundary
 
 The [YAML loader](../core/io/input/yaml_config.cpp) checks a selected record against the schema, reports errors with source locations and releases the document. The [binary loader](../core/io/input/model_config.cpp) verifies the buffer and unpacks it. Both loaders own a single generated `ModelT`. Simulation readers validate its fields and prepare host records. Generated types never enter kernels or checkpoints.

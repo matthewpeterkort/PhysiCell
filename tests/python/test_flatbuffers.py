@@ -56,6 +56,42 @@ def test_model_buffers(path, tmp_path):
     assert Model.from_yaml(exported).to_bytes() == original.to_bytes()
 
 
+def test_shared_input_tables(tmp_path):
+    path = tmp_path / "shared.yaml"
+    path.write_text("""
+initial_conditions: {cell_positions: {enabled: false}}
+cell_definitions:
+  - phenotype:
+      growth:
+        crowding: {half_response: 2}
+        biomass: {half_response: 3, power: 4}
+      metabolism:
+        biosynthesis: {stoichiometry: [{substrate: x, coefficient: 5}]}
+        carbon_entry:
+          reactions:
+            - inputs: [{substrate: x, coefficient: 6}]
+              outputs: [{substrate: y, coefficient: 7}]
+      mechanics: {cell_adhesion_affinities: [{name: target, value: 0}]}
+      cell_interactions: {attack_rates: [{name: target, value: 8}]}
+""")
+    model = api.Model.InitFromPackedBuf(Model.from_yaml(path).to_bytes())
+    cell = model.cellDefinitions[0].phenotype
+    curves = cell.growth.crowding, cell.growth.biomass
+    assert all(isinstance(curve, api.ResponseCurve) for curve in curves)
+    assert [(curve.halfResponse, curve.power) for curve in curves] == [(2, None), (3, 4)]
+    reaction = cell.metabolism.carbonEntry.reactions[0]
+    terms = cell.metabolism.biosynthesis.stoichiometry + reaction.inputs + reaction.outputs
+    assert all(isinstance(term, api.SubstrateCoefficient) for term in terms)
+    assert [(term.substrate, term.coefficient) for term in terms] == [(b"x", 5), (b"x", 6), (b"y", 7)]
+    values = cell.mechanics.cellAdhesionAffinities + cell.cellInteractions.attackRates
+    assert all(isinstance(item, api.NamedValue) for item in values)
+    assert [(item.name, item.value) for item in values] == [(b"target", 0), (b"target", 8)]
+    for parent in (api.Study, api.StudyRecord):
+        study = parent.InitFromPackedBuf(pack(parent(initialConditions=model.initialConditions)))
+        assert isinstance(study.initialConditions, api.InitialConditions)
+        assert study.initialConditions.cellPositions.enabled is False
+
+
 def test_native_object_preserves_explicit_clears_and_yaml_text(tmp_path):
     path = tmp_path / "partial.yaml"
     path.write_text("""

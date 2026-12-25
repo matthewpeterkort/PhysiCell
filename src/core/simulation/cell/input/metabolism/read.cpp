@@ -224,6 +224,16 @@ ATP_Accounting read_atp(const Metabolism& metabolism, const std::string& cell_na
     return result;
 }
 
+double read_coefficient(const physicell_api::SubstrateCoefficientT& term, const char* process,
+                        const std::string& cell_name)
+{
+    const auto coefficient = required(term.coefficient, "coefficient");
+    if (!std::isfinite(coefficient) || !(coefficient > 0) || coefficient > BioFVM::largest_real ||
+        !std::isnormal(BioFVM::real(coefficient)))
+        throw std::invalid_argument(std::string(process) + " coefficient must be finite and positive for " + cell_name);
+    return coefficient;
+}
+
 Biosynthesis read_biosynthesis(const Metabolism& metabolism, const std::string& cell_name,
                                const physicell_api::BiosynthesisT& node, const BioFVM::Microenvironment& field)
 {
@@ -234,10 +244,7 @@ Biosynthesis read_biosynthesis(const Metabolism& metabolism, const std::string& 
         const auto substrate = metabolic_substrate(field, name, cell_name);
         if (!metabolism.uptake.contains(substrate))
             throw std::invalid_argument("Biosynthesis requires uptake of " + std::string(name) + " for " + cell_name);
-        const auto coefficient = required(entry->coefficient, "coefficient");
-        if (!std::isfinite(coefficient) || !(coefficient > 0) || coefficient > BioFVM::largest_real ||
-            !std::isnormal(BioFVM::real(coefficient)))
-            throw std::invalid_argument("Biosynthesis coefficient must be finite and positive for " + cell_name);
+        const auto coefficient = read_coefficient(*entry, "Biosynthesis", cell_name);
         if (std::any_of(result.stoichiometry.begin(), result.stoichiometry.end(),
                         [&](const auto& item) { return item.substrate == substrate; }))
             throw std::invalid_argument("Specify biosynthesis stoichiometry only once per substrate for " + cell_name);
@@ -342,7 +349,7 @@ Carbon_Entry read_carbon_entry(const Metabolism& metabolism, const std::string& 
             if (items.empty())
                 throw std::invalid_argument("Carbon entry reaction " + name + " requires nonempty " + label +
                                             " for " + cell_name);
-            std::vector<Carbon_Entry_Term> terms;
+            std::vector<Substrate_Coefficient> terms;
             std::set<unsigned int> seen;
             for (const auto& term : items)
             {
@@ -354,10 +361,7 @@ Carbon_Entry read_carbon_entry(const Metabolism& metabolism, const std::string& 
                 if (!seen.insert(substrate).second)
                     throw std::invalid_argument("Carbon entry reaction " + name + " " + label +
                                                 " requires unique substrates for " + cell_name);
-                const auto coefficient = required(term->coefficient, "coefficient");
-                if (!std::isfinite(coefficient) || !(coefficient > 0) || coefficient > BioFVM::largest_real ||
-                    !std::isnormal(BioFVM::real(coefficient)))
-                    throw std::invalid_argument("Carbon entry coefficient must be finite and positive for " + cell_name);
+                const auto coefficient = read_coefficient(*term, "Carbon entry", cell_name);
                 terms.push_back({substrate, coefficient});
             }
             return terms;

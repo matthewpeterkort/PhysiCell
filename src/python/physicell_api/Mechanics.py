@@ -94,8 +94,8 @@ class Mechanics(object):
             x = self._tab.Vector(o)
             x += flatbuffers.number_types.UOffsetTFlags.py_type(j) * 4
             x = self._tab.Indirect(x)
-            from physicell_api.AdhesionAffinity import AdhesionAffinity
-            obj = AdhesionAffinity()
+            from physicell_api.NamedValue import NamedValue
+            obj = NamedValue()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
@@ -213,8 +213,8 @@ def MechanicsEnd(builder):
 def End(builder):
     return MechanicsEnd(builder)
 
-import physicell_api.AdhesionAffinity
 import physicell_api.MechanicsOptions
+import physicell_api.NamedValue
 try:
     from typing import List, Optional
 except:
@@ -246,7 +246,7 @@ class MechanicsT(object):
         self.detachmentRate = detachmentRate  # type: Optional[float]
         self.relativeMaximumAdhesionDistance = relativeMaximumAdhesionDistance  # type: Optional[float]
         self.maximumNumberOfAttachments = maximumNumberOfAttachments  # type: Optional[int]
-        self.cellAdhesionAffinities = cellAdhesionAffinities  # type: Optional[List[physicell_api.AdhesionAffinity.AdhesionAffinityT]]
+        self.cellAdhesionAffinities = cellAdhesionAffinities  # type: Optional[List[physicell_api.NamedValue.NamedValueT]]
         self.options = options  # type: Optional[physicell_api.MechanicsOptions.MechanicsOptionsT]
 
     @classmethod
@@ -285,8 +285,8 @@ class MechanicsT(object):
                 if mechanics.CellAdhesionAffinities(i) is None:
                     self.cellAdhesionAffinities.append(None)
                 else:
-                    adhesionAffinity_ = physicell_api.AdhesionAffinity.AdhesionAffinityT.InitFromObj(mechanics.CellAdhesionAffinities(i))
-                    self.cellAdhesionAffinities.append(adhesionAffinity_)
+                    namedValue_ = physicell_api.NamedValue.NamedValueT.InitFromObj(mechanics.CellAdhesionAffinities(i))
+                    self.cellAdhesionAffinities.append(namedValue_)
         if mechanics.Options() is not None:
             self.options = physicell_api.MechanicsOptions.MechanicsOptionsT.InitFromObj(mechanics.Options())
 

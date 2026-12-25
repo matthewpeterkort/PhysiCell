@@ -49,10 +49,6 @@ struct StudyArm;
 struct StudyArmBuilder;
 struct StudyArmT;
 
-struct StudyInitialConditions;
-struct StudyInitialConditionsBuilder;
-struct StudyInitialConditionsT;
-
 struct PlateDefaults;
 struct PlateDefaultsBuilder;
 struct PlateDefaultsT;
@@ -314,7 +310,7 @@ struct StudyRecordT : public ::flatbuffers::NativeTable {
   std::unique_ptr<physicell_api::ProtocolT> protocol{};
   std::unique_ptr<physicell_api::StudyArmT> common{};
   std::vector<std::unique_ptr<physicell_api::StudyArmEntryT>> arms{};
-  std::unique_ptr<physicell_api::StudyInitialConditionsT> initial_conditions{};
+  std::unique_ptr<physicell_api::InitialConditionsT> initial_conditions{};
   StudyRecordT() = default;
   StudyRecordT(const StudyRecordT &o);
   StudyRecordT(StudyRecordT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -340,8 +336,8 @@ struct StudyRecord FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StudyArmEntry>> *arms() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StudyArmEntry>> *>(VT_ARMS);
   }
-  const physicell_api::StudyInitialConditions *initial_conditions() const {
-    return GetPointer<const physicell_api::StudyInitialConditions *>(VT_INITIAL_CONDITIONS);
+  const physicell_api::InitialConditions *initial_conditions() const {
+    return GetPointer<const physicell_api::InitialConditions *>(VT_INITIAL_CONDITIONS);
   }
   template<size_t Index>
   auto get_field() const {
@@ -383,7 +379,7 @@ struct StudyRecordBuilder {
   void add_arms(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StudyArmEntry>>> arms) {
     fbb_.AddOffset(StudyRecord::VT_ARMS, arms);
   }
-  void add_initial_conditions(::flatbuffers::Offset<physicell_api::StudyInitialConditions> initial_conditions) {
+  void add_initial_conditions(::flatbuffers::Offset<physicell_api::InitialConditions> initial_conditions) {
     fbb_.AddOffset(StudyRecord::VT_INITIAL_CONDITIONS, initial_conditions);
   }
   explicit StudyRecordBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
@@ -402,7 +398,7 @@ inline ::flatbuffers::Offset<StudyRecord> CreateStudyRecord(
     ::flatbuffers::Offset<physicell_api::Protocol> protocol = 0,
     ::flatbuffers::Offset<physicell_api::StudyArm> common = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StudyArmEntry>>> arms = 0,
-    ::flatbuffers::Offset<physicell_api::StudyInitialConditions> initial_conditions = 0) {
+    ::flatbuffers::Offset<physicell_api::InitialConditions> initial_conditions = 0) {
   StudyRecordBuilder builder_(_fbb);
   builder_.add_initial_conditions(initial_conditions);
   builder_.add_arms(arms);
@@ -432,7 +428,7 @@ inline ::flatbuffers::Offset<StudyRecord> CreateStudyRecordDirect(
     ::flatbuffers::Offset<physicell_api::Protocol> protocol = 0,
     ::flatbuffers::Offset<physicell_api::StudyArm> common = 0,
     const std::vector<::flatbuffers::Offset<physicell_api::StudyArmEntry>> *arms = nullptr,
-    ::flatbuffers::Offset<physicell_api::StudyInitialConditions> initial_conditions = 0) {
+    ::flatbuffers::Offset<physicell_api::InitialConditions> initial_conditions = 0) {
   auto arms__ = arms ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StudyArmEntry>>(*arms) : 0;
   return physicell_api::CreateStudyRecord(
       _fbb,
@@ -1303,83 +1299,6 @@ struct StudyArm::Traits {
 };
 
 ::flatbuffers::Offset<StudyArm> CreateStudyArm(::flatbuffers::FlatBufferBuilder &_fbb, const StudyArmT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-
-struct StudyInitialConditionsT : public ::flatbuffers::NativeTable {
-  typedef StudyInitialConditions TableType;
-  std::unique_ptr<physicell_api::CellPositionsT> cell_positions{};
-  StudyInitialConditionsT() = default;
-  StudyInitialConditionsT(const StudyInitialConditionsT &o);
-  StudyInitialConditionsT(StudyInitialConditionsT&&) FLATBUFFERS_NOEXCEPT = default;
-  StudyInitialConditionsT &operator=(StudyInitialConditionsT o) FLATBUFFERS_NOEXCEPT;
-};
-
-struct StudyInitialConditions FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
-  typedef StudyInitialConditionsT NativeTableType;
-  typedef StudyInitialConditionsBuilder Builder;
-  struct Traits;
-  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
-    VT_CELL_POSITIONS = 4
-  };
-  const physicell_api::CellPositions *cell_positions() const {
-    return GetPointer<const physicell_api::CellPositions *>(VT_CELL_POSITIONS);
-  }
-  template<size_t Index>
-  auto get_field() const {
-         if constexpr (Index == 0) return cell_positions();
-    else static_assert(Index != -1, "Invalid Field Index");
-  }
-  template <bool B = false>
-  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
-    return VerifyTableStart(verifier) &&
-           VerifyOffset(verifier, VT_CELL_POSITIONS) &&
-           verifier.VerifyTable(cell_positions()) &&
-           verifier.EndTable();
-  }
-  StudyInitialConditionsT *UnPack(const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  void UnPackTo(StudyInitialConditionsT *_o, const ::flatbuffers::resolver_function_t *_resolver = nullptr) const;
-  static ::flatbuffers::Offset<StudyInitialConditions> Pack(::flatbuffers::FlatBufferBuilder &_fbb, const StudyInitialConditionsT* _o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
-};
-
-struct StudyInitialConditionsBuilder {
-  typedef StudyInitialConditions Table;
-  ::flatbuffers::FlatBufferBuilder &fbb_;
-  ::flatbuffers::uoffset_t start_;
-  void add_cell_positions(::flatbuffers::Offset<physicell_api::CellPositions> cell_positions) {
-    fbb_.AddOffset(StudyInitialConditions::VT_CELL_POSITIONS, cell_positions);
-  }
-  explicit StudyInitialConditionsBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
-        : fbb_(_fbb) {
-    start_ = fbb_.StartTable();
-  }
-  ::flatbuffers::Offset<StudyInitialConditions> Finish() {
-    const auto end = fbb_.EndTable(start_);
-    auto o = ::flatbuffers::Offset<StudyInitialConditions>(end);
-    return o;
-  }
-};
-
-inline ::flatbuffers::Offset<StudyInitialConditions> CreateStudyInitialConditions(
-    ::flatbuffers::FlatBufferBuilder &_fbb,
-    ::flatbuffers::Offset<physicell_api::CellPositions> cell_positions = 0) {
-  StudyInitialConditionsBuilder builder_(_fbb);
-  builder_.add_cell_positions(cell_positions);
-  return builder_.Finish();
-}
-
-struct StudyInitialConditions::Traits {
-  using type = StudyInitialConditions;
-  static auto constexpr Create = CreateStudyInitialConditions;
-  static constexpr auto name = "StudyInitialConditions";
-  static constexpr auto fully_qualified_name = "physicell_api.StudyInitialConditions";
-  static constexpr size_t fields_number = 1;
-  static constexpr std::array<const char *, fields_number> field_names = {
-    "cell_positions"
-  };
-  template<size_t Index>
-  using FieldType = decltype(std::declval<type>().get_field<Index>());
-};
-
-::flatbuffers::Offset<StudyInitialConditions> CreateStudyInitialConditions(::flatbuffers::FlatBufferBuilder &_fbb, const StudyInitialConditionsT *_o, const ::flatbuffers::rehasher_function_t *_rehasher = nullptr);
 
 struct PlateDefaultsT : public ::flatbuffers::NativeTable {
   typedef PlateDefaults TableType;
@@ -2554,7 +2473,7 @@ struct StudyT : public ::flatbuffers::NativeTable {
   std::unique_ptr<physicell_api::ProtocolT> protocol{};
   std::unique_ptr<physicell_api::StudyArmT> common{};
   std::vector<std::unique_ptr<physicell_api::StudyArmEntryT>> arms{};
-  std::unique_ptr<physicell_api::StudyInitialConditionsT> initial_conditions{};
+  std::unique_ptr<physicell_api::InitialConditionsT> initial_conditions{};
   StudyT() = default;
   StudyT(const StudyT &o);
   StudyT(StudyT&&) FLATBUFFERS_NOEXCEPT = default;
@@ -2592,8 +2511,8 @@ struct Study FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StudyArmEntry>> *arms() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StudyArmEntry>> *>(VT_ARMS);
   }
-  const physicell_api::StudyInitialConditions *initial_conditions() const {
-    return GetPointer<const physicell_api::StudyInitialConditions *>(VT_INITIAL_CONDITIONS);
+  const physicell_api::InitialConditions *initial_conditions() const {
+    return GetPointer<const physicell_api::InitialConditions *>(VT_INITIAL_CONDITIONS);
   }
   template<size_t Index>
   auto get_field() const {
@@ -2656,7 +2575,7 @@ struct StudyBuilder {
   void add_arms(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StudyArmEntry>>> arms) {
     fbb_.AddOffset(Study::VT_ARMS, arms);
   }
-  void add_initial_conditions(::flatbuffers::Offset<physicell_api::StudyInitialConditions> initial_conditions) {
+  void add_initial_conditions(::flatbuffers::Offset<physicell_api::InitialConditions> initial_conditions) {
     fbb_.AddOffset(Study::VT_INITIAL_CONDITIONS, initial_conditions);
   }
   explicit StudyBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
@@ -2678,7 +2597,7 @@ inline ::flatbuffers::Offset<Study> CreateStudy(
     ::flatbuffers::Offset<physicell_api::Protocol> protocol = 0,
     ::flatbuffers::Offset<physicell_api::StudyArm> common = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<physicell_api::StudyArmEntry>>> arms = 0,
-    ::flatbuffers::Offset<physicell_api::StudyInitialConditions> initial_conditions = 0) {
+    ::flatbuffers::Offset<physicell_api::InitialConditions> initial_conditions = 0) {
   StudyBuilder builder_(_fbb);
   builder_.add_initial_conditions(initial_conditions);
   builder_.add_arms(arms);
@@ -2717,7 +2636,7 @@ inline ::flatbuffers::Offset<Study> CreateStudyDirect(
     ::flatbuffers::Offset<physicell_api::Protocol> protocol = 0,
     ::flatbuffers::Offset<physicell_api::StudyArm> common = 0,
     const std::vector<::flatbuffers::Offset<physicell_api::StudyArmEntry>> *arms = nullptr,
-    ::flatbuffers::Offset<physicell_api::StudyInitialConditions> initial_conditions = 0) {
+    ::flatbuffers::Offset<physicell_api::InitialConditions> initial_conditions = 0) {
   auto profiles__ = profiles ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::YamlValue>>(*profiles) : 0;
   auto plates__ = plates ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::PlateEntry>>(*plates) : 0;
   auto records__ = records ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StudyRecordEntry>>(*records) : 0;
@@ -2830,7 +2749,7 @@ inline ::flatbuffers::Offset<Insertion> Insertion::Pack(::flatbuffers::FlatBuffe
 inline StudyRecordT::StudyRecordT(const StudyRecordT &o)
       : protocol((o.protocol) ? new physicell_api::ProtocolT(*o.protocol) : nullptr),
         common((o.common) ? new physicell_api::StudyArmT(*o.common) : nullptr),
-        initial_conditions((o.initial_conditions) ? new physicell_api::StudyInitialConditionsT(*o.initial_conditions) : nullptr) {
+        initial_conditions((o.initial_conditions) ? new physicell_api::InitialConditionsT(*o.initial_conditions) : nullptr) {
   arms.reserve(o.arms.size());
   for (const auto &arms_ : o.arms) { arms.emplace_back((arms_) ? new physicell_api::StudyArmEntryT(*arms_) : nullptr); }
 }
@@ -2855,7 +2774,7 @@ inline void StudyRecord::UnPackTo(StudyRecordT *_o, const ::flatbuffers::resolve
   { auto _e = protocol(); if (_e) { if(_o->protocol) { _e->UnPackTo(_o->protocol.get(), _resolver); } else { _o->protocol = std::unique_ptr<physicell_api::ProtocolT>(_e->UnPack(_resolver)); } } else if (_o->protocol) { _o->protocol.reset(); } }
   { auto _e = common(); if (_e) { if(_o->common) { _e->UnPackTo(_o->common.get(), _resolver); } else { _o->common = std::unique_ptr<physicell_api::StudyArmT>(_e->UnPack(_resolver)); } } else if (_o->common) { _o->common.reset(); } }
   { auto _e = arms(); if (_e) { _o->arms.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->arms[_i]) { _e->Get(_i)->UnPackTo(_o->arms[_i].get(), _resolver); } else { _o->arms[_i] = std::unique_ptr<physicell_api::StudyArmEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->arms.resize(0); } }
-  { auto _e = initial_conditions(); if (_e) { if(_o->initial_conditions) { _e->UnPackTo(_o->initial_conditions.get(), _resolver); } else { _o->initial_conditions = std::unique_ptr<physicell_api::StudyInitialConditionsT>(_e->UnPack(_resolver)); } } else if (_o->initial_conditions) { _o->initial_conditions.reset(); } }
+  { auto _e = initial_conditions(); if (_e) { if(_o->initial_conditions) { _e->UnPackTo(_o->initial_conditions.get(), _resolver); } else { _o->initial_conditions = std::unique_ptr<physicell_api::InitialConditionsT>(_e->UnPack(_resolver)); } } else if (_o->initial_conditions) { _o->initial_conditions.reset(); } }
 }
 
 inline ::flatbuffers::Offset<StudyRecord> CreateStudyRecord(::flatbuffers::FlatBufferBuilder &_fbb, const StudyRecordT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -2869,7 +2788,7 @@ inline ::flatbuffers::Offset<StudyRecord> StudyRecord::Pack(::flatbuffers::FlatB
   auto _protocol = _o->protocol ? physicell_api::CreateProtocol(_fbb, _o->protocol.get(), _rehasher) : 0;
   auto _common = _o->common ? physicell_api::CreateStudyArm(_fbb, _o->common.get(), _rehasher) : 0;
   auto _arms = _o->arms.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StudyArmEntry>> (_o->arms.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStudyArmEntry(*__va->__fbb, __va->__o->arms[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _initial_conditions = _o->initial_conditions ? physicell_api::CreateStudyInitialConditions(_fbb, _o->initial_conditions.get(), _rehasher) : 0;
+  auto _initial_conditions = _o->initial_conditions ? physicell_api::CreateInitialConditions(_fbb, _o->initial_conditions.get(), _rehasher) : 0;
   return physicell_api::CreateStudyRecord(
       _fbb,
       _protocol,
@@ -3180,41 +3099,6 @@ inline ::flatbuffers::Offset<StudyArm> StudyArm::Pack(::flatbuffers::FlatBufferB
   return physicell_api::CreateStudyArm(
       _fbb,
       _protocol);
-}
-
-inline StudyInitialConditionsT::StudyInitialConditionsT(const StudyInitialConditionsT &o)
-      : cell_positions((o.cell_positions) ? new physicell_api::CellPositionsT(*o.cell_positions) : nullptr) {
-}
-
-inline StudyInitialConditionsT &StudyInitialConditionsT::operator=(StudyInitialConditionsT o) FLATBUFFERS_NOEXCEPT {
-  std::swap(cell_positions, o.cell_positions);
-  return *this;
-}
-
-inline StudyInitialConditionsT *StudyInitialConditions::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
-  auto _o = std::make_unique<StudyInitialConditionsT>();
-  UnPackTo(_o.get(), _resolver);
-  return _o.release();
-}
-
-inline void StudyInitialConditions::UnPackTo(StudyInitialConditionsT *_o, const ::flatbuffers::resolver_function_t *_resolver) const {
-  (void)_o;
-  (void)_resolver;
-  { auto _e = cell_positions(); if (_e) { if(_o->cell_positions) { _e->UnPackTo(_o->cell_positions.get(), _resolver); } else { _o->cell_positions = std::unique_ptr<physicell_api::CellPositionsT>(_e->UnPack(_resolver)); } } else if (_o->cell_positions) { _o->cell_positions.reset(); } }
-}
-
-inline ::flatbuffers::Offset<StudyInitialConditions> CreateStudyInitialConditions(::flatbuffers::FlatBufferBuilder &_fbb, const StudyInitialConditionsT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  return StudyInitialConditions::Pack(_fbb, _o, _rehasher);
-}
-
-inline ::flatbuffers::Offset<StudyInitialConditions> StudyInitialConditions::Pack(::flatbuffers::FlatBufferBuilder &_fbb, const StudyInitialConditionsT* _o, const ::flatbuffers::rehasher_function_t *_rehasher) {
-  (void)_rehasher;
-  (void)_o;
-  struct _VectorArgs { ::flatbuffers::FlatBufferBuilder *__fbb; const StudyInitialConditionsT* __o; const ::flatbuffers::rehasher_function_t *__rehasher; } _va = { &_fbb, _o, _rehasher}; (void)_va;
-  auto _cell_positions = _o->cell_positions ? physicell_api::CreateCellPositions(_fbb, _o->cell_positions.get(), _rehasher) : 0;
-  return physicell_api::CreateStudyInitialConditions(
-      _fbb,
-      _cell_positions);
 }
 
 inline PlateDefaultsT *PlateDefaults::UnPack(const ::flatbuffers::resolver_function_t *_resolver) const {
@@ -3665,7 +3549,7 @@ inline ::flatbuffers::Offset<StudyRecordEntry> StudyRecordEntry::Pack(::flatbuff
 inline StudyT::StudyT(const StudyT &o)
       : protocol((o.protocol) ? new physicell_api::ProtocolT(*o.protocol) : nullptr),
         common((o.common) ? new physicell_api::StudyArmT(*o.common) : nullptr),
-        initial_conditions((o.initial_conditions) ? new physicell_api::StudyInitialConditionsT(*o.initial_conditions) : nullptr) {
+        initial_conditions((o.initial_conditions) ? new physicell_api::InitialConditionsT(*o.initial_conditions) : nullptr) {
   profiles.reserve(o.profiles.size());
   for (const auto &profiles_ : o.profiles) { profiles.emplace_back((profiles_) ? new physicell_api::YamlValueT(*profiles_) : nullptr); }
   plates.reserve(o.plates.size());
@@ -3702,7 +3586,7 @@ inline void Study::UnPackTo(StudyT *_o, const ::flatbuffers::resolver_function_t
   { auto _e = protocol(); if (_e) { if(_o->protocol) { _e->UnPackTo(_o->protocol.get(), _resolver); } else { _o->protocol = std::unique_ptr<physicell_api::ProtocolT>(_e->UnPack(_resolver)); } } else if (_o->protocol) { _o->protocol.reset(); } }
   { auto _e = common(); if (_e) { if(_o->common) { _e->UnPackTo(_o->common.get(), _resolver); } else { _o->common = std::unique_ptr<physicell_api::StudyArmT>(_e->UnPack(_resolver)); } } else if (_o->common) { _o->common.reset(); } }
   { auto _e = arms(); if (_e) { _o->arms.resize(_e->size()); for (::flatbuffers::uoffset_t _i = 0; _i < _e->size(); _i++) { if(_o->arms[_i]) { _e->Get(_i)->UnPackTo(_o->arms[_i].get(), _resolver); } else { _o->arms[_i] = std::unique_ptr<physicell_api::StudyArmEntryT>(_e->Get(_i)->UnPack(_resolver)); } } } else { _o->arms.resize(0); } }
-  { auto _e = initial_conditions(); if (_e) { if(_o->initial_conditions) { _e->UnPackTo(_o->initial_conditions.get(), _resolver); } else { _o->initial_conditions = std::unique_ptr<physicell_api::StudyInitialConditionsT>(_e->UnPack(_resolver)); } } else if (_o->initial_conditions) { _o->initial_conditions.reset(); } }
+  { auto _e = initial_conditions(); if (_e) { if(_o->initial_conditions) { _e->UnPackTo(_o->initial_conditions.get(), _resolver); } else { _o->initial_conditions = std::unique_ptr<physicell_api::InitialConditionsT>(_e->UnPack(_resolver)); } } else if (_o->initial_conditions) { _o->initial_conditions.reset(); } }
 }
 
 inline ::flatbuffers::Offset<Study> CreateStudy(::flatbuffers::FlatBufferBuilder &_fbb, const StudyT *_o, const ::flatbuffers::rehasher_function_t *_rehasher) {
@@ -3719,7 +3603,7 @@ inline ::flatbuffers::Offset<Study> Study::Pack(::flatbuffers::FlatBufferBuilder
   auto _protocol = _o->protocol ? physicell_api::CreateProtocol(_fbb, _o->protocol.get(), _rehasher) : 0;
   auto _common = _o->common ? physicell_api::CreateStudyArm(_fbb, _o->common.get(), _rehasher) : 0;
   auto _arms = _o->arms.size() ? _fbb.CreateVector<::flatbuffers::Offset<physicell_api::StudyArmEntry>> (_o->arms.size(), [](size_t i, _VectorArgs *__va) { return physicell_api::CreateStudyArmEntry(*__va->__fbb, __va->__o->arms[i].get(), __va->__rehasher); }, &_va ) : 0;
-  auto _initial_conditions = _o->initial_conditions ? physicell_api::CreateStudyInitialConditions(_fbb, _o->initial_conditions.get(), _rehasher) : 0;
+  auto _initial_conditions = _o->initial_conditions ? physicell_api::CreateInitialConditions(_fbb, _o->initial_conditions.get(), _rehasher) : 0;
   return physicell_api::CreateStudy(
       _fbb,
       _profiles,

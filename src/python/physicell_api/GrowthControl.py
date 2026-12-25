@@ -40,8 +40,8 @@ class GrowthControl(object):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(6))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
-            from physicell_api.PressureInhibition import PressureInhibition
-            obj = PressureInhibition()
+            from physicell_api.ResponseCurve import ResponseCurve
+            obj = ResponseCurve()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
@@ -51,8 +51,8 @@ class GrowthControl(object):
         o = flatbuffers.number_types.UOffsetTFlags.py_type(self._tab.Offset(8))
         if o != 0:
             x = self._tab.Indirect(o + self._tab.Pos)
-            from physicell_api.MinimumBiomass import MinimumBiomass
-            obj = MinimumBiomass()
+            from physicell_api.ResponseCurve import ResponseCurve
+            obj = ResponseCurve()
             obj.Init(self._tab.Bytes, x)
             return obj
         return None
@@ -87,9 +87,8 @@ def GrowthControlEnd(builder):
 def End(builder):
     return GrowthControlEnd(builder)
 
-import physicell_api.MinimumBiomass
 import physicell_api.MinimumSupply
-import physicell_api.PressureInhibition
+import physicell_api.ResponseCurve
 try:
     from typing import Optional
 except:
@@ -105,8 +104,8 @@ class GrowthControlT(object):
         biomass = None,
     ):
         self.nutrient = nutrient  # type: Optional[physicell_api.MinimumSupply.MinimumSupplyT]
-        self.crowding = crowding  # type: Optional[physicell_api.PressureInhibition.PressureInhibitionT]
-        self.biomass = biomass  # type: Optional[physicell_api.MinimumBiomass.MinimumBiomassT]
+        self.crowding = crowding  # type: Optional[physicell_api.ResponseCurve.ResponseCurveT]
+        self.biomass = biomass  # type: Optional[physicell_api.ResponseCurve.ResponseCurveT]
 
     @classmethod
     def InitFromBuf(cls, buf, pos):
@@ -132,9 +131,9 @@ class GrowthControlT(object):
         if growthControl.Nutrient() is not None:
             self.nutrient = physicell_api.MinimumSupply.MinimumSupplyT.InitFromObj(growthControl.Nutrient())
         if growthControl.Crowding() is not None:
-            self.crowding = physicell_api.PressureInhibition.PressureInhibitionT.InitFromObj(growthControl.Crowding())
+            self.crowding = physicell_api.ResponseCurve.ResponseCurveT.InitFromObj(growthControl.Crowding())
         if growthControl.Biomass() is not None:
-            self.biomass = physicell_api.MinimumBiomass.MinimumBiomassT.InitFromObj(growthControl.Biomass())
+            self.biomass = physicell_api.ResponseCurve.ResponseCurveT.InitFromObj(growthControl.Biomass())
 
     # GrowthControlT
     def Pack(self, builder):

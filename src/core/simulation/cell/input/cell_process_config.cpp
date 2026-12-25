@@ -91,7 +91,7 @@ void configure_secretion_and_interactions(Cell_Definition& cell, const physicell
         if (input->net_export_rate) secretion.net_export_rates[index] = *input->net_export_rate;
     }
 
-    const auto set_rates = [&](const Model_List<physicell_api::NamedRateT>& rates, std::vector<double>& destination,
+    const auto set_rates = [&](const Model_List<physicell_api::NamedValueT>& rates, std::vector<double>& destination,
                                const char* process, bool exclude_self = false) {
         for (const auto& rate : rates)
         {

@@ -79,13 +79,13 @@ table ATPCoupling {
 }
 
 table Biosynthesis {
-  stoichiometry:[BiomassStoichiometry];
+  stoichiometry:[SubstrateCoefficient];
   maintenance:[MaintenanceDemand] (preserve_empty);
   requested_biomass_rate:double = null;
   volume_per_biomass_fmol:double = null;
 }
 
-table BiomassStoichiometry {
+table SubstrateCoefficient {
   substrate:string;
   coefficient:double = null;
 }
@@ -115,20 +115,15 @@ table CarbonSpecies {
 
 table CarbonReaction {
   name:string;
-  inputs:[CarbonTerm];
-  outputs:[CarbonTerm];
+  inputs:[SubstrateCoefficient];
+  outputs:[SubstrateCoefficient];
   requested_rate:double = null;
-}
-
-table CarbonTerm {
-  substrate:string;
-  coefficient:double = null;
 }
 
 table GrowthControl {
   nutrient:MinimumSupply;
-  crowding:PressureInhibition;
-  biomass:MinimumBiomass;
+  crowding:ResponseCurve;
+  biomass:ResponseCurve;
 }
 
 table MinimumSupply {
@@ -138,12 +133,7 @@ table MinimumSupply {
   power:double = null;
 }
 
-table PressureInhibition {
-  half_response:double = null;
-  power:double = null;
-}
-
-table MinimumBiomass {
+table ResponseCurve {
   half_response:double = null;
   power:double = null;
 }
