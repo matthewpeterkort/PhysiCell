@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=../../python/physicell/schemas/model-v1.schema.json
 cell_rules:
   - protocol: CBHG
     version: 3.0

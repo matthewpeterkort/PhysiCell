@@ -1,16 +1,16 @@
 """Check that typed tissue inputs survive YAML round-tripping."""
 
+from pathlib import Path
 
 import yaml
-from physicell import (
-    Model,
-)
+from physicell import Model
 
-from examples.tumor_biology.model import tissue
+ROOT = Path(__file__).resolve().parents[3]
+MODEL = ROOT / "examples/tumor_biology/model.yaml"
 
 
 def test_typed_tissue_round_trip(tmp_path):
-    model = tissue()
+    model = Model.from_yaml(MODEL, input_root=ROOT)
     path = tmp_path / "tissue.yaml"
     path.write_text(model.to_yaml())
     restored = Model.from_yaml(path)
