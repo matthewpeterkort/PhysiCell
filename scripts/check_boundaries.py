@@ -100,14 +100,14 @@ def violations(graph, exceptions=EXCEPTIONS):
 
 
 def source_errors(graph, host, device, backend):
-    actual = Counter(s for s in (*host, *device) if s.startswith("src/"))
-    expected = {f"src/{key}" for key in graph if key.endswith(".cpp")}
+    actual = Counter(s for s in (*host, *device) if s.startswith("src/core/"))
+    expected = {f"src/core/{key}" for key in graph if key.endswith(".cpp")}
     other = "cuda" if backend == "sycl" else "sycl"
-    expected.discard(f"src/gpu/{other}/context.cpp")
+    expected.discard(f"src/core/gpu/{other}/context.cpp")
     for path in sorted(expected | actual.keys()):
         if actual[path] != int(path in expected):
             yield f"{path}: listed {actual[path]} times in the active Make source lists"
-        elif (path in device) != is_device_source(path.removeprefix("src/")):
+        elif (path in device) != is_device_source(path.removeprefix("src/core/")):
             yield f"{path}: wrong host/device compilation rule"
 
 
@@ -122,7 +122,7 @@ if __name__ == "__main__":
     parser.add_argument("--device", nargs="*", default=[])
     args = parser.parse_args()
     try:
-        project = includes(Path(__file__).resolve().parents[1] / "src")
+        project = includes(Path(__file__).resolve().parents[1] / "src/core")
         problems = list(violations(project))
         if args.backend:
             problems.extend(source_errors(project, args.host, args.device, args.backend))

@@ -4,7 +4,7 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-SRC = ROOT / "src"
+SRC = ROOT / "src/core"
 GPU = SRC / "gpu"
 BACKENDS = (GPU / "cuda", GPU / "sycl")
 PORTABLE_SOURCE = (SRC / "simulation", ROOT / "tests/cpp/components")
@@ -44,7 +44,7 @@ def test_gpu_boundaries():
                         if target and not target.is_relative_to(GPU):
                             violations.append(f"{location} GPU runtime depends on {name}")
                     elif SDK.match(name) or (target and any(target.is_relative_to(b) for b in BACKENDS)):
-                        violations.append(f"{location} vendor include {name} belongs in src/gpu")
+                        violations.append(f"{location} vendor include {name} belongs in src/core/gpu")
                 elif directory != GPU and (match := VENDOR.search(line.partition("//")[0])):
-                    violations.append(f"{location} vendor operation {match[0]} belongs in src/gpu")
+                    violations.append(f"{location} vendor operation {match[0]} belongs in src/core/gpu")
     assert not violations, "\n".join(violations)

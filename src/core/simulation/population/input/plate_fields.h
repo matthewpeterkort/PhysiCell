@@ -1,4 +1,4 @@
-// Generated from python/physicell/schemas/plates-v1.schema.json. Run scripts/generate_config_fields.py to update.
+// Generated from src/python/physicell/schemas/plates-v1.schema.json. Run scripts/generate_config_fields.py to update.
 #pragma once
 
 #include <array>

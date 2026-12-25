@@ -63,15 +63,15 @@ def test_mechanism_boundaries_survive_colocation(owner, target, message):
 
 @pytest.mark.parametrize("backend", ("cuda", "sycl"))
 def test_make_must_register_nested_sources_once(backend):
-    host = ["src/simulation/intracellular/input/read_network.cpp", "src/simulation/intracellular/setup/pack_network.cpp",
-            "src/simulation/mechanics/input/read.cpp", "src/simulation/field/setup/pack.cpp",
-            "src/simulation/field/host/mesh.cpp", "src/simulation/population/setup/population.cpp",
-            "src/simulation/cell/metabolism/setup/pack.cpp", "src/simulation/cell/rules/setup/pack.cpp"]
-    device = ["src/simulation/intracellular/population/advance.cpp", "src/simulation/mechanics/population/advance.cpp",
-              "src/simulation/field/device/diffusion/advance.cpp", "src/simulation/population/timestep.cpp",
-              f"src/gpu/{backend}/context.cpp"]
-    other = f"src/gpu/{'sycl' if backend == 'cuda' else 'cuda'}/context.cpp"
-    graph = {source.removeprefix("src/"): {} for source in (*host, *device, other)}
+    host = ["src/core/simulation/intracellular/input/read_network.cpp", "src/core/simulation/intracellular/setup/pack_network.cpp",
+            "src/core/simulation/mechanics/input/read.cpp", "src/core/simulation/field/setup/pack.cpp",
+            "src/core/simulation/field/host/mesh.cpp", "src/core/simulation/population/setup/population.cpp",
+            "src/core/simulation/cell/metabolism/setup/pack.cpp", "src/core/simulation/cell/rules/setup/pack.cpp"]
+    device = ["src/core/simulation/intracellular/population/advance.cpp", "src/core/simulation/mechanics/population/advance.cpp",
+              "src/core/simulation/field/device/diffusion/advance.cpp", "src/core/simulation/population/timestep.cpp",
+              f"src/core/gpu/{backend}/context.cpp"]
+    other = f"src/core/gpu/{'sycl' if backend == 'cuda' else 'cuda'}/context.cpp"
+    graph = {source.removeprefix("src/core/"): {} for source in (*host, *device, other)}
     assert not list(source_errors(graph, host, device, backend))
     for sources in ([], host * 2, host + [other]):
         assert list(source_errors(graph, sources, device, backend))

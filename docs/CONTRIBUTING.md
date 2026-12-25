@@ -12,7 +12,7 @@ make -j4 check-precision
 make check-analysis
 python -m pytest -m 'not gpu' --ignore=tests/python/integration/test_validation.py
 make tidy-unused
-ruff check python scripts tests examples
+ruff check src/python scripts tests examples
 python scripts/check_links.py
 ```
 
@@ -60,7 +60,8 @@ sbatch --partition=gpu --gpus=a40:1 scripts/arc/check_gpu.sbatch single
 For a CUDA change, paste the final `GPU_CHECK` line, suite mode and slot width into the PR. Only exit code zero passes. Pair the result with the exact tested source. On Linux reproduce the source hash with the same command as the script.
 
 ```sh
-find Makefile make src extensions -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
+find Makefile make pyproject.toml src -type f \
+    ! -path '*/__pycache__/*' ! -path '*.egg-info/*' ! -name '*.pyc' -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum
 ```
 
 ## Report a problem

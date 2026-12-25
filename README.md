@@ -10,12 +10,12 @@ This project implements a [subset of PhysiCell 1.14.2](docs/user-guide.md#model-
 
 ## Run a simulation on Linux
 
-The command-line simulator and `Model.simulate()` in Python use the same C++ engine. Kokkos lets both GPU backends share the [cell mechanics](src/simulation/mechanics/population/mechanics.h), [phenotype](src/simulation/population/phenotype/phenotype.h) and [diffusion](src/simulation/field/device/diffusion/advance.cpp) kernels. Choose a backend when building from source or [install the matching wheels](docs/user-guide.md#install) from CI.
+The command-line simulator and `Model.simulate()` in Python use the same C++ engine. Kokkos lets both GPU backends share the [cell mechanics](src/core/simulation/mechanics/population/mechanics.h), [phenotype](src/core/simulation/population/phenotype/phenotype.h) and [diffusion](src/core/simulation/field/device/diffusion/advance.cpp) kernels. Choose a backend when building from source or [install the matching wheels](docs/user-guide.md#install) from CI.
 
 | Linux target | Build the simulator | Build and install Python from source |
 | --- | --- | --- |
-| [NVIDIA CUDA](docs/user-guide.md#build-and-choose-a-precision) (default) | `make -j4` | `PHYSICELL_BACKEND=cuda python -m pip install . ./python/native` |
-| [Intel SYCL](docs/user-guide.md#intel-gpus-with-sycl) (experimental) | `make -j4 BACKEND=sycl` | `PHYSICELL_BACKEND=xpu python -m pip install . ./python/native` |
+| [NVIDIA CUDA](docs/user-guide.md#build-and-choose-a-precision) (default) | `make -j4` | `PHYSICELL_BACKEND=cuda python -m pip install . ./src/python/native` |
+| [Intel SYCL](docs/user-guide.md#intel-gpus-with-sycl) (experimental) | `make -j4 BACKEND=sycl` | `PHYSICELL_BACKEND=xpu python -m pip install . ./src/python/native` |
 
 The first native build fetches [Kokkos 5.3.1](https://github.com/kokkos/kokkos/releases/tag/5.3.1). After building the simulator, run the bundled model from the repository root.
 

@@ -6,7 +6,7 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "python" / "physicell"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src/python" / "physicell"))
 try:
     from _xml import convert as convert
     from _xml import xml_to_yaml

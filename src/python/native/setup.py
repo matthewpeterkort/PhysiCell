@@ -16,7 +16,7 @@ if sys.version_info >= (3, 11):
 else:
     import tomli as tomllib
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 with (ROOT / "pyproject.toml").open("rb") as metadata:
     version = tomllib.load(metadata)["project"]["version"]
 
@@ -66,7 +66,7 @@ setup(
     name=f"physicell-{backend}",
     version=version,
     description=f"Native {backend.upper()} backend for PhysiCell GPU",
-    long_description=(ROOT / "python" / "README.md").read_text(encoding="utf-8"),
+    long_description=(ROOT / "src/python" / "README.md").read_text(encoding="utf-8"),
     long_description_content_type="text/markdown",
     python_requires=">=3.10",
     install_requires=[f"physicell=={version}"] + (["intel-sycl-rt==2026.3.0"] if backend == "xpu" else []),

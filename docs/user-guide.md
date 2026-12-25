@@ -47,7 +47,7 @@ The simulator prints the selected SYCL device name at startup. The default requi
 To build the Python binding in a virtual environment, use the same oneAPI environment and install Python development headers. Keep the oneAPI runtime available when importing the extension.
 
 ```sh
-PHYSICELL_BACKEND=xpu python -m pip install . ./python/native
+PHYSICELL_BACKEND=xpu python -m pip install . ./src/python/native
 ```
 
 Use `Model.simulate()` as in the [Python interface](#python-interface). The Python package calls this backend XPU. The Makefile calls its programming model SYCL. Rebuild with `BACKEND=sycl` when switching the CLI back from CUDA. The SYCL build uses its own directory under `build/sycl/`.
@@ -152,7 +152,7 @@ The native wheels target Linux x86-64, glibc 2.39 or newer and CPython 3.10 or n
 To build from the repository instead, install the [CUDA prerequisites](#build-and-choose-a-precision) and Python development headers, or follow the [Intel build instructions](#intel-gpus-with-sycl). For CUDA, run the following from the repository root.
 
 ```sh
-PHYSICELL_BACKEND=cuda .venv/bin/python -m pip install . ./python/native
+PHYSICELL_BACKEND=cuda .venv/bin/python -m pip install . ./src/python/native
 ```
 
 ### Select a GPU backend

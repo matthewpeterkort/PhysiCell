@@ -23,8 +23,8 @@ def test_generated_records_are_current():
 def generator(tmp_path):
     (tmp_path / "scripts").mkdir()
     shutil.copy(ROOT / SCRIPT, tmp_path / SCRIPT)
-    package = tmp_path / "python/physicell"
-    shutil.copytree(ROOT / "python/physicell", package, ignore=shutil.ignore_patterns("__pycache__"))
+    package = tmp_path / "src/python/physicell"
+    shutil.copytree(ROOT / "src/python/physicell", package, ignore=shutil.ignore_patterns("__pycache__"))
     return [sys.executable, tmp_path / SCRIPT], package
 
 
