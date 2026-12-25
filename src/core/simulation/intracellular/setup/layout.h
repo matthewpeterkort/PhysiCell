@@ -35,15 +35,15 @@ struct Chemistry_Layout
         };
         include(program.profiles);
         include(program.species);
-        include(program.reactions);
-        include(program.terms);
+        include(program.reactions());
+        include(program.terms());
         include(program.regulators);
         include(program.partition_shares);
         include(program.lesion_classes);
         include(program.repairs);
         include(program.loci);
         pool_bytes = bytes(program.pool_names.size(), sizeof(BioFVM::real));
-        flux_bytes = bytes(program.flux_names.size(), sizeof(BioFVM::chemical_flux));
+        flux_bytes = bytes(program.flux_names().size(), sizeof(BioFVM::chemical_flux));
         std::ostringstream rows;
         std::size_t type = 0;
         for (const auto& profile : program.profiles)
@@ -64,11 +64,11 @@ struct Chemistry_Layout
             rows << ",\"consumers\":[";
             for (unsigned int r = 0; r < profile.reaction_count; ++r)
             {
-                const auto& reaction = program.reactions[profile.reaction_first + r];
+                const auto& reaction = program.reactions()[profile.reaction_first + r];
                 if (r) rows << ',';
                 rows << "{\"redistribute\":" << reaction.redistribute << ",\"reactants\":[";
                 for (auto j = reaction.first; j < reaction.products; ++j)
-                    rows << (j == reaction.first ? "" : ",") << program.terms[j].species.value;
+                    rows << (j == reaction.first ? "" : ",") << program.terms()[j].species.value;
                 rows << "]}";
             }
             rows << "]}";

@@ -226,18 +226,18 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
     if (!chemistry.profiles.empty())
     {
         p.chemical_pool_names = chemistry.pool_names;
-        p.chemical_flux_names = chemistry.flux_names;
+        p.chemical_flux_names = chemistry.flux_names();
         p.production_variation_targets = chemistry.variation_targets;
         p.chemical_profiles.upload(chemistry.profiles);
         if (chemistry.tracks_forks || chemistry.tracks_mitosis)
             p.fork_profiles = chemistry.profiles;
         p.chemical_species_records.upload(chemistry.species);
-        p.chemical_reactions.upload(chemistry.reactions);
+        p.chemical_reactions.upload(chemistry.reactions());
         p.chemical_regulators.upload(chemistry.regulators);
-        p.chemical_terms.upload(chemistry.terms);
+        p.chemical_terms.upload(chemistry.terms());
         p.chemical_partition_shares.upload(chemistry.partition_shares);
         const auto width = static_cast<unsigned int>(p.chemical_pool_names.size());
-        const auto flux_width = static_cast<unsigned int>(chemistry.flux_names.size());
+        const auto flux_width = static_cast<unsigned int>(chemistry.flux_names().size());
         view.chemistry = {p.chemical_profiles.data(), p.chemical_species_records.data(), p.chemical_reactions.data(),
                           p.chemical_terms.data(), width ? columns.allocate<real>(slots, false, width) : nullptr,
                           chemistry.replicates ? columns.allocate<replication_state>(slots) : nullptr, width,
@@ -268,8 +268,8 @@ static void prepare_columns(gpu_resident_cells& p, resident_view& view, const Po
         if (!p.locus_names.empty())
         {
             p.loci.upload(chemistry.loci);
-            view.chemistry.chromatin.allocate(columns, slots, p.loci.data(),
-                                             static_cast<unsigned int>(p.locus_names.size()));
+            view.chemistry.persistent.chromatin.allocate(columns, slots, p.loci.data(),
+                                                        static_cast<unsigned int>(p.locus_names.size()));
         }
         view.chemistry.partition_shares = p.chemical_partition_shares.data();
         if (chemistry.tracks_labels)

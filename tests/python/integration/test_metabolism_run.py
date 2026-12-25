@@ -79,6 +79,7 @@ def test_oxygen_switch_closes_glucose_and_lactate_budgets(tmp_path):
         assert lactate_gain == pytest.approx(DT * release, abs=5e-6)
         memory.append(frame.cell_column("hypoxia_memory").item())
         yields.append(release / uptake)
+        assert yields[-1] == pytest.approx(0.5 + prior.cell_column("hypoxia_memory").item())
         prior = frame
     assert 0 < memory[0] < memory[1]
     assert 0 < memory[3] < memory[2] < memory[1]

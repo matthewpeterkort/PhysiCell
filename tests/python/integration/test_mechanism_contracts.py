@@ -1,20 +1,22 @@
 """Native preparation, resource accounting and stable-ID lifecycle contracts."""
 
-from copy import deepcopy
 from math import exp
 
 import physicell_api as api
 import pytest
 from mechanism_cases import (
     DT,
+    add_product,
     assert_column,
     assert_same_observations,
     by_id,
+    composed_model,
+    explicit_model,
     frames,
     lifecycle_model,
-    limited_resource,
     one_voxel,
     run_yaml,
+    schema_witnesses,
 )
 from physicell import Snapshot, composition
 
@@ -25,13 +27,6 @@ POOL = "chemical_pool_marker"
 REVERSIBLE = "chromatin_reversible_site"
 PERSISTENT = "chromatin_persistent_site"
 ACCESSIBLE = "chromatin_accessible_site"
-
-
-def add_product(model):
-    product = deepcopy(composition.require_substrate(model, "glucose"))
-    product.name = "product"
-    product.initialCondition = 0
-    composition.add_named(model.to_object().microenvironmentSetup.substrates, product)
 
 
 def rule(model, directory, cell, signal):
@@ -73,29 +68,16 @@ def test_inherit_replace_or_clear_metabolism(tmp_path, validate_input):
     validate_input(model, "missing required field uptake")
 
 
-def composed_model():
-    model = limited_resource()
-    add_product(model)
-    cell = composition.require_cell(model, "HCT116")
-    cell.phenotype.intracellularChemistry = api.IntracellularChemistry()
-    composition.extend_chemistry(model, cell, species=[api.IntracellularSpecies(name="A", initialFmol=2)])
-    composition.require_species(cell, "A", compartment="cell")
-    composition.extend_chemistry(
-        model, cell, species=[api.IntracellularSpecies(name="B", initialFmol=0)],
-        reactions=[api.IntracellularReaction(
-            name="transfer", law="constant", rate=1,
-            reactants=[api.NumberEntry(key="A", value=1)], products=[api.NumberEntry(key="B", value=1)],
-        )],
-    )
-    composition.add_conversion(model, cell, api.Conversion(
-        substrate="glucose", product="product", yieldPerUptake=1.5
-    ))
-    return model
-
-
 @pytest.mark.native
 def test_composed_inputs(validate_input):
     validate_input(composed_model())
+    validate_input(explicit_model())
+
+
+@pytest.mark.native
+def test_schema_witnesses(validate_input):
+    for source in schema_witnesses():
+        validate_input(source)
 
 
 @pytest.mark.gpu
@@ -195,3 +177,72 @@ def test_release_requires_same_step_consumption(validate_input):
         atp_linked_fraction=0.7, leak_fraction=0.2, glycolytic_atp_per_lactate=1,
     )
     validate_input(model, "ATP accounting requires release of product")
+
+
+def type_change_model():
+    model = lifecycle_model()
+    # A certain first-step transformation retires the survivor's only locus.
+    definitions = model.settings["cell_definitions"]
+    definitions[2]["phenotype"]["cell_transformations"] = {
+        "transformation_rates": [{"name": "inserted", "value": 1 / DT}]
+    }
+    return model
+
+
+@pytest.mark.native
+def test_type_change_inputs(validate_input):
+    validate_input(type_change_model())
+
+
+@pytest.mark.gpu
+@pytest.mark.usefixtures("native_extension")
+def test_type_change_retires_locus_by_id(tmp_path):
+    model = type_change_model()
+    run = model.simulate(output_dir=tmp_path / "python", snapshots=True, snapshot_format="compact", cell_capacity=8)
+    saved = frames(run.directory)
+    assert_same_observations(frames(run_yaml(model, tmp_path, "legacy")), saved, ["cell_type", REVERSIBLE, PERSISTENT])
+    assert by_id(Snapshot(run.directory / "initial.json"), PERSISTENT)[2] == pytest.approx(0.2)
+    assert by_id(saved[DT], "cell_type")[2] == 3
+    assert by_id(saved[DT], REVERSIBLE)[2] == 0
+    assert by_id(saved[DT], PERSISTENT)[2] == 0
+    assert by_id(saved[DT], ACCESSIBLE)[2] == 1
+
+
+def opening_products_model():
+    model = composed_model()
+    model.duration = DT
+    cell = composition.require_cell(model, "HCT116")
+    composition.extend_chemistry(
+        model, cell, species=[api.IntracellularSpecies(name="C", initialFmol=0)],
+        reactions=[api.IntracellularReaction(
+            name="second", law="constant", rate=1,
+            reactants=[api.NumberEntry(key="B", value=1)], products=[api.NumberEntry(key="C", value=1)],
+        )],
+    )
+    return model
+
+
+@pytest.mark.native
+def test_opening_products_inputs(validate_input):
+    validate_input(opening_products_model())
+
+
+@pytest.mark.gpu
+@pytest.mark.usefixtures("native_extension")
+def test_exhausted_source_and_opening_products_both_readers(tmp_path):
+    model = opening_products_model()
+    run = model.simulate(output_dir=tmp_path / "python", snapshots=True, snapshot_format="compact", cell_capacity=8)
+    saved = frames(run.directory)
+    pools = ["chemical_pool_A", "chemical_pool_B", "chemical_pool_C"]
+    assert_same_observations(frames(run_yaml(model, tmp_path)), saved, [UPTAKE, RELEASE, *pools])
+    opening = [2.0, 0.0, 0.0]
+    for step in (1, 2):
+        frame = saved[step * DT]
+        first, second = min(DT, opening[0]), min(DT, opening[1])
+        opening = [opening[0] - first, opening[1] + first - second, opening[2] + second]
+        for pool, amount in zip(pools, opening, strict=True):
+            assert_column(frame, pool, "fmol", {0: amount, 1: amount})
+        rate = 1 / DT if step == 1 else 0
+        assert_column(frame, UPTAKE, "fmol/min", {0: rate, 1: rate})
+        assert_column(frame, RELEASE, "fmol/min", {0: 1.5 * rate, 1: 1.5 * rate})
+        assert frame.substrate("product").item() * frame.mesh.voxel_volume / 1000 == pytest.approx(3)

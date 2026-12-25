@@ -28,7 +28,7 @@ runs:
         PRECISION: ${{ inputs.precision }}
       run: |
         docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/workspace" \
-          physicell-ci:cuda make -j2 check-models PRECISION="$PRECISION" SLOT_BITS=32 \
+          physicell-ci:cuda make -j2 check-native-contracts PRECISION="$PRECISION" SLOT_BITS=32 \
           KOKKOS_ARCH=AMPERE80 CXX="ccache g++" NVCC="ccache nvcc" \
           CXXFLAGS="-O3 -std=c++20" \
           NVCC_FLAGS="-O3 -std=c++20 -gencode=arch=compute_80,code=sm_80 -gencode=arch=compute_86,code=sm_86"
@@ -37,6 +37,6 @@ runs:
       shell: bash
       run: |
         docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/workspace" \
-          physicell-ci:cuda make -j2 check-models PRECISION=fp64 SLOT_BITS=64 \
+          physicell-ci:cuda make -j2 check-native-contracts PRECISION=fp64 SLOT_BITS=64 \
           KOKKOS_ARCH=AMPERE80 CXX="ccache g++" NVCC="ccache nvcc" \
           CXXFLAGS="-O3 -std=c++20" NVCC_FLAGS="-O3 -std=c++20 -arch=sm_80"

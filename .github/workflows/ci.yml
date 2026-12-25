@@ -21,6 +21,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           submodules: true
+          fetch-depth: 0
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
@@ -42,10 +43,12 @@ jobs:
         run: |
           compiler=$(scripts/install_flatc.sh)
           echo "FLATC=$compiler" >> "$GITHUB_ENV"
-      - name: Python tests and lint
+      - name: Check package architecture and generated bindings
         run: |
-          make lint
-          python -m pytest -m 'not gpu' --ignore=tests/python/integration/test_validation.py
+          make check-includes BACKEND=sycl
+          make check-boundaries lint BACKEND=cuda
+      - name: Run Python tests with the native schema reader
+        run: PHYSICELL_SCHEMA_READER="$PWD/build/fp32/schema_reader" python -m pytest -m 'not gpu' --ignore=tests/python/integration/test_validation.py
       - name: C++ unused code and move safety
         run: make -j3 tidy-unused
       - name: Documentation checks

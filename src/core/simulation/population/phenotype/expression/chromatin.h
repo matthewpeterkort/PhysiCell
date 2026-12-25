@@ -12,8 +12,8 @@ KOKKOS_INLINE_FUNCTION void advance_chromatin(const resident_chemistry& chemistr
 {
     for (auto i = profile.locus_first; i < profile.locus_end; ++i)
     {
-        const auto& locus = chemistry.chromatin.loci[i];
-        auto& occupancy = chemistry.chromatin.row(slot)[locus.column];
+        const auto& locus = chemistry.persistent.chromatin.parameters()[i];
+        auto& occupancy = chemistry.persistent.chromatin.row(slot)[locus.column];
         real coverage{};
         const auto target = chemistry.round_parameters(slot, profile).target;
         if (target > 0)

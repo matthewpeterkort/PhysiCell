@@ -298,6 +298,49 @@ This changes earlier mixed runs where enabling synthesis or counting redistribut
 
 [Resident chromatin](../src/core/simulation/intracellular/state/chromatin.h) preserves dimensionless reversible and persistent occupancy through division and resets first-pass coverage for the new round. Relocation and restart preserve all three values. Type changes retain common locus names, clear retired names and seed new names from the destination. [Snapshot declarations](../src/core/io/snapshot/observations.h) pair labels with accessors for metabolic fluxes, hypoxia memory and occupancy. Accessible occupancy is derived. Coverage stays in the checkpoint.
 
+### Extending the contracts
+
+Run `make check-boundaries` when adding a system. It checks the package structure, runs both schema readers and verifies that pytest collects both paths for model validation. Run `make check-native-contracts` with the native toolchain to execute those validation cases. CI also checks source registration with `make check-includes BACKEND=sycl`.
+
+| Rule | What to do |
+| --- | --- |
+| PC001 | Mark model validation tests `@pytest.mark.native` and call `validate_input(model)` for both YAML and FlatBuffers. |
+| PC002 | Append optional [schema fields](../src/schema/README.md#schema-checks), regenerate both bindings and supply a model that exercises each new field. |
+| PC003 | Supply nonzero kinetic defaults in experiment inputs. |
+| PC203 | Keep the existing timestep and transport phases in order, with one call per phase. |
+| PC301 | Use generated `physicell_api` records and test public composition functions. |
+| PC302 | Read, write and run models through `Model`. |
+| PC401 | Give new persistent cell data a separate `resident_*` owner. |
+| PC402 | Delegate each change, checkpoint and snapshot to that owner. |
+| PC403 | Register snapshot column names, units and values together in [observations.h](../src/core/io/snapshot/observations.h). |
+| PC501 | Respect include boundaries. Keep backend operations in GPU code and configuration on the host. |
+| PC502 | Keep file and console I/O out of device code. |
+| PC503 | Use portable device math and `cell_slot` for cell indices. |
+| PC601 | Remove obsolete [legacy exceptions](../scripts/architecture_legacy.json). Never add or copy one. |
+| PC701 | Put each schema directly in `src/schema/` and include it from `model.fbs` or a schema it includes. |
+| PC702 | List each core C++ source once in the right host or device list in [engine.mk](../make/engine.mk). |
+| PC703 | Read source models as YAML and run artifacts as binary `model.bin` files. |
+
+For example, an immune system can prepare inputs in `simulation/immune/input/` and `setup/`, run local equations in `device/` and schedule kernels in `population/`. These directory names apply across systems. Keep Python composition functions on generated records. [Model](../src/python/physicell/model.py) handles YAML and binary output, [messages.py](../src/python/physicell/messages.py) translates field names and [runner.py](../src/python/physicell/runner.py) selects the backend.
+
+For independent per-cell history, define a type such as `resident_immune` in a separate header under `simulation/immune/state/`. Add `resident_immune immune;` by value to `resident_view` in [state.h](../src/core/simulation/population/state.h). The checker finds new owners from these declarations. Keep the following calls in the shared files under `simulation/population/`.
+
+| Call on the owner | Shared file |
+| --- | --- |
+| `allocate` | `storage/column_setup.h` |
+| `seed` | Both `lifecycle/seeding/initialize.cpp` and `storage/columns.h` for later insertions |
+| `divide` or `inherit` | `lifecycle/division/daughter.h` |
+| `relocate` | `lifecycle/removal/relocate.h` |
+| `change_type` | `phenotype/cycle/type_change.h` |
+| `checkpoint` | `output/restart/checkpoint.cpp` |
+| `capture` | `output/capture/snapshot.cpp` |
+
+If capture needs its own data, add a matching typed member such as `resident_immune_snapshot immune;` to `resident_snapshot`. Register an observation family once in the shared plan and supply [sentinel values](../tests/cpp/test_snapshot_ids.cpp) for every column. The source check counts calls. Test the actual values through division, relocation and restart by stable ID.
+
+Chemistry uses its existing [chemistry_owners](../src/core/simulation/intracellular/state/owners.h) list, C++20 signature checks and [lifecycle fixtures](../tests/cpp/test_checkpoint_archive.cpp). Keep reaction creation in [Reaction_Builder](../src/core/simulation/intracellular/setup/reaction_builder.h) and release timing in the [producer table](../src/core/simulation/cell/metabolism/setup/producers.h). PC203 checks only the shared scheduler order. Exercise allocation and release amounts in mechanism tests.
+
+Each legacy exception covers one occurrence in a particular record or function. Delete the matching entry when migrating storage or output. Local checks compare against HEAD and pull requests compare against the target branch.
+
 ### Diagnostics
 
 - `PHYSICELL_REPORT_PHASE_TIMES=1` reports startup, capture, writer waits and drain times. It also records per-device work, selected scratch allocations, the budget for growth and page usage. Device mapping totals exclude small tables, local scratch and the GPU context. Concurrent intervals can overlap.

@@ -118,15 +118,12 @@ static void pack_reactions(Reaction_Builder& builder, const Protein_Packing& pro
     }
 }
 
-std::vector<std::string> pack_cell_reactions(BioFVM::chemistry_program& program, const Chemistry_Inputs& inputs,
-                                              const Cell_Definition& definition, BioFVM::chemical_profile& profile)
+void pack_cell_reactions(Reaction_Builder& builder, const Cell_Definition& definition, BioFVM::chemical_profile& profile)
 {
-    auto proteins = prepare_protein_synthesis(program, inputs, definition, profile);
-    Reaction_Builder builder{program, inputs};
+    auto proteins = prepare_protein_synthesis(builder.program, builder.inputs, definition, profile);
     pack_reactions(builder, proteins);
     append_protein_reactions(builder, proteins, profile);
-    pack_gene_expression(builder, profile);
-    pack_chromatin(builder, profile);
-    return std::move(builder.names);
+    builder.pack_gene_expression(profile);
+    builder.pack_chromatin(profile);
 }
 }

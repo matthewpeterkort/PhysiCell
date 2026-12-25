@@ -71,6 +71,7 @@ def test_never_retry_failed_simulation_on_another_gpu(load, tmp_path):
     load.return_value.simulate_flatbuffer.assert_called_once()
 
 
+@pytest.mark.native_binary
 def test_native_validation_does_not_require_visible_gpu(load):
     model = Model(settings={"overall": {"max_time": 1}})
     model.validate()
