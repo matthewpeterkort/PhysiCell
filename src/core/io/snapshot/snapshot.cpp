@@ -65,6 +65,7 @@
 ###############################################################################
 */
 
+#include "io/snapshot/observations.h"
 #include "snapshot_cells.h"
 #include "simulation/population/snapshot.h"
 #include "binary_file.h"
@@ -291,8 +292,11 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     add("damage", "none", 1);
     add("damage_rate", "1/min", 1, true);
     add("damage_repair_rate", "1/min", 1, true);
-    for (const auto& column : snapshot.metabolic_columns)
-        add(column.name(field.density_names[column.substrate]), "fmol/min", 1);
+    const Snapshot_Observations observations{snapshot};
+    const auto label = [&](auto name, const char* units, auto) {
+        add(name(field.density_names), units, 1, projected);
+    };
+    observations.metabolic_fluxes(label);
     if (!snapshot.membrane_release.empty())
         for (const auto& column : snapshot.metabolic_columns)
             if (column.direction == metabolic_direction::consumption)
@@ -315,12 +319,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
     }
     for (const auto& column : snapshot.lesion_columns)
         add(column, column.starts_with("repair_carrier_") ? "fmol" : "lesions", 1);
-    for (const auto& locus : snapshot.locus_names)
-    {
-        add("chromatin_accessible_" + locus, "none", 1);
-        add("chromatin_reversible_" + locus, "none", 1);
-        add("chromatin_persistent_" + locus, "none", 1);
-    }
+    observations.chromatin(label);
     for (const auto& target : snapshot.production_variation_targets)
     {
         if (target.transcript_column != no_chemical_index)
@@ -457,8 +456,7 @@ void save_snapshot(const std::string& base, const std::string& mesh_path, const 
         add("biomass_maintenance_satisfied", "none", 1);
         add("biomass_maintenance_shortfall", "fmol/min", 1);
     }
-    if (snapshot.tracks_hypoxia)
-        add("hypoxia_memory", "none", 1);
+    observations.hypoxia(label);
     if (snapshot.tracks_plate)
     {
         add("plate_gap_um", "micron", 1);

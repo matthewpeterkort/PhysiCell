@@ -64,6 +64,13 @@ def lifecycle_model():
             phenotype["intracellular_chemistry"]["reactions"] = [
                 dict(name="label", law="constant", products={"marker": 1}, rate=1, external=True)
             ]
+            # Neutral output isolates occupancy inheritance from marker production.
+            phenotype["intracellular_chemistry"]["chromatin"] = [dict(
+                name="site", transcription=["label"], initial_accessible=0.5,
+                initial_reversible=0.3, initial_persistent=0.2,
+                write_per_min=0, lock_per_min=0, reopen_per_min=1, erase_per_min=0,
+                accessible_output=1, reversible_output=1, persistent_output=1, maintenance=1,
+            )]
             phenotype["metabolism"]["uptake"][0]["hypoxic_uptake_factor"] = 2
             phenotype["cycle"] = dict(code=5, phase_durations=[dict(index=0, fixed_duration=True, value=1.25)])
         if i:

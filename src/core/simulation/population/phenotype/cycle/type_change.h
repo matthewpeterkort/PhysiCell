@@ -16,6 +16,7 @@ static KOKKOS_FUNCTION void resident_change_type(const resident_view& view, cell
             if (!view.conserved_custom[i])
                 values[i] = defaults[i];
     }
+    view.chemistry.chromatin.change_type(slot, view.chemistry.profiles, cell.type, index);
     cell.type = index;
     if (view.extrusion) view.extrusion[slot].change_type(view.plate_types[index].extrusion);
     view.adjust_footprint(slot);

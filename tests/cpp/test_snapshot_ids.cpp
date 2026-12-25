@@ -1,3 +1,4 @@
+#include "io/snapshot/observations.h"
 #include "io/snapshot/snapshot_cells.h"
 #include "simulation/population/snapshot.h"
 #include "io/snapshot/snapshot_projection.h"
@@ -11,6 +12,7 @@
 #include <fstream>
 #include <limits>
 #include <string>
+#include <tuple>
 
 TEST(SnapshotIds, TypedPayloadPreservesIdsBeyondFloatingPointPrecision)
 {
@@ -59,4 +61,37 @@ TEST(SnapshotIds, TypedPayloadPreservesIdsBeyondFloatingPointPrecision)
     EXPECT_TRUE(small_files.attack_targets.empty() && small_files.attack_target_count == 0);
 
     std::filesystem::remove_all(directory);
+}
+
+TEST(SnapshotObservations, LabelsMatchDistinctSecondRowValues)
+{
+    using namespace BioFVM;
+    resident_snapshot snapshot{};
+    snapshot.metabolic_columns = {{1, 1, metabolic_direction::release}, {0, 1, metabolic_direction::uptake}};
+    snapshot.metabolic_rates = {1, 2, 3, 4};
+    snapshot.locus_names = {"site"};
+    snapshot.chromatin = {{}, {.25, .125, .5}};
+    snapshot.tracks_hypoxia = true;
+    snapshot.hypoxia_memory = {0, .75};
+    const PhysiCell::Snapshot_Observations observations{snapshot};
+    const std::vector<std::string> fields{"A", "B"};
+    using Column = std::tuple<std::string, std::string, real>;
+    std::vector<Column> columns;
+    const auto collect = [&](auto name, const char* units, auto read) {
+        columns.emplace_back(name(fields), units, read(1));
+    };
+    observations.metabolic_fluxes(collect);
+    observations.chromatin(collect);
+    observations.hypoxia(collect);
+    EXPECT_EQ(columns, (std::vector<Column>{{"metabolic_release_B", "fmol/min", 3},
+        {"metabolic_uptake_A", "fmol/min", 4}, {"chromatin_accessible_site", "none", .625},
+        {"chromatin_reversible_site", "none", .25}, {"chromatin_persistent_site", "none", .125},
+        {"hypoxia_memory", "none", .75}}));
+    columns.clear();
+    snapshot.tracks_hypoxia = false;
+    snapshot.metabolic_rates.clear();
+    observations.hypoxia(collect);
+    observations.metabolic_fluxes(collect);
+    ASSERT_EQ(columns.size(), 2);
+    EXPECT_EQ(std::get<2>(columns[0]), 0);
 }

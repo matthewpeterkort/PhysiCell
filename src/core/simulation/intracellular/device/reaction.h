@@ -28,7 +28,7 @@ struct chemical_reaction
     bool structural{};
     unsigned int generation = no_chemical_index;
     production_variation_parameters variation{};
-    bool counted{};
+    bool counted{}, redistribute{};
     unsigned int count_key{};
     unsigned int locus = no_chemical_index;
 };

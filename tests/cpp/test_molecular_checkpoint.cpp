@@ -1,3 +1,5 @@
+#include "simulation/intracellular/setup/allocation.h"
+#include "simulation/intracellular/setup/layout.h"
 #include "simulation/cell/replication/repair/damage.h"
 #include "simulation/cell/replication/repair/lesions.h"
 #include "simulation/cell/fate/checkpoints/entry.h"
@@ -1977,4 +1979,57 @@ TEST(ReactionPrimitives, ConservedProductsPreserveBothSupplyPolicies)
                 EXPECT_NEAR(row.remaining[0] + row.remaining[2] + row.remaining[3], 1, 1e-6);
                 EXPECT_NEAR(row.remaining[1] + row.remaining[3], available, 1e-6);
             }
+}
+
+TEST(ReactionAllocation, OnlySharedOpeningResourcesPropagateRedistribution)
+{
+    using primitives::AllocationPolicy;
+    enum class Extra { none, translation, counted, connected };
+    for (auto extra : {Extra::none, Extra::translation, Extra::counted, Extra::connected})
+    {
+        chemistry_program chemistry;
+        auto& profile = chemistry.profiles.emplace_back();
+        profile.species_count = 5;
+        // Two unit requests for A. Only the first requires scarce B.
+        chemistry.terms = {{0, 1}, {1, 1}, {0, 1}};
+        chemistry.reactions = {
+            {.first = 0, .products = 2, .end = 2, .law = chemical_rate::constant, .rate = 1},
+            {.first = 2, .products = 3, .end = 3, .law = chemical_rate::constant, .rate = 1}};
+        if (extra == Extra::translation || extra == Extra::connected)
+        {
+            profile.synthesis = {.energy = 2, .spent = 3, .amino = extra == Extra::connected ? 1u : 4u,
+                                 .reference_volume = 1, .capacity = 1};
+            chemistry.terms.push_back({profile.synthesis.amino, 1});
+            chemistry.terms.push_back({2, 1});
+            chemistry.reactions.push_back({.first = 3, .products = 5, .end = 5, .law = chemical_rate::constant,
+                .rate = extra == Extra::connected ? real(0) : real(1), .action = production_action::synthesis,
+                .residues = 1});
+        }
+        if (extra == Extra::counted)
+        {
+            profile.synthesis.counted = true;
+            chemistry.terms.push_back({4, 1});
+            chemistry.reactions.push_back({.first = 3, .products = 3, .end = 4, .law = chemical_rate::constant,
+                .rate = real(5 / molecules_per_fmol), .action = production_action::transcription, .counted = true});
+        }
+        profile.reaction_count = chemistry.reactions.size();
+        PhysiCell::chemistry_setup::resolve_allocation(chemistry, profile);
+        const bool connected = extra == Extra::connected;
+        EXPECT_EQ(profile.allocation, connected ? AllocationPolicy::redistribute :
+                  extra == Extra::none ? AllocationPolicy::proportional : AllocationPolicy::mixed);
+        std::array<real, 21> data{1, real(0.1), 1, 0, 1};
+        auto w = chemical_workspace::row(data.data(), 5, profile.reaction_count, profile.synthesis.counted);
+        reaction_batch batch{chemistry.reactions.data(), chemistry.terms.data(), profile.reaction_count,
+                             5, {}, profile.allocation};
+        synthesis_step step;
+        ASSERT_TRUE(step.allocate(batch, w, profile.synthesis, {w.opening, 1}, nullptr, 1, 1, 0));
+        ASSERT_TRUE(step.products(batch, w, profile.synthesis));
+        EXPECT_NEAR(w.requests[0], 0.1, 1e-6);
+        EXPECT_NEAR(w.requests[1], connected ? 0.9 : 0.5, 1e-6);
+        EXPECT_NEAR(w.remaining[0], connected ? 0 : 0.4, 1e-6);
+        EXPECT_NEAR(w.remaining[1], 0, 1e-6);
+        if (extra == Extra::translation) EXPECT_EQ(w.requests[2], 1);
+        if (profile.allocation == AllocationPolicy::mixed)
+            EXPECT_NE(PhysiCell::Chemistry_Layout(chemistry).profiles.find("\"allocation\":\"mixed\""), std::string::npos);
+    }
 }

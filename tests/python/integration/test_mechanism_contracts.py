@@ -22,6 +22,9 @@ UPTAKE = "metabolic_uptake_glucose"
 RELEASE = "metabolic_release_product"
 MEMORY = "hypoxia_memory"
 POOL = "chemical_pool_marker"
+REVERSIBLE = "chromatin_reversible_site"
+PERSISTENT = "chromatin_persistent_site"
+ACCESSIBLE = "chromatin_accessible_site"
 
 
 def add_product(model):
@@ -135,12 +138,14 @@ def test_compaction_reuse_restart_and_division(tmp_path, layout):
     options = dict(snapshots=True, snapshot_format=layout, cell_capacity=8)
     run = model.simulate(output_dir=tmp_path / "original", checkpoint_interval=1, **options)
     initial = Snapshot(run.directory / "initial.json")
+    assert_column(initial, REVERSIBLE, "none", {0: 0, 1: 0, 2: 0.3, 3: 0})
     assert_column(initial, MEMORY, "none", {0: 0.1, 1: 0.4, 2: 0.9, 3: 0.4})
     assert_column(initial, POOL, "fmol", {0: 1, 1: 4, 2: 9, 3: 4})
     assert_column(initial, UPTAKE, "fmol/min", dict.fromkeys(range(4), 0))
     saved = frames(run.directory)
     moved = saved[DT]
     assert moved.cell_column("ID").tolist() == [0, 2]
+    assert_column(moved, REVERSIBLE, "none", {0: 0, 2: 0.3 * exp(-DT)})
     assert_column(moved, POOL, "fmol", {0: 1, 2: 9 + DT})
     assert_column(moved, MEMORY, "none", {0: 0.1 * exp(-DT), 2: 0.9 * exp(-DT)})
     assert_column(moved, UPTAKE, "fmol/min", {0: 1 / 1.092, 2: 3 * 1.9 / 1.092})
@@ -149,6 +154,10 @@ def test_compaction_reuse_restart_and_division(tmp_path, layout):
     divided = saved[1.25]
     share = (9 + divided.simulation_time) / 2
     assert_column(divided, POOL, "fmol", {0: 1, 2: share, 4: 2, 5: share})
+    reversible = 0.3 * exp(-1.25)
+    assert_column(divided, REVERSIBLE, "none", {0: 0, 2: reversible, 4: 0, 5: reversible})
+    assert_column(divided, PERSISTENT, "none", {0: 0, 2: 0.2, 4: 0, 5: 0.2})
+    assert_column(divided, ACCESSIBLE, "none", {0: 1, 2: 0.8 - reversible, 4: 1, 5: 0.8 - reversible})
     memory = by_id(divided, MEMORY)
     assert memory[2] == memory[5] == pytest.approx(0.9 * exp(-1.25))
     rates = by_id(divided, UPTAKE)
@@ -161,5 +170,28 @@ def test_compaction_reuse_restart_and_division(tmp_path, layout):
     assert run.checkpoint_path is not None
     resumed = model.simulate(output_dir=tmp_path / "restored", resume_from=run.checkpoint_path, **options)
     assert_same_observations(
-        {t: frame for t, frame in saved.items() if t > 1}, frames(resumed.directory), [POOL, MEMORY, UPTAKE]
+        {t: frame for t, frame in saved.items() if t > 1}, frames(resumed.directory),
+        [POOL, MEMORY, UPTAKE, REVERSIBLE, PERSISTENT, ACCESSIBLE],
     )
+
+
+@pytest.mark.native
+def test_release_requires_same_step_consumption(validate_input):
+    model = one_voxel()
+    add_product(model)
+    metabolism = model.settings["cell_definitions"][0]["phenotype"]["metabolism"]
+    metabolism["membrane"] = [dict(substrate="glucose", kin=1, kout=1)]
+    metabolism["oxidation"] = dict(
+        substrate="glucose", oxygen="oxygen", product="product", oxygen_per_substrate=1, product_per_substrate=2
+    )
+    metabolism["conversions"] = [dict(substrate="glucose", product="oxygen", yield_per_uptake=1)]
+    validate_input(model, "consumption published later by oxidation")
+    metabolism["conversions"] = [dict(substrate="oxygen", product="product", yield_per_uptake=1)]
+    validate_input(model, "Oxidation product conflicts")
+    metabolism["conversions"] = [dict(substrate="oxygen", product="glucose", yield_per_uptake=1)]
+    validate_input(model)
+    metabolism["atp"] = dict(
+        oxygen="oxygen", lactate="product", p_to_o2=5, leak_weight=0.1,
+        atp_linked_fraction=0.7, leak_fraction=0.2, glycolytic_atp_per_lactate=1,
+    )
+    validate_input(model, "ATP accounting requires release of product")

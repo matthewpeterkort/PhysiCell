@@ -5,5 +5,5 @@
 
 namespace BioFVM::primitives
 {
-enum class AllocationPolicy { proportional, redistribute };
+enum class AllocationPolicy : unsigned char { proportional, redistribute, mixed };
 }

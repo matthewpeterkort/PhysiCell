@@ -130,6 +130,7 @@ regulator_range Chemistry_Inputs::pack(chemistry_program& program, const Reactio
     for (const auto& regulator : regulators)
     {
         const auto packed = resolve(regulator);
+        program.needs_pressure |= packed.source == regulator_source::pressure;
         program.tracks_contacts |= packed.source == regulator_source::membrane_contacts;
         checked_index(program.regulators.size(), "Chemical regulator count");
         program.regulators.push_back(packed);

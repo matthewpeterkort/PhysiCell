@@ -283,6 +283,21 @@ The engine captures one snapshot at a time. For compact snapshots with shared pr
 
 The [snapshot capture code](../src/core/simulation/population/output/capture/snapshot.cpp) projects dense values and identifies shared profiles. Matching a hash is insufficient. Each candidate must have the same underlying values, including the sign bit of zeros. Variable volume histories can use a separate dense projection. The writer stores cell and field matrices directly in the selected precision. Some derived quantities such as volume-based radii are evaluated in double precision before packing. The [format guide](user-guide.md#file-layouts) covers fields, cell profiles, contact graphs and the legacy option.
 
+### Resources and sampling times
+
+| Phase | Supply and consumers | Result available |
+| --- | --- | --- |
+| Metabolic exchange | Direct uptake shares voxel supply. Membrane exchange solves transport and intracellular consumption together. Glycolysis and conversions use realized uptake or membrane consumption in fmol/min and the opening hypoxia memory. | Released products enter the field after ordinary uptake. A subsequent uptake pass can use them. |
+| Carbon entry and oxidation | Carbon entry withdraws in order and can reuse earlier products. Oxidation then couples intracellular substrate to remaining extracellular oxygen. | Oxidation publishes its own consumption and release. Preparation rejects conversions and glycolysis that require that consumption earlier in the same step. Rules can observe oxidation release. Only glycolytic lactate and conversion products qualify for lactate accounting. ATP coupling with a positive glycolytic yield requires glycolysis. |
+| Intracellular substep | Rates read opening pools and occupancy. Coupled ATP reserves maintenance and translation reserves capacity by priority. Reactions compete for opening reactants. | Commit closes the carrier budget and adds products once. Ordinary reactions can use those products on the next substep. Replication can withdraw them immediately after commit. Chromatin advances after replication. Repair funds shared enzyme demand before carriers. |
+| Phenotype and mechanics | Due phenotype rules can read this step's metabolic rates. Chemistry reads the latest stored pressure, which may come from an earlier mechanics update. | Pressure consumers require storage even with snapshots off. Extrusion, replication forks and intrinsic apoptosis can emit events on diffusion-only steps, so the host checks for events on those steps too. |
+
+Native validation reports the [allocation policy](../src/core/simulation/intracellular/setup/allocation.h) by type in `Chemistry layout`. Consumer order follows packed reaction order and reactant numbers are local species indices. Ordinary reactions use one proportional pass. Translation, counted reactions and consumers of the configured energy or amino acid pools use iterative redistribution, including competitors linked transitively by shared reactants. In a mixed profile the proportional requests settle once before redistribution. A product, driver or regulator alone does not link two budgets.
+
+This changes earlier mixed runs where enabling synthesis or counting redistributed unrelated resources. With two unit requests for A, one also requiring B, opening supplies of 1 and 0.1 fmol give the joint reaction 0.1 fmol and the A-only reaction 0.5 fmol. If the reactions participate in redistribution, the A-only reaction gets 0.9 fmol.
+
+[Resident chromatin](../src/core/simulation/intracellular/state/chromatin.h) preserves dimensionless reversible and persistent occupancy through division and resets first-pass coverage for the new round. Relocation and restart preserve all three values. Type changes retain common locus names, clear retired names and seed new names from the destination. [Snapshot declarations](../src/core/io/snapshot/observations.h) pair labels with accessors for metabolic fluxes, hypoxia memory and occupancy. Accessible occupancy is derived. Coverage stays in the checkpoint.
+
 ### Diagnostics
 
 - `PHYSICELL_REPORT_PHASE_TIMES=1` reports startup, capture, writer waits and drain times. It also records per-device work, selected scratch allocations, the budget for growth and page usage. Device mapping totals exclude small tables, local scratch and the GPU context. Concurrent intervals can overlap.
